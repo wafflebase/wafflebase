@@ -1,30 +1,17 @@
 import { useMemo } from "react";
 import { ShortcutsHelpDialog, type ShortcutItem } from "@/components/shortcuts-help-dialog";
+import { formatCombo } from "@wafflebase/core/keymap";
 import { formShortcutsMessages } from "./form-shortcuts.messages";
+import { FORM_SHORTCUT_SHEET_KEYS } from "./form-shortcut-key";
 
 type Category = "outline" | "question" | "editing" | "help";
 
 const CATEGORY_ORDER: readonly Category[] = ["outline", "question", "editing", "help"];
 
-const ARROWS: Record<string, string> = { Up: "↑", Down: "↓" };
-
-/** "Mod+Shift+Z" as the platform writes it: ⌘⇧Z on a Mac, Ctrl+Shift+Z elsewhere. */
-function formatCombo(combo: string, mac: boolean): string {
-  return combo
-    .split("+")
-    .map((part) => {
-      if (part === "Mod") return mac ? "⌘" : "Ctrl";
-      if (part === "Shift") return mac ? "⇧" : "Shift";
-      if (part === "Alt") return mac ? "⌥" : "Alt";
-      return ARROWS[part] ?? part;
-    })
-    .join(mac ? "" : "+");
-}
-
 /**
- * The builder's shortcut sheet, opened with ? outside a text field or from
- * the header's More options. It lists the keys the outline, the question
- * title and the builder itself already handle (`form-outline.tsx`,
+ * The builder's shortcut sheet, opened with Mod+/ (or ? outside a text
+ * field) or from the header's More options. It lists the keys the outline,
+ * the question title and the builder itself already handle (`form-outline.tsx`,
  * `form-inspector.tsx`, the builder's keydown in `form-detail.tsx`).
  */
 export function FormShortcutsHelp({
@@ -47,7 +34,7 @@ export function FormShortcutsHelp({
       { category: "editing", keys: ["Mod+D"], description: d.duplicate },
       { category: "editing", keys: ["Mod+Z"], description: d.undo },
       { category: "editing", keys: ["Mod+Shift+Z"], description: d.redo },
-      { category: "help", keys: ["?"], description: d.help },
+      { category: "help", keys: FORM_SHORTCUT_SHEET_KEYS, description: d.help },
     ];
   }, [t]);
   return (

@@ -14,6 +14,7 @@ import { CommentComposer } from "@/components/comments/components/CommentCompose
 import type { BoardAnchor } from "@/types/comments";
 import type { YorkieBoardStore } from "../yorkie-board-store";
 import type { HandTool } from "../board-hand";
+import { matchesAny } from "@wafflebase/core/keymap";
 import { boardToolForKey, isTextEntryTarget } from "../board-shortcuts";
 import { isStickyElement } from "../sticky";
 import { elementAnchor, pointAnchor, resolveBoardAnchor } from "./board-anchor";
@@ -23,7 +24,7 @@ import {
   frameFractionToWorld,
   worldToFrameFraction,
 } from "./frame-fraction";
-import { elementPlainText } from "./ritual-tool";
+import { COMMENT_SHORTCUT, elementPlainText } from "./ritual-tool";
 import {
   hitAnyStamp,
   hitOwnStamp,
@@ -360,8 +361,7 @@ export function BoardRituals({
 
     // --- keys: Mod+Alt+M comment, Esc / tool keys leave the ritual tool ---
     const onKeyDown = (e: KeyboardEvent) => {
-      const isComment =
-        (e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === "KeyM";
+      const isComment = matchesAny(e, [COMMENT_SHORTCUT]);
       if (isComment) {
         if (!canAct || e.repeat) return;
         if (isTextEntryTarget(e.target) && !editor.isTextEditing()) return;

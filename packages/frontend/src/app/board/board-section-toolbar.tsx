@@ -39,6 +39,8 @@ import {
 import { boardToolsMessages } from "./tools.messages";
 import { boardColorLabel } from "@wafflebase/board";
 import { boardMessages } from "./messages";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
+import { TOOL_HINTS } from "./board-shortcuts";
 
 /**
  * The section tool (Shift+S), an insert tool: it lives in the board's
@@ -61,6 +63,7 @@ export function SectionToolToggle({
           pressed={armed}
           onPressedChange={(pressed) => sections?.tool.set(pressed)}
           aria-label={t.section}
+          aria-keyshortcuts={ariaKeyShortcuts(TOOL_HINTS.section)}
           disabled={disabled || !sections}
         >
           {/* A frame with a title bar, which is what a section is.
@@ -68,7 +71,7 @@ export function SectionToolToggle({
           <IconLayoutNavbar size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{boardToolsMessages().withHint(t.section, "Shift+S")}</TooltipContent>
+      <TooltipContent>{withShortcut(t.section, TOOL_HINTS.section)}</TooltipContent>
     </Tooltip>
   );
 }

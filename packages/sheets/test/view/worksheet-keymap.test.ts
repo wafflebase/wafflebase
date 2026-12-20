@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { isMac } from '@wafflebase/core/keymap';
 import { Worksheet } from '../../src/view/worksheet';
+
+/** The platform modifier (⌘ on a Mac, Ctrl elsewhere) of the test host. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
 
 type GridSheetMock = {
   resizeRange: ReturnType<typeof vi.fn>;
+  resizeRangeToEdge: ReturnType<typeof vi.fn>;
   moveToEdge: ReturnType<typeof vi.fn>;
   move: ReturnType<typeof vi.fn>;
   getActiveCell: ReturnType<typeof vi.fn>;
@@ -43,6 +48,7 @@ const getRangeExtentRef = (
 const createContext = (): GridContext => ({
   sheet: {
     resizeRange: vi.fn().mockReturnValue(false),
+    resizeRangeToEdge: vi.fn().mockResolvedValue(false),
     moveToEdge: vi.fn().mockResolvedValue(false),
     move: vi.fn().mockReturnValue(false),
     getActiveCell: vi.fn().mockReturnValue({ r: 1, c: 1 }),
@@ -89,12 +95,10 @@ const createEvent = (
 };
 
 describe('Worksheet grid keymap', () => {
-  it('uses Ctrl+Arrow to move to content edge', async () => {
+  it('uses Mod+Arrow to move to content edge', async () => {
     const ctx = createContext();
     ctx.sheet.moveToEdge.mockResolvedValue(true);
-    const { event, preventDefault } = createEvent('ArrowRight', {
-      ctrlKey: true,
-    });
+    const { event, preventDefault } = createEvent('ArrowRight', MOD);
 
     await handleGridKeydown.call(ctx, event);
 
@@ -105,17 +109,15 @@ describe('Worksheet grid keymap', () => {
     expect(ctx.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps Shift+Arrow precedence for range resize', async () => {
+  it('extends the selection to the content edge on Mod+Shift+Arrow', async () => {
     const ctx = createContext();
-    ctx.sheet.resizeRange.mockReturnValue(true);
-    const { event } = createEvent('ArrowDown', {
-      ctrlKey: true,
-      shiftKey: true,
-    });
+    ctx.sheet.resizeRangeToEdge.mockResolvedValue(true);
+    const { event } = createEvent('ArrowDown', { ...MOD, shiftKey: true });
 
     await handleGridKeydown.call(ctx, event);
 
-    expect(ctx.sheet.resizeRange).toHaveBeenCalledWith('down');
+    expect(ctx.sheet.resizeRangeToEdge).toHaveBeenCalledWith('down');
+    expect(ctx.sheet.resizeRange).not.toHaveBeenCalled();
     expect(ctx.sheet.moveToEdge).not.toHaveBeenCalled();
     expect(ctx.sheet.move).not.toHaveBeenCalled();
   });

@@ -127,7 +127,7 @@ export function FileShell({
 
   return (
     <ChatPanelProvider open={chatOpen} onOpenChange={setChatOpen}>
-    <SidebarProvider>
+    <SidebarProvider keyboardShortcut>
       <AppSidebar
         variant="inset"
         items={items}

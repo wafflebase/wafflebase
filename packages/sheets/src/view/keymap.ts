@@ -1,53 +1,43 @@
-type KeyEventLike = Pick<
-  KeyboardEvent,
-  'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'
->;
-
-export type KeyCombo = {
-  key: string;
-  mod?: boolean;
-  shift?: boolean;
-  alt?: boolean;
-};
-
-const normalizeKey = (key: string): string =>
-  key.length === 1 ? key.toLowerCase() : key;
-
 /**
- * Returns true when the platform modifier is pressed (Cmd on macOS, Ctrl on
- * Windows/Linux). We intentionally treat either meta or ctrl as "mod" to make
- * shortcut checks platform-agnostic.
+ * Rule runner for the grid and editor keydown handlers. Key matching itself
+ * (strict modifiers, the physical-key fallback for Option and non-Latin
+ * layouts) lives in `@wafflebase/core/keymap`
+ * (docs/design/keyboard-shortcuts.md); this module re-exports it under the
+ * names the worksheet has always used.
  */
-export const isModPressed = (event: KeyEventLike): boolean =>
-  event.metaKey || event.ctrlKey;
+import {
+  isModPressed,
+  keyMatches,
+  matchesAny,
+  matchesCombo,
+  type KeyCombo,
+} from '@wafflebase/core/keymap';
+
+export { isModPressed, matchesAny, type KeyCombo };
 
 /**
- * Compares a keyboard event key with a target key using normalized casing.
+ * Whether ⌘ or Ctrl is held, on any platform. Strict Mod is the wrong test
+ * for "is this typing": on a Mac, Ctrl+letter is a Cocoa command, not a
+ * character, so it must not start editing a cell.
  */
-export const keyEquals = (event: KeyEventLike, key: string): boolean =>
-  normalizeKey(event.key) === normalizeKey(key);
+export const hasCommandModifier = (
+  event: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey'>,
+): boolean => event.metaKey || event.ctrlKey;
+
+/** Whether the event's key is `key` (see core's `keyMatches`). */
+export const keyEquals = (
+  event: Pick<KeyboardEvent, 'key' | 'code'>,
+  key: string,
+): boolean => keyMatches(event, key);
 
 /**
- * Checks whether an event matches a key combo definition.
+ * Whether the event is exactly `combo`. Strict: an omitted modifier must be
+ * up, and Mod is ⌘ on a Mac and Ctrl elsewhere.
  */
 export const matchesKeyCombo = (
-  event: KeyEventLike,
+  event: KeyboardEvent,
   combo: KeyCombo,
-): boolean => {
-  if (!keyEquals(event, combo.key)) {
-    return false;
-  }
-  if (combo.mod !== undefined && isModPressed(event) !== combo.mod) {
-    return false;
-  }
-  if (combo.shift !== undefined && event.shiftKey !== combo.shift) {
-    return false;
-  }
-  if (combo.alt !== undefined && event.altKey !== combo.alt) {
-    return false;
-  }
-  return true;
-};
+): boolean => matchesCombo(event, combo);
 
 export type KeyRule = {
   match: (e: KeyboardEvent) => boolean;

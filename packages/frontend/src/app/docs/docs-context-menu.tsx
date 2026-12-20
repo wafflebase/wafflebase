@@ -14,7 +14,8 @@ import {
   IconMessages,
 } from "@tabler/icons-react";
 import { InsertCommentMenuItem } from "./comments/InsertCommentMenuItem";
-import { modKey } from "@/components/text-formatting/platform";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
+import { docsShortcut } from "@wafflebase/docs";
 import {
   handleMenuKeyDown,
   handleMenuPointerMove,
@@ -308,11 +309,12 @@ export function DocsContextMenu({
               role="menuitem"
               tabIndex={-1}
               className={item}
+              aria-keyshortcuts={ariaKeyShortcuts("Mod+X")}
               onClick={act(() => editor!.cut())}
             >
               <IconScissors size={iconSize} className="text-muted-foreground" />
               {t.cut}
-              <span className={shortcut}>{modKey}X</span>
+              <span className={shortcut}>{formatCombo("Mod+X")}</span>
             </button>
           )}
           {showCopy && (
@@ -320,11 +322,12 @@ export function DocsContextMenu({
               role="menuitem"
               tabIndex={-1}
               className={item}
+              aria-keyshortcuts={ariaKeyShortcuts("Mod+C")}
               onClick={act(() => editor!.copy())}
             >
               <IconCopy size={iconSize} className="text-muted-foreground" />
               {t.copy}
-              <span className={shortcut}>{modKey}C</span>
+              <span className={shortcut}>{formatCombo("Mod+C")}</span>
             </button>
           )}
           {showPaste && (
@@ -332,13 +335,14 @@ export function DocsContextMenu({
               role="menuitem"
               tabIndex={-1}
               className={item}
+              aria-keyshortcuts={ariaKeyShortcuts("Mod+V")}
               onClick={act(() => {
                 void editor!.paste();
               })}
             >
               <IconClipboard size={iconSize} className="text-muted-foreground" />
               {t.paste}
-              <span className={shortcut}>{modKey}V</span>
+              <span className={shortcut}>{formatCombo("Mod+V")}</span>
             </button>
           )}
           {sepAfterClipboard && <div role="separator" className={sep} />}
@@ -353,11 +357,12 @@ export function DocsContextMenu({
               role="menuitem"
               tabIndex={-1}
               className={item}
+              aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("link"))}
               onClick={act(() => editor!.requestLink())}
             >
               <IconLink size={iconSize} className="text-muted-foreground" />
               {t.addLink}
-              <span className={shortcut}>{modKey}K</span>
+              <span className={shortcut}>{formatCombo(docsShortcut("link"))}</span>
             </button>
           )}
           {showInsertComment && (

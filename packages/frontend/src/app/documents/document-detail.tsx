@@ -849,6 +849,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
                   panel="comments"
                   pressed={commentsPanelOpen}
                   onPressedChange={setCommentsPanelOpen}
+                  // The sheet view binds it (sheets shortcuts catalog).
+                  shortcut="Mod+Alt+Shift+M"
                 />
               </EditingChrome>
             ),
@@ -937,6 +939,12 @@ function DocumentLayout({ documentId }: { documentId: string }) {
                     <SheetView
                       key={historyResetToken}
                       tabId={activeTabId}
+                      // Alt+↑/↓: the neighbouring tab in tab order, stopping at the ends
+                      // like Google Sheets.
+                      onSwitchTab={(delta) => {
+                        const next = tabs[tabs.findIndex((t) => t.id === activeTabId) + delta];
+                        if (next) setActiveTabId(next.id);
+                      }}
                       peerJumpTarget={peerJumpTarget}
                       commentJumpTarget={commentJumpTarget}
                       undoJumpTarget={undoJumpTarget}

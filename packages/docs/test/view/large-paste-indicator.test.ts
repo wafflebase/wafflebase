@@ -4,6 +4,8 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
+import { WAFFLEDOCS_MIME, serializeClipboard } from '../../src/view/clipboard.js';
 
 /**
  * Busy indicator for large pastes.
@@ -111,21 +113,20 @@ function htmlOfSize(chars: number): string {
 }
 
 /**
- * Cmd/Ctrl+Shift+V — paste as plain text. Both modifiers are set so the
- * handler's `mod` reads as held whichever platform `navigator.platform`
- * reports under jsdom.
+ * Mod+Shift+V — paste as plain text, as a browser reports it. The editor
+ * leaves it to the native `paste` event that follows.
  */
-function dispatchPastePlain(textarea: HTMLTextAreaElement): void {
-  textarea.dispatchEvent(
-    new KeyboardEvent('keydown', {
-      key: 'v',
-      ctrlKey: true,
-      metaKey: true,
-      shiftKey: true,
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
+function dispatchPastePlain(textarea: HTMLTextAreaElement): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', {
+    key: 'V',
+    code: 'KeyV',
+    ...MOD,
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  textarea.dispatchEvent(event);
+  return event;
 }
 
 /**
@@ -138,48 +139,19 @@ function dispatchPasteKey(textarea: HTMLTextAreaElement): void {
   textarea.dispatchEvent(
     new KeyboardEvent('keydown', {
       key: 'v',
-      ctrlKey: true,
-      metaKey: true,
+      ...MOD,
       bubbles: true,
       cancelable: true,
     }),
   );
 }
 
-/**
- * Stub `navigator.clipboard.readText()` with a promise the test releases,
- * standing in for a browser taking its time over the read (a permission
- * prompt is a user interaction, so "arbitrarily long" is the real bound).
- * Returns the resolver and a restore function.
- */
-function installPendingClipboard(): {
-  release: (text: string) => void;
-  restore: () => void;
-} {
-  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  let release: (text: string) => void = () => {};
-  const pending = new Promise<string>((resolve) => {
-    release = resolve;
-  });
-  Object.defineProperty(navigator, 'clipboard', {
-    configurable: true,
-    value: { readText: () => pending },
-  });
-  return {
-    release,
-    restore: () => {
-      if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
-      else delete (navigator as { clipboard?: unknown }).clipboard;
-    },
-  };
-}
-
-function dispatchHtmlPaste(textarea: HTMLTextAreaElement, html: string): void {
+function dispatchHtmlPaste(textarea: HTMLTextAreaElement, html: string, text = ''): void {
   const event = new Event('paste', { bubbles: true, cancelable: true });
   Object.defineProperty(event, 'clipboardData', {
     value: {
-      types: ['text/html'],
-      getData: (t: string) => (t === 'text/html' ? html : ''),
+      types: text ? ['text/html', 'text/plain'] : ['text/html'],
+      getData: (t: string) => (t === 'text/html' ? html : t === 'text/plain' ? text : ''),
       items: [] as unknown[],
     },
   });
@@ -413,63 +385,68 @@ describe('large paste busy indicator', () => {
   });
 
   /**
-   * Cmd+Shift+V is the other write that resumes after a yield: it awaits
-   * `navigator.clipboard.readText()`, and every keydown/input/paste guard
-   * `pasting` protects has already been passed by the time it comes back. A
-   * large paste started while the read was outstanding owns the caret, so the
-   * plain-text write must drop rather than land in its yield gap.
+   * Mod+Shift+V used to read `navigator.clipboard.readText()` (a permission
+   * prompt, and a second write resuming after a yield). It now lets the
+   * native paste through and only drops the rich formats.
    */
-  test('a plain-text paste whose clipboard read resolves during the yield is refused', async () => {
-    const clipboard = installPendingClipboard();
-    try {
-      const { editor, textarea, store } = setupEditor();
-      editor.onLargePaste(() => () => {});
+  test('Mod+Shift+V keeps the native paste and lands it as plain text', () => {
+    const { textarea, store } = setupEditor();
 
-      dispatchPastePlain(textarea);
-      // The read is outstanding: nothing written yet.
-      expect(store.getDocument().blocks.length).toBe(1);
+    expect(dispatchPastePlain(textarea).defaultPrevented).toBe(false);
+    dispatchHtmlPaste(textarea, '<p><b>Bold</b></p>', 'Bold');
 
-      // The user gives up waiting and starts an ordinary large Cmd+V.
-      dispatchPasteKey(textarea);
-      dispatchHtmlPaste(textarea, htmlOfSize(THRESHOLD));
-      clipboard.release('PLAIN');
-      await drainMacrotask();
-      await flushPaintedFrame();
+    const [block] = store.getDocument().blocks;
+    expect(block.inlines.map((i) => i.text).join('')).toBe('seedBold');
+    expect(block.inlines.some((i) => i.style.bold)).toBe(false);
 
-      const text = store
-        .getDocument()
-        .blocks.map((b) => b.inlines.map((i) => i.text).join(''))
-        .join('\n');
-      expect(text).not.toContain('PLAIN');
-      expect(store.getDocument().blocks.length).toBeGreaterThan(100);
-    } finally {
-      clipboard.restore();
-    }
+    // A plain Mod+V afterwards keeps the formatting again.
+    dispatchPasteKey(textarea);
+    dispatchHtmlPaste(textarea, '<p><b>Bold</b></p>', 'Bold');
+    expect(
+      store.getDocument().blocks.some((b) => b.inlines.some((i) => i.style.bold)),
+    ).toBe(true);
   });
 
   /**
-   * The same read can outlive the editor entirely — the host unmounts while
-   * the browser is still answering it. Writing then would mutate a document
-   * nothing renders, which is why `deferPaste` re-checks `disposed` too.
+   * An editor-to-editor copy also carries the internal block format, which
+   * keeps styles. Paste-as-plain must skip it and land the text format.
    */
-  test('a plain-text paste whose clipboard read resolves after dispose writes nothing', async () => {
-    const clipboard = installPendingClipboard();
-    try {
-      const { editor, textarea, store } = setupEditor();
+  test('Mod+Shift+V skips the internal block format', () => {
+    const { textarea, store } = setupEditor();
+    const json = serializeClipboard({
+      blocks: [
+        {
+          id: 'copied',
+          type: 'paragraph',
+          inlines: [{ text: 'Bold', style: { bold: true } }],
+          style: EMPTY_BLOCK_STYLE,
+        },
+      ] as Block[],
+    });
+    const paste = () => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: {
+          types: [WAFFLEDOCS_MIME, 'text/plain'],
+          getData: (t: string) =>
+            t === WAFFLEDOCS_MIME ? json : t === 'text/plain' ? 'Bold' : '',
+          items: [] as unknown[],
+        },
+      });
+      textarea.dispatchEvent(event);
+    };
 
-      dispatchPastePlain(textarea);
-      editor.dispose();
-      clipboard.release('PLAIN');
-      await drainMacrotask();
-      await drainMacrotask();
+    dispatchPastePlain(textarea);
+    paste();
+    const [block] = store.getDocument().blocks;
+    expect(block.inlines.map((i) => i.text).join('')).toBe('seedBold');
+    expect(block.inlines.some((i) => i.style.bold)).toBe(false);
 
-      const text = store
-        .getDocument()
-        .blocks.map((b) => b.inlines.map((i) => i.text).join(''))
-        .join('\n');
-      expect(text).toBe('seed');
-    } finally {
-      clipboard.restore();
-    }
+    // Mod+V keeps the internal format, styles and all.
+    dispatchPasteKey(textarea);
+    paste();
+    expect(
+      store.getDocument().blocks.some((b) => b.inlines.some((i) => i.style.bold)),
+    ).toBe(true);
   });
 });

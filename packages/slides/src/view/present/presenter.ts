@@ -631,33 +631,103 @@ export function startPresenter(options: PresenterOptions): Presenter {
   }
 
   // Keyboard mapping: each entry corresponds to an `event.key` value
-  // that the presenter consumes. Anything not in this map is still
-  // swallowed (see `onKeyDown`) so editor shortcuts can't fire under
-  // the presenter — e.g. Cmd+Z must not undo the live deck.
+  // the presenter consumes when no modifier but Shift is held — Google
+  // Slides' set, plus N / P.
   const keyActions = new Map<string, () => void>([
     ['ArrowRight', next],
+    ['ArrowDown', next],
     [' ', next],
+    ['Enter', next],
     ['PageDown', next],
     ['n', next],
     ['N', next],
     ['ArrowLeft', prev],
+    ['ArrowUp', prev],
     ['PageUp', prev],
     ['Backspace', prev],
     ['p', prev],
     ['P', prev],
     ['Home', goToFirst],
     ['End', goToLast],
+    ['b', () => toggleBlank('black')],
+    ['B', () => toggleBlank('black')],
+    ['w', () => toggleBlank('white')],
+    ['W', () => toggleBlank('white')],
     ['Escape', () => options.onExit()],
   ]);
+
+  const BLANK_KEYS = new Set(['b', 'B', 'w', 'W']);
+
+  // Digits typed before Enter: "3 Enter" jumps to slide 3 (Google
+  // Slides). Any other key drops them.
+  let typedNumber = '';
+
+  // A black / white screen over the slide (B / W), for pausing a talk.
+  // Any navigation key, or a click, brings the slide back.
+  let blank: HTMLDivElement | null = null;
+  function clearBlank(): void {
+    blank?.remove();
+    blank = null;
+  }
+  function toggleBlank(color: 'black' | 'white'): void {
+    const same = blank?.dataset.blank === color;
+    clearBlank();
+    if (same) return;
+    blank = document.createElement('div');
+    blank.dataset.blank = color;
+    blank.style.cssText =
+      `position:fixed;inset:0;z-index:1;background:${color === 'black' ? '#000' : '#fff'}`;
+    // A tap on the blank screen only lifts it; it must not also reach
+    // the container's touch navigation and change slide.
+    blank.addEventListener('pointerdown', (e) => e.stopPropagation());
+    blank.addEventListener('pointerup', (e) => e.stopPropagation());
+    blank.addEventListener('click', clearBlank);
+    container.appendChild(blank);
+  }
+
+  function goToNumber(n: number): void {
+    if (disposed || state.slides.length === 0) return;
+    const target = state.slides[Math.min(Math.max(n, 1), state.slides.length) - 1];
+    cancelRaf();
+    cancelTransitionRaf();
+    state.currentSlideId = target.id;
+    state.atEndScreen = false;
+    animPlayer = buildPlayerFor(target);
+    paint();
+  }
 
   function onKeyDown(ev: KeyboardEvent): void {
     if (disposed) return;
     // Capture-phase + stopImmediatePropagation means editor key rules
-    // never see these events while the presenter is mounted.
+    // never see these events while the presenter is mounted — e.g.
+    // Cmd+Z must not undo the live deck.
     ev.stopImmediatePropagation();
+    if (ev.isComposing || ev.keyCode === 229) return;
+    // Browser chords (Mod+R reload, Mod+= zoom, Alt+Tab, F5, F11) keep
+    // their default: the presenter owns plain keys only.
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || /^F\d+$/.test(ev.key)) {
+      typedNumber = '';
+      return;
+    }
+    // Every other plain key is the presenter's, so Tab cannot walk
+    // focus through the page hidden behind the slide.
     ev.preventDefault();
+    if (/^[0-9]$/.test(ev.key)) {
+      typedNumber += ev.key;
+      return;
+    }
+    if (ev.key === 'Enter' && typedNumber !== '') {
+      const n = Number(typedNumber);
+      typedNumber = '';
+      clearBlank();
+      goToNumber(n);
+      return;
+    }
+    typedNumber = '';
     const action = keyActions.get(ev.key);
-    if (action) action();
+    if (!action) return;
+    if (!BLANK_KEYS.has(ev.key) && ev.key !== 'Escape') clearBlank();
+    action();
   }
   document.addEventListener('keydown', onKeyDown, { capture: true });
 
@@ -890,6 +960,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // removeEventListener is a silent no-op and the listener leaks.
     document.removeEventListener('keydown', onKeyDown, { capture: true });
     canvas.removeEventListener('click', onCanvasClick);
+    clearBlank();
     container.removeEventListener('pointerdown', onTouchDown);
     container.removeEventListener('pointerup', onTouchUp);
     container.removeEventListener('pointercancel', onTouchCancel);

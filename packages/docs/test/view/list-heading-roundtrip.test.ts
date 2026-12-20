@@ -12,6 +12,7 @@ import { serializeMarkdown } from '../../src/serialize/markdown.js';
 import { serializeText } from '../../src/serialize/text.js';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
 import type { Block, Document } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 // jsdom's Blob shim lacks arrayBuffer(); polyfill via FileReader (same shim
 // the docx-exporter test uses).
@@ -381,11 +382,11 @@ describe('keyboard bullet shortcut round trip', () => {
     if (!textarea) throw new Error('textarea not mounted');
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
-        // Both modifiers so the dispatch works whichever platform jsdom
-        // reports (`mod` is Meta on Mac, Ctrl elsewhere).
-        key: kind === 'ordered' ? '7' : '8',
-        ctrlKey: true,
-        metaKey: true,
+        // As a browser reports it: Shift+7 is `&` and Shift+8 is `*`, which
+        // `e.key` matching never saw — the chord only fires from `e.code`.
+        key: kind === 'ordered' ? '&' : '*',
+        code: kind === 'ordered' ? 'Digit7' : 'Digit8',
+        ...MOD,
         shiftKey: true,
         bubbles: true,
         cancelable: true,

@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ArrowLeft, Download } from "lucide-react";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
 import { filesMessages } from "@/app/files/messages";
 import { fetchMe } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
@@ -25,6 +26,7 @@ import { FileShell } from "./file-shell";
 import { GenericFileView } from "./generic-file-view";
 import { ImageViewer } from "./image-viewer";
 import { useDocumentsPath } from "./use-documents-path";
+import { useViewerEscape } from "./viewer-keys";
 import {
   backfillThumbnailFrom,
   backfillThumbnailFromPdf,
@@ -80,6 +82,23 @@ function DownloadFileButton({
   );
 }
 
+/**
+ * Leaves a viewer for the documents list it was opened from — the header's
+ * Back and the viewer's Esc. Inert (undefined) until the destination is
+ * known: leaving for the wrong list is worse than not leaving yet.
+ */
+function useCloseToDocuments(
+  workspaceId: string | undefined,
+  folderId: string | null | undefined,
+): (() => void) | undefined {
+  const navigate = useNavigate();
+  const documentsPath = useDocumentsPath(workspaceId, folderId);
+  const close = useCallback(() => {
+    if (documentsPath) navigate(documentsPath);
+  }, [navigate, documentsPath]);
+  return documentsPath ? close : undefined;
+}
+
 /** Header button that leaves a viewer for the documents list. */
 function BackToDocumentsButton({
   onClick,
@@ -95,7 +114,8 @@ function BackToDocumentsButton({
       variant="ghost"
       size="icon"
       aria-label={label}
-      title={label}
+      title={withShortcut(label, "Esc")}
+      aria-keyshortcuts={ariaKeyShortcuts("Esc")}
       className="shrink-0"
       disabled={disabled}
       onClick={onClick}
@@ -109,18 +129,23 @@ function PdfFileLayout({
   documentId,
   title,
   fileId,
+  workspaceId,
+  folderId,
   currentUser,
   needsThumbnail,
 }: {
   documentId: string;
   title: string;
   fileId?: string;
+  workspaceId?: string;
+  folderId?: string | null;
   currentUser: User;
   /** No list preview yet: draw one from the document the viewer parsed. */
   needsThumbnail?: boolean;
 }) {
   // The viewer's comments and the shell's chat share the right-hand slot.
   const panels = useRightPanels(useIsMobile());
+  const close = useCloseToDocuments(workspaceId, folderId);
   return (
     <PdfCollabProvider
       documentId={documentId}
@@ -151,6 +176,7 @@ function PdfFileLayout({
         }}
       >
         <PdfCollabBody
+          onClose={close}
           onDocumentLoaded={
             needsThumbnail
               ? (pdf) => void backfillThumbnailFromPdf(documentId, pdf)
@@ -178,19 +204,14 @@ function ImageFileLayout({
   /** No list preview yet: make one from the bytes the viewer downloads. */
   needsThumbnail?: boolean;
 }) {
-  const navigate = useNavigate();
-  const documentsPath = useDocumentsPath(workspaceId, folderId);
   // A phone's header already leads with Back (`SiteHeader` `backTo`), so
   // this one would be a second arrow beside it. That Back goes "up", like
   // this one: prev and next push an entry per image, so retracing history
   // would step back through every image seen.
   const isMobile = useIsMobile();
   // Shared by the header button and the viewer's Esc key, so both leave for
-  // the same list. Both stay inert until the destination is known — leaving
-  // for the wrong list is worse than not leaving yet.
-  const close = useCallback(() => {
-    if (documentsPath) navigate(documentsPath);
-  }, [navigate, documentsPath]);
+  // the same list.
+  const close = useCloseToDocuments(workspaceId, folderId);
 
   return (
     <FileShell
@@ -198,7 +219,7 @@ function ImageFileLayout({
       headerBackMode="up"
       headerLeading={
         isMobile ? undefined : (
-          <BackToDocumentsButton onClick={close} disabled={!documentsPath} />
+          <BackToDocumentsButton onClick={() => close?.()} disabled={!close} />
         )
       }
       headerActions={{
@@ -232,13 +253,18 @@ function GenericFileLayout({
   fileId,
   fileSize,
   createdAt,
+  workspaceId,
+  folderId,
 }: {
   documentId: string;
   title: string;
   fileId?: string;
   fileSize?: number;
   createdAt?: string;
+  workspaceId?: string;
+  folderId?: string | null;
 }) {
+  useViewerEscape(useCloseToDocuments(workspaceId, folderId));
   return (
     <FileShell
       documentId={documentId}
@@ -362,6 +388,8 @@ function FileLayout({
         fileId={doc.fileId}
         fileSize={doc.fileSize}
         createdAt={doc.createdAt}
+        workspaceId={doc.workspaceId}
+        folderId={doc.folderId}
       />
     );
   }
@@ -370,6 +398,8 @@ function FileLayout({
       documentId={documentId}
       title={doc.title}
       fileId={doc.fileId}
+      workspaceId={doc.workspaceId}
+      folderId={doc.folderId}
       currentUser={currentUser}
       needsThumbnail={needsThumbnail}
     />

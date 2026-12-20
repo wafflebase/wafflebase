@@ -580,6 +580,7 @@ export type {
 
 export {
   SHORTCUTS,
+  SHEET_KEYS,
   formatCombo,
   localizedShortcuts,
   shortcutCategoryLabel,

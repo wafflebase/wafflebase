@@ -87,6 +87,7 @@ import {
 } from "./form-draft-diff";
 import { FormShortcutsHelp } from "./form-shortcuts-help";
 import { isShortcutSheetKey } from "./form-shortcut-key";
+import { isImeKeyEvent, isModPressed, keyMatches } from "@wafflebase/core/keymap";
 import { formsMessages } from "./messages";
 
 // Lazy: the Responses tab (WP5) draws charts and pages through rows, none of
@@ -649,20 +650,19 @@ function FormLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (tab === "responses" || !store) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (!mod || event.altKey) return;
+      if (!isModPressed(event) || event.altKey || isImeKeyEvent(event)) return;
       // Only the builder's own surface: the title rename, the chat composer
       // and the sidebar keep their native shortcuts.
       const target = event.target as Node | null;
       if (target !== document.body && !mainRef.current?.contains(target)) return;
-      const key = event.key.toLowerCase();
-      if (key === "z" || key === "y") {
+      const isY = keyMatches(event, "y");
+      if (keyMatches(event, "z") || isY) {
         event.preventDefault();
-        if (key === "y" || event.shiftKey) store.redo();
+        if (isY || event.shiftKey) store.redo();
         else store.undo();
         return;
       }
-      if (key === "d" && tab === "questions" && !event.shiftKey) {
+      if (keyMatches(event, "d") && tab === "questions" && !event.shiftKey) {
         event.preventDefault();
         if (selectedId && selectedId !== FORM_ROW_ID) {
           handleDuplicate(selectedId);
@@ -673,7 +673,7 @@ function FormLayout({ documentId }: { documentId: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [tab, store, selectedId, handleDuplicate]);
 
-  // ? outside a text field opens the shortcut sheet, on any tab.
+  // Mod+/ (or ? outside a text field) opens the shortcut sheet, on any tab.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isShortcutSheetKey(event)) return;
@@ -866,7 +866,7 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   return (
     <ChatPanelProvider open={chatOpen} onOpenChange={setChatOpen} available>
-      <SidebarProvider>
+      <SidebarProvider keyboardShortcut>
         <AppSidebar
           variant="inset"
           items={items}

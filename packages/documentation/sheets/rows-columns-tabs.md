@@ -99,4 +99,4 @@ Otherwise the tab is deleted without asking. To get it back, restore an earlier 
 - [Sort and filter](/sheets/sort-and-filter) to hide rows that don't match a condition.
 - [Edit and format cells](/sheets/edit-and-format) to fill, move, and format data.
 - [Formulas](/sheets/formulas) to reference cells on another tab.
-- [Keyboard shortcuts](/sheets/keyboard-shortcuts), including `Shift+Space` to select a row.
+- [Keyboard shortcuts](/sheets/keyboard-shortcuts), including `Shift+Space` to select a row and `Option+↑` / `Alt+↑` or `Option+↓` / `Alt+↓` to move between tabs.

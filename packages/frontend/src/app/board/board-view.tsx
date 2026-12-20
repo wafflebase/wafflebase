@@ -1,4 +1,5 @@
 import {
+  findElementPath,
   formatCombo,
   initializeEditor,
   type Frame,
@@ -1144,6 +1145,16 @@ export function BoardView({
           commitViewport(fitted);
           zoom.reportViewportZoom(fitted.zoom);
         },
+        zoomActual: () => zoom.controller.set(1),
+        // Mirrors the slides editor's type-to-edit gate: one selected
+        // text box or shape (stickies are shapes) takes a typed letter.
+        selectionTakesTyping: () => {
+          const ids = editor.getSelection();
+          if (ids.length !== 1) return false;
+          const path = findElementPath(readTopLevel(), ids[0]);
+          const el = path?.[path.length - 1];
+          return el?.type === "text" || el?.type === "shape";
+        },
         setHand: (on) => hand.set(on),
         setSection: (on) => sections.tool.set(on),
         dropSticky: () => stickyInserterRef.current?.(STICKY_COLORS[0].value),
@@ -1155,7 +1166,8 @@ export function BoardView({
           (target instanceof Node && rootRef.current?.contains(target) === true),
       });
     };
-    // Mod+F (find on board) and Alt+Shift+T (tidy up).
+    // Mod+F (find on board), Alt+Shift+T (tidy up) and FigJam's
+    // Mod+G / Mod+Shift+G / Mod+] / Mod+[.
     const onUtilityKey = (e: KeyboardEvent) => {
       handleBoardUtilityKey(e, {
         editor,

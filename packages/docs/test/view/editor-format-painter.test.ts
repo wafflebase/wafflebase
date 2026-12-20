@@ -4,12 +4,14 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { isMac } from '@wafflebase/core/keymap';
+import { MOD } from './_mod-keys';
 
 /**
  * `EditorAPI` surface for the format painter.
  *
- * The behaviour itself has shipped since the `Mod+Shift+C` / `Mod+Alt+V`
- * shortcuts landed; these tests cover the programmatic entry points a toolbar
+ * The behaviour itself is bound to the `Mod+Alt+C` / `Mod+Alt+V`
+ * shortcuts; these tests cover the programmatic entry points a toolbar
  * toggle drives, and the notification a toggle needs to stay in sync with the
  * keyboard.
  *
@@ -471,7 +473,7 @@ describe('EditorAPI format painter', () => {
     editor.dispose();
   });
 
-  test('the Mod+Shift+C / Mod+Alt+V shortcuts drive the same buffer', () => {
+  test('the Mod+Alt+C / Mod+Alt+V shortcuts drive the same buffer', () => {
     const editor = setupEditor(twoBlocks());
     const textarea = document.querySelector('textarea');
     expect(textarea).not.toBeNull();
@@ -484,9 +486,9 @@ describe('EditorAPI format painter', () => {
     const onChange = vi.fn();
     editor.onCopiedFormatChange(onChange);
 
-    // Both Meta and Ctrl are sent so the assertion holds whichever platform
-    // the shortcut resolves `mod` to.
-    press('c', { metaKey: true, ctrlKey: true, shiftKey: true });
+    // As a browser reports them: a Mac Option chord types a glyph, so the
+    // physical key decides.
+    press(isMac ? 'ç' : 'c', { ...MOD, altKey: true, code: 'KeyC' });
     expect(editor.hasCopiedFormat()).toBe(true);
     expect(onChange).toHaveBeenCalled();
 
@@ -494,7 +496,7 @@ describe('EditorAPI format painter', () => {
       anchor: { blockId: 'target', offset: 0 },
       focus: { blockId: 'target', offset: 5 },
     });
-    press('v', { metaKey: true, ctrlKey: true, altKey: true });
+    press(isMac ? '√' : 'v', { ...MOD, altKey: true, code: 'KeyV' });
 
     expect(editor.getDoc().document.blocks[1].inlines[0].style.bold).toBe(true);
     editor.dispose();

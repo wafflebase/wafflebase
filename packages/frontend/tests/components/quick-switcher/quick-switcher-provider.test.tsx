@@ -97,7 +97,7 @@ describe("QuickSwitcherProvider", () => {
     modK();
     expect(switcher()).toBeTruthy();
     expect(api?.isOpen).toBe(true);
-    modK({ ctrlKey: false, metaKey: true });
+    modK();
     expect(switcher()).toBeNull();
     expect(api?.isOpen).toBe(false);
   });

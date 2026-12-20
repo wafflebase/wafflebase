@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { initializeTextBox } from '../../src/view/text-box-editor.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 /**
  * Smoke tests for `initializeTextBox`. The full slides-side
@@ -935,8 +936,7 @@ describe('initializeTextBox — verticalAnchor', () => {
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'a',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),
@@ -1031,13 +1031,11 @@ describe('initializeTextBox — verticalAnchor', () => {
     });
     const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
     api.focus();
-    // Cmd/Ctrl+A: both modifiers so the assertion does not depend on what
-    // `navigator.platform` reports under jsdom.
+    // Cmd/Ctrl+A, with the platform's modifier.
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'a',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),
@@ -1160,8 +1158,7 @@ describe('initializeTextBox — verticalAnchor', () => {
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'a',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),
@@ -1278,7 +1275,7 @@ describe('initializeTextBox — named-style defaults in the style reads', () => 
     api.focus();
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key: 'a', metaKey: true, ctrlKey: true, bubbles: true, cancelable: true,
+        key: 'a', ...MOD, bubbles: true, cancelable: true,
       }),
     );
     await new Promise<void>((r) => queueMicrotask(r));

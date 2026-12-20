@@ -3,6 +3,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
+import { docsShortcut } from "@wafflebase/docs";
 import { textFormattingMessages } from "./messages";
 import { IconClearFormatting } from "@tabler/icons-react";
 
@@ -22,6 +24,7 @@ export function ClearFormattingButton({
         <button
           type="button"
           aria-label={t.clearFormatting}
+          aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("clearFormatting"))}
           disabled={disabled}
           onClick={onClick}
           className="focus-ring inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
@@ -29,7 +32,9 @@ export function ClearFormattingButton({
           <IconClearFormatting size={16} />
         </button>
       </TooltipTrigger>
-      <TooltipContent>{t.clearFormatting}</TooltipContent>
+      <TooltipContent>
+        {withShortcut(t.clearFormatting, docsShortcut("clearFormatting"))}
+      </TooltipContent>
     </Tooltip>
   );
 }

@@ -38,10 +38,12 @@ Each step forward plays the next **On Click** animation, then moves to the next 
 
 | To do this | Keyboard | Mouse or touch |
 |---|---|---|
-| Go forward | `→`, `Space`, `Page Down`, or `N` | Click, tap the right two-thirds of the screen, or swipe left |
-| Go back | `←`, `Backspace`, `Page Up`, or `P` | Tap the left third of the screen, or swipe right |
+| Go forward | `→`, `↓`, `Space`, `Enter`, `Page Down`, or `N` | Click, tap the right two-thirds of the screen, or swipe left |
+| Go back | `←`, `↑`, `Backspace`, `Page Up`, or `P` | Tap the left third of the screen, or swipe right |
 | Go to the first slide | `Home` | |
 | Go to the last slide | `End` | |
+| Go to a slide by number | Type the number, then press `Enter` | |
+| Black out or white out the screen | `B` or `W`; press it again to return | Click to return |
 | Leave the slideshow | `Escape` | |
 
 The pointer hides after three seconds without movement. Move the mouse to show it again.

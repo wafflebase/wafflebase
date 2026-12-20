@@ -34,7 +34,7 @@ import {
   getBlockLabel,
   blockTypeToStyleId,
 } from "./text-style-options";
-import { modKey } from "./platform";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 import { textFormattingMessages } from "./messages";
 
 interface TextStyleGroupProps {
@@ -128,6 +128,9 @@ export function TextStyleGroup({
           <DropdownMenuCheckboxItem
             key={opt.styleId}
             checked={opt.styleId === currentStyleId}
+            aria-keyshortcuts={
+              opt.shortcut ? ariaKeyShortcuts(opt.shortcut) : undefined
+            }
             className="flex items-center justify-between py-1"
             onClick={() => {
               pendingActionRef.current = () =>
@@ -142,7 +145,7 @@ export function TextStyleGroup({
             <span className={opt.className}>{opt.label}</span>
             {opt.shortcut && (
               <span className="ml-4 text-xs text-muted-foreground">
-                {modKey}+{opt.shortcut}
+                {formatCombo(opt.shortcut)}
               </span>
             )}
           </DropdownMenuCheckboxItem>

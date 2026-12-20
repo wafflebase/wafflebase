@@ -26,6 +26,7 @@ import {
 import { BoardInkExtras } from "./board-drawing-controls";
 import { boardToolsMessages } from "./tools.messages";
 import { boardColorLabel } from "@wafflebase/board";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
 
 export interface BoardInkControlsProps {
   editor: SlidesEditor | null;
@@ -67,6 +68,7 @@ export function BoardDrawTool({ editor, ink, insertMode, disabled }: BoardInkCon
             else if (editor && ink) armInkPen(editor, ink, pen);
           }}
           aria-label={t.draw}
+          aria-keyshortcuts={ariaKeyShortcuts(INK_HINTS.marker)}
           disabled={off}
         >
           <IconPencil
@@ -75,7 +77,7 @@ export function BoardDrawTool({ editor, ink, insertMode, disabled }: BoardInkCon
           />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.withHint(t.draw, INK_HINTS.marker)}</TooltipContent>
+      <TooltipContent>{withShortcut(t.draw, INK_HINTS.marker)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -113,12 +115,13 @@ export function BoardDrawTray({ editor, ink, insertMode, disabled }: BoardInkCon
                   pressed={insertMode === "freeform" && pen === p}
                   onPressedChange={() => arm(p)}
                   aria-label={t[p]}
+                  aria-keyshortcuts={ariaKeyShortcuts(INK_HINTS[p])}
                   disabled={off}
                 >
                   <Icon size={16} />
                 </Toggle>
               </TooltipTrigger>
-              <TooltipContent>{tt.withHint(t[p], INK_HINTS[p])}</TooltipContent>
+              <TooltipContent>{withShortcut(t[p], INK_HINTS[p])}</TooltipContent>
             </Tooltip>
           );
         })}
@@ -204,12 +207,13 @@ export function BoardEraserToggle({
             editor?.setInsertMode(pressed ? "eraser" : null)
           }
           aria-label={t.ink.eraser}
+          aria-keyshortcuts={ariaKeyShortcuts(INK_HINTS.eraser)}
           disabled={disabled || !editor}
         >
           <IconEraser size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.withHint(t.ink.eraser, INK_HINTS.eraser)}</TooltipContent>
+      <TooltipContent>{withShortcut(t.ink.eraser, INK_HINTS.eraser)}</TooltipContent>
     </Tooltip>
   );
 }

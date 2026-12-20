@@ -8,14 +8,14 @@ type: reference
 
 Keyboard shortcuts and drag modifiers for building and presenting a deck.
 
-Mac shortcuts come first, then Windows and Linux. To see the list in the editor, press `⌘+/` / `Ctrl+/`.
+Mac shortcuts come first, then Windows and Linux. To see the list in the editor, press `⌘+/` / `Ctrl+/`, then type in its search field to filter it. To see shortcuts on the toolbar buttons, hold `⌘` / `Ctrl` for half a second.
 
 ## Most used
 
 | To do this | Press |
 |---|---|
 | Undo | `⌘+Z` / `Ctrl+Z` |
-| Redo | `⌘+Shift+Z` / `Ctrl+Shift+Z` |
+| Redo | `⌘+Shift+Z` or `⌘+Y` / `Ctrl+Shift+Z` or `Ctrl+Y` |
 | Copy | `⌘+C` / `Ctrl+C` |
 | Paste | `⌘+V` / `Ctrl+V` |
 | Duplicate the selection, or the slide if nothing is selected | `⌘+D` / `Ctrl+D` |
@@ -29,6 +29,11 @@ Mac shortcuts come first, then Windows and Linux. To see the list in the editor,
 |---|---|
 | Previous or next slide | `Page Up` / `Page Down` |
 | Previous or next slide, with the slide strip focused and nothing selected | `↑` / `↓` |
+| First or last slide, with the slide strip focused | `Home` / `End` |
+| Extend the slide selection up or down, with the slide strip focused | `Shift+↑` / `Shift+↓` |
+| Move the selected slides up or down, with the slide strip focused | `⌘+↑` or `⌘+↓` / `Ctrl+↑` or `Ctrl+↓` |
+| Move the selected slides to the beginning or end, with the slide strip focused | `⌘+Shift+↑` or `⌘+Shift+↓` / `Ctrl+Shift+↑` or `Ctrl+Shift+↓` |
+| Delete the selected slides, with the slide strip focused | `Delete` or `Backspace` |
 
 ## Selection
 
@@ -49,6 +54,8 @@ Mac shortcuts come first, then Windows and Linux. To see the list in the editor,
 | Duplicate the current slide | `⌘+Shift+D` / `Ctrl+Shift+D` |
 | Move the selection 1 px | Arrow keys |
 | Move the selection 10 px | `Shift+Arrow` |
+| Rotate the selection 15° counter-clockwise or clockwise | `Option+←` or `Option+→` / `Alt+←` or `Alt+→` |
+| Rotate the selection 1° counter-clockwise or clockwise | `Option+Shift+←` or `Option+Shift+→` / `Alt+Shift+←` or `Alt+Shift+→` |
 
 Outside a text box, `⌘+Shift+V` / `Ctrl+Shift+V` pastes the same as `⌘+V` / `Ctrl+V`.
 
@@ -123,10 +130,12 @@ The order shortcuts don't work while you type, so `⌘+↑` / `Ctrl+↑` still m
 
 | To do this | Press |
 |---|---|
-| Next step or slide | `→`, `Space`, `Page Down`, or `N` |
-| Previous slide | `←`, `Backspace`, `Page Up`, or `P` |
+| Next step or slide | `→`, `↓`, `Space`, `Enter`, `Page Down`, or `N` |
+| Previous slide | `←`, `↑`, `Backspace`, `Page Up`, or `P` |
 | First slide | `Home` |
 | Last slide | `End` |
+| Go to a slide by number | Type the number, then press `Enter` |
+| Show a black or white screen, or return to the slide | `B` / `W` |
 | Leave the slideshow | `Escape` |
 
 Editing shortcuts are off during a slideshow, so `⌘+Z` / `Ctrl+Z` can't change the deck. For mouse and touch controls, see [Move between slides](/slides/present#move-between-slides).

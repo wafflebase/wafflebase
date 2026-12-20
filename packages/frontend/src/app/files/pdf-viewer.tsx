@@ -8,6 +8,11 @@ import {
   useState,
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import {
+  isEditableTarget,
+  isImeKeyEvent,
+  matchesCombo,
+} from "@wafflebase/core/keymap";
 import { applyTextLayerBox, textLayerBox } from "./pdf-text-layer.ts";
 import { HttpError, userFacingError } from "@/api/http-error";
 import { WaffleLogo } from "@/components/waffle-logo";
@@ -97,6 +102,31 @@ type RenderTaskLike = { promise: Promise<void>; cancel: () => void };
 // Structural subset of pdf.js's TextLayer, for the same reason.
 type TextLayerLike = { render: () => Promise<unknown>; cancel: () => void };
 // The lazily-loaded pdf.js module. Loaded once by `PdfViewer` and handed to
+/**
+ * Where PageUp/PageDown/Home/End land in `scroller`: the top of the next or
+ * previous page (PageUp first returns to the top of a page scrolled into),
+ * or of the first or last page. Null when there is nowhere to go.
+ */
+function pageJumpTarget(
+  scroller: HTMLElement,
+  key: "PageUp" | "PageDown" | "Home" | "End",
+): number | null {
+  const pages = Array.from(
+    scroller.querySelectorAll<HTMLElement>("[data-pdf-page]"),
+  );
+  if (pages.length === 0) return null;
+  const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+  const tops = pages.map((p) => p.getBoundingClientRect().top - origin);
+  if (key === "Home") return tops[0];
+  if (key === "End") return tops[tops.length - 1];
+  const at = scroller.scrollTop;
+  // A pixel of slack absorbs sub-pixel layout, so a page whose top sits at
+  // the viewport's top counts as the current one, not the one above.
+  if (key === "PageDown") return tops.find((t) => t > at + 1) ?? null;
+  const above = tops.filter((t) => t < at - 1);
+  return above.length ? above[above.length - 1] : null;
+}
+
 // every page, rather than re-imported per page: `await import()` of the same
 // specifier from N pages at once is N concurrent resolutions of one module.
 type PdfjsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -344,6 +374,32 @@ export function PdfViewer({
     };
   }, [fileUrl]);
 
+  // Take focus once the pages are in, so PageDown and the arrows scroll the
+  // document straight away — but never from something the user is already
+  // in (the title field, a comment box).
+  useEffect(() => {
+    if (status !== "ready") return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    scrollerRef.current?.focus({ preventScroll: true });
+  }, [status]);
+
+  // PageUp/PageDown step a page at a time, Home/End go to the first or last
+  // page; the arrows keep the native fine scroll. Only bare keys, and never
+  // from a text field (a comment composer drawn over a page).
+  const onPagesKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || isImeKeyEvent(e.nativeEvent)) return;
+    if (isEditableTarget(e.target)) return;
+    const key = (["PageUp", "PageDown", "Home", "End"] as const).find((k) =>
+      matchesCombo(e, { key: k }),
+    );
+    const scroller = scrollerRef.current;
+    if (!key || !scroller) return;
+    const top = pageJumpTarget(scroller, key);
+    e.preventDefault();
+    if (top !== null) scroller.scrollTo({ top });
+  };
+
   if (status === "error") {
     return <div className="p-8 text-center text-destructive">{errorMsg}</div>;
   }
@@ -356,11 +412,16 @@ export function PdfViewer({
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={scrollerRef}
-        className="relative flex-1 overflow-auto bg-muted/30"
+        className="relative flex-1 overflow-auto bg-muted/30 outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
         // Names the element that actually scrolls, so a consumer can bring a
         // page into view without reaching through the viewer's class names.
         data-pdf-viewport=""
         data-testid="pdf-pages"
+        // Focusable so the keyboard can scroll it (WCAG 2.1.1).
+        tabIndex={0}
+        role="region"
+        aria-label={filesMessages().pdf.pages}
+        onKeyDown={onPagesKeyDown}
         // One finger keeps native scrolling; the two-finger pinch is ours.
         style={{ touchAction: "pan-x pan-y" }}
       >

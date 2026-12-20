@@ -57,6 +57,7 @@ vi.mock('@wafflebase/docs', async (importOriginal) => ({
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { DocsView } from './docs-view';
+import { isMac } from '@wafflebase/core/keymap';
 
 const fakeDoc = {
   // `ensureTree` leaves a document that already has a Tree alone.
@@ -223,8 +224,10 @@ describe('DocsView under a revision preview', () => {
       act(() => {
         window.dispatchEvent(
           new KeyboardEvent('keydown', {
-            key: 'm',
-            ctrlKey: true,
+            key: isMac ? 'µ' : 'm',
+            code: 'KeyM',
+            ctrlKey: !isMac,
+            metaKey: isMac,
             altKey: true,
           }),
         );

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { parseCombo } from "@wafflebase/core/keymap";
 import {
+  BOARD_UTILITY_CHORDS,
   boardToolForKey,
   handleBoardToolKey,
   isTextEntryTarget,
@@ -46,6 +48,12 @@ describe("boardToolForKey", () => {
   it("ignores everything else", () => {
     expect(boardToolForKey(key("q"))).toBeNull();
     expect(boardToolForKey(key("Enter"))).toBeNull();
+  });
+
+  it("falls back to the physical key on a non-Latin layout", () => {
+    // A Korean layout types ㅅ on the T key.
+    expect(boardToolForKey({ ...key("ㅅ"), code: "KeyT" })).toEqual({ kind: "insert", insert: "text" });
+    expect(boardToolForKey({ ...key("ㄴ", { shiftKey: true }), code: "KeyS" })).toEqual({ kind: "section" });
   });
 });
 
@@ -94,10 +102,43 @@ describe("boardShortcuts", () => {
     }
   });
 
-  it("lists Mod+0 with Shift+1 as Zoom to fit, and no Mod+0 → 100% row", () => {
+  it("lists Mod+0 with Shift+1 as Zoom to fit, and Shift+0 (not Mod+0) as 100%", () => {
     const fit = boardShortcuts().find((s) => s.description === "Zoom to fit");
     expect(fit?.keys).toEqual(["Mod+0", "Shift+1"]);
-    expect(boardShortcuts().some((s) => s.description === "Zoom to 100%")).toBe(false);
+    const actual = boardShortcuts().find((s) => s.description === "Zoom to 100%");
+    expect(actual?.keys).toEqual(["Shift+0"]);
+  });
+
+  // The sheet must not advertise a tool key that does nothing, nor hide
+  // one that works.
+  it("agrees with the single-key tools in both directions", () => {
+    const toolRows = boardShortcuts().filter((s) => s.category === "Tools");
+    const bound = toolRows
+      .flatMap((row) => row.keys)
+      .filter((combo) => /^(Shift\+)?[A-Z]$/.test(combo));
+    for (const combo of bound) {
+      const parsed = parseCombo(combo);
+      const letter = parsed.key;
+      const tool = boardToolForKey(
+        key(parsed.shift ? letter.toUpperCase() : letter.toLowerCase(), { shiftKey: !!parsed.shift }),
+      );
+      // E is the emotes key (board-presence.ts), not a tool.
+      if (combo === "E") expect(tool).toBeNull();
+      else expect(tool, combo).not.toBeNull();
+    }
+    const listed = new Set(bound);
+    for (const letter of "abcdefghijklmnopqrstuvwxyz") {
+      for (const shift of [false, true]) {
+        const k = shift ? letter.toUpperCase() : letter;
+        if (!boardToolForKey(key(k, { shiftKey: shift }))) continue;
+        expect(listed, k).toContain(shift ? `Shift+${letter.toUpperCase()}` : letter.toUpperCase());
+      }
+    }
+  });
+
+  it("lists every board utility chord", () => {
+    const keys = boardShortcuts().flatMap((s) => s.keys);
+    for (const combo of Object.values(BOARD_UTILITY_CHORDS)) expect(keys).toContain(combo);
   });
 });
 
@@ -293,6 +334,27 @@ describe("handleBoardToolKey", () => {
       expect(e.defaultPrevented).toBe(false);
       expect(stop).not.toHaveBeenCalled();
     }
+  });
+
+  it("zooms to 100% on Shift+0, with a selection too", () => {
+    const zoomActual = vi.fn();
+    const ctx = { ...setup({ selection: ["a"] }), zoomActual };
+    expect(handleBoardToolKey(press(")", { code: "Digit0", shiftKey: true }), ctx)).toBe(true);
+    expect(zoomActual).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps tool keys live when the selection takes no typing", () => {
+    const ctx = { ...setup({ selection: ["img", "line"] }), selectionTakesTyping: () => false };
+    expect(handleBoardToolKey(press("t"), ctx)).toBe(true);
+    expect(ctx.editor.setInsertMode).toHaveBeenCalledWith("text");
+  });
+
+  it("leaves letters to type-to-edit on a selected sticky", () => {
+    const ctx = { ...setup({ selection: ["sticky-1"] }), selectionTakesTyping: () => true };
+    const e = press("s");
+    expect(handleBoardToolKey(e, ctx)).toBe(false);
+    expect(ctx.dropSticky).not.toHaveBeenCalled();
+    expect(e.defaultPrevented).toBe(false);
   });
 
   it("stands down during an image crop", () => {

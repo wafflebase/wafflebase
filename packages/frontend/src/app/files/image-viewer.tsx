@@ -16,6 +16,8 @@ import { fetchWithAuth } from "@/api/auth";
 import { fetchDocument, fetchDocuments } from "@/api/documents";
 import { fileUrl } from "@/api/files";
 import { filesMessages } from "@/app/files/messages";
+import { matchesCombo } from "@wafflebase/core/keymap";
+import { isViewerKey } from "./viewer-keys";
 import {
   FIT_ZOOM,
   ZOOM_RANGES,
@@ -50,36 +52,6 @@ function imageFitScale(
   if (!(natural.width > 0) || !(natural.height > 0)) return 1;
   if (!(view.width > 0) || !(view.height > 0)) return 1;
   return Math.min(1, view.width / natural.width, view.height / natural.height);
-}
-
-/**
- * Markup Radix renders for an open dismissable layer: the header's
- * ShareDialog, the mobile sidebar Sheet, the notification Popover, any
- * dropdown/select content. Every one of them closes on Esc from a
- * *document*-level listener and none stops propagation, so an Esc meant for
- * the overlay would otherwise also reach the viewer's key handler and
- * navigate the user out from behind the closing overlay.
- */
-const OPEN_OVERLAY_SELECTOR = [
-  '[role="dialog"][data-state="open"]',
-  '[role="alertdialog"][data-state="open"]',
-  '[role="menu"][data-state="open"]',
-  '[role="listbox"][data-state="open"]',
-  // Anything else Radix hosts in a popper (hover card, combobox content).
-  // Matched on the *content* element, never the wrapper: the wrapper is also
-  // what a tooltip mounts into, and tooltips open on plain hover or keyboard
-  // focus — including the sidebar's nav tooltips, which stay invisible on an
-  // expanded desktop sidebar (`hidden` on TooltipContent) — so keying off the
-  // wrapper would let a hovered nav item silently kill Esc and prev/next.
-  // Requiring `data-state="open"` excludes them twice over: a tooltip reports
-  // `instant-open`/`delayed-open`, never `open`. It also disarms the guard as
-  // soon as a real overlay starts closing, instead of holding it through the
-  // exit animation.
-  '[data-radix-popper-content-wrapper] > [data-state="open"]:not([data-slot="tooltip-content"])',
-].join(",");
-
-function hasOpenOverlay(): boolean {
-  return document.querySelector(OPEN_OVERLAY_SELECTOR) !== null;
 }
 
 export function ImageViewer({
@@ -299,20 +271,12 @@ export function ImageViewer({
   // it, and window-capture runs ahead of document-bubble.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (
-        t &&
-        (t.tagName === "INPUT" ||
-          t.tagName === "TEXTAREA" ||
-          t.isContentEditable)
-      ) {
-        return;
-      }
-      // The keystroke belongs to whatever is layered over the viewer.
-      if (hasOpenOverlay()) return;
-      if (e.key === "ArrowLeft") go(prevId);
-      else if (e.key === "ArrowRight") go(nextId);
-      else if (e.key === "Escape" && onClose) onClose();
+      // Text fields, IME compositions and whatever is layered over the
+      // viewer keep their keys. Bare keys only: Alt+← is the browser's Back.
+      if (!isViewerKey(e)) return;
+      if (matchesCombo(e, { key: "ArrowLeft" })) go(prevId);
+      else if (matchesCombo(e, { key: "ArrowRight" })) go(nextId);
+      else if (matchesCombo(e, { key: "Escape" }) && onClose) onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

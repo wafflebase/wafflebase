@@ -1,6 +1,15 @@
 import type { InsertKind, SlidesEditor } from "@wafflebase/slides";
+import {
+  isEditableTarget,
+  isImeKeyEvent,
+  matchesCombo,
+} from "@wafflebase/core/keymap";
 import type { ShortcutItem } from "@/components/shortcuts-help-dialog";
 import { boardShortcutsMessages } from "./shortcuts.messages";
+import { TIDY_UP_SHORTCUT } from "./board-tidy";
+import { COMMENT_SHORTCUT } from "./rituals/ritual-tool";
+import { INK_HINTS } from "./board-ink";
+import { LASER_SHORTCUT } from "./board-drawing-extras";
 
 /**
  * What a single-key tool shortcut does: arm an editor insert mode, return
@@ -52,24 +61,52 @@ const SHIFTED_TOOL_KEYS = new Set(["L", "S", "M", "E", "K"]);
  */
 export function boardToolForKey(e: {
   key: string;
+  code?: string;
   shiftKey: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
 }): BoardTool | null {
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
-  const key = e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase();
+  // The typed letter decides on a Latin layout; on another one (Korean
+  // types `ㅅ` on T) the physical key does, as in the shared keymap.
+  const letter = /^[a-z]$/i.test(e.key)
+    ? e.key
+    : /^Key[A-Z]$/.test(e.code ?? "")
+      ? e.code!.slice(3)
+      : e.key;
+  const key = e.shiftKey ? letter.toUpperCase() : letter.toLowerCase();
   if (e.shiftKey && !SHIFTED_TOOL_KEYS.has(key)) return null;
   return TOOL_KEYS[key] ?? null;
 }
 
-/** Tool-key hints shown in the toolbar tooltips. */
+/**
+ * Tool-key combos for the toolbar tooltips and `aria-keyshortcuts`;
+ * render them with core's `formatCombo`.
+ */
 export const TOOL_HINTS = {
   select: "V",
   hand: "H",
   text: "T",
   sticky: "S",
   section: "Shift+S",
+} as const;
+
+/** Shift+0: zoom to 100% (FigJam). */
+const ZOOM_ACTUAL = "Shift+0";
+
+/**
+ * The board-only chords `board-utility-keys.ts` binds, FigJam's: find,
+ * group / ungroup (the slides Mod+Alt+G pair still works too), and
+ * bring forward / send backward next to the inherited Mod+↑ / Mod+↓.
+ * One table for the handler and the sheet, so they cannot drift.
+ */
+export const BOARD_UTILITY_CHORDS = {
+  find: "Mod+F",
+  group: "Mod+G",
+  ungroup: "Mod+Shift+G",
+  bringForward: "Mod+]",
+  sendBackward: "Mod+[",
 } as const;
 
 type BoardShortcutCategory = keyof ReturnType<
@@ -87,6 +124,7 @@ const CATEGORY_ORDER: readonly BoardShortcutCategory[] = [
   "clipboard",
   "arrange",
   "text",
+  "edit",
   "help",
 ];
 
@@ -102,24 +140,24 @@ const CATEGORY_ORDER: readonly BoardShortcutCategory[] = [
 const SHORTCUT_ROWS: ReadonlyArray<
   readonly [BoardShortcutCategory, readonly string[], BoardShortcutDescription]
 > = [
-  ["tools", ["V", "Esc"], "select"],
-  ["tools", ["H"], "hand"],
-  ["tools", ["T"], "textBox"],
-  ["tools", ["S"], "sticky"],
-  ["tools", ["Shift+S"], "section"],
+  ["tools", [TOOL_HINTS.select, "Esc"], "select"],
+  ["tools", [TOOL_HINTS.hand], "hand"],
+  ["tools", [TOOL_HINTS.text], "textBox"],
+  ["tools", [TOOL_HINTS.sticky], "sticky"],
+  ["tools", [TOOL_HINTS.section], "section"],
   ["tools", ["R"], "rectangle"],
   ["tools", ["O"], "ellipse"],
   ["tools", ["L"], "line"],
   ["tools", ["Shift+L"], "arrow"],
   ["tools", ["X"], "connector"],
-  ["tools", ["Mod+Alt+M"], "comment"],
+  ["tools", [COMMENT_SHORTCUT], "comment"],
   ["tools", ["/"], "cursorChat"],
   ["tools", ["E"], "emotes"],
-  ["tools", ["M"], "marker"],
-  ["tools", ["Shift+M"], "highlighter"],
-  ["tools", ["Shift+E"], "eraser"],
+  ["tools", [INK_HINTS.marker], "marker"],
+  ["tools", [INK_HINTS.highlighter], "highlighter"],
+  ["tools", [INK_HINTS.eraser], "eraser"],
   ["tools", ["Shift"], "straightLine"],
-  ["tools", ["Shift+K"], "laser"],
+  ["tools", [LASER_SHORTCUT], "laser"],
 
   ["stickies", ["Mod+Enter"], "addSticky"],
   ["stickies", ["Tab", "Mod+Enter"], "nextSticky"],
@@ -131,33 +169,45 @@ const SHORTCUT_ROWS: ReadonlyArray<
   ["canvas", ["Mod+=", "Mod+-"], "zoomInOut"],
   ["canvas", ["Mod+0", "Shift+1"], "zoomFit"],
   ["canvas", ["Shift+2"], "zoomSelection"],
-  ["canvas", ["Mod+F"], "find"],
+  ["canvas", [ZOOM_ACTUAL], "zoomActual"],
+  ["canvas", [BOARD_UTILITY_CHORDS.find], "find"],
 
   ["selection", ["Mod+A"], "selectAll"],
   ["selection", ["Alt+drag"], "lasso"],
   ["selection", ["Esc"], "finishEditing"],
   ["selection", ["Enter", "F2"], "editSelected"],
   ["selection", ["Delete", "Backspace"], "delete"],
-  ["selection", ["Arrow ←/→/↑/↓"], "nudge"],
-  ["selection", ["Mod+Alt+G"], "group"],
-  ["selection", ["Mod+Shift+Alt+G"], "ungroup"],
+  ["selection", ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"], "nudge"],
+  ["selection", ["Alt+ArrowLeft", "Alt+ArrowRight"], "rotate"],
+  ["selection", [BOARD_UTILITY_CHORDS.group, "Mod+Alt+G"], "group"],
+  ["selection", [BOARD_UTILITY_CHORDS.ungroup, "Mod+Alt+Shift+G"], "ungroup"],
 
   ["clipboard", ["Mod+C"], "copy"],
   ["clipboard", ["Mod+X"], "cut"],
   ["clipboard", ["Mod+V"], "paste"],
   ["clipboard", ["Mod+D"], "duplicate"],
 
-  ["arrange", ["Mod+↑", "Mod+↓"], "forwardBackward"],
-  ["arrange", ["Mod+Shift+↑", "Mod+Shift+↓"], "frontBack"],
-  ["arrange", ["Alt+Shift+T"], "tidyUp"],
+  [
+    "arrange",
+    [
+      BOARD_UTILITY_CHORDS.bringForward,
+      BOARD_UTILITY_CHORDS.sendBackward,
+      "Mod+ArrowUp",
+      "Mod+ArrowDown",
+    ],
+    "forwardBackward",
+  ],
+  ["arrange", ["Mod+Shift+ArrowUp", "Mod+Shift+ArrowDown"], "frontBack"],
+  ["arrange", [TIDY_UP_SHORTCUT], "tidyUp"],
 
   ["text", ["Mod+B"], "bold"],
   ["text", ["Mod+I"], "italic"],
   ["text", ["Mod+U"], "underline"],
   ["text", ["Mod+K"], "insertLink"],
 
-  ["help", ["Mod+Z"], "undo"],
-  ["help", ["Mod+Shift+Z"], "redo"],
+  ["edit", ["Mod+Z"], "undo"],
+  ["edit", ["Mod+Shift+Z", "Mod+Y"], "redo"],
+
   ["help", ["Mod+/"], "showShortcuts"],
 ];
 
@@ -183,17 +233,15 @@ export function boardShortcuts(): ShortcutItem[] {
  * letters drive type-ahead), or a dialog — a letter typed over a modal,
  * a confirm included, must not mutate the board behind it.
  *
- * Deliberately narrower than `isEditableTarget`, which also claims a
- * focused button so Space re-activates it. A letter does nothing to a
+ * Deliberately narrower than `is-editable-target.ts`, which also claims
+ * a focused button so Space re-activates it. A letter does nothing to a
  * button, and focus stays on a toolbar toggle after it is clicked — so
  * honouring buttons here would make V / T / S dead right after the user
  * touched the toolbar.
  */
 export function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (isEditableTarget(target)) return true;
   if (!(target instanceof Element)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if ((target as HTMLElement).isContentEditable) return true;
   return (
     target.closest(
       '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]',
@@ -211,6 +259,17 @@ export interface BoardToolKeyContext {
   fit: () => void;
   /** Frame the current selection (Shift+2); a no-op with nothing selected. */
   fitSelection: () => void;
+  /** Zoom to 100% about the host centre (Shift+0). Omitted: no such key. */
+  zoomActual?: () => void;
+  /**
+   * Whether a printable key would start typing into the selection — the
+   * slides editor's type-to-edit, which fires on exactly one selected
+   * text-bearing element (a sticky, a shape, a text box). Tool keys stand
+   * down only then, so with an image, a connector or several elements
+   * selected V / T / S still switch tools (FigJam). Omitted: any
+   * selection stands the tools down.
+   */
+  selectionTakesTyping?: () => boolean;
   /** Arm or disarm the hand (drag-to-pan) tool. */
   setHand: (on: boolean) => void;
   dropSticky: () => void;
@@ -238,9 +297,7 @@ export interface BoardToolKeyContext {
  * something else elsewhere.
  */
 function isShiftDigit(e: KeyboardEvent, digit: 1 | 2): boolean {
-  return (
-    e.shiftKey && e.code === `Digit${digit}` && !e.metaKey && !e.ctrlKey && !e.altKey
-  );
+  return matchesCombo(e, { key: String(digit), shift: true });
 }
 
 /**
@@ -284,7 +341,7 @@ export function handleBoardToolKey(e: KeyboardEvent, ctx: BoardToolKeyContext): 
   // An image crop owns the keyboard (Enter commits, Esc cancels); moving
   // the viewport under it is not something it expects.
   if (ctx.editor.isCropping()) return false;
-  if (e.repeat) return false;
+  if (e.repeat || isImeKeyEvent(e)) return false;
   if (isShiftDigit(e, 1)) {
     consume(e);
     ctx.fit();
@@ -293,6 +350,11 @@ export function handleBoardToolKey(e: KeyboardEvent, ctx: BoardToolKeyContext): 
   if (isShiftDigit(e, 2)) {
     consume(e);
     ctx.fitSelection();
+    return true;
+  }
+  if (ctx.zoomActual && matchesCombo(e, { key: "0", shift: true })) {
+    consume(e);
+    ctx.zoomActual();
     return true;
   }
   // Esc returns to Select (the shortcut sheet says so) from the hand
@@ -305,7 +367,9 @@ export function handleBoardToolKey(e: KeyboardEvent, ctx: BoardToolKeyContext): 
     ctx.setLasso?.(false);
     return false;
   }
-  if (ctx.readOnly || ctx.editor.getSelection().length > 0) return false;
+  if (ctx.readOnly) return false;
+  const selected = ctx.editor.getSelection().length > 0;
+  if (selected && (ctx.selectionTakesTyping?.() ?? true)) return false;
   const tool = boardToolForKey(e);
   if (!tool) return false;
   consume(e);

@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+// Cmd+Backspace (delete to visual line start) is Mac-only, and the platform
+// is sniffed once at module load, so pin it to a Mac for this file.
+vi.mock('@wafflebase/core/keymap', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@wafflebase/core/keymap')>()),
+  isMac: true,
+}));
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import { createEmptyBlock, getBlockText } from '../../src/model/types.js';
@@ -73,20 +80,12 @@ describe('docs editor — Home / End / Cmd+Backspace at a wrap boundary', () => 
   let origRAF: typeof window.requestAnimationFrame;
   let origResizeObserver: unknown;
   let origOffscreenCanvas: unknown;
-  let origPlatform: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     origGetContext = HTMLCanvasElement.prototype.getContext;
     origRAF = window.requestAnimationFrame;
     origResizeObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
     origOffscreenCanvas = (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas;
-    // Cmd+Backspace (delete to visual line start) is Mac-only in
-    // handleKeyDown, which reads navigator.platform on each keypress.
-    origPlatform = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
-    Object.defineProperty(window.navigator, 'platform', {
-      value: 'MacIntel',
-      configurable: true,
-    });
     installCanvasShim();
     window.requestAnimationFrame = (cb: FrameRequestCallback): number => {
       queueMicrotask(() => cb(performance.now()));
@@ -110,14 +109,6 @@ describe('docs editor — Home / End / Cmd+Backspace at a wrap boundary', () => 
     window.requestAnimationFrame = origRAF;
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = origResizeObserver;
     (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas = origOffscreenCanvas;
-    if (origPlatform) {
-      Object.defineProperty(window.navigator, 'platform', origPlatform);
-    } else {
-      // jsdom defines `platform` on Navigator.prototype, so there was no
-      // own descriptor to put back — drop the stub instead of leaving a
-      // Mac platform on the navigator for whatever runs next.
-      delete (window.navigator as unknown as { platform?: string }).platform;
-    }
   });
 
   function textarea(): HTMLTextAreaElement {

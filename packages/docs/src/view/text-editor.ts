@@ -30,6 +30,8 @@ import { dirtyBlockIdsForRange } from '../model/range-slices.js';
 import { planListLevelChanges } from '../model/list-level.js';
 import { caretInlineStyle, caretStyleDefaults, isAtLinkTrailingEdge } from '../model/caret-style.js';
 import { yieldToPaintedFrame } from '../export/yield.js';
+import { isImeKeyEvent, isMac, isModPressed } from '@wafflebase/core/keymap';
+import { matchDocsKeyCommand, type DocsKeyCommand } from './keymap.js';
 
 /**
  * What a clipboard payload resolves to, decided before anything is written.
@@ -339,8 +341,18 @@ export class TextEditor {
   /** Callback invoked when Cmd/Ctrl+F is pressed to open find bar. */
   onFindRequest?: () => void;
 
-  /** Callback invoked when Cmd/Ctrl+H is pressed to open find & replace bar. */
+  /**
+   * Callback invoked when the find & replace chord is pressed (⌘⇧H on a
+   * Mac, Ctrl+H elsewhere) to open the find & replace bar.
+   */
   onFindReplaceRequest?: () => void;
+
+  /**
+   * Callback invoked by Mod+Shift+. / Mod+Shift+, to step the selection's
+   * font size by `delta`. The host owns the legal size range; unset, the
+   * chord is left to the browser.
+   */
+  onFontSizeStepRequest?: (delta: number) => void;
 
   /** Callback to update the drag guideline overlay in the editor paint loop. */
   onDragGuideline?: (pos: { x?: number; y?: number } | null) => void;
@@ -497,14 +509,14 @@ export class TextEditor {
   }
 
   // ─── Format painter ────────────────────────────────────────────────────────
-  // The buffer itself is driven from two places — the Cmd/Ctrl+Shift+C /
+  // The buffer itself is driven from two places — the Mod+Alt+C /
   // Cmd/Ctrl+Alt+V key handlers and (through `EditorAPI`) a toolbar toggle —
   // so the four operations live here rather than inline in `handleKeyDown`,
   // and every mutation notifies listeners. A toolbar button that did not see
   // the keyboard's writes would render an "off" state over a held format.
 
   /**
-   * Pick up the inline format at the caret (Cmd/Ctrl+Shift+C). Replaces any
+   * Pick up the inline format at the caret (Mod+Alt+C). Replaces any
    * previously held format.
    */
   copyFormat(): void {
@@ -1123,8 +1135,9 @@ export class TextEditor {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     this.shiftHeld = e.shiftKey;
-    // Don't intercept keys during IME composition
-    if (this.composition.active || e.isComposing) return;
+    // Don't intercept keys during IME composition (keyCode 229 covers the
+    // keydown that starts or ends one, which `isComposing` misses)
+    if (this.composition.active || isImeKeyEvent(e)) return;
 
     // A large paste is mid-yield; its write owns the caret. See `pasting`.
     if (this.pasting) {
@@ -1155,12 +1168,12 @@ export class TextEditor {
       return;
     }
 
-    const { ctrlKey, metaKey, shiftKey, altKey } = e;
+    const { metaKey, shiftKey } = e;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
-    const mod = isMac ? metaKey : ctrlKey;
+    const mod = isModPressed(e, isMac);
     // Word-level modifier: Option on Mac, Ctrl on Windows/Linux
-    const wordMod = isMac ? altKey : ctrlKey;
+    const wordMod = isMac ? e.altKey : e.ctrlKey;
+    const chord = matchDocsKeyCommand(e, isMac);
 
     // View-only mode: permit caret navigation, select-all, and find; let
     // plain Cmd/Ctrl+C fall through to the browser `copy` event (handleCopy
@@ -1172,12 +1185,8 @@ export class TextEditor {
         key === 'ArrowUp' || key === 'ArrowDown' ||
         key === 'Home' || key === 'End';
       if (!isNav) {
-        if (mod && key === 'a') {
+        if (chord?.readOnly && this.runKeyCommand(chord.command)) {
           e.preventDefault();
-          this.selectAll();
-        } else if (mod && key === 'f') {
-          e.preventDefault();
-          this.onFindRequest?.();
         }
         // Plain Cmd/Ctrl+C is intentionally not preventDefault-ed here so
         // the browser fires the `copy` event handled by handleCopy.
@@ -1209,6 +1218,14 @@ export class TextEditor {
       return;
     }
 
+    // Chords (see `keymap.ts`). A command that declines — paste-as-plain
+    // waiting for the native `paste` event, a host hook nobody wired — keeps
+    // the browser default.
+    if (chord) {
+      if (this.runKeyCommand(chord.command)) e.preventDefault();
+      return;
+    }
+
     switch (key) {
       case 'Backspace':
         e.preventDefault();
@@ -1229,13 +1246,9 @@ export class TextEditor {
         }
         break;
       case 'Enter':
+        // Mod+Enter (page break) and Shift+Enter (soft break) are chords.
         e.preventDefault();
-        if (e.ctrlKey || e.metaKey) {
-          if (this.editContext !== 'body') break; // No page breaks in header/footer
-          this.handlePageBreak();
-        } else {
-          this.handleEnter();
-        }
+        this.handleEnter();
         break;
       case 'Tab':
         e.preventDefault();
@@ -1289,182 +1302,127 @@ export class TextEditor {
           this.handleEnd(shiftKey);
         }
         break;
-      case 'a':
-        if (mod) {
-          e.preventDefault();
-          this.selectAll();
-        }
-        break;
-      case 'c':
-        // Cmd/Ctrl+Shift+C: copy formatting (format painter)
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.copyFormat();
-        }
-        break;
-      case 'b':
-        if (mod) {
-          e.preventDefault();
-          this.toggleStyle({ bold: true });
-        }
-        break;
-      case 'i':
-        if (mod) {
-          e.preventDefault();
-          this.toggleStyle({ italic: true });
-        }
-        break;
-      case 'u':
-        if (mod) {
-          e.preventDefault();
-          this.toggleStyle({ underline: true });
-        }
-        break;
-      case 'x':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.toggleStyle({ strikethrough: true });
-        }
-        break;
-      case '.':
-        if (mod) {
-          e.preventDefault();
-          this.toggleStyle({ superscript: true });
-        }
-        break;
-      case ',':
-        if (mod) {
-          e.preventDefault();
-          this.toggleStyle({ subscript: true });
-        }
-        break;
-      case 'f':
-        if (mod) {
-          e.preventDefault();
-          this.onFindRequest?.();
-        }
-        break;
-      case 'h':
-        if (mod) {
-          e.preventDefault();
-          this.onFindReplaceRequest?.();
-        }
-        break;
-      case 'k':
-        if (mod) {
-          e.preventDefault();
-          this.onLinkRequest?.();
-        }
-        break;
-      case '\\':
-        if (mod) {
-          e.preventDefault();
-          this.clearFormatting();
-        }
-        break;
-      case 'z':
-        if (mod) {
-          e.preventDefault();
-          if (shiftKey) {
-            this.redoAction();
-          } else {
-            this.undoAction();
-          }
-        }
-        break;
-      case 'y':
-        if (mod) {
-          e.preventDefault();
-          this.redoAction();
-        }
-        break;
-      case '0':
-        if (mod && altKey) {
-          e.preventDefault();
-          this.saveSnapshot();
-          this.doc.setBlockType(this.cursor.position.blockId, 'paragraph');
-          this.invalidateLayout();
-          this.requestRender();
-        }
-        break;
-      case '7':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.toggleList('ordered');
-        }
-        break;
-      case '8':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.toggleList('unordered');
-        }
-        break;
-      case 'l':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.handleAlign('left');
-        }
-        break;
-      case 'e':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.handleAlign('center');
-        }
-        break;
-      case 'r':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.handleAlign('right');
-        }
-        break;
-      case 'j':
-        if (mod && shiftKey) {
-          e.preventDefault();
-          this.handleAlign('justify');
-        }
-        break;
-      case '[':
-        if (mod) {
-          e.preventDefault();
-          this.handleOutdent();
-        }
-        break;
-      case ']':
-        if (mod) {
-          e.preventDefault();
-          this.handleIndent();
-        }
-        break;
-      case 'v':
-        // Cmd/Ctrl+Alt+V: paste formatting (format painter apply)
-        if (mod && altKey) {
-          e.preventDefault();
-          this.pasteFormat();
-          break;
-        }
-        // Cmd/Ctrl+Shift+V: paste as plain text (strip formatting)
-        if (mod && shiftKey) {
-          e.preventDefault();
-          void this.pastePlainTextFromClipboard();
-        }
-        break;
-      case '1': case '2': case '3': case '4': case '5': case '6':
-        if (mod && altKey) {
-          e.preventDefault();
-          this.saveSnapshot();
-          const level = Number(key) as HeadingLevel;
-          const block = this.doc.getBlock(this.cursor.position.blockId);
-          if (block && block.type === 'heading' && block.headingLevel === level) {
-            this.doc.setBlockType(block.id, 'paragraph');
-          } else if (block) {
-            this.doc.setBlockType(block.id, 'heading', { headingLevel: level });
-          }
-          this.invalidateLayout();
-          this.requestRender();
-        }
-        break;
     }
   };
+
+  /**
+   * Run a chord's command. Returns whether it consumed the key — false
+   * leaves the browser default alone.
+   */
+  private runKeyCommand(command: DocsKeyCommand): boolean {
+    switch (command) {
+      case 'selectAll':
+        this.selectAll();
+        return true;
+      case 'find':
+        this.onFindRequest?.();
+        return true;
+      case 'findReplace':
+        this.onFindReplaceRequest?.();
+        return true;
+      case 'undo':
+        this.undoAction();
+        return true;
+      case 'redo':
+        this.redoAction();
+        return true;
+      case 'copyFormat':
+        this.copyFormat();
+        return true;
+      case 'pasteFormat':
+        this.pasteFormat();
+        return true;
+      case 'pastePlain':
+        // The native `paste` event follows; `shiftHeld` (set at the top of
+        // handleKeyDown) makes `handlePaste` drop the rich formats. Reading
+        // the clipboard here instead would cost a permission prompt.
+        return false;
+      case 'bold':
+        this.toggleStyle({ bold: true });
+        return true;
+      case 'italic':
+        this.toggleStyle({ italic: true });
+        return true;
+      case 'underline':
+        this.toggleStyle({ underline: true });
+        return true;
+      case 'strikethrough':
+        this.toggleStyle({ strikethrough: true });
+        return true;
+      case 'superscript':
+        this.toggleStyle({ superscript: true });
+        return true;
+      case 'subscript':
+        this.toggleStyle({ subscript: true });
+        return true;
+      case 'fontSizeUp':
+      case 'fontSizeDown':
+        if (!this.onFontSizeStepRequest) return false;
+        this.onFontSizeStepRequest(command === 'fontSizeUp' ? 1 : -1);
+        return true;
+      case 'link':
+        this.onLinkRequest?.();
+        return true;
+      case 'clearFormatting':
+        this.clearFormatting();
+        return true;
+      case 'alignLeft':
+        this.handleAlign('left');
+        return true;
+      case 'alignCenter':
+        this.handleAlign('center');
+        return true;
+      case 'alignRight':
+        this.handleAlign('right');
+        return true;
+      case 'justify':
+        this.handleAlign('justify');
+        return true;
+      case 'orderedList':
+        this.toggleList('ordered');
+        return true;
+      case 'unorderedList':
+        this.toggleList('unordered');
+        return true;
+      case 'outdent':
+        this.handleOutdent();
+        return true;
+      case 'indent':
+        this.handleIndent();
+        return true;
+      case 'paragraph':
+        this.saveSnapshot();
+        this.doc.setBlockType(this.cursor.position.blockId, 'paragraph');
+        this.invalidateLayout();
+        this.requestRender();
+        return true;
+      case 'heading1':
+      case 'heading2':
+      case 'heading3':
+      case 'heading4':
+      case 'heading5':
+      case 'heading6': {
+        this.saveSnapshot();
+        const level = Number(command.slice('heading'.length)) as HeadingLevel;
+        const block = this.doc.getBlock(this.cursor.position.blockId);
+        if (block && block.type === 'heading' && block.headingLevel === level) {
+          this.doc.setBlockType(block.id, 'paragraph');
+        } else if (block) {
+          this.doc.setBlockType(block.id, 'heading', { headingLevel: level });
+        }
+        this.invalidateLayout();
+        this.requestRender();
+        return true;
+      }
+      case 'pageBreak':
+        // No page breaks in header/footer
+        if (this.editContext === 'body') this.handlePageBreak();
+        return true;
+      case 'softBreak':
+        this.handleSoftBreak();
+        return true;
+    }
+  }
 
   private handleCopy = (e: ClipboardEvent): void => {
     this.pending?.clear();
@@ -1739,8 +1697,7 @@ export class TextEditor {
     // resumes in its own closure, on the `TextEditor` it captured, and
     // reaches this method directly. So the host rebuilding the editor
     // because the share role dropped to viewer would otherwise still see the
-    // stale paste land in the shared CRDT. Same re-validation, and the same
-    // reasoning, as `pastePlainTextFromClipboard` — the two resuming writes.
+    // stale paste land in the shared CRDT.
     if (this.disposed) return;
     // View-only mode: block programmatic paste, mirroring handlePaste.
     if (this.readOnly) return;
@@ -1798,7 +1755,8 @@ export class TextEditor {
         // browser tab; not available from navigator.clipboard.read()). Its
         // `JSON.parse` runs here rather than before the indicator because on
         // a large internal copy it is itself part of the freeze.
-        if (json) {
+        // Paste-as-plain (Mod+Shift+V) skips it like the HTML format.
+        if (json && !this.shiftHeld) {
           const data = deserializeClipboard(json);
           // `dropStaleStyleOff` on both: `cloneTableCells` carries each
           // block's `type`/`headingLevel`, so a same-document paste keeps its
@@ -2747,6 +2705,26 @@ export class TextEditor {
         this.cursor.moveTo({ blockId: newBlockId, offset: 0 });
       }
       this.selection.setRange(null);
+      this.requestRender();
+    });
+  }
+
+  /**
+   * Shift+Enter: a soft line break (`\n` in the run) wraps the line without
+   * splitting the paragraph. Layout renders it; see `MeasuredSegment.softBreak`.
+   */
+  private handleSoftBreak(): void {
+    this.saveSnapshot();
+    this.withUndoUnit(() => {
+      this.deleteSelection();
+      this.ensureEditableBlock();
+      const pos = this.cursor.position;
+      this.exitLinkIfAtTrailingEdge(pos);
+      this.docInsertText(pos, '\n');
+      const next = { blockId: pos.blockId, offset: pos.offset + 1 };
+      this.markDirty(pos.blockId);
+      this.selection.setRange(null);
+      this.cursor.moveTo(next, this.getWrapAffinity(next));
       this.requestRender();
     });
   }
@@ -3756,7 +3734,7 @@ export class TextEditor {
   }
 
   /**
-   * The format the painter (Cmd/Ctrl+Shift+C) copies.
+   * The format the painter (Mod+Alt+C) copies.
    *
    * Applied as a *merge patch* over the target runs, so an absent key means
    * "leave the target's value alone" — a buffer holding only the flags the
@@ -4533,46 +4511,6 @@ export class TextEditor {
     }
 
     return result;
-  }
-
-  /**
-   * Insert plain text at the current cursor position, splitting by newlines
-   * into separate blocks. The text inherits no special formatting.
-   */
-  private async pastePlainTextFromClipboard(): Promise<void> {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (!text) return;
-      // This is the second write that resumes after a yield, so it needs the
-      // same two re-validations `deferPaste` does — the clipboard read can
-      // take arbitrarily long (a permission prompt is a user interaction),
-      // and nothing about the state it was invoked against still holds.
-      // Writing through a disposed editor would mutate a document nothing
-      // renders; writing while `pasting` would land inside a large paste's
-      // yield gap, against a caret that paste's pending write owns.
-      //
-      // `readOnly` rides along, but it is belt and braces rather than a
-      // permission re-read: the field is assigned once in the constructor
-      // and has no setter, so it cannot differ from the value the keydown
-      // gate already consulted. A *permission change* does not mutate it —
-      // `initialize()` captures `readOnly` at construction, so `DocsView`
-      // rebuilds the whole editor when it flips (`docs-view.tsx`, the effect
-      // keyed on `[didMount, doc, readOnly]`), which means `this.disposed`
-      // is the check that actually catches a downgrade mid-clipboard-prompt.
-      // Kept anyway: this is the one write on the class that resumes after a
-      // yield, so a future caller could reach it having taken a different
-      // route to the gate, and a redundant boolean on a write path is free.
-      if (this.disposed || this.pasting || this.readOnly) return;
-      this.saveSnapshot();
-      this.withUndoUnit(() => {
-        this.deleteSelection();
-        this.insertPlainText(text);
-        this.selection.setRange(null);
-        this.requestRender();
-      });
-    } catch {
-      // Clipboard API unavailable or permission denied — silently ignore.
-    }
   }
 
   /**

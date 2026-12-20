@@ -1,20 +1,22 @@
 // @vitest-environment dom-free
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { detectMac, isMac as coreIsMac } from "@wafflebase/core/keymap";
+import { isMac } from "@/components/text-formatting/platform";
 
 /**
  * The shortcuts help dialog used to sniff `navigator.platform`; it now reads
  * the shared `isMac`, which sniffs `navigator.userAgent`. Every surface that
  * renders the dialog (docs, sheets, slides, board) moved with it, so the two
- * must agree on the browsers people actually use.
+ * must agree on the browsers people actually use. The sniff lives in
+ * `@wafflebase/core/keymap` as the pure `detectMac`, so each case calls it
+ * directly instead of re-importing the module under a stubbed navigator.
  */
 function previousDialogSniff(platform: string): boolean {
   return /Mac|iPhone|iPad|iPod/.test(platform);
 }
 
-async function sharedSniff(userAgent: string, platform: string) {
-  vi.stubGlobal("navigator", { userAgent, platform });
-  vi.resetModules();
-  return (await import("@/components/text-formatting/platform")).isMac;
+function sharedSniff(userAgent: string, platform: string): boolean {
+  return detectMac({ userAgent, platform });
 }
 
 // [name, userAgent, platform, expected]
@@ -82,16 +84,15 @@ const browsers: [string, string, string, boolean][] = [
 ];
 
 describe("isMac", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.resetModules();
-  });
-
   it.each(browsers)(
     "%s: agrees with the dialog's former platform sniff",
-    async (_name, userAgent, platform, expected) => {
+    (_name, userAgent, platform, expected) => {
       expect(previousDialogSniff(platform)).toBe(expected);
-      expect(await sharedSniff(userAgent, platform)).toBe(expected);
+      expect(sharedSniff(userAgent, platform)).toBe(expected);
     },
   );
+
+  it("is the core sniff, not a copy", () => {
+    expect(isMac).toBe(coreIsMac);
+  });
 });

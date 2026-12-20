@@ -8,7 +8,7 @@ type: reference
 
 Every keyboard shortcut on a board, for tools, sticky notes, navigation, selection, editing, and collaboration.
 
-**Conventions.** Each entry lists the Mac key first, then Windows and Linux. To see the list in the app, press `⌘+/` / `Ctrl+/` on a board.
+**Conventions.** Each entry lists the Mac key first, then Windows and Linux. To see the list in the app, press `⌘+/` / `Ctrl+/` on a board, then type in its search field to filter it. To see shortcuts on the toolbar buttons, hold `⌘` / `Ctrl` for half a second.
 
 **Single-key tools** such as `S`, `T`, `M`, `/`, and `E` work only when nothing is selected and you can edit the board. With an item selected, typing a letter starts editing that item instead.
 
@@ -23,7 +23,7 @@ Every keyboard shortcut on a board, for tools, sticky notes, navigation, selecti
 | Zoom to fit the whole board | `Shift+1` |
 | Find on the board | `⌘+F` / `Ctrl+F` |
 | Undo | `⌘+Z` / `Ctrl+Z` |
-| Redo | `⌘+Shift+Z` / `Ctrl+Shift+Z` |
+| Redo | `⌘+Shift+Z` or `⌘+Y` / `Ctrl+Shift+Z` or `Ctrl+Y` |
 | Show keyboard shortcuts | `⌘+/` / `Ctrl+/` |
 
 ## Navigation
@@ -38,6 +38,7 @@ Every keyboard shortcut on a board, for tools, sticky notes, navigation, selecti
 | Zoom out | `⌘+-` / `Ctrl+-` |
 | Zoom to fit | `⌘+0` / `Ctrl+0`, or `Shift+1` |
 | Zoom to selection | `Shift+2` |
+| Zoom to 100% | `Shift+0` |
 | Find on the board | `⌘+F` / `Ctrl+F` |
 | Next or previous match in find | `Enter` or `Shift+Enter` |
 | Stop following a teammate | `Escape` |
@@ -51,6 +52,8 @@ Every keyboard shortcut on a board, for tools, sticky notes, navigation, selecti
 | Clear the selection | `Escape` |
 | Nudge 1 pixel | `←` `→` `↑` `↓` |
 | Nudge 10 pixels | `Shift+←` `Shift+→` `Shift+↑` `Shift+↓` |
+| Rotate 15° | `Option+←` or `Option+→` / `Alt+←` or `Alt+→` |
+| Rotate 1° | `Option+Shift+←` or `Option+Shift+→` / `Alt+Shift+←` or `Alt+Shift+→` |
 
 ## Editing
 
@@ -94,10 +97,10 @@ These work while you edit text.
 | Eraser (drag across strokes) | `Shift+E` |
 | Draw a straight line | Hold `Shift` while drawing |
 | Laser pointer | `Shift+K` |
-| Group | `⌘+Option+G` / `Ctrl+Alt+G` |
-| Ungroup | `⌘+Shift+Option+G` / `Ctrl+Shift+Alt+G` |
-| Bring forward | `⌘+↑` / `Ctrl+↑` |
-| Send backward | `⌘+↓` / `Ctrl+↓` |
+| Group | `⌘+G` or `⌘+Option+G` / `Ctrl+G` or `Ctrl+Alt+G` |
+| Ungroup | `⌘+Shift+G` or `⌘+Shift+Option+G` / `Ctrl+Shift+G` or `Ctrl+Shift+Alt+G` |
+| Bring forward | `⌘+]` or `⌘+↑` / `Ctrl+]` or `Ctrl+↑` |
+| Send backward | `⌘+[` or `⌘+↓` / `Ctrl+[` or `Ctrl+↓` |
 | Bring to front | `⌘+Shift+↑` / `Ctrl+Shift+↑` |
 | Send to back | `⌘+Shift+↓` / `Ctrl+Shift+↓` |
 | Tidy up into a grid (two or more items) | `Option+Shift+T` / `Alt+Shift+T` |

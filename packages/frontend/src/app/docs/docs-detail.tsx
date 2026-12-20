@@ -21,7 +21,8 @@ import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { initialDocsRoot, type YorkieDocsRoot } from "@/types/docs-document";
 import type { DocsPresence } from "@/types/users";
-import type { EditContext } from "@wafflebase/docs";
+import { DOCS_HOST_SHORTCUTS, type EditContext } from "@wafflebase/docs";
+import { matchesAny } from "@wafflebase/core/keymap";
 import { DocsView, type EditorAPI, type JumpHandle } from "./docs-view";
 import { DocsExportButton } from "./docs-export-button";
 import { DocsFormattingToolbar } from "./docs-formatting-toolbar";
@@ -118,6 +119,17 @@ function DocsLayout({ documentId }: { documentId: string }) {
     if (!editor) return;
     editor.onEditContextChange(setEditContext);
   }, [editor]);
+
+  // Google Docs' version-history chord opens the history panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || !matchesAny(e, [DOCS_HOST_SHORTCUTS.versionHistory])) return;
+      e.preventDefault();
+      setHistoryOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setHistoryOpen]);
 
   // Clean up stale pointer-events on body left by Radix Sheet from a
   // previous route (e.g. Layout's mobile sidebar unmounting mid-animation).
@@ -233,6 +245,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
                   panel="comments"
                   pressed={commentsPanelOpen}
                   onPressedChange={setCommentsPanelOpen}
+                  shortcut={DOCS_HOST_SHORTCUTS.commentsPanel}
                 />
               </EditingChrome>
             ),
@@ -242,6 +255,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
                 panel="history"
                 pressed={historyOpen}
                 onPressedChange={setHistoryOpen}
+                shortcut={DOCS_HOST_SHORTCUTS.versionHistory}
               />
             ),
             // Withheld during a preview like comments: "Send to chat" reads

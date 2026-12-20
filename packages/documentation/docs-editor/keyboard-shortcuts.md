@@ -10,9 +10,9 @@ Keyboard shortcuts for writing and formatting in a doc.
 
 Mac keys come first, then Windows and Linux: `⌘+B` / `Ctrl+B`. On Mac, `Option` is the key labeled ⌥.
 
-To see a shorter list in the app, press `⌘+/` / `Ctrl+/` in a doc. Press `Escape` to close it. This page also lists keys the in-app list leaves out, such as selection, the Mac `⌘+arrow` keys, and table keys.
+To see a shorter list in the app, press `⌘+/` / `Ctrl+/` in a doc, or click the keyboard icon (**Keyboard shortcuts**) at the end of the toolbar. Type in its search field to filter the list, and press `Escape` to close it. To see shortcuts on the toolbar buttons, hold `⌘` / `Ctrl` for half a second. This page also lists keys the in-app list leaves out, such as selection, the Mac `⌘+arrow` keys, and table keys.
 
-On a phone, shortcuts work only with a hardware keyboard. Find, replace, and the shortcut list have no button, so they need one.
+On a phone, shortcuts work only with a hardware keyboard. Find and replace have no button, so they need one. To see the shortcut list, tap ⋮ (**More formatting options**) and select **Keyboard shortcuts**.
 
 ## Most used
 
@@ -53,6 +53,7 @@ On a phone, shortcuts work only with a hardware keyboard. Find, replace, and the
 | To do this | Press |
 |---|---|
 | New paragraph | `Enter` |
+| Line break in the same paragraph | `Shift+Enter` |
 | Page break | `⌘+Enter` / `Ctrl+Enter` |
 | Delete previous word | `Option+Backspace` / `Ctrl+Backspace` |
 | Delete next word | `Option+Delete` / `Ctrl+Delete` |
@@ -61,7 +62,7 @@ On a phone, shortcuts work only with a hardware keyboard. Find, replace, and the
 | Cut | `⌘+X` / `Ctrl+X` |
 | Paste | `⌘+V` / `Ctrl+V` |
 | Paste without formatting | `⌘+Shift+V` / `Ctrl+Shift+V` |
-| Copy formatting | `⌘+Shift+C` / `Ctrl+Shift+C` |
+| Copy formatting | `⌘+Option+C` / `Ctrl+Alt+C` |
 | Paste formatting (repeatable) | `⌘+Option+V` / `Ctrl+Alt+V` |
 | Undo | `⌘+Z` / `Ctrl+Z` |
 | Redo | `⌘+Shift+Z` or `⌘+Y` / `Ctrl+Y` or `Ctrl+Shift+Z` |
@@ -73,9 +74,11 @@ On a phone, shortcuts work only with a hardware keyboard. Find, replace, and the
 | Bold | `⌘+B` / `Ctrl+B` |
 | Italic | `⌘+I` / `Ctrl+I` |
 | Underline | `⌘+U` / `Ctrl+U` |
-| Strikethrough | `⌘+Shift+X` / `Ctrl+Shift+X` |
+| Strikethrough | `⌘+Shift+X` / `Ctrl+Shift+X` or `Alt+Shift+5` |
 | Superscript | `⌘+.` / `Ctrl+.` |
 | Subscript | `⌘+,` / `Ctrl+,` |
+| Increase font size | `⌘+Shift+.` / `Ctrl+Shift+.` |
+| Decrease font size | `⌘+Shift+,` / `Ctrl+Shift+,` |
 | Insert or edit a link | `⌘+K` / `Ctrl+K` |
 | Clear formatting | `⌘+\` / `Ctrl+\` |
 | Heading 1 to Heading 6 | `⌘+Option+1` to `⌘+Option+6` / `Ctrl+Alt+1` to `Ctrl+Alt+6` |
@@ -117,11 +120,12 @@ To indent a plain paragraph, use `⌘+]` / `Ctrl+]`.
 | To do this | Press |
 |---|---|
 | Find | `⌘+F` / `Ctrl+F` |
-| Find and replace | `⌘+H` / `Ctrl+H` |
+| Find and replace | `⌘+Shift+H` / `Ctrl+H` |
 | Next or previous match (in the find bar) | `Enter` or `Shift+Enter` |
 | Close the find bar | `Escape` |
 | Insert comment on the selection | `⌘+Option+M` / `Ctrl+Alt+M` |
 | Show or hide the comments panel | `⌘+Option+Shift+M` / `Ctrl+Alt+Shift+M` |
+| Open version history | `⌘+Option+Shift+H` / `Ctrl+Alt+Shift+H` |
 | Zoom in | `⌘+=` / `Ctrl+=` |
 | Zoom out | `⌘+-` / `Ctrl+-` |
 | Reset the zoom to 100% (**Fit width** on a phone) | `⌘+0` / `Ctrl+0` |

@@ -4,6 +4,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -23,7 +24,7 @@ import {
   IconLayoutDistributeVertical,
   IconStack2,
 } from '@tabler/icons-react';
-import { modKey } from '@/components/text-formatting/platform';
+import { ariaKeyShortcuts, formatCombo } from '@wafflebase/core/keymap';
 import { toolbarMessages } from './messages';
 
 export interface ArrangeMenuProps {
@@ -45,8 +46,14 @@ export interface ArrangeMenuProps {
    * FigJam). Listed under Distribute when supplied; omitted on slides.
    */
   onTidyUp?: () => void;
-  /** Shortcut hint shown beside "Tidy up". */
+  /** Shortcut combo (`Alt+Shift+T`) shown beside "Tidy up". */
   tidyUpShortcut?: string;
+  /**
+   * Group / Ungroup chords shown on their items. Default to Google
+   * Slides' Mod+Alt+G / Mod+Alt+Shift+G; a board passes FigJam's.
+   */
+  groupShortcut?: string;
+  ungroupShortcut?: string;
 }
 
 /**
@@ -61,6 +68,8 @@ export function ArrangeMenu({
   minAlignSelection = 1,
   onTidyUp,
   tidyUpShortcut,
+  groupShortcut = 'Mod+Alt+G',
+  ungroupShortcut = 'Mod+Alt+Shift+G',
 }: ArrangeMenuProps) {
   const t = toolbarMessages().arrange;
   const canAlign = !!editor && selectionSize >= minAlignSelection;
@@ -87,13 +96,21 @@ export function ArrangeMenu({
 
       <DropdownMenuContent align="start">
         {/* Group / Ungroup */}
-        <DropdownMenuItem disabled={!canGroup} onClick={() => editor?.group()}>
+        <DropdownMenuItem
+          disabled={!canGroup}
+          onClick={() => editor?.group()}
+          aria-keyshortcuts={ariaKeyShortcuts(groupShortcut)}
+        >
           {t.group}
-          <Shortcut>{modKey}⌥G</Shortcut>
+          <Shortcut combo={groupShortcut} />
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!canUngroup} onClick={() => editor?.ungroup()}>
+        <DropdownMenuItem
+          disabled={!canUngroup}
+          onClick={() => editor?.ungroup()}
+          aria-keyshortcuts={ariaKeyShortcuts(ungroupShortcut)}
+        >
           {t.ungroup}
-          <Shortcut>{modKey}⇧⌥G</Shortcut>
+          <Shortcut combo={ungroupShortcut} />
         </DropdownMenuItem>
         <DropdownMenuSeparator />
 
@@ -101,21 +118,33 @@ export function ArrangeMenu({
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{t.order}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
-            <DropdownMenuItem onClick={() => editor?.bringToFront()}>
+            <DropdownMenuItem
+              onClick={() => editor?.bringToFront()}
+              aria-keyshortcuts={ariaKeyShortcuts('Mod+Shift+ArrowUp')}
+            >
               {t.bringToFront}
-              <Shortcut>{modKey}⇧↑</Shortcut>
+              <Shortcut combo="Mod+Shift+ArrowUp" />
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => editor?.bringForward()}>
+            <DropdownMenuItem
+              onClick={() => editor?.bringForward()}
+              aria-keyshortcuts={ariaKeyShortcuts('Mod+ArrowUp')}
+            >
               {t.bringForward}
-              <Shortcut>{modKey}↑</Shortcut>
+              <Shortcut combo="Mod+ArrowUp" />
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => editor?.sendBackward()}>
+            <DropdownMenuItem
+              onClick={() => editor?.sendBackward()}
+              aria-keyshortcuts={ariaKeyShortcuts('Mod+ArrowDown')}
+            >
               {t.sendBackward}
-              <Shortcut>{modKey}↓</Shortcut>
+              <Shortcut combo="Mod+ArrowDown" />
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => editor?.sendToBack()}>
+            <DropdownMenuItem
+              onClick={() => editor?.sendToBack()}
+              aria-keyshortcuts={ariaKeyShortcuts('Mod+Shift+ArrowDown')}
+            >
               {t.sendToBack}
-              <Shortcut>{modKey}⇧↓</Shortcut>
+              <Shortcut combo="Mod+Shift+ArrowDown" />
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
@@ -173,9 +202,13 @@ export function ArrangeMenu({
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {onTidyUp && (
-          <DropdownMenuItem disabled={!canGroup} onClick={onTidyUp}>
+          <DropdownMenuItem
+            disabled={!canGroup}
+            onClick={onTidyUp}
+            aria-keyshortcuts={tidyUpShortcut && ariaKeyShortcuts(tidyUpShortcut)}
+          >
             {t.tidyUp}
-            {tidyUpShortcut && <Shortcut>{tidyUpShortcut}</Shortcut>}
+            {tidyUpShortcut && <Shortcut combo={tidyUpShortcut} />}
           </DropdownMenuItem>
         )}
 
@@ -200,8 +233,8 @@ export function ArrangeMenu({
 }
 
 /** Keyboard shortcut label displayed on the right side of a menu item. */
-function Shortcut({ children }: { children: React.ReactNode }) {
+function Shortcut({ combo }: { combo: string }) {
   return (
-    <span className="ml-auto text-xs text-muted-foreground">{children}</span>
+    <DropdownMenuShortcut>{formatCombo(combo)}</DropdownMenuShortcut>
   );
 }

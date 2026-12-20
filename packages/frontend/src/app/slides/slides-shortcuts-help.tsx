@@ -1,8 +1,7 @@
 import {
   SHORTCUTS,
-  formatCombo,
+  SHORTCUT_CATEGORY_ORDER,
   shortcutCategoryLabel,
-  type ShortcutCategory,
 } from "@wafflebase/slides";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 
@@ -10,19 +9,6 @@ interface SlidesShortcutsHelpProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
-
-const CATEGORY_ORDER: ReadonlyArray<ShortcutCategory> = [
-  "Selection",
-  "Slide",
-  "Nudge",
-  "Drag",
-  "Clipboard",
-  "Z-order",
-  "Format",
-  "Present",
-  "View",
-  "Help",
-];
 
 export function SlidesShortcutsHelp({
   open,
@@ -33,9 +19,8 @@ export function SlidesShortcutsHelp({
       open={open}
       onOpenChange={onOpenChange}
       shortcuts={SHORTCUTS}
-      categoryOrder={CATEGORY_ORDER}
+      categoryOrder={SHORTCUT_CATEGORY_ORDER}
       categoryLabel={shortcutCategoryLabel}
-      formatCombo={formatCombo}
     />
   );
 }

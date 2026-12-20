@@ -1,6 +1,13 @@
 import { IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Loader2 } from "lucide-react";
+import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 
 import { Button } from "@/components/ui/button";
 import { SIDE_PANEL_CLASS } from "@/components/side-panel-layout";
@@ -223,12 +230,46 @@ export function HistoryPanel({
     }
   };
 
+  // Keys while focus is inside the panel. Escape closes it (an open preview
+  // closes first — its window-level listener swallows that press — and the
+  // restore dialog consumes its own). ↑/↓ on a row's button move to the same
+  // button on the previous/next revision, so the list reads as one control.
+  const handlePanelKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || isImeKeyEvent(e.nativeEvent)) return;
+    if (matchesCombo(e, { key: "Escape" })) {
+      e.preventDefault();
+      onClose();
+      return;
+    }
+    const up = matchesCombo(e, { key: "ArrowUp" });
+    if (!up && !matchesCombo(e, { key: "ArrowDown" })) return;
+    const target = e.target as HTMLElement;
+    const row = target.closest<HTMLElement>("[data-revision-row]");
+    if (!row || target.tagName !== "BUTTON") return;
+    const rows = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("[data-revision-row]"),
+    );
+    const next = rows[rows.indexOf(row) + (up ? -1 : 1)];
+    if (!next) return;
+    const column = Array.from(row.querySelectorAll("button")).indexOf(
+      target as HTMLButtonElement,
+    );
+    const buttons = Array.from(next.querySelectorAll("button"));
+    const dest =
+      buttons.slice(column).find((b) => !b.disabled) ??
+      buttons.find((b) => !b.disabled);
+    if (!dest) return;
+    e.preventDefault();
+    dest.focus();
+  };
+
   return (
     // A docked column on desktop, a bottom sheet on a phone; see
     // `SIDE_PANEL_CLASS`.
     <aside
       className={SIDE_PANEL_CLASS}
       aria-label={t.title}
+      onKeyDown={handlePanelKeyDown}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
         <span className="text-sm font-semibold">{t.title}</span>
@@ -411,6 +452,7 @@ function HistoryEntryRow({
 
   return (
     <li
+      data-revision-row=""
       aria-busy={isPreviewLoading || undefined}
       className="flex flex-col gap-1 border-b px-4 py-3 last:border-0"
     >

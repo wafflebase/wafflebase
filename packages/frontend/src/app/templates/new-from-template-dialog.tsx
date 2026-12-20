@@ -9,7 +9,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { TemplateGallery } from "@/app/templates/template-gallery";
+import {
+  GALLERY_SEARCH_CLEARABLE,
+  TemplateGallery,
+} from "@/app/templates/template-gallery";
 import { createFromTemplate } from "@/api/templates";
 import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
@@ -70,7 +73,16 @@ export function NewFromTemplateDialog({
   const t = templatesMessages().newFrom;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85dvh] sm:max-w-3xl">
+      <DialogContent
+        className="max-h-[85dvh] sm:max-w-3xl"
+        onEscapeKeyDown={(e) => {
+          // Esc in a non-empty gallery search clears it rather than closing.
+          const target = e.target as HTMLElement | null;
+          if (target?.dataset?.templateSearch === GALLERY_SEARCH_CLEARABLE) {
+            e.preventDefault();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>

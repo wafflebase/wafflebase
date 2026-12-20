@@ -28,6 +28,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { formatCombo } from "@wafflebase/core/keymap";
 
 import { fetchMe } from "@/api/auth";
 import type { ChannelSummary } from "@/api/chat";
@@ -91,7 +92,6 @@ import {
   chatShortcut,
   chatShortcutCategories,
   chatShortcutItems,
-  formatChatCombo,
 } from "./chat-shortcuts";
 import { chatPageMessages } from "./messages";
 import { chatMessages } from "@/components/chat/messages";
@@ -872,7 +872,7 @@ export default function ChatPage() {
         title={t.shortcutsTitle}
         shortcuts={chatShortcutItems()}
         categoryOrder={chatShortcutCategories()}
-        formatCombo={formatChatCombo}
+        formatCombo={formatCombo}
       />
       <MarkAllReadDialog
         workspaceId={workspaceId}

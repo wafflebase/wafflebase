@@ -6,15 +6,16 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 764
+Total archived tasks: 765
 
-## 2026/12 (63 tasks)
+## 2026/12 (64 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
 | chat link previews (2026-12-20) | [20261220-chat-link-previews-todo.md](./2026/12/20261220-chat-link-previews-todo.md) | [20261220-chat-link-previews-lessons.md](./2026/12/20261220-chat-link-previews-lessons.md) |
 | docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./2026/12/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./2026/12/20261220-docs-llms-txt-lessons.md) |
+| keyboard shortcuts (2026-12-20) | [20261220-keyboard-shortcuts-todo.md](./2026/12/20261220-keyboard-shortcuts-todo.md) | [20261220-keyboard-shortcuts-lessons.md](./2026/12/20261220-keyboard-shortcuts-lessons.md) |
 | release v0.7.0 (2026-12-20) | [20261220-release-v0.7.0-todo.md](./2026/12/20261220-release-v0.7.0-todo.md) | [20261220-release-v0.7.0-lessons.md](./2026/12/20261220-release-v0.7.0-lessons.md) |
 | sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./2026/12/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./2026/12/20261220-sharing-bulk-revoke-lessons.md) |
 | sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./2026/12/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./2026/12/20261220-sidebar-search-dedupe-lessons.md) |

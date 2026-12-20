@@ -117,6 +117,7 @@ To break a group apart, select it and choose **Arrange > Ungroup**.
 
 - Drag the handle above the object. Hold `Shift` to snap to 15° steps.
 - Or choose **Arrange > Rotate 90° clockwise** or **Rotate 90° counter-clockwise**.
+- Or press `Option+←` or `Option+→` / `Alt+←` or `Alt+→` to rotate 15° at a time. Add `Shift` to rotate 1°.
 
 ## Place objects precisely
 

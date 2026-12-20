@@ -1225,9 +1225,15 @@ export class Sheet {
   }
 
   /**
-   * `setData` sets the data at the given row and column.
+   * `setData` sets the data at the given row and column. `style`, when given,
+   * is merged over the style inferred from the value (Mod+Shift+; writes a
+   * date-time shown as a time).
    */
-  async setData(ref: Ref, value: string): Promise<void> {
+  async setData(
+    ref: Ref,
+    value: string,
+    style?: Partial<CellStyle>,
+  ): Promise<void> {
     if (this.pivotDefinition) return;
     this.invalidateCrossSheetCache();
     const target = this.normalizeRefToAnchor(ref);
@@ -1242,7 +1248,10 @@ export class Sheet {
       // Clear ghost cells from any previous spill before overwriting the anchor.
       await this.clearSpillGhosts(target, existing);
 
-      const cell = cellFromInput(value, existing?.s);
+      const inferred = cellFromInput(value, existing?.s);
+      const cell = style
+        ? compactCell(inferred, { ...inferred.s, ...style })
+        : inferred;
 
       // If the cell is effectively empty (no value, no formula, no style), delete it.
       if (isEmptyCell(cell)) {
@@ -2603,6 +2612,87 @@ export class Sheet {
 
     // Select the pasted range
     this.selectPastedRange(grid, pastedRange);
+  }
+
+  /**
+   * `pasteValues` pastes values only (Mod+Shift+V): the computed values of an
+   * internal copy, or the clipboard text of an external one, written into the
+   * destination cells without formulas, formatting or merges. The destination
+   * keeps its own formatting, as Google Sheets' "Paste values only" does, and
+   * the copy buffer — even a cut — is left in place: nothing moves.
+   */
+  public async pasteValues(options: { text?: string }): Promise<void> {
+    if (this.pivotDefinition) return;
+    const { text } = options;
+    const anchorStart = this.normalizeRefToAnchor(this.activeCell);
+
+    const values = new Map<Sref, string>();
+    if (this.copyBuffer && text === this.copyBuffer.text) {
+      const sourceRange = this.copyBuffer.sourceRange;
+      const destStart = isCollapsedRange(sourceRange)
+        ? anchorStart
+        : this.activeCell;
+      const deltaRow = destStart.r - sourceRange[0].r;
+      const deltaCol = destStart.c - sourceRange[0].c;
+      for (const [sref, cell] of this.copyBuffer.grid) {
+        const { r, c } = parseRef(sref);
+        values.set(toSref({ r: r + deltaRow, c: c + deltaCol }), cell.v ?? '');
+      }
+    } else if (text) {
+      const grid = this.normalizeSingleCellGrid(
+        string2grid(this.activeCell, text),
+        anchorStart,
+      );
+      for (const [sref, cell] of grid) {
+        values.set(sref, cell.v ?? '');
+      }
+    } else {
+      return;
+    }
+
+    this.invalidateCrossSheetCache();
+    const written: Grid = new Map();
+    this.store.beginBatch();
+    try {
+      for (const [sref, value] of values) {
+        const ref = parseRef(sref);
+        if (!inRange(ref, this.dimensionRange)) continue;
+        const existing = await this.store.get(ref);
+        if (existing?.spillAnchor) continue;
+        await this.clearSpillGhosts(ref, existing);
+        // A value that reads as a formula stays the text it is: values only.
+        const cell = value.startsWith('=')
+          ? compactCell({ v: value }, existing?.s)
+          : cellFromInput(value, existing?.s);
+        if (isEmptyCell(cell)) {
+          await this.store.delete(ref);
+        } else {
+          await this.store.set(ref, cell);
+        }
+        written.set(sref, cell);
+      }
+
+      const changedSrefs = this.expandChangedSrefsWithMergeAliases([
+        ...written.keys(),
+      ]);
+      const dependantsMap = await this.store.buildDependantsMap(changedSrefs);
+      for (const sref of written.keys()) {
+        const blockedAnchor = this.consumeSpillBlocker(sref);
+        if (blockedAnchor) {
+          changedSrefs.add(blockedAnchor);
+          dependantsMap.set(blockedAnchor, new Set());
+        }
+      }
+      await calculate(this, dependantsMap, changedSrefs);
+
+      if (this.filterRange) {
+        await this.recomputeFilterHiddenRows();
+      }
+    } finally {
+      this.store.endBatch();
+    }
+
+    this.selectPastedRange(written);
   }
 
   /**
@@ -4407,6 +4497,132 @@ export class Sheet {
       return false;
     }
 
+    this.ranges = [];
+    this.setActiveCell(target);
+    return true;
+  }
+
+  /**
+   * `resizeRangeToEdge` extends the selection's moving end to the content
+   * edge in `direction` (Mod+Shift+Arrow), keeping the active cell as the
+   * anchor — `moveToEdge` for the far corner of the range.
+   * @return boolean if the range was resized.
+   */
+  async resizeRangeToEdge(direction: Direction): Promise<boolean> {
+    const range = this.getRangeOrActiveCell();
+    const moving: Ref = {
+      r: this.activeCell.r === range[1].r ? range[0].r : range[1].r,
+      c: this.activeCell.c === range[1].c ? range[0].c : range[1].c,
+    };
+
+    const edge = await this.store.findEdge(
+      moving,
+      direction,
+      this.dimensionRange,
+    );
+    const target: Ref =
+      direction === 'up' || direction === 'down'
+        ? { r: edge.r, c: moving.c }
+        : { r: moving.r, c: edge.c };
+    if (
+      (direction === 'up' || direction === 'down') &&
+      this.isRowHidden(target.r)
+    ) {
+      const nextVisible = this.findNextVisibleRow(target.r, direction);
+      if (nextVisible === undefined) return false;
+      target.r = nextVisible;
+    }
+    if (
+      (direction === 'left' || direction === 'right') &&
+      this.isColumnHidden(target.c)
+    ) {
+      const nextVisible = this.findNextVisibleColumn(target.c, direction);
+      if (nextVisible === undefined) return false;
+      target.c = nextVisible;
+    }
+
+    if (isSameRef(moving, target)) {
+      return false;
+    }
+
+    this.selectionType = 'cell';
+    this.ranges = isSameRef(this.activeCell, target)
+      ? []
+      : [this.expandRangeToMergedBoundaries(toRange(this.activeCell, target))];
+    this.syncSelectionToPresence();
+    return true;
+  }
+
+  /**
+   * `moveToBoundary` moves the selection to a boundary of the row or sheet:
+   * the row's first column (Home), the data's last column on this row (End),
+   * A1 (Mod+Home), or the last cell of the data (Mod+End). Hidden rows and
+   * columns are stepped over toward the data.
+   * @return boolean if the selection was moved.
+   */
+  async moveToBoundary(
+    boundary: 'rowStart' | 'rowEnd' | 'sheetStart' | 'sheetEnd',
+  ): Promise<boolean> {
+    let { r, c } = this.activeCell;
+    if (boundary === 'rowStart' || boundary === 'sheetStart') {
+      c = 1;
+      if (boundary === 'sheetStart') r = 1;
+    } else {
+      const used = await this.store.getUsedBounds();
+      if (used) {
+        c = used[1].c;
+        if (boundary === 'sheetEnd') r = used[1].r;
+      } else if (boundary === 'sheetEnd') {
+        r = 1;
+        c = 1;
+      }
+    }
+
+    const forward = boundary === 'rowStart' || boundary === 'sheetStart';
+    if (this.isRowHidden(r)) {
+      r = this.findNextVisibleRow(r, forward ? 'down' : 'up') ?? r;
+    }
+    if (this.isColumnHidden(c)) {
+      c = this.findNextVisibleColumn(c, forward ? 'right' : 'left') ?? c;
+    }
+
+    const target = this.normalizeRefToAnchor({ r, c });
+    if (!inRange(target, this.dimensionRange)) return false;
+    if (isSameRef(this.activeCell, target) && this.ranges.length === 0) {
+      return false;
+    }
+
+    this.selectionType = 'cell';
+    this.ranges = [];
+    this.setActiveCell(target);
+    return true;
+  }
+
+  /**
+   * `moveActiveCellRows` moves the active cell `delta` rows (PageUp /
+   * PageDown), clamped to the sheet and stepping over hidden rows.
+   * @return boolean if the selection was moved.
+   */
+  moveActiveCellRows(delta: number): boolean {
+    const direction = delta > 0 ? 'down' : 'up';
+    let row = Math.min(
+      Math.max(this.activeCell.r + delta, 1),
+      this.dimension.rows,
+    );
+    if (this.isRowHidden(row)) {
+      const nextVisible =
+        this.findNextVisibleRow(row, direction) ??
+        this.findNextVisibleRow(row, direction === 'down' ? 'up' : 'down');
+      if (nextVisible === undefined) return false;
+      row = nextVisible;
+    }
+
+    const target = this.normalizeRefToAnchor({ r: row, c: this.activeCell.c });
+    if (isSameRef(this.activeCell, target)) {
+      return false;
+    }
+
+    this.selectionType = 'cell';
     this.ranges = [];
     this.setActiveCell(target);
     return true;

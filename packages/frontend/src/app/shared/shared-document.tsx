@@ -345,6 +345,12 @@ function SharedDocumentLayout({
             ) : (
               <SheetView
                 tabId={activeTabId}
+                // Alt+↑/↓: the neighbouring tab in tab order, stopping at the ends
+                // like Google Sheets.
+                onSwitchTab={(delta) => {
+                  const next = tabs[tabs.findIndex((t) => t.id === activeTabId) + delta];
+                  if (next) setActiveTabId(next.id);
+                }}
                 readOnly={readOnly}
                 peerJumpTarget={peerJumpTarget}
                 undoJumpTarget={undoJumpTarget}

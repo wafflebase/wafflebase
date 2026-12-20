@@ -15,6 +15,7 @@ import {
   IconPlus,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 
 import type { ChannelSummary } from "@/api/chat";
 import { channelCount } from "@/components/chat/chat-cache";
@@ -33,12 +34,10 @@ import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import { dmPeer } from "@/components/chat/use-presence";
 import { cn } from "@/lib/utils";
-import { isMac } from "@/components/text-formatting/platform";
 
 import { chatMessages } from "@/components/chat/messages";
 import { channelMenu } from "./chat-layout";
 import { chatPageMessages } from "./messages";
-import { formatChatCombo } from "./chat-shortcuts";
 import {
   browsableChannels,
   channelLabel,
@@ -266,15 +265,17 @@ export function ChannelList({
  * switcher's way in is the app sidebar's Search row, so the list no longer
  * repeats it; a phone has neither key, so the row hides on a coarse pointer.
  */
+const HELP_COMBO = "Mod+/";
+
 function ShortcutsRow({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const t = chatPageMessages().list;
-  const combo = formatChatCombo("Mod+/", isMac);
+  const combo = formatCombo(HELP_COMBO);
   return (
     <div className="shrink-0 border-t px-2 py-2 pointer-coarse:hidden">
       <button
         type="button"
         onClick={onShowShortcuts}
-        aria-keyshortcuts={isMac ? "Meta+/" : "Control+/"}
+        aria-keyshortcuts={ariaKeyShortcuts(HELP_COMBO)}
         className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         <IconKeyboard aria-hidden className="size-4 shrink-0" />

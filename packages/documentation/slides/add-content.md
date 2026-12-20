@@ -28,7 +28,7 @@ You can also right-click a thumbnail in the slide strip and select **New slide**
 2. Right-click one of the selected slides.
 3. Select **Duplicate slide** or **Delete slide**. With several slides selected, the items read **Duplicate 3 slides** or **Delete 3 slides**.
 
-To reorder, drag a thumbnail up or down the strip. To duplicate the current slide from the keyboard, press `⌘+Shift+D` / `Ctrl+Shift+D`.
+To reorder, drag a thumbnail up or down the strip, or click it and press `⌘+↑` or `⌘+↓` / `Ctrl+↑` or `Ctrl+↓`. To duplicate the current slide from the keyboard, press `⌘+Shift+D` / `Ctrl+Shift+D`.
 
 A deck always keeps at least one slide, so you can't delete every slide.
 

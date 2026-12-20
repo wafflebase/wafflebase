@@ -30,6 +30,13 @@ export type {
 } from './view/commands.js';
 export type { NoteListKind } from './view/list-commands.js';
 export {
+  NOTE_SHORTCUT_CATEGORIES,
+  noteShortcuts,
+  noteShortcutCategoryLabel,
+  type NoteShortcutCategory,
+  type NoteShortcutEntry,
+} from './view/shortcuts.js';
+export {
   PreviewCursors,
   type PreviewPeerCursor,
 } from './view/preview-cursors.js';

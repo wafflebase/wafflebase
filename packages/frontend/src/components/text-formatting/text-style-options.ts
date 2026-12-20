@@ -5,6 +5,7 @@
  */
 
 import type { BlockType, HeadingLevel, StyleId } from "@wafflebase/docs";
+import { docsShortcut } from "@wafflebase/docs";
 import { textFormattingMessages } from "./messages";
 
 /** A single entry in the block-type dropdown. */
@@ -16,6 +17,7 @@ export interface StyleOption {
   /** The named style this option applies/redefines. */
   styleId: StyleId;
   className: string;
+  /** A `@wafflebase/core/keymap` combo, e.g. `Mod+Alt+1`. */
   shortcut?: string;
 }
 
@@ -42,7 +44,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     type: "paragraph",
     styleId: "normal",
     className: "text-[13px]",
-    shortcut: "⌥0",
+    shortcut: docsShortcut("paragraph"),
   },
   {
     get label() {
@@ -68,7 +70,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 1,
     styleId: "heading-1",
     className: "text-[18px]",
-    shortcut: "⌥1",
+    shortcut: docsShortcut("heading1"),
   },
   {
     get label() {
@@ -78,7 +80,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 2,
     styleId: "heading-2",
     className: "text-[15px]",
-    shortcut: "⌥2",
+    shortcut: docsShortcut("heading2"),
   },
   {
     get label() {
@@ -88,7 +90,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 3,
     styleId: "heading-3",
     className: "text-[14px] text-muted-foreground",
-    shortcut: "⌥3",
+    shortcut: docsShortcut("heading3"),
   },
   {
     get label() {
@@ -98,7 +100,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 4,
     styleId: "heading-4",
     className: "text-[13px] text-muted-foreground",
-    shortcut: "⌥4",
+    shortcut: docsShortcut("heading4"),
   },
   {
     get label() {
@@ -108,7 +110,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 5,
     styleId: "heading-5",
     className: "text-[12px] text-muted-foreground",
-    shortcut: "⌥5",
+    shortcut: docsShortcut("heading5"),
   },
   {
     get label() {
@@ -118,7 +120,7 @@ export const STYLE_OPTIONS: StyleOption[] = [
     headingLevel: 6,
     styleId: "heading-6",
     className: "text-[12px] italic text-muted-foreground",
-    shortcut: "⌥6",
+    shortcut: docsShortcut("heading6"),
   },
 ];
 

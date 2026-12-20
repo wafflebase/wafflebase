@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { initialize } from '../../src/view/editor.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import { createEmptyBlock } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 function makeCtxSpy() {
   return {
@@ -120,8 +121,7 @@ describe('docs editor — pending inline style wiring', () => {
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key,
-        metaKey: opts.meta ?? false,
-        ctrlKey: opts.meta ?? false,
+        ...(opts.meta ? MOD : {}),
         shiftKey: opts.shift ?? false,
         bubbles: true,
         cancelable: true,

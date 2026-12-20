@@ -8,6 +8,7 @@ import {
   IconSparkles,
 } from "@tabler/icons-react";
 import type { SlidesEditor, SlidesStore, Theme } from "@wafflebase/slides";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
 import { Toggle } from "@/components/ui/toggle";
 import { ToolbarButton } from "@/components/ui/toolbar";
 import {
@@ -16,6 +17,10 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { toolbarMessages } from "./messages";
+
+/** The editor's undo / redo chords (`interactions/keyboard.ts`). */
+const UNDO = "Mod+Z";
+const REDO = ["Mod+Shift+Z", "Mod+Y"];
 
 // ---------------------------------------------------------------------------
 // UndoRedoGroup
@@ -59,12 +64,13 @@ export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
             onClick={() => store?.undo()}
             disabled={!store || !undoable}
             aria-label={t.undo}
+            aria-keyshortcuts={ariaKeyShortcuts(UNDO)}
             className="pointer-coarse:min-w-11"
           >
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{t.undo}</TooltipContent>
+        <TooltipContent>{withShortcut(t.undo, UNDO)}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -72,12 +78,13 @@ export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
             onClick={() => store?.redo()}
             disabled={!store || !redoable}
             aria-label={t.redo}
+            aria-keyshortcuts={ariaKeyShortcuts(REDO)}
             className="pointer-coarse:min-w-11"
           >
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{t.redo}</TooltipContent>
+        <TooltipContent>{withShortcut(t.redo, REDO[0])}</TooltipContent>
       </Tooltip>
     </>
   );

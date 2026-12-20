@@ -370,9 +370,17 @@ sends no event, and the frontend treats a requested save as done.
   | Menu | Items | Accelerator |
   |------|-------|-------------|
   | File (top) | **New Window**: a new app window at the server's root; with no server chosen it focuses the main window (the picker) | Cmd/Ctrl+N, unused by every editor |
-  | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C copies formatting in Docs |
+  | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C is word count in Google Docs, kept free for it |
   | View | **Back**, **Forward**, **Reload** | None: Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets |
   | View | **Zoom In**, **Zoom Out**, **Actual Size**: page zoom per window, stepping through fixed levels from 50% to 300% (`zoom.rs`), forgotten when the window closes | Zoom In Cmd/Ctrl+Alt+=, Zoom Out Cmd/Ctrl+Alt+-: every editor owns Cmd/Ctrl+= / - / 0 as document zoom ([document-zoom.md](document-zoom.md)). Actual Size none: Cmd/Ctrl+Alt+0 resets a block to paragraph in Docs |
+
+  Window › Minimize carries no accelerator. `Menu::default` gives it Cmd+M,
+  and Slides binds Mod+M to New slide (Google parity). A predefined item's
+  accelerator cannot be removed, so `build_menu` swaps it in place for a
+  plain Minimize item (`window-minimize`) that minimizes the focused window.
+  Every other default item keeps its accelerator, including Hide (Cmd+H);
+  Docs' find and replace is Cmd+Shift+H on a Mac instead
+  ([keyboard-shortcuts.md](keyboard-shortcuts.md)).
 
   Copy Link and Open in Browser act only on a page of the frontend origin
   (`navigation::shareable_url`); on a bundled page, a `blob:` or `about:`

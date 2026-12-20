@@ -4,6 +4,7 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle, generateBlockId } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 const EMPTY = normalizeBlockStyle({});
 
@@ -238,7 +239,7 @@ describe('getCursorScreenRect — header / footer edit context', () => {
 
     const ta = container.querySelector('textarea')!;
     ta.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'k', ctrlKey: true, metaKey: true, bubbles: true, cancelable: true,
+      key: 'k', ...MOD, bubbles: true, cancelable: true,
     }));
 
     expect(fired).toBe(true);

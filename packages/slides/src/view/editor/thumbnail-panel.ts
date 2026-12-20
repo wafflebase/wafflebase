@@ -8,6 +8,7 @@ import { showContextMenu, type ContextMenuItem } from './context-menu';
 import { showLayoutPicker } from './layout-picker';
 import { slidesEditorMessages } from './messages';
 import { FILMSTRIP_ATTR } from './interactions/keyboard';
+import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 // Debounce window for asset-load triggered repaints. Tight enough that
 // users perceive thumbnails filling in promptly, loose enough that a
@@ -254,6 +255,8 @@ export function mountThumbnailPanel(
 ): ThumbnailPanelHandle {
   const readOnly = options.readOnly === true;
   let selectedSlideIds: string[] = [];
+  /** Where a Shift+↑/↓ range started; reset by any non-range move. */
+  let rangeAnchorId: string | null = null;
   let disposed = false;
   const idPrefix = `wfb-slides-thumb-${++mountSeq}-`;
 
@@ -373,6 +376,43 @@ export function mountThumbnailPanel(
     s.canvas.dataset.paintCount = String(prev + 1);
   };
 
+  // Block deleting the entire deck — the editor's `render()` bails out
+  // when no current slide exists, leaving a blank canvas. Matches Google
+  // Slides, which keeps at least one slide.
+  const canDeleteSlides = (targetIds: readonly string[]): boolean =>
+    store.read().slides.length > targetIds.length;
+
+  // Remove `targetIds`, shared by the context menu and Delete/Backspace.
+  // `anchorSlideId` is the slide the user acted on, which decides the
+  // survivor that becomes current.
+  const deleteSlides = (targetIds: readonly string[], anchorSlideId: string): void => {
+    if (!canDeleteSlides(targetIds)) return;
+    const doc = store.read();
+    const targetSet = new Set(targetIds);
+    const currentId = editor.getCurrentSlideId();
+    // If the current slide is being deleted, pick a survivor: first
+    // slide after the last-deleted index, or fall back to the slide just
+    // before. The deck-wipe case is gated above.
+    let nextCurrent: string | undefined = currentId;
+    if (currentId && targetSet.has(currentId)) {
+      const surviving = doc.slides.filter((s) => !targetSet.has(s.id));
+      const anchorIdx = doc.slides.findIndex((s) => s.id === anchorSlideId);
+      // Prefer the first surviving slide after the anchor, else the last
+      // surviving slide before it.
+      nextCurrent =
+        surviving.find(
+          (s) => doc.slides.indexOf(s) > anchorIdx,
+        )?.id ?? surviving[surviving.length - 1]?.id;
+    }
+    store.batch(() => store.removeSlides([...targetIds]));
+    if (nextCurrent && nextCurrent !== currentId) {
+      editor.setCurrentSlide(nextCurrent);
+    }
+    selectedSlideIds = [];
+    rangeAnchorId = null;
+    render();
+  };
+
   // Build the right-click menu for the given selection. `anchorSlideId`
   // is the slide the user actually right-clicked — used as the
   // single-target for `Change layout…` and as the insertion anchor for
@@ -420,35 +460,9 @@ export function mountThumbnailPanel(
       },
       {
         label: t.deleteSlides(targetIds.length),
-        // Block deleting the entire deck — the editor's `render()` bails
-        // out when no current slide exists, leaving a blank canvas.
-        // Matches Google Slides which keeps at least one slide.
-        disabled: store.read().slides.length <= targetIds.length,
-        run: () => {
-          const doc = store.read();
-          const targetSet = new Set(targetIds);
-          const currentId = editor.getCurrentSlideId();
-          // If the current slide is being deleted, pick a survivor:
-          // first slide after the last-deleted index, or fall back to
-          // the slide just before. The deck-wipe case is gated above.
-          let nextCurrent: string | undefined = currentId;
-          if (currentId && targetSet.has(currentId)) {
-            const surviving = doc.slides.filter((s) => !targetSet.has(s.id));
-            const anchorIdx = doc.slides.findIndex((s) => s.id === anchorSlideId);
-            // Prefer the first surviving slide after the anchor, else
-            // the last surviving slide before it.
-            nextCurrent =
-              surviving.find(
-                (s) => doc.slides.indexOf(s) > anchorIdx,
-              )?.id ?? surviving[surviving.length - 1]?.id;
-          }
-          store.batch(() => store.removeSlides([...targetIds]));
-          if (nextCurrent && nextCurrent !== currentId) {
-            editor.setCurrentSlide(nextCurrent);
-          }
-          selectedSlideIds = [];
-          render();
-        },
+        shortcut: 'Delete',
+        disabled: !canDeleteSlides(targetIds),
+        run: () => deleteSlides(targetIds, anchorSlideId),
       },
       { label: '---', run: () => undefined },
       {
@@ -665,6 +679,7 @@ export function mountThumbnailPanel(
           return;
         }
         selectedSlideIds = [slide.id];
+        rangeAnchorId = null;
         // Focus the panel so subsequent ArrowUp/ArrowDown navigate
         // slides. preventScroll avoids the browser auto-scrolling the
         // panel to the focused element — we manage scroll explicitly.
@@ -799,40 +814,118 @@ export function mountThumbnailPanel(
   container.setAttribute(FILMSTRIP_ATTR, '');
   if (readOnly) container.removeAttribute('aria-multiselectable');
   else container.setAttribute('aria-multiselectable', 'true');
+  // Make `id` current, select `ids`, and scroll its row into view. The
+  // row is looked up in the row map, not by an attribute selector: slide
+  // ids are CRDT content any collaborator can write, and a `"` or `]` in
+  // one would make the selector throw on every keypress. scrollIntoView
+  // is missing from jsdom; the optional chain keeps unit tests happy.
+  const focusSlide = (id: string, ids: string[]): void => {
+    selectedSlideIds = ids;
+    editor.setCurrentSlide(id);
+    // The current-slide listener has synced the highlight; sync again in
+    // case the selection set changed without the current id moving.
+    syncSelectionAria();
+    state.get(id)?.item?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  // The slides a Delete or a move acts on: the multi-selection when it
+  // holds the current slide, else the current slide alone.
+  const targetSlideIds = (currentId: string): string[] =>
+    selectedSlideIds.includes(currentId) ? [...selectedSlideIds] : [currentId];
+
+  // Move `ids` (kept in deck order) one step up / down, or to the start /
+  // end — Google Slides' Ctrl+↑/↓ and Ctrl+Shift+↑/↓.
+  const moveSlides = (
+    ids: readonly string[],
+    direction: 'up' | 'down',
+    toEnd: boolean,
+  ): void => {
+    const slides = store.read().slides;
+    const indices = ids
+      .map((id) => slides.findIndex((s) => s.id === id))
+      .filter((i) => i !== -1)
+      .sort((a, b) => a - b);
+    if (indices.length === 0) return;
+    const first = indices[0];
+    const last = indices[indices.length - 1];
+    const start =
+      direction === 'up'
+        ? (toEnd ? 0 : Math.max(0, first - 1))
+        : (toEnd ? slides.length - indices.length : Math.min(slides.length - indices.length, first + 1));
+    if (start === first && last - first === indices.length - 1) return;
+    // `moveSlides` takes the block out, then inserts it at `start` of
+    // what remains — so `start` is the block's new first index.
+    store.batch(() => store.moveSlides(indices.map((i) => slides[i].id), start));
+    render();
+  };
+
+  // Filmstrip keys, Google Slides' set: ↑/↓ step, Home/End jump,
+  // Shift+↑/↓ extend the selection, Mod+↑/↓ move the selected slides
+  // (with Shift, to the start / end), Delete/Backspace remove them.
+  // Every key defers to the canvas rules (interactions/keyboard.ts) when
+  // the user has a canvas selection: after clicking a thumbnail the panel
+  // keeps focus (the canvas isn't focusable, so selecting an element does
+  // not move focus away), and without this gate ↑/↓ would steal the
+  // user's nudge and Delete would remove a slide instead of the element.
   container.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // Defer to the canvas element-nudge rule (interactions/keyboard.ts)
-    // when the user has a canvas selection. After clicking a thumbnail
-    // the panel container keeps focus (canvas isn't focusable, so
-    // selecting an element on the canvas doesn't move focus away), and
-    // without this gate ArrowUp/Down would steal the user's nudge —
-    // switching slides AND clearing their selection.
+    if (isImeKeyEvent(e)) return;
     if (editor.getSelection().length > 0) return;
     const slides = store.read().slides;
     if (slides.length === 0) return;
     const currentId = editor.getCurrentSlideId();
     const idx = slides.findIndex((s) => s.id === currentId);
-    if (idx === -1) return;
-    const nextIdx =
-      e.key === 'ArrowUp'
-        ? Math.max(0, idx - 1)
-        : Math.min(slides.length - 1, idx + 1);
-    if (nextIdx === idx) return;
-    e.preventDefault();
-    selectedSlideIds = [slides[nextIdx].id];
-    editor.setCurrentSlide(slides[nextIdx].id);
-    // The current-slide listener has synced the highlight; sync again
-    // in case the selection set changed without the current id moving.
-    syncSelectionAria();
-    // Scroll the new thumb into view if off-screen. It is looked up in
-    // the row map, not by an attribute selector: slide ids are CRDT
-    // content any collaborator can write, and a `"` or `]` in one
-    // would make the selector throw on every keypress. scrollIntoView
-    // is missing from jsdom; the optional-chain guard keeps unit tests
-    // happy.
-    const newItem = state.get(slides[nextIdx].id)?.item;
-    newItem?.scrollIntoView?.({ block: 'nearest' });
+    if (idx === -1 || !currentId) return;
+
+    if (matchesAny(e, ['ArrowUp', 'ArrowDown', 'Home', 'End'])) {
+      const nextIdx =
+        e.key === 'Home' ? 0
+          : e.key === 'End' ? slides.length - 1
+            : e.key === 'ArrowUp' ? Math.max(0, idx - 1)
+              : Math.min(slides.length - 1, idx + 1);
+      if (nextIdx === idx) return;
+      e.preventDefault();
+      rangeAnchorId = null;
+      focusSlide(slides[nextIdx].id, [slides[nextIdx].id]);
+      return;
+    }
+
+    if (matchesAny(e, ['Shift+ArrowUp', 'Shift+ArrowDown'])) {
+      const nextIdx =
+        e.key === 'ArrowUp' ? Math.max(0, idx - 1) : Math.min(slides.length - 1, idx + 1);
+      e.preventDefault();
+      if (nextIdx === idx) return;
+      if (rangeAnchorId === null || !slides.some((s) => s.id === rangeAnchorId)) {
+        rangeAnchorId = currentId;
+      }
+      const anchorIdx = slides.findIndex((s) => s.id === rangeAnchorId);
+      const lo = Math.min(anchorIdx, nextIdx);
+      const hi = Math.max(anchorIdx, nextIdx);
+      focusSlide(
+        slides[nextIdx].id,
+        slides.slice(lo, hi + 1).map((s) => s.id),
+      );
+      return;
+    }
+
+    if (readOnly) return;
+
+    if (
+      matchesAny(e, [
+        'Mod+ArrowUp',
+        'Mod+ArrowDown',
+        'Mod+Shift+ArrowUp',
+        'Mod+Shift+ArrowDown',
+      ])
+    ) {
+      e.preventDefault();
+      moveSlides(targetSlideIds(currentId), e.key === 'ArrowUp' ? 'up' : 'down', e.shiftKey);
+      return;
+    }
+
+    if (matchesAny(e, ['Delete', 'Backspace'])) {
+      e.preventDefault();
+      deleteSlides(targetSlideIds(currentId), currentId);
+    }
   });
 
   // Re-render when the panel's host element changes width (user drags

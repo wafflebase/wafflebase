@@ -51,6 +51,7 @@ On a phone the fill handle is hidden.
 - **Move:** select cells, then drag the selection's border to a new place.
 - **Copy or cut:** press `⌘+C` / `Ctrl+C` or `⌘+X` / `Ctrl+X`, or right-click and select **Copy** or **Cut**.
 - **Paste:** select the top-left target cell and press `⌘+V` / `Ctrl+V`, or right-click and select **Paste**.
+- **Paste values only:** press `⌘+Shift+V` / `Ctrl+Shift+V`, or right-click and select **Paste values only**. The target cells keep their own formatting.
 
 Tab-separated text pasted from another spreadsheet or a text editor fills one cell per value. Press `Escape` to clear the dashed border around copied cells.
 
@@ -104,7 +105,7 @@ Tap ⋮ (**More formatting options**) at the right end of the toolbar. The **For
 
 1. Select the cells.
 2. Use the toolbar:
-   - **Bold** (`⌘+B` / `Ctrl+B`), **Italic** (`⌘+I` / `Ctrl+I`), **Underline** (`⌘+U` / `Ctrl+U`), and **Strikethrough** (`⌘+Shift+S` / `Ctrl+Shift+S`)
+   - **Bold** (`⌘+B` / `Ctrl+B`), **Italic** (`⌘+I` / `Ctrl+I`), **Underline** (`⌘+U` / `Ctrl+U`), and **Strikethrough** (`⌘+Shift+X` / `Ctrl+Shift+X`)
    - **Text color**: pick a swatch, or **Reset** for the default color
    - **Fill color**: pick a swatch, or **None** to remove the fill
 
@@ -123,6 +124,8 @@ To remove borders, select **Clear borders**. On a phone, the same options are un
 1. Select the cells.
 2. Click **Horizontal align** and select **Left**, **Center**, or **Right**.
 3. Click **Vertical align** and select **Top**, **Middle**, or **Bottom**.
+
+To align horizontally from the keyboard, press `⌘+Shift+L`, `⌘+Shift+E`, or `⌘+Shift+R` / `Ctrl+Shift+L`, `Ctrl+Shift+E`, or `Ctrl+Shift+R` for left, center, or right.
 
 To combine the selected cells into one, click **Merge cells** or press `⌘+Shift+M` / `Ctrl+Shift+M`. To split them again, select the merged cell and click **Unmerge cells**.
 

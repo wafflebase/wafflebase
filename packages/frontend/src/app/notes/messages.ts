@@ -7,6 +7,7 @@ export const notesMessages = defineMessages({
     notFound: "Document not found",
     loading: "Loading…",
     loadFailed: "Couldn't load note.",
+    keyboardShortcuts: "Note keyboard shortcuts",
     workspaceLoading: "Still loading this note's workspace. Try again in a moment.",
     imageUploadFailed: "Image upload failed",
     imageUploadFailedWithDetail: (detail: string) =>
@@ -70,6 +71,7 @@ export const notesMessages = defineMessages({
     notFound: "문서를 찾을 수 없습니다",
     loading: "불러오는 중…",
     loadFailed: "노트를 불러오지 못했습니다.",
+    keyboardShortcuts: "노트 단축키",
     workspaceLoading:
       "이 노트의 워크스페이스를 아직 불러오는 중입니다. 잠시 후 다시 시도하세요.",
     imageUploadFailed: "이미지를 업로드하지 못했습니다",

@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { EditorAPI } from "@wafflebase/docs";
-import { FindReplaceState } from "@wafflebase/docs";
+import { FindReplaceState, docsKeyCombos } from "@wafflebase/docs";
+import { matchesAny } from "@wafflebase/core/keymap";
 import {
   IconChevronUp,
   IconChevronDown,
@@ -33,6 +34,8 @@ interface DocsFindBarProps {
    * the replace input can reach a CRDT write.
    */
   readOnly?: boolean;
+  /** Reveal the replace row — the find & replace chord pressed in the bar. */
+  onShowReplace?: () => void;
 }
 
 /**
@@ -46,6 +49,7 @@ export function DocsFindBar({
   onClose,
   containerRef,
   readOnly = false,
+  onShowReplace,
 }: DocsFindBarProps) {
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
@@ -178,6 +182,19 @@ export function DocsFindBar({
     }
   };
 
+  // The find chords pressed inside the bar's inputs never reach the editor,
+  // so the browser's own find (or nothing) would answer them. Mod+F goes
+  // back to the query; the find & replace chord opens the replace row.
+  const handleBarKeyDown = (e: React.KeyboardEvent) => {
+    const find = matchesAny(e.nativeEvent, docsKeyCombos("find"));
+    const replace = matchesAny(e.nativeEvent, docsKeyCombos("findReplace"));
+    if (!find && !replace) return;
+    e.preventDefault();
+    if (replace && !readOnly) onShowReplace?.();
+    searchInputRef.current?.focus();
+    searchInputRef.current?.select();
+  };
+
   const handleReplaceKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -210,6 +227,7 @@ export function DocsFindBar({
   return createPortal(
     <div
       className="fixed z-50 flex flex-col gap-1 rounded-b-lg border bg-popover p-2 text-popover-foreground shadow-md"
+      onKeyDown={handleBarKeyDown}
       style={{
         top: fixedTop,
         right: fixedRight,

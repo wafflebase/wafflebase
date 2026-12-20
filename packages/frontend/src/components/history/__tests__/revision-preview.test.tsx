@@ -546,22 +546,52 @@ describe('RevisionPreview keyboard containment', () => {
     expect(document.activeElement).toBe(container.firstChild);
   });
 
-  // Escape is the one deliberate exception: non-destructive in both engines,
-  // and it is how the panel beside this overlay dismisses its dialogs.
-  it('still lets Escape through', async () => {
+  // Escape closes the preview — the innermost surface — and stops there, so
+  // the history panel beside it does not close on the same press.
+  it('closes on Escape without letting it reach the panel', async () => {
     const bubble = vi.fn();
+    const onBack = vi.fn();
     document.addEventListener('keydown', bubble);
     try {
       resolveWith(EXTERNAL_ONLY_SNAPSHOT);
       render(
-        <RevisionPreview revisionId="r1" type="sheet" onRestore={vi.fn()} onBack={vi.fn()} />,
+        <RevisionPreview revisionId="r1" type="sheet" onRestore={vi.fn()} onBack={onBack} />,
       );
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent(/Viewing/),
       );
       fireEvent.keyDown(document.body, { key: 'Escape' });
-      expect(bubble).toHaveBeenCalled();
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(bubble).not.toHaveBeenCalled();
     } finally {
+      document.removeEventListener('keydown', bubble);
+    }
+  });
+
+  // The panel's restore confirmation and any open menu dismiss themselves.
+  it('leaves an Escape aimed at a dialog or an IME composition alone', async () => {
+    const bubble = vi.fn();
+    const onBack = vi.fn();
+    document.addEventListener('keydown', bubble);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'alertdialog');
+    const inside = document.createElement('button');
+    dialog.appendChild(inside);
+    document.body.appendChild(dialog);
+    try {
+      resolveWith(EXTERNAL_ONLY_SNAPSHOT);
+      render(
+        <RevisionPreview revisionId="r1" type="sheet" onRestore={vi.fn()} onBack={onBack} />,
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(/Viewing/),
+      );
+      fireEvent.keyDown(inside, { key: 'Escape' });
+      fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true });
+      expect(onBack).not.toHaveBeenCalled();
+      expect(bubble).toHaveBeenCalledTimes(2);
+    } finally {
+      dialog.remove();
       document.removeEventListener('keydown', bubble);
     }
   });

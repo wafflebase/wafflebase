@@ -65,7 +65,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 764
+- Archived task count: 765
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: agent first site (2026-12-20)

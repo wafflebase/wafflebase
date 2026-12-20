@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HistoryPanel } from '../history-panel';
@@ -342,5 +342,27 @@ describe('HistoryPanel', () => {
     act(() => setPreviewLoadingId(null));
     expect(previewButtons()[0]).toBeEnabled();
     expect(screen.getAllByRole('listitem')[0]).not.toHaveAttribute('aria-busy');
+  });
+  it('closes on Escape from inside the panel', () => {
+    hookState = { ...baseState };
+    const onClose = vi.fn();
+    render(<HistoryPanel userId={42} onClose={onClose} onPreview={vi.fn()} />);
+    fireEvent.keyDown(screen.getAllByRole('button', { name: /preview/i })[0], {
+      key: 'Escape',
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves between revisions with the arrow keys, keeping the column', () => {
+    hookState = { ...baseState };
+    renderPanel();
+    const restoreButtons = screen.getAllByRole('button', { name: /^restore$/i });
+    restoreButtons[0].focus();
+    fireEvent.keyDown(restoreButtons[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(restoreButtons[1]);
+    fireEvent.keyDown(restoreButtons[1], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(restoreButtons[1]);
+    fireEvent.keyDown(restoreButtons[1], { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(restoreButtons[0]);
   });
 });

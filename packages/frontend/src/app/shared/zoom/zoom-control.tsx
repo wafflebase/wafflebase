@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from "react";
 import { IconChevronDown } from "@tabler/icons-react";
+import { ariaKeyShortcuts } from "@wafflebase/core/keymap";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,7 +14,11 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { formatZoomPercent } from "./zoom-ladder";
-import { zoomShortcutHint, zoomTooltip } from "./zoom-labels";
+import {
+  ZOOM_ARIA_SHORTCUTS,
+  zoomShortcutHint,
+  zoomTooltip,
+} from "./zoom-labels";
 import { sharedMessages } from "../messages";
 
 /** A rung is "the current value" within float noise from a write-back. */
@@ -33,7 +38,7 @@ export interface ZoomControlProps {
  *
  *   ┌─────────────────┐
  *   │ Zoom in     ⌘+  │ ← steps the ladder from the effective scale
- *   │ Zoom out    ⌘−  │
+ *   │ Zoom out    ⌘-  │
  *   ├─────────────────┤
  *   │ ● Fit · 43%     │ ← when the controller supports Fit
  *   │   25% … 400%    │ ← the ladder clamped to the type's range
@@ -94,6 +99,7 @@ export function ZoomControl({
       <DropdownMenuContent align="start" className="min-w-40">
         <DropdownMenuItem
           disabled={!range || effective >= range.max - EPS}
+          aria-keyshortcuts={ariaKeyShortcuts(ZOOM_ARIA_SHORTCUTS.in)}
           onSelect={() => controller?.zoomIn("menu")}
         >
           {t.zoomIn}
@@ -101,6 +107,7 @@ export function ZoomControl({
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!range || effective <= range.min + EPS}
+          aria-keyshortcuts={ariaKeyShortcuts(ZOOM_ARIA_SHORTCUTS.out)}
           onSelect={() => controller?.zoomOut("menu")}
         >
           {t.zoomOut}

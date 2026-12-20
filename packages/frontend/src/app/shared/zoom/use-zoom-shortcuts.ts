@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { isMac } from "@/components/text-formatting/platform";
+import { isMac } from "@wafflebase/core/keymap";
 import type { ZoomController } from "./zoom-controller";
 
 export type ZoomShortcutAction = "in" | "out" | "reset";

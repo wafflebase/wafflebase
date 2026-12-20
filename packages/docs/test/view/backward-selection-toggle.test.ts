@@ -20,6 +20,7 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle, generateBlockId } from '../../src/model/types.js';
 import type { Block, TableCell, TableRow } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 const EMPTY_BLOCK_STYLE = normalizeBlockStyle({});
 const BLOCK_ID = 'b1';
@@ -110,8 +111,7 @@ function dispatchKey(
   textarea.dispatchEvent(
     new KeyboardEvent('keydown', {
       key,
-      metaKey: true,
-      ctrlKey: true,
+      ...MOD,
       altKey: modifiers.altKey ?? false,
       shiftKey: modifiers.shiftKey ?? false,
       bubbles: true,
@@ -819,7 +819,7 @@ describe('cell-rectangle routing for clear formatting and the format painter', (
       anchor: { blockId: source.id, offset: 1 },
       focus: { blockId: source.id, offset: 1 },
     });
-    dispatchKey(container, 'c', { shiftKey: true });
+    dispatchKey(container, 'c', { altKey: true });
 
     // …then paste it over the two-cell rectangle.
     selectFirstTwoCells(editor, table);
@@ -846,7 +846,7 @@ describe('cell-rectangle routing for clear formatting and the format painter', (
       anchor: { blockId: source.id, offset: 1 },
       focus: { blockId: source.id, offset: 1 },
     });
-    dispatchKey(container, 'c', { shiftKey: true });
+    dispatchKey(container, 'c', { altKey: true });
 
     selectFirstTwoCells(editor, table);
     dispatchKey(container, 'v', { altKey: true });
