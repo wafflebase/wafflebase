@@ -22,3 +22,9 @@
   earlier in <body> beat the streamed card under first-value-wins. Fixed by
   counting only body-top metadata (children of <body> or of a top-level
   `<div hidden>`), where React emits it; verified on the real naver HTML.
+- Round 3 (bound): test-adequacy blocked: body-side foreign tests did not
+  exercise FOREIGN (the body-top rule already excludes them); added a
+  head-side math/template row, mutation-checked. Correctness/security
+  blocked on stray close tags escaping the body-top rule; deferred as a
+  known limitation (needs unsanitized raw user HTML on the linked site),
+  documented in the code comment and design doc Risks.

@@ -29,6 +29,13 @@ Next.js streams `<title>` / `og:*` into `<body>` (`htmlLimitedBots`), and
       host only
 - [x] Design doc `chat-link-previews.md` § Fetch, § Async fetch, Risks
 - [x] Local check: the naver URL yields `ok` via `fetchLinkPreview`
-- [ ] `pnpm backend test`, backend eslint, self-review, PR
+- [x] `pnpm backend test`, backend eslint, self-review (3 rounds)
+- [ ] PR
 
 ## Review
+- Self-review ran 3 rounds (bound). Rounds 1–2 tightened the body fallback
+  to a whole-section, body-top-only rule; round 3 added a discriminating
+  foreign-content test. Known limitation: unsanitized raw user HTML on a
+  linked Next.js page can still steer its card.
+- Local `fetchLinkPreview`: the production naver page and GitHub both
+  yield `ok` with title and image.

@@ -66,7 +66,9 @@ const FOREIGN = new Set(['svg', 'math', 'template']);
  *   `<body>` itself, or of a `<div hidden>` child of it, count. React emits
  *   streamed metadata there; content a page renders, user-written or not,
  *   sits inside the app's layout elements, so it cannot outrank the site's
- *   streamed card.
+ *   streamed card. A site that renders users' raw HTML unsanitized (stray
+ *   `</div></main>`, live `<meta>`) can still be steered; that is already
+ *   an injection hole on that site, and the card shows the real host.
  * `<meta>` and `<title>` inside `<svg>`, `<math>` or `<template>` are
  * skipped (an icon's title, inert content). The fetcher caps the text;
  * entities are decoded by the parser.

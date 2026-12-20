@@ -161,6 +161,17 @@ describe('parseHtmlMeta', () => {
       { title: null, image: null },
     ],
     [
+      // In <head> only the foreign-content guard keeps these out.
+      '<math> and <template> in <head> supply no metadata',
+      page(
+        '<math><meta property="og:image" content="m.png"></math>' +
+          '<template><title>Tpl</title>' +
+          '<meta property="og:image" content="t.png"></template>' +
+          '<meta property="og:title" content="Real">',
+      ),
+      { title: 'Real', image: null },
+    ],
+    [
       'an <svg> <title> is not the page title',
       page('<svg><title>icon</title></svg><title>Real</title>'),
       { title: 'Real' },

@@ -259,7 +259,10 @@ deleted, being edited, or pending.
   deadline. No URL is logged; failure lines name only the host.
 - **Spoofed cards.** Card text comes only from the server's fetch; the
   client never builds a card from body text. Card text renders as text
-  nodes.
+  nodes. A linked site that renders its users' raw HTML unsanitized can let a
+  user steer the card of that site's page through the `<body>` fallback
+  (stray close tags escape the body-top rule); the card still shows the
+  real host, and no surveyed unfurler defends further.
 - **Stored XSS through images.** Bytes are sniffed; only png/jpeg/gif/webp
   are stored, and `/images/:id` derives Content-Type from the extension.
 - **Load.** Bounded concurrency, per-host serialization, a 24-hour cache,
