@@ -13,7 +13,7 @@ import { join } from 'path';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { SafeOutboundError, safeFetch } from '../common/safe-outbound';
 import { PrismaService } from '../database/prisma.service';
-import { MAX_CLIENT_NAME_LENGTH } from '../oauth/oauth-token.types';
+import { truncateClientName } from '../oauth/oauth-token.types';
 import { NotificationService } from '../notification/notification.service';
 import type { TestResult } from './webhook.dto';
 import {
@@ -174,7 +174,7 @@ export function oauthWritersOf(raw: unknown): OAuthWriter[] {
     ) {
       out.push({
         client_id: o.oauth_client_id,
-        client_name: o.oauth_client_name.slice(0, MAX_CLIENT_NAME_LENGTH),
+        client_name: truncateClientName(o.oauth_client_name),
         user_id: o.user_id,
         at: o.at,
       });

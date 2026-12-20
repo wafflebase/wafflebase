@@ -50,5 +50,15 @@ export function actingClientOf(user: unknown): OAuthActingClient | undefined {
   if (!client || typeof client !== 'object') return undefined;
   const { id, name } = client as Record<string, unknown>;
   if (typeof id !== 'string' || typeof name !== 'string') return undefined;
-  return { id, name: name.slice(0, MAX_CLIENT_NAME_LENGTH) };
+  return { id, name: truncateClientName(name) };
+}
+
+/**
+ * `name` cut to {@link MAX_CLIENT_NAME_LENGTH} code points. Not a UTF-16
+ * `slice`, which can split a surrogate pair (an emoji) and leave a lone
+ * surrogate — invalid in JSON and Postgres text.
+ */
+export function truncateClientName(name: string): string {
+  if (name.length <= MAX_CLIENT_NAME_LENGTH) return name;
+  return Array.from(name).slice(0, MAX_CLIENT_NAME_LENGTH).join('');
 }

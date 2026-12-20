@@ -2,8 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import {
-  MAX_CLIENT_NAME_LENGTH,
   type OAuthActingClient,
+  truncateClientName,
 } from '../oauth/oauth-token.types';
 import {
   MAX_API_WRITERS,
@@ -314,10 +314,7 @@ export class WebhookEventService {
           }
         : {
             oauth_client_id: writer.oauthClient.id,
-            oauth_client_name: writer.oauthClient.name.slice(
-              0,
-              MAX_CLIENT_NAME_LENGTH,
-            ),
+            oauth_client_name: truncateClientName(writer.oauthClient.name),
             user_id: writer.userId,
             at: at.toISOString(),
           },
