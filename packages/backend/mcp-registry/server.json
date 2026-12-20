@@ -8,7 +8,7 @@
     "source": "github"
   },
   "websiteUrl": "https://wafflebase.io/docs/developers/mcp",
-  "version": "0.6.27",
+  "version": "0.7.0",
   "remotes": [
     {
       "type": "streamable-http",

@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 758
+Total archived tasks: 759
 
-## 2026/12 (57 tasks)
+## 2026/12 (58 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -17,6 +17,7 @@ Total archived tasks: 758
 | sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./2026/12/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./2026/12/20261220-sidebar-search-dedupe-lessons.md) |
 | workspace reorder (2026-12-19) | [20261219-workspace-reorder-todo.md](./2026/12/20261219-workspace-reorder-todo.md) | [20261219-workspace-reorder-lessons.md](./2026/12/20261219-workspace-reorder-lessons.md) |
 | board figjam dock (2026-12-18) | [20261218-board-figjam-dock-todo.md](./2026/12/20261218-board-figjam-dock-todo.md) | [20261218-board-figjam-dock-lessons.md](./2026/12/20261218-board-figjam-dock-lessons.md) |
+| share link host (2026-12-18) | [20261218-share-link-host-todo.md](./2026/12/20261218-share-link-host-todo.md) | [20261218-share-link-host-lessons.md](./2026/12/20261218-share-link-host-lessons.md) |
 | workspace settings width (2026-12-18) | [20261218-workspace-settings-width-todo.md](./2026/12/20261218-workspace-settings-width-todo.md) | [20261218-workspace-settings-width-lessons.md](./2026/12/20261218-workspace-settings-width-lessons.md) |
 | i18n ko (2026-12-17) | [20261217-i18n-ko-todo.md](./2026/12/20261217-i18n-ko-todo.md) | [20261217-i18n-ko-lessons.md](./2026/12/20261217-i18n-ko-lessons.md) |
 | og link previews (2026-12-17) | [20261217-og-link-previews-todo.md](./2026/12/20261217-og-link-previews-todo.md) | [20261217-og-link-previews-lessons.md](./2026/12/20261217-og-link-previews-lessons.md) |
