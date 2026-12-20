@@ -24,6 +24,8 @@ Each question gets its own card with how many people answered it, such as "12 of
 - **Linear scale** shows a bar per score, and **Rating** a bar per star count.
 - **Short answer**, **Paragraph**, **Date**, **Time**, and **Date and time** show the five latest answers under **Latest answers**.
 
+![Responses summary with a bar per team and the five latest session times for Pick a session](/images/forms/review-responses-summary.png)
+
 The summary covers the first 1,000 responses. Past that, a note says how many it covers. Open the sheet for all of them.
 
 ## Read individual responses
@@ -31,6 +33,8 @@ The summary covers the first 1,000 responses. Past that, a note says how many it
 1. In the **Responses** tab, click **Individual**.
 2. Click **Previous** or **Next** to move between responses. The view opens on the newest one.
 3. To jump to a response, type its number in the **Response** field and press `Enter`.
+
+![Individual view showing response 14 of 14 with Previous, Next, the Response field, and Open row in sheet](/images/forms/review-responses-individual.png)
 
 Each response shows when it was **Submitted** and every answer, with **No answer** for skipped questions. Columns you added to the sheet yourself, such as a status or owner, appear under **Other columns**.
 

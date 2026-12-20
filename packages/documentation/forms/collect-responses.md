@@ -50,6 +50,8 @@ Only **Publish** (or **Send** once nothing waits to be published) stays in the h
 1. Click **Send** in the header.
 2. Click **Copy** next to **Form link** and paste the link where respondents will see it. It looks like `https://<your-server>/r/<public-id>`.
 
+![Send form popover under the Send button with the form link, Copy, who can respond, and the response sheet](/images/forms/collect-responses-send-form.png)
+
 The **Send** panel also lets you:
 
 - Open the live form in a new tab to check it as respondents see it
@@ -112,6 +114,8 @@ Choice answers appear as option labels. Checkbox answers are joined with commas.
 - On a workspace-members form, people who aren't signed in see **Sign in to respond**. People signed in to another account see **You can't respond to this form**, with **Sign in with another account**.
 - Members who already responded to a one-response form see **You've already responded**.
 - On an **Anyone with the link** form, a note says **Anonymous · no sign-in needed**.
+
+![Respondent page for a Leaf-themed sign-up form with a green header and Name, Email, and Team questions](/images/forms/collect-responses-respondent-view.png)
 
 ## Know the limits
 

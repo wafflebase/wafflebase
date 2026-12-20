@@ -23,6 +23,8 @@ A **Date and time** question shows respondents a calendar where only the days yo
 4. Under **Time**, set **From** and **To**, such as 09:00 to 18:00.
 5. Set the **Interval**: **15 min**, **30 min**, or **1 hour**.
 
+![Date and time settings: Jan 4 to 15, Monday to Friday, 10:00 to 16:00 hourly, 8 seats per slot with a waitlist](/images/forms/date-and-time-slots.png)
+
 With 09:00 to 18:00 and 30-minute slots, the buttons run from 09:00 to 17:30, grouped into **Morning** and **Afternoon**. When the first day is the day they respond, today's times that have already passed are hidden.
 
 If the end date has passed, or none of the chosen days falls in the date range, the builder warns you under the dates.

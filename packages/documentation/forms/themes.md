@@ -22,6 +22,8 @@ A theme changes only the respondent page and the preview. It does not change the
 
 The theme panel replaces the selected question. Click **Back to question** to return. The preview shows each change as you make it.
 
+![Theme panel with Leaf selected under Preset, and header image, accent, font, and background options beside the preview](/images/forms/themes-panel.png)
+
 ### On a phone
 
 Open the **⋮** menu in the header and select **Theme**.
