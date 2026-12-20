@@ -1570,7 +1570,7 @@ pub fn run() {
                 {
                     state.zoom.window_closed(window.label());
                     state.close_guard.window_destroyed(window.label());
-                    tabs::window_destroyed(window.app_handle());
+                    tabs::window_destroyed(window.app_handle(), window.label());
                 }
             }
         })

@@ -475,6 +475,18 @@ pub fn new_tab<R: Runtime>(app: &AppHandle<R>) {
 pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
+        let main_open = window
+            .app_handle()
+            .get_webview_window(MAIN_WINDOW)
+            .is_some();
+        restore_or_save(&window, main_open);
+    });
+}
+
+/// Run the pending restore from `window` if it is ready, or save the open
+/// windows once nothing is pending. Off the main thread (it builds windows).
+fn restore_or_save<R: Runtime>(window: &WebviewWindow<R>, main_open: bool) {
+    {
         let app = window.app_handle().clone();
         let Some(tabs) = app.try_state::<Tabs>() else {
             return;
@@ -486,7 +498,6 @@ pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
         let Some(frontend) = app.state::<AppState>().frontend() else {
             return;
         };
-        let main_open = app.get_webview_window(MAIN_WINDOW).is_some();
         if !restore_ready(
             window.label(),
             window.url().ok().as_ref(),
@@ -507,7 +518,7 @@ pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
         }
         *lock(&tabs.restore) = None;
         schedule_save(&app);
-    });
+    }
 }
 
 /// Bring `session` back around `anchor`, the window whose page made the
@@ -568,9 +579,26 @@ fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session, anchor: &str) {
 
 /// A window closed: save the windows left. Spawned, so the snapshot is not
 /// taken inside the window event.
-pub fn window_destroyed<R: Runtime>(app: &AppHandle<R>) {
+pub fn window_destroyed<R: Runtime>(app: &AppHandle<R>, label: &str) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { schedule_save(&app) });
+    let main_closed = label == MAIN_WINDOW;
+    tauri::async_runtime::spawn(async move {
+        let pending = app
+            .try_state::<Tabs>()
+            .is_some_and(|tabs| lock(&tabs.restore).is_some());
+        if main_closed && pending {
+            // A survivor may already sit on a restorable page, with no page
+            // change left to hand it the restore; offer it to each now (the
+            // latch lets only one run it, and /login still never qualifies).
+            for window in app.webview_windows().into_values() {
+                if window.label() != MAIN_WINDOW {
+                    restore_or_save(&window, false);
+                }
+            }
+            return;
+        }
+        schedule_save(&app);
+    });
 }
 
 /// Save the open windows on the main thread, where AppKit may be asked for
