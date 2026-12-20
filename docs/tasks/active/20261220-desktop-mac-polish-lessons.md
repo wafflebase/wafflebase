@@ -34,3 +34,10 @@ Todo: [20261220-desktop-mac-polish-todo.md](./20261220-desktop-mac-polish-todo.m
 - **Lesson: a contract that crosses languages needs a test that reads both
   sides.** Rust substring-matching its own JS string proves nothing about
   whether the page defines that name.
+- Round 3 (last): 2 major + minors. Fixed both majors (session kept fresh
+  on page load and title change; restore waits for a restorable main-window
+  page instead of firing on /login) and the cheap minors (selected tab
+  after a failed open, hidden-tab fallback show, one Quit item, no
+  re-navigation for a query-only difference). Rebuttals upheld (not
+  re-raised). Bound reached; remaining minors go to the PR as known
+  limitations.

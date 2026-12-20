@@ -965,9 +965,13 @@ commands (Show Tab Bar, Show All Tabs, Merge All Windows, Move Tab to New
 Window) for any window with a tabbing identifier, so the shell draws none of
 it. Each tab is an ordinary window with its own webview, title and zoom, so
 the navigation policy, downloads and menus need no tab-specific path. The
-shell records the open windows, their URLs and tab groups, and reopens them
-the first time the main window loads the frontend after launch (at most 20
-tabs, same server only). Only routes that carry no capability are saved,
+shell records the open windows, their URLs and tab groups, whenever they
+change (a page loads or retitles itself, as client-side routing does; a
+window opens or closes) and at exit, and reopens them the first time after
+launch that the main window shows a page a session may hold (at most 20
+tabs, same server only). A launch that lands on `/login` waits until
+sign-in reaches such a page, so the tabs do not reopen onto the sign-in
+page. Only routes that carry no capability are saved,
 without query string, fragment or userinfo, so share, invite and template
 links and URL credentials never reach `session.json`. A save that would
 leave no window (closing the last one, which quits on Windows and Linux, or

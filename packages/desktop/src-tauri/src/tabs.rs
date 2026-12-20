@@ -12,7 +12,9 @@
 //! are no native tabs, the same commands open a window.
 //!
 //! **Restore.** The open windows are written to `session.json` in the app's
-//! config folder when a window closes and when the app exits: per window
+//! config folder whenever they change (a page loads or retitles itself, as
+//! client-side routing does; a window opens or closes) and when the app
+//! exits, so the file is current however the app ends: per window
 //! (tab group), its tabs' URLs in order and the selected tab. Only frontend
 //! pages on a route that carries no capability are kept (`session_url`):
 //! never a bundled page, never a share, invite or template link, and never a
@@ -21,15 +23,17 @@
 //! one closed, or a quit with none open) keeps the file as it is
 //! (`should_save`), so closing every window and quitting reopens the last
 //! windows, as a browser does. The
-//! first time the main window loads the frontend after launch, the saved
-//! windows come back: the main window takes the first tab, the rest open as
-//! tabs and windows. A file saved for another server, a corrupt one or one
+//! first time the main window shows a page a session may hold
+//! (`restore_ready`), the saved windows come back: the main window takes the
+//! first tab, the rest open as tabs and windows. A launch that lands on
+//! `/login` waits until sign-in reaches such a page. A file saved for another server, a corrupt one or one
 //! of another version is ignored, and at most `MAX_RESTORED_TABS` tabs come
 //! back. Until the restore has run, nothing overwrites the file, so a launch
 //! that never reaches the server (offline, a quit at the picker) keeps it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -262,6 +266,30 @@ pub fn restorable(session: &Session, frontend: &Url) -> Vec<Group> {
     cap_tabs(groups, MAX_RESTORED_TABS)
 }
 
+/// Whether the saved windows may come back now that window `label` shows
+/// `url`: only once the main window is on a page a session may hold. On
+/// `/login`, the server picker or an error page the restore waits, so
+/// reopened tabs do not all bounce to the sign-in page.
+pub fn restore_ready(label: &str, url: Option<&Url>, frontend: &Url) -> bool {
+    label == MAIN_WINDOW && url.is_some_and(|u| session_url(u, frontend).is_some())
+}
+
+/// Whether the main window, showing `live`, must be sent to `saved` to
+/// restore its tab: not when only the query string or fragment differ.
+pub fn needs_navigation(live: Option<&Url>, saved: &Url, frontend: &Url) -> bool {
+    live.and_then(|u| session_url(u, frontend)).as_ref() != Some(saved)
+}
+
+/// The window to select in a restored group: `opened` holds, per saved
+/// tab, the label of the window it opened in (`None` when it failed), and
+/// `selected` indexes the saved tabs. Falls back to the first opened tab.
+pub fn selected_label(opened: &[Option<String>], selected: usize) -> Option<&str> {
+    opened
+        .get(selected)
+        .and_then(Option::as_deref)
+        .or_else(|| opened.iter().find_map(Option::as_deref))
+}
+
 // ---------------------------------------------------------------------------
 // The app's side.
 
@@ -269,8 +297,12 @@ pub fn restorable(session: &Session, frontend: &Url) -> Vec<Group> {
 pub struct Tabs {
     /// Windows being built as a tab: new label → the window to join.
     pending: Mutex<HashMap<String, String>>,
-    /// The saved session, until the main window first loads the frontend.
+    /// The saved session, until the restore has run.
     restore: Mutex<Option<Session>>,
+    /// Set when the restore starts, so it runs once.
+    restoring: AtomicBool,
+    /// What was last written, so an unchanged session is not rewritten.
+    last_saved: Mutex<Option<Session>>,
     file: Option<PathBuf>,
     /// Set once the app has saved at exit; later closes save nothing.
     exited: Mutex<bool>,
@@ -290,6 +322,8 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     app.manage(Tabs {
         pending: Mutex::new(HashMap::new()),
         restore: Mutex::new(restore),
+        restoring: AtomicBool::new(false),
+        last_saved: Mutex::new(None),
         file,
         exited: Mutex::new(false),
     });
@@ -355,6 +389,8 @@ pub fn built<R: Runtime>(window: &WebviewWindow<R>) {
         let target = window
             .try_state::<Tabs>()
             .and_then(|t| lock(&t.pending).remove(window.label()));
+        let as_tab = target.is_some();
+        let fallback = window.clone();
         let window = window.clone();
         let app = window.app_handle().clone();
         let result = app.run_on_main_thread(move || {
@@ -367,6 +403,11 @@ pub fn built<R: Runtime>(window: &WebviewWindow<R>) {
         });
         if let Err(e) = result {
             dlog!("could not set up the window's tab: {e}");
+            // Built hidden to join a group it now cannot: show it on its own
+            // rather than leave it invisible.
+            if as_tab {
+                let _ = fallback.show();
+            }
         }
     }
     #[cfg(not(target_os = "macos"))]
@@ -421,21 +462,42 @@ pub fn new_tab<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// A page finished loading in `window`: the first frontend page of the main
-/// window after launch brings the saved windows back.
-pub fn page_loaded<R: Runtime>(window: &WebviewWindow<R>, on_frontend: bool) {
-    if !on_frontend || window.label() != MAIN_WINDOW {
-        return;
-    }
-    let Some(tabs) = window.try_state::<Tabs>() else {
-        return;
-    };
-    let Some(session) = lock(&tabs.restore).take() else {
-        return;
-    };
-    let app = window.app_handle().clone();
-    // Off the page-load callback: windows are built here.
-    tauri::async_runtime::spawn(async move { restore(&app, &session) });
+/// `window`'s page changed: it finished loading, or its title changed
+/// (client-side routing retitles the page without a load). The first time
+/// the main window shows a restorable page the saved windows come back;
+/// otherwise the open windows are saved. Spawned: windows are built here,
+/// and reading a window's URL inside its webview callback would wait on the
+/// main thread running that callback.
+pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
+    let window = window.clone();
+    tauri::async_runtime::spawn(async move {
+        let app = window.app_handle().clone();
+        let Some(tabs) = app.try_state::<Tabs>() else {
+            return;
+        };
+        if lock(&tabs.restore).is_none() {
+            schedule_save(&app);
+            return;
+        }
+        let Some(frontend) = app.state::<AppState>().frontend() else {
+            return;
+        };
+        if !restore_ready(window.label(), window.url().ok().as_ref(), &frontend) {
+            // Still pending: the file keeps the windows to bring back.
+            return;
+        }
+        if tabs.restoring.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // The session stays in place while the windows are built, so no
+        // save of a half-restored set overwrites the file.
+        let session = lock(&tabs.restore).clone();
+        if let Some(session) = session {
+            restore(&app, &session);
+        }
+        *lock(&tabs.restore) = None;
+        schedule_save(&app);
+    });
 }
 
 fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
@@ -450,27 +512,30 @@ fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
     );
     let mut focus = Vec::new();
     for (i, group) in groups.iter().enumerate() {
-        let mut labels: Vec<String> = Vec::new();
+        // Per saved tab, the window it opened in; `None` where it failed.
+        let mut opened: Vec<Option<String>> = Vec::new();
         for (j, raw) in group.tabs.iter().enumerate() {
-            let Ok(url) = Url::parse(raw) else { continue };
+            let Ok(url) = Url::parse(raw) else {
+                opened.push(None);
+                continue;
+            };
             if i == 0 && j == 0 {
                 if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
-                    if main.url().ok().as_ref() != Some(&url) {
+                    if needs_navigation(main.url().ok().as_ref(), &url, &frontend) {
                         let _ = main.navigate(url);
                     }
-                    labels.push(MAIN_WINDOW.to_string());
+                    opened.push(Some(MAIN_WINDOW.to_string()));
                     continue;
                 }
             }
             // Each tab after the one before it: `addTabbedWindow` puts a tab
             // right after the window it joins.
-            let previous = labels.last().map(String::as_str);
-            if let Some(label) = open_tab(app, url, previous) {
-                labels.push(label);
-            }
+            let previous = opened.iter().rev().find_map(Option::as_deref);
+            let label = open_tab(app, url, previous);
+            opened.push(label);
         }
-        if let Some(selected) = labels.get(group.selected).or(labels.first()) {
-            focus.push(selected.clone());
+        if let Some(selected) = selected_label(&opened, group.selected) {
+            focus.push(selected.to_string());
         }
     }
     // The main window's group last, so it ends up in front. Queued after
@@ -492,10 +557,16 @@ fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
 /// taken inside the window event.
 pub fn window_destroyed<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || save(&handle, false));
-    });
+    tauri::async_runtime::spawn(async move { schedule_save(&app) });
+}
+
+/// Save the open windows on the main thread, where AppKit may be asked for
+/// their tab groups.
+fn schedule_save<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || save(&handle, false)) {
+        dlog!("could not schedule a save of the open windows: {e}");
+    }
 }
 
 /// The app is exiting: save every open window. Runs on the main thread
@@ -527,8 +598,13 @@ fn save<R: Runtime>(app: &AppHandle<R>, exiting: bool) {
     if !should_save(&session) {
         return;
     }
-    if let Err(e) = write_session(file, &session) {
-        dlog!("could not save the open windows: {e}");
+    let mut last = lock(&tabs.last_saved);
+    if last.as_ref() == Some(&session) {
+        return;
+    }
+    match write_session(file, &session) {
+        Ok(()) => *last = Some(session),
+        Err(e) => dlog!("could not save the open windows: {e}"),
     }
 }
 
@@ -1032,6 +1108,85 @@ mod tests {
             &f,
             &[window("main", "https://app.example.com/d/a", &[], None)],
         )));
+    }
+
+    #[test]
+    fn the_restore_waits_for_a_restorable_main_window_page() {
+        let f = frontend();
+        let url = |s: &str| Url::parse(s).unwrap();
+        // Sign-in, the picker and error pages leave the restore pending.
+        for waiting in [
+            "https://app.example.com/login",
+            "https://app.example.com/login?token=x",
+            "tauri://localhost/index.html",
+            "tauri://localhost/offline.html",
+            "https://evil.example/d/a",
+        ] {
+            assert!(
+                !restore_ready(MAIN_WINDOW, Some(&url(waiting)), &f),
+                "{waiting}"
+            );
+        }
+        assert!(!restore_ready(MAIN_WINDOW, None, &f));
+        // Only the main window's page counts.
+        assert!(!restore_ready(
+            "window-1",
+            Some(&url("https://app.example.com/d/a")),
+            &f
+        ));
+        assert!(restore_ready(
+            MAIN_WINDOW,
+            Some(&url("https://app.example.com/")),
+            &f
+        ));
+        assert!(restore_ready(
+            MAIN_WINDOW,
+            Some(&url("https://app.example.com/documents?x=1")),
+            &f
+        ));
+    }
+
+    #[test]
+    fn the_main_window_is_not_renavigated_for_a_query_or_fragment() {
+        let f = frontend();
+        let saved = Url::parse("https://app.example.com/d/a").unwrap();
+        let live = |s: &str| Url::parse(s).ok();
+        assert!(!needs_navigation(
+            live("https://app.example.com/d/a").as_ref(),
+            &saved,
+            &f
+        ));
+        assert!(!needs_navigation(
+            live("https://app.example.com/d/a?tab=2#r").as_ref(),
+            &saved,
+            &f
+        ));
+        assert!(needs_navigation(
+            live("https://app.example.com/").as_ref(),
+            &saved,
+            &f
+        ));
+        assert!(needs_navigation(None, &saved, &f));
+    }
+
+    #[test]
+    fn a_failed_tab_does_not_shift_the_selection() {
+        let opened = vec![
+            Some("main".to_string()),
+            None,
+            Some("window-2".to_string()),
+            Some("window-3".to_string()),
+        ];
+        assert_eq!(selected_label(&opened, 2), Some("window-2"));
+        assert_eq!(selected_label(&opened, 3), Some("window-3"));
+        // The selected tab failed to open: the first opened one instead.
+        assert_eq!(selected_label(&opened, 1), Some("main"));
+        assert_eq!(selected_label(&opened, 9), Some("main"));
+        assert_eq!(
+            selected_label(&[None, Some("window-1".into())], 0),
+            Some("window-1")
+        );
+        assert_eq!(selected_label(&[None], 0), None);
     }
 
     #[test]

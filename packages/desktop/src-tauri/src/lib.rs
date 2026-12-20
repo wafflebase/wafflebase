@@ -339,6 +339,10 @@ fn build_window<R: Runtime>(
         .title("Wafflebase")
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&window_title(&title));
+            // Client-side routing retitles the page without a load: keep the
+            // saved windows current, and restore once sign-in lands.
+            #[cfg(desktop)]
+            tabs::page_changed(&window);
         });
     #[cfg(mobile)]
     let builder = builder.initialization_script(MOBILE_NEW_WINDOW_SCRIPT);
@@ -518,7 +522,7 @@ fn build_window<R: Runtime>(
                 }
             }
             #[cfg(desktop)]
-            tabs::page_loaded(&window, on_frontend);
+            tabs::page_changed(&window);
             #[cfg(debug_assertions)]
             smoke_signin(&window, payload.url());
         })
@@ -1139,6 +1143,9 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             let accelerator = cfg!(target_os = "macos").then_some("CmdOrCtrl+Q");
             let quit = MenuItem::with_id(app, QUIT_ID, text, true, accelerator)?;
             replace_predefined(submenu, is_quit_label, &quit)?;
+            // One item per id: a second QUIT_ID would make menu events
+            // ambiguous.
+            break;
         }
     }
 
