@@ -20,6 +20,29 @@ function extractRules(body: unknown): unknown[] {
 }
 
 /**
+ * Run an engine normalizer on one rule, answering 400 when the rule is not a
+ * plain object or the normalizer rejects it. The normalizers read fields off
+ * the rule, so a `null` (or a string, number or array) must be refused
+ * before they run rather than crash into a 500.
+ */
+function normalizeRule<T>(
+  raw: unknown,
+  normalize: (rule: T) => T | null | undefined,
+  message: string,
+): T {
+  let normalized: T | null | undefined;
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    try {
+      normalized = normalize(raw as T);
+    } catch {
+      normalized = undefined;
+    }
+  }
+  if (!normalized) throw new BadRequestException(message);
+  return normalized;
+}
+
+/**
  * Validate a `{ rules: ConditionalFormatRule[] }` body. Each rule is run
  * through the sheets-engine `normalizeConditionalFormatRule` (the same
  * validator the editor uses), which returns `undefined` for an invalid rule;
@@ -28,30 +51,24 @@ function extractRules(body: unknown): unknown[] {
 export function parseConditionalFormats(
   body: unknown,
 ): ConditionalFormatRule[] {
-  return extractRules(body).map((raw, i) => {
-    const normalized = normalizeConditionalFormatRule(
-      raw as ConditionalFormatRule,
-    );
-    if (!normalized) {
-      throw new BadRequestException(
-        `rules[${i}] is not a valid conditional format rule`,
-      );
-    }
-    return normalized;
-  });
+  return extractRules(body).map((raw, i) =>
+    normalizeRule<ConditionalFormatRule>(
+      raw,
+      normalizeConditionalFormatRule,
+      `rules[${i}] is not a valid conditional format rule`,
+    ),
+  );
 }
 
 /** Validate a `{ rules: DataValidationRule[] }` body via the engine normalizer. */
 export function parseDataValidations(body: unknown): DataValidationRule[] {
-  return extractRules(body).map((raw, i) => {
-    const normalized = normalizeDataValidationRule(raw as DataValidationRule);
-    if (!normalized) {
-      throw new BadRequestException(
-        `rules[${i}] is not a valid data validation rule`,
-      );
-    }
-    return normalized;
-  });
+  return extractRules(body).map((raw, i) =>
+    normalizeRule<DataValidationRule>(
+      raw,
+      normalizeDataValidationRule,
+      `rules[${i}] is not a valid data validation rule`,
+    ),
+  );
 }
 
 /**

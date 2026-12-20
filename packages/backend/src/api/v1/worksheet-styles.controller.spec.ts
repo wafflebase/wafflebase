@@ -3,8 +3,13 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { createSpreadsheetDocument } from '@wafflebase/sheets';
-import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import {
+  createSpreadsheetDocument,
+  getWorksheetCell,
+  resolveWorksheetCellStyle,
+  writeWorksheetCell,
+} from '@wafflebase/sheets';
+import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
 import { MAX_RANGE_STYLE_PATCHES } from '../../yorkie/worksheet-styles';
 import { ApiV1WorksheetStylesController } from './worksheet-styles.controller';
 
@@ -135,6 +140,37 @@ describe('ApiV1WorksheetStylesController', () => {
       await expect(
         controller.addRangeStyles(WS, DOC, 'nope', { rangeStyles: [PATCH] }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    // Cell styles sit above range styles (`Sheet.resolveEffectiveStyle`), so
+    // the editor's format-selection also rewrites the keys a populated cell
+    // sets for itself (`applyStylePatchToExistingCells`). The append does too.
+    it("overrides the patch's keys on cells in range that set them", async () => {
+      const grid = ws() as unknown as Worksheet;
+      writeWorksheetCell(
+        grid,
+        { r: 1, c: 1 },
+        { v: 'a', s: { b: true, i: true } },
+      );
+      writeWorksheetCell(grid, { r: 2, c: 2 }, { v: 'b' });
+      writeWorksheetCell(grid, { r: 2, c: 1 }, { v: 'c', s: { i: true } });
+      writeWorksheetCell(grid, { r: 5, c: 5 }, { v: 'd', s: { b: true } });
+
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [{ ...PATCH, style: { b: false } }],
+      });
+
+      expect(getWorksheetCell(grid, { r: 1, c: 1 })?.s).toEqual({
+        b: false,
+        i: true,
+      });
+      // A cell without its own value for the key inherits the range style.
+      expect(getWorksheetCell(grid, { r: 2, c: 2 })?.s).toBeUndefined();
+      expect(getWorksheetCell(grid, { r: 2, c: 1 })?.s).toEqual({ i: true });
+      // Outside the range nothing changes.
+      expect(getWorksheetCell(grid, { r: 5, c: 5 })?.s).toEqual({ b: true });
+      const effective = resolveWorksheetCellStyle(grid, { r: 1, c: 1 });
+      expect(effective?.b).toBe(false);
     });
 
     it('keeps the layer the same size under repeated identical formatting', async () => {

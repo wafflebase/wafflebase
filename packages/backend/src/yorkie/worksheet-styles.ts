@@ -1,6 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
-import { normalizeRangeStylePatch } from '@wafflebase/sheets';
-import type { CellStyle, RangeStylePatch } from '@wafflebase/sheets';
+import {
+  normalizeRangeStylePatch,
+  parseWorksheetCellKey,
+  safeWorksheetRecordEntries,
+} from '@wafflebase/sheets';
+import type {
+  CellStyle,
+  RangeStylePatch,
+  WorksheetGridShape,
+} from '@wafflebase/sheets';
 import { parseCellStyle } from './cell-style';
 
 /**
@@ -149,5 +157,62 @@ export function shadowedRangeStyleIndices(
       }
     }
   });
+  return out;
+}
+
+/** The per-cell style keys an append rewrites on one stored cell. */
+export type CellStyleOverride = {
+  /** The cell's key in `worksheet.cells` (`rowId,colId`). */
+  key: string;
+  style: Partial<CellStyle>;
+};
+
+/**
+ * The per-cell style values that `added` must rewrite so formatting a range
+ * renders as asked. Cell styles sit above range styles
+ * (`resolveWorksheetCellStyle`), so a range patch alone cannot turn off a
+ * `b: true` a cell sets for itself. The editor's format-selection handles
+ * this in `Sheet.applyStylePatchToExistingCells`: every populated cell in the
+ * range that sets one of the patch's keys to a different value gets the
+ * patch's value. This mirrors it on the stored worksheet: for each stored
+ * cell inside some added range, the keys it already sets that the patches
+ * (later ones win per key) change. Cells without their own value for a key
+ * keep inheriting the range style. O(rows + columns + stored cells × added).
+ */
+export function cellStyleOverrides(
+  ws: WorksheetGridShape,
+  added: RangeStylePatch[],
+): CellStyleOverride[] {
+  if (added.length === 0) return [];
+  const rowIndex = new Map<string, number>();
+  const colIndex = new Map<string, number>();
+  (ws.rowOrder ?? []).forEach((id, i) => rowIndex.set(id, i + 1));
+  (ws.colOrder ?? []).forEach((id, i) => colIndex.set(id, i + 1));
+
+  const out: CellStyleOverride[] = [];
+  for (const [key, cell] of safeWorksheetRecordEntries(ws.cells)) {
+    const own = cell?.s;
+    if (!own || typeof own !== 'object') continue;
+    const { rowId, colId } = parseWorksheetCellKey(key);
+    const r = rowIndex.get(rowId);
+    const c = colIndex.get(colId);
+    if (r === undefined || c === undefined) continue;
+
+    const next: Partial<Record<keyof CellStyle, unknown>> = {};
+    for (const patch of added) {
+      const [from, to] = patch.range;
+      if (r < from.r || r > to.r || c < from.c || c > to.c) continue;
+      for (const k of Object.keys(patch.style) as Array<keyof CellStyle>) {
+        if (own[k] !== undefined) next[k] = patch.style[k];
+      }
+    }
+    const style: Partial<Record<keyof CellStyle, unknown>> = {};
+    for (const k of Object.keys(next) as Array<keyof CellStyle>) {
+      if (next[k] !== undefined && next[k] !== own[k]) style[k] = next[k];
+    }
+    if (Object.keys(style).length > 0) {
+      out.push({ key, style: style as Partial<CellStyle> });
+    }
+  }
   return out;
 }

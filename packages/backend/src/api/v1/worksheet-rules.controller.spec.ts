@@ -110,6 +110,21 @@ describe('ApiV1WorksheetRulesController', () => {
       expect(ws().conditionalFormats).toHaveLength(1);
     });
 
+    it('rejects a null or non-object rule with 400, not a crash', async () => {
+      for (const rule of [null, 'x', 7, ['a']]) {
+        await expect(
+          controller.addConditionalFormat(WS, DOC, 'tab-1', { rule }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(
+          controller.setConditionalFormats(WS, DOC, 'tab-1', { rules: [rule] }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(
+          controller.setDataValidations(WS, DOC, 'tab-1', { rules: [rule] }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(withDocument).not.toHaveBeenCalled();
+    });
+
     it('rejects an invalid or missing rule before opening the doc', async () => {
       await expect(
         controller.addConditionalFormat(WS, DOC, 'tab-1', {
