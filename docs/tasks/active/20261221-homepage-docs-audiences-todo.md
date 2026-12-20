@@ -12,8 +12,9 @@ operators) to the right docs.
 
 Decisions (2026-12-21):
 
-1. Hero leads with "your team and its AI agents, in the same live
-   document, on servers you own".
+1. Hero leads with people and agents together. Shipped first as "Your team
+   and its AI agents, in the same live document, on servers you own."; cut
+   to "Office for your team / and its agents" after review (too long).
 2. Comparisons with other suites live on separate marketing pages,
    linked from the footer. The docs keep `STYLE.md`'s no-comparison rule.
 3. Hero carries three CTAs: Start a workspace, Connect an AI agent,

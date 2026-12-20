@@ -6,7 +6,7 @@ import { defineMessages } from "@wafflebase/core/i18n";
  */
 export const homeMessages = defineMessages({
   en: {
-    pageTitle: "Wafflebase — your team and its AI agents in the same live document",
+    pageTitle: "Wafflebase — office for your team and its agents",
     notFound: {
       pageTitle: "Page not found — Wafflebase",
       title: "Page not found",
@@ -49,9 +49,8 @@ export const homeMessages = defineMessages({
       } as Record<string, string>,
     },
     hero: {
-      titleLead: "Your team and its AI agents,",
-      titleEmphasis: "in the same live document,",
-      titleTail: "on servers you own.",
+      titleLead: "Office for your team",
+      titleEmphasis: "and its agents",
       sub: "Sheets, docs, slides and forms your team edits in real time, while Claude or ChatGPT works in the same file. Open source, so you choose where it runs.",
       ctaLabel: "Get started",
       goToWorkspace: "Go to workspace →",
@@ -107,7 +106,7 @@ export const homeMessages = defineMessages({
     },
   },
   ko: {
-    pageTitle: "Wafflebase — 팀과 AI 에이전트가 함께 쓰는 라이브 문서",
+    pageTitle: "Wafflebase — 팀과 에이전트를 위한 오피스",
     notFound: {
       pageTitle: "페이지를 찾을 수 없음 — Wafflebase",
       title: "페이지를 찾을 수 없습니다",
@@ -150,9 +149,8 @@ export const homeMessages = defineMessages({
       },
     },
     hero: {
-      titleLead: "팀과 AI 에이전트가 함께 쓰는",
-      titleEmphasis: "하나의 라이브 문서,",
-      titleTail: "우리 서버 위에서.",
+      titleLead: "팀과",
+      titleEmphasis: "에이전트를 위한 오피스",
       sub: "팀이 실시간으로 함께 편집하는 스프레드시트, 문서, 프레젠테이션, 폼. Claude나 ChatGPT도 같은 파일에서 일합니다. 오픈 소스라 어디서 운영할지 직접 정합니다.",
       ctaLabel: "시작하기",
       goToWorkspace: "워크스페이스로 이동 →",

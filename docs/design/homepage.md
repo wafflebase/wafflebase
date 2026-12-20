@@ -130,11 +130,15 @@ the mobile menu. Right: `<ThemeToggle>` (sun/moon icon) + primary
 
 Single column, centered, max-width 1040px, padded `pt-16 md:pt-28 pb-14 md:pb-20`.
 
-- Fraunces `clamp(34, 5.6vw, 66)px` H1 in three lines: "Your team and its
-  AI agents," / *"in the same live document,"* / "on servers you own." The
-  middle line is true italic 500 in syrup-deep (the italic face is loaded
+- Fraunces `clamp(40, 6.4vw, 76)px` H1 in two lines: "Office for your team"
+  / *"and its agents"* (Korean: "팀과" / *"에이전트를 위한 오피스"*). The
+  second line is true italic 500 in syrup-deep (the italic face is loaded
   explicitly and synthesis is off); `text-balance` keeps the lines even.
-- Sub copy 17–19px, max-width 620px: "Sheets, docs, slides and forms your
+  The headline says one thing, what the product is and who it is for; the
+  sub carries the live document and the servers you own. (A three-line
+  "Your team and its AI agents, in the same live document, on servers you
+  own." shipped first and ran to five lines on a phone.)
+- Sub copy 17–19px, max-width 660px: "Sheets, docs, slides and forms your
   team edits in real time, while Claude or ChatGPT works in the same file.
   Open source, so you choose where it runs."
 - Three doors in a `role="group"` (`aria-label` "Get started"), one filled:
@@ -163,7 +167,7 @@ focused on messaging instead of duplicating the demo.
 
 **Share card and meta tags.** The headline is also the link preview.
 `packages/frontend/index.html` sets `og:title` and `twitter:title` to
-"Wafflebase — your team and its AI agents in the same live document", and
+"Wafflebase — office for your team and its agents", and
 `description` / `og:description` / `twitter:description` to the hero sub.
 `homeMessages().pageTitle` sets the same title once the app boots. The card
 image is `packages/frontend/scripts/og-image.svg` (the headline beside a

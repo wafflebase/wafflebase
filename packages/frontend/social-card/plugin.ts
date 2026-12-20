@@ -4,7 +4,7 @@ import { loadEnv, type Plugin } from "vite";
 export const SOCIAL_CARD_MARKER = "<!--SOCIAL_CARD-->";
 
 const IMAGE_ALT =
-  "Wafflebase — your team and its AI agents, in the same live document, " +
+  "Wafflebase — office for your team and its agents. Open source, " +
   "on servers you own.";
 
 /**

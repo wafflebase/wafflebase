@@ -15,8 +15,9 @@ const META_LINK =
   "text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-2 hover:text-[color:var(--wb-ink)] hover:decoration-current transition-colors";
 
 /**
- * One idea — people and agents in the same live document, on servers you
- * own — and one door per audience: the hosted workspace, an agent, a server.
+ * One idea in two lines — an office suite for a team and its AI agents; the
+ * subhead carries the live document and the servers you own — and one door
+ * per audience: the hosted workspace, an agent, a server.
  * GitHub is a fact in the deploy line, not a fourth door.
  */
 export function HeroSection({
@@ -41,14 +42,13 @@ export function HeroSection({
       <div className="relative z-10 max-w-[1040px] mx-auto px-6 md:px-8 pt-16 pb-14 md:pt-28 md:pb-20 text-center">
         <div className="flex flex-col items-center">
           <h1
-            className="font-display font-semibold text-[color:var(--wb-ink)] leading-[1.06] tracking-[-0.025em] text-[clamp(34px,5.6vw,66px)] m-0 mb-6 text-balance"
+            className="font-display font-semibold text-[color:var(--wb-ink)] leading-[1.06] tracking-[-0.025em] text-[clamp(40px,6.4vw,76px)] m-0 mb-6 text-balance"
             style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
           >
             <span className="block">{t.titleLead}</span>
             <em className="block font-medium italic text-[color:var(--wb-syrup-deep)]">
               {t.titleEmphasis}
             </em>
-            <span className="block">{t.titleTail}</span>
           </h1>
 
           <p className="text-[color:var(--wb-sub)] leading-[1.55] text-[clamp(17px,1.4vw,19px)] max-w-[660px] m-0 mb-10 text-pretty">

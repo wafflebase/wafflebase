@@ -18,7 +18,7 @@ describe("HeroSection", () => {
   it("leads with the team, its agents and servers you own", () => {
     inRouter(<HeroSection workspacePath={null} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Your team and its AI agents,in the same live document,on servers you own.",
+      "Office for your teamand its agents",
     );
   });
 
@@ -62,7 +62,7 @@ describe("HeroSection", () => {
     setLocale("ko");
     inRouter(<HeroSection workspacePath={null} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      /우리 서버 위에서/,
+      /에이전트를 위한 오피스/,
     );
     expect(
       screen.getByRole("link", { name: /AI 에이전트 연결하기/ }),
