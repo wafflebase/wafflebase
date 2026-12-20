@@ -95,6 +95,30 @@ packages/documentation/
 **GitHub Actions (`.github/workflows/publish-ghpage.yml`):**
 - Update build step to use `build:all` instead of `pnpm frontend build`
 
+### Agent-readable output
+
+AI agents read the site as Markdown, not as the VitePress shell. A
+`buildEnd` hook runs `.vitepress/llms.mjs`, which writes into the docs dist
+(and so into `/docs/` on the deployed site):
+
+- `llms.txt` — an [llmstxt.org](https://llmstxt.org) index. Sections are the
+  sidebar groups, read from the resolved `themeConfig.sidebar` (root sidebar
+  first), so a new sidebar section needs no change here. Listed pages the
+  sidebar does not reach go under "More pages".
+- `llms-full.txt` — every listed page's Markdown, each under its title and
+  canonical `.md` URL.
+- `<page>.md` — a raw copy of each listed page beside its HTML, frontmatter
+  stripped, with site-relative links made absolute (page links point at the
+  other page's `.md`; code is left alone).
+
+`transformHead` adds `<link rel="alternate" type="text/markdown">` per page.
+Pages marked `search: false` (moved-page stubs), `draft: true`,
+`unlisted: true`, or `llms: false` are excluded. The origin comes from the
+config's `siteOrigin` and the path from `site.base`. A sidebar link with no
+page throws, failing `pnpm documentation build` (a `verify:self` lane);
+`scripts/test/docs-llms.test.mjs` covers the generator. GitHub Pages is
+deployed with `enable_jekyll: false`, so `.md` files are served as-is.
+
 ### Homepage Changes
 
 **nav-bar.tsx:**

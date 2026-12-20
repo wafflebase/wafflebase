@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv, type HeadConfig } from "vitepress";
+import { markdownAlternateHref, writeLlmsFiles } from "./llms.mjs";
 
 const docsRoot = path.dirname(fileURLToPath(import.meta.url));
 // vitepress build sets NODE_ENV="production" before evaluating this file;
@@ -106,7 +107,35 @@ export default defineConfig({
         },
       ]);
     }
+    // Point agents at the page's raw Markdown copy, written by `buildEnd`.
+    const markdownHref = markdownAlternateHref(
+      page,
+      pageData.frontmatter,
+      siteConfig.site.base,
+    );
+    if (markdownHref) {
+      tags.push([
+        "link",
+        { rel: "alternate", type: "text/markdown", href: markdownHref },
+      ]);
+    }
     return tags;
+  },
+
+  // Agent-readable output: llms.txt, llms-full.txt, and a .md copy of every
+  // listed page. Sections follow the sidebar. See ./llms.mjs.
+  buildEnd(siteConfig) {
+    writeLlmsFiles({
+      srcDir: siteConfig.srcDir,
+      outDir: siteConfig.outDir,
+      pages: siteConfig.pages,
+      rewrites: siteConfig.rewrites.map,
+      origin: siteOrigin,
+      base: siteConfig.site.base,
+      title: siteConfig.site.themeConfig.siteTitle || siteConfig.site.title,
+      description: siteConfig.site.description,
+      sidebar: siteConfig.site.themeConfig.sidebar,
+    });
   },
 
   vite: {

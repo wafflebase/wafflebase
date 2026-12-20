@@ -172,6 +172,10 @@ Apart from `forms_set_definition`, which replaces a form's definition, there is 
 
 Ask the agent in plain words. These are the tools it reaches for.
 
+::: tip Let the agent read these docs
+These docs are also published as plain Markdown for agents. [llms.txt](https://wafflebase.io/docs/llms.txt) lists every page, [llms-full.txt](https://wafflebase.io/docs/llms-full.txt) holds all of them in one file, and any page's Markdown is at its URL with `.md` on the end, for example `https://wafflebase.io/docs/developers/mcp.md`.
+:::
+
 ### Start from a template or a copy
 
 `list_templates` finds a template, and `create_from_template` makes a document from it. `copy_document` duplicates an existing document. Both, like `create_document`, return the new document's ID and a `url` that opens it in the browser.
