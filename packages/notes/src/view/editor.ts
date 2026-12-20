@@ -1,4 +1,4 @@
-import { indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import {
   Compartment,
@@ -61,13 +61,15 @@ import {
 } from './list-commands.js';
 import { noteCheckboxInput } from './checkbox-input.js';
 import { notesEditorMessages } from './messages.js';
+import { NOTE_FORMAT_SHORTCUTS, codeMirrorKey } from './shortcuts.js';
 
 export type ThemeMode = 'light' | 'dark';
 
 /**
  * The formatting shortcuts, mirroring Google Docs (the docs package's
  * `shortcuts-catalog.ts`) so a key a writer already knows does the same thing
- * here. Each runs the same command as its toolbar button.
+ * here. Each runs the same command as its toolbar button. The keys come from
+ * the help sheet's catalog (`NOTE_FORMAT_SHORTCUTS`), so the two cannot drift.
  *
  * `macOnly` binds them under `mac` alone, which CodeMirror reads only on a Mac.
  * That is the vim keymap's variant: there `Mod` is Ctrl off the Mac, and
@@ -82,21 +84,28 @@ function formattingBindings(macOnly: boolean): KeyBinding[] {
       command(view);
       return true;
     };
-  const bindings: [string, (view: EditorView) => void][] = [
-    ['Mod-b', toggleBold],
-    ['Mod-i', toggleItalic],
-    ['Mod-Shift-x', toggleStrikethrough],
-    ['Mod-k', toggleLink],
-    ['Mod-Shift-7', toggleOrderedList],
-    ['Mod-Shift-8', toggleBulletList],
-    ['Mod-Shift-9', toggleTaskList],
-  ];
-  for (let level = 0; level <= 6; level++) {
-    bindings.push([
-      `Mod-Alt-${level}`,
-      (view) => setHeading(view, level as NoteHeadingLevel),
-    ]);
-  }
+  const commands: Record<
+    (typeof NOTE_FORMAT_SHORTCUTS)[number]['id'],
+    (view: EditorView) => void
+  > = {
+    bold: toggleBold,
+    italic: toggleItalic,
+    strikethrough: toggleStrikethrough,
+    link: toggleLink,
+    numberedList: toggleOrderedList,
+    bulletedList: toggleBulletList,
+    checklist: toggleTaskList,
+    normalText: (view) => setHeading(view, 0),
+    heading1: (view) => setHeading(view, 1),
+    heading2: (view) => setHeading(view, 2),
+    heading3: (view) => setHeading(view, 3),
+    heading4: (view) => setHeading(view, 4),
+    heading5: (view) => setHeading(view, 5),
+    heading6: (view) => setHeading(view, 6),
+  };
+  const bindings = NOTE_FORMAT_SHORTCUTS.map(
+    ({ combo, id }) => [codeMirrorKey(combo), commands[id]] as const,
+  );
   return bindings.map(([key, command]) =>
     macOnly ? { mac: key, run: run(command) } : { key, run: run(command) },
   );
@@ -555,7 +564,9 @@ export function initialize(
       // to indent it no longer moves focus out, so give keyboard users an
       // explicit exit. Low precedence so autocomplete / tooltip Escape handlers
       // still win first; only blurs when nothing else consumes Escape. (Vim owns
-      // Escape itself, so this is default-mode only.)
+      // Escape itself, so this is default-mode only; there the exit is
+      // CodeMirror's "Tab moves focus" toggle — Ctrl-M, Shift-Alt-M on a Mac —
+      // which vim leaves unbound. Both are in the shortcut sheet.)
       Prec.low(
         keymap.of([
           {
@@ -585,7 +596,14 @@ export function initialize(
       highlightSelectionMatches: false,
       history: false,
       historyKeymap: false,
+      defaultKeymap: false,
     }),
+    // `defaultKeymap`, minus `Mod-/` (toggle comment): Mod+/ is the shortcut
+    // sheet on every surface (Google parity), so it must reach the host
+    // unhandled. Markdown's "comment" is an HTML comment nobody reaches for by
+    // key. Bound after `basicSetup`'s keymap so its bracket-pair Backspace
+    // still runs before plain Backspace.
+    keymap.of(defaultKeymap.filter((b) => b.key !== 'Mod-/')),
     // GFM, as the preview renders it: without it the source parses task
     // boxes as link references and has no strikethrough or table syntax.
     // `noteMarkdownTags` gives the block marks the theme colours their own

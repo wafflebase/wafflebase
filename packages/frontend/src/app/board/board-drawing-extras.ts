@@ -1,7 +1,9 @@
 import { screenToWorld, type Viewport } from "@wafflebase/board";
 import type { SlidesEditor, SlidesEditorOptions } from "@wafflebase/slides";
 import type { BoardLaserTrail, BoardPresence } from "@/types/board-document";
+import { isMac } from "@wafflebase/core/keymap";
 import { createHandTool, type HandTool } from "./board-hand";
+import { boardToolsMessages } from "./tools.messages";
 import type { InkTool } from "./board-ink";
 import { createThrottledPublisher } from "./board-cursor-publish";
 import {
@@ -32,11 +34,13 @@ import { recognizeStroke, smartShapeInits } from "./board-smart-shapes";
  * read-only mount, and only while someone else is on the board.
  */
 
-/** Key hints for the drawing extras (the keys live in `board-shortcuts.ts`). */
-export const DRAWING_HINTS = {
-  laser: "Shift+K",
-  lasso: "Alt+drag",
-} as const;
+/** The laser's tool key, a combo for `formatCombo` (bound in `board-shortcuts.ts`). */
+export const LASER_SHORTCUT = "Shift+K";
+
+/** Lasso's modifier gesture for a tooltip: `⌥+drag` on a Mac, `Alt+drag` elsewhere. */
+export function lassoHint(): string {
+  return boardToolsMessages().modifierDrag(isMac ? "⌥" : "Alt");
+}
 
 /** A board-local on/off tool (the hand tool's shape). */
 export type ToggleTool = HandTool;

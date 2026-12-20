@@ -4,6 +4,10 @@ import '../../../../src/view/canvas/test-canvas-env';
 import { MemSlidesStore } from '../../../../src/store/memory';
 import { initialize, type SlidesEditor } from '../../../../src/view/editor/editor';
 import { MIME_TYPE, serializeElements } from '../../../../src/view/editor/interactions/clipboard';
+import { isMac } from '@wafflebase/core/keymap';
+
+/** The platform modifier as a real browser reports it: ⌘ on a Mac, Ctrl elsewhere. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
 
 const trackedEditors: SlidesEditor[] = [];
 
@@ -114,7 +118,7 @@ describe('keyboard — undo/redo', () => {
     editor = e;
     editor.setSelection([elementId]);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ...MOD, bubbles: true }));
     expect(store.read().slides[0].elements[0].frame.x).toBe(100);
   });
 
@@ -123,8 +127,8 @@ describe('keyboard — undo/redo', () => {
     editor = e;
     editor.setSelection([elementId]);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, shiftKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ...MOD, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ...MOD, shiftKey: true, bubbles: true }));
     expect(store.read().slides[0].elements[0].frame.x).toBe(101);
   });
 
@@ -205,7 +209,7 @@ describe('keyboard — Cmd+D duplicate element', () => {
     const { editor: e, store, elementId } = makeFixture();
     editor = e;
     editor.setSelection([elementId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true }));
     const elements = store.read().slides[0].elements;
     expect(elements).toHaveLength(2);
     // Copy is offset by (10, 10).
@@ -216,7 +220,7 @@ describe('keyboard — Cmd+D duplicate element', () => {
   it('with no element selected, duplicates the current slide', () => {
     const { editor: e, store } = makeFixture();
     editor = e;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true }));
     expect(store.read().slides).toHaveLength(2);
   });
 
@@ -229,7 +233,7 @@ describe('keyboard — Cmd+D duplicate element', () => {
     const { editor: e, store } = makeFixture({ suppressSlideChrome: true });
     editor = e;
     const spy = vi.spyOn(store, 'duplicateSlide');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true }));
     expect(spy).not.toHaveBeenCalled();
     expect(store.read().slides).toHaveLength(1);
   });
@@ -239,7 +243,7 @@ describe('keyboard — Cmd+D duplicate element', () => {
     const { editor: e, store, elementId } = makeFixture({ pasteOffset });
     editor = e;
     editor.setSelection([elementId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true }));
     expect(pasteOffset).toHaveBeenCalledWith(
       { x: 100, y: 100, w: 200, h: 100, rotation: 0 },
       'duplicate',
@@ -251,7 +255,7 @@ describe('keyboard — Cmd+D duplicate element', () => {
     const { editor: e, store, elementId } = makeFixture({ suppressSlideChrome: true });
     editor = e;
     editor.setSelection([elementId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true }));
     const elements = store.read().slides[0].elements;
     expect(elements).toHaveLength(2);
     expect(editor.getSelection()).toEqual([elements[1].id]);
@@ -275,7 +279,7 @@ describe('keyboard — z-order shortcuts', () => {
     // Now elements: [a (the original), b]. Selection = a.
     const aId = store.read().slides[0].elements[0].id;
     editor.setSelection([aId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', ...MOD, bubbles: true }));
     // a should now be at index 1 (forward).
     expect(store.read().slides[0].elements[1].id).toBe(aId);
   });
@@ -297,7 +301,7 @@ describe('keyboard — Cmd+A select all', () => {
         data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#0a0' } },
       });
     });
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ...MOD, bubbles: true }));
     expect(editor.getSelection()).toEqual([elementId, secondId]);
   });
 
@@ -307,7 +311,7 @@ describe('keyboard — Cmd+A select all', () => {
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
     textarea.focus();
-    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ...MOD, bubbles: true }));
     expect(editor.getSelection()).toEqual([]);
     textarea.remove();
   });
@@ -519,7 +523,7 @@ describe('keyboard — F2 / Enter enters text edit', () => {
     editor = e;
     editor.setSelection([textId]);
     document.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true }),
+      new KeyboardEvent('keydown', { key: 's', ...MOD, bubbles: true }),
     );
     expect(mountedSpy).not.toHaveBeenCalled();
     expect(editor.getEditingElementId()).toBe(null);
@@ -573,6 +577,19 @@ describe('keyboard — interactive-widget gate', () => {
     expect(editor.getEditingElementId()).toBe(null);
     button.remove();
   });
+
+  it('arrows on a focused range slider move the slider, not the element', () => {
+    const { editor: e, store, elementId } = makeFixture();
+    editor = e;
+    editor.setSelection([elementId]);
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    document.body.appendChild(slider);
+    slider.focus();
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(store.read().slides[0].elements[0].frame.x).toBe(100);
+    slider.remove();
+  });
 });
 
 describe('keyboard — Cmd+M new slide', () => {
@@ -583,7 +600,7 @@ describe('keyboard — Cmd+M new slide', () => {
     const { editor: e, store } = makeFixture();
     editor = e;
     const startId = store.read().slides[0].id;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ...MOD, bubbles: true }));
     const slides = store.read().slides;
     expect(slides).toHaveLength(2);
     expect(slides[0].id).toBe(startId);
@@ -594,17 +611,19 @@ describe('keyboard — Cmd+M new slide', () => {
     const { editor: e, store } = makeFixture();
     editor = e;
     const layoutId = store.read().slides[0].layoutId;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ...MOD, bubbles: true }));
     expect(store.read().slides[1].layoutId).toBe(layoutId);
   });
 
   // Board mounts pass `suppressSlideChrome: true`; `YorkieBoardStore.addSlide()`
   // throws `notSupported()` since a board has no slides.
-  it('with suppressSlideChrome, is a no-op (does not call addSlide)', () => {
+  it('with suppressSlideChrome, is left to the browser (no addSlide, no preventDefault)', () => {
     const { editor: e, store } = makeFixture({ suppressSlideChrome: true });
     editor = e;
     const spy = vi.spyOn(store, 'addSlide');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', metaKey: true, bubbles: true }));
+    const ev = new KeyboardEvent('keydown', { key: 'm', ...MOD, bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
     expect(spy).not.toHaveBeenCalled();
     expect(store.read().slides).toHaveLength(1);
   });
@@ -618,7 +637,7 @@ describe('keyboard — Cmd+Shift+D duplicate slide', () => {
     const { editor: e, store, elementId } = makeFixture();
     editor = e;
     editor.setSelection([elementId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, shiftKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, shiftKey: true, bubbles: true }));
     expect(store.read().slides).toHaveLength(2);
   });
 
@@ -629,7 +648,7 @@ describe('keyboard — Cmd+Shift+D duplicate slide', () => {
     editor = e;
     editor.setSelection([elementId]);
     const spy = vi.spyOn(store, 'duplicateSlide');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, shiftKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, shiftKey: true, bubbles: true }));
     expect(spy).not.toHaveBeenCalled();
     expect(store.read().slides).toHaveLength(1);
   });
@@ -688,7 +707,7 @@ describe('keyboard — Present mode shortcuts', () => {
       onStartPresentation,
     });
     trackedEditors.push(editor);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...MOD, bubbles: true }));
     expect(onStartPresentation).toHaveBeenCalledWith('current');
   });
 
@@ -707,7 +726,7 @@ describe('keyboard — Present mode shortcuts', () => {
       onStartPresentation,
     });
     trackedEditors.push(editor);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, shiftKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...MOD, shiftKey: true, bubbles: true }));
     expect(onStartPresentation).toHaveBeenCalledWith('first');
   });
 });
@@ -734,7 +753,7 @@ describe('keyboard — Cmd+/ shortcuts help', () => {
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
     textarea.focus();
-    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: '/', ...MOD, bubbles: true }));
     expect(onShowShortcutsHelp).toHaveBeenCalled();
     textarea.remove();
   });
@@ -778,7 +797,7 @@ describe('keyboard — Cmd+C copy', () => {
     const { editor: e, elementId } = makeFixture();
     editor = e;
     editor.setSelection([elementId]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ...MOD, bubbles: true }));
     // The handler is async; let microtasks flush.
     await new Promise((r) => setTimeout(r, 0));
     const writeFn = navigator.clipboard.write as unknown as { mock: { calls: unknown[][] } };
@@ -836,7 +855,7 @@ describe('keyboard — Cmd+Alt+G group', () => {
     editor = e;
     editor.setSelection([aId, bId]);
     document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'g', metaKey: true, altKey: true, bubbles: true,
+      key: 'g', ...MOD, altKey: true, bubbles: true,
     }));
     // After group there should be 1 element (the new group) at the slide root.
     const slide = store.read().slides.find((s) => s.id === slideId)!;
@@ -852,7 +871,7 @@ describe('keyboard — Cmd+Alt+G group', () => {
     editor = e;
     editor.setSelection([aId]);
     document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'g', metaKey: true, altKey: true, bubbles: true,
+      key: 'g', ...MOD, altKey: true, bubbles: true,
     }));
     // Should still have 2 elements (no group was created).
     const slide = store.read().slides.find((s) => s.id === slideId)!;
@@ -874,7 +893,7 @@ describe('keyboard — Cmd+Shift+Alt+G ungroup', () => {
     });
     editor.setSelection([groupId]);
     document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'g', metaKey: true, altKey: true, shiftKey: true, bubbles: true,
+      key: 'g', ...MOD, altKey: true, shiftKey: true, bubbles: true,
     }));
     // After ungroup there should be 2 elements back at slide root.
     const slide = store.read().slides.find((s) => s.id === slideId)!;
@@ -891,7 +910,7 @@ describe('keyboard — Cmd+Shift+Alt+G ungroup', () => {
     // Select two plain shapes (not a group).
     editor.setSelection([aId, bId]);
     document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: 'g', metaKey: true, altKey: true, shiftKey: true, bubbles: true,
+      key: 'g', ...MOD, altKey: true, shiftKey: true, bubbles: true,
     }));
     // Should still have 2 elements (nothing was ungrouped).
     const slide = store.read().slides.find((s) => s.id === slideId)!;
@@ -987,7 +1006,7 @@ describe('keyboard — Cmd+V paste drops unsupported types on a board', () => {
         data: { columnWidths: [200], rows: [{ height: 100, cells: [{ body: { blocks: [] }, style: {} }] }] },
       },
     ]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ...MOD, bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
     const elements = store.read().slides[0].elements;
     expect(elements).toHaveLength(1);
@@ -1012,7 +1031,7 @@ describe('keyboard — Cmd+V paste drops unsupported types on a board', () => {
         data: { kind: 'rect', fill: { kind: 'srgb', value: '#f00' } },
       },
     ]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ...MOD, bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
     const elements = store.read().slides[0].elements;
     // Original seeded shape + the one pasted shape; the table is dropped.
@@ -1032,11 +1051,69 @@ describe('keyboard — Cmd+V paste drops unsupported types on a board', () => {
         data: { columnWidths: [200], rows: [{ height: 100, cells: [{ body: { blocks: [] }, style: {} }] }] },
       },
     ]);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', metaKey: true, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ...MOD, bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
     const elements = store.read().slides[0].elements;
     // Original seeded shape + the pasted table — nothing filtered.
     expect(elements).toHaveLength(2);
     expect(elements.some((el) => el.type === 'table')).toBe(true);
+  });
+});
+
+describe('keyboard — shared keymap behavior', () => {
+  it('Mod+Alt+G groups when Option turned G into © (macOS)', () => {
+    const { store, slideId, aId, bId, editor } = makeTwoElementFixture();
+    editor.setSelection([aId, bId]);
+    document.dispatchEvent(new KeyboardEvent('keydown', {
+      key: '©', code: 'KeyG', ...MOD, altKey: true, bubbles: true,
+    }));
+    expect(store.read().slides.find((s) => s.id === slideId)!.elements[0].type).toBe('group');
+  });
+
+  it('Mod+Y redoes, like Mod+Shift+Z', () => {
+    const { editor, store, elementId } = makeFixture();
+    editor.setSelection([elementId]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ...MOD, bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ...MOD, bubbles: true }));
+    expect(store.read().slides[0].elements[0].frame.x).toBe(101);
+  });
+
+  it('Mod+Z in a text field leaves the deck alone', () => {
+    const { editor, store, elementId } = makeFixture();
+    editor.setSelection([elementId]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const ev = new KeyboardEvent('keydown', { key: 'z', ...MOD, bubbles: true, cancelable: true });
+    input.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(store.read().slides[0].elements[0].frame.x).toBe(101);
+    input.remove();
+  });
+
+  it('Alt+Arrow rotates 15° (1° with Shift) and does not nudge', () => {
+    const { editor, store, elementId } = makeFixture();
+    editor.setSelection([elementId]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    const el = () => store.read().slides[0].elements[0];
+    expect(el().frame.x).toBe(100);
+    expect(el().frame.rotation).toBeCloseTo(Math.PI / 12);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, shiftKey: true, bubbles: true }));
+    expect(el().frame.rotation).toBeCloseTo(Math.PI / 12 - Math.PI / 180);
+  });
+
+  it('Alt+Arrow with nothing selected is left to the browser', () => {
+    makeFixture();
+    const ev = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it('a Ctrl+letter on a Mac-style chord does not start type-to-edit', () => {
+    const { editor, elementId } = makeFixture();
+    editor.setSelection([elementId]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true, ctrlKey: true, bubbles: true }));
+    expect(editor.getEditingElementId()).toBe(null);
   });
 });

@@ -202,6 +202,33 @@
         ],
         "createdAt": "2026-12-11T02:45:38.613Z",
         "reason": "agent triage: template seed test asserting a code-block font inside seeded document content (D2Coding), not app UI; arrived via the main merge"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/editor-on-cursor-move.test.ts"
+        ],
+        "createdAt": "2026-12-20T07:58:11.069Z",
+        "reason": "agent: docs engine unit-test fixture font for canvas text measurement, not UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/hf-cursor-screen-rect.test.ts"
+        ],
+        "createdAt": "2026-12-20T07:58:11.095Z",
+        "reason": "agent: docs engine unit-test fixture font for canvas text measurement, not UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/editor-read-only.test.ts"
+        ],
+        "createdAt": "2026-12-20T07:58:11.117Z",
+        "reason": "agent: docs engine unit-test fixture font for canvas text measurement, not UI"
       }
     ]
   },

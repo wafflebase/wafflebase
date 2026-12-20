@@ -22,6 +22,18 @@ describe("STYLE_OPTIONS", () => {
     ]);
   });
 
+  it("labels Normal and the headings with the editor's chords", () => {
+    expect(STYLE_OPTIONS.find((o) => o.styleId === "normal")?.shortcut).toBe(
+      "Mod+Alt+0"
+    );
+    expect(STYLE_OPTIONS.find((o) => o.styleId === "heading-3")?.shortcut).toBe(
+      "Mod+Alt+3"
+    );
+    expect(STYLE_OPTIONS.find((o) => o.styleId === "title")?.shortcut).toBe(
+      undefined
+    );
+  });
+
   it("carries a matching styleId on every option", () => {
     expect(STYLE_OPTIONS.find((o) => o.label === "Heading 4")?.styleId).toBe(
       "heading-4"

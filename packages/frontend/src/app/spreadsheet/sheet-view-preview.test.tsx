@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isMac } from '@wafflebase/core/keymap';
 
 vi.mock('@yorkie-js/react', () => ({
   useDocument: () => ({ doc: fakeDoc, loading: false, error: undefined }),
@@ -157,21 +158,33 @@ async function mountSheet(previewing = false, extras: Extras = {}) {
   return { ...view, rerender };
 }
 
+/** The platform modifier: ⌘ on a Mac, Ctrl elsewhere. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
+
 function pressFind() {
   act(() => {
     window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }),
+      new KeyboardEvent('keydown', {
+        key: 'f',
+        code: 'KeyF',
+        ...MOD,
+        bubbles: true,
+      }),
     );
   });
 }
 
-/** Ctrl+Alt+M — open the comment composer on the active cell. */
+/**
+ * Mod+Alt+M — open the comment composer on the active cell. Built as a
+ * browser reports it: on a Mac, Option turns M into `µ`.
+ */
 function pressCommentComposer() {
   act(() => {
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key: 'm',
-        ctrlKey: true,
+        key: isMac ? 'µ' : 'm',
+        code: 'KeyM',
+        ...MOD,
         altKey: true,
         bubbles: true,
       }),
@@ -179,13 +192,14 @@ function pressCommentComposer() {
   });
 }
 
-/** Ctrl+Alt+Shift+M — the keyboard twin of the header comments toggle. */
+/** Mod+Alt+Shift+M — the keyboard twin of the header comments toggle. */
 function pressCommentsPanelToggle() {
   act(() => {
     window.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key: 'm',
-        ctrlKey: true,
+        key: isMac ? 'Â' : 'M',
+        code: 'KeyM',
+        ...MOD,
         altKey: true,
         shiftKey: true,
         bubbles: true,

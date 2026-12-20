@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ariaKeyShortcuts, formatCombo } from '@wafflebase/core/keymap';
 import { showContextMenu, dismiss } from '../../../src/view/editor/context-menu';
 
 beforeEach(() => {
@@ -49,6 +50,16 @@ describe('showContextMenu', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );
     expect(document.body.querySelector('.wfb-slides-context-menu')).toBeNull();
+  });
+
+  it('shows an item\'s shortcut, formatted, and announces it', () => {
+    showContextMenu(document.body, [{ label: 'Copy', shortcut: 'Mod+C', run: vi.fn() }], 0, 0);
+    const li = document.body.querySelector<HTMLLIElement>('.wfb-slides-context-menu li')!;
+    // The label stays the row's text; the hint is generated content.
+    expect(li.textContent).toBe('Copy');
+    expect(li.dataset.shortcut).toBe(formatCombo('Mod+C'));
+    expect(li.getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcuts('Mod+C'));
+    expect(document.getElementById('wfb-slides-context-menu-styles')).not.toBeNull();
   });
 
   it('only one menu can be open at a time', () => {

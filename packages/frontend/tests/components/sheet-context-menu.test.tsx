@@ -321,6 +321,31 @@ describe('SheetContextMenu Send to chat', () => {
   });
 });
 
+describe('SheetContextMenu shortcuts', () => {
+  it('shows the clipboard chords and offers Paste values only', async () => {
+    const onPasteValues = vi.fn();
+    renderMenu(createSpreadsheet({}), { onPasteValues });
+
+    const copy = await screen.findByRole('menuitem', { name: 'Copy' });
+    // jsdom is not a Mac, so Mod is Ctrl.
+    expect(copy.getAttribute('aria-keyshortcuts')).toBe('Control+C');
+    expect(copy.textContent).toContain('Ctrl+C');
+
+    const values = screen.getByRole('menuitem', { name: 'Paste values only' });
+    expect(values.getAttribute('aria-keyshortcuts')).toBe('Control+Shift+V');
+    expect(values.textContent).toContain('Ctrl+Shift+V');
+    fireEvent.click(values);
+    await waitFor(() => expect(onPasteValues).toHaveBeenCalledTimes(1));
+  });
+
+  it('labels Insert comment with its chord', async () => {
+    renderMenu(createSpreadsheet({}), { onInsertComment: vi.fn() });
+    const item = await screen.findByRole('menuitem', { name: 'Insert comment' });
+    expect(item.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+M');
+    expect(item.textContent).toContain('Ctrl+Alt+M');
+  });
+});
+
 describe('SheetContextMenu in Korean', () => {
   afterEach(() => setLocale(DEFAULT_LOCALE));
 

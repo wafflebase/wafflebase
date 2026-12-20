@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { isMac } from "@wafflebase/core/keymap";
+
+/** The platform modifier as a real browser reports it. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
 import type { Element, Frame, SlidesEditor } from "@wafflebase/slides";
 import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";
 import { YorkieBoardStore } from "./yorkie-board-store";
@@ -184,7 +188,7 @@ describe("handleStickyFlowKey", () => {
 
   it("Mod+Enter on one selected sticky adds one to its right", () => {
     const { ctx, addAdjacent } = ctxWith();
-    const e = key("Enter", { metaKey: true });
+    const e = key("Enter", { ...MOD });
     expect(handleStickyFlowKey(e, ctx)).toBe(true);
     expect(e.defaultPrevented).toBe(true);
     expect(addAdjacent).toHaveBeenCalledWith("s1", "right");
@@ -197,25 +201,25 @@ describe("handleStickyFlowKey", () => {
   });
 
   it("leaves Mod+Enter alone on a non-sticky, a multi-selection, or read-only", () => {
-    expect(handleStickyFlowKey(key("Enter", { metaKey: true }), ctxWith({}, false).ctx)).toBe(false);
+    expect(handleStickyFlowKey(key("Enter", { ...MOD }), ctxWith({}, false).ctx)).toBe(false);
     expect(
-      handleStickyFlowKey(key("Enter", { metaKey: true }), ctxWith({ getSelection: () => ["a", "b"] }).ctx),
+      handleStickyFlowKey(key("Enter", { ...MOD }), ctxWith({ getSelection: () => ["a", "b"] }).ctx),
     ).toBe(false);
     const ro = ctxWith();
     ro.ctx.readOnly = true;
-    expect(handleStickyFlowKey(key("Enter", { metaKey: true }), ro.ctx)).toBe(false);
+    expect(handleStickyFlowKey(key("Enter", { ...MOD }), ro.ctx)).toBe(false);
   });
 
   it("leaves plain Enter, Tab and Shift+Mod+Enter alone outside a text edit", () => {
     const { ctx, addAdjacent } = ctxWith();
     expect(handleStickyFlowKey(key("Enter"), ctx)).toBe(false);
     expect(handleStickyFlowKey(key("Tab"), ctx)).toBe(false);
-    expect(handleStickyFlowKey(key("Enter", { metaKey: true, shiftKey: true }), ctx)).toBe(false);
+    expect(handleStickyFlowKey(key("Enter", { ...MOD, shiftKey: true }), ctx)).toBe(false);
     expect(addAdjacent).not.toHaveBeenCalled();
   });
 
   it("Tab or Mod+Enter while typing in a sticky commits it, then adds the next", () => {
-    for (const e of [key("Tab"), key("Enter", { metaKey: true })]) {
+    for (const e of [key("Tab"), key("Enter", { ...MOD })]) {
       const { ctx, addAdjacent, exitTextEditing } = ctxWith({ getEditingElementId: () => "s1" });
       expect(handleStickyFlowKey(e, ctx)).toBe(true);
       expect(exitTextEditing).toHaveBeenCalledTimes(1);
@@ -235,7 +239,7 @@ describe("handleStickyFlowKey", () => {
 
   it("never interrupts an IME composition", () => {
     const { ctx, addAdjacent } = ctxWith({ getEditingElementId: () => "s1" });
-    expect(handleStickyFlowKey(key("Enter", { metaKey: true, isComposing: true }), ctx)).toBe(false);
+    expect(handleStickyFlowKey(key("Enter", { ...MOD, isComposing: true }), ctx)).toBe(false);
     expect(addAdjacent).not.toHaveBeenCalled();
   });
 });

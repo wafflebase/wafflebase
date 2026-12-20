@@ -258,6 +258,44 @@ describe('initialize', () => {
       }),
     );
 
+  it('keeps CodeMirror\'s default editing keys but leaves Mod-/ to the host', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const store = new MemNoteStore('one\ntwo');
+    const api = initialize(container, store, 'light');
+    const content = container.querySelector('.cm-content') as HTMLElement;
+    const view = EditorView.findFromDOM(container)!;
+    view.dispatch({ selection: { anchor: 0 } });
+
+    // `defaultKeymap` is re-registered filtered: Alt-ArrowDown (move line)
+    // is one of its bindings and must still work.
+    content.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        keyCode: 40,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(store.getText()).toBe('two\none');
+
+    // Mod-/ (toggle comment) is the one binding dropped: the shortcut sheet.
+    const slash = new KeyboardEvent('keydown', {
+      key: '/',
+      keyCode: 191,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(slash);
+    expect(slash.defaultPrevented).toBe(false);
+    expect(store.getText()).toBe('two\none');
+
+    api.dispose();
+    container.remove();
+  });
+
   it('binds the Google Docs formatting shortcuts', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

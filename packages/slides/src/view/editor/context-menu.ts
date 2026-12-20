@@ -6,6 +6,7 @@
  * before it reaches the editor.
  */
 
+import { ariaKeyShortcuts, formatCombo } from '@wafflebase/core/keymap';
 import { slidesEditorMessages } from './messages';
 
 export interface ContextMenuItem {
@@ -21,6 +22,12 @@ export interface ContextMenuItem {
    * are not visually shifted. Has no effect on `run()` semantics.
    */
   selected?: boolean;
+  /**
+   * The item's keyboard shortcut as a combo string (`Mod+C`), shown
+   * right-aligned and muted like the Radix menus' `DropdownMenuShortcut`
+   * and announced through `aria-keyshortcuts`.
+   */
+  shortcut?: string;
   /** Use a horizontal divider when label is the literal string '---'. */
 }
 
@@ -92,6 +99,36 @@ function createCheckSlot(selected: boolean): HTMLSpanElement {
   svg.appendChild(path);
   slot.appendChild(svg);
   return slot;
+}
+
+/**
+ * A row's shortcut label: muted and right-aligned, the Radix
+ * `DropdownMenuShortcut` look (`ml-auto text-xs tracking-widest
+ * text-muted-foreground`). Drawn as generated content from
+ * `data-shortcut` so the row's text stays its label (type-ahead and
+ * callers match on it); the alt text after `/` keeps screen readers to
+ * the row's `aria-keyshortcuts`. Injected once per document — the
+ * package ships no stylesheet.
+ */
+function ensureShortcutStyles(): void {
+  if (document.getElementById('wfb-slides-context-menu-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'wfb-slides-context-menu-styles';
+  style.textContent =
+    '.wfb-slides-context-menu [data-shortcut]::after {' +
+    '  content: attr(data-shortcut);' +
+    '  content: attr(data-shortcut) / "";' +
+    '  margin-left: auto;' +
+    '  padding-left: 16px;' +
+    '  font-size: 12px;' +
+    '  letter-spacing: 0.1em;' +
+    '  color: var(--muted-foreground, #71717a);' +
+    '}' +
+    // A touch-only screen has no keys to press.
+    '@media (pointer: coarse) {' +
+    '  .wfb-slides-context-menu [data-shortcut]::after { content: none; }' +
+    '}';
+  document.head.appendChild(style);
 }
 
 interface MenuRow {
@@ -277,6 +314,13 @@ export function showContextMenu(
       const label = document.createElement('span');
       label.textContent = item.label;
       li.appendChild(label);
+    }
+    if (item.shortcut !== undefined) {
+      ensureShortcutStyles();
+      li.style.display = 'flex';
+      li.style.alignItems = 'center';
+      li.dataset.shortcut = formatCombo(item.shortcut);
+      li.setAttribute('aria-keyshortcuts', ariaKeyShortcuts(item.shortcut));
     }
     // Rows match the Radix item (6px × 8px around a 20px line = 32px) on
     // a mouse. On a fingertip 13px around an 18px line lands the row at

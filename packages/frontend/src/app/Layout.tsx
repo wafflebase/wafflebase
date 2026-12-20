@@ -11,6 +11,7 @@ import { UploadPanel } from "@/app/documents/upload-panel";
 import { setPageTitle } from "@/lib/page-title";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 import { QuickSwitcherProvider } from "@/components/quick-switcher/quick-switcher-provider";
+import { ShellShortcutsProvider } from "@/components/shell-shortcuts/shell-shortcuts-provider";
 
 /**
  * Renders the root app layout and providers.
@@ -57,43 +58,6 @@ export default function Layout() {
     navigate(workspaceHomePath(slug));
   };
 
-  const shell = (
-    <SidebarProvider>
-      <AppSidebar
-        variant="inset"
-        items={items}
-        workspaces={workspaces}
-        currentWorkspace={currentWorkspace}
-        onWorkspaceChange={handleWorkspaceChange}
-      />
-      <SidebarInset>
-        {mobileOwnsHeader ? (
-          // CSS rather than `useIsMobile`, which reads false on the first
-          // render and would flash a header the phone then drops.
-          <div className="contents max-md:hidden">
-            <SiteHeader title={title} />
-          </div>
-        ) : (
-          <SiteHeader title={title} />
-        )}
-        <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
-          <Outlet />
-        </div>
-      </SidebarInset>
-      {/* The upload queue is an app-scoped module singleton, so its panel
-          belongs to the shell, not to any one page. Rendered here it survives
-          navigation between Documents / Chat / Analytics / Settings,
-          so a background import (a Miro board can run for a minute) stays
-          visible while the user works elsewhere — the whole point of moving
-          that work off the modal.
-
-          Deliberately NOT at the router root: the editor routes (/b/:id and
-          friends) sit outside this Layout, and the board's minimap already
-          owns the bottom-right corner this panel would land on. */}
-      <UploadPanel />
-    </SidebarProvider>
-  );
-
   // Mod+K and the sidebar's Search row exist only inside a workspace: the
   // layout routes without one (/documents, /settings, /admin/*) get
   // neither, nor does a workspace that has not resolved. The provider stays
@@ -101,12 +65,53 @@ export default function Layout() {
   // workspaces load.
   const switcherWorkspace =
     workspaceId && currentWorkspace ? currentWorkspace.id : undefined;
+
+  // The shell binds Mod+B to the sidebar (editor routes, outside this
+  // layout, keep it for Bold) and Mod+/ to its shortcut sheet. Both
+  // providers sit inside the sidebar's so the switcher's commands can
+  // toggle it and open the sheet.
   return (
-    <QuickSwitcherProvider
-      workspaceId={switcherWorkspace}
-      workspaceRef={workspaceId}
-    >
-      {shell}
-    </QuickSwitcherProvider>
+    <SidebarProvider keyboardShortcut>
+      <ShellShortcutsProvider quickSwitcher={!!switcherWorkspace}>
+        <QuickSwitcherProvider
+          workspaceId={switcherWorkspace}
+          workspaceRef={workspaceId}
+        >
+          <AppSidebar
+            variant="inset"
+            items={items}
+            workspaces={workspaces}
+            currentWorkspace={currentWorkspace}
+            onWorkspaceChange={handleWorkspaceChange}
+          />
+          <SidebarInset>
+            {mobileOwnsHeader ? (
+              // CSS rather than `useIsMobile`, which reads false on the first
+              // render and would flash a header the phone then drops.
+              <div className="contents max-md:hidden">
+                <SiteHeader title={title} />
+              </div>
+            ) : (
+              <SiteHeader title={title} />
+            )}
+            <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
+              <Outlet />
+            </div>
+          </SidebarInset>
+          {/* The upload queue is an app-scoped module singleton, so its panel
+              belongs to the shell, not to any one page. Rendered here it
+              survives navigation between Documents / Chat / Analytics /
+              Settings, so a background import (a Miro board can run for a
+              minute) stays visible while the user works elsewhere — the
+              whole point of moving that work off the modal.
+
+              Deliberately NOT at the router root: the editor routes
+              (/b/:id and friends) sit outside this Layout, and the board's
+              minimap already owns the bottom-right corner this panel would
+              land on. */}
+          <UploadPanel />
+        </QuickSwitcherProvider>
+      </ShellShortcutsProvider>
+    </SidebarProvider>
   );
 }

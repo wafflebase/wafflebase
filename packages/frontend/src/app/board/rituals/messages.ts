@@ -4,7 +4,7 @@ import { defineMessages } from "@wafflebase/core/i18n";
 export const boardRitualsMessages = defineMessages({
   en: {
     comment: "Comment",
-    commentTooltip: "Comment (Mod+Alt+M) — click to drop a pin",
+    commentTooltip: (key: string) => `Comment (${key}) — click to drop a pin`,
     newComment: "New comment",
     commentPin: (count: number, orphan: boolean) =>
       `Comment thread, ${count === 1 ? "1 comment" : `${count} comments`}${
@@ -78,7 +78,7 @@ export const boardRitualsMessages = defineMessages({
   },
   ko: {
     comment: "댓글",
-    commentTooltip: "댓글 (Mod+Alt+M) — 클릭해 핀 놓기",
+    commentTooltip: (key: string) => `댓글 (${key}) — 클릭해 핀 놓기`,
     newComment: "새 댓글",
     commentPin: (count: number, orphan: boolean) =>
       `댓글 스레드, 댓글 ${count}개${orphan ? ", 개체 삭제됨" : ""}`,

@@ -1,18 +1,22 @@
 /**
  * Single source of truth for the keyboard shortcuts shipped by the
- * sheets editor. The runtime bindings live in `worksheet.ts` (keyRules
- * via `runKeyRules`); this catalog drives the help modal opened by
- * Cmd/Ctrl+/.
+ * sheets editor. `SHEET_KEYS` holds the combos the runtime binds — the
+ * worksheet's grid and editor keymaps (`worksheet.ts`) and the frontend
+ * sheet view match against these very arrays — and the catalog below,
+ * which drives the help modal opened by Mod+/, is built from them, so the
+ * sheet cannot advertise a chord that does nothing.
  *
- * Keys use platform-neutral tokens:
+ * Keys use the platform-neutral tokens of `@wafflebase/core/keymap`:
  *   - `Mod`  — Cmd on macOS, Ctrl elsewhere
  *   - `Shift`, `Alt`
  *   - `Ctrl`  — the Control key on every platform (Google binds a few
  *               chords to Ctrl even on macOS, where Cmd+Space is the OS's)
- *   - Named keys (`Enter`, `Tab`, `Esc`, `Arrow ↑`, …)
- *   - Printable letters in upper case (`A`, `B`, …)
+ *   - Named keys (`Enter`, `Tab`, `Esc`, `Home`, `PageDown`, `Up`, …)
+ *   - Printable keys in upper case (`A`, `B`, `;`, …)
  *
- * A combo is a `+`-joined string; alternative combos are an array.
+ * A combo is a `+`-joined string; alternative combos are an array. A few
+ * catalog rows (`Arrow ←/→/↑/↓`) are prose: the arrow rules are one
+ * predicate per direction, not one combo.
  *
  * Category and description labels live in `shortcuts.messages.ts`; read them
  * at render time through `localizedShortcuts()` and `shortcutCategoryLabel()`.
@@ -23,6 +27,69 @@ import {
 } from './shortcuts.messages';
 
 export type { ShortcutId } from './shortcuts.messages';
+export { formatCombo } from '@wafflebase/core/keymap';
+
+/**
+ * The combos the sheets editor binds, by action. Google Sheets parity
+ * (PRODUCT.md); the first combo of each list is the one tooltips show.
+ */
+export const SHEET_KEYS = {
+  // Grid navigation
+  prevSheet: ['Alt+Up'],
+  nextSheet: ['Alt+Down'],
+  rowStart: ['Home'],
+  rowEnd: ['End'],
+  sheetStart: ['Mod+Home'],
+  sheetEnd: ['Mod+End'],
+  pageUp: ['PageUp'],
+  pageDown: ['PageDown'],
+  scrollToActiveCell: ['Mod+Backspace'],
+  // Selection
+  selectAll: ['Mod+A'],
+  selectRow: ['Shift+Space'],
+  selectColumn: ['Ctrl+Space'],
+  // Editing
+  editCellKeep: ['F2'],
+  fillDown: ['Mod+D'],
+  fillRight: ['Mod+R'],
+  cancelEdit: ['Esc'],
+  clearContents: ['Delete', 'Backspace'],
+  toggleMerge: ['Mod+Shift+M'],
+  openLinksInCell: ['Alt+Enter'],
+  insertDate: ['Mod+;'],
+  insertTime: ['Mod+Shift+;'],
+  toggleCheckbox: ['Space'],
+  openDropdown: ['Alt+Down'],
+  // While editing a cell
+  insertLineBreak: ['Alt+Enter', 'Mod+Enter'],
+  toggleReference: ['F4'],
+  // Clipboard
+  copy: ['Mod+C'],
+  cut: ['Mod+X'],
+  paste: ['Mod+V'],
+  pasteValues: ['Mod+Shift+V'],
+  // Format
+  bold: ['Mod+B'],
+  italic: ['Mod+I'],
+  underline: ['Mod+U'],
+  strikethrough: ['Mod+Shift+X', 'Alt+Shift+5'],
+  clearFormatting: ['Mod+\\'],
+  alignLeft: ['Mod+Shift+L'],
+  alignCenter: ['Mod+Shift+E'],
+  alignRight: ['Mod+Shift+R'],
+  // History
+  undo: ['Mod+Z'],
+  redo: ['Mod+Shift+Z', 'Mod+Y'],
+  // Bound by the frontend sheet view, not worksheet.ts.
+  find: ['Mod+F'],
+  insertComment: ['Mod+Alt+M'],
+  toggleCommentsPanel: ['Mod+Alt+Shift+M'],
+  showShortcuts: ['Mod+/'],
+  // Bound by the frontend zoom kit (`useZoomShortcuts`).
+  zoomIn: ['Mod+='],
+  zoomOut: ['Mod+-'],
+  resetZoom: ['Mod+0'],
+} as const satisfies Record<string, ReadonlyArray<string>>;
 
 export type ShortcutCategory =
   | 'Navigation'
@@ -43,6 +110,8 @@ export interface ShortcutEntry {
   id: ShortcutId;
 }
 
+const K = SHEET_KEYS;
+
 export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Navigation ---------------------------------------------------------
   { category: 'Navigation', keys: ['Arrow ←/→/↑/↓'],          id: 'moveActiveCell' },
@@ -50,54 +119,74 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { category: 'Navigation', keys: ['Enter'],                  id: 'confirmAndMoveDown' },
   { category: 'Navigation', keys: ['Tab … Enter'],            id: 'returnToTabStart' },
   { category: 'Navigation', keys: ['Mod+Arrow ←/→/↑/↓'],      id: 'jumpToEdge' },
+  { category: 'Navigation', keys: K.rowStart,                 id: 'rowStart' },
+  { category: 'Navigation', keys: K.rowEnd,                   id: 'rowEnd' },
+  { category: 'Navigation', keys: K.sheetStart,               id: 'sheetStart' },
+  { category: 'Navigation', keys: K.sheetEnd,                 id: 'sheetEnd' },
+  { category: 'Navigation', keys: K.pageUp,                   id: 'pageUp' },
+  { category: 'Navigation', keys: K.pageDown,                 id: 'pageDown' },
+  { category: 'Navigation', keys: K.scrollToActiveCell,       id: 'scrollToActiveCell' },
+  { category: 'Navigation', keys: K.prevSheet,                id: 'prevSheet' },
+  { category: 'Navigation', keys: K.nextSheet,                id: 'nextSheet' },
 
   // Selection ----------------------------------------------------------
-  { category: 'Selection', keys: ['Mod+A'],                   id: 'selectAll' },
+  { category: 'Selection', keys: K.selectAll,                 id: 'selectAll' },
   { category: 'Selection', keys: ['Shift+Arrow ←/→/↑/↓'],     id: 'extendSelection' },
-  { category: 'Selection', keys: ['Shift+Space'],             id: 'selectRow' },
-  { category: 'Selection', keys: ['Ctrl+Space'],              id: 'selectColumn' },
+  { category: 'Selection', keys: ['Mod+Shift+Arrow ←/→/↑/↓'], id: 'extendToEdge' },
+  { category: 'Selection', keys: K.selectRow,                 id: 'selectRow' },
+  { category: 'Selection', keys: K.selectColumn,              id: 'selectColumn' },
 
   // Editing ------------------------------------------------------------
   { category: 'Editing', keys: ['Enter'],                     id: 'editCell' },
-  { category: 'Editing', keys: ['F2'],                        id: 'editCellKeep' },
-  { category: 'Editing', keys: ['Mod+D'],                     id: 'fillDown' },
-  { category: 'Editing', keys: ['Mod+R'],                     id: 'fillRight' },
-  { category: 'Editing', keys: ['Esc'],                       id: 'cancelEdit' },
-  { category: 'Editing', keys: ['Delete', 'Backspace'],       id: 'clearContents' },
-  { category: 'Editing', keys: ['Mod+Shift+M'],               id: 'toggleMerge' },
+  { category: 'Editing', keys: K.editCellKeep,                id: 'editCellKeep' },
+  { category: 'Editing', keys: K.insertLineBreak,             id: 'insertLineBreak' },
+  { category: 'Editing', keys: K.toggleReference,             id: 'toggleReference' },
+  { category: 'Editing', keys: K.fillDown,                    id: 'fillDown' },
+  { category: 'Editing', keys: K.fillRight,                   id: 'fillRight' },
+  { category: 'Editing', keys: K.insertDate,                  id: 'insertDate' },
+  { category: 'Editing', keys: K.insertTime,                  id: 'insertTime' },
+  { category: 'Editing', keys: K.cancelEdit,                  id: 'cancelEdit' },
+  { category: 'Editing', keys: K.clearContents,               id: 'clearContents' },
+  { category: 'Editing', keys: K.toggleCheckbox,              id: 'toggleCheckbox' },
+  { category: 'Editing', keys: K.openDropdown,                id: 'openDropdown' },
+  { category: 'Editing', keys: K.toggleMerge,                 id: 'toggleMerge' },
   { category: 'Editing', keys: ['Mod+Click'],                 id: 'openLinkUnderPointer' },
-  { category: 'Editing', keys: ['Alt+Enter'],                 id: 'openLinksInCell' },
+  { category: 'Editing', keys: K.openLinksInCell,             id: 'openLinksInCell' },
 
   // Clipboard ----------------------------------------------------------
-  { category: 'Clipboard', keys: ['Mod+C'],              id: 'copy' },
-  { category: 'Clipboard', keys: ['Mod+X'],              id: 'cut' },
-  { category: 'Clipboard', keys: ['Mod+V'],              id: 'paste' },
+  { category: 'Clipboard', keys: K.copy,                      id: 'copy' },
+  { category: 'Clipboard', keys: K.cut,                       id: 'cut' },
+  { category: 'Clipboard', keys: K.paste,                     id: 'paste' },
+  { category: 'Clipboard', keys: K.pasteValues,               id: 'pasteValues' },
 
   // Format -------------------------------------------------------------
-  { category: 'Format', keys: ['Mod+B'],                 id: 'bold' },
-  { category: 'Format', keys: ['Mod+I'],                 id: 'italic' },
-  { category: 'Format', keys: ['Mod+U'],                 id: 'underline' },
-  { category: 'Format', keys: ['Mod+Shift+S'],           id: 'strikethrough' },
+  { category: 'Format', keys: K.bold,                         id: 'bold' },
+  { category: 'Format', keys: K.italic,                       id: 'italic' },
+  { category: 'Format', keys: K.underline,                    id: 'underline' },
+  { category: 'Format', keys: K.strikethrough,                id: 'strikethrough' },
+  { category: 'Format', keys: K.alignLeft,                    id: 'alignLeft' },
+  { category: 'Format', keys: K.alignCenter,                  id: 'alignCenter' },
+  { category: 'Format', keys: K.alignRight,                   id: 'alignRight' },
+  { category: 'Format', keys: K.clearFormatting,              id: 'clearFormatting' },
 
   // Find ---------------------------------------------------------------
-  { category: 'Find', keys: ['Mod+F'],                   id: 'find' },
+  { category: 'Find', keys: K.find,                           id: 'find' },
 
   // Comments -----------------------------------------------------------
-  { category: 'Comments', keys: ['Mod+Alt+M'],           id: 'insertComment' },
-  { category: 'Comments', keys: ['Mod+Alt+Shift+M'],     id: 'toggleCommentsPanel' },
+  { category: 'Comments', keys: K.insertComment,              id: 'insertComment' },
+  { category: 'Comments', keys: K.toggleCommentsPanel,        id: 'toggleCommentsPanel' },
 
   // History ------------------------------------------------------------
-  { category: 'History', keys: ['Mod+Z'],                id: 'undo' },
-  { category: 'History', keys: ['Mod+Shift+Z', 'Mod+Y'], id: 'redo' },
+  { category: 'History', keys: K.undo,                        id: 'undo' },
+  { category: 'History', keys: K.redo,                        id: 'redo' },
 
   // View ---------------------------------------------------------------
-  // Bound by the frontend zoom kit (`useZoomShortcuts`), not worksheet.ts.
-  { category: 'View', keys: ['Mod+='],                  id: 'zoomIn' },
-  { category: 'View', keys: ['Mod+-'],                  id: 'zoomOut' },
-  { category: 'View', keys: ['Mod+0'],                  id: 'resetZoom' },
+  { category: 'View', keys: K.zoomIn,                         id: 'zoomIn' },
+  { category: 'View', keys: K.zoomOut,                        id: 'zoomOut' },
+  { category: 'View', keys: K.resetZoom,                      id: 'resetZoom' },
 
   // Help ---------------------------------------------------------------
-  { category: 'Help', keys: ['Mod+/'],                   id: 'showShortcuts' },
+  { category: 'Help', keys: K.showShortcuts,                  id: 'showShortcuts' },
 ];
 
 /** A category's heading in the UI language. */
@@ -119,23 +208,4 @@ export function localizedShortcuts(): ReadonlyArray<{
     keys: entry.keys,
     description: t.descriptions[entry.id],
   }));
-}
-
-/**
- * Render a combo string for display, rewriting `Mod` to the
- * platform-correct symbol. Pure helper so the function stays testable.
- */
-export function formatCombo(combo: string, isMac: boolean): string {
-  const mod = isMac ? '⌘' : 'Ctrl';
-  return combo
-    .split('+')
-    .map((part) => part.trim())
-    .map((part) => {
-      if (part === 'Mod') return mod;
-      if (part === 'Ctrl') return isMac ? '⌃' : 'Ctrl';
-      if (part === 'Shift') return isMac ? '⇧' : 'Shift';
-      if (part === 'Alt') return isMac ? '⌥' : 'Alt';
-      return part;
-    })
-    .join(isMac ? '' : '+');
 }

@@ -28,6 +28,7 @@ import { ImageControls } from "../slides/toolbar/image-controls";
 import { TextElementControls } from "../slides/toolbar/text-element-controls";
 import { TextEditSection } from "../slides/toolbar/text-edit-section";
 import { ArrangeMenu } from "../slides/toolbar/arrange-menu";
+import { BOARD_UTILITY_CHORDS } from "./board-shortcuts";
 import { canUngroupSelection } from "../slides/toolbar/can-ungroup";
 import { isStickyElement } from "./sticky";
 import { StickyControls } from "./sticky-controls";
@@ -232,6 +233,8 @@ export function BoardToolbar({
         editor && store ? () => tidyUpSelection(editor, store) : undefined
       }
       tidyUpShortcut={TIDY_UP_SHORTCUT}
+      groupShortcut={BOARD_UTILITY_CHORDS.group}
+      ungroupShortcut={BOARD_UTILITY_CHORDS.ungroup}
     />
   );
 

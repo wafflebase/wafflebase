@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 import { LayoutTemplate } from "lucide-react";
 import {
   browseTemplates,
@@ -59,6 +60,49 @@ const PAPER_SHADOW =
  * one. Opening a card is what fetches it, which is why `onSelect` hands back
  * the card rather than anything capability-bearing.
  */
+/**
+ * Marks the gallery search while Esc has something to clear, so a host
+ * dialog can leave that Esc to the field instead of closing.
+ */
+export const GALLERY_SEARCH_CLEARABLE = "clearable";
+
+/**
+ * Arrow keys move focus among the cards: ←/→ to the previous/next card,
+ * ↑/↓ a row up or down (as many cards as fit on the first row).
+ */
+function moveAmongCards(e: ReactKeyboardEvent<HTMLElement>) {
+  if (e.defaultPrevented || isImeKeyEvent(e.nativeEvent)) return;
+  const step = (
+    [
+      ["ArrowLeft", -1],
+      ["ArrowRight", 1],
+      ["ArrowUp", "up"],
+      ["ArrowDown", "down"],
+    ] as const
+  ).find(([key]) => matchesCombo(e, { key }))?.[1];
+  if (step === undefined) return;
+  const cards = Array.from(
+    e.currentTarget.querySelectorAll<HTMLElement>("[data-gallery-card-focus]"),
+  );
+  const from = cards.findIndex((c) => c === e.target);
+  if (from < 0) return;
+  let delta: number;
+  if (typeof step === "number") {
+    delta = step;
+  } else {
+    const firstTop = cards[0].getBoundingClientRect().top;
+    const columns = Math.max(
+      1,
+      cards.filter((c) => c.getBoundingClientRect().top === firstTop).length,
+    );
+    delta = step === "up" ? -columns : columns;
+  }
+  const to = cards[from + delta];
+  if (!to) return;
+  e.preventDefault();
+  to.focus();
+}
+
 export function TemplateGallery({
   scope,
   workspaceId,
@@ -154,6 +198,20 @@ export function TemplateGallery({
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              // Esc clears the search first; only an empty search lets it
+              // reach the dialog around the gallery (see
+              // `GALLERY_SEARCH_CLEARABLE`).
+              if (!matchesCombo(e, { key: "Escape" })) return;
+              if (isImeKeyEvent(e.nativeEvent) || (!q && !submittedQ)) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setQ("");
+              setSubmittedQ("");
+            }}
+            data-template-search={
+              q || submittedQ ? GALLERY_SEARCH_CLEARABLE : undefined
+            }
             placeholder={t.search}
             className={cn("flex-1 sm:w-56 sm:flex-none", field)}
             aria-label={t.search}
@@ -297,6 +355,7 @@ export function TemplateGallery({
               "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
               marketing ? "gap-5 md:gap-6" : "gap-4",
             )}
+            onKeyDown={moveAmongCards}
           >
             {items.map((card) =>
               marketing ? (
@@ -383,6 +442,7 @@ function MarketingGalleryCard({
       // 24 buttons all called "View".
       aria-label={templatesMessages().gallery.cardAction(selectLabel, card.title)}
       onClick={() => onSelect(card)}
+      data-gallery-card-focus=""
       className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] text-left outline-none transition-all duration-150 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
       style={{ boxShadow: PAPER_SHADOW }}
     >
@@ -548,6 +608,7 @@ function TemplateGalleryCard({
           // user 24 buttons all called "Use".
           aria-label={templatesMessages().gallery.cardAction(selectLabel, card.title)}
           onClick={() => onSelect(card)}
+          data-gallery-card-focus=""
         >
           {selectLabel}
         </Button>

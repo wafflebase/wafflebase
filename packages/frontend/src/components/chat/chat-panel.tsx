@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -11,11 +16,22 @@ import {
   IconUsers,
   IconX,
 } from "@tabler/icons-react";
+import {
+  formatCombo,
+  isImeKeyEvent,
+  matchesCombo,
+} from "@wafflebase/core/keymap";
 
 import { fetchMe } from "@/api/auth";
 import type { ChannelSummary } from "@/api/chat";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { channelLabel } from "@/app/chat/group-channels";
+import {
+  chatPanelShortcutCategories,
+  chatShortcutItems,
+} from "@/app/chat/chat-shortcuts";
+import { chatPageMessages } from "@/app/chat/messages";
+import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 import { DmPresenceLabel } from "./presence-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -142,12 +158,54 @@ export function ChatPanel({
       channelId && setThread({ channelId, rootId, replyId, replySeq }),
   });
 
+  // Leaving a thread from the keyboard hands focus back to the root
+  // message's "N replies" link, else the composer — as the Chat page does —
+  // instead of dropping it on <body> as the thread unmounts.
+  const restoreFocusTo = useRef<string | null>(null);
+  useEffect(() => {
+    const rootId = restoreFocusTo.current;
+    if (threadId || !rootId) return;
+    restoreFocusTo.current = null;
+    const pane = panelRef.current;
+    if (!pane) return;
+    const root = pane.querySelector<HTMLElement>(`[data-message-id="${rootId}"]`);
+    const repliesLink = root?.querySelector<HTMLElement>("[data-thread-link]");
+    (repliesLink ?? pane.querySelector<HTMLElement>("textarea"))?.focus();
+  }, [threadId]);
+
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // Keys from inside the panel. Esc steps out one layer — the thread, then
+  // the panel — and Mod+/ opens the chat shortcut sheet instead of the
+  // editor's. A key a menu, the mention or emoji list, a message edit or an
+  // IME already took is left alone, as is one from a portalled layer that
+  // only bubbles here through React.
+  const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.defaultPrevented || isImeKeyEvent(e.nativeEvent)) return;
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (matchesCombo(e, { key: "/", mod: true })) {
+      e.preventDefault();
+      e.stopPropagation();
+      setHelpOpen(true);
+      return;
+    }
+    if (!matchesCombo(e, { key: "Escape" })) return;
+    e.preventDefault();
+    if (threadId) {
+      restoreFocusTo.current = threadId;
+      setThread(null);
+    } else {
+      state?.api.close();
+    }
+  };
+
   return (
     <ChatLinkContext.Provider value={links.openChatLink}>
     <aside
       ref={panelRef}
       className={cn(SIDE_PANEL_CLASS, "dock:w-80")}
       aria-label={label ? t.chatWith(label) : t.chat}
+      onKeyDown={onPanelKeyDown}
     >
       <header className="flex items-center gap-1 border-b py-2 pr-2 pl-1">
         {threadId ? (
@@ -296,6 +354,14 @@ export function ChatPanel({
         />
       )}
     </aside>
+    <ShortcutsHelpDialog
+      open={helpOpen}
+      onOpenChange={setHelpOpen}
+      title={chatPageMessages().page.shortcutsTitle}
+      shortcuts={chatShortcutItems()}
+      categoryOrder={chatPanelShortcutCategories()}
+      formatCombo={formatCombo}
+    />
     </ChatLinkContext.Provider>
   );
 }

@@ -3,8 +3,8 @@ import {
   CHAT_SHORTCUT_CATEGORIES,
   CHAT_SHORTCUTS,
   chatShortcut,
-  formatChatCombo,
 } from "@/app/chat/chat-shortcuts";
+import { formatCombo } from "@wafflebase/core/keymap";
 import { modalSurfaceOpen } from "@/components/quick-switcher/mod-k";
 
 const key = (init: KeyboardEventInit & { keyCode?: number }) => {
@@ -96,10 +96,10 @@ describe("chat shortcut sheet", () => {
   });
 
   it("writes combos the platform's way", () => {
-    expect(formatChatCombo("Mod+K", true)).toBe("⌘K");
-    expect(formatChatCombo("Alt+Shift+↑", true)).toBe("⌥⇧↑");
-    expect(formatChatCombo("Mod+K", false)).toBe("Ctrl+K");
-    expect(formatChatCombo("Alt+Shift+↑", false)).toBe("Alt+Shift+↑");
+    expect(formatCombo("Mod+K", true)).toBe("⌘K");
+    expect(formatCombo("Alt+Shift+↑", true)).toBe("⌥⇧↑");
+    expect(formatCombo("Mod+K", false)).toBe("Ctrl+K");
+    expect(formatCombo("Alt+Shift+↑", false)).toBe("Alt+Shift+↑");
   });
 
   it("lists the formatting syntax and its keys", () => {

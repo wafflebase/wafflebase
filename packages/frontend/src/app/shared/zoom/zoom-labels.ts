@@ -3,14 +3,23 @@
  * dropdown, the readout and a host's own labels cannot drift.
  */
 
-import { isMac } from "@/components/text-formatting/platform";
+import { formatCombo, isMac } from "@wafflebase/core/keymap";
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { formatZoomPercent } from "./zoom-ladder";
 import { sharedMessages } from "../messages";
 
-/** The shortcut a Zoom in / Zoom out item shows, e.g. `⌘+` or `Ctrl−`. */
+/**
+ * The zoom chords as the shared keymap writes them. `Mod++` is what people
+ * read (the key wears a `+`); `useZoomShortcuts` also takes `Mod+=`.
+ */
+export const ZOOM_SHORTCUTS = { in: "Mod++", out: "Mod+-" } as const;
+
+/** The chords `aria-keyshortcuts` announces: the unshifted keys. */
+export const ZOOM_ARIA_SHORTCUTS = { in: "Mod+=", out: "Mod+-" } as const;
+
+/** The shortcut a Zoom in / Zoom out item shows, e.g. `⌘+` or `Ctrl+-`. */
 export function zoomShortcutHint(dir: "in" | "out", isApple: boolean = isMac): string {
-  return `${isApple ? "⌘" : "Ctrl"}${dir === "in" ? "+" : "−"}`;
+  return formatCombo(ZOOM_SHORTCUTS[dir], isApple);
 }
 
 /** The trigger's tooltip, naming the platform's shortcuts. */

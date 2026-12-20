@@ -4,6 +4,8 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { isMac } from '@wafflebase/core/keymap';
+import { MOD } from './_mod-keys';
 
 const EMPTY_BLOCK_STYLE = normalizeBlockStyle({});
 
@@ -255,13 +257,13 @@ describe('EditorAPI.onCursorMove', () => {
 
     const textarea = container.querySelector('textarea');
     if (!textarea) throw new Error('textarea not mounted');
-    // Both modifiers so the assertion holds whatever `navigator.platform`
-    // reports under jsdom (`mod` is Meta on Mac, Ctrl elsewhere).
+    // As a browser reports it: Mac Option+2 types `™`, so the physical key
+    // decides there.
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
-        key: '2',
-        ctrlKey: true,
-        metaKey: true,
+        key: isMac ? '™' : '2',
+        code: 'Digit2',
+        ...MOD,
         altKey: true,
         bubbles: true,
       }),

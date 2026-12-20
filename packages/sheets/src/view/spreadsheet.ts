@@ -497,6 +497,14 @@ export class Spreadsheet {
   }
 
   /**
+   * `onSwitchSheet` registers the host's sheet-tab switcher for Alt+Up
+   * (`-1`, the previous tab) and Alt+Down (`+1`, the next tab).
+   */
+  public onSwitchSheet(callback: (delta: -1 | 1) => void): void {
+    this.worksheet.setOnSwitchSheet(callback);
+  }
+
+  /**
    * `releaseLinkCardHover` tells the engine the host has closed its link card,
    * so a hover kept for the card is forgotten (see `LinkCardAttribute`).
    */
@@ -879,6 +887,22 @@ export class Spreadsheet {
       this.notifySelectionChange();
     } catch (err) {
       console.error('Failed to paste cell content: ', err);
+    }
+  }
+
+  /**
+   * `pasteValues` pastes the system clipboard's values only — no formulas,
+   * formatting or merges — into the current selection ("Paste values only").
+   */
+  public async pasteValues(): Promise<void> {
+    if (!this.sheet || this._readOnly) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      await this.sheet.pasteValues({ text });
+      this.worksheet.render();
+      this.notifySelectionChange();
+    } catch (err) {
+      console.error('Failed to paste cell values: ', err);
     }
   }
 

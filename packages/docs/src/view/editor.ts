@@ -114,7 +114,7 @@ export interface EditorAPI {
   applyBlockStyle(style: Partial<BlockStyle>): void;
   /**
    * Format painter — pick up the inline format at the caret. Same entry
-   * point as the `Mod+Shift+C` shortcut; replaces any format already held.
+   * point as the `Mod+Alt+C` shortcut; replaces any format already held.
    */
   copyFormat(): void;
   /**
@@ -264,8 +264,13 @@ export interface EditorAPI {
   getActiveSelection(): { anchor: DocPosition; focus: DocPosition } | null;
   /** Register a callback for Cmd/Ctrl+F find requests */
   onFindRequest(cb: () => void): void;
-  /** Register a callback for Cmd/Ctrl+H find & replace requests */
+  /** Register a callback for find & replace requests (⌘⇧H on a Mac, Ctrl+H elsewhere) */
   onFindReplaceRequest(cb: () => void): void;
+  /**
+   * Register a callback for Mod+Shift+. / Mod+Shift+, font-size steps;
+   * `delta` is +1 or -1. Typically `stepSelectionFontSize(delta, clamp)`.
+   */
+  onFontSizeStepRequest(cb: (delta: number) => void): void;
   /** Set search match highlights and active match index */
   setSearchMatches(matches: SearchMatch[], activeIndex: number): void;
   /** Clear all search match highlights and optionally move cursor to active match */
@@ -4161,6 +4166,9 @@ export function initialize(
     },
     onFindReplaceRequest: (cb: () => void) => {
       if (textEditor) textEditor.onFindReplaceRequest = cb;
+    },
+    onFontSizeStepRequest: (cb: (delta: number) => void) => {
+      if (textEditor) textEditor.onFontSizeStepRequest = cb;
     },
     setSearchMatches: (matches: SearchMatch[], activeIndex: number) => {
       searchMatches = matches;

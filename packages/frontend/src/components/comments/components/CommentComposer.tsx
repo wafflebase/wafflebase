@@ -7,6 +7,14 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import {
+  ariaKeyShortcuts,
+  formatCombo,
+  isImeKeyEvent,
+  isModPressed,
+  matchesCombo,
+} from "@wafflebase/core/keymap";
+
 import type { BotReach } from "@/app/workspaces/bots/bot-status";
 import { Button } from "@/components/ui/button";
 
@@ -28,6 +36,7 @@ function seedMentions(body: string): MentionRef[] {
 }
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
+const SUBMIT_COMBO = "Mod+Enter";
 const MAX_MENTION_RESULTS = 8;
 
 /** A workspace member offered in the `@` mention autocomplete. */
@@ -68,7 +77,7 @@ type CommentComposerProps = {
  * consumer (docs, sheets, slides).
  *
  * Keyboard:
- * - Cmd/Ctrl+Enter: submit
+ * - Mod+Enter (⌘↵ on a Mac, Ctrl+Enter elsewhere): submit
  * - Escape: cancel (only when onCancel is provided)
  * - When the mention dropdown is open: ↑/↓ move, Enter/Tab select, Esc closes
  *
@@ -217,7 +226,9 @@ export function CommentComposer({
   };
 
   const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (dropdownOpen && !composingRef.current) {
+    // Keys that commit or cancel an IME composition belong to the IME.
+    if (composingRef.current || isImeKeyEvent(e.nativeEvent)) return;
+    if (dropdownOpen) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setActiveIndex((i) => (i + 1) % filteredMembers.length);
@@ -230,7 +241,7 @@ export function CommentComposer({
         );
         return;
       }
-      if (e.key === "Tab" || (e.key === "Enter" && !(e.metaKey || e.ctrlKey))) {
+      if (e.key === "Tab" || (e.key === "Enter" && !isModPressed(e))) {
         e.preventDefault();
         selectMember(filteredMembers[safeIndex]);
         return;
@@ -242,7 +253,7 @@ export function CommentComposer({
       }
     }
 
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    if (matchesCombo(e, { key: "Enter", mod: true })) {
       e.preventDefault();
       void submit();
     } else if (e.key === "Escape" && onCancel) {
@@ -317,7 +328,15 @@ export function CommentComposer({
         )}
       </div>
       {(!compact || trimmed.length > 0) && (
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-end gap-2">
+          {!disabled && (
+            <span
+              aria-hidden="true"
+              className="mr-auto hidden text-[11px] text-muted-foreground md:pointer-fine:inline"
+            >
+              {commentsMessages().composer.submitHint(formatCombo(SUBMIT_COMBO))}
+            </span>
+          )}
           {onCancel && (
             <Button
               type="button"
@@ -337,6 +356,7 @@ export function CommentComposer({
               void submit();
             }}
             disabled={disabled || submitting || !trimmed}
+            aria-keyshortcuts={ariaKeyShortcuts(SUBMIT_COMBO)}
             className={compact ? "h-7 text-xs" : ""}
           >
             {submitLabel}

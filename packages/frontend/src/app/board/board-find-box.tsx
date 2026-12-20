@@ -7,6 +7,7 @@ import { findMatches, frameOnScreen, matchViewport } from "./board-find";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import type { BoardNav } from "./board-nav";
 import { boardMessages } from "./messages";
+import { withShortcut } from "@wafflebase/core/keymap";
 
 export interface BoardFindBoxProps {
   nav: BoardNav;
@@ -150,7 +151,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
               <IconChevronUp size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>{t.previousTooltip}</TooltipContent>
+          <TooltipContent>{withShortcut(t.previousMatch, "Shift+Enter")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -164,7 +165,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
               <IconChevronDown size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>{t.nextTooltip}</TooltipContent>
+          <TooltipContent>{withShortcut(t.nextMatch, "Enter")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>

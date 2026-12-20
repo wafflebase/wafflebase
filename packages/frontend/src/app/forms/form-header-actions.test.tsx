@@ -82,7 +82,11 @@ describe("FormHeaderActions", () => {
     renderActions("unpublished", { extra: { onShortcuts } });
     await openPublishMenu();
     expect(screen.queryByRole("menuitem", { name: "Publish again" })).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
+    const item = screen.getByRole("menuitem", { name: /^Keyboard shortcuts/ });
+    // Labelled with its key, which is Mod+/ (Ctrl+/ in jsdom).
+    expect(item).toHaveTextContent("Ctrl+/");
+    expect(item).toHaveAttribute("aria-keyshortcuts", "Control+/");
+    fireEvent.click(item);
     await waitFor(() => expect(onShortcuts).toHaveBeenCalled());
   });
 

@@ -141,6 +141,7 @@ Static blob documents — upload, store, and view (no CRDT editing).
 | [i18n.md](i18n.md) | UI internationalization (English + Korean) — `@wafflebase/core/i18n` locale fixed per page (Settings → Language reloads), typed `defineMessages({ en, ko })` tables beside each feature, `intlLocale()`/`dateFnsLocale()` formatting, persisted defaults written once in the creator's language |
 | [i18n-glossary.md](i18n-glossary.md) | Korean glossary and style rules every translation follows |
 | [image-viewer.md](image-viewer.md) | Image viewer — `"image"` document type mirroring PDF's static blob spine (reuses `Document.fileId`, `wafflebase-files` bucket, type-agnostic `GET /documents/:id/file`); png/jpeg/gif/webp only, 25 MB cap; joins the multi-file upload queue; `<img>` viewer at `/f/:id` with zoom/download + workspace prev/next; inline lazy list thumbnails (client downscale). Comments/sharing + gallery/grid view deferred |
+| [keyboard-shortcuts.md](keyboard-shortcuts.md) | Keyboard shortcuts — `@wafflebase/core/keymap` as the one matcher (strict Mod, `e.code` fallback for Option/Shift/non-Latin chords, IME guard), label formatter and `aria-keyshortcuts` builder; Mod+/ sheet with search on every surface; hold-⌘ badges read from `aria-keyshortcuts` |
 
 ## Agent Pipeline
 

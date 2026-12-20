@@ -17,7 +17,9 @@ import {
   LinkCardAttribute,
   type LinkHoverInfo,
   type UndoSelection,
+  SHEET_KEYS,
 } from "@wafflebase/sheets";
+import { matchesAny } from "@wafflebase/core/keymap";
 import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
@@ -160,6 +162,7 @@ export function SheetView({
   zoomId,
   previewing = false,
   onToggleCommentsPanel,
+  onSwitchTab,
 }: {
   tabId: string;
   readOnly?: boolean;
@@ -215,6 +218,12 @@ export function SheetView({
    */
   previewing?: boolean;
   onToggleCommentsPanel?: () => void;
+  /**
+   * Switches to the previous (`-1`) or next (`+1`) sheet tab, for Alt+Up /
+   * Alt+Down — Google Sheets' tab chords. The tabs belong to the host;
+   * without it the chords do nothing.
+   */
+  onSwitchTab?: (delta: -1 | 1) => void;
 }) {
   const { resolvedTheme: theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -318,6 +327,8 @@ export function SheetView({
   // whole sheet whenever the host re-renders.
   const onUndoJumpRef = useRef(onUndoJump);
   onUndoJumpRef.current = onUndoJump;
+  const onSwitchTabRef = useRef(onSwitchTab);
+  onSwitchTabRef.current = onSwitchTab;
   // Same reason: the engine subscriptions below are registered once, in the
   // mount effect, and have to read today's value rather than the one that
   // was current when the sheet was built.
@@ -1000,6 +1011,10 @@ export function SheetView({
     await sheetRef.current?.paste();
   }, []);
 
+  const handleContextMenuPasteValues = useCallback(async () => {
+    await sheetRef.current?.pasteValues();
+  }, []);
+
   const handleContextMenuDelete = useCallback(async () => {
     await sheetRef.current?.removeData();
   }, []);
@@ -1089,7 +1104,7 @@ export function SheetView({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "f") {
+      if (matchesAny(e, SHEET_KEYS.find)) {
         e.preventDefault();
         // The bar is withheld below while a preview is open, and Replace /
         // Replace All on it write the LIVE sheet while find/findNext move
@@ -1104,25 +1119,16 @@ export function SheetView({
       // Open-only (Esc closes via Radix) matches the Slides binding;
       // `e.repeat` is filtered so auto-repeat on a held chord doesn't
       // flicker the dialog.
-      if ((e.metaKey || e.ctrlKey) && e.key === "/" && !e.repeat) {
+      if (matchesAny(e, SHEET_KEYS.showShortcuts) && !e.repeat) {
         e.preventDefault();
         setShortcutsHelpOpen(true);
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.altKey &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "m"
-      ) {
+      // Matched on the physical key too: Option+M types `µ` on a Mac.
+      if (matchesAny(e, SHEET_KEYS.insertComment)) {
         e.preventDefault();
         openCommentComposerForActiveCell();
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.altKey &&
-        e.shiftKey &&
-        e.key.toLowerCase() === "m"
-      ) {
+      if (matchesAny(e, SHEET_KEYS.toggleCommentsPanel)) {
         e.preventDefault();
         // The keyboard twin of the header toggle, which the host withholds
         // inside `EditingChrome` while a preview is open — because flipping
@@ -1332,6 +1338,10 @@ export function SheetView({
       // undo lands correctly in the CRDT and looks like it did nothing.
       s.onUndoTabJump((selection) => {
         onUndoJumpRef.current?.(selection);
+      });
+
+      s.onSwitchSheet((delta) => {
+        onSwitchTabRef.current?.(delta);
       });
 
       // The options above were read when `initialize` started; the viewport
@@ -2008,6 +2018,7 @@ export function SheetView({
           }}
           paintFormatActive={paintFormatActive}
           zoomController={zoomController}
+          onOpenShortcuts={() => setShortcutsHelpOpen(true)}
         />
       )}
       <div ref={zoomSurfaceRef} className="relative flex-1 w-full">
@@ -2024,6 +2035,7 @@ export function SheetView({
           onCopy={handleContextMenuCopy}
           onCut={handleContextMenuCut}
           onPaste={handleContextMenuPaste}
+          onPasteValues={handleContextMenuPasteValues}
           onDeleteCellData={handleContextMenuDelete}
           onInsertBefore={handleInsertBefore}
           onInsertAfter={handleInsertAfter}

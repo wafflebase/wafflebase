@@ -4,6 +4,7 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 /**
  * Tab / Shift+Tab on a multi-block selection of list-items should change
@@ -101,8 +102,7 @@ function setupEditor(blocks: Block[]): { editor: EditorAPI; container: HTMLEleme
 
 /**
  * Cmd+] / Ctrl+] — the list-level shortcut a table-cell caret can reach
- * (Tab inside a cell is cell navigation). Both modifiers are set so the
- * dispatch matches whichever one the platform check picks.
+ * (Tab inside a cell is cell navigation).
  */
 function pressIndentKey(container: HTMLElement): void {
   const textarea = container.querySelector('textarea');
@@ -110,8 +110,7 @@ function pressIndentKey(container: HTMLElement): void {
   textarea.dispatchEvent(
     new KeyboardEvent('keydown', {
       key: ']',
-      metaKey: true,
-      ctrlKey: true,
+      ...MOD,
       bubbles: true,
       cancelable: true,
     }),
@@ -949,8 +948,7 @@ describe('a list level gesture is one undo unit', () => {
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: '[',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),

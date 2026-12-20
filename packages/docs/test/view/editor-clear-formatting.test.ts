@@ -4,6 +4,7 @@ import { MemDocStore } from '../../src/store/memory.js';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 const EMPTY_BLOCK_STYLE = normalizeBlockStyle({});
 
@@ -195,13 +196,10 @@ describe('clearFormatting', () => {
 
     const textarea = document.querySelector('textarea');
     expect(textarea).not.toBeNull();
-    // Both Meta and Ctrl are sent so the assertion holds whichever platform
-    // the shortcut resolves `mod` to.
     textarea!.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: '\\',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),

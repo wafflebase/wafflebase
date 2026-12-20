@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { TemplateGallery } from "./template-gallery";
@@ -147,5 +147,56 @@ describe("TemplateGallery category", () => {
     renderGallery();
     await waitFor(() => expect(screen.getByText("Meeting & 1:1")).toBeTruthy());
     expect(screen.queryByText("work/meeting")).toBeNull();
+  });
+});
+
+describe("TemplateGallery keys", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(browseTemplates).mockResolvedValue({
+      items: [
+        CARD,
+        { ...CARD, id: "tpl-2", title: "Budget" },
+        { ...CARD, id: "tpl-3", title: "Roadmap" },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  it("clears the search on Esc, and lets an empty one through", async () => {
+    renderGallery();
+    const search = screen.getByRole("textbox", { name: /search/i });
+    fireEvent.change(search, { target: { value: "budget" } });
+    expect(search).toHaveAttribute("data-template-search", "clearable");
+
+    const outer = vi.fn();
+    document.addEventListener("keydown", outer);
+    try {
+      fireEvent.keyDown(search, { key: "Escape" });
+      expect(search).toHaveValue("");
+      expect(outer).not.toHaveBeenCalled();
+      // Nothing left to clear: the Esc is the host's (a dialog closing).
+      fireEvent.keyDown(search, { key: "Escape" });
+      expect(outer).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("keydown", outer);
+    }
+  });
+
+  it("moves focus between cards with the arrow keys", async () => {
+    renderGallery("marketing");
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^Use / })).toHaveLength(3),
+    );
+    const [first, second, third] = screen.getAllByRole("button", { name: /^Use / });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(third);
+    fireEvent.keyDown(third, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(third);
+    fireEvent.keyDown(third, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(second);
   });
 });

@@ -4,6 +4,7 @@ import { defineMessages } from "@wafflebase/core/i18n";
 export const boardShortcutsMessages = defineMessages({
   en: {
     categories: {
+      edit: "Edit",
       tools: "Tools",
       stickies: "Sticky notes",
       canvas: "Canvas",
@@ -41,6 +42,7 @@ export const boardShortcutsMessages = defineMessages({
       zoomInOut: "Zoom in / out",
       zoomFit: "Zoom to fit",
       zoomSelection: "Zoom to selection",
+      zoomActual: "Zoom to 100%",
       find: "Find on board",
       selectAll: "Select everything",
       lasso: "Lasso select (draw a loop on empty canvas)",
@@ -48,6 +50,7 @@ export const boardShortcutsMessages = defineMessages({
       editSelected: "Edit the selected sticky, shape or text",
       delete: "Delete",
       nudge: "Nudge 1 px (Shift: 10 px)",
+      rotate: "Rotate 15° (Shift: 1°)",
       group: "Group",
       ungroup: "Ungroup",
       copy: "Copy",
@@ -68,6 +71,7 @@ export const boardShortcutsMessages = defineMessages({
   },
   ko: {
     categories: {
+      edit: "편집",
       tools: "도구",
       stickies: "스티커 메모",
       canvas: "캔버스",
@@ -105,6 +109,7 @@ export const boardShortcutsMessages = defineMessages({
       zoomInOut: "확대 / 축소",
       zoomFit: "화면에 맞추기",
       zoomSelection: "선택 항목에 맞추기",
+      zoomActual: "100%로 보기",
       find: "보드에서 찾기",
       selectAll: "모두 선택",
       lasso: "올가미 선택 (빈 캔버스에 고리 그리기)",
@@ -112,6 +117,7 @@ export const boardShortcutsMessages = defineMessages({
       editSelected: "선택한 스티커 메모, 도형, 텍스트 편집",
       delete: "삭제",
       nudge: "1px 이동 (Shift: 10px)",
+      rotate: "15° 회전 (Shift: 1°)",
       group: "그룹화",
       ungroup: "그룹 해제",
       copy: "복사",

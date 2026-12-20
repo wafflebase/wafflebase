@@ -1,4 +1,5 @@
 import {
+  DOCS_HOST_SHORTCUTS,
   getTheme,
   initialize,
   type EditorAPI,
@@ -6,6 +7,7 @@ import {
   type PeerCursor,
 } from "@wafflebase/docs";
 import { getPeerCursorColor } from "@wafflebase/sheets";
+import { matchesAny } from "@wafflebase/core/keymap";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useDocument, Tree } from "@yorkie-js/react";
 import { useQuery } from "@tanstack/react-query";
@@ -20,7 +22,10 @@ import { CommentSidePanel } from "@/components/comments/components/CommentSidePa
 import { useWorkspaceMembers } from "@/components/comments/use-workspace-members";
 import { OrphanedCard } from "@/components/comments/components/OrphanedCard";
 import { YorkieDocStore } from "./yorkie-doc-store";
-import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
+import {
+  clampFontSize,
+  useGoogleFontsLink,
+} from "@/components/text-formatting/font-catalog";
 import { DocsLinkPopover } from "./docs-link-popover";
 import { DocsFindBar } from "./docs-find-bar";
 import { DocsShortcutsHelp } from "./docs-shortcuts-help";
@@ -560,6 +565,10 @@ export function DocsView({
       setFindBarShowReplace(true);
     });
 
+    editor.onFontSizeStepRequest((delta) => {
+      editor.stepSelectionFontSize(delta, clampFontSize);
+    });
+
     editor.onLinkRequest(() => {
       const pos = editor.getCursorScreenRect();
       if (!pos) return;
@@ -685,21 +694,20 @@ export function DocsView({
   // Keyboard shortcuts for comments.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod || !e.altKey) return;
+      const compose = matchesAny(e, [DOCS_HOST_SHORTCUTS.comment]);
+      const panel = matchesAny(e, [DOCS_HOST_SHORTCUTS.commentsPanel]);
+      if (!compose && !panel) return;
       // Both arms reach a surface a preview withholds — the panel the host
       // closes with `commentsPanelOpen && !previewing`, and the compose
       // dialog above. Bound on `window`, so the preview's capture-phase
       // suppressor only covers them once that lazy chunk has mounted;
       // refuse here too rather than flip state nothing will render.
       if (previewing) return;
-      if (e.key === "M" || e.key === "m") {
-        if (e.shiftKey) {
-          e.preventDefault();
-          comments.togglePanel();
-        } else {
-          if (comments.beginCompose()) e.preventDefault();
-        }
+      if (panel) {
+        e.preventDefault();
+        comments.togglePanel();
+      } else if (comments.beginCompose()) {
+        e.preventDefault();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -735,7 +743,7 @@ export function DocsView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if ((e.metaKey || e.ctrlKey) && e.key === "/") {
+      if (matchesAny(e, [DOCS_HOST_SHORTCUTS.showShortcuts])) {
         e.preventDefault();
         setShortcutsHelpOpen(true);
       }
@@ -820,6 +828,7 @@ export function DocsView({
         <DocsFindBar
           editor={mountedEditor}
           showReplace={findBarShowReplace}
+          onShowReplace={() => setFindBarShowReplace(true)}
           onClose={() => setFindBarOpen(false)}
           containerRef={containerRef}
           readOnly={readOnly}

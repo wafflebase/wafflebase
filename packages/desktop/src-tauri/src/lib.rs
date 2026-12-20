@@ -85,6 +85,8 @@ const ZOOM_IN_ID: &str = "zoom-in";
 const ZOOM_OUT_ID: &str = "zoom-out";
 #[cfg(desktop)]
 const ACTUAL_SIZE_ID: &str = "zoom-actual-size";
+#[cfg(desktop)]
+const MINIMIZE_ID: &str = "window-minimize";
 
 /// The OS this shell was built for, as the marker names it. Android is not
 /// built; it would need a name of its own here first.
@@ -794,7 +796,7 @@ fn focus_main<R: Runtime>(app: &AppHandle<R>) {
 /// The default app menu (with its Edit menu, which macOS needs for
 /// Cmd+C/V/X/Z/A to reach the webview) plus "Check for Updates…",
 /// "Change server…", the File menu's window and link commands and the View
-/// menu's navigation and zoom.
+/// menu's navigation and zoom, with Window › Minimize's Cmd+M dropped.
 #[cfg(desktop)]
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(app)?;
@@ -911,6 +913,35 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             // After File and Edit where they exist.
             let at = menu.items()?.len().min(2);
             menu.insert(&view, at)?;
+        }
+    }
+
+    // Window › Minimize without its Cmd+M: Slides takes Mod+M for a new
+    // slide (Google parity) and a menu accelerator wins over the page. A
+    // predefined item's accelerator cannot be dropped, so it is swapped, in
+    // place, for a plain item that minimizes the focused window. Every other
+    // default item keeps its accelerator (Hide keeps Cmd+H; Docs' replace
+    // moved to Cmd+Shift+H).
+    let minimize = MenuItem::with_id(app, MINIMIZE_ID, "Minimize", true, None::<&str>)?;
+    let window_menu = menu
+        .items()?
+        .iter()
+        .filter_map(MenuItemKind::as_submenu)
+        .find(|s| s.text().is_ok_and(|t| t == "Window"))
+        .cloned();
+    if let Some(window_menu) = window_menu {
+        for (at, item) in window_menu.items()?.iter().enumerate() {
+            if let MenuItemKind::Predefined(predefined) = item {
+                // Windows labels carry an `&` mnemonic marker.
+                if predefined
+                    .text()
+                    .is_ok_and(|t| t.replace('&', "") == "Minimize")
+                {
+                    window_menu.remove(predefined)?;
+                    window_menu.insert(&minimize, at)?;
+                    break;
+                }
+            }
         }
     }
     Ok(menu)
@@ -1162,6 +1193,10 @@ fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     } else if event.id() == OPEN_IN_BROWSER_ID {
         if let Some(url) = focused_shareable_url(app) {
             open_external(app, &url);
+        }
+    } else if event.id() == MINIMIZE_ID {
+        if let Some(window) = focused_window(app) {
+            let _ = window.minimize();
         }
     } else if event.id() == CHECK_UPDATES_ID {
         update::check_from_menu(app);

@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '../../../src/view/canvas/test-canvas-env';
 import { MemSlidesStore } from '../../../src/store/memory';
+import { isMac } from '@wafflebase/core/keymap';
 import {
   initialize,
   type HostElementMenuContext,
@@ -172,7 +173,7 @@ describe('section host options', () => {
         canvas, overlay, store, hostWidth: 1920, hostHeight: 1080, dpr: 1,
         getUnselectableIds: () => new Set([locked]),
       });
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ...(isMac ? { metaKey: true } : { ctrlKey: true }), bubbles: true }));
       expect(editor.getSelection()).toEqual([a]);
       editor.setSelection([]);
       drag(canvas, [50, 50], [500, 300]);

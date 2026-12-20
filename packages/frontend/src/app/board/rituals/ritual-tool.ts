@@ -16,6 +16,9 @@ import type { BoardStampKind } from "./types";
  */
 export type RitualMode = "none" | "stamp" | "comment";
 
+/** FigJam's comment chord: comment on the selection, or arm the tool. */
+export const COMMENT_SHORTCUT = "Mod+Alt+M";
+
 export interface RitualToolState {
   mode: RitualMode;
   stampKind: BoardStampKind;

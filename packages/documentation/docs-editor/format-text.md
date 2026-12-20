@@ -19,7 +19,7 @@ Click the button again to turn the style off.
 
 These have no toolbar button. Select the text and press:
 
-- Strikethrough: `⌘+Shift+X` / `Ctrl+Shift+X`
+- Strikethrough: `⌘+Shift+X` / `Ctrl+Shift+X` (on Windows and Linux, `Alt+Shift+5` also works)
 - Superscript: `⌘+.` / `Ctrl+.`
 - Subscript: `⌘+,` / `Ctrl+,`
 
@@ -28,7 +28,7 @@ These have no toolbar button. Select the text and press:
 1. Select the text.
 2. Open the **Font** dropdown (it shows **Arial** in a new document) and select a font. Fonts you used recently are listed first under **Recent**.
 3. To find another font, select **More fonts…**, search or filter the list, and select one.
-4. In **Font size**, type a number and press `Enter`, or click **−** and **+**.
+4. In **Font size**, type a number and press `Enter`, or click **−** and **+**. You can also press `⌘+Shift+.` / `Ctrl+Shift+.` to make the text larger, or `⌘+Shift+,` / `Ctrl+Shift+,` to make it smaller.
 
 Sizes range from 1 to 400. A new document uses Arial 11.
 
@@ -51,7 +51,7 @@ To remove a color, open the same palette and click **Reset** (text color) or **N
 The selection takes on the copied formatting, and the button turns off. To cancel without applying, click the lit button with nothing selected.
 
 ::: tip
-To paint several places in a row, use the keyboard: press `⌘+Shift+C` / `Ctrl+Shift+C` to copy the formatting, then select each target and press `⌘+Option+V` / `Ctrl+Alt+V`.
+To paint several places in a row, use the keyboard: press `⌘+Option+C` / `Ctrl+Alt+C` to copy the formatting, then select each target and press `⌘+Option+V` / `Ctrl+Alt+V`.
 :::
 
 ## Clear formatting

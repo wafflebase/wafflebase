@@ -12,6 +12,7 @@ import { isModK, modalSurfaceOpen } from "./mod-k";
 import { QuickSwitcher } from "./quick-switcher";
 import { useActionsSource } from "./sources/actions-source";
 import { useChatSource } from "./sources/chat-source";
+import { useCommandsSource } from "./sources/commands-source";
 import { useDocumentsSource } from "./sources/documents-source";
 import { orderSections } from "./order-sections";
 import type { SwitcherContext } from "./types";
@@ -134,7 +135,14 @@ function SwitcherHost({
   const chat = useChatSource(ctx);
   const documents = useDocumentsSource(ctx);
   const actions = useActionsSource(ctx);
-  const sections = orderSections(!!chatMatch, chat, documents, actions);
+  const commands = useCommandsSource(ctx);
+  const sections = orderSections(
+    !!chatMatch,
+    chat,
+    documents,
+    actions,
+    commands,
+  );
 
   return (
     <QuickSwitcher

@@ -92,14 +92,16 @@ Press `Tab` to reach a row's title, then use these keys in the list:
 |---|---|
 | Move to the next or previous row | `↓`, `↑` |
 | Move to the first or last row on the page | `Home`, `End` |
-| Select or deselect the row | `Space` |
+| Quick look at a document (on a folder, select it) | `Space` |
+| Select or deselect the row | `Shift+Space` |
 | Add the next or previous row to the selection | `Shift+↓`, `Shift+↑` |
 | Open the document or folder | `Enter` |
 | Rename the row | `F2` |
 | Move the row, or the selection it's in, to the Trash | `Delete` or `Backspace` |
 | Go to the search box | `/` |
+| Clear the search | `Escape` |
 
-`Delete` follows the same rules as the **⋯** menu: documents go to the Trash with an **Undo**, and a folder asks you to confirm first.
+`Delete` follows the same rules as the **⋯** menu: documents go to the Trash with an **Undo**, and a folder asks you to confirm first. For quick look keys and the quick switcher, see [Keyboard shortcuts](/start/keyboard-shortcuts).
 
 ## Known limitations
 

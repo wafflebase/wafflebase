@@ -2,7 +2,11 @@ import type { Element, Frame } from '../../../model/element';
 import type { SlidesStore } from '../../../store/store';
 import type { InsertKind, SlidesEditorOptions } from '../editor';
 import type { Selection } from '../selection';
-import { isModPressed, type KeyRule } from '../keymap';
+import {
+  isEditableTarget as isTextEntryTarget,
+  matchesAny,
+} from '@wafflebase/core/keymap';
+import type { KeyRule } from '../keymap';
 import { findElementPath } from '../../../model/group';
 
 /**
@@ -75,6 +79,11 @@ export interface KeyboardContext {
   group(): void;
   /** Ungroup the currently selected group element. No-op when selection is not a single group. */
   ungroup(): void;
+  /**
+   * Rotate the selection about its own centre (Alt+←/→). Optional so a
+   * host without rotation simply leaves the chord to the browser.
+   */
+  rotateBy?(radians: number): void;
   /** Whether the editor is currently waiting for a format-paint drop. */
   isPaintingFormat(): boolean;
   /** Cancel a staged format-paint snapshot. */
@@ -168,8 +177,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // exits edit mode through the docs editor's own handler.
     {
       match: (e) =>
-        e.key === 'Escape' &&
-        !isModPressed(e) &&
+        is(e, 'Escape') &&
         ctx.getInsertMode() !== null &&
         !isEditableTarget(e.target),
       run: (e) => {
@@ -184,8 +192,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // paint without affecting any other mode.
     {
       match: (e) =>
-        e.key === 'Escape' &&
-        !isModPressed(e) &&
+        is(e, 'Escape') &&
         ctx.isPaintingFormat() &&
         !isEditableTarget(e.target),
       run: (e) => {
@@ -194,16 +201,18 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
       },
     },
 
-    // Undo / Redo (mod-Z and mod-shift-Z) — listed before the arrow
-    // rules so a stray Z key doesn't fall through.
+    // Undo / Redo (Mod+Z, Mod+Shift+Z and Mod+Y) — listed before the
+    // arrow rules so a stray Z key doesn't fall through. Skipped in a
+    // text field (the header rename input, the speaker notes, a text box
+    // being edited): those own their undo, and the deck undoing too would
+    // revert two things for one keystroke.
     {
-      match: (e) =>
-        keyEquals(e.key, 'z') && isModPressed(e) && !e.shiftKey,
+      match: (e) => is(e, 'Mod+Z') && !isEditableTarget(e.target),
       run: (e) => { e.preventDefault(); ctx.store.undo(); ctx.requestRender(); },
     },
     {
       match: (e) =>
-        keyEquals(e.key, 'z') && isModPressed(e) && e.shiftKey,
+        is(e, 'Mod+Shift+Z', 'Mod+Y') && !isEditableTarget(e.target),
       run: (e) => { e.preventDefault(); ctx.store.redo(); ctx.requestRender(); },
     },
 
@@ -215,8 +224,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // on a cell range doesn't accidentally remove the whole table.
     {
       match: (e) =>
-        (e.key === 'Delete' || e.key === 'Backspace') &&
-        !isModPressed(e) &&
+        is(e, 'Delete', 'Backspace') &&
         !isEditableTarget(e.target) &&
         ctx.getCellSelection() !== null,
       run: (e) => {
@@ -256,8 +264,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // inside the inline text-box editor still deletes characters.
     {
       match: (e) =>
-        (e.key === 'Delete' || e.key === 'Backspace') &&
-        !isModPressed(e) &&
+        is(e, 'Delete', 'Backspace') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const ids = ctx.selection.get();
@@ -273,16 +280,15 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
       },
     },
 
-    // Arrow nudge — only when something is selected and no modifier.
+    // Arrow nudge — only when something is selected and no modifier
+    // but Shift (Alt+Arrow rotates, Mod+Arrow reorders).
     // Skipped while the user is typing in a textarea/input/contenteditable
     // so Arrow keys inside the inline text-box editor move the text caret
     // instead of nudging the surrounding shape.
     ...(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const).map(
       (key): KeyRule => ({
         match: (e) =>
-          e.key === key &&
-          !isModPressed(e) &&
-          !isEditableTarget(e.target),
+          is(e, key, `Shift+${key}`) && !isEditableTarget(e.target),
         run: (e) => {
           if (ctx.selection.get().length === 0) return;
           e.preventDefault();
@@ -334,6 +340,28 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
       }),
     ),
 
+    // Alt+← / Alt+→ — rotate the selection 15° counter-clockwise /
+    // clockwise; with Shift, 1° (Google Slides). Only claims the chord
+    // with a selection, so Alt+← stays the browser's Back otherwise.
+    {
+      match: (e) =>
+        ctx.rotateBy !== undefined &&
+        is(
+          e,
+          'Alt+ArrowLeft',
+          'Alt+ArrowRight',
+          'Alt+Shift+ArrowLeft',
+          'Alt+Shift+ArrowRight',
+        ) &&
+        !isEditableTarget(e.target),
+      run: (e) => {
+        if (ctx.selection.get().length === 0 || !ctx.rotateBy) return;
+        e.preventDefault();
+        const degrees = (e.shiftKey ? 1 : 15) * (e.key === 'ArrowLeft' ? -1 : 1);
+        ctx.rotateBy((degrees * Math.PI) / 180);
+      },
+    },
+
     // --- T2: clipboard / duplicate / z-order ---
     //
     // The clipboard / duplicate rules below operate on the SELECTED
@@ -349,9 +377,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Cmd+C — copy selected elements via custom MIME.
     {
       match: (e) =>
-        keyEquals(e.key, 'c') &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        is(e, 'Mod+C') &&
         !isEditableTarget(e.target),
       run: async (e) => {
         const ids = ctx.selection.get();
@@ -368,9 +394,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Cmd+X — cut: copy then remove.
     {
       match: (e) =>
-        keyEquals(e.key, 'x') &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        is(e, 'Mod+X') &&
         !isEditableTarget(e.target),
       run: async (e) => {
         const ids = ctx.selection.get();
@@ -391,8 +415,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // (10, 10) so the copy doesn't overlap the source exactly.
     {
       match: (e) =>
-        keyEquals(e.key, 'v') &&
-        isModPressed(e) &&
+        is(e, 'Mod+V', 'Mod+Shift+V') &&
         !isEditableTarget(e.target),
       run: async (e) => {
         const slide = currentSlide(ctx);
@@ -421,9 +444,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // element is selected).
     {
       match: (e) =>
-        keyEquals(e.key, 'd') &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        is(e, 'Mod+D') &&
         !isEditableTarget(e.target),
       run: (e) => {
         e.preventDefault();
@@ -465,8 +486,13 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // caret to the document start/end (the macOS default).
     {
       match: (e) =>
-        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
-        isModPressed(e) &&
+        is(
+          e,
+          'Mod+ArrowUp',
+          'Mod+ArrowDown',
+          'Mod+Shift+ArrowUp',
+          'Mod+Shift+ArrowDown',
+        ) &&
         !isEditableTarget(e.target),
       run: (e) => {
         const ids = ctx.selection.get();
@@ -507,8 +533,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // through to the browser default.
     {
       match: (e) =>
-        keyEquals(e.key, '/') &&
-        isModPressed(e) &&
+        is(e, 'Mod+/') &&
         ctx.onShowShortcutsHelp !== undefined,
       run: (e) => {
         if (!ctx.onShowShortcutsHelp) return;
@@ -527,9 +552,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // and the "Cmd+Enter implementation deviation" note.
     {
       match: (e) =>
-        e.key === 'Enter' &&
-        isModPressed(e) &&
-        e.shiftKey &&
+        is(e, 'Mod+Shift+Enter') &&
         !isEditableTarget(e.target) &&
         ctx.onStartPresentation !== undefined,
       run: (e) => {
@@ -540,9 +563,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     },
     {
       match: (e) =>
-        e.key === 'Enter' &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        is(e, 'Mod+Enter') &&
         !isEditableTarget(e.target) &&
         ctx.onStartPresentation !== undefined,
       run: (e) => {
@@ -555,9 +576,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Cmd+A — select all elements on the current slide.
     {
       match: (e) =>
-        keyEquals(e.key, 'a') &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        is(e, 'Mod+A') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
@@ -577,17 +596,16 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // slide's layout, and switch to it.
     {
       match: (e) =>
-        keyEquals(e.key, 'm') &&
-        isModPressed(e) &&
-        !e.shiftKey &&
+        // A board has no slides to add — `addSlide()` throws
+        // `notSupported()` on `YorkieBoardStore` — so there the chord is
+        // left to the browser (⌘M minimizes the window on a Mac).
+        !ctx.suppressSlideChrome &&
+        is(e, 'Mod+M') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
         if (!slide) return;
         e.preventDefault();
-        // A board has no slides to add — `addSlide()` throws
-        // `notSupported()` on `YorkieBoardStore`.
-        if (ctx.suppressSlideChrome) return;
         const slides = ctx.store.read().slides;
         const currentIdx = slides.findIndex((s) => s.id === slide.id);
         let newId = '';
@@ -604,17 +622,16 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // falls back to slide-duplicate when nothing is selected.
     {
       match: (e) =>
-        keyEquals(e.key, 'd') &&
-        isModPressed(e) &&
-        e.shiftKey &&
+        // A board has no slide to duplicate — `duplicateSlide()` throws
+        // `notSupported()` on `YorkieBoardStore` — so the chord falls
+        // through to the browser there.
+        !ctx.suppressSlideChrome &&
+        is(e, 'Mod+Shift+D') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
         if (!slide) return;
         e.preventDefault();
-        // A board has no slide to duplicate — `duplicateSlide()` throws
-        // `notSupported()` on `YorkieBoardStore`.
-        if (ctx.suppressSlideChrome) return;
         ctx.store.batch(() => ctx.store.duplicateSlide(slide.id));
         ctx.requestRender();
       },
@@ -625,8 +642,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // its default behaviour (caret movement).
     {
       match: (e) =>
-        (e.key === 'PageUp' || e.key === 'PageDown') &&
-        !isModPressed(e) &&
+        is(e, 'PageUp', 'PageDown') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slides = ctx.store.read().slides;
@@ -649,9 +665,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // picks the last (matches Google Slides).
     {
       match: (e) =>
-        e.key === 'Tab' &&
-        !isModPressed(e) &&
-        !e.altKey &&
+        is(e, 'Tab', 'Shift+Tab') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
@@ -694,10 +708,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     //     inserting newlines).
     {
       match: (e) =>
-        (e.key === 'F2' || e.key === 'Enter') &&
-        !isModPressed(e) &&
-        !e.shiftKey &&
-        !e.altKey &&
+        is(e, 'F2', 'Enter') &&
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
@@ -730,7 +741,8 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     {
       match: (e) =>
         isPrintableKey(e) &&
-        !isModPressed(e) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
         !e.altKey &&
         !isEditableTarget(e.target),
       run: (e) => {
@@ -754,8 +766,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Google Slides' "Esc steps out one selection level at a time".
     {
       match: (e) =>
-        e.key === 'Escape' &&
-        !isModPressed(e) &&
+        is(e, 'Escape') &&
         !isEditableTarget(e.target) &&
         ctx.getCellSelection() !== null,
       run: (e) => {
@@ -770,8 +781,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Popover/context-menu Esc is also captured at their layer.
     {
       match: (e) =>
-        e.key === 'Escape' &&
-        !isModPressed(e) &&
+        is(e, 'Escape') &&
         !isEditableTarget(e.target),
       run: (e) => {
         // If we are drilled into a group, pop one scope level and stop —
@@ -808,10 +818,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Cmd+Alt+G — group the current selection (≥2 elements).
     {
       match: (e) =>
-        keyEquals(e.key, 'g') &&
-        isModPressed(e) &&
-        e.altKey &&
-        !e.shiftKey &&
+        is(e, 'Mod+Alt+G') &&
         !isEditableTarget(e.target),
       run: (e) => {
         e.preventDefault();
@@ -822,10 +829,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
     // Cmd+Shift+Alt+G — ungroup the selected group element.
     {
       match: (e) =>
-        keyEquals(e.key, 'g') &&
-        isModPressed(e) &&
-        e.altKey &&
-        e.shiftKey &&
+        is(e, 'Mod+Alt+Shift+G') &&
         !isEditableTarget(e.target),
       run: (e) => {
         e.preventDefault();
@@ -918,8 +922,13 @@ function tryDeserialize(json: string): Element[] | null {
   }
 }
 
-function keyEquals(eventKey: string, target: string): boolean {
-  return eventKey.toLowerCase() === target.toLowerCase();
+/**
+ * Whether the event is exactly one of `combos` (`Mod+Shift+Z`, …). Strict
+ * modifiers and the physical-key fallback come from the shared keymap, so
+ * Mod+Alt+G still matches on a Mac, where Option turns G into `©`.
+ */
+function is(e: KeyboardEvent, ...combos: string[]): boolean {
+  return matchesAny(e, combos);
 }
 
 /**
@@ -929,7 +938,7 @@ function keyEquals(eventKey: string, target: string): boolean {
  * ("ArrowLeft", "F1", "Tab", "Escape"). Modifier-only events
  * (`'Shift'`) have `key.length > 1` so they fall through.
  *
- * The caller must additionally gate on `!isModPressed(e) && !e.altKey`
+ * The caller must additionally gate on Meta / Ctrl / Alt being up
  * so Cmd/Ctrl/Alt shortcuts aren't routed into edit mode.
  */
 function isPrintableKey(e: KeyboardEvent): boolean {
@@ -942,11 +951,15 @@ function isPrintableKey(e: KeyboardEvent): boolean {
  */
 export const FILMSTRIP_ATTR = 'data-wfb-slides-filmstrip';
 
+/**
+ * Whether a keystroke belongs to its target rather than to the slide:
+ * a text field (the shared keymap's `isEditableTarget`), or a focused
+ * widget — a button, menu, dialog, listbox — other than the filmstrip.
+ */
 function isEditableTarget(target: EventTarget | null): boolean {
+  if (isTextEntryTarget(target)) return true;
   if (!(target instanceof Element)) return false;
   const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if ((target as HTMLElement).isContentEditable) return true;
   // The slide filmstrip is a listbox for assistive tech, but it is the
   // editor's own surface, not a foreign widget: focus parks on it after
   // a thumbnail click and stays there while the user works on the canvas
@@ -959,7 +972,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
   // toolbar button would enter text-edit mode instead of activating
   // the button. We treat any of these as "not the slide canvas" and
   // let the default browser/widget handling run.
-  if (tag === 'BUTTON') return true;
+  // Every input owns its keys, not only the text kinds the shared check
+  // counts: arrows move a range slider (the background opacity) and Space
+  // toggles a checkbox.
+  if (tag === 'BUTTON' || tag === 'INPUT') return true;
   if (target.closest('[role="dialog"], [role="menu"], [role="listbox"], [role="combobox"], [role="tree"], [role="grid"]')) {
     return true;
   }

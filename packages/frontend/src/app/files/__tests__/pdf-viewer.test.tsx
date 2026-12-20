@@ -465,3 +465,51 @@ describe("PdfViewer page bitmap lifetime", () => {
     }
   });
 });
+
+describe("PdfViewer keyboard", () => {
+  it("takes focus once the pages are in, so the keys scroll it", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    const pages = screen.getByTestId("pdf-pages");
+    expect(pages).toHaveAttribute("tabindex", "0");
+    expect(pages).toHaveAccessibleName("PDF pages");
+    await waitFor(() => expect(document.activeElement).toBe(pages));
+  });
+
+  it("steps a page at a time with PageDown / PageUp, and to the ends with Home / End", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-pdf-page]")).toHaveLength(2),
+    );
+    const scroller = screen.getByTestId("pdf-pages");
+    // jsdom has no layout: page 1 at 0, page 2 at 800, the viewport at 0.
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+    } as DOMRect);
+    const [p1, p2] = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-pdf-page]"),
+    );
+    vi.spyOn(p1, "getBoundingClientRect").mockImplementation(
+      () => ({ top: 0 - scroller.scrollTop }) as DOMRect,
+    );
+    vi.spyOn(p2, "getBoundingClientRect").mockImplementation(
+      () => ({ top: 800 - scroller.scrollTop }) as DOMRect,
+    );
+    const scrollTo = vi.fn((opts: ScrollToOptions) => {
+      scroller.scrollTop = opts.top ?? 0;
+    });
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
+
+    fireEvent.keyDown(scroller, { key: "PageDown" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 800 });
+    fireEvent.keyDown(scroller, { key: "PageUp" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+    fireEvent.keyDown(scroller, { key: "End" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 800 });
+    fireEvent.keyDown(scroller, { key: "Home" });
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 0 });
+    // A modified PageDown is not ours.
+    scrollTo.mockClear();
+    fireEvent.keyDown(scroller, { key: "PageDown", shiftKey: true });
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});

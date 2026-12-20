@@ -3,6 +3,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -14,7 +15,15 @@ import {
   HEADER_CONTROL_SIZE,
   useHeaderPlacement,
 } from "@/components/header-placement";
+import {
+  ariaKeyShortcuts,
+  formatCombo,
+} from "@wafflebase/core/keymap";
 import { slidesMessages } from "./slides.messages";
+
+/** The editor's present chords (`interactions/keyboard.ts`). */
+const PRESENT_CURRENT = "Mod+Enter";
+const PRESENT_FIRST = "Mod+Shift+Enter";
 
 /**
  * Split-button that enters present mode, labelled "Slideshow" as in
@@ -31,11 +40,6 @@ interface PresentButtonProps {
 }
 
 export function PresentButton({ disabled, onStart }: PresentButtonProps) {
-  const modKey =
-    typeof navigator !== "undefined" &&
-    navigator.platform.toLowerCase().includes("mac")
-      ? "⌘"
-      : "Ctrl";
   const placement = useHeaderPlacement();
   const t = slidesMessages().present;
 
@@ -45,13 +49,16 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
       inset={placement === "menu"}
       disabled={disabled}
       onSelect={() => onStart("first")}
+      aria-keyshortcuts={
+        placement !== "menu" ? ariaKeyShortcuts(PRESENT_FIRST) : undefined
+      }
     >
       {t.fromBeginning}
       {/* A phone has no keyboard to take the hint. */}
       {placement !== "menu" && (
-        <span className="ml-auto pl-4 text-xs text-muted-foreground">
-          {modKey}⇧↵
-        </span>
+        <DropdownMenuShortcut className="pl-4">
+          {formatCombo(PRESENT_FIRST)}
+        </DropdownMenuShortcut>
       )}
     </DropdownMenuItem>
   );
@@ -69,12 +76,15 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
             onClick={() => onStart("current")}
             disabled={disabled}
             aria-label={t.slideshow}
+            aria-keyshortcuts={ariaKeyShortcuts(PRESENT_CURRENT)}
             className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} shrink-0 cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50`}
           >
             <IconPlayerPlay size={16} aria-hidden="true" />
           </button>
         </TooltipTrigger>
-        <TooltipContent>{t.fromCurrent}</TooltipContent>
+        <TooltipContent>
+          {t.fromCurrentWithKey(formatCombo(PRESENT_CURRENT))}
+        </TooltipContent>
       </Tooltip>
     );
   }
@@ -87,6 +97,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
             type="button"
             onClick={() => onStart("current")}
             disabled={disabled}
+            aria-keyshortcuts={ariaKeyShortcuts(PRESENT_CURRENT)}
             className="inline-flex h-8 min-w-8 pointer-coarse:h-11 cursor-pointer items-center justify-center gap-1.5 rounded-l-md px-2 text-sm font-medium hover:bg-muted disabled:pointer-events-none disabled:opacity-50 md:pr-2.5"
           >
             <IconPlayerPlay size={16} aria-hidden="true" />
@@ -98,7 +109,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
           </button>
         </TooltipTrigger>
         <TooltipContent>
-          {t.fromCurrentWithKey(`${modKey}↵`)}
+          {t.fromCurrentWithKey(formatCombo(PRESENT_CURRENT))}
         </TooltipContent>
       </Tooltip>
       <DropdownMenu>
@@ -116,11 +127,12 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
           <DropdownMenuItem
             className="cursor-pointer"
             onSelect={() => onStart("current")}
+            aria-keyshortcuts={ariaKeyShortcuts(PRESENT_CURRENT)}
           >
             {t.fromCurrent}
-            <span className="ml-auto pl-4 text-xs text-muted-foreground">
-              {modKey}↵
-            </span>
+            <DropdownMenuShortcut className="pl-4">
+              {formatCombo(PRESENT_CURRENT)}
+            </DropdownMenuShortcut>
           </DropdownMenuItem>
           {fromBeginning}
         </DropdownMenuContent>

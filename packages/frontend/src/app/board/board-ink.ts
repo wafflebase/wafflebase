@@ -31,7 +31,10 @@ export const INK_WIDTHS: Readonly<Record<InkPen, Record<InkWidth, number>>> = {
   highlighter: { thin: 12, medium: 20, thick: 32 },
 };
 
-/** Key hints shown in the ink tooltips (the keys live in `board-shortcuts.ts`). */
+/**
+ * Tool-key combos for the ink tooltips, rendered with core's
+ * `withShortcut` (the keys live in `board-shortcuts.ts`).
+ */
 export const INK_HINTS = {
   marker: "M",
   highlighter: "Shift+M",

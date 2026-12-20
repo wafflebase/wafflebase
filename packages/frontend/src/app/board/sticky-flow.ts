@@ -18,6 +18,7 @@ import {
   visibleWorldRect,
   type StickyDirection,
 } from "./sticky";
+import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 import { isTextEntryTarget } from "./board-shortcuts";
 import {
   layoutPastedStickies,
@@ -210,11 +211,11 @@ export interface StickyFlowKeyContext {
 }
 
 function isModEnter(e: KeyboardEvent): boolean {
-  return e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
+  return matchesCombo(e, { key: "Enter", mod: true });
 }
 
 function isPlainTab(e: KeyboardEvent): boolean {
-  return e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+  return matchesCombo(e, { key: "Tab" });
 }
 
 /**
@@ -234,7 +235,7 @@ function isPlainTab(e: KeyboardEvent): boolean {
  */
 export function handleStickyFlowKey(e: KeyboardEvent, ctx: StickyFlowKeyContext): boolean {
   if (e.defaultPrevented || ctx.readOnly) return false;
-  if (e.isComposing || e.keyCode === 229) return false;
+  if (isImeKeyEvent(e)) return false;
   if (!ctx.isBoardTarget(e.target)) return false;
   const editing = ctx.editor.getEditingElementId();
   if (editing !== null) {

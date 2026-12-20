@@ -10,6 +10,7 @@ import { ErrorBoundary } from "@sentry/react";
 import { backendOrigin } from "@/api/images";
 import { initSentry } from "./sentry.ts";
 import { AppCrashFallback } from "@/components/app-crash-fallback";
+import { ShortcutHintsOverlay } from "@/components/shortcut-hints/shortcut-hints-overlay";
 import { loadBrandFontsForPath } from "@/lib/brand-fonts";
 import { isDesktopShell, setUpServiceWorker } from "@/lib/service-worker";
 import { startLaunchOverlay } from "@/lib/launch-overlay";
@@ -59,6 +60,9 @@ createRoot(document.getElementById("root")!).render(
         the fallback renders either way. */}
     <ErrorBoundary fallback={({ error }) => <AppCrashFallback error={error} />}>
       <App />
+      {/* Hold ⌘/Ctrl for shortcut badges on every surface; it reads the
+          DOM, so it needs nothing from inside `App`. */}
+      <ShortcutHintsOverlay />
     </ErrorBoundary>
   </StrictMode>
 );

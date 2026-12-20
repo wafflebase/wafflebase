@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import yorkie from '@yorkie-js/sdk';
+import { isMac } from '@wafflebase/core/keymap';
 import { YorkieDocStore } from '../../../src/app/docs/yorkie-doc-store.ts';
 import {
   initialize,
@@ -11,6 +12,9 @@ import {
   type Block,
   type DocPosition,
 } from '@wafflebase/docs';
+
+/** The platform modifier: shortcut matching is strict (⌘ on a Mac, Ctrl elsewhere). */
+const MOD: KeyboardEventInit = isMac ? { metaKey: true } : { ctrlKey: true };
 
 /**
  * Editor-level undo regressions driven through the *public editor API*
@@ -423,7 +427,7 @@ describe('select-all then type is one undo unit (issue #1045)', () => {
     const original = texts();
     selectAll();
     const before = doc.getUndoStackForTest().length;
-    pressKey('Enter', { metaKey: true });
+    pressKey('Enter', MOD);
 
     // The page break really was inserted, so the unit is not vacuously empty.
     expect(
@@ -476,44 +480,29 @@ describe('select-all then type is one undo unit (issue #1045)', () => {
     expect(texts()).toEqual(original);
   });
 
-  it('a plain-text paste over a select-all is one undo unit', async () => {
+  it('a plain-text paste over a select-all is one undo unit', () => {
     const original = texts();
-    const readText = vi.fn().mockResolvedValue('Pasted');
-    // Defined on the real `navigator` rather than stubbed wholesale: the
-    // editor reads `navigator.platform` to decide whether Cmd or Ctrl is the
-    // modifier, and that lives on the prototype, so a spread replacement
-    // silently makes every `mod` shortcut dead.
-    const hadClipboard = 'clipboard' in navigator;
-    const priorClipboard = navigator.clipboard;
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { readText },
-      configurable: true,
+    selectAll();
+    const before = doc.getUndoStackForTest().length;
+    // Mod+Shift+V leaves the native paste to run; the editor drops its rich
+    // formats because Shift was held on the keydown before it.
+    pressKey('V', { ...MOD, shiftKey: true, code: 'KeyV' });
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        types: ['text/html', 'text/plain'],
+        getData: (t: string) =>
+          t === 'text/html' ? '<p><b>Pasted</b></p>' : t === 'text/plain' ? 'Pasted' : '',
+        items: [] as unknown[],
+      },
     });
+    textarea.dispatchEvent(event);
 
-    try {
-      selectAll();
-      const before = doc.getUndoStackForTest().length;
-      // Both modifiers, so the assertion does not depend on the host platform.
-      pressKey('v', { metaKey: true, ctrlKey: true, shiftKey: true });
-      // `pastePlainTextFromClipboard` awaits the clipboard read, so the writes
-      // land a microtask after the keydown returns.
-      await vi.waitFor(() => expect(readText).toHaveBeenCalled());
-      await Promise.resolve();
-
-      expect(texts()).toEqual(['Pasted']);
-      expect(doc.getUndoStackForTest().length).toBe(before + 1);
-      editor.undo();
-      expect(texts()).toEqual(original);
-    } finally {
-      if (hadClipboard) {
-        Object.defineProperty(navigator, 'clipboard', {
-          value: priorClipboard,
-          configurable: true,
-        });
-      } else {
-        delete (navigator as { clipboard?: unknown }).clipboard;
-      }
-    }
+    expect(texts()).toEqual(['Pasted']);
+    expect(doc.getUndoStackForTest().length).toBe(before + 1);
+    editor.undo();
+    expect(texts()).toEqual(original);
   });
 
   /**
@@ -538,7 +527,7 @@ describe('select-all then type is one undo unit (issue #1045)', () => {
     selectAll();
     const before = doc.getUndoStackForTest().length;
     // Both modifiers, so the assertion does not depend on the host platform.
-    pressKey('b', { metaKey: true, ctrlKey: true });
+    pressKey('b', MOD);
 
     expect(boldCount()).toBe(PARAGRAPHS);
     expect(doc.getUndoStackForTest().length).toBe(before + 1);
@@ -646,7 +635,7 @@ describe('indenting a multi-block selection is one undo unit (issue #1045)', () 
     const original = levels();
     selectAll();
     const before = doc.getUndoStackForTest().length;
-    pressKey(']', { metaKey: true, ctrlKey: true });
+    pressKey(']', MOD);
 
     expect(levels()).toEqual(original.map((l) => l + 1));
     expect(doc.getUndoStackForTest().length).toBe(before + 1);
@@ -658,7 +647,7 @@ describe('indenting a multi-block selection is one undo unit (issue #1045)', () 
     const original = levels();
     selectAll();
     const before = doc.getUndoStackForTest().length;
-    pressKey('[', { metaKey: true, ctrlKey: true });
+    pressKey('[', MOD);
 
     expect(levels()).toEqual(original.map((l) => l - 1));
     expect(doc.getUndoStackForTest().length).toBe(before + 1);

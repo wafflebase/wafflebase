@@ -17,7 +17,15 @@ import type {
 import {
   activeNumberFormatPreset,
   buildNumberFormatPresets,
+  sheetsShortcutsMessages,
+  SHEET_KEYS,
 } from "@wafflebase/sheets";
+import {
+  ariaKeyShortcuts,
+  formatCombo,
+  isMac,
+  withShortcut,
+} from "@wafflebase/core/keymap";
 import { Toggle } from "@/components/ui/toggle";
 import { Toolbar, ToolbarSeparator, ToolbarButton } from "@/components/ui/toolbar";
 import {
@@ -110,6 +118,7 @@ import {
   IconPalette,
   IconPhoto,
   IconListCheck,
+  IconKeyboard,
 } from "@tabler/icons-react";
 
 const ALIGN_ICONS = {
@@ -172,10 +181,8 @@ const FORMAT_GROUPS: NumberFormatPresetId[][] = [
   ["date", "time", "datetime"],
 ];
 
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
-const modKey = isMac ? "⌘" : "Ctrl";
+/** The redo chord a tooltip shows: ⇧⌘Z on a Mac, Ctrl+Y elsewhere. */
+const REDO_COMBO = isMac ? SHEET_KEYS.redo[0] : SHEET_KEYS.redo[1];
 
 interface FormattingToolbarProps {
   spreadsheet: Spreadsheet | undefined;
@@ -188,6 +195,8 @@ interface FormattingToolbarProps {
   isPivotTab?: boolean;
   /** The sheet's zoom; the view zone shows its dropdown when given. */
   zoomController?: ZoomController | null;
+  /** Opens the keyboard shortcut sheet (also Mod+/). */
+  onOpenShortcuts?: () => void;
 }
 
 /**
@@ -203,6 +212,7 @@ export function FormattingToolbar({
   paintFormatActive = false,
   isPivotTab = false,
   zoomController,
+  onOpenShortcuts,
 }: FormattingToolbarProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
@@ -381,22 +391,28 @@ export function FormattingToolbar({
       {/* Undo / Redo */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleUndo} aria-label={t.undo}>
+          <ToolbarButton
+            onClick={handleUndo}
+            aria-label={t.undo}
+            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.undo)}
+          >
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{t.undoTip(modKey)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.undo, SHEET_KEYS.undo[0])}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleRedo} aria-label={t.redo}>
+          <ToolbarButton
+            onClick={handleRedo}
+            aria-label={t.redo}
+            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.redo)}
+          >
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>
-          {t.redoTip(`${modKey}+${isMac ? "⇧Z" : "Y"}`)}
-        </TooltipContent>
+        <TooltipContent>{withShortcut(t.redo, REDO_COMBO)}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
@@ -544,11 +560,12 @@ export function FormattingToolbar({
             onPressedChange={() => handleToggle("b")}
             className="h-7 w-7 cursor-pointer"
             aria-label={t.bold}
+            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.bold)}
           >
             <IconBold size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.bold, SHEET_KEYS.bold[0])}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
@@ -559,11 +576,12 @@ export function FormattingToolbar({
             onPressedChange={() => handleToggle("i")}
             className="h-7 w-7 cursor-pointer"
             aria-label={t.italic}
+            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.italic)}
           >
             <IconItalic size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.italic, SHEET_KEYS.italic[0])}</TooltipContent>
       </Tooltip>
 
       {!isMobile && (
@@ -575,12 +593,13 @@ export function FormattingToolbar({
               onPressedChange={() => handleToggle("u")}
               className="h-7 w-7 cursor-pointer"
               aria-label={t.underline}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.underline)}
             >
               <IconUnderline size={16} />
             </Toggle>
           </TooltipTrigger>
           <TooltipContent>
-            {t.withShortcut(t.underline, `${modKey}+U`)}
+            {withShortcut(t.underline, SHEET_KEYS.underline[0])}
           </TooltipContent>
         </Tooltip>
       )}
@@ -594,12 +613,13 @@ export function FormattingToolbar({
               onPressedChange={() => handleToggle("st")}
               className="h-7 w-7 cursor-pointer"
               aria-label={t.strikethrough}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.strikethrough)}
             >
               <IconStrikethrough size={16} />
             </Toggle>
           </TooltipTrigger>
           <TooltipContent>
-            {t.withShortcut(t.strikethrough, `${modKey}+Shift+S`)}
+            {withShortcut(t.strikethrough, SHEET_KEYS.strikethrough[0])}
           </TooltipContent>
         </Tooltip>
       )}
@@ -715,14 +735,16 @@ export function FormattingToolbar({
             onClick={handleToggleMerge}
             disabled={isPivotTab || (!selectionMerged && !canMerge)}
             aria-label={selectionMerged ? t.unmergeCells : t.mergeCells}
+            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.toggleMerge)}
           >
             <IconTableAlias size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {selectionMerged
-            ? t.unmergeCells
-            : t.withShortcut(t.mergeCells, `${modKey}+Shift+M`)}
+          {withShortcut(
+            selectionMerged ? t.unmergeCells : t.mergeCells,
+            SHEET_KEYS.toggleMerge[0],
+          )}
         </TooltipContent>
       </Tooltip>
 
@@ -747,23 +769,35 @@ export function FormattingToolbar({
               <DropdownMenuCheckboxItem
                 checked={currentAlign === "left"}
                 onClick={() => handleAlign("left")}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.alignLeft)}
               >
                 <IconAlignLeft size={16} className="mr-2" />
                 {t.align.left}
+                <DropdownMenuShortcut aria-hidden className="pl-4 tracking-normal">
+                  {formatCombo(SHEET_KEYS.alignLeft[0])}
+                </DropdownMenuShortcut>
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentAlign === "center"}
                 onClick={() => handleAlign("center")}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.alignCenter)}
               >
                 <IconAlignCenter size={16} className="mr-2" />
                 {t.align.center}
+                <DropdownMenuShortcut aria-hidden className="pl-4 tracking-normal">
+                  {formatCombo(SHEET_KEYS.alignCenter[0])}
+                </DropdownMenuShortcut>
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentAlign === "right"}
                 onClick={() => handleAlign("right")}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.alignRight)}
               >
                 <IconAlignRight size={16} className="mr-2" />
                 {t.align.right}
+                <DropdownMenuShortcut aria-hidden className="pl-4 tracking-normal">
+                  {formatCombo(SHEET_KEYS.alignRight[0])}
+                </DropdownMenuShortcut>
               </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -886,6 +920,26 @@ export function FormattingToolbar({
             </TooltipTrigger>
             <TooltipContent>{t.conditionalFormatting}</TooltipContent>
           </Tooltip>
+
+          {onOpenShortcuts && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ToolbarButton
+                  onClick={onOpenShortcuts}
+                  aria-label={sheetsShortcutsMessages().title}
+                  aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.showShortcuts)}
+                >
+                  <IconKeyboard size={16} />
+                </ToolbarButton>
+              </TooltipTrigger>
+              <TooltipContent>
+                {withShortcut(
+                  sheetsShortcutsMessages().title,
+                  SHEET_KEYS.showShortcuts[0],
+                )}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </>
       )}
 

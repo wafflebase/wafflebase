@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { RightGlobals, type RightGlobalsProps } from "./global-controls";
+import { ariaKeyShortcuts } from "@wafflebase/core/keymap";
+import { RightGlobals, UndoRedoGroup, type RightGlobalsProps } from "./global-controls";
 
 function renderGlobals(props: Partial<RightGlobalsProps> = {}) {
   const handlers = {
@@ -94,5 +95,21 @@ describe("RightGlobals panel toggles", () => {
     renderGlobals();
     const label = screen.getByText("Theme");
     expect(label.className).toContain("@min-[1300px]/slides-toolbar:inline");
+  });
+});
+
+describe("UndoRedoGroup shortcuts", () => {
+  it("announces undo / redo chords for screen readers and hold-hints", () => {
+    render(
+      <TooltipProvider>
+        <UndoRedoGroup store={null} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-keyshortcuts")).toBe(
+      ariaKeyShortcuts("Mod+Z"),
+    );
+    expect(screen.getByRole("button", { name: "Redo" }).getAttribute("aria-keyshortcuts")).toBe(
+      ariaKeyShortcuts(["Mod+Shift+Z", "Mod+Y"]),
+    );
   });
 });

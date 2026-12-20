@@ -8,6 +8,10 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { toolbarMessages } from "./messages";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
+
+/** The editor's new-slide chord (`interactions/keyboard.ts`). */
+const NEW_SLIDE = "Mod+M";
 
 export interface SlideGroupProps {
   store: SlidesStore | null;
@@ -84,12 +88,13 @@ export function SlideGroup({ store, editor }: SlideGroupProps) {
             onClick={onAddBlankSlide}
             disabled={!store}
             aria-label={t.addSlide}
+            aria-keyshortcuts={ariaKeyShortcuts(NEW_SLIDE)}
             className="inline-flex cursor-pointer h-7 w-7 items-center justify-center rounded-l-md hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
           >
             <IconPlus size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>{t.addSlide}</TooltipContent>
+        <TooltipContent>{withShortcut(t.addSlide, NEW_SLIDE)}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>

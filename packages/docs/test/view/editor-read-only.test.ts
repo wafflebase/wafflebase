@@ -12,6 +12,7 @@ import type { TextMeasurer } from '../../src/view/measurer.js';
 import { createTableBlock, getBlockText, normalizeBlockStyle } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
 import type { DocStore } from '../../src/store/store.js';
+import { MOD } from './_mod-keys';
 
 const EMPTY_BLOCK_STYLE = normalizeBlockStyle({});
 
@@ -192,8 +193,7 @@ describe('read-only docs editor (issue #482)', () => {
     textarea.dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'a',
-        ctrlKey: true,
-        metaKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),

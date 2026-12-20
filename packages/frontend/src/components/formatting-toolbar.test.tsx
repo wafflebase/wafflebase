@@ -150,3 +150,38 @@ describe("FormattingToolbar zoom", () => {
     ).toBeTruthy();
   });
 });
+
+describe("FormattingToolbar shortcuts", () => {
+  it("announces the chords of its buttons", async () => {
+    renderToolbar();
+    // jsdom is not a Mac, so Mod is Ctrl.
+    expect(
+      screen.getByRole("button", { name: "Bold" }).getAttribute("aria-keyshortcuts"),
+    ).toBe("Control+B");
+    expect(
+      screen
+        .getByRole("button", { name: "Strikethrough" })
+        .getAttribute("aria-keyshortcuts"),
+    ).toBe("Control+Shift+X Alt+Shift+5");
+    expect(
+      screen.getByRole("button", { name: "Redo" }).getAttribute("aria-keyshortcuts"),
+    ).toBe("Control+Shift+Z Control+Y");
+  });
+
+  it("opens the shortcut sheet from its keyboard button", async () => {
+    const onOpenShortcuts = vi.fn();
+    const fake = fakeSpreadsheet();
+    render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fake.spreadsheet}
+          onOpenShortcuts={onOpenShortcuts}
+        />
+      </TooltipProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Keyboard shortcuts" });
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+/");
+    await userEvent.click(button);
+    expect(onOpenShortcuts).toHaveBeenCalledTimes(1);
+  });
+});
