@@ -11,8 +11,7 @@ document had already left it.
 
 - [x] Keep `TemplateListing.workspaceId` in step with the document on move
   (same transaction as the move, bulk move and single PATCH) + tests
-- [x] Same for comment `ContentReport.workspaceId` (found by the audit)
-- [x] Backfill migration realigning drifted listing and report rows
+- [x] Backfill migration realigning drifted listing rows
 - [x] Audit other denormalized `workspaceId` columns for the same hazard
 - [x] Update docs/design/template-gallery.md
 - [x] Recovery runbook for prod (re-publish seeds, clear orphan share links)
@@ -23,6 +22,12 @@ document had already left it.
 - `FormLink`: moving only the form or only its sheet keeps responses flowing
   across workspaces, and `responses()` lets the form's workspace read a sheet
   it no longer shares (`form-materializer.service.ts`, `form.service.ts`).
+- `ContentReport.workspaceId` (comment reports) cascades on the workspace
+  too, so deleting the origin workspace drops open reports on a document that
+  moved away. Re-pointing them on move (tried in round 1) instead lets an
+  author move a reported document into their own workspace and delete it to
+  destroy the evidence. The real fix is moderation records that survive a
+  workspace delete (no cascade), which is its own change.
 - `Notification.workspaceId` cascades too; rows about a moved document die
   with the old workspace. Treated as origin history, left as is.
 
@@ -182,7 +187,7 @@ curl -s 'https://api.wafflebase.io/templates?scope=public&limit=50' | jq '.items
 - Root cause confirmed from prod (read-only): 38 seed documents alive in
   Wafflebase Team, 0 listings, 0 seed records; logs show the bulk move, then
   `DELETE /workspaces/wafflebase-team`. Listing FK cascades on workspace.
-- Fix: `followWorkspaceMove` in `document.service.ts` re-points listings and
-  comment reports in the move's transaction on both move paths. 392 document
+- Fix: `followWorkspaceMove` in `document.service.ts` re-points listings in
+  the move's transaction on both move paths. 392 document
   tests pass; the new ones fail with the fix stashed.
 - Migration verified against local Postgres (BEGIN/ROLLBACK).

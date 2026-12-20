@@ -25,12 +25,12 @@ function bulkTimeoutMs(count: number): number {
 export type DocumentActor = number | null;
 
 /**
- * Re-point the rows that carry a moved document's workspace at its new one,
- * per target workspace, for updates that change it. `TemplateListing` and a
- * comment's `ContentReport` keep a denormalized copy of that workspace that
- * cascades on its delete, so a row left behind by a move dies with the
- * workspace its document already left. The returned queries are lazy; run
- * them in the same transaction as the move.
+ * Re-point the template listings of moved documents at their new workspace,
+ * per target workspace, for updates that change it. `TemplateListing` keeps a
+ * denormalized copy of that workspace that cascades on its delete, so a
+ * listing left behind by a move dies with the workspace its document already
+ * left. The returned queries are lazy; run them in the same transaction as
+ * the move.
  */
 function followWorkspaceMove(
   client: Prisma.TransactionClient,
@@ -45,16 +45,12 @@ function followWorkspaceMove(
       u.id,
     ]);
   }
-  return [...byWorkspace].flatMap(([workspaceId, ids]) => [
+  return [...byWorkspace].map(([workspaceId, ids]) =>
     client.templateListing.updateMany({
       where: { documentId: { in: ids } },
       data: { workspaceId },
     }),
-    client.contentReport.updateMany({
-      where: { targetType: 'comment', documentId: { in: ids } },
-      data: { workspaceId },
-    }),
-  ]);
+  );
 }
 
 /**
@@ -257,7 +253,7 @@ export class DocumentService {
       }
       return after;
     };
-    // A workspace move also re-points its listing and reports, so it needs a
+    // A workspace move also re-points its listing, so it needs a
     // transaction even when no webhook event does.
     return data.workspace && !this.webhookEvents?.enabled
       ? this.prisma.$transaction(write)

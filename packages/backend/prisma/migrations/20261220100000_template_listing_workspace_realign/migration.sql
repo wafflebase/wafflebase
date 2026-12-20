@@ -9,12 +9,3 @@ SET "workspaceId" = d."workspaceId"
 FROM "Document" d
 WHERE d.id = l."documentId"
   AND l."workspaceId" <> d."workspaceId";
-
--- A comment's ContentReport carries the same cascading copy, with the same
--- hazard: an open report on a moved document died with the old workspace.
-UPDATE "ContentReport" r
-SET "workspaceId" = d."workspaceId"
-FROM "Document" d
-WHERE d.id = r."documentId"
-  AND r."targetType" = 'comment'
-  AND r."workspaceId" <> d."workspaceId";

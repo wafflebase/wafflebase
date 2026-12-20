@@ -184,7 +184,6 @@ describe('DocumentService webhook events', () => {
   let prisma: {
     document: Record<string, jest.Mock>;
     templateListing: { updateMany: jest.Mock };
-    contentReport: { updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
   let batch: {
@@ -212,9 +211,6 @@ describe('DocumentService webhook events', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       templateListing: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      },
-      contentReport: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -404,29 +400,36 @@ describe('DocumentService webhook events', () => {
     });
   });
 
-  // A listing's or comment report's workspaceId cascades on that workspace's
-  // delete, so a move that leaves it behind lets deleting the old workspace
-  // wipe it.
-  describe('listings and reports follow a cross-workspace move', () => {
+  // A listing's workspaceId cascades on that workspace's delete, so a move
+  // that leaves it behind lets deleting the old workspace wipe it.
+  describe('listings follow a cross-workspace move', () => {
     const toW2 = { workspace: { connect: { id: 'w2' } } };
-    const expectFollowed = (ids: string[], workspaceId: string) => {
-      expect(prisma.templateListing.updateMany).toHaveBeenCalledTimes(1);
-      expect(prisma.templateListing.updateMany).toHaveBeenCalledWith({
-        where: { documentId: { in: ids } },
-        data: { workspaceId },
-      });
-      expect(prisma.contentReport.updateMany).toHaveBeenCalledTimes(1);
-      expect(prisma.contentReport.updateMany).toHaveBeenCalledWith({
-        where: { targetType: 'comment', documentId: { in: ids } },
-        data: { workspaceId },
-      });
-    };
+    const listingSync = (workspaceId: string, ids: string[]) => ({
+      where: { documentId: { in: ids } },
+      data: { workspaceId },
+    });
+    // The interactive transaction gets its own client, so a sync made on it
+    // is distinguishable from one made outside the transaction.
+    let tx: typeof prisma;
+    beforeEach(() => {
+      tx = {
+        ...prisma,
+        templateListing: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      prisma.$transaction.mockImplementation((arg: unknown) =>
+        typeof arg === 'function'
+          ? (arg as (t: unknown) => unknown)(tx)
+          : Promise.resolve([]),
+      );
+    });
     const expectUntouched = () => {
       expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
-      expect(prisma.contentReport.updateMany).not.toHaveBeenCalled();
+      expect(tx.templateListing.updateMany).not.toHaveBeenCalled();
     };
 
-    it('re-points them in the bulk move transaction', async () => {
+    it('re-points them inside the bulk move transaction', async () => {
       prisma.document.findMany.mockResolvedValue([
         row({ id: 'a' }),
         row({ id: 'b' }),
@@ -438,13 +441,17 @@ describe('DocumentService webhook events', () => {
         ],
         7,
       );
-      expectFollowed(['a', 'b'], 'w2');
-      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(tx.templateListing.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.templateListing.updateMany).toHaveBeenCalledWith(
+        listingSync('w2', ['a', 'b']),
+      );
+      expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
     });
 
-    it('re-points them in the bulk move transaction while disabled', async () => {
+    it('batches them with the document updates while disabled', async () => {
       events.enabled = false;
-      prisma.$transaction.mockResolvedValue([]);
+      const sync = Symbol('sync');
+      prisma.templateListing.updateMany.mockReturnValue(sync);
       await service.moveDocuments(
         [
           { id: 'a', data: toW2 },
@@ -452,10 +459,13 @@ describe('DocumentService webhook events', () => {
         ],
         7,
       );
-      expectFollowed(['a'], 'w2');
-      // Two document updates plus the listing and report syncs, one batch.
+      expect(prisma.templateListing.updateMany).toHaveBeenCalledWith(
+        listingSync('w2', ['a']),
+      );
+      // Two document updates plus the listing sync, in the one batch.
       const [[ops]] = prisma.$transaction.mock.calls as [[unknown[]]];
-      expect(ops).toHaveLength(4);
+      expect(ops).toHaveLength(3);
+      expect(ops).toContain(sync);
     });
 
     it('leaves them alone on a same-workspace folder move', async () => {
@@ -465,7 +475,6 @@ describe('DocumentService webhook events', () => {
         7,
       );
       events.enabled = false;
-      prisma.$transaction.mockResolvedValue([]);
       await service.moveDocuments(
         [{ id: 'a', data: { folder: { disconnect: true } } }],
         7,
@@ -474,13 +483,16 @@ describe('DocumentService webhook events', () => {
     });
 
     it.each([true, false])(
-      're-points them on a single move (events enabled: %s)',
+      're-points them inside a single move transaction (events: %s)',
       async (enabled) => {
         events.enabled = enabled;
         prisma.document.update.mockResolvedValue(row({ workspaceId: 'w2' }));
         await service.updateDocument({ where: { id: 'd1' }, data: toW2 }, 7);
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-        expectFollowed(['d1'], 'w2');
+        expect(tx.templateListing.updateMany).toHaveBeenCalledWith(
+          listingSync('w2', ['d1']),
+        );
+        expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
       },
     );
 
