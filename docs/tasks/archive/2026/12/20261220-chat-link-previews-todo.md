@@ -1,6 +1,6 @@
 # Chat link previews and inline images — todo
 
-Design: [chat-link-previews.md](../../design/chat-link-previews.md)
+Design: [chat-link-previews.md](../../../../design/chat-link-previews.md)
 
 Branch: `feat/chat-link-previews`. Built by parallel agents with disjoint
 file ownership on top of a shared DTO contract committed first.
@@ -43,7 +43,7 @@ file ownership on top of a shared DTO contract committed first.
 ## Integration (lead)
 - [x] `pnpm verify:fast`, backend unit tests, builds
 - [x] Browser smoke with unfurl on (local dev)
-- [ ] /self-review, PR
+- [x] /self-review, PR (#1329)
 
 ## Review
 
