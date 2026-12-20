@@ -8,7 +8,7 @@ type: reference
 
 The formatting you can type in a chat message, the limits that apply, and every keyboard shortcut on the Chat page.
 
-To see the shortcuts in the app, press `⌘+/` / `Ctrl+/` on the Chat page, or click the keyboard icon (**Keyboard shortcuts**) at the top of the channel list.
+To see the shortcuts in the app, press `⌘+/` / `Ctrl+/` on the Chat page, or click **Keyboard shortcuts** at the bottom of the channel list.
 
 ## Formatting
 
