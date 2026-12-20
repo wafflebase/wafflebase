@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { initialize, type EditorAPI } from '../../src/view/editor.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import { createEmptyBlock } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 /**
  * Regression coverage for exiting hyperlink formatting on Enter / Space.
@@ -125,10 +126,7 @@ describe('docs editor — exit hyperlink formatting on Enter / Space', () => {
     textarea().dispatchEvent(
       new KeyboardEvent('keydown', {
         key: '\\',
-        // jsdom's navigator.platform is not a Mac, so the editor reads
-        // Ctrl as the mod key; send both so the helper is platform-proof.
-        ctrlKey: true,
-        metaKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),
@@ -139,9 +137,7 @@ describe('docs editor — exit hyperlink formatting on Enter / Space', () => {
     textarea().dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'b',
-        // Same platform-proofing as `pressClearFormatting` above.
-        ctrlKey: true,
-        metaKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),

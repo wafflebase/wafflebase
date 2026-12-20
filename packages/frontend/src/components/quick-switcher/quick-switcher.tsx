@@ -42,7 +42,8 @@ const headingId = (section: SwitcherSection) =>
  * Mod+K: jump to a document, channel or person by typing part of its name
  * (docs/design/quick-switcher.md). A combobox over one listbox whose
  * sections are groups — ↑/↓ move across all of them, Enter opens, Esc
- * closes — rather than a command palette.
+ * closes. Not a full command palette: a few commands join the list once
+ * something is typed (`sources/commands-source.tsx`).
  */
 export function QuickSwitcher({
   open,

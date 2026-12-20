@@ -37,8 +37,10 @@ later means adding a source, not building another dialog.
 
 - Searching document content or message bodies inline (content search is
   document-search Phase 2; message search keeps its own results view).
-- Commands ("New document", "Go to settings"). The source interface can
-  take them later.
+- A full command palette. A light commands source (new document by type,
+  workspace settings, toggle sidebar, keyboard shortcuts, theme) shows
+  once something is typed, each row with its shortcut
+  (docs/design/keyboard-shortcuts.md); anything beyond that stays out.
 - Any backend change. Every source uses an existing endpoint.
 - Editor routes (`/d/:id`, `/s/:id`, `/p/:id`, …). They sit outside
   `app/Layout.tsx`, and the docs editor already uses Mod+K for "insert

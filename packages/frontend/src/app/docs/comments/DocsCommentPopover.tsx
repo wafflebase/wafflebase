@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
@@ -66,9 +67,13 @@ export function DocsCommentPopover({
     setPos({ left, top });
   }, [anchorRect.x, anchorRect.y, thread]);
 
-  // Dismiss on Escape; click-outside is owned by the parent.
+  // Dismiss on Escape; click-outside is owned by the parent. An Escape an
+  // inner control already consumed (the composer closing its mention list, a
+  // Radix menu closing itself) or one that cancels an IME composition stays
+  // with that control.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeKeyEvent(e)) return;
       if (e.key === "Escape") onDismiss();
     };
     window.addEventListener("keydown", onKey);

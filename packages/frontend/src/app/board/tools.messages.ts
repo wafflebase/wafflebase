@@ -33,6 +33,8 @@ export const boardToolsMessages = defineMessages({
     },
     lasso: "Lasso select",
     lassoTooltip: (hint: string) => `Lasso select (or ${hint})`,
+    /** A modifier held while dragging, as in `⌥+drag`. */
+    modifierDrag: (modifier: string) => `${modifier}+drag`,
     laser: "Laser pointer",
     smartShapes: "Smart shapes",
     smartShapesHint: "Turn a drawn box, circle, line or arrow into a clean shape",
@@ -135,6 +137,7 @@ export const boardToolsMessages = defineMessages({
     },
     lasso: "올가미 선택",
     lassoTooltip: (hint: string) => `올가미 선택 (또는 ${hint})`,
+    modifierDrag: (modifier: string) => `${modifier}+드래그`,
     laser: "레이저 포인터",
     smartShapes: "스마트 도형",
     smartShapesHint: "손으로 그린 상자, 원, 선, 화살표를 깔끔한 도형으로 바꿉니다",

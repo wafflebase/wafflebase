@@ -36,7 +36,7 @@ import {
 import { TableGridPicker } from "@/components/table-grid-picker";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
-import { isMac, modKey } from "@/components/text-formatting/platform";
+import { ariaKeyShortcuts, formatCombo, isMac } from "@wafflebase/core/keymap";
 import { readShowCursors } from "./notes-settings";
 import { ZoomControl, type ZoomController } from "@/app/shared/zoom";
 import { cn } from "@/lib/utils";
@@ -93,38 +93,19 @@ const EMPTY_FORMATS: NoteInlineFormats = {
 };
 
 /**
- * A formatting shortcut as `packages/notes` binds it (`formattingBindings` in
- * `editor.ts`): always the platform modifier, plus optional Shift / Alt.
+ * A formatting shortcut as `packages/notes` binds it (`NOTE_FORMAT_SHORTCUTS`
+ * in its `shortcuts.ts`), in `@wafflebase/core/keymap` tokens.
  */
-interface Shortcut {
-  key: string;
-  shift?: boolean;
-  alt?: boolean;
-}
-
-/** `⌘+⇧X` on a Mac, `Ctrl+Shift+X` elsewhere — the app's tooltip style. */
-function shortcutLabel({ key, shift, alt }: Shortcut): string {
-  if (isMac) return `${modKey}+${shift ? "⇧" : ""}${alt ? "⌥" : ""}${key}`;
-  return [modKey, shift && "Shift", alt && "Alt", key]
-    .filter(Boolean)
-    .join("+");
-}
-
-/** The same chord in `aria-keyshortcuts` syntax. */
-function ariaShortcut({ key, shift, alt }: Shortcut): string {
-  return [isMac ? "Meta" : "Control", shift && "Shift", alt && "Alt", key]
-    .filter(Boolean)
-    .join("+");
-}
+type Shortcut = string;
 
 const SHORTCUTS = {
-  bold: { key: "B" },
-  italic: { key: "I" },
-  strikethrough: { key: "X", shift: true },
-  link: { key: "K" },
-  ordered: { key: "7", shift: true },
-  bullet: { key: "8", shift: true },
-  task: { key: "9", shift: true },
+  bold: "Mod+B",
+  italic: "Mod+I",
+  strikethrough: "Mod+Shift+X",
+  link: "Mod+K",
+  ordered: "Mod+Shift+7",
+  bullet: "Mod+Shift+8",
+  task: "Mod+Shift+9",
 } satisfies Record<string, Shortcut>;
 
 /**
@@ -148,7 +129,7 @@ const HEADINGS: { level: NoteHeadingLevel; className: string }[] = [
  */
 function tooltipText(label: string, shortcut?: Shortcut): string {
   return shortcut
-    ? notesMessages().toolbar.withShortcut(label, shortcutLabel(shortcut))
+    ? notesMessages().toolbar.withShortcut(label, formatCombo(shortcut))
     : label;
 }
 
@@ -174,7 +155,7 @@ function TooltipToggle({
           onPressedChange={onToggle}
           className="h-7 w-7 cursor-pointer"
           aria-label={label}
-          aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
+          aria-keyshortcuts={shortcut ? ariaKeyShortcuts(shortcut) : undefined}
         >
           {children}
         </Toggle>
@@ -312,7 +293,7 @@ function HeadingMenu({
             <span className={h.className}>{t.headings[h.level]}</span>
             {showShortcuts && (
               <span className="text-xs text-muted-foreground">
-                {shortcutLabel({ key: String(h.level), alt: true })}
+                {formatCombo(`Mod+Alt+${h.level}`)}
               </span>
             )}
           </DropdownMenuCheckboxItem>

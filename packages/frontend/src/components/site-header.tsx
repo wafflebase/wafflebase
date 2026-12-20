@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import {
+  ariaKeyShortcuts,
+  isImeKeyEvent,
+  withShortcut,
+} from "@wafflebase/core/keymap";
 import { IconDotsVertical, IconLoader2 } from "@tabler/icons-react";
 import {
   DropdownMenu,
@@ -118,6 +123,7 @@ export function HeaderPanelToggle({
   onPressedChange,
   badge = 0,
   notice = null,
+  shortcut,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>;
   /** Which panel this toggles; names its show/hide labels. */
@@ -132,6 +138,11 @@ export function HeaderPanelToggle({
    * wins over it: one mark per toggle.
    */
   notice?: string | null;
+  /**
+   * The chord the editor binds to this panel (`Mod+Alt+Shift+M`), shown in
+   * the tooltip and announced. Only pass one the route actually binds.
+   */
+  shortcut?: string;
 }) {
   const placement = useHeaderPlacement();
   const t = shellMessages().header;
@@ -179,6 +190,7 @@ export function HeaderPanelToggle({
                 ? `${name} (${dot})`
                 : name
           }
+          aria-keyshortcuts={shortcut ? ariaKeyShortcuts(shortcut) : undefined}
           pressed={pressed}
           onPressedChange={onPressedChange}
         >
@@ -196,7 +208,7 @@ export function HeaderPanelToggle({
           )}
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{dot ?? name}</TooltipContent>
+      <TooltipContent>{dot ?? withShortcut(name, shortcut)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -382,6 +394,8 @@ export function SiteHeader({
               }}
               onBlur={commitRename}
               onKeyDown={(e) => {
+                // An IME's Enter confirms the syllable, not the title.
+                if (isImeKeyEvent(e.nativeEvent)) return;
                 if (e.key === "Enter") commitRename();
                 if (e.key === "Escape") {
                   setEditValue(title);

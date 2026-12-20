@@ -2,6 +2,14 @@ import * as React from "react"
 import { Slot } from "@radix-ui/react-slot"
 import { VariantProps, cva } from "class-variance-authority"
 import { PanelLeftIcon } from "lucide-react"
+import {
+  ariaKeyShortcuts,
+  isEditableTarget,
+  isImeKeyEvent,
+  matchesCombo,
+  parseCombo,
+  withShortcut,
+} from "@wafflebase/core/keymap"
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
@@ -28,7 +36,13 @@ const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
 const SIDEBAR_WIDTH_ICON = "3rem"
-const SIDEBAR_KEYBOARD_SHORTCUT = "b"
+/**
+ * The sidebar toggle's chord (docs/design/keyboard-shortcuts.md). Bound only
+ * where the provider opts in with `keyboardShortcut`: the workspace shell.
+ * Editor routes leave it off, since there Mod+B is Bold.
+ */
+export const SIDEBAR_KEYBOARD_SHORTCUT = "Mod+B"
+const SIDEBAR_COMBO = parseCombo(SIDEBAR_KEYBOARD_SHORTCUT)
 
 type SidebarContextProps = {
   state: "expanded" | "collapsed"
@@ -38,6 +52,8 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
   toggleSidebar: () => void
+  /** The bound toggle chord, or undefined where none is bound. */
+  shortcut?: string
 }
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
@@ -51,10 +67,16 @@ function useSidebar() {
   return context
 }
 
+/** The sidebar's context, or null outside a `SidebarProvider`. */
+function useOptionalSidebar() {
+  return React.useContext(SidebarContext)
+}
+
 function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  keyboardShortcut = false,
   className,
   style,
   children,
@@ -63,6 +85,11 @@ function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * Bind Mod+B to the toggle. Off by default: an editor route's Mod+B is
+   * Bold, so only the workspace shell turns it on.
+   */
+  keyboardShortcut?: boolean
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
@@ -91,25 +118,22 @@ function SidebarProvider({
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open)
   }, [isMobile, setOpen, setOpenMobile])
 
-  // Adds a keyboard shortcut to toggle the sidebar.
+  // Mod+B toggles the sidebar — strictly ⌘ on a Mac, where Ctrl+B moves the
+  // caret. Never from a text field (Mod+B there is Bold), mid-composition,
+  // or when something else already handled the key.
   React.useEffect(() => {
+    if (!keyboardShortcut) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return
-      }
-
-      if (
-        event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
-      ) {
-        event.preventDefault()
-        toggleSidebar()
-      }
+      if (event.defaultPrevented || isImeKeyEvent(event)) return
+      if (isEditableTarget(event.target)) return
+      if (!matchesCombo(event, SIDEBAR_COMBO)) return
+      event.preventDefault()
+      toggleSidebar()
     }
 
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [toggleSidebar])
+  }, [keyboardShortcut, toggleSidebar])
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.
@@ -124,8 +148,18 @@ function SidebarProvider({
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      shortcut: keyboardShortcut ? SIDEBAR_KEYBOARD_SHORTCUT : undefined,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [
+      state,
+      open,
+      setOpen,
+      isMobile,
+      openMobile,
+      setOpenMobile,
+      toggleSidebar,
+      keyboardShortcut,
+    ]
   )
 
   return (
@@ -260,15 +294,17 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, shortcut } = useSidebar()
+  const label = uiMessages().toggleSidebar
 
-  return (
+  const button = (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
       className={cn("size-7", className)}
+      aria-keyshortcuts={shortcut ? ariaKeyShortcuts(shortcut) : undefined}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
@@ -276,22 +312,33 @@ function SidebarTrigger({
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">{uiMessages().toggleSidebar}</span>
+      <span className="sr-only">{label}</span>
     </Button>
+  )
+  // The tooltip teaches the chord; without one bound it would only repeat
+  // the icon's name.
+  if (!shortcut) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent>{withShortcut(label, shortcut)}</TooltipContent>
+    </Tooltip>
   )
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, shortcut } = useSidebar()
 
   return (
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
       aria-label={uiMessages().toggleSidebar}
+      // No aria-keyshortcuts: the trigger carries it, and a second hold-hint
+      // badge on the sidebar's edge would only repeat it.
       tabIndex={-1}
       onClick={toggleSidebar}
-      title={uiMessages().toggleSidebar}
+      title={withShortcut(uiMessages().toggleSidebar, shortcut)}
       className={cn(
         "hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
@@ -736,5 +783,6 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  useOptionalSidebar,
   useSidebar,
 }

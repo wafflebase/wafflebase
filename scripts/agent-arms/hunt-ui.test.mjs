@@ -135,7 +135,19 @@ test("the sheet rubric names EVERY control the harness leaves unwired", () => {
     path.join(HERE, "..", "..", "packages", "frontend", "src", "components", "formatting-toolbar.tsx"),
     "utf8",
   );
-  const optional = [...toolbar.matchAll(/^\s+(on[A-Z]\w*)\?:/gm)].map((m) => m[1]);
+  // A prop whose control the toolbar does not render without it is absent from the
+  // harness, not swallowed: there is nothing to click. `Keyboard shortcuts` is one.
+  const absentWhenUnwired = new Set(["onOpenShortcuts"]);
+  for (const prop of absentWhenUnwired) {
+    assert.match(
+      toolbar,
+      new RegExp(`\\{${prop} && \\(`),
+      `${prop} is listed as absent-when-unwired but the toolbar no longer gates its control on it`,
+    );
+  }
+  const optional = [...toolbar.matchAll(/^\s+(on[A-Z]\w*)\?:/gm)]
+    .map((m) => m[1])
+    .filter((prop) => !absentWhenUnwired.has(prop));
   assert.ok(optional.length > 0, "parsed no optional props out of formatting-toolbar.tsx — the pattern has gone stale");
 
   const rubric = loadPersonas(CHARTERS_UI).find((p) => p.id === "sheet-author").rubric;

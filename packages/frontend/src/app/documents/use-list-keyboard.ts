@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { isEditableTarget, isImeKeyEvent } from "@wafflebase/core/keymap";
 import { ROW_FOCUS_ATTR } from "./use-focus-recovery";
 
 /** What the list does for each key; ids are the page's row ids. */
@@ -27,17 +28,6 @@ export type ListKeyboardActions = {
 /** The search box `/` jumps to, scoped to the list container. */
 const SEARCH_SELECTOR = 'input[type="search"]';
 
-/** Fields where a key is text, not a command. */
-function isEditable(el: EventTarget | null): boolean {
-  if (!(el instanceof HTMLElement)) return false;
-  return (
-    el.isContentEditable ||
-    el.tagName === "INPUT" ||
-    el.tagName === "TEXTAREA" ||
-    el.tagName === "SELECT"
-  );
-}
-
 /**
  * A file-list keyboard model for the documents table, in the shape of Google
  * Drive or Finder: one Tab stop reaches the rows, then arrows move between
@@ -64,9 +54,9 @@ export function useListKeyboard(
   actionsRef.current = actions;
   useEffect(() => {
     const onSlash = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented) return;
+      if (e.key !== "/" || e.defaultPrevented || isImeKeyEvent(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isEditable(e.target)) return;
+      if (isEditableTarget(e.target)) return;
       // A modal or menu owns the keyboard while open; moving focus behind
       // it would fight its focus trap.
       if (

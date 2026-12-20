@@ -51,6 +51,7 @@ import {
   IconClearFormatting,
   IconBrush,
   IconFileSettings,
+  IconKeyboard,
 } from "@tabler/icons-react";
 import { Toggle } from "@/components/ui/toggle";
 import { TableGridPicker } from "@/components/table-grid-picker";
@@ -77,13 +78,24 @@ import {
 import { STYLE_OPTIONS } from "@/components/text-formatting/text-style-options";
 import { fetchMyDocStyles, saveMyDocStyles } from "@/api/doc-styles";
 import { toast } from "sonner";
-import { isMac, modKey } from "@/components/text-formatting/platform";
+import {
+  ariaKeyShortcuts,
+  formatCombo,
+  withShortcut,
+} from "@wafflebase/core/keymap";
+import {
+  DOCS_HOST_SHORTCUTS,
+  docsKeyCombos,
+  docsShortcut,
+  type DocsKeyCommand,
+} from "@wafflebase/docs";
+import { DocsShortcutsHelp } from "./docs-shortcuts-help";
 
 // ─── Docs-specific sub-components ────────────────────────────────────────────
 
 /**
- * Format painter — the button form of the `Mod+Shift+C` / `Mod+Alt+V` pair
- * the docs engine has always had. It drives `EditorAPI.copyFormat()` /
+ * Format painter — the button form of the docs engine's `Mod+Alt+C` /
+ * `Mod+Alt+V` pair. It drives `EditorAPI.copyFormat()` /
  * `pasteFormat()`; nothing about the behaviour lives here.
  *
  * Pressing it picks the caret's format up, and the toggle stays lit while a
@@ -140,6 +152,9 @@ function FormatPainterToggle({ editor }: { editor: EditorAPI | null }) {
           pressed={active}
           disabled={!supported}
           aria-label={t.formatPainter}
+          aria-keyshortcuts={ariaKeyShortcuts(
+            docsShortcut(active ? "pasteFormat" : "copyFormat"),
+          )}
           // Keep the caret / selection in the canvas: the second press writes
           // to whatever is selected, so a blur before the click would be the
           // difference between painting and doing nothing. Same guard the
@@ -163,8 +178,8 @@ function FormatPainterToggle({ editor }: { editor: EditorAPI | null }) {
       </TooltipTrigger>
       <TooltipContent>
         {active
-          ? t.applyFormatting(`${modKey}+${isMac ? "⌥" : "Alt"}+V`)
-          : t.copyFormatting(`${modKey}+⇧C`)}
+          ? t.applyFormatting(formatCombo(docsShortcut("pasteFormat")))
+          : t.copyFormatting(formatCombo(docsShortcut("copyFormat")))}
       </TooltipContent>
     </Tooltip>
   );
@@ -193,6 +208,38 @@ function PageSetupButton({
       </TooltipTrigger>
       <TooltipContent>{t.pageSetup}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** Opens the Mod+/ shortcut sheet — the visible way in to it. */
+function ShortcutsButton({ onOpen }: { onOpen: () => void }) {
+  const t = docsToolbarMessages();
+  const combo = DOCS_HOST_SHORTCUTS.showShortcuts;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <ToolbarButton
+          onClick={onOpen}
+          aria-label={t.keyboardShortcuts}
+          aria-keyshortcuts={ariaKeyShortcuts(combo)}
+        >
+          <IconKeyboard size={16} />
+        </ToolbarButton>
+      </TooltipTrigger>
+      <TooltipContent>{withShortcut(t.keyboardShortcuts, combo)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A phone overflow-menu row's shortcut hint, for a hardware keyboard. A
+ * touch-only screen has no keys to press, so it hides there.
+ */
+function MenuShortcut({ command }: { command: DocsKeyCommand }) {
+  return (
+    <span className="ml-auto pl-4 text-xs text-muted-foreground pointer-coarse:hidden">
+      {formatCombo(docsShortcut(command))}
+    </span>
   );
 }
 
@@ -424,6 +471,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
   // Mounted once at the toolbar root — the desktop button and the mobile
   // overflow menu both open it, and the menu unmounts its own children.
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
+  // The toolbar's own entry point to the Mod+/ sheet, mounted here for the
+  // same reason as Page setup.
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Defer the slim-toolbar alignment commit to onCloseAutoFocus (same pattern
   // as TextParagraphGroup) so `editor.focus()` runs after Radix's FocusScope
   // teardown and sticks, instead of the scope stealing focus back to the trigger.
@@ -637,29 +687,29 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         {/* ── Font Styles ── */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.bold)} onPressedChange={toggleBold} className="h-7 w-7 cursor-pointer" aria-label={t.bold}>
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.bold)} onPressedChange={toggleBold} className="h-7 w-7 cursor-pointer" aria-label={t.bold} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("bold"))}>
               <IconBold size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
+          <TooltipContent>{withShortcut(t.bold, docsShortcut("bold"))}</TooltipContent>
         </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.italic)} onPressedChange={toggleItalic} className="h-7 w-7 cursor-pointer" aria-label={t.italic}>
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.italic)} onPressedChange={toggleItalic} className="h-7 w-7 cursor-pointer" aria-label={t.italic} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("italic"))}>
               <IconItalic size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
+          <TooltipContent>{withShortcut(t.italic, docsShortcut("italic"))}</TooltipContent>
         </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.underline)} onPressedChange={toggleUnderline} className="h-7 w-7 cursor-pointer" aria-label={t.underline}>
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.underline)} onPressedChange={toggleUnderline} className="h-7 w-7 cursor-pointer" aria-label={t.underline} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("underline"))}>
               <IconUnderline size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>{t.withShortcut(t.underline, `${modKey}+U`)}</TooltipContent>
+          <TooltipContent>{withShortcut(t.underline, docsShortcut("underline"))}</TooltipContent>
         </Tooltip>
 
         <Popover modal open={slimTextColorOpen} onOpenChange={setSlimTextColorOpen}>
@@ -731,21 +781,21 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               handleAlign(pick);
             }}
           >
-            <DropdownMenuCheckboxItem checked={slimAlignment === "left"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "left"; }}>
+            <DropdownMenuCheckboxItem checked={slimAlignment === "left"} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignLeft"))} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "left"; }}>
               <span className="flex items-center"><IconAlignLeft size={16} className="mr-2" />{t.alignLeft}</span>
-              <span className="text-xs text-muted-foreground">{modKey}+⇧L</span>
+              <span className="text-xs text-muted-foreground pointer-coarse:hidden">{formatCombo(docsShortcut("alignLeft"))}</span>
             </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem checked={slimAlignment === "center"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "center"; }}>
+            <DropdownMenuCheckboxItem checked={slimAlignment === "center"} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignCenter"))} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "center"; }}>
               <span className="flex items-center"><IconAlignCenter size={16} className="mr-2" />{t.alignCenter}</span>
-              <span className="text-xs text-muted-foreground">{modKey}+⇧E</span>
+              <span className="text-xs text-muted-foreground pointer-coarse:hidden">{formatCombo(docsShortcut("alignCenter"))}</span>
             </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem checked={slimAlignment === "right"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "right"; }}>
+            <DropdownMenuCheckboxItem checked={slimAlignment === "right"} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignRight"))} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "right"; }}>
               <span className="flex items-center"><IconAlignRight size={16} className="mr-2" />{t.alignRight}</span>
-              <span className="text-xs text-muted-foreground">{modKey}+⇧R</span>
+              <span className="text-xs text-muted-foreground pointer-coarse:hidden">{formatCombo(docsShortcut("alignRight"))}</span>
             </DropdownMenuCheckboxItem>
-            <DropdownMenuCheckboxItem checked={slimAlignment === "justify"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "justify"; }}>
+            <DropdownMenuCheckboxItem checked={slimAlignment === "justify"} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("justify"))} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "justify"; }}>
               <span className="flex items-center"><IconAlignJustified size={16} className="mr-2" />{t.alignJustify}</span>
-              <span className="text-xs text-muted-foreground">{modKey}+⇧J</span>
+              <span className="text-xs text-muted-foreground">{formatCombo(docsShortcut("justify"))}</span>
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -795,21 +845,21 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
       {/* ── Undo / Redo ── */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleUndo} aria-label={t.undo}>
+          <ToolbarButton onClick={handleUndo} aria-label={t.undo} aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("undo"))}>
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{t.withShortcut(t.undo, `${modKey}+Z`)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.undo, docsShortcut("undo"))}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleRedo} aria-label={t.redo}>
+          <ToolbarButton onClick={handleRedo} aria-label={t.redo} aria-keyshortcuts={ariaKeyShortcuts(docsKeyCombos("redo"))}>
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.redo, `${modKey}+${isMac ? "⇧Z" : "Y"}`)}
+          {withShortcut(t.redo, docsShortcut("redo"))}
         </TooltipContent>
       </Tooltip>
 
@@ -891,6 +941,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           {/* Document-level, not text formatting — so it sits at the end
               rather than among the inline/paragraph controls. */}
           <PageSetupButton editor={editor} onOpen={() => setPageSetupOpen(true)} />
+          <ShortcutsButton onOpen={() => setShortcutsOpen(true)} />
         </>
       )}
 
@@ -943,9 +994,10 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.insert}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={handleInsertLinkMobile}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("link"))} onClick={handleInsertLinkMobile}>
                 <IconLink size={16} className="mr-2" />
                 {t.link}
+                <MenuShortcut command="link" />
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -980,39 +1032,47 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.align}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => handleAlignMobile("left")}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignLeft"))} onClick={() => handleAlignMobile("left")}>
                 <IconAlignLeft size={16} className="mr-2" />
                 {t.alignLeft}
+                <MenuShortcut command="alignLeft" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleAlignMobile("center")}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignCenter"))} onClick={() => handleAlignMobile("center")}>
                 <IconAlignCenter size={16} className="mr-2" />
                 {t.alignCenter}
+                <MenuShortcut command="alignCenter" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleAlignMobile("right")}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignRight"))} onClick={() => handleAlignMobile("right")}>
                 <IconAlignRight size={16} className="mr-2" />
                 {t.alignRight}
+                <MenuShortcut command="alignRight" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleAlignMobile("justify")}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("justify"))} onClick={() => handleAlignMobile("justify")}>
                 <IconAlignJustified size={16} className="mr-2" />
                 {t.alignJustify}
+                <MenuShortcut command="justify" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.list}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => { editor?.toggleList("ordered"); editor?.focus(); }}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("orderedList"))} onClick={() => { editor?.toggleList("ordered"); editor?.focus(); }}>
                 <IconListNumbers size={16} className="mr-2" />
                 {t.numberedList}
+                <MenuShortcut command="orderedList" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { editor?.toggleList("unordered"); editor?.focus(); }}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("unorderedList"))} onClick={() => { editor?.toggleList("unordered"); editor?.focus(); }}>
                 <IconList size={16} className="mr-2" />
                 {t.bulletedList}
+                <MenuShortcut command="unorderedList" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { editor?.outdent(); editor?.focus(); }}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("outdent"))} onClick={() => { editor?.outdent(); editor?.focus(); }}>
                 <IconIndentDecrease size={16} className="mr-2" />
                 {t.decreaseIndent}
+                <MenuShortcut command="outdent" />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { editor?.indent(); editor?.focus(); }}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("indent"))} onClick={() => { editor?.indent(); editor?.focus(); }}>
                 <IconIndentIncrease size={16} className="mr-2" />
                 {t.increaseIndent}
+                <MenuShortcut command="indent" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.spacing}</DropdownMenuLabel>
@@ -1025,15 +1085,26 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                   onChange={handleLineSpacing}
                 />
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleClearFormatting}>
+              <DropdownMenuItem aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("clearFormatting"))} onClick={handleClearFormatting}>
                 <IconClearFormatting size={16} className="mr-2" />
                 {t.clearFormatting}
+                <MenuShortcut command="clearFormatting" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.document}</DropdownMenuLabel>
               <DropdownMenuItem onClick={() => setPageSetupOpen(true)}>
                 <IconFileSettings size={16} className="mr-2" />
                 {t.pageSetup}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                aria-keyshortcuts={ariaKeyShortcuts(DOCS_HOST_SHORTCUTS.showShortcuts)}
+                onClick={() => setShortcutsOpen(true)}
+              >
+                <IconKeyboard size={16} className="mr-2" />
+                {t.keyboardShortcuts}
+                <span className="ml-auto pl-4 text-xs text-muted-foreground pointer-coarse:hidden">
+                  {formatCombo(DOCS_HOST_SHORTCUTS.showShortcuts)}
+                </span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -1045,6 +1116,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         open={pageSetupOpen}
         onOpenChange={setPageSetupOpen}
       />
+      <DocsShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </Toolbar>
   );
 }

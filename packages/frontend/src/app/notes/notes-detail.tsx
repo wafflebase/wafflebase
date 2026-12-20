@@ -60,6 +60,7 @@ import {
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
 import { notesMessages } from "./messages";
+import { NotesShortcutsHelp } from "./notes-shortcuts-help";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -406,6 +407,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
             )}
           </div>
         </div>
+        <NotesShortcutsHelp keymap={keymap} />
       </SidebarInset>
     </SidebarProvider>
     </ChatPanelProvider>

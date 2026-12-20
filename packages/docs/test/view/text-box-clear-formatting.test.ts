@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { initializeTextBox, type TextBoxEditorAPI } from '../../src/view/text-box-editor.js';
 import type { Block } from '../../src/model/types.js';
+import { MOD } from './_mod-keys';
 
 /**
  * The text-box half of the Clear-formatting link coverage — the docs half
@@ -88,13 +89,10 @@ describe('initializeTextBox — clear formatting keeps hyperlinks', () => {
   }
 
   function selectAll(): void {
-    // Both Meta and Ctrl are sent so the assertion holds whichever platform
-    // the shortcut resolves `mod` to.
     textarea().dispatchEvent(
       new KeyboardEvent('keydown', {
         key: 'a',
-        metaKey: true,
-        ctrlKey: true,
+        ...MOD,
         bubbles: true,
         cancelable: true,
       }),

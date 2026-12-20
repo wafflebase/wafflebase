@@ -25,10 +25,10 @@ async function openMenu() {
 
 describe("zoomTooltip / zoomShortcutHint", () => {
   it("names the platform modifier", () => {
-    expect(zoomTooltip(true)).toBe("Zoom (⌘+ / ⌘−)");
-    expect(zoomTooltip(false)).toBe("Zoom (Ctrl+ / Ctrl−)");
+    expect(zoomTooltip(true)).toBe("Zoom (⌘+ / ⌘-)");
+    expect(zoomTooltip(false)).toBe("Zoom (Ctrl++ / Ctrl+-)");
     expect(zoomShortcutHint("in", true)).toBe("⌘+");
-    expect(zoomShortcutHint("out", false)).toBe("Ctrl−");
+    expect(zoomShortcutHint("out", false)).toBe("Ctrl+-");
   });
 });
 
@@ -59,8 +59,12 @@ describe("ZoomControl", () => {
     c.setFitScale(0.43);
     renderControl(c);
     await openMenu();
-    expect(screen.getByRole("menuitem", { name: /Zoom in/ })).toHaveTextContent(/Ctrl\+/);
-    expect(screen.getByRole("menuitem", { name: /Zoom out/ })).toHaveTextContent(/Ctrl−/);
+    const zoomIn = screen.getByRole("menuitem", { name: /Zoom in/ });
+    const zoomOut = screen.getByRole("menuitem", { name: /Zoom out/ });
+    expect(zoomIn).toHaveTextContent("Ctrl++");
+    expect(zoomOut).toHaveTextContent("Ctrl+-");
+    expect(zoomIn).toHaveAttribute("aria-keyshortcuts", "Control+=");
+    expect(zoomOut).toHaveAttribute("aria-keyshortcuts", "Control+-");
     const radios = screen.getAllByRole("menuitemradio");
     expect(radios.map((r) => r.textContent)).toEqual([
       "Fit · 43%",

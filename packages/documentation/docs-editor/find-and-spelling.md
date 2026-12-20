@@ -19,7 +19,7 @@ To narrow the search, turn on **Match case**, or **Use regex** to search with a 
 
 ## Replace text
 
-1. Press `⌘+H` / `Ctrl+H`. The find bar opens with a **Replace** row.
+1. Press `⌘+Shift+H` / `Ctrl+H`. The find bar opens with a **Replace** row.
 2. Type the text to find, then the replacement.
 3. Click **Replace** to change the current match, or **All** to change every match.
 

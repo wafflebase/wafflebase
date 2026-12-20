@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ArrangeMenu, type ArrangeMenuProps } from './arrange-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { ariaKeyShortcuts, formatCombo } from '@wafflebase/core/keymap';
 
 /** ArrangeMenu's trigger is wrapped in a Radix `Tooltip`, which throws
  * without an ancestor `TooltipProvider`. */
@@ -66,5 +67,22 @@ describe('ArrangeMenu minAlignSelection', () => {
     for (const label of ['Rotate 90° clockwise', 'Rotate 90° counter-clockwise']) {
       expect(screen.getByText(label).hasAttribute('data-disabled')).toBe(true);
     }
+  });
+});
+
+describe('ArrangeMenu shortcut labels', () => {
+  it('labels Group in the platform format and announces it', async () => {
+    renderArrangeMenu({ editor: {} as never, selectionSize: 2 });
+    await openArrange();
+    const item = screen.getByRole('menuitem', { name: /^Group/ });
+    expect(item).toHaveTextContent(formatCombo('Mod+Alt+G'));
+    expect(item.getAttribute('aria-keyshortcuts')).toBe(ariaKeyShortcuts('Mod+Alt+G'));
+  });
+
+  it('shows a board host its own group chord', async () => {
+    renderArrangeMenu({ editor: {} as never, selectionSize: 2, groupShortcut: 'Mod+G' });
+    await openArrange();
+    const item = screen.getByRole('menuitem', { name: /^Group/ });
+    expect(item).toHaveTextContent(formatCombo('Mod+G'));
   });
 });

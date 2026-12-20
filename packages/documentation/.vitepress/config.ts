@@ -378,6 +378,10 @@ export default defineConfig({
               link: "/start/concepts"
             },
             {
+              text: "Keyboard shortcuts",
+              link: "/start/keyboard-shortcuts"
+            },
+            {
               text: "Use Wafflebase on a phone",
               link: "/start/phone"
             },

@@ -6,7 +6,6 @@ import { defineMessages } from "@wafflebase/core/i18n";
  */
 export const textFormattingMessages = defineMessages({
   en: {
-    withShortcut: (label: string, combo: string) => `${label} (${combo})`,
     bold: "Bold",
     italic: "Italic",
     underline: "Underline",
@@ -73,7 +72,6 @@ export const textFormattingMessages = defineMessages({
     },
   },
   ko: {
-    withShortcut: (label: string, combo: string) => `${label} (${combo})`,
     bold: "굵게",
     italic: "기울임꼴",
     underline: "밑줄",

@@ -1,21 +1,24 @@
+import {
+  isImeKeyEvent,
+  isMac,
+  matchesCombo,
+} from "@wafflebase/core/keymap";
+
 /**
  * The one Mod+K binding in the workspace shell (docs/design/quick-switcher.md).
  * Editors live outside the shell and keep Mod+K for "insert link".
  */
+export const QUICK_SWITCHER_SHORTCUT = "Mod+K";
 
 /**
- * Whether the event is Mod+K. `code`, not `key`: a non-Latin layout types
- * something else for K. An event something else already handled, or one
- * inside an IME composition, is left alone.
+ * Whether the event is Mod+K — strictly ⌘ on a Mac, where Ctrl+K is the
+ * text fields' kill-line. The physical key decides on a non-Latin layout,
+ * which types something else for K. An event something else already
+ * handled, or one inside an IME composition, is left alone.
  */
-export function isModK(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return false;
-  return (
-    (e.metaKey || e.ctrlKey) &&
-    !e.altKey &&
-    !e.shiftKey &&
-    (e.code === "KeyK" || e.key.toLowerCase() === "k")
-  );
+export function isModK(e: KeyboardEvent, mac: boolean = isMac): boolean {
+  if (e.defaultPrevented || isImeKeyEvent(e)) return false;
+  return matchesCombo(e, { key: "k", mod: true }, mac);
 }
 
 /**

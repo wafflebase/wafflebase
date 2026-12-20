@@ -145,6 +145,7 @@ import {
   hideAdjustmentTooltip,
 } from './adjustment-tooltip';
 import { runKeyRules, type KeyRule } from './keymap';
+import { codeForKey, isMac } from '@wafflebase/core/keymap';
 import { showLayoutPicker } from './layout-picker';
 import { slidesEditorMessages } from './messages';
 import {
@@ -1904,6 +1905,7 @@ class SlidesEditorImpl implements SlidesEditor {
       setInsertMode: (kind) => this.setInsertMode(kind),
       group: () => this.group(),
       ungroup: () => this.ungroup(),
+      rotateBy: (radians: number) => this.rotateBy(radians),
       isPaintingFormat: () => this.isPaintingFormat(),
       cancelFormatPaint: () => this.cancelFormatPaint(),
       getCellSelection: () => this.cellSelection,
@@ -3522,11 +3524,13 @@ class SlidesEditorImpl implements SlidesEditor {
     const tableItems = this.tableContextItems(slideId);
     const groupItem: ContextMenuItem = {
       label: t.group,
+      shortcut: 'Mod+Alt+G',
       disabled: !slide || !canGroup(selectedIds, slide),
       run: () => this.group(),
     };
     const ungroupItem: ContextMenuItem = {
       label: t.ungroup,
+      shortcut: 'Mod+Alt+Shift+G',
       disabled: !slide || !canUngroup(selectedIds, slide),
       run: () => this.ungroup(),
     };
@@ -3577,12 +3581,12 @@ class SlidesEditorImpl implements SlidesEditor {
     }
 
     return [
-      { label: t.copy,  run: () => this.dispatchKey('c', { meta: true }) },
-      { label: t.cut,   run: () => this.dispatchKey('x', { meta: true }) },
-      { label: t.paste, run: () => this.dispatchKey('v', { meta: true }) },
+      { label: t.copy,  shortcut: 'Mod+C', run: () => this.dispatchKey('c', { mod: true }) },
+      { label: t.cut,   shortcut: 'Mod+X', run: () => this.dispatchKey('x', { mod: true }) },
+      { label: t.paste, shortcut: 'Mod+V', run: () => this.dispatchKey('v', { mod: true }) },
       { label: '---', run: () => undefined },
-      { label: t.duplicate, run: () => this.dispatchKey('d', { meta: true }) },
-      { label: t.delete,    run: () => this.deleteSelected() },
+      { label: t.duplicate, shortcut: 'Mod+D', run: () => this.dispatchKey('d', { mod: true }) },
+      { label: t.delete,    shortcut: 'Delete', run: () => this.deleteSelected() },
       { label: '---', run: () => undefined },
       groupItem,
       ungroupItem,
@@ -3590,10 +3594,10 @@ class SlidesEditorImpl implements SlidesEditor {
       ...connectorItems,
       ...tableItems,
       { label: '---', run: () => undefined },
-      { label: t.bringForward,  run: () => this.dispatchKey('ArrowUp',   { meta: true }) },
-      { label: t.sendBackward,  run: () => this.dispatchKey('ArrowDown', { meta: true }) },
-      { label: t.bringToFront, run: () => this.dispatchKey('ArrowUp',   { meta: true, shift: true }) },
-      { label: t.sendToBack,   run: () => this.dispatchKey('ArrowDown', { meta: true, shift: true }) },
+      { label: t.bringForward, shortcut: 'Mod+ArrowUp',   run: () => this.dispatchKey('ArrowUp',   { mod: true }) },
+      { label: t.sendBackward, shortcut: 'Mod+ArrowDown', run: () => this.dispatchKey('ArrowDown', { mod: true }) },
+      { label: t.bringToFront, shortcut: 'Mod+Shift+ArrowUp',   run: () => this.dispatchKey('ArrowUp',   { mod: true, shift: true }) },
+      { label: t.sendToBack,   shortcut: 'Mod+Shift+ArrowDown', run: () => this.dispatchKey('ArrowDown', { mod: true, shift: true }) },
       ...(hit && this.options.hostElementMenuItems
         ? this.options.hostElementMenuItems({ ...hit, selectedIds })
         : []),
@@ -4018,8 +4022,8 @@ class SlidesEditorImpl implements SlidesEditor {
   private canvasContextItems(x: number, y: number): ContextMenuItem[] {
     const t = slidesEditorMessages();
     const items: ContextMenuItem[] = [
-      { label: t.paste, run: () => this.dispatchKey('v', { meta: true }) },
-      { label: t.selectAll, run: () => this.dispatchKey('a', { meta: true }) },
+      { label: t.paste, shortcut: 'Mod+V', run: () => this.dispatchKey('v', { mod: true }) },
+      { label: t.selectAll, shortcut: 'Mod+A', run: () => this.dispatchKey('a', { mod: true }) },
     ];
     // Framing the scene is host-owned (see `onFitToContent`), so the
     // entry only appears when a host supplies the hook.
@@ -4086,13 +4090,20 @@ class SlidesEditorImpl implements SlidesEditor {
     this.requestRender();
   }
 
+  /**
+   * Replay a chord through the key rules, so a menu entry runs exactly
+   * what its shortcut runs. `mod` is the platform modifier — ⌘ on a Mac,
+   * Ctrl elsewhere — since the rules match modifiers strictly.
+   */
   private dispatchKey(
     key: string,
-    mods: { meta?: boolean; shift?: boolean },
+    mods: { mod?: boolean; shift?: boolean },
   ): void {
     document.dispatchEvent(new KeyboardEvent('keydown', {
       key,
-      metaKey: mods.meta,
+      code: codeForKey(key),
+      metaKey: isMac && mods.mod,
+      ctrlKey: !isMac && mods.mod,
       shiftKey: mods.shift,
       bubbles: true,
     }));

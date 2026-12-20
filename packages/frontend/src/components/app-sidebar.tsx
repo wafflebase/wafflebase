@@ -44,7 +44,8 @@ import { chatBadgeCount } from "@/components/chat/chat-cache";
 import { useChannels } from "@/components/chat/use-chat";
 import { quickSwitcherMessages } from "@/components/quick-switcher/messages";
 import { useQuickSwitcher } from "@/components/quick-switcher/use-quick-switcher";
-import { isMac } from "@/components/text-formatting/platform";
+import { QUICK_SWITCHER_SHORTCUT } from "@/components/quick-switcher/mod-k";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 
 /**
  * The quick switcher's entry point (docs/design/quick-switcher.md): the
@@ -60,7 +61,7 @@ function SearchRow() {
     <SidebarMenuItem>
       <SidebarMenuButton
         tooltip={label}
-        aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+        aria-keyshortcuts={ariaKeyShortcuts(QUICK_SWITCHER_SHORTCUT)}
         onClick={() => {
           // The phone's sidebar is a sheet; it gives way to the switcher.
           if (isMobile) setOpenMobile(false);
@@ -74,7 +75,7 @@ function SearchRow() {
           aria-hidden
           className="ml-auto shrink-0 rounded border bg-muted px-1 font-sans text-xs group-data-[collapsible=icon]:hidden pointer-coarse:hidden"
         >
-          {isMac ? "⌘K" : "Ctrl+K"}
+          {formatCombo(QUICK_SWITCHER_SHORTCUT)}
         </kbd>
       </SidebarMenuButton>
     </SidebarMenuItem>

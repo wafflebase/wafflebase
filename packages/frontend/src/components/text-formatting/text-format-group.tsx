@@ -35,7 +35,8 @@ import { TEXT_COLORS, BG_COLORS } from "@/components/formatting-colors";
 import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
 import { InsertLinkButton } from "./insert-link-button";
-import { modKey } from "./platform";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
+import { docsKeyCombos, docsShortcut } from "@wafflebase/docs";
 import { textFormattingMessages } from "./messages";
 
 interface TextFormatGroupProps {
@@ -199,12 +200,13 @@ export function TextFormatGroup({
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
             aria-label={t.bold}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("bold"))}
             disabled={isDisabled}
           >
             <IconBold size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.bold, docsShortcut("bold"))}</TooltipContent>
       </Tooltip>
 
       {/* Italic */}
@@ -217,12 +219,13 @@ export function TextFormatGroup({
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
             aria-label={t.italic}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("italic"))}
             disabled={isDisabled}
           >
             <IconItalic size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
+        <TooltipContent>{withShortcut(t.italic, docsShortcut("italic"))}</TooltipContent>
       </Tooltip>
 
       {/* Underline */}
@@ -235,13 +238,14 @@ export function TextFormatGroup({
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
             aria-label={t.underline}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("underline"))}
             disabled={isDisabled}
           >
             <IconUnderline size={16} />
           </Toggle>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.underline, `${modKey}+U`)}
+          {withShortcut(t.underline, docsShortcut("underline"))}
         </TooltipContent>
       </Tooltip>
 
@@ -256,12 +260,15 @@ export function TextFormatGroup({
               onMouseDown={(e) => e.preventDefault()}
               className="h-7 w-7 cursor-pointer"
               aria-label={t.strikethrough}
+              aria-keyshortcuts={ariaKeyShortcuts(docsKeyCombos("strikethrough"))}
               disabled={isDisabled}
             >
               <IconStrikethrough size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>{t.strikethrough}</TooltipContent>
+          <TooltipContent>
+            {withShortcut(t.strikethrough, docsShortcut("strikethrough"))}
+          </TooltipContent>
         </Tooltip>
       )}
 
@@ -335,13 +342,16 @@ export function TextFormatGroup({
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleClearFormatting}
             aria-label={t.clearFormatting}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("clearFormatting"))}
             disabled={isDisabled}
             data-text-edit-keepalive
           >
             <IconClearFormatting size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{t.clearFormatting}</TooltipContent>
+        <TooltipContent>
+          {withShortcut(t.clearFormatting, docsShortcut("clearFormatting"))}
+        </TooltipContent>
       </Tooltip>
     </>
   );

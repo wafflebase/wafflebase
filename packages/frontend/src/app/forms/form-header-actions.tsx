@@ -17,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -28,6 +29,8 @@ import { formsMessages } from "./messages";
 import { formPublishMessages } from "./publish.messages";
 import { SendFormPanel, type SendFormInfo } from "./send-form-popover";
 import { formShortcutsMessages } from "./form-shortcuts.messages";
+import { FORM_SHORTCUT_SHEET_KEYS } from "./form-shortcut-key";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 
 /**
  * Wraps a menu row's action that opens a dialog or sheet so it runs once the
@@ -326,9 +329,16 @@ export function FormHeaderActions({
             {onShortcuts && (
               <>
                 {published && <DropdownMenuSeparator className="first:hidden" />}
-                <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onShortcuts)}>
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onSelect={afterMenuCloses(onShortcuts)}
+                  aria-keyshortcuts={ariaKeyShortcuts(FORM_SHORTCUT_SHEET_KEYS[0])}
+                >
                   <IconKeyboard aria-hidden />
                   {formShortcutsMessages().menuItem}
+                  <DropdownMenuShortcut>
+                    {formatCombo(FORM_SHORTCUT_SHEET_KEYS[0])}
+                  </DropdownMenuShortcut>
                 </DropdownMenuItem>
               </>
             )}

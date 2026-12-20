@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { isImeKeyEvent } from '@wafflebase/core/keymap';
 import { useRevisions, type RevisionSummary } from '@yorkie-js/react';
 import {
   initialize as initializeSheet,
@@ -190,6 +191,8 @@ export function RevisionPreview({
   // switching to a shorter revision cannot leave the index past its end.
   const [slideIndex, setSlideIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
   const slideCount = content?.kind === 'slides' ? content.doc.slides.length : 0;
   // The fetch is in flight. Keyed on `error` as well as `meta` so a
   // `getRevision` that rejects — which sets `error` and never sets `meta` —
@@ -220,18 +223,27 @@ export function RevisionPreview({
   // overlay's own buttons still activate on Enter/Space and Tab still moves
   // focus.
   //
-  // `Escape` is the deliberate exception: it is non-destructive in both
-  // engines (it cancels an in-cell edit / clears a selection; in slides and
-  // board it leaves a text edit, keeping the text) and it is how the panel
-  // beside this overlay dismisses its own dialogs. The slides keep is not a
-  // new write either: focusing this overlay on open (below) already blurred
-  // any live text box, and a blur commits — so by the time Escape can reach
-  // the editor, there is no edit left for it to end.
+  // `Escape` is the deliberate exception: it closes this preview — the
+  // innermost surface — and is swallowed so the history panel beside it does
+  // not close on the same press. An Escape aimed at a dialog or menu (the
+  // panel's restore confirmation, a dropdown) is left alone for that layer to
+  // dismiss, as is one that cancels an IME composition. Escape is
+  // non-destructive in both engines, so not suppressing those is safe.
   useEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
 
     const suppress = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') return;
+      if (e.key === 'Escape') {
+        if (e.type !== 'keydown' || isImeKeyEvent(e)) return;
+        const target = e.target as Element | null;
+        if (target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]')) {
+          return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        onBackRef.current();
+        return;
+      }
       e.stopPropagation();
     };
     window.addEventListener('keydown', suppress, true);

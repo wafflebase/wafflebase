@@ -29,6 +29,8 @@ export const commentsMessages = defineMessages({
       placeholder: "Add a comment...",
       body: "Comment body",
       mentionSuggestions: "Mention suggestions",
+      /** Shown beside the submit button; `combo` is e.g. "⌘↵". */
+      submitHint: (combo: string) => `${combo} to post`,
     },
     panel: {
       title: "Comments",
@@ -70,6 +72,7 @@ export const commentsMessages = defineMessages({
       placeholder: "댓글 추가...",
       body: "댓글 내용",
       mentionSuggestions: "멘션 추천",
+      submitHint: (combo: string) => `${combo}(으)로 게시`,
     },
     panel: {
       title: "댓글",

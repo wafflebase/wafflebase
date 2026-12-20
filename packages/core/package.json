@@ -57,6 +57,12 @@
       "require": "./dist/cjs/image-size/index.js",
       "default": "./dist/image-size/index.js"
     },
+    "./keymap": {
+      "types": "./dist/keymap/index.d.ts",
+      "import": "./dist/keymap/index.js",
+      "require": "./dist/cjs/keymap/index.js",
+      "default": "./dist/keymap/index.js"
+    },
     "./notification": {
       "types": "./dist/notification/index.d.ts",
       "import": "./dist/notification/index.js",

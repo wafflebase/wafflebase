@@ -754,22 +754,90 @@ describe('startPresenter — keyboard', () => {
     }
   });
 
-  it('Cmd+Z (or any unhandled key) is swallowed: preventDefault + stopImmediatePropagation', () => {
-    const { presenter } = mountAt(0);
+  it('a browser chord (Mod+Z, Mod+R) is hidden from the editor but keeps its default', () => {
+    const { presenter, ids } = mountAt(0);
     try {
-      const ev = new KeyboardEvent('keydown', {
-        key: 'z',
-        metaKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      const stopSpy = vi.spyOn(ev, 'stopImmediatePropagation');
-      document.dispatchEvent(ev);
-      expect(ev.defaultPrevented).toBe(true);
-      expect(stopSpy).toHaveBeenCalledOnce();
+      for (const key of ['z', 'r', '=']) {
+        const ev = new KeyboardEvent('keydown', {
+          key,
+          metaKey: true,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        const stopSpy = vi.spyOn(ev, 'stopImmediatePropagation');
+        document.dispatchEvent(ev);
+        expect(ev.defaultPrevented).toBe(false);
+        expect(stopSpy).toHaveBeenCalledOnce();
+      }
+      expect(dispatchKey('F5').defaultPrevented).toBe(false);
+      expect(presenter.getCurrentSlideId()).toBe(ids[0]);
     } finally {
       presenter.dispose();
     }
+  });
+
+  it('a plain key it does not use (Tab) is still swallowed', () => {
+    const { presenter } = mountAt(0);
+    try {
+      expect(dispatchKey('Tab').defaultPrevented).toBe(true);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
+  it('ArrowDown and Enter advance; ArrowUp goes back', () => {
+    const { presenter, ids } = mountAt(0);
+    try {
+      dispatchKey('ArrowDown');
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+      dispatchKey('Enter');
+      expect(presenter.getCurrentSlideId()).toBe(ids[2]);
+      dispatchKey('ArrowUp');
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
+  it('a slide number followed by Enter jumps to that slide', () => {
+    const { presenter, ids } = mountAt(0);
+    try {
+      dispatchKey('3');
+      dispatchKey('Enter');
+      expect(presenter.getCurrentSlideId()).toBe(ids[2]);
+      // Out of range clamps to the deck.
+      dispatchKey('9');
+      dispatchKey('9');
+      dispatchKey('Enter');
+      expect(presenter.getCurrentSlideId()).toBe(ids[2]);
+      dispatchKey('1');
+      dispatchKey('Enter');
+      expect(presenter.getCurrentSlideId()).toBe(ids[0]);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
+  it('B blanks the screen black and toggles back; navigation lifts it', () => {
+    const container = makeContainer();
+    const { doc, ids } = makeDoc();
+    const presenter = startPresenter({ container, doc, startSlideId: ids[0], onExit: vi.fn() });
+    const blank = () => container.querySelector<HTMLElement>('[data-blank]');
+    try {
+      dispatchKey('b');
+      expect(blank()?.dataset.blank).toBe('black');
+      dispatchKey('b');
+      expect(blank()).toBeNull();
+      dispatchKey('w');
+      expect(blank()?.dataset.blank).toBe('white');
+      dispatchKey('ArrowRight');
+      expect(blank()).toBeNull();
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+    } finally {
+      presenter.dispose();
+    }
+    expect(blank()).toBeNull();
   });
 
   it('keydown listener is installed in capture phase', () => {

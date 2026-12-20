@@ -132,15 +132,13 @@ export function chatShortcutCategories(): string[] {
   return CHAT_SHORTCUT_CATEGORIES.map((c) => t.categories[c]);
 }
 
-/** "Mod+Shift+K" as the platform writes it: "⌘⇧K" or "Ctrl+Shift+K". */
-export function formatChatCombo(combo: string, isMac: boolean): string {
-  return combo
-    .split("+")
-    .map((part) => {
-      if (part === "Mod") return isMac ? "⌘" : "Ctrl";
-      if (part === "Shift") return isMac ? "⇧" : "Shift";
-      if (part === "Alt") return isMac ? "⌥" : "Alt";
-      return part;
-    })
-    .join(isMac ? "" : "+");
+/**
+ * The editor chat panel's sheet: everything but the Channels section, whose
+ * keys belong to the Chat page's sidebar (the panel's switcher is a menu).
+ */
+export function chatPanelShortcutCategories(): string[] {
+  const t = chatPageMessages().shortcuts;
+  return CHAT_SHORTCUT_CATEGORIES.filter((c) => c !== "Channels").map(
+    (c) => t.categories[c],
+  );
 }

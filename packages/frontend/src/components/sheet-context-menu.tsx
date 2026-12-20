@@ -4,7 +4,9 @@ import {
   toColumnLabel,
   inRange,
   MaxSnappedFreeze,
+  SHEET_KEYS,
 } from "@wafflebase/sheets";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -16,6 +18,7 @@ import {
   IconCopy,
   IconCut,
   IconClipboard,
+  IconClipboardText,
   IconLayoutRows,
   IconMessage,
   IconMessages,
@@ -33,6 +36,18 @@ import {
 import { sheetContextMenuMessages } from "@/app/spreadsheet/context-menu.messages";
 
 type MenuType = "cell" | "row" | "column";
+
+/**
+ * The chord beside a menu item, right-aligned the way menus show one. Hidden
+ * from the accessible name: the item's `aria-keyshortcuts` announces it.
+ */
+function MenuShortcut({ combo }: { combo: string }) {
+  return (
+    <span aria-hidden className="ml-auto pl-4 text-xs text-muted-foreground pointer-coarse:hidden">
+      {formatCombo(combo)}
+    </span>
+  );
+}
 
 interface SelectionInfo {
   axis: "row" | "column";
@@ -82,6 +97,8 @@ interface SheetContextMenuProps {
   onCopy: () => void;
   onCut: () => void;
   onPaste: () => void;
+  /** "Paste values only" (Mod+Shift+V). Omitted, the item is not offered. */
+  onPasteValues?: () => void;
   onDeleteCellData: () => void;
   onInsertBefore: () => void;
   onInsertAfter: () => void;
@@ -108,6 +125,7 @@ export function SheetContextMenu({
   onCopy,
   onCut,
   onPaste,
+  onPasteValues,
   onDeleteCellData,
   onInsertBefore,
   onInsertAfter,
@@ -347,15 +365,39 @@ export function SheetContextMenu({
       <ContextMenuContent>
         {menuType === "cell" && (
           <>
-            <ContextMenuItem disabled={readOnly} onSelect={onCut}>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={onCut}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.cut)}
+            >
               <IconCut size={16} /> {t.cut}
+              <MenuShortcut combo={SHEET_KEYS.cut[0]} />
             </ContextMenuItem>
-            <ContextMenuItem onSelect={onCopy}>
+            <ContextMenuItem
+              onSelect={onCopy}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.copy)}
+            >
               <IconCopy size={16} /> {t.copy}
+              <MenuShortcut combo={SHEET_KEYS.copy[0]} />
             </ContextMenuItem>
-            <ContextMenuItem disabled={readOnly} onSelect={onPaste}>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={onPaste}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.paste)}
+            >
               <IconClipboard size={16} /> {t.paste}
+              <MenuShortcut combo={SHEET_KEYS.paste[0]} />
             </ContextMenuItem>
+            {onPasteValues && (
+              <ContextMenuItem
+                disabled={readOnly}
+                onSelect={onPasteValues}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.pasteValues)}
+              >
+                <IconClipboardText size={16} /> {t.pasteValues}
+                <MenuShortcut combo={SHEET_KEYS.pasteValues[0]} />
+              </ContextMenuItem>
+            )}
             <ContextMenuItem disabled={readOnly} onSelect={onDeleteCellData}>
               <IconTrash size={16} /> {t.deleteValues}
             </ContextMenuItem>
@@ -399,11 +441,13 @@ export function SheetContextMenu({
             </ContextMenuItem>
             {(onInsertComment || onSendToChat) && <ContextMenuSeparator />}
             {onInsertComment && (
-              <ContextMenuItem disabled={readOnly} onSelect={onInsertComment}>
+              <ContextMenuItem
+                disabled={readOnly}
+                onSelect={onInsertComment}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.insertComment)}
+              >
                 <IconMessage size={16} /> {t.insertComment}
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {navigator.platform.startsWith("Mac") ? "⌘+⌥+M" : "Ctrl+Alt+M"}
-                </span>
+                <MenuShortcut combo={SHEET_KEYS.insertComment[0]} />
               </ContextMenuItem>
             )}
             {onSendToChat && (

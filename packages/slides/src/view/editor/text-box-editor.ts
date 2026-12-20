@@ -22,9 +22,11 @@
  * Refs: docs/tasks/active/20260507-slides-phase5a-plan.md Task 4.
  */
 import { SELECTION_COLOR } from './chrome-colors';
+import { matchesAny } from '@wafflebase/core/keymap';
 import {
   initializeTextBox,
   CanvasTextMeasurer,
+  docsKeyCombos,
   type Block,
   type TextBoxEditorAPI,
   type InlineStyle,
@@ -549,20 +551,19 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // The slides toolbar deliberately omits the Strikethrough toggle (see
   // packages/frontend/src/app/slides/toolbar/text-edit-section.tsx and
   // docs/design/slides/slides-toolbar-redesign.md). The underlying docs
-  // text-editor still binds Cmd/Ctrl+Shift+X to a strike toggle, which
-  // would apply the style with no UI to read or clear it. Swallow the
-  // shortcut at the capture phase before docs sees it. Matches the
-  // Escape-handler pattern used inside `initializeTextBox`.
+  // text-editor still binds a strike toggle (Mod+Shift+X, and Alt+Shift+5
+  // on Windows), which would apply the style with no UI to read or clear
+  // it. Swallow the docs chords — read from docs' own keymap, so the two
+  // cannot drift — at the capture phase before docs sees them. Matches
+  // the Escape-handler pattern used inside `initializeTextBox`.
   const textareaEl = container.querySelector(
     'textarea',
   ) as HTMLTextAreaElement | null;
+  const strikeCombos = docsKeyCombos('strikethrough');
   const swallowStrikeShortcut = (e: KeyboardEvent): void => {
-    if (!(e.key === 'x' || e.key === 'X')) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.shiftKey) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
+    if (!matchesAny(e, strikeCombos)) return;
+    e.preventDefault();
+    e.stopPropagation();
   };
   if (textareaEl) {
     textareaEl.addEventListener('keydown', swallowStrikeShortcut, true);

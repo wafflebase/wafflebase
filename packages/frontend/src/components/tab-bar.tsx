@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import {
   IconBuildingWarehouse,
   IconChevronDown,
@@ -142,8 +143,11 @@ function SortableTab({
           onChange={(e) => onEditValueChange(e.target.value)}
           onBlur={onCommitRename}
           onKeyDown={(e) => {
-            if (e.key === "Enter") onCommitRename();
-            if (e.key === "Escape") onCancelRename();
+            // An IME's Enter confirms the syllable, not the name.
+            if (!isImeKeyEvent(e.nativeEvent)) {
+              if (e.key === "Enter") onCommitRename();
+              if (e.key === "Escape") onCancelRename();
+            }
             e.stopPropagation();
           }}
           onMouseDown={(e) => e.stopPropagation()}

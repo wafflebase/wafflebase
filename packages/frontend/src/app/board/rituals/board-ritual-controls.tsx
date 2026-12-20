@@ -13,6 +13,8 @@ import { StampBadge, StampGlyph } from "./stamp-badge";
 import { useBoardVoting } from "./use-board-voting";
 import { canVote, votesLeft } from "./voting";
 import { boardRitualsMessages } from "./messages";
+import { COMMENT_SHORTCUT } from "./ritual-tool";
+import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
 
 interface RitualToolProps {
   store: YorkieBoardStore | null;
@@ -131,12 +133,13 @@ export function BoardCommentTool({ disabled }: { disabled?: boolean }) {
           pressed={r.state.mode === "comment"}
           onPressedChange={(pressed) => r.tool.setMode(pressed ? "comment" : "none")}
           aria-label={t.comment}
+          aria-keyshortcuts={ariaKeyShortcuts(COMMENT_SHORTCUT)}
           disabled={disabled}
         >
           <IconMessagePlus size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.commentTooltip}</TooltipContent>
+      <TooltipContent>{t.commentTooltip(formatCombo(COMMENT_SHORTCUT))}</TooltipContent>
     </Tooltip>
   );
 }

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isMac } from '@wafflebase/core/keymap';
 import { Worksheet } from '../../src/view/worksheet';
 import { Sheet } from '../../src/model/worksheet/sheet';
 import { MemStore } from '../../src/store/memory';
@@ -24,6 +25,9 @@ type Proto = {
   preventCommitKeyDefault: (e: KeyboardEvent, source: string) => void;
 };
 const proto = Worksheet.prototype as unknown as Proto;
+
+/** The platform modifier (⌘ on a Mac, Ctrl elsewhere) of the test host. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
 
 function createContext(sheet = new Sheet(new MemStore())) {
   const nameBox = { blur: vi.fn() };
@@ -208,12 +212,12 @@ describe('fill down / right', () => {
     const ctx = createContext();
     ctx.fillSelection = vi.fn().mockResolvedValue(undefined);
 
-    const d = key('d', { metaKey: true });
+    const d = key('d', MOD);
     await proto.handleGridKeydown.call(ctx, d.event);
     expect(ctx.fillSelection).toHaveBeenCalledWith('down');
     expect(d.preventDefault).toHaveBeenCalled();
 
-    const r = key('r', { ctrlKey: true });
+    const r = key('r', MOD);
     await proto.handleGridKeydown.call(ctx, r.event);
     expect(ctx.fillSelection).toHaveBeenCalledWith('right');
     expect(r.preventDefault).toHaveBeenCalled();
@@ -222,7 +226,7 @@ describe('fill down / right', () => {
   it('leaves Mod+Shift+D alone', async () => {
     const ctx = createContext();
     ctx.fillSelection = vi.fn();
-    await gridKey(ctx, 'd', { metaKey: true, shiftKey: true });
+    await gridKey(ctx, 'd', { ...MOD, shiftKey: true });
     expect(ctx.fillSelection).not.toHaveBeenCalled();
   });
 
@@ -267,6 +271,30 @@ describe('F2', () => {
     await gridKey(ctx, 'F2');
     expect(ctx.showCellInput).not.toHaveBeenCalled();
   });
+});
+
+describe('type-to-edit', () => {
+  const unprimed = () => {
+    const ctx = createContext();
+    ctx.cellInput.isPrimed.mockReturnValue(false);
+    return ctx;
+  };
+
+  it('starts editing on a printable key', async () => {
+    const ctx = unprimed();
+    await gridKey(ctx, 'q');
+    expect(ctx.showCellInput).toHaveBeenCalledWith(true, false, true);
+  });
+
+  // Ctrl+letter is a Cocoa command on a Mac and Mod elsewhere: never text.
+  it.each([{ ctrlKey: true }, { metaKey: true }])(
+    'does not start editing with %o held',
+    async (mods) => {
+      const ctx = unprimed();
+      await gridKey(ctx, 'q', mods);
+      expect(ctx.showCellInput).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('Shift+Space / Ctrl+Space', () => {
@@ -415,5 +443,214 @@ describe('returnFocusToGrid', () => {
     const ctx = focusCtx(true);
     returnFocusToGrid.call(ctx);
     expect(ctx.primeCellInputForSelection).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The Google Sheets chords the grid and editor gained with the keyboard
+ * shortcut overhaul (docs/design/keyboard-shortcuts.md). Events are built as
+ * a browser reports them: Shift+5 is `%` on `Digit5`, Shift+; is `:`.
+ */
+describe('Google Sheets parity chords', () => {
+  const rich = (
+    k: string,
+    code: string,
+    mods: Partial<
+      Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>
+    > = {},
+  ) => {
+    const made = key(k, mods);
+    (made.event as unknown as { code: string }).code = code;
+    return made;
+  };
+  const chordCtx = () =>
+    Object.assign(createContext(), {
+      viewRange: [
+        { r: 1, c: 1 },
+        { r: 21, c: 8 },
+      ],
+      onSwitchSheetCallback: vi.fn(),
+      pasteValues: vi.fn().mockResolvedValue(undefined),
+      showListPopover: vi.fn().mockResolvedValue(undefined),
+      commitCellValue: (proto as unknown as Record<string, unknown>)
+        .commitCellValue,
+    });
+
+  it('switches sheet tabs with Alt+Up / Alt+Down instead of moving', async () => {
+    const ctx = chordCtx();
+    ctx.sheet.selectStart({ r: 3, c: 1 });
+
+    await gridKey(ctx, 'ArrowDown', { altKey: true });
+    await gridKey(ctx, 'ArrowUp', { altKey: true });
+
+    expect(ctx.onSwitchSheetCallback.mock.calls).toEqual([[1], [-1]]);
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 3, c: 1 });
+  });
+
+  it('opens a dropdown cell with Alt+Down rather than switching sheets', async () => {
+    const ctx = chordCtx();
+    await ctx.sheet.setDataValidations([
+      {
+        id: 'list',
+        ranges: [[{ r: 1, c: 1 }, { r: 1, c: 1 }]],
+        kind: 'list',
+        list: ['a', 'b'],
+      },
+    ]);
+    ctx.sheet.selectStart({ r: 1, c: 1 });
+
+    await gridKey(ctx, 'ArrowDown', { altKey: true });
+
+    expect(ctx.showListPopover).toHaveBeenCalledWith({ r: 1, c: 1 });
+    expect(ctx.onSwitchSheetCallback).not.toHaveBeenCalled();
+  });
+
+  it('moves with Home / End / Mod+Home / Mod+End', async () => {
+    const ctx = chordCtx();
+    await ctx.sheet.setData({ r: 4, c: 3 }, 'x');
+    ctx.sheet.selectStart({ r: 2, c: 2 });
+
+    await gridKey(ctx, 'End');
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 2, c: 3 });
+    await gridKey(ctx, 'Home');
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 2, c: 1 });
+    await gridKey(ctx, 'End', MOD);
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 4, c: 3 });
+    await gridKey(ctx, 'Home', MOD);
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 1, c: 1 });
+  });
+
+  it('pages down and up by the visible rows', async () => {
+    const ctx = chordCtx();
+    ctx.sheet.selectStart({ r: 5, c: 2 });
+
+    await gridKey(ctx, 'PageDown');
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 25, c: 2 });
+    await gridKey(ctx, 'PageUp');
+    expect(ctx.sheet.getActiveCell()).toEqual({ r: 5, c: 2 });
+  });
+
+  it('scrolls to the active cell on Mod+Backspace without clearing it', async () => {
+    const ctx = chordCtx();
+    await ctx.sheet.setData({ r: 1, c: 1 }, 'keep');
+
+    await gridKey(ctx, 'Backspace', MOD);
+
+    expect(ctx.scrollIntoView).toHaveBeenCalled();
+    expect((await ctx.sheet.getCell({ r: 1, c: 1 }))?.v).toBe('keep');
+  });
+
+  it('pastes values only on Mod+Shift+V, a plain paste on Mod+V', async () => {
+    const ctx = Object.assign(chordCtx(), {
+      paste: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await gridKey(ctx, 'v', { ...MOD, shiftKey: true });
+    expect(ctx.pasteValues).toHaveBeenCalledTimes(1);
+    expect(ctx.paste).not.toHaveBeenCalled();
+
+    await gridKey(ctx, 'v', MOD);
+    expect(ctx.paste).toHaveBeenCalledTimes(1);
+  });
+
+  it('toggles strikethrough on Mod+Shift+X and Alt+Shift+5', async () => {
+    const ctx = chordCtx();
+    const cut = vi.fn();
+    Object.assign(ctx, { cut });
+
+    await gridKey(ctx, 'x', { ...MOD, shiftKey: true });
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.st).toBe(true);
+    expect(cut).not.toHaveBeenCalled();
+
+    const alt = rich('%', 'Digit5', { altKey: true, shiftKey: true });
+    await proto.handleGridKeydown.call(ctx, alt.event);
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.st).toBeFalsy();
+    expect(alt.preventDefault).toHaveBeenCalled();
+  });
+
+  it('aligns with Mod+Shift+L / E / R and clears formatting with Mod+\\', async () => {
+    const ctx = chordCtx();
+    ctx.fillSelection = vi.fn();
+
+    await gridKey(ctx, 'E', { ...MOD, shiftKey: true });
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.al).toBe('center');
+    await gridKey(ctx, 'R', { ...MOD, shiftKey: true });
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.al).toBe('right');
+    // Mod+Shift+R aligns; it is not Mod+R's fill right.
+    expect(ctx.fillSelection).not.toHaveBeenCalled();
+
+    await gridKey(ctx, 'b', MOD);
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.b).toBe(true);
+    await gridKey(ctx, '\\', MOD);
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.b).toBeFalsy();
+  });
+
+  it('writes the current date on Mod+; and time on Mod+Shift+;', async () => {
+    const ctx = chordCtx();
+    await proto.handleGridKeydown.call(ctx, rich(';', 'Semicolon', MOD).event);
+    const date = await ctx.sheet.getCell({ r: 1, c: 1 });
+    expect(date?.v).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(date?.s?.nf).toBe('date');
+
+    ctx.sheet.selectStart({ r: 2, c: 1 });
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich(':', 'Semicolon', { ...MOD, shiftKey: true }).event,
+    );
+    const time = await ctx.sheet.getCell({ r: 2, c: 1 });
+    expect(time?.v).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(time?.s?.nf).toBe('time');
+  });
+
+  describe('while editing', () => {
+    const execCommand = vi.fn();
+    beforeEach(() => {
+      execCommand.mockClear();
+      vi.stubGlobal('document', { execCommand });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('styles the cell on Mod+B instead of inserting markup', async () => {
+      const ctx = chordCtx();
+      const { event, preventDefault } = key('b', MOD);
+      await proto.handleEditorKeydown.call(ctx, event, 'cellInput');
+      expect(preventDefault).toHaveBeenCalled();
+      expect(execCommand).not.toHaveBeenCalled();
+      expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.b).toBe(true);
+    });
+
+    it('swallows Mod+R and Mod+D so the browser cannot reload or bookmark', async () => {
+      const ctx = chordCtx();
+      for (const k of ['r', 'd']) {
+        const { event, preventDefault } = key(k, MOD);
+        await proto.handleEditorKeydown.call(ctx, event, 'cellInput');
+        expect(preventDefault).toHaveBeenCalled();
+      }
+      expect(ctx.finishEditing).not.toHaveBeenCalled();
+    });
+
+    it('breaks the line on Mod+Enter in the formula bar too', async () => {
+      const ctx = chordCtx();
+      const { event } = key('Enter', MOD);
+      await proto.handleEditorKeydown.call(ctx, event, 'formulaBar');
+      expect(execCommand).toHaveBeenCalledWith('insertLineBreak');
+      expect(ctx.finishEditing).not.toHaveBeenCalled();
+    });
+
+    it('types the date at the caret on Mod+;', async () => {
+      const ctx = chordCtx();
+      await proto.handleEditorKeydown.call(
+        ctx,
+        rich(';', 'Semicolon', MOD).event,
+        'cellInput',
+      );
+      expect(execCommand).toHaveBeenCalledWith(
+        'insertText',
+        false,
+        expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      );
+    });
   });
 });

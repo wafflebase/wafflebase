@@ -7,6 +7,10 @@ import { clearImageCacheForTests } from '../../../src/view/canvas/image-cache';
 import { initialize } from '../../../src/view/editor/editor';
 import { mountThumbnailPanel } from '../../../src/view/editor/thumbnail-panel';
 import type { Block } from '@wafflebase/docs';
+import { isMac } from '@wafflebase/core/keymap';
+
+/** The platform modifier as a real browser reports it. */
+const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
 
 beforeEach(() => { document.body.innerHTML = ''; });
 
@@ -257,16 +261,15 @@ describe('mountThumbnailPanel — arrow key navigation', () => {
     expect(editor.getCurrentSlideId()).toBe(slideIds[slideIds.length - 1]);
   });
 
-  it('panel handler is a no-op when a modifier key (Cmd/Ctrl/Alt) is held', () => {
-    // Modifier+arrow combinations are owned by other key rules (e.g.
-    // Cmd+Arrow z-order in interactions/keyboard.ts). The panel must
-    // bail so those keep working when the panel happens to have focus.
+  it('panel handler is a no-op for a chord it does not own (Alt+Arrow)', () => {
+    // Alt+Arrow belongs to the canvas rules (rotate) and the browser
+    // (Back / Forward). The panel must leave it alone.
     const { panel, store, editor } = makeFixture();
     mountThumbnailPanel(panel, store, editor);
     const slideIds = store.read().slides.map((s) => s.id);
     const event = new KeyboardEvent('keydown', {
       key: 'ArrowDown',
-      metaKey: true,
+      altKey: true,
       bubbles: true,
       cancelable: true,
     });
@@ -339,6 +342,83 @@ describe('mountThumbnailPanel — arrow key navigation', () => {
     const { panel, store, editor } = makeFixture();
     mountThumbnailPanel(panel, store, editor);
     expect(panel.tabIndex).toBe(0);
+  });
+
+  // Google Slides' filmstrip keys, beyond plain arrows.
+  function fourSlides() {
+    const fixture = makeFixture();
+    fixture.store.batch(() => {
+      fixture.store.addSlide('blank');
+      fixture.store.addSlide('blank');
+    });
+    mountThumbnailPanel(fixture.panel, fixture.store, fixture.editor);
+    const ids = fixture.store.read().slides.map((s) => s.id);
+    return { ...fixture, ids };
+  }
+  function chord(target: HTMLElement, key: string, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('Home / End jump to the first / last slide', () => {
+    const { panel, editor, ids } = fourSlides();
+    chord(panel, 'End');
+    expect(editor.getCurrentSlideId()).toBe(ids[3]);
+    chord(panel, 'Home');
+    expect(editor.getCurrentSlideId()).toBe(ids[0]);
+  });
+
+  it('Shift+ArrowDown extends the slide selection from its anchor', () => {
+    const { panel, editor, ids } = fourSlides();
+    chord(panel, 'ArrowDown', { shiftKey: true });
+    chord(panel, 'ArrowDown', { shiftKey: true });
+    expect(editor.getCurrentSlideId()).toBe(ids[2]);
+    const selected = [...panel.querySelectorAll('[aria-selected="true"]')]
+      .map((el) => el.getAttribute('data-slide-id'));
+    expect(selected).toEqual([ids[0], ids[1], ids[2]]);
+    // Reversing shrinks the range back toward the anchor.
+    chord(panel, 'ArrowUp', { shiftKey: true });
+    const shrunk = [...panel.querySelectorAll('[aria-selected="true"]')]
+      .map((el) => el.getAttribute('data-slide-id'));
+    expect(shrunk).toEqual([ids[0], ids[1]]);
+  });
+
+  it('Mod+ArrowDown / Mod+ArrowUp move the current slide one step', () => {
+    const { panel, store, ids } = fourSlides();
+    chord(panel, 'ArrowDown', MOD);
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[1], ids[0], ids[2], ids[3]]);
+    chord(panel, 'ArrowUp', MOD);
+    expect(store.read().slides.map((s) => s.id)).toEqual(ids);
+  });
+
+  it('Mod+Shift+ArrowDown moves the current slide to the end', () => {
+    const { panel, store, ids } = fourSlides();
+    const event = chord(panel, 'ArrowDown', { ...MOD, shiftKey: true });
+    expect(event.defaultPrevented).toBe(true);
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[1], ids[2], ids[3], ids[0]]);
+  });
+
+  it('Delete removes the current slide, and never the last one', () => {
+    const { panel, store, editor, ids } = fourSlides();
+    chord(panel, 'Delete');
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[1], ids[2], ids[3]]);
+    expect(editor.getCurrentSlideId()).toBe(ids[1]);
+    chord(panel, 'Backspace');
+    chord(panel, 'Backspace');
+    chord(panel, 'Backspace');
+    expect(store.read().slides).toHaveLength(1);
+  });
+
+  it('read-only panels navigate but do not move or delete', () => {
+    const fixture = makeFixture();
+    mountThumbnailPanel(fixture.panel, fixture.store, fixture.editor, { readOnly: true });
+    const ids = fixture.store.read().slides.map((s) => s.id);
+    chord(fixture.panel, 'Delete');
+    chord(fixture.panel, 'ArrowDown', MOD);
+    expect(fixture.store.read().slides.map((s) => s.id)).toEqual(ids);
+    chord(fixture.panel, 'End');
+    expect(fixture.editor.getCurrentSlideId()).toBe(ids[1]);
   });
 });
 

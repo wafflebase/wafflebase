@@ -6,16 +6,22 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 760
+Total archived tasks: 766
 
-## 2026/12 (59 tasks)
+## 2026/12 (65 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
 | chat link previews (2026-12-20) | [20261220-chat-link-previews-todo.md](./2026/12/20261220-chat-link-previews-todo.md) | [20261220-chat-link-previews-lessons.md](./2026/12/20261220-chat-link-previews-lessons.md) |
+| docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./2026/12/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./2026/12/20261220-docs-llms-txt-lessons.md) |
 | forms docs (2026-12-20) | [20261220-forms-docs-todo.md](./2026/12/20261220-forms-docs-todo.md) | [20261220-forms-docs-lessons.md](./2026/12/20261220-forms-docs-lessons.md) |
+| keyboard shortcuts (2026-12-20) | [20261220-keyboard-shortcuts-todo.md](./2026/12/20261220-keyboard-shortcuts-todo.md) | [20261220-keyboard-shortcuts-lessons.md](./2026/12/20261220-keyboard-shortcuts-lessons.md) |
+| release v0.7.0 (2026-12-20) | [20261220-release-v0.7.0-todo.md](./2026/12/20261220-release-v0.7.0-todo.md) | [20261220-release-v0.7.0-lessons.md](./2026/12/20261220-release-v0.7.0-lessons.md) |
 | sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./2026/12/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./2026/12/20261220-sharing-bulk-revoke-lessons.md) |
 | sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./2026/12/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./2026/12/20261220-sidebar-search-dedupe-lessons.md) |
+| template wave1 (2026-12-20) | [20261220-template-wave1-todo.md](./2026/12/20261220-template-wave1-todo.md) | [20261220-template-wave1-lessons.md](./2026/12/20261220-template-wave1-lessons.md) |
+| agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./2026/12/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./2026/12/20261219-agent-integration-messaging-lessons.md) |
 | workspace reorder (2026-12-19) | [20261219-workspace-reorder-todo.md](./2026/12/20261219-workspace-reorder-todo.md) | [20261219-workspace-reorder-lessons.md](./2026/12/20261219-workspace-reorder-lessons.md) |
 | board figjam dock (2026-12-18) | [20261218-board-figjam-dock-todo.md](./2026/12/20261218-board-figjam-dock-todo.md) | [20261218-board-figjam-dock-lessons.md](./2026/12/20261218-board-figjam-dock-lessons.md) |
 | share link host (2026-12-18) | [20261218-share-link-host-todo.md](./2026/12/20261218-share-link-host-todo.md) | [20261218-share-link-host-lessons.md](./2026/12/20261218-share-link-host-lessons.md) |

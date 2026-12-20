@@ -8,6 +8,10 @@ import { locationLabel, titleMatchParts } from "./document-list-utils";
 import { folderPath } from "./folder-path";
 import type { SearchScope } from "./use-document-search";
 import { documentListMessages } from "./document-list.messages";
+import { ariaKeyShortcuts } from "@wafflebase/core/keymap";
+
+/** The single key that jumps to the box from anywhere on the list. */
+const SEARCH_SHORTCUT = "/";
 
 /**
  * The pieces search mode adds to the documents list
@@ -74,7 +78,7 @@ export function DocumentSearchBox({
         placeholder={placeholder}
         aria-label={documentListMessages().search.label}
         // The list's `/` shortcut (use-list-keyboard.ts) focuses this box.
-        aria-keyshortcuts="/"
+        aria-keyshortcuts={ariaKeyShortcuts(SEARCH_SHORTCUT)}
         // The search endpoint takes at most 200 characters.
         maxLength={200}
         value={draft}
@@ -83,7 +87,16 @@ export function DocumentSearchBox({
         // The native clear control would duplicate the button below.
         className="w-full pl-8 pr-9 [&::-webkit-search-cancel-button]:hidden"
       />
-      {draft !== "" && (
+      {draft === "" ? (
+        // The `/` the box answers to, as Drive and GitHub show it. Hidden
+        // on touch, where there is no key to press.
+        <kbd
+          aria-hidden
+          className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-sans text-xs text-muted-foreground pointer-coarse:hidden"
+        >
+          {SEARCH_SHORTCUT}
+        </kbd>
+      ) : (
         <Button
           type="button"
           variant="ghost"

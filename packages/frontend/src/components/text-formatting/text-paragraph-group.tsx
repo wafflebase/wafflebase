@@ -29,7 +29,8 @@ import {
   IconIndentDecrease,
   IconIndentIncrease,
 } from "@tabler/icons-react";
-import { modKey } from "./platform";
+import { ariaKeyShortcuts, formatCombo, withShortcut } from "@wafflebase/core/keymap";
+import { docsShortcut } from "@wafflebase/docs";
 import { textFormattingMessages } from "./messages";
 
 interface TextParagraphGroupProps {
@@ -108,6 +109,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
         >
           <DropdownMenuCheckboxItem
             checked={alignment === "left"}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignLeft"))}
             className="flex items-center justify-between"
             onClick={() => {
               pendingAlignRef.current = "left";
@@ -118,11 +120,12 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               {t.align.left}
             </span>
             <span className="text-xs text-muted-foreground">
-              {modKey}+⇧L
+              {formatCombo(docsShortcut("alignLeft"))}
             </span>
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={alignment === "center"}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignCenter"))}
             className="flex items-center justify-between"
             onClick={() => {
               pendingAlignRef.current = "center";
@@ -133,11 +136,12 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               {t.align.center}
             </span>
             <span className="text-xs text-muted-foreground">
-              {modKey}+⇧E
+              {formatCombo(docsShortcut("alignCenter"))}
             </span>
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={alignment === "right"}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("alignRight"))}
             className="flex items-center justify-between"
             onClick={() => {
               pendingAlignRef.current = "right";
@@ -148,11 +152,12 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               {t.align.right}
             </span>
             <span className="text-xs text-muted-foreground">
-              {modKey}+⇧R
+              {formatCombo(docsShortcut("alignRight"))}
             </span>
           </DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem
             checked={alignment === "justify"}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("justify"))}
             className="flex items-center justify-between"
             onClick={() => {
               pendingAlignRef.current = "justify";
@@ -163,7 +168,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               {t.align.justify}
             </span>
             <span className="text-xs text-muted-foreground">
-              {modKey}+⇧J
+              {formatCombo(docsShortcut("justify"))}
             </span>
           </DropdownMenuCheckboxItem>
         </DropdownMenuContent>
@@ -179,13 +184,14 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.focus();
             }}
             aria-label={t.numberedList}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("orderedList"))}
             disabled={isDisabled}
           >
             <IconListNumbers size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.numberedList, `${modKey}+⇧7`)}
+          {withShortcut(t.numberedList, docsShortcut("orderedList"))}
         </TooltipContent>
       </Tooltip>
 
@@ -199,13 +205,14 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.focus();
             }}
             aria-label={t.bulletedList}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("unorderedList"))}
             disabled={isDisabled}
           >
             <IconList size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.bulletedList, `${modKey}+⇧8`)}
+          {withShortcut(t.bulletedList, docsShortcut("unorderedList"))}
         </TooltipContent>
       </Tooltip>
 
@@ -219,13 +226,14 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.focus();
             }}
             aria-label={t.decreaseIndent}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("outdent"))}
             disabled={isDisabled}
           >
             <IconIndentDecrease size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.decreaseIndent, `${modKey}+[`)}
+          {withShortcut(t.decreaseIndent, docsShortcut("outdent"))}
         </TooltipContent>
       </Tooltip>
 
@@ -239,13 +247,14 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.focus();
             }}
             aria-label={t.increaseIndent}
+            aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("indent"))}
             disabled={isDisabled}
           >
             <IconIndentIncrease size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {t.withShortcut(t.increaseIndent, `${modKey}+]`)}
+          {withShortcut(t.increaseIndent, docsShortcut("indent"))}
         </TooltipContent>
       </Tooltip>
     </>

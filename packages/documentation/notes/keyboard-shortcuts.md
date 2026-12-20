@@ -8,7 +8,7 @@ type: reference
 
 Every keyboard shortcut in the note editor, for formatting, editing, finding text, and folding.
 
-**Conventions.** Each entry lists the Mac key first, then Windows and Linux. Shortcuts work in the source pane, so click in it first. The note editor has no shortcut list of its own; point to a toolbar button to see its shortcut in the tooltip.
+**Conventions.** Each entry lists the Mac key first, then Windows and Linux. Shortcuts work in the source pane, so click in it first. Press `⌘+/` / `Ctrl+/` to open the editor's shortcut list, or point to a toolbar button to see its shortcut in the tooltip. See [Keyboard shortcuts everywhere](/start/keyboard-shortcuts) for hints while holding `⌘` / `Ctrl`.
 
 ::: info Vim mode
 With **Editor settings > Keyboard > Vim**, Vim's own keys apply. The formatting shortcuts below still work on a Mac but are off on Windows and Linux, where Vim uses those `Ctrl` keys. Undo is `u` and redo is `Ctrl+R`.
@@ -36,7 +36,7 @@ With **Editor settings > Keyboard > Vim**, Vim's own keys apply. The formatting 
 | Start or end of the note | `⌘+↑` or `⌘+↓` / `Ctrl+Home` or `Ctrl+End` |
 | Leave the editor | `Escape` |
 
-`Escape` first closes the find panel or a suggestion list. Press it again to move focus out of the editor. In Vim mode it does not leave the editor.
+`Escape` first closes the find panel or a suggestion list. Press it again to move focus out of the editor. In Vim mode it does not leave the editor; press `Option+Shift+M` / `Ctrl+M` first so `Tab` moves focus instead of indenting, then `Tab` out.
 
 ## Selection
 
@@ -90,6 +90,7 @@ With **Editor settings > Keyboard > Vim**, Vim's own keys apply. The formatting 
 | Zoom in | `⌘+=` / `Ctrl+=` |
 | Zoom out | `⌘+-` / `Ctrl+-` |
 | Reset the zoom to 100% | `⌘+0` / `Ctrl+0` |
+| Show the shortcut list | `⌘+/` / `Ctrl+/` |
 | Zoom | Hold `⌘` / `Ctrl` and scroll or pinch |
 
 You can also click the arrow in the gutter beside a heading or code block to fold it.

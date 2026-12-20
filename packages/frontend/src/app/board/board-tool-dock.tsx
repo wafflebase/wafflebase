@@ -46,6 +46,7 @@ import { linePickerEntries } from "../slides/line-picker-helpers";
 import { shapesMessages } from "../slides/shapes.messages";
 import { STICKY_COLORS } from "./sticky";
 import { TOOL_HINTS } from "./board-shortcuts";
+import { ariaKeyShortcuts, formatCombo, withShortcut } from "@wafflebase/core/keymap";
 import type { HandTool } from "./board-hand";
 import { isInkArmed, type InkTool } from "./board-ink";
 import { BoardDrawTool, BoardDrawTray } from "./board-ink-controls";
@@ -54,7 +55,7 @@ import { SectionToolToggle } from "./board-section-toolbar";
 import { BOARD_LINE_EXCLUDE, boardLineLabels } from "./board-vocabulary";
 import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
-import { DRAWING_HINTS, type DrawingTools } from "./board-drawing-extras";
+import { lassoHint, type DrawingTools } from "./board-drawing-extras";
 import { useToggleOn } from "./use-toggle-on";
 import {
   SplitTool,
@@ -323,9 +324,15 @@ export function BoardToolDock({
     hand: t.hand,
   };
   const pointerHint: Record<PointerTool, string> = {
-    select: TOOL_HINTS.select,
-    lasso: DRAWING_HINTS.lasso,
-    hand: TOOL_HINTS.hand,
+    select: formatCombo(TOOL_HINTS.select),
+    lasso: lassoHint(),
+    hand: formatCombo(TOOL_HINTS.hand),
+  };
+  // A tool key to announce; the lasso has a drag gesture, not a key.
+  const pointerKeys: Record<PointerTool, string | undefined> = {
+    select: ariaKeyShortcuts(TOOL_HINTS.select),
+    lasso: undefined,
+    hand: ariaKeyShortcuts(TOOL_HINTS.hand),
   };
   const PointerIcon =
     pointer === "hand" ? IconHandStop : pointer === "lasso" ? IconLasso : IconPointer;
@@ -342,6 +349,7 @@ export function BoardToolDock({
           pressed={pointerLive}
           onClick={() => armPointer(pointer)}
           aria-label={pointerName[pointer]}
+          aria-keyshortcuts={pointerKeys[pointer]}
           disabled={off}
         >
           <PointerIcon size={16} />
@@ -398,6 +406,7 @@ export function BoardToolDock({
             pressed={pointer === p}
             onPressedChange={(on) => armPointer(on ? p : "select")}
             aria-label={pointerName[p]}
+            aria-keyshortcuts={pointerKeys[p]}
             disabled={off || (p === "hand" ? !hand : !drawingTools)}
           >
             <Icon size={16} />
@@ -417,6 +426,7 @@ export function BoardToolDock({
       <TooltipTrigger asChild>
         <ToolCommandButton
           aria-label={t.stickyNote}
+          aria-keyshortcuts={ariaKeyShortcuts(TOOL_HINTS.sticky)}
           // The look of a live tool while its tray is up. No
           // `aria-expanded`: the tray is not a popup, and focus release
           // (issue #882) keeps focus on any button that claims one.
@@ -433,7 +443,7 @@ export function BoardToolDock({
           <IconNote size={16} />
         </ToolCommandButton>
       </TooltipTrigger>
-      <TooltipContent>{t.withHint(t.stickyNote, TOOL_HINTS.sticky)}</TooltipContent>
+      <TooltipContent>{withShortcut(t.stickyNote, TOOL_HINTS.sticky)}</TooltipContent>
     </Tooltip>
   );
 
@@ -462,12 +472,13 @@ export function BoardToolDock({
           pressed={insertMode === "text"}
           onPressedChange={(pressed) => editor?.setInsertMode(pressed ? "text" : null)}
           aria-label={t.textBox}
+          aria-keyshortcuts={ariaKeyShortcuts(TOOL_HINTS.text)}
           disabled={off}
         >
           <IconLetterT size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.withHint(t.textBox, TOOL_HINTS.text)}</TooltipContent>
+      <TooltipContent>{withShortcut(t.textBox, TOOL_HINTS.text)}</TooltipContent>
     </Tooltip>
   );
 

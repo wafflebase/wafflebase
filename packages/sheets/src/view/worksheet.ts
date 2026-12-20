@@ -5,6 +5,7 @@ import {
   Direction,
   FilterCondition,
   DataValidationRule,
+  CellStyle,
 } from '../model/core/types';
 import {
   toColumnLabel,
@@ -60,10 +61,12 @@ import { toTextRange, setTextRange } from './utils/textrange';
 import { fitTouchInputFont } from './utils/touch-input-font';
 import {
   runKeyRules,
+  hasCommandModifier,
   isModPressed,
   keyEquals,
-  matchesKeyCombo,
+  matchesAny,
 } from './keymap';
+import { SHEET_KEYS } from './shortcuts-catalog';
 import {
   DefaultCellWidth,
   DefaultCellHeight,
@@ -90,6 +93,26 @@ import {
   clampSheetZoom,
   scrollExtent,
 } from './zoom';
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** `formatDateInput` is `date` as typed input the sheet reads as a date. */
+function formatDateInput(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** `formatTimeInput` is the time of day of `date`, `HH:MM:SS`. */
+function formatTimeInput(date: Date): string {
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
+/**
+ * `formatDateTimeInput` is `date` as typed input the sheet reads as a
+ * date-time — the value a time format displays.
+ */
+function formatDateTimeInput(date: Date): string {
+  return `${formatDateInput(date)} ${formatTimeInput(date)}`;
+}
 
 /**
  * `validationRuleDetail` returns the reject-message detail (with trailing
@@ -307,6 +330,7 @@ export class Worksheet {
   private hoveredValidationCandidate: string | null = null;
   private onValidationErrorCallback?: (message: string) => void;
   private onNoticeCallback?: (message: string) => void;
+  private onSwitchSheetCallback?: (delta: -1 | 1) => void;
 
   /** Cell whose links the hover card is showing (or is about to show). */
   private hoveredLinkSref: string | null = null;
@@ -1119,7 +1143,11 @@ export class Worksheet {
    * the value and lets the render pass draw the warning marker. Returns
    * whether the value was written.
    */
-  private async commitCellValue(ref: Ref, value: string): Promise<boolean> {
+  private async commitCellValue(
+    ref: Ref,
+    value: string,
+    style?: Partial<CellStyle>,
+  ): Promise<boolean> {
     const rule = this.sheet!.getDataValidationAt(ref);
     // A formula is validated by its computed result at render time (warning
     // marker), not by its literal text — reject only compares literal typed
@@ -1138,7 +1166,7 @@ export class Worksheet {
       );
       return false;
     }
-    await this.sheet!.setData(ref, value);
+    await this.sheet!.setData(ref, value, style);
     return true;
   }
 
@@ -1156,6 +1184,14 @@ export class Worksheet {
    */
   public setOnNotice(callback: (message: string) => void): void {
     this.onNoticeCallback = callback;
+  }
+
+  /**
+   * `setOnSwitchSheet` registers the host's sheet-tab switcher, which Alt+Up
+   * (-1, previous) and Alt+Down (+1, next) call — the engine has no tabs.
+   */
+  public setOnSwitchSheet(callback: (delta: -1 | 1) => void): void {
+    this.onSwitchSheetCallback = callback;
   }
 
   /**
@@ -5568,14 +5604,63 @@ export class Worksheet {
 
     const handled = await runKeyRules(e, [
       {
-        // Mod+Enter is a cellInput-only alternative because macOS Korean IME reserves Option for Hanja.
-        match: (event) =>
-          matchesKeyCombo(event, { key: 'Enter', alt: true }) ||
-          (source === 'cellInput' &&
-            matchesKeyCombo(event, { key: 'Enter', mod: true, shift: false })),
+        // Alt+Enter, or Mod+Enter — macOS's Korean IME reserves Option for
+        // Hanja — breaks the line, in the cell and the formula bar alike, as
+        // Google Sheets does.
+        match: (event) => matchesAny(event, SHEET_KEYS.insertLineBreak),
         run: (event) => {
           event.preventDefault();
           document.execCommand('insertLineBreak');
+        },
+      },
+      {
+        // The input is contentEditable, so the browser would otherwise turn
+        // Mod+B/I/U into inline markup inside the value. A cell has one
+        // style, so the chord styles the cell, as it does on the grid. The
+        // repaint waits for the commit when the formula bar holds the edit:
+        // `render` rewrites the bar from the stored value.
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.bold) ||
+          matchesAny(event, SHEET_KEYS.italic) ||
+          matchesAny(event, SHEET_KEYS.underline),
+        run: async (event) => {
+          event.preventDefault();
+          if (this.readOnly) return;
+          await this.sheet!.toggleRangeStyle(
+            matchesAny(event, SHEET_KEYS.bold)
+              ? 'b'
+              : matchesAny(event, SHEET_KEYS.italic)
+                ? 'i'
+                : 'u',
+          );
+          if (source === 'cellInput') this.render();
+        },
+      },
+      {
+        // Mod+R / Mod+D fill on the grid; mid-edit they mean nothing, and
+        // must not reload the page or open the bookmark dialog.
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.fillDown) ||
+          matchesAny(event, SHEET_KEYS.fillRight),
+        run: (event) => {
+          event.preventDefault();
+        },
+      },
+      {
+        // Mod+; / Mod+Shift+; type the current date / time at the caret.
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.insertDate) ||
+          matchesAny(event, SHEET_KEYS.insertTime),
+        run: (event) => {
+          event.preventDefault();
+          const now = new Date();
+          document.execCommand(
+            'insertText',
+            false,
+            matchesAny(event, SHEET_KEYS.insertTime)
+              ? formatTimeInput(now)
+              : formatDateInput(now),
+          );
         },
       },
       {
@@ -5656,7 +5741,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => keyEquals(event, 'F4'),
+        match: (event) => matchesAny(event, SHEET_KEYS.toggleReference),
         run: (event) => {
           event.preventDefault();
           this.toggleAbsoluteReference(inputEl);
@@ -5819,6 +5904,20 @@ export class Worksheet {
   }
 
   /**
+   * `pasteValues` pastes the clipboard's values only (Mod+Shift+V): no
+   * formulas, formatting or merges travel (see `Sheet.pasteValues`).
+   */
+  private async pasteValues(): Promise<void> {
+    try {
+      const text = await navigator.clipboard.readText();
+      await this.sheet!.pasteValues({ text });
+      this.render();
+    } catch (err) {
+      console.error('Failed to paste cell values: ', err);
+    }
+  }
+
+  /**
    * `handleGridKeydown` handles the keydown event for the grid.
    */
   private async handleGridKeydown(e: KeyboardEvent) {
@@ -5827,7 +5926,9 @@ export class Worksheet {
       this.tabRun = null;
 
       const changed = event.shiftKey
-        ? this.sheet!.resizeRange(direction)
+        ? isModPressed(event)
+          ? await this.sheet!.resizeRangeToEdge(direction)
+          : this.sheet!.resizeRange(direction)
         : isModPressed(event)
           ? await this.sheet!.moveToEdge(direction)
           : this.sheet!.move(direction);
@@ -5852,7 +5953,7 @@ export class Worksheet {
         //
         // Every link in the cell opens, as Google's does: a cell holding a
         // release note and a PR link has no one link the keyboard could mean.
-        match: (event) => matchesKeyCombo(event, { key: 'Enter', alt: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.openLinksInCell),
         run: (event) => {
           const links = this.activeCellLinks();
           if (links.length === 0) return;
@@ -5860,6 +5961,82 @@ export class Worksheet {
           for (const url of links) {
             window.open(url, '_blank', 'noopener,noreferrer');
           }
+        },
+      },
+      {
+        // Alt+Down opens a dropdown cell's list. It must precede the arrow
+        // rules below, which do not read modifiers, and the next-sheet rule.
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.openDropdown) &&
+          !this.readOnly &&
+          this.sheet?.getDataValidationAt(this.sheet.getActiveCell())?.kind ===
+            'list',
+        run: async (event) => {
+          event.preventDefault();
+          await this.showListPopover(this.sheet!.getActiveCell());
+        },
+      },
+      {
+        // Alt+Up / Alt+Down switch sheet tabs, as in Google Sheets. The tabs
+        // belong to the host, so it is a callback; without one the chord is
+        // swallowed rather than moving the cell.
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.prevSheet) ||
+          matchesAny(event, SHEET_KEYS.nextSheet),
+        run: (event) => {
+          event.preventDefault();
+          this.onSwitchSheetCallback?.(
+            matchesAny(event, SHEET_KEYS.prevSheet) ? -1 : 1,
+          );
+        },
+      },
+      {
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.rowStart) ||
+          matchesAny(event, SHEET_KEYS.rowEnd) ||
+          matchesAny(event, SHEET_KEYS.sheetStart) ||
+          matchesAny(event, SHEET_KEYS.sheetEnd),
+        run: async (event) => {
+          event.preventDefault();
+          this.tabRun = null;
+          const boundary = matchesAny(event, SHEET_KEYS.rowStart)
+            ? 'rowStart'
+            : matchesAny(event, SHEET_KEYS.rowEnd)
+              ? 'rowEnd'
+              : matchesAny(event, SHEET_KEYS.sheetStart)
+                ? 'sheetStart'
+                : 'sheetEnd';
+          if (await this.sheet!.moveToBoundary(boundary)) {
+            this.render();
+            this.scrollIntoView();
+            this.primeCellInputForSelection();
+          }
+        },
+      },
+      {
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.pageUp) ||
+          matchesAny(event, SHEET_KEYS.pageDown),
+        run: (event) => {
+          event.preventDefault();
+          this.tabRun = null;
+          const [from, to] = this.viewRange;
+          const page = Math.max(1, to.r - from.r);
+          const delta = matchesAny(event, SHEET_KEYS.pageUp) ? -page : page;
+          if (this.sheet!.moveActiveCellRows(delta)) {
+            this.render();
+            this.scrollIntoView();
+            this.primeCellInputForSelection();
+          }
+        },
+      },
+      {
+        // Brings the active cell back on screen after a scroll wandered off.
+        // Must precede the Delete/Backspace rule, which reads no modifiers.
+        match: (event) => matchesAny(event, SHEET_KEYS.scrollToActiveCell),
+        run: (event) => {
+          event.preventDefault();
+          this.scrollIntoView();
         },
       },
       {
@@ -5879,7 +6056,7 @@ export class Worksheet {
         run: (event) => move(event, 'right'),
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'a', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.selectAll),
         run: async (event) => {
           event.preventDefault();
           await this.sheet!.selectAll();
@@ -5941,13 +6118,7 @@ export class Worksheet {
       {
         // Fill down (Google Sheets Cmd/Ctrl+D). Also keeps the browser's
         // bookmark dialog from opening over the sheet.
-        match: (event) =>
-          matchesKeyCombo(event, {
-            key: 'd',
-            mod: true,
-            shift: false,
-            alt: false,
-          }),
+        match: (event) => matchesAny(event, SHEET_KEYS.fillDown),
         run: async (event) => {
           event.preventDefault();
           await this.fillSelection('down');
@@ -5955,13 +6126,7 @@ export class Worksheet {
       },
       {
         // Fill right (Cmd/Ctrl+R) — and not a page reload mid-edit.
-        match: (event) =>
-          matchesKeyCombo(event, {
-            key: 'r',
-            mod: true,
-            shift: false,
-            alt: false,
-          }),
+        match: (event) => matchesAny(event, SHEET_KEYS.fillRight),
         run: async (event) => {
           event.preventDefault();
           await this.fillSelection('right');
@@ -5970,8 +6135,7 @@ export class Worksheet {
       {
         // F2 edits the active cell in place, keeping its value, caret at the
         // end — unlike Enter, which walks a multi-cell selection.
-        match: (event) =>
-          keyEquals(event, 'F2') && !isModPressed(event) && !event.shiftKey,
+        match: (event) => matchesAny(event, SHEET_KEYS.editCellKeep),
         run: (event) => {
           event.preventDefault();
           if (this.readOnly) return;
@@ -5984,10 +6148,7 @@ export class Worksheet {
         // edit. (While editing, this keymap is not consulted at all, so
         // Shift+Space still types a space.)
         match: (event) =>
-          keyEquals(event, ' ') &&
-          event.shiftKey &&
-          !isModPressed(event) &&
-          !event.altKey &&
+          matchesAny(event, SHEET_KEYS.selectRow) &&
           !isImeComposingKeyEvent(event),
         run: (event) => {
           event.preventDefault();
@@ -5997,19 +6158,14 @@ export class Worksheet {
       {
         // Ctrl+Space selects the selection's columns — Ctrl on every
         // platform, as Google binds it (Cmd+Space belongs to the OS).
-        match: (event) =>
-          keyEquals(event, ' ') &&
-          event.ctrlKey &&
-          !event.metaKey &&
-          !event.shiftKey &&
-          !event.altKey,
+        match: (event) => matchesAny(event, SHEET_KEYS.selectColumn),
         run: (event) => {
           event.preventDefault();
           this.selectEntireAxis('column');
         },
       },
       {
-        match: (event) => !isModPressed(event) && isImeComposingKeyEvent(event),
+        match: (event) => !hasCommandModifier(event) && isImeComposingKeyEvent(event),
         run: () => {
           if (this.readOnly) return;
           if (this.cellInput.isFocused() && this.cellInput.isPrimed()) return;
@@ -6018,8 +6174,7 @@ export class Worksheet {
       },
       {
         match: (event) =>
-          keyEquals(event, ' ') &&
-          !isModPressed(event) &&
+          matchesAny(event, SHEET_KEYS.toggleCheckbox) &&
           !this.readOnly &&
           this.sheet?.getDataValidationAt(this.sheet.getActiveCell())
             ?.kind === 'checkbox',
@@ -6034,19 +6189,18 @@ export class Worksheet {
         },
       },
       {
-        match: (event) =>
-          matchesKeyCombo(event, { key: 'ArrowDown', alt: true }) &&
-          !this.readOnly &&
-          this.sheet?.getDataValidationAt(this.sheet.getActiveCell())?.kind ===
-            'list',
+        // Alt+Shift+5 types `%`, so this precedes the printable-key rule.
+        match: (event) => matchesAny(event, SHEET_KEYS.strikethrough),
         run: async (event) => {
+          if (this.readOnly) return;
           event.preventDefault();
-          await this.showListPopover(this.sheet!.getActiveCell());
+          await this.sheet!.toggleRangeStyle('st');
+          this.render();
         },
       },
       {
         match: (event) =>
-          !isModPressed(event) &&
+          !hasCommandModifier(event) &&
           !isImeComposingKeyEvent(event) &&
           this.isValidCellInput(event.key),
         run: () => {
@@ -6056,8 +6210,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) =>
-          matchesKeyCombo(event, { key: 'z', mod: true, shift: false }),
+        match: (event) => matchesAny(event, SHEET_KEYS.undo),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6069,9 +6222,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) =>
-          matchesKeyCombo(event, { key: 'z', mod: true, shift: true }) ||
-          matchesKeyCombo(event, { key: 'y', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.redo),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6093,14 +6244,14 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'c', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.copy),
         run: async (event) => {
           event.preventDefault();
           await this.copy();
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'x', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.cut),
         run: async (event) => {
           if (this.readOnly || this.sheet?.isPivotSheet()) return;
           event.preventDefault();
@@ -6108,7 +6259,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'v', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.paste),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6116,7 +6267,15 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'b', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.pasteValues),
+        run: async (event) => {
+          if (this.readOnly) return;
+          event.preventDefault();
+          await this.pasteValues();
+        },
+      },
+      {
+        match: (event) => matchesAny(event, SHEET_KEYS.bold),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6125,7 +6284,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'i', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.italic),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6134,7 +6293,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => matchesKeyCombo(event, { key: 'u', mod: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.underline),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6143,24 +6302,59 @@ export class Worksheet {
         },
       },
       {
-        match: (event) =>
-          matchesKeyCombo(event, { key: 's', mod: true, shift: true }),
-        run: async (event) => {
-          if (this.readOnly) return;
-          event.preventDefault();
-          await this.sheet!.toggleRangeStyle('st');
-          this.render();
-        },
-      },
-      {
-        match: (event) =>
-          matchesKeyCombo(event, { key: 'm', mod: true, shift: true }),
+        match: (event) => matchesAny(event, SHEET_KEYS.toggleMerge),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
           if (await this.sheet!.toggleMergeSelection()) {
             this.render();
           }
+        },
+      },
+      {
+        match: (event) => matchesAny(event, SHEET_KEYS.clearFormatting),
+        run: async (event) => {
+          if (this.readOnly) return;
+          event.preventDefault();
+          if (await this.sheet!.resetRangeStyleToDefault()) {
+            this.render();
+          }
+        },
+      },
+      {
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.alignLeft) ||
+          matchesAny(event, SHEET_KEYS.alignCenter) ||
+          matchesAny(event, SHEET_KEYS.alignRight),
+        run: async (event) => {
+          if (this.readOnly) return;
+          event.preventDefault();
+          const al = matchesAny(event, SHEET_KEYS.alignLeft)
+            ? 'left'
+            : matchesAny(event, SHEET_KEYS.alignCenter)
+              ? 'center'
+              : 'right';
+          await this.sheet!.setRangeStyle({ al });
+          this.render();
+        },
+      },
+      {
+        // Mod+; / Mod+Shift+; write the current date / time into the active
+        // cell, as typing it would (validation included).
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.insertDate) ||
+          matchesAny(event, SHEET_KEYS.insertTime),
+        run: async (event) => {
+          if (this.readOnly || this.sheet!.isPivotSheet()) return;
+          event.preventDefault();
+          const now = new Date();
+          const ref = this.sheet!.getActiveCell();
+          const written = matchesAny(event, SHEET_KEYS.insertTime)
+            ? await this.commitCellValue(ref, formatDateTimeInput(now), {
+                nf: 'time',
+              })
+            : await this.commitCellValue(ref, formatDateInput(now));
+          if (written) this.render();
         },
       },
     ]);

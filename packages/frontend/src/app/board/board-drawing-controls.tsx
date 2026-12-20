@@ -6,7 +6,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { DRAWING_HINTS, type ToggleTool } from "./board-drawing-extras";
+import { ariaKeyShortcuts, withShortcut } from "@wafflebase/core/keymap";
+import { LASER_SHORTCUT, lassoHint, type ToggleTool } from "./board-drawing-extras";
 import { useToggleOn } from "./use-toggle-on";
 import type { InkTool } from "./board-ink";
 import { boardToolsMessages } from "./tools.messages";
@@ -34,7 +35,7 @@ export function BoardLassoToggle({
           <IconLasso size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.lassoTooltip(DRAWING_HINTS.lasso)}</TooltipContent>
+      <TooltipContent>{t.lassoTooltip(lassoHint())}</TooltipContent>
     </Tooltip>
   );
 }
@@ -61,12 +62,13 @@ export function BoardLaserToggle({
           pressed={on}
           onPressedChange={(pressed) => tool?.set(pressed)}
           aria-label={t.laser}
+          aria-keyshortcuts={ariaKeyShortcuts(LASER_SHORTCUT)}
           disabled={disabled || !tool}
         >
           <IconPointerBolt size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{t.withHint(t.laser, DRAWING_HINTS.laser)}</TooltipContent>
+      <TooltipContent>{withShortcut(t.laser, LASER_SHORTCUT)}</TooltipContent>
     </Tooltip>
   );
 }

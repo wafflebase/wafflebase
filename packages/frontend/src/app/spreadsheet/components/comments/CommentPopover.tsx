@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 
 import {
   CommentComposer,
@@ -78,8 +79,12 @@ export function CommentPopover({
     return () => document.removeEventListener("mousedown", handler);
   }, [onClose]);
 
+  // Dismiss on Escape — unless an inner control already consumed it (the
+  // composer closing its mention list, a Radix menu closing itself) or an
+  // IME composition is cancelling.
   useEffect(() => {
     function handler(e: KeyboardEvent) {
+      if (e.defaultPrevented || isImeKeyEvent(e)) return;
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", handler);

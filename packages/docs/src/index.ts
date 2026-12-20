@@ -211,11 +211,18 @@ export type { SearchMatch, SearchOptions } from './model/types.js';
 export type { CommentMarker, HighlightRect } from './view/comment-markers.js';
 export {
   SHORTCUTS,
+  docsShortcuts,
   formatCombo,
   shortcutCategoryLabel,
   type ShortcutEntry,
   type ShortcutCategory,
 } from './view/shortcuts-catalog.js';
+export {
+  DOCS_HOST_SHORTCUTS,
+  docsKeyCombos,
+  docsShortcut,
+  type DocsKeyCommand,
+} from './view/keymap.js';
 export { findMarkerAt } from './view/comment-markers.js';
 
 // Spell check (view-local; never serialized to the CRDT)

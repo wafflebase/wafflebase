@@ -24,7 +24,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip.tsx';
+import { matchesCombo } from '@wafflebase/core/keymap';
 import { PdfViewer } from './pdf-viewer.tsx';
+import { isViewerKey } from './viewer-keys.ts';
 import { PdfCommentLayer } from './pdf-comment-layer.tsx';
 import { PdfCommentStore } from './comments/pdf-comment-store.ts';
 import { anchorBounds, scrollToAnchor } from './comments/rect.ts';
@@ -327,9 +329,15 @@ export function PdfHeaderActions() {
  */
 export function PdfCollabBody({
   onDocumentLoaded,
+  onClose,
 }: {
   /** See `PdfViewer`. */
   onDocumentLoaded?: (pdf: PDFDocumentProxy) => void;
+  /**
+   * Leaves the PDF (the documents list), as Esc does in the image viewer.
+   * Omitted on a share link, which has nowhere to go back to.
+   */
+  onClose?: () => void;
 } = {}) {
   const {
     readOnly,
@@ -364,6 +372,32 @@ export function PdfCollabBody({
     clear: clearSelection,
     keepAliveRef,
   } = usePdfTextSelection(!readOnly && !creating && !pending);
+
+  // Esc steps out one layer at a time from the pages: a text selection, then
+  // the region tool, then the PDF itself. Only from the pages (or nothing
+  // focused) — the comments panel and its composers keep their own Esc — and
+  // never through an overlay, a text field or an IME (see `isViewerKey`).
+  const escRef = useRef({ selection, clearSelection, creating, setCreating, onClose });
+  escRef.current = { selection, clearSelection, creating, setCreating, onClose };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!matchesCombo(e, { key: 'Escape' }) || !isViewerKey(e)) return;
+      const target = e.target as Element | null;
+      const fromPages =
+        !target ||
+        target === document.body ||
+        !!target.closest?.('[data-pdf-viewport]');
+      if (!fromPages) return;
+      const esc = escRef.current;
+      if (esc.selection) esc.clearSelection();
+      else if (esc.creating) esc.setCreating(false);
+      else if (esc.onClose) esc.onClose();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

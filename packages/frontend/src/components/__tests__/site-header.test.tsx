@@ -305,6 +305,28 @@ describe('HeaderPanelToggle', () => {
     );
   });
 
+  // docs/design/keyboard-shortcuts.md: a bound chord is announced (and so
+  // badged by the hold-Mod hints) and named in the tooltip.
+  it('announces the chord the editor binds to the panel', async () => {
+    render(
+      <TooltipProvider>
+        <HeaderPanelToggle
+          icon={() => <svg />}
+          panel="comments"
+          pressed={false}
+          onPressedChange={vi.fn()}
+          shortcut="Mod+Alt+Shift+M"
+        />
+      </TooltipProvider>,
+    );
+    const toggle = screen.getByRole('button', { name: 'Show comments' });
+    expect(toggle).toHaveAttribute('aria-keyshortcuts', 'Control+Alt+Shift+M');
+    await userEvent.hover(toggle);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Show comments (Ctrl+Alt+Shift+M)',
+    );
+  });
+
   // The chat toggle's discussion dot (docs/design/chat-first-workspace.md):
   // never a number, and the count badge wins when both apply.
   const Icon = () => <svg />;

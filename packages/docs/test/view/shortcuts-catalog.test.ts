@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { SHORTCUTS, formatCombo } from '../../src/view/shortcuts-catalog';
+import { SHORTCUTS, docsShortcuts, formatCombo } from '../../src/view/shortcuts-catalog';
+import { DOCS_HOST_SHORTCUTS, docsBoundCombos } from '../../src/view/keymap';
 
 describe('shortcuts catalog', () => {
   it('every entry has at least one non-empty key combo', () => {
@@ -27,18 +28,25 @@ describe('shortcuts catalog', () => {
     }
   });
 
-  it('exposes every shortcut implemented in text-editor.ts (no catalog drift)', () => {
-    const combos = new Set(SHORTCUTS.flatMap((s) => s.keys));
-    // Heading 1–6
-    for (const level of [1, 2, 3, 4, 5, 6]) {
-      expect(combos.has(`Mod+Alt+${level}`)).toBe(true);
+  it.each([true, false])('lists every chord the editor binds (mac=%s)', (mac) => {
+    const combos = new Set(docsShortcuts(mac).flatMap((s) => s.keys));
+    for (const combo of docsBoundCombos(mac)) {
+      expect(combos, combo).toContain(combo);
     }
-    // Apply format painter (paste formatting)
-    expect(combos.has('Mod+Alt+V')).toBe(true);
-    // Word-level caret movement + deletion
+    for (const combo of Object.values(DOCS_HOST_SHORTCUTS)) {
+      expect(combos, combo).toContain(combo);
+    }
+    // Word-level caret movement + deletion live in the caret switch.
     expect(combos.has('WordMod+Arrow ←/→')).toBe(true);
     expect(combos.has('WordMod+Backspace')).toBe(true);
     expect(combos.has('WordMod+Delete')).toBe(true);
+  });
+
+  it('binds find & replace to ⌘⇧H on a Mac (⌘H hides the app) and Ctrl+H elsewhere', () => {
+    const keysOf = (mac: boolean) =>
+      docsShortcuts(mac).find((s) => s.description === 'Find and replace')?.keys;
+    expect(keysOf(true)).toEqual(['Mod+Shift+H']);
+    expect(keysOf(false)).toEqual(['Mod+H']);
   });
 
   it('lists the zoom chords the frontend zoom kit binds', () => {
@@ -62,15 +70,15 @@ describe('formatCombo', () => {
     expect(formatCombo('Mod+A', false)).toBe('Ctrl+A');
   });
 
-  it('combines modifiers correctly', () => {
-    expect(formatCombo('Mod+Shift+X', true)).toBe('⌘⇧X');
+  it('combines modifiers in platform order', () => {
+    expect(formatCombo('Mod+Shift+X', true)).toBe('⇧⌘X');
     expect(formatCombo('Mod+Shift+X', false)).toBe('Ctrl+Shift+X');
-    expect(formatCombo('Mod+Alt+1', true)).toBe('⌘⌥1');
+    expect(formatCombo('Mod+Alt+1', true)).toBe('⌥⌘1');
     expect(formatCombo('Mod+Alt+1', false)).toBe('Ctrl+Alt+1');
   });
 
   it('rewrites WordMod to ⌥ on mac and Ctrl elsewhere', () => {
-    expect(formatCombo('WordMod+Backspace', true)).toBe('⌥Backspace');
+    expect(formatCombo('WordMod+Backspace', true)).toBe('⌥⌫');
     expect(formatCombo('WordMod+Backspace', false)).toBe('Ctrl+Backspace');
   });
 
