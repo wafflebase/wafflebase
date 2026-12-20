@@ -1,0 +1,155 @@
+import { cleanText, decodeHtml, parseHtmlMeta } from './html-meta';
+
+const page = (head: string, body = '') =>
+  `<!doctype html><html><head>${head}</head><body>${body}</body></html>`;
+
+describe('parseHtmlMeta', () => {
+  it.each<[string, string, Record<string, unknown>]>([
+    [
+      'Open Graph wins over twitter and <title>',
+      page(
+        '<title>Doc title</title>' +
+          '<meta name="description" content="Plain">' +
+          '<meta name="twitter:title" content="Tw title">' +
+          '<meta property="og:title" content="OG title">' +
+          '<meta property="og:description" content="OG desc">' +
+          '<meta property="og:site_name" content="Site">' +
+          '<meta property="og:image" content="/a.png">' +
+          '<meta property="og:image:width" content="1200">' +
+          '<meta property="og:image:height" content="630">',
+      ),
+      {
+        title: 'OG title',
+        description: 'OG desc',
+        siteName: 'Site',
+        image: '/a.png',
+        imageWidth: 1200,
+        imageHeight: 630,
+      },
+    ],
+    [
+      'twitter fills in for missing og',
+      page(
+        '<title>Doc</title>' +
+          '<meta name="twitter:title" content="Tw">' +
+          '<meta name="twitter:description" content="Tw desc">' +
+          '<meta name="twitter:image" content="https://cdn.test/t.jpg">' +
+          '<meta property="og:image:width" content="99">',
+      ),
+      {
+        title: 'Tw',
+        description: 'Tw desc',
+        siteName: null,
+        image: 'https://cdn.test/t.jpg',
+        // Width belongs to og:image, not to a twitter image.
+        imageWidth: null,
+        imageHeight: null,
+      },
+    ],
+    [
+      '<title> and meta description as the last resort',
+      page(
+        '<TITLE>\n  Hello\t  world \n</TITLE><META NAME="Description" CONTENT="  A   page ">',
+      ),
+      { title: 'Hello world', description: 'A page', image: null },
+    ],
+    [
+      'entities are decoded in text and attributes',
+      page(
+        '<title>Tom &amp; Jerry &#8212; &lt;b&gt;</title>' +
+          '<meta property="og:description" content="caf&eacute; &quot;q&quot;">',
+      ),
+      { title: 'Tom & Jerry — <b>', description: 'café "q"' },
+    ],
+    [
+      'the first og:image wins',
+      page(
+        '<meta property="og:image" content="first.png">' +
+          '<meta property="og:image" content="second.png">',
+      ),
+      { image: 'first.png' },
+    ],
+    [
+      'og:image:secure_url when og:image is empty',
+      page(
+        '<meta property="og:image" content=" ">' +
+          '<meta property="og:image:secure_url" content="https://x.test/s.png">',
+      ),
+      { image: 'https://x.test/s.png' },
+    ],
+    [
+      'stops at </head>: body meta and title are ignored',
+      page(
+        '<meta property="og:title" content="Head">',
+        '<title>Body</title><meta property="og:image" content="b.png">',
+      ),
+      { title: 'Head', image: null },
+    ],
+    [
+      'stops at <body> when </head> is missing',
+      '<html><title>T</title><body><meta property="og:image" content="b.png">',
+      { title: 'T', image: null },
+    ],
+    [
+      'an <svg> <title> is not the page title',
+      page('<svg><title>icon</title></svg><title>Real</title>'),
+      { title: 'Real' },
+    ],
+    [
+      'invalid dimensions are dropped',
+      page(
+        '<meta property="og:image" content="a.png">' +
+          '<meta property="og:image:width" content="12px">' +
+          '<meta property="og:image:height" content="0">',
+      ),
+      { imageWidth: null, imageHeight: null },
+    ],
+    [
+      'nothing at all',
+      page(''),
+      { title: null, description: null, image: null },
+    ],
+  ])('%s', (_name, html, expected) => {
+    expect(parseHtmlMeta(html)).toMatchObject(expected);
+  });
+
+  it('clamps title, description and site name', () => {
+    const meta = parseHtmlMeta(
+      page(
+        `<meta property="og:title" content="${'t'.repeat(500)}">` +
+          `<meta property="og:description" content="${'d'.repeat(500)}">` +
+          `<meta property="og:site_name" content="${'s'.repeat(500)}">`,
+      ),
+    );
+    expect(Array.from(meta.title!)).toHaveLength(200);
+    expect(meta.title!.endsWith('…')).toBe(true);
+    expect(Array.from(meta.description!)).toHaveLength(300);
+    expect(Array.from(meta.siteName!)).toHaveLength(100);
+  });
+});
+
+describe('cleanText', () => {
+  it('does not split a surrogate pair at the clamp', () => {
+    expect(cleanText('😀😀😀', 2)).toBe('😀…');
+  });
+  it('treats blank as null', () => {
+    expect(cleanText(' \n\t ', 10)).toBeNull();
+  });
+});
+
+describe('decodeHtml', () => {
+  it('uses the Content-Type charset', () => {
+    const bytes = Buffer.from([0x63, 0x61, 0x66, 0xe9]); // "café" in latin1
+    expect(decodeHtml(bytes, 'text/html; charset=ISO-8859-1')).toBe('café');
+  });
+  it('falls back to a <meta charset> declaration', () => {
+    const bytes = Buffer.concat([
+      Buffer.from('<meta charset="windows-1252"><title>'),
+      Buffer.from([0x93, 0x68, 0x69, 0x94]),
+    ]);
+    expect(decodeHtml(bytes, 'text/html')).toContain('“hi”');
+  });
+  it('defaults to UTF-8 and survives an unknown label', () => {
+    expect(decodeHtml(Buffer.from('é'), 'text/html; charset=bogus')).toBe('é');
+  });
+});

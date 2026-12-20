@@ -1,9 +1,11 @@
 /**
- * The SSRF guard for requests to user-supplied URLs (webhooks first; the
- * datasource `host` later). Checked at registration **and** on every send:
- * https only, every resolved address refused if private, the connection
- * pinned to the address that was checked, redirects never followed, response
- * size capped. See `docs/design/webhooks.md` § SSRF guard.
+ * The SSRF guard for requests to user-supplied URLs (webhooks, chat link
+ * previews; the datasource `host` later). Checked at registration **and** on
+ * every send: https only, every resolved address refused if private, the
+ * connection pinned to the address that was checked, response size capped.
+ * `safeFetch` never follows redirects; `safeGet` follows them by hand and
+ * re-checks every hop as a fresh URL. See `docs/design/webhooks.md` § SSRF
+ * guard and `docs/design/chat-link-previews.md` § Fetch.
  *
  * Nothing here logs, and no error message carries the URL: a webhook URL is
  * often itself a credential (Zapier, Slack and n8n put the secret in the
@@ -399,6 +401,134 @@ function networkError(err: unknown): SafeOutboundError {
   );
 }
 
+interface ExchangeRequest {
+  method: 'GET' | 'POST';
+  headers: Record<string, string>;
+  body?: Buffer;
+  /**
+   * Stop reading the body at this many bytes. A function picks the cap once
+   * the response's Content-Type is known.
+   */
+  maxBytes: number | ((contentType: string | null) => number);
+}
+
+interface Exchange {
+  status: number;
+  headers: Record<string, string>;
+  /** At most `maxBytes`. */
+  body: Buffer;
+  /** The body was cut off at `maxBytes` before the response ended. */
+  truncated: boolean;
+}
+
+function timeoutError(): SafeOutboundError {
+  return new SafeOutboundError('timeout', 'The request timed out');
+}
+
+/**
+ * One request/response on a fresh socket pinned to a checked address. The
+ * caller owns the deadline: aborting `signal` fails it with `timeout`.
+ */
+function exchange(
+  checked: CheckedUrl,
+  allowed: Cidr[],
+  request: ExchangeRequest,
+  signal: AbortSignal,
+): Promise<Exchange> {
+  return new Promise<Exchange>((resolvePromise, rejectPromise) => {
+    let settled = false;
+    let req: http.ClientRequest | undefined;
+    const onAbort = () => finish(timeoutError());
+    const finish = (err: unknown, result?: Exchange) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      if (err) {
+        req?.destroy();
+        rejectPromise(networkError(err));
+      } else {
+        resolvePromise(result!);
+      }
+    };
+    if (signal.aborted) return finish(timeoutError());
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    // Checked before connecting so a refusal is a clean error, not a socket
+    // error; the connect lookup checks again.
+    resolveChecked(checked, allowed).then(() => {
+      if (settled) return;
+      const transport = checked.url.protocol === 'https:' ? https : http;
+      const headers = { ...request.headers };
+      if (request.body) headers['content-length'] = String(request.body.length);
+      req = transport.request(
+        {
+          protocol: checked.url.protocol,
+          hostname: checked.literal ?? checked.host,
+          port: checked.url.port || undefined,
+          path: `${checked.url.pathname}${checked.url.search}`,
+          method: request.method,
+          headers,
+          // A fresh socket per request: a pooled one would skip the lookup.
+          agent: false,
+          lookup: pinnedLookup(checked, allowed),
+          ...(checked.literal ? {} : { servername: checked.host }),
+        },
+        (res) => {
+          const flat = flattenHeaders(res.headers);
+          const maxBytes =
+            typeof request.maxBytes === 'function'
+              ? request.maxBytes(flat['content-type'] ?? null)
+              : request.maxBytes;
+          const declared = Number(flat['content-length']);
+          const chunks: Buffer[] = [];
+          let received = 0;
+          const done = (cut: boolean) => {
+            const body = Buffer.concat(chunks).subarray(0, maxBytes);
+            finish(null, {
+              status: res.statusCode ?? 0,
+              headers: flat,
+              body,
+              // Reaching the cap exactly is a cut unless the length header
+              // says that was the whole body.
+              truncated:
+                cut && !(received === maxBytes && declared === maxBytes),
+            });
+          };
+          res.on('data', (chunk: Buffer) => {
+            if (settled) return;
+            const room = maxBytes - received;
+            if (room > 0) chunks.push(chunk.subarray(0, room));
+            received += chunk.length;
+            if (received >= maxBytes) {
+              done(true);
+              res.destroy();
+              req?.destroy();
+            }
+          });
+          res.on('end', () => done(false));
+          res.on('error', (err) => finish(err));
+        },
+      );
+      req.on('error', (err) => finish(err));
+      req.end(request.body);
+    }, finish);
+  });
+}
+
+/** Run `work` under one deadline; the signal aborts when it passes. */
+async function withDeadline<T>(
+  timeoutMs: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await work(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * `assertSafeUrl`, then send with the connection pinned to a checked address.
  * A 3xx is returned as a status, never followed. Throws `SafeOutboundError`.
@@ -410,79 +540,114 @@ export async function safeFetch(
   const started = performance.now();
   const checked = checkUrl(url, init);
   const allowed = cidrs(init.allowedCidrs);
+  // One deadline over DNS, connect, TLS and reading the response.
+  const result = await withDeadline(init.timeoutMs, (signal) =>
+    exchange(
+      checked,
+      allowed,
+      {
+        method: init.method,
+        headers: init.headers,
+        body: Buffer.from(init.body, 'utf8'),
+        maxBytes: init.maxResponseBytes,
+      },
+      signal,
+    ),
+  );
+  const decoder = new StringDecoder('utf8');
+  // Without `end()`, a multi-byte character cut by the cap is dropped rather
+  // than replaced with U+FFFD.
+  const bodyExcerpt =
+    decoder.write(result.body) + (result.truncated ? '' : decoder.end());
+  return {
+    status: result.status,
+    headers: result.headers,
+    bodyExcerpt,
+    durationMs: Math.round(performance.now() - started),
+  };
+}
 
-  return new Promise<SafeFetchResult>((resolvePromise, rejectPromise) => {
-    let settled = false;
-    let req: http.ClientRequest | undefined;
-    const finish = (err: unknown, result?: SafeFetchResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (err) {
-        req?.destroy();
-        rejectPromise(networkError(err));
-      } else {
-        resolvePromise(result!);
-      }
-    };
-    // One deadline over DNS, connect, TLS and reading the response.
-    const timer = setTimeout(
-      () => finish(new SafeOutboundError('timeout', 'The request timed out')),
-      init.timeoutMs,
-    );
+// --- GET with redirects -----------------------------------------------------
 
-    // Checked before connecting so a refusal is a clean error, not a socket
-    // error; the connect lookup checks again.
-    resolveChecked(checked, allowed).then(() => {
-      if (settled) return;
-      const transport = checked.url.protocol === 'https:' ? https : http;
-      const body = Buffer.from(init.body, 'utf8');
-      req = transport.request(
-        {
-          protocol: checked.url.protocol,
-          hostname: checked.literal ?? checked.host,
-          port: checked.url.port || undefined,
-          path: `${checked.url.pathname}${checked.url.search}`,
-          method: init.method,
-          headers: { ...init.headers, 'content-length': String(body.length) },
-          // A fresh socket per request: a pooled one would skip the lookup.
-          agent: false,
-          lookup: pinnedLookup(checked, allowed),
-          ...(checked.literal ? {} : { servername: checked.host }),
-        },
-        (res) => {
-          const decoder = new StringDecoder('utf8');
-          let excerpt = '';
-          let received = 0;
-          const done = () =>
-            finish(null, {
-              status: res.statusCode ?? 0,
-              headers: flattenHeaders(res.headers),
-              // Without `end()`, a multi-byte character cut by the cap is
-              // dropped rather than replaced with U+FFFD.
-              bodyExcerpt: excerpt,
-              durationMs: Math.round(performance.now() - started),
-            });
-          res.on('data', (chunk: Buffer) => {
-            if (settled) return;
-            const room = init.maxResponseBytes - received;
-            if (room > 0) excerpt += decoder.write(chunk.subarray(0, room));
-            received += chunk.length;
-            if (received >= init.maxResponseBytes) {
-              done();
-              res.destroy();
-              req?.destroy();
-            }
-          });
-          res.on('end', () => {
-            excerpt += decoder.end();
-            done();
-          });
-          res.on('error', (err) => finish(err));
-        },
+export const SAFE_GET_USER_AGENT = 'WafflebaseBot/1.0 (+link preview)';
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface SafeGetOptions extends SafeOutboundOptions {
+  /** One deadline over every hop: DNS, connect, TLS and reading. */
+  timeoutMs: number;
+  /**
+   * The body is read up to this and then cut off (`truncated`). A function
+   * picks the cap from the final response's Content-Type.
+   */
+  maxBytes: number | ((contentType: string | null) => number);
+  /** Redirect hops followed before giving up. Default 3. */
+  maxRedirects?: number;
+  /** The `Accept` header. Default `*\/*`. */
+  accept?: string;
+}
+
+export interface SafeGetResult {
+  status: number;
+  /** The URL that answered, after redirects. */
+  finalUrl: string;
+  /** The raw Content-Type header, or null. */
+  contentType: string | null;
+  bytes: Buffer;
+  /** The body was cut off at `maxBytes`. */
+  truncated: boolean;
+}
+
+/**
+ * GET a user-supplied URL under the same guard as `safeFetch`. Redirects are
+ * followed by hand: each `Location` is resolved against the current URL and
+ * checked as a fresh URL (scheme, name, every address, pinned connection), up
+ * to `maxRedirects` hops. Any non-redirect status is returned, not thrown.
+ * Throws `SafeOutboundError`.
+ */
+export async function safeGet(
+  url: string,
+  opts: SafeGetOptions,
+): Promise<SafeGetResult> {
+  const allowed = cidrs(opts.allowedCidrs);
+  const maxRedirects = opts.maxRedirects ?? 3;
+  const headers = {
+    'user-agent': SAFE_GET_USER_AGENT,
+    accept: opts.accept ?? '*/*',
+    'accept-encoding': 'identity',
+  };
+  return withDeadline(opts.timeoutMs, async (signal) => {
+    let checked = checkUrl(url, opts);
+    for (let hop = 0; ; hop++) {
+      const res = await exchange(
+        checked,
+        allowed,
+        { method: 'GET', headers, maxBytes: opts.maxBytes },
+        signal,
       );
-      req.on('error', (err) => finish(err));
-      req.end(body);
-    }, finish);
+      const location = res.headers.location;
+      if (!REDIRECT_STATUSES.has(res.status) || !location) {
+        return {
+          status: res.status,
+          finalUrl: checked.url.href,
+          contentType: res.headers['content-type'] ?? null,
+          bytes: res.body,
+          truncated: res.truncated,
+        };
+      }
+      if (hop >= maxRedirects) {
+        throw new SafeOutboundError('redirect', 'Too many redirects');
+      }
+      let next: string;
+      try {
+        next = new URL(location, checked.url).href;
+      } catch {
+        throw new SafeOutboundError(
+          'invalid_url',
+          'The redirect target is not valid',
+        );
+      }
+      checked = checkUrl(next, opts);
+    }
   });
 }

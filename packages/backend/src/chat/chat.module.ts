@@ -22,6 +22,7 @@ import { ChatPresenceService } from './chat-presence.service';
 import { ChatSearchController } from './chat-search.controller';
 import { ChatSearchService } from './chat-search';
 import { ChatTypingService } from './chat-typing';
+import { ChatUnfurlService } from './unfurl/chat-unfurl.service';
 
 /**
  * Workspace chat. Deliberately does **not** import `WorkspaceModule`: the
@@ -58,6 +59,7 @@ import { ChatTypingService } from './chat-typing';
     ChatTypingService,
     ChatReactionService,
     ChatSearchService,
+    ChatUnfurlService,
     PrismaService,
   ],
   exports: [ChatChannelService, ChatMessageService],

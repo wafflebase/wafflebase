@@ -5,6 +5,8 @@ import {
   assertSafeUrl,
   isBlockedAddress,
   safeFetch,
+  safeGet,
+  SAFE_GET_USER_AGENT,
   SafeOutboundError,
 } from './safe-outbound';
 
@@ -405,5 +407,201 @@ describe('safeFetch', () => {
     );
     expect(err.code).toBe('network');
     expect(err.message).not.toContain('secret-path');
+  });
+});
+
+describe('safeGet', () => {
+  let server: http.Server;
+  let port: number;
+  let hits: { headers: http.IncomingHttpHeaders; url: string }[];
+  let routes: Record<
+    string,
+    (req: http.IncomingMessage, res: http.ServerResponse) => void
+  >;
+
+  beforeEach(async () => {
+    hits = [];
+    routes = {};
+    server = http.createServer((req, res) => {
+      hits.push({ headers: req.headers, url: req.url ?? '' });
+      const route = routes[req.url ?? ''];
+      if (route) route(req, res);
+      else {
+        res.statusCode = 404;
+        res.end('missing');
+      }
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    port = (server.address() as AddressInfo).port;
+  });
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+
+  const base = () => `http://127.0.0.1:${port}`;
+  const opts = (overrides: Partial<Parameters<typeof safeGet>[1]> = {}) => ({
+    timeoutMs: 2000,
+    maxBytes: 1024,
+    ...LOCAL,
+    ...overrides,
+  });
+  const redirect =
+    (location: string, status = 302) =>
+    (_req: http.IncomingMessage, res: http.ServerResponse) => {
+      res.statusCode = status;
+      res.setHeader('location', location);
+      res.end();
+    };
+
+  it('gets the body with the bot User-Agent and Accept', async () => {
+    routes['/page?q=1'] = (_req, res) => {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.end('<title>hi</title>');
+    };
+    const result = await safeGet(
+      `${base()}/page?q=1`,
+      opts({ accept: 'text/html' }),
+    );
+    expect(result).toEqual({
+      status: 200,
+      finalUrl: `${base()}/page?q=1`,
+      contentType: 'text/html; charset=utf-8',
+      bytes: Buffer.from('<title>hi</title>'),
+      truncated: false,
+    });
+    expect(hits[0].headers['user-agent']).toBe(SAFE_GET_USER_AGENT);
+    expect(hits[0].headers.accept).toBe('text/html');
+  });
+
+  it('returns a non-2xx status rather than throwing', async () => {
+    const result = await safeGet(`${base()}/nope`, opts());
+    expect(result.status).toBe(404);
+    expect(result.bytes.toString()).toBe('missing');
+  });
+
+  it('follows relative and absolute redirects and reports the final URL', async () => {
+    routes['/a'] = redirect('/b', 301);
+    routes['/b'] = redirect(`${base()}/c`, 307);
+    routes['/c'] = redirect('d?x=1', 308);
+    routes['/d?x=1'] = (_req, res) => res.end('done');
+    const result = await safeGet(`${base()}/a`, opts());
+    expect(result.status).toBe(200);
+    expect(result.finalUrl).toBe(`${base()}/d?x=1`);
+    expect(result.bytes.toString()).toBe('done');
+    expect(hits.map((h) => h.url)).toEqual(['/a', '/b', '/c', '/d?x=1']);
+  });
+
+  it('stops after maxRedirects hops', async () => {
+    routes['/a'] = redirect('/b');
+    routes['/b'] = redirect('/c');
+    routes['/c'] = redirect('/d');
+    routes['/d'] = redirect('/e');
+    const err = await refusal(safeGet(`${base()}/a`, opts()));
+    expect(err.code).toBe('redirect');
+    expect(hits).toHaveLength(4);
+
+    hits = [];
+    const one = await refusal(
+      safeGet(`${base()}/a`, opts({ maxRedirects: 1 })),
+    );
+    expect(one.code).toBe('redirect');
+    expect(hits).toHaveLength(2);
+  });
+
+  it('re-checks every hop: a public host redirecting to a private one is refused', async () => {
+    // The first hop is allowed (127.0.0.1/32); its Location points at a
+    // loopback address outside the allowed CIDR, which must be refused
+    // before any connection.
+    mockLookup(['127.0.0.1']);
+    routes['/start'] = redirect(`http://127.0.0.2:${port}/internal`);
+    routes['/internal'] = (_req, res) => res.end('secret');
+    const err = await refusal(
+      safeGet(`http://public.test:${port}/start`, opts()),
+    );
+    expect(err.code).toBe('private_address');
+    expect(err.address).toBe('127.0.0.2');
+    expect(hits.map((h) => h.url)).toEqual(['/start']);
+  });
+
+  it('refuses a redirect to a metadata name or a disallowed scheme', async () => {
+    routes['/meta'] = redirect('http://169.254.169.254/latest/meta-data/');
+    const meta = await refusal(safeGet(`${base()}/meta`, opts()));
+    expect(meta.code).toBe('private_address');
+
+    routes['/file'] = redirect('file:///etc/passwd');
+    const file = await refusal(safeGet(`${base()}/file`, opts()));
+    expect(file.code).toBe('scheme_not_allowed');
+  });
+
+  it('refuses before connecting when the address is not allowed', async () => {
+    const err = await refusal(
+      safeGet(`${base()}/`, opts({ allowedCidrs: [] })),
+    );
+    expect(err.code).toBe('private_address');
+    expect(hits).toHaveLength(0);
+  });
+
+  it('cuts the body at maxBytes and says so', async () => {
+    routes['/big'] = (_req, res) => {
+      const chunk = 'x'.repeat(16 * 1024);
+      const write = () => {
+        if (!res.destroyed && res.write(chunk)) setImmediate(write);
+        else if (!res.destroyed) res.once('drain', write);
+      };
+      write();
+    };
+    const result = await safeGet(`${base()}/big`, opts({ maxBytes: 1000 }));
+    expect(result.bytes).toHaveLength(1000);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('is not truncated when the body is exactly maxBytes', async () => {
+    routes['/exact'] = (_req, res) => res.end('y'.repeat(100));
+    const result = await safeGet(`${base()}/exact`, opts({ maxBytes: 100 }));
+    expect(result.bytes).toHaveLength(100);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('picks the cap from the Content-Type when given a function', async () => {
+    routes['/img'] = (_req, res) => {
+      res.setHeader('content-type', 'image/png');
+      res.end('z'.repeat(500));
+    };
+    routes['/html'] = (_req, res) => {
+      res.setHeader('content-type', 'text/html');
+      res.end('z'.repeat(500));
+    };
+    const maxBytes = (type: string | null) =>
+      type?.startsWith('image/') ? 1000 : 100;
+    const img = await safeGet(`${base()}/img`, opts({ maxBytes }));
+    expect(img.bytes).toHaveLength(500);
+    expect(img.truncated).toBe(false);
+    const html = await safeGet(`${base()}/html`, opts({ maxBytes }));
+    expect(html.bytes).toHaveLength(100);
+    expect(html.truncated).toBe(true);
+  });
+
+  it('holds one deadline across redirect hops', async () => {
+    const slow =
+      (next: string) =>
+      (_req: http.IncomingMessage, res: http.ServerResponse) =>
+        setTimeout(() => redirect(next)(_req, res), 150);
+    routes['/1'] = slow('/2');
+    routes['/2'] = slow('/3');
+    routes['/3'] = slow('/4');
+    routes['/4'] = (_req, res) => res.end('late');
+    const started = Date.now();
+    const err = await refusal(safeGet(`${base()}/1`, opts({ timeoutMs: 300 })));
+    expect(err.code).toBe('timeout');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('never puts the URL in an error message', async () => {
+    routes['/loop?token=s3cret'] = redirect('/loop?token=s3cret');
+    const err = await refusal(safeGet(`${base()}/loop?token=s3cret`, opts()));
+    expect(err.message).not.toContain('s3cret');
+    expect(err.message).not.toContain('loop');
   });
 });
