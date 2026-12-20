@@ -510,7 +510,6 @@ export default function ChatPage() {
             onNewChannel={() => openChannelDialog("create")}
             onBrowse={() => openChannelDialog("browse")}
             onNewMessage={() => setNewDmOpen(true)}
-            onJumpTo={quickSwitcher?.open}
             onShowShortcuts={() => setHelpOpen(true)}
             onMarkRead={(c) =>
               readChannels([c]).catch((err: unknown) =>

@@ -1003,6 +1003,10 @@ sections above:
   (~104px of a 659px screen); the route says so (`mobileOwnsHeader` in
   `route-titles.ts`) and that header's channel name, or "Thread", is then
   the page's `h1`. The channel list keeps the site header, menu and bell.
+  *Amended 2026-12-20:* the quick switcher (quick-switcher.md) gave the
+  app sidebar a Search ⌘K row opening the same dialog, so the list's
+  "Jump to… ⌘K" row is gone; the shortcut sheet's way in is a "Keyboard
+  shortcuts ⌘/" row at the foot of the list, on a fine pointer only.
 
 ### Testing
 
