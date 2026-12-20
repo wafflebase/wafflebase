@@ -64,6 +64,7 @@ describe('tool catalog', () => {
     'forms_status',
     'forms_responses',
     'comments_list',
+    'list_templates',
   ];
   const WRITE = [
     'create_document',
@@ -87,6 +88,8 @@ describe('tool catalog', () => {
     'sheets_add_chart',
     'sheets_add_conditional_format',
     'sheets_insert_image',
+    'copy_document',
+    'create_from_template',
   ];
   const SENSITIVE = [
     'docs_delete_block',
