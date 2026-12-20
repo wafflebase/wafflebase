@@ -18,7 +18,7 @@ parallel agents on pre-split files; design docs integrated centrally.
       an unlisted asset, README Attribution section
 - [x] Engine fix found by B3: formulas reading a cell through an absolute
       (`$`) reference were never recalculated
-- [ ] Integrate, update design docs, verify, self-review — PR
+- [x] Integrate, update design docs, verify, self-review — PR [#1341](https://github.com/wafflebase/wafflebase/pull/1341)
 
 ## Review
 
