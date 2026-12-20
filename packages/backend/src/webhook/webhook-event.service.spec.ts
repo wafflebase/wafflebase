@@ -571,6 +571,29 @@ describe('WebhookEventService content_updated intake', () => {
   // each. The stored list keeps only the latest few of each kind, so the
   // OAuth side can neither grow without bound nor evict API-key entries (the
   // loop guard's).
+  it('records a capped name without splitting a character', async () => {
+    const { service, prisma } = makeService();
+    await service.noteApiWrite(
+      'd1',
+      {
+        userId: 7,
+        oauthClient: { id: 'client-1', name: 'A'.repeat(99) + '😀😀' },
+      },
+      new Date('2026-11-20T09:10:02.000Z'),
+    );
+    const { values } = rawCall(prisma.$executeRaw);
+    expect(values).toContain(
+      JSON.stringify([
+        {
+          oauth_client_id: 'client-1',
+          oauth_client_name: 'A'.repeat(99) + '😀',
+          user_id: 7,
+          at: '2026-11-20T09:10:02.000Z',
+        },
+      ]),
+    );
+  });
+
   it('keeps the latest few writers of each kind', async () => {
     const { service, prisma } = makeService();
     await service.noteApiWrite('d1', {

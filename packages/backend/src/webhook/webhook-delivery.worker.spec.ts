@@ -827,6 +827,18 @@ describe('oauthWritersOf', () => {
       ]),
     ).toEqual([]);
   });
+
+  it('caps a stored name without splitting a character', () => {
+    const [writer] = oauthWritersOf([
+      {
+        oauth_client_id: 'c',
+        oauth_client_name: 'A'.repeat(99) + '😀😀',
+        user_id: 7,
+        at: 'x',
+      },
+    ]);
+    expect(writer.client_name).toBe('A'.repeat(99) + '😀');
+  });
 });
 
 describe('WebhookDeliveryWorker maintenance', () => {

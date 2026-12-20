@@ -1,4 +1,8 @@
-import { MAX_CLIENT_NAME_LENGTH, actingClientOf } from './oauth-token.types';
+import {
+  MAX_CLIENT_NAME_LENGTH,
+  actingClientOf,
+  truncateClientName,
+} from './oauth-token.types';
 
 describe('actingClientOf', () => {
   it('reads the OAuth app off a request user', () => {
@@ -21,5 +25,22 @@ describe('actingClientOf', () => {
     });
     expect(client?.name).toHaveLength(MAX_CLIENT_NAME_LENGTH);
     expect(MAX_CLIENT_NAME_LENGTH).toBe(100);
+  });
+
+  // A UTF-16 slice would cut the emoji's surrogate pair in half and store a
+  // lone surrogate; the cap counts code points instead.
+  it('never splits a character when capping', () => {
+    expect(truncateClientName('A'.repeat(99) + '😀')).toBe(
+      'A'.repeat(99) + '😀',
+    );
+    expect(truncateClientName('A'.repeat(100) + '😀')).toBe('A'.repeat(100));
+    const capped = truncateClientName('😀'.repeat(150));
+    expect(Array.from(capped)).toHaveLength(MAX_CLIENT_NAME_LENGTH);
+    expect(capped).toBe('😀'.repeat(MAX_CLIENT_NAME_LENGTH));
+    expect(
+      actingClientOf({
+        oauthClient: { id: 'c-1', name: 'A'.repeat(99) + '😀😀' },
+      })?.name,
+    ).toBe('A'.repeat(99) + '😀');
   });
 });
