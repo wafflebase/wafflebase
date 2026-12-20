@@ -1,8 +1,10 @@
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import type { PrismaService } from '../../src/database/prisma.service';
 import {
   assertDisposableTestDatabase,
+  clearDatabase,
   devDatabaseNames,
 } from './integration-helpers';
 
@@ -65,5 +67,44 @@ describe('devDatabaseNames', () => {
       'PORT=3000\nDATABASE_URL="postgresql://u:p@localhost:5432/mydev"\n',
     );
     expect(devDatabaseNames(envFile)).toEqual(['wafflebase', 'mydev']);
+  });
+});
+
+// The destructive path itself: clearDatabase must ask the connection which
+// database it is on and refuse before the first delete, even for a caller
+// that never ran setIntegrationEnvDefaults. A fake client stands in, so no
+// database is touched.
+describe('clearDatabase', () => {
+  const fakeClient = (db: string) => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
+    const model = { deleteMany };
+    const client = new Proxy(
+      { $queryRaw: jest.fn().mockResolvedValue([{ db }]) },
+      {
+        get: (target, key) =>
+          key in target ? target[key as keyof typeof target] : model,
+      },
+    );
+    return { client: client as unknown as PrismaService, deleteMany };
+  };
+  const saved = process.env.ALLOW_DESTRUCTIVE_TEST_DB;
+  beforeEach(() => delete process.env.ALLOW_DESTRUCTIVE_TEST_DB);
+  afterAll(() => {
+    if (saved === undefined) delete process.env.ALLOW_DESTRUCTIVE_TEST_DB;
+    else process.env.ALLOW_DESTRUCTIVE_TEST_DB = saved;
+  });
+
+  it('refuses the dev database before deleting anything', async () => {
+    const { client, deleteMany } = fakeClient('wafflebase');
+    await expect(clearDatabase(client)).rejects.toThrow(
+      'Refusing to run DB e2e suites against "wafflebase"',
+    );
+    expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('clears a scratch database', async () => {
+    const { client, deleteMany } = fakeClient('wafflebase_test');
+    await clearDatabase(client);
+    expect(deleteMany).toHaveBeenCalled();
   });
 });
