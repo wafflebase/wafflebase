@@ -75,6 +75,33 @@ export function parseFreeze(body: unknown): { rows: number; cols: number } {
 }
 
 /**
+ * Validate a partial freeze body `{ rows?, cols? }` for `PATCH freeze`: each
+ * axis given is checked like `parseFreeze`, an omitted one stays undefined
+ * (left as stored), and a body that names neither axis is a 400.
+ */
+export function parseFreezePatch(body: unknown): {
+  rows?: number;
+  cols?: number;
+} {
+  const b = assertObject(
+    body,
+    'freeze body must be an object { rows?, cols? }',
+  );
+  if (b.rows === undefined && b.cols === undefined) {
+    throw new BadRequestException("freeze body needs 'rows' or 'cols'");
+  }
+  const limits = { min: 0, max: MaxSnappedFreeze };
+  return {
+    ...(b.rows !== undefined
+      ? { rows: assertInt(b.rows, 'rows', limits) }
+      : {}),
+    ...(b.cols !== undefined
+      ? { cols: assertInt(b.cols, 'cols', limits) }
+      : {}),
+  };
+}
+
+/**
  * Validate a hidden body `{ rows: number[], columns: number[] }`.
  *
  * Indices are **1-based**, matching the A1 refs the rest of the v1 API speaks

@@ -13,7 +13,11 @@ import {
   normalizeRangeStylePatch,
   pruneShadowedRangeStylePatches,
 } from '@wafflebase/sheets';
-import type { CellStyle, RangeStylePatch } from '@wafflebase/sheets';
+import type {
+  CellStyle,
+  RangeStylePatch,
+  WorksheetGridShape,
+} from '@wafflebase/sheets';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
@@ -21,6 +25,7 @@ import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
+  cellStyleOverrides,
   parseRangeStyles,
   MAX_RANGE_STYLE_PATCHES,
   parseRangeStylesAppend,
@@ -116,12 +121,19 @@ export class ApiV1WorksheetStylesController {
       (doc) => {
         // Decided before `doc.update`: throwing inside it would leave an
         // aborted change on the document.
-        const ws = worksheetOrThrow<{ rangeStyles?: RangeStylePatch[] }>(
-          doc.getRoot(),
-          tabId,
-        );
+        const ws = worksheetOrThrow<
+          WorksheetGridShape & { rangeStyles?: RangeStylePatch[] }
+        >(doc.getRoot(), tabId);
         const stored = readLayer(ws.rangeStyles);
         const drop = shadowedRangeStyleIndices(stored, rangeStyles);
+        // A soft cap: `stored` is this request's attach-time snapshot, and
+        // nothing serializes appends to one document across requests (each
+        // `withDocument` attaches its own client). Appends that read the same
+        // snapshot each pass the check and add at most
+        // MAX_APPENDED_RANGE_STYLES net patches, so the layer can end up
+        // above the cap by at most that much per concurrent append (editor
+        // clients, which append without this check, aside). The next append
+        // sees the merged layer and is refused, so growth stays bounded.
         const size = stored.length - drop.length + rangeStyles.length;
         if (size > MAX_RANGE_STYLE_PATCHES && size > stored.length) {
           throw new ConflictException(
@@ -130,10 +142,13 @@ export class ApiV1WorksheetStylesController {
               `layer, compact it and write it back with PUT range-styles.`,
           );
         }
+        // Cells in range that set a patched key for themselves would still
+        // render their own value over the range style.
+        const overrides = cellStyleOverrides(ws, rangeStyles);
         doc.update((root) => {
-          const target = worksheetOrThrow<{
-            rangeStyles?: RangeStylePatch[];
-          }>(root, tabId);
+          const target = worksheetOrThrow<
+            WorksheetGridShape & { rangeStyles?: RangeStylePatch[] }
+          >(root, tabId);
           // Element-wise deletes and pushes on the same array, never a
           // reassignment, matching the editor's `addRangeStyle`: a
           // concurrent edit to other entries merges instead of being lost.
@@ -143,6 +158,16 @@ export class ApiV1WorksheetStylesController {
           const layer = target.rangeStyles;
           for (const index of [...drop].reverse()) deleteAt(layer, index);
           for (const patch of rangeStyles) layer.push(patch);
+          // Field-level writes on each cell's own style, as the editor's
+          // format-selection rewrites them (`applyStylePatchToExistingCells`):
+          // a concurrent edit to another key or cell still merges.
+          for (const { key, style } of overrides) {
+            const own = target.cells?.[key]?.s as
+              | Record<string, unknown>
+              | undefined;
+            if (!own) continue;
+            for (const [k, v] of Object.entries(style)) own[k] = v;
+          }
         });
         return { rangeStyles };
       },
