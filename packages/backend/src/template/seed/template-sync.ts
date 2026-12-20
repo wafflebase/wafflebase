@@ -680,7 +680,17 @@ export class TemplateSync {
       if (shown && !shown.attached) await this.discard(thumbnailId);
       throw err;
     }
+    // Re-read by document, so the listing found here is ours only if it
+    // shows the thumbnail this publish just attached: a manager could have
+    // replaced it in the gap. Anything else is left unnamed (the thumbnail
+    // match then decides ownership next run) and this run goes no further.
     const listing = await this.readListing(documentId);
+    if (listing.thumbnailId !== thumbnailId) {
+      throw new SeedStop(
+        'skipped',
+        'the listing was replaced right after this publish; left alone',
+      );
+    }
     record = await this.saveRecord(documentId, seed.slug, {
       ...pickRecord(record),
       listingId: listing.id,
@@ -736,8 +746,8 @@ export class TemplateSync {
         // An error is not proof the attachment did not commit. Only an
         // upload a *successful* read shows is not attached is ours to
         // discard; one it does show stays, and so does the record naming it.
-        // A read that itself fails proves nothing either way, so it keeps
-        // both: deleting a thumbnail the listing may show would leave it
+        // A read that itself fails proves nothing either way, so it keeps the
+        // upload: deleting a thumbnail the listing may show would leave it
         // pointing at a missing image, while keeping an unattached one costs
         // at most an orphaned object and a re-upload next run.
         let shown: { attached: boolean } | null = null;
@@ -749,19 +759,25 @@ export class TemplateSync {
         } catch {
           shown = null;
         }
-        if (shown && !shown.attached) {
-          await this.discard(thumbnailId);
-          // Put the record back to what the listing still shows.
-          // Best-effort: a record left naming the discarded id only makes
-          // the next run re-upload, which is what it would do anyway.
-          if (before) {
-            await this.saveRecord(
-              documentId,
-              seed.slug,
-              pickRecord(before),
-            ).catch(() => undefined);
-          }
-        }
+        if (shown && !shown.attached) await this.discard(thumbnailId);
+        // The record written above names this listing. With a prior record
+        // the listing was already ours, so it is put back only when the
+        // upload is known not to be attached (after a failed read it stays,
+        // or the next run would mistake our own attachment for a stranger's).
+        // Without one this run was adopting, and a record surviving a failed
+        // `--adopt` would hand the listing to the next plain run — so it is
+        // removed unless the listing is seen showing the upload.
+        // Best-effort: a restore that fails leaves the record as written.
+        const restore = before
+          ? shown && !shown.attached
+            ? this.saveRecord(documentId, seed.slug, pickRecord(before))
+            : null
+          : !shown?.attached
+            ? this.deps.prisma.templateSeedRecord.delete({
+                where: { documentId },
+              })
+            : null;
+        await restore?.catch(() => undefined);
       }
       throw err;
     }

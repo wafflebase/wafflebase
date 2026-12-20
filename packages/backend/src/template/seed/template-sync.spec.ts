@@ -202,6 +202,10 @@ function setup(
           return Promise.resolve({ ...world.record });
         },
       ),
+      delete: jest.fn(() => {
+        world.record = null;
+        return Promise.resolve({});
+      }),
     },
   };
   const templates = {
@@ -902,6 +906,61 @@ describe('TemplateSync', () => {
 
   // Ownership is per listing, not per document: a record of ours on this
   // document does not make a listing somebody else published on it ours.
+  it('stops without naming a listing that replaced its publish in the gap', async () => {
+    // `publish()` commits, and before the re-read a manager replaces the
+    // listing with one of their own on the same document.
+    const { world, make, templates, writeContent } = setup({ listing: null });
+    templates.publish.mockImplementationOnce(() => {
+      world.listing = listingRow({
+        id: 'listing-manual',
+        thumbnailId: 'hand-thumb.webp',
+      });
+      return Promise.resolve({});
+    });
+
+    const outcome = await make().syncOne(SEED, THUMB);
+
+    expect(outcome).toMatchObject({
+      result: 'skipped',
+      detail: 'the listing was replaced right after this publish; left alone',
+    });
+    expect(world.record?.listingId ?? null).toBeNull();
+    expect(writeContent).not.toHaveBeenCalled();
+    expect(templates.review).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the update is seen not to have attached', false],
+    ['the re-read after the failure also fails', true],
+  ])(
+    'removes the record when an --adopt card update fails and %s',
+    async (_name, readFails) => {
+      const { world, make, templates, prisma } = setup({
+        listing: listingRow({
+          id: 'listing-manual',
+          thumbnailId: 'hand-thumb.webp',
+        }),
+        record: null,
+      });
+      templates.update.mockImplementationOnce(() => {
+        if (readFails) {
+          prisma.templateListing.findUnique.mockImplementationOnce(() =>
+            Promise.reject(new Error('db unreachable')),
+          );
+        }
+        return Promise.reject(new Error('conflict'));
+      });
+
+      const outcome = await make({ adopt: true }).syncOne(SEED, THUMB);
+
+      expect(outcome).toMatchObject({ result: 'failed', detail: 'conflict' });
+      expect(world.record).toBeNull();
+      // The next plain run leaves the listing alone again.
+      const again = await make().syncOne(SEED, THUMB);
+      expect(again).toMatchObject({ result: 'skipped' });
+    },
+  );
+
   describe('a record owns only the listing it published', () => {
     /** A listing a manager published by hand from the Share dialog. */
     const manual = () =>
