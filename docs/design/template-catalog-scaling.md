@@ -365,7 +365,8 @@ thumbnailHash, appliedAt }` keeps seed-only state off `TemplateListing`.
 
 | Listing state | Action |
 |---|---|
-| none | `publish({…, thumbnailId, visibility: 'unlisted', acceptLicense: true })` → `submit` → `review(approve, contentAt)` |
+| none | write the record → `publish({…, thumbnailId, visibility: 'unlisted', acceptLicense: true })` → `submit` → `review(approve, contentAt)` |
+| exists, no record | skip and report, unless `--adopt`: then treated as entirely changed (card + thumbnail `update()`, content rewrite, approve) |
 | `listed`, hashes equal | no-op |
 | card or thumbnail changed | `update()` (resets to `pending`, discards the old thumbnail, `:458-462`) → approve. `shareLinkId` is never touched, so the preview link survives |
 | content changed | write content → wait until `contentChangedAt` ≥ write time → approve echoing that `contentAt` |
@@ -491,11 +492,29 @@ Where the shipped command differs from the proposal above, and why:
   `sync:templates`, so `register:templates` handles doc seeds only. When the
   Phase 2 doc renderer lands, `register-templates.ts`, its scripts and the
   backend Playwright devDependency are deleted.
-- **A listing with no record is left alone.** One published outside this
-  command (by hand, or by `register:templates`) is `skipped` before any write:
-  adopting it would rewrite a live listing and re-approve it, which can pull a
-  public listing out of the gallery. Unpublishing it hands it over — the next
-  run then takes the first-publish path.
+- **A listing with no record is left alone unless `--adopt`.** One published
+  outside this command (by hand, or by `register:templates` before sheet and
+  board moved here) is `skipped` before any write, with a detail naming the
+  flag: adopting it rewrites a live listing and re-approves it, which takes a
+  public listing out of the gallery until the approval lands, so it is an
+  explicit operator act. With `--adopt` it takes the "entirely changed" path:
+  the thumbnail is never ours, so `update()` always carries a new
+  `thumbnailId` with the catalogue card, which returns a public + listed
+  listing to `pending` (`cardReviewReset`); the content is rewritten and
+  `review(approve)` then republishes it — `submit()`, which refuses a public
+  listing, is never needed. An unlisted one is submitted quietly and approved
+  as usual. A pending listing with a card or thumbnail sync did not apply, and
+  a public + rejected one, are skipped even with the flag, for the reasons
+  below. The first adopting write creates the record, so later runs need no
+  flag. Without the flag, unpublishing also hands a listing over.
+- **The record is written before the first `publish()`.** Since a listing
+  without a record is skipped, a run that died between `publish()` and the
+  record write would otherwise strand the seed. The record (empty content
+  hashes, `appliedAt` null, the uploaded `thumbnailId`) goes in first; if
+  `publish()` never commits, the record has no listing and the next run
+  discards it as stale and publishes again. On a `publish()` error the upload
+  is discarded only when a successful re-read shows no listing attached to it,
+  as in `updateCard`.
 - **Card drift is read from the listing, not the record.** The Share dialog
   edits card columns through the same `update()` and never touches
   `TemplateSeedRecord`, so a record-held card hash reported a hand-edited card

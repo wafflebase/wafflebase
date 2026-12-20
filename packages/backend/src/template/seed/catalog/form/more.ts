@@ -763,10 +763,18 @@ const timeOffRequest: TemplateSeed = {
         },
       ],
       theme: { preset: 'plain', accent: '#2F5D8A', background: 'tinted' },
-      settings: linkSettings(
-        'Your request has been sent. You will hear back from your manager within two working days.',
-        'Time-off requests are not open here right now. Please ask your manager directly.',
-      ),
+      // Members only: a leave request names a person and may say they are
+      // ill or bereaved, which is not for anyone holding a link. Not once
+      // each — people take leave more than once.
+      settings: {
+        audience: 'members',
+        oneResponsePerMember: false,
+        accepting: true,
+        confirmationMessage:
+          'Your request has been sent. You will hear back from your manager within two working days.',
+        closedMessage:
+          'Time-off requests are not open here right now. Please ask your manager directly.',
+      },
     },
   },
 };

@@ -36,8 +36,22 @@ describe('parseSyncArgs', () => {
       thumbnails: '/work/thumbs',
       workspaceId: 'ws-1',
       eventTimeoutMs: 5_000,
+      adopt: false,
       slugs: ['a', 'b'],
     });
+  });
+
+  it('takes --adopt as a flag with no value, anywhere among the arguments', () => {
+    const base = ['--author', '3', '--thumbnails', '/t'];
+    expect(parseSyncArgs(base, ENV).adopt).toBe(false);
+    expect(parseSyncArgs([...base, '--adopt'], ENV)).toMatchObject({
+      adopt: true,
+      slugs: [],
+    });
+    // Not consumed as a value, and does not consume the slug after it.
+    expect(
+      parseSyncArgs(['--adopt', ...base, 'a', '--adopt', 'b'], ENV),
+    ).toMatchObject({ adopt: true, authorId: 3, slugs: ['a', 'b'] });
   });
 
   it('falls back to SEED_AUTHOR_ID, and lets --author win over it', () => {

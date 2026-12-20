@@ -24,7 +24,12 @@ import { ThumbnailDirectory } from './thumbnail-manifest';
  * (docs/design/template-catalog-scaling.md §3).
  *
  *   pnpm backend sync:templates --author <userId> --thumbnails <dir> \
- *     [--workspace <id>] [--event-timeout <seconds>] [slug...]
+ *     [--workspace <id>] [--event-timeout <seconds>] [--adopt] [slug...]
+ *
+ * A listing published outside this command (by hand, or by
+ * `register:templates` before its kind was routed here) has no seed record
+ * and is left alone unless `--adopt` is passed; with it, the listing's card,
+ * content and thumbnail are rewritten from the catalogue and re-approved.
  *
  * In-process, and only through the guarded `TemplateService` methods: no HTTP
  * route, no session cookie, no API key. Thumbnails come from
@@ -72,6 +77,7 @@ async function main(): Promise<void> {
         authorId: args.authorId,
         workspaceId: args.workspaceId,
         eventTimeoutMs: args.eventTimeoutMs,
+        adopt: args.adopt,
         pollIntervalMs: 500,
       },
     );

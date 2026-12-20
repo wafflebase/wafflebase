@@ -93,6 +93,11 @@ export interface TemplateSyncOptions {
   /** How long to wait for a content write's `DocumentRootChanged` event. */
   eventTimeoutMs: number;
   pollIntervalMs: number;
+  /**
+   * Take over a listing published outside this command (one with no seed
+   * record). Off by default: such a listing is skipped.
+   */
+  adopt?: boolean;
 }
 
 /** A step that cannot proceed; reported as the seed's outcome. */
@@ -253,9 +258,11 @@ export class TemplateSync {
     });
 
     // A record without a listing is stale: the listing was unpublished (which
-    // deletes the row and its preview link) since this command last ran.
-    // Nothing it recorded still describes anything, so it is discarded and
-    // the seed takes the first-publish path. Handled here rather than by
+    // deletes the row and its preview link) since this command last ran, or a
+    // first publish wrote its record and then failed or was interrupted
+    // before `publish()` committed. Nothing it recorded still describes
+    // anything, so it is discarded and the seed takes the first-publish path,
+    // which overwrites it. Handled here rather than by
     // having `TemplateService.unpublish` know about seed records: the record
     // is this command's own bookkeeping, and the service should not grow a
     // dependency on an operator tool's table.
@@ -268,19 +275,22 @@ export class TemplateSync {
     }
 
     // A listing with no record of ours was published outside this command —
-    // by hand from the Share dialog, before the seed kind was routed here.
-    // Adopting it would mean rewriting a live listing's card, content and
-    // thumbnail and re-approving it, which can pull a public listing out of
-    // the gallery on the strength of a catalogue it was never synced from.
-    // Handing it over is an explicit operator act: unpublish it, and the
-    // next run takes the first-publish path.
-    if (listing && !record) {
+    // by hand from the Share dialog, or by `register:templates` before the
+    // seed kind was routed here. (Not by an interrupted first publish of
+    // ours: that writes its record before `publish()`.) Adopting it means
+    // rewriting a live listing's card, content and thumbnail and re-approving
+    // it, which takes a public listing out of the gallery until the approval
+    // below lands — so it is an explicit operator act, `--adopt`. With it the
+    // listing is treated as entirely changed and goes through the normal path
+    // below; once that path has written a record, later runs need no flag.
+    if (listing && !record && !this.options.adopt) {
       throw new SeedStop(
         'skipped',
-        'published outside sync:templates (no seed record); left alone — ' +
-          'unpublish it to hand it to this command',
+        'published outside sync:templates (no seed record); pass --adopt ' +
+          'to take it over',
       );
     }
+    const adopting = !!listing && !record;
 
     // No record, or no observed write of ours, counts as content changed: an
     // approval may only attest to content this command wrote and saw land.
@@ -311,14 +321,7 @@ export class TemplateSync {
     let applied: 'published' | 'updated' | null = null;
 
     if (!listing) {
-      listing = await this.publish(documentId, seed, thumbnail);
-      record = await this.saveRecord(documentId, seed.slug, {
-        contentHash: '',
-        writtenHash: '',
-        thumbnailHash: thumbnail.sha256,
-        thumbnailId: listing.thumbnailId,
-        appliedAt: null,
-      });
+      ({ listing, record } = await this.publish(documentId, seed, thumbnail));
       applied = 'published';
     } else {
       this.assertResubmittable(listing);
@@ -423,9 +426,11 @@ export class TemplateSync {
     }
     this.assertResubmittable(listing);
 
-    const healed = rewroteForeignEdit
-      ? '; the document had been edited outside this command and was rewritten'
-      : '';
+    const healed =
+      (adopting ? '; adopted a listing published outside this command' : '') +
+      (rewroteForeignEdit
+        ? '; the document had been edited outside this command and was rewritten'
+        : '');
     if (listing.visibility === 'public' && listing.status === 'listed') {
       return applied
         ? {
@@ -582,14 +587,35 @@ export class TemplateSync {
     }
   }
 
+  /**
+   * First publish. The record is written *before* `publish()`: a listing
+   * with no record is one this command leaves alone (published elsewhere),
+   * so a publish that commits and is then interrupted must already have its
+   * record, or every later run would skip the seed. A record whose publish
+   * never committed has no listing, which the next run reads as stale and
+   * overwrites.
+   */
   private async publish(
     documentId: string,
     seed: TemplateSeed,
     thumbnail: SeedThumbnail,
-  ): Promise<TemplateListing> {
+  ): Promise<{ listing: TemplateListing; record: TemplateSeedRecord }> {
     // The thumbnail goes in with the publish: after approval `thumbnailId`
     // would return the listing to review, and while pending it is refused.
     const thumbnailId = await this.upload(seed.slug, thumbnail);
+    let record: TemplateSeedRecord;
+    try {
+      record = await this.saveRecord(documentId, seed.slug, {
+        contentHash: '',
+        writtenHash: '',
+        thumbnailHash: thumbnail.sha256,
+        thumbnailId,
+        appliedAt: null,
+      });
+    } catch (err) {
+      await this.discard(thumbnailId);
+      throw err;
+    }
     try {
       await this.deps.templates.publish(documentId, this.options.authorId, {
         title: seed.title,
@@ -601,10 +627,18 @@ export class TemplateSync {
         acceptLicense: true,
       });
     } catch (err) {
-      await this.discard(thumbnailId);
+      // As in `updateCard`: an error is not proof the publish did not
+      // commit, so the upload is discarded only when a successful read shows
+      // no listing attached to it. The record stays either way — with no
+      // listing the next run discards it as stale.
+      const shown = await this.deps.prisma.templateListing
+        .findUnique({ where: { documentId } })
+        .then((l) => ({ attached: l?.thumbnailId === thumbnailId }))
+        .catch(() => null);
+      if (shown && !shown.attached) await this.discard(thumbnailId);
       throw err;
     }
-    return this.readListing(documentId);
+    return { listing: await this.readListing(documentId), record };
   }
 
   /**

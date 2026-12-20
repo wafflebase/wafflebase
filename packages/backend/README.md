@@ -867,7 +867,7 @@ pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>
 pnpm backend template:dump --out catalog.json
 pnpm frontend render:thumbnails catalog.json --out thumbs/
 pnpm backend sync:templates:build --author <userId> --thumbnails thumbs/ \
-  [--workspace <workspaceId>] [--event-timeout <seconds>] [slug...]
+  [--workspace <workspaceId>] [--event-timeout <seconds>] [--adopt] [slug...]
 pnpm backend register:templates:build --author <userId> [--frontend URL] [--reset]
 ```
 
@@ -923,7 +923,8 @@ what changed:
 
 | Listing | What the run does |
 | --- | --- |
-| none (also after an unpublish: the leftover record is discarded) | upload thumbnail → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve |
+| none (also after an unpublish, or a first publish that never committed: the leftover record is discarded) | upload thumbnail → write the record → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve. The record goes in before `publish`, so a run interrupted after `publish` commits leaves a listing *with* a record, which the next run continues |
+| exists with no record (published outside this command: by hand, or by `register:templates` before its type moved here) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record exists and later runs need no flag |
 | public + listed, nothing changed | nothing |
 | card drifted (listing columns vs the catalogue), or thumbnail bytes changed / replaced from the dialog | `update` (returns it to review; the preview link is kept) → approve. Identical thumbnail bytes are not re-uploaded; a tags-only change needs no review |
 | content changed, no record of a write of ours, or the document no longer holds what we wrote (edited by somebody else) | rewrite the document, wait for its `DocumentRootChanged` event to reach the listing, approve that watermark |

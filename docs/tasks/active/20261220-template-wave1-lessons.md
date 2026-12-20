@@ -20,3 +20,5 @@
   unit tests; sync now skips any listing it did not publish.
 - A spec written for the first few seeds can push later authors into
   workarounds; when a rule blocks the right element, change the rule.
+- Round 2: correctness + blast-radius — the no-record skip made an interrupted first publish unrecoverable and left hand-published sheet/board listings with no managing command. The record is now written before publish, and `--adopt` hands a hand-published listing to sync explicitly (e2e 21/21 on a scratch DB).
+- Round 2 (second pass): security — time-off-request collected sick/bereavement reasons from anyone with a link; now members-only (spec pins it).
