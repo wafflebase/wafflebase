@@ -16,6 +16,7 @@ import type {
 } from '@wafflebase/core/forms';
 import { deckToOutline, docsToMarkdown, json, truncate } from './render';
 import { seg, V1Client, V1Error } from './v1-client';
+import { SHEETS_TOOLS } from './tools-sheets';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -975,6 +976,7 @@ export const TOOLS: ToolDef[] = [
       );
     },
   }),
+  ...SHEETS_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running
