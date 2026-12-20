@@ -186,6 +186,7 @@ Site configuration is in `.vitepress/config.ts`:
 - **Navigation**: Three sidebars. `/agents/` gets its own (AI agents, plus links to the MCP server and Claude Code plugin pages) and `/developers/` gets its own (Developers, CLI, REST API, Self-hosting) so the user-facing tree stays short; every other page shares one with Get started, Collaborate & organize, Sheets, Docs, Slides, Notes, Board, and Files. Editor sections open collapsed. The top nav carries one entry per product plus Get started, AI agents, and Developers
 - **`srcExclude`**: keeps this README and `STYLE.md` out of the built site — neither has a sidebar entry, so each would otherwise publish as an orphan page (`/docs/README.html`) and enter the local search index
 - **Theme**: Default VitePress theme with custom CSS overrides
+- **Agent-readable output**: `buildEnd` runs [`.vitepress/llms.mjs`](.vitepress/llms.mjs), which writes `llms.txt` (an [llmstxt.org](https://llmstxt.org) index grouped by the sidebar), `llms-full.txt` (every page's Markdown in one file), and a raw `.md` copy of each page beside its HTML (`/docs/developers/mcp.md`). Links in the copies are absolute and point at other pages' `.md`. `transformHead` adds a `<link rel="alternate" type="text/markdown">` to each page. Pages with `search: false`, `draft: true`, `unlisted: true`, or `llms: false` are left out. A sidebar link with no page fails the build; `scripts/test/docs-llms.test.mjs` covers the generator
 
 ## Tech Stack
 
