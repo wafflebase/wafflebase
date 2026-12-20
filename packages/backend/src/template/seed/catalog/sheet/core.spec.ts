@@ -7,9 +7,10 @@ import { sheetFormatProblems } from '../../builders';
 import { seeds } from './core';
 
 /**
- * Widths and conditional formats for `core.ts`. The cached totals of these
- * seven are re-derived in `catalog.spec.ts` ("cached totals match the sample
- * data they summarise"); this file checks only the formatting layered on top.
+ * Widths and conditional formats for `core.ts`. The cached formula values of
+ * these seven are checked against the real calculator in
+ * `sheet-formulas.spec.ts`; this file checks only the formatting layered on
+ * top.
  */
 const content = (slug: string) => {
   const seed = seeds.find((s) => s.slug === slug);

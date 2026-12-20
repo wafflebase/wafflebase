@@ -12,8 +12,9 @@ import {
 } from '../template-review';
 import type { TemplateService } from '../template.service';
 import { normalizeTags } from '../template-taxonomy';
+import { seedFamilyKey, seedLocale } from './locale';
 import { seedContentHash, seedDocumentId } from './seed-hash';
-import type { SeedContent, TemplateSeed } from './types';
+import type { SeedContent, SeedLocale, TemplateSeed } from './types';
 
 /**
  * The state machine behind `pnpm backend sync:templates`
@@ -110,22 +111,38 @@ class SeedStop extends Error {
   }
 }
 
-/** The card fields `update()` takes, as far as the catalogue sets them. */
+/**
+ * The listing fields `update()` takes, as far as the catalogue sets them.
+ * `familyKey` is not a request field: it travels as `update()`'s in-process
+ * `ListingWriteOptions`, and only `title`…`locale` are card fields.
+ */
 type CardFields = Partial<
-  Pick<TemplateSeed, 'title' | 'description' | 'category' | 'tags'>
+  Pick<TemplateSeed, 'title' | 'description' | 'category' | 'tags'> & {
+    locale: SeedLocale;
+    familyKey: string;
+  }
 >;
 
 /**
- * The card fields where the listing differs from the catalogue — read from
- * the listing's own columns, so an edit made anywhere (the Share dialog
+ * The fields where the listing differs from the catalogue — read from the
+ * listing's own columns, so an edit made anywhere (the Share dialog
  * included) is seen. Tags compare after `normalizeTags`, which is what the
- * service stores.
+ * service stores; locale and family key compare against the seed's
+ * effective values (`locale.ts`), so a seed that only states them through its
+ * slug still drifts when the listing disagrees.
  */
 export function cardDrift(
-  listing: Pick<TemplateListing, 'title' | 'description' | 'category' | 'tags'>,
+  listing: Pick<
+    TemplateListing,
+    'title' | 'description' | 'category' | 'tags' | 'locale' | 'familyKey'
+  >,
   seed: TemplateSeed,
 ): CardFields {
   const drift: CardFields = {};
+  const locale = seedLocale(seed);
+  if (listing.locale !== locale) drift.locale = locale;
+  const familyKey = seedFamilyKey(seed);
+  if (listing.familyKey !== familyKey) drift.familyKey = familyKey;
   if (listing.title !== seed.title) drift.title = seed.title;
   if ((listing.description ?? null) !== (seed.description ?? null)) {
     drift.description = seed.description;
@@ -144,12 +161,15 @@ export function cardDrift(
 }
 
 /**
- * The drifted fields a reviewer judges: the card minus `tags`, which steer
- * discovery and are not `CARD_FIELDS` (`template.service.ts`), so the service
- * lets them change under review and an approval does not attest to them.
+ * The drifted fields a reviewer judges: the card minus `tags` and
+ * `familyKey`, which steer discovery and are not `CARD_FIELDS`
+ * (`template.service.ts`), so the service lets them change under review and
+ * an approval does not attest to them.
  */
 function reviewedFields(drift: CardFields): string[] {
-  return Object.keys(drift).filter((field) => field !== 'tags');
+  return Object.keys(drift).filter(
+    (field) => field !== 'tags' && field !== 'familyKey',
+  );
 }
 
 /** The data columns of a record, for re-saving it with one field changed. */
@@ -383,8 +403,8 @@ export class TemplateSync {
         // first would publish a card the catalogue no longer describes.
         // Nothing this command may do resolves it; a reviewer's decision
         // (approve or reject) does, after which the next run applies the
-        // catalogue's card. Tags are not a card field, so a tags-only drift
-        // is applied even while pending.
+        // catalogue's card. Tags and the family key are not card fields, so
+        // a drift in only those is applied even while pending.
         if (listing.status === 'pending') {
           const reviewed = reviewedFields(card);
           if (reviewed.length > 0) {
@@ -659,15 +679,21 @@ export class TemplateSync {
       throw err;
     }
     try {
-      await this.deps.templates.publish(documentId, this.options.authorId, {
-        title: seed.title,
-        description: seed.description,
-        category: seed.category,
-        tags: seed.tags,
-        thumbnailId,
-        visibility: 'unlisted',
-        acceptLicense: true,
-      });
+      await this.deps.templates.publish(
+        documentId,
+        this.options.authorId,
+        {
+          title: seed.title,
+          description: seed.description,
+          category: seed.category,
+          locale: seedLocale(seed),
+          tags: seed.tags,
+          thumbnailId,
+          visibility: 'unlisted',
+          acceptLicense: true,
+        },
+        { familyKey: seedFamilyKey(seed) },
+      );
     } catch (err) {
       // As in `updateCard`: an error is not proof the publish did not
       // commit, so the upload is discarded only when a successful read shows
@@ -737,10 +763,13 @@ export class TemplateSync {
       // `update()`, not `publish()`: it never touches `shareLinkId`, so the
       // preview link already handed out survives, and it discards the old
       // thumbnail object itself.
-      await this.deps.templates.update(listing.id, this.options.authorId, {
-        ...changed.card,
-        ...(thumbnailId ? { thumbnailId } : {}),
-      });
+      const { familyKey, ...card } = changed.card;
+      await this.deps.templates.update(
+        listing.id,
+        this.options.authorId,
+        { ...card, ...(thumbnailId ? { thumbnailId } : {}) },
+        ...(familyKey !== undefined ? [{ familyKey }] : []),
+      );
     } catch (err) {
       if (thumbnailId) {
         // An error is not proof the attachment did not commit. Only an

@@ -39,6 +39,14 @@ import {
  * failure mode a template gallery cannot walk back — off the request path
  * entirely rather than defended per handler.
  */
+/**
+ * The languages a listing may claim
+ * (docs/design/template-catalog-scaling.md §1, "Locale policy"). Closed so the
+ * gallery's locale filter partitions the catalogue rather than fragmenting it.
+ */
+export const TEMPLATE_LOCALES = ['en', 'ko'] as const;
+export type TemplateLocale = (typeof TEMPLATE_LOCALES)[number];
+
 export const TEMPLATE_VISIBILITIES = [
   'unlisted',
   'workspace',
@@ -106,6 +114,19 @@ export class PublishTemplateDto {
   @IsString()
   @Matches(VALID_IMAGE_ID_PATTERN)
   thumbnailId?: string;
+
+  /**
+   * The language the card and content are written in; a first publish
+   * defaults to `en`. A card field: changing it on an approved listing
+   * returns the listing to review, like a title change.
+   *
+   * There is deliberately no `familyKey` here. It is catalogue metadata that
+   * only `sync:templates` writes (in-process, `ListingWriteOptions`), so no
+   * publisher can attach their listing to another template's family.
+   */
+  @IsOptional()
+  @IsIn(TEMPLATE_LOCALES)
+  locale?: TemplateLocale;
 
   @IsOptional()
   @IsIn(TEMPLATE_VISIBILITIES)
@@ -193,6 +214,11 @@ export class BrowseTemplatesDto {
   @IsString()
   @Length(1, 200)
   q?: string;
+
+  /** Only listings written in this language. Omitted = every locale. */
+  @IsOptional()
+  @IsIn(TEMPLATE_LOCALES)
+  locale?: TemplateLocale;
 
   @IsOptional()
   @IsIn(TEMPLATE_SORTS)

@@ -467,6 +467,16 @@ model TemplateListing {
   /// immutably cached — so a gallery card renders for a logged-out visitor
   /// with no extra serving path.
   thumbnailId String?
+  /// The language the card and content are written in: `en` | `ko`
+  /// (docs/design/template-catalog-scaling.md §1, "Locale policy"). A card
+  /// field: the language a card claims is something a reviewer checks, so
+  /// changing it on an approved listing returns it to review.
+  locale      String    @default("en")
+  /// The en seed slug shared by a template's locale variants. Pipeline
+  /// metadata written only by `sync:templates`, never by a publisher (no DTO
+  /// field), so no listing can claim another template's family. Null for a
+  /// listing a person published.
+  familyKey   String?
 
   /// unlisted (link only) | workspace | public
   visibility  String    @default("unlisted")
@@ -537,6 +547,8 @@ model TemplateListing {
   /// The same query under `sort=recent`, which orders by `publishedAt` and so
   /// cannot use the index above — without this one it sorts the whole tier.
   @@index([visibility, status, publishedAt])
+  /// The public gallery's browse query narrowed to one locale.
+  @@index([visibility, status, locale, useCount])
   /// The workspace gallery's query.
   @@index([workspaceId, visibility])
   reports     TemplateReport[]

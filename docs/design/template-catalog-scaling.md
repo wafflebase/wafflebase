@@ -128,6 +128,29 @@ gradebook, kanban, personal budget, lean canvas, postmortem.
   `themes/font-stack.ts` supplies a CJK fallback, or restrict ko seeds and the
   theme picker (§1.4) to Hangul-capable themes. *(Unverified — open item.)*
 
+#### Locale: as implemented (Track B)
+
+- **The slug decides the locale**: `.ko` ⇒ ko, anything else en.
+  `TemplateSeed.locale` is optional and may only restate it.
+  `familyKey` defaults to the slug minus `.ko`; an explicit one on an en seed
+  must be its own slug, on a ko seed must name an existing en seed, and a
+  family holds at most one seed per locale. A ko-only structure is a family
+  of one. `localeProblems` (`seed/locale.ts`) and `locale.spec.ts`
+  enforce this.
+- `TemplateListing.locale` (default `en`) is a `CARD_FIELD` and part of
+  the card CAS; `familyKey` is **not**, and is in no DTO: a publisher who
+  could set it over HTTP could attach a listing to another template's family
+  and take over "also in English" or the ko→en fallback. Only
+  `sync:templates` writes it, through the in-process `ListingWriteOptions`;
+  like tags it is applied even while a listing is pending, without review.
+- Sync's card drift covers both fields (the listing's own columns, not
+  `seedCardHash`, which sync does not use).
+- `GET /templates?locale=en|ko` and a gallery language filter shipped. Not
+  yet: the ko→en `familyKey` fallback in browse (one row per family does not
+  fit keyset paging on `useCount`/`publishedAt` + `id`; needs
+  `DISTINCT ON` or a two-step query), a locale picker in the publish form,
+  and `familyKey` in the listing view for "also in English".
+
 #### Taxonomy v2
 
 Two levels; sort order in steps of 10.
@@ -314,8 +337,8 @@ Per deck: (7) misleading title or description — R; (8) fabricated specifics
 
 | Type | Has today | Gate to add before scaling |
 |---|---|---|
-| **Slides** | validators, `lintSlides` (6 rules), brief capacity check, `render:slides` | Ready. Needs only `template:dump` and the near-duplicate spec |
-| **Sheets** | validators, cached-`v` invariant (`catalog.spec.ts:107-119`); totals re-derived per slug by hand (`:131-272`) | Export a Node-safe `evaluateCells(cells)` from `@wafflebase/sheets`; one generic test asserting every cached value equals its evaluation, no `#REF!`/`#NAME?`, ranges inside the populated block, header + `frozenRows: 1`. Model-driven thumbnail module (§3) — shipped |
+| **Slides** | validators, `lintSlides` (6 rules), brief capacity check, `render:slides`, `template:dump`, `near-duplicate.spec` | Ready |
+| **Sheets** | validators, cached-`v` invariant (`catalog.spec.ts:107-119`); totals re-derived per slug by hand (`:131-272`) | Shipped: `recalculateGrid` (sheets export) evaluates each seed with the real calculator in Node; `sheet-formulas.spec.ts` asserts cached `v` = evaluated, no error values, references start inside the populated block, and a frozen header (explicit exceptions for form-layout sheets and `grade-book`). Model-driven thumbnail module (§3) — shipped |
 | **Board** | validators, finite frames, section/sticky rules (`boards.spec.ts:76-146`) | Run `lintSlides` over the board's elements (they are `SlidesElement`) with `overflow`/`overlap`/`contrast`/`min-font` on and `out-of-bounds`/`edge-margin` off (`lint/index.ts:51`). Model-driven thumbnail module (§3) — shipped |
 | **Docs** | validators, unique block ids, offline thumbnail (the editor mounted over a `MemDocStore`, `docs-thumbnail.ts`) | `docs-lint.spec`: single title first, no skipped heading levels, ≤2 consecutive empty paragraphs, page count from `paginateLayout` within the brief's budget |
 | **Notes** | validators | Heading-structure lint; thumbnails are already synthesized from text |
@@ -354,6 +377,41 @@ cell, `=IF(AND(E$1>=$B2,E$1<=$D2),"■","·")`, and colours on
 butter `#FBE8A8` for warning, berry `#F4C2C5` for a problem, apricot
 `#FAD7B0` for a timeline bar. Status rules set only `bg`, never a text colour,
 so the dark theme's ink flip still applies.
+
+#### 2.6 As implemented (Track B)
+
+Where the shipped pipeline differs from 2.1–2.4:
+
+- **Skill.** `.claude/skills/template-author/` (`SKILL.md`,
+  `reference/rubric.md`, `reference/reviewer.md`) plus
+  `scripts/review-kit.mjs`: `prepare` dumps and renders the catalogue and
+  writes `out/template-review/<slug>/` (cover, a PNG per slide for decks,
+  a listing file = the seed minus content, and the brief); `pairs` runs the
+  perceptual dHash layer; `contact` builds one contact sheet per template.
+  `render:thumbnails` writes one cover per seed, so per-page images exist
+  only for slides (`render:slides`); other kinds are reviewed from their
+  cover. The reviewer's listing metadata comes from that listing file, since
+  `template:dump` carries no title, description or tags.
+- **Perceptual layer** compares within the branch's own render (which
+  contains main) instead of a separate manifest regenerated from main.
+- **Structural near-duplicate gate** (`near-duplicate.ts`,
+  `near-duplicate.spec.ts`, `near-duplicate-allow.ts`, with a stale-entry
+  check). Fingerprints as proposed, with these readings: slide decor is
+  inferred from the `d<n>-<part>` shape ids `decorate()` writes (a rename
+  there must follow in `slideDecor`); a sheet's header is the first row with
+  three or more labels, not the frozen row; a board adds a
+  `grid:<columns>x<rows>` token; a form is its section titles plus the
+  question-type sequence, without question wording. Pairs in the same family
+  (a shared `familyKey`, or one slug plus `.ko`) are exempt. At 76 seeds the
+  highest structure score is 0.625, so the allow list starts empty.
+- **Order pin is derived.** `catalog-order.ts` is a generated snapshot of
+  every slug; `catalog-order.spec.ts` fails if a pinned slug is dropped or
+  reordered and allows unpinned ones anywhere. `pnpm backend
+  template:pin-order` appends new slugs and refuses to run if a pinned one
+  moved. In a fan-out only the batch integrator runs it (and touches
+  `index.ts`/`briefs.ts` for a new family).
+- **Operator commands** in step 8 are the `:build` variants
+  (`seed:templates:build`, `sync:templates:build`); see the backend README.
 
 ### 3. Headless bulk registration and thumbnails
 
@@ -945,6 +1003,29 @@ non-empty `attribution` **and** `modifications` (CC BY 4.0 §3(a)(1)(B));
 every file under `assets/` has exactly one matching entry; `checkedBy` /
 `checkedAt` set. The README's Attribution section is generated from these
 files.
+
+#### As implemented: authored seeds (Track B)
+
+Authored seeds carry provenance in TypeScript, before any `imported/**`
+exists: `TemplateSeed.assets?: SeedAsset[]` (`ref`, `sourceUrl`,
+`license`, `author`, `retrievedAt`, optional `attribution` and
+`modifications`), matched to content by `ref`. `provenance.ts` holds the
+allowlist above plus `ISC` (Lucide), classifies NC/ND/copyleft/
+`NOASSERTION`/unknown ids as rejections, and requires `attribution` for
+CC-BY; `modifications` is optional for an asset, since an embedded photo is
+often unchanged. `provenance.spec.ts` deep-walks every seed's content and
+collects each external reference — any `src`/`href` value, a whole string
+with a URL/`data:`/`asset:`/`blob:`/`file:` scheme, and URLs or
+`asset:` refs inside prose (note markdown, cells, formulas) — so a new
+element kind is covered without a field list. Each reference needs exactly
+one entry with an allowed license; an entry that matches nothing is stale.
+A `data:` URI is keyed by digest (`data:sha256-<hex>`). The README's
+Attribution section must equal `renderAttribution(TEMPLATE_CATALOG)`
+(pasted, spec-enforced; no generator). Today no seed references anything
+external. The future `imported/` loader reuses `validateAsset`,
+`classifyLicense` and `renderAttribution`. Fonts are not gated here: the
+license data is the frontend's `FONT_CATALOG_DATA`, so the font check stays
+the frontend-side test described under *Fonts* above (follow-up).
 
 #### Listing attribution
 

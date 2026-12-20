@@ -146,6 +146,7 @@ import {
   type UndoSelection,
 } from './store/store';
 import { MemStore } from './store/memory';
+import { recalculateGrid } from './model/worksheet/recalculate';
 import { CellIndex } from './store/cell-index';
 import { findEdgeWithIndex } from './store/find-edge';
 import { ReadOnlyStore, toCell } from './store/readonly';
@@ -317,6 +318,7 @@ export {
   LinkCardAttribute,
   Spreadsheet,
   MemStore,
+  recalculateGrid,
   CellIndex,
   ReadOnlyStore,
   toCell,

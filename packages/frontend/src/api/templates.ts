@@ -11,6 +11,10 @@ import { browserTimeZone } from "@/types/form-document";
  */
 export type TemplateVisibility = "unlisted" | "workspace" | "public";
 
+/** The languages a listing may claim; the backend's `TEMPLATE_LOCALES`. */
+export const TEMPLATE_LOCALES = ["en", "ko"] as const;
+export type TemplateLocale = (typeof TEMPLATE_LOCALES)[number];
+
 export type TemplateListing = {
   id: string;
   documentId: string;
@@ -18,6 +22,12 @@ export type TemplateListing = {
   title: string;
   description: string | null;
   category: string | null;
+  /**
+   * The language the card and content are written in. Optional because the
+   * frontend ships ahead of the backend: a backend from before the column
+   * existed omits it, and such a listing is English.
+   */
+  locale?: TemplateLocale;
   tags: string[];
   thumbnailId: string | null;
   visibility: TemplateVisibility;
@@ -72,6 +82,8 @@ export type BrowseTemplatesQuery = {
   workspaceId?: string;
   type?: string;
   category?: string;
+  /** Only listings in this language; omitted = every locale. */
+  locale?: TemplateLocale;
   tag?: string;
   q?: string;
   sort?: "popular" | "recent";
@@ -104,6 +116,8 @@ export type PublishTemplateInput = {
   description?: string | null;
   /** `null` clears it; omitting the field leaves it unchanged. */
   category?: string | null;
+  /** A card field: changing it on an approved listing returns it to review. */
+  locale?: TemplateLocale;
   tags?: string[];
   thumbnailId?: string;
   visibility?: TemplateVisibility;

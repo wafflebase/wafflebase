@@ -115,7 +115,7 @@ note; work at no more than 40% of seeds.
 
 ## Track B — Pipeline enablers (in priority order)
 
-- [ ] **B1 Author skill + reviewer loop.** Build the 8-step loop from the
+- [x] **B1 Author skill + reviewer loop.** Build the 8-step loop from the
       scaling doc: grid cell → brief → seed → gates → render → vision
       reviewer → batch PR of ≤12 with contact sheets → human merge →
       `sync:templates`. Use obvious placeholders (`<team>`, `$0`), never
@@ -123,11 +123,11 @@ note; work at no more than 40% of seeds.
 - [x] **B2 Offline thumbnail renderers for sheet/doc/board** (scaling
       Phase 2). This removes the browser step entirely: every kind goes
       through `sync:templates` and `register:templates` is deleted.
-- [ ] **B3 Node formula evaluation for sheet seeds.** Replace the per-slug
+- [x] **B3 Node formula evaluation for sheet seeds.** Replace the per-slug
       hand-derived totals in `catalog.spec.ts`.
-- [ ] **B4 `locale` + `familyKey` on `TemplateSeed` and listings**, a
+- [x] **B4 `locale` + `familyKey` on `TemplateSeed` and listings**, a
       gallery locale filter, and ko slugs.
-- [ ] **B5 Near-duplicate gate and derived order pin**, so adding a seed
+- [x] **B5 Near-duplicate gate and derived order pin**, so adding a seed
       is one file plus one import.
 - [x] **B6 Taxonomy v3.** Add leaves the waves need, such as
       `work/diagram-framework`, `education/quiz-assessment`,
@@ -136,9 +136,13 @@ note; work at no more than 40% of seeds.
       `people/{hiring,time-attendance,performance}`, new tops `sales` and
       `operations` (scaling doc §1 "Taxonomy v3"). Leaves for the doc,
       note and ko waves are added when those seeds land.
-- [ ] **B7 Provenance.** Add a per-seed asset list (URL + license), plus a
+- [x] **B7 Provenance.** Add a per-seed asset list (URL + license), plus a
       gate that fails on any asset without one, and fill in the README's
       Attribution section.
+
+Track B shipped in [20261221-template-track-b](20261221-template-track-b-todo.md);
+open follow-ups (ko→en browse fallback, publish-form locale picker, font
+license gate) are listed there.
 
 ## Track C — Community supply (exposure-first)
 

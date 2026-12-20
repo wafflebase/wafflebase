@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
 
 import { TemplateGallery } from "./template-gallery";
 import { browseTemplates } from "@/api/templates";
@@ -16,6 +17,7 @@ const CARD = {
   title: "Weekly Report",
   description: null,
   category: null,
+  locale: "en" as const,
   tags: [],
   thumbnailId: null,
   visibility: "public" as const,
@@ -198,5 +200,54 @@ describe("TemplateGallery keys", () => {
     expect(document.activeElement).toBe(third);
     fireEvent.keyDown(third, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(second);
+  });
+});
+
+describe("TemplateGallery language facet", () => {
+  // jsdom lacks the pointer-capture and scroll APIs Radix Select calls.
+  beforeAll(() => {
+    const proto = window.HTMLElement.prototype as unknown as Record<
+      string,
+      unknown
+    >;
+    proto.hasPointerCapture ??= () => false;
+    proto.setPointerCapture ??= () => {};
+    proto.releasePointerCapture ??= () => {};
+    proto.scrollIntoView ??= () => {};
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(browseTemplates).mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  it("browses every locale by default", async () => {
+    renderGallery();
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).not.toHaveProperty("locale");
+    expect(screen.getByRole("combobox", { name: "Language" })).toHaveTextContent(
+      "All languages",
+    );
+  });
+
+  it("passes the picked locale to the API, and drops it again on All", async () => {
+    renderGallery();
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    await userEvent.click(screen.getByRole("option", { name: "한국어" }));
+    await waitFor(() =>
+      expect(vi.mocked(browseTemplates).mock.lastCall?.[0]).toMatchObject({
+        locale: "ko",
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Language" }));
+    await userEvent.click(screen.getByRole("option", { name: "All languages" }));
+    await waitFor(() =>
+      expect(vi.mocked(browseTemplates).mock.lastCall?.[0]).not.toHaveProperty(
+        "locale",
+      ),
+    );
   });
 });

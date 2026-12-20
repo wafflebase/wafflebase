@@ -57,6 +57,9 @@ export type SeedContent =
       conditionalFormats?: ConditionalFormatRule[];
     };
 
+/** A seed's language; the same closed list `TemplateListing.locale` takes. */
+export type SeedLocale = 'en' | 'ko';
+
 /** The `Document.type` a seed's content implies. */
 export type SeedDocumentType = SeedContent['kind'];
 
@@ -80,4 +83,60 @@ export interface TemplateSeed {
   category: TemplateCategorySlug;
   tags: string[];
   content: SeedContent;
+  /**
+   * The language the seed is written in. Optional because the slug already
+   * says it — a `.ko` suffix is Korean, anything else English — and
+   * `seedLocale()` in `locale.ts` derives it from there; when set it must
+   * agree with the slug (`locale.spec.ts`).
+   */
+  locale?: SeedLocale;
+  /**
+   * The en slug this seed's locale variants share
+   * (docs/design/template-catalog-scaling.md §1). Defaults to the slug minus
+   * any `.ko` suffix (`seedFamilyKey()`); set it only on a ko seed whose en
+   * sibling has a different slug base, and then it must name an en seed.
+   */
+  familyKey?: string;
+  /**
+   * Provenance of every external reference the content makes — an image URL,
+   * an `asset:<sha256>`, a `data:` URI, a link. Absent (or empty) means the
+   * content references nothing outside this repository, which
+   * `provenance.spec.ts` verifies rather than trusts: each reference found in
+   * `content` needs exactly one entry here with an allowed licence, and an
+   * entry that matches nothing fails as stale. See `provenance.ts`.
+   */
+  assets?: SeedAsset[];
+}
+
+/**
+ * Where one external reference in a seed's content came from, and the licence
+ * that lets the catalogue redistribute it
+ * (docs/design/template-catalog-scaling.md §5).
+ */
+export interface SeedAsset {
+  /**
+   * The reference exactly as it appears in the content: the URL, the
+   * `asset:<sha256>` id, or the root-relative path. A `data:` URI is keyed by
+   * its digest instead of its bytes — `data:sha256-<hex>`, the SHA-256 of the
+   * whole URI string (`refKey()` in `provenance.ts` computes it).
+   */
+  ref: string;
+  /** The page the asset was obtained from (the photo page, not the CDN). */
+  sourceUrl: string;
+  /**
+   * An SPDX id or one of the catalogue's `LicenseRef-*` ids; must be on
+   * `ALLOWED_LICENSES` in `provenance.ts`.
+   */
+  license: string;
+  /** The creator, as the source credits them. */
+  author: string;
+  /** ISO date (`YYYY-MM-DD`) the asset was retrieved and its licence read. */
+  retrievedAt: string;
+  /**
+   * The credit line the licence asks for — required for `CC-BY-4.0`, and
+   * what the catalogue README's Attribution section prints.
+   */
+  attribution?: string;
+  /** What was changed from the source, if anything (CC BY 4.0 §3(a)(1)(B)). */
+  modifications?: string;
 }

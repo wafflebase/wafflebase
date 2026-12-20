@@ -27,6 +27,8 @@ const LISTING = {
   title: 'Weekly Report',
   description: null,
   category: null,
+  locale: 'en',
+  familyKey: null,
   tags: [],
   thumbnailId: null,
   visibility: 'unlisted',
@@ -54,6 +56,7 @@ function versionOf(row: Record<string, unknown>): Record<string, unknown> {
     description: row.description,
     category: row.category,
     thumbnailId: row.thumbnailId,
+    locale: row.locale,
   };
 }
 
@@ -2543,5 +2546,102 @@ describe('TemplateService.listPerformance', () => {
     // A table of numbers, not a review surface: no capability rides along.
     expect(first).not.toHaveProperty('previewToken');
     expect(first).not.toHaveProperty('documentId');
+  });
+});
+
+describe('listing locale and family', () => {
+  it('defaults a first publish to en with no family', async () => {
+    const { service, prisma } = makeService({ listing: null });
+    await service.publish('doc-1', 7, {});
+    expect(prisma.templateListing.upsert.mock.calls[0][0].create).toMatchObject(
+      { locale: 'en', familyKey: null },
+    );
+  });
+
+  it('writes the locale a publish names, and the in-process family key', async () => {
+    const { service, prisma } = makeService({ listing: null });
+    await service.publish(
+      'doc-1',
+      7,
+      { locale: 'ko' },
+      { familyKey: 'meeting-notes' },
+    );
+    expect(prisma.templateListing.upsert.mock.calls[0][0].create).toMatchObject(
+      { locale: 'ko', familyKey: 'meeting-notes' },
+    );
+  });
+
+  it('keeps an existing locale and family on a partial republish', async () => {
+    const { service, prisma } = makeService({
+      listing: { ...LISTING, locale: 'ko', familyKey: 'meeting-notes' },
+    });
+    await service.publish('doc-1', 7, { tags: ['a'] });
+    expect(prisma.templateListing.upsert.mock.calls[0][0].update).toMatchObject(
+      { locale: 'ko', familyKey: 'meeting-notes' },
+    );
+  });
+
+  it('returns an approved listing to review when its locale changes', async () => {
+    // The language a card claims is what a reviewer checked.
+    const { service, prisma } = makeService({
+      listing: { ...LISTING, visibility: 'public', status: 'listed' },
+    });
+    await service.update('tpl-1', 7, { locale: 'ko' });
+    const call = prisma.templateListing.update.mock.calls[0][0];
+    expect(call.data).toMatchObject({ locale: 'ko', status: 'pending' });
+    expect(call.where).toEqual({
+      id: 'tpl-1',
+      ...versionOf({ ...LISTING, visibility: 'public', status: 'listed' }),
+    });
+  });
+
+  it('refuses a locale change while the listing is under review', async () => {
+    const { service } = makeService({
+      listing: { ...LISTING, status: 'pending' },
+    });
+    await expect(
+      service.update('tpl-1', 7, { locale: 'ko' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('treats the family key as off-card: no review reset, allowed while pending', async () => {
+    const approved = makeService({
+      listing: { ...LISTING, visibility: 'public', status: 'listed' },
+    });
+    await approved.service.update('tpl-1', 7, {}, { familyKey: 'fam' });
+    const call = approved.prisma.templateListing.update.mock.calls[0][0];
+    expect(call.data).toEqual({ familyKey: 'fam' });
+    expect(call.where).toEqual({ id: 'tpl-1' });
+
+    const pending = makeService({
+      listing: { ...LISTING, status: 'pending' },
+    });
+    await expect(
+      pending.service.update('tpl-1', 7, {}, { familyKey: 'fam' }),
+    ).resolves.toBeDefined();
+  });
+
+  it('shows the locale on a listing view', async () => {
+    const { service } = makeService({
+      listing: { ...LISTING, locale: 'ko' },
+    });
+    const view = await service.update('tpl-1', 7, { tags: ['a'] });
+    expect(view.locale).toBe('ko');
+  });
+
+  it('filters a browse by locale', async () => {
+    const { service, prisma } = makeService();
+    await service.browse({ scope: 'public', locale: 'ko' });
+    expect(
+      prisma.templateListing.findMany.mock.calls[0][0].where,
+    ).toMatchObject({ locale: 'ko' });
+  });
+
+  it('leaves the locale unfiltered when a browse names none', async () => {
+    const { service, prisma } = makeService();
+    await service.browse({ scope: 'public' });
+    expect(
+      prisma.templateListing.findMany.mock.calls[0][0].where,
+    ).not.toHaveProperty('locale');
   });
 });
