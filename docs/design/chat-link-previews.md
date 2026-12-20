@@ -50,8 +50,6 @@ arrive through the server, never through client-trusted markup).
 - **Cache eviction.** `LinkPreview` rows are small and never swept; a
   sweep (and the images of rows no message uses) is a follow-up when the
   table's size asks for one.
-- **EXIF orientation.** Dimensions come from the image header; a rotated
-  phone photo linked directly may report width and height swapped.
 - **A durable job queue.** Previews are best-effort decoration; see
   [Async fetch](#async-fetch).
 
@@ -148,7 +146,9 @@ content type and the body bytes.
   against the final URL and fetched through `safeGet` too.
 - `image/png|jpeg|gif|webp`: the link itself is an image (`kind: image`).
 - Images are capped at 5 MB, sniffed by magic bytes (never trusted by
-  header) and stored with `ImageService.upload` at the bucket root (the
+  header), measured with `@wafflebase/core/image-size` (EXIF orientation
+  applied, so a rotated phone photo reports the size the browser draws) and
+  stored with `ImageService.upload` at the bucket root (the
   existing immutable `GET /images/:id` takes only a bare `uuid.ext`), then
   served from there. A refetch that re-hosts under a new id deletes the
   old object.

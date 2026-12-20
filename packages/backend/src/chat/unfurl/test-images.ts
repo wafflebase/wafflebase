@@ -21,15 +21,16 @@ export function gif(width: number, height: number): Buffer {
   return b;
 }
 
-/** SOI, an APP0 segment to skip, then SOF2 (progressive). */
-export function jpeg(width: number, height: number): Buffer {
-  const app0 = Buffer.from([
-    0xff,
-    0xe0,
-    0x00,
-    0x10,
-    ...new Array<number>(14).fill(0),
-  ]);
+/**
+ * SOI, an APP0 segment to skip (or, with `orientation`, an APP1 EXIF block
+ * whose IFD0 holds only that Orientation tag), then SOF2 (progressive).
+ */
+export function jpeg(
+  width: number,
+  height: number,
+  orientation?: number,
+): Buffer {
+  const app = orientation === undefined ? app0() : exif(orientation);
   const sof = Buffer.alloc(19);
   sof[0] = 0xff;
   sof[1] = 0xc2;
@@ -37,7 +38,34 @@ export function jpeg(width: number, height: number): Buffer {
   sof[4] = 8;
   sof.writeUInt16BE(height, 5);
   sof.writeUInt16BE(width, 7);
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, sof]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app, sof]);
+}
+
+function app0(): Buffer {
+  return Buffer.from([
+    0xff,
+    0xe0,
+    0x00,
+    0x10,
+    ...new Array<number>(14).fill(0),
+  ]);
+}
+
+/** Big-endian TIFF: header, one IFD0 entry (0x0112 SHORT 1), no next IFD. */
+function exif(orientation: number): Buffer {
+  const tiff = Buffer.alloc(26);
+  tiff.write('MM', 0, 'latin1');
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(1, 8);
+  tiff.writeUInt16BE(0x0112, 10);
+  tiff.writeUInt16BE(3, 12);
+  tiff.writeUInt32BE(1, 14);
+  tiff.writeUInt16BE(orientation, 18);
+  const payload = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+  const head = Buffer.from([0xff, 0xe1, 0, 0]);
+  head.writeUInt16BE(payload.length + 2, 2);
+  return Buffer.concat([head, payload]);
 }
 
 function riff(chunk: string, payload: Buffer): Buffer {
@@ -56,24 +84,4 @@ export function webpLossy(width: number, height: number): Buffer {
   p.writeUInt16LE(width, 6);
   p.writeUInt16LE(height, 8);
   return riff('VP8 ', p);
-}
-
-export function webpLossless(width: number, height: number): Buffer {
-  const w = width - 1;
-  const h = height - 1;
-  const p = Buffer.from([
-    0x2f,
-    w & 0xff,
-    ((w >> 8) & 0x3f) | ((h & 0x03) << 6),
-    (h >> 2) & 0xff,
-    (h >> 10) & 0x0f,
-  ]);
-  return riff('VP8L', p);
-}
-
-export function webpExtended(width: number, height: number): Buffer {
-  const p = Buffer.alloc(10);
-  p.writeUIntLE(width - 1, 4, 3);
-  p.writeUIntLE(height - 1, 7, 3);
-  return riff('VP8X', p);
 }

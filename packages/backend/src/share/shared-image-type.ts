@@ -1,5 +1,5 @@
 import { open } from 'fs/promises';
-import { sniffEmojiType } from '../chat/chat-emoji';
+import { type EmojiMimeType, sniffEmojiType } from '../chat/chat-emoji';
 import { safeExtension } from '../file/file-extension.util';
 
 /** The extensions an `image` document accepts (`FILE_ID_EXT.image`). */
@@ -14,7 +14,9 @@ const EXTENSION_FOR: Record<string, string> = {
 const HEADER_BYTES = 12;
 
 /** The image type `bytes` holds by magic number, JPEG included. */
-export function sniffImageType(bytes: Buffer): string | null {
+export function sniffImageType(
+  bytes: Buffer,
+): 'image/jpeg' | EmojiMimeType | null {
   if (
     bytes.length >= 3 &&
     bytes[0] === 0xff &&

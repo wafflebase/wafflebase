@@ -415,10 +415,44 @@ describe('ChatMessageService', () => {
     });
 
     it('answers no previews while unfurl is off', async () => {
-      const { service, unfurls } = setup();
-      unfurls.enabled = false;
-      const dto = await service.edit(AUTHOR, 'm1', 'edited');
-      expect(dto.unfurls).toEqual([]);
+      // The re-read carries a cached `ok` preview, as `UNFURLS_INCLUDE`
+      // selects it: shown while unfurl is on, emptied by the kill switch.
+      const cached = [
+        {
+          url: 'https://a.example/',
+          preview: {
+            status: 'ok',
+            kind: 'link',
+            title: 'A',
+            description: null,
+            siteName: null,
+            imageId: null,
+            imageWidth: null,
+            imageHeight: null,
+          },
+        },
+      ];
+      const withCard = (s: ReturnType<typeof setup>) => {
+        const read = s.prisma.chatMessage.findUniqueOrThrow;
+        const plain = read.getMockImplementation()!;
+        read.mockImplementation(async () => ({
+          ...(await plain()),
+          unfurls: cached,
+        }));
+      };
+
+      const on = setup();
+      withCard(on);
+      expect((await on.service.edit(AUTHOR, 'm1', 'edited')).unfurls).toEqual([
+        CARD,
+      ]);
+
+      const off = setup();
+      withCard(off);
+      off.unfurls.enabled = false;
+      expect((await off.service.edit(AUTHOR, 'm1', 'edited')).unfurls).toEqual(
+        [],
+      );
     });
 
     it("deletes the message's preview rows in its transaction", async () => {

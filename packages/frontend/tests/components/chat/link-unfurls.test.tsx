@@ -294,4 +294,32 @@ describe("LinkUnfurls", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("cat nap.jpg");
   });
+
+  it("leaves no empty box when an image will not load", () => {
+    setup(
+      message([
+        card({ imageUrl: "/images/a.png", imageWidth: 10, imageHeight: 10 }),
+        card({
+          url: "https://cdn.test/shot.png",
+          kind: "image",
+          title: null,
+          description: null,
+          siteName: null,
+          imageUrl: "/images/b.png",
+          imageWidth: 10,
+          imageHeight: 10,
+        }),
+      ]),
+    );
+    for (const img of Array.from(document.querySelectorAll("img"))) {
+      fireEvent.error(img);
+    }
+    expect(document.querySelector("img")).toBeNull();
+    // The link card keeps its title; the image link falls back to a link.
+    expect(screen.getByRole("link", { name: "A post" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "shot.png" })).toHaveAttribute(
+      "href",
+      "https://cdn.test/shot.png",
+    );
+  });
 });

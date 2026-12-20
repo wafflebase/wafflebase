@@ -82,11 +82,20 @@ function imageBox(unfurl: ChatUnfurlDto): {
   };
 }
 
-function PreviewImage({ unfurl, src }: { unfurl: ChatUnfurlDto; src: string }) {
+function PreviewImage({
+  unfurl,
+  src,
+  onError,
+}: {
+  unfurl: ChatUnfurlDto;
+  src: string;
+  onError: () => void;
+}) {
   const box = imageBox(unfurl);
   return (
     <img
       src={src}
+      onError={onError}
       alt=""
       loading="lazy"
       decoding="async"
@@ -116,6 +125,7 @@ export function LinkUnfurls({
 }) {
   const t = messageMessages().unfurl;
   const dismiss = useDismissUnfurl(workspaceId);
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const [lightbox, setLightbox] = useState<{
     items: LightboxItem[];
     index: number | null;
@@ -142,11 +152,27 @@ export function LinkUnfurls({
   return (
     <div className="mt-1 flex basis-full flex-col gap-1.5">
       {cards.map((unfurl) => {
-        const src = imageSrc(unfurl);
+        // An image that will not load (its object gone, storage down)
+        // leaves no empty box behind.
+        const src = broken.has(unfurl.url) ? null : imageSrc(unfurl);
+        const markBroken = () =>
+          setBroken((prev) => new Set(prev).add(unfurl.url));
         const host = hostOf(unfurl.url);
         const label = unfurl.title?.trim() || host;
         let content;
-        if (unfurl.kind === "image") {
+        if (unfurl.kind === "image" && !src && broken.has(unfurl.url)) {
+          content = (
+            <a
+              href={unfurl.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              tabIndex={tabIndex}
+              className={LINK_CLASS}
+            >
+              {fileNameOf(unfurl.url)}
+            </a>
+          );
+        } else if (unfurl.kind === "image") {
           if (!src) return null;
           const name = fileNameOf(unfurl.url);
           content = (
@@ -164,7 +190,7 @@ export function LinkUnfurls({
               }
               className="block max-w-full cursor-zoom-in rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              <PreviewImage unfurl={unfurl} src={src} />
+              <PreviewImage unfurl={unfurl} src={src} onError={markBroken} />
             </button>
           );
         } else {
@@ -182,7 +208,7 @@ export function LinkUnfurls({
                 target="_blank"
                 rel="noopener noreferrer"
                 tabIndex={tabIndex}
-                className={LINK_CLASS}
+                className={cn(LINK_CLASS, "line-clamp-2")}
               >
                 {label}
               </a>
@@ -202,7 +228,7 @@ export function LinkUnfurls({
                   aria-hidden
                   className="mt-1 block w-fit max-w-full"
                 >
-                  <PreviewImage unfurl={unfurl} src={src} />
+                  <PreviewImage unfurl={unfurl} src={src} onError={markBroken} />
                 </a>
               )}
             </>

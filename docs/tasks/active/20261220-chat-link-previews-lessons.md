@@ -3,3 +3,25 @@
 - Parallel agents in one working tree need disjoint file ownership and a
   contract (DTOs + stub files) committed before dispatch; shared files get
   one owner.
+- Self-review round 1: blocked on design-fit (image-sniff.ts duplicated
+  `@wafflebase/core/image-size`, missing its EXIF orientation) and
+  test-adequacy (kill-switch test vacuous; new Prisma queries only hit a
+  hand-written fake). All fixed: reuse core reader, seeded the kill-switch
+  test, added a DB e2e. Lesson: before an agent writes a parser, grep core
+  for an existing subpath; tell agents to name the reuse they checked.
+- The pre-commit full frontend run flaked twice on `loader.test.tsx`
+  (two-rAF race with the launch overlay under load); it passes alone and
+  passed on retry. Unrelated to this branch.
+- Impeccable harden (chat attachments): a preview image that fails to load
+  left an empty grey box (an image-kind one an empty button), and titles
+  were unclamped. Fixed: hide on error / fall back to a link, clamp title
+  to 2 lines.
+- The local dev `wafflebase` DB was found wiped mid-session (User,
+  Workspace, ChatMessage, Document rows deleted; the branch's own
+  `LinkPreview` rows untouched). The unfurl e2e deletes `LinkPreview`
+  itself, so its zero delete count there points at another suite's
+  `clearDatabase` (other checkouts share this Postgres). Lesson: an e2e
+  that wipes tables needs a guard refusing any DATABASE_URL whose name is
+  not a scratch name; ask before running DB suites on a shared Postgres.
+- A stopped agent can leave a mutation-test edit behind: diff every file it
+  touched after a TaskStop.

@@ -1,23 +1,24 @@
 import { sniffImage } from './image-sniff';
-import {
-  gif,
-  jpeg,
-  png,
-  webpExtended,
-  webpLossless,
-  webpLossy,
-} from './test-images';
+import { gif, jpeg, png, webpLossy } from './test-images';
 
+// Header parsing itself is covered by packages/core/test/image-size.test.ts;
+// these check the type sniff and that the core reader's size comes through.
 describe('sniffImage', () => {
   it.each([
     ['png', png(640, 480), 'image/png', 640, 480],
     ['gif', gif(32, 16), 'image/gif', 32, 16],
-    ['jpeg (SOF2 after APP0)', jpeg(1200, 630), 'image/jpeg', 1200, 630],
-    ['webp lossy', webpLossy(300, 200), 'image/webp', 300, 200],
-    ['webp lossless', webpLossless(5000, 3001), 'image/webp', 5000, 3001],
-    ['webp extended', webpExtended(4096, 2160), 'image/webp', 4096, 2160],
+    ['jpeg', jpeg(1200, 630), 'image/jpeg', 1200, 630],
+    ['webp', webpLossy(300, 200), 'image/webp', 300, 200],
   ])('reads %s type and size', (_name, bytes, mime, width, height) => {
     expect(sniffImage(bytes)).toEqual({ mime, width, height });
+  });
+
+  it('reports a quarter-turn EXIF JPEG as the browser draws it', () => {
+    expect(sniffImage(jpeg(4032, 3024, 6))).toEqual({
+      mime: 'image/jpeg',
+      width: 3024,
+      height: 4032,
+    });
   });
 
   it('keeps the type when the size is unreadable', () => {
