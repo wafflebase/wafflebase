@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { isAuthExpiredError } from "@/api/auth";
-import { deleteShareLink } from "@/api/share-links";
+import { revokeWorkspaceShareLinks } from "@/api/share-links";
 import { getWorkspaceSharing } from "@/api/workspace-insights";
 import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
@@ -61,9 +61,9 @@ function roleName(role: string): string {
 
 /**
  * The Sharing tab (workspace owners only): which share links are live,
- * with what role, and when they expire. Picked links can be revoked at
- * once: the owner manages every workspace document, so each
- * `DELETE /share-links/:id` is authorized.
+ * with what role, and when they expire. Picked links are revoked together
+ * in one `POST /workspaces/:id/share-links/revoke`, so a large pick spends
+ * one request of the rate limit rather than one per link.
  */
 export function SharingTab({ workspaceId }: { workspaceId: string }) {
   const queryKey = ["workspaces", workspaceId, "analytics", "sharing"];
@@ -74,27 +74,32 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
   });
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  // Picks follow the list: when new data arrives, drop the ids it no longer
+  // holds (revoked elsewhere, expired, pushed out of the capped window), so a
+  // link that later re-enters the list does not come back checked. Adjusted
+  // while rendering, per React's "storing information from previous renders".
+  const [pickedFor, setPickedFor] = useState(data);
+  if (pickedFor !== data) {
+    setPickedFor(data);
+    const listed = new Set(data?.links.map((l) => l.id));
+    if ([...picked].some((id) => !listed.has(id))) {
+      setPicked(new Set([...picked].filter((id) => listed.has(id))));
+    }
+  }
   const [confirming, setConfirming] = useState(false);
   const m = analyticsMessages();
   const t = m.sharing;
 
   const revokeMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const results = await Promise.allSettled(
-        ids.map((id) => deleteShareLink(id)),
-      );
-      return ids.filter((_id, i) => results[i].status === "rejected");
+    mutationFn: (ids: string[]) => revokeWorkspaceShareLinks(workspaceId, ids),
+    onSuccess: (_result, ids) => {
+      toast.success(t.revoked(ids.length, formatCount(ids.length)));
+      setPicked(new Set());
+      setConfirming(false);
     },
-    onSuccess: (failed, ids) => {
-      if (failed.length === 0) {
-        toast.success(t.revoked(ids.length, formatCount(ids.length)));
-      } else {
-        toast.error(
-          t.revokeFailed(formatCount(failed.length), formatCount(ids.length)),
-        );
-      }
-      // Keep the failures picked so a retry is one click away.
-      setPicked(new Set(failed));
+    onError: () => {
+      // Keep the picks so a retry is one click away.
+      toast.error(t.revokeFailed);
       setConfirming(false);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
@@ -114,7 +119,7 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
   }
   if (!data) return <Loader />;
 
-  // Picks whose link has left the list (revoked elsewhere, expired) drop out.
+  // In list order; `picked` holds only listed ids (pruned above).
   const selected = data.links.filter((l) => picked.has(l.id)).map((l) => l.id);
   const allPicked = selected.length === data.links.length;
   const busy = revokeMutation.isPending;
@@ -292,7 +297,7 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
               className={buttonVariants({ variant: "destructive" })}
               disabled={busy}
               onClick={(e) => {
-                // Keep the dialog up until every request settles.
+                // Keep the dialog up until the request settles.
                 e.preventDefault();
                 revokeMutation.mutate(selected);
               }}

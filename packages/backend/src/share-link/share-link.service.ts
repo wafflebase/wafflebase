@@ -187,4 +187,31 @@ export class ShareLinkService {
       where: { id },
     });
   }
+
+  /**
+   * Delete, in one statement, the links among `ids` whose document lives in
+   * `workspaceId`; ids already gone or from another workspace are skipped.
+   * Only the workspace owner may; anyone else gets the 404 an unknown
+   * workspace gets (the Sharing tab's own gate). Trashed documents' links
+   * are skipped, as `delete` refuses them: the document answers 404 until it
+   * is restored.
+   */
+  async revokeInWorkspace(
+    workspaceId: string,
+    ids: string[],
+    userId: number,
+  ): Promise<{ revoked: number }> {
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true },
+    });
+    if (member?.role !== 'owner') {
+      throw new NotFoundException('Workspace not found');
+    }
+
+    const { count } = await this.prisma.shareLink.deleteMany({
+      where: { id: { in: ids }, document: { workspaceId, ...LIVE_DOCUMENT } },
+    });
+    return { revoked: count };
+  }
 }

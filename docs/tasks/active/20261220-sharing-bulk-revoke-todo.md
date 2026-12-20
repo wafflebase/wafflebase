@@ -49,6 +49,31 @@ is a manager of every workspace document, so the existing
 - [x] Track B — `sharing-tab.test.tsx` cases for the contract
 - [x] Track C — design doc (`workspace-analytics-tabs.md`) update
 
+## Round 1 fixes (self-review)
+
+Panel round 1 blocked on (a) picks kept after their link leaves the list and
+(b) N parallel DELETEs draining the shared 120 req/min throttle bucket.
+(b) replaces the per-link fan-out with one bulk request.
+
+Bulk contract:
+
+- `POST /workspaces/:workspaceId/share-links/revoke`, body
+  `{ ids: string[] }` (1–100 unique non-empty strings, else 400).
+- Workspace owner only; anyone else gets 404 (same as the Sharing tab).
+- Deletes, in one `deleteMany`, the links among `ids` whose document is in
+  that workspace; ids not found (already gone, other workspace, trashed document) are skipped.
+- Returns `{ revoked: number }`.
+- Frontend: `revokeWorkspaceShareLinks(workspaceId, ids)` in
+  `api/share-links.ts`. Success → `toast.success(revoked)`, picks cleared.
+  Failure → `toast.error(revokeFailed)` where `revokeFailed` becomes a plain
+  string ("Couldn't revoke the links. Try again." /
+  "링크를 닫지 못했습니다. 다시 시도해 주세요."), picks kept.
+- Picks are pruned to the listed ids whenever the list data changes.
+
+- [x] Backend endpoint + Jest tests
+- [x] Frontend switch + prune + tests
+- [x] Design doc follows the bulk route
+
 ## Verify
 
 - [x] `pnpm frontend test -- sharing-tab`

@@ -230,11 +230,18 @@ interface WorkspaceSharing {
 }
 ```
 
-Revoking needs no new route: the tab calls the existing per-link
-`DELETE /share-links/:id` once per selected link. That route admits the
-link's creator or a manager of its document (`resolveCapability` in
-`share-link.service.ts`), and the owner manages every workspace document,
-so every listed link is revocable by the only person who sees the tab.
+```
+POST /workspaces/:workspaceId/share-links/revoke   owner else 404
+body { ids: string[] }                             // 1–100 unique, else 400
+→    { revoked: number }
+```
+
+Revoking takes one request, not one `DELETE /share-links/:id` per link:
+every route shares a 120 req/min throttle bucket, so revoking a full page
+of 100 links one by one would hit 429 halfway and starve the rest of the
+app for a minute. The route deletes, in one `deleteMany`, the listed ids
+whose live document is in the workspace; ids already gone or on a trashed
+document are skipped.
 
 ### Frontend
 
@@ -243,7 +250,7 @@ so every listed link is revocable by the only person who sees the tab.
   (`?tab=`), so a link opens the right tab.
 - Sharing is not read-only: the owner checks links (a header checkbox
   picks every listed one), confirms, and the selected links are revoked in
-  parallel; failures stay selected and are reported in a toast. Select-all
+  one request; on failure they stay selected for a retry. Select-all
   covers only the listed links (≤100, newest first); older links are
   revoked from each document's share dialog.
 - The Analytics nav entry shows whenever a workspace is resolved, no

@@ -144,8 +144,7 @@ export const analyticsMessages = defineMessages({
       revoke: "Revoke",
       revoked: (count: number, shown: string) =>
         count === 1 ? "Revoked 1 share link." : `Revoked ${shown} share links.`,
-      revokeFailed: (failed: string, total: string) =>
-        `Couldn't revoke ${failed} of ${total} links.`,
+      revokeFailed: "Couldn't revoke the links. Try again.",
     },
   },
   ko: {
@@ -290,8 +289,7 @@ export const analyticsMessages = defineMessages({
       revoke: "닫기",
       revoked: (_count: number, shown: string) =>
         `공유 링크 ${shown}개를 닫았습니다.`,
-      revokeFailed: (failed: string, total: string) =>
-        `링크 ${total}개 중 ${failed}개를 닫지 못했습니다.`,
+      revokeFailed: "링크를 닫지 못했습니다. 다시 시도해 주세요.",
     },
   },
 });

@@ -8,3 +8,4 @@
 - The `:5173` dev server may be another checkout's. Check the listener's cwd
   (`lsof -a -p <pid> -d cwd`) before trusting it for a manual check; run the
   branch on a spare port with its own backend (`PORT`, `FRONTEND_URL`).
+- Round 1: blocked on stale picks (fixed: prune on data change) and N parallel DELETEs draining the 120 req/min bucket (fixed: one bulk `POST .../share-links/revoke`).
