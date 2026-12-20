@@ -35,3 +35,12 @@
   chunk. Main was already at the cap; measured the before/after chunk
   diff (only `toolbar-overflow`, 3.4 kB, not eager) and bumped to 353 with
   a reason. Check chunk count before pushing a shared-module move.
+- A ~6 min pre-push hook can outlive the idle SSH connection git opened
+  before it ("Connection to github.com closed by remote host"): the hook
+  passes but nothing lands. Push with
+  `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=30"` and confirm with
+  `git ls-remote`.
+- One pre-push run failed on an unrelated teardown flake: all tests
+  passed, but `tests/app/docs/editor-undo-selection.test.ts` left a
+  spell-dictionary import running after jsdom teardown. Read the
+  "Unhandled Errors" block before assuming a test of yours broke.
