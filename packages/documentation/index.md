@@ -62,12 +62,14 @@ Inside a workspace, the **New** menu also has **New from template**, **New folde
 
 ## Work with AI agents
 
-Connect Claude, ChatGPT, or another MCP client to a workspace, then ask it to find, read, and edit your documents. See [Connect an AI agent (MCP)](/developers/mcp).
+Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace, ask it for a draft, then review and finish the document with your team. See [Work with AI agents](/agents/).
 
-- One sign-in connects the agent to one workspace
-- When the agent signs in, access is read-only unless you approve **Read and write**. An agent that uses an API key gets the scopes you gave the key
-- The agent app asks you before changes marked as destructive, such as a delete
-- Most of its edits merge with the work of people editing the same document at the same time. Restoring a revision or replacing a whole form replaces the content instead
+| To do this | Read |
+|---|---|
+| Add Wafflebase to Claude, ChatGPT, or Claude Code | [Connect an AI agent](/agents/connect) |
+| Get an agent to build a doc, sheet, deck, or form | [Recipes for AI agents](/agents/recipes) |
+| Check, comment on, and undo what an agent changed | [Review what an agent changed](/agents/review) |
+| See what an agent can reach and which actions ask you first | [Permissions and safety](/agents/security) |
 
 ## On a phone
 
@@ -77,4 +79,5 @@ Every editor opens on a phone. Comments, version history, and export move into t
 
 - [Getting started](/start/getting-started): build and share your first sheet in about 10 minutes
 - [Concepts](/start/concepts): learn who can see and change what
-- [Developers](/developers/): connect an AI agent, script Wafflebase with the CLI and REST API, or host it yourself
+- [Work with AI agents](/agents/): let Claude or ChatGPT draft documents for your team to review
+- [Developers](/developers/): script Wafflebase with the CLI and REST API, or host it yourself

@@ -46,12 +46,12 @@ export default function HomePage({
       <main>
         <HeroSection workspacePath={workspacePath} />
         <DemoSection />
+        <AgentsSection />
         <FeaturesSection />
         <ChatSection />
         <UseCasesSection />
         <InteropSection />
         <WhySection />
-        <AgentsSection />
         <DeveloperSection />
         <AppsSection />
         <OpenSourceSection />
