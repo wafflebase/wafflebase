@@ -25,7 +25,7 @@ Status: **Design + PR1/PR2/PR4 in review (#1205); PR3, PR5–PR7 next**
 - [x] PR2 Per-file catalog registration (`catalog/<kind>/<family>.ts`) + `catalog-files.spec` + slug-rule assertions
 - [ ] PR3 `locale` / `familyKey` schema + `CARD_FIELDS` + browse fallback + string-table seeds + parity spec
 - [x] PR4 `template:dump` + `render:thumbnails` (slides, note) + `sync:templates` + `TemplateSeedRecord`; `register:templates` kept for sheet/doc/board only (user decision, self-review round 3)
-- [ ] Phase 2: offline thumbnail renderers for sheet/doc/board, then delete `register:templates` (script, package.json entries, backend Playwright devDependency)
+- [x] Phase 2: offline thumbnail renderers for sheet/doc/board, then delete `register:templates` (script, package.json entries, backend Playwright devDependency) — `docs-thumbnail.ts` closed it; `register-templates.ts`, its spec and `seed-routing.ts` deleted
 - [ ] PR5 `near-duplicate.spec` + `.claude/skills/template-author/` (rubric, reviewer prompt)
 - [ ] PR6 Browse v2: pg_trgm + Korean fixture, multi-filter, collections, URL-synced chips, locale default, 2-col mobile (Before → After)
 - [ ] PR7 SEO prerender (`/templates`, `/t/:id`, sitemap) in `publish-ghpage`

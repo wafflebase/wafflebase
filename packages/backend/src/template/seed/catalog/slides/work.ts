@@ -272,7 +272,7 @@ const customerOnboardingReview: TemplateSeed = {
   title: 'Customer Onboarding Review',
   description:
     'A review of how new customers get started, built from interviews and funnel data: what we heard, where onboarding stalls, and what we will change first.',
-  category: 'work/report-review',
+  category: 'sales/customer-feedback',
   tags: ['deck', 'customer-research', 'onboarding'],
   content: {
     kind: 'slides',

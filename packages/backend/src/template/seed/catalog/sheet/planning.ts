@@ -1,5 +1,13 @@
 import type { Cell, CellStyle } from '@wafflebase/sheets';
-import { cell, formula, money, moneyFormula, rows } from '../../builders';
+import {
+  cell,
+  colWidths,
+  conditionalFormat,
+  formula,
+  money,
+  moneyFormula,
+  rows,
+} from '../../builders';
 import type { TemplateSeed } from '../../types';
 
 /*
@@ -16,16 +24,26 @@ import type { TemplateSeed } from '../../types';
  *   produce (net profit, total due, the best option) also takes the header
  *   tone, so the eye lands there first.
  * - Note: italic in the picker's mid ink.
- * - Bar: the picker's apricot highlight, the timeline's only accent.
- *
- * Every label in a column whose right-hand neighbour holds data is kept to
- * what a default-width column shows: seeds carry no column widths, and text
- * only overflows into an empty neighbour.
+ * - Bar: the picker's apricot highlight, the timeline's only accent, drawn
+ *   by a conditional format so it moves with the start week and length.
+ * - Status: a conditional format, so the colour follows the word — leaf wash
+ *   for done (Paid, an A), butter for part-way (Deposit, a D), the deeper
+ *   berry for a fail — the strongest fill, so it outranks the butter. Ordinary values stay plain. No status rule sets a text colour, so
+ *   the dark theme's ink-flip still applies.
+ * - Widths: every column is sized to what it holds (`colWidths`), so labels
+ *   read in full rather than trimmed to the default 100px.
  */
 const HEAD_BG = '#E8DCC4';
 const WASH_BG = '#FBF6EC';
 const NOTE_TC = '#857060';
 const BAR_BG = '#FAD7B0';
+const GOOD_BG = '#E0EAD0';
+const WARN_BG = '#FBE8A8';
+const BAD_BG = '#F4C2C5';
+
+/** Fill every cell in `ranges` that reads `word` (case-insensitive). */
+const whenText = (id: string, ranges: string[], word: string, bg: string) =>
+  conditionalFormat(id, ranges, 'textContains', { bg }, word);
 
 /** Restyle a built cell, keeping its number format. */
 const styled = (c: Cell, s: CellStyle): Cell => ({ ...c, s: { ...c.s, ...s } });
@@ -72,10 +90,33 @@ const ruled = (c: Cell = cell('')): Cell => styled(c, { bb: true });
 // Project timeline
 // --------------------------------------------------------------------------
 
-const WEEKS = 8;
 const WEEK_COLS = ['E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 
-/** A task row: name, start week, length, and its bar across the weeks. */
+/**
+ * Where the bar rule applies: weeks 1–28 (E..AF) on rows 2–60, far past the
+ * eight sample weeks and six tasks, so a longer plan colours itself.
+ */
+const BAR_RANGE = 'E2:AF60';
+const BAR_MAX_WEEKS = 28;
+
+/** What a week cell reads inside a task's span, and outside it. */
+const IN_SPAN = '■';
+const OFF_SPAN = '·';
+
+/** The faint dot that marks an empty week, so the grid reads as a calendar. */
+const DOT_TC = '#CFC3B0';
+
+/**
+ * A task row: name, start week, length, and a week cell per column that
+ * works out whether its week falls inside the task.
+ *
+ * The bar is a conditional format over those cells (see `projectTimeline`),
+ * not a fill, so it moves when Start week or Weeks change. The engine's rules
+ * test a cell's own value, so the test lives in the cell: each one compares
+ * its column's week number (row 1) with the row's start and end. Outside the
+ * span it reads a faint dot rather than nothing — a formula's cached value is
+ * never empty, so the preview never shows a blank where a value belongs.
+ */
 function timelineRow(
   row: number,
   task: string,
@@ -83,8 +124,12 @@ function timelineRow(
   weeks: number,
 ): Cell[] {
   const end = start + weeks - 1;
-  const bar = Array.from({ length: WEEKS }, (_, i) =>
-    i + 1 >= start && i + 1 <= end ? cell('', { bg: BAR_BG }) : cell(''),
+  const bar = WEEK_COLS.map((col, i) =>
+    formula(
+      `=IF(AND(${col}$1>=$B${row},${col}$1<=$D${row}),"${IN_SPAN}","${OFF_SPAN}")`,
+      i + 1 >= start && i + 1 <= end ? IN_SPAN : OFF_SPAN,
+      { al: 'center', tc: DOT_TC },
+    ),
   );
   return [
     cell(task),
@@ -106,15 +151,40 @@ const projectTimeline: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Timeline',
     frozenRows: 1,
+    // Narrow week columns, so a run of them reads as one bar.
+    colWidths: colWidths({
+      A: 150,
+      B: 90,
+      C: 80,
+      D: 90,
+      ...Object.fromEntries(WEEK_COLS.map((col) => [col, 40])),
+    }),
+    // The bar: an in-span cell takes the apricot fill, and its marker takes
+    // the same colour so only the fill shows. Text colour is set on purpose
+    // here — the marker must vanish into the bar in either theme. The rule
+    // reaches well past the sample (BAR_RANGE) because copying cells does
+    // not carry a rule with them: weeks or tasks added inside it get their
+    // bars without touching the rule, and any cell without the marker —
+    // blanks, dots, the Project line, the notes — never matches.
+    conditionalFormats: [
+      conditionalFormat(
+        'timeline-bar',
+        [BAR_RANGE],
+        'textContains',
+        { bg: BAR_BG, tc: BAR_BG },
+        IN_SPAN,
+      ),
+    ],
     cells: {
       ...rows('A1', [
         [
           th('Task'),
-          thr('Start wk'),
+          thr('Start week'),
           thr('Weeks'),
-          thr('End wk'),
+          thr('End week'),
+          // Week numbers, not labels: every bar cell compares against them.
           ...WEEK_COLS.map((_, i) =>
-            cell(`W${i + 1}`, { b: true, bg: HEAD_BG, al: 'center' }),
+            cell(String(i + 1), { b: true, bg: HEAD_BG, al: 'center' }),
           ),
         ],
         timelineRow(2, 'Discovery', 1, 2),
@@ -135,17 +205,12 @@ const projectTimeline: TemplateSeed = {
         [howTo('How to use')],
         [
           note(
-            'Set each task’s start week and length; End wk and the Project line follow.',
+            'Set each task’s start week and length; its bar, End week and the Project line follow.',
           ),
         ],
         [
           note(
-            'Shade a task’s weeks to draw its bar: select the cells and pick a fill colour.',
-          ),
-        ],
-        [
-          note(
-            'Longer project? Carry the week headers on past W8 and shade as before.',
+            `Longer project? Number more weeks past 8 in row 1 (up to ${BAR_MAX_WEEKS}) and copy the bar cells across.`,
           ),
         ],
       ]),
@@ -162,11 +227,12 @@ const purchaseOrder: TemplateSeed = {
   title: 'Purchase Order',
   description:
     'Order from a supplier on one page: who and where, what and how many, with shipping and tax added to the total for you.',
-  category: 'finance/invoice-quote',
+  category: 'operations/purchasing',
   tags: ['purchasing', 'procurement', 'orders', 'business'],
   content: {
     kind: 'sheet',
     tabName: 'Order',
+    colWidths: colWidths({ A: 110, B: 160, C: 80, D: 110, E: 130 }),
     cells: {
       // The title rules off the page head, as wide as the item table.
       ...rows('A1', [
@@ -313,6 +379,7 @@ const profitAndLoss: TemplateSeed = {
     kind: 'sheet',
     tabName: 'P&L',
     frozenRows: 1,
+    colWidths: colWidths({ A: 150 }),
     cells: {
       ...rows('A1', [
         [
@@ -423,12 +490,13 @@ const decisionMatrix: TemplateSeed = {
   title: 'Decision Matrix',
   description:
     'Weigh what matters, score each option against it, and let the weighted totals rank them. Useful when the loudest opinion should not win by default.',
-  category: 'work/plan-roadmap',
+  category: 'work/diagram-framework',
   tags: ['decision', 'scoring', 'comparison', 'formulas'],
   content: {
     kind: 'sheet',
     tabName: 'Decision',
     frozenRows: 1,
+    colWidths: colWidths({ A: 120, G: 120, H: 110 }),
     cells: {
       ...rows('A1', [
         [
@@ -521,6 +589,13 @@ const eventBudget: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Event',
     frozenRows: 1,
+    colWidths: colWidths({ A: 140, B: 100, G: 110 }),
+    // Paid is settled, Deposit still has a balance to pay; Quoted is not yet
+    // committed and stays plain, like an unset status.
+    conditionalFormats: [
+      whenText('event-paid', ['B2:B9'], 'Paid', GOOD_BG),
+      whenText('event-deposit', ['B2:B9'], 'Deposit', WARN_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -555,9 +630,17 @@ const eventBudget: TemplateSeed = {
       ]),
       ...rows('A12', [
         [howTo('How to use')],
-        [note('Positive difference: under estimate. Negative: over.')],
+        [
+          note(
+            'A positive difference is under the estimate; negative is over.',
+          ),
+        ],
         [note('Set your budget and guest count in the summary.')],
-        [note('Status: Quoted, Deposit or Paid, so nothing is forgotten.')],
+        [
+          note(
+            'Mark each item Quoted, Deposit or Paid, so nothing is forgotten.',
+          ),
+        ],
       ]),
     },
   },
@@ -577,7 +660,8 @@ const GOALS: [string, number, number, number][] = [
 
 /**
  * A text bar drawn from the Progress cell beside it, so it moves as Saved
- * changes — a fill could not, since seeds carry no conditional formats.
+ * changes — a conditional format could not: it colours a whole cell, never a
+ * fraction of one.
  * Clamped to [0, 1]: the overall row is not capped, and once savings pass
  * the targets an unclamped count would ask REPT for a negative repeat.
  */
@@ -623,6 +707,7 @@ const savingsGoalTracker: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Savings',
     frozenRows: 1,
+    colWidths: colWidths({ A: 140, E: 110, H: 120 }),
     cells: {
       ...rows('A1', [
         [
@@ -695,6 +780,26 @@ const gradeBook: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Grades',
     frozenRows: 2,
+    colWidths: colWidths({
+      A: 120,
+      B: 90,
+      C: 90,
+      D: 90,
+      E: 90,
+      F: 90,
+      G: 90,
+      H: 70,
+      J: 80,
+      K: 90,
+    }),
+    // Grades are single letters, so a substring test is an exact one. Only
+    // the ends are coloured — an A, and the D and F that need a word — and
+    // the summary's letters take the same colours, as a legend.
+    conditionalFormats: [
+      whenText('grade-a', ['H3:H200', 'J2'], 'A', GOOD_BG),
+      whenText('grade-d', ['H3:H200', 'J5'], 'D', WARN_BG),
+      whenText('grade-f', ['H3:H200', 'J6'], 'F', BAD_BG),
+    ],
     cells: {
       ...rows('A1', [
         [

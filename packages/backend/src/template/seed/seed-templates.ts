@@ -4,6 +4,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { FormDefinition } from '@wafflebase/core/forms';
 import {
+  cloneConditionalFormatRule,
   initialSpreadsheetDocument,
   parseRef,
   replaceWorksheetCells,
@@ -364,6 +365,16 @@ function applyContent(
   // Assigned unconditionally for the same reason: a revision that drops
   // `frozenRows` has to unfreeze the header, not keep the old pane.
   worksheet.frozenRows = content.frozenRows ?? 0;
+  // Widths and conditional formats likewise: a revision that drops one must
+  // drop it here too. Both are written in the shape the editor's own store
+  // writes them (`setDimensionSize` keys widths by 1-based position;
+  // `setConditionalFormats` stores cloned rules), and an empty list is the
+  // canonical empty worksheet's `[]`, so a seed without either hashes as it
+  // did before the fields existed.
+  worksheet.colWidths = { ...content.colWidths };
+  worksheet.conditionalFormats = (content.conditionalFormats ?? []).map(
+    cloneConditionalFormatRule,
+  );
   replaceWorksheetCells(
     worksheet,
     Object.entries(content.cells).map(
@@ -505,10 +516,10 @@ async function main(): Promise<void> {
     logger.log(
       `Done. ${Object.entries(tally)
         .map(([k, n]) => `${n} ${k}`)
-        .join(', ')}. ` +
-        'Register slides, note, form, sheet and board seeds with: pnpm ' +
-        `backend sync:templates --author ${authorId} --thumbnails <dir>; doc ` +
-        `seeds with: pnpm backend register:templates --author ${authorId}`,
+        .join(', ')}. Register them with:\n` +
+        '  pnpm backend template:dump --out <catalog.json>\n' +
+        '  pnpm frontend render:thumbnails <catalog.json> --out <dir>\n' +
+        `  pnpm backend sync:templates --author ${authorId} --thumbnails <dir>`,
     );
   } finally {
     await app.close();

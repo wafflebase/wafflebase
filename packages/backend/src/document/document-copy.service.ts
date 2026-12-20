@@ -89,6 +89,15 @@ export interface CopyDestination {
    * nothing.
    */
   templateId?: string;
+  /**
+   * The zone to give a copied form whose definition has none, so its
+   * response Timestamps and `datetime` slots read in the user's time rather
+   * than UTC. "Use template" passes the caller's browser zone: the catalogue's
+   * forms ship without one because a template cannot know where its user is.
+   * A source that already names a zone keeps it — its author chose it. The
+   * caller validates it; ignored for every other type.
+   */
+  formTimeZone?: string;
 }
 
 /** What a copy did with the source's workspace-scoped images. */
@@ -259,6 +268,7 @@ export class DocumentCopyService {
               onFailure: dest?.onImageFailure ?? 'degrade',
               rehostedIds,
             },
+        dest?.formTimeZone,
       );
       // A callback rather than a field on the service: this is a singleton, so
       // a `lastReport` property would interleave between concurrent copies and
@@ -471,8 +481,15 @@ export class DocumentCopyService {
     sourceId: string,
     targetId: string,
     rehost?: RehostOptions,
+    formTimeZone?: string,
   ): Promise<CopyImageReport | null> {
-    const report = await this.copyContent(type, sourceId, targetId, rehost);
+    const report = await this.copyContent(
+      type,
+      sourceId,
+      targetId,
+      rehost,
+      formTimeZone,
+    );
     if (report && report.skipped.length > 0 && rehost?.onFailure === 'fail') {
       throw new BadRequestException(
         `${report.skipped.length} image(s) could not be carried into the destination workspace: ` +
@@ -487,6 +504,7 @@ export class DocumentCopyService {
     sourceId: string,
     targetId: string,
     rehost?: RehostOptions,
+    formTimeZone?: string,
   ): Promise<CopyImageReport | null> {
     const report: CopyImageReport = { rehosted: 0, skipped: [] };
     if (type === 'doc') {
@@ -592,7 +610,9 @@ export class DocumentCopyService {
         ? stripBoardRituals(stripComments(snapshot), {
             stripAuthors: rehost !== undefined,
           })
-        : stripComments(snapshot);
+        : type === 'form' && formTimeZone
+          ? withFormTimeZone(stripComments(snapshot), formTimeZone)
+          : stripComments(snapshot);
     // Re-hosting happens between reading the source and writing the target, on
     // the snapshot rather than on the live document: the source is somebody
     // else's and must not be touched, and the target does not exist yet.
@@ -743,4 +763,19 @@ export function reviveLongs(value: unknown): unknown {
 
 function isPlainObject(value: unknown): value is JsonRoot {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A form root with `settings.timeZone` filled in when it has none. A root
+ * without a `settings` object is left alone: the builder's normalizer gives
+ * it default settings, and inventing a partial one here would hide them.
+ */
+function withFormTimeZone(root: JsonRoot, timeZone: string): JsonRoot {
+  const settings = root.settings;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    return root;
+  }
+  const current = (settings as Record<string, unknown>).timeZone;
+  if (typeof current === 'string' && current !== '') return root;
+  return { ...root, settings: { ...settings, timeZone } };
 }

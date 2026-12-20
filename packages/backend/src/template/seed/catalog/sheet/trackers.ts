@@ -1,5 +1,13 @@
 import type { Cell, CellStyle } from '@wafflebase/sheets';
-import { cell, formula, money, moneyFormula, rows } from '../../builders';
+import {
+  cell,
+  colWidths,
+  conditionalFormat,
+  formula,
+  money,
+  moneyFormula,
+  rows,
+} from '../../builders';
 import type { TemplateSeed } from '../../types';
 
 /*
@@ -15,15 +23,29 @@ import type { TemplateSeed } from '../../types';
  * - Form-style sheets (expense report, timesheet) open with a ruled title and
  *   label/value fields, like the invoice, and end on one highlighted figure.
  *
+ * - Status: a conditional format, so the colour follows the value — a
+ *   Reorder flag, an At-risk key result, a late mark. Good news takes the
+ *   picker's leaf wash, a warning its butter, a problem its deeper berry (the
+ *   strongest fill, so it outranks the butter beside it), and
+ *   ordinary values stay plain. No rule sets a text colour (except Lost,
+ *   which is muted in the note ink), so the dark theme's ink-flip still
+ *   applies to every fill.
+ * - Widths: each column is sized to what it holds (`colWidths`), so names
+ *   and notes read in full.
+ *
  * Every derived column is a live formula with its cached value beside it
- * (`trackers.spec.ts` re-derives each one from the sample rows). Text that
- * sits left of a filled cell stays within a default-width column (~14
- * characters); longer guidance lives in the last column or a note row, where
- * it can overflow into empty cells.
+ * (`trackers.spec.ts` re-derives each one from the sample rows).
  */
 const HEAD_BG = '#E8DCC4';
 const WASH_BG = '#FBF6EC';
 const NOTE_TC = '#857060';
+const GOOD_BG = '#E0EAD0';
+const WARN_BG = '#FBE8A8';
+const BAD_BG = '#F4C2C5';
+
+/** Fill every cell in `ranges` that reads `word` (case-insensitive). */
+const whenText = (id: string, ranges: string[], word: string, bg: string) =>
+  conditionalFormat(id, ranges, 'textContains', { bg }, word);
 
 /** Restyle a built cell, keeping its number format. */
 const styled = (c: Cell, s: CellStyle): Cell => ({ ...c, s: { ...c.s, ...s } });
@@ -85,6 +107,10 @@ const expenseReport: TemplateSeed = {
   content: {
     kind: 'sheet',
     tabName: 'Expenses',
+    colWidths: colWidths({ A: 100, B: 160, C: 100, D: 100, E: 120, G: 110 }),
+    conditionalFormats: [
+      whenText('expense-no-receipt', ['E8:E13'], 'No', BAD_BG),
+    ],
     cells: {
       ...rows('A1', [titleRule('EXPENSE REPORT', 5)]),
       ...rows('A3', [
@@ -165,12 +191,16 @@ const inventoryTracker: TemplateSeed = {
   title: 'Inventory Tracker',
   description:
     'Keep stock levels, reorder points and unit costs in one list. Each item flags itself when it needs reordering, and the summary values what is on the shelf.',
-  category: 'work/project-tracker',
+  category: 'operations/inventory',
   tags: ['inventory', 'stock', 'reorder', 'formulas'],
   content: {
     kind: 'sheet',
     tabName: 'Stock',
     frozenRows: 1,
+    colWidths: colWidths({ A: 90, B: 150, C: 90, H: 90, J: 120 }),
+    conditionalFormats: [
+      whenText('inventory-reorder', ['H2:H200', 'J3'], 'Reorder', BAD_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -214,7 +244,7 @@ const inventoryTracker: TemplateSeed = {
         ],
       ]),
       ...rows('J6', [
-        [note('Status reads Reorder once On hand ≤ Reorder at.')],
+        [note('Status reads Reorder once On hand is at or below Reorder at.')],
       ]),
     },
   },
@@ -249,6 +279,23 @@ const attendanceSheet: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Attendance',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 120,
+      B: 90,
+      C: 90,
+      D: 90,
+      E: 90,
+      F: 90,
+      G: 80,
+      H: 80,
+      I: 80,
+      J: 90,
+    }),
+    // Marks are single letters, so a substring test is an exact one here.
+    conditionalFormats: [
+      whenText('attendance-absent', ['B2:F7'], 'A', BAD_BG),
+      whenText('attendance-late', ['B2:F7'], 'L', WARN_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -323,11 +370,22 @@ const employeeTimesheet: TemplateSeed = {
   title: 'Employee Timesheet',
   description:
     'Record a week’s hours day by day. Anything past eight hours a day is split out as overtime, and the pay is worked out at your hourly rate.',
-  category: 'work/project-tracker',
+  category: 'people/time-attendance',
   tags: ['timesheet', 'hours', 'payroll', 'formulas'],
   content: {
     kind: 'sheet',
     tabName: 'Timesheet',
+    colWidths: colWidths({ A: 100, B: 110, C: 140, D: 110, E: 100, F: 110 }),
+    // A day that ran into overtime, flagged where the overtime is.
+    conditionalFormats: [
+      conditionalFormat(
+        'timesheet-overtime',
+        ['F7:F11'],
+        'greaterThan',
+        { bg: WARN_BG },
+        '0',
+      ),
+    ],
     cells: {
       ...rows('A1', [titleRule('TIMESHEET', 6)]),
       ...rows('A3', [
@@ -440,6 +498,23 @@ const okrTracker: TemplateSeed = {
     kind: 'sheet',
     tabName: 'OKRs',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 190,
+      B: 90,
+      C: 80,
+      D: 80,
+      E: 80,
+      F: 90,
+      G: 100,
+      I: 110,
+    }),
+    // `On track` is not a substring of `Off track`, so the three never
+    // overlap. Each also colours its summary label, as a legend.
+    conditionalFormats: [
+      whenText('okr-on-track', ['G2:G100', 'I2'], 'On track', GOOD_BG),
+      whenText('okr-at-risk', ['G2:G100', 'I3'], 'At risk', WARN_BG),
+      whenText('okr-off-track', ['G2:G100', 'I4'], 'Off track', BAD_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -452,13 +527,13 @@ const okrTracker: TemplateSeed = {
           thc('Status'),
         ],
         objective('Objective 1: Grow adoption'),
-        keyResult(3, 'Weekly teams', 250, 400, 340),
-        keyResult(4, 'Activation %', 40, 60, 55),
-        keyResult(5, 'Referrals', 0, 50, 20),
+        keyResult(3, 'Weekly active teams', 250, 400, 340),
+        keyResult(4, 'Activation rate (%)', 40, 60, 55),
+        keyResult(5, 'Referral sign-ups', 0, 50, 20),
         objective('Objective 2: Make setup faster'),
-        keyResult(7, 'Setup minutes', 30, 10, 18),
-        keyResult(8, 'Setup tickets', 120, 60, 102),
-        keyResult(9, 'Guide pages', 10, 30, 30),
+        keyResult(7, 'Minutes to set up', 30, 10, 18),
+        keyResult(8, 'Setup support tickets', 120, 60, 102),
+        keyResult(9, 'Guide pages published', 10, 30, 30),
       ]),
       ...rows('I1', [
         [th('Status'), thr('Count')],
@@ -480,8 +555,11 @@ const okrTracker: TemplateSeed = {
         ],
       ]),
       ...rows('I7', [
-        [note('Progress counts from Start toward Target,')],
-        [note('so a metric meant to fall works too.')],
+        [
+          note(
+            'Progress counts from Start toward Target, so a metric meant to fall works too.',
+          ),
+        ],
         [note('70%+ on track · 40%+ at risk · else off track.')],
       ]),
     },
@@ -515,6 +593,21 @@ const habitTracker: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Week',
     frozenRows: 1,
+    // Narrow day columns, so a week of marks reads as one strip.
+    colWidths: colWidths({
+      A: 140,
+      B: 52,
+      C: 52,
+      D: 52,
+      E: 52,
+      F: 52,
+      G: 52,
+      H: 52,
+      I: 80,
+      J: 80,
+      K: 90,
+    }),
+    conditionalFormats: [whenText('habit-done', ['B2:H6'], 'x', GOOD_BG)],
     cells: {
       ...rows('A1', [
         [
@@ -591,12 +684,33 @@ const leadPipeline: TemplateSeed = {
   title: 'Lead Pipeline',
   description:
     'A lightweight CRM: one row per deal with its stage, value and next step. The summary counts each stage and weights the pipeline into a forecast.',
-  category: 'marketing/campaign',
+  category: 'sales/pipeline-crm',
   tags: ['crm', 'sales', 'pipeline', 'formulas'],
   content: {
     kind: 'sheet',
     tabName: 'Pipeline',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 120,
+      C: 100,
+      F: 110,
+      G: 200,
+      I: 100,
+      J: 90,
+      K: 80,
+    }),
+    // A won deal takes the leaf wash; a lost one drops back to the note ink
+    // rather than an alarm colour — it is history, not a problem.
+    conditionalFormats: [
+      whenText('pipeline-won', ['C2:C200', 'I5'], 'Won', GOOD_BG),
+      conditionalFormat(
+        'pipeline-lost',
+        ['C2:C200', 'I6'],
+        'textContains',
+        { tc: NOTE_TC },
+        'Lost',
+      ),
+    ],
     cells: {
       ...rows('A1', [
         [

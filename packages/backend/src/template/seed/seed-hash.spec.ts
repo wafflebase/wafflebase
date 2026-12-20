@@ -69,3 +69,40 @@ describe('seedContentHash', () => {
     );
   });
 });
+
+describe('seedContentHash on a sheet seed', () => {
+  const sheet = (extra: object): SeedContent =>
+    ({
+      kind: 'sheet',
+      tabName: 'Stock',
+      cells: { A1: { v: 'Status' }, A2: { v: 'Reorder' } },
+      ...extra,
+    }) as SeedContent;
+  const rule = (bg: string) => ({
+    id: 'stock-reorder',
+    ranges: [
+      [
+        { r: 2, c: 1 },
+        { r: 200, c: 1 },
+      ],
+    ],
+    op: 'textContains',
+    value: 'Reorder',
+    style: { bg },
+  });
+
+  it('moves with column widths and conditional formats', () => {
+    const plain = seedContentHash(sheet({}));
+    expect(seedContentHash(sheet({ colWidths: { '1': 120 } }))).not.toBe(plain);
+    expect(seedContentHash(sheet({ colWidths: { '1': 120 } }))).not.toBe(
+      seedContentHash(sheet({ colWidths: { '1': 140 } })),
+    );
+    const ruled = seedContentHash(
+      sheet({ conditionalFormats: [rule('#F8DADC')] }),
+    );
+    expect(ruled).not.toBe(plain);
+    expect(ruled).not.toBe(
+      seedContentHash(sheet({ conditionalFormats: [rule('#FBE8A8')] })),
+    );
+  });
+});

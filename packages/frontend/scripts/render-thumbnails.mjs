@@ -15,13 +15,18 @@
  * Every non-loopback request is blocked: the browser is a rasterizer holding
  * no session, and a thumbnail must not depend on the network.
  *
- * Covered today: slides, note, form, sheet and board. Doc seeds are listed
- * under `skipped` (its renderer is Phase 2), and `sync:templates` does not
- * publish them rather than publish an icon-only card. Any other seed that
- * fails to render is listed under `failed` and fails the run.
+ * Covered: every seed kind — doc, slides, note, form, sheet and board. A kind
+ * with no renderer would be listed under `skipped`, and `sync:templates` does
+ * not publish it rather than publish an icon-only card. A seed that fails to
+ * render is listed under `failed` and fails the run.
  *
- * Fonts: Chromium paints with the fonts installed on this machine. Render in
- * the same image every time if thumbnail bytes are to stay stable.
+ * Fonts: web fonts (a deck's or board's theme faces, the catalog's Google
+ * families) are served from the committed `scripts/render-fonts/` recording
+ * (see `render-harness.mjs`), so they paint as in the editor and never touch
+ * the network; a face missing from it fails the run. System faces (the text
+ * engine's default Arial, the grid's own font) still come from this machine,
+ * so render in the same image every time if thumbnail bytes are to stay
+ * stable. The page runs at device-pixel ratio 2, a retina publisher's.
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -55,7 +60,7 @@ async function main() {
   await mkdir(args.out, { recursive: true });
 
   const manifest = { version: 1, items: {}, skipped: {}, failed: {} };
-  await withRenderPage({ blockExternal: true }, async (page) => {
+  await withRenderPage({ blockExternal: true }, async (page, pass) => {
     for (const seed of dump.seeds) {
       let result;
       try {
@@ -85,6 +90,9 @@ async function main() {
       };
       console.log(path.join(args.out, file));
     }
+    // A failed seed may not have requested all its fonts; a record pass must
+    // not save (and prune) the font fixtures from a partial run.
+    for (const slug of Object.keys(manifest.failed)) pass.markIncomplete(slug);
   });
 
   await writeFile(

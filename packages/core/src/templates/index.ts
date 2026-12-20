@@ -1,6 +1,6 @@
 /**
  * The template gallery's category taxonomy (docs/design/template-gallery.md,
- * docs/design/template-catalog-scaling.md §1 "Taxonomy v2").
+ * docs/design/template-catalog-scaling.md §1 "Taxonomy v2" / "Taxonomy v3").
  *
  * A **constant, not a table**. Facets are only useful if the values are
  * closed, and a per-workspace table would let each workspace invent its own
@@ -15,8 +15,14 @@
  * `"top/leaf"` (`"work/meeting"`); browsing a top matches the top itself and
  * every one of its leaves.
  *
- * Labels are English for now. They are keyed by slug so a later i18n pass can
- * replace {@link categoryLabel} without touching stored data.
+ * Labels here are English; the frontend translates by slug
+ * (`templatesMessages().categories`), so stored data never holds a label.
+ *
+ * **Change it additively.** Live listings, links and clients key on these
+ * slugs, so a slug is never renamed or removed: v3 only added tops and leaves
+ * (and re-filed the catalogue's seeds, which `sync:templates` applies as card
+ * drift). Display order — `sort`, and leaf order within a top — is free to
+ * change, since nothing stores it.
  */
 
 export type TemplateCategoryLeaf = {
@@ -51,6 +57,7 @@ const TREE_LITERAL = [
       { slug: 'plan-roadmap', label: 'Plan & roadmap' },
       { slug: 'meeting', label: 'Meeting & 1:1' },
       { slug: 'retro-workshop', label: 'Retro & workshop' },
+      { slug: 'diagram-framework', label: 'Diagram & framework' },
       { slug: 'project-tracker', label: 'Project tracker' },
     ],
   },
@@ -85,13 +92,36 @@ const TREE_LITERAL = [
     ],
   },
   {
+    slug: 'sales',
+    label: 'Sales & customers',
+    sort: 45,
+    children: [
+      { slug: 'pipeline-crm', label: 'Pipeline & CRM' },
+      { slug: 'sales-report', label: 'Sales report' },
+      { slug: 'customer-feedback', label: 'Customer feedback' },
+    ],
+  },
+  {
     slug: 'people',
     label: 'HR & people',
     sort: 50,
     children: [
       { slug: 'resume-cover-letter', label: 'Resume & cover letter' },
+      { slug: 'hiring', label: 'Hiring' },
       { slug: 'onboarding', label: 'Onboarding' },
+      { slug: 'time-attendance', label: 'Time & attendance' },
+      { slug: 'performance', label: 'Performance & engagement' },
       { slug: 'directory-org', label: 'Directory & org chart' },
+    ],
+  },
+  {
+    slug: 'operations',
+    label: 'Operations',
+    sort: 55,
+    children: [
+      { slug: 'inventory', label: 'Inventory & assets' },
+      { slug: 'purchasing', label: 'Purchasing & vendors' },
+      { slug: 'requests', label: 'Requests & approvals' },
     ],
   },
   {

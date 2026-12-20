@@ -6,7 +6,8 @@ import type { TemplateSeed } from '../../types';
  * time off and volunteering. Same conventions as `./core.ts`: fixed,
  * readable 8-character ids (answers, response columns and branch targets are
  * keyed by them), no `timeZone` (a template does not know where its author
- * is, so slot times read as UTC, labeled as such, until the author sets one).
+ * is; "Use template" gives the copy the user's browser zone, so slot times
+ * read in local time).
  */
 
 /** Settings every template starts from: open, link-shared, no notification. */
@@ -135,7 +136,7 @@ const jobApplication: TemplateSeed = {
   title: 'Job Application',
   description:
     'A two-page application: contact details first, then experience, a résumé link and a short motivation. Enough to shortlist fairly without a long questionnaire.',
-  category: 'people/onboarding',
+  category: 'people/hiring',
   tags: ['form', 'hiring', 'application', 'recruiting'],
   content: {
     kind: 'form',
@@ -359,7 +360,7 @@ const npsSurvey: TemplateSeed = {
   title: 'NPS Survey',
   description:
     'The classic Net Promoter question on a 0–10 scale, one follow-up asking why, and an optional email for a reply. Short enough to send after every order or release.',
-  category: 'work/report-review',
+  category: 'sales/customer-feedback',
   tags: ['form', 'nps', 'survey', 'customer'],
   content: {
     kind: 'form',
@@ -638,7 +639,7 @@ const timeOffRequest: TemplateSeed = {
   title: 'Time-off Request',
   description:
     'Request leave in one place: the type, the dates and a handover plan. Sick and bereavement leave skip the handover page, because nobody should have to plan cover then.',
-  category: 'people/directory-org',
+  category: 'people/time-attendance',
   tags: ['form', 'leave', 'time-off', 'hr'],
   content: {
     kind: 'form',

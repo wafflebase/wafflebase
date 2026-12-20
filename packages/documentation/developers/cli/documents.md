@@ -222,7 +222,7 @@ wafflebase templates use <template-id>
 | | `--sort <sort>` | `popular` or `recent` | |
 | | `--limit <n>`, `--cursor <id>` | Page size from 1 to 50, and the `nextCursor` of the previous page | 24 |
 | `templates publish <doc-id>` | `--title`, `--description` | Listing title and description | the document title |
-| | `--category <category>` | A category slug: a top (`work`, `finance`, `education`, `marketing`, `people`, `personal`, `design`, `other`) or a `top/leaf` such as `work/meeting` or `finance/budget` | |
+| | `--category <category>` | A category slug: a top (`work`, `finance`, `education`, `marketing`, `sales`, `people`, `operations`, `personal`, `design`, `other`) or a `top/leaf` such as `work/meeting` or `finance/budget` | |
 | | `--tag <tag>` | Add a tag. Repeat for more; up to 10. Tags are stored in lowercase. | |
 | | `--visibility <visibility>` | `unlisted` (anyone with the template ID) or `workspace` | |
 | `templates use <template-id>` | `--into <workspace>` | Workspace ID or slug to create the new document in | the active workspace |

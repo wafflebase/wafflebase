@@ -3,6 +3,7 @@ import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
 import type { Document } from "@/types/documents";
+import { browserTimeZone } from "@/types/form-document";
 
 /**
  * The template gallery — publishing a document as a template and starting a
@@ -277,6 +278,34 @@ export async function listTemplatesForReview(): Promise<TemplateListing[]> {
   return response.json();
 }
 
+/**
+ * One public listing's gallery funnel, for the review page's Performance
+ * section. `viewCount` counts landing-page and preview opens by people other
+ * than the listing's managers, deduplicated per viewer.
+ */
+export type TemplatePerformance = {
+  id: string;
+  title: string;
+  documentType: string;
+  category: string | null;
+  status: string;
+  author: string;
+  publishedAt: string | null;
+  viewCount: number;
+  useCount: number;
+  /** `useCount / viewCount`, or `null` when nothing has been viewed yet. */
+  conversion: number | null;
+};
+
+/** Views, uses and conversion per public listing. Reviewer-gated. */
+export async function listTemplatePerformance(): Promise<TemplatePerformance[]> {
+  const response = await fetchWithAuth(
+    `${import.meta.env.VITE_BACKEND_API_URL}/admin/templates/performance`
+  );
+  await assertOk(response, documentsApiMessages().loadPerformanceFailed);
+  return response.json();
+}
+
 export async function reviewTemplate(
   id: string,
   decision: ReviewDecision,
@@ -304,18 +333,27 @@ export async function reviewTemplate(
   return response.json();
 }
 
-/** Start a new document from a template, in a workspace the caller belongs to. */
+/**
+ * Start a new document from a template, in a workspace the caller belongs to.
+ * Sends the browser's time zone, which a form template without one adopts —
+ * the same zone a blank form starts with (`initialFormRoot`).
+ */
 export async function createFromTemplate(
   id: string,
   workspaceId: string,
   folderId?: string
 ): Promise<Document> {
+  const timeZone = browserTimeZone();
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/templates/${seg(id)}/use`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workspaceId, ...(folderId ? { folderId } : {}) }),
+      body: JSON.stringify({
+        workspaceId,
+        ...(folderId ? { folderId } : {}),
+        ...(timeZone ? { timeZone } : {}),
+      }),
     }
   );
   await assertOk(response, documentsApiMessages().createFromTemplateFailed);

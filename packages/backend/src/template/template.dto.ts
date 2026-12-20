@@ -295,4 +295,15 @@ export class UseTemplateDto {
   @IsOptional()
   @IsUUID()
   folderId?: string;
+
+  /**
+   * The caller's IANA time zone (the browser's). A form copied without a
+   * zone of its own takes this one; see `CopyDestination.formTimeZone`. An
+   * unknown zone is ignored rather than refused — a browser reporting an odd
+   * zone must still be able to use a template.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(1, 64)
+  timeZone?: string;
 }

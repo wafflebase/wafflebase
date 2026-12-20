@@ -70,6 +70,20 @@ describe('categoryFilterValues', () => {
     ]);
   });
 
+  it('expands a v3 top, and a v2 top picks up its v3 leaves', () => {
+    expect(categoryFilterValues('operations')).toEqual([
+      'operations',
+      'operations/inventory',
+      'operations/purchasing',
+      'operations/requests',
+    ]);
+    expect(categoryFilterValues('people')).toContain('people/hiring');
+    // A v1 label resolves to its v2 top, so it widens with the tree too.
+    expect(categoryFilterValues('Business')).toContain(
+      'work/diagram-framework',
+    );
+  });
+
   it('matches a leaf exactly', () => {
     expect(categoryFilterValues('work/meeting')).toEqual(['work/meeting']);
   });
