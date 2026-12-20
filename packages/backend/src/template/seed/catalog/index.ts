@@ -1,10 +1,15 @@
 import type { TemplateSeed } from '../types';
 import { seeds as boardCore } from './board/core';
+import { seeds as boardDiagrams } from './board/diagrams';
+import { seeds as boardFrameworks } from './board/frameworks';
 import { seeds as boardSections } from './board/sections';
 import { seeds as docCore } from './doc/core';
 import { seeds as formCore } from './form/core';
+import { seeds as formMore } from './form/more';
 import { seeds as noteCore } from './note/core';
 import { seeds as sheetCore } from './sheet/core';
+import { seeds as sheetPlanning } from './sheet/planning';
+import { seeds as sheetTrackers } from './sheet/trackers';
 import { seeds as slidesCore } from './slides/core';
 import { seeds as slidesEducation } from './slides/education';
 import { seeds as slidesMarketFinance } from './slides/market-finance';
@@ -38,4 +43,9 @@ export const TEMPLATE_CATALOG: TemplateSeed[] = [
   ...boardCore,
   ...boardSections,
   ...formCore,
+  ...sheetTrackers,
+  ...sheetPlanning,
+  ...formMore,
+  ...boardFrameworks,
+  ...boardDiagrams,
 ];

@@ -1,6 +1,19 @@
-import { getWorksheetEntries, parseRef } from "@wafflebase/sheets";
+import {
+  getWorksheetEntries,
+  initialize,
+  MemStore,
+  parseRef,
+  type Spreadsheet,
+} from "@wafflebase/sheets";
 import type { Worksheet } from "@wafflebase/sheets";
 import { yorkiePlain } from "@/app/board/rituals/yorkie-plain";
+import {
+  THUMBNAIL_ASPECT,
+  THUMBNAIL_MAX_EDGE,
+  captureFromContainer,
+  frameContent,
+  mountOffscreenHost,
+} from "@/lib/thumbnail-capture";
 
 /**
  * The worksheet a sheet thumbnail paints, and the last row and column it has
@@ -71,4 +84,92 @@ export function waitForRender(
     const timer = setTimeout(() => finish(false), timeoutMs);
     const unsubscribe = subscribe(() => finish(true));
   });
+}
+
+/**
+ * The largest grid a sheet thumbnail shows, in CSS pixels at 100% zoom: the
+ * card's 16:10 at the encoder's own longest edge. Past it the cells would be
+ * downscaled below legibility, so a larger used range is cropped to its
+ * top-left — where a sheet's headers and first rows are — instead.
+ */
+const SHEET_THUMBNAIL_MAX = {
+  width: THUMBNAIL_MAX_EDGE,
+  height: THUMBNAIL_MAX_EDGE / THUMBNAIL_ASPECT,
+};
+
+/**
+ * The smallest: half of that. A three-cell sheet framed to its own extent
+ * would be enlarged into a few giant cells; this keeps it at the scale every
+ * other card shows its grid at, with empty grid around it.
+ */
+const SHEET_THUMBNAIL_MIN = {
+  width: SHEET_THUMBNAIL_MAX.width / 2,
+  height: SHEET_THUMBNAIL_MAX.height / 2,
+};
+
+/**
+ * Paint `worksheet`'s used range — every stored cell and merge, plus one
+ * empty row and column so the data does not end at the picture's edge — in
+ * the light theme, framed to the gallery card, and return the composite.
+ * `null` for a sheet with nothing in it.
+ *
+ * The engine is the editor's own (`initialize`) over a `MemStore` copy, the
+ * mount the revision preview uses, so the pixels are the grid's real ones; it
+ * is read-only and never touches the live document or its presence.
+ */
+export async function renderSheetThumbnail(
+  worksheet: Worksheet,
+): Promise<HTMLCanvasElement | null> {
+  const prepared = prepareSheetThumbnail(worksheet);
+  if (!prepared) return null;
+  const { worksheet: plain, lastRow, lastCol } = prepared;
+
+  const { host, dispose } = mountOffscreenHost(
+    SHEET_THUMBNAIL_MAX.width,
+    SHEET_THUMBNAIL_MAX.height,
+  );
+  let sheet: Spreadsheet | undefined;
+  try {
+    const store = new MemStore();
+    store.load(plain);
+    sheet = await initialize(host, {
+      theme: "light",
+      store,
+      readOnly: true,
+      hideFormulaBar: true,
+      hideAutofillHandle: true,
+    });
+    // A fresh engine puts its active cell on A1, which lights the A and 1
+    // headers in butter — a selection nobody made, in every card. Parking it
+    // far past the frame leaves no header lit inside the picture.
+    // `selectStart` repaints without scrolling to the cell.
+    sheet.selectStart({ r: lastRow + 1000, c: lastCol + 1000 });
+    const engine = sheet;
+    const rendered = waitForRender((onRendered) => engine.onSelectionChange(onRendered));
+    engine.render();
+    // No completed paint (a hidden tab gets no frames): publish without a
+    // picture rather than with a blank one.
+    if (!(await rendered)) return null;
+    // The far corner of the padding cell, in the grid canvas's coordinates —
+    // which, with the formula bar hidden, are the host's.
+    const end = sheet.getCellRect({ r: lastRow + 1, c: lastCol + 1 });
+    const frame = frameContent(
+      { x: 0, y: 0, width: end.left + end.width, height: end.top + end.height },
+      {
+        anchor: "start",
+        aspect: THUMBNAIL_ASPECT,
+        minWidth: SHEET_THUMBNAIL_MIN.width,
+        minHeight: SHEET_THUMBNAIL_MIN.height,
+        maxWidth: SHEET_THUMBNAIL_MAX.width,
+        maxHeight: SHEET_THUMBNAIL_MAX.height,
+      },
+    );
+    // The grid paints every pixel it owns; the fill only shows where the
+    // frame runs past it, and there it is the light grid's own cell colour
+    // (`LightTheme.cellBGColor`, which the engine does not export).
+    return captureFromContainer(host, { frame, background: "#ffffff" });
+  } finally {
+    sheet?.cleanup();
+    dispose();
+  }
 }

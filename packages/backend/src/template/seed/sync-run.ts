@@ -16,14 +16,22 @@ export interface SyncArgs {
   thumbnails: string;
   workspaceId?: string;
   eventTimeoutMs: number;
+  /**
+   * Take over listings published outside this command (no seed record).
+   * Without it they are left alone: adopting rewrites a live listing's card,
+   * content and thumbnail from the catalogue and re-approves it.
+   */
+  adopt: boolean;
   slugs: string[];
 }
 
 export const SYNC_USAGE =
   'Usage: pnpm backend sync:templates --author <userId> --thumbnails <dir> ' +
-  '[--workspace <id>] [--event-timeout <seconds>] [slug...]';
+  '[--workspace <id>] [--event-timeout <seconds>] [--adopt] [slug...]';
 
 const OPTIONS = ['author', 'thumbnails', 'workspace', 'event-timeout'];
+/** Options that take no value. */
+const FLAGS = ['adopt'];
 
 /** An hour: a Yorkie event that takes longer than that is not coming. */
 export const MAX_EVENT_TIMEOUT_MS = 3_600_000;
@@ -33,11 +41,16 @@ export function parseSyncArgs(
   env: Record<string, string | undefined> = process.env,
 ): SyncArgs {
   const values: Record<string, string> = {};
+  const flags = new Set<string>();
   const slugs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const name = a.slice(2);
+      if (FLAGS.includes(name)) {
+        flags.add(name);
+        continue;
+      }
       if (!OPTIONS.includes(name)) {
         throw new Error(`${SYNC_USAGE}\nUnknown option: ${a}`);
       }
@@ -84,6 +97,7 @@ export function parseSyncArgs(
     thumbnails: path.resolve(env.INIT_CWD ?? process.cwd(), thumbnails),
     workspaceId,
     eventTimeoutMs,
+    adopt: flags.has('adopt'),
     slugs,
   };
 }

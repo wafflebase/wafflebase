@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'crypto';
+import type { TemplateListing } from '@prisma/client';
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -104,6 +105,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
     service: ConstructorParameters<
       typeof TemplateSync
     >[0]['templates'] = templates,
+    extra: { adopt?: boolean } = {},
   ): TemplateSync {
     return new TemplateSync(
       {
@@ -131,6 +133,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
         authorId,
         eventTimeoutMs: 3_000,
         pollIntervalMs: 20,
+        ...extra,
       },
     );
   }
@@ -232,6 +235,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
     });
     expect(record.writtenHash).toBe(roots.get(DOC_ID));
     expect(record.appliedAt?.getTime()).toBe(row.contentChangedAt?.getTime());
+    expect(record.listingId).toBe(row.id);
   });
 
   it('a Share-dialog tag edit between runs is detected and re-synced', async () => {
@@ -399,6 +403,195 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
     expect(second).toMatchObject({ visibility: 'public', status: 'listed' });
   });
 
+  it('a first publish interrupted after it committed resumes on the next run', async () => {
+    // `publish()` commits, then the run dies. The record was written before
+    // the publish, so the next run takes the normal path rather than reading
+    // the listing as one published outside sync.
+    const crashing = Object.create(templates) as TemplateService;
+    crashing.publish = async (
+      ...args: Parameters<TemplateService['publish']>
+    ) => {
+      await templates.publish(...args);
+      throw new Error('crashed after publish');
+    };
+    const first = await makeSync(ownerId, crashing).syncOne(
+      SEED,
+      thumbnailFor(SEED),
+    );
+    expect(first).toMatchObject({ result: 'failed' });
+    expect(await listing()).toMatchObject({ visibility: 'unlisted' });
+
+    // It committed but never recorded the listing's id; the thumbnail the
+    // record uploaded is what the listing shows, which is how it is known.
+    expect(
+      await prisma.templateSeedRecord.findUniqueOrThrow({
+        where: { documentId: DOC_ID },
+      }),
+    ).toMatchObject({ listingId: null });
+
+    const outcome = await makeSync().syncOne(SEED, thumbnailFor(SEED));
+
+    expect(outcome.result).toBe('approved');
+    const row = await listing();
+    expect(row).toMatchObject({ visibility: 'public', status: 'listed' });
+    expect(
+      await prisma.templateSeedRecord.findUniqueOrThrow({
+        where: { documentId: DOC_ID },
+      }),
+    ).toMatchObject({ listingId: row.id });
+  });
+
+  describe('a listing published outside sync:templates (no seed record)', () => {
+    async function publishByHand(publicTier: boolean) {
+      await templates.publish(DOC_ID, ownerId, {
+        title: 'Published by hand',
+        thumbnailId: 'hand-thumb.webp',
+        visibility: 'unlisted',
+        acceptLicense: true,
+      });
+      roots.set(DOC_ID, 'content-by-hand');
+      if (!publicTier) return listing();
+      const row = await listing();
+      await templates.submit(row.id, ownerId, { acceptLicense: true });
+      const submitted = await listing();
+      await templates.review(row.id, ownerId, {
+        decision: 'approve',
+        ...(submitted.contentChangedAt
+          ? { contentAt: submitted.contentChangedAt.toISOString() }
+          : {}),
+      });
+      const approved = await listing();
+      expect(approved).toMatchObject({
+        visibility: 'public',
+        status: 'listed',
+      });
+      return approved;
+    }
+
+    it('is left alone without --adopt', async () => {
+      const before = await publishByHand(true);
+
+      const outcome = await makeSync().syncOne(SEED, thumbnailFor(SEED));
+
+      expect(outcome.result).toBe('skipped');
+      expect(outcome.detail).toMatch(/pass --adopt to take it over/);
+      expect(await listing()).toEqual(before);
+      expect(roots.get(DOC_ID)).toBe('content-by-hand');
+      expect(
+        await prisma.templateSeedRecord.findUnique({
+          where: { documentId: DOC_ID },
+        }),
+      ).toBeNull();
+    });
+
+    it.each([
+      ['public and listed', true],
+      ['unlisted', false],
+    ])(
+      'is adopted with --adopt: %s ends public and listed with the catalogue card',
+      async (_name, publicTier) => {
+        const before = await publishByHand(publicTier);
+
+        const outcome = await makeSync(ownerId, templates, {
+          adopt: true,
+        }).syncOne(SEED, thumbnailFor(SEED));
+
+        expect(outcome.result).toBe('approved');
+        const row = await listing();
+        expect(row).toMatchObject({
+          id: before.id,
+          shareLinkId: before.shareLinkId,
+          title: SEED.title,
+          visibility: 'public',
+          status: 'listed',
+        });
+        expect(row.thumbnailId).not.toBe('hand-thumb.webp');
+        expect(row.reviewedContentAt?.getTime()).toBe(
+          row.contentChangedAt?.getTime(),
+        );
+        const record = await prisma.templateSeedRecord.findUniqueOrThrow({
+          where: { documentId: DOC_ID },
+        });
+        expect(record.thumbnailId).toBe(row.thumbnailId);
+        expect(record.writtenHash).toBe(roots.get(DOC_ID));
+        expect(record.listingId).toBe(before.id);
+
+        // Once adopted, later runs need no flag.
+        const again = await makeSync().syncOne(SEED, thumbnailFor(SEED));
+        expect(again.result).toBe('unchanged');
+      },
+    );
+  });
+
+  // Ownership is per listing: a record left on the document by an earlier
+  // run of ours does not make a listing a manager published since ours.
+  describe('a listing published by hand over a record of ours', () => {
+    async function publishByHand() {
+      await templates.publish(DOC_ID, ownerId, {
+        title: 'Published by hand',
+        thumbnailId: 'hand-thumb.webp',
+        visibility: 'unlisted',
+        acceptLicense: true,
+      });
+      roots.set(DOC_ID, 'content-by-hand');
+      return listing();
+    }
+
+    async function expectLeftAlone(before: TemplateListing) {
+      const recordBefore = await prisma.templateSeedRecord.findUniqueOrThrow({
+        where: { documentId: DOC_ID },
+      });
+
+      const outcome = await makeSync().syncOne(SEED, thumbnailFor(SEED));
+
+      expect(outcome).toMatchObject({
+        result: 'skipped',
+        detail:
+          'published outside sync:templates; pass --adopt to take it over',
+      });
+      expect(await listing()).toEqual(before);
+      expect(roots.get(DOC_ID)).toBe('content-by-hand');
+      expect(
+        await prisma.templateSeedRecord.findUniqueOrThrow({
+          where: { documentId: DOC_ID },
+        }),
+      ).toEqual(recordBefore);
+    }
+
+    it('after a first publish that failed before any listing existed', async () => {
+      const failing = Object.create(templates) as TemplateService;
+      failing.publish = () => Promise.reject(new Error('boom'));
+      await makeSync(ownerId, failing).syncOne(SEED, thumbnailFor(SEED));
+      expect(
+        await prisma.templateListing.findUnique({
+          where: { documentId: DOC_ID },
+        }),
+      ).toBeNull();
+
+      const before = await publishByHand();
+      await expectLeftAlone(before);
+
+      // `--adopt` still takes it over, and records it as ours.
+      const outcome = await makeSync(ownerId, templates, {
+        adopt: true,
+      }).syncOne(SEED, thumbnailFor(SEED));
+      expect(outcome.result).toBe('approved');
+      expect(
+        await prisma.templateSeedRecord.findUniqueOrThrow({
+          where: { documentId: DOC_ID },
+        }),
+      ).toMatchObject({ listingId: before.id });
+    });
+
+    it('after an unpublish', async () => {
+      await makeSync().syncOne(SEED, thumbnailFor(SEED));
+      await templates.unpublish((await listing()).id, ownerId);
+
+      const before = await publishByHand();
+      await expectLeftAlone(before);
+    });
+  });
+
   describe('a card edit read before a submission and written after it', () => {
     /**
      * Make the service's next listing read return `stale` — the row as the
@@ -462,7 +655,10 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
     afterEach(restoreDelegate);
 
     it('is refused, so sync approves the card it checked', async () => {
-      // An unlisted listing (no record) that sync will submit and approve.
+      // An unlisted listing that sync will submit and approve: the state a
+      // first publish interrupted before its content write leaves behind. The
+      // record matters — a listing with none was published outside sync and
+      // is left alone.
       await templates.publish(DOC_ID, ownerId, {
         title: SEED.title,
         description: SEED.description,
@@ -471,6 +667,17 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
         thumbnailId: 'seed-thumb.webp',
         visibility: 'unlisted',
         acceptLicense: true,
+      });
+      await prisma.templateSeedRecord.create({
+        data: {
+          documentId: DOC_ID,
+          slug: SEED.slug,
+          contentHash: '',
+          writtenHash: '',
+          thumbnailHash: thumbnailFor(SEED).sha256,
+          thumbnailId: 'seed-thumb.webp',
+          appliedAt: null,
+        },
       });
       const beforeSubmit = await listing();
       let delayed: Promise<unknown> | undefined;

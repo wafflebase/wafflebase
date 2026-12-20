@@ -342,7 +342,9 @@ command**, and keeps it for any network-reachable path.
    the `render:slides` harness (`scripts/render-slides.mjs`,
    `render-slides-entry.ts`): Vite-served renderer, no backend, Yorkie or
    login. `renderBoardThumbnail` and `renderSheetThumbnail` move out of their
-   views into `*-thumbnail.ts` modules; docs gets a model-driven renderer by
+   views into `*-thumbnail.ts` modules (done: `sheet-thumbnail.ts`,
+   `board-thumbnail.ts`, so sheet and board seeds render and publish through
+   `sync:templates`); docs gets a model-driven renderer by
    mounting its editor on an in-memory store offscreen, as sheet does. All
    types share `encodeThumbnail` (`thumbnail-capture.ts:145`), so the 1280 px
    WebP contract is unchanged. Headless Chromium is a rasterizer holding no
@@ -359,11 +361,18 @@ command**, and keeps it for any network-reachable path.
 #### Idempotency, keyed on slug
 
 A sidecar `TemplateSeedRecord { documentId PK, slug, contentHash, cardHash,
-thumbnailHash, appliedAt }` keeps seed-only state off `TemplateListing`.
+thumbnailHash, thumbnailId, listingId, appliedAt }` keeps seed-only state off
+`TemplateListing`. Ownership is per *listing*, not per document: a record owns
+a listing when `listingId` is that listing's id, or — when `listingId` is null
+(a first publish that committed but died before recording the id, or a record
+written before the column existed) — when the listing shows the `thumbnailId`
+that record uploaded. Any other listing on the document is "no record".
 
 | Listing state | Action |
 |---|---|
-| none | `publish({…, thumbnailId, visibility: 'unlisted', acceptLicense: true })` → `submit` → `review(approve, contentAt)` |
+| none | write the record → `publish({…, thumbnailId, visibility: 'unlisted', acceptLicense: true })` → `submit` → `review(approve, contentAt)` |
+| exists, no record that owns it (none at all, or one naming another listing id, or no id and another thumbnail) | skip and report, unless `--adopt`: then treated as entirely changed (card + thumbnail `update()`, content rewrite, approve), recording the listing's id |
+| exists, record with no `listingId` but the listing's `thumbnailId` | ours (a crashed first publish, or a pre-column record): the id is recorded, then the rows below apply |
 | `listed`, hashes equal | no-op |
 | card or thumbnail changed | `update()` (resets to `pending`, discards the old thumbnail, `:458-462`) → approve. `shareLinkId` is never touched, so the preview link survives |
 | content changed | write content → wait until `contentChangedAt` ≥ write time → approve echoing that `contentAt` |
@@ -485,12 +494,53 @@ Where the shipped command differs from the proposal above, and why:
   Tracker" and could pick a stranger's row once the 100-row queue truncated
   the seed's own, so it now approves in-process by the id of the listing it
   just published, and re-files a drifted card of an already-approved listing
-  the same way. When the
-  Phase 2 renderers land, `register-templates.ts`, its scripts and the
+  the same way. Status: sheet and board now render offline and moved to
+  `sync:templates`, so `register:templates` handles doc seeds only. When the
+  Phase 2 doc renderer lands, `register-templates.ts`, its scripts and the
   backend Playwright devDependency are deleted.
-- **A listing with no record** (one `register:templates` made) counts as
-  entirely changed, so its card, thumbnail and content are reapplied and
-  re-approved once.
+- **A listing with no record is left alone unless `--adopt`.** One published
+  outside this command (by hand, or by `register:templates` before sheet and
+  board moved here) is `skipped` before any write, with a detail naming the
+  flag: adopting it rewrites a live listing and re-approves it, which takes a
+  public listing out of the gallery until the approval lands, so it is an
+  explicit operator act. With `--adopt` it takes the "entirely changed" path:
+  the thumbnail is never ours, so `update()` always carries a new
+  `thumbnailId` with the catalogue card, which returns a public + listed
+  listing to `pending` (`cardReviewReset`); the content is rewritten and
+  `review(approve)` then republishes it — `submit()`, which refuses a public
+  listing, is never needed. An unlisted one is submitted quietly and approved
+  as usual. A pending listing with a card or thumbnail sync did not apply, and
+  a public + rejected one, are skipped even with the flag, for the reasons
+  below. The first adopting write creates the record, naming the listing's
+  id, so later runs need no flag. Without the flag, unpublishing also hands a
+  listing over.
+- **Ownership is per listing, not per document.** The record is keyed on the
+  document, but a listing can be replaced under it: our first publish saves
+  its record and fails before a listing exists, or the seed is unpublished
+  (which leaves the record), and then a manager publishes the document by
+  hand. Reading that record as ownership would rewrite the manual listing's
+  content, card and thumbnail without `--adopt`. So the record names the
+  listing it published or adopted (`listingId`, recorded right after
+  `publish()` and on every write that follows), and a listing with another id
+  is treated as having no record. A null `listingId` is our own publish that
+  committed and died before recording the id, or one of the records written
+  before the column (the production slides and note seeds); both are
+  recognised by the listing showing the thumbnail the record uploaded — a
+  hand publish uploads its own image — and the id is backfilled on that run.
+  No foreign key: the id has to outlive the listing so an unpublish followed
+  by a manual republish reads as someone else's listing. A crashed first
+  publish whose thumbnail is then replaced from the dialog before the next run
+  is no longer recognised and needs `--adopt`.
+- **The record is written before the first `publish()`.** Since a listing
+  without a record is skipped, a run that died between `publish()` and the
+  record write would otherwise strand the seed. The record (empty content
+  hashes, `appliedAt` null, the uploaded `thumbnailId`, `listingId` null) goes
+  in first, and the listing's id is recorded once `publish()` returns; a run
+  that dies in between is recognised by that thumbnail; if
+  `publish()` never commits, the record has no listing and the next run
+  discards it as stale and publishes again. On a `publish()` error the upload
+  is discarded only when a successful re-read shows no listing attached to it,
+  as in `updateCard`.
 - **Card drift is read from the listing, not the record.** The Share dialog
   edits card columns through the same `update()` and never touches
   `TemplateSeedRecord`, so a record-held card hash reported a hand-edited card
