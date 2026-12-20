@@ -973,7 +973,7 @@ tabs, same server only). A launch that lands on `/login` waits until
 sign-in reaches such a page, so the tabs do not reopen onto the sign-in
 page. Only routes that carry no capability are saved,
 without query string, fragment or userinfo, so share, invite and template
-links and URL credentials never reach `session.json`. A save that would
+links and URL credentials never reach session.json. A save that would
 leave no window (closing the last one, which quits on Windows and Linux, or
 closing them all on macOS) never overwrites the file, so the last windows
 still come back on relaunch. `window-state` keeps tracking only the stable
