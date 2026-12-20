@@ -97,6 +97,7 @@ describe('CombinedAuthGuard', () => {
       workspaceId: 'ws-1',
       scopes: ['read'],
       clientId: 'client-1',
+      clientName: 'Claude',
       grantId: 'grant-1',
       resource: 'https://api.example.com/mcp',
     };
@@ -125,6 +126,8 @@ describe('CombinedAuthGuard', () => {
         scopes: ['read'],
         isApiKey: true,
         oauthGrantId: 'grant-1',
+        // The app the grant belongs to, for "via Claude" attribution.
+        oauthClient: { id: 'client-1', name: 'Claude' },
       });
       expect(ctx.request.user?.apiKeyId).toBeUndefined();
       expect(jwtCanActivate).not.toHaveBeenCalled();

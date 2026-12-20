@@ -59,6 +59,21 @@ function harness(type = 'slides') {
 }
 
 const req = { user: { id: ME, isApiKey: true, scopes: ['write'] } } as never;
+/** The same caller, reaching the route with an OAuth token from Claude. */
+const viaClaude = {
+  user: {
+    id: ME,
+    isApiKey: true,
+    scopes: ['write'],
+    oauthGrantId: 'g-1',
+    oauthClient: { id: 'client-1', name: 'Claude' },
+  },
+} as never;
+const VIA_CLAUDE = {
+  kind: 'oauth',
+  clientId: 'client-1',
+  clientName: 'Claude',
+};
 
 describe('ApiV1RevisionsController', () => {
   it('400s a blob document before opening Yorkie', async () => {
@@ -150,9 +165,31 @@ describe('ApiV1RevisionsController', () => {
         kind: 'named',
       });
     });
+
+    it('names the OAuth app the snapshot came through', async () => {
+      const { controller, client } = harness();
+      await controller.create(WS, DOC, viaClaude, { label: 'Before edit' });
+      expect(JSON.parse(client.createRevision.mock.calls[0][2])).toEqual({
+        v: 1,
+        by: ME,
+        kind: 'named',
+        via: VIA_CLAUDE,
+      });
+    });
   });
 
   describe('restore', () => {
+    it('names the OAuth app on the safety revision', async () => {
+      const { controller, client } = harness();
+      await controller.restore(WS, DOC, 'r-1', viaClaude);
+      expect(JSON.parse(client.createRevision.mock.calls[0][2])).toEqual({
+        v: 1,
+        by: ME,
+        kind: 'safety',
+        via: VIA_CLAUDE,
+      });
+    });
+
     it('takes a safety revision first, then restores, as a write', async () => {
       const { controller, client, withDocument } = harness('board');
       const res = await controller.restore(WS, DOC, 'r-1', req);

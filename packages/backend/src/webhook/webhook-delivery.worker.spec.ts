@@ -6,6 +6,7 @@ import type { NotificationService } from '../notification/notification.service';
 import { loadWebhookConfig, type WebhookConfig } from './webhook-config';
 import {
   apiWritersOf,
+  oauthWritersOf,
   signingSecrets,
   WebhookDeliveryWorker,
 } from './webhook-delivery.worker';
@@ -435,7 +436,8 @@ describe('WebhookDeliveryWorker sending', () => {
     respond(503);
     await tick(h);
     const calls = h.prisma.webhookDelivery.updateMany.mock.calls.map(
-      (c: unknown[]) => c[0] as { where: Record<string, unknown>; data: unknown },
+      (c: unknown[]) =>
+        c[0] as { where: Record<string, unknown>; data: unknown },
     );
     expect(calls).toContainEqual({
       where: { id: 'd1', status: 'in_flight', webhook: { status: 'active' } },
@@ -676,6 +678,12 @@ describe('WebhookDeliveryWorker content flush', () => {
         apiWriters: [
           { api_key_id: 'k2', user_id: 7, at: '2026-11-22T11:59:00.000Z' },
           { api_key_id: 'k1', user_id: 7, at: '2026-11-22T11:57:00.000Z' },
+          {
+            oauth_client_id: 'client-1',
+            oauth_client_name: 'Claude',
+            user_id: 7,
+            at: '2026-11-22T11:58:00.000Z',
+          },
           { bogus: true },
         ],
       },
@@ -696,6 +704,16 @@ describe('WebhookDeliveryWorker content flush', () => {
         api_writers: [
           { api_key_id: 'k1', user_id: 7, at: '2026-11-22T11:57:00.000Z' },
           { api_key_id: 'k2', user_id: 7, at: '2026-11-22T11:59:00.000Z' },
+        ],
+        // OAuth writes (an MCP client such as Claude) name the app, in their
+        // own list so `api_writers` keeps its shape.
+        oauth_writers: [
+          {
+            client_id: 'client-1',
+            client_name: 'Claude',
+            user_id: 7,
+            at: '2026-11-22T11:58:00.000Z',
+          },
         ],
       },
     });
@@ -738,6 +756,19 @@ describe('apiWritersOf', () => {
     expect(apiWritersOf({})).toEqual([]);
     expect(
       apiWritersOf([{ api_key_id: 'k', user_id: '7', at: 'x' }, 'nope']),
+    ).toEqual([]);
+  });
+});
+
+describe('oauthWritersOf', () => {
+  it('keeps only well-formed OAuth entries', () => {
+    expect(oauthWritersOf(null)).toEqual([]);
+    expect(
+      oauthWritersOf([
+        { api_key_id: 'k', user_id: 7, at: 'x' },
+        { oauth_client_id: 'c', user_id: 7, at: 'x' },
+        'nope',
+      ]),
     ).toEqual([]);
   });
 });

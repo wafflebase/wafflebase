@@ -24,12 +24,21 @@ function fakePrisma() {
     tokens: [] as Row[],
     members: [] as Row[],
     users: [] as Row[],
+    clients: [] as Row[],
   };
   const withGrant = (t: Row | undefined) => {
     if (!t) return null;
     const grant = db.grants.find((g) => g.id === t.grantId);
     const user = db.users.find((u) => u.id === grant?.userId);
-    return { ...t, grant: grant && { ...grant, user } };
+    const client = db.clients.find((c) => c.id === grant?.clientId);
+    return {
+      ...t,
+      grant: grant && {
+        ...grant,
+        user,
+        client: client && { name: client.name },
+      },
+    };
   };
   const updateMany =
     (rows: Row[]) =>
@@ -120,6 +129,7 @@ describe('OAuthTokenService', () => {
     service = new OAuthTokenService(fake.prisma);
     db.members.push({ id: 'm1', workspaceId: 'ws-1', userId: 7 });
     db.users.push({ id: 7, authProvider: 'github', email: 'u7@example.com' });
+    db.clients.push({ id: client.id, name: 'Claude' });
   });
 
   afterAll(() => {
@@ -299,6 +309,9 @@ describe('OAuthTokenService', () => {
         workspaceId: 'ws-1',
         scopes: ['read', 'write'],
         clientId: client.id,
+        // The client's display name rides the same query, so a write can be
+        // attributed to the app ("via Claude") without a second lookup.
+        clientName: 'Claude',
         grantId: db.grants[0].id,
         resource: RESOURCE,
       });

@@ -43,6 +43,7 @@ import { signWebhook } from './webhook-signer';
 import type {
   Actor,
   ApiWriter,
+  OAuthWriter,
   WebhookDisabledReason,
   WebhookEnvelope,
 } from './webhook.types';
@@ -145,6 +146,34 @@ export function apiWritersOf(raw: unknown): ApiWriter[] {
       typeof o.at === 'string'
     ) {
       out.push({ api_key_id: o.api_key_id, user_id: o.user_id, at: o.at });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * The OAuth entries of `apiWriters` (stored as `oauth_client_id`,
+ * `oauth_client_name`; see `WebhookEventService.noteApiWrite`), renamed for
+ * the payload's `oauth_writers` and narrowed the same way.
+ */
+export function oauthWritersOf(raw: unknown): OAuthWriter[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OAuthWriter[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const o = entry as Record<string, unknown>;
+    if (
+      typeof o.oauth_client_id === 'string' &&
+      typeof o.oauth_client_name === 'string' &&
+      typeof o.user_id === 'number' &&
+      typeof o.at === 'string'
+    ) {
+      out.push({
+        client_id: o.oauth_client_id,
+        client_name: o.oauth_client_name,
+        user_id: o.user_id,
+        at: o.at,
+      });
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
@@ -882,6 +911,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
           window_start: row.firstSeenAt.toISOString(),
           updated_at: row.lastIssuedAt.toISOString(),
           api_writers: apiWritersOf(row.apiWriters),
+          oauth_writers: oauthWritersOf(row.apiWriters),
         },
       });
     });

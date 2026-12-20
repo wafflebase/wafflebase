@@ -29,6 +29,18 @@ describe('apiWriterOf', () => {
     ).toEqual({ apiKeyId: 'k1', userId: 7 });
   });
 
+  it('names the OAuth app behind an OAuth-token request', () => {
+    expect(
+      apiWriterOf({
+        isApiKey: true,
+        id: 7,
+        scopes: ['read', 'write'],
+        oauthGrantId: 'g-1',
+        oauthClient: { id: 'client-1', name: 'Claude' },
+      }),
+    ).toEqual({ userId: 7, oauthClient: { id: 'client-1', name: 'Claude' } });
+  });
+
   it('is undefined for a session, or a key without an id', () => {
     expect(apiWriterOf({ id: 7, username: 'ada' })).toBeUndefined();
     expect(apiWriterOf({ isApiKey: true, id: 7 })).toBeUndefined();
