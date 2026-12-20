@@ -25,6 +25,35 @@ function bulkTimeoutMs(count: number): number {
 export type DocumentActor = number | null;
 
 /**
+ * Re-point the template listings of moved documents at their new workspace,
+ * per target workspace, for updates that change it. `TemplateListing` keeps a
+ * denormalized copy of that workspace that cascades on its delete, so a
+ * listing left behind by a move dies with the workspace its document already
+ * left. The returned queries are lazy; run them in the same transaction as
+ * the move.
+ */
+function followWorkspaceMove(
+  client: Prisma.TransactionClient,
+  updates: Array<{ id: string; data: Prisma.DocumentUpdateInput }>,
+): Prisma.PrismaPromise<Prisma.BatchPayload>[] {
+  const byWorkspace = new Map<string, string[]>();
+  for (const u of updates) {
+    const workspaceId = u.data.workspace?.connect?.id;
+    if (!workspaceId) continue;
+    byWorkspace.set(workspaceId, [
+      ...(byWorkspace.get(workspaceId) ?? []),
+      u.id,
+    ]);
+  }
+  return [...byWorkspace].map(([workspaceId, ids]) =>
+    client.templateListing.updateMany({
+      where: { documentId: { in: ids } },
+      data: { workspaceId },
+    }),
+  );
+}
+
+/**
  * What `createDocument` reports as `document.created`. `null` means the
  * caller emits the event itself, once the document is complete — the copy
  * path, whose row is rolled back if the content copy fails.
@@ -209,18 +238,26 @@ export class DocumentService {
     // spuriously re-sort the document to the top of the list.
     const nextData =
       Object.keys(data).length > 0 ? { ...data, updatedAt: new Date() } : data;
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       const before = this.webhookEvents?.enabled
         ? await tx.document.findUnique({ where })
         : null;
       const after = await tx.document.update({ data: nextData, where });
+      for (const sync of followWorkspaceMove(tx, [{ id: after.id, data }])) {
+        await sync;
+      }
       if (before && this.webhookEvents) {
         const batch = this.webhookEvents.batch(tx);
         await this.emitChange(batch, before, after, actorId);
         await batch.flush();
       }
       return after;
-    });
+    };
+    // A workspace move also re-points its listing, so it needs a
+    // transaction even when no webhook event does.
+    return data.workspace && !this.webhookEvents?.enabled
+      ? this.prisma.$transaction(write)
+      : writeWithEvents(this.prisma, this.webhookEvents, write);
   }
 
   /**
@@ -303,14 +340,15 @@ export class DocumentService {
     const at = new Date();
     const events = this.webhookEvents;
     if (!events?.enabled) {
-      await this.prisma.$transaction(
-        updates.map((u) =>
+      await this.prisma.$transaction([
+        ...updates.map((u) =>
           this.prisma.document.update({
             where: { id: u.id },
             data: { ...u.data, updatedAt: at },
           }),
         ),
-      );
+        ...followWorkspaceMove(this.prisma, updates),
+      ]);
       return updates.length;
     }
     // One `document.moved` per document, inside the move's transaction. The
@@ -333,6 +371,7 @@ export class DocumentService {
           const prior = before.get(u.id);
           if (prior) await this.emitChange(batch, prior, after, actorId);
         }
+        for (const sync of followWorkspaceMove(tx, updates)) await sync;
         await batch.flush();
       },
       { timeout: bulkTimeoutMs(updates.length) },

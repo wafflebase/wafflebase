@@ -233,6 +233,16 @@ WAFFLEBASE_WEBHOOK_QUIET_MS=60000       # Optional. `document.content_updated`
                                         # quiet this long…
 WAFFLEBASE_WEBHOOK_MAX_WAIT_MS=300000   # …or at most this long after the
                                         # first edit of the window.
+WAFFLEBASE_CHAT_UNFURL_ENABLED=         # Optional. The literal `true` turns on
+                                        # chat link previews: the server
+                                        # fetches the Open Graph card of up to
+                                        # 3 external links per message and
+                                        # re-hosts its image. Anything else is
+                                        # off: no rows, no outbound requests,
+                                        # and messages carry no previews.
+WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP=      # Optional. The literal `true` previews
+                                        # `http://` pages too; anything else
+                                        # keeps https only.
 LAKEHOUSE_ALLOWED_ENDPOINTS=            # Optional comma-separated exact HTTP(S)
                                         # origins for custom S3/Azure/GCS-interop
                                         # endpoints and Iceberg REST catalogs
@@ -867,15 +877,15 @@ pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>
 pnpm backend template:dump --out catalog.json
 pnpm frontend render:thumbnails catalog.json --out thumbs/
 pnpm backend sync:templates:build --author <userId> --thumbnails thumbs/ \
-  [--workspace <workspaceId>] [--event-timeout <seconds>] [slug...]
+  [--workspace <workspaceId>] [--event-timeout <seconds>] [--adopt] [slug...]
 pnpm backend register:templates:build --author <userId> [--frontend URL] [--reset]
 ```
 
-**Two publishing commands until the Phase 2 renderers land.**
-`sync:templates` publishes slides, note and form seeds; sheet, doc and board
+**Two publishing commands until the Phase 2 doc renderer lands.**
+`sync:templates` publishes slides, note, form, sheet and board seeds; doc
 seeds have no offline thumbnail yet, so sync skips them (its message says to
 use `register:templates`) and the Playwright `register:templates` publishes
-them through the real Share dialog instead — refusing slides, note and form,
+them through the real Share dialog instead — refusing every other type,
 which are sync's. `register:templates` needs Chromium
 (`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
 running frontend and API. It approves in-process through
@@ -916,14 +926,16 @@ listing to review, and attaching it while `pending` is refused outright.
 It is idempotent and resumable. A `TemplateSeedRecord` per seed holds only
 what nothing else knows: the catalogue content it last wrote (`contentHash`)
 and the root that write must leave (`writtenHash`), the thumbnail bytes it
-uploaded as which image (`thumbnailHash`, `thumbnailId`), and the content
-watermark it attests to (`appliedAt`). Card drift is read from the listing's
+uploaded as which image (`thumbnailHash`, `thumbnailId`), the listing it
+published or adopted (`listingId`), and the content watermark it attests to
+(`appliedAt`). Card drift is read from the listing's
 own columns, so an edit made in the Share dialog is seen. A re-run does only
 what changed:
 
 | Listing | What the run does |
 | --- | --- |
-| none (also after an unpublish: the leftover record is discarded) | upload thumbnail → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve |
+| none (also after an unpublish, or a first publish that never committed: the leftover record is discarded) | upload thumbnail → write the record → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve. The record goes in before `publish` and names the listing once it returns; a run interrupted in between leaves a listing showing the record's thumbnail, which the next run recognises as its own and continues |
+| exists with no record that owns it (published outside this command: by hand, or by `register:templates` before its type moved here — including by hand after a failed first publish or an unpublish left a record naming another listing, or no listing and another thumbnail) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record names this listing and later runs need no flag |
 | public + listed, nothing changed | nothing |
 | card drifted (listing columns vs the catalogue), or thumbnail bytes changed / replaced from the dialog | `update` (returns it to review; the preview link is kept) → approve. Identical thumbnail bytes are not re-uploaded; a tags-only change needs no review |
 | content changed, no record of a write of ours, or the document no longer holds what we wrote (edited by somebody else) | rewrite the document, wait for its `DocumentRootChanged` event to reach the listing, approve that watermark |
@@ -1056,6 +1068,7 @@ workspace-member-gated and aggregates views across the workspace's documents
 | `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed — only `shareViewersNow` reads the warehouse, and is `null` without one or when it does not answer within ~2.5 s) |
 | `GET` | `/workspaces/:wid/analytics/content` | JWT (member) | Document counts, by type, created/edited in range, stale, most discussed in chat (`?from=&to=`) |
 | `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
+| `POST` | `/workspaces/:wid/share-links/revoke` | JWT (owner) | Bulk revoke from the Sharing tab (`{ ids }`, 1–100 unique); deletes those of the workspace's links in one statement, skips the rest. Returns `{ revoked }`; non-owners get `404` |
 
 Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
 `JWT_SECRET`; with neither, or a key under 32 characters, member views are
@@ -1370,7 +1383,8 @@ webhook, which only upserts a `WebhookContentPending` row and returns. The
 worker flushes a row once the document has been quiet for
 `WAFFLEBASE_WEBHOOK_QUIET_MS`, or `WAFFLEBASE_WEBHOOK_MAX_WAIT_MS` after the
 window opened. `/api/v1` content writes record their API key on that row
-(`data.api_writers`), so an agent can recognize its own writes. The event has
+(`data.api_writers`), or the OAuth app and user for `wfo_` tokens
+(`data.oauth_writers`), so an agent can recognize its own writes. The event has
 no actor and is lost if Yorkie's event is.
 
 ### API Keys (`/workspaces/:workspaceId/api-keys`)

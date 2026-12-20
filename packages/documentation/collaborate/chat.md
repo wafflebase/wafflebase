@@ -26,7 +26,7 @@ The Chat page has three columns:
 
 ![The #q4-planning channel with the channel list on the left and a thread open on the right](/images/collaborate/chat-overview.png)
 
-To jump anywhere, click **Jump to…** at the top of the channel list, or press `⌘+K` / `Ctrl+K`. Type part of a channel or a person's name and press `Enter`.
+To jump anywhere, click **Search** in the app sidebar, or press `⌘+K` / `Ctrl+K` on any page of the workspace. Type part of a channel, person or document name and press `Enter`.
 
 ## Get started from #general
 
@@ -87,7 +87,7 @@ Links to a renamed channel keep working. An archived channel moves to **Archived
 2. Pick one person, or up to 7 for a group conversation.
 3. Click **Start conversation**.
 
-You can also pick a person in **Jump to…**, or click someone's avatar and then **Message**. Picking the same people again opens the existing conversation. A direct message's people can't be changed later.
+You can also pick a person in **Search**, or click someone's avatar and then **Message**. Picking the same people again opens the existing conversation. A direct message's people can't be changed later.
 
 ## Send, edit, and delete messages
 

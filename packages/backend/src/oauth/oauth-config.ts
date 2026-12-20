@@ -38,19 +38,31 @@ function originOf(raw: string | undefined): string | null {
  * `http://localhost:<PORT>` for local development.
  */
 export function publicApiUrl(env: Env = process.env): string {
+  return (
+    configuredPublicApiUrl(env) ?? `http://localhost:${env.PORT ?? '3000'}`
+  );
+}
+
+/**
+ * {@link publicApiUrl} when an operator configured one of its sources, else
+ * null — never the `localhost` fallback. For URLs stored in documents or
+ * served to third parties, where a guessed origin would be wrong for every
+ * other viewer; on a same-origin install the caller keeps a relative path.
+ */
+export function configuredPublicApiUrl(env: Env = process.env): string | null {
   const explicit = env.PUBLIC_API_URL?.trim();
   if (explicit) {
     try {
       const url = new URL(explicit);
       return stripTrailingSlash(`${url.origin}${url.pathname}`);
     } catch {
-      // Fall through to the next source rather than issuing a broken issuer.
+      // Fall through to the next source rather than issuing a broken URL.
     }
   }
+  // A source that is set but does not parse counts as unset, so a typo can
+  // never put the localhost fallback into a stored document.
   return (
-    originOf(env.WAFFLEBASE_API_ORIGIN) ??
-    originOf(env.GITHUB_CALLBACK_URL) ??
-    `http://localhost:${env.PORT ?? '3000'}`
+    originOf(env.WAFFLEBASE_API_ORIGIN) ?? originOf(env.GITHUB_CALLBACK_URL)
   );
 }
 

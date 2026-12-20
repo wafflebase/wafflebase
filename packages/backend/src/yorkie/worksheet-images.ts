@@ -62,10 +62,7 @@ function parseImage(raw: unknown, index: number): SheetImage {
     // to the placed size rather than required: a caller that just wants a
     // picture on a cell should not have to know the file's pixel dimensions,
     // and a square-one ratio is what the editor computes for that case anyway.
-    originalWidth: requirePositive(
-      i.originalWidth ?? i.width,
-      'originalWidth',
-    ),
+    originalWidth: requirePositive(i.originalWidth ?? i.width, 'originalWidth'),
     originalHeight: requirePositive(
       i.originalHeight ?? i.height,
       'originalHeight',
@@ -102,4 +99,16 @@ export function parseImages(body: unknown): SheetImage[] {
     seen.add(image.id);
     return image;
   });
+}
+
+/** Validate a `{ image: SheetImage }` body for appending one image. */
+export function parseImageEntry(body: unknown): SheetImage {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new BadRequestException('body must be an object { image: {...} }');
+  }
+  const image = (body as Record<string, unknown>).image;
+  if (image === undefined) {
+    throw new BadRequestException("'image' is required");
+  }
+  return parseImages({ images: [image] })[0];
 }

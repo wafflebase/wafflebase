@@ -7,6 +7,7 @@ import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { ChatMessageService } from './chat-message.service';
 import { ChatPresenceService } from './chat-presence.service';
+import { ChatUnfurlService } from './unfurl/chat-unfurl.service';
 import { ChatDocumentRefService } from './chat-document-refs';
 
 const AUTHOR = 1;
@@ -125,6 +126,9 @@ function setup(
     },
     notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     chatDocumentRef: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    chatMessageUnfurl: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     chatMessageReaction: {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -231,6 +235,11 @@ function setup(
   };
   const documentRefs = { sync: jest.fn().mockResolvedValue([]) };
   const agentTasks = { onPosted: jest.fn().mockResolvedValue(undefined) };
+  const unfurls = {
+    enabled: true,
+    schedule: jest.fn().mockResolvedValue([]),
+    dismiss: jest.fn().mockResolvedValue(true),
+  };
   const presence = {
     activeAmong: jest.fn((ids: number[]) =>
       Promise.resolve(new Set(ids.filter((id) => active.includes(id)))),
@@ -244,8 +253,18 @@ function setup(
     documentRefs as unknown as ChatDocumentRefService,
     agentTasks as unknown as ChatAgentTaskTrigger,
     presence as unknown as ChatPresenceService,
+    unfurls as unknown as ChatUnfurlService,
   );
-  return { service, prisma, tx, notifications, agentTasks, presence };
+  return {
+    service,
+    prisma,
+    tx,
+    bus,
+    notifications,
+    agentTasks,
+    presence,
+    unfurls,
+  };
 }
 
 describe('ChatMessageService', () => {
@@ -356,6 +375,113 @@ describe('ChatMessageService', () => {
         NotFoundException,
       );
       expect(tx.$executeRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('link previews', () => {
+    const CARD = {
+      url: 'https://a.example/',
+      kind: 'link' as const,
+      title: 'A',
+      description: null,
+      siteName: null,
+      imageUrl: null,
+      imageWidth: null,
+      imageHeight: null,
+    };
+
+    it('answers a post with the previews already cached', async () => {
+      const { service, unfurls } = setup();
+      unfurls.schedule.mockResolvedValue([CARD]);
+      const dto = await service.post(AUTHOR, 'c1', {
+        body: 'see https://a.example/',
+      });
+      expect(unfurls.schedule).toHaveBeenCalledWith({
+        id: dto.id,
+        channelId: 'c1',
+        body: 'see https://a.example/',
+      });
+      expect(dto.unfurls).toEqual([CARD]);
+    });
+
+    it('schedules the edited body', async () => {
+      const { service, unfurls } = setup();
+      await service.edit(AUTHOR, 'm1', 'now https://b.example/');
+      expect(unfurls.schedule).toHaveBeenCalledWith({
+        id: 'm1',
+        channelId: 'c1',
+        body: 'now https://b.example/',
+      });
+    });
+
+    it('answers no previews while unfurl is off', async () => {
+      // The re-read carries a cached `ok` preview, as `UNFURLS_INCLUDE`
+      // selects it: shown while unfurl is on, emptied by the kill switch.
+      const cached = [
+        {
+          url: 'https://a.example/',
+          preview: {
+            status: 'ok',
+            kind: 'link',
+            title: 'A',
+            description: null,
+            siteName: null,
+            imageId: null,
+            imageWidth: null,
+            imageHeight: null,
+          },
+        },
+      ];
+      const withCard = (s: ReturnType<typeof setup>) => {
+        const read = s.prisma.chatMessage.findUniqueOrThrow;
+        const plain = read.getMockImplementation()!;
+        read.mockImplementation(async () => ({
+          ...(await plain()),
+          unfurls: cached,
+        }));
+      };
+
+      const on = setup();
+      withCard(on);
+      expect((await on.service.edit(AUTHOR, 'm1', 'edited')).unfurls).toEqual([
+        CARD,
+      ]);
+
+      const off = setup();
+      withCard(off);
+      off.unfurls.enabled = false;
+      expect((await off.service.edit(AUTHOR, 'm1', 'edited')).unfurls).toEqual(
+        [],
+      );
+    });
+
+    it("deletes the message's preview rows in its transaction", async () => {
+      const { service, tx } = setup();
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.chatMessageUnfurl.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: 'm1' },
+      });
+    });
+
+    it('lets the author dismiss one and announces the update', async () => {
+      const { service, unfurls, bus } = setup();
+      await service.dismissUnfurl(AUTHOR, 'm1', 'https://a.example/');
+      expect(unfurls.dismiss).toHaveBeenCalledWith('m1', 'https://a.example/');
+      expect(bus.notifyUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ t: 'upd', id: 'm1' }),
+      );
+    });
+
+    it('answers 404 to anyone but the author, and for a link not there', async () => {
+      const { service, unfurls } = setup();
+      await expect(
+        service.dismissUnfurl(AUTHOR + 1, 'm1', 'https://a.example/'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(unfurls.dismiss).not.toHaveBeenCalled();
+      unfurls.dismiss.mockResolvedValue(false);
+      await expect(
+        service.dismissUnfurl(AUTHOR, 'm1', 'https://zzz.example/'),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 

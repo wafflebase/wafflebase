@@ -8,7 +8,7 @@ type: reference
 
 The formatting you can type in a chat message, the limits that apply, and every keyboard shortcut on the Chat page.
 
-To see the shortcuts in the app, press `⌘+/` / `Ctrl+/` on the Chat page, or click the keyboard icon (**Keyboard shortcuts**) at the top of the channel list.
+To see the shortcuts in the app, press `⌘+/` / `Ctrl+/` on the Chat page, or click **Keyboard shortcuts** at the bottom of the channel list.
 
 ## Formatting
 
@@ -58,7 +58,7 @@ These work on the Chat page. In the chat panel beside a document, only the messa
 
 | To do this | Press |
 |---|---|
-| Jump to a channel or person | `⌘+K` / `Ctrl+K` |
+| Jump to a document, channel or person | `⌘+K` / `Ctrl+K` |
 | Send | `Enter` |
 | New line | `Shift+Enter` |
 | Edit your last message (in an empty message box) | `↑` |

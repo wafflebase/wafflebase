@@ -2,6 +2,12 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import {
+  type OAuthActingClient,
+  truncateClientName,
+} from '../oauth/oauth-token.types';
+import {
+  MAX_API_WRITERS,
+  MAX_OAUTH_WRITERS,
   MAX_PAYLOAD_BYTES,
   WEBHOOK_NOTIFY_CHANNEL,
   type WebhookConfig,
@@ -83,11 +89,14 @@ export interface DocumentEventInput {
   links?: boolean;
 }
 
-/** One `/api/v1` write, recorded for the `content_updated` loop guard. */
-export interface ApiWriterIdentity {
-  apiKeyId: string;
-  userId: number;
-}
+/**
+ * One `/api/v1` write, recorded for the `content_updated` loop guard: made
+ * with an API key, or with an OAuth token through an app (an MCP client such
+ * as Claude), which the event names in `oauth_writers`.
+ */
+export type ApiWriterIdentity =
+  | { apiKeyId: string; userId: number }
+  | { oauthClient: OAuthActingClient; userId: number };
 
 /** The filter columns of a webhook, as {@link webhookMatches} reads them. */
 export interface WebhookFilter {
@@ -280,8 +289,15 @@ export class WebhookEventService {
    * caused it (the loop guard: an integration can skip its own writes). Opens
    * the window when the Yorkie event has not arrived yet.
    *
-   * One entry per API key, keeping the latest write, so a key hammering one
-   * document cannot grow the payload past its cap.
+   * An OAuth write has no key; its entry names the app instead
+   * (`oauth_client_id`, `oauth_client_name`) and the delivery worker lists it
+   * under `oauth_writers`, leaving `api_writers` API-key-only.
+   *
+   * One entry per API key — or per OAuth app and user — keeping the latest
+   * write, so a writer hammering one document cannot grow the payload past
+   * its cap; and only the latest `MAX_API_WRITERS` / `MAX_OAUTH_WRITERS` of
+   * each kind, so many writers (DCR lets anyone register clients) cannot
+   * either. The delivery worker also fits the lists to a byte budget.
    */
   async noteApiWrite(
     documentId: string,
@@ -290,11 +306,18 @@ export class WebhookEventService {
   ): Promise<void> {
     if (!this.config.enabled) return;
     const entry = JSON.stringify([
-      {
-        api_key_id: writer.apiKeyId,
-        user_id: writer.userId,
-        at: at.toISOString(),
-      },
+      'apiKeyId' in writer
+        ? {
+            api_key_id: writer.apiKeyId,
+            user_id: writer.userId,
+            at: at.toISOString(),
+          }
+        : {
+            oauth_client_id: writer.oauthClient.id,
+            oauth_client_name: truncateClientName(writer.oauthClient.name),
+            user_id: writer.userId,
+            at: at.toISOString(),
+          },
     ]);
     const ts = utcTimestamp(at);
     await this.prisma.$executeRaw`
@@ -314,12 +337,21 @@ export class WebhookEventService {
             "apiWriters" = (
           SELECT COALESCE(jsonb_agg(w ORDER BY w->>'at'), '[]'::jsonb)
           FROM (
-            SELECT DISTINCT ON (w->>'api_key_id') w
-            FROM jsonb_array_elements(
-              "WebhookContentPending"."apiWriters" || EXCLUDED."apiWriters"
-            ) AS w
-            ORDER BY w->>'api_key_id', w->>'at' DESC
-          ) AS latest
+            -- The latest few of each kind (MAX_API_WRITERS, MAX_OAUTH_WRITERS).
+            SELECT w, row_number() OVER (
+              PARTITION BY (w->>'api_key_id') IS NULL
+              ORDER BY w->>'at' DESC
+            ) AS rank
+            FROM (
+              SELECT DISTINCT ON (COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id'))) w
+              FROM jsonb_array_elements(
+                "WebhookContentPending"."apiWriters" || EXCLUDED."apiWriters"
+              ) AS w
+              ORDER BY COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id')), w->>'at' DESC
+            ) AS latest
+          ) AS ranked
+          WHERE rank <= CASE WHEN (w->>'api_key_id') IS NULL
+            THEN ${MAX_OAUTH_WRITERS}::int ELSE ${MAX_API_WRITERS}::int END
         )`;
   }
 }

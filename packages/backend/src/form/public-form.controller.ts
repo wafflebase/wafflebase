@@ -5,11 +5,13 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type {
+  FormSlotCounts,
   FormSubmitResponse,
   PublicFormView,
 } from '@wafflebase/core/forms';
@@ -22,7 +24,8 @@ import { FormSubmitService, type OptionalUser } from './form-submit.service';
  * checks. Everything is read from the published snapshot — respondents never
  * attach the form's Yorkie document.
  *
- * Rate: the global per-IP bucket applies, and `FormSubmitService` adds a
+ * Rate: the global per-IP bucket applies to every route (the view and the
+ * slot counts are cheap indexed reads), and `FormSubmitService` adds a
  * per-form, per-respondent limit on submit.
  */
 @Controller('api/v1/public/forms/:publicId')
@@ -36,6 +39,17 @@ export class PublicFormController {
     @Req() req: Request & { user?: OptionalUser },
   ): Promise<PublicFormView> {
     return this.submissions.view(publicId, req.user);
+  }
+
+  /** Booking counts for capacity-limited slots dated `from`..`to`. */
+  @Get('slots')
+  slots(
+    @Param('publicId') publicId: string,
+    @Req() req: Request & { user?: OptionalUser },
+    @Query('from') from: unknown,
+    @Query('to') to: unknown,
+  ): Promise<FormSlotCounts> {
+    return this.submissions.slots(publicId, req.user, from, to, req.ip);
   }
 
   @Post('responses')

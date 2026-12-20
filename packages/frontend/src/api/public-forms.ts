@@ -1,5 +1,6 @@
 import type {
   FormAnswerError,
+  FormSlotCounts,
   FormSubmitRequest,
   FormSubmitResponse,
   PublicFormView,
@@ -21,6 +22,8 @@ const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
  * - `already-responded`: one response per member, and this member has one (409).
  * - `form-updated`: the author republished since the respondent loaded the
  *   form (409); `version` is the current one. Reload the view and resubmit.
+ * - `slot-full`: a `datetime` answer's slot filled up and takes no waitlist
+ *   (409); `questionId` names the question. Pick another slot.
  * - `invalid`: the answers failed server validation (422); see `errors`.
  * - `unavailable`: the server answered with a failure of its own (5xx).
  *   Worth a retry in a minute; the respondent's connection is fine.
@@ -36,6 +39,7 @@ export type PublicFormErrorCode =
   | "closed"
   | "already-responded"
   | "form-updated"
+  | "slot-full"
   | "invalid"
   | "unavailable"
   | "failed";
@@ -46,6 +50,8 @@ export class PublicFormError extends HttpError {
   readonly errors: Record<string, FormAnswerError>;
   /** For `form-updated`: the publication version now live, when sent. */
   readonly version?: number;
+  /** For `slot-full`: the question whose slot filled up, when sent. */
+  readonly questionId?: string;
 
   constructor(
     code: PublicFormErrorCode,
@@ -54,6 +60,7 @@ export class PublicFormError extends HttpError {
       errors?: Record<string, FormAnswerError>;
       retryAfterMs?: number;
       version?: number;
+      questionId?: string;
     } = {},
   ) {
     super(`Public form request failed: ${code}`, status, options.retryAfterMs);
@@ -61,6 +68,7 @@ export class PublicFormError extends HttpError {
     this.code = code;
     this.errors = options.errors ?? {};
     this.version = options.version;
+    this.questionId = options.questionId;
   }
 }
 
@@ -84,7 +92,12 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 /** Reads a 409 body's reason: an explicit `code`, else the message's words. */
 function conflictCode(body: Record<string, unknown>): PublicFormErrorCode {
   const code = typeof body.code === "string" ? body.code : "";
-  if (code === "already-responded" || code === "closed" || code === "form-updated") {
+  if (
+    code === "already-responded" ||
+    code === "closed" ||
+    code === "form-updated" ||
+    code === "slot-full"
+  ) {
     return code;
   }
   const message = typeof body.message === "string" ? body.message : "";
@@ -111,6 +124,7 @@ async function toError(response: Response): Promise<PublicFormError> {
     const body = await readJson(response);
     return new PublicFormError(conflictCode(body), status, {
       version: typeof body.version === "number" ? body.version : undefined,
+      questionId: typeof body.questionId === "string" ? body.questionId : undefined,
     });
   }
   if (status === 422) {
@@ -151,8 +165,8 @@ export async function fetchPublicForm(publicId: string): Promise<PublicFormView>
  * Submits a response. `version` is required: it is the publication the
  * respondent saw, and the server refuses answers to a version that is no
  * longer live. Throws {@link PublicFormError}: `invalid` with per-question
- * `errors` on 422; `closed`, `already-responded` or `form-updated` on 409;
- * `unavailable` on a 5xx. A network failure throws `fetch`'s `TypeError`.
+ * `errors` on 422; `closed`, `already-responded`, `form-updated` or
+ * `slot-full` (with `questionId`) on 409; `unavailable` on a 5xx. A network failure throws `fetch`'s `TypeError`.
  */
 export async function submitPublicForm(
   publicId: string,
@@ -163,6 +177,23 @@ export async function submitPublicForm(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!response.ok) throw await toError(response);
+  return response.json();
+}
+
+/**
+ * Bookings so far on the form's capacity slots between `from` and `to`
+ * (`YYYY-MM-DD`, inclusive, at most 31 days apart), by question id, then by
+ * slot answer. A slot with no booking is absent. Only labels: the server
+ * decides a booking under its own lock. Throws like {@link fetchPublicForm}.
+ */
+export async function fetchPublicFormSlots(
+  publicId: string,
+  from: string,
+  to: string,
+): Promise<FormSlotCounts> {
+  const query = new URLSearchParams({ from, to }).toString();
+  const response = await send(formUrl(publicId, `/slots?${query}`), { method: "GET" });
   if (!response.ok) throw await toError(response);
   return response.json();
 }

@@ -91,6 +91,24 @@ export async function updateWorkspace(
 }
 
 /**
+ * Saves the caller's own order of their workspaces (the switcher's order,
+ * and the one `fetchWorkspaces` returns). `workspaceIds` must list every
+ * workspace the caller belongs to, each once; the server answers 400
+ * otherwise. Resolves to the workspaces in the new order.
+ */
+export async function reorderWorkspaces(
+  workspaceIds: string[],
+): Promise<Workspace[]> {
+  const res = await fetchWithAuth(`${BASE}/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspaceIds }),
+  });
+  await assertOk(res, workspacesApiMessages().reorderWorkspacesFailed);
+  return res.json();
+}
+
+/**
  * Deletes workspace.
  */
 export async function deleteWorkspace(id: string): Promise<void> {

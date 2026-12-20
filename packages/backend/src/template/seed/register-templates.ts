@@ -20,13 +20,13 @@ import type { TemplateSeed } from './types';
  * TEMPORARY — the operator path for the seed types `sync:templates` cannot
  * publish yet (docs/design/template-catalog-scaling.md §3).
  *
- * `sync:templates` publishes slides, note and form seeds headlessly, with
- * thumbnails rendered offline. Sheet, doc and board seeds have no offline
+ * `sync:templates` publishes slides, note, form, sheet and board seeds
+ * headlessly, with thumbnails rendered offline. Doc seeds have no offline
  * thumbnail renderer until Phase 2, and sync refuses to publish an icon-only
- * card, so this Playwright command remains their only path. It refuses slides,
- * note and form seeds outright, pointing at `sync:templates`. Delete this file, its
+ * card, so this Playwright command remains their only path. It refuses every
+ * other type outright, pointing at `sync:templates`. Delete this file, its
  * package.json scripts and the backend Playwright devDependency once the
- * Phase 2 renderers land.
+ * Phase 2 doc renderer lands.
  *
  * Register the seeded documents as public templates **through the product's
  * own UI** (docs/design/template-gallery.md).

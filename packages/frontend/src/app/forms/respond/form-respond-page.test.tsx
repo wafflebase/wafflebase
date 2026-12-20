@@ -3,12 +3,18 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createFormDefinition, type PublicFormView } from "@wafflebase/core/forms";
-import { fetchPublicForm, PublicFormError, submitPublicForm } from "@/api/public-forms";
+import {
+  fetchPublicForm,
+  fetchPublicFormSlots,
+  PublicFormError,
+  submitPublicForm,
+} from "@/api/public-forms";
 import FormRespondPage from "./form-respond-page";
 
 vi.mock("@/api/public-forms", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/public-forms")>()),
   fetchPublicForm: vi.fn(),
+  fetchPublicFormSlots: vi.fn(),
   submitPublicForm: vi.fn(),
 }));
 
@@ -18,6 +24,7 @@ vi.mock("@/components/loader", () => ({
 
 const fetchMock = vi.mocked(fetchPublicForm);
 const submitMock = vi.mocked(submitPublicForm);
+const slotsMock = vi.mocked(fetchPublicFormSlots);
 
 function view(overrides: Partial<PublicFormView> = {}): PublicFormView {
   const definition = createFormDefinition("Lunch order");
@@ -248,5 +255,102 @@ describe("FormRespondPage", () => {
       answers: { "q-dish": "Soup", "q-drink": "Tea" },
     });
     expect(await screen.findByText("Thanks, see you at lunch.")).toBeInTheDocument();
+  });
+
+  describe("slot booking", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // Sat 19 Dec 2026, 10:30 in Seoul.
+      vi.setSystemTime(new Date("2026-12-19T01:30:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function slotView(): PublicFormView {
+      const booking = view();
+      booking.definition.settings.timeZone = "Asia/Seoul";
+      booking.definition.items = [
+        {
+          id: "q-when",
+          kind: "question",
+          type: "datetime",
+          title: "When",
+          required: true,
+          dateTime: {
+            start: "2026-12-21",
+            end: "2026-12-31",
+            from: "09:00",
+            to: "11:00",
+            step: 60,
+            capacity: 2,
+          },
+        },
+      ];
+      return booking;
+    }
+
+    it("loads the shown month's counts and labels the slots", async () => {
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValue(slotView());
+      slotsMock.mockResolvedValue({
+        "q-when": { "2026-12-21 09:00": { booked: 1, waiting: 0 } },
+      });
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: /^Monday, December 21, 2026$/ }));
+      expect(await screen.findByRole("button", { name: "09:00, 1 left" })).toBeEnabled();
+      expect(slotsMock).toHaveBeenCalledWith("pub1", "2026-12-01", "2026-12-31");
+    });
+
+    it("still offers slots when the counts fail to load", async () => {
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValue(slotView());
+      slotsMock.mockRejectedValue(new TypeError("Failed to fetch"));
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: /^Monday, December 21, 2026$/ }));
+      expect(screen.getByRole("button", { name: "09:00" })).toBeEnabled();
+    });
+
+    it("clears a slot that filled up on submit, says so and reloads the counts", async () => {
+      const user = userEvent.setup();
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ "q-when": "2026-12-21 09:00" }));
+      fetchMock.mockResolvedValue(slotView());
+      slotsMock.mockResolvedValueOnce({}).mockResolvedValue({
+        "q-when": { "2026-12-21 09:00": { booked: 2, waiting: 0 } },
+      });
+      submitMock.mockRejectedValueOnce(
+        new PublicFormError("slot-full", 409, { questionId: "q-when" }),
+      );
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: "Submit" }));
+      expect(
+        await screen.findByText("That time just filled up. Pick another time."),
+      ).toBeInTheDocument();
+      expect(slotsMock).toHaveBeenCalledTimes(2);
+      expect(await screen.findByRole("button", { name: "09:00, Full" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "10:00, 2 left" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    });
+
+    it("tells a waitlisted respondent their place", async () => {
+      const user = userEvent.setup();
+      window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ "q-when": "2026-12-21 09:00" }));
+      fetchMock.mockResolvedValue(slotView());
+      slotsMock.mockResolvedValue({});
+      submitMock.mockResolvedValueOnce({
+        accepted: true,
+        seq: 1,
+        bookings: { "q-when": { status: "waitlisted", position: 2 } },
+      });
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: "Submit" }));
+      expect(
+        await screen.findByText(
+          "You're #2 on the waitlist. The organizer will contact you if a seat opens.",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 });

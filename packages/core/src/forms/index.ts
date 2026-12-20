@@ -6,4 +6,5 @@
 export * from './types';
 export * from './definition';
 export * from './validate';
+export * from './datetime';
 export * from './theme';

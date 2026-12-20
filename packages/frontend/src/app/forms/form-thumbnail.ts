@@ -221,7 +221,7 @@ function questionCard(
         break;
       }
       default: {
-        // Short, paragraph, dropdown, date and time all read as a field.
+        // Short, paragraph, dropdown, date, time and datetime all read as a field.
         const h = question.type === "paragraph" ? 88 : 52;
         roundRect(ctx, x, y, inner, h, 8);
         ctx.strokeStyle = p.rule;

@@ -16,6 +16,7 @@ import {
   formTabMeta,
   readResponses,
   QUESTION_COLUMN_WIDTH,
+  repairColumnWidthKeys,
   syncHeaderTitles,
   TIMESTAMP_COLUMN_WIDTH,
   type FormTabMeta,
@@ -135,10 +136,13 @@ describe('response tab on a Yorkie root', () => {
     const root = json(doc);
     const meta = (root.tabs[tabId] as { form?: FormTabMeta }).form!;
     expect(meta.lastAppliedSeq).toBe(2);
-    const widths = root.sheets[tabId].colWidths;
-    expect(widths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
-    expect(widths[meta.columns.qname]).toBe(QUESTION_COLUMN_WIDTH);
-    expect(widths[meta.columns.qcolor]).toBe(QUESTION_COLUMN_WIDTH);
+    // Keyed by 1-based position, as the grid reads `colWidths`.
+    const { colWidths: widths, colOrder } = root.sheets[tabId];
+    const at = (colId: string) => String(colOrder.indexOf(colId) + 1);
+    expect(widths[at(meta.timestampColId)]).toBe(TIMESTAMP_COLUMN_WIDTH);
+    expect(widths[at(meta.columns.qname)]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widths[at(meta.columns.qcolor)]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(Object.keys(widths).sort()).toEqual(['1', '2', '3']);
     expect(Object.keys(meta.columns).sort()).toEqual(['qcolor', 'qname']);
     expect(headerAndRows(root, tabId)).toEqual([
       ['Timestamp (UTC)', 'Full name', 'Color'],
@@ -191,6 +195,33 @@ describe('response tab on a Yorkie root', () => {
       'Who',
     ]);
     expect(page.rows).toEqual([['1970-01-01 00:00:00', 'A']]);
+  });
+});
+
+describe('column widths on a Yorkie root', () => {
+  it('repairs id-keyed widths through the CRDT proxy', () => {
+    const doc = newDoc();
+    let tabId = '';
+    doc.update((root) => {
+      tabId = createResponseTab(root, FORM, [NAME, COLOR]).tabId;
+    });
+    // What the earlier build left: widths keyed by column id.
+    doc.update((root) => {
+      const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+      ws.colWidths = {
+        [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
+        [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
+        [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+      };
+    });
+    doc.update((root) => {
+      expect(repairColumnWidthKeys(formTabMeta(root, tabId, FORM)!.ws)).toBe(3);
+    });
+    expect(json(doc).sheets[tabId].colWidths).toEqual({
+      '1': TIMESTAMP_COLUMN_WIDTH,
+      '2': QUESTION_COLUMN_WIDTH,
+      '3': QUESTION_COLUMN_WIDTH,
+    });
   });
 });
 

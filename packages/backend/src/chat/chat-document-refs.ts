@@ -17,6 +17,7 @@ import {
   ChatUserSummary,
 } from './chat.types';
 import { toUserSummary, USER_SUMMARY_SELECT } from './chat-user';
+import { withThumbnail } from '../document/document-thumbnail';
 
 /**
  * Document cards (`docs/design/chat.md` § Document Cards and Anchors): the
@@ -121,6 +122,34 @@ function atParam(tail: string | undefined): string | null {
   return params.get('at');
 }
 
+/**
+ * The document columns a ref's thumbnail fields derive from: those
+ * `withThumbnail` reads, so a ref's `thumbnailVersion` is the same token the
+ * documents list hands `thumbnailUrl`.
+ */
+const THUMBNAIL_SELECT = {
+  thumbnailSmId: true,
+  thumbnailLgId: true,
+  thumbnailHash: true,
+  thumbnailAt: true,
+  shareCardId: true,
+  shareCardKey: true,
+  shareCardAt: true,
+} as const;
+
+type ThumbnailRow = Prisma.DocumentGetPayload<{
+  select: typeof THUMBNAIL_SELECT;
+}>;
+
+/** A ref's thumbnail fields, as the documents API derives them. */
+function refThumbnail(doc: ThumbnailRow): {
+  thumbnailVersion: string | null;
+  thumbnailHash: string | null;
+} {
+  const { thumbnailVersion, thumbnailHash } = withThumbnail(doc);
+  return { thumbnailVersion, thumbnailHash };
+}
+
 /** The ref relation a message read includes, live documents only. */
 export const REFS_INCLUDE = {
   where: { document: { deletedAt: null } },
@@ -128,14 +157,21 @@ export const REFS_INCLUDE = {
   select: {
     documentId: true,
     anchor: true,
-    document: { select: { type: true, title: true, workspaceId: true } },
+    document: {
+      select: {
+        type: true,
+        title: true,
+        workspaceId: true,
+        ...THUMBNAIL_SELECT,
+      },
+    },
   },
 } satisfies Prisma.ChatMessage$refsArgs;
 
 export type RefRow = {
   documentId: string;
   anchor: Prisma.JsonValue;
-  document: { type: string; title: string; workspaceId: string };
+  document: { type: string; title: string; workspaceId: string } & ThumbnailRow;
 };
 
 /**
@@ -154,6 +190,7 @@ export function toRefDtos(
       type: r.document.type,
       title: r.document.title,
       anchor: (r.anchor as ChatDocumentAnchor | null) ?? null,
+      ...refThumbnail(r.document),
     }));
 }
 
@@ -234,7 +271,12 @@ export class ChatDocumentRefService {
                 workspaceId: channel.workspaceId,
                 deletedAt: null,
               },
-              select: { id: true, type: true, title: true },
+              select: {
+                id: true,
+                type: true,
+                title: true,
+                ...THUMBNAIL_SELECT,
+              },
             });
       const byId = new Map(docs.map((d) => [d.id, d]));
       const refs = links.flatMap((link) => {
@@ -274,6 +316,7 @@ export class ChatDocumentRefService {
         type: doc.type,
         title: doc.title,
         anchor,
+        ...refThumbnail(doc),
       }));
     } catch (err) {
       // The class and code only: a Prisma validation error renders the
@@ -312,7 +355,7 @@ export class ChatDocumentRefService {
       ? Prisma.sql`WHERE (x."createdAt", x."documentId") < (${cursor.at}, ${cursor.documentId})`
       : Prisma.empty;
     const rows = await this.prisma.$queryRaw<
-      {
+      ({
         documentId: string;
         messageId: string;
         anchor: Prisma.JsonValue;
@@ -320,12 +363,14 @@ export class ChatDocumentRefService {
         authorId: number | null;
         title: string;
         type: string;
-      }[]
+      } & ThumbnailRow)[]
     >`
       SELECT * FROM (
         SELECT DISTINCT ON (r."documentId")
           r."documentId", r."messageId", r.anchor, r."createdAt",
-          m."authorId", d.title, d.type
+          m."authorId", d.title, d.type,
+          d."thumbnailSmId", d."thumbnailLgId", d."thumbnailHash",
+          d."thumbnailAt", d."shareCardId", d."shareCardKey", d."shareCardAt"
         FROM "ChatDocumentRef" r
         JOIN "ChatMessage" m
           ON m.id = r."messageId" AND m."channelId" = r."channelId"
@@ -360,6 +405,7 @@ export class ChatDocumentRefService {
       type: r.type,
       title: r.title,
       anchor: (r.anchor as ChatDocumentAnchor | null) ?? null,
+      ...refThumbnail(r),
       messageId: r.messageId,
       sharedBy: r.authorId === null ? null : (byId.get(r.authorId) ?? null),
       sharedAt: r.createdAt.toISOString(),

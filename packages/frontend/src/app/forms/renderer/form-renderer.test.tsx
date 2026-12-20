@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFormDefinition, type FormDefinition } from "@wafflebase/core/forms";
 import { FormRenderer } from "./form-renderer";
@@ -458,6 +458,14 @@ describe("FormRenderer", () => {
         { id: "g", kind: "question", type: "rating", title: "Rating", required: false, rating: { max: 3 } },
         { id: "h", kind: "question", type: "date", title: "Date", required: false },
         { id: "i", kind: "question", type: "time", title: "Time", required: false },
+        {
+          id: "j",
+          kind: "question",
+          type: "datetime",
+          title: "Slot",
+          required: false,
+          dateTime: { from: "09:00", to: "12:00", step: 60 },
+        },
       ],
     };
     render(<FormRenderer definition={definition} mode="preview" />);
@@ -470,5 +478,7 @@ describe("FormRenderer", () => {
     expect(screen.getByRole("radio", { name: "2 stars of 3" })).toBeInTheDocument();
     expect(screen.getByLabelText("Date")).toHaveAttribute("type", "date");
     expect(screen.getByLabelText("Time")).toHaveAttribute("type", "time");
+    const slot = screen.getByRole("group", { name: "Slot" });
+    expect(within(slot).getByRole("grid")).toBeInTheDocument();
   });
 });

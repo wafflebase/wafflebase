@@ -371,6 +371,26 @@ export function Conversation({
     }
   }, [firstId, lastId, highlightMessageId, detached, onScroll]);
 
+  // Rows grow after they are laid out — a picture or link preview decodes,
+  // a thread summary arrives — without a scroll event or a new tail row. A
+  // reader who was at the end stays there, as the effect above keeps them
+  // for a new message. `atBottomRef` still holds the last scroll's verdict:
+  // growth below the viewport does not move `scrollTop`, so it is not
+  // re-measured until the reader scrolls. A prepend never lands here as a
+  // jump: its layout effect has already restored the place before this runs.
+  const [log, setLog] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!log || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current && !highlightMessageId && !detached) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, [log, highlightMessageId, detached]);
+
   // Open at the divider when the bottom leaves it out of view, once. The
   // reader is then away from the end, which keeps the read position where it
   // is until they scroll down, and the pill counts everything below it.
@@ -832,7 +852,7 @@ export function Conversation({
             )
           ) : (
             // Detached, the log ends in Load newer, kept clear of the pill.
-            <div className={detached ? 'pb-14' : 'pb-3'}>
+            <div ref={setLog} className={detached ? 'pb-14' : 'pb-3'}>
               {hasOlderHere ? (
                 <div ref={olderRef} className="flex justify-center py-3">
                   <Button

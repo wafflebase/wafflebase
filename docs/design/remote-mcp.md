@@ -143,6 +143,18 @@ with `error=access_denied`.
 | `GET chat/channels`, `POST chat/channels/:channelId/messages` | chat | API-key chat posting, member-checked. |
 | `GET documents/:id/revisions`, `POST documents/:id/revisions`, `POST documents/:id/revisions/:revisionId/restore` | CRDT types | Snapshot before risky edits, restore after. |
 
+Authoring routes added for the deck, template and folder tools:
+
+| Route | Types | Purpose |
+|---|---|---|
+| `POST documents` | all | Create now accepts an optional `folderId` (UUID; checked against the workspace, explicit `null` is 400). |
+| `GET templates?scope=&type=&category=&q=&sort=&cursor=&limit=` | — | The template gallery through `TemplateService.browse`, same visibility rules as the web gallery. `scope` defaults to `workspace`; `public` is the public gallery. Answers `{ items, nextCursor }`. (`templates.controller.ts`) |
+| `POST templates/:templateId/use` | — | `{ folderId? }` → the new document row. Copies the template into the route's workspace; throttled 20/min per user like the web route. A template the caller cannot see is 404. |
+| `GET documents/:id/layouts` | slides | Now also returns `slideWidth` (fixed 1920) and `slideHeight` (per deck, `deckSlideHeight(meta)`): the coordinate system element frames use. |
+| `POST documents/:id/slides/:slideId/elements` | slides | `{ type: "text"\|"shape"\|"image", x, y, width, height, … }` → the element summary. One `push` onto the slide's `elements`. Text takes `text`, `fontSize`, `bold`, `color`, `align`; a shape also `shape` (`ADDABLE_SHAPE_KINDS`) and `fill`; an image exactly one of `imageId` (workspace image) or `src` (https only), plus `alt`. |
+| `PUT documents/:id/slides/:slideId/notes` | slides | `{ text }` replaces that slide's speaker notes (one paragraph per line; empty clears). Writes only that slide's `notes`. |
+| `GET documents/:id/lint?slide=&rules=` | slides | `{ findings: [{ rule, severity, slideId, slide, elementId?, text?, message }] }` from `lintSlides` (font-free estimate, advisory). `slide` is 1-based; `rules` a comma-separated subset. |
+
 Docs and notes edit routes as built (`docs-edit.controller.ts`):
 
 - Docs have one body and no tabs. `tabId` is accepted, but any value
@@ -166,15 +178,58 @@ Docs and notes edit routes as built (`docs-edit.controller.ts`):
 Each tool carries `title` and all three of `readOnlyHint`, `destructiveHint`
 and `openWorldHint` as explicit booleans (the ChatGPT plugin scan rejects
 omitted hints), and maps to Muse's Read / Write / Sensitive-write classes.
-Writes that replace existing content (`sheets_write_range`,
-`docs_replace_text`, `notes_replace_text`, `slides_set_text`) also set
-`destructiveHint: true`, since only a snapshot undoes them:
+Writes that replace existing content (`overwrites: true`:
+`sheets_write_range`, `sheets_format_range`, `docs_replace_text`,
+`notes_replace_text`, `slides_set_text`, `slides_set_notes`) also set
+`destructiveHint: true`, since only a snapshot undoes them. The catalog is
+47 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
+`tools-create.ts` and `tools-slides.ts` modules it spreads in.
 
 | Tool | Class |
 |---|---|
-| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses` | Read |
-| `create_document`, `sheets_write_range`, `docs_insert_markdown`, `docs_replace_text`, `notes_append`, `notes_replace_text`, `slides_add_slide`, `slides_set_text`, `board_add_stickies`, `comment_add`, `snapshot_document`, `forms_publish` | Write |
-| `docs_delete_block`, `slides_delete_slide`, `restore_revision`, `chat_send_message`, `forms_set_definition` | Sensitive write (`destructiveHint: true` / externally visible) |
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint` | Read |
+| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `board_add_stickies`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
+| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `restore_revision`, `chat_send_message`, `forms_set_definition` | Sensitive write (`destructiveHint: true` / externally visible) |
+
+Authoring tools as built:
+
+- **Create.** `create_document` takes an optional `folder_id`;
+  `copy_document` wraps `POST documents/:id/copy`; `list_templates` and
+  `create_from_template` wrap the template routes. All three creators return
+  the new document's `url` (`web-url.ts`, the same `documentUrl` webhooks and
+  chat cards build), read from `FRONTEND_URL` at call time and omitted when
+  it is unset or not http(s).
+- **Comments.** `comments_list` (open by default, `status` for resolved or
+  all), `comment_reply` and `comment_resolve` (also reopens) wrap
+  `documents/:id/comments` on sheets, docs and PDFs. Anchors are compacted to
+  a cell ref, a quoted text (≤200 chars) or a 1-based PDF page; a cell
+  thread whose row or column is gone is `orphaned`. Thread *creation* stays
+  in `comment_add`, which still cannot anchor on docs text.
+- **Sheets.** `sheets_format_range`, `sheets_set_dimensions` (widths,
+  heights, freeze), tab add/rename/delete, `sheets_add_chart`,
+  `sheets_add_conditional_format` and `sheets_insert_image` are adapters over
+  the worksheet routes. Charts, images, conditional formats and range styles
+  have append routes (`POST tabs/:tabId/charts`, `…/images`,
+  `…/conditional-formats`, `…/range-styles`) that add one entry inside a
+  single Yorkie update, so the add tools never read-then-replace a
+  collection and concurrent edits survive; the existing PUTs stay for
+  whole-collection clients. The range-style append deletes the stored
+  patches the new ones fully shadow element by element in the same update
+  and holds a tab to a soft cap of 10,000 patches: an append that would
+  grow the layer past it answers 409, but concurrent appends each check
+  their own attach-time snapshot, so together they can exceed it by up to
+  100 patches each (an exact cap would need per-document locking across
+  Yorkie clients). Remaining gaps: the first entry on a tab with no
+  rules or range styles creates the array (two simultaneous first writes:
+  last wins), and `sheets_set_dimensions` still reads freeze before writing
+  when only one axis is given. `sheets_insert_image` takes an https URL or
+  an existing `/api/v1/…/images/…` URL; it does not upload.
+- **Slides.** `slides_list_layouts` → `slides_add_slide` →
+  `slides_add_element` / `slides_set_text` → `slides_set_notes` →
+  `slides_lint`, with `slides_duplicate_slide` and `slides_move_slide` over
+  the existing routes. Element frames are in slide units (1920 × the deck's
+  `slideHeight`). Images are a workspace image id or an https URL; no
+  upload, and an external URL is fetched by each viewer's browser.
 
 Whole-content `PUT /content` is deliberately **not** exposed as a tool.
 The one whole-replace tool is `forms_set_definition`
@@ -271,8 +326,26 @@ to `POST /auth/review/login`.
   (`oauth/oauth-config.ts`).
 - **OAuthModule is `@Global`** so every module's `CombinedAuthGuard` resolves
   `OAuthTokenService`. A requested `write` scope always grants
-  `['read','write']`. OAuth writes carry no `apiKeyId`, so webhooks get no
-  writer attribution for them.
+  `['read','write']`.
+- **OAuth writer attribution.** A `wfo_` bearer puts
+  `req.user.oauthClient = { id, name }` (`OAuthClient.name`: the registered
+  or CIMD `client_name`, else the redirect host — self-asserted, a label and
+  not a trust signal). `actingClientOf` (`oauth/oauth-token.types.ts`) is
+  the one reader:
+  - Revisions saved through `POST revisions` and the restore's "Before
+    restore" safety revision record
+    `via: { kind: 'oauth', clientId, clientName }` in the revision meta
+    (`yorkie/revision-meta.ts`). The history panel shows "By you via
+    <app>" for the viewer's own, "Via <app>" for someone else's. Automatic
+    revisions carry no meta, so plain agent edits are not labeled there.
+  - Webhooks: `ApiWriterIdentity` (`webhook/api-writer-context.ts`) is
+    `{ apiKeyId, userId } | { oauthClient, userId }`. `content_updated`
+    lists OAuth writes in `data.oauth_writers: [{ client_id, client_name,
+    user_id, at }]` (always present, may be empty), one entry per app and
+    user; `api_writers` stays API-key-only. See
+    [webhooks.md](webhooks.md#payload).
+  - Not yet: comments and chat messages an agent posts are attributed to the
+    user only, with no app label.
 - **Chat:** `POST chat/channels/:id/messages` takes `{ text }` and posts a
   top-level message only (no thread replies yet).
 - **Revisions:** API snapshots appear as named versions in the web history

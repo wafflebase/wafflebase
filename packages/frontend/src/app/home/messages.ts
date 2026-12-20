@@ -15,6 +15,7 @@ export const homeMessages = defineMessages({
     },
     nav: {
       features: "Features",
+      agents: "Agents",
       templates: "Templates",
       documentation: "Documentation",
       goToWorkspace: "Go to workspace",
@@ -50,7 +51,7 @@ export const homeMessages = defineMessages({
     hero: {
       titleLead: "The office suite",
       titleEmphasis: "you can own",
-      sub: "Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document. Run it on your own servers and script it with the REST API and CLI.",
+      sub: "Sheets, Docs, Slides, Notes and Boards, edited together in real time by your team and its AI agents, with chat beside every document. Connect Claude, ChatGPT or another agent, script it with the REST API and CLI, and run it on your own servers.",
       goToWorkspace: "Go to workspace →",
       start: "Start a workspace →",
       github: "View on GitHub →",
@@ -112,6 +113,7 @@ export const homeMessages = defineMessages({
     },
     nav: {
       features: "기능",
+      agents: "에이전트",
       templates: "템플릿",
       documentation: "문서",
       goToWorkspace: "워크스페이스로 이동",
@@ -147,7 +149,7 @@ export const homeMessages = defineMessages({
     hero: {
       titleLead: "우리 팀 오피스,",
       titleEmphasis: "이제 직접 운영하세요",
-      sub: "스프레드시트, 문서, 프레젠테이션, 노트, 보드를 실시간으로 함께 편집하고, 문서 바로 옆에서 채팅합니다. 우리 서버에 설치하고 REST API와 CLI로 자동화하세요.",
+      sub: "스프레드시트, 문서, 프레젠테이션, 노트, 보드를 팀과 AI 에이전트가 실시간으로 함께 편집하고, 문서 바로 옆에서 채팅합니다. Claude, ChatGPT 같은 에이전트를 연결하고, REST API와 CLI로 자동화하고, 우리 서버에서 직접 운영하세요.",
       goToWorkspace: "워크스페이스로 이동 →",
       start: "워크스페이스 시작하기 →",
       github: "GitHub에서 보기 →",

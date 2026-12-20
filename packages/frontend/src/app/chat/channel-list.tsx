@@ -13,7 +13,6 @@ import {
   IconMessagePlus,
   IconPencil,
   IconPlus,
-  IconSearch,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
 
@@ -83,8 +82,6 @@ interface ChannelListProps {
   /** Opens the channel dialog on its Browse tab. */
   onBrowse: () => void;
   onNewMessage: () => void;
-  /** Opens the channel switcher, Mod+K's dialog. */
-  onJumpTo?: () => void;
   /** Opens the shortcut sheet, Mod+/'s dialog. */
   onShowShortcuts?: () => void;
   /** A row menu's Mark as read: read the channel without opening it. */
@@ -122,7 +119,6 @@ export function ChannelList({
   onNewChannel,
   onBrowse,
   onNewMessage,
-  onJumpTo,
   onShowShortcuts,
   onMarkRead,
   onLeave,
@@ -139,9 +135,6 @@ export function ChannelList({
 
   return (
     <nav aria-label={t.nav} className="flex min-h-0 flex-1 flex-col">
-      {onJumpTo && (
-        <JumpTo onJumpTo={onJumpTo} onShowShortcuts={onShowShortcuts} />
-      )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
         <Section title={t.channels} actionLabel={t.newChannel} onAction={onNewChannel}>
           {isLoading ? (
@@ -263,52 +256,36 @@ export function ChannelList({
           />
         )}
       </div>
+      {onShowShortcuts && <ShortcutsRow onShowShortcuts={onShowShortcuts} />}
     </nav>
   );
 }
 
 /**
- * The switcher's way in that does not need Mod+K — a phone has no such key —
- * with the key written beside it for those who do, and, on a fine pointer,
- * the shortcut sheet one step away.
+ * The shortcut sheet's way in for a mouse, with its key beside it. The quick
+ * switcher's way in is the app sidebar's Search row, so the list no longer
+ * repeats it; a phone has neither key, so the row hides on a coarse pointer.
  */
-function JumpTo({
-  onJumpTo,
-  onShowShortcuts,
-}: {
-  onJumpTo: () => void;
-  onShowShortcuts?: () => void;
-}) {
+function ShortcutsRow({ onShowShortcuts }: { onShowShortcuts: () => void }) {
   const t = chatPageMessages().list;
+  const combo = formatChatCombo("Mod+/", isMac);
   return (
-    <div className="flex shrink-0 items-center gap-1 px-2 pt-3">
+    <div className="shrink-0 border-t px-2 py-2 pointer-coarse:hidden">
       <button
         type="button"
-        onClick={onJumpTo}
-        aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-        className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-input-border px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+        onClick={onShowShortcuts}
+        aria-keyshortcuts={isMac ? "Meta+/" : "Control+/"}
+        className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
-        <IconSearch aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-left">{t.jumpTo}</span>
+        <IconKeyboard aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-left">{t.shortcuts}</span>
         <kbd
           aria-hidden
-          className="shrink-0 rounded border bg-muted px-1 font-sans text-xs pointer-coarse:hidden"
+          className="shrink-0 rounded border bg-muted px-1 font-sans text-xs"
         >
-          {formatChatCombo("Mod+K", isMac)}
+          {combo}
         </kbd>
       </button>
-      {onShowShortcuts && (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-9 shrink-0 text-muted-foreground pointer-coarse:hidden"
-          aria-label={t.shortcuts}
-          title={t.shortcutsWithKey(formatChatCombo("Mod+/", isMac))}
-          onClick={onShowShortcuts}
-        >
-          <IconKeyboard />
-        </Button>
-      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type {
   FormAnswers,
+  FormBooking,
   FormDefinition,
   FormQuestion,
   FormResponsesPage,
@@ -47,6 +48,8 @@ export const SHEET_TEXT = {
     timestamp: 'Timestamp',
     timestampUtc: 'Timestamp (UTC)',
     untitledQuestion: 'Untitled question',
+    /** After a waitlisted slot; `{n}` is the queue position. */
+    waitlist: '(waitlist {n})',
   },
   ko: {
     tabName: '설문 응답',
@@ -54,6 +57,7 @@ export const SHEET_TEXT = {
     timestamp: '타임스탬프',
     timestampUtc: '타임스탬프 (UTC)',
     untitledQuestion: '제목 없는 질문',
+    waitlist: '(대기 {n}번)',
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 
@@ -140,10 +144,42 @@ export function yorkieDocBytes(doc: {
   }
 }
 
-/** Gives each of `colIds` `width`; `colWidths` is keyed by column id. */
+/**
+ * Gives each of `colIds` `width`. `colWidths` is keyed by the column's
+ * 1-based position, as the grid reads it, not by its axis id.
+ */
 function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
   ws.colWidths ??= {};
-  for (const colId of colIds) ws.colWidths[colId] = width;
+  // Detached: `indexOf` through a Yorkie array proxy is not a reliable
+  // lookup (see comments.controller.ts).
+  const order = Array.from(ws.colOrder ?? []);
+  for (const colId of colIds) {
+    const index = order.indexOf(colId);
+    if (index >= 0) ws.colWidths[String(index + 1)] = width;
+  }
+}
+
+/**
+ * Moves widths an earlier build keyed by column id onto the column's
+ * position, and drops any other key that is not a position. The grid
+ * parses every key as a number, so one id key blanked the whole tab.
+ */
+export function repairColumnWidthKeys(ws: Worksheet): number {
+  const widths = ws.colWidths;
+  if (!widths) return 0;
+  const order = Array.from(ws.colOrder ?? []);
+  let repaired = 0;
+  for (const key of safeWorksheetRecordKeys(widths)) {
+    if (/^[1-9]\d*$/.test(key)) continue;
+    const index = order.indexOf(key);
+    const position = String(index + 1);
+    if (index >= 0 && widths[position] === undefined) {
+      widths[position] = widths[key];
+    }
+    delete widths[key];
+    repaired++;
+  }
+  return repaired;
 }
 
 /** The form's usable time zone, or undefined for UTC. */
@@ -257,6 +293,7 @@ export function syncHeaderTitles(
   ws: Worksheet,
   definition: FormDefinition,
 ): number {
+  repairColumnWidthKeys(ws);
   const rowId = liveHeaderRow(meta, ws);
   if (!rowId) return 0;
   let written = 0;
@@ -338,24 +375,35 @@ export type FormDisplayEntry = {
   title: string;
   /** `formatFormAnswer` output: option labels, not ids. */
   value: string;
+  /**
+   * Queue position of a waitlisted slot booking. Kept apart from `value` so
+   * the sheet labels it in the response tab's own language when applied.
+   */
+  waitlist?: number;
 };
 
-/** The frozen display of `answers`, in question order, blanks omitted. */
+/**
+ * The frozen display of `answers`, in question order, blanks omitted, with
+ * each waitlisted booking's queue position.
+ */
 export function buildDisplay(
   definition: FormDefinition,
   answers: FormAnswers,
+  bookings: Record<string, FormBooking> = {},
 ): FormDisplayEntry[] {
   const display: FormDisplayEntry[] = [];
   for (const question of formQuestions(definition)) {
     if (!Object.prototype.hasOwnProperty.call(answers, question.id)) continue;
     const value = formatFormAnswer(question, answers[question.id]);
     if (value === '') continue;
+    const booking = bookings[question.id];
     display.push({
       questionId: question.id,
       // The author's title as written; an untitled question is named in the
       // response tab's own language when its column is bound.
       title: question.title.trim(),
       value,
+      ...(booking?.status === 'waitlisted' && { waitlist: booking.position }),
     });
   }
   return display;
@@ -469,9 +517,11 @@ export function applySubmissions(
         v: formatTimestamp(submission.submittedAt, zone),
       },
     };
-    for (const { questionId, value } of submission.display) {
-      const colId = meta.columns[questionId];
-      if (colId && value !== '') row[colId] = { v: value };
+    for (const entry of submission.display) {
+      const colId = meta.columns[entry.questionId];
+      if (colId && entry.value !== '') {
+        row[colId] = { v: displayValue(entry, meta.locale) };
+      }
     }
     return row;
   });
@@ -479,6 +529,19 @@ export function applySubmissions(
   const lastAppliedSeq = fresh[fresh.length - 1].seq;
   meta.lastAppliedSeq = lastAppliedSeq;
   return { lastAppliedSeq, appended: rows.length };
+}
+
+/**
+ * What a cell shows for `entry`: the answer, then a waitlisted booking's
+ * queue position in the tab's language ("2026-12-23 14:30 (waitlist 2)").
+ */
+export function displayValue(entry: FormDisplayEntry, locale?: Locale): string {
+  if (entry.waitlist === undefined) return entry.value;
+  const label = sheetText(locale).waitlist.replace(
+    '{n}',
+    String(entry.waitlist),
+  );
+  return `${entry.value} ${label}`;
 }
 
 /**

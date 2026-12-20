@@ -172,6 +172,41 @@ describe("ThreadView scroll", () => {
     expect(log().scrollTop).toBe(2000);
   });
 
+  it("stays at the end while rows grow, only for a reader already there", () => {
+    // jsdom has no ResizeObserver: capture the thread's, and fire it by hand
+    // as a decoded picture or link preview would.
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      renderThread();
+      const grow = () => observers.forEach((cb) => cb());
+
+      // At the end (2000 tall, 500 shown): growth keeps the reader there.
+      log().scrollTop = 1500;
+      fireEvent.scroll(log());
+      log().scrollTop = 1400;
+      grow();
+      expect(log().scrollTop).toBe(2000);
+
+      // Reading the root: a picture loading below does not move the view.
+      log().scrollTop = 0;
+      fireEvent.scroll(log());
+      grow();
+      expect(log().scrollTop).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("is a labelled region, not a live log", () => {
     renderThread();
     expect(screen.queryByRole("log")).toBeNull();

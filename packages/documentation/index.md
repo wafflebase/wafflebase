@@ -60,6 +60,17 @@ Inside a workspace, the **New** menu also has **New from template**, **New folde
 - [Start from a template](/collaborate/templates), or publish your own
 - Organize with [folders](/collaborate/folders), and recover deleted documents from the [Trash](/collaborate/trash)
 
+## Work with AI agents
+
+Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace, ask it for a draft, then review and finish the document with your team. See [Work with AI agents](/agents/).
+
+| To do this | Read |
+|---|---|
+| Add Wafflebase to Claude, ChatGPT, or Claude Code | [Connect an AI agent](/agents/connect) |
+| Get an agent to build a doc, sheet, deck, or form | [Recipes for AI agents](/agents/recipes) |
+| Check, comment on, and undo what an agent changed | [Review what an agent changed](/agents/review) |
+| See what an agent can reach and which actions ask you first | [Permissions and safety](/agents/security) |
+
 ## On a phone
 
 Every editor opens on a phone. Comments, version history, and export move into the **⋮** (**More**) menu in the header. See [Use Wafflebase on a phone](/start/phone).
@@ -68,4 +79,5 @@ Every editor opens on a phone. Comments, version history, and export move into t
 
 - [Getting started](/start/getting-started): build and share your first sheet in about 10 minutes
 - [Concepts](/start/concepts): learn who can see and change what
+- [Work with AI agents](/agents/): let Claude or ChatGPT draft documents for your team to review
 - [Developers](/developers/): script Wafflebase with the CLI and REST API, or host it yourself

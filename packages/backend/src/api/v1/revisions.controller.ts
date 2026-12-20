@@ -20,11 +20,13 @@ import { YorkieService } from '../../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../../yorkie/yorkie-doc-key';
 import {
   RevisionKind,
+  type RevisionVia,
   SAFETY_LABEL,
   readRevisionMeta,
   writeRevisionMeta,
 } from '../../yorkie/revision-meta';
 import { ApiV1CreateRevisionDto } from './revisions.dto';
+import { actingClientOf } from '../../oauth/oauth-token.types';
 
 /** The document types that are one Yorkie document with history. */
 const CRDT_TYPES: ReadonlySet<string> = new Set([
@@ -124,7 +126,7 @@ export class ApiV1RevisionsController {
         client.createRevision(
           doc,
           label,
-          writeRevisionMeta('named', Number(req.user.id), note),
+          writeRevisionMeta('named', Number(req.user.id), note, viaOf(req)),
         ),
       // Server-side: nothing local to push.
       { docKeyPrefix: yorkieDocKeyPrefix(type), syncMode: 'readonly' },
@@ -158,7 +160,12 @@ export class ApiV1RevisionsController {
         const taken = await client.createRevision(
           doc,
           SAFETY_LABEL,
-          writeRevisionMeta('safety', Number(req.user.id)),
+          writeRevisionMeta(
+            'safety',
+            Number(req.user.id),
+            undefined,
+            viaOf(req),
+          ),
         );
         try {
           await client.restoreRevision(doc, revisionId);
@@ -191,6 +198,14 @@ export class ApiV1RevisionsController {
     }
     return meta.type;
   }
+}
+
+/** The OAuth app the caller came through, recorded next to `by`. */
+function viaOf(req: AuthenticatedRequest): RevisionVia | undefined {
+  const client = actingClientOf(req.user);
+  return client
+    ? { kind: 'oauth', clientId: client.id, clientName: client.name }
+    : undefined;
 }
 
 function toSummary(revision: RevisionSummary): ApiV1RevisionSummary {

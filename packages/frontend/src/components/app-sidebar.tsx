@@ -1,7 +1,8 @@
 import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
+import { IconSearch } from "@tabler/icons-react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
@@ -21,10 +22,9 @@ import {
 } from "@/components/ui/sidebar";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { WorkspaceSwitcherMenu } from "@/components/workspace-switcher-menu";
 import {
   Dialog,
   DialogContent,
@@ -42,6 +42,44 @@ import type { Workspace } from "@/api/workspaces";
 import { createWorkspace } from "@/api/workspaces";
 import { chatBadgeCount } from "@/components/chat/chat-cache";
 import { useChannels } from "@/components/chat/use-chat";
+import { quickSwitcherMessages } from "@/components/quick-switcher/messages";
+import { useQuickSwitcher } from "@/components/quick-switcher/use-quick-switcher";
+import { isMac } from "@/components/text-formatting/platform";
+
+/**
+ * The quick switcher's entry point (docs/design/quick-switcher.md): the
+ * phone and touch way in, and a reminder of Mod+K for everyone else. Absent
+ * outside a workspace, where there is no switcher.
+ */
+function SearchRow() {
+  const switcher = useQuickSwitcher();
+  const { setOpenMobile, isMobile } = useSidebar();
+  if (!switcher) return null;
+  const label = quickSwitcherMessages().entry;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={label}
+        aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+        onClick={() => {
+          // The phone's sidebar is a sheet; it gives way to the switcher.
+          if (isMobile) setOpenMobile(false);
+          switcher.open();
+        }}
+        className="text-muted-foreground"
+      >
+        <IconSearch aria-hidden />
+        <span>{label}</span>
+        <kbd
+          aria-hidden
+          className="ml-auto shrink-0 rounded border bg-muted px-1 font-sans text-xs group-data-[collapsible=icon]:hidden pointer-coarse:hidden"
+        >
+          {isMac ? "⌘K" : "Ctrl+K"}
+        </kbd>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
 
 /**
  * Renders the AppSidebar component.
@@ -131,36 +169,15 @@ export function AppSidebar({
                     <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
-                {/* Every row keeps the same 16px leading slot: a check on
-                    the current workspace (a wash would read as hover, which
-                    the menu already paints on the focused row), empty on the
-                    others, the plus on "New workspace", so the names line
-                    up in one column. */}
-                <DropdownMenuContent align="start" className="w-56">
-                  {workspaces.map((ws) => (
-                    <DropdownMenuItem
-                      key={ws.id}
-                      onClick={() => {
-                        onWorkspaceChange?.(ws.slug);
-                        if (isMobile) setOpenMobile(false);
-                      }}
-                    >
-                      {ws.id === currentWorkspace?.id ? (
-                        <Check
-                          aria-label={t.sidebar.currentWorkspace}
-                          className="size-4"
-                        />
-                      ) : (
-                        <span aria-hidden className="size-4 shrink-0" />
-                      )}
-                      <span className="truncate">{ws.name}</span>
-                    </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuItem onClick={() => setDialogOpen(true)}>
-                    <PlusIcon className="size-4" />
-                    {t.sidebar.newWorkspace}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
+                <WorkspaceSwitcherMenu
+                  workspaces={workspaces}
+                  currentWorkspaceId={currentWorkspace?.id}
+                  onSelect={(ws) => {
+                    onWorkspaceChange?.(ws.slug);
+                    if (isMobile) setOpenMobile(false);
+                  }}
+                  onNewWorkspace={() => setDialogOpen(true)}
+                />
               </DropdownMenu>
             </SidebarMenuItem>
           ) : (
@@ -175,6 +192,7 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
+          <SearchRow />
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>

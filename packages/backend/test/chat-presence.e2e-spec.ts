@@ -451,7 +451,7 @@ describeDb('Chat presence integration', () => {
 
     it('sweeps a crashed replica’s rows with exactly one offline frame', async () => {
       const { owner, members } = await team(1);
-      await presence.connect(owner.id, 'tab-crashed', 'active');
+      await connectSeen(owner.id, members[0].id, 'tab-crashed');
       await prisma.$executeRaw`
         UPDATE "ChatPresence" SET "seenAt" = "seenAt" - interval '10 minutes'`;
       const collected: ChatHubEvent[] = [];

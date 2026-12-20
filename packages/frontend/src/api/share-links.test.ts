@@ -1,5 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+
+vi.mock("@/api/auth", () => ({ fetchWithAuth: vi.fn() }));
+
+import { fetchWithAuth } from "@/api/auth";
 import {
+  revokeWorkspaceShareLinks,
   shareLinkUrl,
   isRevokedShareLinkError,
   isShareLinkResolveFatal,
@@ -273,5 +278,43 @@ describe("shareLinkUrl", () => {
       expect(shareLinkUrl("abc")).toBe(`${window.location.origin}/shared/abc`);
       expect(shareLinkUrl("abc")).not.toContain("undefined");
     });
+  });
+});
+
+describe("revokeWorkspaceShareLinks", () => {
+  afterEach(() => {
+    vi.mocked(fetchWithAuth).mockReset();
+    vi.unstubAllEnvs();
+  });
+
+  it("POSTs the ids to the workspace's bulk revoke route", async () => {
+    vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
+    vi.mocked(fetchWithAuth).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ revoked: 2 }),
+    } as Response);
+
+    const res = await revokeWorkspaceShareLinks("ws/1", ["l1", "l2"]);
+
+    expect(res).toEqual({ revoked: 2 });
+    const [url, init] = vi.mocked(fetchWithAuth).mock.calls[0];
+    expect(url).toBe(
+      "https://api.example.com/workspaces/ws%2F1/share-links/revoke",
+    );
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init!.body as string)).toEqual({ ids: ["l1", "l2"] });
+  });
+
+  it("throws when the server refuses", async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: new Headers(),
+      json: async () => ({}),
+      text: async () => "",
+    } as Response);
+
+    await expect(revokeWorkspaceShareLinks("ws-1", ["l1"])).rejects.toThrow();
   });
 });

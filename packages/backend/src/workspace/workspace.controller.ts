@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Delete,
   Param,
   Body,
@@ -16,6 +17,7 @@ import {
   CreateWorkspaceDto,
   UpdateWorkspaceDto,
   CreateInviteDto,
+  ReorderWorkspacesDto,
 } from './workspace.dto';
 
 @Controller()
@@ -34,6 +36,19 @@ export class WorkspaceController {
   @Get('workspaces')
   async findAll(@Req() req: AuthenticatedRequest) {
     return this.workspaceService.findAllByUser(Number(req.user.id));
+  }
+
+  // The caller's own list order. Declared before the `workspaces/:id`
+  // routes so `order` is never read as an id.
+  @Put('workspaces/order')
+  async reorder(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: ReorderWorkspacesDto,
+  ) {
+    return this.workspaceService.reorder(
+      Number(req.user.id),
+      body.workspaceIds,
+    );
   }
 
   @Get('workspaces/:id')

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/store/store';
 import { MemStore } from '../../src/store/memory';
 import { ReadOnlyStore } from '../../src/store/readonly';
+import { createWorksheet } from '../../src/model/workbook/worksheet-document';
 import {
   DataValidationRule,
   PivotTableDefinition,
@@ -363,3 +364,24 @@ function runTests(createStore: (key: string) => Promise<Store>) {
     expect(await store.getPivotDefinition()).toBeUndefined();
   });
 }
+
+describe('MemStore.load dimension sizes', () => {
+  // `colWidths`/`rowHeights` are keyed by 1-based position, as the live
+  // grid writes them; an early forms build wrote axis ids instead.
+  it('reads position keys, and axis-id keys where no position is set', async () => {
+    const store = new MemStore();
+    store.load({
+      ...createWorksheet(),
+      colOrder: ['ca', 'cb', 'cc'],
+      rowOrder: ['ra'],
+      colWidths: { '1': 160, cb: 200, cc: 99, '3': 120 },
+      rowHeights: { '1': 40 },
+    });
+    expect([...(await store.getDimensionSizes('column'))].sort()).toEqual([
+      [1, 160],
+      [2, 200],
+      [3, 120],
+    ]);
+    expect([...(await store.getDimensionSizes('row'))]).toEqual([[1, 40]]);
+  });
+});

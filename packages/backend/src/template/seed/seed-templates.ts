@@ -506,9 +506,9 @@ async function main(): Promise<void> {
       `Done. ${Object.entries(tally)
         .map(([k, n]) => `${n} ${k}`)
         .join(', ')}. ` +
-        'Register slides, note and form seeds with: pnpm backend ' +
-        `sync:templates --author ${authorId} --thumbnails <dir>; sheet, doc ` +
-        `and board seeds with: pnpm backend register:templates --author ${authorId}`,
+        'Register slides, note, form, sheet and board seeds with: pnpm ' +
+        `backend sync:templates --author ${authorId} --thumbnails <dir>; doc ` +
+        `seeds with: pnpm backend register:templates --author ${authorId}`,
     );
   } finally {
     await app.close();

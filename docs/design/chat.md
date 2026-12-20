@@ -68,7 +68,10 @@ The shape follows the prior-art survey below:
   paperclip goes up as a pdf/image/file document at the workspace root
   (`share-file.ts`, the same `uploadFile` + document create the documents
   list uses, never converted) and the box gets its URL, which the server
-  resolves into a card. Messages still hold no blobs.*
+  resolves into a card. Messages still hold no blobs.* *Amended for 0.7.0
+  by [chat-link-previews.md](chat-link-previews.md): an image document's
+  card renders as an inline picture, and external links unfurl into
+  server-fetched preview cards.*
 - Rich text / markdown formatting beyond line breaks, links and mentions.
   *Reversed for 0.7.0 by [chat-markdown.md](chat-markdown.md): Slack-style
   typed syntax rendered on display; the body stays plain text and no HTML.*
@@ -1003,6 +1006,10 @@ sections above:
   (~104px of a 659px screen); the route says so (`mobileOwnsHeader` in
   `route-titles.ts`) and that header's channel name, or "Thread", is then
   the page's `h1`. The channel list keeps the site header, menu and bell.
+  *Amended 2026-12-20:* the quick switcher (quick-switcher.md) gave the
+  app sidebar a Search ⌘K row opening the same dialog, so the list's
+  "Jump to… ⌘K" row is gone; the shortcut sheet's way in is a "Keyboard
+  shortcuts ⌘/" row at the foot of the list, on a fine pointer only.
 
 ### Testing
 

@@ -1,3 +1,4 @@
+import { createDateTimeRange } from './datetime';
 import type {
   FormAnswers,
   FormDefinition,
@@ -66,6 +67,7 @@ export function createFormQuestion(
   }
   if (type === 'scale') question.scale = { min: 1, max: 5 };
   if (type === 'rating') question.rating = { max: 5 };
+  if (type === 'datetime') question.dateTime = createDateTimeRange();
   return question;
 }
 

@@ -161,17 +161,60 @@ describe('extractDocumentLinks', () => {
   });
 });
 
+const NO_THUMBNAIL = {
+  thumbnailSmId: null,
+  thumbnailLgId: null,
+  thumbnailHash: null,
+  thumbnailAt: null,
+  shareCardId: null,
+  shareCardKey: null,
+  shareCardAt: null,
+};
+
 describe('toRefDtos', () => {
   it('drops a document that has moved to another workspace', () => {
     const row = (workspaceId: string) => ({
       documentId: ID,
       anchor: null,
-      document: { type: 'sheet', title: 'Q4', workspaceId },
+      document: { type: 'sheet', title: 'Q4', workspaceId, ...NO_THUMBNAIL },
     });
     expect(toRefDtos([row('w1'), row('w2')], 'w1')).toEqual([
-      { documentId: ID, type: 'sheet', title: 'Q4', anchor: null },
+      {
+        documentId: ID,
+        type: 'sheet',
+        title: 'Q4',
+        anchor: null,
+        thumbnailVersion: null,
+        thumbnailHash: null,
+      },
     ]);
     expect(toRefDtos(undefined, 'w1')).toEqual([]);
+  });
+
+  it('carries the thumbnail version and hash the documents list uses', () => {
+    const at = new Date('2026-12-13T00:00:00.000Z');
+    const rows = [
+      {
+        documentId: ID,
+        anchor: null,
+        document: {
+          type: 'image',
+          title: 'shot.png',
+          workspaceId: 'w1',
+          ...NO_THUMBNAIL,
+          thumbnailSmId: 'sm.webp',
+          thumbnailLgId: 'lg.webp',
+          thumbnailHash: 'hash',
+          thumbnailAt: at,
+        },
+      },
+    ];
+    expect(toRefDtos(rows, 'w1')).toEqual([
+      expect.objectContaining({
+        thumbnailVersion: at.toISOString(),
+        thumbnailHash: 'hash',
+      }),
+    ]);
   });
 });
 
@@ -372,6 +415,8 @@ describe('ChatDocumentRefService.sync', () => {
         type: 'doc',
         title: 'Plan',
         anchor: { blockId: 'b', excerpt },
+        thumbnailVersion: null,
+        thumbnailHash: null,
       },
     ]);
     expect(findMany).toHaveBeenCalledWith(
@@ -399,7 +444,14 @@ describe('ChatDocumentRefService.sync', () => {
       `${BASE}/d/${ID}?at=${at({ slideId: 's' })}`,
     );
     expect(refs).toEqual([
-      { documentId: ID, type: 'doc', title: 'Plan', anchor: null },
+      {
+        documentId: ID,
+        type: 'doc',
+        title: 'Plan',
+        anchor: null,
+        thumbnailVersion: null,
+        thumbnailHash: null,
+      },
     ]);
   });
 

@@ -18,6 +18,16 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./active/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./active/20261220-agent-authoring-tools-lessons.md) |
+| agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./active/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./active/20261220-agent-first-site-lessons.md) |
+| docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./active/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./active/20261220-docs-llms-txt-lessons.md) |
+| template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
+| template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
+| template wave1 (2026-12-20) | [20261220-template-wave1-todo.md](./active/20261220-template-wave1-todo.md) | [20261220-template-wave1-lessons.md](./active/20261220-template-wave1-lessons.md) |
+| agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
+| forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
+| forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |
+| quick switcher (2026-12-19) | [20261219-quick-switcher-todo.md](./active/20261219-quick-switcher-todo.md) | [20261219-quick-switcher-lessons.md](./active/20261219-quick-switcher-lessons.md) |
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
 | forms mvp (2026-12-18) | [20261218-forms-mvp-todo.md](./active/20261218-forms-mvp-todo.md) | - |
 | release v0.6.29 (2026-12-18) | [20261218-release-v0.6.29-todo.md](./active/20261218-release-v0.6.29-todo.md) | [20261218-release-v0.6.29-lessons.md](./active/20261218-release-v0.6.29-lessons.md) |
@@ -59,7 +69,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 755
+- Archived task count: 759
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: forms design (2026-12-18)
+Latest active task: agent authoring tools (2026-12-20)

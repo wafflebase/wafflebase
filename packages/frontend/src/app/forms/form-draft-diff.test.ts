@@ -71,6 +71,22 @@ describe("diffFormDefinitions", () => {
     expect(diff.order).toBe(false);
   });
 
+  it("counts a changed date-time range as an edited question", () => {
+    const booking = (to: string): FormQuestion => ({
+      id: "q1",
+      kind: "question",
+      type: "datetime",
+      title: "When?",
+      required: true,
+      dateTime: { start: "today", from: "09:00", to, step: 30 },
+    });
+    const diff = diffFormDefinitions(
+      form({ items: [booking("20:00")] }),
+      form({ items: [booking("18:00")] }),
+    );
+    expect(diff.questions).toBe(1);
+  });
+
   it("names a pure reorder as the order, not as changed items", () => {
     const published = form();
     const draft = form({

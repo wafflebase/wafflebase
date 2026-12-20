@@ -116,6 +116,14 @@ export class EditMessageDto {
   body!: string;
 }
 
+/** `DELETE …/messages/:mid/unfurls?url=`: the link whose preview goes. */
+export class DismissUnfurlQueryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_BODY_LENGTH)
+  url!: string;
+}
+
 /**
  * Paging cursors are `seq` values. Query strings arrive as text, and the
  * global pipe runs without implicit conversion, so each number is converted

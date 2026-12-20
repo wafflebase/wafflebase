@@ -155,6 +155,27 @@ export async function deleteShareLink(id: string): Promise<void> {
 }
 
 /**
+ * Revokes several of a workspace's share links in one request (workspace
+ * owner only). Ids already gone or outside the workspace are skipped, so
+ * `revoked` may be below `ids.length`.
+ */
+export async function revokeWorkspaceShareLinks(
+  workspaceId: string,
+  ids: string[]
+): Promise<{ revoked: number }> {
+  const response = await fetchWithAuth(
+    `${import.meta.env.VITE_BACKEND_API_URL}/workspaces/${seg(workspaceId)}/share-links/revoke`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }
+  );
+  await assertOk(response, documentsApiMessages().revokeShareLinksFailed);
+  return response.json();
+}
+
+/**
  * Resolves share link.
  *
  * POST with the token in the body, not in the path, so this access-granting

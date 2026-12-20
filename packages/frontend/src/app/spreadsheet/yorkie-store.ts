@@ -676,7 +676,10 @@ export class YorkieStore implements Store {
     const result = new Map<number, number>();
     if (obj) {
       for (const [key, value] of safeWorksheetRecordEntries(obj)) {
-        result.set(Number(key), value);
+        // Keys are 1-based positions. Skip anything else (an axis id an
+        // older forms build wrote): a NaN index breaks the whole layout.
+        const index = Number(key);
+        if (Number.isInteger(index) && index > 0) result.set(index, value);
       }
     }
     return result;

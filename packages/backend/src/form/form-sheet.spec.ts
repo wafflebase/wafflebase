@@ -10,7 +10,11 @@ import {
   type SpreadsheetDocument,
 } from '@wafflebase/sheets';
 import { MAX_VALIDATION_PATTERN } from '@wafflebase/core/forms';
-import { isServedImageUrl, parseFormDefinition } from './form-definition';
+import {
+  isServedImageUrl,
+  MAX_CAPACITY_QUESTIONS,
+  parseFormDefinition,
+} from './form-definition';
 import {
   applySubmissions,
   buildDisplay,
@@ -19,6 +23,7 @@ import {
   formTabMeta,
   QUESTION_COLUMN_WIDTH,
   readResponses,
+  repairColumnWidthKeys,
   syncHeaderTitles,
   TIMESTAMP_COLUMN_WIDTH,
   yorkieDocBytes,
@@ -81,6 +86,14 @@ const COLOR: FormQuestion = {
 };
 
 /** Cell values of a tab's rows, by sheet order, for the given columns. */
+/** The width the grid shows for `colId`: `colWidths` is keyed by position. */
+function widthOf(
+  ws: SpreadsheetDocument['sheets'][string],
+  colId: string,
+): number | undefined {
+  return ws.colWidths[String(ws.colOrder.indexOf(colId) + 1)];
+}
+
 function grid(ws: SpreadsheetDocument['sheets'][string]): string[][] {
   return ws.rowOrder.map((r) =>
     ws.colOrder.map((c) => ws.cells[createWorksheetCellKey(r, c)]?.v ?? ''),
@@ -266,6 +279,173 @@ describe('parseFormDefinition', () => {
       BadRequestException,
     );
   });
+
+  describe('dateTime', () => {
+    const WHEN = {
+      id: 'qwhen',
+      kind: 'question',
+      title: 'When',
+      required: true,
+    };
+    const range = (dateTime: unknown) => ({
+      items: [{ ...WHEN, type: 'datetime', dateTime }],
+    });
+
+    it('defaults a missing range and drops it on other types', () => {
+      const parsed = parseFormDefinition({
+        items: [
+          { ...WHEN, type: 'datetime' },
+          { ...NAME, dateTime: { from: '09:00', to: '10:00', step: 30 } },
+        ],
+      });
+      expect(parsed.items[0]).toMatchObject({
+        type: 'datetime',
+        dateTime: { start: 'today', from: '09:00', to: '18:00', step: 30 },
+      });
+      expect(parsed.items[1]).not.toHaveProperty('dateTime');
+    });
+
+    it('keeps known fields, sorts weekdays and drops unknown keys', () => {
+      const parsed = parseFormDefinition(
+        range({
+          start: '2026-03-02',
+          end: '2026-03-31',
+          weekdays: [5, 1, 3],
+          from: '13:00',
+          to: '24:00',
+          step: 60,
+          extra: true,
+        }),
+      );
+      expect((parsed.items[0] as FormQuestion).dateTime).toEqual({
+        start: '2026-03-02',
+        end: '2026-03-31',
+        weekdays: [1, 3, 5],
+        from: '13:00',
+        to: '24:00',
+        step: 60,
+      });
+      expect(
+        (
+          parseFormDefinition(range({ from: '09:00', to: '09:15', step: 30 }))
+            .items[0] as FormQuestion
+        ).dateTime,
+      ).toEqual({ from: '09:00', to: '09:15', step: 30 });
+    });
+
+    const ok = { from: '09:00', to: '18:00', step: 30 };
+    it.each([
+      ['a non-object range', 'soon', 'dateTime must be an object'],
+      ['an unreal start', { ...ok, start: '2026-02-30' }, 'dateTime.start'],
+      ['a non-date end', { ...ok, end: 'today' }, 'dateTime.end'],
+      ['a malformed from', { ...ok, from: '9:00' }, 'dateTime.from'],
+      [
+        'a from of 24:00',
+        { ...ok, from: '24:00', to: '24:00' },
+        'dateTime.from',
+      ],
+      ['a to past 24:00', { ...ok, to: '24:30' }, 'dateTime.to'],
+      ['from not before to', { ...ok, from: '18:00' }, 'dateTime.to'],
+      ['an unknown step', { ...ok, step: 20 }, 'dateTime.step'],
+      ['empty weekdays', { ...ok, weekdays: [] }, 'dateTime.weekdays'],
+      ['a weekday of 7', { ...ok, weekdays: [7] }, 'dateTime.weekdays[0]'],
+      ['a duplicate weekday', { ...ok, weekdays: [1, 1] }, 'dateTime.weekdays'],
+      ['a capacity of 0', { ...ok, capacity: 0 }, 'dateTime.capacity'],
+      ['a fractional capacity', { ...ok, capacity: 1.5 }, 'dateTime.capacity'],
+      [
+        'a capacity over the cap',
+        { ...ok, capacity: 1001 },
+        'dateTime.capacity',
+      ],
+      ['a text capacity', { ...ok, capacity: '3' }, 'dateTime.capacity'],
+      [
+        'a non-boolean waitlist',
+        { ...ok, capacity: 3, waitlist: 'yes' },
+        'dateTime.waitlist',
+      ],
+    ])('rejects %s, naming the path', (_label, dateTime, path) => {
+      expect(() => parseFormDefinition(range(dateTime))).toThrow(
+        `items[0].${path}`,
+      );
+    });
+
+    it('keeps a capacity and its waitlist', () => {
+      const read = (dateTime: unknown) =>
+        (parseFormDefinition(range(dateTime)).items[0] as FormQuestion)
+          .dateTime;
+      expect(read({ ...ok, capacity: 1 })).toEqual({ ...ok, capacity: 1 });
+      expect(read({ ...ok, capacity: 1000, waitlist: true })).toEqual({
+        ...ok,
+        capacity: 1000,
+        waitlist: true,
+      });
+      // false is the default, so it is not stored.
+      expect(read({ ...ok, capacity: 2, waitlist: false })).toEqual({
+        ...ok,
+        capacity: 2,
+      });
+    });
+
+    it('drops a waitlist without a capacity', () => {
+      expect(
+        (
+          parseFormDefinition(range({ ...ok, waitlist: true }))
+            .items[0] as FormQuestion
+        ).dateTime,
+      ).toEqual(ok);
+    });
+
+    it('caps how many questions may take a seat capacity at publish', () => {
+      const capped = (n: number) => ({
+        title: 'Slots',
+        items: Array.from({ length: n }, (_, i) => ({
+          id: `q${i}`,
+          kind: 'question',
+          type: 'datetime',
+          title: `Q${i}`,
+          required: false,
+          dateTime: { ...ok, capacity: 2 },
+        })),
+      });
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS), {
+          requireQuestion: true,
+        }),
+      ).not.toThrow();
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS + 1), {
+          requireQuestion: true,
+        }),
+      ).toThrow(`items[${MAX_CAPACITY_QUESTIONS}].dateTime.capacity`);
+      // A draft read keeps it.
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS + 1)),
+      ).not.toThrow();
+    });
+
+    it('refuses to publish an end before the start, but reads it', () => {
+      const reversed = { ...ok, start: '2026-03-10', end: '2026-03-09' };
+      expect(() => parseFormDefinition(range(reversed))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(reversed), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.end');
+    });
+
+    it('refuses to publish a span with none of its weekdays, but reads it', () => {
+      // 2026-03-02 is a Monday; the span ends Wednesday.
+      const empty = {
+        ...ok,
+        start: '2026-03-02',
+        end: '2026-03-04',
+        weekdays: [0, 6],
+      };
+      // A draft read (GET .../definition, PUT) keeps it: the builder warns.
+      expect(() => parseFormDefinition(range(empty))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(empty), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.weekdays');
+    });
+  });
 });
 
 describe('response tab', () => {
@@ -380,22 +560,50 @@ describe('response tab', () => {
   it('widens the Timestamp and question columns it creates', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    // Keyed by 1-based position, as the grid reads `colWidths`.
     expect(ws.colWidths).toEqual({
-      [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
-      [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
-      [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+      '1': TIMESTAMP_COLUMN_WIDTH,
+      '2': QUESTION_COLUMN_WIDTH,
+      '3': QUESTION_COLUMN_WIDTH,
     });
-    // A width the user set survives an apply; only new columns get one.
-    ws.colWidths[meta.columns.qname] = 80;
     const timestampCol = meta.timestampColId;
+    // The user deletes the Timestamp column (the grid shifts the width keys
+    // down with it) and narrows Name.
     ws.colOrder = ws.colOrder.filter((c) => c !== timestampCol);
+    ws.colWidths = { '1': 80, '2': QUESTION_COLUMN_WIDTH };
+    // A width the user set survives an apply; only new columns get one.
     apply(meta, ws, definition([NAME, COLOR, { ...NAME, id: 'qnew' }]), [
       { seq: 1, answers: { qname: 'A' }, submittedAt: new Date() },
     ]);
-    expect(ws.colWidths[meta.columns.qname]).toBe(80);
-    expect(ws.colWidths[meta.columns.qnew]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.columns.qname)).toBe(80);
+    expect(widthOf(ws, meta.columns.qcolor)).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.columns.qnew)).toBe(QUESTION_COLUMN_WIDTH);
     expect(meta.timestampColId).not.toBe(timestampCol);
-    expect(ws.colWidths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.timestampColId)).toBe(TIMESTAMP_COLUMN_WIDTH);
+  });
+
+  it('moves widths an earlier build keyed by column id onto positions', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    ws.colWidths = {
+      [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
+      [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
+      '3': 90,
+      [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+      'c-gone': 50,
+    };
+    expect(repairColumnWidthKeys(ws)).toBe(4);
+    // A position the user already sized wins over the stale id entry.
+    expect(ws.colWidths).toEqual({
+      '1': TIMESTAMP_COLUMN_WIDTH,
+      '2': QUESTION_COLUMN_WIDTH,
+      '3': 90,
+    });
+    expect(repairColumnWidthKeys(ws)).toBe(0);
+    // Every write path repairs, through the header sync.
+    ws.colWidths[meta.columns.qname] = 70;
+    syncHeaderTitles(meta, ws, definition([NAME, COLOR]));
+    expect(Object.keys(ws.colWidths).sort()).toEqual(['1', '2', '3']);
   });
 
   it('reads responses by column id, in sheet order, below the header', () => {
@@ -499,6 +707,67 @@ describe('frozen display', () => {
       ['Timestamp (UTC)', 'Name', 'Colors'],
       ['1970-01-01 00:00:00', 'Ann', 'Red'],
     ]);
+  });
+});
+
+describe('slot booking display', () => {
+  const WHEN: FormQuestion = {
+    id: 'qwhen',
+    kind: 'question',
+    type: 'datetime',
+    title: 'When',
+    required: true,
+    dateTime: { from: '09:00', to: '18:00', step: 30, capacity: 1 },
+  };
+  const def = definition([WHEN]);
+  const answers = { qwhen: '2026-12-23 14:30' };
+
+  it('freezes a waitlist position apart from the value', () => {
+    expect(
+      buildDisplay(def, answers, {
+        qwhen: { status: 'waitlisted', position: 2 },
+      }),
+    ).toEqual([
+      {
+        questionId: 'qwhen',
+        title: 'When',
+        value: '2026-12-23 14:30',
+        waitlist: 2,
+      },
+    ]);
+    expect(
+      buildDisplay(def, answers, { qwhen: { status: 'confirmed' } }),
+    ).toEqual([
+      { questionId: 'qwhen', title: 'When', value: '2026-12-23 14:30' },
+    ]);
+  });
+
+  it.each([
+    [undefined, '2026-12-23 14:30 (waitlist 2)'],
+    ['ko' as const, '2026-12-23 14:30 (대기 2번)'],
+  ])('labels a waitlisted slot in the tab locale (%s)', (locale, cell) => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [WHEN], undefined, locale);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    applySubmissions(meta, ws, def, [
+      {
+        seq: 1,
+        submittedAt: new Date(0),
+        display: buildDisplay(def, answers, { qwhen: { status: 'confirmed' } }),
+      },
+      {
+        seq: 2,
+        submittedAt: new Date(0),
+        display: buildDisplay(def, answers, {
+          qwhen: { status: 'waitlisted', position: 2 },
+        }),
+      },
+    ]);
+    expect(
+      grid(ws)
+        .slice(1)
+        .map((row) => row[1]),
+    ).toEqual(['2026-12-23 14:30', cell]);
   });
 });
 

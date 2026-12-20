@@ -690,6 +690,9 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
   const documentSearchService = {
     search: jest.fn().mockResolvedValue({ documents: [], hasMore: false }),
   };
+  const folderService = {
+    assertSameWorkspace: jest.fn().mockResolvedValue(undefined),
+  };
 
   const DOC = { id: 'doc-1', workspaceId: WS, authorID: AUTHOR, type: 'sheet' };
 
@@ -779,12 +782,7 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
         { provide: FileService, useValue: { delete: jest.fn() } },
         { provide: DocumentCopyService, useValue: { copy: jest.fn() } },
         { provide: DocumentSearchService, useValue: documentSearchService },
-        {
-          provide: FolderService,
-          useValue: {
-            assertSameWorkspace: jest.fn().mockResolvedValue(undefined),
-          },
-        },
+        { provide: FolderService, useValue: folderService },
       ],
     })
       .overrideGuard(CombinedAuthGuard)
@@ -826,6 +824,8 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
   beforeEach(() => {
     documentService.updateDocument.mockClear();
     documentService.createDocument.mockClear();
+    folderService.assertSameWorkspace.mockReset();
+    folderService.assertSameWorkspace.mockResolvedValue(undefined);
   });
 
   const base = `/api/v1/workspaces/${WS}/documents`;
@@ -1057,6 +1057,56 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
       const res = await request(server())
         .post(base)
         .send({ title: 't', fileId: 'x.pdf' });
+      expect(res.status).toBe(400);
+      expect(documentService.createDocument).not.toHaveBeenCalled();
+    });
+
+    // The web create has always taken a folder; this surface now does too,
+    // with the same same-workspace check before anything is written.
+    it('files the new document into a folder of the same workspace', async () => {
+      const res = await request(server())
+        .post(base)
+        .send({ title: 't', type: 'doc', folderId: FOLDER });
+      expect(res.status).toBe(201);
+      expect(folderService.assertSameWorkspace).toHaveBeenCalledWith(
+        FOLDER,
+        WS,
+      );
+      expect(documentService.createDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ folder: { connect: { id: FOLDER } } }),
+        expect.anything(),
+      );
+    });
+
+    it('creates at the root when no folderId is given', async () => {
+      const res = await request(server()).post(base).send({ title: 't' });
+      expect(res.status).toBe(201);
+      expect(folderService.assertSameWorkspace).not.toHaveBeenCalled();
+      const [[data]] = documentService.createDocument.mock.calls as Array<
+        [Record<string, unknown>]
+      >;
+      expect(data.folder).toBeUndefined();
+    });
+
+    it('refuses a folder of another workspace before creating anything', async () => {
+      folderService.assertSameWorkspace.mockRejectedValue(
+        new BadRequestException('Folder must belong to the same workspace'),
+      );
+      const res = await request(server())
+        .post(base)
+        .send({ title: 't', folderId: FOLDER });
+      expect(res.status).toBe(400);
+      expect(documentService.createDocument).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a non-UUID string', 'f-1'],
+      ['a number', 42],
+      ['null', null],
+    ])('rejects a create folderId that is %s', async (_label, folderId) => {
+      const res = await request(server())
+        .post(base)
+        .send({ title: 't', folderId });
       expect(res.status).toBe(400);
       expect(documentService.createDocument).not.toHaveBeenCalled();
     });

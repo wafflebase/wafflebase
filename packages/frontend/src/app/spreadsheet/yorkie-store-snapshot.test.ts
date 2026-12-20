@@ -55,3 +55,16 @@ describe("YorkieStore cell index", () => {
     },
   );
 });
+
+describe("YorkieStore dimension sizes", () => {
+  // An early forms build keyed `colWidths` by axis id ("c1"). As NaN
+  // positions those broke the layout, and the grid drew nothing.
+  it("reads 1-based position keys and skips anything else", async () => {
+    const doc = createDoc();
+    doc.update((root) => {
+      root.sheets[Tab].colWidths = { "2": 120, c1: 160, "0": 5, "-3": 7 };
+    });
+    const sizes = await new YorkieStore(doc, Tab).getDimensionSizes("column");
+    expect([...sizes]).toEqual([[2, 120]]);
+  });
+});

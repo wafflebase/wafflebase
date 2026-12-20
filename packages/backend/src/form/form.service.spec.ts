@@ -229,8 +229,9 @@ describe('FormService', () => {
     await service.link(WS, FORM, 42, undefined);
     const root = roots['sheet-new'] as SpreadsheetDocument;
     const { meta, ws } = formTabMeta(root, root.tabOrder[0], FORM)!;
-    expect(ws.colWidths[meta.timestampColId]).toBe(160);
-    expect(ws.colWidths[meta.columns.qname]).toBe(200);
+    const at = (colId: string) => String(ws.colOrder.indexOf(colId) + 1);
+    expect(ws.colWidths[at(meta.timestampColId)]).toBe(160);
+    expect(ws.colWidths[at(meta.columns.qname)]).toBe(200);
   });
 
   it('links an existing sheet by adding a tab', async () => {

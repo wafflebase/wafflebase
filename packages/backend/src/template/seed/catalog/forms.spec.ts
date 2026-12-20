@@ -44,6 +44,14 @@ describe('form templates', () => {
       'event-registration',
       'employee-pulse-survey',
       'customer-feedback',
+      'celebration-rsvp',
+      'job-application',
+      'training-feedback',
+      'nps-survey',
+      'workshop-sign-up',
+      'bug-report',
+      'time-off-request',
+      'volunteer-sign-up',
     ]);
   });
 
@@ -127,12 +135,19 @@ describe('form templates', () => {
     },
   );
 
-  it('keeps the pulse survey to members, once each; the rest open by link', () => {
+  it('keeps the pulse survey and leave requests to members; the rest open by link', () => {
     for (const [slug, definition] of FORMS) {
       if (slug === 'employee-pulse-survey') {
         expect(definition.settings).toMatchObject({
           audience: 'members',
           oneResponsePerMember: true,
+        });
+      } else if (slug === 'time-off-request') {
+        // Leave reasons (sick, bereavement) are personal: members only, but
+        // a person may request leave more than once.
+        expect(definition.settings).toMatchObject({
+          audience: 'members',
+          oneResponsePerMember: false,
         });
       } else {
         expect(definition.settings).toMatchObject({

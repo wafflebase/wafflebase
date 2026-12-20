@@ -1,10 +1,13 @@
 import type { Document, TimeTicket } from '@yorkie-js/sdk';
 import {
   BRANCHING_QUESTION_TYPES,
+  MAX_SLOT_CAPACITY,
   OPTION_QUESTION_TYPES,
+  createDateTimeRange,
   createFormItemId,
   createFormQuestion,
   createFormSection,
+  type FormDateTimeRange,
   type FormDefinition,
   type FormItem,
   type FormOption,
@@ -264,8 +267,8 @@ export class FormStore {
    * Changes a question's type, keeping what still applies: options survive
    * between choice types (their branches and the branching flag only on
    * branching types), a
-   * validation rule only on text types, scale and rating settings only on
-   * their own types.
+   * validation rule only on text types, scale, rating and date-time range
+   * settings only on their own types.
    */
   setQuestionType(id: string, type: FormQuestionType): void {
     this.update((root) => {
@@ -300,6 +303,11 @@ export class FormStore {
       } else if (question.rating) {
         delete question.rating;
       }
+      if (type === 'datetime') {
+        if (!question.dateTime) question.dateTime = createDateTimeRange();
+      } else if (question.dateTime) {
+        delete question.dateTime;
+      }
     }, 'form.setQuestionType');
   }
 
@@ -326,6 +334,34 @@ export class FormStore {
       if (!question) return;
       question.rating = { max: Math.max(3, Math.min(10, Math.round(max))) };
     }, 'form.setRating');
+  }
+
+  /**
+   * Replaces a datetime question's allowed range. Absent bounds and an
+   * every-day `weekdays` are left out (Yorkie cannot hold `undefined`). A
+   * capacity is rounded into 1..`MAX_SLOT_CAPACITY`; the waitlist only
+   * stays with a capacity.
+   */
+  setDateTime(id: string, range: FormDateTimeRange): void {
+    this.update((root) => {
+      const question = this.findQuestion(root, id);
+      if (!question || question.type !== 'datetime') return;
+      const next: FormDateTimeRange = {
+        from: range.from,
+        to: range.to,
+        step: range.step,
+      };
+      if (range.start !== undefined) next.start = range.start;
+      if (range.end !== undefined) next.end = range.end;
+      if (range.weekdays && range.weekdays.length > 0 && range.weekdays.length < 7) {
+        next.weekdays = [...new Set(range.weekdays)].sort((a, b) => a - b);
+      }
+      if (typeof range.capacity === 'number' && Number.isFinite(range.capacity)) {
+        next.capacity = Math.max(1, Math.min(MAX_SLOT_CAPACITY, Math.round(range.capacity)));
+        if (range.waitlist === true) next.waitlist = true;
+      }
+      question.dateTime = next;
+    }, 'form.setDateTime');
   }
 
   /** `null` removes the rule. */

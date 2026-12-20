@@ -13,7 +13,8 @@ export type FormQuestionType =
   | 'scale'
   | 'rating'
   | 'date'
-  | 'time';
+  | 'time'
+  | 'datetime';
 
 /** Where a page goes next. Absent means the following page. */
 export type SectionTarget =
@@ -35,6 +36,40 @@ export type FormValidation =
   | { kind: 'url' }
   | { kind: 'regex'; pattern: string };
 
+/**
+ * When a `datetime` question may be answered. Dates are `YYYY-MM-DD` and
+ * times `HH:MM`, both in the form's time zone (`settings.timeZone`, else
+ * UTC). Slots start at `from` and repeat every `step` minutes while before
+ * `to`, so 09:00–18:00 by 30 offers 09:00 … 17:30.
+ */
+export type FormDateTimeRange = {
+  /**
+   * First allowed date, or `today` for the day the respondent answers (which
+   * also hides today's slots that have passed). Absent: no lower bound.
+   */
+  start?: string;
+  /** Last allowed date. Absent: no upper bound. */
+  end?: string;
+  /** Allowed weekdays, 0 (Sunday) to 6. Absent: every day. */
+  weekdays?: number[];
+  from: string;
+  /** Exclusive; may be `24:00`. */
+  to: string;
+  step: FormDateTimeStep;
+  /**
+   * People each slot takes, first come first served (1 to
+   * `MAX_SLOT_CAPACITY`). Absent: no limit, and no counts are kept.
+   */
+  capacity?: number;
+  /**
+   * With `capacity`: a full slot still takes answers, queued as a waitlist
+   * in arrival order. Absent or false: a full slot closes.
+   */
+  waitlist?: boolean;
+};
+
+export type FormDateTimeStep = 15 | 30 | 60;
+
 export type FormQuestion = {
   /** Stable for the life of the form; never reused. Keys answers and columns. */
   id: string;
@@ -51,6 +86,8 @@ export type FormQuestion = {
   rating?: { max: number };
   /** short and paragraph only. */
   validation?: FormValidation;
+  /** datetime only. */
+  dateTime?: FormDateTimeRange;
   /**
    * choice and dropdown: whether answered options' `goTo` targets apply
    * (Google's "Go to section based on answer"). Absent means on exactly when
@@ -130,7 +167,8 @@ export type FormDefinition = {
 /**
  * An answer as submitted: an option id for choice and dropdown, option ids
  * for checkboxes, a decimal string for scale and rating, `YYYY-MM-DD` for
- * date, `HH:MM` for time, and text otherwise.
+ * date, `HH:MM` for time, `YYYY-MM-DD HH:MM` for datetime (in the form's
+ * time zone), and text otherwise.
  */
 export type FormAnswerValue = string | string[];
 export type FormAnswers = Record<string, FormAnswerValue>;
@@ -144,7 +182,8 @@ export type FormAnswerError =
   | 'length'
   | 'email'
   | 'url'
-  | 'pattern';
+  | 'pattern'
+  | 'out-of-range';
 
 /** A page as respondents see it: an optional section header and its questions. */
 export type FormPage = {
@@ -211,7 +250,29 @@ export type FormSubmitRequest = {
   version?: number;
 };
 
-export type FormSubmitResponse = { accepted: true; seq: number };
+/** How a slotted answer was booked: in the capacity, or queued behind it. */
+export type FormBooking =
+  | { status: 'confirmed' }
+  | { status: 'waitlisted'; position: number };
+
+export type FormSubmitResponse = {
+  accepted: true;
+  seq: number;
+  /** One entry per `datetime` question with a `capacity`, by question id. */
+  bookings?: Record<string, FormBooking>;
+};
+
+/** Bookings so far on one slot. */
+export type FormSlotCount = { booked: number; waiting: number };
+
+/**
+ * `GET /public/forms/:publicId/slots?from=YYYY-MM-DD&to=YYYY-MM-DD`: counts
+ * for the published form's capacity questions, by question id, then by the
+ * slot's answer string (`YYYY-MM-DD HH:MM`). Slots with no booking are
+ * omitted. A full slot without a waitlist answers `409 { code: 'slot-full',
+ * questionId }` on submit.
+ */
+export type FormSlotCounts = Record<string, Record<string, FormSlotCount>>;
 
 /** `GET /workspaces/:wid/forms/:documentId/responses`. */
 export type FormResponsesPage = {

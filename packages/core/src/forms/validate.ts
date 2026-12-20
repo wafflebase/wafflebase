@@ -1,3 +1,4 @@
+import { checkDateTimeAnswer, formClock, type FormClock } from './datetime';
 import { formPages, formPath, OPTION_QUESTION_TYPES } from './definition';
 import type {
   FormAnswerError,
@@ -23,8 +24,18 @@ export const MAX_VALIDATION_PATTERN = 200;
  * catastrophic-backtracking pattern would block the event loop for every
  * request (ReDoS). The respondent's browser still enforces the pattern, and
  * bypassing it only degrades that respondent's own answer.
+ *
+ * `now` and `timeZone` place a `datetime` answer: a range that starts
+ * `today` is today in the form's zone. `validateFormAnswers` reads the zone
+ * from the definition; both default to the current time and UTC.
  */
-export type FormCheckOptions = { patterns?: boolean };
+export type FormCheckOptions = {
+  patterns?: boolean;
+  now?: Date;
+  timeZone?: string;
+  /** Resolved once per submission by `validateFormAnswers`. */
+  clock?: FormClock;
+};
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -112,6 +123,12 @@ export function checkFormAnswer(
       return DATE.test(value) && !Number.isNaN(Date.parse(value)) ? null : 'invalid-value';
     case 'time':
       return TIME.test(value) ? null : 'invalid-value';
+    case 'datetime':
+      return checkDateTimeAnswer(
+        question.dateTime,
+        value,
+        options.clock ?? formClock(options.now ?? new Date(), options.timeZone),
+      );
     default:
       return checkText(question, value, options);
   }
@@ -134,6 +151,15 @@ export function validateFormAnswers(
 ): FormValidationResult {
   const pages = formPages(definition);
   const path = formPath(definition, answers);
+  const checks: FormCheckOptions = {
+    ...options,
+    clock:
+      options.clock ??
+      formClock(
+        options.now ?? new Date(),
+        options.timeZone ?? definition.settings?.timeZone,
+      ),
+  };
   const errors: Record<string, FormAnswerError> = {};
   const normalized: FormAnswers = {};
   for (const index of path) {
@@ -145,7 +171,7 @@ export function validateFormAnswers(
         if (question.required) errors[question.id] = 'required';
         continue;
       }
-      const error = checkFormAnswer(question, value as FormAnswerValue, options);
+      const error = checkFormAnswer(question, value as FormAnswerValue, checks);
       if (error) errors[question.id] = error;
       else normalized[question.id] = value as FormAnswerValue;
     }

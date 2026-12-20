@@ -682,7 +682,8 @@ publications, the response link and the submission inbox live in Postgres
 | `POST` | `.../forms/:did/link` | `{ sheetId? }` | `FormStatus` |
 | `GET` | `.../forms/:did/responses?offset&limit` | — | `FormResponsesPage` |
 | `GET` | `/api/v1/public/forms/:publicId` | — | `PublicFormView` |
-| `POST` | `/api/v1/public/forms/:publicId/responses` | `FormSubmitRequest` | `202 { accepted, seq }` |
+| `GET` | `/api/v1/public/forms/:publicId/slots?from&to` | — | `FormSlotCounts` |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | `FormSubmitRequest` | `202 FormSubmitResponse` (`{ accepted, seq, bookings? }`) |
 
 `.../` is `/api/v1/workspaces/:wid`. Shapes are `@wafflebase/core/forms`.
 
@@ -701,6 +702,17 @@ publications, the response link and the submission inbox live in Postgres
     knows (`400 settings.timeZone`); an empty string means unset.
     `settings.notify` and a choice/dropdown question's `branching` are
     booleans.
+  - A `datetime` question's `dateTime` range needs a real `YYYY-MM-DD` or
+    `today` `start` (optional), a real `end` (optional), `HH:MM` `from`
+    before `to` (`to` may be `24:00`), `step` 15, 30 or 60, and `weekdays`
+    (optional) as distinct integers 0 to 6, stored sorted. A missing range
+    gets the default (today, 09:00–18:00 by 30); other types drop the
+    field. Publish alone also refuses an `end` before a fixed `start` and a
+    fixed span that holds none of its `weekdays`; reads and `PUT` keep it.
+    `capacity` (optional) is an integer from 1 to `MAX_SLOT_CAPACITY`
+    (1000), else `400 ...dateTime.capacity`; `waitlist` is a boolean, kept
+    only when true and `capacity` is set (dropped otherwise). Publish
+    alone refuses a capacity on more than 20 questions of one form.
   - `theme.headerImage` must be an image this deployment serves:
     `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
     root-relative or under `PUBLIC_API_URL`. The respondent page renders it
@@ -738,8 +750,9 @@ publications, the response link and the submission inbox live in Postgres
   member's locale, or Korean for a Hangul title when none is set, and are
   stored as `tabs[tid].form.locale`. Columns are bound by axis id in
   the tab meta `tabs[tid].form`. New columns are widened (Timestamp 160px,
-  questions 200px, in `colWidths` by column id) so the values are not
-  clipped; a width the user set is never overwritten.
+  questions 200px, in `colWidths` by 1-based column position, as the grid
+  reads it) so the values are not clipped; a width the user set is never
+  overwritten.
 - **Responses** reads the linked tab below the header. `rowIds` holds each
   row's sheet row id, parallel to `rows`, so a client can open that row in
   the sheet; it is empty, like `rows`, with no link or a missing tab.
@@ -756,12 +769,31 @@ publications, the response link and the submission inbox live in Postgres
   `website` (fake `202`, nothing stored), closed (`409 { code: 'closed' }`),
   a stale `version` (`409 { code: 'form-updated', version }`; the page
   reloads the definition and keeps answers keyed by question id), answers
-  against the published version (`422 { errors }`), and one response per
+  against the published version (`422 { errors }`; a `datetime` slot
+  outside its range, read in the form's time zone at submission time, is
+  `out-of-range`), and one response per
   member
   (`409 { code: 'already-responded' }`). `seq` is allocated under the
-  publication row lock. With `settings.notify`, the form's author then gets
+  publication row lock. Under the same lock, each answered `datetime`
+  question with a `capacity` takes a seat (`FormSlotBooking`): confirmed
+  while the slot has room, else waitlisted with the next queue position
+  when the range has `waitlist`, else `409 { code: 'slot-full',
+  questionId }` and nothing is stored. The `202` then carries `bookings`
+  (question id → `{ status: 'confirmed' }` or `{ status: 'waitlisted',
+  position }`); it is absent when no capacity question was answered. With `settings.notify`, the form's author then gets
   a `form_response` notification ([notifications.md](notifications.md));
   the honeypot's fake `202` never notifies.
+- **Slots** (`GET .../public/forms/:publicId/slots?from=YYYY-MM-DD&to=YYYY-MM-DD`)
+  returns booking counts for the published form's capacity questions:
+  question id → slot answer (`YYYY-MM-DD HH:MM`) → `{ booked, waiting }`,
+  for slots dated `from` to `to` inclusive; slots without bookings are
+  omitted. Access is the public view's (members audience gated, a closed
+  form still answers). `from`/`to` must be real dates, in order, spanning
+  at most 31 days, else `400`. A window holding more than 20,000 slot
+  groups answers `422 { code: 'too-many-slots' }` rather than a partial
+  count, and the page leaves that month unlabeled.
+  Reads are limited per form to 60 a minute per member or IP (`429`), on
+  top of the global per-IP bucket.
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
   For each sheet it takes an advisory lock, then does one attach and one
   `doc.update` for every form linked to that sheet:
@@ -770,6 +802,9 @@ publications, the response link and the submission inbox live in Postgres
     against the version the answers were validated with. An option deleted
     before apply still shows its label. A question deleted before apply gets
     its own column at the right, headed with its frozen title.
+  - A waitlisted booking's frozen queue position is appended to its slot
+    in the tab's locale: `2026-12-23 14:30 (waitlist 2)`, Korean
+    `2026-12-23 14:30 (대기 2번)`. Confirmed answers stay plain.
   - It writes the Timestamp as `YYYY-MM-DD HH:MM:SS` in the published
     `settings.timeZone`, or in UTC without a valid one.
   - It adds a column for each new question and re-syncs header titles,

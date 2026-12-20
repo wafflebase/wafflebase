@@ -16,6 +16,11 @@ import type {
 } from '@wafflebase/core/forms';
 import { deckToOutline, docsToMarkdown, json, truncate } from './render';
 import { seg, V1Client, V1Error } from './v1-client';
+import { COMMENTS_TOOLS } from './tools-comments';
+import { SHEETS_TOOLS } from './tools-sheets';
+import { CREATE_TOOLS } from './tools-create';
+import { withUrl } from './web-url';
+import { SLIDES_TOOLS } from './tools-slides';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -535,14 +540,24 @@ export const TOOLS: ToolDef[] = [
     name: 'create_document',
     title: 'Create document',
     class: 'write',
-    description: 'Create an empty document in the workspace and return its id.',
+    description:
+      'Create an empty document in the workspace, optionally in a folder, ' +
+      'and return its id and web URL.',
     inputSchema: z.object({
       title: z.string().min(1).max(200),
       type: z.enum(DOCUMENT_TYPES),
+      folder_id: z
+        .uuid()
+        .optional()
+        .describe('Folder id to create the document in; defaults to the root'),
     }),
-    async handler({ title, type }, { v1 }) {
-      const created = await v1.post<DocumentMeta>('documents', { title, type });
-      const doc = summarize(created);
+    async handler({ title, type, folder_id }, { v1 }) {
+      const created = await v1.post<DocumentMeta>('documents', {
+        title,
+        type,
+        ...(folder_id ? { folderId: folder_id } : {}),
+      });
+      const doc = withUrl(summarize(created));
       return { text: json(doc), structured: doc };
     },
   }),
@@ -871,9 +886,17 @@ export const TOOLS: ToolDef[] = [
       'read_document and edit that JSON: keep existing question and option ' +
       'ids so responses stay in their sheet columns; new items need new ' +
       'unique ids. Items are questions { id, kind: "question", type: ' +
-      'short|paragraph|choice|checkboxes|dropdown|scale|rating|date|time, ' +
-      'title, required, options?: [{ id, label, goTo? }], scale?, rating?, ' +
-      'validation? } and sections { id, kind: "section", title, next? }. ' +
+      'short|paragraph|choice|checkboxes|dropdown|scale|rating|date|time|' +
+      'datetime, title, required, options?: [{ id, label, goTo? }], ' +
+      'scale?, rating?, validation?, dateTime? } and sections { id, kind: ' +
+      '"section", title, next? }. dateTime (datetime only) is { start?: ' +
+      '"YYYY-MM-DD"|"today", end?: "YYYY-MM-DD", weekdays?: [0-6, Sunday ' +
+      '0], from: "HH:MM", to: "HH:MM" (exclusive, may be "24:00"), step: ' +
+      '15|30|60, capacity?: 1-1000, waitlist?: boolean }, read in ' +
+      'settings.timeZone (else UTC); a datetime answer is "YYYY-MM-DD ' +
+      'HH:MM". capacity caps people per slot, first come first served; ' +
+      'with waitlist a full slot queues later answers instead of refusing ' +
+      'them (waitlist is dropped without capacity). ' +
       'Respondents see changes only after forms_publish. Edits others make ' +
       'in the builder at the same time can be overwritten.',
     inputSchema: z.object({
@@ -967,6 +990,11 @@ export const TOOLS: ToolDef[] = [
       );
     },
   }),
+
+  ...COMMENTS_TOOLS,
+  ...SHEETS_TOOLS,
+  ...CREATE_TOOLS,
+  ...SLIDES_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running

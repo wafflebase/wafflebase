@@ -2,6 +2,7 @@ import {
   SECTION_COLORS,
   buildSectionInit,
   buildStickyInit,
+  isStickyData,
 } from '@wafflebase/board';
 import type { SlidesElement } from '../../../yorkie/yorkie.types';
 import { TEMPLATE_CATALOG } from './index';
@@ -82,7 +83,7 @@ describe('board templates', () => {
   });
 
   it.each(BOARD_TEMPLATES.map((s) => [s.slug, s] as const))(
-    '%s is sections, stickies and title text',
+    '%s is sections, stickies, title text, shapes and connectors',
     (_slug, seed) => {
       const els = elementsOf(seed);
       const sections = els.filter(isSection);
@@ -90,9 +91,45 @@ describe('board templates', () => {
       expect(sections.length).toBeGreaterThanOrEqual(3);
       expect(stickies.length).toBeGreaterThan(0);
       expect(els.some((e) => e.type === 'text')).toBe(true);
-      // Nothing else: every element is one of the three.
+      // Nothing else: every element is a section, a sticky, a text box, a
+      // plain shape (a diagram's terminal, decision or milestone) or a
+      // connector between two of them.
       for (const e of els) {
-        expect(isSection(e) || isSticky(e) || e.type === 'text').toBe(true);
+        expect(
+          isSection(e) ||
+            isSticky(e) ||
+            e.type === 'text' ||
+            e.type === 'shape' ||
+            e.type === 'connector',
+        ).toBe(true);
+        // A plain shape must not read as a sticky to a client that still
+        // keys on the legacy preset look rather than the role marker.
+        if (e.type === 'shape' && !isSection(e) && !isSticky(e)) {
+          expect(isStickyData(dataOf(e))).toBe(false);
+        }
+      }
+    },
+  );
+
+  it.each(BOARD_TEMPLATES.map((s) => [s.slug, s] as const))(
+    '%s attaches every connector at both ends to an element on the board',
+    (_slug, seed) => {
+      const els = elementsOf(seed);
+      const ids = new Set(els.map((e) => e.id));
+      for (const e of els) {
+        if (e.type !== 'connector') continue;
+        // A free end is a line nobody can drag along with its node, the
+        // very thing a connector replaces.
+        expect(e.start.kind).toBe('attached');
+        expect(e.end.kind).toBe('attached');
+        if (e.start.kind !== 'attached' || e.end.kind !== 'attached') continue;
+        expect(ids.has(e.start.elementId)).toBe(true);
+        expect(ids.has(e.end.elementId)).toBe(true);
+        expect(e.start.elementId).not.toBe(e.end.elementId);
+        // The routed path's box, as the board stores it, so fit-to-content
+        // and the thumbnail include the line.
+        expect(e.frame.w).toBeGreaterThan(0);
+        expect(e.frame.h).toBeGreaterThan(0);
       }
     },
   );
