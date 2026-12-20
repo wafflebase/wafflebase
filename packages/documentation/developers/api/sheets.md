@@ -228,6 +228,8 @@ Each setting is a `GET` and `PUT` pair on a tab. `PUT` replaces the whole settin
 
 Each is 0 to 1,000; omitted means `0`, so `PUT {}` unfreezes. If the line would cut a merged range in half, it moves past the range, or to `0` when that would pass 1,000. The response is what was stored, so compare it with what you sent.
 
+`PATCH /tabs/$TAB/freeze` with `{ "rows": 1 }` changes only the axes you send and keeps the other as stored, so you need not read it first. It snaps the same way and returns both axes. A body with neither `rows` nor `cols` is `400`.
+
 ### Hidden rows and columns
 
 `GET` or `PUT /tabs/$TAB/hidden` with `{ "rows": [3, 4], "columns": [2] }`
@@ -255,6 +257,8 @@ Styles applied to ranges, the way the editor stores the formatting of a selectio
 ```
 
 `PUT` replaces every entry. An entry the editor would not accept is `400 rangeStyles[<i>] is not a valid range style patch`.
+
+`POST` with 1 to 100 entries adds them on top of the stored ones, the way the editor formats a selection. Cells in the range that set one of the entry's keys for themselves get the entry's value too, because a cell's own style wins over a range style.
 
 ### Sheet style
 

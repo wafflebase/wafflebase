@@ -35,7 +35,10 @@ describe('ApiV1WorksheetController', () => {
   const ws = () => root.sheets['tab-1'] as Record<string, unknown>;
 
   it('setFreeze writes frozenRows/frozenCols', async () => {
-    const r = await controller.setFreeze(WS, DOC, 'tab-1', { rows: 1, cols: 2 });
+    const r = await controller.setFreeze(WS, DOC, 'tab-1', {
+      rows: 1,
+      cols: 2,
+    });
     expect(r).toEqual({ rows: 1, cols: 2 });
     expect(ws().frozenRows).toBe(1);
     expect(ws().frozenCols).toBe(2);
@@ -49,7 +52,10 @@ describe('ApiV1WorksheetController', () => {
   });
 
   it('setHidden writes hidden rows/columns', async () => {
-    await controller.setHidden(WS, DOC, 'tab-1', { rows: [1, 3], columns: [1] });
+    await controller.setHidden(WS, DOC, 'tab-1', {
+      rows: [1, 3],
+      columns: [1],
+    });
     expect(ws().hiddenRows).toEqual([1, 3]);
     expect(ws().hiddenColumns).toEqual([1]);
   });
@@ -80,7 +86,10 @@ describe('ApiV1WorksheetController', () => {
       merges: { A2: { rs: 3, cs: 1 } },
     });
 
-    const r = await controller.setFreeze(WS, DOC, 'tab-1', { rows: 2, cols: 0 });
+    const r = await controller.setFreeze(WS, DOC, 'tab-1', {
+      rows: 2,
+      cols: 0,
+    });
     expect(r).toEqual({ rows: 4, cols: 0 });
     expect(ws().frozenRows).toBe(4);
   });
@@ -95,6 +104,43 @@ describe('ApiV1WorksheetController', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     // Refused before the field is replaced, so the tab keeps its own merges.
     expect(ws().merges).toEqual({});
+  });
+
+  describe('patchFreeze', () => {
+    it('changes only the axis given and keeps the other', async () => {
+      await controller.setFreeze(WS, DOC, 'tab-1', { rows: 0, cols: 2 });
+      const r = await controller.patchFreeze(WS, DOC, 'tab-1', { rows: 1 });
+      expect(r).toEqual({ rows: 1, cols: 2 });
+      expect(ws().frozenRows).toBe(1);
+      expect(ws().frozenCols).toBe(2);
+
+      await controller.patchFreeze(WS, DOC, 'tab-1', { cols: 0 });
+      expect(ws().frozenRows).toBe(1);
+      expect(ws().frozenCols).toBe(0);
+    });
+
+    it('snaps past a merged block like PUT', async () => {
+      await controller.setMerges(WS, DOC, 'tab-1', {
+        merges: { A2: { rs: 3, cs: 1 } },
+      });
+      const r = await controller.patchFreeze(WS, DOC, 'tab-1', { rows: 2 });
+      expect(r).toEqual({ rows: 4, cols: 0 });
+    });
+
+    it('rejects an empty or invalid body before opening the doc', async () => {
+      for (const body of [
+        {},
+        { rows: -1 },
+        { cols: 1.5 },
+        null,
+        { rows: 1e6 },
+      ]) {
+        await expect(
+          controller.patchFreeze(WS, DOC, 'tab-1', body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(withDocument).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects an invalid freeze before opening the doc', async () => {

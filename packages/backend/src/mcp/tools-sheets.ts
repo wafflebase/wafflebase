@@ -17,6 +17,7 @@ import {
   toA1,
   type RangeBounds,
 } from './a1';
+import { configuredPublicApiUrl } from '../oauth/oauth-config';
 import { json } from './render';
 import type { ToolDef, TabInfo } from './tools';
 import { seg, V1Client } from './v1-client';
@@ -189,12 +190,21 @@ function columnLetter(value: string, bounds: RangeBounds, field: string) {
   return letters;
 }
 
-/** A src the sheet editor can render for every viewer, never a script. */
+/**
+ * A src the sheet editor can render for every viewer, never a script. An
+ * image uploaded to this workspace is stored absolute on the public API
+ * origin, as the editor stores its uploads (`resolveImageUrl` in the
+ * frontend's `image-upload.ts`), so it loads from a frontend on another
+ * origin; without a configured origin it stays relative (same-origin install).
+ */
 function checkImageUrl(url: string, workspaceId: string): string {
   const uploaded = new RegExp(
     `^/api/v1/workspaces/${escapeRegExp(workspaceId)}/images/[A-Za-z0-9._-]+$`,
   );
-  if (uploaded.test(url)) return url;
+  if (uploaded.test(url)) {
+    const base = configuredPublicApiUrl();
+    return base ? `${base}${url}` : url;
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -375,24 +385,19 @@ export const SHEETS_TOOLS: ToolDef[] = [
         result.rowHeights = heights;
       }
       if (freezing) {
-        // PUT freeze replaces both axes; keep the one the caller left out.
-        let { freeze_rows: rows, freeze_cols: cols } = args;
-        if (rows === undefined || cols === undefined) {
-          const current = await v1.get<{ rows?: number; cols?: number }>(
+        // PATCH changes only the axes given, so a concurrent change to the
+        // other one survives. v1 may snap the boundary past merged cells and
+        // answers with both stored axes.
+        const { freeze_rows: rows, freeze_cols: cols } = args;
+        const body = {
+          ...(rows !== undefined ? { rows } : {}),
+          ...(cols !== undefined ? { cols } : {}),
+        };
+        result.freeze =
+          (await v1.patch<{ rows: number; cols: number }>(
             path('freeze'),
-          );
-          rows ??= current?.rows ?? 0;
-          cols ??= current?.cols ?? 0;
-        }
-        // v1 may snap the boundary past merged cells; report what it stored.
-        result.freeze = (await put<{ rows: number; cols: number }>(
-          v1,
-          path('freeze'),
-          {
-            rows,
-            cols,
-          },
-        )) ?? { rows, cols };
+            body,
+          )) ?? body;
       }
       return { text: json(result), structured: result };
     },

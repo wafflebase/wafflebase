@@ -186,7 +186,7 @@ describe('sheets_set_dimensions', () => {
         columnWidths: { '1': 160, '2': 90, '3': 90 },
       },
       [`PUT ${T1}/row-heights`]: { rowHeights: { '1': 32 } },
-      [`PUT ${T1}/freeze`]: { rows: 1, cols: 1 },
+      [`PATCH ${T1}/freeze`]: { rows: 1, cols: 1 },
     });
     const result = await run(
       'sheets_set_dimensions',
@@ -209,25 +209,29 @@ describe('sheets_set_dimensions', () => {
     expect(byPath[`PUT ${T1}/row-heights`]).toEqual({
       rowHeights: { '1': 32 },
     });
-    expect(byPath[`PUT ${T1}/freeze`]).toEqual({ rows: 1, cols: 1 });
+    expect(byPath[`PATCH ${T1}/freeze`]).toEqual({ rows: 1, cols: 1 });
     expect(result.structuredContent).toMatchObject({
       freeze: { rows: 1, cols: 1 },
     });
   });
 
-  it('keeps the other freeze axis when only one is given', async () => {
+  it('sends only the freeze axis given, without reading the other', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/freeze`]: { rows: 0, cols: 2 },
-      [`PUT ${T1}/freeze`]: { rows: 1, cols: 2 },
+      [`PATCH ${T1}/freeze`]: { rows: 1, cols: 2 },
     });
-    await run(
+    const result = await run(
       'sheets_set_dimensions',
       { document_id: 'd1', freeze_rows: 1 },
       v1,
     );
-    const put = calls.find((c) => c.method === 'PUT');
-    expect(put?.arg).toEqual({ rows: 1, cols: 2 });
+    const freezeCalls = calls.filter((c) => c.path === `${T1}/freeze`);
+    expect(freezeCalls).toEqual([
+      { method: 'PATCH', path: `${T1}/freeze`, arg: { rows: 1 } },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      freeze: { rows: 1, cols: 2 },
+    });
   });
 
   it('resets a size with null', async () => {
@@ -611,6 +615,56 @@ describe('sheets_insert_image', () => {
     );
     expect(result.isError).toBeUndefined();
     expectAppendOnly(calls, `${T1}/images`);
+  });
+
+  describe('the stored src of a workspace image', () => {
+    const KEYS = [
+      'PUBLIC_API_URL',
+      'WAFFLEBASE_API_ORIGIN',
+      'GITHUB_CALLBACK_URL',
+    ];
+    let saved: Record<string, string | undefined>;
+    beforeEach(() => {
+      saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+      for (const k of KEYS) delete process.env[k];
+    });
+    afterEach(() => {
+      for (const k of KEYS) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    });
+
+    async function storedSrc(url: string): Promise<unknown> {
+      const { v1, calls } = fakeV1({ ...TABS, [`POST ${T1}/images`]: {} });
+      await run(
+        'sheets_insert_image',
+        { document_id: 'd1', url, anchor: 'A1', width: 10, height: 10 },
+        v1,
+      );
+      const post = calls.find((c) => c.method === 'POST');
+      return (post?.arg as { image: { src: unknown } }).image.src;
+    }
+
+    it('is absolute on the public API origin, as the editor stores it', async () => {
+      process.env.PUBLIC_API_URL = 'https://api.example.com/';
+      expect(await storedSrc('/api/v1/workspaces/ws-1/images/abc.png')).toBe(
+        'https://api.example.com/api/v1/workspaces/ws-1/images/abc.png',
+      );
+    });
+
+    it('stays relative when no public API origin is configured', async () => {
+      expect(await storedSrc('/api/v1/workspaces/ws-1/images/abc.png')).toBe(
+        '/api/v1/workspaces/ws-1/images/abc.png',
+      );
+    });
+
+    it('leaves an https URL as given', async () => {
+      process.env.PUBLIC_API_URL = 'https://api.example.com';
+      expect(await storedSrc('https://cdn.example.com/logo.png')).toBe(
+        'https://cdn.example.com/logo.png',
+      );
+    });
   });
 
   it.each([
