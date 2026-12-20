@@ -19,7 +19,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./active/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./active/20261220-agent-first-site-lessons.md) |
-| forms docs screenshots (2026-12-20) | [20261220-forms-docs-screenshots-todo.md](./active/20261220-forms-docs-screenshots-todo.md) | [20261220-forms-docs-screenshots-lessons.md](./active/20261220-forms-docs-screenshots-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template improvements (2026-12-20) | [20261220-template-improvements-todo.md](./active/20261220-template-improvements-todo.md) | [20261220-template-improvements-lessons.md](./active/20261220-template-improvements-lessons.md) |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
@@ -67,7 +66,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 766
+- Archived task count: 767
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: agent first site (2026-12-20)
