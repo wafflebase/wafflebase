@@ -49,6 +49,7 @@ export const documentsApiMessages = defineMessages({
     createShareLinkFailed: "Couldn't create the share link",
     loadShareLinksFailed: "Couldn't load share links",
     revokeShareLinkFailed: "Couldn't revoke the share link",
+    revokeShareLinksFailed: "Couldn't revoke the share links",
     invalidShareLink: "Invalid share link",
     shareLinkExpired: "Share link has expired",
     // notifications.ts
@@ -113,6 +114,7 @@ export const documentsApiMessages = defineMessages({
     createShareLinkFailed: "공유 링크를 만들지 못했습니다",
     loadShareLinksFailed: "공유 링크를 불러오지 못했습니다",
     revokeShareLinkFailed: "공유 링크를 취소하지 못했습니다",
+    revokeShareLinksFailed: "공유 링크를 취소하지 못했습니다",
     invalidShareLink: "유효하지 않은 공유 링크입니다",
     shareLinkExpired: "공유 링크가 만료되었습니다",
     // notifications.ts

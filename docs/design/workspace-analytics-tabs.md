@@ -21,7 +21,7 @@ This change turns the page into four tabs and widens what is recorded:
 | **Overview** | How much is the workspace read, by members and by share links? | StarRocks `view_events` (now incl. member views) |
 | **Realtime** | Which documents are teammates in right now? What was edited in the last 30 minutes? | Postgres `ChatPresence`, `Document.updatedAt`; StarRocks heartbeats for live share viewers |
 | **Content** | What is created, what goes stale, what is discussed? | Postgres `Document`, `ChatDocumentRef` |
-| **Sharing** | Which share links are live, with what role, expiring when? | Postgres `ShareLink` (owner only) |
+| **Sharing** | Which share links are live, with what role, expiring when? Which should be revoked? | Postgres `ShareLink` (owner only) |
 
 and records **member views**: a signed-in member opening `/d /s /p /n /b
 /f/:id` now emits the same open/heartbeat/close beacon share-link viewers
@@ -230,11 +230,29 @@ interface WorkspaceSharing {
 }
 ```
 
+```
+POST /workspaces/:workspaceId/share-links/revoke   owner else 404
+body { ids: string[] }                             // 1–100 unique, else 400
+→    { revoked: number }
+```
+
+Revoking takes one request, not one `DELETE /share-links/:id` per link:
+every route shares a 120 req/min throttle bucket, so revoking a full page
+of 100 links one by one would hit 429 halfway and starve the rest of the
+app for a minute. The route deletes, in one `deleteMany`, the listed ids
+whose live document is in the workspace; ids already gone or on a trashed
+document are skipped.
+
 ### Frontend
 
 - `/w/:workspaceId/analytics` renders tabs Overview | Realtime | Content |
   Sharing (Sharing only for owners). The active tab lives in the URL
   (`?tab=`), so a link opens the right tab.
+- Sharing is not read-only: the owner checks links (a header checkbox
+  picks every listed one), confirms, and the selected links are revoked in
+  one request; on failure they stay selected for a retry. Select-all
+  covers only the listed links (≤100, newest first); older links are
+  revoked from each document's share dialog.
 - The Analytics nav entry shows whenever a workspace is resolved, no
   longer gated on `/analytics/enabled`; Overview shows the existing "not
   enabled" message when the warehouse is off.

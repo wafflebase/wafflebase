@@ -12,6 +12,8 @@ import {
 import { ShareLinkService } from './share-link.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
+import { WorkspaceService } from 'src/workspace/workspace.service';
+import { RevokeShareLinksDto } from './share-link.dto';
 
 const EXPIRATION_MAP: Record<string, number> = {
   '1h': 60 * 60 * 1000,
@@ -22,7 +24,10 @@ const EXPIRATION_MAP: Record<string, number> = {
 
 @Controller()
 export class ShareLinkController {
-  constructor(private readonly shareLinkService: ShareLinkService) {}
+  constructor(
+    private readonly shareLinkService: ShareLinkService,
+    private readonly workspaceService: WorkspaceService,
+  ) {}
 
   @Post('documents/:id/share-links')
   @UseGuards(JwtAuthGuard)
@@ -60,6 +65,31 @@ export class ShareLinkController {
   @UseGuards(JwtAuthGuard)
   async delete(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.shareLinkService.delete(id, Number(req.user.id));
+  }
+
+  /**
+   * Revoke several of a workspace's share links in one request.
+   *
+   * The owner's Sharing tab (workspace Analytics) revokes many links at once;
+   * one `DELETE /share-links/:id` per link would drain the shared 120 req/min
+   * throttle bucket the rest of the app runs on. Owner only, and anyone else
+   * gets the same 404 the Sharing tab answers. `:workspaceId` may be a slug.
+   */
+  @Post('workspaces/:workspaceId/share-links/revoke')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  async revokeInWorkspace(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+    @Body() body: RevokeShareLinksDto,
+  ): Promise<{ revoked: number }> {
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    return this.shareLinkService.revokeInWorkspace(
+      workspaceId,
+      body.ids,
+      Number(req.user.id),
+    );
   }
 
   /**
