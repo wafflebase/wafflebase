@@ -98,6 +98,9 @@ function respond(path: string, docType: string): unknown {
   if (parts.length === 2 && parts[0] === 'documents') {
     return { id: parts[1], title: 'Fixture', type: docType };
   }
+  if (parts.at(-1) === 'replies') {
+    return { comment: { id: 'c-1', body: 'x', createdAt: 0 } };
+  }
   return {};
 }
 
@@ -195,6 +198,27 @@ const FIXTURES: Record<string, Case[]> = {
     { args: { type: 'text', x: 0, y: 0, width: 10, height: 10, text: 'x' } },
   ],
   slides_lint: [{ args: { slide: 2, rules: ['overflow'] } }],
+  sheets_format_range: [{ args: { range: 'A1:B2', bold: true } }],
+  sheets_set_dimensions: [
+    { args: { column_widths: { A: 120 }, row_heights: { '1': 30 } } },
+    { args: { freeze_rows: 1 } },
+  ],
+  sheets_rename_tab: [{ args: { tab_id: 'tab-1', name: 'Budget' } }],
+  sheets_delete_tab: [{ args: { tab_id: 'tab-1' } }],
+  sheets_add_chart: [{ args: { type: 'bar', data_range: 'A1:B5' } }],
+  sheets_add_conditional_format: [
+    { args: { range: 'A1:A5', condition: 'isEmpty', style: { bold: true } } },
+  ],
+  sheets_insert_image: [
+    {
+      args: {
+        url: 'https://example.com/logo.png',
+        anchor: 'A1',
+        width: 100,
+        height: 50,
+      },
+    },
+  ],
 };
 
 // ------------------------------------------------------------ the contract
