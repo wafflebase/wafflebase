@@ -30,3 +30,8 @@
 - Round 3: clean (rebuttal overturned, all six lenses pass). Fixed one
   non-blocking finding — the user guides now mention the narrow-window ⋮
   menu; the rest go to the PR's Known limitations.
+- Pre-push `verify:frontend:chunks` failed at 349/348: moving a module to
+  `components/` and giving it more lazy importers splits it into its own
+  chunk. Main was already at the cap; measured the before/after chunk
+  diff (only `toolbar-overflow`, 3.4 kB, not eager) and bumped to 353 with
+  a reason. Check chunk count before pushing a shared-module move.
