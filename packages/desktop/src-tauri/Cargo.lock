@@ -5070,6 +5070,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
  "objc2-ui-kit",
  "objc2-user-notifications",

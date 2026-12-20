@@ -14,6 +14,9 @@ import { ShortcutHintsOverlay } from "@/components/shortcut-hints/shortcut-hints
 import { loadBrandFontsForPath } from "@/lib/brand-fonts";
 import { isDesktopShell, setUpServiceWorker } from "@/lib/service-worker";
 import { startLaunchOverlay } from "@/lib/launch-overlay";
+import { isDesktopAppShell } from "@/lib/desktop-shell";
+import { installDesktopContextMenuGuard } from "@/lib/desktop-context-menu";
+import { exposeUnsavedWorkToShell } from "@/lib/unsaved-work";
 
 // First statement to run in the module, so a throw anywhere below is still
 // reported. A no-op unless `VITE_SENTRY_DSN` is set for this build — see
@@ -43,6 +46,16 @@ window.addEventListener("load", () => {
     container: navigator.serviceWorker,
   });
 });
+
+// Native window close and Quit fire no `beforeunload`, so the app shell asks
+// the page instead (`window.__wafflebaseHasUnsavedWork()`). Shell-only: no
+// browser code calls it, and the shell's marker is injected before any page
+// script runs, so this check is reliable at boot.
+if (isDesktopShell()) exposeUnsavedWorkToShell(window);
+
+// WebKit's own right-click menu (Reload, Inspect Element) outside text fields
+// and selections, which no Mac app shows (`desktop-context-menu.ts`).
+if (isDesktopAppShell()) installDesktopContextMenuGuard(document);
 
 // The iOS app's launch ends on its own once the first screen is up; this
 // starts its safe-area check and bounds it in case none ever settles

@@ -12,6 +12,8 @@ Mac keys come first, then Windows and Linux: `⌘+B` / `Ctrl+B`. On Mac, `Option
 
 To see a shorter list in the app, press `⌘+/` / `Ctrl+/` in a doc, or click the keyboard icon (**Keyboard shortcuts**) at the end of the toolbar. Type in its search field to filter the list, and press `Escape` to close it. To see shortcuts on the toolbar buttons, hold `⌘` / `Ctrl` for half a second. This page also lists keys the in-app list leaves out, such as selection, the Mac `⌘+arrow` keys, and table keys.
 
+In the [Mac desktop app](/start/desktop), `⌘+,` opens Settings. Press `Ctrl+⌘+-` for subscript there.
+
 On a phone, shortcuts work only with a hardware keyboard. Find and replace have no button, so they need one. To see the shortcut list, tap ⋮ (**More formatting options**) and select **Keyboard shortcuts**.
 
 ## Most used
@@ -76,7 +78,7 @@ On a phone, shortcuts work only with a hardware keyboard. Find and replace have 
 | Underline | `⌘+U` / `Ctrl+U` |
 | Strikethrough | `⌘+Shift+X` / `Ctrl+Shift+X` or `Alt+Shift+5` |
 | Superscript | `⌘+.` / `Ctrl+.` |
-| Subscript | `⌘+,` / `Ctrl+,` |
+| Subscript | `⌘+,` or `Ctrl+⌘+-` / `Ctrl+,` |
 | Increase font size | `⌘+Shift+.` / `Ctrl+Shift+.` |
 | Decrease font size | `⌘+Shift+,` / `Ctrl+Shift+,` |
 | Insert or edit a link | `⌘+K` / `Ctrl+K` |

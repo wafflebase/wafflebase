@@ -49,6 +49,14 @@ describe('shortcuts catalog', () => {
     expect(keysOf(false)).toEqual(['Mod+H']);
   });
 
+  it('lists the Mac-only ⌃⌘- subscript alias after ⌘,', () => {
+    const keysOf = (mac: boolean) =>
+      docsShortcuts(mac).find((s) => s.description === 'Subscript')?.keys;
+    expect(keysOf(true)).toEqual(['Mod+,', 'Ctrl+Mod+-']);
+    expect(keysOf(false)).toEqual(['Mod+,']);
+    expect(formatCombo('Ctrl+Mod+-', true)).toBe('⌃⌘-');
+  });
+
   it('lists the zoom chords the frontend zoom kit binds', () => {
     const view = SHORTCUTS.filter((s) => s.category === 'View').flatMap((s) => s.keys);
     expect(view).toEqual(['Mod+=', 'Mod+-', 'Mod+0']);

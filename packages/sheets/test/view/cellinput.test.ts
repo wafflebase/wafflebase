@@ -156,3 +156,15 @@ describe('CellInput Enter-input suppression', () => {
     }
   });
 });
+
+describe('CellInput text substitution', () => {
+  // macOS smart quotes would turn `="a"` into an invalid `=“a”`.
+  it('turns off spellcheck, autocorrect and auto-capitalisation', () => {
+    const input = new CellInput();
+    const el = input.getInput();
+    expect(el.spellcheck).toBe(false);
+    expect(el.getAttribute('autocorrect')).toBe('off');
+    expect(el.getAttribute('autocapitalize')).toBe('off');
+    input.cleanup();
+  });
+});

@@ -21,7 +21,7 @@ These have no toolbar button. Select the text and press:
 
 - Strikethrough: `⌘+Shift+X` / `Ctrl+Shift+X` (on Windows and Linux, `Alt+Shift+5` also works)
 - Superscript: `⌘+.` / `Ctrl+.`
-- Subscript: `⌘+,` / `Ctrl+,`
+- Subscript: `⌘+,` / `Ctrl+,` (in the Mac desktop app, `⌘+,` opens Settings, so press `Ctrl+⌘+-` instead)
 
 ## Change the font and size
 

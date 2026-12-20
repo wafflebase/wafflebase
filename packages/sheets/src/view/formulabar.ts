@@ -168,6 +168,10 @@ export class FormulaBar {
 
     this.formulaInput = document.createElement('div');
     this.formulaInput.contentEditable = this.readOnly ? 'false' : 'true';
+    // Same as the cell editor: no smart quotes or autocorrect in formulas.
+    this.formulaInput.spellcheck = false;
+    this.formulaInput.setAttribute('autocorrect', 'off');
+    this.formulaInput.setAttribute('autocapitalize', 'off');
     this.formulaInput.style.margin = '0 20px';
     this.formulaInput.style.width = '100%';
     this.formulaInput.style.height = '12px';
