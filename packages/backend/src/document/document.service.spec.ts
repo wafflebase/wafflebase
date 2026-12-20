@@ -183,6 +183,8 @@ describe('DocumentService webhook events', () => {
   });
   let prisma: {
     document: Record<string, jest.Mock>;
+    templateListing: { updateMany: jest.Mock };
+    contentReport: { updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
   let batch: {
@@ -208,6 +210,12 @@ describe('DocumentService webhook events', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         updateManyAndReturn: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      templateListing: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      contentReport: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     };
@@ -393,6 +401,95 @@ describe('DocumentService webhook events', () => {
     expect(batch.flush).toHaveBeenCalledTimes(1);
     expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 5_020,
+    });
+  });
+
+  // A listing's or comment report's workspaceId cascades on that workspace's
+  // delete, so a move that leaves it behind lets deleting the old workspace
+  // wipe it.
+  describe('listings and reports follow a cross-workspace move', () => {
+    const toW2 = { workspace: { connect: { id: 'w2' } } };
+    const expectFollowed = (ids: string[], workspaceId: string) => {
+      expect(prisma.templateListing.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.templateListing.updateMany).toHaveBeenCalledWith({
+        where: { documentId: { in: ids } },
+        data: { workspaceId },
+      });
+      expect(prisma.contentReport.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.contentReport.updateMany).toHaveBeenCalledWith({
+        where: { targetType: 'comment', documentId: { in: ids } },
+        data: { workspaceId },
+      });
+    };
+    const expectUntouched = () => {
+      expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
+      expect(prisma.contentReport.updateMany).not.toHaveBeenCalled();
+    };
+
+    it('re-points them in the bulk move transaction', async () => {
+      prisma.document.findMany.mockResolvedValue([
+        row({ id: 'a' }),
+        row({ id: 'b' }),
+      ]);
+      await service.moveDocuments(
+        [
+          { id: 'a', data: toW2 },
+          { id: 'b', data: toW2 },
+        ],
+        7,
+      );
+      expectFollowed(['a', 'b'], 'w2');
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-points them in the bulk move transaction while disabled', async () => {
+      events.enabled = false;
+      prisma.$transaction.mockResolvedValue([]);
+      await service.moveDocuments(
+        [
+          { id: 'a', data: toW2 },
+          { id: 'b', data: { folder: { connect: { id: 'f' } } } },
+        ],
+        7,
+      );
+      expectFollowed(['a'], 'w2');
+      // Two document updates plus the listing and report syncs, one batch.
+      const [[ops]] = prisma.$transaction.mock.calls as [[unknown[]]];
+      expect(ops).toHaveLength(4);
+    });
+
+    it('leaves them alone on a same-workspace folder move', async () => {
+      prisma.document.findMany.mockResolvedValue([row({ id: 'a' })]);
+      await service.moveDocuments(
+        [{ id: 'a', data: { folder: { connect: { id: 'f' } } } }],
+        7,
+      );
+      events.enabled = false;
+      prisma.$transaction.mockResolvedValue([]);
+      await service.moveDocuments(
+        [{ id: 'a', data: { folder: { disconnect: true } } }],
+        7,
+      );
+      expectUntouched();
+    });
+
+    it.each([true, false])(
+      're-points them on a single move (events enabled: %s)',
+      async (enabled) => {
+        events.enabled = enabled;
+        prisma.document.update.mockResolvedValue(row({ workspaceId: 'w2' }));
+        await service.updateDocument({ where: { id: 'd1' }, data: toW2 }, 7);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+        expectFollowed(['d1'], 'w2');
+      },
+    );
+
+    it('leaves them alone on a rename', async () => {
+      await service.updateDocument(
+        { where: { id: 'd1' }, data: { title: 'Plan v2' } },
+        7,
+      );
+      expectUntouched();
     });
   });
 
