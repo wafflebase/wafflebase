@@ -17,6 +17,7 @@ import type {
 import { deckToOutline, docsToMarkdown, json, truncate } from './render';
 import { seg, V1Client, V1Error } from './v1-client';
 import { COMMENTS_TOOLS } from './tools-comments';
+import { SHEETS_TOOLS } from './tools-sheets';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -978,6 +979,7 @@ export const TOOLS: ToolDef[] = [
   }),
 
   ...COMMENTS_TOOLS,
+  ...SHEETS_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running
