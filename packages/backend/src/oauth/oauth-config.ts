@@ -54,6 +54,20 @@ export function publicApiUrl(env: Env = process.env): string {
   );
 }
 
+/**
+ * {@link publicApiUrl} when an operator configured one of its sources, else
+ * null — never the `localhost` fallback. For URLs stored in documents or
+ * served to third parties, where a guessed origin would be wrong for every
+ * other viewer; on a same-origin install the caller keeps a relative path.
+ */
+export function configuredPublicApiUrl(env: Env = process.env): string | null {
+  const configured =
+    env.PUBLIC_API_URL?.trim() ||
+    env.WAFFLEBASE_API_ORIGIN?.trim() ||
+    env.GITHUB_CALLBACK_URL?.trim();
+  return configured ? publicApiUrl(env) : null;
+}
+
 /** The authorization server's issuer identifier (RFC 8414). */
 export function oauthIssuer(env: Env = process.env): string {
   return publicApiUrl(env);

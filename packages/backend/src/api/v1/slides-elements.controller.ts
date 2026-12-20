@@ -12,6 +12,7 @@ import {
 import { bandSlidesDocumentNumerics, generateId } from '@wafflebase/slides';
 import type { Element, Slide } from '@wafflebase/slides';
 import { VALID_IMAGE_ID_PATTERN } from '../../image/image.constants';
+import { configuredPublicApiUrl } from '../../oauth/oauth-config';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
@@ -345,9 +346,15 @@ function readColor(input: Record<string, unknown>, key: string): string {
 }
 
 /**
- * Exactly one of `imageId` (a workspace image, referenced by the URL its
- * upload returned) or `src` (an https URL; anything else — `http:`,
- * `javascript:`, a multi-megabyte `data:` URI — is refused).
+ * Exactly one of `imageId` (a workspace image) or `src` (an https URL;
+ * anything else — `http:`, `javascript:`, a multi-megabyte `data:` URI — is
+ * refused).
+ *
+ * A workspace image is stored as the editor stores one (`resolveImageUrl`):
+ * the upload's path on the API's public base URL, because in production the
+ * frontend and the API are different origins and a relative path would
+ * resolve against the frontend. With no public API URL configured (local,
+ * same-origin) the path stays relative, as the editor's does.
  */
 function readImageSrc(
   input: Record<string, unknown>,
@@ -363,7 +370,8 @@ function readImageSrc(
     if (typeof imageId !== 'string' || !VALID_IMAGE_ID_PATTERN.test(imageId)) {
       throw new BadRequestException("'imageId' is not a valid image id");
     }
-    return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/images/${imageId}`;
+    const path = `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/images/${imageId}`;
+    return `${configuredPublicApiUrl() ?? ''}${path}`;
   }
   let url: URL | undefined;
   try {
