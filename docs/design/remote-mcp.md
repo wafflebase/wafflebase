@@ -213,8 +213,9 @@ Authoring tools as built:
   `…/conditional-formats`, `…/range-styles`) that add one entry inside a
   single Yorkie update, so the add tools never read-then-replace a
   collection and concurrent edits survive; the existing PUTs stay for
-  whole-collection clients. Remaining gaps: range-style patches are only
-  pushed (no pruning, like the editor), the first entry on a tab with no
+  whole-collection clients. The range-style append deletes the stored
+  patches the new ones fully shadow element by element in the same update
+  and caps a tab at 10,000 patches (409 past that). Remaining gaps: the first entry on a tab with no
   rules or range styles creates the array (two simultaneous first writes:
   last wins), and `sheets_set_dimensions` still reads freeze before writing
   when only one axis is given. `sheets_insert_image` takes an https URL or

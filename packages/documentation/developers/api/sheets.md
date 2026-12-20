@@ -248,7 +248,7 @@ Each key is the top-left cell of a merge; `rs` and `cs` are its row and column s
 
 `GET` or `PUT /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }`
 
-`POST /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }` adds 1 to 100 entries after the existing ones without replacing them, so edits other people make at the same time are kept.
+`POST /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }` adds 1 to 100 entries after the existing ones without replacing them, so edits other people make at the same time are kept. Stored entries the new ones fully cover are removed. A tab holds at most 10,000 entries; an append past that answers `409`, so read the list, compact it, and write it back with `PUT`.
 
 Styles applied to ranges, the way the editor stores the formatting of a selection. Each entry is a `range` of two corners, `{ "r": row, "c": column }`, and a `style` with the [cell style keys](#cell-style-keys). This entry fills `A1:D1`:
 
