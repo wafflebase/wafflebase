@@ -25,8 +25,9 @@ export function bearerToken(request: {
  * Authenticates an OAuth access token (`wfo_`) and sets `req.user` in the
  * shape `ApiKeyStrategy` produces — `id` is the granting user, `isApiKey`
  * is true — so `WorkspaceScopeGuard` and `ApiKeyWriteScopeGuard` apply to
- * it unchanged. `apiKeyId` stays unset (no webhook loop-guard attribution);
- * `oauthGrantId` names the grant instead. Throws 401 for a dead token, and
+ * it unchanged. `apiKeyId` stays unset; `oauthGrantId` names the grant and
+ * `oauthClient` the app, which write attribution reads (`actingClientOf`:
+ * revision meta, webhook `oauth_writers`). Throws 401 for a dead token, and
  * when no `OAuthTokenService` is wired (fail closed).
  */
 export async function authenticateOAuthBearer(
@@ -44,6 +45,7 @@ export async function authenticateOAuthBearer(
     scopes: identity.scopes,
     isApiKey: true,
     oauthGrantId: identity.grantId,
+    oauthClient: { id: identity.clientId, name: identity.clientName },
   };
   context.switchToHttp().getRequest<{ user?: unknown }>().user = user;
   // OAuth scopes are only read/write today, but keep the one choke point

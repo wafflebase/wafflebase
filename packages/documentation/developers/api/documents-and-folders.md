@@ -1,12 +1,12 @@
 ---
 title: Documents and folders
-description: Endpoints to list, search, create, rename, copy, file, trash, and restore documents, save and restore versions, manage folders, and upload files and images.
+description: Endpoints to list, search, create, rename, copy, file, trash, and restore documents, start documents from templates, save and restore versions, manage folders, and upload files and images.
 type: reference
 ---
 
 # Documents and folders
 
-Endpoints to list, search, create, rename, copy, file, trash, and restore documents, save and restore versions, manage folders, and upload files and images.
+Endpoints to list, search, create, rename, copy, file, trash, and restore documents, start documents from templates, save and restore versions, manage folders, and upload files and images.
 
 Paths are relative to `$WFB_API/workspaces/$WS`. Authentication, scopes, and error shapes are on the [REST API overview](/developers/api/). The same actions are in the CLI as [`wafflebase docs`](/developers/cli/documents#manage-any-document) and [`wafflebase folders`](/developers/cli/documents#folders).
 
@@ -92,6 +92,7 @@ This returns up to 10 docs and decks whose titles contain "launch", as document 
 |---|---|---|---|
 | `title` | string | Yes | 1 to 200 characters |
 | `type` | string | No | `doc`, `slides`, `note`, or `board`. Any other value, or none, creates a `sheet` |
+| `folderId` | string | No | Folder to create the document in. Omit it for the workspace root |
 
 ```bash
 curl -s -X POST \
@@ -102,7 +103,8 @@ curl -s -X POST \
 
 This creates an empty doc at the workspace root and returns its row. The caller is the author.
 
-- Any other field, such as `folderId`, is a `400 property <name> should not exist`. To file the new document, [update it](#update-a-document) afterwards.
+- `folderId` must be a folder ID (a UUID) in the same workspace. `null` is a `400`; omit the field instead.
+- Any other field is a `400 property <name> should not exist`.
 - PDFs, images, and other files are created by [uploading them](#upload-a-file).
 
 ### Get a document
@@ -166,6 +168,46 @@ A permanent delete cannot be undone. The document, its content, and its uploaded
 :::
 
 There is no API to list the trash. See [Trash](/collaborate/trash) to find and restore documents in the browser.
+
+## Templates
+
+Templates are the documents in the [template gallery](/collaborate/templates). Using one creates a new document in this workspace.
+
+### List templates
+
+`GET /templates`
+
+| Query | Description |
+|---|---|
+| `scope` | `workspace` for this workspace's templates (default), or `public` for the public gallery |
+| `type` | Only templates of this document type, such as `sheet` or `slides` |
+| `category` | Only templates in this category |
+| `q` | Text to find in titles and descriptions, 1 to 200 characters |
+| `sort` | `popular` or `recent` |
+| `limit` | 1 to 50, default 24 |
+| `cursor` | `nextCursor` from the previous page |
+
+Returns `{ "items": [ ... ], "nextCursor" }`. Each item has `id`, `documentType`, `title`, `description`, `category`, `tags`, and `useCount`. `nextCursor` is `null` on the last page.
+
+### Create a document from a template
+
+`POST /templates/<templateId>/use`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `folderId` | string | No | Folder to create the document in. Omit it for the workspace root |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{}' \
+  "$WFB_API/workspaces/$WS/templates/$TEMPLATE/use"
+```
+
+This copies the template into the workspace and returns the new document row. The caller is the author.
+
+- A template you cannot see is `404 Template not found`.
+- Each member can use up to 20 templates a minute.
 
 ## Revisions
 

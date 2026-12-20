@@ -8,6 +8,8 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
@@ -16,10 +18,7 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
-import {
-  SlidesYorkieRoot,
-  readSlidesRoot,
-} from '../../yorkie/slides-tree';
+import { SlidesYorkieRoot, readSlidesRoot } from '../../yorkie/slides-tree';
 import {
   LayoutSummary,
   SlideArrayLike,
@@ -33,8 +32,35 @@ import {
 } from '../../yorkie/slide-ops';
 import {
   BUILT_IN_LAYOUTS,
+  SLIDE_WIDTH,
   bandSlidesDocumentNumerics,
+  deckSlideHeight,
+  lintSlides,
 } from '@wafflebase/slides';
+import type { Finding, LintRuleId } from '@wafflebase/slides';
+import type { Block } from '@wafflebase/docs';
+import {
+  MAX_ELEMENT_TEXT_LENGTH,
+  blocksToPlainText,
+  textToNotes,
+  writeSlideNotes,
+} from '../../yorkie/slide-elements';
+
+/** Every rule `lintSlides` runs; `?rules=` narrows to a subset. */
+const LINT_RULES: readonly LintRuleId[] = [
+  'overflow',
+  'out-of-bounds',
+  'overlap',
+  'contrast',
+  'min-font',
+  'edge-margin',
+  'token-wrap',
+  'empty-region',
+  'inset-inconsistent',
+];
+
+/** A lint finding with the 1-based slide number the other routes use. */
+export type SlideLintFinding = Finding & { slide: number };
 
 const SLIDES_KEY_PREFIX = YORKIE_DOC_KEY_PREFIXES.slides;
 
@@ -80,17 +106,118 @@ export class ApiV1SlidesController {
   async layouts(
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
-  ): Promise<{ layouts: LayoutSummary[] }> {
+  ): Promise<{
+    layouts: LayoutSummary[];
+    slideWidth: number;
+    slideHeight: number;
+  }> {
     await this.assertSlidesDocument(workspaceId, documentId);
-    const layouts = await this.yorkieService.withDocument<
-      LayoutSummary[],
+    return this.yorkieService.withDocument<
+      { layouts: LayoutSummary[]; slideWidth: number; slideHeight: number },
       SlidesYorkieRoot
     >(
       documentId,
-      (doc) => listLayouts(readSlidesRoot(doc.getRoot()), BUILT_IN_LAYOUTS),
+      (doc) => {
+        const deck = readSlidesRoot(doc.getRoot());
+        // The coordinate system element frames are in: a fixed 1920 width
+        // and a per-deck height (1080 for 16:9, 1440 for a 4:3 import).
+        return {
+          layouts: listLayouts(deck, BUILT_IN_LAYOUTS),
+          slideWidth: SLIDE_WIDTH,
+          slideHeight: deckSlideHeight(deck.meta ?? {}),
+        };
+      },
       { docKeyPrefix: SLIDES_KEY_PREFIX, syncMode: 'readonly' },
     );
-    return { layouts };
+  }
+
+  /**
+   * The deck's slide-lint findings (docs/design/slides/slides-lint.md): text
+   * overflowing its box, elements off the slide or covering each other, low
+   * contrast, tiny fonts. The same deterministic, font-free checks as
+   * `wafflebase slides lint`; advice, not errors. `?slide=` (1-based) narrows
+   * to one slide, `?rules=` to a comma-separated subset.
+   */
+  @Get('lint')
+  async lint(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Query('slide') slideParam?: string,
+    @Query('rules') rulesParam?: string,
+  ): Promise<{ findings: SlideLintFinding[] }> {
+    const slide = parseSlideNumber(slideParam);
+    const rules = parseRules(rulesParam);
+    await this.assertSlidesDocument(workspaceId, documentId);
+    return this.yorkieService.withDocument<
+      { findings: SlideLintFinding[] },
+      SlidesYorkieRoot
+    >(
+      documentId,
+      (doc) => {
+        const deck = bandSlidesDocumentNumerics(readSlidesRoot(doc.getRoot()));
+        if (slide !== undefined && slide > deck.slides.length) {
+          throw new NotFoundException(
+            `Slide ${slide} not found; the deck has ${deck.slides.length}`,
+          );
+        }
+        const findings = lintSlides(deck, rules ? { rules } : {})
+          .filter((f) => slide === undefined || f.slideIndex === slide - 1)
+          .map((f) => ({ ...f, slide: f.slideIndex + 1 }));
+        return { findings };
+      },
+      { docKeyPrefix: SLIDES_KEY_PREFIX, syncMode: 'readonly' },
+    );
+  }
+
+  /**
+   * Replace one slide's speaker notes with `text`, one paragraph per line;
+   * empty text clears them. Writes that slide's `notes` field alone, so a
+   * concurrent edit to its elements, or to any other slide, survives.
+   */
+  @Put('slides/:slideId/notes')
+  async setNotes(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('slideId') slideId: string,
+    @Body() body: unknown,
+  ): Promise<{ id: string; notes: string }> {
+    await this.assertSlidesDocument(workspaceId, documentId);
+    const input = asObject(body);
+    const text = input.text;
+    if (typeof text !== 'string') {
+      throw new BadRequestException("'text' must be a string");
+    }
+    if (text.length > MAX_ELEMENT_TEXT_LENGTH) {
+      throw new BadRequestException(
+        `'text' must be at most ${MAX_ELEMENT_TEXT_LENGTH} characters`,
+      );
+    }
+    return this.yorkieService.withDocument<
+      { id: string; notes: string },
+      SlidesYorkieRoot
+    >(
+      documentId,
+      (doc) => {
+        const deck = bandSlidesDocumentNumerics(readSlidesRoot(doc.getRoot()));
+        const slide = deck.slides.find((s) => s.id === slideId);
+        if (!slide) throw new NotFoundException('Slide not found');
+        const notes: Block[] = textToNotes(
+          text,
+          Array.isArray(slide.notes) ? slide.notes : [],
+        );
+        doc.update((root) => {
+          writeSlideNotes(
+            (root.slides ?? []) as unknown as Parameters<
+              typeof writeSlideNotes
+            >[0],
+            slideId,
+            notes,
+          );
+        });
+        return { id: slideId, notes: blocksToPlainText(notes) };
+      },
+      { docKeyPrefix: SLIDES_KEY_PREFIX },
+    );
   }
 
   @Post('slides')
@@ -146,9 +273,7 @@ export class ApiV1SlidesController {
     @Param('slideId') slideId: string,
   ) {
     await this.assertSlidesDocument(workspaceId, documentId);
-    return this.apply(documentId, (document) =>
-      deleteSlide(document, slideId),
-    );
+    return this.apply(documentId, (document) => deleteSlide(document, slideId));
   }
 
   /**
@@ -225,6 +350,33 @@ function requireString(input: Record<string, unknown>, key: string): string {
     throw new BadRequestException(`'${key}' must be a non-empty string`);
   }
   return value.trim();
+}
+
+function parseSlideNumber(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new BadRequestException(
+      "'slide' must be a positive integer (1 = first slide)",
+    );
+  }
+  return n;
+}
+
+function parseRules(raw: string | undefined): LintRuleId[] | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const rules = raw
+    .split(',')
+    .map((r) => r.trim())
+    .filter(Boolean);
+  const unknown = rules.filter((r) => !LINT_RULES.includes(r as LintRuleId));
+  if (unknown.length > 0) {
+    throw new BadRequestException(
+      `Unknown lint rule(s): ${unknown.join(', ')}. ` +
+        `Known: ${LINT_RULES.join(', ')}`,
+    );
+  }
+  return rules as LintRuleId[];
 }
 
 function optionalPosition(value: unknown): number | undefined {

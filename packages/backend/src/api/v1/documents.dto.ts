@@ -52,6 +52,17 @@ export class ApiV1CreateDocumentDto {
   @IsOptional()
   @IsString()
   type?: string;
+
+  /**
+   * File the new document into this folder; omitted = the workspace root.
+   * `@ValidateIf` rather than `@IsOptional()` so an explicit `null` is a 400
+   * instead of silently meaning "root" — there is nothing to move on create.
+   * The handler checks the folder belongs to the workspace, as the web
+   * create does.
+   */
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsUUID()
+  folderId?: string;
 }
 
 export class ApiV1UpdateDocumentDto {

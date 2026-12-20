@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Put,
   UseGuards,
 } from '@nestjs/common';
@@ -23,6 +24,7 @@ import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
   parseFreeze,
+  parseFreezePatch,
   parseHidden,
   parseMerges,
 } from '../../yorkie/worksheet-settings';
@@ -126,6 +128,47 @@ export class ApiV1WorksheetController {
           ws.frozenRows = snapped.frozenRows;
           ws.frozenCols = snapped.frozenCols;
           stored = { rows: snapped.frozenRows, cols: snapped.frozenCols };
+        });
+        return stored;
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  /**
+   * Freeze only the axes given (`{ rows }`, `{ cols }` or both), leaving the
+   * other as stored. A caller changing one axis need not read the other and
+   * write it back, which would clobber a collaborator's concurrent change to
+   * it. Snaps past merged blocks like PUT and answers with both stored axes.
+   */
+  @Patch('freeze')
+  async patchFreeze(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const patch = parseFreezePatch(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        let stored = { rows: 0, cols: 0 };
+        doc.update((root) => {
+          const ws = worksheetOrThrow<{
+            frozenRows?: number;
+            frozenCols?: number;
+            merges?: Record<string, { rs: number; cs: number }>;
+          }>(root, tabId);
+          // The axes snap independently, so the omitted one is only read.
+          const snapped = snapFreezePastMerges(
+            safeWorksheetRecordEntries(ws.merges ?? {}),
+            patch.rows ?? 0,
+            patch.cols ?? 0,
+          );
+          if (patch.rows !== undefined) ws.frozenRows = snapped.frozenRows;
+          if (patch.cols !== undefined) ws.frozenCols = snapped.frozenCols;
+          stored = { rows: ws.frozenRows ?? 0, cols: ws.frozenCols ?? 0 };
         });
         return stored;
       },

@@ -1371,7 +1371,8 @@ webhook, which only upserts a `WebhookContentPending` row and returns. The
 worker flushes a row once the document has been quiet for
 `WAFFLEBASE_WEBHOOK_QUIET_MS`, or `WAFFLEBASE_WEBHOOK_MAX_WAIT_MS` after the
 window opened. `/api/v1` content writes record their API key on that row
-(`data.api_writers`), so an agent can recognize its own writes. The event has
+(`data.api_writers`), or the OAuth app and user for `wfo_` tokens
+(`data.oauth_writers`), so an agent can recognize its own writes. The event has
 no actor and is lost if Yorkie's event is.
 
 ### API Keys (`/workspaces/:workspaceId/api-keys`)

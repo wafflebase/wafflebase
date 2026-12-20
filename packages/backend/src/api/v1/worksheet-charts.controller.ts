@@ -1,5 +1,17 @@
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
-import { initialSpreadsheetDocument } from '@wafflebase/sheets';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  initialSpreadsheetDocument,
+  safeWorksheetRecordKeys,
+} from '@wafflebase/sheets';
 import type { SheetChart } from '@wafflebase/sheets';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
@@ -7,7 +19,7 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
-import { parseCharts } from '../../yorkie/worksheet-charts';
+import { parseChartEntry, parseCharts } from '../../yorkie/worksheet-charts';
 import { unwrapJson } from '../../yorkie/yorkie-json';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -17,6 +29,8 @@ import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
  * replaces the whole collection (keyed by each chart's id), so omitting a
  * chart deletes it. Bodies are validated before the write and GET returns
  * plain JSON since a Yorkie value's toJSON would serialize as a string.
+ * POST adds one chart in a single update and leaves the others alone, so a
+ * caller adding a chart never has to read and replace the collection.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/tabs/:tabId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -92,6 +106,40 @@ export class ApiV1WorksheetChartsController {
           for (const chart of charts) ws.charts[chart.id] = chart;
         });
         return { charts };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  @Post('charts')
+  async addChart(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const chart = parseChartEntry(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        // Checked before `doc.update`: throwing inside it would leave an
+        // aborted change on the document.
+        const ws = worksheetOrThrow<{ charts?: Record<string, unknown> }>(
+          doc.getRoot(),
+          tabId,
+        );
+        if (safeWorksheetRecordKeys(ws.charts).includes(chart.id)) {
+          throw new ConflictException(`Chart "${chart.id}" already exists`);
+        }
+        doc.update((root) => {
+          const target = worksheetOrThrow<{
+            charts?: Record<string, SheetChart>;
+          }>(root, tabId);
+          target.charts ??= {};
+          target.charts[chart.id] = chart;
+        });
+        return { chart };
       },
       { initialRoot: initialSpreadsheetDocument() },
     );

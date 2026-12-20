@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { publicApiUrl } from '../oauth/oauth-config';
+import { configuredPublicApiUrl } from '../oauth/oauth-config';
 
 /**
  * Share link previews (docs/design/share-link-previews.md): the card a
@@ -214,9 +214,5 @@ export function renderPreviewPage(card: PreviewCard): string {
  * let anyone put their own origin into a card a crawler caches.
  */
 export function previewApiBase(env: Env = process.env): string | null {
-  const configured =
-    env.PUBLIC_API_URL?.trim() ||
-    env.WAFFLEBASE_API_ORIGIN?.trim() ||
-    env.GITHUB_CALLBACK_URL?.trim();
-  return configured ? publicApiUrl(env) : null;
+  return configuredPublicApiUrl(env);
 }

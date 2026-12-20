@@ -16,6 +16,11 @@ import type {
 } from '@wafflebase/core/forms';
 import { deckToOutline, docsToMarkdown, json, truncate } from './render';
 import { seg, V1Client, V1Error } from './v1-client';
+import { COMMENTS_TOOLS } from './tools-comments';
+import { SHEETS_TOOLS } from './tools-sheets';
+import { CREATE_TOOLS } from './tools-create';
+import { withUrl } from './web-url';
+import { SLIDES_TOOLS } from './tools-slides';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -535,14 +540,24 @@ export const TOOLS: ToolDef[] = [
     name: 'create_document',
     title: 'Create document',
     class: 'write',
-    description: 'Create an empty document in the workspace and return its id.',
+    description:
+      'Create an empty document in the workspace, optionally in a folder, ' +
+      'and return its id and web URL.',
     inputSchema: z.object({
       title: z.string().min(1).max(200),
       type: z.enum(DOCUMENT_TYPES),
+      folder_id: z
+        .uuid()
+        .optional()
+        .describe('Folder id to create the document in; defaults to the root'),
     }),
-    async handler({ title, type }, { v1 }) {
-      const created = await v1.post<DocumentMeta>('documents', { title, type });
-      const doc = summarize(created);
+    async handler({ title, type, folder_id }, { v1 }) {
+      const created = await v1.post<DocumentMeta>('documents', {
+        title,
+        type,
+        ...(folder_id ? { folderId: folder_id } : {}),
+      });
+      const doc = withUrl(summarize(created));
       return { text: json(doc), structured: doc };
     },
   }),
@@ -975,6 +990,11 @@ export const TOOLS: ToolDef[] = [
       );
     },
   }),
+
+  ...COMMENTS_TOOLS,
+  ...SHEETS_TOOLS,
+  ...CREATE_TOOLS,
+  ...SLIDES_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running

@@ -3,9 +3,17 @@ import type { PgBus } from '../common/pg-bus';
 import { SafeOutboundError, safeFetch } from '../common/safe-outbound';
 import type { PrismaService } from '../database/prisma.service';
 import type { NotificationService } from '../notification/notification.service';
-import { loadWebhookConfig, type WebhookConfig } from './webhook-config';
+import {
+  loadWebhookConfig,
+  MAX_API_WRITERS,
+  MAX_OAUTH_WRITERS,
+  MAX_WRITERS_BYTES,
+  type WebhookConfig,
+} from './webhook-config';
 import {
   apiWritersOf,
+  contentWritersOf,
+  oauthWritersOf,
   signingSecrets,
   WebhookDeliveryWorker,
 } from './webhook-delivery.worker';
@@ -435,7 +443,8 @@ describe('WebhookDeliveryWorker sending', () => {
     respond(503);
     await tick(h);
     const calls = h.prisma.webhookDelivery.updateMany.mock.calls.map(
-      (c: unknown[]) => c[0] as { where: Record<string, unknown>; data: unknown },
+      (c: unknown[]) =>
+        c[0] as { where: Record<string, unknown>; data: unknown },
     );
     expect(calls).toContainEqual({
       where: { id: 'd1', status: 'in_flight', webhook: { status: 'active' } },
@@ -676,6 +685,12 @@ describe('WebhookDeliveryWorker content flush', () => {
         apiWriters: [
           { api_key_id: 'k2', user_id: 7, at: '2026-11-22T11:59:00.000Z' },
           { api_key_id: 'k1', user_id: 7, at: '2026-11-22T11:57:00.000Z' },
+          {
+            oauth_client_id: 'client-1',
+            oauth_client_name: 'Claude',
+            user_id: 7,
+            at: '2026-11-22T11:58:00.000Z',
+          },
           { bogus: true },
         ],
       },
@@ -696,6 +711,16 @@ describe('WebhookDeliveryWorker content flush', () => {
         api_writers: [
           { api_key_id: 'k1', user_id: 7, at: '2026-11-22T11:57:00.000Z' },
           { api_key_id: 'k2', user_id: 7, at: '2026-11-22T11:59:00.000Z' },
+        ],
+        // OAuth writes (an MCP client such as Claude) name the app, in their
+        // own list so `api_writers` keeps its shape.
+        oauth_writers: [
+          {
+            client_id: 'client-1',
+            client_name: 'Claude',
+            user_id: 7,
+            at: '2026-11-22T11:58:00.000Z',
+          },
         ],
       },
     });
@@ -739,6 +764,80 @@ describe('apiWritersOf', () => {
     expect(
       apiWritersOf([{ api_key_id: 'k', user_id: '7', at: 'x' }, 'nope']),
     ).toEqual([]);
+  });
+});
+
+describe('contentWritersOf', () => {
+  const at = (i: number) =>
+    new Date(Date.UTC(2026, 11, 20, 0, 0, i)).toISOString();
+
+  it('keeps the latest of each kind, up to its cap', () => {
+    const raw = [
+      ...Array.from({ length: MAX_API_WRITERS + 5 }, (_, i) => ({
+        api_key_id: `k${i}`,
+        user_id: 7,
+        at: at(i),
+      })),
+      ...Array.from({ length: MAX_OAUTH_WRITERS + 5 }, (_, i) => ({
+        oauth_client_id: `c${i}`,
+        oauth_client_name: 'App',
+        user_id: 7,
+        at: at(i),
+      })),
+    ];
+    const out = contentWritersOf(raw);
+    expect(out.api_writers).toHaveLength(MAX_API_WRITERS);
+    expect(out.api_writers[0].api_key_id).toBe('k5');
+    expect(out.oauth_writers).toHaveLength(MAX_OAUTH_WRITERS);
+    expect(out.oauth_writers[0].client_id).toBe('c5');
+  });
+
+  it('trims the oldest OAuth writers first to fit the byte budget', () => {
+    const raw = [
+      { api_key_id: 'k1', user_id: 7, at: at(0) },
+      ...Array.from({ length: MAX_OAUTH_WRITERS }, (_, i) => ({
+        oauth_client_id: `https://x.example/${i}/${'c'.repeat(1980)}`,
+        oauth_client_name: 'n'.repeat(500),
+        user_id: 7,
+        at: at(10 + i),
+      })),
+    ];
+    const out = contentWritersOf(raw);
+    expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(
+      MAX_WRITERS_BYTES,
+    );
+    // The API-key entry (the loop guard's) survives; the newest app does too.
+    expect(out.api_writers).toHaveLength(1);
+    expect(out.oauth_writers.length).toBeGreaterThan(0);
+    expect(out.oauth_writers.at(-1)?.client_id).toContain(
+      `/${MAX_OAUTH_WRITERS - 1}/`,
+    );
+    expect(out.oauth_writers[0].client_name).toHaveLength(100);
+  });
+});
+
+describe('oauthWritersOf', () => {
+  it('keeps only well-formed OAuth entries', () => {
+    expect(oauthWritersOf(null)).toEqual([]);
+    expect(
+      oauthWritersOf([
+        { api_key_id: 'k', user_id: 7, at: 'x' },
+        { oauth_client_id: 'c', user_id: 7, at: 'x' },
+        'nope',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('caps a stored name without splitting a character', () => {
+    const [writer] = oauthWritersOf([
+      {
+        oauth_client_id: 'c',
+        oauth_client_name: 'A'.repeat(99) + '😀😀',
+        user_id: 7,
+        at: 'x',
+      },
+    ]);
+    expect(writer.client_name).toBe('A'.repeat(99) + '😀');
   });
 });
 

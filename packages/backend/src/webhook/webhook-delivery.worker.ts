@@ -13,6 +13,7 @@ import { join } from 'path';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { SafeOutboundError, safeFetch } from '../common/safe-outbound';
 import { PrismaService } from '../database/prisma.service';
+import { truncateClientName } from '../oauth/oauth-token.types';
 import { NotificationService } from '../notification/notification.service';
 import type { TestResult } from './webhook.dto';
 import {
@@ -21,7 +22,10 @@ import {
   DELIVERY_TIMEOUT_MS,
   HOURLY_DELIVERY_CAP,
   LEASE_MS,
+  MAX_API_WRITERS,
   MAX_ATTEMPTS,
+  MAX_OAUTH_WRITERS,
+  MAX_WRITERS_BYTES,
   MAX_IN_FLIGHT_PER_WEBHOOK,
   POLL_INTERVAL_MS,
   RESPONSE_EXCERPT_BYTES,
@@ -43,6 +47,7 @@ import { signWebhook } from './webhook-signer';
 import type {
   Actor,
   ApiWriter,
+  OAuthWriter,
   WebhookDisabledReason,
   WebhookEnvelope,
 } from './webhook.types';
@@ -148,6 +153,60 @@ export function apiWritersOf(raw: unknown): ApiWriter[] {
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * The OAuth entries of `apiWriters` (stored as `oauth_client_id`,
+ * `oauth_client_name`; see `WebhookEventService.noteApiWrite`), renamed for
+ * the payload's `oauth_writers` and narrowed the same way.
+ */
+export function oauthWritersOf(raw: unknown): OAuthWriter[] {
+  if (!Array.isArray(raw)) return [];
+  const out: OAuthWriter[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!entry || typeof entry !== 'object') continue;
+    const o = entry as Record<string, unknown>;
+    if (
+      typeof o.oauth_client_id === 'string' &&
+      typeof o.oauth_client_name === 'string' &&
+      typeof o.user_id === 'number' &&
+      typeof o.at === 'string'
+    ) {
+      out.push({
+        client_id: o.oauth_client_id,
+        client_name: truncateClientName(o.oauth_client_name),
+        user_id: o.user_id,
+        at: o.at,
+      });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * The `api_writers` and `oauth_writers` of a `content_updated`, bounded so
+ * they can never get the event refused as oversized (`MAX_PAYLOAD_BYTES`
+ * drops rather than truncates): the latest
+ * `MAX_API_WRITERS` / `MAX_OAUTH_WRITERS` of each kind (rows stored before
+ * the SQL cap may hold more), then the oldest entries dropped — OAuth
+ * first, as its ids and names are caller-chosen — until both fit in
+ * `MAX_WRITERS_BYTES`. Dropping is safe: the lists are a hint, not a claim
+ * that nothing else wrote.
+ */
+export function contentWritersOf(raw: unknown): {
+  api_writers: ApiWriter[];
+  oauth_writers: OAuthWriter[];
+} {
+  const api_writers = apiWritersOf(raw).slice(-MAX_API_WRITERS);
+  const oauth_writers = oauthWritersOf(raw).slice(-MAX_OAUTH_WRITERS);
+  const out = { api_writers, oauth_writers };
+  const size = () => Buffer.byteLength(JSON.stringify(out), 'utf8');
+  while (size() > MAX_WRITERS_BYTES) {
+    if (oauth_writers.length > 0) oauth_writers.shift();
+    else if (api_writers.length > 0) api_writers.shift();
+    else break;
+  }
+  return out;
 }
 
 function headerValue(
@@ -881,7 +940,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         extra: {
           window_start: row.firstSeenAt.toISOString(),
           updated_at: row.lastIssuedAt.toISOString(),
-          api_writers: apiWritersOf(row.apiWriters),
+          ...contentWritersOf(row.apiWriters),
         },
       });
     });
