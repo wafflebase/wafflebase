@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { createSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SheetImage, SpreadsheetDocument } from '@wafflebase/sheets';
 import { ApiV1WorksheetImagesController } from './worksheet-images.controller';
@@ -61,7 +65,9 @@ describe('ApiV1WorksheetImagesController', () => {
         images: [image(), image({ id: 'img-2', anchor: 'D4' })],
       });
 
-      expect(res).toEqual({ images: [image(), image({ id: 'img-2', anchor: 'D4' })] });
+      expect(res).toEqual({
+        images: [image(), image({ id: 'img-2', anchor: 'D4' })],
+      });
       expect(Object.keys(root.sheets[TAB].images ?? {})).toEqual([
         'img-1',
         'img-2',
@@ -105,9 +111,7 @@ describe('ApiV1WorksheetImagesController', () => {
           controller.setImages(WS, DOC, tabId, { images: [image()] }),
         ).rejects.toBeInstanceOf(NotFoundException);
       }
-      expect(
-        ({} as Record<string, unknown>).images,
-      ).toBeUndefined();
+      expect(({} as Record<string, unknown>).images).toBeUndefined();
       expect(Object.prototype).not.toHaveProperty('images');
     });
 
@@ -136,6 +140,52 @@ describe('ApiV1WorksheetImagesController', () => {
         initialRoot?: SpreadsheetDocument;
       };
       expect(opts.initialRoot?.tabOrder).toEqual(['tab-1']);
+    });
+  });
+
+  describe('addImage', () => {
+    it('adds one image and keeps the existing ones', async () => {
+      await controller.setImages(WS, DOC, TAB, { images: [image()] });
+      const res = await controller.addImage(WS, DOC, TAB, {
+        image: image({ id: 'img-2', anchor: 'D4' }),
+      });
+      expect(res).toEqual({ image: image({ id: 'img-2', anchor: 'D4' }) });
+      expect(Object.keys(root.sheets[TAB].images ?? {})).toEqual([
+        'img-1',
+        'img-2',
+      ]);
+    });
+
+    it('adds the first image to a tab with none', async () => {
+      await controller.addImage(WS, DOC, TAB, { image: image() });
+      expect(Object.keys(root.sheets[TAB].images ?? {})).toEqual(['img-1']);
+    });
+
+    it('refuses a duplicate id with 409 and keeps the stored image', async () => {
+      await controller.setImages(WS, DOC, TAB, { images: [image()] });
+      await expect(
+        controller.addImage(WS, DOC, TAB, { image: image({ anchor: 'Z9' }) }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(root.sheets[TAB].images?.['img-1'].anchor).toBe('B2');
+    });
+
+    it('400s a malformed or missing image before opening Yorkie', async () => {
+      await expect(
+        controller.addImage(WS, DOC, TAB, { image: { id: 'x' } }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.addImage(WS, DOC, TAB, {}),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(withDocument).not.toHaveBeenCalled();
+    });
+
+    it('404s an unknown or prototype-shaped tab', async () => {
+      for (const tabId of ['nope', '__proto__']) {
+        await expect(
+          controller.addImage(WS, DOC, tabId, { image: image() }),
+        ).rejects.toBeInstanceOf(NotFoundException);
+      }
+      expect(Object.prototype).not.toHaveProperty('images');
     });
   });
 

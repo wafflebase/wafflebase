@@ -47,24 +47,28 @@ const TABS = {
 const T1 = 'documents/d1/tabs/tab-1';
 
 /** Run the input through the tool's zod schema first, as the MCP server does. */
+/**
+ * The collection is only ever appended to: no read of it and no PUT, which
+ * would replace (and so lose) entries a collaborator added in between.
+ */
+function expectAppendOnly(
+  calls: Array<{ method: string; path: string }>,
+  path: string,
+) {
+  const touching = calls.filter((c) => c.path === path);
+  expect(touching.map((c) => c.method)).toEqual(['POST']);
+}
+
 async function run(name: string, args: unknown, v1: V1Client) {
   const tool = def(name);
   return runTool(tool, tool.inputSchema.parse(args), { v1 });
 }
 
 describe('sheets_format_range', () => {
-  it('appends a range-style patch to the stored layer and writes it back', async () => {
-    const existing = {
-      range: [
-        { r: 10, c: 1 },
-        { r: 10, c: 1 },
-      ],
-      style: { i: true },
-    };
+  it('appends one range-style patch through the POST route', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/range-styles`]: { rangeStyles: [existing] },
-      [`PUT ${T1}/range-styles`]: { rangeStyles: [] },
+      [`POST ${T1}/range-styles`]: { rangeStyles: [] },
     });
     const result = await run(
       'sheets_format_range',
@@ -81,11 +85,10 @@ describe('sheets_format_range', () => {
       v1,
     );
     expect(result.isError).toBeUndefined();
-    const put = calls.find((c) => c.method === 'PUT');
-    expect(put?.path).toBe(`${T1}/range-styles`);
-    expect(put?.arg).toEqual({
+    expectAppendOnly(calls, `${T1}/range-styles`);
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.arg).toEqual({
       rangeStyles: [
-        existing,
         {
           range: [
             { r: 1, c: 1 },
@@ -111,16 +114,16 @@ describe('sheets_format_range', () => {
   it('draws an outer border as one patch per edge', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET documents/d1/tabs/tab-2/range-styles`]: { rangeStyles: [] },
-      [`PUT documents/d1/tabs/tab-2/range-styles`]: {},
+      [`POST documents/d1/tabs/tab-2/range-styles`]: {},
     });
     await run(
       'sheets_format_range',
       { document_id: 'd1', tab_id: 'data', range: 'B2:C4', borders: 'outer' },
       v1,
     );
-    const put = calls.find((c) => c.method === 'PUT');
-    expect((put?.arg as { rangeStyles: unknown[] }).rangeStyles).toEqual([
+    expectAppendOnly(calls, 'documents/d1/tabs/tab-2/range-styles');
+    const post = calls.find((c) => c.method === 'POST');
+    expect((post?.arg as { rangeStyles: unknown[] }).rangeStyles).toEqual([
       {
         range: [
           { r: 2, c: 2 },
@@ -150,41 +153,6 @@ describe('sheets_format_range', () => {
         style: { br: true },
       },
     ]);
-  });
-
-  it('drops older patches the new one fully shadows', async () => {
-    const { v1, calls } = fakeV1({
-      ...TABS,
-      [`GET ${T1}/range-styles`]: {
-        rangeStyles: [
-          {
-            range: [
-              { r: 1, c: 1 },
-              { r: 1, c: 1 },
-            ],
-            style: { b: false },
-          },
-        ],
-      },
-      [`PUT ${T1}/range-styles`]: {},
-    });
-    await run(
-      'sheets_format_range',
-      { document_id: 'd1', range: 'A1:B2', bold: true },
-      v1,
-    );
-    const put = calls.find((c) => c.method === 'PUT');
-    expect(put?.arg).toEqual({
-      rangeStyles: [
-        {
-          range: [
-            { r: 1, c: 1 },
-            { r: 2, c: 2 },
-          ],
-          style: { b: true },
-        },
-      ],
-    });
   });
 
   it('rejects a call with no formatting and never writes', async () => {
@@ -379,12 +347,10 @@ describe('tab tools', () => {
 });
 
 describe('sheets_add_chart', () => {
-  it('appends a chart beside its data, keeping existing charts', async () => {
-    const old = { id: 'chart-old', type: 'pie' };
+  it('appends a chart beside its data through the POST route', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/charts`]: { charts: [old] },
-      [`PUT ${T1}/charts`]: { charts: [] },
+      [`POST ${T1}/charts`]: { chart: {} },
     });
     const result = await run(
       'sheets_add_chart',
@@ -399,11 +365,13 @@ describe('sheets_add_chart', () => {
       v1,
     );
     expect(result.isError).toBeUndefined();
-    const put = calls.find((c) => c.method === 'PUT');
-    const charts = (put?.arg as { charts: Array<Record<string, unknown>> })
-      .charts;
-    expect(charts[0]).toEqual(old);
-    expect(charts[1]).toMatchObject({
+    expectAppendOnly(calls, `${T1}/charts`);
+    const chart = (
+      calls.find((c) => c.method === 'POST')?.arg as {
+        chart: Record<string, unknown>;
+      }
+    ).chart;
+    expect(chart).toMatchObject({
       type: 'bar',
       title: 'Spend by month',
       sourceTabId: 'tab-1',
@@ -416,15 +384,14 @@ describe('sheets_add_chart', () => {
       width: 420,
       height: 260,
     });
-    expect(String(charts[1].id)).toMatch(/^chart-/);
+    expect(String(chart.id)).toMatch(/^chart-/);
     expect(result.structuredContent).toMatchObject({ anchor: 'E1' });
   });
 
   it('reads data from another tab and anchors at A1 by default', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/charts`]: { charts: [] },
-      [`PUT ${T1}/charts`]: {},
+      [`POST ${T1}/charts`]: {},
     });
     await run(
       'sheets_add_chart',
@@ -436,8 +403,8 @@ describe('sheets_add_chart', () => {
       },
       v1,
     );
-    const put = calls.find((c) => c.method === 'PUT');
-    expect((put?.arg as { charts: unknown[] }).charts[0]).toMatchObject({
+    const post = calls.find((c) => c.method === 'POST');
+    expect((post?.arg as { chart: unknown }).chart).toMatchObject({
       sourceTabId: 'tab-2',
       anchor: 'A1',
     });
@@ -456,7 +423,7 @@ describe('sheets_add_chart', () => {
       v1,
     );
     expect(result.isError).toBe(true);
-    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false);
   });
 });
 
@@ -464,8 +431,7 @@ describe('sheets_add_conditional_format', () => {
   it('appends a rule over the range', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/conditional-formats`]: { rules: [{ id: 'cf-old' }] },
-      [`PUT ${T1}/conditional-formats`]: { rules: [] },
+      [`POST ${T1}/conditional-formats`]: { rule: {} },
     });
     const result = await run(
       'sheets_add_conditional_format',
@@ -479,13 +445,13 @@ describe('sheets_add_conditional_format', () => {
       v1,
     );
     expect(result.isError).toBeUndefined();
-    const rules = (
-      calls.find((c) => c.method === 'PUT')?.arg as {
-        rules: Array<Record<string, unknown>>;
+    expectAppendOnly(calls, `${T1}/conditional-formats`);
+    const rule = (
+      calls.find((c) => c.method === 'POST')?.arg as {
+        rule: Record<string, unknown>;
       }
-    ).rules;
-    expect(rules[0]).toEqual({ id: 'cf-old' });
-    expect(rules[1]).toMatchObject({
+    ).rule;
+    expect(rule).toMatchObject({
       ranges: [
         [
           { r: 2, c: 4 },
@@ -496,7 +462,7 @@ describe('sheets_add_conditional_format', () => {
       value: '1000',
       style: { tc: '#c00000', b: true },
     });
-    expect(String(rules[1].id)).toMatch(/^cf-/);
+    expect(String(rule.id)).toMatch(/^cf-/);
   });
 
   it('requires both bounds for between', async () => {
@@ -528,12 +494,10 @@ describe('sheets_add_conditional_format', () => {
 });
 
 describe('sheets_insert_image', () => {
-  it('places an https image, keeping existing images', async () => {
-    const old = { id: 'image-old', src: 'https://x/y.png' };
+  it('places an https image through the POST route', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/images`]: { images: [old] },
-      [`PUT ${T1}/images`]: { images: [] },
+      [`POST ${T1}/images`]: { image: {} },
     });
     const result = await run(
       'sheets_insert_image',
@@ -548,13 +512,13 @@ describe('sheets_insert_image', () => {
       v1,
     );
     expect(result.isError).toBeUndefined();
-    const images = (
-      calls.find((c) => c.method === 'PUT')?.arg as {
-        images: Array<Record<string, unknown>>;
+    expectAppendOnly(calls, `${T1}/images`);
+    const image = (
+      calls.find((c) => c.method === 'POST')?.arg as {
+        image: Record<string, unknown>;
       }
-    ).images;
-    expect(images[0]).toEqual(old);
-    expect(images[1]).toMatchObject({
+    ).image;
+    expect(image).toMatchObject({
       src: 'https://example.com/logo.png',
       anchor: 'F1',
       offsetX: 0,
@@ -565,14 +529,13 @@ describe('sheets_insert_image', () => {
       originalHeight: 40,
       alt: 'Logo',
     });
-    expect(String(images[1].id)).toMatch(/^image-/);
+    expect(String(image.id)).toMatch(/^image-/);
   });
 
   it('accepts an image uploaded to this workspace', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,
-      [`GET ${T1}/images`]: { images: [] },
-      [`PUT ${T1}/images`]: {},
+      [`POST ${T1}/images`]: {},
     });
     const result = await run(
       'sheets_insert_image',
@@ -586,7 +549,7 @@ describe('sheets_insert_image', () => {
       v1,
     );
     expect(result.isError).toBeUndefined();
-    expect(calls.some((c) => c.method === 'PUT')).toBe(true);
+    expectAppendOnly(calls, `${T1}/images`);
   });
 
   it.each([
@@ -602,6 +565,6 @@ describe('sheets_insert_image', () => {
       v1,
     );
     expect(result.isError).toBe(true);
-    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false);
   });
 });

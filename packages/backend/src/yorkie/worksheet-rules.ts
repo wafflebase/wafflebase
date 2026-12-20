@@ -53,3 +53,20 @@ export function parseDataValidations(body: unknown): DataValidationRule[] {
     return normalized;
   });
 }
+
+/**
+ * Validate a `{ rule: ConditionalFormatRule }` body for appending one
+ * conditional format, with the same normalizer `parseConditionalFormats` uses.
+ */
+export function parseConditionalFormatEntry(
+  body: unknown,
+): ConditionalFormatRule {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new BadRequestException('body must be an object { rule: {...} }');
+  }
+  const rule = (body as Record<string, unknown>).rule;
+  if (rule === undefined) {
+    throw new BadRequestException("'rule' is required");
+  }
+  return parseConditionalFormats({ rules: [rule] })[0];
+}

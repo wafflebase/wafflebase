@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { createSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
 import { ApiV1WorksheetStylesController } from './worksheet-styles.controller';
@@ -78,6 +78,59 @@ describe('ApiV1WorksheetStylesController', () => {
     }
     expect(withDocument).not.toHaveBeenCalled();
     expect(ws().sheetStyle).toMatchObject({ b: true });
+  });
+
+  describe('addRangeStyles', () => {
+    const second = {
+      range: [
+        { r: 5, c: 1 },
+        { r: 5, c: 4 },
+      ],
+      style: { bg: '#fff2cc' },
+    };
+
+    it('appends patches after the stored ones', async () => {
+      await controller.setRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [PATCH],
+      });
+      const res = await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [second, { ...second, style: { bt: true } }],
+      });
+      expect(res.rangeStyles).toHaveLength(2);
+      const stored = ws().rangeStyles as Array<{ style: unknown }>;
+      expect(stored.map((p) => p.style)).toEqual([
+        { b: true },
+        { bg: '#fff2cc' },
+        { bt: true },
+      ]);
+    });
+
+    it('starts the layer on a tab with no range styles', async () => {
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [PATCH],
+      });
+      expect(ws().rangeStyles).toHaveLength(1);
+    });
+
+    it('rejects an empty, oversized or invalid batch before opening the doc', async () => {
+      for (const rangeStyles of [
+        [],
+        Array.from({ length: 101 }, () => PATCH),
+        [{ ...PATCH, style: { bogus: 1 } }],
+        [{ ...PATCH, style: {} }],
+      ]) {
+        await expect(
+          controller.addRangeStyles(WS, DOC, 'tab-1', { rangeStyles }),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(withDocument).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown tab', async () => {
+      await expect(
+        controller.addRangeStyles(WS, DOC, 'nope', { rangeStyles: [PATCH] }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
   });
 
   it('rejects worksheet styles on a non-sheet document', async () => {

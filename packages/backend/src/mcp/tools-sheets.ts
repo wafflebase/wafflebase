@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   NumberFormats,
-  pruneShadowedRangeStylePatches,
   type CellStyle,
   type ConditionalFormatOperator,
   type ConditionalFormatStyle,
@@ -26,10 +25,10 @@ import { seg, V1Client } from './v1-client';
  * Sheets tools for making an agent-built sheet look finished: formatting,
  * sizes and freeze panes, tabs, charts, conditional formats and images.
  *
- * Each is a thin adapter over the worksheet routes of `/api/v1`. The chart,
- * image, conditional-format and range-style routes replace their whole
- * collection on PUT, so the "add" tools read the collection, append one entry
- * and write it back; nothing already on the tab is dropped.
+ * Each is a thin adapter over the worksheet routes of `/api/v1`. The "add"
+ * tools (and formatting) use the POST append routes, which add one entry in a
+ * single Yorkie update; they never read a collection and PUT it back, which
+ * would drop whatever a collaborator added in between.
  */
 
 function tool<S extends z.ZodObject>(def: ToolDef<S>): ToolDef {
@@ -194,11 +193,6 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function listOf<T>(value: unknown, key: string): T[] {
-  const inner = (value as Record<string, unknown> | undefined)?.[key];
-  return Array.isArray(inner) ? (inner as T[]) : [];
-}
-
 // ---------------------------------------------------------------- tools
 
 export const SHEETS_TOOLS: ToolDef[] = [
@@ -277,12 +271,7 @@ export const SHEETS_TOOLS: ToolDef[] = [
 
       const tab = await resolveTab(v1, args.document_id, args.tab_id);
       const path = tabPath(args.document_id, tab.id, 'range-styles');
-      const stored = listOf<RangeStylePatch>(await v1.get(path), 'rangeStyles');
-      const rangeStyles = pruneShadowedRangeStylePatches([
-        ...stored,
-        ...patches,
-      ]);
-      await put(v1, path, { rangeStyles });
+      await v1.post(path, { rangeStyles: patches });
       const result = {
         tab: tabRef(tab),
         range: rangeToA1(bounds),
@@ -541,8 +530,7 @@ export const SHEETS_TOOLS: ToolDef[] = [
           : {}),
       };
       const path = tabPath(args.document_id, tab.id, 'charts');
-      const charts = listOf<unknown>(await v1.get(path), 'charts');
-      await put(v1, path, { charts: [...charts, chart] });
+      await v1.post(path, { chart });
       const result = { tab: tabRef(tab), ...chart };
       return { text: json(result), structured: result };
     },
@@ -605,8 +593,7 @@ export const SHEETS_TOOLS: ToolDef[] = [
       };
       const tab = await resolveTab(v1, args.document_id, args.tab_id);
       const path = tabPath(args.document_id, tab.id, 'conditional-formats');
-      const rules = listOf<unknown>(await v1.get(path), 'rules');
-      await put(v1, path, { rules: [...rules, rule] });
+      await v1.post(path, { rule });
       const result = {
         tab: tabRef(tab),
         id: rule.id,
@@ -655,8 +642,7 @@ export const SHEETS_TOOLS: ToolDef[] = [
       };
       const tab = await resolveTab(v1, args.document_id, args.tab_id);
       const path = tabPath(args.document_id, tab.id, 'images');
-      const images = listOf<unknown>(await v1.get(path), 'images');
-      await put(v1, path, { images: [...images, image] });
+      await v1.post(path, { image });
       const result = { tab: tabRef(tab), ...image };
       return { text: json(result), structured: result };
     },

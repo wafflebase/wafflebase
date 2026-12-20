@@ -132,3 +132,23 @@ export function parseCharts(body: unknown): SheetChart[] {
     return chart;
   });
 }
+
+/**
+ * Validate a `{ chart: SheetChart }` body for appending one chart. Same
+ * structural checks as a chart inside `parseCharts`.
+ */
+export function parseChartEntry(body: unknown): SheetChart {
+  const chart = entryOf(body, 'chart');
+  return parseCharts({ charts: [chart] })[0];
+}
+
+function entryOf(body: unknown, field: string): unknown {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new BadRequestException(`body must be an object { ${field}: {...} }`);
+  }
+  const entry = (body as Record<string, unknown>)[field];
+  if (entry === undefined) {
+    throw new BadRequestException(`'${field}' is required`);
+  }
+  return entry;
+}
