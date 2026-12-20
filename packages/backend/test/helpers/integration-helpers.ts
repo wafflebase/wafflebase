@@ -47,7 +47,9 @@ export function devDatabaseNames(
   } catch {
     // No .env (CI, fresh clone): only the compose default is protected.
   }
-  const match = /^\s*DATABASE_URL\s*=\s*["']?([^"'\s#]+)/m.exec(text);
+  const match = /^\s*(?:export\s+)?DATABASE_URL\s*=\s*["']?([^"'\s#]+)/m.exec(
+    text,
+  );
   if (match) {
     try {
       names.add(parseDatabaseUrl(match[1]).database);

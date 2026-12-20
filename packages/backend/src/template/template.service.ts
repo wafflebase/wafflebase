@@ -1194,6 +1194,11 @@ export class TemplateService {
    *
    * Fire-and-forget: the counter is best-effort, so the page a stranger asked
    * for neither waits on nor fails with the write.
+   *
+   * Raw SQL, not `templateListing.update`: Prisma sets `@updatedAt` on every
+   * client update, and `updatedAt` is part of `listingVersion`, the
+   * compare-and-set token card edits and republishes are guarded by. A page
+   * view bumping it would make the publisher's unrelated edit fail with 409.
    */
   private recordView(
     listing: TemplateListing,
@@ -1205,16 +1210,14 @@ export class TemplateService {
     const key = userId !== undefined ? `u:${userId}` : `ip:${viewer.ip ?? ''}`;
     if (key === 'ip:') return;
     if (!this.viewDedupe.take(listing.id, key)) return;
-    void this.prisma.templateListing
-      .update({
-        where: { id: listing.id },
-        data: { viewCount: { increment: 1 } },
-      })
-      .catch((err) => {
-        this.logger.warn(
-          `failed to increment viewCount for ${listing.id}: ${err}`,
-        );
-      });
+    void this.prisma.$executeRaw`
+      UPDATE "TemplateListing" SET "viewCount" = "viewCount" + 1
+      WHERE "id" = ${listing.id}
+    `.catch((err) => {
+      this.logger.warn(
+        `failed to increment viewCount for ${listing.id}: ${err}`,
+      );
+    });
   }
 
   /**
@@ -1351,12 +1354,17 @@ export class TemplateService {
     // default rank, so the cheapest way to reach the top would otherwise be to
     // use your own template in a loop — and "how many people found this
     // useful" is the question the number is meant to answer.
+    //
+    // Raw SQL, not `templateListing.update`: Prisma's `@updatedAt` would move
+    // `updatedAt`, which `listingVersion()` uses as the card-edit version, so
+    // someone using a template could make the publisher's edit fail with 409.
     if (listing.createdBy !== userId) {
-      await this.prisma.templateListing
-        .update({ where: { id }, data: { useCount: { increment: 1 } } })
-        .catch((err) => {
-          this.logger.warn(`failed to increment useCount for ${id}: ${err}`);
-        });
+      await this.prisma.$executeRaw`
+        UPDATE "TemplateListing" SET "useCount" = "useCount" + 1
+        WHERE "id" = ${id}
+      `.catch((err) => {
+        this.logger.warn(`failed to increment useCount for ${id}: ${err}`);
+      });
     }
 
     // The get-started checklist's "Try a template" (docs/design/onboarding.md

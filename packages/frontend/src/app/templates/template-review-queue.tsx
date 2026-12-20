@@ -110,6 +110,11 @@ export function TemplateReviewQueue() {
       // A takedown closes every open report about the listing, server-side
       // and inside the same transaction — so the list has to be refetched.
       void queryClient.invalidateQueries({ queryKey: ["template-reports"] });
+      // An approval lists a template and a takedown delists it, so the
+      // Performance table's rows change with the decision.
+      void queryClient.invalidateQueries({
+        queryKey: ["template-performance"],
+      });
     },
     onError: (error: unknown) => {
       if (isAuthExpiredError(error)) return;

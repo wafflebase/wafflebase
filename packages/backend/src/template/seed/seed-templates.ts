@@ -516,9 +516,10 @@ async function main(): Promise<void> {
     logger.log(
       `Done. ${Object.entries(tally)
         .map(([k, n]) => `${n} ${k}`)
-        .join(', ')}. ` +
-        'Register them with: pnpm frontend render:thumbnails, then pnpm ' +
-        `backend sync:templates --author ${authorId} --thumbnails <dir>`,
+        .join(', ')}. Register them with:\n` +
+        '  pnpm backend template:dump --out <catalog.json>\n' +
+        '  pnpm frontend render:thumbnails <catalog.json> --out <dir>\n' +
+        `  pnpm backend sync:templates --author ${authorId} --thumbnails <dir>`,
     );
   } finally {
     await app.close();

@@ -929,8 +929,9 @@ gallery exists. It is also what the frontend's architecture lint requires —
 editor renderers (`pnpm frontend render:thumbnails`), so the paragraph below is
 history for the Share-dialog path only. Sheet framing is shared by both paths
 (`sheetThumbnailFrame` in `sheet-thumbnail.ts`): the full used width plus one
-margin column is always shown — columns are never cropped — and empty rows
-below fill out 16:10; a tall range is cropped from the bottom past 2× width
+margin column is shown whenever it fits the 1600 CSS px maximum frame —
+columns are cropped only past that width (a 30-column sheet is cut at 1600)
+— and empty rows below fill out 16:10; a tall range is cropped from the bottom past 2× width
 growth; the frame stays between 480×300 and 1600×1000 CSS px and the grid
 zooms by `clamp(1280 / (frame.width × dpr), 1, 2)` so a small sheet fills the
 1280 px card. The offline harness runs at device-pixel ratio 2 with HMR off,

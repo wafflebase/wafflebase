@@ -241,6 +241,11 @@ function makeService(
         Promise.resolve({ count: opts.staleWrite ? 0 : 1 }),
       ),
     },
+    // The raw `viewCount` increment `recordView` sends (a tagged template, so
+    // the mock sees the SQL fragments then the bound values).
+    $executeRaw: jest.fn<Promise<number>, [TemplateStringsArray, ...unknown[]]>(
+      () => Promise.resolve(1),
+    ),
     // The interactive transaction `review()` runs its compare-and-set in.
     // Passing the same mock client through means a test sees the calls exactly
     // as it would outside one; the value of the real thing is atomicity, which
@@ -320,6 +325,20 @@ function makeService(
     notificationService,
   };
 }
+
+/** The raw `useCount` increments `use()` issued, as `[sql, ...values]`. */
+function useIncrements(prisma: { $executeRaw: jest.Mock }) {
+  return (prisma.$executeRaw.mock.calls as [string[], ...unknown[]][])
+    .filter(([sql]) => sql.join('?').includes('"useCount"'))
+    .map(([sql, ...values]) => ({
+      sql: sql.join('?').replace(/\s+/g, ' ').trim(),
+      values,
+    }));
+}
+const USE_INCREMENT = {
+  sql: 'UPDATE "TemplateListing" SET "useCount" = "useCount" + 1 WHERE "id" = ?',
+  values: ['tpl-1'],
+};
 
 describe('TemplateService.publish', () => {
   it('lets the document author publish', async () => {
@@ -1121,10 +1140,9 @@ describe('TemplateService.use', () => {
       members: { 'ws-2:9': 'member' },
     });
     await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
-    expect(prisma.templateListing.update).toHaveBeenCalledWith({
-      where: { id: 'tpl-1' },
-      data: { useCount: { increment: 1 } },
-    });
+    expect(useIncrements(prisma)).toEqual([USE_INCREMENT]);
+    // Raw, so the card-edit version (`updatedAt`) does not move.
+    expect(prisma.templateListing.update).not.toHaveBeenCalled();
   });
 
   it('still returns the document when the counter write fails', async () => {
@@ -1132,7 +1150,7 @@ describe('TemplateService.use', () => {
     const { service, prisma } = makeService({
       members: { 'ws-2:9': 'member' },
     });
-    prisma.templateListing.update.mockRejectedValueOnce(new Error('db down'));
+    prisma.$executeRaw.mockRejectedValueOnce(new Error('db down'));
     await expect(
       service.use('tpl-1', 9, { workspaceId: 'ws-2' }),
     ).resolves.toEqual({ id: 'new-1' });
@@ -2207,7 +2225,7 @@ describe('useCount ranking guards', () => {
       listing: { ...LISTING, createdBy: 7 },
     });
     await service.use('tpl-1', 7, { workspaceId: 'ws-1' });
-    expect(prisma.templateListing.update).not.toHaveBeenCalled();
+    expect(useIncrements(prisma)).toEqual([]);
   });
 
   it('counts a use by anyone else', async () => {
@@ -2216,10 +2234,7 @@ describe('useCount ranking guards', () => {
       members: { 'ws-2:9': 'member' },
     });
     await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
-    expect(prisma.templateListing.update).toHaveBeenCalledWith({
-      where: { id: 'tpl-1' },
-      data: { useCount: { increment: 1 } },
-    });
+    expect(useIncrements(prisma)).toEqual([USE_INCREMENT]);
   });
 });
 
@@ -2372,17 +2387,34 @@ describe('TemplateService view counting', () => {
   };
 
   function viewIncrements(prisma: ReturnType<typeof makeService>['prisma']) {
-    return prisma.templateListing.update.mock.calls.filter(
-      ([args]) => 'viewCount' in args.data,
-    );
+    return prisma.$executeRaw.mock.calls
+      .filter(([sql]) => sql.join('?').includes('"viewCount"'))
+      .map(([sql, ...values]) => ({
+        sql: sql.join('?').replace(/\s+/g, ' ').trim(),
+        values,
+      }));
   }
 
   it('counts an anonymous browser view', async () => {
     const { service, prisma } = makeService();
     await service.findForViewer('tpl-1', undefined, BROWSER);
     expect(viewIncrements(prisma)).toEqual([
-      [{ where: { id: 'tpl-1' }, data: { viewCount: { increment: 1 } } }],
+      {
+        sql: 'UPDATE "TemplateListing" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?',
+        values: ['tpl-1'],
+      },
     ]);
+  });
+
+  // `updatedAt` is part of the card-edit compare-and-set (`listingVersion`),
+  // and Prisma stamps `@updatedAt` on every client update — a view counted
+  // through `templateListing.update` would 409 the publisher's next edit.
+  it('counts the view without a client update that would stamp updatedAt', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1', undefined, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(1);
+    expect(prisma.templateListing.update).not.toHaveBeenCalled();
+    expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
   });
 
   it('counts a signed-in non-manager', async () => {
@@ -2465,11 +2497,12 @@ describe('TemplateService view counting', () => {
 
   it('serves the page when the increment fails', async () => {
     const { service, prisma } = makeService();
-    prisma.templateListing.update.mockImplementationOnce(() =>
+    prisma.$executeRaw.mockImplementationOnce(() =>
       Promise.reject(new Error('db down')),
     );
     const view = await service.findForViewer('tpl-1', undefined, BROWSER);
     expect(view.id).toBe('tpl-1');
+    expect(viewIncrements(prisma)).toHaveLength(1);
   });
 });
 

@@ -341,12 +341,12 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
       const browser =
         'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
       const listing = await publish({ visibility: 'unlisted' });
-      const viewCount = async () =>
-        (
-          await prisma.templateListing.findUniqueOrThrow({
-            where: { id: listing.id },
-          })
-        ).viewCount;
+      const row = () =>
+        prisma.templateListing.findUniqueOrThrow({
+          where: { id: listing.id },
+        });
+      const before = await row();
+      const viewCount = async () => (await row()).viewCount;
       // The increment is fire-and-forget, so poll briefly for it to land.
       const settle = async (want: number) => {
         for (let i = 0; i < 50 && (await viewCount()) !== want; i++) {
@@ -371,6 +371,9 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         .get(`/templates/${listing.id}`)
         .expect(200);
       expect(await settle(1)).toBe(1);
+      // `updatedAt` is the card-edit concurrency token (`listingVersion`): a
+      // counted view must leave it alone, or the publisher's next edit 409s.
+      expect((await row()).updatedAt).toEqual(before.updatedAt);
     });
 
     it('refuses a destination workspace the caller does not belong to', async () => {

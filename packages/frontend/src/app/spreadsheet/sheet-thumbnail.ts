@@ -143,7 +143,8 @@ const CAPTURE_MAX_DPR = 2;
  * rather than sitting in the corner of a screenful of empty grid. Never below
  * 1 — a frame wider than the output is downscaled by the encoder, as before
  * — and never past the grid's own 200%, which on a 1× display leaves a small
- * frame's picture under 1280 px rather than upscaled.
+ * frame's picture under 1280 px rather than upscaled — nor past what the
+ * offscreen host (`SHEET_THUMBNAIL_MAX`) can hold.
  */
 export function sheetThumbnailFrame(
   extent: { width: number; height: number },
@@ -169,8 +170,18 @@ export function sheetThumbnailFrame(
     },
   );
   const dpr = Math.min(devicePixelRatio || 1, CAPTURE_MAX_DPR);
+  // The offscreen host is a fixed SHEET_THUMBNAIL_MAX, and the grid canvas
+  // paints only its viewport: a zoomed frame larger than the host would come
+  // out with its right columns and bottom rows blank. Below 1× (a zoomed-out
+  // browser) the DPR term alone could ask for that, so the host caps it too.
+  // At 1× and above it never binds: the DPR term is then ≤ 1280 / width.
+  const hostZoom = Math.min(
+    SHEET_THUMBNAIL_MAX.width / frame.width,
+    SHEET_THUMBNAIL_MAX.height / frame.height,
+  );
   const zoom = Math.min(
     SHEET_MAX_ZOOM,
+    hostZoom,
     Math.max(1, THUMBNAIL_MAX_EDGE / (frame.width * dpr)),
   );
   return { frame, zoom };

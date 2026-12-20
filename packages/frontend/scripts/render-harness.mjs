@@ -65,6 +65,10 @@ export function isLoopbackRequest(url) {
  * artifact can only depend on what this checkout serves (an image URL in a
  * deck) and nothing reaches the network. Google Fonts requests are answered
  * from {@link RENDER_FONT_DIR} instead; one it does not hold fails the run.
+ *
+ * `fn` also gets `pass.markIncomplete(reason)`: call it when some unit of
+ * work (a seed) did not render. A record pass so marked does not save — see
+ * {@link settleFontCache}. Replay ignores it.
  */
 export async function withRenderPage({ blockExternal = false } = {}, fn) {
   const record = process.env.RECORD_RENDER_FONTS === "true";
@@ -84,6 +88,8 @@ export async function withRenderPage({ blockExternal = false } = {}, fn) {
   const { port } = server.httpServer.address();
   const browser = await chromium.launch();
   let result;
+  const incomplete = [];
+  const pass = { markIncomplete: (reason) => incomplete.push(reason) };
   try {
     const context = await browser.newContext({ deviceScaleFactor: RENDER_DPR });
     const page = await context.newPage();
@@ -107,22 +113,33 @@ export async function withRenderPage({ blockExternal = false } = {}, fn) {
       null,
       { timeout: 60_000 },
     );
-    result = await fn(page);
+    result = await fn(page, pass);
   } finally {
     await browser.close();
     await server.close();
   }
-  if (fontCache) await settleFontCache(fontCache, record);
+  if (fontCache) await settleFontCache(fontCache, record, incomplete);
   return result;
 }
 
 /** Save a record pass, or fail a replay that asked for a font it lacks. */
-async function settleFontCache(fontCache, record) {
+async function settleFontCache(fontCache, record, incomplete) {
   const rel = path.relative(process.cwd(), RENDER_FONT_DIR);
   if (record) {
     if (fontCache.recordFailures.length > 0) {
       const lines = fontCache.recordFailures.map((f) => `  ${f.url} (${f.reason})`);
       throw new Error(`font record failed; ${rel} left as it was:\n${lines.join("\n")}`);
+    }
+    // `save()` prunes every entry this pass did not request. A seed that
+    // failed partway never asked for all its fonts, so saving would drop
+    // them from the committed fixtures and break the next replay. Keep the
+    // directory as it was; the caller reports the failures and exits non-zero.
+    if (incomplete.length > 0) {
+      console.error(
+        `font record skipped; ${rel} left as it was — ${incomplete.length} ` +
+          `item(s) failed to render (${incomplete.join(", ")}); fix and re-record`,
+      );
+      return;
     }
     await fontCache.save();
     console.error(`recorded ${fontCache.recorded} font response(s) into ${rel}; commit it`);

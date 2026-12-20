@@ -256,8 +256,10 @@ The respondent page carries the author's theme; builder chrome never does
   a template gets the same seeding: `POST /templates/:id/use` carries the
   browser's zone, a copy without `settings.timeZone` adopts it, and one that
   names a zone keeps it (`withFormTimeZone`, `document-copy.service.ts`). The
-  CLI and `/api/v1` use paths send none yet, so their copies stay UTC. The labels the
-  server writes (sheet suffix, tab name, Timestamp, "Untitled question")
+  CLI and `/api/v1` use paths send no zone yet: a copy whose source names
+  one (say Europe/Paris) keeps it, since the copy carries `settings`
+  unchanged, and only a copy of a source without one stays UTC. The labels
+  the server writes (sheet suffix, tab name, Timestamp, "Untitled question")
   follow the linking member's locale (Korean: "(응답)", "설문 응답",
   "타임스탬프"), recorded on the tab so later rewrites keep its language.
 - **Notify me** (`settings.notify`) sends the form's author one in-app

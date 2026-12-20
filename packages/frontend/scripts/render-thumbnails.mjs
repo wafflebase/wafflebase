@@ -60,7 +60,7 @@ async function main() {
   await mkdir(args.out, { recursive: true });
 
   const manifest = { version: 1, items: {}, skipped: {}, failed: {} };
-  await withRenderPage({ blockExternal: true }, async (page) => {
+  await withRenderPage({ blockExternal: true }, async (page, pass) => {
     for (const seed of dump.seeds) {
       let result;
       try {
@@ -90,6 +90,9 @@ async function main() {
       };
       console.log(path.join(args.out, file));
     }
+    // A failed seed may not have requested all its fonts; a record pass must
+    // not save (and prune) the font fixtures from a partial run.
+    for (const slug of Object.keys(manifest.failed)) pass.markIncomplete(slug);
   });
 
   await writeFile(

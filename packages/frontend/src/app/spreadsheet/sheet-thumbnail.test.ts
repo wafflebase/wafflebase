@@ -94,6 +94,16 @@ describe("sheetThumbnailFrame", () => {
     expect(zoom).toBe(1);
   });
 
+  it("never zooms a frame past the 1600 x 1000 host below a 1x display", () => {
+    // At DPR 0.5 the 1280 px target alone would ask for 200%: 2300 px wide,
+    // more than the offscreen host's grid paints.
+    const { frame, zoom } = sheetThumbnailFrame(extent(11, 10), 0.5);
+    expect(frame).toEqual({ x: 0, y: 0, width: 1150, height: 718.75 });
+    expect(zoom).toBeCloseTo(1600 / 1150);
+    expect(frame.width * zoom).toBeLessThanOrEqual(1600);
+    expect(frame.height * zoom).toBeLessThanOrEqual(1000);
+  });
+
   it("crops a tall, narrow range from the bottom instead of adding empty columns", () => {
     const { frame } = sheetThumbnailFrame(extent(3, 200), 2);
     expect(frame.width).toBe(700); // twice the used width

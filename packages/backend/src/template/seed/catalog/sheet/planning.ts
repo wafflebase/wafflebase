@@ -90,8 +90,14 @@ const ruled = (c: Cell = cell('')): Cell => styled(c, { bb: true });
 // Project timeline
 // --------------------------------------------------------------------------
 
-const WEEKS = 8;
 const WEEK_COLS = ['E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+
+/**
+ * Where the bar rule applies: weeks 1–28 (E..AF) on rows 2–60, far past the
+ * eight sample weeks and six tasks, so a longer plan colours itself.
+ */
+const BAR_RANGE = 'E2:AF60';
+const BAR_MAX_WEEKS = 28;
 
 /** What a week cell reads inside a task's span, and outside it. */
 const IN_SPAN = '■';
@@ -155,11 +161,15 @@ const projectTimeline: TemplateSeed = {
     }),
     // The bar: an in-span cell takes the apricot fill, and its marker takes
     // the same colour so only the fill shows. Text colour is set on purpose
-    // here — the marker must vanish into the bar in either theme.
+    // here — the marker must vanish into the bar in either theme. The rule
+    // reaches well past the sample (BAR_RANGE) because copying cells does
+    // not carry a rule with them: weeks or tasks added inside it get their
+    // bars without touching the rule, and any cell without the marker —
+    // blanks, dots, the Project line, the notes — never matches.
     conditionalFormats: [
       conditionalFormat(
         'timeline-bar',
-        [`${WEEK_COLS[0]}2:${WEEK_COLS[WEEKS - 1]}7`],
+        [BAR_RANGE],
         'textContains',
         { bg: BAR_BG, tc: BAR_BG },
         IN_SPAN,
@@ -200,7 +210,7 @@ const projectTimeline: TemplateSeed = {
         ],
         [
           note(
-            'Longer project? Number more weeks past 8 in row 1 and copy the bar cells across.',
+            `Longer project? Number more weeks past 8 in row 1 (up to ${BAR_MAX_WEEKS}) and copy the bar cells across.`,
           ),
         ],
       ]),

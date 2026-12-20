@@ -97,6 +97,32 @@ describe('planning sheet seeds', () => {
     // The marker vanishes into the bar: same colour as the fill.
     const bar = cfStyle('project-timeline', 'E2');
     expect(bar?.tc).toBe(bar?.bg);
+    // Nothing outside the spans is filled: the Project line and the notes
+    // sit inside the rule's range but carry no marker.
+    for (const ref of [...weekCols.map((l) => `${l}8`), 'A11', 'A12']) {
+      expect(`${ref} ${cfStyle('project-timeline', ref)?.bg}`).toBe(
+        `${ref} undefined`,
+      );
+    }
+    // Copying cells doesn't carry the rule, so it already covers weeks up to
+    // 28 (AF) and rows up to 60: a marker written there gets its bar, and
+    // one just past either edge doesn't.
+    const marker: Cell = { v: '■' };
+    const fillAt = (a1: string) => {
+      const { r, c: col } = parseRef(a1);
+      const seed = seeds.find((s) => s.slug === 'project-timeline');
+      if (seed?.content.kind !== 'sheet') throw new Error('project-timeline');
+      return resolveConditionalFormatStyleAt(
+        seed.content.conditionalFormats ?? [],
+        r,
+        col,
+        marker,
+      )?.bg;
+    };
+    expect(['M2', 'AF2', 'E60', 'AF60'].map(fillAt)).toEqual(
+      Array(4).fill('#FAD7B0'),
+    );
+    expect(['AG2', 'E61', 'E1'].map(fillAt)).toEqual(Array(3).fill(undefined));
     const first = Math.min(...col(c, 'B', tasks));
     const last = Math.max(...col(c, 'D', tasks));
     expect(num(c, 'B8')).toBe(first);

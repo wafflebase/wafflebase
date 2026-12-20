@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import TemplateReviewQueue from "./template-review-queue";
 import { toast } from "sonner";
 import {
+  listTemplatePerformance,
   listTemplateReports,
   listTemplatesForReview,
   resolveTemplateReport,
@@ -146,6 +147,18 @@ describe("TemplateReviewQueue", () => {
         expect.stringMatching(expected),
       ),
     );
+  });
+
+  it("refreshes the Performance table after a decision", async () => {
+    // An approval adds a listing to it and a takedown removes one.
+    vi.mocked(listTemplatesForReview).mockResolvedValue([SUBMISSION]);
+    vi.mocked(reviewTemplate).mockResolvedValue(SUBMISSION);
+    renderQueue();
+    await waitFor(() => expect(listTemplatePerformance).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
+
+    await waitFor(() => expect(listTemplatePerformance).toHaveBeenCalledTimes(2));
   });
 
   it("previews on the submission's own token", async () => {
