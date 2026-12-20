@@ -37,11 +37,18 @@ export interface OAuthActingClient {
   name: string;
 }
 
+/**
+ * The longest client name recorded with a write. Registration is open (DCR,
+ * CIMD) and the name is the client's own choice, so it is bounded here — the
+ * one reader every attribution path goes through — rather than per sink.
+ */
+export const MAX_CLIENT_NAME_LENGTH = 100;
+
 /** The OAuth app behind a request's `req.user`, if it carries one. */
 export function actingClientOf(user: unknown): OAuthActingClient | undefined {
   const client = (user as { oauthClient?: unknown } | undefined)?.oauthClient;
   if (!client || typeof client !== 'object') return undefined;
   const { id, name } = client as Record<string, unknown>;
   if (typeof id !== 'string' || typeof name !== 'string') return undefined;
-  return { id, name };
+  return { id, name: name.slice(0, MAX_CLIENT_NAME_LENGTH) };
 }

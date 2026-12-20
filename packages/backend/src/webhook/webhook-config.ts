@@ -58,6 +58,23 @@ export const STREAK_BREAK_MS = 24 * HOUR_MS;
 /** Payload `data` larger than this is refused at emit time. */
 export const MAX_PAYLOAD_BYTES = 20 * 1024;
 
+/**
+ * `content_updated` writer lists, kept to the latest entries of each kind
+ * both in the pending row and in the payload. Per kind so a flood of OAuth
+ * clients (registration is open) cannot evict the API-key entries a
+ * receiver's loop guard looks for.
+ */
+export const MAX_API_WRITERS = 20;
+export const MAX_OAUTH_WRITERS = 10;
+
+/**
+ * Byte budget for `api_writers` + `oauth_writers` together. A CIMD client id
+ * may be 2000 chars, so the count caps alone could still overrun
+ * {@link MAX_PAYLOAD_BYTES}; the oldest entries are dropped to fit, so the
+ * writer lists can never get the whole event refused.
+ */
+export const MAX_WRITERS_BYTES = 8 * 1024;
+
 /** Secret rotation overlap, in hours. */
 export const DEFAULT_ROTATION_OVERLAP_HOURS = 24;
 export const MIN_ROTATION_OVERLAP_HOURS = 1;
