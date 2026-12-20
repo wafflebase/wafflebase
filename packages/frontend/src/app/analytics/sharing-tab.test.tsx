@@ -259,6 +259,18 @@ describe("SharingTab", () => {
     expect(pick("Budget").getAttribute("aria-checked")).toBe("false");
   });
 
+  it("reports the server's count when some links were already gone", async () => {
+    vi.mocked(revokeWorkspaceShareLinks).mockResolvedValue({ revoked: 1 });
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    await revokeBoth();
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Revoked 1 share link."),
+    );
+  });
+
   it("keeps every pick when the revoke fails", async () => {
     vi.mocked(revokeWorkspaceShareLinks).mockRejectedValue(new Error("boom"));
     renderTab();

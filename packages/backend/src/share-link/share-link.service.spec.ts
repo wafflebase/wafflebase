@@ -294,6 +294,16 @@ describe('ShareLinkService', () => {
   describe('revokeInWorkspace', () => {
     const IDS = ['l-1', 'l-2', 'l-3'];
 
+    it('refuses a missing or empty id list before touching the database', async () => {
+      asMember('owner');
+      for (const ids of [undefined, []] as unknown as string[][]) {
+        await expect(
+          service.revokeInWorkspace(WS_ID, ids, OWNER_ID),
+        ).rejects.toThrow(BadRequestException);
+      }
+      expect(prisma.shareLink.deleteMany).not.toHaveBeenCalled();
+    });
+
     it('lets the owner revoke, scoped to the workspace, and counts', async () => {
       asMember('owner');
       prisma.shareLink.deleteMany.mockResolvedValue({ count: 2 });

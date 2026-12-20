@@ -92,8 +92,9 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
 
   const revokeMutation = useMutation({
     mutationFn: (ids: string[]) => revokeWorkspaceShareLinks(workspaceId, ids),
-    onSuccess: (_result, ids) => {
-      toast.success(t.revoked(ids.length, formatCount(ids.length)));
+    onSuccess: ({ revoked }) => {
+      // The server's count: links already gone by now are not counted.
+      toast.success(t.revoked(revoked, formatCount(revoked)));
       setPicked(new Set());
       setConfirming(false);
     },

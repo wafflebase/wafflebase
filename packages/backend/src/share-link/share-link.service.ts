@@ -201,6 +201,13 @@ export class ShareLinkService {
     ids: string[],
     userId: number,
   ): Promise<{ revoked: number }> {
+    // Fail closed: Prisma drops an `in: undefined` filter, which would turn
+    // the deleteMany below into "every link in the workspace". The DTO
+    // already refuses this; the service must not rely on it.
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new BadRequestException('ids must be a non-empty array');
+    }
+
     const member = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       select: { role: true },
