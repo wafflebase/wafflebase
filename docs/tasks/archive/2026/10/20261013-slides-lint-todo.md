@@ -2,7 +2,7 @@
 
 Issue: [#1091](https://github.com/wafflebase/wafflebase/issues/1091) (sub-PRs 0–2).
 Branch: `feat/deck-lint`, on top of the #1088 seed-template stack.
-Design: [slides-lint.md](../../design/slides/slides-lint.md).
+Design: [slides-lint.md](../../../../design/slides/slides-lint.md).
 
 ## Sub-PR 0 — meta round-trip
 
@@ -27,8 +27,8 @@ Design: [slides-lint.md](../../design/slides/slides-lint.md).
 
 ## Later (not in this branch)
 
-- [ ] Composition builders review / deck-author skill update (sub-PRs 3–4).
-- [ ] Contrast and min-font for table-cell text.
-- [ ] Fix the two baseline seed covers (product-launch-plan, marketing-campaign).
-- [ ] Seed body text renders at 12 slide-pt (in-app 18pt): a template-size
-      decision, not a lint rule.
+- [x] Composition builders review / deck-author skill update (sub-PRs 3–4). (#1129, #1130)
+- [~] Contrast and min-font for table-cell text. — deferred (`contrast.ts` notes it is not yet covered).
+- [x] Fix the two baseline seed covers (product-launch-plan, marketing-campaign). (`lint-baseline.ts` is empty since #1183)
+- [~] Seed body text renders at 12 slide-pt (in-app 18pt): a template-size
+      decision, not a lint rule. — a template-size decision, not lint work.

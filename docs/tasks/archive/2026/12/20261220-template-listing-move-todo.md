@@ -48,28 +48,28 @@ is `kubectl -n wafflebase get pods` (deploy `wafflebase`, workdir
 
 ### 0. Preconditions (check each; any one blocks the run)
 
-- [ ] This PR is deployed (migration applied, move fix live), so the
-      recovered listings cannot be cascaded away again the same way.
-- [ ] `kubectl -n wafflebase exec deploy/wafflebase -- printenv
+- [~] This PR is deployed (migration applied, move fix live), so the
+      recovered listings cannot be cascaded away again the same way. — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
+- [~] `kubectl -n wafflebase exec deploy/wafflebase -- printenv
       WAFFLEBASE_TEMPLATE_REVIEWER_IDS YORKIE_AUTH_WEBHOOK_ENFORCE` prints a
       list containing `1` and the literal `true` (set by devops#391). Both
-      commands refuse to start otherwise.
-- [ ] User 1 still manages the documents (document author or workspace
+      commands refuse to start otherwise. — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
+- [~] User 1 still manages the documents (document author or workspace
       owner); `TemplateSync` checks `assertCanManage` per seed:
       `SELECT count(*) FROM "Document" WHERE "workspaceId" = '<WS>' AND
-      "authorID" = 1 AND "deletedAt" IS NULL;` (≥ 38).
-- [ ] The Yorkie **event** webhook (`DocumentRootChanged`) reaches the
+      "authorID" = 1 AND "deletedAt" IS NULL;` (≥ 38). — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
+- [~] The Yorkie **event** webhook (`DocumentRootChanged`) reaches the
       backend. `sync:templates` writes each document, then waits up to
       `--event-timeout` (default 30s) for the listing's watermark to advance;
       with no event it fails closed and approves nothing. **`sync:templates`
       has never run against production** (the v0.6.17 re-publish is
       unverified), so treat the first seed as the canary: pass one slug
-      first.
-- [ ] Production `DATABASE_URL` is a session-mode connection (sync takes a
-      `pg_try_advisory_lock` on a dedicated connection).
-- [ ] Thumbnails are rendered from the **same commit as the deployed
+      first. — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
+- [~] Production `DATABASE_URL` is a session-mode connection (sync takes a
+      `pg_try_advisory_lock` on a dedicated connection). — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
+- [~] Thumbnails are rendered from the **same commit as the deployed
       image**: sync refuses a thumbnail whose `contentHash` differs from the
-      catalogue compiled into the pod.
+      catalogue compiled into the pod. — moot: the 2026-12-20 recovery published listings by hand, not via `sync:templates`.
 
 ### 1. Inventory (read-only)
 
@@ -271,12 +271,12 @@ curl -s 'https://api.wafflebase.io/templates?scope=public&limit=50' | jq '.items
 # expect 38
 ```
 
-- [ ] Step 1's first query (from `seed_docs`) shows `listed` = `docs` for
-      every type, and each card in the gallery has a thumbnail.
-- [ ] `SELECT count(*) FROM "ShareLink" s JOIN seed_links sl ON sl.id = s.id;`
-      returns 0.
-- [ ] `SELECT count(*) FROM "TemplateListing" l JOIN "Document" d ON d.id =
-      l."documentId" WHERE l."workspaceId" <> d."workspaceId";` returns 0.
+- [x] Step 1's first query (from `seed_docs`) shows `listed` = `docs` for
+      every type, and each card in the gallery has a thumbnail. (checked 2026-12-20 on the public gallery API: every type listed, every card has a thumbnail)
+- [~] `SELECT count(*) FROM "ShareLink" s JOIN seed_links sl ON sl.id = s.id;`
+      returns 0. — not run; needs production SQL.
+- [~] `SELECT count(*) FROM "TemplateListing" l JOIN "Document" d ON d.id =
+      l."documentId" WHERE l."workspaceId" <> d."workspaceId";` returns 0. — not run; needs production SQL.
 
 ## Review
 

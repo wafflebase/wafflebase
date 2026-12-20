@@ -31,7 +31,7 @@ date-and-time question (#1319).
       shows a waitlist position.
 - [x] Builder: capacity input and waitlist toggle in the range editor,
       summary.
-- [ ] Browser e2e, self-review, PR.
+- [x] Browser e2e, self-review, PR. (#1320)
 
 ## Out of scope (follow-up)
 

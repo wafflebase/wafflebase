@@ -1,6 +1,6 @@
 # Cut CI wall time: split verify-self and verify-browser
 
-Design doc: [harness-engineering.md](../../design/agent-pipeline/harness-engineering.md)
+Design doc: [harness-engineering.md](../../../../design/agent-pipeline/harness-engineering.md)
 
 The `verify-self` job runs 33 lanes one after another on one runner
 (~1190s on main), and `frontend:test` alone is ~500s of it — mostly per-file
@@ -19,8 +19,8 @@ Measured on runs 48713244674 (main), 48710305400, 48703759899.
       required check name `verify-browser (22.x)`.
 - [x] C. Run frontend unit tests that never touch the DOM under the `node`
       environment instead of jsdom.
-- [ ] Integrate, run `pnpm verify:fast` and the lane tests, push, open PR,
-      compare CI timings with the baseline above.
+- [x] Integrate, run `pnpm verify:fast` and the lane tests, push, open PR,
+      compare CI timings with the baseline above. (#1272)
 
 ## Review
 

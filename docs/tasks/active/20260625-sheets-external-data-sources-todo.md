@@ -29,7 +29,7 @@ editable cells).
 | # | Roadmap | Design doc (roadmap issue links) | Task doc (subissues link) |
 |---|---------|----------------------------------|----------------------------|
 | ① | File Import | [file-import.md](../../design/sheets/file-import.md) | [20260625-sheets-file-import-todo.md](20260625-sheets-file-import-todo.md) |
-| ② | Lakehouse connector | [lakehouse-connected-sheet.md](../../design/sheets/lakehouse-connected-sheet.md) | [20260625-sheets-lakehouse-connector-todo.md](20260625-sheets-lakehouse-connector-todo.md) |
+| ② | Lakehouse connector | [lakehouse-connected-sheet.md](../../design/sheets/lakehouse-connected-sheet.md) | [20260625-sheets-lakehouse-connector-todo.md](../archive/2026/06/20260625-sheets-lakehouse-connector-todo.md) (archived) |
 | ③ | BigQuery connector | [bigquery-connector.md](../../design/sheets/bigquery-connector.md) | [20260625-sheets-bigquery-connector-todo.md](20260625-sheets-bigquery-connector-todo.md) |
 | ④ | MySQL connector | [mysql-connector.md](../../design/sheets/mysql-connector.md) | [20260625-sheets-mysql-connector-todo.md](20260625-sheets-mysql-connector-todo.md) |
 

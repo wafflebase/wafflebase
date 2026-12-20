@@ -1,6 +1,6 @@
 # TODO — Lakehouse connector in sheets (Roadmap ②)
 
-Design doc: [lakehouse-connected-sheet.md](../../design/sheets/lakehouse-connected-sheet.md) · Epic index: [20260625-sheets-external-data-sources-todo.md](20260625-sheets-external-data-sources-todo.md)
+Design doc: [lakehouse-connected-sheet.md](../../../../design/sheets/lakehouse-connected-sheet.md) · Epic index: [20260625-sheets-external-data-sources-todo.md](../../../active/20260625-sheets-external-data-sources-todo.md)
 
 Reads open table formats (Iceberg/Delta) from object storage via embedded
 DuckDB, with a time-travel slider. Reuses the datasource read-only spine.
@@ -32,13 +32,13 @@ Delta on MinIO, with time-travel syntax pinned.
 **Primary files:** `packages/backend/src/lakehouse/duckdb.service.ts` (new),
 `packages/backend/package.json`, root `docker-compose.yml`, backend image build.
 
-- [ ] **Verification spike (throwaway script).**
+- [~] **Verification spike (throwaway script).**
   Scope: read latest rows + history + a past version for one Iceberg and one
   Delta table on a local MinIO; confirm exact syntax (`iceberg_scan(...)`,
   `delta_scan(..., version => N)`, `TIMESTAMP AS OF`, `iceberg_snapshots(...)`).
   Files: scratch script + a temporary MinIO `docker-compose` service.
   Done: findings (syntax + version pins) written back into the design doc; no
-  product code committed.
+  product code committed. — obsolete: the product it de-risked shipped.
 - [x] **DuckDB singleton + connection pool.**
   Scope: a `DuckDbService` owning one DuckDB instance and lending pooled
   connections; `INSTALL`/`LOAD iceberg, delta, httpfs, azure` once on module
@@ -119,13 +119,13 @@ read-only in a new tab.
 **Primary files:** `packages/backend/src/lakehouse/lakehouse.service.ts`,
 `packages/frontend/src/components/lakehouse-dialog.tsx`.
 
-- [ ] **Path-marker detection.**
+- [~] **Path-marker detection.**
   Scope: on `test`/`read`, list the table root and detect `_delta_log/` → Delta,
   `metadata/` + `*.metadata.json` → Iceberg, `.hoodie/` → Hudi (unsupported).
-  Done: returns a `detectedFormat` for fixtures of each type.
-- [ ] **`format` becomes `auto | iceberg | delta` (default `auto`) + override.**
+  Done: returns a `detectedFormat` for fixtures of each type. — not built; roadmap issue #552 closed as completed 2026-08-21.
+- [~] **`format` becomes `auto | iceberg | delta` (default `auto`) + override.**
   Scope: model/UI field; catalog mode skips detection (catalog implies format).
-  Done: override respected; `.hoodie/` yields a clear "Hudi unsupported" error.
+  Done: override respected; `.hoodie/` yields a clear "Hudi unsupported" error. — not built; roadmap issue #552 closed as completed 2026-08-21.
 
 **Acceptance:** Delta & Iceberg auto-detected; override works; Hudi rejected
 clearly; `pnpm verify:fast`.
@@ -214,8 +214,8 @@ suite); `pnpm verify:fast`.
 **Primary files:** `packages/frontend/src/components/lakehouse-selector.tsx`,
 `lakehouse-view.tsx`.
 
-- [ ] **Table browser.** Scope: flat list + namespace navigation from
-  `GET /:id/tables`; select to set `lakehouseRef`. Done: pick a table, tab loads it.
+- [~] **Table browser.** Scope: flat list + namespace navigation from
+  `GET /:id/tables`; select to set `lakehouseRef`. Done: pick a table, tab loads it. — not built (backend `lakehouse-sources/:id/tables` exists, no UI); #552 closed.
 - [x] **Connection-test UX + states.** Scope: surface test result, loading,
   unreachable/credential errors. Done: clear messages for bad creds / unreachable storage.
 
@@ -227,7 +227,7 @@ smoke in `pnpm dev`.
 ## LH-8 — Test strategy (emulators + connector-parity)  ·  depends on: LH-1
 
 **Goal:** verify many connectors with $0 local CI.
-Detail: design [§8](../../design/sheets/lakehouse-connected-sheet.md#8-test-strategy).
+Detail: design [§8](../../../../design/sheets/lakehouse-connected-sheet.md#8-test-strategy).
 **Primary files:** root `docker-compose.yml`, `.github/workflows/ci.yml`,
 `packages/backend/test/lakehouse-*.e2e-spec.ts`, committed fixtures.
 
@@ -238,8 +238,8 @@ Detail: design [§8](../../design/sheets/lakehouse-connected-sheet.md#8-test-str
   list → read N rows → history length → `asOf(version K)`. Done: green for all backends.
 - [x] **CI gate + wiring.** Scope: `RUN_LAKEHOUSE_INTEGRATION_TESTS` gate; run
   per PR like the existing Postgres/Yorkie services. Done: CI runs the suite on PRs.
-- [ ] **(optional) R2 free-tier smoke.** Scope: scheduled/manual job, repo
-  secrets, never fork PRs. Done: real S3-compatible read passes off the hot path.
+- [~] **(optional) R2 free-tier smoke.** Scope: scheduled/manual job, repo
+  secrets, never fork PRs. Done: real S3-compatible read passes off the hot path. — optional, not pursued.
 
 **Acceptance:** parity green across all local backends; CI runs gated suites per PR.
 
@@ -248,8 +248,8 @@ Detail: design [§8](../../design/sheets/lakehouse-connected-sheet.md#8-test-str
 ## LH-9 — Hudi via Apache XTable (later)  ·  depends on: LH-5
 
 **Goal:** decide a best-effort Hudi path.
-- [ ] **Evaluate Apache XTable** (Hudi → Iceberg/Delta metadata translation) and
-  a Trino-gateway alternative; record the decision (+ demo if pursued) in the design doc.
+- [~] **Evaluate Apache XTable** (Hudi → Iceberg/Delta metadata translation) and
+  a Trino-gateway alternative; record the decision (+ demo if pursued) in the design doc. — deferred ("later" in the plan).
 
 **Acceptance:** decision documented with rationale.
 
@@ -258,8 +258,8 @@ Detail: design [§8](../../design/sheets/lakehouse-connected-sheet.md#8-test-str
 ## Cross-cutting
 
 - [x] `docs/design/README.md` Sheets section updated (done on ideation branch)
-- [ ] Lessons in paired `20260625-sheets-lakehouse-connector-lessons.md`
-- [ ] After all merged: `pnpm tasks:archive && pnpm tasks:index`
+- [~] Lessons in paired `20260625-sheets-lakehouse-connector-lessons.md` — no lessons file was kept.
+- [x] After all merged: `pnpm tasks:archive && pnpm tasks:index`
 
 ## Review
 

@@ -3,7 +3,7 @@
 Issue: [#1112](https://github.com/wafflebase/wafflebase/issues/1112) (proposal
 parts 2 and 3: the design-critic lane and its calibration).
 Branch: `deck-critic-lane`.
-Design: [deck-critic.md](../../design/slides/deck-critic.md).
+Design: [deck-critic.md](../../../../design/slides/deck-critic.md).
 
 Following #1091: primitives stay in the repo, orchestration lives in the
 skill. The critic itself is an agent prompt (`deck-critic.md`); the repo
@@ -51,7 +51,7 @@ than on the author's mood.
 
 ## Later (not in this branch)
 
-- [ ] Collect a first set of human A/B labels on real decks and record the
-      critic's agreement rate (the procedure exists; the data does not).
-- [ ] If the agreement holds, consider a `--labels` agreement mode on the
-      CLI instead of a hand count.
+- [~] Collect a first set of human A/B labels on real decks and record the
+      critic's agreement rate (the procedure exists; the data does not). — carried by issue #1112.
+- [~] If the agreement holds, consider a `--labels` agreement mode on the
+      CLI instead of a hand count. — carried by issue #1112.

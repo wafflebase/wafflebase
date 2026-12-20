@@ -1,7 +1,7 @@
 # TODO — Forms MVP (one PR)
 
-Design doc: [forms.md](../../design/forms/forms.md) · Design task:
-[20261218-forms-design-todo.md](20261218-forms-design-todo.md)
+Design doc: [forms.md](../../../../design/forms/forms.md) · Design task:
+[20261218-forms-design-todo.md](../../../active/20261218-forms-design-todo.md)
 
 Implement the Forms MVP end to end in one PR on branch `forms-design`,
 built by parallel agents with disjoint file ownership. Shared contract:
@@ -68,7 +68,7 @@ Public (optional auth): `/public/forms/:publicId`
 - [x] **WP6 agents + docs** — CLI `forms` commands, MCP form tools (owns
       `packages/backend/src/mcp/tools.ts`), documentation page.
 - [x] **Integration** — wire WP4↔WP5, run `pnpm verify:fast`, fix.
-- [ ] **Self-review** and PR.
+- [x] **Self-review** and PR. (#1313)
 
 ## Review
 

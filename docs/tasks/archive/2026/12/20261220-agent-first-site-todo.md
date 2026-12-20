@@ -15,8 +15,8 @@ safety more than outcomes, and agent docs live under Developers only.
       every docs page in the build output.
 - [x] Homepage: agents section shows outcomes (prompt → result) and moves
       up; nav "Agents" link; comparison table gains agent rows.
-- [ ] Merge, verify (docs checks/build, home tests, frontend build), visual
-      check, self-review, PR.
+- [x] Merge, verify (docs checks/build, home tests, frontend build), visual
+      check, self-review, PR. (#1331)
 
 ## Constraints
 

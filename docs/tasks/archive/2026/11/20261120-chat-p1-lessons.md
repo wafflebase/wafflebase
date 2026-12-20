@@ -1,6 +1,6 @@
 # Workspace Chat P1 — Lessons
 
-Plan: [20261120-chat-p1-todo.md](20261120-chat-p1-todo.md) · Design: [chat.md](../../design/chat.md)
+Plan: [20261120-chat-p1-todo.md](20261120-chat-p1-todo.md) · Design: [chat.md](../../../../design/chat.md)
 
 ## Design phase
 

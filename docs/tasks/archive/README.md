@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 766
+Total archived tasks: 788
 
-## 2026/12 (65 tasks)
+## 2026/12 (77 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
+| agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./2026/12/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./2026/12/20261220-agent-first-site-lessons.md) |
 | chat link previews (2026-12-20) | [20261220-chat-link-previews-todo.md](./2026/12/20261220-chat-link-previews-todo.md) | [20261220-chat-link-previews-lessons.md](./2026/12/20261220-chat-link-previews-lessons.md) |
 | docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./2026/12/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./2026/12/20261220-docs-llms-txt-lessons.md) |
 | forms docs (2026-12-20) | [20261220-forms-docs-todo.md](./2026/12/20261220-forms-docs-todo.md) | [20261220-forms-docs-lessons.md](./2026/12/20261220-forms-docs-lessons.md) |
@@ -20,10 +21,16 @@ Total archived tasks: 766
 | release v0.7.0 (2026-12-20) | [20261220-release-v0.7.0-todo.md](./2026/12/20261220-release-v0.7.0-todo.md) | [20261220-release-v0.7.0-lessons.md](./2026/12/20261220-release-v0.7.0-lessons.md) |
 | sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./2026/12/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./2026/12/20261220-sharing-bulk-revoke-lessons.md) |
 | sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./2026/12/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./2026/12/20261220-sidebar-search-dedupe-lessons.md) |
+| template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./2026/12/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./2026/12/20261220-template-listing-move-lessons.md) |
 | template wave1 (2026-12-20) | [20261220-template-wave1-todo.md](./2026/12/20261220-template-wave1-todo.md) | [20261220-template-wave1-lessons.md](./2026/12/20261220-template-wave1-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./2026/12/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./2026/12/20261219-agent-integration-messaging-lessons.md) |
+| forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./2026/12/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./2026/12/20261219-forms-datetime-lessons.md) |
+| forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./2026/12/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./2026/12/20261219-forms-slot-booking-lessons.md) |
+| quick switcher (2026-12-19) | [20261219-quick-switcher-todo.md](./2026/12/20261219-quick-switcher-todo.md) | [20261219-quick-switcher-lessons.md](./2026/12/20261219-quick-switcher-lessons.md) |
 | workspace reorder (2026-12-19) | [20261219-workspace-reorder-todo.md](./2026/12/20261219-workspace-reorder-todo.md) | [20261219-workspace-reorder-lessons.md](./2026/12/20261219-workspace-reorder-lessons.md) |
 | board figjam dock (2026-12-18) | [20261218-board-figjam-dock-todo.md](./2026/12/20261218-board-figjam-dock-todo.md) | [20261218-board-figjam-dock-lessons.md](./2026/12/20261218-board-figjam-dock-lessons.md) |
+| forms mvp (2026-12-18) | [20261218-forms-mvp-todo.md](./2026/12/20261218-forms-mvp-todo.md) | - |
+| release v0.6.29 (2026-12-18) | [20261218-release-v0.6.29-todo.md](./2026/12/20261218-release-v0.6.29-todo.md) | [20261218-release-v0.6.29-lessons.md](./2026/12/20261218-release-v0.6.29-lessons.md) |
 | share link host (2026-12-18) | [20261218-share-link-host-todo.md](./2026/12/20261218-share-link-host-todo.md) | [20261218-share-link-host-lessons.md](./2026/12/20261218-share-link-host-lessons.md) |
 | workspace settings width (2026-12-18) | [20261218-workspace-settings-width-todo.md](./2026/12/20261218-workspace-settings-width-todo.md) | [20261218-workspace-settings-width-lessons.md](./2026/12/20261218-workspace-settings-width-lessons.md) |
 | i18n ko (2026-12-17) | [20261217-i18n-ko-todo.md](./2026/12/20261217-i18n-ko-todo.md) | [20261217-i18n-ko-lessons.md](./2026/12/20261217-i18n-ko-lessons.md) |
@@ -44,6 +51,7 @@ Total archived tasks: 766
 | document list usability (2026-12-12) | [20261212-document-list-usability-todo.md](./2026/12/20261212-document-list-usability-todo.md) | [20261212-document-list-usability-lessons.md](./2026/12/20261212-document-list-usability-lessons.md) |
 | release v0.6.24 (2026-12-12) | [20261212-release-v0.6.24-todo.md](./2026/12/20261212-release-v0.6.24-todo.md) | [20261212-release-v0.6.24-lessons.md](./2026/12/20261212-release-v0.6.24-lessons.md) |
 | yorkie editors burst (2026-12-12) | [20261212-yorkie-editors-burst-todo.md](./2026/12/20261212-yorkie-editors-burst-todo.md) | [20261212-yorkie-editors-burst-lessons.md](./2026/12/20261212-yorkie-editors-burst-lessons.md) |
+| ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./2026/12/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./2026/12/20261211-ci-parallel-verify-lessons.md) |
 | document zoom (2026-12-11) | [20261211-document-zoom-todo.md](./2026/12/20261211-document-zoom-todo.md) | [20261211-document-zoom-lessons.md](./2026/12/20261211-document-zoom-lessons.md) |
 | download progress (2026-12-11) | [20261211-download-progress-todo.md](./2026/12/20261211-download-progress-todo.md) | [20261211-download-progress-lessons.md](./2026/12/20261211-download-progress-lessons.md) |
 | ios share extension (2026-12-11) | [20261211-ios-share-extension-todo.md](./2026/12/20261211-ios-share-extension-todo.md) | [20261211-ios-share-extension-lessons.md](./2026/12/20261211-ios-share-extension-lessons.md) |
@@ -56,11 +64,15 @@ Total archived tasks: 766
 | ios hangul enter (2026-12-06) | [20261206-ios-hangul-enter-todo.md](./2026/12/20261206-ios-hangul-enter-todo.md) | [20261206-ios-hangul-enter-lessons.md](./2026/12/20261206-ios-hangul-enter-lessons.md) |
 | ci parallel heavy jobs (2026-12-05) | [20261205-ci-parallel-heavy-jobs-todo.md](./2026/12/20261205-ci-parallel-heavy-jobs-todo.md) | [20261205-ci-parallel-heavy-jobs-lessons.md](./2026/12/20261205-ci-parallel-heavy-jobs-lessons.md) |
 | desktop navigation controls (2026-12-05) | [20261205-desktop-navigation-controls-todo.md](./2026/12/20261205-desktop-navigation-controls-todo.md) | [20261205-desktop-navigation-controls-lessons.md](./2026/12/20261205-desktop-navigation-controls-lessons.md) |
+| document search (2026-12-05) | [20261205-document-search-todo.md](./2026/12/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./2026/12/20261205-document-search-lessons.md) |
 | first run onboarding (2026-12-05) | [20261205-first-run-onboarding-todo.md](./2026/12/20261205-first-run-onboarding-todo.md) | [20261205-first-run-onboarding-lessons.md](./2026/12/20261205-first-run-onboarding-lessons.md) |
 | mobile detail back button (2026-12-05) | [20261205-mobile-detail-back-button-todo.md](./2026/12/20261205-mobile-detail-back-button-todo.md) | [20261205-mobile-detail-back-button-lessons.md](./2026/12/20261205-mobile-detail-back-button-lessons.md) |
+| notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./2026/12/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./2026/12/20261205-notes-preview-cursors-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./2026/12/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./2026/12/20261205-release-v0.6.23-lessons.md) |
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
+| chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./2026/12/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./2026/12/20261204-chat-first-workspace-lessons.md) |
 | chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./2026/12/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./2026/12/20261204-chat-user-docs-lessons.md) |
+| ios launch logo (2026-12-04) | [20261204-ios-launch-logo-todo.md](./2026/12/20261204-ios-launch-logo-todo.md) | [20261204-ios-launch-logo-lessons.md](./2026/12/20261204-ios-launch-logo-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
 | ui audit polish (2026-12-04) | [20261204-ui-audit-polish-todo.md](./2026/12/20261204-ui-audit-polish-todo.md) | [20261204-ui-audit-polish-lessons.md](./2026/12/20261204-ui-audit-polish-lessons.md) |
 | ui release checks (2026-12-04) | [20261204-ui-release-checks-todo.md](./2026/12/20261204-ui-release-checks-todo.md) | [20261204-ui-release-checks-lessons.md](./2026/12/20261204-ui-release-checks-lessons.md) |
@@ -78,7 +90,7 @@ Total archived tasks: 766
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./2026/12/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./2026/12/20261202-chat-markdown-lessons.md) |
 
-## 2026/11 (70 tasks)
+## 2026/11 (73 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -107,6 +119,8 @@ Total archived tasks: 766
 | notification unread paging (2026-11-21) | [20261121-notification-unread-paging-todo.md](./2026/11/20261121-notification-unread-paging-todo.md) | [20261121-notification-unread-paging-lessons.md](./2026/11/20261121-notification-unread-paging-lessons.md) |
 | release v0.6.17 (2026-11-21) | [20261121-release-v0.6.17-todo.md](./2026/11/20261121-release-v0.6.17-todo.md) | [20261121-release-v0.6.17-lessons.md](./2026/11/20261121-release-v0.6.17-lessons.md) |
 | release v0.6.18 (2026-11-21) | [20261121-release-v0.6.18-todo.md](./2026/11/20261121-release-v0.6.18-todo.md) | [20261121-release-v0.6.18-lessons.md](./2026/11/20261121-release-v0.6.18-lessons.md) |
+| template design polish (2026-11-21) | [20261121-template-design-polish-todo.md](./2026/11/20261121-template-design-polish-todo.md) | [20261121-template-design-polish-lessons.md](./2026/11/20261121-template-design-polish-lessons.md) |
+| chat p1 (2026-11-20) | [20261120-chat-p1-todo.md](./2026/11/20261120-chat-p1-todo.md) | [20261120-chat-p1-lessons.md](./2026/11/20261120-chat-p1-lessons.md) |
 | workspace webhooks (2026-11-20) | [20261120-workspace-webhooks-todo.md](./2026/11/20261120-workspace-webhooks-todo.md) | [20261120-workspace-webhooks-lessons.md](./2026/11/20261120-workspace-webhooks-lessons.md) |
 | docs site content (2026-11-19) | [20261119-docs-site-content-todo.md](./2026/11/20261119-docs-site-content-todo.md) | [20261119-docs-site-content-lessons.md](./2026/11/20261119-docs-site-content-lessons.md) |
 | release v0.6.16 (2026-11-19) | [20261119-release-v0.6.16-todo.md](./2026/11/20261119-release-v0.6.16-todo.md) | [20261119-release-v0.6.16-lessons.md](./2026/11/20261119-release-v0.6.16-lessons.md) |
@@ -145,6 +159,7 @@ Total archived tasks: 766
 | remove eval subsystem (2026-11-13) | [20261113-remove-eval-subsystem-todo.md](./2026/11/20261113-remove-eval-subsystem-todo.md) | [20261113-remove-eval-subsystem-lessons.md](./2026/11/20261113-remove-eval-subsystem-lessons.md) |
 | sheets auto fit reload (2026-11-11) | [20261111-sheets-auto-fit-reload-todo.md](./2026/11/20261111-sheets-auto-fit-reload-todo.md) | [20261111-sheets-auto-fit-reload-lessons.md](./2026/11/20261111-sheets-auto-fit-reload-lessons.md) |
 | sheets link card close (2026-11-11) | [20261111-sheets-link-card-close-todo.md](./2026/11/20261111-sheets-link-card-close-todo.md) | [20261111-sheets-link-card-close-lessons.md](./2026/11/20261111-sheets-link-card-close-lessons.md) |
+| deck critic lane (2026-11-10) | [20261110-deck-critic-lane-todo.md](./2026/11/20261110-deck-critic-lane-todo.md) | [20261110-deck-critic-lane-lessons.md](./2026/11/20261110-deck-critic-lane-lessons.md) |
 | slides lint density (2026-11-10) | [20261110-slides-lint-density-todo.md](./2026/11/20261110-slides-lint-density-todo.md) | [20261110-slides-lint-density-lessons.md](./2026/11/20261110-slides-lint-density-lessons.md) |
 | slides visual builders (2026-11-10) | [20261110-slides-visual-builders-todo.md](./2026/11/20261110-slides-visual-builders-todo.md) | [20261110-slides-visual-builders-lessons.md](./2026/11/20261110-slides-visual-builders-lessons.md) |
 | sheet presence jumps (2026-11-09) | [20261109-sheet-presence-jumps-todo.md](./2026/11/20261109-sheet-presence-jumps-todo.md) | [20261109-sheet-presence-jumps-lessons.md](./2026/11/20261109-sheet-presence-jumps-lessons.md) |
@@ -153,7 +168,7 @@ Total archived tasks: 766
 | sheets auto fit row height (2026-11-03) | [20261103-sheets-auto-fit-row-height-todo.md](./2026/11/20261103-sheets-auto-fit-row-height-todo.md) | [20261103-sheets-auto-fit-row-height-lessons.md](./2026/11/20261103-sheets-auto-fit-row-height-lessons.md) |
 | title live sync (2026-11-01) | [20261101-title-live-sync-todo.md](./2026/11/20261101-title-live-sync-todo.md) | [20261101-title-live-sync-lessons.md](./2026/11/20261101-title-live-sync-lessons.md) |
 
-## 2026/10 (8 tasks)
+## 2026/10 (10 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -164,9 +179,11 @@ Total archived tasks: 766
 | history revision paging (2026-10-19) | [20261019-history-revision-paging-todo.md](./2026/10/20261019-history-revision-paging-todo.md) | [20261019-history-revision-paging-lessons.md](./2026/10/20261019-history-revision-paging-lessons.md) |
 | release v0.6.13 (2026-10-19) | [20261019-release-v0.6.13-todo.md](./2026/10/20261019-release-v0.6.13-todo.md) | [20261019-release-v0.6.13-lessons.md](./2026/10/20261019-release-v0.6.13-lessons.md) |
 | sheets preview comments lock (2026-10-18) | [20261018-sheets-preview-comments-lock-todo.md](./2026/10/20261018-sheets-preview-comments-lock-todo.md) | [20261018-sheets-preview-comments-lock-lessons.md](./2026/10/20261018-sheets-preview-comments-lock-lessons.md) |
+| slides lint (2026-10-13) | [20261013-slides-lint-todo.md](./2026/10/20261013-slides-lint-todo.md) | [20261013-slides-lint-lessons.md](./2026/10/20261013-slides-lint-lessons.md) |
 | claude plugin (2026-10-07) | [20261007-claude-plugin-todo.md](./2026/10/20261007-claude-plugin-todo.md) | [20261007-claude-plugin-lessons.md](./2026/10/20261007-claude-plugin-lessons.md) |
+| harness convergence port (2026-10-01) | [20261001-harness-convergence-port-todo.md](./2026/10/20261001-harness-convergence-port-todo.md) | [20261001-harness-convergence-port-lessons.md](./2026/10/20261001-harness-convergence-port-lessons.md) |
 
-## 2026/09 (48 tasks)
+## 2026/09 (49 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -206,6 +223,7 @@ Total archived tasks: 766
 | release v0.6.9 (2026-09-05) | [20260905-release-v0.6.9-todo.md](./2026/09/20260905-release-v0.6.9-todo.md) | [20260905-release-v0.6.9-lessons.md](./2026/09/20260905-release-v0.6.9-lessons.md) |
 | slides board touch input (2026-09-05) | [20260905-slides-board-touch-input-todo.md](./2026/09/20260905-slides-board-touch-input-todo.md) | [20260905-slides-board-touch-input-lessons.md](./2026/09/20260905-slides-board-touch-input-lessons.md) |
 | dependabot 28 alerts (2026-09-04) | [20260904-dependabot-28-alerts-todo.md](./2026/09/20260904-dependabot-28-alerts-todo.md) | - |
+| docs typography rhythm (2026-09-04) | [20260904-docs-typography-rhythm-todo.md](./2026/09/20260904-docs-typography-rhythm-todo.md) | - |
 | loading indicator unification (2026-09-04) | [20260904-loading-indicator-unification-todo.md](./2026/09/20260904-loading-indicator-unification-todo.md) | [20260904-loading-indicator-unification-lessons.md](./2026/09/20260904-loading-indicator-unification-lessons.md) |
 | template gallery seed (2026-09-04) | [20260904-template-gallery-seed-todo.md](./2026/09/20260904-template-gallery-seed-todo.md) | [20260904-template-gallery-seed-lessons.md](./2026/09/20260904-template-gallery-seed-lessons.md) |
 | templates gallery marketing skin (2026-09-04) | [20260904-templates-gallery-marketing-skin-todo.md](./2026/09/20260904-templates-gallery-marketing-skin-todo.md) | [20260904-templates-gallery-marketing-skin-lessons.md](./2026/09/20260904-templates-gallery-marketing-skin-lessons.md) |
@@ -219,10 +237,11 @@ Total archived tasks: 766
 | sidebar nav drift (2026-09-01) | [20260901-sidebar-nav-drift-todo.md](./2026/09/20260901-sidebar-nav-drift-todo.md) | [20260901-sidebar-nav-drift-lessons.md](./2026/09/20260901-sidebar-nav-drift-lessons.md) |
 | template thumbnails (2026-09-01) | [20260901-template-thumbnails-todo.md](./2026/09/20260901-template-thumbnails-todo.md) | [20260901-template-thumbnails-lessons.md](./2026/09/20260901-template-thumbnails-lessons.md) |
 
-## 2026/08 (145 tasks)
+## 2026/08 (147 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| agentic office workflow (2026-08-31) | [20260831-agentic-office-workflow-todo.md](./2026/08/20260831-agentic-office-workflow-todo.md) | [20260831-agentic-office-workflow-lessons.md](./2026/08/20260831-agentic-office-workflow-lessons.md) |
 | release v0.6.7 (2026-08-31) | [20260831-release-v0.6.7-todo.md](./2026/08/20260831-release-v0.6.7-todo.md) | [20260831-release-v0.6.7-lessons.md](./2026/08/20260831-release-v0.6.7-lessons.md) |
 | shared image token notes sheets (2026-08-31) | [20260831-shared-image-token-notes-sheets-todo.md](./2026/08/20260831-shared-image-token-notes-sheets-todo.md) | [20260831-shared-image-token-notes-sheets-lessons.md](./2026/08/20260831-shared-image-token-notes-sheets-lessons.md) |
 | docs 985 loose ends (2026-08-30) | [20260830-docs-985-loose-ends-todo.md](./2026/08/20260830-docs-985-loose-ends-todo.md) | [20260830-docs-985-loose-ends-lessons.md](./2026/08/20260830-docs-985-loose-ends-lessons.md) |
@@ -306,6 +325,7 @@ Total archived tasks: 766
 | eval cost latency scorer (2026-08-12) | [20260812-eval-cost-latency-scorer-todo.md](./2026/08/20260812-eval-cost-latency-scorer-todo.md) | - |
 | eval report renderer (2026-08-12) | [20260812-eval-report-renderer-todo.md](./2026/08/20260812-eval-report-renderer-todo.md) | - |
 | eval segmentation (2026-08-12) | [20260812-eval-segmentation-todo.md](./2026/08/20260812-eval-segmentation-todo.md) | - |
+| path aware ci (2026-08-12) | [20260812-path-aware-ci-todo.md](./2026/08/20260812-path-aware-ci-todo.md) | - |
 | token overlap arm aware (2026-08-12) | [20260812-token-overlap-arm-aware-todo.md](./2026/08/20260812-token-overlap-arm-aware-todo.md) | - |
 | agent tests isolate eval run (2026-08-11) | [20260811-agent-tests-isolate-eval-run-todo.md](./2026/08/20260811-agent-tests-isolate-eval-run-todo.md) | - |
 | cli error envelope command (2026-08-11) | [20260811-cli-error-envelope-command-todo.md](./2026/08/20260811-cli-error-envelope-command-todo.md) | [20260811-cli-error-envelope-command-lessons.md](./2026/08/20260811-cli-error-envelope-command-lessons.md) |
@@ -369,7 +389,7 @@ Total archived tasks: 766
 | datasource test without save (2026-08-01) | [20260801-datasource-test-without-save-todo.md](./2026/08/20260801-datasource-test-without-save-todo.md) | - |
 | docs sync (2026-08-01) | [20260801-docs-sync-todo.md](./2026/08/20260801-docs-sync-todo.md) | - |
 
-## 2026/07 (100 tasks)
+## 2026/07 (101 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -449,6 +469,7 @@ Total archived tasks: 766
 | pptx inherit title align (2026-07-11) | [20260711-pptx-inherit-title-align-todo.md](./2026/07/20260711-pptx-inherit-title-align-todo.md) | [20260711-pptx-inherit-title-align-lessons.md](./2026/07/20260711-pptx-inherit-title-align-lessons.md) |
 | sheets date validation (2026-07-11) | [20260711-sheets-date-validation-todo.md](./2026/07/20260711-sheets-date-validation-todo.md) | [20260711-sheets-date-validation-lessons.md](./2026/07/20260711-sheets-date-validation-lessons.md) |
 | sheets xlsx style import (2026-07-11) | [20260711-sheets-xlsx-style-import-todo.md](./2026/07/20260711-sheets-xlsx-style-import-todo.md) | - |
+| slides gradient editing (2026-07-11) | [20260711-slides-gradient-editing-todo.md](./2026/07/20260711-slides-gradient-editing-todo.md) | [20260711-slides-gradient-editing-lessons.md](./2026/07/20260711-slides-gradient-editing-lessons.md) |
 | slides gradient fill (2026-07-11) | [20260711-slides-gradient-fill-todo.md](./2026/07/20260711-slides-gradient-fill-todo.md) | [20260711-slides-gradient-fill-lessons.md](./2026/07/20260711-slides-gradient-fill-lessons.md) |
 | data validation list (2026-07-10) | [20260710-data-validation-list-todo.md](./2026/07/20260710-data-validation-list-todo.md) | [20260710-data-validation-list-lessons.md](./2026/07/20260710-data-validation-list-lessons.md) |
 | docs list updatedat webhook (2026-07-10) | [20260710-docs-list-updatedat-webhook-todo.md](./2026/07/20260710-docs-list-updatedat-webhook-todo.md) | [20260710-docs-list-updatedat-webhook-lessons.md](./2026/07/20260710-docs-list-updatedat-webhook-lessons.md) |
@@ -474,7 +495,7 @@ Total archived tasks: 766
 | slides canvas black on resize (2026-07-02) | [20260702-slides-canvas-black-on-resize-todo.md](./2026/07/20260702-slides-canvas-black-on-resize-todo.md) | [20260702-slides-canvas-black-on-resize-lessons.md](./2026/07/20260702-slides-canvas-black-on-resize-lessons.md) |
 | pivot format inheritance (2026-07-01) | [20260701-pivot-format-inheritance-todo.md](./2026/07/20260701-pivot-format-inheritance-todo.md) | [20260701-pivot-format-inheritance-lessons.md](./2026/07/20260701-pivot-format-inheritance-lessons.md) |
 
-## 2026/06 (79 tasks)
+## 2026/06 (80 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -490,6 +511,7 @@ Total archived tasks: 766
 | docx table deferred (2026-06-26) | [20260626-docx-table-deferred-todo.md](./2026/06/20260626-docx-table-deferred-todo.md) | [20260626-docx-table-deferred-lessons.md](./2026/06/20260626-docx-table-deferred-lessons.md) |
 | callout ooxml fidelity (2026-06-25) | [20260625-callout-ooxml-fidelity-todo.md](./2026/06/20260625-callout-ooxml-fidelity-todo.md) | [20260625-callout-ooxml-fidelity-lessons.md](./2026/06/20260625-callout-ooxml-fidelity-lessons.md) |
 | heart ecma geometry (2026-06-25) | [20260625-heart-ecma-geometry-todo.md](./2026/06/20260625-heart-ecma-geometry-todo.md) | [20260625-heart-ecma-geometry-lessons.md](./2026/06/20260625-heart-ecma-geometry-lessons.md) |
+| sheets lakehouse connector (2026-06-25) | [20260625-sheets-lakehouse-connector-todo.md](./2026/06/20260625-sheets-lakehouse-connector-todo.md) | - |
 | notequal ecma geometry (2026-06-24) | [20260624-notequal-ecma-geometry-todo.md](./2026/06/20260624-notequal-ecma-geometry-todo.md) | [20260624-notequal-ecma-geometry-lessons.md](./2026/06/20260624-notequal-ecma-geometry-lessons.md) |
 | bentarrow pptx geometry (2026-06-23) | [20260623-bentarrow-pptx-geometry-todo.md](./2026/06/20260623-bentarrow-pptx-geometry-todo.md) | - |
 | design archive policy (2026-06-23) | [20260623-design-archive-policy-todo.md](./2026/06/20260623-design-archive-policy-todo.md) | [20260623-design-archive-policy-lessons.md](./2026/06/20260623-design-archive-policy-lessons.md) |

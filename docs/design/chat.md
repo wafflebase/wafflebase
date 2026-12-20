@@ -660,7 +660,7 @@ and the panel; only the chrome around them differs.
 ### Rollout
 
 1. **P1 — Chat page. Shipped** (branch `chat-p1`; plan
-   [`20261120-chat-p1-todo.md`](../tasks/active/20261120-chat-p1-todo.md)).
+   [`20261120-chat-p1-todo.md`](../tasks/archive/2026/11/20261120-chat-p1-todo.md)).
    Schema + migrations, web routes, `LISTEN/NOTIFY` hub + SSE, channels /
    DMs / threads / edit / delete / unread, mentions into the bell, mobile
    list → conversation. Document URLs render as plain links. Deviations from

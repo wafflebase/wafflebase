@@ -78,7 +78,7 @@ Revised contract:
 ### Integration
 - [x] Build for the iOS simulator; record cold start in light and dark
 - [x] `pnpm verify:fast`, desktop `check`/`test`/`lint`
-- [ ] `/self-review`, PR with Before → After (moved to the end)
+- [x] `/self-review`, PR with Before → After (moved to the end) (#1248)
 
 ## Review
 

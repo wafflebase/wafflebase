@@ -10,18 +10,18 @@ editor already draws through `remote-selection.ts`.
 
 ## Acceptance criteria (from the issue)
 
-- [ ] Block-level marker: every top-level rendered block carries
+- [x] Block-level marker: every top-level rendered block carries
       `data-source-line` (today only task items do); a peer's caret line maps
       to the block containing it and gets a colored gutter bar + name label.
-- [ ] Selections: a peer range tints the blocks it spans at low opacity.
+- [x] Selections: a peer range tints the blocks it spans at low opacity.
       Character-level precision not needed.
-- [ ] Stacking: several peers on one block stack their labels, max 3 +
+- [x] Stacking: several peers on one block stack their labels, max 3 +
       overflow count.
-- [ ] Follow: clicking a participant's avatar in the header scrolls the
+- [x] Follow: clicking a participant's avatar in the header scrolls the
       preview to their block.
-- [ ] Toggle: "Show cursors" option, on by default.
-- [ ] Updates ride the existing presence events; a caret move repositions
-      markers without re-rendering the preview HTML.
+- [x] Toggle: "Show cursors" option, on by default.
+- [x] Updates ride the existing presence events; a caret move repositions
+      markers without re-rendering the preview HTML. (all six shipped in #1251)
 
 ## Plan
 

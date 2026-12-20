@@ -1,6 +1,6 @@
 # Path-Aware CI + Deploy Gate — Task Tracking
 
-Design doc: [harness-engineering.md](../../design/agent-pipeline/harness-engineering.md)
+Design doc: [harness-engineering.md](../../../../design/agent-pipeline/harness-engineering.md)
 (Lane Contract / CI Contract / Deploy gate sections)
 
 Problem: every PR pays the full ~15 min suite regardless of what changed, and
@@ -254,18 +254,18 @@ skips both heavy jobs.
 
 ## Phase 5: Deferred
 
-- [ ] 5.0 Run the `changes` job's resolver from the **base** branch, not the PR's
+- [~] 5.0 Run the `changes` job's resolver from the **base** branch, not the PR's
       tree, so a reduced run is trustworthy against a hostile branch and not only
       an honest one. See the "cannot grade its own homework" scope note in
-      `docs/design/agent-pipeline/harness-engineering.md`.
+      `docs/design/agent-pipeline/harness-engineering.md`. — deferred; recorded in `harness-engineering.md`.
 
-- [ ] 5.1 Tighten `verify-browser` / `verify-integration` to per-package reverse
-      closure. v1 keeps `packages/**` ⇒ both, on purpose (see lessons).
-- [ ] 5.2 Teach `scripts/agent/summarize-ci.mjs` to render `filtered`. Until then
-      it is absent from that tool's counts (safe, but incomplete).
-- [ ] 5.3 Revisit `verify:entropy`'s `needs`. It declares all four engine builds
+- [~] 5.1 Tighten `verify-browser` / `verify-integration` to per-package reverse
+      closure. v1 keeps `packages/**` ⇒ both, on purpose (see lessons). — won't do for now: `packages/** ⇒ both` is deliberate (`changed-areas.mjs`).
+- [x] 5.2 Teach `scripts/agent/summarize-ci.mjs` to render `filtered`. Until then
+      it is absent from that tool's counts (safe, but incomplete). (shipped in `scripts/ci/summarize-ci.mjs`, #1150)
+- [~] 5.3 Revisit `verify:entropy`'s `needs`. It declares all four engine builds
       conservatively, which makes any package change pull ~47s of builds. If knip
-      does not actually need the dists, dropping them is free speed.
+      does not actually need the dists, dropping them is free speed. — optional speed tweak, not pursued.
 
 ## Constraints discovered during planning
 

@@ -5,7 +5,7 @@
 Search in the documents list only matched the current folder's rows
 (#1221). Move title search to the server, make the workspace the default
 scope, and add a Mod+K quick switcher. Design:
-[document-search.md](../../design/document-search.md).
+[document-search.md](../../../../design/document-search.md).
 
 ## Plan
 
@@ -28,9 +28,9 @@ scope, and add a Mod+K quick switcher. Design:
 ### 1b — quick switcher (follow-up PR; Mod+K collides with the chat
 ### switcher and the editors' link shortcut, awaiting a decision)
 
-- [ ] Mod+K palette app-wide: documents, plus the chat switcher's
-      channels/people/"Search messages" on the chat page
-- [ ] Empty query: recently modified documents
+- [x] Mod+K palette app-wide: documents, plus the chat switcher's
+      channels/people/"Search messages" on the chat page (#1323)
+- [x] Empty query: recently modified documents (#1323)
 
 ### Verify
 
