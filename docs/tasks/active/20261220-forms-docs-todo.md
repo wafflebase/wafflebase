@@ -9,15 +9,15 @@ have revisions, which the code allows.
 
 ## Tasks
 
-- [ ] A. Split the builder out of `forms/index.md` (Overview anatomy) into
+- [x] A. Split the builder out of `forms/index.md` (Overview anatomy) into
   build / sections-and-branching / themes / date-and-time how-tos
-- [ ] B. Fix and slim `collect-responses.md`; add `review-responses.md` and
+- [x] B. Fix and slim `collect-responses.md`; add `review-responses.md` and
   `keyboard-shortcuts.md`
-- [ ] C. Tutorial: run an event sign-up form with limited seats
-- [ ] D. `developers/cli/forms.md`, `developers/api/forms.md`; fix
+- [x] C. Tutorial: run an event sign-up form with limited seats
+- [x] D. `developers/cli/forms.md`, `developers/api/forms.md`; fix
   `api/documents-and-folders.md` (create type, revisions); webhooks note
-- [ ] E. Cross-cutting pages: start/*, templates, version history, comments
-- [ ] Integrate: sidebar + nav in `.vitepress/config.ts`, README catalog,
+- [x] E. Cross-cutting pages: start/*, templates, version history, comments
+- [x] Integrate: sidebar + nav in `.vitepress/config.ts`, README catalog,
   cross-links, docs build
 - [x] verify:fast, self-review (1 round, clean)
 - [ ] PR
