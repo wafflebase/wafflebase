@@ -718,6 +718,7 @@ model ChatMessage {
   deletedAt     DateTime?
   createdAt     DateTime    @default(now())
   refs          ChatDocumentRef[]
+  unfurls       ChatMessageUnfurl[]
   reactions     ChatMessageReaction[]
   /// The poster's own id for this send. A retry carrying the same one gets
   /// the message back instead of a second copy.
@@ -809,6 +810,52 @@ model ChatDocumentRef {
   @@id([messageId, documentId])
   @@index([documentId, createdAt])
   @@index([channelId, createdAt])
+}
+
+/// A URL-keyed cache of external link previews, shared across workspaces:
+/// a preview is derived only from a public page anyone could fetch. See
+/// `docs/design/chat-link-previews.md` § Storage.
+model LinkPreview {
+  /// sha256 (hex) of the normalized URL.
+  urlHash     String              @id
+  url         String
+  /// pending | ok | none | failed. `pending` is the placeholder a message
+  /// row points at before the first fetch lands (expired from the start).
+  status      String
+  /// link | image, when `ok`.
+  kind        String?
+  title       String?
+  description String?
+  siteName    String?
+  /// The re-hosted image's id at the bucket root (`GET /images/:id`).
+  imageId     String?
+  imageWidth  Int?
+  imageHeight Int?
+  fetchedAt   DateTime
+  /// ok/none: 24 h after the fetch, failed: 1 h. Governs refetch, not display.
+  expiresAt   DateTime
+  unfurls     ChatMessageUnfurl[]
+}
+
+/// One external link of one message that may carry a preview; mirrors
+/// `ChatDocumentRef`. Deleted with the message's soft delete.
+model ChatMessageUnfurl {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  urlHash   String
+  preview   LinkPreview @relation(fields: [urlHash], references: [urlHash], onDelete: Cascade)
+  /// The link as written in the body.
+  url       String
+  /// Body order among the message's previewable links.
+  position  Int
+  channelId String
+  /// The author removed this preview; sticks across edits.
+  dismissed Boolean     @default(false)
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, urlHash])
+  @@index([channelId, createdAt])
+  @@index([urlHash])
 }
 
 /// Owner-managed outbound subscription for one workspace. Disabled, never

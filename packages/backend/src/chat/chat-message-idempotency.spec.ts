@@ -8,6 +8,7 @@ import { ChatChannelService } from './chat-channel.service';
 import { ChatDocumentRefService } from './chat-document-refs';
 import { ChatMessageService } from './chat-message.service';
 import { ChatPresenceService } from './chat-presence.service';
+import { ChatUnfurlService } from './unfurl/chat-unfurl.service';
 
 const AUTHOR = 1;
 
@@ -72,6 +73,11 @@ function setup() {
   };
   const documentRefs = { sync: jest.fn().mockResolvedValue([]) };
   const agentTasks = { onPosted: jest.fn().mockResolvedValue(undefined) };
+  const unfurls = {
+    enabled: true,
+    schedule: jest.fn().mockResolvedValue([]),
+    dismiss: jest.fn().mockResolvedValue(true),
+  };
   const presence = { activeAmong: jest.fn().mockResolvedValue(new Set()) };
   const service = new ChatMessageService(
     prisma as unknown as PrismaService,
@@ -81,6 +87,7 @@ function setup() {
     documentRefs as unknown as ChatDocumentRefService,
     agentTasks as unknown as ChatAgentTaskTrigger,
     presence as unknown as ChatPresenceService,
+    unfurls as unknown as ChatUnfurlService,
   );
   return { service, prisma, tx, bus, notifications };
 }

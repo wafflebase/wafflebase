@@ -90,6 +90,12 @@ export interface ChatMessageDto {
    */
   refs: ChatDocumentRefDto[];
   /**
+   * Link previews (docs/design/chat-link-previews.md): ready, undismissed
+   * cards for up to three external links in `body`, in body order. Empty
+   * while a fetch is pending, when unfurl is off, or when `deleted`.
+   */
+  unfurls: ChatUnfurlDto[];
+  /**
    * Reactions, in order of each emoji's first reaction. Empty when
    * `deleted`. See `docs/design/chat-reactions.md`.
    */
@@ -164,6 +170,33 @@ export interface ChatDocumentRefDto {
   type: string;
   title: string;
   anchor: ChatDocumentAnchor | null;
+  /**
+   * The document's thumbnail version, as the documents list passes it to
+   * `thumbnailUrl`; null while it has none. Lets an image document render
+   * as a picture (docs/design/chat-link-previews.md).
+   */
+  thumbnailVersion: string | null;
+  /** ThumbHash of that thumbnail: blur placeholder and aspect ratio. */
+  thumbnailHash: string | null;
+}
+
+/**
+ * A server-fetched preview of an external link in a message body
+ * (docs/design/chat-link-previews.md § Wire shape). Every field comes from
+ * the server's own fetch, never from the client.
+ */
+export interface ChatUnfurlDto {
+  /** The link as written in the body; the card belongs to it. */
+  url: string;
+  /** `image` when the URL itself is an image. */
+  kind: 'link' | 'image';
+  title: string | null;
+  description: string | null;
+  siteName: string | null;
+  /** Re-hosted on this backend (`/images/<id>`), or null. */
+  imageUrl: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
 }
 
 /** A row of a channel's Files list: a document at its latest share. */

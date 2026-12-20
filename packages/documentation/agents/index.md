@@ -1,0 +1,55 @@
+---
+title: Work with AI agents
+description: Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace so it drafts documents that you and your team then review and finish together.
+type: overview
+---
+
+# Work with AI agents
+
+Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace so it drafts documents that you and your team then review and finish together.
+
+Use it to:
+
+- Turn notes, data, or a plain request into a finished sheet, doc, deck, note, board, or form
+- Ask questions about the documents in your workspace and get answers with links
+- Hand off busywork, such as formatting a sheet or answering review comments, while you keep the final say
+
+## Get started in 3 steps
+
+1. **Connect an agent.** Add Wafflebase to Claude, ChatGPT, or Claude Code and approve access to one workspace. See [Connect an AI agent](/agents/connect).
+2. **Ask for a draft.** Describe what you want in plain words, for example "Build a Q3 budget sheet with a chart". The agent replies with a link to the document. See [Recipes for AI agents](/agents/recipes).
+3. **Review it with your team.** Open the link, check the work, and comment or edit together. See [Review what an agent changed](/agents/review).
+
+## What an agent can do
+
+An agent works through the same documents you do. What it can do depends on the document type:
+
+| Document | An agent can |
+|---|---|
+| Any document | Find, list, and read documents; create one empty, from a template, or as a copy; save a version and restore an earlier one |
+| Sheet | Read and write ranges with values or formulas, format cells and number formats, set column widths and frozen headers, add and rename tabs, and add charts, conditional formatting, and images |
+| Doc | Insert Markdown as new paragraphs, headings, and lists, replace text, and delete a paragraph |
+| Presentation | Add slides from the deck's layouts, add text boxes, shapes, and images, set text and speaker notes, duplicate and move slides, and check the deck for layout problems |
+| Note | Append Markdown and replace text |
+| Board | Add sticky notes |
+| Form | Set the questions, publish the form, check its status, and read responses |
+| Comments and chat | List, reply to, and resolve comment threads, start a thread on a sheet cell or PDF, and post to a chat channel |
+
+For the full list of tools, see [Use the MCP server](/developers/mcp#tools).
+
+## How people and agents work together
+
+The agent drafts and people review. An agent's edits arrive in the document the way a teammate's do, so you can watch them, comment on them, and keep editing while it works. Most edits change only the cells, text, or slides they name and merge with what others are typing at the same time.
+
+When the draft is ready, review it like any other document: read it, leave comments, and ask the agent to make the changes. If a change goes wrong, restore an earlier version from version history.
+
+## Stay in control
+
+An agent acts as you, in one workspace, and starts with read-only access unless you approve **Read and write**. Claude and ChatGPT ask you before running a tool that deletes, overwrites, restores, or sends something. Text inside your documents is treated as data, not instructions, and you can disconnect an agent at any time. See [Permissions and safety](/agents/security).
+
+## Next steps
+
+- [Connect an AI agent](/agents/connect) to add Wafflebase to Claude, ChatGPT, or Claude Code.
+- [Recipes for AI agents](/agents/recipes) for prompts that build finished documents.
+- [Review what an agent changed](/agents/review) before you share the result.
+- [Limits and known gaps](/agents/limits) to know what an agent can't do yet.

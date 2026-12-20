@@ -233,6 +233,16 @@ WAFFLEBASE_WEBHOOK_QUIET_MS=60000       # Optional. `document.content_updated`
                                         # quiet this long…
 WAFFLEBASE_WEBHOOK_MAX_WAIT_MS=300000   # …or at most this long after the
                                         # first edit of the window.
+WAFFLEBASE_CHAT_UNFURL_ENABLED=         # Optional. The literal `true` turns on
+                                        # chat link previews: the server
+                                        # fetches the Open Graph card of up to
+                                        # 3 external links per message and
+                                        # re-hosts its image. Anything else is
+                                        # off: no rows, no outbound requests,
+                                        # and messages carry no previews.
+WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP=      # Optional. The literal `true` previews
+                                        # `http://` pages too; anything else
+                                        # keeps https only.
 LAKEHOUSE_ALLOWED_ENDPOINTS=            # Optional comma-separated exact HTTP(S)
                                         # origins for custom S3/Azure/GCS-interop
                                         # endpoints and Iceberg REST catalogs

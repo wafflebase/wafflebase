@@ -94,7 +94,8 @@ literal text `<b>` (asserted today at
   bold line instead (see [Grammar](#grammar)). Tables do not fit a
   320-px docked panel or a phone, and a pipe table is readable as text.
   Images belong to the generic-file spine and arrive as cards (chat.md
-  non-goal "File upload into chat"). Everything else is a Notes feature;
+  non-goal "File upload into chat"; drawn inline as pictures since
+  [chat-link-previews.md](chat-link-previews.md)). Everything else is a Notes feature;
   a long structured answer belongs in a note linked as a card.
 - **Syntax highlighting in v1.** Code blocks are monochrome. See
   [Phase 3](#rollout) for an optional lazy highlighter.

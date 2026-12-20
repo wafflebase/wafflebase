@@ -68,7 +68,10 @@ The shape follows the prior-art survey below:
   paperclip goes up as a pdf/image/file document at the workspace root
   (`share-file.ts`, the same `uploadFile` + document create the documents
   list uses, never converted) and the box gets its URL, which the server
-  resolves into a card. Messages still hold no blobs.*
+  resolves into a card. Messages still hold no blobs.* *Amended for 0.7.0
+  by [chat-link-previews.md](chat-link-previews.md): an image document's
+  card renders as an inline picture, and external links unfurl into
+  server-fetched preview cards.*
 - Rich text / markdown formatting beyond line breaks, links and mentions.
   *Reversed for 0.7.0 by [chat-markdown.md](chat-markdown.md): Slack-style
   typed syntax rendered on display; the body stays plain text and no HTML.*

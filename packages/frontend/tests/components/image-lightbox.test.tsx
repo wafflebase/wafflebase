@@ -1,0 +1,124 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ImageLightbox,
+  type LightboxItem,
+} from "@/components/image-lightbox";
+
+const item = (id: string, over: Partial<LightboxItem> = {}): LightboxItem => ({
+  id,
+  title: `Title ${id}`,
+  src: `/img/${id}`,
+  ...over,
+});
+
+function renderLightbox(items: LightboxItem[], index: number | null) {
+  const onIndexChange = vi.fn();
+  const utils = render(
+    <MemoryRouter>
+      <ImageLightbox
+        items={items}
+        index={index}
+        onIndexChange={onIndexChange}
+      />
+    </MemoryRouter>,
+  );
+  return { ...utils, onIndexChange };
+}
+
+describe("ImageLightbox", () => {
+  it("renders nothing while index is null", () => {
+    renderLightbox([item("a")], null);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("steps with the arrow keys and clamps at both ends", () => {
+    const items = [item("a"), item("b"), item("c")];
+
+    const middle = renderLightbox(items, 1);
+    expect(screen.getByRole("dialog").textContent).toContain("2 of 3");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+    expect(middle.onIndexChange).toHaveBeenLastCalledWith(2);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
+    expect(middle.onIndexChange).toHaveBeenLastCalledWith(0);
+    middle.unmount();
+
+    const first = renderLightbox(items, 0);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowLeft" });
+    expect(first.onIndexChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Previous image" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+    expect(first.onIndexChange).toHaveBeenLastCalledWith(1);
+    first.unmount();
+
+    const last = renderLightbox(items, 2);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+    expect(last.onIndexChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Next image" })).toBeNull();
+  });
+
+  it("closes on Escape and on the close button", () => {
+    const { onIndexChange } = renderLightbox([item("a")], 0);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onIndexChange).toHaveBeenLastCalledWith(null);
+    onIndexChange.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onIndexChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("tries fallbackSrc when src fails, then says it couldn't load", () => {
+    renderLightbox([item("a", { fallbackSrc: "/thumb/a" })], 0);
+    fireEvent.error(screen.getByRole("img", { name: "Title a" }));
+    const img = screen.getByRole("img", { name: "Title a" });
+    expect(img).toHaveAttribute("src", "/thumb/a");
+    fireEvent.error(img);
+    expect(screen.queryByRole("img", { name: "Title a" })).toBeNull();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "This image couldn't be loaded",
+    );
+  });
+
+  it("routes an in-app Open in place and an external one in a new tab", () => {
+    const { onIndexChange, unmount } = renderLightbox(
+      [item("a", { openHref: "/f/a" })],
+      0,
+    );
+    const open = screen.getByRole("link", { name: "Open" });
+    expect(open).toHaveAttribute("href", "/f/a");
+    expect(open).not.toHaveAttribute("target");
+    fireEvent.click(open);
+    expect(onIndexChange).toHaveBeenLastCalledWith(null);
+    unmount();
+
+    renderLightbox([item("b", { openHref: "https://example.com/b.png" })], 0);
+    const external = screen.getByRole("link", { name: "Open" });
+    expect(external).toHaveAttribute("target", "_blank");
+    expect(external).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("has no Open without an openHref", () => {
+    renderLightbox([item("a")], 0);
+    expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
+  });
+
+  it("keeps its events from bubbling to the component that renders it", () => {
+    const onKeyDown = vi.fn();
+    const onClick = vi.fn();
+    render(
+      <MemoryRouter>
+        <div onKeyDown={onKeyDown} onClick={onClick}>
+          <ImageLightbox
+            items={[item("a"), item("b")]}
+            index={0}
+            onIndexChange={() => {}}
+          />
+        </div>
+      </MemoryRouter>,
+    );
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "ArrowRight" });
+    fireEvent.click(screen.getByRole("img", { name: "Title a" }));
+    expect(onKeyDown).not.toHaveBeenCalled();
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});

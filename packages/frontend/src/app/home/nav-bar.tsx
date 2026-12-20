@@ -77,6 +77,13 @@ export function NavBar({
           >
             {t.features}
           </Link>
+          <Link
+            to="/#agents"
+            onClick={() => scrollToHashTarget("agents")}
+            className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+          >
+            {t.agents}
+          </Link>
           {/* `Link`, not `<a href>`: this is an in-SPA route, so it must go
               through the router's basename. The `/docs` link beside it is an
               anchor because it is a separate VitePress site. */}
@@ -139,6 +146,16 @@ export function NavBar({
             className={MOBILE_LINK}
           >
             {t.features}
+          </Link>
+          <Link
+            to="/#agents"
+            onClick={() => {
+              setOpen(false);
+              scrollToHashTarget("agents");
+            }}
+            className={MOBILE_LINK}
+          >
+            {t.agents}
           </Link>
           <Link
             to="/templates"
