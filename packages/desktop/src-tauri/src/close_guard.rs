@@ -24,6 +24,14 @@
 //! (`ExitRequested { code: Some(0) }`, then `Exit`, where a downloaded update
 //! is installed). Quitting from the Dock's menu, at logout or shutdown still
 //! goes through `terminate:` and is not guarded.
+//!
+//! Changing server: choosing another server in the picker closes every other
+//! window, and Change server… replaces the main window's page with the
+//! picker. Both ask the windows they would drop first (`confirm_discard`,
+//! against the server still in use) and confirm once; on Cancel nothing
+//! changes. Windows a switch closes after that go past the guard
+//! (`close_without_asking`): asking them again, against the new server,
+//! would find no frontend page and let them close unasked anyway.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +40,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, CloseRequestApi, Manager, Runtime, WebviewWindow, Window};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tokio::sync::oneshot;
 
 use crate::{bring_to_front, dlog, AppState};
 
@@ -40,9 +49,6 @@ pub const UNSAVED_WORK_SCRIPT: &str = "(function () { try { return typeof window
 
 /// How long a page has to answer before it is taken as clean.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_millis(1500);
-
-const CLOSE_MESSAGE: &str = "You have changes that haven't synced yet. Close anyway?";
-const QUIT_MESSAGE: &str = "You have changes that haven't synced yet. Quit anyway?";
 
 /// Whether an `eval_with_callback` result, the script's value as JSON, says
 /// the page has unsaved work.
@@ -118,8 +124,8 @@ impl CloseGuard {
 
 /// Ask `window`'s page for unsaved work. `None` when the script could not
 /// be sent (taken as clean).
-fn ask<R: Runtime>(window: &WebviewWindow<R>) -> Option<tokio::sync::oneshot::Receiver<String>> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
+fn ask<R: Runtime>(window: &WebviewWindow<R>) -> Option<oneshot::Receiver<String>> {
+    let (tx, rx) = oneshot::channel();
     // `eval_with_callback` takes an `Fn`; the answer is sent once.
     let tx = Mutex::new(Some(tx));
     let sent = window.eval_with_callback(UNSAVED_WORK_SCRIPT, move |result| {
@@ -136,11 +142,10 @@ fn ask<R: Runtime>(window: &WebviewWindow<R>) -> Option<tokio::sync::oneshot::Re
     }
 }
 
-/// The page's answer by `deadline`; no answer is a clean page.
-async fn answer(
-    rx: Option<tokio::sync::oneshot::Receiver<String>>,
-    deadline: tokio::time::Instant,
-) -> bool {
+/// The page's answer by `deadline`: unsaved work only on a literal `true`.
+/// A script that could not be sent, a page that went away without answering
+/// and one that did not answer in time are all clean.
+async fn answer(rx: Option<oneshot::Receiver<String>>, deadline: tokio::time::Instant) -> bool {
     let Some(rx) = rx else {
         return false;
     };
@@ -163,6 +168,86 @@ fn on_frontend<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> boo
     }
 }
 
+/// What the user is asked before work that has not synced is dropped.
+pub struct Prompt {
+    title: &'static str,
+    message: &'static str,
+    /// The button that goes ahead; the other is Cancel.
+    proceed: &'static str,
+}
+
+const CLOSE: Prompt = Prompt {
+    title: "Close window?",
+    message: "You have changes that haven't synced yet. Close anyway?",
+    proceed: "Close",
+};
+
+const QUIT: Prompt = Prompt {
+    title: "Quit Wafflebase?",
+    message: "You have changes that haven't synced yet. Quit anyway?",
+    proceed: "Quit",
+};
+
+/// Choosing another server closes every other window.
+pub const SWITCH_SERVER: Prompt = Prompt {
+    title: "Change server?",
+    message:
+        "You have changes that haven't synced yet. Changing the server closes them. Change anyway?",
+    proceed: "Change Server",
+};
+
+/// Change server… replaces the page with the server picker.
+pub const LEAVE_FOR_PICKER: Prompt = Prompt {
+    title: "Change server?",
+    message: "You have changes that haven't synced yet. Leave this page anyway?",
+    proceed: "Leave",
+};
+
+/// Whether work in `windows` may be dropped: asks every one of them that
+/// shows the frontend at once (the frontend as it is now, so call this
+/// before switching it) and, when any has unsaved work, brings it to the
+/// front and asks the user once.
+pub async fn confirm_discard<R: Runtime>(
+    app: &AppHandle<R>,
+    windows: impl IntoIterator<Item = WebviewWindow<R>>,
+    prompt: &Prompt,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
+    let asked: Vec<_> = windows
+        .into_iter()
+        .filter(|window| on_frontend(app, window))
+        .map(|window| {
+            let rx = ask(&window);
+            (window, rx)
+        })
+        .collect();
+    let mut dirty = None;
+    for (window, rx) in asked {
+        if answer(rx, deadline).await && dirty.is_none() {
+            dirty = Some(window);
+        }
+    }
+    let Some(window) = dirty else {
+        return true;
+    };
+    dlog!("{} has unsaved work; asking first", window.label());
+    bring_to_front(&window);
+    let (tx, rx) = oneshot::channel();
+    app.dialog()
+        .message(prompt.message)
+        .title(prompt.title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            prompt.proceed.into(),
+            "Cancel".into(),
+        ))
+        .parent(&window)
+        .show(move |proceed| {
+            let _ = tx.send(proceed);
+        });
+    rx.await.unwrap_or(false)
+}
+
 /// `WindowEvent::CloseRequested` for `window`.
 pub fn close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     let app = window.app_handle().clone();
@@ -183,39 +268,16 @@ pub fn close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
             app.state::<AppState>().close_guard.window_destroyed(&label);
             return;
         };
-        let dirty = if on_frontend(&app, &window) {
-            let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
-            answer(ask(&window), deadline).await
+        if confirm_discard(&app, [window.clone()], &CLOSE).await {
+            close_without_asking(&app, &window);
         } else {
-            false
-        };
-        if !dirty {
-            close_now(&app, &window);
-            return;
+            app.state::<AppState>().close_guard.keep(&label);
         }
-        dlog!("{label} has unsaved work; asking before closing");
-        bring_to_front(&window);
-        let handle = app.clone();
-        app.dialog()
-            .message(CLOSE_MESSAGE)
-            .title("Close window?")
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Close".into(),
-                "Cancel".into(),
-            ))
-            .parent(&window)
-            .show(move |close| {
-                if close {
-                    close_now(&handle, &window);
-                } else {
-                    handle.state::<AppState>().close_guard.keep(window.label());
-                }
-            });
     });
 }
 
-fn close_now<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+/// Close `window` past the guard: its work was checked already.
+pub fn close_without_asking<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     app.state::<AppState>().close_guard.allow(window.label());
     if let Err(e) = window.close() {
         dlog!("could not close {}: {e}", window.label());
@@ -230,48 +292,12 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
-        let asked: Vec<_> = app
-            .webview_windows()
-            .into_values()
-            .filter(|window| on_frontend(&app, window))
-            .map(|window| {
-                let rx = ask(&window);
-                (window, rx)
-            })
-            .collect();
-        let mut dirty = None;
-        for (window, rx) in asked {
-            if answer(rx, deadline).await && dirty.is_none() {
-                dirty = Some(window);
-            }
-        }
-        let Some(window) = dirty else {
+        let windows = app.webview_windows().into_values();
+        if confirm_discard(&app, windows, &QUIT).await {
             app.exit(0);
-            return;
-        };
-        dlog!(
-            "{} has unsaved work; asking before quitting",
-            window.label()
-        );
-        bring_to_front(&window);
-        let handle = app.clone();
-        app.dialog()
-            .message(QUIT_MESSAGE)
-            .title("Quit Wafflebase?")
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Quit".into(),
-                "Cancel".into(),
-            ))
-            .parent(&window)
-            .show(move |quit| {
-                if quit {
-                    handle.exit(0);
-                } else {
-                    handle.state::<AppState>().close_guard.end_quit();
-                }
-            });
+        } else {
+            app.state::<AppState>().close_guard.end_quit();
+        }
     });
 }
 
@@ -295,6 +321,39 @@ mod tests {
         );
         assert!(UNSAVED_WORK_SCRIPT.contains("window.__wafflebaseHasUnsavedWork() === true"));
         assert!(UNSAVED_WORK_SCRIPT.contains("catch (e) { return false; }"));
+    }
+
+    fn answer_to(sent: Option<&str>) -> bool {
+        let (tx, rx) = oneshot::channel();
+        if let Some(result) = sent {
+            tx.send(result.to_string()).unwrap();
+        } else {
+            drop(tx);
+        }
+        let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
+        tauri::async_runtime::block_on(answer(Some(rx), deadline))
+    }
+
+    #[test]
+    fn only_an_answered_true_keeps_the_window() {
+        assert!(answer_to(Some("true")));
+        for clean in ["false", "null", "undefined", "{not json", ""] {
+            assert!(!answer_to(Some(clean)), "{clean:?}");
+        }
+        // The page went away (its callback dropped) without answering.
+        assert!(!answer_to(None));
+        // The script could not be sent.
+        let deadline = tokio::time::Instant::now() + ANSWER_TIMEOUT;
+        assert!(!tauri::async_runtime::block_on(answer(None, deadline)));
+    }
+
+    #[test]
+    fn a_page_that_does_not_answer_in_time_is_clean() {
+        let (tx, rx) = oneshot::channel::<String>();
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+        assert!(!tauri::async_runtime::block_on(answer(Some(rx), deadline)));
+        // A late answer changes nothing: the receiver is gone.
+        assert!(tx.send("true".into()).is_err());
     }
 
     #[test]

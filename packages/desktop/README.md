@@ -137,7 +137,7 @@ The shell adds these menu items:
 
 | Menu | Item | Shortcut |
 |------|------|----------|
-| App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change; the picker when the window shows a bundled page | Cmd/Ctrl+, |
+| App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change. On a bundled page (connecting, sign-in, handoff, offline, the picker) it only raises the window, so a sign-in or connection in flight is never cancelled; with no server chosen it shows the picker | Cmd+, (macOS); none elsewhere |
 | App menu (macOS; File on Windows) | Quit (Exit on Windows): asks first when a page has unsaved work (below) | Cmd+Q (macOS) |
 | File | New Tab: a tab of the focused window at the server's root (a new window outside macOS) | Cmd/Ctrl+T |
 | File | New Window: another app window at the server's root (focuses the picker when no server is chosen) | Cmd/Ctrl+N |
@@ -151,8 +151,9 @@ A menu accelerator wins over the page, so an item gets one only when no
 editor uses the key. Copy Link writes the clipboard from Rust (`arboard`); no
 page gets a clipboard permission or capability for it.
 
-Cmd/Ctrl+, is Docs' subscript on the web; in the shell the menu takes it and
-Docs offers Ctrl+Cmd+- on a Mac instead.
+Cmd/Ctrl+, is Docs' subscript on the web. On a Mac the menu takes Cmd+, for
+Settings… and Docs offers Ctrl+Cmd+- instead; on Windows and Linux Settings…
+has no accelerator, so Ctrl+, stays subscript.
 
 ### Tabs and restore
 
@@ -161,7 +162,10 @@ of one another (View › Show Tab Bar, Window › Merge All Windows, the tab
 bar's +). A window built without the identifier would turn tabbing off for
 the whole app, so every window goes through `build_window`. Open windows and
 tabs on the frontend are saved to `session.json` in the app's config folder
-when a window closes and at quit. The first time the main window loads the
+when a window closes and at quit, only on routes that carry no capability
+(`/`, `/documents`, `/settings`, `/templates`, `/w/…` and the editors'
+`/d/ /s/ /p/ /n/ /b/ /f/ /q/`) and without query string or fragment, so no
+share, invite or template token reaches the file. The first time the main window loads the
 frontend they reopen, at most 20 tabs, and only for the same server.
 Numbered windows (`window-N`) keep no saved frame, since their numbers
 restart every launch.
@@ -184,7 +188,10 @@ restart every launch.
   `applicationWillTerminate`, straight to `RunEvent::Exit`), so the menu's
   Quit is the shell's own item, which exits with `app.exit(0)`. Quitting
   from the Dock's menu, at logout or at shutdown still goes through
-  `terminate:` and is **not** guarded. A downloaded update installs on
+  `terminate:` and is **not** guarded. Choosing another server in the
+  picker (it closes every other window) and **Change server…** (it replaces
+  the main window's page) ask the same way first; on Cancel nothing changes
+  and the picker shows why. A downloaded update installs on
   every way out (`RunEvent::Exit`).
 - **Drops and background sync.** Every window turns off Tauri's drag-drop
   handler, so files dragged in from Finder reach the page's own HTML5 drop

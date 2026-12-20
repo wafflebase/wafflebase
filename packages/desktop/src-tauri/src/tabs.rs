@@ -14,7 +14,10 @@
 //! **Restore.** The open windows are written to `session.json` in the app's
 //! config folder when a window closes and when the app exits: per window
 //! (tab group), its tabs' URLs in order and the selected tab. Only frontend
-//! pages are kept (`navigation::shareable_url`), never a bundled page. The
+//! pages on a route that carries no capability are kept (`session_url`):
+//! never a bundled page, never a share, invite or template link, and never a
+//! query string or fragment (`?token=`, `?code=`), so the file holds no
+//! secret. The
 //! first time the main window loads the frontend after launch, the saved
 //! windows come back: the main window takes the first tab, the rest open as
 //! tabs and windows. A file saved for another server, a corrupt one or one
@@ -133,16 +136,36 @@ fn cap_tabs(groups: Vec<Group>, max: usize) -> Vec<Group> {
     capped
 }
 
+/// Frontend routes a relaunch may reopen: none carries a capability in its
+/// path. Everything else (`/shared/:token`, `/invite/:token`, `/t/:id`,
+/// `/r/:publicId`, `/oauth/consent`, `/login`, ...) is left out.
+const SESSION_EXACT_PATHS: &[&str] = &["/", "/documents", "/settings", "/templates"];
+const SESSION_PATH_PREFIXES: &[&str] = &["/w/", "/d/", "/s/", "/p/", "/n/", "/b/", "/f/", "/q/"];
+
+/// `url` as `session.json` may hold it: a frontend page on an allowed route,
+/// without its query string and fragment; `None` for anything else.
+pub fn session_url(url: &Url, frontend: &Url) -> Option<Url> {
+    let mut url = navigation::shareable_url(url, Some(frontend))?;
+    let path = url.path();
+    let allowed = SESSION_EXACT_PATHS.contains(&path)
+        || SESSION_PATH_PREFIXES
+            .iter()
+            .any(|prefix| path.len() > prefix.len() && path.starts_with(prefix));
+    if !allowed {
+        return None;
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url)
+}
+
 /// The session to save for `windows` on `frontend`: one group per tab
 /// group, holding the tabs that show a frontend page.
 pub fn session_from_windows(frontend: &Url, windows: &[OpenWindow]) -> Session {
     let urls: HashMap<&str, Option<Url>> = windows
         .iter()
         .map(|w| {
-            let url = w
-                .url
-                .as_ref()
-                .and_then(|u| navigation::shareable_url(u, Some(frontend)));
+            let url = w.url.as_ref().and_then(|u| session_url(u, frontend));
             (w.label.as_str(), url)
         })
         .collect();
@@ -209,10 +232,7 @@ pub fn restorable(session: &Session, frontend: &Url) -> Vec<Group> {
                 selected: 0,
             };
             for (i, raw) in group.tabs.iter().enumerate() {
-                let Some(url) = Url::parse(raw)
-                    .ok()
-                    .and_then(|u| navigation::shareable_url(&u, Some(frontend)))
-                else {
+                let Some(url) = Url::parse(raw).ok().and_then(|u| session_url(&u, frontend)) else {
                     continue;
                 };
                 if i == group.selected {
@@ -708,7 +728,7 @@ mod tests {
                 Group {
                     tabs: vec![
                         "https://app.example.com/d/a".into(),
-                        "https://app.example.com/s/x?tab=2#r".into(),
+                        "https://app.example.com/s/x".into(),
                         "https://app.example.com/d/b".into(),
                     ],
                     selected: 1,
@@ -754,6 +774,65 @@ mod tests {
         let session = session_from_windows(&frontend(), &windows);
         assert_eq!(session.groups[0].selected, 0);
         assert_eq!(session.groups[0].tabs.len(), 1);
+    }
+
+    #[test]
+    fn no_capability_is_saved_or_restored() {
+        let f = frontend();
+        let kept = |s: &str| session_url(&Url::parse(s).unwrap(), &f).map(String::from);
+        for ok in [
+            "https://app.example.com/",
+            "https://app.example.com/documents",
+            "https://app.example.com/settings",
+            "https://app.example.com/templates",
+            "https://app.example.com/w/ws1/chat/c1",
+            "https://app.example.com/d/a",
+            "https://app.example.com/s/a",
+            "https://app.example.com/p/a",
+            "https://app.example.com/n/a",
+            "https://app.example.com/b/a",
+            "https://app.example.com/f/a",
+            "https://app.example.com/q/a",
+        ] {
+            assert_eq!(kept(ok).as_deref(), Some(ok), "{ok}");
+        }
+        // The query string and fragment never reach the file.
+        assert_eq!(
+            kept("https://app.example.com/d/a?token=s3cret&code=x#frag").as_deref(),
+            Some("https://app.example.com/d/a")
+        );
+        for capability in [
+            "https://app.example.com/shared/tok",
+            "https://app.example.com/invite/tok",
+            "https://app.example.com/t/tpl",
+            "https://app.example.com/r/pub",
+            "https://app.example.com/oauth/consent?code=x",
+            "https://app.example.com/login?token=x",
+            "https://app.example.com/d/",
+            "https://app.example.com/demo/copy",
+            "https://app.example.com/harness/hunt",
+        ] {
+            assert_eq!(kept(capability), None, "{capability}");
+        }
+        // A session file edited by hand gets the same treatment on restore.
+        let session = Session {
+            version: SESSION_VERSION,
+            server: "https://app.example.com".into(),
+            groups: vec![Group {
+                tabs: vec![
+                    "https://app.example.com/shared/tok".into(),
+                    "https://app.example.com/d/a?token=x".into(),
+                ],
+                selected: 1,
+            }],
+        };
+        assert_eq!(
+            restorable(&session, &f),
+            vec![Group {
+                tabs: vec!["https://app.example.com/d/a".into()],
+                selected: 0,
+            }]
+        );
     }
 
     #[test]

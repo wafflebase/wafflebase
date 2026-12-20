@@ -11,3 +11,16 @@ Todo: [20261220-desktop-mac-polish-todo.md](./20261220-desktop-mac-polish-todo.m
 - **A menu accelerator beats the page.** Adding Cmd+, to the native menu
   silently steals Docs' subscript inside the shell; audit editor keymaps
   before claiming any chord.
+
+## Self-review rounds
+
+- Round 1: 7 blocking. Fixed 6: server switch closed windows after the
+  frontend changed so the guard saw no frontend page (now confirms first);
+  Settings… on a bundled page could cancel sign-in (now only raises);
+  `answer` and the editor-input attributes got tests; session.json kept
+  capability URLs (now an allowlist, no query/fragment); Settings took
+  Ctrl+, on Windows/Linux (now macOS only). Disputed 1 (empty session at
+  Exit) with crate source and the debug-build Quit/relaunch run.
+- **Lesson: ordering inside a state change matters for guards.** A check
+  that classifies windows by "is it on the frontend" must run before the
+  frontend URL changes, or every window looks safe to close.

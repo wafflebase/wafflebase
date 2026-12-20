@@ -369,7 +369,7 @@ sends no event, and the frontend treats a requested save as done.
 
   | Menu | Items | Accelerator |
   |------|-------|-------------|
-  | App | **Settings…**: the focused window to the frontend's `/settings`; on the bundled picker, the picker (§12) | Cmd+, (Docs' subscript moves to Ctrl+Cmd+- on a Mac) |
+  | App | **Settings…**: the focused window to the frontend's `/settings`; on a bundled page it only raises the window, and with no server chosen it shows the picker (§12) | Cmd+, on a Mac only (Docs' subscript moves to Ctrl+Cmd+- there); none elsewhere, where Ctrl+, stays subscript |
   | File (top) | **New Tab**: the server's root as a tab of the focused window (§12) | Cmd+T, unused by every editor |
   | File (top) | **New Window**: a new app window at the server's root; with no server chosen it focuses the main window (the picker) | Cmd/Ctrl+N, unused by every editor |
   | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C is word count in Google Docs, kept free for it |
@@ -967,7 +967,9 @@ it. Each tab is an ordinary window with its own webview, title and zoom, so
 the navigation policy, downloads and menus need no tab-specific path. The
 shell records the open windows, their URLs and tab groups, and reopens them
 the first time the main window loads the frontend after launch (at most 20
-tabs, same server only). `window-state` keeps tracking only the stable
+tabs, same server only). Only routes that carry no capability are saved,
+without query string or fragment, so share, invite and template links never
+reach `session.json`. `window-state` keeps tracking only the stable
 `main` label: numbered `window-N` labels restart every launch, so a saved
 frame would land on the wrong window, and restored extra windows open at
 the default position instead.
@@ -997,12 +999,19 @@ a function returning `true` while any open document has local changes not
 yet acknowledged. On a close request the shell holds the close, reads
 `window.__wafflebaseHasUnsavedWork?.()` with `eval_with_callback`, and closes
 at once on `false`, or asks **Close anyway?** on `true`; Quit asks once for
-all windows. A page without the function (a bundled page, or an older
-server) reports nothing unsaved, so an old server closes as before.
+all windows. Switching server in the picker (which closes every other
+window) and Change server… (which replaces the main window's page) ask the
+same way, against the server still in use, before changing anything. A page
+without the function (a bundled page, or an older server) reports nothing
+unsaved, so an old server closes as before.
 
 **Settings and Cmd+,.** **Settings…** (Cmd+,) in the app menu sends the
-focused window to the frontend's `/settings`; on the bundled picker it opens
-the picker, the shell's own settings. Docs binds Mod+, to subscript (Google
+focused window to the frontend's `/settings`. On a bundled page (connecting,
+sign-in, handoff, offline, the picker) it only raises the window: opening the
+picker there would cancel a sign-in or connection in flight. With no server
+chosen it shows the picker, the shell's only setting. The accelerator is
+macOS-only; on Windows and Linux Settings… has none and Ctrl+, stays Docs'
+subscript. Docs binds Mod+, to subscript (Google
 parity), and a menu accelerator wins over the page (§5), so in the shell
 Cmd+, can no longer reach it. Settings on Cmd+, is the Mac convention users
 reach for first, so it keeps the chord, and Docs adds Ctrl+Cmd+- (Pages'

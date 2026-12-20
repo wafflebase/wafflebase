@@ -201,3 +201,14 @@ describe('FormulaBar edit tracking', () => {
     expect(bar.isEdited()).toBe(false);
   });
 });
+
+describe('FormulaBar text substitution', () => {
+  it('turns off spellcheck, autocorrect and auto-capitalisation in the formula input', () => {
+    const bar = new FormulaBar();
+    const input = bar.getFormulaInput();
+    expect(input.spellcheck).toBe(false);
+    expect(input.getAttribute('autocorrect')).toBe('off');
+    expect(input.getAttribute('autocapitalize')).toBe('off');
+    bar.cleanup();
+  });
+});

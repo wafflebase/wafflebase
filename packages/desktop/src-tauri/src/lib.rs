@@ -853,19 +853,30 @@ fn open_picker_window<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Change server…: stop what the app is doing with the current server and
-/// show the picker in the main window (or any open one, or a new one).
+/// show the picker in the main window (or any open one, or a new one). A
+/// page there with unsaved work is asked about first; on Cancel nothing
+/// changes.
 #[cfg(desktop)]
 fn show_server_picker<R: Runtime>(app: &AppHandle<R>) {
-    let state = app.state::<AppState>();
-    state.signin.cancel();
-    state.connection.stop();
-    match window_or_any(app, MAIN_WINDOW) {
-        Some(window) => {
-            let _ = window.navigate(bundled_url("index.html"));
-            bring_to_front(&window);
+    let Some(window) = window_or_any(app, MAIN_WINDOW) else {
+        let state = app.state::<AppState>();
+        state.signin.cancel();
+        state.connection.stop();
+        open_picker_window(app);
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let prompt = &close_guard::LEAVE_FOR_PICKER;
+        if !close_guard::confirm_discard(&app, [window.clone()], prompt).await {
+            return;
         }
-        None => open_picker_window(app),
-    }
+        let state = app.state::<AppState>();
+        state.signin.cancel();
+        state.connection.stop();
+        let _ = window.navigate(bundled_url("index.html"));
+        bring_to_front(&window);
+    });
 }
 
 /// The frontend's settings page, when `current` is a page on the frontend:
@@ -900,8 +911,12 @@ fn client_route_script(url: &Url) -> String {
     )
 }
 
-/// App menu › Settings…: the focused window to the frontend's settings page,
-/// or the server picker when it shows a bundled page or there is no server.
+/// App menu › Settings…: the focused window to the frontend's settings page.
+/// On a bundled page (connecting, sign-in, handoff, offline, the picker) it
+/// only raises the window: opening the picker from there would cancel a
+/// sign-in in flight or the connection to the chosen server, which Change
+/// server… does on purpose and Settings… must not. With no server chosen
+/// the picker is the settings, and it is shown.
 #[cfg(desktop)]
 fn open_settings<R: Runtime>(app: &AppHandle<R>) {
     let frontend = app.state::<AppState>().frontend();
@@ -913,12 +928,9 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
         }
         return;
     };
-    let target = window
-        .url()
-        .ok()
-        .and_then(|current| settings_url(&current, frontend.as_ref()));
-    match target {
-        Some(url) => {
+    let current = window.url().ok();
+    match settings_action(current.as_ref(), frontend.as_ref()) {
+        SettingsAction::Route(url) => {
             dlog!("settings: {}", log_url(&url));
             if let Err(e) = window.eval(client_route_script(&url)) {
                 dlog!("could not open settings in the page ({e}); loading it");
@@ -926,7 +938,31 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
             }
             bring_to_front(&window);
         }
-        None => show_server_picker(app),
+        SettingsAction::Picker => show_server_picker(app),
+        SettingsAction::Raise => bring_to_front(&window),
+    }
+}
+
+/// What Settings… does with the focused window.
+#[cfg(desktop)]
+#[derive(Debug, PartialEq, Eq)]
+enum SettingsAction {
+    /// A frontend page: route it to the settings page.
+    Route(Url),
+    /// No server chosen: the picker is the only setting.
+    Picker,
+    /// A bundled page for the chosen server: leave it be.
+    Raise,
+}
+
+#[cfg(desktop)]
+fn settings_action(current: Option<&Url>, frontend: Option<&Url>) -> SettingsAction {
+    if frontend.is_none() {
+        return SettingsAction::Picker;
+    }
+    match current.and_then(|current| settings_url(current, frontend)) {
+        Some(url) => SettingsAction::Route(url),
+        None => SettingsAction::Raise,
     }
 }
 
@@ -945,9 +981,10 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         None::<&str>,
     )?;
     let change = MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server…", true, None::<&str>)?;
-    // Cmd/Ctrl+, is free in every editor: Docs' subscript moved off it in the
-    // shell (Ctrl+Cmd+- on a Mac).
-    let settings = MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, Some("CmdOrCtrl+,"))?;
+    // Cmd+, on a Mac only, where Docs' subscript moved off it in the shell
+    // (Ctrl+Cmd+-). Elsewhere Ctrl+, stays Docs' subscript: no accelerator.
+    let settings_accelerator = cfg!(target_os = "macos").then_some("Cmd+,");
+    let settings = MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, settings_accelerator)?;
     let settings_separator = PredefinedMenuItem::separator(app)?;
     let items = menu.items()?;
     // macOS: the first submenu is the app menu. Elsewhere: the File menu.
@@ -1244,7 +1281,31 @@ fn get_server(state: tauri::State<'_, AppState>) -> ServerInfo {
     }
 }
 
+/// What the picker shows when the user keeps the current server.
+const SWITCH_CANCELLED: &str =
+    "Kept the current server: a window has changes that haven't synced yet.";
+
+/// Whether a switch from `window` may close the other windows, which belong
+/// to the current server: asks those on it for unsaved work and confirms
+/// once (`close_guard::confirm_discard`). Called before anything changes.
+#[cfg(desktop)]
+async fn others_may_close<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> bool {
+    let others: Vec<_> = app
+        .webview_windows()
+        .into_values()
+        .filter(|other| other.label() != window.label())
+        .collect();
+    close_guard::confirm_discard(app, others, &close_guard::SWITCH_SERVER).await
+}
+
+/// iOS has one window.
+#[cfg(not(desktop))]
+async fn others_may_close<R: Runtime>(_app: &AppHandle<R>, _window: &WebviewWindow<R>) -> bool {
+    true
+}
+
 /// Points this app at `origin` and opens it in `window` once it answers.
+/// The other windows were checked (`others_may_close`) and close unasked.
 fn switch_server<R: Runtime>(
     app: &AppHandle<R>,
     window: &WebviewWindow<R>,
@@ -1256,6 +1317,9 @@ fn switch_server<R: Runtime>(
     // Other windows belong to the previous server.
     for (label, other) in app.webview_windows() {
         if label != window.label() {
+            #[cfg(desktop)]
+            close_guard::close_without_asking(app, &other);
+            #[cfg(not(desktop))]
             let _ = other.close();
         }
     }
@@ -1276,13 +1340,16 @@ fn open_current_server<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>
 }
 
 #[tauri::command]
-fn set_server<R: Runtime>(
+async fn set_server<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     state: tauri::State<'_, AppState>,
     input: String,
 ) -> Result<String, String> {
     let origin = server::parse_server_origin(&input).map_err(|e| e.to_string())?;
+    if !others_may_close(&app, &window).await {
+        return Err(SWITCH_CANCELLED.into());
+    }
     state
         .store
         .save(&origin)
@@ -1292,11 +1359,14 @@ fn set_server<R: Runtime>(
 
 /// Forgets the saved server and opens the official one.
 #[tauri::command]
-fn use_official_server<R: Runtime>(
+async fn use_official_server<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
     state: tauri::State<'_, AppState>,
 ) -> Result<String, String> {
+    if !others_may_close(&app, &window).await {
+        return Err(SWITCH_CANCELLED.into());
+    }
     state
         .store
         .clear()
@@ -1643,7 +1713,7 @@ mod tests {
     }
 
     /// Settings… opens the frontend's `/settings` only from a page on the
-    /// frontend; everywhere else the caller opens the picker.
+    /// frontend (`settings_action` decides the rest).
     #[cfg(desktop)]
     #[test]
     fn settings_opens_only_from_a_frontend_page() {
@@ -1678,6 +1748,45 @@ mod tests {
         assert_eq!(on("https://app.example.com:8443/"), None);
         let current = Url::parse("https://app.example.com/").unwrap();
         assert_eq!(super::settings_url(&current, None), None);
+    }
+
+    /// On a bundled page for a chosen server (connecting, sign-in, handoff,
+    /// offline, the picker) Settings… only raises the window: it never
+    /// cancels a sign-in or the connection. The picker only without a server.
+    #[cfg(desktop)]
+    #[test]
+    fn settings_never_leaves_a_bundled_page_for_a_chosen_server() {
+        use super::SettingsAction;
+        use url::Url;
+        let frontend = Url::parse("https://app.example.com").unwrap();
+        let page = Url::parse("https://app.example.com/d/1").unwrap();
+        assert_eq!(
+            super::settings_action(Some(&page), Some(&frontend)),
+            SettingsAction::Route(Url::parse("https://app.example.com/settings").unwrap())
+        );
+        for bundled in [
+            "index.html",
+            "signin.html",
+            "handoff.html",
+            super::connection::OFFLINE_PAGE,
+        ] {
+            let current = super::bundled_url(bundled);
+            assert_eq!(
+                super::settings_action(Some(&current), Some(&frontend)),
+                SettingsAction::Raise,
+                "{bundled}"
+            );
+        }
+        assert_eq!(
+            super::settings_action(None, Some(&frontend)),
+            SettingsAction::Raise
+        );
+        let picker = super::bundled_url("index.html");
+        assert_eq!(
+            super::settings_action(Some(&picker), None),
+            SettingsAction::Picker
+        );
+        assert_eq!(super::settings_action(None, None), SettingsAction::Picker);
     }
 
     #[cfg(desktop)]
