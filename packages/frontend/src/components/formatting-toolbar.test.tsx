@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CellStyle, Spreadsheet } from "@wafflebase/sheets";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createSheetZoomController } from "@/app/spreadsheet/sheet-zoom";
 import { FormattingToolbar } from "./formatting-toolbar";
+import { foldGeometry } from "../../tests/helpers/fold-geometry";
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
@@ -266,5 +267,61 @@ describe("FormattingToolbar overflow", () => {
     expect(screen.getByRole("button", { name: "Bold" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Underline" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Insert chart" })).toBeNull();
+  });
+});
+
+/**
+ * The folded state, with stubbed geometry: a strip too narrow for any
+ * control folds them all into the ⋮ menu, which renders the same controls
+ * a second time. These pin what that duplicate render must not break.
+ */
+describe("FormattingToolbar folded", () => {
+  const geometry = foldGeometry({ stripWidth: 0 });
+  beforeEach(() => geometry.install());
+  afterEach(() => {
+    geometry.restore();
+    vi.restoreAllMocks();
+  });
+
+  async function openMore() {
+    const fake = fakeSpreadsheet();
+    const view = render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fake.spreadsheet}
+          onInsertImage={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    await act(async () => {});
+    const more = screen.getByRole("button", { name: "More formatting options" });
+    expect(more.hasAttribute("data-toolbar-more-idle")).toBe(false);
+    await userEvent.click(more);
+    const menu = await screen.findByTestId("toolbar-overflow-menu");
+    return { ...fake, menu, container: view.container };
+  }
+
+  it("opens one color palette from the folded copy and closes it on a pick", async () => {
+    const { menu, applyStyle } = await openMore();
+    await userEvent.click(within(menu).getByRole("button", { name: "Text color" }));
+    // The ⋮ popover is a dialog too; the palette is the one holding Reset.
+    // A shared open state would open the strip copy's palette as well.
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Reset" })).toHaveLength(1),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(applyStyle).toHaveBeenCalledWith({ tc: "" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Reset" })).toBeNull(),
+    );
+  });
+
+  it("opens the one file input from the folded image button", async () => {
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    const { menu, container } = await openMore();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    await userEvent.click(within(menu).getByRole("button", { name: "Insert image" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.contexts[0]).toBe(container.querySelector('input[type="file"]'));
   });
 });

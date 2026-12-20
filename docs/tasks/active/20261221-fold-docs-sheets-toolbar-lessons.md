@@ -15,3 +15,9 @@
   it folds on resize, shared "More" message source, Notes toolbar.
 - UI check: keyboard (Tab into ⋮ → first folded control, Esc returns
   focus to ⋮ with a visible ring) and 393px (phone toolbars unchanged).
+- Round 1 also blocked on test-adequacy: the Docs "Page setup outside
+  the strip" test was vacuous (Radix portals dialogs anyway) and neither
+  host exercised the folded state. Added `tests/helpers/fold-geometry.ts`
+  and folded-state tests: one named Page setup dialog, one color palette,
+  the single file input clicked from the menu copy.
+- Count dialogs by name in folded tests: the ⋮ popover is a `dialog` too.
