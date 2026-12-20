@@ -177,33 +177,55 @@ export const homeSectionsMessages = defineMessages({
         suite: "Spreadsheets, documents and presentations",
         coediting: "Real-time co-editing and comments",
         chat: "Chat built into the documents",
+        agentsLive: "AI agents edit alongside people in real time",
         selfHosted: "Runs on servers you control",
+        agentsMcp:
+          "An MCP server you host, for Claude, ChatGPT and other AI agents",
         apps: "Apps for Mac, iPhone and iPad that open your own server",
         source: "Source code you can read and change",
       },
     },
     agents: {
-      title: "Use it from Claude, ChatGPT or another AI agent",
-      sub: "Connect an AI assistant to one workspace, and it finds, reads and edits your sheets, docs, slides, notes and boards alongside your team.",
+      title: "Ask an AI agent for the finished document",
+      sub: "Connect Claude, ChatGPT or another AI agent to your workspace. It builds docs, sheets, slides, notes, boards and forms, starts from templates and answers review comments, in the same documents your team has open.",
+      examplesLabel: "What you can ask for",
+      examples: {
+        plan: {
+          prompt: "“Draft a project plan from my meeting notes”",
+          result:
+            "A structured doc with headings, a timeline and action items, ready for your team to edit.",
+        },
+        budget: {
+          prompt: "“Build a budget sheet from this CSV with a chart”",
+          result:
+            "A formatted sheet with number formats, totals and a chart, ready to share.",
+        },
+        deck: {
+          prompt: "“Turn this doc into a 6-slide deck”",
+          result:
+            "A deck built on the theme's layouts, with speaker notes on every slide.",
+        },
+      },
+      pointsLabel: "How agents stay in check",
       points: {
-        access: {
-          title: "One sign-in, your choice of access",
-          description:
-            "Sign in, pick one workspace and choose what the agent may do. Read only is the default.",
+        readOnly: {
+          title: "Read only by default",
+          description: "You choose what an agent may do when you connect it.",
         },
         confirm: {
-          title: "Asks before it sends, deletes or overwrites",
+          title: "Asks before it acts",
           description:
-            "Tools that send, delete or overwrite are marked, so Claude or ChatGPT checks with you before running them.",
+            "Claude or ChatGPT checks with you before anything is sent, deleted or overwritten.",
         },
-        merge: {
-          title: "Edits merge with your team's",
+        labeled: {
+          title: "Its versions are labeled",
           description:
-            "Most agent changes land as small edits that merge with people working in the same document at the same time. Restoring a revision or replacing a whole form swaps the content instead.",
+            "A version an agent saves reads “By you via Claude” in version history, and you can restore an earlier one.",
         },
       },
       addToClaude: "Add to Claude",
-      connectOther: "Connect another agent →",
+      learnMore: "See what agents can do →",
+      connectOther: "Using ChatGPT or another agent? Connect it →",
     },
     developer: {
       title: "Script it with the REST API and CLI",
@@ -428,33 +450,54 @@ export const homeSectionsMessages = defineMessages({
         suite: "스프레드시트, 문서, 프레젠테이션",
         coediting: "실시간 공동 편집과 댓글",
         chat: "문서에 내장된 채팅",
+        agentsLive: "AI 에이전트가 사람과 실시간으로 함께 편집",
         selfHosted: "직접 관리하는 서버에서 실행",
+        agentsMcp: "Claude, ChatGPT 등 AI 에이전트용 MCP 서버를 직접 운영",
         apps: "자체 서버를 여는 Mac, iPhone, iPad 앱",
         source: "읽고 수정할 수 있는 소스 코드",
       },
     },
     agents: {
-      title: "Claude, ChatGPT 등 AI 에이전트에서 바로 쓰세요",
-      sub: "AI 어시스턴트를 워크스페이스 하나에 연결하면, 팀이 함께 쓰는 스프레드시트, 문서, 프레젠테이션, 노트, 보드를 찾아 읽고 편집합니다.",
+      title: "AI 에이전트에게 맡기면 문서가 완성됩니다",
+      sub: "Claude, ChatGPT 같은 AI 에이전트를 워크스페이스에 연결하세요. 문서, 스프레드시트, 프레젠테이션, 노트, 보드, 폼을 만들고, 템플릿에서 시작하고, 검토 댓글에 답합니다. 모두 팀이 열어 둔 바로 그 문서에서 이루어집니다.",
+      examplesLabel: "이렇게 부탁할 수 있습니다",
+      examples: {
+        plan: {
+          prompt: "“회의록으로 프로젝트 계획서 초안을 써 줘”",
+          result:
+            "제목, 일정, 할 일이 정리된 문서가 만들어지고, 팀이 바로 고칠 수 있습니다.",
+        },
+        budget: {
+          prompt: "“이 CSV로 차트가 들어간 예산 시트를 만들어 줘”",
+          result:
+            "숫자 서식과 합계, 차트까지 갖춘 시트가 바로 공유할 수 있게 준비됩니다.",
+        },
+        deck: {
+          prompt: "“이 문서를 슬라이드 6장짜리 발표 자료로 바꿔 줘”",
+          result:
+            "테마 레이아웃을 쓴 프레젠테이션이 슬라이드마다 발표자 노트와 함께 만들어집니다.",
+        },
+      },
+      pointsLabel: "에이전트를 안전하게 쓰는 방법",
       points: {
-        access: {
-          title: "로그인 한 번, 권한은 직접 선택",
-          description:
-            "로그인한 뒤 워크스페이스 하나와 에이전트가 할 수 있는 일을 고릅니다. 기본값은 읽기 전용입니다.",
+        readOnly: {
+          title: "기본값은 읽기 전용",
+          description: "연결할 때 에이전트가 할 수 있는 일을 직접 고릅니다.",
         },
         confirm: {
-          title: "보내기, 삭제, 덮어쓰기 전에는 먼저 묻습니다",
+          title: "실행하기 전에 먼저 묻습니다",
           description:
-            "보내거나 삭제하거나 덮어쓰는 도구에는 표시가 붙어 있어, Claude나 ChatGPT가 실행하기 전에 확인을 받습니다.",
+            "보내기, 삭제, 덮어쓰기 전에는 Claude나 ChatGPT가 먼저 확인을 받습니다.",
         },
-        merge: {
-          title: "팀의 편집과 함께 병합됩니다",
+        labeled: {
+          title: "에이전트가 저장한 버전은 표시됩니다",
           description:
-            "에이전트의 변경은 대부분 작은 편집 단위로 들어가, 같은 문서를 동시에 편집하는 사람들의 변경과 충돌 없이 합쳐집니다. 리비전을 복원하거나 폼 전체를 바꾸면 내용이 통째로 교체됩니다.",
+            "에이전트가 저장한 버전은 버전 기록에 “Claude에서 내가 만든 버전”으로 표시되고, 이전 버전으로 되돌릴 수 있습니다.",
         },
       },
       addToClaude: "Claude에 추가",
-      connectOther: "다른 에이전트 연결하기 →",
+      learnMore: "에이전트로 할 수 있는 일 보기 →",
+      connectOther: "ChatGPT나 다른 에이전트를 쓰시나요? 연결하기 →",
     },
     developer: {
       title: "REST API와 CLI로 자동화하세요",
