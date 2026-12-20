@@ -59,8 +59,14 @@ word count, sheets cell links, slide clipboard in filmstrip.
 - [x] `pnpm verify:fast`
 - [x] /self-review (round 1: drilled-in Mod+D offset, test gaps; round 2:
       sticky-tray Esc in capture, text-box block semantics, desktop clash)
-- [ ] Commit, push, open one PR
+- [x] Commit, push, open one PR (#1342)
 
 ## Review
 
-(filled in at the end)
+Five audit agents and five implementer agents ran in parallel, each owning
+one package; the core keymap went to the docs agent alone. Three
+self-review rounds caught a coordinate-space bug (drilled-in Mod+D), a
+capture-phase Esc that stole keys from dialogs, a third copy of block-type
+commands (now shared), and a desktop accelerator clash (sheets insert/delete
+chords dropped). verify:self green on the pushed head. Manual keyboard
+smoke in `pnpm dev` still needs a signed-in person.
