@@ -88,7 +88,7 @@ describe("ChatSection", () => {
     expect(links).toHaveLength(4);
     for (const link of links) {
       expect(link.getAttribute("href")).toMatch(
-        /^\/docs\/(collaborate\/(chat|chat-and-documents|chat-catch-up|chat-reference|report-and-block)|developers\/bots)(#[a-z0-9-]+)?$/,
+        /^https:\/\/wafflebase\.io\/docs\/(collaborate\/(chat|chat-and-documents|chat-catch-up|chat-reference|report-and-block)|developers\/bots)(#[a-z0-9-]+)?$/,
       );
     }
   });

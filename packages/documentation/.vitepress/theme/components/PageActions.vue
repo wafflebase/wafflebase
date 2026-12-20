@@ -129,7 +129,9 @@ function onMenuKeydown(event: KeyboardEvent) {
   } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     const step = event.key === "ArrowDown" ? 1 : -1;
-    items[(index + step + items.length) % items.length]?.focus();
+    // With no item focused, Down starts at the first and Up at the last.
+    const next = index === -1 ? (step === 1 ? 0 : items.length - 1) : index + step;
+    items[(next + items.length) % items.length]?.focus();
   }
 }
 
@@ -209,11 +211,11 @@ onBeforeUnmount(() => {
         <span class="label">View as Markdown<span class="vh"> (opens in a new tab)</span></span>
         <span class="hint">This page as plain text</span>
       </a>
-      <a class="item" :href="claudeUrl" target="_blank" rel="noopener">
+      <a class="item" :href="claudeUrl" target="_blank" rel="noopener noreferrer">
         <span class="label">Open in Claude<span class="vh"> (opens in a new tab)</span></span>
         <span class="hint">Ask questions about this page</span>
       </a>
-      <a class="item" :href="chatgptUrl" target="_blank" rel="noopener">
+      <a class="item" :href="chatgptUrl" target="_blank" rel="noopener noreferrer">
         <span class="label">Open in ChatGPT<span class="vh"> (opens in a new tab)</span></span>
         <span class="hint">Ask questions about this page</span>
       </a>

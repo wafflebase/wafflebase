@@ -1,6 +1,6 @@
 import { SectionHead } from "./primitives/section-head";
 import { WbButton } from "./primitives/wb-button";
-import { CONNECT_AGENT_PATH } from "./hero-section";
+import { AGENTS_URL, CONNECT_AGENT_URL } from "./docs-links";
 import { homeSectionsMessages } from "./sections.messages";
 
 /** The connector's listing in Claude's directory. ChatGPT's is in review. */
@@ -145,7 +145,7 @@ export function AgentsSection() {
             size="lg"
             className="w-full max-w-[320px] sm:w-auto"
           >
-            <a href="/docs/agents/">{t.learnMore}</a>
+            <a href={AGENTS_URL}>{t.learnMore}</a>
           </WbButton>
         </div>
       </div>
@@ -164,7 +164,7 @@ function ClientLink({
 }) {
   return (
     <a
-      href={`${CONNECT_AGENT_PATH}#${anchor}`}
+      href={`${CONNECT_AGENT_URL}#${anchor}`}
       className={
         quiet
           ? "inline-flex items-center rounded-full px-3.5 py-1.5 font-body text-[14px] text-[color:var(--wb-sub)] no-underline underline-offset-2 hover:text-[color:var(--wb-ink)] hover:underline transition-colors focus-ring"

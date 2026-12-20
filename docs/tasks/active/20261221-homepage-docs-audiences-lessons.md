@@ -102,3 +102,20 @@ Paired with [`20261221-homepage-docs-audiences-todo.md`](20261221-homepage-docs-
   client pill opening the Claude tab (now per-client anchors), drifting
   content widths (now 1200 / 1100 / 960 tiers) and a non-metric
   "Apache-2.0" in the numbers grid (now 23 slide themes, license below).
+- Self-review round 1: panel clean (no blocking findings), loop stopped.
+  Its non-blocking notes were fixed anyway where they were real: root-relative
+  `/docs` links (404 on a self-hosted server) now go through `docsUrl()`,
+  `componentsToMarkdown` is fence-aware, the compare plugin uses function
+  replacers and fails on a missing `index.html`, the generator rejects a
+  non-literal `overwrites`, `noreferrer` on third-party links, and guardrail
+  copy that overstated "only reads" for API-key connections.
+- Deferred: a component test harness for the VitePress theme components
+  (PageActions, ClientTabs), and a per-deployment switch for the "Open in
+  Claude/ChatGPT" links on self-hosted docs.
+- A fix agent scoped to `src/app/home` also changed the login page's Docs
+  link; its test lived in `src/components/__tests__`, outside the agent's
+  test command, and only the pre-commit hook caught it. Scope a fix agent's
+  verification by the files it changed, not by the folder it was given.
+- `scripts/test/lint-config.test.mjs` pins the scripts lint to `scripts/**`
+  and `plugins/**` on purpose. Widening it to the docs generator broke the
+  pre-push lane; the generator stays where it is, unlinted, as before.

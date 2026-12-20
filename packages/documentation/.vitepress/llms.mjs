@@ -212,19 +212,7 @@ export function absolutizeLinks(body, { page, siteUrl, emitted, pages, selfUrl }
   };
 
   const out = [];
-  let fence = null;
-  for (const line of body.split("\n")) {
-    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
-      out.push(line);
-    } else if (marker) {
-      fence = marker[1];
-      out.push(line);
-    } else {
-      out.push(rewriteLine(line));
-    }
-  }
+  forEachLine(body, (line, inFence) => out.push(inFence ? line : rewriteLine(line)));
   return out.join("\n");
 }
 
@@ -233,7 +221,9 @@ export function absolutizeLinks(body, { page, siteUrl, emitted, pages, selfUrl }
  * agent-readable copy: drop `<script setup>` blocks, write the landing's
  * `<AudienceCards />` out as a list from the same data the component reads,
  * and unwrap `<ClientTabs>` so each tab's Markdown (it has its own `##`
- * heading) reads in order. Code fences are left alone.
+ * heading) reads in order. Fenced code blocks are left alone, so a fence that
+ * shows `<template>` or `<script setup>` as an example keeps it, blank lines
+ * included.
  */
 export function componentsToMarkdown(body) {
   const cards = AUDIENCE_PATHS.map((p) =>
@@ -245,13 +235,61 @@ export function componentsToMarkdown(body) {
       ...p.links.map((l) => `- [${l.text}](${l.href})`),
     ].join("\n"),
   ).join("\n\n");
-  return body
-    .replace(/^<script setup[^>]*>[\s\S]*?^<\/script>\n*/gm, "")
-    .replace(/^<AudienceCards\s*\/>$/gm, cards)
-    .replace(/^<ClientTabs\b[\s\S]*?>\n/gm, "")
-    .replace(/^<\/ClientTabs>\n?/gm, "")
-    .replace(/^<\/?template\b[^>]*>\n?/gm, "")
-    .replace(/\n{3,}/g, "\n\n");
+  const rewrite = (text) =>
+    text
+      .replace(/^<script setup[^>]*>[\s\S]*?^<\/script>\n*/gm, "")
+      .replace(/^<AudienceCards\s*\/>$/gm, cards)
+      .replace(/^<ClientTabs\b[\s\S]*?>\n/gm, "")
+      .replace(/^<\/ClientTabs>\n?/gm, "")
+      .replace(/^<\/?template\b[^>]*>\n?/gm, "");
+
+  // Rewrite each run of prose between fences, then collapse blank-line runs
+  // left behind, again only outside fences.
+  const chunks = [];
+  let prose = [];
+  const flush = () => {
+    if (prose.length) chunks.push(rewrite(prose.join("\n")));
+    prose = [];
+  };
+  forEachLine(body, (line, inFence) => {
+    if (inFence) {
+      flush();
+      chunks.push(line);
+    } else {
+      prose.push(line);
+    }
+  });
+  flush();
+
+  const out = [];
+  let lastBlank = false;
+  forEachLine(chunks.join("\n"), (line, inFence) => {
+    const blank = !inFence && line === "";
+    if (blank && lastBlank) return;
+    out.push(line);
+    lastBlank = blank;
+  });
+  return out.join("\n");
+}
+
+/**
+ * Call `visit(line, inFence)` for every line of `text`; `inFence` is true for a
+ * fence's opening and closing marker lines and everything between them.
+ */
+function forEachLine(text, visit) {
+  let fence = null;
+  for (const line of text.split("\n")) {
+    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
+      visit(line, true);
+    } else if (marker) {
+      fence = marker[1];
+      visit(line, true);
+    } else {
+      visit(line, false);
+    }
+  }
 }
 
 function firstHeading(body) {

@@ -44,6 +44,13 @@ ruled ledger layouts instead of icon-tile card grids.
   the page can keep honest.
 - No blog or `/about`. The only marketing routes besides `/` are the
   comparison pages; deeper content lives under `/docs`.
+- No root-relative `/docs/...` links. The docs are a separate VitePress
+  site that only wafflebase.io serves beside the app, so every link into
+  them is built by `docsUrl(page)` from `DOCUMENTATION_URL`
+  (`site-pages.ts`); pages more than one section links to are constants in
+  `docs-links.ts`. Paths below are docs pages, written short.
+  `__tests__/docs-links.test.ts` checks each `docsUrl("...")` page exists
+  and fails on any quoted root-relative `/docs` link.
 
 ## Design
 
@@ -133,8 +140,8 @@ Single column, centered, max-width 1040px, padded `pt-16 md:pt-28 pb-14 md:pb-20
 - Three doors in a `role="group"` (`aria-label` "Get started"), one filled:
   primary "Start a workspace →" (or "Go to workspace →" if signed in), then
   ghost "Connect an AI agent" (spark icon, `/docs/agents/connect`,
-  `CONNECT_AGENT_PATH`) and ghost "Self-host" (server icon,
-  `/docs/developers/self-hosting/deploy`, `SELF_HOST_PATH`). The two ghost
+  `CONNECT_AGENT_URL`) and ghost "Self-host" (server icon,
+  `/docs/developers/self-hosting/deploy`, `SELF_HOST_DEPLOY_URL`). The two ghost
   doors are plain `<a href>`, since `/docs` is a separate site. On a phone
   they stack as one column of equal width (max 320px) instead of wrapping
   into pills of uneven width.
@@ -359,7 +366,7 @@ on the left and the facts ledger on the right from `md` up:
 - Left-aligned `<SectionHead>`: "Yours to run, read and change", sub saying
   you can use wafflebase.io or run the whole stack — every editor, the
   backend and the MCP server agents connect to — from one public repository.
-- Actions: primary "Read the self-host guide" (`SELF_HOST_PATH`), ghost
+- Actions: primary "Read the self-host guide" (`SELF_HOST_DEPLOY_URL`), ghost
   "★ Star on GitHub", and a quiet "Contribute →" text link. One column of
   equal pills on a phone, as in the hero.
 - **Facts ledger** — a ruled two-by-two `<dl>` (`aria-label` "Wafflebase by
@@ -422,7 +429,7 @@ the platform choice live in `desktop-download.ts`.
 
 Below the rows, two guide links: "Mac install notes →" to
 `/docs/start/desktop` and "iPhone and iPad guide →" to `/docs/start/ios`
-(`IOS_GUIDE_PATH`). The visitor's own platform's guide comes first in syrup
+(`IOS_GUIDE_URL`). The visitor's own platform's guide comes first in syrup
 and the other stays quiet in sub ink — iPhone/iPad first on a phone, Mac
 first elsewhere — ordered in the DOM so tab order matches.
 

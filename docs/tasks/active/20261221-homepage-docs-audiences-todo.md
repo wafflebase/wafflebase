@@ -71,7 +71,7 @@ Four parallel workstreams with disjoint file ownership.
       sections in `llms.txt`, card links tested
 - [x] Share card, meta tags, design docs (`homepage.md`, `docs-site.md`)
 - [x] `pnpm verify:fast`, docs build, frontend build, chunk gate
-- [ ] `/self-review`
+- [x] `/self-review` (round 1 clean; Impeccable harden/clarify/polish fixed)
 - [x] Before → After phone screenshots for the homepage
 - [ ] One PR
 

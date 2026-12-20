@@ -196,9 +196,11 @@ Kind column (Read / Write / Sensitive) come from the source; the "What it
 does" cell stays hand-written, since the backend descriptions are written
 for a model. A new tool starts with the first sentence of its description
 and keeps whatever rewording the table gets. Run the script to rewrite the
-table; `pnpm verify:mcp-tools` runs it with `--check` and is part of
-`pnpm verify:fast`, so adding a tool without updating the docs fails the
-pre-commit gate.
+table; `pnpm verify:mcp-tools` runs it with `--check`. It is part of
+`pnpm verify:fast` and a `verify:self` lane, so adding a tool without
+updating the docs fails the pre-commit gate and CI. An `overwrites` or
+`openWorld` flag that is not a `true`/`false` literal fails the script
+rather than reading as false.
 
 ### Homepage Changes
 

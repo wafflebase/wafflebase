@@ -202,7 +202,7 @@ Numbered in the sidebar as a path to follow in order.
 | [4. Optional features](developers/self-hosting/optional-features.md) | Turn on share-link analytics, database and lakehouse connections, error tracking, and the public template gallery on a self-hosted Wafflebase. |
 | [5. Troubleshooting](developers/self-hosting/troubleshooting.md) | Fix common startup, sign-in, sync, upload, and feature errors on a self-hosted Wafflebase. |
 
-The sidebar's last group, **Connect agents**, links [Self-host the connector](developers/mcp.md#self-host-the-connector).
+The sidebar's last group, **Connect agents**, links [Self-host the MCP connector](developers/mcp.md#self-host-the-connector).
 
 ## Development
 

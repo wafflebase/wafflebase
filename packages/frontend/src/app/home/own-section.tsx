@@ -1,6 +1,6 @@
 import { Star } from "lucide-react";
 import { AppsSection } from "./apps-section";
-import { SELF_HOST_PATH } from "./hero-section";
+import { SELF_HOST_DEPLOY_URL } from "./docs-links";
 import { SectionHead } from "./primitives/section-head";
 import { WbButton } from "./primitives/wb-button";
 import { homeSectionsMessages } from "./sections.messages";
@@ -57,7 +57,7 @@ export function OwnSection() {
                 size="lg"
                 className="w-full max-w-[320px] sm:w-auto"
               >
-                <a href={SELF_HOST_PATH}>{t.selfHost}</a>
+                <a href={SELF_HOST_DEPLOY_URL}>{t.selfHost}</a>
               </WbButton>
               <WbButton
                 asChild

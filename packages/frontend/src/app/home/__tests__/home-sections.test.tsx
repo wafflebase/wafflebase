@@ -30,8 +30,8 @@ describe("HeroSection", () => {
     expect(doors.map((a) => [a.textContent?.trim(), a.getAttribute("href")]))
       .toEqual([
         ["Start a workspace →", "/login"],
-        ["Connect an AI agent", "/docs/agents/connect"],
-        ["Self-host", "/docs/developers/self-hosting/deploy"],
+        ["Connect an AI agent", "https://wafflebase.io/docs/agents/connect"],
+        ["Self-host", "https://wafflebase.io/docs/developers/self-hosting/deploy"],
       ]);
     expect(doors[0].className).toContain("bg-primary");
   });
@@ -66,7 +66,7 @@ describe("HeroSection", () => {
     );
     expect(
       screen.getByRole("link", { name: /AI 에이전트 연결하기/ }),
-    ).toHaveAttribute("href", "/docs/agents/connect");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/agents/connect");
   });
 });
 
@@ -89,7 +89,7 @@ describe("JobsSection", () => {
       "Sketch",
     ]);
     const collect = screen.getByRole("link", { name: /Collect/ });
-    expect(collect).toHaveAttribute("href", "/docs/forms/");
+    expect(collect).toHaveAttribute("href", "https://wafflebase.io/docs/forms/");
     expect(collect).toHaveTextContent(/row in a sheet/);
     expect(collect).toHaveTextContent(/Google Forms, Typeform/);
   });
@@ -107,7 +107,7 @@ describe("OwnSection", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Read the self-host guide" }),
-    ).toHaveAttribute("href", "/docs/developers/self-hosting/deploy");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/developers/self-hosting/deploy");
   });
 });
 
@@ -118,10 +118,10 @@ describe("RoutesSection", () => {
       screen.getByRole("region", { name: "What do you want to do?" }),
     ).getAllByRole("link");
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "/docs/start/getting-started",
-      "/docs/agents/",
-      "/docs/developers/",
-      "/docs/developers/self-hosting/",
+      "https://wafflebase.io/docs/start/getting-started",
+      "https://wafflebase.io/docs/agents/",
+      "https://wafflebase.io/docs/developers/",
+      "https://wafflebase.io/docs/developers/self-hosting/",
     ]);
   });
 });

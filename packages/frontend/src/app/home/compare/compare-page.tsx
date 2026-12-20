@@ -6,7 +6,7 @@ import { MarketingPage } from "../marketing-page";
 import NotFoundPage from "../not-found-page";
 import CompareIndexPage from "./compare-index-page";
 import { WbButton } from "../primitives/wb-button";
-import { DOCUMENTATION_URL } from "../site-pages";
+import { SELF_HOST_URL } from "../docs-links";
 import { compareMessages } from "./compare.messages";
 import {
   COMPARISONS,
@@ -22,7 +22,6 @@ import {
 } from "./pages";
 
 const GITHUB_ISSUES_URL = "https://github.com/wafflebase/wafflebase/issues";
-const SELF_HOST_URL = `${DOCUMENTATION_URL}developers/self-hosting/`;
 
 /**
  * `/compare` and `/compare/:slug`. Both share one lazy route, so the index,

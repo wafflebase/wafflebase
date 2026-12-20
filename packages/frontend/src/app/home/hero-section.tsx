@@ -1,16 +1,13 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { currentDesktopPlatform, offerDesktopDownload } from "./desktop-download";
+import { CONNECT_AGENT_URL, SELF_HOST_DEPLOY_URL } from "./docs-links";
 import { scrollToHashTarget } from "./hash-scroll";
 import { RulerBackdrop } from "./primitives/ruler-backdrop";
 import { WbButton } from "./primitives/wb-button";
 import { homeMessages } from "./messages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
-
-/** Plain anchors: `/docs` is a separate VitePress site, not an SPA route. */
-export const CONNECT_AGENT_PATH = "/docs/agents/connect";
-export const SELF_HOST_PATH = "/docs/developers/self-hosting/deploy";
 
 /** Links in the plain-text facts line: a resting rule-colored underline
  * tells them apart from the text beside them. */
@@ -82,7 +79,7 @@ export function HeroSection({
               size="lg"
               className="w-full max-w-[320px] sm:w-auto"
             >
-              <a href={CONNECT_AGENT_PATH}>
+              <a href={CONNECT_AGENT_URL}>
                 <AgentIcon /> {t.connectAgent}
               </a>
             </WbButton>
@@ -92,7 +89,7 @@ export function HeroSection({
               size="lg"
               className="w-full max-w-[320px] sm:w-auto"
             >
-              <a href={SELF_HOST_PATH}>
+              <a href={SELF_HOST_DEPLOY_URL}>
                 <ServerIcon /> {t.selfHost}
               </a>
             </WbButton>

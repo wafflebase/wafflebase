@@ -29,7 +29,9 @@ function setContent(html: string, key: string, value: string): string {
     `(<meta\\s+(?:name|property)="${key}"\\s+content=")[^"]*(")`,
   );
   if (!re.test(html)) throw new Error(`index.html has no ${key} meta tag`);
-  return html.replace(re, `$1${attr(value)}$2`);
+  // A function replacer: a replacement string would read `$&`, `$1` and
+  // the like inside the page copy as patterns.
+  return html.replace(re, (_m, open: string, close: string) => `${open}${attr(value)}${close}`);
 }
 
 /**
@@ -49,7 +51,7 @@ export function withPageHead(
   }
   let out = html.replace(
     "<title>Wafflebase</title>",
-    `<title>${attr(page.title)}</title>`,
+    () => `<title>${attr(page.title)}</title>`,
   );
   for (const key of ["description", "og:description", "twitter:description"]) {
     out = setContent(out, key, page.description);
@@ -63,11 +65,11 @@ export function withPageHead(
     const canonical = attr(`${base}${page.href}`);
     out = out.replace(
       /(<meta\s+property="og:url"\s+content=")[^"]*(")/,
-      `$1${canonical}$2`,
+      (_m, open: string, close: string) => `${open}${canonical}${close}`,
     );
     out = out.replace(
       "</title>",
-      `</title>\n    <link rel="canonical" href="${canonical}" />`,
+      () => `</title>\n    <link rel="canonical" href="${canonical}" />`,
     );
   }
   return out;
@@ -119,10 +121,19 @@ export function comparePages(): Plugin {
     },
     writeBundle(_options, bundle) {
       const index = bundle["index.html"];
-      if (!index || index.type !== "asset") return;
+      if (!index || index.type !== "asset") {
+        // Writing nothing would ship /compare/* as 404s without a word.
+        throw new Error(
+          "compare-pages: the bundle has no index.html asset to copy the comparison pages from",
+        );
+      }
       const html = String(index.source);
       for (const { file, head } of comparePageEntries()) {
-        const target = path.join(outDir, file);
+        const target = path.resolve(outDir, file);
+        const rel = path.relative(outDir, target);
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+          throw new Error(`compare-pages: ${file} resolves outside ${outDir}`);
+        }
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, withPageHead(html, head, frontendUrl));
       }

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { docsUrl } from "./site-pages";
 import { SectionHead } from "./primitives/section-head";
 import { homeSectionsMessages } from "./sections.messages";
 
@@ -10,20 +11,20 @@ type JobId = keyof ReturnType<typeof homeSectionsMessages>["jobs"]["rows"];
  * every language.
  */
 const JOBS: { id: JobId; href: string; replaces: string }[] = [
-  { id: "model", href: "/docs/sheets/", replaces: "Excel, Google Sheets" },
-  { id: "write", href: "/docs/docs-editor/", replaces: "Word, Google Docs" },
+  { id: "model", href: docsUrl("sheets/"), replaces: "Excel, Google Sheets" },
+  { id: "write", href: docsUrl("docs-editor/"), replaces: "Word, Google Docs" },
   {
     id: "present",
-    href: "/docs/slides/",
+    href: docsUrl("slides/"),
     replaces: "PowerPoint, Google Slides",
   },
-  { id: "collect", href: "/docs/forms/", replaces: "Google Forms, Typeform" },
+  { id: "collect", href: docsUrl("forms/"), replaces: "Google Forms, Typeform" },
   {
     id: "discuss",
-    href: "/docs/collaborate/chat-and-documents",
+    href: docsUrl("collaborate/chat-and-documents"),
     replaces: "Slack",
   },
-  { id: "sketch", href: "/docs/board/", replaces: "Miro" },
+  { id: "sketch", href: docsUrl("board/"), replaces: "Miro" },
 ];
 
 /**

@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { CLI_URL, MCP_URL, REST_API_URL } from "./docs-links";
+import { docsUrl } from "./site-pages";
 import { SectionHead } from "./primitives/section-head";
 import { homeSectionsMessages } from "./sections.messages";
 
@@ -183,27 +185,27 @@ const TABS: {
     key: "mcp",
     label: "MCP",
     file: "connect.sh",
-    href: "/docs/developers/mcp",
+    href: MCP_URL,
     code: mcpCode,
   },
   {
     key: "rest",
     label: "REST API",
     file: "rest-api.sh",
-    href: "/docs/developers/api/",
+    href: REST_API_URL,
     code: restApiCode,
   },
   {
     key: "cli",
     label: "CLI",
     file: "wafflebase.sh",
-    href: "/docs/developers/cli/",
+    href: CLI_URL,
     code: cliCode,
   },
 ];
 
-/** The docs as Markdown for agents; a file, not a page, so absolute. */
-const LLMS_TXT_URL = "https://wafflebase.io/docs/llms.txt";
+/** The docs as Markdown for agents: a file beside the pages. */
+const LLMS_TXT_URL = docsUrl("llms.txt");
 
 /**
  * Every machine interface beside the snippet. Only what ships; there is no
@@ -215,15 +217,15 @@ const INTEGRATIONS: {
 }[] = [
   {
     id: "mcp",
-    href: "/docs/developers/mcp",
+    href: MCP_URL,
   },
   {
     id: "bots",
-    href: "/docs/developers/bots",
+    href: docsUrl("developers/bots"),
   },
   {
     id: "webhooks",
-    href: "/docs/developers/webhooks",
+    href: docsUrl("developers/webhooks"),
   },
   {
     id: "llms",

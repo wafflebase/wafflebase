@@ -3,8 +3,12 @@
 // for the agent instructions in llms.txt that name the same tools.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   DOC_FILE,
@@ -77,4 +81,48 @@ test('the homepage "45+ tools" fact still holds', () => {
   const claimed = Number(/id: "agentTools", value: "(\d+)\+"/.exec(own)?.[1]);
   assert.ok(claimed > 0, 'own-section.tsx states an agent tool count');
   assert.ok(readCatalog().length >= claimed, `the server registers at least ${claimed} tools`);
+});
+
+function withTools(files, body) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mcp-tools-'));
+  try {
+    for (const [name, contents] of Object.entries(files)) writeFileSync(path.join(dir, name), contents);
+    return body(path.join(dir, 'tools.ts'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a non-literal overwrites flag fails loudly, naming the tool', () => {
+  const tools = (overwrites) =>
+    `export const TOOLS = [tool({ name: "wipe", description: "Wipe it.", class: "write", overwrites: ${overwrites} })];\n`;
+  withTools({ 'tools.ts': tools('isDestructive') }, (file) => {
+    assert.throws(() => readCatalog(file), /`overwrites` of tool wipe must be true or false/);
+  });
+  withTools({ 'tools.ts': tools('false') }, (file) => {
+    assert.equal(kindOf(readCatalog(file)[0]), 'Write');
+  });
+});
+
+test('spread imports resolve with or without a .js extension', () => {
+  const part = (array, name) =>
+    `export const ${array} = [tool({ name: "${name}", description: "D.", class: "read" })];\n`;
+  withTools(
+    {
+      'tools.ts':
+        'import { A } from "./tools-a.js";\nimport { B } from "./tools-b";\n' +
+        'export const TOOLS = [...A, ...B];\n',
+      'tools-a.ts': part('A', 'a_tool'),
+      'tools-b.ts': part('B', 'b_tool'),
+    },
+    (file) => assert.deepEqual(readCatalog(file).map((t) => t.name), ['a_tool', 'b_tool']),
+  );
+});
+
+test('--doc with no path is a usage error, not a crash', () => {
+  const script = fileURLToPath(new URL('../../packages/documentation/scripts/gen-mcp-tools.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [script, '--check', '--doc'], { encoding: 'utf8' });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /usage: gen-mcp-tools\.mjs/);
+  assert.doesNotMatch(run.stderr, /TypeError/);
 });

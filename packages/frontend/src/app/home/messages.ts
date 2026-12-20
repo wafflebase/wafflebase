@@ -104,8 +104,6 @@ export const homeMessages = defineMessages({
       comingLater: "Coming later",
       iosGuide: "iPhone and iPad guide →",
       macGuide: "Mac install notes →",
-      ipadAlt: "Wafflebase on an iPad in landscape, with the desktop layout",
-      iphoneAlt: "Wafflebase chat on an iPhone, in the phone layout",
     },
   },
   ko: {
@@ -207,8 +205,6 @@ export const homeMessages = defineMessages({
       comingLater: "추후 지원 예정",
       iosGuide: "iPhone 및 iPad 안내 →",
       macGuide: "Mac 설치 안내 →",
-      ipadAlt: "가로 방향 iPad에서 데스크톱 레이아웃으로 표시된 Wafflebase",
-      iphoneAlt: "iPhone에서 휴대폰 레이아웃으로 표시된 Wafflebase 채팅",
     },
   },
 });

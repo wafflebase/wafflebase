@@ -5,7 +5,7 @@ reader finds the task, does it, and moves on. When in doubt, cut.
 
 ## Audience and scope
 
-The site serves three audiences, one per group of the top nav. Write each
+The site serves four audiences, one per group of the top nav. Write each
 page for exactly one of them.
 
 | Audience | `audience` value | Nav | Sections | Assume |
@@ -14,9 +14,6 @@ page for exactly one of them.
 | Agent users | `agent` | Work with AI | `agents/`, plus the Claude Code plugin page | An AI client (Claude, ChatGPT, Claude Code), no code |
 | Developers | `developer` | Build | `developers/` except self-hosting | A terminal and HTTP, not our codebase |
 | Operators | `operator` | Self-host | `developers/self-hosting/` | A server and Docker, not our codebase |
-
-Developers and operators share the third audience; the two values keep the
-Build and Self-host paths apart.
 
 What each section's pages look like:
 

@@ -5,7 +5,8 @@ import { LOCALES, LOCALE_NAMES, getLocale, type Locale } from "@wafflebase/core/
 import { applyLocaleChoice } from "@/lib/i18n/account-locale";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
-import { SITE_PAGES } from "./site-pages";
+import { CHAT_GUIDE_URL, CLI_URL, REST_API_URL } from "./docs-links";
+import { DOCUMENTATION_URL, SITE_PAGES } from "./site-pages";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { homeMessages } from "./messages";
 import { compareMessages } from "./compare/compare.messages";
@@ -25,14 +26,14 @@ const columns = [
       // `/templates` and `/t/:id`, where a bare `#features` fragment points at
       // nothing on the page — and the router carries a `basename`, so a plain
       // `<a href="/#features">` would miss it. Everything else here is a real
-      // anchor: `/docs` is a separate VitePress site and the rest is GitHub.
+      // anchor: the docs are a separate VitePress site and the rest is GitHub.
       { id: "features", href: "/#features", route: true },
       // Hidden inside the app shells, like the section it points at.
       { id: "apps", href: "/#apps", route: true, web: true },
-      { id: "chat", href: "/docs/collaborate/chat" },
-      { id: "documentation", href: "/docs" },
-      { id: "REST API", href: "/docs/developers/api/" },
-      { id: "CLI", href: "/docs/developers/cli/" },
+      { id: "chat", href: CHAT_GUIDE_URL },
+      { id: "documentation", href: DOCUMENTATION_URL },
+      { id: "REST API", href: REST_API_URL },
+      { id: "CLI", href: CLI_URL },
     ],
   },
   {

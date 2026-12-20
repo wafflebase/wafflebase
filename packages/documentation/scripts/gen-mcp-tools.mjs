@@ -21,7 +21,8 @@
 // Usage (from anywhere in the repository):
 //   node packages/documentation/scripts/gen-mcp-tools.mjs          rewrite the table
 //   node packages/documentation/scripts/gen-mcp-tools.mjs --check  exit 1 on drift
-// `pnpm verify:mcp-tools` runs `--check`; `pnpm verify:fast` includes it.
+// `pnpm verify:mcp-tools` runs `--check`; `pnpm verify:fast` and a
+// `verify:self` lane include it.
 
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -82,9 +83,17 @@ function readTool(call, consts, file) {
     }
   }
   const str = (key) => (props.has(key) ? evalString(props.get(key), consts, `${where} ${key}`) : undefined);
-  const flag = (key) => props.get(key)?.kind === ts.SyntaxKind.TrueKeyword;
+  const name = str("name");
+  // A flag must be a literal: reading `overwrites: isDestructive` as false
+  // would document a destructive tool as a plain Write.
+  const flag = (key) => {
+    const value = props.get(key);
+    if (value === undefined || value.kind === ts.SyntaxKind.FalseKeyword) return false;
+    if (value.kind === ts.SyntaxKind.TrueKeyword) return true;
+    throw new Error(`${PREFIX} ${where}: \`${key}\` of tool ${name ?? "(unnamed)"} must be true or false, not \`${value.getText()}\``);
+  };
   const tool = {
-    name: str("name"),
+    name,
     title: str("title"),
     description: str("description"),
     class: str("class"),
@@ -121,7 +130,9 @@ function readToolArray(file, name) {
       const id = el.expression.text;
       const spec = imports.get(id);
       if (spec?.startsWith(".")) {
-        tools.push(...readToolArray(path.resolve(path.dirname(file), `${spec}.ts`), id));
+        // TS ESM imports may name the emitted `.js`; the source is the `.ts`.
+        const source = /\.[cm]?[jt]s$/.test(spec) ? spec.replace(/\.([cm]?)js$/, ".$1ts") : `${spec}.ts`;
+        tools.push(...readToolArray(path.resolve(path.dirname(file), source), id));
       } else if (consts.has(id)) {
         tools.push(...readToolArray(file, id));
       } else {
@@ -239,7 +250,12 @@ function isDirectRun() {
 if (isDirectRun()) {
   // `--doc <path>` points at another copy of the page, for trying the check.
   const docAt = process.argv.indexOf("--doc");
-  const docFile = docAt === -1 ? DOC_FILE : path.resolve(process.argv[docAt + 1]);
+  const docArg = docAt === -1 ? null : process.argv[docAt + 1];
+  if (docAt !== -1 && (!docArg || docArg.startsWith("--"))) {
+    console.error(`${PREFIX} usage: gen-mcp-tools.mjs [--check] [--doc <path>]`);
+    process.exit(2);
+  }
+  const docFile = docArg ? path.resolve(docArg) : DOC_FILE;
   const catalog = readCatalog();
   const doc = readFileSync(docFile, "utf8");
   if (process.argv.includes("--check")) {

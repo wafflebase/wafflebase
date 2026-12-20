@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   comparePageEntries,
+  comparePages,
   withPageHead,
 } from "../../compare-pages/plugin";
 
@@ -57,5 +58,34 @@ describe("withPageHead", () => {
     expect(() =>
       withPageHead(indexHtml.replace(/name="twitter:title"/, ""), entry.head),
     ).toThrow(/twitter:title/);
+  });
+
+  it("writes `$` sequences in the copy literally", () => {
+    // `$&`, `$'`, `` $` `` and `$1` are patterns in a replacement string.
+    const tricky = "Costs $& less, $' $` $1 $$ and more";
+    const html = withPageHead(indexHtml, {
+      ...entry.head,
+      title: tricky,
+      description: tricky,
+    });
+    // `&` is escaped as an entity; every `$` survives as written.
+    const escaped = tricky.replace(/&/g, "&amp;");
+    expect(html).toContain(`<title>${escaped}</title>`);
+    expect(content(html, "description")).toBe(escaped);
+    expect(content(html, "og:title")).toBe(escaped);
+  });
+});
+
+describe("comparePages", () => {
+  it("fails the build when the bundle has no index.html", () => {
+    const plugin = comparePages();
+    const writeBundle = plugin.writeBundle as (
+      options: unknown,
+      bundle: Record<string, unknown>,
+    ) => void;
+    expect(() => writeBundle.call({}, {}, {})).toThrow(/no index\.html/);
+    expect(() =>
+      writeBundle.call({}, {}, { "index.html": { type: "chunk" } }),
+    ).toThrow(/no index\.html/);
   });
 });

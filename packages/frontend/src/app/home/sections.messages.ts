@@ -80,7 +80,7 @@ export const homeSectionsMessages = defineMessages({
         scope: {
           title: "Sees only what you can",
           description:
-            "It acts as you, in the one workspace you pick, and opens only what your role allows. It only reads unless you let it write.",
+            "It acts as you, in the one workspace you pick, and opens only what your role allows. Signed in, it only reads until you approve writing; with an API key, it gets just the scopes you gave the key.",
         },
         live: {
           title: "Works where you can watch",
@@ -297,7 +297,7 @@ export const homeSectionsMessages = defineMessages({
         scope: {
           title: "내가 볼 수 있는 것만 봅니다",
           description:
-            "에이전트는 내가 고른 워크스페이스 하나에서 나로서 일하고, 내 역할로 열 수 있는 것만 엽니다. 쓰기를 허용하기 전에는 읽기만 합니다.",
+            "에이전트는 내가 고른 워크스페이스 하나에서 나로서 일하고, 내 역할로 열 수 있는 것만 엽니다. 로그인으로 연결하면 쓰기를 승인하기 전에는 읽기만 하고, API 키로 연결하면 키에 준 권한만 갖습니다.",
         },
         live: {
           title: "보는 앞에서 일합니다",
