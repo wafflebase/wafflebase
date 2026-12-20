@@ -1,6 +1,6 @@
 # Agentic Office Workflow — Task Tracking
 
-Design doc: [agentic-office-workflow.md](../../design/agent-pipeline/agentic-office-workflow.md)
+Design doc: [agentic-office-workflow.md](../../../../design/agent-pipeline/agentic-office-workflow.md)
 Tracking issue: [#998](https://github.com/wafflebase/wafflebase/issues/998)
 Original proposal: @ggyuchive, v1, 2026-08-29
 
@@ -30,17 +30,17 @@ Original proposal: @ggyuchive, v1, 2026-08-29
 
 ## Step 1: Close the bench's own holes (blocks every number)
 
-- [ ] Move fixtures and `tasks/*/manifest.yaml` out of the agent's working root
-- [ ] Confirm `CLAUDE.md` is no longer auto-loaded into the subject's context
-- [ ] Emit run records, so "were the answers opened?" stops being unanswerable
-- [ ] Answer open question 1 — locate the existing bench prototype, if any
+- [~] Move fixtures and `tasks/*/manifest.yaml` out of the agent's working root
+- [~] Confirm `CLAUDE.md` is no longer auto-loaded into the subject's context
+- [~] Emit run records, so "were the answers opened?" stops being unanswerable
+- [~] Answer open question 1 — locate the existing bench prototype, if any
 
 ## Step 2: Baseline run
 
-- [ ] Vanilla Claude Code + wafflebase CLI only, all 27 tasks
-- [ ] Record success rate, turns, tokens, per-command call counts
-- [ ] Report both score branches (CLI-reachable items / whole set)
-- [ ] Pin the CLI version in the result
+- [~] Vanilla Claude Code + wafflebase CLI only, all 27 tasks
+- [~] Record success rate, turns, tokens, per-command call counts
+- [~] Report both score branches (CLI-reachable items / whole set)
+- [~] Pin the CLI version in the result
 
 ## Step 3: Close gap A (~37 items, CLI layer only)
 
@@ -65,11 +65,11 @@ before treating this as a roadmap.
 - [x] All of the above registered and discoverable — mounted in
       `sheets.ts` / `docs.ts` / `slides.ts` / `notes.ts` / `cli.ts`, and every
       one carries a `schema/registry.ts` entry with aliases and safety
-- [ ] Re-run the baseline on the new CLI version and compare
+- [~] Re-run the baseline on the new CLI version and compare
 
 ## Step 4: Decide the A′ question (7 items)
 
-Closed — see [20260903-api-v1-folders-copy-todo.md](../archive/2026/09/20260903-api-v1-folders-copy-todo.md),
+Closed — see [20260903-api-v1-folders-copy-todo.md](../../2026/09/20260903-api-v1-folders-copy-todo.md),
 archived during the v0.6.9 cut.
 
 - [x] Answer open question 3 — **an API key**. A session expires and belongs to
@@ -82,12 +82,12 @@ archived during the v0.6.9 cut.
 
 ## Step 5: `office-agent`, then the sweeps
 
-- [ ] `wafflebase-office-agent` — system prompt + command scope
-- [ ] Prompt condition (tool surface fixed, prompt varied)
-- [ ] Command-scope condition (all / curated / minimal)
-- [ ] Model condition (opus / sonnet / haiku) — the actual hypothesis test
-- [ ] Check the falsifier: a win on every model means the baseline is too weak
-      or the agent is tuned to the 27 tasks
+- [~] `wafflebase-office-agent` — system prompt + command scope
+- [~] Prompt condition (tool surface fixed, prompt varied)
+- [~] Command-scope condition (all / curated / minimal)
+- [~] Model condition (opus / sonnet / haiku) — the actual hypothesis test
+- [~] Check the falsifier: a win on every model means the baseline is too weak
+      or the agent is tuned to the 27 tasks — out of scope: Steps 1, 2, 3's re-run and 5 are experiments in the separate `wafflebase-office-bench`; tracking issue #998 closed as completed 2026-09-05.
 
 ## Step 6: Class B, if the bench justifies it
 

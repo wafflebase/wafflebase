@@ -596,7 +596,7 @@ the pattern `ci-report.yml` already uses for the label (it reads `ci.ciConfig` f
 the default branch precisely because the PR's copy is untrusted). That is a change
 to `ci.yml`'s `changes` job, not to the resolver, and is deliberately **not** part
 of the diff-base work; it is tracked as Phase 5 in
-`docs/tasks/active/20260812-path-aware-ci-todo.md`. Until then, treat a reduced run
+`docs/tasks/archive/2026/08/20260812-path-aware-ci-todo.md`. Until then, treat a reduced run
 as evidence about an honest branch only.
 
 **Both ends of the diff come from the event payload, and that is load-bearing.**
@@ -3541,7 +3541,7 @@ head for about $10, and two fix rounds that died on the API were paged as "the
 fixer agent failed". The incremental-review notes above already name the first
 defect here (a human `git merge main` flipped a verdict) without solving it. The
 fixes were built and measured in yorkie-js-sdk (#1428, #1432) and ported here; the
-task record is `docs/tasks/active/20261001-harness-convergence-port-todo.md`.
+task record is `docs/tasks/archive/2026/10/20261001-harness-convergence-port-todo.md`.
 
 - **Carry.** Every review stamps a PR-diff fingerprint (`git patch-id
   --verbatim` of the unfiltered diff, taken in the panel's "Fingerprint the PR

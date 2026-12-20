@@ -944,6 +944,10 @@ Open PR 1 (title ≤70 chars): "Slides: linear gradient fill editing (stops-bar)
 
 ## PR 2 — Radial gradient extension
 
+> **Deferred (2026-12-20 archive):** PR 2 never started. PR 1 shipped (#466,
+> #475); radial is kept as a not-yet-built follow-up in
+> `docs/design/slides/slides-gradient-editing.md`. Every box below is struck.
+
 > Branch from PR1's head (or `main` after PR1 merges). Same feature branch is
 > fine if PR1 hasn't merged — sequence the commits.
 
@@ -957,7 +961,7 @@ Open PR 1 (title ≤70 chars): "Slides: linear gradient fill editing (stops-bar)
 - Consumes: `GradientFill.type === 'radial'`, `center`.
 - Produces: `resolveFillStyle` returns a `createRadialGradient` for radial fills.
 
-- [ ] **Step 1: Write the failing test**
+- [~] **Step 1: Write the failing test**
 
 ```ts
 import { describe, it, expect, vi } from 'vitest';
@@ -987,12 +991,12 @@ describe('resolveFillStyle radial', () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [~] **Step 2: Run to verify failure**
 
 Run: `pnpm --filter @wafflebase/slides test -- render-context`
 Expected: FAIL — radial goes down the linear path.
 
-- [ ] **Step 3: Add the radial branch**
+- [~] **Step 3: Add the radial branch**
 
 In `render-context.ts`, after the `if (fill.kind !== 'gradient')` guard and
 before the linear axis math, insert:
@@ -1018,12 +1022,12 @@ if (fill.type === 'radial') {
 // ...existing linear axis math continues here
 ```
 
-- [ ] **Step 4: Run to verify pass**
+- [~] **Step 4: Run to verify pass**
 
 Run: `pnpm --filter @wafflebase/slides test -- render-context`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [~] **Step 5: Commit**
 
 ```bash
 git add packages/slides/src/view/canvas/render-context.ts \
@@ -1042,7 +1046,7 @@ git commit -m "Slides: render radial gradients via createRadialGradient"
 **Interfaces:**
 - Produces: `parseGradientFill` returns `{ type: 'radial', center }` for `<a:path path="circle">`.
 
-- [ ] **Step 1: Write the failing test**
+- [~] **Step 1: Write the failing test**
 
 ```ts
 // Given a <a:gradFill> containing <a:path path="circle"><a:fillToRect .../></a:path>,
@@ -1064,12 +1068,12 @@ it('parses a radial (circle path) gradient with all stops', () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [~] **Step 2: Run to verify failure**
 
 Run: `pnpm --filter @wafflebase/slides test -- shape`
 Expected: FAIL — path branch still collapses to a single stop with `type:'linear'`.
 
-- [ ] **Step 3: Preserve radial on import**
+- [~] **Step 3: Preserve radial on import**
 
 Replace the path-collapse block (lines 956-962):
 
@@ -1101,12 +1105,12 @@ if (path) {
 > undefined `ftr` (fillToRect can be absent). If `attrInt` requires a node,
 > guard: `const g = (n?: Element, k: string) => (n ? attrInt(n, k) ?? 0 : 0)`.
 
-- [ ] **Step 4: Run to verify pass**
+- [~] **Step 4: Run to verify pass**
 
 Run: `pnpm --filter @wafflebase/slides test -- shape`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [~] **Step 5: Commit**
 
 ```bash
 git add packages/slides/src/import/pptx/shape.ts packages/slides/src/import/pptx/shape.test.ts
@@ -1124,7 +1128,7 @@ git commit -m "Slides: import radial gradients (circle path + fillToRect center)
 **Interfaces:**
 - Produces: `gradFillXml` emits `<a:path path="circle"><a:fillToRect>` for radial.
 
-- [ ] **Step 1: Write the failing round-trip test**
+- [~] **Step 1: Write the failing round-trip test**
 
 ```ts
 it('round-trips a radial gradient through export -> import', () => {
@@ -1144,12 +1148,12 @@ it('round-trips a radial gradient through export -> import', () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [~] **Step 2: Run to verify failure**
 
 Run: `pnpm --filter @wafflebase/slides test -- color`
 Expected: FAIL — export always writes `<a:lin>`.
 
-- [ ] **Step 3: Branch the exporter on `type`**
+- [~] **Step 3: Branch the exporter on `type`**
 
 Rewrite `gradFillXml`:
 
@@ -1179,12 +1183,12 @@ export function gradFillXml(g: GradientFill): string {
 }
 ```
 
-- [ ] **Step 4: Run to verify pass**
+- [~] **Step 4: Run to verify pass**
 
 Run: `pnpm --filter @wafflebase/slides test -- color`
 Expected: PASS. Then run the full slides suite: `pnpm --filter @wafflebase/slides test`.
 
-- [ ] **Step 5: Commit**
+- [~] **Step 5: Commit**
 
 ```bash
 git add packages/slides/src/export/pptx/color.ts
@@ -1205,7 +1209,7 @@ git commit -m "Slides: export radial gradients (circle path + fillToRect)"
 **Interfaces:**
 - Produces: a `Linear | Radial` type toggle; radial mode shows 5 center presets and hides the angle input.
 
-- [ ] **Step 1: Add the Type toggle + radial center presets**
+- [~] **Step 1: Add the Type toggle + radial center presets**
 
 In `gradient-editor.tsx`, add above the direction row:
 
@@ -1261,14 +1265,14 @@ Then gate the direction row on `value.type`:
 )}
 ```
 
-- [ ] **Step 2: Typecheck + verify:fast**
+- [~] **Step 2: Typecheck + verify:fast**
 
 Run: `pnpm verify:fast`
 Expected: lint + unit tests green. Confirm no new `tsc --noEmit` errors in
 `gradient-editor.tsx`:
 `pnpm --filter @wafflebase/frontend exec tsc --noEmit -p tsconfig.app.json 2>&1 | grep gradient-editor || echo "no new errors"`
 
-- [ ] **Step 3: Browser smoke + commit + open PR 2**
+- [~] **Step 3: Browser smoke + commit + open PR 2**
 
 Run: `pnpm verify:browser:docker`
 

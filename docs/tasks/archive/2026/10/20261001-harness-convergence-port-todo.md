@@ -66,11 +66,11 @@ the maintainer-merge skill, the design doc) and skips the SDK source changes.
 - [x] `harness-engineering.md` Phase 33; this task pair; `pnpm tasks:index`.
 - [x] Full `scripts/agent` suite, `lint:scripts`, `verify:doc-index`,
       `verify:doc-links`, `verify:entropy`.
-- [ ] Watch the first real PR through a carry, a reuse, a live probe and (when
-      one happens) an infra page; record what it shows here.
-- [ ] Follow-up, separate change: move the `fix` jobs' existing post-agent
+- [~] Watch the first real PR through a carry, a reuse, a live probe and (when
+      one happens) an infra page; record what it shows here. — obsolete: the harness moved to yorkie's shared core (#1159).
+- [x] Follow-up, separate change: move the `fix` jobs' existing post-agent
       reporting steps into a trusted job, as yorkie-js-sdk did, and adopt its
-      "nothing after the agent but the handoff" structural test.
+      "nothing after the agent but the handoff" structural test. (`fix-report`/`report` jobs; #1146, #1159, #1162)
 
 ## Review
 

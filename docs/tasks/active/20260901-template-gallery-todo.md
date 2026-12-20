@@ -215,19 +215,19 @@ them in a follow-up rather than to build them. `originId` survives as a
 schema column (`schema.prisma:364`) with no writer, which is the residue
 of the dropped design.
 
-- [ ] `WAFFLEBASE_TEMPLATE_WORKSPACE_ID` system workspace, seeded once
+- [~] `WAFFLEBASE_TEMPLATE_WORKSPACE_ID` system workspace, seeded once
       — **dropped.** Zero occurrences in `packages/backend/src`.
-- [ ] Approval copies into it and re-points `documentId`, recording the
+- [~] Approval copies into it and re-points `documentId`, recording the
       publisher's original in `originId` — **dropped.**
-- [ ] Republish → new frozen copy → re-review; the superseded copy is deleted
+- [~] Republish → new frozen copy → re-review; the superseded copy is deleted
       once the listing points at its replacement — **dropped.**
-- [ ] Re-host the frozen copy's embedded images into listing-owned keys
+- [~] Re-host the frozen copy's embedded images into listing-owned keys
       (reuse the Miro importer's re-hosting shape), so a publisher deleting an
       image cannot break an approved listing — **dropped as a promotion
       step**, though the generic walker it would have used did ship
       elsewhere: `document-copy.service.ts`'s `rehostImages` with its
       `MAX_REHOSTED_IMAGES` ceiling, on the copy engine rather than on a
-      promotion path that does not exist.
+      promotion path that does not exist. — dropped (frozen-copy design abandoned, see note above).
 
 ### 3c. Public browse
 

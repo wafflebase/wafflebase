@@ -38,8 +38,8 @@ re-approve (one pass, after this PR ships).
 - [x] Lane boards (catalog `boards.ts`, `note-and-board.ts`): spacing,
       section/title hierarchy.
 - [x] Independent reviewer per lane, rendering the result locally.
-- [ ] `jest src/template`, frontend tests, `verify:fast`, `/self-review`, PR.
-- [ ] After release: production re-seed, re-capture, re-approve.
+- [x] `jest src/template`, frontend tests, `verify:fast`, `/self-review`, PR. (#1183)
+- [~] After release: production re-seed, re-capture, re-approve. — obsolete: `sync:templates` (#1205) and offline thumbnails (#1330) replaced this re-seed flow.
 
 ## Review
 

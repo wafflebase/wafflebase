@@ -35,7 +35,7 @@ Naver Booking) set the calendar-plus-slots pattern.
       from/to/step; preview; tests.
 - [x] i18n en/ko for every new string.
 - [x] Docs: forms design doc, user docs, REST doc.
-- [ ] verify:fast, browser e2e (build → publish → answer → sheet), PR.
+- [x] verify:fast, browser e2e (build → publish → answer → sheet), PR. (#1319)
 
 ## Review
 

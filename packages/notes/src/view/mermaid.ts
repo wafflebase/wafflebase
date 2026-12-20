@@ -528,6 +528,9 @@ function isSafeCss(css: string): boolean {
  */
 export function sanitizeSvg(purify: Purifier, svg: string): DocumentFragment {
   const fragment = purify.sanitize(svg, PURIFY_CONFIG);
+  // DOMPurify returns null when the input cannot be parsed; fail closed and
+  // let the caller show the diagram error instead of inserting anything.
+  if (!fragment) throw new Error('Diagram SVG could not be sanitized');
   for (const el of Array.from(fragment.querySelectorAll('style'))) {
     // The browser builds the stylesheet from the element's *child text
     // content* — its direct `Text` children, concatenated — while

@@ -1,6 +1,6 @@
 # Quick switcher — todo
 
-Design: [docs/design/quick-switcher.md](../../design/quick-switcher.md).
+Design: [docs/design/quick-switcher.md](../../../../design/quick-switcher.md).
 Branch: `feat/quick-switcher`. One PR.
 
 ## Contract (written first, shared by every track)
@@ -54,8 +54,8 @@ All under `packages/frontend/src/components/quick-switcher/`:
 
 - [x] frontend typecheck (no new errors), lint, tests
 - [x] Review: correctness vs design anti-goals, chat regressions, a11y/i18n
-- [ ] Browser: Mod+K on documents + chat; docs editor Mod+K still links
-      (not done: local login is GitHub OAuth only; left for PR smoke test)
+- [~] Browser: Mod+K on documents + chat; docs editor Mod+K still links
+      (not done: local login is GitHub OAuth only; left for PR smoke test) — skipped (local login needs GitHub OAuth); shipped in #1323/#1324 and released in v0.7.0.
 - [x] `pnpm verify:fast`; PR
 
 ## Review

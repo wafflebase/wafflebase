@@ -41,9 +41,9 @@ signal on the documents list and the editor's chat toggle. Design:
 ### Docs and wrap-up
 - [x] chat.md dated amendment (done in the design PR)
 - [x] `packages/documentation`: index, getting-started, phone, edit-together
-- [ ] Retake docs screenshots showing the old sidebar/landing:
+- [~] Retake docs screenshots showing the old sidebar/landing:
       `start/overview-documents-list.png`, `start/phone-documents-list.png`,
-      `collaborate/workspaces-switcher.png`
+      `collaborate/workspaces-switcher.png` — partly done (`phone-documents-list.png` retaken in #1262); the other two shots are left as docs polish.
 - [x] Phone Before → After pairs (pr-before-after), in #1239
 - [x] `pnpm verify:fast`, `/self-review` (2 rounds), PR #1239
 

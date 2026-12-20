@@ -129,7 +129,7 @@ visible today.
       and `scaleBlocks` was silently discarded on materialized blocks, breaking
       autofit. Fixed by gating the whole catalog behind `namedStyleSpacing` and
       by keeping `lineHeight` out of the eager write.
-- [ ] Research (separate, no code): heading weight contrast, the 96-char
+- [~] Research (separate, no code): heading weight contrast, the 96-char
       measure, and the irregular type scale — parity-with-Google-Docs vs
       differentiate. Findings land in the lessons file / a design doc.
       **v0.6.10 audit: genuinely unshipped, and it is not a browser smoke.**
@@ -141,7 +141,7 @@ visible today.
       leaving it as a checkbox makes the task read as almost-done at every
       future audit. (The code half held: `named-styles.ts:103` `inlineDark`,
       `:309`–`:315` the dark catalog entries, `:390` the `resolveStyleInline`
-      branch, `:484` `omitBuiltinStyleDefaults`, `:563` `contextualListSpacing`.)
+      branch, `:484` `omitBuiltinStyleDefaults`, `:563` `contextualListSpacing`.) — dropped scope: no owner, as the v0.6.10 audit note allowed.
 
 ## Review
 
