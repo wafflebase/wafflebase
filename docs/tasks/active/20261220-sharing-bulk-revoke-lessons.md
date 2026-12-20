@@ -1,0 +1,10 @@
+# Sharing tab bulk revoke — lessons
+
+- A selection bar that mounts above a checkbox table pushes every row down
+  on the first pick, so a quick second click lands on the wrong row. Unit
+  tests can't see it (jsdom has no layout); only clicking in the browser
+  did. Put controls that come and go in a row whose height is reserved
+  (here: `Section`'s `action` slot beside the heading).
+- The `:5173` dev server may be another checkout's. Check the listener's cwd
+  (`lsof -a -p <pid> -d cwd`) before trusting it for a manual check; run the
+  branch on a spare port with its own backend (`PORT`, `FRONTEND_URL`).

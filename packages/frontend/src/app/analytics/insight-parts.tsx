@@ -16,20 +16,33 @@ import { analyticsMessages } from "./messages";
  * and the notes for data that is being replaced or failed to refresh.
  */
 
-/** A titled block of a tab, with an optional muted line under the title. */
+/**
+ * A titled block of a tab, with an optional muted line under the title and
+ * optional controls beside it. The title row keeps a button's height either
+ * way, so controls that come and go never shift the content below.
+ */
 export function Section({
   title,
   description,
+  action,
   children,
 }: {
   title: string;
   description?: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="min-w-0 space-y-3">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
+        {action === undefined ? (
+          <h2 className="text-lg font-semibold">{title}</h2>
+        ) : (
+          <div className="flex min-h-8 items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{title}</h2>
+            {action}
+          </div>
+        )}
         {description && (
           <p className="text-sm text-muted-foreground">{description}</p>
         )}

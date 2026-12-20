@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./active/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./active/20261220-sharing-bulk-revoke-lessons.md) |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
@@ -68,4 +69,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 756
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: template listing move (2026-12-20)
+Latest active task: sharing bulk revoke (2026-12-20)

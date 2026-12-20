@@ -21,7 +21,7 @@ This change turns the page into four tabs and widens what is recorded:
 | **Overview** | How much is the workspace read, by members and by share links? | StarRocks `view_events` (now incl. member views) |
 | **Realtime** | Which documents are teammates in right now? What was edited in the last 30 minutes? | Postgres `ChatPresence`, `Document.updatedAt`; StarRocks heartbeats for live share viewers |
 | **Content** | What is created, what goes stale, what is discussed? | Postgres `Document`, `ChatDocumentRef` |
-| **Sharing** | Which share links are live, with what role, expiring when? | Postgres `ShareLink` (owner only) |
+| **Sharing** | Which share links are live, with what role, expiring when? Which should be revoked? | Postgres `ShareLink` (owner only) |
 
 and records **member views**: a signed-in member opening `/d /s /p /n /b
 /f/:id` now emits the same open/heartbeat/close beacon share-link viewers
@@ -230,11 +230,22 @@ interface WorkspaceSharing {
 }
 ```
 
+Revoking needs no new route: the tab calls the existing per-link
+`DELETE /share-links/:id` once per selected link. That route admits the
+link's creator or a manager of its document (`resolveCapability` in
+`share-link.service.ts`), and the owner manages every workspace document,
+so every listed link is revocable by the only person who sees the tab.
+
 ### Frontend
 
 - `/w/:workspaceId/analytics` renders tabs Overview | Realtime | Content |
   Sharing (Sharing only for owners). The active tab lives in the URL
   (`?tab=`), so a link opens the right tab.
+- Sharing is not read-only: the owner checks links (a header checkbox
+  picks every listed one), confirms, and the selected links are revoked in
+  parallel; failures stay selected and are reported in a toast. Select-all
+  covers only the listed links (≤100, newest first); older links are
+  revoked from each document's share dialog.
 - The Analytics nav entry shows whenever a workspace is resolved, no
   longer gated on `/analytics/enabled`; Overview shows the existing "not
   enabled" message when the warehouse is off.

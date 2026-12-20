@@ -1,8 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
-import { render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
+
+import { deleteShareLink } from "@/api/share-links";
 
 import {
   getWorkspaceSharing,
@@ -14,6 +23,13 @@ import { SharingTab } from "./sharing-tab";
 vi.mock("@/api/workspace-insights", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/workspace-insights")>()),
   getWorkspaceSharing: vi.fn(),
+}));
+vi.mock("@/api/share-links", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/share-links")>()),
+  deleteShareLink: vi.fn(),
+}));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 const EXPIRES = "2030-06-15T12:00:00Z";
@@ -51,13 +67,14 @@ function renderTab(data: WorkspaceSharing = SHARING) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SharingTab workspaceId="ws-1" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** The `<tr>` holding the given document, anchored by its title. */
@@ -65,6 +82,26 @@ function row(title: string): HTMLElement {
   const el = screen.getByText(title).closest("tr");
   if (!el) throw new Error(`No row for ${title}`);
   return el;
+}
+
+/** The row checkbox for the link to the given document. */
+function pick(title: string): HTMLElement {
+  return screen.getByRole("checkbox", { name: `Select the link to ${title}` });
+}
+
+function selectAll(): HTMLElement {
+  return screen.getByRole("checkbox", { name: "Select all links" });
+}
+
+/** Picks every link and confirms the bulk revoke. */
+async function revokeBoth() {
+  fireEvent.click(pick("Roadmap"));
+  fireEvent.click(pick("Budget"));
+  fireEvent.click(screen.getByRole("button", { name: "Revoke links" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Revoke 2 share links?",
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
 }
 
 /** A stat tile's value, found by its label. */
@@ -137,6 +174,157 @@ describe("SharingTab", () => {
     });
     expect(await screen.findByText("No share links yet.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("gives each row and the header a labelled checkbox", async () => {
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    expect(within(row("Roadmap")).getByRole("checkbox")).toBe(pick("Roadmap"));
+    expect(within(row("Budget")).getByRole("checkbox")).toBe(pick("Budget"));
+    expect(selectAll().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Revoke links" })).toBeNull();
+  });
+
+  it("shows a selection bar and tracks the header state", async () => {
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    fireEvent.click(pick("Roadmap"));
+    expect(pick("Roadmap").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revoke links" })).toBeTruthy();
+    expect(selectAll().getAttribute("aria-checked")).toBe("mixed");
+
+    fireEvent.click(pick("Budget"));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(selectAll().getAttribute("aria-checked")).toBe("true");
+
+    // The header toggles every link off, then on again.
+    fireEvent.click(selectAll());
+    expect(pick("Roadmap").getAttribute("aria-checked")).toBe("false");
+    expect(pick("Budget").getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Revoke links" })).toBeNull();
+
+    fireEvent.click(selectAll());
+    expect(pick("Roadmap").getAttribute("aria-checked")).toBe("true");
+    expect(pick("Budget").getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(pick("Roadmap").getAttribute("aria-checked")).toBe("false");
+    expect(pick("Budget").getAttribute("aria-checked")).toBe("false");
+    expect(selectAll().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Revoke links" })).toBeNull();
+  });
+
+  it("revokes nothing when the confirm is cancelled", async () => {
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    fireEvent.click(pick("Roadmap"));
+    fireEvent.click(pick("Budget"));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke links" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Revoke 2 share links?",
+    });
+    expect(
+      within(dialog).getByText(
+        "Anyone using these links loses access right away. This can't be undone.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(deleteShareLink).not.toHaveBeenCalled();
+    expect(pick("Roadmap").getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("revokes every picked link and refetches the list", async () => {
+    vi.mocked(deleteShareLink).mockResolvedValue(undefined);
+    renderTab();
+    await screen.findByText("Roadmap");
+    expect(getWorkspaceSharing).toHaveBeenCalledTimes(1);
+
+    await revokeBoth();
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Revoked 2 share links."),
+    );
+    expect(deleteShareLink).toHaveBeenCalledTimes(2);
+    expect(deleteShareLink).toHaveBeenCalledWith("l1");
+    expect(deleteShareLink).toHaveBeenCalledWith("l2");
+    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(getWorkspaceSharing).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps only the links that failed to revoke picked", async () => {
+    vi.mocked(deleteShareLink).mockImplementation(async (id) => {
+      if (id === "l2") throw new Error("boom");
+    });
+    // The refetch still lists both links, so the picks stay visible.
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    await revokeBoth();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't revoke 1 of 2 links.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(getWorkspaceSharing).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(pick("Roadmap").getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(pick("Budget").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("1 selected")).toBeTruthy();
+  });
+
+  it("drops picks for links that leave the list after a refetch", async () => {
+    const client = renderTab();
+    await screen.findByText("Roadmap");
+    fireEvent.click(pick("Roadmap"));
+    expect(screen.getByText("1 selected")).toBeTruthy();
+
+    // Someone else revoked l1; the next fetch no longer lists it.
+    vi.mocked(getWorkspaceSharing).mockResolvedValue({
+      ...SHARING,
+      totalLinks: 1,
+      links: SHARING.links.filter((link) => link.id !== "l1"),
+    });
+    await client.invalidateQueries();
+
+    await waitFor(() => expect(screen.queryByText("Roadmap")).toBeNull());
+    expect(screen.queryByText(/selected$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revoke links" })).toBeNull();
+    expect(selectAll().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("revokes a single link and forgets it once it is gone", async () => {
+    vi.mocked(deleteShareLink).mockResolvedValue(undefined);
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    // The refetch after revoking l1 no longer lists it.
+    vi.mocked(getWorkspaceSharing).mockResolvedValue({
+      ...SHARING,
+      totalLinks: 1,
+      links: SHARING.links.filter((link) => link.id !== "l1"),
+    });
+    fireEvent.click(pick("Roadmap"));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke links" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Revoke 1 share link?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+
+    await waitFor(() => expect(screen.queryByText("Roadmap")).toBeNull());
+    expect(deleteShareLink).toHaveBeenCalledWith("l1");
+    expect(toast.success).toHaveBeenCalledWith("Revoked 1 share link.");
+    expect(screen.queryByRole("button", { name: "Revoke links" })).toBeNull();
+    expect(screen.queryByText(/selected$/)).toBeNull();
+    expect(selectAll().getAttribute("aria-checked")).toBe("false");
   });
 
   describe("in Korean", () => {
