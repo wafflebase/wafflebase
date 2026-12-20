@@ -193,6 +193,8 @@ export class BotService {
           },
           select: BOT_USER_SELECT,
         });
+        // The bot user was created just above, so this is its only
+        // membership and the default `position` 0 is already last.
         const { joinedAt } = await tx.workspaceMember.create({
           data: { workspaceId, userId: bot.id, role: 'member' },
           select: { joinedAt: true },
