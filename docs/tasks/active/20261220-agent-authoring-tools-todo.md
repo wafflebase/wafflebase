@@ -24,7 +24,8 @@ Plan source: the 2026-12-20 agent-first plan (homepage/docs direction).
       exact tool list in `tools.spec.ts`.
 - [x] Docs: `docs/design/remote-mcp.md` tool table and
       `packages/documentation/developers/mcp.md` tool reference.
-- [ ] verify:fast, verify:self, self-review, PR.
+- [x] verify:fast, verify:self, self-review (3 rounds, fixes after round 3
+      for human review), PR.
 
 ## Deferred (too large for this PR)
 
@@ -55,5 +56,11 @@ the `tools.spec.ts` catalog arrays, resolved as a union. 27 → 47 MCP tools.
   chat are not labeled yet (chat needs a migration, comments a cross-package
   author field).
 
-Verification: backend jest 246 suites / 5218 tests, backend tsc, frontend
-history tests 171, docs checks and docs build.
+Self-review fixes: atomic sheet append routes; bounded oauth_writers;
+range-style compaction with a 10k cap and a linear shadowing pass;
+cross-workspace template use blocked on v1; a contract spec checks every
+MCP tool's v1 calls against real routes.
+
+Verification: backend jest 247 suites / 5256 tests, a scratch-DB
+integration test for the writer upsert, backend tsc, frontend history
+tests, MCP→v1 contract spec (58), docs checks and docs build.
