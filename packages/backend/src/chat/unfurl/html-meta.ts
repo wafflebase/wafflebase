@@ -1,6 +1,6 @@
 /**
- * Preview metadata from a page's `<head>` (docs/design/chat-link-
- * previews.md § Fetch): `og:*`, then `twitter:*`, then `<title>` and
+ * Preview metadata from a page (docs/design/chat-link-previews.md
+ * § Fetch): `og:*`, then `twitter:*`, then `<title>` and
  * `<meta name=description>`. Pure functions over the page text, so the
  * precedence rules are testable without a server.
  */
@@ -44,8 +44,14 @@ function dimension(value: string | undefined): number | null {
 }
 
 /**
- * Parse up to the end of `<head>` (or the start of `<body>`, for pages that
- * never close it). Entities are decoded by the parser.
+ * Parse the whole text given (the fetcher already caps it), not just
+ * `<head>`: Next.js App Router streams `<title>` and `og:*` into `<body>`
+ * for user agents outside its bot allowlist, and other unfurlers (Mastodon,
+ * Synapse, metascraper) read the whole document too. The first value of a
+ * key wins, so a `<head>` value beats a later `<body>` one, and the body
+ * only fills keys the head lacks. A `<title>` inside `<svg>` names an icon,
+ * and `<template>` content is inert; neither is the page's. Entities are
+ * decoded by the parser.
  */
 export function parseHtmlMeta(html: string): HtmlMeta {
   // First value wins per key: a page often repeats `og:image`.
@@ -54,12 +60,14 @@ export function parseHtmlMeta(html: string): HtmlMeta {
   let inTitle = false;
   let titleText = '';
   let svgDepth = 0;
+  let templateDepth = 0;
 
   const parser = new Parser(
     {
       onopentag(name, attribs) {
-        if (name === 'body') return parser.pause();
         if (name === 'svg') svgDepth++;
+        if (name === 'template') templateDepth++;
+        if (templateDepth > 0) return;
         if (name === 'title' && svgDepth === 0 && title === null) {
           inTitle = true;
           titleText = '';
@@ -79,11 +87,11 @@ export function parseHtmlMeta(html: string): HtmlMeta {
       },
       onclosetag(name) {
         if (name === 'svg' && svgDepth > 0) svgDepth--;
+        if (name === 'template' && templateDepth > 0) templateDepth--;
         if (name === 'title' && inTitle) {
           inTitle = false;
           title = titleText;
         }
-        if (name === 'head') parser.pause();
       },
     },
     {

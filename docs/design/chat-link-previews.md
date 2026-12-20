@@ -139,8 +139,15 @@ address, one deadline, a byte cap, and **redirects followed by hand up to 3
 hops, each hop re-checked** as a fresh URL. It returns status, final URL,
 content type and the body bytes.
 
-- `text/html`: read up to 512 KB, parse with `htmlparser2` up to `</head>`,
-  take `og:*`, then `twitter:*`, then `<title>` / `<meta name=description>`.
+- `text/html`: read up to 512 KB and parse all of it with `htmlparser2`,
+  not just `<head>`: Next.js App Router streams `<title>` and `og:*` into
+  `<body>` for user agents outside its `htmlLimitedBots` allowlist, and
+  Mastodon, Synapse and metascraper read the whole document too. The first
+  value of a key wins, so `<head>` beats `<body>`; a `<title>` in `<svg>` and
+  anything in `<template>` are skipped. We do not borrow an allowlisted
+  crawler token (Slackbot, facebookexternalhit) in our User-Agent: that is
+  impersonation, and sites can change the list. Take `og:*`, then
+  `twitter:*`, then `<title>` / `<meta name=description>`.
   Text is entity-decoded, whitespace-collapsed and clamped (title 200,
   description 300, site name 100 characters). `og:image` is resolved
   against the final URL and fetched through `safeGet` too.
@@ -209,7 +216,9 @@ extra: the post response carries them.
 A replica restart drops queued fetches; the next edit, or the next post of
 the same link, retries. This is the documented trade for not adding a job
 table to decorate messages. Failures are logged without the URL and never
-fail the post.
+fail the post. A fetch that ends `failed` (with its reason) or `none` logs
+one line naming the host and the first 12 hex digits of the url hash (the
+`LinkPreview` key), so a missing card can be traced without the URL.
 
 #### Configuration
 

@@ -78,22 +78,66 @@ describe('parseHtmlMeta', () => {
       { image: 'https://x.test/s.png' },
     ],
     [
-      'stops at </head>: body meta and title are ignored',
+      'body meta fills keys the head lacks; head values win',
       page(
         '<meta property="og:title" content="Head">',
-        '<title>Body</title><meta property="og:image" content="b.png">',
+        '<title>Body</title><meta property="og:title" content="Body OG">' +
+          '<meta property="og:image" content="b.png">',
       ),
-      { title: 'Head', image: null },
+      { title: 'Head', image: 'b.png' },
     ],
     [
-      'stops at <body> when </head> is missing',
+      'a page without </head> is read into <body>',
       '<html><title>T</title><body><meta property="og:image" content="b.png">',
-      { title: 'T', image: null },
+      { title: 'T', image: 'b.png' },
+    ],
+    [
+      // Next.js App Router streams metadata into <body> for user agents
+      // outside its `htmlLimitedBots` allowlist, after the page content.
+      'Next.js streaming metadata after </head>',
+      page(
+        '<meta charSet="utf-8"/><link rel="stylesheet" href="/a.css"/>' +
+          '<script src="/main.js" async=""></script>',
+        '<main><h1>Farm</h1></main><div hidden=""><!--$-->' +
+          '<title>Farm | Clip</title>' +
+          '<meta name="description" content="Leave a wish"/>' +
+          '<meta property="og:title" content="Farm OG"/>' +
+          '<meta property="og:site_name" content="Clip"/>' +
+          '<meta property="og:image" content="https://x.test/og.jpg"/>' +
+          '<meta property="og:image:width" content="1200"/>' +
+          '<meta property="og:image:height" content="630"/>' +
+          '<!--/$--></div>',
+      ),
+      {
+        title: 'Farm OG',
+        description: 'Leave a wish',
+        siteName: 'Clip',
+        image: 'https://x.test/og.jpg',
+        imageWidth: 1200,
+        imageHeight: 630,
+      },
     ],
     [
       'an <svg> <title> is not the page title',
       page('<svg><title>icon</title></svg><title>Real</title>'),
       { title: 'Real' },
+    ],
+    [
+      'an <svg> <title> in the body is not the page title',
+      page(
+        '',
+        '<svg><title>icon</title></svg><div hidden><title>Real</title></div>',
+      ),
+      { title: 'Real' },
+    ],
+    [
+      'inert <template> content is not the page metadata',
+      page(
+        '',
+        '<template><title>Tpl</title><meta property="og:image" content="t.png">' +
+          '</template><title>Real</title>',
+      ),
+      { title: 'Real', image: null },
     ],
     [
       'invalid dimensions are dropped',

@@ -315,6 +315,14 @@ export class ChatUnfurlService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * How a log line names a fetch: host and url hash (the `LinkPreview` key),
+   * never the URL, whose path or query may carry a secret.
+   */
+  private subject(job: Job): string {
+    return `${job.host} ${job.urlHash.slice(0, 12)}`;
+  }
+
   /** Writes the cache row for a landed fetch, re-hosting its image. */
   private async store(job: Job, result: LinkPreviewResult): Promise<void> {
     const now = new Date();
@@ -330,11 +338,15 @@ export class ChatUnfurlService implements OnModuleDestroy {
       await this.write(job, { status: 'failed', fetchedAt: now, expiresAt });
     };
     if (result.status === 'failed') {
+      this.logger.warn(
+        `chat unfurl ${this.subject(job)} failed: ${result.reason}`,
+      );
       await fail();
       return;
     }
     const expiresAt = new Date(now.getTime() + UNFURL_TTL_MS);
     if (result.status === 'none') {
+      this.logger.log(`chat unfurl ${this.subject(job)}: no title or image`);
       await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
       return;
     }
