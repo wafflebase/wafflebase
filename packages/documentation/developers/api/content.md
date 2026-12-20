@@ -199,13 +199,15 @@ The text is added as you send it, so start it with a line break when the note do
 
 These edit one slide at a time on a `slides` document. Other people's edits to other slides are kept. On another document type they return `400 Slide operations are only available on slides documents; ...`.
 
-Each returns `{ "id", "index", "slideCount" }`: the slide's ID, its 1-based position, and the number of slides in the deck.
+Adding, duplicating, moving, and deleting a slide each return `{ "id", "index", "slideCount" }`: the slide's ID, its 1-based position, and the number of slides in the deck.
 
 ### List layouts
 
 `GET /layouts`
 
-Returns `{ "layouts": [{ "id", "name", "masterId", "placeholders" }] }`. `placeholders` lists the placeholder types in order, such as `["title", "body"]`. A deck that stores its own layouts, such as one imported from PowerPoint, lists those; otherwise you get the built-in layouts.
+Returns `{ "layouts": [{ "id", "name", "masterId", "placeholders" }], "slideWidth", "slideHeight" }`. `placeholders` lists the placeholder types in order, such as `["title", "body"]`. A deck that stores its own layouts, such as one imported from PowerPoint, lists those; otherwise you get the built-in layouts.
+
+`slideWidth` and `slideHeight` are the slide size that element positions use. The width is always 1920. The height is 1080 for a 16:9 deck and 1440 for a 4:3 one.
 
 ### Add a slide
 
@@ -289,6 +291,59 @@ This returns the element's updated summary, in the same shape as the list.
 - `text` is required and at most 100,000 characters.
 - An element that holds no text, such as an image, table, or connector, is `400`.
 - An unknown element is `404 Element not found`.
+
+### Add an element
+
+`POST /slides/<slideId>/elements`
+
+Adds a text box, shape, or image on top of the slide's other elements.
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | string | `text`, `shape`, or `image`. Required |
+| `x`, `y`, `width`, `height` | number | Position and size in slide units, from [List layouts](#list-layouts). Required |
+| `text` | string | The text, one paragraph per line. Required for `text`; a label for `shape` |
+| `fontSize` | number | Points, 1 to 400 |
+| `bold` | boolean | Bold text |
+| `color` | string | Text color, `#RRGGBB` |
+| `align` | string | `left`, `center`, or `right` |
+| `shape` | string | Shape kind, such as `rect`, `roundRect`, `ellipse`, `rightArrow`, or `star5`. Default `rect` |
+| `fill` | string | Shape fill, `#RRGGBB` |
+| `imageId` | string | A workspace image, from [Upload an image](/developers/api/documents-and-folders#upload-an-image) |
+| `src` | string | An `https` image URL |
+| `alt` | string | Image description, up to 1,000 characters |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"type": "text", "x": 120, "y": 900, "width": 1680, "height": 100, "text": "Source: finance team", "fontSize": 20}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/slides/$SLIDE/elements"
+```
+
+This adds a caption near the bottom of a 16:9 slide and returns the new element's summary, in the same shape as the list. Without `color` or `fill`, the element uses the deck's theme colors.
+
+- An image needs exactly one of `imageId` or `src`. A `src` that is not `https` is `400`.
+- An image from `src` loads from that site in each viewer's browser.
+- An unknown slide is `404 Slide not found`.
+
+### Set speaker notes
+
+`PUT /slides/<slideId>/notes` with `{ "text": "..." }`
+
+Replaces the slide's speaker notes. Each line becomes a paragraph, and empty text clears the notes. Returns `{ "id", "notes" }` with the notes as plain text. `text` is at most 100,000 characters.
+
+### Check a deck for layout problems
+
+`GET /lint`
+
+Returns `{ "findings": [ ... ] }`: text that overflows its box, elements off the slide or overlapping, low contrast, text that is too small, and crowded edges. The checks estimate text size without rendering, so treat findings as suggestions.
+
+| Query | Description |
+|---|---|
+| `slide` | Only this slide, 1-based |
+| `rules` | A comma-separated subset: `overflow`, `out-of-bounds`, `overlap`, `contrast`, `min-font`, `edge-margin`, `token-wrap`, `empty-region`, `inset-inconsistent` |
+
+Each finding has `rule`, `severity` (`error`, `warning`, or `info`), `slideId`, `slide` (1-based), `message`, and, when it is about one element, `elementId` and the first 40 characters of its `text`. A `slide` past the end of the deck is `404`.
 
 ## Comments
 

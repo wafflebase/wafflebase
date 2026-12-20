@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import {
   initialSpreadsheetDocument,
   normalizeConditionalFormatRule,
@@ -15,6 +24,7 @@ import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
+  parseConditionalFormatEntry,
   parseConditionalFormats,
   parseDataValidations,
 } from '../../yorkie/worksheet-rules';
@@ -26,7 +36,8 @@ import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
  * with the sheets-engine normalizer and replaces the array; a GET maps the
  * stored rules back through the normalizer, which both drops any stale invalid
  * rule and materializes plain JSON (a Yorkie value's toJSON would otherwise
- * serialize the array as a string).
+ * serialize the array as a string). POST appends one conditional format in a
+ * single update, so a caller adding a rule never replaces the others.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/tabs/:tabId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -83,6 +94,43 @@ export class ApiV1WorksheetRulesController {
           worksheetOrThrow(root, tabId).conditionalFormats = rules;
         });
         return { rules };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  @Post('conditional-formats')
+  async addConditionalFormat(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const rule = parseConditionalFormatEntry(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        // Checked before `doc.update`: throwing inside it would leave an
+        // aborted change on the document.
+        const ws = worksheetOrThrow<{
+          conditionalFormats?: ConditionalFormatRule[];
+        }>(doc.getRoot(), tabId);
+        const ids = (ws.conditionalFormats ?? []).map((r) => r.id);
+        if (ids.includes(rule.id)) {
+          throw new ConflictException(
+            `Conditional format "${rule.id}" already exists`,
+          );
+        }
+        doc.update((root) => {
+          const target = worksheetOrThrow<{
+            conditionalFormats?: ConditionalFormatRule[];
+          }>(root, tabId);
+          // A push, not a reassignment: concurrent appends both survive.
+          if (target.conditionalFormats) target.conditionalFormats.push(rule);
+          else target.conditionalFormats = [rule];
+        });
+        return { rule };
       },
       { initialRoot: initialSpreadsheetDocument() },
     );

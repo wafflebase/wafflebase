@@ -1,4 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import yorkie, { Document as YorkieDocument } from '@yorkie-js/sdk';
 import { createSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SheetChart, SpreadsheetDocument } from '@wafflebase/sheets';
@@ -140,5 +144,76 @@ describe('ApiV1WorksheetChartsController over a real Yorkie document', () => {
       ...CHART,
       seriesColumns: ['B', 'C'],
     });
+  });
+});
+
+/**
+ * POST appends one chart inside a single update, so an agent adding a chart
+ * never reads the collection and PUTs it back (which would drop a chart a
+ * collaborator added in between).
+ */
+describe('ApiV1WorksheetChartsController.addChart', () => {
+  let controller: ApiV1WorksheetChartsController;
+  let root: SpreadsheetDocument;
+  let withDocument: jest.Mock;
+
+  beforeEach(() => {
+    root = createSpreadsheetDocument();
+    const doc = {
+      getRoot: () => root,
+      update: (fn: (r: SpreadsheetDocument) => void) => fn(root),
+    };
+    withDocument = jest.fn((_id: string, cb: (d: typeof doc) => unknown) =>
+      Promise.resolve(cb(doc)),
+    );
+    controller = new ApiV1WorksheetChartsController(
+      { withDocument } as never,
+      {
+        getDocumentOrThrow: jest
+          .fn()
+          .mockResolvedValue({ id: DOC, workspaceId: WS, type: 'sheet' }),
+      } as never,
+    );
+  });
+
+  it('adds a chart and keeps the existing ones', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const res = await controller.addChart(WS, DOC, 'tab-1', {
+      chart: { ...CHART, id: 'chart-2', type: 'line' },
+    });
+    expect(res.chart).toMatchObject({ id: 'chart-2', type: 'line' });
+    const all = await controller.getCharts(WS, DOC, 'tab-1');
+    expect(all.charts.map((c) => c.id).sort()).toEqual(['chart-1', 'chart-2']);
+  });
+
+  it('adds the first chart to a tab with none', async () => {
+    await controller.addChart(WS, DOC, 'tab-1', { chart: CHART });
+    const all = await controller.getCharts(WS, DOC, 'tab-1');
+    expect(all.charts).toHaveLength(1);
+  });
+
+  it('refuses a duplicate id with 409', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    await expect(
+      controller.addChart(WS, DOC, 'tab-1', { chart: CHART }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('rejects an invalid or missing chart before opening the doc', async () => {
+    await expect(
+      controller.addChart(WS, DOC, 'tab-1', {
+        chart: { ...CHART, type: 'radar' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      controller.addChart(WS, DOC, 'tab-1', {}),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(withDocument).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown tab', async () => {
+    await expect(
+      controller.addChart(WS, DOC, 'nope', { chart: CHART }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

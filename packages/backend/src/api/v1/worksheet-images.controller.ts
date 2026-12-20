@@ -3,18 +3,23 @@ import {
   Body,
   Controller,
   Get,
+  ConflictException,
   Param,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
-import { initialSpreadsheetDocument } from '@wafflebase/sheets';
+import {
+  initialSpreadsheetDocument,
+  safeWorksheetRecordKeys,
+} from '@wafflebase/sheets';
 import type { SheetImage } from '@wafflebase/sheets';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
-import { parseImages } from '../../yorkie/worksheet-images';
+import { parseImageEntry, parseImages } from '../../yorkie/worksheet-images';
 import { unwrapJson } from '../../yorkie/yorkie-json';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -27,7 +32,8 @@ import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
  *
  * PUT replaces the whole collection, keyed by each image's `id`, which is the
  * same replace rule `charts` follows — an image missing from the payload is
- * deleted.
+ * deleted. POST adds one image in a single update and leaves the others
+ * alone, so a caller placing an image never has to read and replace them.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/tabs/:tabId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -101,6 +107,39 @@ export class ApiV1WorksheetImagesController {
           for (const image of images) ws.images[image.id] = image;
         });
         return { images };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  @Post('images')
+  async addImage(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const image = parseImageEntry(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        // Checked before `doc.update`, as in `setImages`.
+        const ws = worksheetOrThrow<{ images?: Record<string, unknown> }>(
+          doc.getRoot(),
+          tabId,
+        );
+        if (safeWorksheetRecordKeys(ws.images).includes(image.id)) {
+          throw new ConflictException(`Image "${image.id}" already exists`);
+        }
+        doc.update((root) => {
+          const target = worksheetOrThrow<{
+            images?: Record<string, SheetImage>;
+          }>(root, tabId);
+          target.images ??= {};
+          target.images[image.id] = image;
+        });
+        return { image };
       },
       { initialRoot: initialSpreadsheetDocument() },
     );

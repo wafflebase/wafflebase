@@ -131,6 +131,9 @@ export class ApiV1DocumentsController {
     @Req() req: AuthenticatedRequest,
     @Body() body: ApiV1CreateDocumentDto,
   ) {
+    if (body.folderId) {
+      await this.folderService.assertSameWorkspace(body.folderId, workspaceId);
+    }
     const created = await this.documentService.createDocument(
       {
         title: body.title,
@@ -144,6 +147,9 @@ export class ApiV1DocumentsController {
             : 'sheet',
         workspace: { connect: { id: workspaceId } },
         author: { connect: { id: Number(req.user.id) } },
+        ...(body.folderId
+          ? { folder: { connect: { id: body.folderId } } }
+          : {}),
       },
       { actorId: Number(req.user.id), source: { kind: 'blank' } },
     );

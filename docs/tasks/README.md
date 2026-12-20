@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./active/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./active/20261220-agent-authoring-tools-lessons.md) |
 | chat link previews (2026-12-20) | [20261220-chat-link-previews-todo.md](./active/20261220-chat-link-previews-todo.md) | [20261220-chat-link-previews-lessons.md](./active/20261220-chat-link-previews-lessons.md) |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
@@ -69,4 +70,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 757
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: chat link previews (2026-12-20)
+Latest active task: agent authoring tools (2026-12-20)

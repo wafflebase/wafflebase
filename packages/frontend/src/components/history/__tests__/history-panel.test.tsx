@@ -81,6 +81,43 @@ describe('HistoryPanel', () => {
     expect(screen.getByText(/Automatic/i)).toBeInTheDocument();
   });
 
+  it('says "By you" on your own version', () => {
+    hookState = { ...baseState };
+    renderPanel();
+    expect(screen.getByText('By you')).toBeInTheDocument();
+  });
+
+  // An agent's snapshot over MCP records the OAuth app next to `by`.
+  it('names the app a version was made through', () => {
+    const via = { kind: 'oauth', clientName: 'Claude' };
+    hookState = {
+      ...baseState,
+      days: [
+        {
+          dayKey: '2026-09-02',
+          entries: [
+            {
+              id: 'n1',
+              label: 'Before edit',
+              createdAt: new Date('2026-09-02T10:00:00Z'),
+              meta: { kind: 'named', by: 42, via },
+            },
+            {
+              id: 's1',
+              label: 'Before restore',
+              createdAt: new Date('2026-09-02T09:00:00Z'),
+              meta: { kind: 'safety', by: 9, via: { ...via, clientName: 'ChatGPT' } },
+            },
+          ],
+        },
+      ],
+    };
+    renderPanel();
+    expect(screen.getByText('By you via Claude')).toBeInTheDocument();
+    expect(screen.getByText('Via ChatGPT')).toBeInTheDocument();
+    expect(screen.queryByText('By you')).not.toBeInTheDocument();
+  });
+
   it('asks for confirmation before restoring and says comments ride along', async () => {
     hookState = { ...baseState };
     renderPanel();

@@ -63,6 +63,10 @@ describe('tool catalog', () => {
     'list_revisions',
     'forms_status',
     'forms_responses',
+    'comments_list',
+    'list_templates',
+    'slides_list_layouts',
+    'slides_lint',
   ];
   const WRITE = [
     'create_document',
@@ -77,6 +81,21 @@ describe('tool catalog', () => {
     'comment_add',
     'snapshot_document',
     'forms_publish',
+    'comment_reply',
+    'comment_resolve',
+    'sheets_format_range',
+    'sheets_set_dimensions',
+    'sheets_add_tab',
+    'sheets_rename_tab',
+    'sheets_add_chart',
+    'sheets_add_conditional_format',
+    'sheets_insert_image',
+    'copy_document',
+    'create_from_template',
+    'slides_add_element',
+    'slides_set_notes',
+    'slides_duplicate_slide',
+    'slides_move_slide',
   ];
   const SENSITIVE = [
     'docs_delete_block',
@@ -84,6 +103,7 @@ describe('tool catalog', () => {
     'restore_revision',
     'chat_send_message',
     'forms_set_definition',
+    'sheets_delete_tab',
   ];
 
   // Write tools that replace existing content: hard to reverse without a
@@ -93,6 +113,8 @@ describe('tool catalog', () => {
     'docs_replace_text',
     'notes_replace_text',
     'slides_set_text',
+    'sheets_format_range',
+    'slides_set_notes',
   ];
 
   it('exposes exactly the design-doc tools, each with a title', () => {

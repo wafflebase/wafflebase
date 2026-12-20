@@ -31,6 +31,7 @@ The [Quickstart](/developers/api/quickstart) walks through all three in about 10
 | To do this | See |
 |---|---|
 | List, search, create, rename, copy, file, trash, and restore documents | [Documents and folders](/developers/api/documents-and-folders#documents) |
+| List templates and create a document from one | [Documents and folders](/developers/api/documents-and-folders#templates) |
 | Save a version of a document and restore it | [Documents and folders](/developers/api/documents-and-folders#revisions) |
 | Create, rename, move, and delete folders | [Documents and folders](/developers/api/documents-and-folders#folders) |
 | Upload a file as a document, or upload an image to embed | [Documents and folders](/developers/api/documents-and-folders#files-and-images) |
@@ -38,7 +39,7 @@ The [Quickstart](/developers/api/quickstart) walks through all three in about 10
 | Set freeze panes, merges, styles, sizes, rules, charts, images, filters, and pivots | [Sheets](/developers/api/sheets#worksheet-settings) |
 | Read or replace a doc, deck, note, or board as JSON | [Document content](/developers/api/content#read-and-replace-content) |
 | Insert and delete doc blocks, replace text in a doc or note, append to a note | [Document content](/developers/api/content#edit-docs-and-notes-in-place) |
-| Add, duplicate, move, and delete slides, and set the text of a slide element | [Document content](/developers/api/content#slides) |
+| Add, duplicate, move, and delete slides, add elements, set element text and speaker notes, and lint a deck | [Document content](/developers/api/content#slides) |
 | List, add, reply to, resolve, and delete comments | [Document content](/developers/api/content#comments) |
 | Add sticky notes, sections, and text to a board, and move elements | [Boards](/developers/api/board) |
 | List chat channels and post a message | [Chat](/developers/api/chat) |

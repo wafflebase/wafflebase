@@ -24,6 +24,9 @@ import { ApiV1AgentTasksController } from './agent-tasks.controller';
 import { ApiV1SlidesElementsController } from './slides-elements.controller';
 import { ApiV1ChatController } from './chat.controller';
 import { ApiV1RevisionsController } from './revisions.controller';
+import { ApiV1TemplatesController } from './templates.controller';
+// `templates` routes run the web gallery's `TemplateService`.
+import { TemplateModule } from '../../template/template.module';
 // `GET documents?q=` runs the web title search (documents.controller.ts).
 import { DocumentSearchService } from '../../document/document-search';
 // API-key chat posts go through the web's chat services (chat.controller.ts).
@@ -68,6 +71,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     WebhookEventModule,
     AgentModule,
     ChatModule,
+    TemplateModule,
   ],
   controllers: [
     ApiV1DocumentsController,
@@ -95,6 +99,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1SlidesElementsController,
     ApiV1ChatController,
     ApiV1RevisionsController,
+    ApiV1TemplatesController,
   ],
   providers: [
     DocumentService,

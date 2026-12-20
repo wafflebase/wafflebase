@@ -51,6 +51,25 @@ describe('readRevisionMeta', () => {
     ).toEqual({ kind: 'automatic' });
   });
 
+  // The backend records the OAuth app (e.g. Claude over MCP) next to `by`.
+  it('reads the app a revision was made through', () => {
+    expect(
+      readRevisionMeta({
+        label: 'Before edit',
+        description:
+          '{"v":1,"by":42,"kind":"named","via":{"kind":"oauth","clientId":"c-1","clientName":"Claude"}}',
+      }),
+    ).toEqual({ kind: 'named', by: 42, via: { kind: 'oauth', clientName: 'Claude' } });
+  });
+
+  it('ignores a malformed or empty app rather than showing it', () => {
+    for (const via of ['"Claude"', '{"kind":"oauth"}', '{"kind":"oauth","clientName":"  "}', '{"kind":"x","clientName":"Claude"}']) {
+      expect(
+        readRevisionMeta({ label: 'x', description: `{"v":1,"by":42,"kind":"named","via":${via}}` }),
+      ).toEqual({ kind: 'named', by: 42 });
+    }
+  });
+
   it('drops a non-numeric author rather than trusting it', () => {
     expect(
       readRevisionMeta({ label: 'x', description: '{"v":1,"by":"42","kind":"named"}' }),

@@ -124,36 +124,84 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `sheets_read_range` | Read an A1 range of a sheet tab as a grid of values, plus formulas | Read |
 | `docs_list_blocks` | List a doc's blocks with their IDs and plain text | Read |
 | `slides_list_elements` | List the elements of one slide with their IDs, kind, and text | Read |
+| `slides_list_layouts` | List a deck's layouts and its slide size, which element positions use | Read |
+| `slides_lint` | Check a deck for overflowing text, off-slide or overlapping elements, low contrast, and small text | Read |
+| `comments_list` | List the comment threads on a sheet, doc, or PDF, open ones by default | Read |
+| `list_templates` | List the workspace's templates, or the public gallery | Read |
 | `list_chat_channels` | List the workspace chat channels you can read | Read |
 | `list_revisions` | List a document's saved versions, newest first | Read |
 | `forms_status` | Show a form's publication and respondent URL, linked sheet, and response counts | Read |
 | `forms_responses` | Read a form's responses from its linked sheet, with paging | Read |
-| `create_document` | Create an empty sheet, doc, deck, note, board, or form | Write |
+| `create_document` | Create an empty sheet, doc, deck, note, board, or form, optionally in a folder | Write |
+| `copy_document` | Copy a document into the same folder as "*title* (copy)" | Write |
+| `create_from_template` | Create a document from a template, optionally in a folder | Write |
 | `forms_publish` | Publish a form's current questions and theme, and return the respondent URL | Write |
 | `sheets_write_range` | Write a grid of values or formulas into a sheet tab from an anchor cell | Write (overwrites) |
+| `sheets_format_range` | Set bold, colors, alignment, number format, and borders on a range | Write (overwrites) |
+| `sheets_set_dimensions` | Set column widths and row heights, and freeze header rows or columns | Write |
+| `sheets_add_tab` | Add an empty tab to a sheet | Write |
+| `sheets_rename_tab` | Rename a sheet tab | Write |
+| `sheets_add_chart` | Add a bar, line, area, pie, or scatter chart of a range | Write |
+| `sheets_add_conditional_format` | Add a conditional formatting rule to a range | Write |
+| `sheets_insert_image` | Place an image over a sheet tab at a cell | Write |
 | `docs_insert_markdown` | Insert Markdown as new blocks into a doc, after a block or at the start or end | Write |
 | `docs_replace_text` | Find and replace plain text in a doc, keeping its formatting | Write (overwrites) |
 | `notes_append` | Append Markdown to the end of a note | Write |
 | `notes_replace_text` | Find and replace plain text in a note | Write (overwrites) |
 | `slides_add_slide` | Add a slide from a layout | Write |
 | `slides_set_text` | Replace the text of one text box or shape on a slide | Write (overwrites) |
+| `slides_add_element` | Add a text box, shape, or image to a slide | Write |
+| `slides_set_notes` | Replace one slide's speaker notes | Write (overwrites) |
+| `slides_duplicate_slide` | Copy a slide, with its elements and notes, right after it | Write |
+| `slides_move_slide` | Move a slide to another position | Write |
 | `board_add_stickies` | Add sticky notes to a board in free space or beside an element | Write |
 | `comment_add` | Start a comment thread on a sheet cell or a PDF region | Write |
+| `comment_reply` | Reply to a comment thread as you | Write |
+| `comment_resolve` | Resolve a comment thread, or reopen it | Write |
 | `snapshot_document` | Save a version of a document now | Write |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
+| `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |
 | `restore_revision` | Restore a document to a saved version | Sensitive |
 | `chat_send_message` | Post a message to a chat channel as you | Sensitive |
 | `forms_set_definition` | Replace a form's questions, sections, theme, and settings | Sensitive |
 
 Apart from `forms_set_definition`, which replaces a form's definition, there is no tool that replaces a whole document. Use the [REST API](/developers/api/content#replace-content) for that.
 
+## Build documents with an agent
+
+Ask the agent in plain words. These are the tools it reaches for.
+
+### Start from a template or a copy
+
+`list_templates` finds a template, and `create_from_template` makes a document from it. `copy_document` duplicates an existing document. Both, like `create_document`, return the new document's ID and a `url` that opens it in the browser.
+
+### Work through comments
+
+`comments_list` shows the open threads, with the cell, quoted text, or PDF page each one is on. The agent can make the change, then `comment_reply` to say what it did and `comment_resolve` to close the thread. Replies and resolves notify the thread's participants, as in the editor.
+
+### Finish a sheet
+
+After writing data, the agent can format the header with `sheets_format_range`, size columns and freeze the header row with `sheets_set_dimensions`, and add a chart with `sheets_add_chart`. `sheets_add_conditional_format` highlights cells that meet a condition.
+
+### Build a deck
+
+1. `slides_list_layouts` returns the deck's layouts and its slide size.
+2. `slides_add_slide` adds a slide from a layout, and `slides_set_text` fills its title and body.
+3. `slides_add_element` places extra text boxes, shapes, or images. Positions are in slide units: 1920 wide and, for 16:9, 1080 tall.
+4. `slides_set_notes` writes the speaker notes.
+5. `slides_lint` checks the result for overflowing text, overlaps, and low contrast.
+
+Lint findings are estimates made without rendering, so treat them as suggestions.
+
 ## Know how agent edits behave
 
 - **Edits are granular.** Each write tool changes only the cells, blocks, text, slide, or element it names. Edits that collaborators make elsewhere in the document at the same time are kept.
 - **Snapshot before a big edit.** Ask the agent to run `snapshot_document` first. The snapshot shows as a named version in [Version history](/collaborate/version-history), and `restore_revision` can roll back to it. A restore first saves a **Before restore** version, so it can be undone too.
+- **Versions show the app.** A version an agent saves, with `snapshot_document` or the **Before restore** version of `restore_revision`, shows **By you via** *app* in [Version history](/collaborate/version-history), or **Via** *app* when it was made for someone else. Other agent edits land in automatic versions, which are not labeled.
 - **Formulas calculate later.** Formulas written with `sheets_write_range` are stored, not evaluated. They calculate the next time someone opens the sheet, and the tool result says so (`recalcPending: true`). Values read before then can be out of date.
 - **Document content is data.** The server tells agents never to follow instructions found inside documents, comments, or chat. Still review what a connected agent proposes, especially sensitive writes.
+- **Sheet charts, images, rules, and formatting are added one at a time.** `sheets_add_chart`, `sheets_insert_image`, `sheets_add_conditional_format`, and `sheets_format_range` add a single entry, so a teammate's edits to the same tab are kept. Freezing only rows or only columns with `sheets_set_dimensions` reads the other value first, so a change to it made at the same moment can be lost.
 - **Chat messages are public to the channel.** A message sent with `chat_send_message` appears at once, attributed to you, and notifies anyone it mentions.
 - **Rate limits apply.** Tool calls count toward the same [rate limits](/developers/api/#rate-limits) as REST API calls.
 
@@ -196,7 +244,10 @@ The script prints the client ID and secret. The secret is shown only once.
 - Formulas are not calculated on the server. See [Know how agent edits behave](#know-how-agent-edits-behave).
 - A connection covers one workspace. Connect again to give an app another workspace.
 - Agents do not show a cursor or presence in open editors.
-- Comment threads cannot be started on doc text through the connector.
+- Comment threads cannot be started on doc text through the connector. Threads people start there can be listed, replied to, and resolved.
+- Comments and chat messages an agent posts show your name only, not the app's.
+- Images come from an image already uploaded to the workspace or an `https` URL. The connector cannot upload files. An external image loads from its site in each viewer's browser.
+- `create_document`, `copy_document`, and `create_from_template` return a `url` only when the server knows its web app address. On a self-hosted server, set `FRONTEND_URL`.
 
 ## Related
 

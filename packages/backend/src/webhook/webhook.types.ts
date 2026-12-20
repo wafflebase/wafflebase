@@ -146,12 +146,27 @@ export interface ApiWriter {
   at: string;
 }
 
+/**
+ * One `/api/v1` content write made with an OAuth token (an MCP client such
+ * as Claude, or a direct `wfo_` caller) inside a coalescing window: which
+ * app, on whose behalf. `client_name` is the client's self-asserted display
+ * name — a label, not proof of identity; `client_id` is the stable key.
+ */
+export interface OAuthWriter {
+  client_id: string;
+  client_name: string;
+  user_id: number;
+  /** ISO 8601. */
+  at: string;
+}
+
 export interface DocumentContentUpdatedData extends DocumentEventData {
   /** ISO 8601: the content may have changed since this instant. */
   window_start: string;
   /** ISO 8601: the last change seen in the window. */
   updated_at: string;
   api_writers: ApiWriter[];
+  oauth_writers: OAuthWriter[];
 }
 
 export interface FolderPayload {

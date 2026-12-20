@@ -228,6 +228,8 @@ Each setting is a `GET` and `PUT` pair on a tab. `PUT` replaces the whole settin
 
 Each is 0 to 1,000; omitted means `0`, so `PUT {}` unfreezes. If the line would cut a merged range in half, it moves past the range, or to `0` when that would pass 1,000. The response is what was stored, so compare it with what you sent.
 
+`PATCH /tabs/$TAB/freeze` with `{ "rows": 1 }` changes only the axes you send and keeps the other as stored, so you need not read it first. It snaps the same way and returns both axes. A body with neither `rows` nor `cols` is `400`.
+
 ### Hidden rows and columns
 
 `GET` or `PUT /tabs/$TAB/hidden` with `{ "rows": [3, 4], "columns": [2] }`
@@ -248,6 +250,8 @@ Each key is the top-left cell of a merge; `rs` and `cs` are its row and column s
 
 `GET` or `PUT /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }`
 
+`POST /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }` adds 1 to 100 entries after the existing ones without replacing them, so edits other people make at the same time are kept. Stored entries the new ones fully cover are removed. A tab is meant to hold about 10,000 entries: an append that would grow the list past that answers `409`, so read the list, compact it, and write it back with `PUT`. The limit is soft. Appends sent at the same moment each check the list as it was when they started, so together they can go past it by up to 100 entries each; the next append that would grow the list is then refused. One exception: on a tab with no range styles yet, the first append creates the list, so two first appends at the same moment keep only one. The same applies to the first conditional format on a tab.
+
 Styles applied to ranges, the way the editor stores the formatting of a selection. Each entry is a `range` of two corners, `{ "r": row, "c": column }`, and a `style` with the [cell style keys](#cell-style-keys). This entry fills `A1:D1`:
 
 ```json
@@ -255,6 +259,8 @@ Styles applied to ranges, the way the editor stores the formatting of a selectio
 ```
 
 `PUT` replaces every entry. An entry the editor would not accept is `400 rangeStyles[<i>] is not a valid range style patch`.
+
+`POST` with 1 to 100 entries adds them on top of the stored ones, the way the editor formats a selection. Cells in the range that set one of the entry's keys for themselves get the entry's value too, because a cell's own style wins over a range style.
 
 ### Sheet style
 
@@ -286,6 +292,8 @@ This makes column A 180 pixels wide and resets column B.
 
 `GET` or `PUT /tabs/$TAB/conditional-formats` with `{ "rules": [ ... ] }`
 
+`POST /tabs/$TAB/conditional-formats` with `{ "rule": { ... } }` adds one rule without replacing the others. A rule `id` already on the tab answers `409`.
+
 `GET` or `PUT /tabs/$TAB/data-validations` with `{ "rules": [ ... ] }`
 
 `PUT` replaces every rule; a rule you leave out is deleted. A rule the editor would not accept is `400 rules[<i>] is not a valid conditional format rule` (or `data validation rule`). Create one rule in the editor and `GET` it to see the shape.
@@ -295,6 +303,8 @@ This makes column A 180 pixels wide and resets column B.
 `GET` or `PUT /tabs/$TAB/charts` with `{ "charts": [ ... ] }`
 
 `PUT` replaces every chart on the tab; a chart you leave out is deleted.
+
+`POST /tabs/$TAB/charts` with `{ "chart": { ... } }` adds one chart and keeps the rest. A chart `id` already on the tab answers `409`.
 
 | Field | Required | Description |
 |---|---|---|
@@ -314,6 +324,8 @@ This makes column A 180 pixels wide and resets column B.
 `GET` or `PUT /tabs/$TAB/images` with `{ "images": [ ... ] }`
 
 Images placed over the grid. [Upload the image](/developers/api/documents-and-folders#upload-an-image) first and use its `url` as `src`. `PUT` replaces every image on the tab.
+
+`POST /tabs/$TAB/images` with `{ "image": { ... } }` adds one image and keeps the rest. An image `id` already on the tab answers `409`.
 
 | Field | Required | Description |
 |---|---|---|

@@ -34,6 +34,9 @@ export const historyMessages = defineMessages({
     automatic: "Automatic",
     automaticVersion: "Automatic version",
     byYou: "By you",
+    /** A version made through an OAuth app (e.g. Claude over MCP). */
+    byYouVia: (app: string) => `By you via ${app}`,
+    via: (app: string) => `Via ${app}`,
     /** Label of the revision saved right before a restore (persisted). */
     safetyLabel: "Before restore",
     preview_: {
@@ -96,6 +99,9 @@ export const historyMessages = defineMessages({
     automatic: "자동 저장",
     automaticVersion: "자동 저장 버전",
     byYou: "내가 만든 버전",
+    // "에서" rather than "을(를) 통해": no particle that depends on the name.
+    byYouVia: (app: string) => `${app}에서 내가 만든 버전`,
+    via: (app: string) => `${app}에서 만든 버전`,
     safetyLabel: "복원 전",
     preview_: {
       region: "버전 미리보기",

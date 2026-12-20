@@ -6,6 +6,7 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
+import { actingClientOf } from '../oauth/oauth-token.types';
 import type { ApiWriterIdentity } from './webhook-event.service';
 
 /**
@@ -17,7 +18,10 @@ import type { ApiWriterIdentity } from './webhook-event.service';
  */
 const storage = new AsyncLocalStorage<ApiWriterIdentity>();
 
-/** The API key the current request authenticated with, if any. */
+/**
+ * The API key — or OAuth app — the current request authenticated with, if
+ * any.
+ */
 export function currentApiWriter(): ApiWriterIdentity | undefined {
   return storage.getStore();
 }
@@ -28,18 +32,21 @@ export function runAsApiWriter<T>(writer: ApiWriterIdentity, fn: () => T): T {
 }
 
 /**
- * The identity an API-key request carries, read off what `ApiKeyStrategy`
- * puts on `req.user`. Undefined for a JWT session — a person in the editor is
- * not the integration the loop guard exists for.
+ * The identity an API-key or OAuth-token request carries, read off what
+ * `ApiKeyStrategy` / `CombinedAuthGuard` put on `req.user`: the key, or the
+ * OAuth app (`actingClientOf`). Undefined for a JWT session — a person in the
+ * editor is not the integration the loop guard exists for.
  */
 export function apiWriterOf(user: unknown): ApiWriterIdentity | undefined {
   const u = user as
     | { isApiKey?: boolean; apiKeyId?: unknown; id?: unknown }
     | undefined;
-  if (!u?.isApiKey || typeof u.apiKeyId !== 'string') return undefined;
+  if (!u?.isApiKey) return undefined;
   const userId = Number(u.id);
   if (!Number.isSafeInteger(userId)) return undefined;
-  return { apiKeyId: u.apiKeyId, userId };
+  if (typeof u.apiKeyId === 'string') return { apiKeyId: u.apiKeyId, userId };
+  const oauthClient = actingClientOf(user);
+  return oauthClient ? { oauthClient, userId } : undefined;
 }
 
 /**
