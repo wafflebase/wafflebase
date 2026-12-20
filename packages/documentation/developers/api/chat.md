@@ -80,4 +80,4 @@ This posts a top-level message as you and notifies Bob. It returns the message:
 
 - [Chat](/collaborate/chat) for how channels work in the web app.
 - [Put a bot to work](/developers/bots) to answer chat mentions from Claude Code.
-- [Connect an AI agent (MCP)](/developers/mcp) for `list_chat_channels` and `chat_send_message`.
+- [Use the MCP server](/developers/mcp) for `list_chat_channels` and `chat_send_message`.

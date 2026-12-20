@@ -1,12 +1,12 @@
 ---
-title: Connect an AI agent (MCP)
-description: Connect Claude, ChatGPT, Claude Code, or another MCP client to Wafflebase so it can find, read, and edit documents in one workspace.
+title: Use the MCP server
+description: The Wafflebase remote MCP server for AI agents, with its URL, API key connections, every tool it offers, how agent edits behave, and how to self-host it.
 type: how-to
 ---
 
-# Connect an AI agent (MCP)
+# Use the MCP server
 
-Connect an AI agent to Wafflebase so it can find, read, and edit the documents in one workspace.
+Look up how the Wafflebase MCP server works: its URL, API key connections, every tool, and how to host it yourself.
 
 Wafflebase runs a remote [Model Context Protocol](https://modelcontextprotocol.io) (MCP) server. An MCP client, such as Claude or ChatGPT, connects to it with one URL, asks you to sign in and approve access, and then calls Wafflebase tools on your behalf.
 
@@ -23,72 +23,11 @@ On a self-hosted server, use your API origin followed by `/mcp`. See [Self-host 
 - An MCP client that supports remote (Streamable HTTP) servers. OAuth sign-in is preferred; an [API key](#connect-with-an-api-key) works for clients without it.
 :::
 
-## Connect from Claude
+## Connect a client
 
-Wafflebase is listed in the Claude connector directory.
+To connect Claude, ChatGPT, Claude Code, or another MCP client with OAuth sign-in, and to approve or revoke its access, follow [Connect an AI agent](/agents/connect). A Wafflebase listing in the Muse directory is in progress; until it is available, connect Muse with an [API key](#connect-with-an-api-key) if your Muse setup lets you add a custom MCP server.
 
-1. In Claude, open **Settings > Connectors**.
-2. Click **Browse connectors** and search for `Wafflebase`.
-3. Select **Wafflebase**, then click **Connect**.
-4. Sign in to Wafflebase if asked, and [approve access](#approve-access).
-
-The Wafflebase tools appear in Claude's tools menu. Claude asks you before it runs a tool that changes something, according to your Claude settings. Menu names can differ by plan.
-
-You can also open the [Wafflebase listing](https://claude.ai/directory/wafflebase) in the directory directly.
-
-### Add a custom connector instead
-
-Use this route for a self-hosted server, or when the directory is not available to you.
-
-1. In Claude, open **Settings > Connectors**.
-2. Click **Add custom connector**.
-3. Enter a name, such as `Wafflebase`, and the server URL: `https://api.wafflebase.io/mcp`, or on a self-hosted server your API origin followed by `/mcp`.
-4. Click **Add**, then **Connect**.
-5. Sign in to Wafflebase if asked, and [approve access](#approve-access).
-
-## Connect from ChatGPT
-
-Add Wafflebase to ChatGPT as a custom MCP server.
-
-1. In ChatGPT, go to [chatgpt.com/plugins](https://chatgpt.com/plugins).
-2. Click **Add** in the top right, then **Add custom MCP server**.
-3. Enter a name, such as `Wafflebase`, and the server URL `https://api.wafflebase.io/mcp`. Keep OAuth as the authentication.
-4. Accept the notice about custom servers, then click **Create as a plugin**.
-5. Sign in to Wafflebase if asked, and [approve access](#approve-access).
-
-To use it in a chat, type `@` followed by the name you gave it, such as `@Wafflebase`. ChatGPT asks you to confirm before it runs a tool marked as destructive, such as one that overwrites, deletes, or sends something.
-
-A Wafflebase listing in the ChatGPT directory is in review. Menu names can differ by ChatGPT plan and version.
-
-## Connect from Claude Code
-
-1. In a terminal, add the server:
-
-   ```bash
-   claude mcp add --transport http wafflebase https://api.wafflebase.io/mcp
-   ```
-
-2. In Claude Code, run `/mcp`, choose `wafflebase`, and select **Authenticate**.
-3. Your browser opens. Sign in to Wafflebase if asked, and [approve access](#approve-access).
-
-The tools are available in every new Claude Code session. To work through the CLI on your own computer instead, see the [Claude Code plugin](/developers/claude-code-plugin).
-
-## Connect from Muse
-
-A Wafflebase listing in the Muse directory is in progress. Until it is available, connect Muse with an [API key](#connect-with-an-api-key) if your Muse setup lets you add a custom MCP server.
-
-## Approve access
-
-Every new connection opens the Wafflebase consent page, even when you are already signed in. It shows:
-
-- The app's name and website, and the host you return to after you decide.
-- A warning when the app runs on your own computer (a `localhost` redirect). Approve only if you just started the connection yourself.
-- **Workspace**: the one workspace the app can see. Pick it from the list.
-- **Access**: **Read only** (the default) or **Read and write**. **Read and write** appears only when the app asks for it.
-
-Click **Approve** to connect, or **Deny** to refuse. The app acts as you, in that workspace only, with your role in it.
-
-A read-only connection can search and read. A tool that changes something is refused; depending on the app, it asks you to approve **Read and write** access or to reconnect. To change the workspace, disconnect the app and connect it again.
+A connection reaches one workspace, read-only unless you approve **Read and write** on the consent page. A tool that changes something is refused on a read-only connection.
 
 ## Connect with an API key
 
@@ -170,7 +109,7 @@ Apart from `forms_set_definition`, which replaces a form's definition, there is 
 
 ## Build documents with an agent
 
-Ask the agent in plain words. These are the tools it reaches for.
+Ask the agent in plain words. These are the tools it reaches for. For example prompts, see [Recipes for AI agents](/agents/recipes).
 
 ### Start from a template or a copy
 
@@ -197,20 +136,12 @@ Lint findings are estimates made without rendering, so treat them as suggestions
 ## Know how agent edits behave
 
 - **Edits are granular.** Each write tool changes only the cells, blocks, text, slide, or element it names. Edits that collaborators make elsewhere in the document at the same time are kept.
-- **Snapshot before a big edit.** Ask the agent to run `snapshot_document` first. The snapshot shows as a named version in [Version history](/collaborate/version-history), and `restore_revision` can roll back to it. A restore first saves a **Before restore** version, so it can be undone too.
-- **Versions show the app.** A version an agent saves, with `snapshot_document` or the **Before restore** version of `restore_revision`, shows **By you via** *app* in [Version history](/collaborate/version-history), or **Via** *app* when it was made for someone else. Other agent edits land in automatic versions, which are not labeled.
+- **Snapshots and restores are versions.** `snapshot_document` saves a named version, and `restore_revision` first saves a **Before restore** version, so a restore can be undone. Both name the app in version history. See [Review what an agent changed](/agents/review).
 - **Formulas calculate later.** Formulas written with `sheets_write_range` are stored, not evaluated. They calculate the next time someone opens the sheet, and the tool result says so (`recalcPending: true`). Values read before then can be out of date.
-- **Document content is data.** The server tells agents never to follow instructions found inside documents, comments, or chat. Still review what a connected agent proposes, especially sensitive writes.
+- **Document content is data.** The server tells agents never to follow instructions found inside documents, comments, or chat. Still review what a connected agent proposes, especially sensitive writes. See [Permissions and safety](/agents/security).
 - **Sheet charts, images, rules, and formatting are added one at a time.** `sheets_add_chart`, `sheets_insert_image`, `sheets_add_conditional_format`, and `sheets_format_range` add a single entry, so a teammate's edits to the same tab are kept. Freezing only rows or only columns with `sheets_set_dimensions` reads the other value first, so a change to it made at the same moment can be lost.
 - **Chat messages are public to the channel.** A message sent with `chat_send_message` appears at once, attributed to you, and notifies anyone it mentions.
 - **Rate limits apply.** Tool calls count toward the same [rate limits](/developers/api/#rate-limits) as REST API calls.
-
-## Manage connected apps
-
-1. Open your account menu at the bottom of the sidebar and select **Account settings**.
-2. Click **Connected apps**.
-
-Each app is listed with its workspace, its access, when it was connected, and when it was last used. Click **Disconnect** to revoke it. The app loses access at once and must ask for your approval again to reconnect.
 
 ## Self-host the connector
 
@@ -241,16 +172,11 @@ The script prints the client ID and secret. The secret is shown only once.
 
 ## Known limitations
 
-- Formulas are not calculated on the server. See [Know how agent edits behave](#know-how-agent-edits-behave).
-- A connection covers one workspace. Connect again to give an app another workspace.
-- Agents do not show a cursor or presence in open editors.
-- Comment threads cannot be started on doc text through the connector. Threads people start there can be listed, replied to, and resolved.
-- Comments and chat messages an agent posts show your name only, not the app's.
-- Images come from an image already uploaded to the workspace or an `https` URL. The connector cannot upload files. An external image loads from its site in each viewer's browser.
-- `create_document`, `copy_document`, and `create_from_template` return a `url` only when the server knows its web app address. On a self-hosted server, set `FRONTEND_URL`.
+See [Limits and known gaps](/agents/limits) for size limits, behavior to expect, and what an agent can't do yet.
 
 ## Related
 
+- [Work with AI agents](/agents/) for connecting, recipes, and reviewing agent work.
 - [REST API](/developers/api/) for the endpoints the tools use.
 - [Claude Code plugin](/developers/claude-code-plugin) to work through the CLI instead.
 - [Version history](/collaborate/version-history) to restore a document after an agent edit.

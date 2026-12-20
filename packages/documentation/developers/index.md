@@ -35,9 +35,11 @@ Use it to:
 
 ## Work with AI agents
 
+To connect Claude, ChatGPT, or Claude Code and put it to work without code, start with [Work with AI agents](/agents/). These pages cover the developer side.
+
 | To do this | See |
 |---|---|
-| Connect Claude, ChatGPT, Claude Code, or another MCP client to a workspace | [Connect an AI agent (MCP)](/developers/mcp) |
+| Connect a client with an API key, look up every MCP tool, and self-host the MCP server | [Use the MCP server](/developers/mcp) |
 | Install the plugin, find and publish documents, and control what asks for confirmation | [Claude Code plugin](/developers/claude-code-plugin) |
 | Create a bot and let your Claude Code session answer when you mention it in chat | [Put a bot to work](/developers/bots) |
 
@@ -69,7 +71,7 @@ Use it to:
 ## Next steps
 
 - [Install and sign in](/developers/cli/) to start using the CLI.
-- [Connect an AI agent (MCP)](/developers/mcp) to let Claude or ChatGPT work in a workspace.
+- [Work with AI agents](/agents/) to let Claude or ChatGPT work in a workspace.
 - [Claude Code plugin](/developers/claude-code-plugin) to work on documents by asking Claude.
 - [REST API quickstart](/developers/api/quickstart) to call Wafflebase from your own code.
 - [Local development](/developers/self-hosting/local-development) to run Wafflebase on your computer.
