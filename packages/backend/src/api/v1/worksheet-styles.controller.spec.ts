@@ -1,6 +1,11 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { createSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import { MAX_RANGE_STYLE_PATCHES } from '../../yorkie/worksheet-styles';
 import { ApiV1WorksheetStylesController } from './worksheet-styles.controller';
 
 const WS = 'ws-1';
@@ -130,6 +135,81 @@ describe('ApiV1WorksheetStylesController', () => {
       await expect(
         controller.addRangeStyles(WS, DOC, 'nope', { rangeStyles: [PATCH] }),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('keeps the layer the same size under repeated identical formatting', async () => {
+      for (let i = 0; i < 5; i++) {
+        await controller.addRangeStyles(WS, DOC, 'tab-1', {
+          rangeStyles: [PATCH, second],
+        });
+      }
+      expect(ws().rangeStyles).toEqual([PATCH, second]);
+    });
+
+    it('drops only patches whose every key the new patch overrides over their whole range', async () => {
+      const inside = {
+        range: [
+          { r: 1, c: 1 },
+          { r: 1, c: 1 },
+        ],
+        style: { b: false },
+      };
+      const extraKey = { ...inside, style: { b: false, i: true } };
+      const wider = {
+        range: [
+          { r: 0, c: 0 },
+          { r: 9, c: 9 },
+        ],
+        style: { b: false },
+      };
+      await controller.setRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [inside, extraKey, wider],
+      });
+      // PATCH (rows/cols 0..2, bold) covers `inside` entirely, but not the
+      // italic of `extraKey` nor the cells of `wider` outside its range.
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [PATCH],
+      });
+      expect(ws().rangeStyles).toEqual([extraKey, wider, PATCH]);
+    });
+
+    it('drops a new patch a later one in the same batch shadows', async () => {
+      const res = await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [{ ...PATCH, style: { b: false } }, PATCH],
+      });
+      expect(res.rangeStyles).toEqual([PATCH]);
+      expect(ws().rangeStyles).toEqual([PATCH]);
+    });
+
+    it('refuses to grow a layer past the cap with 409 and writes nothing', async () => {
+      const full = Array.from({ length: MAX_RANGE_STYLE_PATCHES }, (_, i) => ({
+        range: [
+          { r: i + 1, c: 1 },
+          { r: i + 1, c: 1 },
+        ],
+        style: { b: true },
+      }));
+      ws().rangeStyles = full;
+      await expect(
+        controller.addRangeStyles(WS, DOC, 'tab-1', {
+          rangeStyles: [
+            {
+              range: [
+                { r: 1, c: 2 },
+                { r: 1, c: 2 },
+              ],
+              style: { i: true },
+            },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(ws().rangeStyles).toHaveLength(MAX_RANGE_STYLE_PATCHES);
+
+      // A patch that replaces as many entries as it adds is still accepted.
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [full[0]],
+      });
+      expect(ws().rangeStyles).toHaveLength(MAX_RANGE_STYLE_PATCHES);
     });
   });
 

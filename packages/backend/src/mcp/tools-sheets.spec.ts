@@ -245,6 +245,67 @@ describe('sheets_set_dimensions', () => {
     });
   });
 
+  it.each([
+    ['row_heights', { '1:1000000': 20 }],
+    ['column_widths', { 'A:XFD': 80 }],
+    ['column_widths', { 'A:ALL': 80, 'ALM:XFD': 80 }],
+  ])(
+    'rejects a %s key range past the cap without expanding it',
+    async (field, sizes) => {
+      const { v1, calls } = fakeV1({ ...TABS });
+      const push = jest.spyOn(Array.prototype, 'push');
+      try {
+        const result = await run(
+          'sheets_set_dimensions',
+          { document_id: 'd1', [field]: sizes },
+          v1,
+        );
+        expect(result.isError).toBe(true);
+        expect(text(result)).toMatch(/At most 1000/);
+        // Rejected from the range's size, not after building it.
+        expect(push.mock.calls.length).toBeLessThan(2000);
+      } finally {
+        push.mockRestore();
+      }
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    },
+  );
+
+  it('accepts a key range of exactly the cap', async () => {
+    const { v1, calls } = fakeV1({
+      ...TABS,
+      [`PUT ${T1}/row-heights`]: {},
+    });
+    const result = await run(
+      'sheets_set_dimensions',
+      { document_id: 'd1', row_heights: { '1:1000': 20 } },
+      v1,
+    );
+    expect(result.isError).toBeUndefined();
+    const body = calls.find((c) => c.method === 'PUT')?.arg as {
+      rowHeights: Record<string, number>;
+    };
+    expect(Object.keys(body.rowHeights)).toHaveLength(1000);
+  });
+
+  it('counts overlapping key ranges once against the cap', async () => {
+    const { v1, calls } = fakeV1({
+      ...TABS,
+      [`PUT ${T1}/row-heights`]: {},
+    });
+    const result = await run(
+      'sheets_set_dimensions',
+      { document_id: 'd1', row_heights: { '1:600': 20, '500:1000': 30 } },
+      v1,
+    );
+    expect(result.isError).toBeUndefined();
+    const body = calls.find((c) => c.method === 'PUT')?.arg as {
+      rowHeights: Record<string, number>;
+    };
+    expect(Object.keys(body.rowHeights)).toHaveLength(1000);
+    expect(body.rowHeights['550']).toBe(30);
+  });
+
   it('rejects a bad column key before writing', async () => {
     const { v1, calls } = fakeV1({ ...TABS });
     const result = await run(

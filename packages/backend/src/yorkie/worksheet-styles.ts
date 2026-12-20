@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { normalizeRangeStylePatch } from '@wafflebase/sheets';
+import {
+  normalizeRangeStylePatch,
+  pruneShadowedRangeStylePatches,
+} from '@wafflebase/sheets';
 import type { CellStyle, RangeStylePatch } from '@wafflebase/sheets';
 import { parseCellStyle } from './cell-style';
 
@@ -60,6 +63,15 @@ export function parseSheetStyle(body: unknown): CellStyle | null {
   return parseCellStyle(style);
 }
 
+/**
+ * Backstop on the size of one tab's range-style layer when appending. Matches
+ * the 10,000 the other bulk v1 routes allow (cells per write, rows per
+ * insert) and sits above what an XLSX import leaves on a tab, so it only
+ * stops a layer an append would keep growing. PUT can still write a
+ * compacted layer of any size.
+ */
+export const MAX_RANGE_STYLE_PATCHES = 10_000;
+
 /** Upper bound on the patches one append may carry. */
 export const MAX_APPENDED_RANGE_STYLES = 100;
 
@@ -80,4 +92,27 @@ export function parseRangeStylesAppend(body: unknown): RangeStylePatch[] {
     range: patch.range,
     style: parseCellStyle(patch.style),
   }));
+}
+
+/**
+ * The indices of `stored` patches that `added` (appended after them) fully
+ * shadows: every style key of the stored patch is overridden by an added
+ * patch whose range contains the stored patch's range. Same rule as
+ * `pruneShadowedRangeStylePatches`, which decides it; a patch it would only
+ * trim (some keys survive) is kept whole. `undefined` entries (unreadable
+ * stored patches) are never reported. Ascending order.
+ */
+export function shadowedRangeStyleIndices(
+  stored: Array<RangeStylePatch | undefined>,
+  added: RangeStylePatch[],
+): number[] {
+  const out: number[] = [];
+  stored.forEach((patch, index) => {
+    if (!patch) return;
+    // `added` is already self-pruned, so each of its patches survives; the
+    // stored patch is dropped exactly when nothing of it does.
+    const kept = pruneShadowedRangeStylePatches([patch, ...added]);
+    if (kept.length === added.length) out.push(index);
+  });
+  return out;
 }

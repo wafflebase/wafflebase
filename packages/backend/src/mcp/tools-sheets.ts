@@ -122,8 +122,11 @@ function newId(prefix: string): string {
   return `${prefix}-${randomUUID()}`;
 }
 
-/** `"B"` or `"B:D"` → column numbers; `"3"` or `"3:5"` → row numbers. */
-function expandKey(key: string, axis: 'column' | 'row'): number[] {
+/** `"B"` or `"B:D"` → column span; `"3"` or `"3:5"` → row span (inclusive). */
+function keySpan(
+  key: string,
+  axis: 'column' | 'row',
+): { from: number; to: number } {
   const parts = key.trim().split(':');
   const pattern = axis === 'column' ? /^[A-Za-z]{1,3}$/ : /^[1-9]\d{0,6}$/;
   if (parts.length > 2 || !parts.every((p) => pattern.test(p))) {
@@ -134,21 +137,40 @@ function expandKey(key: string, axis: 'column' | 'row'): number[] {
     axis === 'column' ? parseA1(`${p}1`).col : parseA1(`A${p}`).row;
   const a = toIndex(parts[0]);
   const b = parts.length === 2 ? toIndex(parts[1]) : a;
-  const out: number[] = [];
-  for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.push(i);
-  return out;
+  return { from: Math.min(a, b), to: Math.max(a, b) };
 }
 
 function expandSizes(
   input: Record<string, number | null>,
   axis: 'column' | 'row',
 ): Record<string, number | null> {
-  const out: Record<string, number | null> = {};
-  for (const [key, size] of Object.entries(input)) {
-    for (const index of expandKey(key, axis)) out[String(index)] = size;
-    if (Object.keys(out).length > MAX_DIMENSION_INDICES) {
-      throw new Error(`At most ${MAX_DIMENSION_INDICES} ${axis}s per call`);
+  const tooMany = () =>
+    new Error(`At most ${MAX_DIMENSION_INDICES} ${axis}s per call`);
+  // Every span is sized before anything is expanded, so a key such as
+  // "1:1000000" is refused without building a million entries.
+  const spans = Object.entries(input).map(([key, size]) => ({
+    ...keySpan(key, axis),
+    size,
+  }));
+  let total = 0;
+  for (const { from, to } of spans) {
+    total += to - from + 1;
+    if (total > MAX_DIMENSION_INDICES) {
+      // Overlapping keys may still fit once deduplicated; count exactly.
+      const distinct = new Set<number>();
+      for (const span of spans) {
+        if (span.to - span.from + 1 > MAX_DIMENSION_INDICES) throw tooMany();
+        for (let i = span.from; i <= span.to; i++) {
+          distinct.add(i);
+          if (distinct.size > MAX_DIMENSION_INDICES) throw tooMany();
+        }
+      }
+      break;
     }
+  }
+  const out: Record<string, number | null> = {};
+  for (const { from, to, size } of spans) {
+    for (let i = from; i <= to; i++) out[String(i)] = size;
   }
   return out;
 }
