@@ -79,8 +79,15 @@ Bulk contract:
 - [x] `pnpm frontend test -- sharing-tab`
 - [x] `pnpm verify:fast`
 - [x] Manual check in the browser
-- [ ] `/self-review`
+- [x] `/self-review`
 
 ## Review
 
-(filled in after the work)
+- Shipped as PR #1327. Tracks A/B/C ran as parallel agents against the
+  contract above; round-1 fixes ran as a second parallel pair (backend
+  route, frontend switch).
+- Self-review: 3 rounds (bound). R1 → bulk route + prune; R2 → server
+  count + fail-closed guard; R3 re-raised the R2 finding against the guard
+  (disputed in the PR body) and added a per-id length cap.
+- Manual browser check caught a layout shift the unit tests could not.
+- CI green on all required contexts.
