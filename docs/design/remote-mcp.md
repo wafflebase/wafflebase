@@ -215,7 +215,11 @@ Authoring tools as built:
   collection and concurrent edits survive; the existing PUTs stay for
   whole-collection clients. The range-style append deletes the stored
   patches the new ones fully shadow element by element in the same update
-  and caps a tab at 10,000 patches (409 past that). Remaining gaps: the first entry on a tab with no
+  and holds a tab to a soft cap of 10,000 patches: an append that would
+  grow the layer past it answers 409, but concurrent appends each check
+  their own attach-time snapshot, so together they can exceed it by up to
+  100 patches each (an exact cap would need per-document locking across
+  Yorkie clients). Remaining gaps: the first entry on a tab with no
   rules or range styles creates the array (two simultaneous first writes:
   last wins), and `sheets_set_dimensions` still reads freeze before writing
   when only one axis is given. `sheets_insert_image` takes an https URL or
