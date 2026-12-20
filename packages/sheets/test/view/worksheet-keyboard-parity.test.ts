@@ -668,6 +668,35 @@ describe('Google Sheets parity chords', () => {
     expect([...ctx.sheet.getHiddenColumns()].sort()).toEqual([3, 4]);
   });
 
+  it('hides nothing across the axis a whole-row or whole-column selection spans', async () => {
+    // A whole column spans every row, so Mod+Alt+9 must not hide all rows
+    // (and a whole row must not hide every column with Mod+Alt+0). The
+    // same-axis chord still hides.
+    const cases = [
+      { axis: 'column', refused: ['9', 'Digit9'], allowed: ['0', 'Digit0'] },
+      { axis: 'row', refused: ['0', 'Digit0'], allowed: ['9', 'Digit9'] },
+    ] as const;
+    for (const { axis, refused, allowed } of cases) {
+      const ctx = chordCtx();
+      const hideRows = vi.spyOn(ctx.sheet, 'hideRows');
+      const hideColumns = vi.spyOn(ctx.sheet, 'hideColumns');
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      proto.selectEntireAxis.call(ctx, axis);
+
+      const no = rich(refused[0], refused[1], { ...MOD, altKey: true });
+      await proto.handleGridKeydown.call(ctx, no.event);
+      expect(no.preventDefault, axis).toHaveBeenCalled();
+      expect(hideRows, axis).not.toHaveBeenCalled();
+      expect(hideColumns, axis).not.toHaveBeenCalled();
+
+      await proto.handleGridKeydown.call(
+        ctx,
+        rich(allowed[0], allowed[1], { ...MOD, altKey: true }).event,
+      );
+      expect(axis === 'row' ? hideRows : hideColumns, axis).toHaveBeenCalledWith([2]);
+    }
+  });
+
   it('refuses hide chords on a read-only sheet', async () => {
     for (const axis of ['row', 'column'] as const) {
       const ctx = Object.assign(chordCtx(), { readOnly: true });
