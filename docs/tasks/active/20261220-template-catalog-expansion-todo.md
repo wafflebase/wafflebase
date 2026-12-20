@@ -140,7 +140,7 @@ note; work at no more than 40% of seeds.
       gate that fails on any asset without one, and fill in the README's
       Attribution section.
 
-Track B shipped in [20261221-template-track-b](20261221-template-track-b-todo.md);
+Track B shipped in [#1341](../archive/2026/12/20261221-template-track-b-todo.md);
 open follow-ups (ko→en browse fallback, publish-form locale picker, font
 license gate) are listed there.
 
