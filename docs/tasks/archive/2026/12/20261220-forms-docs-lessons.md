@@ -21,3 +21,6 @@
   Checked the cleanUrls minor against the live site (extensionless URLs
   serve the page) and left it. Deferred: home-page copy lists of document
   types, and the public form view returning author-only settings.
+- After rebasing onto a main that changed `schema.prisma`, run
+  `prisma generate` before pushing; a stale client fails `backend:test` in
+  the pre-push hook with "property does not exist" type errors.

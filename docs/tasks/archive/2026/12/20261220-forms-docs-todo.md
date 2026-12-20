@@ -20,7 +20,7 @@ have revisions, which the code allows.
 - [x] Integrate: sidebar + nav in `.vitepress/config.ts`, README catalog,
   cross-links, docs build
 - [x] verify:fast, self-review (1 round, clean)
-- [ ] PR
+- [x] PR #1333
 
 ## Review
 
