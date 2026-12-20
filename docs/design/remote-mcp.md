@@ -209,10 +209,16 @@ Authoring tools as built:
   heights, freeze), tab add/rename/delete, `sheets_add_chart`,
   `sheets_add_conditional_format` and `sheets_insert_image` are adapters over
   the worksheet routes. Charts, images, conditional formats and range styles
-  are PUT-the-whole-collection routes, so the add tools read, append and
-  write back: a concurrent edit to the same collection between the read and
-  the write is lost. `sheets_insert_image` takes an https URL or an existing
-  `/api/v1/…/images/…` URL; it does not upload.
+  have append routes (`POST tabs/:tabId/charts`, `…/images`,
+  `…/conditional-formats`, `…/range-styles`) that add one entry inside a
+  single Yorkie update, so the add tools never read-then-replace a
+  collection and concurrent edits survive; the existing PUTs stay for
+  whole-collection clients. Remaining gaps: range-style patches are only
+  pushed (no pruning, like the editor), the first entry on a tab with no
+  rules or range styles creates the array (two simultaneous first writes:
+  last wins), and `sheets_set_dimensions` still reads freeze before writing
+  when only one axis is given. `sheets_insert_image` takes an https URL or
+  an existing `/api/v1/…/images/…` URL; it does not upload.
 - **Slides.** `slides_list_layouts` → `slides_add_slide` →
   `slides_add_element` / `slides_set_text` → `slides_set_notes` →
   `slides_lint`, with `slides_duplicate_slide` and `slides_move_slide` over

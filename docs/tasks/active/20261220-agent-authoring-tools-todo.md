@@ -45,8 +45,9 @@ the `tools.spec.ts` catalog arrays, resolved as a union. 27 → 47 MCP tools.
 - B: `comments_list` / `comment_reply` / `comment_resolve`. Agents still
   cannot start a thread on docs text (needs live tree positions).
 - C: 8 sheets tools (format, dimensions/freeze, tabs, chart, conditional
-  format, image). Collection routes are read-then-replace, so a concurrent
-  edit to the same collection can be lost.
+  format, image). After self-review, the add tools use new atomic append
+  routes (POST charts/images/conditional-formats/range-styles) instead of
+  read-then-replace; freeze with one axis is still read-then-write.
 - D: 6 slides tools + v1 routes for elements, notes, lint; layouts expose the
   slide size.
 - E: OAuth client recorded as `via` on API revisions, as `oauth_writers` on

@@ -248,6 +248,8 @@ Each key is the top-left cell of a merge; `rs` and `cs` are its row and column s
 
 `GET` or `PUT /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }`
 
+`POST /tabs/$TAB/range-styles` with `{ "rangeStyles": [ ... ] }` adds 1 to 100 entries after the existing ones without replacing them, so edits other people make at the same time are kept.
+
 Styles applied to ranges, the way the editor stores the formatting of a selection. Each entry is a `range` of two corners, `{ "r": row, "c": column }`, and a `style` with the [cell style keys](#cell-style-keys). This entry fills `A1:D1`:
 
 ```json
@@ -286,6 +288,8 @@ This makes column A 180 pixels wide and resets column B.
 
 `GET` or `PUT /tabs/$TAB/conditional-formats` with `{ "rules": [ ... ] }`
 
+`POST /tabs/$TAB/conditional-formats` with `{ "rule": { ... } }` adds one rule without replacing the others. A rule `id` already on the tab answers `409`.
+
 `GET` or `PUT /tabs/$TAB/data-validations` with `{ "rules": [ ... ] }`
 
 `PUT` replaces every rule; a rule you leave out is deleted. A rule the editor would not accept is `400 rules[<i>] is not a valid conditional format rule` (or `data validation rule`). Create one rule in the editor and `GET` it to see the shape.
@@ -295,6 +299,8 @@ This makes column A 180 pixels wide and resets column B.
 `GET` or `PUT /tabs/$TAB/charts` with `{ "charts": [ ... ] }`
 
 `PUT` replaces every chart on the tab; a chart you leave out is deleted.
+
+`POST /tabs/$TAB/charts` with `{ "chart": { ... } }` adds one chart and keeps the rest. A chart `id` already on the tab answers `409`.
 
 | Field | Required | Description |
 |---|---|---|
@@ -314,6 +320,8 @@ This makes column A 180 pixels wide and resets column B.
 `GET` or `PUT /tabs/$TAB/images` with `{ "images": [ ... ] }`
 
 Images placed over the grid. [Upload the image](/developers/api/documents-and-folders#upload-an-image) first and use its `url` as `src`. `PUT` replaces every image on the tab.
+
+`POST /tabs/$TAB/images` with `{ "image": { ... } }` adds one image and keeps the rest. An image `id` already on the tab answers `409`.
 
 | Field | Required | Description |
 |---|---|---|
