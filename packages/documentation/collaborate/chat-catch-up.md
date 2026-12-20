@@ -29,7 +29,7 @@ A channel is marked read while its newest message is on screen.
 
 ## Search messages
 
-1. Press `⌘+K` / `Ctrl+K`, or click **Jump to…**.
+1. Press `⌘+K` / `Ctrl+K`, or click **Search** in the app sidebar.
 2. Type at least two characters.
 3. Select **Search messages for "…"** at the bottom of the list.
 
