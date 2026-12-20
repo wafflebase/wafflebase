@@ -164,8 +164,11 @@ the whole app, so every window goes through `build_window`. Open windows and
 tabs on the frontend are saved to `session.json` in the app's config folder
 when a window closes and at quit, only on routes that carry no capability
 (`/`, `/documents`, `/settings`, `/templates`, `/w/…` and the editors'
-`/d/ /s/ /p/ /n/ /b/ /f/ /q/`) and without query string or fragment, so no
-share, invite or template token reaches the file. The first time the main window loads the
+`/d/ /s/ /p/ /n/ /b/ /f/ /q/`) and without query string, fragment or
+`user:pass@`, so no share, invite or template token or credential reaches
+the file. A save that would leave no window (the last window closed, or a
+quit with none open) keeps the file, so closing every window and quitting
+still reopens the last windows. The first time the main window loads the
 frontend they reopen, at most 20 tabs, and only for the same server.
 Numbered windows (`window-N`) keep no saved frame, since their numbers
 restart every launch.

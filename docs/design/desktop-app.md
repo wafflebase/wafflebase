@@ -968,8 +968,11 @@ the navigation policy, downloads and menus need no tab-specific path. The
 shell records the open windows, their URLs and tab groups, and reopens them
 the first time the main window loads the frontend after launch (at most 20
 tabs, same server only). Only routes that carry no capability are saved,
-without query string or fragment, so share, invite and template links never
-reach `session.json`. `window-state` keeps tracking only the stable
+without query string, fragment or userinfo, so share, invite and template
+links and URL credentials never reach `session.json`. A save that would
+leave no window (closing the last one, which quits on Windows and Linux, or
+closing them all on macOS) never overwrites the file, so the last windows
+still come back on relaunch. `window-state` keeps tracking only the stable
 `main` label: numbered `window-N` labels restart every launch, so a saved
 frame would land on the wrong window, and restored extra windows open at
 the default position instead.

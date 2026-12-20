@@ -16,8 +16,11 @@
 //! (tab group), its tabs' URLs in order and the selected tab. Only frontend
 //! pages on a route that carries no capability are kept (`session_url`):
 //! never a bundled page, never a share, invite or template link, and never a
-//! query string or fragment (`?token=`, `?code=`), so the file holds no
-//! secret. The
+//! query string, fragment or userinfo (`?token=`, `?code=`, `user:pass@`),
+//! so the file holds no secret. A save that would leave no window (the last
+//! one closed, or a quit with none open) keeps the file as it is
+//! (`should_save`), so closing every window and quitting reopens the last
+//! windows, as a browser does. The
 //! first time the main window loads the frontend after launch, the saved
 //! windows come back: the main window takes the first tab, the rest open as
 //! tabs and windows. A file saved for another server, a corrupt one or one
@@ -143,7 +146,8 @@ const SESSION_EXACT_PATHS: &[&str] = &["/", "/documents", "/settings", "/templat
 const SESSION_PATH_PREFIXES: &[&str] = &["/w/", "/d/", "/s/", "/p/", "/n/", "/b/", "/f/", "/q/"];
 
 /// `url` as `session.json` may hold it: a frontend page on an allowed route,
-/// without its query string and fragment; `None` for anything else.
+/// without its query string, fragment and userinfo; `None` for anything
+/// else.
 pub fn session_url(url: &Url, frontend: &Url) -> Option<Url> {
     let mut url = navigation::shareable_url(url, Some(frontend))?;
     let path = url.path();
@@ -156,7 +160,19 @@ pub fn session_url(url: &Url, frontend: &Url) -> Option<Url> {
     }
     url.set_query(None);
     url.set_fragment(None);
+    // `https://user:pass@host/...` is still the frontend's origin, but its
+    // credentials must not reach the file.
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
     Some(url)
+}
+
+/// Whether `session` should replace what `session.json` holds. A session
+/// with no window is never written: it is what closing the last window (or
+/// quitting with none open) produces, and writing it would wipe the windows
+/// a relaunch is meant to bring back.
+pub fn should_save(session: &Session) -> bool {
+    !session.groups.is_empty()
 }
 
 /// The session to save for `windows` on `frontend`: one group per tab
@@ -508,6 +524,9 @@ fn save<R: Runtime>(app: &AppHandle<R>, exiting: bool) {
         return;
     };
     let session = session_from_windows(&frontend, &open_windows(app));
+    if !should_save(&session) {
+        return;
+    }
     if let Err(e) = write_session(file, &session) {
         dlog!("could not save the open windows: {e}");
     }
@@ -972,6 +991,47 @@ mod tests {
         assert_eq!(groups[1].tabs.len(), MAX_RESTORED_TABS - 15);
         // Its selected tab was cut: the first is selected instead.
         assert_eq!(groups[1].selected, 0);
+    }
+
+    #[test]
+    fn credentials_in_the_url_are_never_saved() {
+        let f = frontend();
+        let kept = |s: &str| session_url(&Url::parse(s).unwrap(), &f).map(String::from);
+        assert_eq!(
+            kept("https://user:secret@app.example.com/d/a?token=x#y").as_deref(),
+            Some("https://app.example.com/d/a")
+        );
+        assert_eq!(
+            kept("https://user@app.example.com/documents").as_deref(),
+            Some("https://app.example.com/documents")
+        );
+        let session = session_from_windows(
+            &f,
+            &[window(
+                "main",
+                "https://user:secret@app.example.com/d/a",
+                &[],
+                None,
+            )],
+        );
+        assert_eq!(session.groups[0].tabs, vec!["https://app.example.com/d/a"]);
+        assert!(!serde_json::to_string(&session).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn a_session_with_no_window_never_overwrites_the_file() {
+        let f = frontend();
+        // The last window closed, or a quit with none open.
+        assert!(!should_save(&session_from_windows(&f, &[])));
+        // Only pages that are never saved are open.
+        assert!(!should_save(&session_from_windows(
+            &f,
+            &[window("main", "https://app.example.com/login", &[], None)],
+        )));
+        assert!(should_save(&session_from_windows(
+            &f,
+            &[window("main", "https://app.example.com/d/a", &[], None)],
+        )));
     }
 
     #[test]

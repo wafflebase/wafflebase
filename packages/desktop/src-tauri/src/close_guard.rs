@@ -122,6 +122,39 @@ impl CloseGuard {
     }
 }
 
+/// Runs its closure when dropped: on every way out of the task holding it,
+/// a return, a panic or the task being dropped mid-await.
+///
+/// The close and quit checks latch (`checking`, `quitting`) while they wait
+/// on the page and then on the user's answer, and hold the latch through a
+/// `Release` instead of clearing it at each return, so no path out of the
+/// check leaves the window unclosable or Quit swallowed. The dialog's answer
+/// gets no timeout: a dialog still on screen and one whose callback was lost
+/// look the same from here, and a timeout would close a window (and drop its
+/// edits) while the user is still reading the question. A callback that is
+/// dropped unanswered closes the channel, which reads as Cancel.
+struct Release<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Release<F> {
+    fn new(release: F) -> Self {
+        Self(Some(release))
+    }
+}
+
+impl<F: FnOnce()> Drop for Release<F> {
+    fn drop(&mut self) {
+        if let Some(release) = self.0.take() {
+            release();
+        }
+    }
+}
+
+/// The user's answer to the dialog: proceed only on an explicit yes. A
+/// callback dropped without answering (the dialog went away) is Cancel.
+async fn user_proceeds(rx: oneshot::Receiver<bool>) -> bool {
+    rx.await.unwrap_or(false)
+}
+
 /// Ask `window`'s page for unsaved work. `None` when the script could not
 /// be sent (taken as clean).
 fn ask<R: Runtime>(window: &WebviewWindow<R>) -> Option<oneshot::Receiver<String>> {
@@ -245,7 +278,7 @@ pub async fn confirm_discard<R: Runtime>(
         .show(move |proceed| {
             let _ = tx.send(proceed);
         });
-    rx.await.unwrap_or(false)
+    user_proceeds(rx).await
 }
 
 /// `WindowEvent::CloseRequested` for `window`.
@@ -264,14 +297,19 @@ pub fn close_requested<R: Runtime>(window: &Window<R>, api: &CloseRequestApi) {
     // Off the window-event callback: the page's URL and the script's answer
     // both come back through the event loop this callback is running on.
     tauri::async_runtime::spawn(async move {
+        // Clears `checking` however this task ends; after `allow` or
+        // `window_destroyed` it is a no-op.
+        let _release = Release::new({
+            let app = app.clone();
+            let label = label.clone();
+            move || app.state::<AppState>().close_guard.keep(&label)
+        });
         let Some(window) = app.get_webview_window(&label) else {
             app.state::<AppState>().close_guard.window_destroyed(&label);
             return;
         };
         if confirm_discard(&app, [window.clone()], &CLOSE).await {
             close_without_asking(&app, &window);
-        } else {
-            app.state::<AppState>().close_guard.keep(&label);
         }
     });
 }
@@ -292,11 +330,15 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        // Clears `quitting` however this task ends, so a Quit that did not
+        // exit (cancelled, or the dialog lost) can be chosen again.
+        let _release = Release::new({
+            let app = app.clone();
+            move || app.state::<AppState>().close_guard.end_quit()
+        });
         let windows = app.webview_windows().into_values();
         if confirm_discard(&app, windows, &QUIT).await {
             app.exit(0);
-        } else {
-            app.state::<AppState>().close_guard.end_quit();
         }
     });
 }
@@ -377,6 +419,70 @@ mod tests {
         assert_eq!(guard.close_requested("main"), CloseAction::Check);
         guard.keep("main");
         assert_eq!(guard.close_requested("main"), CloseAction::Check);
+    }
+
+    #[test]
+    fn a_dialog_dropped_without_an_answer_is_cancel() {
+        let (tx, rx) = oneshot::channel::<bool>();
+        drop(tx);
+        assert!(!tauri::async_runtime::block_on(user_proceeds(rx)));
+        let (tx, rx) = oneshot::channel();
+        tx.send(true).unwrap();
+        assert!(tauri::async_runtime::block_on(user_proceeds(rx)));
+        let (tx, rx) = oneshot::channel();
+        tx.send(false).unwrap();
+        assert!(!tauri::async_runtime::block_on(user_proceeds(rx)));
+    }
+
+    #[test]
+    fn the_latches_are_released_on_every_way_out() {
+        let guard = CloseGuard::default();
+        let check = |exit: fn()| {
+            assert_eq!(guard.close_requested("main"), CloseAction::Check);
+            assert!(guard.begin_quit());
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _close = Release::new(|| guard.keep("main"));
+                let _quit = Release::new(|| guard.end_quit());
+                exit();
+            }));
+            // Closable and quittable again, not latched.
+            assert_eq!(guard.close_requested("main"), CloseAction::Check);
+            guard.keep("main");
+            assert!(guard.begin_quit());
+            guard.end_quit();
+        };
+        // A return (Cancel, or the dialog's callback dropped).
+        check(|| {});
+        // A panic in the check.
+        check(|| panic!("lost"));
+    }
+
+    #[test]
+    fn a_check_dropped_mid_await_releases_its_latch() {
+        let guard = CloseGuard::default();
+        assert_eq!(guard.close_requested("main"), CloseAction::Check);
+        let (_tx, rx) = oneshot::channel::<bool>();
+        let task = async {
+            let _close = Release::new(|| guard.keep("main"));
+            user_proceeds(rx).await
+        };
+        // Started and never finished: the dialog's answer never came.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(20);
+        let timed_out =
+            tauri::async_runtime::block_on(async { tokio::time::timeout_at(deadline, task).await });
+        assert!(timed_out.is_err());
+        assert_eq!(guard.close_requested("main"), CloseAction::Check);
+    }
+
+    #[test]
+    fn a_confirmed_close_stays_allowed() {
+        let guard = CloseGuard::default();
+        assert_eq!(guard.close_requested("main"), CloseAction::Check);
+        {
+            let _close = Release::new(|| guard.keep("main"));
+            guard.allow("main");
+        }
+        assert_eq!(guard.close_requested("main"), CloseAction::Allow);
     }
 
     #[test]

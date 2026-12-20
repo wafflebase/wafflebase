@@ -24,3 +24,13 @@ Todo: [20261220-desktop-mac-polish-todo.md](./20261220-desktop-mac-polish-todo.m
 - **Lesson: ordering inside a state change matters for guards.** A check
   that classifies windows by "is it on the frontend" must run before the
   frontend URL changes, or every window looks safe to close.
+- Round 2: 5 blocking, all fixed. The Exit rebuttal was upheld (not
+  re-raised). New: closing the last window wrote an empty session (now
+  never overwrites with zero windows); session URLs kept userinfo (now
+  stripped); close/quit latches could stick if the dialog task died (now a
+  drop guard; deliberately no wall-clock timeout, since a lost callback
+  looks like a dialog the user is still reading); a Node test now executes
+  the Rust-held JS strings and pins the shell↔page hook name.
+- **Lesson: a contract that crosses languages needs a test that reads both
+  sides.** Rust substring-matching its own JS string proves nothing about
+  whether the page defines that name.
