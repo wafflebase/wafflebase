@@ -241,8 +241,26 @@ export function parseCrossSheetRef(ref: string): {
 }
 
 /**
+ * `stripAbsoluteMarkers` drops the `$` markers from a reference, so `$A$1`,
+ * `$A1` and `A$1` all become `A1` (and `$A$1:$B$2` becomes `A1:B2`). A sheet
+ * prefix is kept verbatim (a quoted sheet name may itself contain `$`), so
+ * `Sheet2!$A$1` becomes `Sheet2!A1`.
+ *
+ * Dependency maps and evaluation grids are keyed by this canonical form, so
+ * an absolute and a relative reference to the same cell meet.
+ */
+export function stripAbsoluteMarkers(reference: Reference): Reference {
+  const idx = reference.lastIndexOf('!');
+  return (
+    reference.substring(0, idx + 1) +
+    reference.substring(idx + 1).replace(/\$/g, '')
+  );
+}
+
+/**
  * `toSrefs` converts the references to Refs. If the reference is a range,
- *  it decomposes the range into individual references.
+ *  it decomposes the range into individual references. Absolute markers are
+ *  dropped, so every yielded Sref is canonical (see `stripAbsoluteMarkers`).
  */
 export function* toSrefs(references: Iterable<Reference>): Generator<Sref> {
   for (const reference of references) {
@@ -256,7 +274,7 @@ export function* toSrefs(references: Iterable<Reference>): Generator<Sref> {
           yield `${sheetName}!${toSref(ref)}`;
         }
       } else {
-        yield reference;
+        yield stripAbsoluteMarkers(reference);
       }
       continue;
     }
@@ -269,7 +287,7 @@ export function* toSrefs(references: Iterable<Reference>): Generator<Sref> {
       continue;
     }
 
-    yield reference;
+    yield stripAbsoluteMarkers(reference);
   }
 }
 

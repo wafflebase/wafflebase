@@ -35,6 +35,7 @@ import {
   isCrossSheetRef,
   isUnboundedRange,
   resolveRange,
+  stripAbsoluteMarkers,
   toSrefs,
   toSrng,
 } from '../model/core/coordinates';
@@ -811,7 +812,9 @@ class Evaluator implements FormulaVisitor<EvalNode> {
       return ErrNode.REF;
     }
 
-    return { t: 'ref', v: ctx.text.toUpperCase() };
+    // The grid is keyed by canonical srefs (`toSrefs`), so `$A$1` must look
+    // up `A1`; the `$` markers only matter when a formula is moved or filled.
+    return { t: 'ref', v: stripAbsoluteMarkers(ctx.text.toUpperCase()) };
   }
 
   visitParentheses(ctx: ParenthesesContext): EvalNode {
