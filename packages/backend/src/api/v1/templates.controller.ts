@@ -30,7 +30,9 @@ const USE_THROTTLE = { default: { ttl: 60_000, limit: 20 } };
  * gallery. Browsing is a query constraint there (`unlisted` listings appear in
  * no collection); using reads authority from the listing's visibility and
  * write authority from membership of the destination, which on this surface
- * is always the route's workspace. A template the caller may not see is 404.
+ * is always the route's workspace. A use is further bounded by the
+ * credential's workspace (`readerWorkspaceId`): another workspace's template
+ * must be public or unlisted. A template the caller may not see is 404.
  */
 @Controller('api/v1/workspaces/:workspaceId/templates')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -64,10 +66,14 @@ export class ApiV1TemplatesController {
     @Body() body: ApiV1UseTemplateDto,
   ) {
     return withThumbnail(
-      await this.templateService.use(templateId, Number(req.user.id), {
-        workspaceId,
-        folderId: body.folderId,
-      }),
+      await this.templateService.use(
+        templateId,
+        Number(req.user.id),
+        { workspaceId, folderId: body.folderId },
+        // The route's workspace is the credential's (WorkspaceScopeGuard), and
+        // bounds which listings it may read — not the user's memberships.
+        { readerWorkspaceId: workspaceId },
+      ),
     );
   }
 }

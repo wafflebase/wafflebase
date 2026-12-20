@@ -212,6 +212,15 @@ export interface SubmitOptions {
   quiet?: boolean;
 }
 
+/** In-process-only options for {@link TemplateService.use}. */
+export interface UseOptions {
+  /**
+   * The workspace the caller's credential is scoped to (`/api/v1`). When set,
+   * a listing outside it must be anonymously readable to be used.
+   */
+  readerWorkspaceId?: string;
+}
+
 export interface TemplateListingView {
   id: string;
   documentId: string;
@@ -1138,6 +1147,7 @@ export class TemplateService {
     id: string,
     userId: number,
     dto: UseTemplateDto,
+    opts: UseOptions = {},
   ): Promise<DocumentModel> {
     const listing = await this.prisma.templateListing.findUnique({
       where: { id },
@@ -1154,6 +1164,18 @@ export class TemplateService {
     // the content further. The publisher's own document is untouched and still
     // copyable through `POST /documents/:id/copy`.
     if (listing.status === 'removed') {
+      throw new NotFoundException('Template not found');
+    }
+    // A workspace-scoped credential reads only what its own workspace may:
+    // that workspace's listings, or what an anonymous visitor could (public
+    // and approved, or unlisted). The user's memberships elsewhere — the
+    // workspace tier and the manager path below — must not let a token bound
+    // to one workspace copy another's private template out.
+    if (
+      opts.readerWorkspaceId !== undefined &&
+      listing.document.workspaceId !== opts.readerWorkspaceId &&
+      !(await this.isVisibleTo(listing))
+    ) {
       throw new NotFoundException('Template not found');
     }
     if (

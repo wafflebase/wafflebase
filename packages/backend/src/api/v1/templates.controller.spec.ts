@@ -140,10 +140,14 @@ describe('ApiV1TemplatesController', () => {
       const res = await request(server()).post(`${base}/${TEMPLATE}/use`);
       expect(res.status).toBe(201);
       expect(res.body).toMatchObject({ id: 'doc-new', type: 'doc' });
-      expect(templateService.use).toHaveBeenCalledWith(TEMPLATE, USER, {
-        workspaceId: WS,
-        folderId: undefined,
-      });
+      expect(templateService.use).toHaveBeenCalledWith(
+        TEMPLATE,
+        USER,
+        { workspaceId: WS, folderId: undefined },
+        // The credential's workspace bounds what it may read
+        // (TemplateService.use — credential workspace scope).
+        { readerWorkspaceId: WS },
+      );
     });
 
     it('files the copy into a folder when asked', async () => {
@@ -152,10 +156,12 @@ describe('ApiV1TemplatesController', () => {
         .post(`${base}/${TEMPLATE}/use`)
         .send({ folderId: FOLDER });
       expect(res.status).toBe(201);
-      expect(templateService.use).toHaveBeenCalledWith(TEMPLATE, USER, {
-        workspaceId: WS,
-        folderId: FOLDER,
-      });
+      expect(templateService.use).toHaveBeenCalledWith(
+        TEMPLATE,
+        USER,
+        { workspaceId: WS, folderId: FOLDER },
+        { readerWorkspaceId: WS },
+      );
     });
 
     it.each([

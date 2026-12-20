@@ -1153,6 +1153,99 @@ describe('TemplateService.use', () => {
   });
 });
 
+/**
+ * `readerWorkspaceId` is what `/api/v1` passes: the workspace the credential
+ * is scoped to. The user's own memberships elsewhere must not let a token
+ * bound to one workspace pull a private template out of another.
+ */
+describe('TemplateService.use — credential workspace scope', () => {
+  it("refuses another workspace's workspace-tier template, even to its member", async () => {
+    // User 9 belongs to both ws-1 (the template's) and ws-2 (the token's).
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'workspace' },
+      members: { 'ws-1:9': 'member', 'ws-2:9': 'member' },
+    });
+    await expect(
+      service.use(
+        'tpl-1',
+        9,
+        { workspaceId: 'ws-2' },
+        { readerWorkspaceId: 'ws-2' },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(documentCopyService.copy).not.toHaveBeenCalled();
+  });
+
+  it("refuses another workspace's listing its manager may otherwise use", async () => {
+    // A pending public submission is not public yet; its author reaches it
+    // through the manager path, which must not cross the token's workspace.
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'public', status: 'pending' },
+      members: { 'ws-1:7': 'owner', 'ws-2:7': 'member' },
+    });
+    await expect(
+      service.use(
+        'tpl-1',
+        7,
+        { workspaceId: 'ws-2' },
+        { readerWorkspaceId: 'ws-2' },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(documentCopyService.copy).not.toHaveBeenCalled();
+  });
+
+  it('still allows that use without a credential scope (the web route)', async () => {
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'workspace' },
+      members: { 'ws-1:9': 'member', 'ws-2:9': 'member' },
+    });
+    await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
+    expect(documentCopyService.copy).toHaveBeenCalled();
+  });
+
+  it('allows a public listed template from another workspace', async () => {
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'public', status: 'listed' },
+      members: { 'ws-2:9': 'member' },
+    });
+    await service.use(
+      'tpl-1',
+      9,
+      { workspaceId: 'ws-2' },
+      { readerWorkspaceId: 'ws-2' },
+    );
+    expect(documentCopyService.copy).toHaveBeenCalled();
+  });
+
+  it('allows an unlisted template, which anyone holding the id may read', async () => {
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'unlisted' },
+      members: { 'ws-2:9': 'member' },
+    });
+    await service.use(
+      'tpl-1',
+      9,
+      { workspaceId: 'ws-2' },
+      { readerWorkspaceId: 'ws-2' },
+    );
+    expect(documentCopyService.copy).toHaveBeenCalled();
+  });
+
+  it("allows a workspace-tier template of the token's own workspace", async () => {
+    const { service, documentCopyService } = makeService({
+      listing: { ...LISTING, visibility: 'workspace' },
+      members: { 'ws-1:9': 'member' },
+    });
+    await service.use(
+      'tpl-1',
+      9,
+      { workspaceId: 'ws-1' },
+      { readerWorkspaceId: 'ws-1' },
+    );
+    expect(documentCopyService.copy).toHaveBeenCalled();
+  });
+});
+
 describe('TemplateService.use — content revalidation', () => {
   it('refuses a template whose document gained a datasource tab after publish', async () => {
     // A listing tracks a LIVE document, so passing the guard once is not a
