@@ -8,7 +8,7 @@ type: reference
 
 Find the shortcuts for any screen, and use the keys that work across your workspace.
 
-Mac keys come first, then Windows and Linux: `⌘+K` / `Ctrl+K`. Each editor has its own list: [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), and [Board](/board/keyboard-shortcuts).
+Mac keys come first, then Windows and Linux: `⌘+K` / `Ctrl+K`. Each editor has its own list: [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), [Board](/board/keyboard-shortcuts), and [Forms](/forms/keyboard-shortcuts).
 
 ## Show the shortcut list
 

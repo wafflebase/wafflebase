@@ -8,7 +8,7 @@ type: reference
 
 Keyboard shortcuts for building a form, grouped as in the builder's own list.
 
-**Conventions.** Each entry lists the Mac key first, then Windows and Linux. To see the list in the builder, press `?` while you aren't typing in a field, or open the arrow next to the header buttons (**More options**) and select **Keyboard shortcuts**.
+**Conventions.** Each entry lists the Mac key first, then Windows and Linux. To see the list in the builder, press `⌘+/` / `Ctrl+/`, or `?` while you aren't typing in a field, or open the arrow next to the header buttons (**More options**) and select **Keyboard shortcuts**.
 
 **Where they work.** Outline keys work when a row in the outline has focus. Undo and redo work on the **Questions** and **Settings** tabs, and duplicate on **Questions**. Shortcuts that change the form need edit access.
 
@@ -21,7 +21,7 @@ Keyboard shortcuts for building a form, grouped as in the builder's own list.
 | Duplicate the selected item | `⌘+D` / `Ctrl+D` |
 | Undo | `⌘+Z` / `Ctrl+Z` |
 | Redo | `⌘+Shift+Z` / `Ctrl+Shift+Z` |
-| Show keyboard shortcuts | `?` |
+| Show keyboard shortcuts | `⌘+/` / `Ctrl+/`, or `?` outside a text field |
 
 ## Outline
 
@@ -67,7 +67,7 @@ These work in an option's text field on **Multiple choice**, **Checkboxes**, and
 
 | To do this | Press |
 |---|---|
-| Show keyboard shortcuts | `?` |
+| Show keyboard shortcuts | `⌘+/` / `Ctrl+/`, or `?` outside a text field |
 
 ## Related
 
