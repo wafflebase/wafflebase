@@ -73,16 +73,107 @@ is `kubectl -n wafflebase get pods` (deploy `wafflebase`, workdir
 
 ### 1. Inventory (read-only)
 
+The seed set is identified by id, not by a filter: the 38 non-form seed
+document ids (`seedDocumentId(slug)` over `TEMPLATE_CATALOG`), and the 38
+preview links the 2026-11-20 publish minted for them — one per document,
+captured from production read-only on 2026-12-20. Define both at the top of
+every psql session that runs a step below:
+
+```sql
+CREATE TEMP TABLE seed_docs (id text PRIMARY KEY);
+INSERT INTO seed_docs VALUES
+  ('88d23516-225e-5b7c-911a-ea882d767f70'),
+  ('c209c206-5c2e-5208-b163-deb3d4b0a670'),
+  ('a2aab9e5-9b1e-59c3-bccf-25e8aa723417'),
+  ('7c4c9cd9-14f2-591d-bf60-6ecc3ce06af9'),
+  ('da07a981-9f05-591e-b9b1-f96b6b61c678'),
+  ('1ed21f70-7ebd-5f57-b183-5df90e9c945e'),
+  ('8c27bdcb-fa9f-52bf-8bd1-3e64d1264900'),
+  ('51cb2995-7f4a-5215-a2a2-cd0da87cdb0a'),
+  ('60d266fa-1850-56cb-9189-e7b11f4d9db9'),
+  ('ea379e83-c418-5cfc-ad27-c1fb67064996'),
+  ('5af35619-bb07-5dd2-b18f-a8ce4377058d'),
+  ('45fbb2f3-c325-579a-9d0b-9f4c480e40fb'),
+  ('4bf46025-79f4-527e-a0ef-78f8d9d36e85'),
+  ('8edd8903-11e1-538d-b762-cab18469454f'),
+  ('19b7cfbd-d328-5cb1-bf59-833a5792919d'),
+  ('16d1801d-8695-5201-9a47-bd9ce0b434ec'),
+  ('af929bbc-bff9-5b92-9ccc-6137b592c610'),
+  ('f35e1659-bf24-501a-99be-8d28ff060df9'),
+  ('410e0eb5-d5ca-5d03-9452-aae48bb65c02'),
+  ('596dde1e-6704-514e-afdd-f83649091c24'),
+  ('d8a1214d-3181-563f-93ba-09a081fe10e9'),
+  ('3e957868-ac1e-5927-b7a3-bb7aa12e9a12'),
+  ('a1b03e06-5ad8-54f1-a40f-7d99e4f0fb8b'),
+  ('9054ee1f-9091-50ed-b7e8-ebbc9d1e002a'),
+  ('8ca35ffd-276e-5ef1-a4d8-e3b3c17d6672'),
+  ('115bcb54-02d2-5e8e-8eaa-091d431161d1'),
+  ('6c0afc1e-3759-55c1-a48f-b1ff8b224fb8'),
+  ('9b69e6c3-9f7f-5dc9-b916-c389fb6c148a'),
+  ('2cd2ef85-bcbb-51c8-8a08-6019338c7df2'),
+  ('4e5133f9-792e-5c55-bcbb-c5dc9f3751c1'),
+  ('945e1b9e-7bf3-5667-bf0b-8b29965dc675'),
+  ('7572fcac-90cf-5942-be4e-ece76023e54d'),
+  ('bab2d822-4172-557d-b597-1d5f9f5af448'),
+  ('1262ce28-34cf-5eb8-9ee4-61e84f1bcaa6'),
+  ('a1e92258-9d41-5ee8-b820-411ae593fba0'),
+  ('319a984b-cb5f-5dc9-8ae8-b2576f4da8db'),
+  ('420e3eb0-69a9-56cc-9001-e3f819d0c7f7'),
+  ('e5629530-66bb-5a88-bb6a-312d358569f8');
+CREATE TEMP TABLE seed_links (id text PRIMARY KEY);
+INSERT INTO seed_links VALUES
+  ('02c19876-1d2c-4811-bc5c-7a7c69201eca'),
+  ('0a2026c6-fe40-49e4-81d6-3df73751132b'),
+  ('237338bf-e979-4e44-bb40-549c941005a1'),
+  ('24793674-a8d4-49ba-8738-41557c76cab2'),
+  ('33823899-14fe-4f4c-a0cf-4e4f08cf931c'),
+  ('3c5d08de-4b15-4e10-927e-0e9d8b95cb6c'),
+  ('4b3ec81c-8518-49b6-aa22-f7a38bb0f359'),
+  ('4c57b9cf-3367-4d4a-a33b-d11d799ea7d2'),
+  ('4c7f7a58-3ee5-4e7f-926d-fb93bb239b84'),
+  ('57cc32f5-260a-4300-8f9c-32fca410d8ef'),
+  ('5dd6b6fb-2960-4121-904d-7348bb745c5f'),
+  ('6241311c-849f-49eb-955d-3ec11118d0b8'),
+  ('669e4402-bc24-489d-9368-42c3672f49cb'),
+  ('71a95ac3-ff74-4b7a-ba6a-39fcf0001173'),
+  ('7ceba46b-0003-4aa0-9547-6d910554e02d'),
+  ('7d2caba5-9136-47db-bafe-50faf217fa7c'),
+  ('7dcb5c50-16f8-4d85-9783-443a487075ff'),
+  ('7df9e3d8-9a02-4d1f-9f67-c7df02749d68'),
+  ('8523a4d4-bb97-40e9-a0ca-08360f01e688'),
+  ('939ff25b-423c-4f7f-a7a3-76cbcb27e3f0'),
+  ('9579a166-715c-4e24-9c8e-782c6f609240'),
+  ('967a0d4f-22ed-4b94-ae7b-4ec1e239768c'),
+  ('99259d05-b29e-4335-9846-8138c60395db'),
+  ('9e99643d-d0df-4b32-9494-136c4e830576'),
+  ('9fe98cd1-0193-4be6-8fda-d0441acac63f'),
+  ('a50ee6c5-ba24-42d2-be46-18bf58b218a8'),
+  ('a5477bfd-1001-46c5-a8a8-d725f45ec32c'),
+  ('ad4850cd-8b32-40fc-a4e6-5351ab3d5e7f'),
+  ('af1903f3-2cb0-41fd-86c4-daafbf71c2d3'),
+  ('b9185fc3-0fda-4920-b2c3-88569f94c925'),
+  ('c235724c-f318-4af1-a075-23504796278e'),
+  ('c607d686-54b6-4812-8d37-9dd1e339dad7'),
+  ('c67adfd6-76a9-4146-88c8-594676a3a256'),
+  ('cc85a215-be61-4180-8321-6c486b017e6f'),
+  ('d018e07e-1edb-43de-893f-a9d867e3ee95'),
+  ('d9e750b5-9c27-4d93-98cb-bded5a3005f4'),
+  ('dd0aa17d-58ba-4a3b-bd28-4ad20dfb710d'),
+  ('f5af3656-ae27-4afa-a0f4-d7da39f0d630');
+```
+
 ```sql
 SELECT d.type, count(*) AS docs, count(l.id) AS listed
-FROM "ShareLink" s
-JOIN "Document" d ON d.id = s."documentId"
+FROM seed_docs sd
+JOIN "Document" d ON d.id = sd.id
 LEFT JOIN "TemplateListing" l ON l."documentId" = d.id
-WHERE s."createdBy" = 1 AND s.role = 'viewer' AND s."expiresAt" IS NULL
-  AND s."createdAt" >= '2026-11-20' AND s."createdAt" < '2026-11-21'
-  AND d."workspaceId" = '<WS>'
+WHERE d."workspaceId" = '<WS>' AND d."deletedAt" IS NULL
 GROUP BY d.type;
 -- expect slides 20, note 2, sheet 7, doc 4, board 5; listed 0 everywhere
+SELECT count(*) FROM seed_links sl
+JOIN "ShareLink" s ON s.id = sl.id
+JOIN seed_docs sd ON sd.id = s."documentId";
+-- expect 38: every captured link still exists and belongs to a seed document
 ```
 
 ### 2. Revoke the orphaned preview links
@@ -90,21 +181,25 @@ GROUP BY d.type;
 `TemplateService.publish` reuses `existing?.shareLinkId` and otherwise mints
 a new viewer link. The listings are gone, so the re-publish mints 38 new
 links and the old 38 are referenced by nothing — yet each still grants
-anonymous read of its document to anyone holding the old token. Delete them
-(safe before or after step 3: the filter is "no listing points at it").
+anonymous read of its document to anyone holding the old token. Delete
+exactly the captured links; the block aborts (and rolls back) unless it
+deletes all 38 and none of them is referenced by a listing, so nothing is
+committed on an unexpected count.
 
 ```sql
-BEGIN;
-DELETE FROM "ShareLink" s
-USING "Document" d
-WHERE d.id = s."documentId"
-  AND d."workspaceId" = '<WS>'
-  AND s."createdBy" = 1 AND s.role = 'viewer' AND s."expiresAt" IS NULL
-  AND s."createdAt" >= '2026-11-20' AND s."createdAt" < '2026-11-21'
-  AND NOT EXISTS (
-    SELECT 1 FROM "TemplateListing" l WHERE l."shareLinkId" = s.id);
--- expect DELETE 38 (before step 3); anything else → ROLLBACK and look
-COMMIT;
+DO $$
+DECLARE n int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM "TemplateListing" l
+             JOIN seed_links sl ON sl.id = l."shareLinkId") THEN
+    RAISE EXCEPTION 'a captured link is referenced by a listing; stop';
+  END IF;
+  DELETE FROM "ShareLink" s USING seed_links sl WHERE s.id = sl.id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 38 THEN
+    RAISE EXCEPTION 'deleted % links, expected 38; rolled back', n;
+  END IF;
+END $$;
 ```
 
 ### 3. Slides + note: `sync:templates` (22 seeds)
@@ -176,9 +271,10 @@ curl -s 'https://api.wafflebase.io/templates?scope=public&limit=50' | jq '.items
 # expect 38
 ```
 
-- [ ] Step 1's query shows `listed` = `docs` for every type, and each card in
-      the gallery has a thumbnail.
-- [ ] Step 2's `DELETE` run as a `SELECT` returns 0 rows.
+- [ ] Step 1's first query (from `seed_docs`) shows `listed` = `docs` for
+      every type, and each card in the gallery has a thumbnail.
+- [ ] `SELECT count(*) FROM "ShareLink" s JOIN seed_links sl ON sl.id = s.id;`
+      returns 0.
 - [ ] `SELECT count(*) FROM "TemplateListing" l JOIN "Document" d ON d.id =
       l."documentId" WHERE l."workspaceId" <> d."workspaceId";` returns 0.
 

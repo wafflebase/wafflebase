@@ -68,7 +68,7 @@ describeDb.each([
       setIntegrationEnvDefaults();
       setAuthEnvDefaults();
 
-      let builder = Test.createTestingModule({ imports: [AppModule] })
+      const builder = Test.createTestingModule({ imports: [AppModule] })
         .overrideProvider(YorkieService)
         .useValue({
           onModuleInit: () => Promise.resolve(),
@@ -79,12 +79,15 @@ describeDb.each([
         .useValue({
           getEditors: async () => new Map(),
           getSummaries: async () => new Map(),
-        });
-      if (webhooks) {
-        builder = builder
-          .overrideProvider(WEBHOOK_CONFIG)
-          .useValue(loadWebhookConfig({ WAFFLEBASE_WEBHOOKS_ENABLED: 'true' }));
-      }
+        })
+        // Both entries pin the config, so an ambient
+        // WAFFLEBASE_WEBHOOKS_ENABLED cannot flip the disabled run.
+        .overrideProvider(WEBHOOK_CONFIG)
+        .useValue(
+          loadWebhookConfig({
+            WAFFLEBASE_WEBHOOKS_ENABLED: webhooks ? 'true' : 'false',
+          }),
+        );
       moduleRef = await builder.compile();
 
       app = moduleRef.createNestApplication();
