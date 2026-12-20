@@ -637,6 +637,12 @@ why:
   (keys) and `oauth_writers` (`{ client_id, client_name, user_id, at }`).
   Both arrays are always present. `client_name` is the client's
   self-asserted name; `client_id` is the stable key to match on.
+  Because DCR is open, one member could register many clients, so the
+  lists are bounded: storage keeps the 20 newest API-key and 10 newest
+  OAuth writers (ranked per kind), `client_name` is cut to 100 characters
+  in `actingClientOf`, and the worker's `contentWritersOf` drops the oldest
+  entries (OAuth first) until both lists fit 8 KiB, so writer lists can
+  never push `content_updated` past `MAX_PAYLOAD_BYTES`.
 - **Content intake** writes no pending row for a trashed document or a
   workspace with no active webhook subscribed to `content_updated`. Yorkie's
   own throttle has still not been measured; both windows stay env-tunable.

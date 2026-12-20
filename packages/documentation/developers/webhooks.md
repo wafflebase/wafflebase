@@ -209,6 +209,7 @@ An agent that reacts to `document.content_updated` and then writes back through 
 1. **Its own writes.** The event lists the writes made inside its window in two arrays. Both are always present and may be empty.
    - `data.api_writers` lists writes made with an API key, as `{ api_key_id, user_id, at }`. Find your key's ID with `wafflebase api-keys list`.
    - `data.oauth_writers` lists writes made by a connected app, such as an MCP client, as `{ client_id, client_name, user_id, at }`. Match your app's OAuth `client_id` and the `user_id` it acts for. `client_name` is the name the app gave itself, so do not match on it.
+   - Both lists are a hint, not a full record: they keep the 20 newest API key writers and the 10 newest app writers, `client_name` is cut to 100 characters, and the oldest entries are dropped if the two lists together pass 8 KB.
 2. **A content hash.** Writes by people can land in the same window, so a matching key alone does not mean nothing else changed. Keep a hash of what you last wrote and compare.
 
 ```js
