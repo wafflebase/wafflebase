@@ -85,6 +85,7 @@ function recordRow(
     contentHash: CONTENT_HASH,
     thumbnailHash: THUMB.sha256,
     thumbnailId: 'old-thumb.webp',
+    listingId: 'listing-1',
     appliedAt: OURS,
     writtenHash: 'h-ours',
     updatedAt: new Date(0),
@@ -806,8 +807,7 @@ describe('TemplateSync', () => {
 
       expect(outcome.result).toBe('skipped');
       expect(outcome.detail).toBe(
-        'published outside sync:templates (no seed record); pass --adopt ' +
-          'to take it over',
+        'published outside sync:templates; pass --adopt to take it over',
       );
       expectNoServiceWrites(templates);
       expect(images.upload).not.toHaveBeenCalled();
@@ -899,6 +899,166 @@ describe('TemplateSync', () => {
       expect(prisma.templateSeedRecord.upsert).not.toHaveBeenCalled();
     },
   );
+
+  // Ownership is per listing, not per document: a record of ours on this
+  // document does not make a listing somebody else published on it ours.
+  describe('a record owns only the listing it published', () => {
+    /** A listing a manager published by hand from the Share dialog. */
+    const manual = () =>
+      listingRow({
+        id: 'listing-manual',
+        title: 'Hand-edited title',
+        thumbnailId: 'hand-thumb.webp',
+      });
+
+    it.each([
+      [
+        // Our first publish saved its record, then failed before a listing
+        // existed; a manager then published the document by hand.
+        'a failed first publish (no listing id, another thumbnail)',
+        recordRow({
+          contentHash: '',
+          writtenHash: '',
+          appliedAt: null,
+          thumbnailId: 'orphan-thumb.webp',
+          listingId: null,
+        }),
+      ],
+      [
+        // `unpublish` leaves the record naming the deleted listing.
+        'an unpublished listing (another listing id)',
+        recordRow({ listingId: 'listing-1' }),
+      ],
+      [
+        // Even one whose thumbnail id happens to match: the id decides.
+        'another listing id, same thumbnail id',
+        recordRow({ listingId: 'listing-1', thumbnailId: 'hand-thumb.webp' }),
+      ],
+    ])(
+      'leaves a hand-published listing alone after %s without --adopt',
+      async (_name, record) => {
+        const { world, make, prisma, templates, images, writeContent } = setup({
+          listing: manual(),
+          record,
+          docHash: 'h-by-hand',
+        });
+
+        const outcome = await make().syncOne(SEED, THUMB);
+
+        expect(outcome).toMatchObject({
+          result: 'skipped',
+          detail:
+            'published outside sync:templates; pass --adopt to take it over',
+        });
+        expectNoServiceWrites(templates);
+        expect(images.upload).not.toHaveBeenCalled();
+        expect(writeContent).not.toHaveBeenCalled();
+        expect(prisma.templateSeedRecord.upsert).not.toHaveBeenCalled();
+        expect(world.listing).toMatchObject({
+          title: 'Hand-edited title',
+          thumbnailId: 'hand-thumb.webp',
+        });
+      },
+    );
+
+    it('adopts that listing with --adopt and records its id', async () => {
+      const { world, make, templates } = setup({
+        listing: manual(),
+        record: recordRow({
+          contentHash: '',
+          writtenHash: '',
+          appliedAt: null,
+          thumbnailId: 'orphan-thumb.webp',
+          listingId: null,
+        }),
+        docHash: 'h-by-hand',
+      });
+
+      const outcome = await make({ adopt: true }).syncOne(SEED, THUMB);
+
+      expect(outcome.result).toBe('approved');
+      expect(outcome.detail).toMatch(
+        /adopted a listing published outside this command/,
+      );
+      expect(templates.update).toHaveBeenCalledWith('listing-manual', AUTHOR, {
+        title: SEED.title,
+        thumbnailId: 'new-thumb.webp',
+      });
+      expect(world.record).toMatchObject({
+        listingId: 'listing-manual',
+        thumbnailId: 'new-thumb.webp',
+        writtenHash: 'h-write-1',
+      });
+
+      // Ours from now on: the next run needs no flag.
+      const again = await make().syncOne(SEED, THUMB);
+      expect(again.result).toBe('unchanged');
+    });
+
+    it('resumes a first publish that committed before recording its listing id', async () => {
+      // The pre-publish record (no listing id, the uploaded thumbnail) and
+      // the listing that publish created, showing that same thumbnail.
+      const { world, make, templates, images } = setup({
+        listing: listingRow({
+          visibility: 'unlisted',
+          thumbnailId: 'new-thumb.webp',
+          contentChangedAt: null,
+          reviewedContentAt: null,
+        }),
+        record: recordRow({
+          contentHash: '',
+          writtenHash: '',
+          appliedAt: null,
+          thumbnailId: 'new-thumb.webp',
+          listingId: null,
+        }),
+      });
+
+      const outcome = await make().syncOne(SEED, THUMB);
+
+      expect(outcome.result).toBe('approved');
+      expect(templates.publish).not.toHaveBeenCalled();
+      expect(images.upload).not.toHaveBeenCalled();
+      expect(world.record).toMatchObject({ listingId: 'listing-1' });
+    });
+
+    it('keeps a record from before listing ids working, and backfills the id', async () => {
+      // The production slides/note records: no listing id, own thumbnail.
+      const { world, make, prisma, templates, writeContent } = setup({
+        listing: listingRow(),
+        record: recordRow({ listingId: null }),
+      });
+
+      const outcome = await make().syncOne(SEED, THUMB);
+
+      expect(outcome.result).toBe('unchanged');
+      expect(writeContent).not.toHaveBeenCalled();
+      expectNoServiceWrites(templates);
+      expect(prisma.templateSeedRecord.upsert).toHaveBeenCalledTimes(1);
+      expect(world.record).toMatchObject({
+        ...recordRow(),
+        listingId: 'listing-1',
+      });
+    });
+
+    it('records the listing id right after a first publish', async () => {
+      const { world, make, prisma, templates } = setup();
+      let atPublish: string | null | undefined;
+      const commit = templates.publish.getMockImplementation()!;
+      templates.publish.mockImplementationOnce((...args) => {
+        atPublish = world.record?.listingId;
+        return commit(...args);
+      });
+
+      await make().syncOne(SEED, THUMB);
+
+      expect(atPublish).toBeNull();
+      expect(prisma.templateSeedRecord.upsert.mock.calls[1][0]).toMatchObject({
+        update: { listingId: 'listing-1' },
+      });
+      expect(world.record).toMatchObject({ listingId: 'listing-1' });
+    });
+  });
 
   it('writes the seed record before the first publish', async () => {
     const { make, prisma, templates } = setup();

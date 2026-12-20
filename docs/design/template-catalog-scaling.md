@@ -361,12 +361,18 @@ command**, and keeps it for any network-reachable path.
 #### Idempotency, keyed on slug
 
 A sidecar `TemplateSeedRecord { documentId PK, slug, contentHash, cardHash,
-thumbnailHash, appliedAt }` keeps seed-only state off `TemplateListing`.
+thumbnailHash, thumbnailId, listingId, appliedAt }` keeps seed-only state off
+`TemplateListing`. Ownership is per *listing*, not per document: a record owns
+a listing when `listingId` is that listing's id, or — when `listingId` is null
+(a first publish that committed but died before recording the id, or a record
+written before the column existed) — when the listing shows the `thumbnailId`
+that record uploaded. Any other listing on the document is "no record".
 
 | Listing state | Action |
 |---|---|
 | none | write the record → `publish({…, thumbnailId, visibility: 'unlisted', acceptLicense: true })` → `submit` → `review(approve, contentAt)` |
-| exists, no record | skip and report, unless `--adopt`: then treated as entirely changed (card + thumbnail `update()`, content rewrite, approve) |
+| exists, no record that owns it (none at all, or one naming another listing id, or no id and another thumbnail) | skip and report, unless `--adopt`: then treated as entirely changed (card + thumbnail `update()`, content rewrite, approve), recording the listing's id |
+| exists, record with no `listingId` but the listing's `thumbnailId` | ours (a crashed first publish, or a pre-column record): the id is recorded, then the rows below apply |
 | `listed`, hashes equal | no-op |
 | card or thumbnail changed | `update()` (resets to `pending`, discards the old thumbnail, `:458-462`) → approve. `shareLinkId` is never touched, so the preview link survives |
 | content changed | write content → wait until `contentChangedAt` ≥ write time → approve echoing that `contentAt` |
@@ -505,12 +511,32 @@ Where the shipped command differs from the proposal above, and why:
   listing, is never needed. An unlisted one is submitted quietly and approved
   as usual. A pending listing with a card or thumbnail sync did not apply, and
   a public + rejected one, are skipped even with the flag, for the reasons
-  below. The first adopting write creates the record, so later runs need no
-  flag. Without the flag, unpublishing also hands a listing over.
+  below. The first adopting write creates the record, naming the listing's
+  id, so later runs need no flag. Without the flag, unpublishing also hands a
+  listing over.
+- **Ownership is per listing, not per document.** The record is keyed on the
+  document, but a listing can be replaced under it: our first publish saves
+  its record and fails before a listing exists, or the seed is unpublished
+  (which leaves the record), and then a manager publishes the document by
+  hand. Reading that record as ownership would rewrite the manual listing's
+  content, card and thumbnail without `--adopt`. So the record names the
+  listing it published or adopted (`listingId`, recorded right after
+  `publish()` and on every write that follows), and a listing with another id
+  is treated as having no record. A null `listingId` is our own publish that
+  committed and died before recording the id, or one of the records written
+  before the column (the production slides and note seeds); both are
+  recognised by the listing showing the thumbnail the record uploaded — a
+  hand publish uploads its own image — and the id is backfilled on that run.
+  No foreign key: the id has to outlive the listing so an unpublish followed
+  by a manual republish reads as someone else's listing. A crashed first
+  publish whose thumbnail is then replaced from the dialog before the next run
+  is no longer recognised and needs `--adopt`.
 - **The record is written before the first `publish()`.** Since a listing
   without a record is skipped, a run that died between `publish()` and the
   record write would otherwise strand the seed. The record (empty content
-  hashes, `appliedAt` null, the uploaded `thumbnailId`) goes in first; if
+  hashes, `appliedAt` null, the uploaded `thumbnailId`, `listingId` null) goes
+  in first, and the listing's id is recorded once `publish()` returns; a run
+  that dies in between is recognised by that thumbnail; if
   `publish()` never commits, the record has no listing and the next run
   discards it as stale and publishes again. On a `publish()` error the upload
   is discarded only when a successful re-read shows no listing attached to it,

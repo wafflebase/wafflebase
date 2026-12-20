@@ -916,15 +916,16 @@ listing to review, and attaching it while `pending` is refused outright.
 It is idempotent and resumable. A `TemplateSeedRecord` per seed holds only
 what nothing else knows: the catalogue content it last wrote (`contentHash`)
 and the root that write must leave (`writtenHash`), the thumbnail bytes it
-uploaded as which image (`thumbnailHash`, `thumbnailId`), and the content
-watermark it attests to (`appliedAt`). Card drift is read from the listing's
+uploaded as which image (`thumbnailHash`, `thumbnailId`), the listing it
+published or adopted (`listingId`), and the content watermark it attests to
+(`appliedAt`). Card drift is read from the listing's
 own columns, so an edit made in the Share dialog is seen. A re-run does only
 what changed:
 
 | Listing | What the run does |
 | --- | --- |
-| none (also after an unpublish, or a first publish that never committed: the leftover record is discarded) | upload thumbnail → write the record → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve. The record goes in before `publish`, so a run interrupted after `publish` commits leaves a listing *with* a record, which the next run continues |
-| exists with no record (published outside this command: by hand, or by `register:templates` before its type moved here) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record exists and later runs need no flag |
+| none (also after an unpublish, or a first publish that never committed: the leftover record is discarded) | upload thumbnail → write the record → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve. The record goes in before `publish` and names the listing once it returns; a run interrupted in between leaves a listing showing the record's thumbnail, which the next run recognises as its own and continues |
+| exists with no record that owns it (published outside this command: by hand, or by `register:templates` before its type moved here — including by hand after a failed first publish or an unpublish left a record naming another listing, or no listing and another thumbnail) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record names this listing and later runs need no flag |
 | public + listed, nothing changed | nothing |
 | card drifted (listing columns vs the catalogue), or thumbnail bytes changed / replaced from the dialog | `update` (returns it to review; the preview link is kept) → approve. Identical thumbnail bytes are not re-uploaded; a tags-only change needs no review |
 | content changed, no record of a write of ours, or the document no longer holds what we wrote (edited by somebody else) | rewrite the document, wait for its `DocumentRootChanged` event to reach the listing, approve that watermark |

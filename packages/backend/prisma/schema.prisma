@@ -562,6 +562,15 @@ model TemplateSeedRecord {
   /// Share dialog's "Update preview"), and is re-synced. Card text is NOT
   /// mirrored here: drift is read from the listing's own columns.
   thumbnailId      String?
+  /// The id of the listing this command published or adopted. Ownership is
+  /// per listing, not per document: a listing with any other id (one a
+  /// manager published by hand after ours failed, or after an unpublish) is
+  /// not ours, and is left alone without `--adopt`. Null while a first
+  /// publish is in flight, and on records written before this column; such a
+  /// record owns the listing only if that listing shows the thumbnail it
+  /// uploaded. Deliberately no foreign key: the id must survive the listing's
+  /// deletion, so a later hand-published listing reads as someone else's.
+  listingId        String?
   /// The content watermark this command attests to: the listing's
   /// `contentChangedAt` its own last write produced, as observed when that
   /// write's `DocumentRootChanged` event landed. A Yorkie-issued instant,

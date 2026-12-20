@@ -94,8 +94,8 @@ export interface TemplateSyncOptions {
   eventTimeoutMs: number;
   pollIntervalMs: number;
   /**
-   * Take over a listing published outside this command (one with no seed
-   * record). Off by default: such a listing is skipped.
+   * Take over a listing published outside this command (one no seed record
+   * owns — see `ownsListing`). Off by default: such a listing is skipped.
    */
   adopt?: boolean;
 }
@@ -161,8 +161,30 @@ function pickRecord(
     writtenHash: r.writtenHash,
     thumbnailHash: r.thumbnailHash,
     thumbnailId: r.thumbnailId,
+    listingId: r.listingId,
     appliedAt: r.appliedAt,
   };
+}
+
+/**
+ * Whether `record` describes `listing` — the listing instance, not merely the
+ * document. A record names the listing it published or adopted; a different
+ * id is a listing published since by somebody else (a manager publishing by
+ * hand after our first publish failed, or after an unpublish, which leaves
+ * the record behind). A record naming no listing is either a first publish of
+ * ours that committed but crashed before recording the id, or one written
+ * before the column existed; either way the listing shows the thumbnail that
+ * record uploaded, which a hand-published listing never does (the Share
+ * dialog uploads its own image).
+ */
+function ownsListing(
+  record: Pick<TemplateSeedRecord, 'listingId' | 'thumbnailId'>,
+  listing: Pick<TemplateListing, 'id' | 'thumbnailId'>,
+): boolean {
+  if (record.listingId !== null) return record.listingId === listing.id;
+  return (
+    record.thumbnailId !== null && record.thumbnailId === listing.thumbnailId
+  );
 }
 
 export class TemplateSync {
@@ -274,10 +296,27 @@ export class TemplateSync {
       throw new SeedStop('skipped', 'removed by a reviewer; left alone');
     }
 
+    // Ownership is per listing: a record of ours on this document says
+    // nothing about a listing somebody else published on it since. Such a
+    // record is set aside here, and the listing is handled as one with no
+    // record at all. A record that owns the listing only by its thumbnail
+    // (no id yet) gets the id now, so later runs match it exactly.
+    if (listing && record) {
+      if (!ownsListing(record, listing)) {
+        record = null;
+      } else if (record.listingId === null) {
+        record = await this.saveRecord(documentId, seed.slug, {
+          ...pickRecord(record),
+          listingId: listing.id,
+        });
+      }
+    }
+
     // A listing with no record of ours was published outside this command —
     // by hand from the Share dialog, or by `register:templates` before the
     // seed kind was routed here. (Not by an interrupted first publish of
-    // ours: that writes its record before `publish()`.) Adopting it means
+    // ours: that writes its record, with the uploaded thumbnail's id, before
+    // `publish()`, and the check above recognises it.) Adopting it means
     // rewriting a live listing's card, content and thumbnail and re-approving
     // it, which takes a public listing out of the gallery until the approval
     // below lands — so it is an explicit operator act, `--adopt`. With it the
@@ -286,8 +325,7 @@ export class TemplateSync {
     if (listing && !record && !this.options.adopt) {
       throw new SeedStop(
         'skipped',
-        'published outside sync:templates (no seed record); pass --adopt ' +
-          'to take it over',
+        'published outside sync:templates; pass --adopt to take it over',
       );
     }
     const adopting = !!listing && !record;
@@ -400,6 +438,7 @@ export class TemplateSync {
         writtenHash,
         thumbnailHash: record?.thumbnailHash ?? thumbnail.sha256,
         thumbnailId: record?.thumbnailId ?? listing.thumbnailId,
+        listingId: listing.id,
         appliedAt: null,
       });
       const observed = await this.awaitContentEvent(documentId, baseline);
@@ -591,9 +630,11 @@ export class TemplateSync {
    * First publish. The record is written *before* `publish()`: a listing
    * with no record is one this command leaves alone (published elsewhere),
    * so a publish that commits and is then interrupted must already have its
-   * record, or every later run would skip the seed. A record whose publish
-   * never committed has no listing, which the next run reads as stale and
-   * overwrites.
+   * record, or every later run would skip the seed. It cannot name the
+   * listing yet, so until the id is recorded right after `publish()` the
+   * record owns whichever listing shows the thumbnail it uploaded
+   * ({@link ownsListing}). A record whose publish never committed has no
+   * listing, which the next run reads as stale and overwrites.
    */
   private async publish(
     documentId: string,
@@ -610,6 +651,7 @@ export class TemplateSync {
         writtenHash: '',
         thumbnailHash: thumbnail.sha256,
         thumbnailId,
+        listingId: null,
         appliedAt: null,
       });
     } catch (err) {
@@ -638,7 +680,12 @@ export class TemplateSync {
       if (shown && !shown.attached) await this.discard(thumbnailId);
       throw err;
     }
-    return { listing: await this.readListing(documentId), record };
+    const listing = await this.readListing(documentId);
+    record = await this.saveRecord(documentId, seed.slug, {
+      ...pickRecord(record),
+      listingId: listing.id,
+    });
+    return { listing, record };
   }
 
   /**
@@ -672,6 +719,8 @@ export class TemplateSync {
           : { contentHash: '', writtenHash: '', appliedAt: null }),
         thumbnailHash: thumbnail.sha256,
         thumbnailId,
+        // Ours (checked in `run`) or being adopted: either way, this listing.
+        listingId: listing.id,
       });
     }
     try {

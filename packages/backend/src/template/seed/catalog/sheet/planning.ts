@@ -578,10 +578,12 @@ const GOALS: [string, number, number, number][] = [
 /**
  * A text bar drawn from the Progress cell beside it, so it moves as Saved
  * changes — a fill could not, since seeds carry no conditional formats.
+ * Clamped to [0, 1]: the overall row is not capped, and once savings pass
+ * the targets an unclamped count would ask REPT for a negative repeat.
  */
 function progressBar(row: number, progress: number): Cell {
-  const filled = Math.round(progress * BAR_STEPS);
-  const n = `ROUND(G${row}*${BAR_STEPS},0)`;
+  const filled = Math.round(Math.min(1, Math.max(0, progress)) * BAR_STEPS);
+  const n = `ROUND(MIN(1,MAX(0,G${row}))*${BAR_STEPS},0)`;
   return formula(
     `=REPT("█",${n})&REPT("░",${BAR_STEPS}-${n})`,
     '█'.repeat(filled) + '░'.repeat(BAR_STEPS - filled),

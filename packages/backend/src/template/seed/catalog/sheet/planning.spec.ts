@@ -168,6 +168,10 @@ describe('planning sheet seeds', () => {
     }
     expect(num(c, 'G6')).toBeCloseTo(num(c, 'C6') / num(c, 'B6'), 12);
     expect(c.H6?.v).toBe(bar(num(c, 'G6')));
+    // Savings past the targets must not ask REPT for a negative repeat.
+    for (const r of [...goals, 6]) {
+      expect(c[`H${r}`]?.f).toContain(`MIN(1,MAX(0,G${r}))`);
+    }
   });
 
   it('grade-book: weighted averages, grades, class averages and counts', () => {
