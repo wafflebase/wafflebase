@@ -345,8 +345,11 @@ function InsertImageDropdown({
     }
   };
 
+  // One box for the input and its trigger: the toolbar's fold strip
+  // measures its top-level children, and a bare `display: none` input
+  // would be a zero-width child the fold arithmetic cannot place.
   return (
-    <>
+    <span className="inline-flex">
       <input
         ref={fileInputRef}
         type="file"
@@ -419,7 +422,7 @@ function InsertImageDropdown({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    </>
+    </span>
   );
 }
 

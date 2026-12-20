@@ -373,7 +373,7 @@ This table is updated as each PR lands.
 | #1  | `@wafflebase/tokens` package           | Shipped      | Landed as PR #292, then folded into `@wafflebase/core/tokens` (PR #477); see "Update (superseded location)" above |
 | —   | Toolbar dropdown unification (Phases 1–3) | Shipped | PR #498 (merged 2026-07-19); see "Toolbar dropdown unification" above |
 | #2  | Palette tokenization                   | Not started  |                                    |
-| #3  | Shared toolbar components              | Partially shipped | `ToolbarButton` + `ColorSwatch` shipped via #498; `EditorToolbar` / `ToolbarGroup` not built |
+| #3  | Shared toolbar components              | Partially shipped | `ToolbarButton` + `ColorSwatch` shipped via #498; `ToolbarOverflow` shared by Docs / Sheets / Slides (2026-12); `EditorToolbar` / `ToolbarGroup` not built |
 | #4  | Slides toolbar migration               | Not started  |                    |
 | #5  | Sheets formatting toolbar              | Shipped      | `FormattingToolbar` in `packages/frontend/src/components/formatting-toolbar.tsx` |
 | #6  | Floating UI consolidation              | Not started  |                    |
