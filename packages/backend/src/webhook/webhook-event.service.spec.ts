@@ -477,12 +477,36 @@ describe('WebhookEventService content_updated intake', () => {
     );
     const { sql, values } = rawCall(prisma.$executeRaw);
     expect(sql).toContain('"apiWriters"');
-    expect(sql).toContain("DISTINCT ON (w->>'api_key_id')");
+    // One entry per API key (an OAuth entry has no `api_key_id`; see below).
+    expect(sql).toContain("DISTINCT ON (COALESCE(w->>'api_key_id'");
     // Keeps the window open for Yorkie's own (later) event for this write.
     expect(sql).toMatch(/SET "lastIssuedAt" = GREATEST\(/);
     expect(values).toContain(
       JSON.stringify([
         { api_key_id: 'k1', user_id: 7, at: '2026-11-20T09:10:02.000Z' },
+      ]),
+    );
+  });
+
+  it('appends an OAuth writer naming the app, one entry per app and user', async () => {
+    const { service, prisma } = makeService();
+    await service.noteApiWrite(
+      'd1',
+      { userId: 7, oauthClient: { id: 'client-1', name: 'Claude' } },
+      new Date('2026-11-20T09:10:02.000Z'),
+    );
+    const { sql, values } = rawCall(prisma.$executeRaw);
+    expect(sql).toContain(
+      "COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id'))",
+    );
+    expect(values).toContain(
+      JSON.stringify([
+        {
+          oauth_client_id: 'client-1',
+          oauth_client_name: 'Claude',
+          user_id: 7,
+          at: '2026-11-20T09:10:02.000Z',
+        },
       ]),
     );
   });

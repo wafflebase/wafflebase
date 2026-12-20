@@ -83,12 +83,17 @@ export class OAuthTokenService {
       return null;
     }
     // The grant's user rides the same query: a review account's tokens die
-    // with its `REVIEW_LOGIN_ACCOUNTS` entry (`reviewAccessAllowed`).
+    // with its `REVIEW_LOGIN_ACCOUNTS` entry (`reviewAccessAllowed`). So does
+    // the client's name, which attributes the caller's writes to the app
+    // without a lookup per write.
     const row = await this.prisma.oAuthToken.findUnique({
       where: { hashedToken: sha256Hex(token) },
       include: {
         grant: {
-          include: { user: { select: { authProvider: true, email: true } } },
+          include: {
+            user: { select: { authProvider: true, email: true } },
+            client: { select: { name: true } },
+          },
         },
       },
     });
@@ -125,6 +130,7 @@ export class OAuthTokenService {
         row.scopes.filter((s) => grant.scopes.includes(s)),
       ),
       clientId: grant.clientId,
+      clientName: grant.client.name,
       grantId: grant.id,
       resource: grant.resource,
     };

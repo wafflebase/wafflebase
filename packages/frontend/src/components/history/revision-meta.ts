@@ -14,10 +14,18 @@ const META_VERSION = 1;
 
 export type RevisionKind = 'named' | 'safety' | 'automatic';
 
+/**
+ * The app a revision was made through — an OAuth client such as Claude
+ * acting for `by` (the backend's `/api/v1` revisions routes write it).
+ * Absent for the editor, API keys, and every revision older than the field.
+ */
+export type RevisionVia = { kind: "oauth"; clientName: string };
+
 export type RevisionMeta = {
   kind: RevisionKind;
   /** `User.id` of whoever created it. Absent on automatic revisions. */
   by?: number;
+  via?: RevisionVia;
 };
 
 export function writeRevisionMeta(kind: 'named' | 'safety', by: number): string {
@@ -50,8 +58,20 @@ function parseDescription(description?: string): RevisionMeta | null {
     return null;
   }
   if (typeof raw !== 'object' || raw === null) return null;
-  const { v, kind, by } = raw as Record<string, unknown>;
+  const { v, kind, by, via } = raw as Record<string, unknown>;
   if (v !== META_VERSION) return null;
   if (kind !== 'named' && kind !== 'safety') return null;
-  return typeof by === 'number' ? { kind, by } : { kind };
+  const meta: RevisionMeta = { kind };
+  if (typeof by === 'number') meta.by = by;
+  const parsedVia = parseVia(via);
+  if (parsedVia) meta.via = parsedVia;
+  return meta;
+}
+
+function parseVia(raw: unknown): RevisionVia | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { kind, clientName } = raw as Record<string, unknown>;
+  if (kind !== 'oauth' || typeof clientName !== 'string') return undefined;
+  const name = clientName.trim();
+  return name ? { kind, clientName: name } : undefined;
 }

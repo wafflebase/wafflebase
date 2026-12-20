@@ -1,5 +1,6 @@
 import { User } from '@prisma/client';
 import { Request } from 'express';
+import type { OAuthActingClient } from '../oauth/oauth-token.types';
 
 export interface AuthenticatedRequest extends Request {
   user: User & {
@@ -14,6 +15,8 @@ export interface AuthenticatedRequest extends Request {
      * treat them alike. See docs/design/remote-mcp.md.
      */
     oauthGrantId?: string;
+    /** The OAuth app behind `oauthGrantId`, for write attribution. */
+    oauthClient?: OAuthActingClient;
   };
 }
 

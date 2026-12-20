@@ -23,6 +23,7 @@ import { usePreviewLoadingId } from "./preview-loading";
 import { restoreErrorMessage, useRestoreInProgress } from "./restore-lock";
 import { useRevisionHistory } from "./use-revision-history";
 import type { TimelineEntry } from "./group-revisions";
+import type { RevisionMeta } from "./revision-meta";
 import { intlLocale } from "@/lib/i18n/format";
 import { historyMessages } from "./messages";
 
@@ -69,6 +70,24 @@ function formatDayHeading(dayKey: string): string {
     month: "long",
     day: "numeric",
   });
+}
+
+/**
+ * Who made a version, as far as the panel can say: "By you", or — for a
+ * version an OAuth app (e.g. Claude over MCP) made — "By you via Claude", or
+ * "Via Claude" when it acted for someone else. Other people's versions made
+ * in the editor stay unattributed, as before.
+ */
+function authorLine(
+  meta: RevisionMeta,
+  userId: number,
+  t: ReturnType<typeof historyMessages>,
+): string | undefined {
+  const mine = meta.by === userId;
+  if (meta.via) {
+    return mine ? t.byYouVia(meta.via.clientName) : t.via(meta.via.clientName);
+  }
+  return mine ? t.byYou : undefined;
 }
 
 function formatTime(date: Date): string {
@@ -385,6 +404,7 @@ function HistoryEntryRow({
 }) {
   const isAutomatic = entry.meta.kind === "automatic";
   const t = historyMessages();
+  const author = isAutomatic ? undefined : authorLine(entry.meta, userId, t);
   let previewTitle: string | undefined;
   if (!onPreview) previewTitle = t.previewUnavailable;
   else if (isPreviewLoading) previewTitle = t.loadingVersion;
@@ -402,8 +422,8 @@ function HistoryEntryRow({
           {formatTime(entry.createdAt)}
         </time>
       </div>
-      {!isAutomatic && entry.meta.by === userId && (
-        <span className="text-2xs text-muted-foreground">{t.byYou}</span>
+      {author && (
+        <span className="text-2xs text-muted-foreground">{author}</span>
       )}
       <div className="flex gap-2">
         <Button
