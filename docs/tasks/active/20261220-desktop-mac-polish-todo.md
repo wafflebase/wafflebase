@@ -55,7 +55,7 @@ options, Apple HIG checklist, web-wrapper pitfalls), 2026-12-20.
 ## Verification
 - [x] `pnpm verify:fast`, desktop `check`/`test`/`lint`
 - [x] Debug build runs: Cmd+,, Cmd+T, close-last-window, Dock reopen
-- [ ] `/self-review`, PR
+- [x] `/self-review` (3 rounds, bound reached), PR
 
 ## Review
 
