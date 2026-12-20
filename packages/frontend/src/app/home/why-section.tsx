@@ -32,7 +32,21 @@ const rows: { id: RowId; wafflebase: ReactNode; others: ReactNode }[] = [
     others: <CheckMark />,
   },
   {
+    // Google's own assistant edits a shared doc live too, so both get a
+    // check: the row says agents are first-class here, not missing there.
+    id: "agentsLive",
+    wafflebase: <CheckMark />,
+    others: <CheckMark />,
+  },
+  {
     id: "selfHosted",
+    wafflebase: <CheckMark />,
+    others: <CrossMark />,
+  },
+  {
+    // The cross is about hosting it yourself, which follows from the row
+    // above; it makes no claim about what Google offers agents.
+    id: "agentsMcp",
     wafflebase: <CheckMark />,
     others: <CrossMark />,
   },
