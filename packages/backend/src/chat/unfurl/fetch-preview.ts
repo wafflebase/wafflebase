@@ -143,8 +143,9 @@ export async function fetchLinkPreview(
       allowHttp: opts.allowHttp,
       allowedCidrs: opts.allowedCidrs,
       timeoutMs,
-      // An image link is read whole (to its cap); a page only far enough
-      // to cover its <head>.
+      // An image link is read whole (to its cap); a page up to 512 KB,
+      // which covers its <head> and, for Next.js streaming, the metadata
+      // that follows the page content in <body>.
       maxBytes: (contentType) =>
         isImageType(mimeOf(contentType)) ? IMAGE_MAX_BYTES : HTML_MAX_BYTES,
       accept: PAGE_ACCEPT,
@@ -168,8 +169,8 @@ export async function fetchLinkPreview(
       throw new PreviewFailure('unsupported content type');
     }
 
-    // A truncated page is fine: the <head> is almost always in the first
-    // 512 KB, and the parser stops there.
+    // A truncated page is fine: metadata almost always sits in the first
+    // 512 KB, in <head> or (Next.js streaming) early in <body>.
     const meta = parseHtmlMeta(decodeHtml(page.bytes, page.contentType));
     const imageUrl = meta.image
       ? resolveImageUrl(meta.image, page.finalUrl)

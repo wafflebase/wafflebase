@@ -330,16 +330,19 @@ export class ChatUnfurlService implements OnModuleDestroy {
       await this.write(job, { status: 'failed', fetchedAt: now, expiresAt });
     };
     if (result.status === 'failed') {
+      this.logger.warn(`chat unfurl for ${job.host} failed: ${result.reason}`);
       await fail();
       return;
     }
     const expiresAt = new Date(now.getTime() + UNFURL_TTL_MS);
     if (result.status === 'none') {
+      this.logger.log(`chat unfurl for ${job.host}: no title or image`);
       await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
       return;
     }
     // A link to an image is nothing without the image.
     if (result.kind === 'image' && !result.image) {
+      this.logger.log(`chat unfurl for ${job.host}: image not usable`);
       await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
       return;
     }

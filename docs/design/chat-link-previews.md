@@ -139,8 +139,23 @@ address, one deadline, a byte cap, and **redirects followed by hand up to 3
 hops, each hop re-checked** as a fresh URL. It returns status, final URL,
 content type and the body bytes.
 
-- `text/html`: read up to 512 KB, parse with `htmlparser2` up to `</head>`,
-  take `og:*`, then `twitter:*`, then `<title>` / `<meta name=description>`.
+- `text/html`: read up to 512 KB and parse it with `htmlparser2`. Use the
+  `<head>` metadata; only when the head has no title and no `og:*` /
+  `twitter:*` at all, use the `<body>`'s. Next.js App Router streams
+  `<title>` and `og:*` into `<body>` for user agents outside its
+  `htmlLimitedBots` allowlist, so a head-only parser misses those pages
+  (other unfurlers, such as Mastodon and Synapse, read the whole document).
+  The body is a whole-section fallback, not a per-key fill-in, because a
+  body can hold text the site's users wrote: a site that sets its own card
+  keeps exactly that card. From the body, only `<meta>` / `<title>` that
+  are children of `<body>` itself, or of a `<div hidden>` child of it,
+  count: React emits streamed metadata there, while anything a page renders
+  (user-written or not) sits inside its layout elements and so cannot
+  outrank the streamed card. `<meta>` and `<title>` inside `<svg>`,
+  `<math>` or `<template>` are skipped. We do not borrow an allowlisted crawler token
+  (Slackbot, facebookexternalhit) in our User-Agent: that is impersonation,
+  and sites can change the list. Within the section, take `og:*`, then
+  `twitter:*`, then `<title>` / `<meta name=description>`.
   Text is entity-decoded, whitespace-collapsed and clamped (title 200,
   description 300, site name 100 characters). `og:image` is resolved
   against the final URL and fetched through `safeGet` too.
@@ -209,7 +224,10 @@ extra: the post response carries them.
 A replica restart drops queued fetches; the next edit, or the next post of
 the same link, retries. This is the documented trade for not adding a job
 table to decorate messages. Failures are logged without the URL and never
-fail the post.
+fail the post. A fetch that ends `failed` (with its reason) or `none` logs
+one line naming only the link's host, so a missing card can be traced. No
+hash of the URL is logged either: an unsalted hash would let a log reader
+confirm a guessed secret link.
 
 #### Configuration
 
@@ -238,10 +256,13 @@ deleted, being edited, or pending.
 
 - **SSRF.** All fetches go through `safeGet`: private ranges refused at
   resolve and at connect, every redirect hop re-checked, byte caps and one
-  deadline. No URL is logged.
+  deadline. No URL is logged; failure lines name only the host.
 - **Spoofed cards.** Card text comes only from the server's fetch; the
   client never builds a card from body text. Card text renders as text
-  nodes.
+  nodes. A linked site that renders its users' raw HTML unsanitized can let a
+  user steer the card of that site's page through the `<body>` fallback
+  (stray close tags escape the body-top rule); the card still shows the
+  real host, and no surveyed unfurler defends further.
 - **Stored XSS through images.** Bytes are sniffed; only png/jpeg/gif/webp
   are stored, and `/images/:id` derives Content-Type from the extension.
 - **Load.** Bounded concurrency, per-host serialization, a 24-hour cache,

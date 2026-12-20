@@ -459,6 +459,39 @@ describe('ChatUnfurlService', () => {
     ]);
   });
 
+  it('logs a failed or empty fetch by host only, never the URL', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const secret = 'https://a.example/post?token=s3cret';
+    fetchMock
+      .mockResolvedValueOnce({ status: 'failed', reason: 'http 403' })
+      .mockResolvedValueOnce({ status: 'none' })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        kind: 'image',
+        title: null,
+        description: null,
+        siteName: null,
+        image: null,
+      });
+    const { service, post } = setup();
+    await post('m1', `${secret} ${B} https://c.example/i.png`);
+    await service.drain();
+    const lines = [...warn.mock.calls, ...log.mock.calls].map(([m]) =>
+      String(m),
+    );
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        'chat unfurl for a.example failed: http 403',
+        'chat unfurl for b.example: no title or image',
+        'chat unfurl for c.example: image not usable',
+      ]),
+    );
+    expect(lines.join('\n')).not.toMatch(/s3cret|\/post|\/page|i\.png/);
+  });
+
   it('caches a failure for an hour but keeps an earlier good card', async () => {
     fetchMock.mockResolvedValueOnce({ status: 'failed', reason: 'timeout' });
     const { service, prisma, post } = setup();
