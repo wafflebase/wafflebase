@@ -65,7 +65,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 756
+- Archived task count: 757
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: template listing move (2026-12-20)

@@ -1056,6 +1056,7 @@ workspace-member-gated and aggregates views across the workspace's documents
 | `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed — only `shareViewersNow` reads the warehouse, and is `null` without one or when it does not answer within ~2.5 s) |
 | `GET` | `/workspaces/:wid/analytics/content` | JWT (member) | Document counts, by type, created/edited in range, stale, most discussed in chat (`?from=&to=`) |
 | `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
+| `POST` | `/workspaces/:wid/share-links/revoke` | JWT (owner) | Bulk revoke from the Sharing tab (`{ ids }`, 1–100 unique); deletes those of the workspace's links in one statement, skips the rest. Returns `{ revoked }`; non-owners get `404` |
 
 Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
 `JWT_SECRET`; with neither, or a key under 32 characters, member views are

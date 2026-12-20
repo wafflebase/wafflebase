@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
+import { LIVE_DOCUMENT } from '../document/live-document';
 import { ShareLinkService } from './share-link.service';
 
 const DOC_ID = 'doc-1';
@@ -30,6 +31,7 @@ function createMockPrisma() {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       delete: jest.fn(),
+      deleteMany: jest.fn(),
     },
   };
 }
@@ -286,6 +288,56 @@ describe('ShareLinkService', () => {
         where: { id: DOC_ID, deletedAt: null },
       });
       expect(prisma.shareLink.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('revokeInWorkspace', () => {
+    const IDS = ['l-1', 'l-2', 'l-3'];
+
+    it('refuses a missing or empty id list before touching the database', async () => {
+      asMember('owner');
+      for (const ids of [undefined, []] as unknown as string[][]) {
+        await expect(
+          service.revokeInWorkspace(WS_ID, ids, OWNER_ID),
+        ).rejects.toThrow(BadRequestException);
+      }
+      expect(prisma.shareLink.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('lets the owner revoke, scoped to the workspace, and counts', async () => {
+      asMember('owner');
+      prisma.shareLink.deleteMany.mockResolvedValue({ count: 2 });
+      await expect(
+        service.revokeInWorkspace(WS_ID, IDS, OWNER_ID),
+      ).resolves.toEqual({ revoked: 2 });
+      expect(prisma.workspaceMember.findUnique).toHaveBeenCalledWith({
+        where: { workspaceId_userId: { workspaceId: WS_ID, userId: OWNER_ID } },
+        select: { role: true },
+      });
+      // One statement; ids from another workspace simply do not match.
+      expect(prisma.shareLink.deleteMany).toHaveBeenCalledTimes(1);
+      expect(prisma.shareLink.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: IDS },
+          document: { workspaceId: WS_ID, ...LIVE_DOCUMENT },
+        },
+      });
+    });
+
+    it('answers 404 to a plain member', async () => {
+      asMember('member');
+      await expect(
+        service.revokeInWorkspace(WS_ID, IDS, MEMBER_ID),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.shareLink.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 to a non-member', async () => {
+      asMember(null);
+      await expect(
+        service.revokeInWorkspace(WS_ID, IDS, OUTSIDER_ID),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.shareLink.deleteMany).not.toHaveBeenCalled();
     });
   });
 });

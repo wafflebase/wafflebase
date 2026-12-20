@@ -131,6 +131,20 @@ export const analyticsMessages = defineMessages({
       never: "Never",
       showingRecent: (shown: string, total: string) =>
         `Showing the ${shown} most recent of ${total} links.`,
+      selectAll: "Select all links",
+      selectLink: (title: string) => `Select the link to ${title}`,
+      selectedCount: (shown: string) => `${shown} selected`,
+      clearSelection: "Clear selection",
+      revokeSelected: "Revoke links",
+      revokeTitle: (count: number, shown: string) =>
+        count === 1 ? "Revoke 1 share link?" : `Revoke ${shown} share links?`,
+      revokeDescription:
+        "Anyone using these links loses access right away. This can't be undone.",
+      cancel: "Cancel",
+      revoke: "Revoke",
+      revoked: (count: number, shown: string) =>
+        count === 1 ? "Revoked 1 share link." : `Revoked ${shown} share links.`,
+      revokeFailed: "Couldn't revoke the links. Try again.",
     },
   },
   ko: {
@@ -262,6 +276,20 @@ export const analyticsMessages = defineMessages({
       never: "없음",
       showingRecent: (shown: string, total: string) =>
         `링크 ${total}개 중 최근 ${shown}개를 표시합니다.`,
+      selectAll: "모든 링크 선택",
+      selectLink: (title: string) => `${title} 링크 선택`,
+      selectedCount: (shown: string) => `${shown}개 선택됨`,
+      clearSelection: "선택 해제",
+      revokeSelected: "링크 닫기",
+      revokeTitle: (_count: number, shown: string) =>
+        `공유 링크 ${shown}개를 닫을까요?`,
+      revokeDescription:
+        "이 링크로 접속하던 사람은 바로 접근할 수 없게 됩니다. 되돌릴 수 없습니다.",
+      cancel: "취소",
+      revoke: "닫기",
+      revoked: (_count: number, shown: string) =>
+        `공유 링크 ${shown}개를 닫았습니다.`,
+      revokeFailed: "링크를 닫지 못했습니다. 다시 시도해 주세요.",
     },
   },
 });
