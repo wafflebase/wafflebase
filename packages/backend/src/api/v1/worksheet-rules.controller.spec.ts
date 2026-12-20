@@ -201,4 +201,43 @@ describe('array appends over a real Yorkie document', () => {
       { bt: true },
     ]);
   });
+
+  it('compacts shadowed patches in place, never replacing the array', async () => {
+    const [y, d] = services();
+    const controller = new ApiV1WorksheetStylesController(y, d);
+    const patch = (c: number, style: Record<string, unknown>) => ({
+      range: [
+        { r: 1, c },
+        { r: 1, c },
+      ],
+      style,
+    });
+    await controller.addRangeStyles(WS, DOC, 'tab-1', {
+      rangeStyles: [patch(1, { b: true }), patch(2, { i: true })],
+    });
+    type Layer = { getID(): { toIDString(): string } };
+    const layer = () =>
+      (
+        doc.getRoot().sheets['tab-1'] as unknown as {
+          rangeStyles: Layer & unknown[];
+        }
+      ).rangeStyles;
+    const id = layer().getID().toIDString();
+
+    for (let i = 0; i < 4; i++) {
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: [patch(1, { b: false })],
+      });
+    }
+
+    // Per-element deletes and pushes on the same CRDT array: a concurrent
+    // client's edits to other entries merge instead of being overwritten by
+    // a reassigned array.
+    expect(layer().getID().toIDString()).toBe(id);
+    const res = await controller.getRangeStyles(WS, DOC, 'tab-1');
+    expect(res.rangeStyles.map((p) => p.style)).toEqual([
+      { i: true },
+      { b: false },
+    ]);
+  });
 });

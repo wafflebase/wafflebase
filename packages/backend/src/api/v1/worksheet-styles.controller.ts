@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   Param,
@@ -10,6 +11,7 @@ import {
 import {
   initialSpreadsheetDocument,
   normalizeRangeStylePatch,
+  pruneShadowedRangeStylePatches,
 } from '@wafflebase/sheets';
 import type { CellStyle, RangeStylePatch } from '@wafflebase/sheets';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
@@ -20,8 +22,10 @@ import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
   parseRangeStyles,
+  MAX_RANGE_STYLE_PATCHES,
   parseRangeStylesAppend,
   parseSheetStyle,
+  shadowedRangeStyleIndices,
 } from '../../yorkie/worksheet-styles';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -103,21 +107,42 @@ export class ApiV1WorksheetStylesController {
     @Body() body: unknown,
   ) {
     await this.assertSheetDocument(documentId, workspaceId);
-    const rangeStyles = parseRangeStylesAppend(body);
+    // A patch a later one in the same batch overrides would be dead weight.
+    const rangeStyles = pruneShadowedRangeStylePatches(
+      parseRangeStylesAppend(body),
+    );
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        worksheetOrThrow(doc.getRoot(), tabId);
-        doc.update((root) => {
-          const ws = worksheetOrThrow<{ rangeStyles?: RangeStylePatch[] }>(
-            root,
-            tabId,
+        // Decided before `doc.update`: throwing inside it would leave an
+        // aborted change on the document.
+        const ws = worksheetOrThrow<{ rangeStyles?: RangeStylePatch[] }>(
+          doc.getRoot(),
+          tabId,
+        );
+        const stored = readLayer(ws.rangeStyles);
+        const drop = shadowedRangeStyleIndices(stored, rangeStyles);
+        const size = stored.length - drop.length + rangeStyles.length;
+        if (size > MAX_RANGE_STYLE_PATCHES && size > stored.length) {
+          throw new ConflictException(
+            `This tab already has ${stored.length} range styles; an append ` +
+              `may not grow it past ${MAX_RANGE_STYLE_PATCHES}. Read the ` +
+              `layer, compact it and write it back with PUT range-styles.`,
           );
-          // Pushes, not a reassignment, matching the editor's
-          // `addRangeStyle`: a concurrent edit to the layer survives. Later
-          // patches win per key, so the new ones take effect over older ones.
-          if (!ws.rangeStyles) ws.rangeStyles = [];
-          for (const patch of rangeStyles) ws.rangeStyles.push(patch);
+        }
+        doc.update((root) => {
+          const target = worksheetOrThrow<{
+            rangeStyles?: RangeStylePatch[];
+          }>(root, tabId);
+          // Element-wise deletes and pushes on the same array, never a
+          // reassignment, matching the editor's `addRangeStyle`: a
+          // concurrent edit to other entries merges instead of being lost.
+          // Fully shadowed patches go so repeated formatting stays compact;
+          // later patches win per key, so the rendering is unchanged.
+          if (!target.rangeStyles) target.rangeStyles = [];
+          const layer = target.rangeStyles;
+          for (const index of [...drop].reverse()) deleteAt(layer, index);
+          for (const patch of rangeStyles) layer.push(patch);
         });
         return { rangeStyles };
       },
@@ -167,4 +192,30 @@ export class ApiV1WorksheetStylesController {
       { initialRoot: initialSpreadsheetDocument() },
     );
   }
+}
+
+/** The stored layer, normalized per entry; an unreadable entry is undefined. */
+function readLayer(
+  layer: RangeStylePatch[] | undefined,
+): Array<RangeStylePatch | undefined> {
+  const out: Array<RangeStylePatch | undefined> = [];
+  const length = layer?.length ?? 0;
+  for (let i = 0; i < length; i++) {
+    try {
+      out.push(normalizeRangeStylePatch(layer![i]));
+    } catch {
+      out.push(undefined);
+    }
+  }
+  return out;
+}
+
+/**
+ * Delete one element by index. A Yorkie array proxy deletes the CRDT element
+ * (`JSONArray.delete`); a plain array (unit-test roots) splices.
+ */
+function deleteAt(layer: RangeStylePatch[], index: number): void {
+  const crdt = layer as unknown as { delete?: (index: number) => unknown };
+  if (typeof crdt.delete === 'function') crdt.delete(index);
+  else layer.splice(index, 1);
 }
