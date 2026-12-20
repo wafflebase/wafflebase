@@ -6,7 +6,7 @@ type: how-to
 
 # Use version history
 
-Every sheet, doc, presentation, note, and board keeps a history of earlier versions that you can preview and restore.
+Every sheet, doc, presentation, note, board, and form keeps a history of earlier versions that you can preview and restore.
 
 Wafflebase saves versions automatically as people edit, so a busy afternoon adds several and a quiet week adds none. Restoring is reversible.
 
@@ -53,6 +53,7 @@ What a preview shows:
 | Presentation | One slide at a time; use **‹** and **›** in the banner to move |
 | Note | The rendered Markdown |
 | Board | The whole board, fitted to the screen, without pan or zoom |
+| Form | No preview. **Preview** is grayed out, but **Restore** works |
 
 ## Restore a version
 
@@ -60,7 +61,7 @@ What a preview shows:
 2. Click **Restore** on the version you want.
 3. In **Restore this version?**, click **Restore this version**.
 
-The whole document goes back to that version, including every tab or slide. Before it restores, Wafflebase saves the current state as **Before restore**. To undo a restore, restore **Before restore**; `⌘+Z` / `Ctrl+Z` can't undo it.
+The whole document goes back to that version, including every tab or slide. Restoring a form changes its draft; respondents see the restored questions after you publish again. Before it restores, Wafflebase saves the current state as **Before restore**. To undo a restore, restore **Before restore**; `⌘+Z` / `Ctrl+Z` can't undo it.
 
 ::: warning Comments go back too
 Comments added after the version you restore are removed. Restore **Before restore** to get them back.

@@ -182,5 +182,6 @@ See [Limits and known gaps](/agents/limits) for size limits, behavior to expect,
 
 - [Work with AI agents](/agents/) for connecting, recipes, and reviewing agent work.
 - [REST API](/developers/api/) for the endpoints the tools use.
+- [Forms API](/developers/api/forms) to close a form or link a response sheet, which no tool does.
 - [Claude Code plugin](/developers/claude-code-plugin) to work through the CLI instead.
 - [Version history](/collaborate/version-history) to restore a document after an agent edit.

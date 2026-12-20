@@ -287,7 +287,7 @@ Store `seen` somewhere durable so a restart does not resend emails.
 - `document.content_updated` can be late, and it is lost if the server misses the edit. Treat it as a hint to fetch, not a record of every change.
 - Events can arrive out of order and more than once. Use `webhook-id` to skip duplicates and `timestamp` to order them.
 - A workspace can have at most 10 webhooks.
-- There are no events for comments, share links, or chat yet.
+- There are no events for comments, share links, chat, or form responses yet. To follow a form's responses, poll [`wafflebase forms status`](/developers/cli/forms#form-status) or [its API](/developers/api/forms#get-a-form-s-status) and read new rows with `forms responses`.
 - The delivery log is kept for 30 days and is not an audit log.
 - Webhooks can only be managed while signed in, from **Settings** or the CLI. API keys cannot create them.
 

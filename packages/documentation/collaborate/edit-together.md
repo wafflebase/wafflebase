@@ -6,7 +6,7 @@ type: how-to
 
 # Edit together
 
-Several people can edit the same sheet, doc, presentation, note, or board at once, and everyone sees each change as it happens.
+Several people can edit the same sheet, doc, presentation, note, board, or form at once, and everyone sees each change as it happens.
 
 There is nothing to save or refresh. Anyone in the workspace can join, and so can anyone with an editor [share link](/collaborate/share).
 
@@ -21,6 +21,7 @@ Each person also gets a color and a marker where they are working:
 | Sheet | A colored outline on their selected cell, with their name |
 | Doc and note | A colored text cursor with their name |
 | Presentation and board | Their selection, and on a board their mouse pointer |
+| Form | A colored dot on the question or section they selected in the outline; hover it for their name |
 | PDF | Their avatar in the header |
 
 In sheets and docs, the name fades a few seconds after the person stops moving. Hover their cursor to show it again. In notes, presentations, and boards the name stays on screen.
@@ -83,7 +84,7 @@ While you have unsent changes, leaving the document asks *Leave without saving?*
 Unsent changes exist only in this browser tab. The browser doesn't always ask before closing, so a missing prompt doesn't mean your work is safe.
 :::
 
-The chip appears in sheets, docs, presentations, notes, and boards, and on an editor share link. PDFs don't have one.
+The chip appears in sheets, docs, presentations, notes, boards, and forms, and on an editor share link. PDFs don't have one.
 
 ### On a phone
 

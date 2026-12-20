@@ -12,7 +12,7 @@ Conventions: `<doc-id>` is a document ID from `wafflebase docs list`. Every comm
 
 ## Manage any document
 
-These `docs` commands work on every document type: sheets, docs, decks, notes, boards, PDFs, images, and files.
+These `docs` commands work on every document type: sheets, docs, decks, notes, boards, forms, PDFs, images, and files.
 
 ```bash
 wafflebase docs list --format table
@@ -35,7 +35,7 @@ wafflebase docs delete <doc-id>
 | `docs move <doc-id> [folder-id]` | Files the document in a folder. Leave out the folder to move it to the workspace root. Needs manager rights: the workspace owner or the document's author. |
 | `docs delete <doc-id>` | Moves the document to the trash. |
 
-To create a deck or a note, use [`slides create`](/developers/cli/slides-and-board#manage-decks) or [`notes create`](#notes). The CLI can't create a board; create one in the web app, then edit it with the [`board` commands](/developers/cli/slides-and-board#boards).
+To create a deck, a note, or a form, use [`slides create`](/developers/cli/slides-and-board#manage-decks), [`notes create`](#notes), or [`forms create`](/developers/cli/forms#create-a-form). The CLI can't create a board; create one in the web app, then edit it with the [`board` commands](/developers/cli/slides-and-board#boards).
 
 Every `delete` command in the CLI (`docs`, `slides`, `notes`, `files`) moves the document to the trash. Restore it, or delete it for good, from the web app. See [Trash](/collaborate/trash).
 

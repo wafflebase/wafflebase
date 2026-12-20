@@ -31,6 +31,8 @@ Each gallery has **Search templates**, filters for document type and category, a
 
 The new document opens. It's named after the template and is in the current workspace and folder. An empty board also has a **Start from a template** link that opens the board templates.
 
+The public gallery includes form templates such as **IT Equipment Request**, **Event Registration**, and **Customer Feedback**. A form made from one starts unpublished. See [Forms](/forms/).
+
 ### Use a template from its page
 
 1. Open a template link, or click **Open** on a card in the sidebar's **Templates** page.
@@ -49,7 +51,7 @@ You get your own document, with you as its author. If the workspace already has 
 - A sheet with a database or lakehouse tab can't be published.
 :::
 
-1. Open the document and click **Share** in the header.
+1. Open the document and click **Share** in the header. In a form, click **Add editors**.
 2. In the **Template** section, enter a **Description**, for example *Monthly budget with a summary tab*.
 3. Choose **Listed in this workspace** or **Anyone with the link**.
 4. Click **Publish as template**.

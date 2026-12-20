@@ -46,8 +46,8 @@ export function QuestionTypeGlyph({
 
 /** Forms pages on the docs site, absolute like the app's other docs links. */
 const FORMS_DOCS = {
-  branching: "https://wafflebase.io/docs/forms/#send-respondents-to-a-section",
-  validation: "https://wafflebase.io/docs/forms/#check-answers",
+  branching: "https://wafflebase.io/docs/forms/sections-and-branching#send-respondents-to-a-section",
+  validation: "https://wafflebase.io/docs/forms/build-a-form#check-answers",
   publishing: "https://wafflebase.io/docs/forms/collect-responses#publish-the-form",
 } as const;
 

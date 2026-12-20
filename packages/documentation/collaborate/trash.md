@@ -12,7 +12,7 @@ Each workspace has its own Trash. Nothing in it is deleted automatically.
 
 ::: info Before you start
 - To move a document to the Trash, restore it, or delete it forever, you need to have created it, or own the workspace.
-- While a document is in the Trash, nobody can open it, and its share links and template stop working. Restoring brings them back.
+- While a document is in the Trash, nobody can open it, and its share links and template stop working. A form's response link says *This form isn't available*. Restoring brings them back.
 :::
 
 ## Move a document to the Trash

@@ -89,4 +89,4 @@ The same steps work on a phone. To edit a cell, double-tap it and type in the ba
 - [Chat with your team](/collaborate/chat): create channels, send direct messages, and discuss documents
 - Install an app: [desktop](/start/desktop) for a Mac, or the [iPhone and iPad app](/start/ios)
 - [Concepts](/start/concepts): learn how workspaces, share links, and folders fit together
-- Try another editor: [Docs](/docs-editor/), [Slides](/slides/), [Notes](/notes/), or [Board](/board/)
+- Try another editor: [Docs](/docs-editor/), [Slides](/slides/), [Notes](/notes/), [Board](/board/), or [Forms](/forms/)
