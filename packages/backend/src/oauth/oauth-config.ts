@@ -38,19 +38,8 @@ function originOf(raw: string | undefined): string | null {
  * `http://localhost:<PORT>` for local development.
  */
 export function publicApiUrl(env: Env = process.env): string {
-  const explicit = env.PUBLIC_API_URL?.trim();
-  if (explicit) {
-    try {
-      const url = new URL(explicit);
-      return stripTrailingSlash(`${url.origin}${url.pathname}`);
-    } catch {
-      // Fall through to the next source rather than issuing a broken issuer.
-    }
-  }
   return (
-    originOf(env.WAFFLEBASE_API_ORIGIN) ??
-    originOf(env.GITHUB_CALLBACK_URL) ??
-    `http://localhost:${env.PORT ?? '3000'}`
+    configuredPublicApiUrl(env) ?? `http://localhost:${env.PORT ?? '3000'}`
   );
 }
 
@@ -61,11 +50,20 @@ export function publicApiUrl(env: Env = process.env): string {
  * other viewer; on a same-origin install the caller keeps a relative path.
  */
 export function configuredPublicApiUrl(env: Env = process.env): string | null {
-  const configured =
-    env.PUBLIC_API_URL?.trim() ||
-    env.WAFFLEBASE_API_ORIGIN?.trim() ||
-    env.GITHUB_CALLBACK_URL?.trim();
-  return configured ? publicApiUrl(env) : null;
+  const explicit = env.PUBLIC_API_URL?.trim();
+  if (explicit) {
+    try {
+      const url = new URL(explicit);
+      return stripTrailingSlash(`${url.origin}${url.pathname}`);
+    } catch {
+      // Fall through to the next source rather than issuing a broken URL.
+    }
+  }
+  // A source that is set but does not parse counts as unset, so a typo can
+  // never put the localhost fallback into a stored document.
+  return (
+    originOf(env.WAFFLEBASE_API_ORIGIN) ?? originOf(env.GITHUB_CALLBACK_URL)
+  );
 }
 
 /** The authorization server's issuer identifier (RFC 8414). */
