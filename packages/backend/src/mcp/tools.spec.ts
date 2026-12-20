@@ -63,6 +63,7 @@ describe('tool catalog', () => {
     'list_revisions',
     'forms_status',
     'forms_responses',
+    'comments_list',
   ];
   const WRITE = [
     'create_document',
@@ -77,6 +78,8 @@ describe('tool catalog', () => {
     'comment_add',
     'snapshot_document',
     'forms_publish',
+    'comment_reply',
+    'comment_resolve',
   ];
   const SENSITIVE = [
     'docs_delete_block',
