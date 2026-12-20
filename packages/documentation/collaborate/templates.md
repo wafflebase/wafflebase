@@ -2,6 +2,7 @@
 title: Use and publish templates
 description: Start a new document from a template, publish your own document as a template, and submit it to the public gallery.
 type: how-to
+audience: editor
 ---
 
 # Use and publish templates

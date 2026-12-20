@@ -2,6 +2,7 @@
 title: Document content
 description: Endpoints to read and replace the content of docs, decks, notes, and boards, edit blocks and text in place, edit a deck's slides, and work with comment threads.
 type: reference
+audience: developer
 ---
 
 # Document content

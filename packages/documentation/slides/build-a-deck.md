@@ -2,6 +2,7 @@
 title: Build a deck
 description: Build a three-slide project update deck with a theme, a content slide, a shape, and a transition, then present it.
 type: tutorial
+audience: editor
 ---
 
 # Build a deck

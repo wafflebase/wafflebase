@@ -2,6 +2,7 @@
 title: Troubleshooting
 description: Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, forms, chat, and the desktop and iPhone apps, by the message you see.
 type: troubleshooting
+audience: editor
 ---
 
 # Troubleshooting

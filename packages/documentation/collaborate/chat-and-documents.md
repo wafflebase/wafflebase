@@ -2,6 +2,7 @@
 title: Discuss a document in chat
 description: Open chat beside a document, send a link to a cell range, text, or slide to a channel, and open shared documents from chat.
 type: how-to
+audience: editor
 ---
 
 # Discuss a document in chat

@@ -16,12 +16,15 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildLlmsFiles,
+  componentsToMarkdown,
   isListed,
+  pageForLink,
   markdownAlternateHref,
   sidebarSections,
   splitFrontmatter,
   writeLlmsFiles,
 } from '../../packages/documentation/.vitepress/llms.mjs';
+import { AUDIENCE_PATHS } from '../../packages/documentation/.vitepress/theme/audiences.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const docsRoot = path.join(repoRoot, 'packages/documentation');
@@ -222,5 +225,58 @@ test('the real pages: every titled page is emitted and no site-relative link sur
     assert.ok(entry.description, `${entry.page} has a description`);
     const leftover = outsideCode(files.get(entry.file)).match(/\]\((?!https?:|mailto:|#)[^)]*\)/g);
     assert.equal(leftover, null, `${entry.page}: ${leftover}`);
+  }
+});
+
+test('a cross-linked page stays in the section of the sidebar that owns its path', () => {
+  const sections = sidebarSections({
+    '/': [{ text: 'Use', items: [{ text: 'Start', link: '/start' }] }],
+    '/agents/': [
+      { text: 'Work with AI', items: [{ text: 'Connect', link: '/agents/connect' }] },
+      { text: 'Claude Code and MCP', items: [{ text: 'MCP', link: '/developers/mcp' }, { text: 'Only here', link: '/developers/orphan' }] },
+    ],
+    '/developers/': [{ text: 'Build', items: [{ text: 'MCP', link: '/developers/mcp' }] }],
+  });
+  const where = Object.fromEntries(sections.flatMap((s) => s.links.map((l) => [l.link, s.title])));
+  assert.equal(where['/developers/mcp'], 'Build');
+  assert.equal(where['/developers/orphan'], 'Claude Code and MCP');
+  assert.equal(where['/agents/connect'], 'Work with AI');
+});
+
+test('component tags become plain Markdown in the agent copy', () => {
+  const md = componentsToMarkdown([
+    '<script setup>',
+    'import X from "./x.vue";',
+    '</script>',
+    '',
+    '# Title',
+    '',
+    '<AudienceCards />',
+    '',
+    '<ClientTabs :tabs="[',
+    "  { id: 'a', label: 'A' },",
+    ']">',
+    '<template #a>',
+    '',
+    '## Connect A',
+    '',
+    'Body.',
+    '',
+    '</template>',
+    '</ClientTabs>',
+    '',
+  ].join('\n'));
+  assert.doesNotMatch(md, /<script|<AudienceCards|<ClientTabs|<\/?template/);
+  assert.match(md, /^# Title$/m);
+  assert.match(md, /^## Connect A$/m);
+  for (const p of AUDIENCE_PATHS) assert.ok(md.includes(`[${p.title}](${p.href})`), p.title);
+});
+
+test('every docs landing card link names a real page', () => {
+  const pages = new Set(realPages());
+  for (const p of AUDIENCE_PATHS) {
+    for (const href of [p.href, ...p.links.map((l) => l.href)]) {
+      assert.ok(pageForLink(href, pages), `${p.title}: ${href}`);
+    }
   }
 });

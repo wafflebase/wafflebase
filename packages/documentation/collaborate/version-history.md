@@ -2,6 +2,7 @@
 title: Use version history
 description: Look back at earlier versions of a document, name the current one, and restore an older version.
 type: how-to
+audience: editor
 ---
 
 # Use version history

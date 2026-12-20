@@ -2,6 +2,7 @@
 title: Run a retro on a board
 description: Run a Start, Stop, Continue retrospective on a board, from the template to a voted list of action items and a PDF.
 type: tutorial
+audience: editor
 ---
 
 # Run a retro on a board

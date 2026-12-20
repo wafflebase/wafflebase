@@ -2,6 +2,7 @@
 title: Build a budget
 description: Build a monthly budget that totals your spending, flags overspending, and formats the amounts as currency.
 type: tutorial
+audience: editor
 ---
 
 # Build a budget

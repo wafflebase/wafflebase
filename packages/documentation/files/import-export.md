@@ -2,6 +2,7 @@
 title: Import and export files
 description: Which file formats each Wafflebase editor imports and exports, what each conversion keeps, and the size limits.
 type: reference
+audience: editor
 ---
 
 # Import and export files

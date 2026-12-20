@@ -8,6 +8,12 @@ import { scrollToHashTarget } from "./hash-scroll";
 import { SITE_PAGES } from "./site-pages";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { homeMessages } from "./messages";
+import { compareMessages } from "./compare/compare.messages";
+import {
+  COMPARE_INDEX,
+  COMPETITORS,
+  competitorHref,
+} from "./compare/pages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -86,7 +92,7 @@ export function Footer() {
           </div>
 
           {/* Columns */}
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
             {columns.map((col) => (
               <div key={col.id}>
                 <h4 className="font-code text-[11.5px] uppercase tracking-[0.14em] text-[color:var(--wb-syrup-deep)] m-0 mb-3">
@@ -125,6 +131,7 @@ export function Footer() {
                 </ul>
               </div>
             ))}
+            <CompareColumn />
           </div>
         </div>
 
@@ -148,6 +155,39 @@ export function Footer() {
         </div>
       </div>
     </footer>
+  );
+}
+
+/**
+ * The comparison pages, as router `Link`s: they are app routes (each also
+ * ships as a real HTML file, so a cold GET answers 200; see
+ * `compare-pages/plugin.ts`). Labels are the plain product names, plus the
+ * index page.
+ */
+function CompareColumn() {
+  const t = compareMessages();
+  const link =
+    "text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors";
+  return (
+    <div>
+      <h4 className="font-code text-[11.5px] uppercase tracking-[0.14em] text-[color:var(--wb-syrup-deep)] m-0 mb-3">
+        {t.footerColumn}
+      </h4>
+      <ul className="space-y-2 list-none p-0 m-0">
+        {COMPETITORS.map((c) => (
+          <li key={c.slug}>
+            <Link to={competitorHref(c.slug)} className={link}>
+              {c.name}
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link to={COMPARE_INDEX.href} className={link}>
+            {t.allComparisons}
+          </Link>
+        </li>
+      </ul>
+    </div>
   );
 }
 

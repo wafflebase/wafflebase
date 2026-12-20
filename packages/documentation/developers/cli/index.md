@@ -2,6 +2,7 @@
 title: Install and sign in
 description: Install the wafflebase command-line tool, sign in to your workspace, and set the options every command shares.
 type: how-to
+audience: developer
 ---
 
 # Install and sign in

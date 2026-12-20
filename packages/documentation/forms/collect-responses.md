@@ -2,6 +2,7 @@
 title: Publish a form and collect responses
 description: Choose who can respond, publish a form, send its link, and collect every response as a row in a linked sheet.
 type: how-to
+audience: editor
 ---
 
 # Publish a form and collect responses

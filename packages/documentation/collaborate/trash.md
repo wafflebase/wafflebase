@@ -2,6 +2,7 @@
 title: Delete and restore documents
 description: Move documents to the Trash, restore them, and delete them forever.
 type: how-to
+audience: editor
 ---
 
 # Delete and restore documents

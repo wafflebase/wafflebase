@@ -2,6 +2,7 @@
 title: Use the desktop app
 description: Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's server, work in tabs and windows, and keep it up to date.
 type: how-to
+audience: editor
 ---
 
 # Use the desktop app

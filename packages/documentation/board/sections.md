@@ -2,6 +2,7 @@
 title: Group ideas with sections
 description: Group sticky notes and other items on a board into titled sections that move together, and hide or lock a section.
 type: how-to
+audience: editor
 ---
 
 # Group ideas with sections

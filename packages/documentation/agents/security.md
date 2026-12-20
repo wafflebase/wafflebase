@@ -2,6 +2,7 @@
 title: Permissions and safety
 description: What a connected AI agent can reach in Wafflebase, which actions ask you first, how document text is kept from steering it, and how to revoke access.
 type: explanation
+audience: agent
 ---
 
 # Permissions and safety

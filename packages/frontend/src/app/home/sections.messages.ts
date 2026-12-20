@@ -1,79 +1,172 @@
 import { defineMessages } from "@wafflebase/core/i18n";
 
 /**
- * The landing page's content sections: features, chat, use cases, interop,
- * the comparison table, AI agents, developers and open source.
+ * The landing page's content sections: AI agents, jobs, chat, developers,
+ * "own it" and the docs router. The Google Workspace comparison lives on
+ * the comparison pages (`compare/`).
  */
 export const homeSectionsMessages = defineMessages({
   en: {
-    features: {
-      title: "Sheets, docs, slides, notes, boards and chat in one workspace",
-      sub: "Every sheet, doc, deck, note and board shares the same sharing links and version history, with the team's chat beside it.",
-      hero: {
-        sync: {
-          title: "Real-time collaboration",
+    jobs: {
+      title: "From the first number to the final deck",
+      sub: "Six editors in one workspace, with the same sharing links, comments and version history, so the work moves from a sheet to a doc to a deck without exports.",
+      replacesLabel: "Replaces",
+      listLabel: "What the workspace is for",
+      templates: "Start any of them from a template →",
+      rows: {
+        model: {
+          verb: "Model",
+          editor: "Sheets",
           description:
-            "Every editor syncs through Yorkie CRDTs, so simultaneous edits to a sheet, doc, deck, note or board merge without conflicts.",
+            "440+ Google Sheets-compatible functions, charts and pivot tables, and a SQL tab that reads straight from PostgreSQL. Opens XLSX, CSV, JSON and Parquet.",
         },
-        embed: {
-          title: "REST API and CLI",
+        write: {
+          verb: "Write",
+          editor: "Docs",
           description:
-            "Read and write cells, render a doc as Markdown, or let an agent edit the same document your team has open.",
+            "Paginated documents with tables, headers and footers, inline comments and @mentions. Opens DOCX, and exports DOCX or PDF.",
         },
-        reactive: {
-          title: "Self-hosted and open source",
+        present: {
+          verb: "Present",
+          editor: "Slides",
           description:
-            "Run the whole stack on your own infrastructure, and your documents stay there.",
+            "23 themes, 137 shapes, animations and a full-screen presenter. Opens PPTX, and exports PPTX or PDF.",
+        },
+        collect: {
+          verb: "Collect",
+          editor: "Forms",
+          description:
+            "Share a form with people inside or outside the workspace. Every response lands as a row in a sheet you can sort, chart and comment on.",
+        },
+        discuss: {
+          verb: "Discuss",
+          editor: "Chat",
+          description:
+            "Channels and threads beside every document. A message can point at a cell range, a paragraph or a slide.",
+        },
+        sketch: {
+          verb: "Sketch",
+          editor: "Notes and boards",
+          description:
+            "Markdown notes with live preview, and an infinite board for stickies, shapes and connectors. Imports Miro boards.",
         },
       },
-      secondary: {
-        formulas: {
-          title: "Google Sheets-compatible formulas",
+    },
+    agents: {
+      title: "Ask an AI agent for the finished document",
+      sub: "Connect Claude, ChatGPT or another AI agent to one workspace. It builds docs, sheets, slides and forms and answers review comments, in the same documents your team has open.",
+      worksWith: "Works with",
+      anyClient: "any MCP client",
+      examplesLabel: "What you can ask for",
+      examples: {
+        plan: {
+          prompt: "“Draft a project plan from my meeting notes”",
+          result:
+            "A structured doc with headings, a timeline and action items, ready for your team to edit.",
+        },
+        budget: {
+          prompt: "“Build a budget sheet from this CSV with a chart”",
+          result:
+            "A formatted sheet with number formats, totals and a chart, ready to share.",
+        },
+        deck: {
+          prompt: "“Turn this doc into a 6-slide deck”",
+          result:
+            "A deck built on the theme's layouts, with speaker notes on every slide.",
+        },
+      },
+      pointsLabel: "How agents stay in check",
+      points: {
+        scope: {
+          title: "Sees only what you can",
           description:
-            "440+ functions, including SUM, VLOOKUP and IF, plus cross-sheet references",
+            "It acts as you, in the one workspace you pick, and opens only what your role allows. It only reads unless you let it write.",
         },
-        charts: {
-          title: "Charts, pivots and live data",
+        live: {
+          title: "Works where you can watch",
           description:
-            "Visualize, aggregate, and query PostgreSQL or an Iceberg/Delta lakehouse",
+            "Its edits arrive live, like a teammate's, and merge with what people are typing. Claude and ChatGPT ask before it deletes, overwrites or sends anything.",
         },
-        docs: {
-          title: "Page-based document editor",
+        labeled: {
+          title: "Labeled and reversible",
           description:
-            "Paginated editor with rich tables, page breaks, and headers/footers",
+            "A version an agent saves reads “By you via Claude” in version history, and you can restore any earlier one.",
         },
-        comments: {
-          title: "Comments, mentions and spell check",
-          description: "Inline threads, @mentions, and live spell checking",
-        },
-        themes: {
-          title: "Themes, layouts and shapes",
+      },
+      addToClaude: "Add to Claude",
+      learnMore: "See what agents can do →",
+    },
+    developer: {
+      title: "Build on the same live documents",
+      sub: "An MCP server, a REST API, a CLI and webhooks all work on the documents your team has open, so a script, a bot or an agent works alongside people.",
+      tablist: "Developer integration examples",
+      tabs: {
+        mcp: "Read the MCP server guide →",
+        rest: "View full API documentation →",
+        cli: "View CLI documentation →",
+      },
+      integrations: {
+        mcp: {
+          title: "Remote MCP server",
           description:
-            "23 built-in themes, Google-Slides-parity layouts, 137 shapes and 4 connector types",
+            "api.wafflebase.io/mcp, or /mcp on your own server, with OAuth or a scoped API key",
         },
-        animations: {
-          title: "Animations and presentation mode",
+        bots: {
+          title: "Bots in chat",
           description:
-            "Object and slide animations plus a full-screen keyboard-driven player",
+            "@mention a bot in a channel and your Claude Code session answers in the thread",
         },
-        notes: {
-          title: "Markdown notes and infinite boards",
+        webhooks: {
+          title: "Outbound webhooks",
           description:
-            "A Markdown editor with live preview, and a boundless pan-and-zoom canvas",
+            "Get a signed request when a document, folder or member changes, then fetch what changed",
         },
-        templates: {
-          title: "Templates, PDFs and files",
+        llms: {
+          title: "Docs an agent can read",
           description:
-            "Publish any document as a template, and keep PDFs, images and other files beside it",
+            "Every docs page is also plain Markdown, indexed in llms.txt",
         },
-        chat: {
-          title: "Chat in every editor",
+      },
+    },
+    own: {
+      title: "Yours to run, read and change",
+      sub: "Use wafflebase.io, or run the whole stack on your own servers: every editor, the backend, and the MCP server your agents connect to. The source lives in one public repository.",
+      selfHost: "Read the self-host guide",
+      star: "Star on GitHub",
+      contribute: "Contribute →",
+      factsLabel: "Wafflebase by the numbers",
+      facts: {
+        functions: "spreadsheet functions",
+        editors: "editors in one workspace",
+        agentTools: "tools your AI agents can call",
+        license: "license for the whole stack",
+      },
+    },
+    routes: {
+      title: "What do you want to do?",
+      sub: "Pick the path that fits. Each one starts in the docs.",
+      rows: {
+        team: {
+          goal: "Edit with my team",
+          description: "Make a workspace, invite people and edit together.",
+          link: "Getting started",
+        },
+        agent: {
+          goal: "Connect my AI agent",
           description:
-            "Open a channel beside any document, and send a cell range, a paragraph or a slide to it",
+            "Add Wafflebase to Claude, ChatGPT or Claude Code, and see what it can build.",
+          link: "AI agents guide",
         },
-        search: {
-          title: "Title search across the workspace",
-          description: "Find any document by its title, in every folder at once",
+        build: {
+          goal: "Build an integration",
+          description: "The REST API, CLI, MCP tools, bots and webhooks.",
+          link: "Developer docs",
+        },
+        host: {
+          goal: "Run my own server",
+          description:
+            "Run the frontend, backend, Yorkie, PostgreSQL and storage on your infrastructure.",
+          link: "Self-hosting guide",
         },
       },
     },
@@ -121,232 +214,175 @@ export const homeSectionsMessages = defineMessages({
           description:
             "The documents list names the channel a document was shared in, and opens it with that conversation beside it",
         },
-        location: {
-          title: "Know which document someone is in",
-          description:
-            "A profile card shows the document a teammate has open, one click away. Anyone can turn it off for themselves",
-        },
         search: {
           title: "Jump anywhere, search every conversation",
           description:
             "⌘K or Ctrl+K jumps to any channel or person, and searches the messages in every conversation you're in",
         },
-        keyboard: {
-          title: "Keyboard-first catch-up",
-          description:
-            "Step through unread channels, mark them read, and reply, react or edit without leaving the keyboard",
-        },
       },
-    },
-    useCases: {
-      title: "Three jobs it handles",
-      sub: "Query your own database instead of exporting CSVs, keep decks on your own servers, and roll a document back to the version you named.",
-      readDocs: "Read the docs →",
-      items: {
-        database: {
-          title: "Replace the 'export to Excel, edit, paste back' loop",
-          body: "A SQL tab reads straight from PostgreSQL into a read-only grid, right beside your editable tabs. Press Execute for fresh rows instead of exporting another CSV.",
-        },
-        brand: {
-          title: "Ship the deck on your brand, not Google's",
-          body: "Four-tier theme system, Google-Slides-parity layouts, and a self-hosted store, so your team's decks live where your data lives.",
-        },
-        history: {
-          title: "Roll the spec back to the version everyone signed off on",
-          body: "Every sheet, doc, slide, note and board keeps a dated timeline of its 50 most recent versions. Name the current state as you ship it; restoring an older one saves today's state first.",
-        },
-      },
-    },
-    interop: {
-      title: "Bring Office files in, take them back out",
-      sub: "XLSX imports keep their styles, and Sheets also reads CSV, JSON and Parquet. Docs and Slides export back to DOCX and PPTX, or to PDF.",
-      import: "Import",
-      importCaption: "Open existing files directly",
-      export: "Export",
-      exportCaption: "Download in standard formats",
-      targets: {
-        sheets: "Sheets",
-        docs: "Docs",
-        slides: "Slides",
-      } as Record<string, string>,
-    },
-    why: {
-      title: "How it compares with Google Workspace",
-      sub: "Both edit spreadsheets, documents and presentations together in real time, with chat beside them. Only Wafflebase runs on your own servers.",
-      rows: {
-        suite: "Spreadsheets, documents and presentations",
-        coediting: "Real-time co-editing and comments",
-        chat: "Chat built into the documents",
-        agentsLive: "AI agents edit alongside people in real time",
-        selfHosted: "Runs on servers you control",
-        agentsMcp:
-          "An MCP server you host, for Claude, ChatGPT and other AI agents",
-        apps: "Apps for Mac, iPhone and iPad that open your own server",
-        source: "Source code you can read and change",
-      },
-    },
-    agents: {
-      title: "Ask an AI agent for the finished document",
-      sub: "Connect Claude, ChatGPT or another AI agent to your workspace. It builds docs, sheets, slides, notes, boards and forms, starts from templates and answers review comments, in the same documents your team has open.",
-      examplesLabel: "What you can ask for",
-      examples: {
-        plan: {
-          prompt: "“Draft a project plan from my meeting notes”",
-          result:
-            "A structured doc with headings, a timeline and action items, ready for your team to edit.",
-        },
-        budget: {
-          prompt: "“Build a budget sheet from this CSV with a chart”",
-          result:
-            "A formatted sheet with number formats, totals and a chart, ready to share.",
-        },
-        deck: {
-          prompt: "“Turn this doc into a 6-slide deck”",
-          result:
-            "A deck built on the theme's layouts, with speaker notes on every slide.",
-        },
-      },
-      pointsLabel: "How agents stay in check",
-      points: {
-        readOnly: {
-          title: "Read only by default",
-          description: "You choose what an agent may do when you connect it.",
-        },
-        confirm: {
-          title: "Asks before it acts",
-          description:
-            "Claude or ChatGPT checks with you before anything is sent, deleted or overwritten.",
-        },
-        labeled: {
-          title: "Its versions are labeled",
-          description:
-            "A version an agent saves reads “By you via Claude” in version history, and you can restore an earlier one.",
-        },
-      },
-      addToClaude: "Add to Claude",
-      learnMore: "See what agents can do →",
-      connectOther: "Using ChatGPT or another agent? Connect it →",
-    },
-    developer: {
-      title: "Script it with the REST API and CLI",
-      sub: "The wafflebase CLI and the /api/v1 endpoints edit the same documents your team has open, so a script or an agent works alongside people.",
-      tablist: "Developer integration examples",
-      tabs: {
-        rest: "View full API documentation →",
-        cli: "View CLI documentation →",
-      },
-      integrations: {
-        bots: {
-          title: "Bots in chat",
-          description:
-            "@mention a bot in a channel and your Claude Code session answers in the thread",
-        },
-        webhooks: {
-          title: "Outbound webhooks",
-          description:
-            "Get a signed request when a document, folder or member changes, then fetch what changed",
-        },
-      },
-    },
-    openSource: {
-      title: "The whole suite is open source",
-      sub: "Every editor, the backend, the apps and the CLI live in one public repository. Issues, pull requests and forks are open to anyone.",
-      selfHosted: "Self-hosted",
-      star: "Star on GitHub",
-      contribute: "Contribute →",
-    },
-    repoMap: {
-      packages: "Packages in the repository",
-      caption:
-        "The repository holds five editor engines, the backend, the web app, the macOS and iOS app shells, the CLI, and a shared core package.",
-      groups: {
-        editors: "Editors",
-        server: "Server and apps",
-        tools: "Tools",
-      },
-      roles: {
-        sheets: "Spreadsheet engine",
-        docs: "Word processor",
-        slides: "Presentations",
-        notes: "Markdown notes",
-        board: "Infinite canvas",
-        backend: "NestJS API",
-        frontend: "React web app",
-        desktop: "macOS and iOS shells",
-        cli: "Terminal and agents",
-        core: "Shared tokens",
-      } as Record<string, string>,
     },
   },
   ko: {
-    features: {
-      title: "스프레드시트, 문서, 프레젠테이션, 노트, 보드, 채팅을 한 워크스페이스에서",
-      sub: "어떤 문서든 공유 링크와 버전 기록이 같은 방식으로 동작하고, 팀 채팅이 바로 옆에 있습니다.",
-      hero: {
-        sync: {
-          title: "실시간 공동 작업",
+    jobs: {
+      title: "첫 숫자부터 마지막 발표 자료까지",
+      sub: "편집기 여섯 개가 한 워크스페이스에서 같은 공유 링크, 댓글, 버전 기록을 씁니다. 그래서 스프레드시트에서 문서로, 문서에서 발표 자료로 내보내기 없이 이어집니다.",
+      replacesLabel: "대신하는 도구",
+      listLabel: "워크스페이스로 하는 일",
+      templates: "템플릿에서 바로 시작하기 →",
+      rows: {
+        model: {
+          verb: "계산",
+          editor: "스프레드시트",
           description:
-            "모든 편집기가 Yorkie CRDT로 동기화되어 스프레드시트, 문서, 프레젠테이션, 노트, 보드를 동시에 편집해도 충돌 없이 병합됩니다.",
+            "Google Sheets와 호환되는 440개 이상의 함수, 차트와 피벗 테이블, PostgreSQL에서 바로 읽어 오는 SQL 탭. XLSX, CSV, JSON, Parquet을 엽니다.",
         },
-        embed: {
-          title: "REST API와 CLI",
+        write: {
+          verb: "작성",
+          editor: "문서",
           description:
-            "셀을 읽고 쓰거나 문서를 Markdown으로 받고, 팀이 열어 둔 문서를 에이전트가 그대로 편집하게 할 수 있습니다.",
+            "표, 머리글과 바닥글, 인라인 댓글과 @멘션을 지원하는 페이지 단위 문서. DOCX를 열고, DOCX나 PDF로 내보냅니다.",
         },
-        reactive: {
-          title: "직접 설치하는 오픈 소스",
+        present: {
+          verb: "발표",
+          editor: "프레젠테이션",
           description:
-            "전체 스택을 우리 인프라에서 돌리고, 문서도 그 안에 둡니다.",
+            "테마 23개, 도형 137개, 애니메이션, 전체 화면 발표 모드. PPTX를 열고, PPTX나 PDF로 내보냅니다.",
+        },
+        collect: {
+          verb: "수집",
+          editor: "폼",
+          description:
+            "워크스페이스 안팎의 사람들에게 폼을 공유하세요. 모든 응답이 스프레드시트의 행으로 쌓이고, 정렬하고 차트로 그리고 댓글을 달 수 있습니다.",
+        },
+        discuss: {
+          verb: "논의",
+          editor: "채팅",
+          description:
+            "모든 문서 옆의 채널과 스레드. 메시지에 셀 범위, 단락, 슬라이드를 걸 수 있습니다.",
+        },
+        sketch: {
+          verb: "구상",
+          editor: "노트와 보드",
+          description:
+            "실시간 미리보기가 있는 Markdown 노트, 스티커와 도형과 연결선을 놓는 무한 보드. Miro 보드도 가져옵니다.",
         },
       },
-      secondary: {
-        formulas: {
-          title: "Google Sheets와 호환되는 수식",
+    },
+    agents: {
+      title: "AI 에이전트에게 맡기면 문서가 완성됩니다",
+      sub: "Claude, ChatGPT 같은 AI 에이전트를 워크스페이스 하나에 연결하세요. 문서, 스프레드시트, 프레젠테이션, 폼을 만들고 검토 댓글에 답합니다. 모두 팀이 열어 둔 바로 그 문서에서 이루어집니다.",
+      worksWith: "연결할 수 있는 도구",
+      anyClient: "기타 MCP 클라이언트",
+      examplesLabel: "이렇게 부탁할 수 있습니다",
+      examples: {
+        plan: {
+          prompt: "“회의록으로 프로젝트 계획서 초안을 써 줘”",
+          result:
+            "제목, 일정, 할 일이 정리된 문서가 만들어지고, 팀이 바로 고칠 수 있습니다.",
+        },
+        budget: {
+          prompt: "“이 CSV로 차트가 들어간 예산 시트를 만들어 줘”",
+          result:
+            "숫자 서식과 합계, 차트까지 갖춘 시트가 바로 공유할 수 있게 준비됩니다.",
+        },
+        deck: {
+          prompt: "“이 문서를 슬라이드 6장짜리 발표 자료로 바꿔 줘”",
+          result:
+            "테마 레이아웃을 쓴 프레젠테이션이 슬라이드마다 발표자 노트와 함께 만들어집니다.",
+        },
+      },
+      pointsLabel: "에이전트를 안전하게 쓰는 방법",
+      points: {
+        scope: {
+          title: "내가 볼 수 있는 것만 봅니다",
           description:
-            "SUM, VLOOKUP, IF를 포함한 440개 이상의 함수와 시트 간 참조",
+            "에이전트는 내가 고른 워크스페이스 하나에서 나로서 일하고, 내 역할로 열 수 있는 것만 엽니다. 쓰기를 허용하기 전에는 읽기만 합니다.",
         },
-        charts: {
-          title: "차트, 피벗, 실시간 데이터",
+        live: {
+          title: "보는 앞에서 일합니다",
           description:
-            "시각화와 집계, PostgreSQL과 Iceberg/Delta 레이크하우스 쿼리",
+            "에이전트의 편집은 팀원의 편집처럼 실시간으로 들어오고, 사람들이 입력하는 내용과 합쳐집니다. 삭제, 덮어쓰기, 보내기 전에는 Claude나 ChatGPT가 먼저 묻습니다.",
         },
-        docs: {
-          title: "페이지 기반 문서 편집기",
+        labeled: {
+          title: "표시되고, 되돌릴 수 있습니다",
           description:
-            "표, 페이지 나누기, 머리글/바닥글을 지원하는 페이지 단위 편집기",
+            "에이전트가 저장한 버전은 버전 기록에 “Claude에서 내가 만든 버전”으로 표시되고, 어떤 이전 버전으로든 되돌릴 수 있습니다.",
         },
-        comments: {
-          title: "댓글, 멘션, 맞춤법 검사",
-          description: "인라인 스레드, @멘션, 실시간 맞춤법 검사",
-        },
-        themes: {
-          title: "테마, 레이아웃, 도형",
+      },
+      addToClaude: "Claude에 추가",
+      learnMore: "에이전트로 할 수 있는 일 보기 →",
+    },
+    developer: {
+      title: "같은 라이브 문서 위에서 개발하세요",
+      sub: "MCP 서버, REST API, CLI, 웹훅이 모두 팀이 열어 둔 문서를 그대로 다룹니다. 스크립트, 봇, 에이전트가 사람과 같은 문서에서 일합니다.",
+      tablist: "개발자 연동 예시",
+      tabs: {
+        mcp: "MCP 서버 안내 보기 →",
+        rest: "전체 API 문서 보기 →",
+        cli: "CLI 문서 보기 →",
+      },
+      integrations: {
+        mcp: {
+          title: "원격 MCP 서버",
           description:
-            "기본 테마 23개, Google Slides 수준의 레이아웃, 도형 137개와 연결선 4종",
+            "api.wafflebase.io/mcp 또는 우리 서버의 /mcp. OAuth나 범위를 지정한 API 키로 연결합니다",
         },
-        animations: {
-          title: "애니메이션과 발표 모드",
+        bots: {
+          title: "채팅 속 봇",
           description:
-            "개체와 슬라이드 애니메이션, 키보드로 조작하는 전체 화면 플레이어",
+            "채널에서 봇을 @멘션하면 Claude Code 세션이 스레드에서 답합니다",
         },
-        notes: {
-          title: "Markdown 노트와 무한 보드",
+        webhooks: {
+          title: "발신 웹훅",
           description:
-            "실시간 미리보기가 있는 Markdown 편집기와 끝없이 이동하고 확대할 수 있는 캔버스",
+            "문서, 폴더, 멤버가 바뀌면 서명된 요청을 받고, 바뀐 내용을 가져오세요",
         },
-        templates: {
-          title: "템플릿, PDF, 파일",
+        llms: {
+          title: "에이전트가 읽는 문서",
           description:
-            "어떤 문서든 템플릿으로 게시하고, PDF와 이미지 등 파일을 함께 보관하세요",
+            "모든 문서 페이지를 Markdown으로도 제공하고, llms.txt에 목록을 둡니다",
         },
-        chat: {
-          title: "모든 편집기 안의 채팅",
+      },
+    },
+    own: {
+      title: "운영도, 코드도 우리 손에",
+      sub: "wafflebase.io를 쓰거나, 모든 편집기와 백엔드, 에이전트가 연결하는 MCP 서버까지 전체 스택을 우리 서버에서 운영하세요. 소스는 하나의 공개 저장소에 있습니다.",
+      selfHost: "직접 설치 안내 보기",
+      star: "GitHub에서 Star 누르기",
+      contribute: "기여하기 →",
+      factsLabel: "숫자로 보는 Wafflebase",
+      facts: {
+        functions: "스프레드시트 함수",
+        editors: "한 워크스페이스의 편집기",
+        agentTools: "AI 에이전트가 쓸 수 있는 도구",
+        license: "전체 스택의 라이선스",
+      },
+    },
+    routes: {
+      title: "무엇을 하고 싶으세요?",
+      sub: "맞는 길을 고르세요. 모두 문서에서 시작합니다.",
+      rows: {
+        team: {
+          goal: "팀과 함께 편집하기",
+          description: "워크스페이스를 만들고, 사람을 초대하고, 함께 편집합니다.",
+          link: "시작하기",
+        },
+        agent: {
+          goal: "AI 에이전트 연결하기",
           description:
-            "어떤 문서 옆에서든 채널을 열고 셀 범위, 단락, 슬라이드를 바로 보낼 수 있습니다",
+            "Claude, ChatGPT, Claude Code에 Wafflebase를 추가하고, 무엇을 만들 수 있는지 봅니다.",
+          link: "AI 에이전트 안내",
         },
-        search: {
-          title: "워크스페이스 전체 제목 검색",
-          description: "모든 폴더에서 한 번에 제목으로 문서를 찾습니다",
+        build: {
+          goal: "연동 개발하기",
+          description: "REST API, CLI, MCP 도구, 봇, 웹훅.",
+          link: "개발자 문서",
+        },
+        host: {
+          goal: "우리 서버에서 운영하기",
+          description:
+            "프론트엔드, 백엔드, Yorkie, PostgreSQL, 스토리지를 우리 인프라에서 운영합니다.",
+          link: "직접 설치 안내",
         },
       },
     },
@@ -394,159 +430,11 @@ export const homeSectionsMessages = defineMessages({
           description:
             "문서 목록에 문서가 공유된 채널이 표시되고, 열면 그 대화가 옆에 함께 열립니다",
         },
-        location: {
-          title: "팀원이 어떤 문서에 있는지 확인",
-          description:
-            "프로필 카드에 팀원이 열어 둔 문서가 보여 한 번에 이동할 수 있습니다. 원하지 않으면 각자 끌 수 있습니다",
-        },
         search: {
           title: "어디로든 이동하고 모든 대화 검색",
           description:
             "⌘K 또는 Ctrl+K로 어떤 채널이나 사람에게든 이동하고, 참여 중인 모든 대화의 메시지를 검색합니다",
         },
-        keyboard: {
-          title: "키보드로 빠르게 따라잡기",
-          description:
-            "읽지 않은 채널을 차례로 살펴보고 읽음으로 표시하며, 키보드에서 손을 떼지 않고 답글, 반응, 수정을 할 수 있습니다",
-        },
-      },
-    },
-    useCases: {
-      title: "이런 일에 씁니다",
-      sub: "CSV를 내보내는 대신 자체 데이터베이스를 쿼리하고, 프레젠테이션을 자체 서버에 두고, 이름을 붙인 버전으로 문서를 되돌리세요.",
-      readDocs: "문서 읽기 →",
-      items: {
-        database: {
-          title: "'Excel로 내보내고, 편집하고, 다시 붙여넣는' 반복 끝내기",
-          body: "SQL 탭이 PostgreSQL에서 바로 읽은 데이터를 편집 가능한 탭 옆의 읽기 전용 그리드에 보여 줍니다. CSV를 또 내보내는 대신 실행을 눌러 최신 행을 가져오세요.",
-        },
-        brand: {
-          title: "Google이 아닌 우리 브랜드로 프레젠테이션 만들기",
-          body: "4단계 테마 시스템, Google Slides 수준의 레이아웃, 직접 호스팅하는 저장소로 팀의 프레젠테이션을 데이터와 같은 곳에 둡니다.",
-        },
-        history: {
-          title: "모두 동의한 버전으로 기획서 되돌리기",
-          body: "모든 스프레드시트, 문서, 슬라이드, 노트, 보드는 최근 50개 버전을 날짜별로 기록합니다. 출시할 때 현재 버전에 이름을 붙여 두고, 이전 버전을 복원하면 지금 상태가 먼저 저장됩니다.",
-        },
-      },
-    },
-    interop: {
-      title: "Office 파일을 그대로 가져오고 내보내세요",
-      sub: "XLSX를 가져와도 서식이 유지되고, 스프레드시트는 CSV, JSON, Parquet도 읽습니다. 문서와 프레젠테이션은 DOCX와 PPTX, 또는 PDF로 내보낼 수 있습니다.",
-      import: "가져오기",
-      importCaption: "기존 파일을 바로 엽니다",
-      export: "내보내기",
-      exportCaption: "표준 형식으로 다운로드합니다",
-      targets: {
-        sheets: "스프레드시트",
-        docs: "문서",
-        slides: "프레젠테이션",
-      },
-    },
-    why: {
-      title: "Google Workspace와 비교",
-      sub: "둘 다 스프레드시트, 문서, 프레젠테이션을 실시간으로 함께 편집하고 채팅도 옆에 있습니다. 자체 서버에서 실행되는 것은 Wafflebase뿐입니다.",
-      rows: {
-        suite: "스프레드시트, 문서, 프레젠테이션",
-        coediting: "실시간 공동 편집과 댓글",
-        chat: "문서에 내장된 채팅",
-        agentsLive: "AI 에이전트가 사람과 실시간으로 함께 편집",
-        selfHosted: "직접 관리하는 서버에서 실행",
-        agentsMcp: "Claude, ChatGPT 등 AI 에이전트용 MCP 서버를 직접 운영",
-        apps: "자체 서버를 여는 Mac, iPhone, iPad 앱",
-        source: "읽고 수정할 수 있는 소스 코드",
-      },
-    },
-    agents: {
-      title: "AI 에이전트에게 맡기면 문서가 완성됩니다",
-      sub: "Claude, ChatGPT 같은 AI 에이전트를 워크스페이스에 연결하세요. 문서, 스프레드시트, 프레젠테이션, 노트, 보드, 폼을 만들고, 템플릿에서 시작하고, 검토 댓글에 답합니다. 모두 팀이 열어 둔 바로 그 문서에서 이루어집니다.",
-      examplesLabel: "이렇게 부탁할 수 있습니다",
-      examples: {
-        plan: {
-          prompt: "“회의록으로 프로젝트 계획서 초안을 써 줘”",
-          result:
-            "제목, 일정, 할 일이 정리된 문서가 만들어지고, 팀이 바로 고칠 수 있습니다.",
-        },
-        budget: {
-          prompt: "“이 CSV로 차트가 들어간 예산 시트를 만들어 줘”",
-          result:
-            "숫자 서식과 합계, 차트까지 갖춘 시트가 바로 공유할 수 있게 준비됩니다.",
-        },
-        deck: {
-          prompt: "“이 문서를 슬라이드 6장짜리 발표 자료로 바꿔 줘”",
-          result:
-            "테마 레이아웃을 쓴 프레젠테이션이 슬라이드마다 발표자 노트와 함께 만들어집니다.",
-        },
-      },
-      pointsLabel: "에이전트를 안전하게 쓰는 방법",
-      points: {
-        readOnly: {
-          title: "기본값은 읽기 전용",
-          description: "연결할 때 에이전트가 할 수 있는 일을 직접 고릅니다.",
-        },
-        confirm: {
-          title: "실행하기 전에 먼저 묻습니다",
-          description:
-            "보내기, 삭제, 덮어쓰기 전에는 Claude나 ChatGPT가 먼저 확인을 받습니다.",
-        },
-        labeled: {
-          title: "에이전트가 저장한 버전은 표시됩니다",
-          description:
-            "에이전트가 저장한 버전은 버전 기록에 “Claude에서 내가 만든 버전”으로 표시되고, 이전 버전으로 되돌릴 수 있습니다.",
-        },
-      },
-      addToClaude: "Claude에 추가",
-      learnMore: "에이전트로 할 수 있는 일 보기 →",
-      connectOther: "ChatGPT나 다른 에이전트를 쓰시나요? 연결하기 →",
-    },
-    developer: {
-      title: "REST API와 CLI로 자동화하세요",
-      sub: "wafflebase CLI와 /api/v1 엔드포인트는 팀이 열어 둔 문서를 그대로 편집합니다. 스크립트와 에이전트가 사람과 같은 문서에서 일합니다.",
-      tablist: "개발자 연동 예시",
-      tabs: {
-        rest: "전체 API 문서 보기 →",
-        cli: "CLI 문서 보기 →",
-      },
-      integrations: {
-        bots: {
-          title: "채팅 속 봇",
-          description:
-            "채널에서 봇을 @멘션하면 Claude Code 세션이 스레드에서 답합니다",
-        },
-        webhooks: {
-          title: "발신 웹훅",
-          description:
-            "문서, 폴더, 멤버가 바뀌면 서명된 요청을 받고, 바뀐 내용을 가져오세요",
-        },
-      },
-    },
-    openSource: {
-      title: "제품 전체가 오픈 소스입니다",
-      sub: "모든 편집기, 백엔드, 앱, CLI가 하나의 공개 저장소에 있습니다. 이슈, 풀 리퀘스트, 포크 모두 누구에게나 열려 있습니다.",
-      selfHosted: "직접 호스팅",
-      star: "GitHub에서 Star 누르기",
-      contribute: "기여하기 →",
-    },
-    repoMap: {
-      packages: "저장소의 패키지",
-      caption:
-        "저장소에는 편집기 엔진 다섯 개, 백엔드, 웹 앱, macOS 및 iOS 앱 셸, CLI, 공용 core 패키지가 있습니다.",
-      groups: {
-        editors: "편집기",
-        server: "서버와 앱",
-        tools: "도구",
-      },
-      roles: {
-        sheets: "스프레드시트 엔진",
-        docs: "워드 프로세서",
-        slides: "프레젠테이션",
-        notes: "Markdown 노트",
-        board: "무한 캔버스",
-        backend: "NestJS API 서버",
-        frontend: "React 웹 앱",
-        desktop: "macOS 및 iOS 셸",
-        cli: "터미널과 에이전트",
-        core: "공용 토큰",
       },
     },
   },

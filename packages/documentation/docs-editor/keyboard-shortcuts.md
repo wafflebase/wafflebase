@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Every keyboard shortcut in the Docs editor, for Mac and for Windows and Linux.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

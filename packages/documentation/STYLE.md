@@ -5,15 +5,43 @@ reader finds the task, does it, and moves on. When in doubt, cut.
 
 ## Audience and scope
 
-- **User pages** (Get started, Collaborate & organize, Sheets, Docs, Slides,
-  Notes, Board, Files) are for people using Wafflebase in a browser. Assume
-  no technical background.
-- **Developer pages** (`developers/`) are for people scripting or self-hosting.
-  Assume a terminal, not knowledge of our codebase.
+The site serves three audiences, one per group of the top nav. Write each
+page for exactly one of them.
+
+| Audience | `audience` value | Nav | Sections | Assume |
+|---|---|---|---|---|
+| Everyday editors | `editor` | Use Wafflebase | Get started, Collaborate & organize, Sheets, Docs, Slides, Notes, Board, Forms, Files | A browser, no technical background |
+| Agent users | `agent` | Work with AI | `agents/`, plus the Claude Code plugin page | An AI client (Claude, ChatGPT, Claude Code), no code |
+| Developers | `developer` | Build | `developers/` except self-hosting | A terminal and HTTP, not our codebase |
+| Operators | `operator` | Self-host | `developers/self-hosting/` | A server and Docker, not our codebase |
+
+Developers and operators share the third audience; the two values keep the
+Build and Self-host paths apart.
+
+What each section's pages look like:
+
+- **Editor pages** are task pages for a person at the screen: menus, clicks,
+  and screenshots. No commands, JSON, or API names; link to the matching
+  agent or developer page instead (see [Automate this](#automate-this)).
+- **Agent pages** describe outcomes and what to ask for: connecting a
+  client, example prompts, reviewing and undoing changes, permissions.
+  Setup is copy-paste; JSON only in the "Other MCP clients" route. Tool names
+  and parameters live on the developer MCP page; link there, never copy the
+  tool table.
+- **Developer pages** are command and endpoint references and short
+  quickstarts (see [Developer pages](#developer-pages)).
+- **Operator pages** follow the numbered path in the Self-host sidebar
+  (deploy, configure, sign-in, optional features, troubleshooting) and are
+  configuration tables plus steps.
 - **Not here:** architecture, data models, CRDT/Yorkie behavior, why a design
   was chosen, security derivations, or code paths. Those belong in
   `docs/design/` and package READMEs. Link there from a developer page only
   when an operator truly needs the depth.
+
+A page lives in one place. When another audience needs it, link to it from
+that audience's sidebar or page; do not write a second copy. Moving a page
+breaks bookmarks, homepage links, and agents' cached URLs, so regroup the nav
+and sidebars instead of moving files.
 
 Test: if a sentence explains *why the code works that way*, delete it or move
 it. State behavior and limits as facts: "Zoom ranges from 10% to 800%."
@@ -42,11 +70,18 @@ Every page starts with:
 title: Add and style sticky notes
 description: Add sticky notes to a board, change their color, and resize them.
 type: how-to   # tutorial | how-to | reference | explanation | overview | troubleshooting
+audience: editor   # editor | agent | developer | operator
 ---
 ```
 
 `description` is the opening sentence; VitePress uses it for search and
 link previews.
+
+`audience` names the one reader the page is written for (see
+[Audience and scope](#audience-and-scope)). It follows the reader, not the
+folder: the Claude Code plugin page sits under `developers/` but is
+`agent`. Moved-page stubs carry the audience of the page they point to. Only
+the landing page (`index.md`) lists several values.
 
 ## Page anatomy
 
@@ -89,7 +124,9 @@ What it means, Try this (ordered fixes), and Still stuck.
   literal error in a code span.
 - Use H2 and H3 only. No H4. No headings that are bare links or code.
 - The sidebar label matches the page H1, except a section's `index.md`,
-  which is labeled "Overview" under its section heading.
+  which is labeled "Overview" under its section heading, and the Self-host
+  sidebar's production path, whose labels carry their step number
+  ("1. Deploy to production").
 
 ## Opening
 
@@ -169,8 +206,8 @@ inside one. Fixed meanings:
 | `::: warning` | You can lose work or share more than intended (restoring a version, a public link) |
 | `::: danger` | Irreversible or security-sensitive (permanent delete, API keys, auth webhook off) |
 
-Give a custom title only for `info Before you start` and when the default
-title would mislead.
+Give a custom title only for `info Before you start`, `tip Automate this`,
+and when the default title would mislead.
 
 ## Screenshots and GIFs
 
@@ -245,6 +282,36 @@ characters. Decorative images don't belong on the site.
 - Shared concepts (sharing, comments, version history, templates, import and
   export) are documented once in `collaborate/` or `files/` and linked from
   every editor. Link to a page's current URL, never to a moved-page stub.
+
+## Automate this
+
+The main editor pages that an agent or the API can also do (each editor's
+overview) end with one tip just before the
+closing block, linking the matching agent recipe and developer page:
+
+```md
+::: tip Automate this
+Ask a connected AI agent to [build a budget sheet](/agents/recipes#build-a-formatted-budget-sheet-with-a-chart),
+or script it with the [sheets CLI](/developers/cli/sheets) and
+[REST API](/developers/api/sheets).
+:::
+```
+
+Keep it to two links' worth of text, and to the few pages where readers
+are most likely to want it. Do not add one to every page.
+
+## Components
+
+Two Vue components in `.vitepress/theme/components/` are imported by the
+page that uses them, with `<script setup>`:
+
+- `AudienceCards.vue`: the landing page's four entry points. Its links are
+  written in the component, so update them when a page they name moves.
+- `ClientTabs.vue`: tabs for prose that differs per client, on
+  `agents/connect.md`. Each tab is a named slot of ordinary Markdown that
+  opens with its own H2, so anchors such as `#connect-chatgpt` keep working
+  and open their tab. Use `::: code-group` instead when only a code block
+  differs.
 
 ## Limits and known issues
 

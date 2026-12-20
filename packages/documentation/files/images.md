@@ -2,6 +2,7 @@
 title: View images
 description: View an uploaded image, zoom in and out, page through the images in a folder, and download the original.
 type: how-to
+audience: editor
 ---
 
 # View images

@@ -2,6 +2,7 @@
 title: Review responses
 description: See a summary of a form's answers, page through individual responses, get notified of new ones, and analyze or export them.
 type: how-to
+audience: editor
 ---
 
 # Review responses

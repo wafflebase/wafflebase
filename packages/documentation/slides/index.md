@@ -2,6 +2,7 @@
 title: Slides
 description: Slides is the Wafflebase presentation editor, where you build a deck with your team and present it full screen.
 type: overview
+audience: editor
 ---
 
 # Slides
@@ -72,6 +73,10 @@ A share-link viewer sees the deck read-only. On a phone, a viewer swipes left or
 - [Keyboard shortcuts](/slides/keyboard-shortcuts)
 - [Format options panel](/slides/style-and-arrange#use-the-format-options-panel)
 - [Built-in themes and layouts](/slides/themes-and-layouts#built-in-themes)
+
+::: tip Automate this
+Ask a connected AI agent to [turn a doc into a deck](/agents/recipes#turn-a-doc-into-a-deck), or build and check decks with the [CLI](/developers/cli/slides-and-board) and [REST API](/developers/api/content).
+:::
 
 ## Next steps
 

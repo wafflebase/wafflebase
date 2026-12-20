@@ -2,6 +2,7 @@
 title: Read and comment on PDFs
 description: Read a PDF in the browser, copy its text, comment on text or a region of a page, and download the original.
 type: how-to
+audience: editor
 ---
 
 # Read and comment on PDFs

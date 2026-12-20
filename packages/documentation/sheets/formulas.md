@@ -2,6 +2,7 @@
 title: Write formulas
 description: Type = in a cell to calculate a value from numbers, other cells, and functions.
 type: how-to
+audience: editor
 ---
 
 # Write formulas

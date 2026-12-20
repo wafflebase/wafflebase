@@ -2,6 +2,7 @@
 title: Find text and check spelling
 description: Find and replace text in a doc and fix misspelled words from the right-click menu.
 type: how-to
+audience: editor
 ---
 
 # Find text and check spelling

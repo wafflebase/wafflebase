@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| homepage docs audiences (2026-12-21) | [20261221-homepage-docs-audiences-todo.md](./active/20261221-homepage-docs-audiences-todo.md) | [20261221-homepage-docs-audiences-lessons.md](./active/20261221-homepage-docs-audiences-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template improvements (2026-12-20) | [20261220-template-improvements-todo.md](./active/20261220-template-improvements-todo.md) | [20261220-template-improvements-lessons.md](./active/20261220-template-improvements-lessons.md) |
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
@@ -44,7 +45,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 789
+- Archived task count: 791
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: template catalog expansion (2026-12-20)
+Latest active task: homepage docs audiences (2026-12-21)

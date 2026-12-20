@@ -6,6 +6,8 @@ VitePress-based documentation site for Wafflebase. Serves user guides and develo
 
 The tables below mirror the sidebar in [`.vitepress/config.ts`](.vitepress/config.ts) — same sections, same order. A page added to one belongs in the other. Writing rules live in [`STYLE.md`](STYLE.md).
 
+The top nav groups the site by audience without moving any page: **Use Wafflebase** (editors: Get started through Files below), **Work with AI** (`/agents/`), **Build** (`/developers/`), and **Self-host** (`/developers/self-hosting/`). Each of the last three has its own sidebar. A page lives in one sidebar; another audience's sidebar may link to it (the Work with AI sidebar links the Claude Code plugin, MCP, and bot pages listed under Build) but never copies it. The landing page's audience cards live in [`.vitepress/theme/components/AudienceCards.vue`](.vitepress/theme/components/AudienceCards.vue), and per-client tabs on the Connect page in [`ClientTabs.vue`](.vitepress/theme/components/ClientTabs.vue); the cards hold their own links, so update them when a page they name moves.
+
 Moved pages stay behind as `search: false` stubs that meta-refresh to their new URL (for example `guide/collaboration.md` → `/collaborate/share`), so old links keep working. Do not add content to them.
 
 ### Get started
@@ -129,7 +131,9 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [View images](files/images.md) | View an uploaded image, zoom in and out, page through the images in a folder, and download the original. |
 | [Import and export files](files/import-export.md) | Which file formats each Wafflebase editor imports and exports, what each conversion keeps, and the size limits. |
 
-### AI agents
+### Work with AI
+
+The sidebar's second group, **Claude Code and MCP**, links the Claude Code plugin, MCP server, and bot pages listed under Build.
 
 | Page | Description |
 |------|-------------|
@@ -140,13 +144,13 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Permissions and safety](agents/security.md) | What a connected AI agent can reach in Wafflebase, which actions ask you first, how document text is kept from steering it, and how to revoke access. |
 | [Limits and known gaps](agents/limits.md) | Size limits on what an AI agent reads and writes in Wafflebase, behavior to expect, and the things an agent can't do yet, with workarounds. |
 
-### Developers
+### Build
 
 | Page | Description |
 |------|-------------|
-| [Overview](developers/index.md) | Script Wafflebase from the terminal, call it over HTTP, let Claude Code work in your workspace, or run your own server. |
-| [Claude Code plugin](developers/claude-code-plugin.md) | Install the Wafflebase plugin for Claude Code so Claude can find, read, and edit your documents, with your confirmation before every change. |
+| [Overview](developers/index.md) | Script Wafflebase from the terminal, call it over HTTP, connect an AI agent over MCP, let Claude Code work in your workspace, or run your own server. |
 | [Use the MCP server](developers/mcp.md) | The Wafflebase remote MCP server for AI agents, with its URL, API key connections, every tool it offers, how agent edits behave, and how to self-host it. |
+| [Claude Code plugin](developers/claude-code-plugin.md) | Install the Wafflebase plugin for Claude Code so Claude can find, read, and edit your documents, with your confirmation before every change. |
 
 ### CLI
 
@@ -172,17 +176,33 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Boards](developers/api/board.md) | Endpoints to read a board's elements, add sticky notes, sections, and text, and move or resize elements without replacing the board. |
 | [Forms](developers/api/forms.md) | Endpoints to read and replace a form's definition, publish it, open or close it, link a response sheet, read responses, and submit responses to a published form. |
 
-### Self-hosting
+### Events and bots
+
+| Page | Description |
+|------|-------------|
+| [Webhooks](developers/webhooks.md) | Get a signed HTTP request when a document, folder, or member changes in a workspace, and react to it from n8n, a script, or an agent. |
+| [Put a bot to work](developers/bots.md) | Create a workspace bot, connect it to your Claude Code session, and give it work by mentioning it in chat. |
+
+### Self-host
 
 | Page | Description |
 |------|-------------|
 | [Overview](developers/self-hosting/index.md) | Run Wafflebase on your own infrastructure so your documents, accounts, and files stay on servers you control. |
 | [Local development](developers/self-hosting/local-development.md) | Start the full Wafflebase stack on localhost with Docker Compose and the dev servers. |
-| [Configuration](developers/self-hosting/configuration.md) | Every backend environment variable and frontend build-time variable a Wafflebase deployment reads. |
-| [Sign-in providers](developers/self-hosting/sign-in.md) | Configure GitHub, GitHub Enterprise, and Google sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop app sign-in work over HTTPS. |
-| [Deploy to production](developers/self-hosting/deploy.md) | Build the backend image and the frontend with your own URLs, run migrations, connect storage, and turn on access control. |
-| [Optional features](developers/self-hosting/optional-features.md) | Turn on share-link analytics, database and lakehouse connections, error tracking, and the public template gallery on a self-hosted Wafflebase. |
-| [Troubleshooting](developers/self-hosting/troubleshooting.md) | Fix common startup, sign-in, sync, upload, and feature errors on a self-hosted Wafflebase. |
+
+### Run it in production
+
+Numbered in the sidebar as a path to follow in order.
+
+| Page | Description |
+|------|-------------|
+| [1. Deploy to production](developers/self-hosting/deploy.md) | Build the backend image and the frontend with your own URLs, run migrations, connect storage, and turn on access control. |
+| [2. Configuration](developers/self-hosting/configuration.md) | Every backend environment variable and frontend build-time variable a Wafflebase deployment reads. |
+| [3. Sign-in providers](developers/self-hosting/sign-in.md) | Configure GitHub, GitHub Enterprise, and Google sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop app sign-in work over HTTPS. |
+| [4. Optional features](developers/self-hosting/optional-features.md) | Turn on share-link analytics, database and lakehouse connections, error tracking, and the public template gallery on a self-hosted Wafflebase. |
+| [5. Troubleshooting](developers/self-hosting/troubleshooting.md) | Fix common startup, sign-in, sync, upload, and feature errors on a self-hosted Wafflebase. |
+
+The sidebar's last group, **Connect agents**, links [Self-host the connector](developers/mcp.md#self-host-the-connector).
 
 ## Development
 

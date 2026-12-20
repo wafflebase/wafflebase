@@ -2,21 +2,26 @@
 title: Developers
 description: Script Wafflebase from the terminal, call it over HTTP, connect an AI agent over MCP, let Claude Code work in your workspace, or run your own server.
 type: overview
+audience: developer
 ---
 
 # Developers
 
-Wafflebase gives developers five ways in: a command-line tool, a REST API, a remote MCP server for AI agents, a Claude Code plugin, and a server you can host yourself.
+Wafflebase gives developers five ways in. The table runs from the least code to the most; start with the first row that fits.
 
-Use it to:
+## Choose your integration
 
-- Script your documents: load CSV data into a sheet, export a doc to PDF, or import a PowerPoint deck.
-- Connect another service over HTTP with a workspace API key.
-- Connect Claude, ChatGPT, or another AI agent to a workspace with one sign-in.
-- Let Claude Code find, read, and edit documents for you, asking before every change.
-- Run Wafflebase on your own infrastructure.
+| If you want to | Use | Start here |
+|---|---|---|
+| Let Claude, ChatGPT, or Claude Code read and edit documents for you | MCP server | [Use the MCP server](/developers/mcp) |
+| Script documents from a terminal, a CI job, or an agent | CLI | [Install and sign in](/developers/cli/) |
+| Call Wafflebase from your own code over HTTP | REST API | [Make your first API call](/developers/api/quickstart) |
+| Get a signed request when something changes in a workspace | Webhooks | [Webhooks](/developers/webhooks) |
+| Answer in chat when someone mentions your bot | Bots | [Put a bot to work](/developers/bots) |
 
-## Get started
+To run Wafflebase on your own infrastructure, see [Self-hosting](/developers/self-hosting/).
+
+## Get started with the CLI
 
 1. Install the CLI and sign in: `npm install -g @wafflebase/cli`, then `wafflebase login`. See [Install and sign in](/developers/cli/).
 2. List your documents with `wafflebase docs list --format table`, then read one with `wafflebase docs content <doc-id> --format md`. See [Documents and notes](/developers/cli/documents).
@@ -30,6 +35,7 @@ Use it to:
 | Create, copy, move, read, import, and export docs and notes; manage folders, comments, and templates | [Documents and notes](/developers/cli/documents) |
 | Read and write cells, import CSV, and format tabs | [Sheets](/developers/cli/sheets) |
 | Build and check decks, and add stickies and sections to a board | [Slides and boards](/developers/cli/slides-and-board) |
+| Create and publish forms, link a response sheet, and read responses | [Forms](/developers/cli/forms) |
 | Store any file as a document and upload images | [Files and images](/developers/cli/files-and-images) |
 | Run the CLI in CI or from an agent, and handle its errors | [Automation and agents](/developers/cli/automation) |
 
@@ -53,6 +59,7 @@ To connect Claude, ChatGPT, or Claude Code and put it to work without code, star
 | Read and write sheets | [Sheets](/developers/api/sheets) |
 | Read, edit, and replace document content | [Document content](/developers/api/content) |
 | Add and arrange board elements | [Boards](/developers/api/board) |
+| Read and replace a form, publish it, and list its responses | [Forms](/developers/api/forms) |
 | List chat channels and post messages | [Chat](/developers/api/chat) |
 | Get a signed request when something changes in a workspace | [Webhooks](/developers/webhooks) |
 
@@ -62,9 +69,9 @@ To connect Claude, ChatGPT, or Claude Code and put it to work without code, star
 |---|---|
 | See what you run and what you need | [Self-hosting overview](/developers/self-hosting/) |
 | Run the full stack on your computer | [Local development](/developers/self-hosting/local-development) |
+| Deploy to a real domain | [Deploy to production](/developers/self-hosting/deploy) |
 | Look up environment variables | [Configuration](/developers/self-hosting/configuration) |
 | Set up GitHub, GitHub Enterprise, or Google sign-in | [Sign-in providers](/developers/self-hosting/sign-in) |
-| Deploy to a real domain | [Deploy to production](/developers/self-hosting/deploy) |
 | Turn on analytics, lakehouse tables, error tracking, webhooks, or the public template gallery | [Optional features](/developers/self-hosting/optional-features) |
 | Fix a deployment that misbehaves | [Troubleshooting](/developers/self-hosting/troubleshooting) |
 

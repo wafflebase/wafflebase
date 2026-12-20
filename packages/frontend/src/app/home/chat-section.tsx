@@ -40,16 +40,8 @@ const SPECIFICS: Specific[] = [
     href: "/docs/collaborate/chat-and-documents#open-a-document-from-the-channel-discussing-it",
   },
   {
-    id: "location",
-    href: "/docs/collaborate/chat-catch-up#see-who-is-active",
-  },
-  {
     id: "search",
     href: "/docs/collaborate/chat-catch-up#search-messages",
-  },
-  {
-    id: "keyboard",
-    href: "/docs/collaborate/chat-reference",
   },
 ];
 
@@ -204,7 +196,7 @@ export function ChatSection() {
           ))}
         </div>
 
-        {/* Shipped specifics — the Features section's ruled list. */}
+        {/* Shipped specifics, as a ruled list. */}
         <ul className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
           {SPECIFICS.map(({ id, href }) => (
             <li key={id} className="border-t border-[color:var(--wb-rule)]">

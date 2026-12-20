@@ -2,6 +2,7 @@
 title: Report a message and block someone
 description: Report a chat message or comment to moderators, block someone so their messages are hidden and they can't message you, and unblock them later.
 type: how-to
+audience: editor
 ---
 
 # Report a message and block someone

@@ -19,14 +19,6 @@ import chatBotLight1280 from "./chat-bot-light-1280.webp";
 import chatBotLight2560 from "./chat-bot-light-2560.webp";
 import chatBotDark1280 from "./chat-bot-dark-1280.webp";
 import chatBotDark2560 from "./chat-bot-dark-2560.webp";
-import iosIphoneLight600 from "./ios-iphone-light-600.webp";
-import iosIphoneLight1200 from "./ios-iphone-light-1200.webp";
-import iosIphoneDark600 from "./ios-iphone-dark-600.webp";
-import iosIphoneDark1200 from "./ios-iphone-dark-1200.webp";
-import iosIpadLight1100 from "./ios-ipad-light-1100.webp";
-import iosIpadLight2200 from "./ios-ipad-light-2200.webp";
-import iosIpadDark1100 from "./ios-ipad-dark-1100.webp";
-import iosIpadDark2200 from "./ios-ipad-dark-2200.webp";
 
 export type Shot = {
   /** WebP `srcset` for the light theme (1x and 2x widths). */
@@ -63,20 +55,5 @@ export const chatShots: Record<ChatScene, Shot> = {
     dark: srcset(chatBotDark1280, chatBotDark2560, 1280),
     width: 1280,
     height: 800,
-  },
-};
-
-export const deviceShots: { iphone: Shot; ipad: Shot } = {
-  iphone: {
-    light: srcset(iosIphoneLight600, iosIphoneLight1200, 600),
-    dark: srcset(iosIphoneDark600, iosIphoneDark1200, 600),
-    width: 600,
-    height: 1305,
-  },
-  ipad: {
-    light: srcset(iosIpadLight1100, iosIpadLight2200, 1100),
-    dark: srcset(iosIpadDark1100, iosIpadDark2200, 1100),
-    width: 1100,
-    height: 759,
   },
 };

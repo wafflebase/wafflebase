@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Every keyboard shortcut on a board, for tools, sticky notes, navigation, selection, editing, and collaboration.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

@@ -24,6 +24,18 @@ curl -X PUT ${API}/\\
 curl ${API}/content \\
   -H "Authorization: Bearer wfb_..."`;
 
+const mcpCode = `# Connect Claude Code to your workspace
+$ claude mcp add --transport http \\
+    wafflebase https://api.wafflebase.io/mcp
+
+# Then sign in and approve access
+$ claude
+> /mcp
+
+# Self-hosted? Use your API address + /mcp
+$ claude mcp add --transport http \\
+    wafflebase https://api.example.com/mcp`;
+
 const cliCode = `# List documents
 $ wafflebase docs list
 [
@@ -55,7 +67,7 @@ type TokenType =
 
 type Token = { type: TokenType; value: string };
 
-const COMMANDS = new Set(["curl", "wafflebase", "echo"]);
+const COMMANDS = new Set(["curl", "wafflebase", "claude", "echo"]);
 const METHODS = new Set(["GET", "PUT", "PATCH", "DELETE", "POST"]);
 
 function tokenizeLine(line: string): Token[] {
@@ -158,7 +170,7 @@ function highlightCode(code: string): ReactNode[] {
   });
 }
 
-type TabKey = "rest" | "cli";
+type TabKey = "mcp" | "rest" | "cli";
 
 const TABS: {
   key: TabKey;
@@ -167,6 +179,13 @@ const TABS: {
   href: string;
   code: string;
 }[] = [
+  {
+    key: "mcp",
+    label: "MCP",
+    file: "connect.sh",
+    href: "/docs/developers/mcp",
+    code: mcpCode,
+  },
   {
     key: "rest",
     label: "REST API",
@@ -183,14 +202,21 @@ const TABS: {
   },
 ];
 
+/** The docs as Markdown for agents; a file, not a page, so absolute. */
+const LLMS_TXT_URL = "https://wafflebase.io/docs/llms.txt";
+
 /**
- * Beyond scripting: the two ways the workspace reaches out on its own. Only
- * what ships; there is no chat API, so nothing here promises one.
+ * Every machine interface beside the snippet. Only what ships; there is no
+ * chat API, so nothing here promises one.
  */
 const INTEGRATIONS: {
-  id: "bots" | "webhooks";
+  id: "mcp" | "bots" | "webhooks" | "llms";
   href: string;
 }[] = [
+  {
+    id: "mcp",
+    href: "/docs/developers/mcp",
+  },
   {
     id: "bots",
     href: "/docs/developers/bots",
@@ -199,10 +225,14 @@ const INTEGRATIONS: {
     id: "webhooks",
     href: "/docs/developers/webhooks",
   },
+  {
+    id: "llms",
+    href: LLMS_TXT_URL,
+  },
 ];
 
 export function DeveloperSection() {
-  const [tab, setTab] = useState<TabKey>("rest");
+  const [tab, setTab] = useState<TabKey>("mcp");
   const active = TABS.find((t) => t.key === tab) ?? TABS[0];
 
   const handleTabKey = (e: React.KeyboardEvent, key: TabKey) => {

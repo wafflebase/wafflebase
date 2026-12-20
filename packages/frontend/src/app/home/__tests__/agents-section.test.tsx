@@ -43,12 +43,32 @@ describe("AgentsSection", () => {
       screen.getByRole("list", { name: "How agents stay in check" }),
     ).getAllByRole("listitem");
     expect(points).toHaveLength(3);
-    expect(points[0]).toHaveTextContent(/Read only by default/);
-    expect(points[1]).toHaveTextContent(/sent, deleted or overwritten/);
+    expect(points[0]).toHaveTextContent(/Sees only what you can/);
+    expect(points[1]).toHaveTextContent(/arrive live/);
+    expect(points[1]).toHaveTextContent(/deletes, overwrites or sends/);
     expect(points[2]).toHaveTextContent(/By you via Claude/);
   });
 
-  it("adds to Claude in a new tab and points to the agents guide and the setup guide", () => {
+  it("names the clients that connect, each opening the connect guide", () => {
+    render(<AgentsSection />);
+    const clients = within(
+      screen.getByRole("list", { name: "Works with" }),
+    ).getAllByRole("link");
+    expect(clients.map((a) => a.textContent)).toEqual([
+      "Claude",
+      "ChatGPT",
+      "Claude Code",
+      "Cursor",
+      "any MCP client",
+    ]);
+    for (const a of clients) {
+      // The user guide, not the developer MCP page.
+      expect(a).toHaveAttribute("href", "/docs/agents/connect");
+      expect(a).not.toHaveAttribute("target");
+    }
+  });
+
+  it("adds to Claude in a new tab and points to the agents guide", () => {
     render(<AgentsSection />);
     const claude = screen.getByRole("link", { name: "Add to Claude" });
     expect(claude).toHaveAttribute(
@@ -62,9 +82,9 @@ describe("AgentsSection", () => {
     expect(learn).toHaveAttribute("href", "/docs/agents/");
     expect(learn).not.toHaveAttribute("target");
 
-    const other = screen.getByRole("link", { name: /another agent\? Connect it/ });
-    expect(other).toHaveAttribute("href", "/docs/developers/mcp");
-    expect(other).not.toHaveAttribute("target");
+    for (const a of screen.getAllByRole("link")) {
+      expect(a.getAttribute("href")).not.toBe("/docs/developers/mcp");
+    }
   });
 
   it("speaks Korean", () => {

@@ -2,6 +2,7 @@
 title: Documents and notes
 description: Command reference for managing documents, docs, notes, folders, comments, and templates with the wafflebase CLI.
 type: reference
+audience: developer
 ---
 
 # Documents and notes

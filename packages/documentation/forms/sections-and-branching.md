@@ -2,6 +2,7 @@
 title: Add sections and branches
 description: Split a form into pages with sections, and send respondents to a different section based on their answers.
 type: how-to
+audience: editor
 ---
 
 # Add sections and branches

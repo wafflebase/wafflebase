@@ -2,6 +2,7 @@
 title: Insert and edit tables
 description: Insert a table in a doc, add and delete rows and columns, merge cells, color cell backgrounds, and resize columns.
 type: how-to
+audience: editor
 ---
 
 # Insert and edit tables

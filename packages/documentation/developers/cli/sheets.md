@@ -2,6 +2,7 @@
 title: Sheets
 description: Command reference for reading and writing sheet tabs, cells, rows and columns, formatting, charts, and images with the wafflebase CLI.
 type: reference
+audience: developer
 ---
 
 # Sheets

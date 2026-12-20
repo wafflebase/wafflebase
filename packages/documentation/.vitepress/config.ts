@@ -17,7 +17,7 @@ const gaId = env.VITE_GA_ID;
 const siteOrigin = "https://wafflebase.io";
 const siteTitle = "Wafflebase Docs";
 const siteDescription =
-  "How to use and self-host Wafflebase: spreadsheets, documents, presentations, notes, and boards";
+  "How to use, automate, and self-host Wafflebase: sheets, docs, slides, notes, boards, forms, and chat, edited live by your team and its AI agents";
 // Served from the frontend's public dir at the site root, not under /docs/.
 const ogImage = `${siteOrigin}/og-image.png`;
 
@@ -149,221 +149,136 @@ export default defineConfig({
     siteTitle: "Wafflebase",
     logoLink: { link: "/", target: "_self" },
 
+    // Grouped by audience: people editing documents, people working through
+    // an AI agent, developers integrating, and operators running a server.
+    // Page URLs stay where they were; only the grouping changed.
     nav: [
       {
-        text: "Getting started",
-        link: "/start/getting-started"
+        text: "Use Wafflebase",
+        activeMatch:
+          "^/(start|collaborate|sheets|docs-editor|slides|notes|board|forms|files)/",
+        items: [
+          { text: "Getting started", link: "/start/getting-started" },
+          { text: "Sheets", link: "/sheets/" },
+          { text: "Docs", link: "/docs-editor/" },
+          { text: "Slides", link: "/slides/" },
+          { text: "Notes", link: "/notes/" },
+          { text: "Board", link: "/board/" },
+          { text: "Forms", link: "/forms/" },
+          { text: "Files", link: "/files/upload" },
+          { text: "Collaborate", link: "/collaborate/share" },
+        ],
       },
       {
-        text: "Sheets",
-        link: "/sheets/"
+        text: "Work with AI",
+        link: "/agents/",
+        activeMatch: "^/agents/",
       },
       {
-        text: "Docs",
-        link: "/docs-editor/"
+        text: "Build",
+        link: "/developers/",
+        activeMatch: "^/developers/(?!self-hosting/)",
       },
       {
-        text: "Slides",
-        link: "/slides/"
+        text: "Self-host",
+        link: "/developers/self-hosting/",
+        activeMatch: "^/developers/self-hosting/",
       },
-      {
-        text: "Notes",
-        link: "/notes/"
-      },
-      {
-        text: "Board",
-        link: "/board/"
-      },
-      {
-        text: "Forms",
-        link: "/forms/"
-      },
-      {
-        text: "AI agents",
-        link: "/agents/"
-      },
-      {
-        text: "Developers",
-        link: "/developers/"
-      }
     ],
 
-    // AI agents and Developers get their own sidebars so the user-facing tree
-    // stays short.
+    // Each audience in the nav gets its own sidebar so the editor tree stays
+    // short. VitePress picks the longest matching key, so
+    // `/developers/self-hosting/` wins over `/developers/`. A page lives in
+    // one place; another audience's sidebar may link to it (the agents
+    // sidebar links the Claude Code plugin and MCP pages) but never copies it.
     sidebar: {
       "/agents/": [
         {
-          text: "AI agents",
+          text: "Work with AI",
           items: [
-            {
-              text: "Overview",
-              link: "/agents/"
-            },
-            {
-              text: "Connect an AI agent",
-              link: "/agents/connect"
-            },
-            {
-              text: "Recipes for AI agents",
-              link: "/agents/recipes"
-            },
-            {
-              text: "Review what an agent changed",
-              link: "/agents/review"
-            },
-            {
-              text: "Permissions and safety",
-              link: "/agents/security"
-            },
-            {
-              text: "Limits and known gaps",
-              link: "/agents/limits"
-            }
-          ]
+            { text: "Overview", link: "/agents/" },
+            { text: "Connect an AI agent", link: "/agents/connect" },
+            { text: "Recipes for AI agents", link: "/agents/recipes" },
+            { text: "Review what an agent changed", link: "/agents/review" },
+            { text: "Permissions and safety", link: "/agents/security" },
+            { text: "Limits and known gaps", link: "/agents/limits" },
+          ],
         },
         {
-          text: "For developers",
+          text: "Claude Code and MCP",
           items: [
-            {
-              text: "Use the MCP server",
-              link: "/developers/mcp"
-            },
-            {
-              text: "Claude Code plugin",
-              link: "/developers/claude-code-plugin"
-            }
-          ]
-        }
+            { text: "Claude Code plugin", link: "/developers/claude-code-plugin" },
+            { text: "Use the MCP server", link: "/developers/mcp" },
+            { text: "Put a bot to work", link: "/developers/bots" },
+          ],
+        },
+      ],
+      "/developers/self-hosting/": [
+        {
+          text: "Self-host",
+          items: [
+            { text: "Overview", link: "/developers/self-hosting/" },
+            { text: "Local development", link: "/developers/self-hosting/local-development" },
+          ],
+        },
+        {
+          text: "Run it in production",
+          items: [
+            { text: "1. Deploy to production", link: "/developers/self-hosting/deploy" },
+            { text: "2. Configuration", link: "/developers/self-hosting/configuration" },
+            { text: "3. Sign-in providers", link: "/developers/self-hosting/sign-in" },
+            { text: "4. Optional features", link: "/developers/self-hosting/optional-features" },
+            { text: "5. Troubleshooting", link: "/developers/self-hosting/troubleshooting" },
+          ],
+        },
+        {
+          text: "Connect agents",
+          items: [
+            { text: "Self-host the MCP connector", link: "/developers/mcp#self-host-the-connector" },
+          ],
+        },
       ],
       "/developers/": [
         {
-          text: "Developers",
+          text: "Build",
           items: [
-            {
-              text: "Overview",
-              link: "/developers/"
-            },
-            {
-              text: "Claude Code plugin",
-              link: "/developers/claude-code-plugin"
-            },
-            {
-              text: "Use the MCP server",
-              link: "/developers/mcp"
-            },
-            {
-              text: "Put a bot to work",
-              link: "/developers/bots"
-            },
-            {
-              text: "Webhooks",
-              link: "/developers/webhooks"
-            }
-          ]
+            { text: "Overview", link: "/developers/" },
+            { text: "Use the MCP server", link: "/developers/mcp" },
+            { text: "Claude Code plugin", link: "/developers/claude-code-plugin" },
+          ],
         },
         {
           text: "CLI",
           items: [
-            {
-              text: "Install and sign in",
-              link: "/developers/cli/"
-            },
-            {
-              text: "Documents and notes",
-              link: "/developers/cli/documents"
-            },
-            {
-              text: "Sheets",
-              link: "/developers/cli/sheets"
-            },
-            {
-              text: "Slides and boards",
-              link: "/developers/cli/slides-and-board"
-            },
-            {
-              text: "Forms",
-              link: "/developers/cli/forms"
-            },
-            {
-              text: "Files and images",
-              link: "/developers/cli/files-and-images"
-            },
-            {
-              text: "Automation and agents",
-              link: "/developers/cli/automation"
-            }
-          ]
+            { text: "Install and sign in", link: "/developers/cli/" },
+            { text: "Documents and notes", link: "/developers/cli/documents" },
+            { text: "Sheets", link: "/developers/cli/sheets" },
+            { text: "Slides and boards", link: "/developers/cli/slides-and-board" },
+            { text: "Forms", link: "/developers/cli/forms" },
+            { text: "Files and images", link: "/developers/cli/files-and-images" },
+            { text: "Automation and agents", link: "/developers/cli/automation" },
+          ],
         },
         {
           text: "REST API",
           items: [
-            {
-              text: "Overview",
-              link: "/developers/api/"
-            },
-            {
-              text: "Make your first API call",
-              link: "/developers/api/quickstart"
-            },
-            {
-              text: "Documents and folders",
-              link: "/developers/api/documents-and-folders"
-            },
-            {
-              text: "Sheets",
-              link: "/developers/api/sheets"
-            },
-            {
-              text: "Document content",
-              link: "/developers/api/content"
-            },
-            {
-              text: "Boards",
-              link: "/developers/api/board"
-            },
-            {
-              text: "Forms",
-              link: "/developers/api/forms"
-            },
-            {
-              text: "Chat",
-              link: "/developers/api/chat"
-            }
-          ]
+            { text: "Overview", link: "/developers/api/" },
+            { text: "Make your first API call", link: "/developers/api/quickstart" },
+            { text: "Documents and folders", link: "/developers/api/documents-and-folders" },
+            { text: "Sheets", link: "/developers/api/sheets" },
+            { text: "Document content", link: "/developers/api/content" },
+            { text: "Boards", link: "/developers/api/board" },
+            { text: "Forms", link: "/developers/api/forms" },
+            { text: "Chat", link: "/developers/api/chat" },
+          ],
         },
         {
-          text: "Self-hosting",
+          text: "Events and bots",
           items: [
-            {
-              text: "Overview",
-              link: "/developers/self-hosting/"
-            },
-            {
-              text: "Local development",
-              link: "/developers/self-hosting/local-development"
-            },
-            {
-              text: "Configuration",
-              link: "/developers/self-hosting/configuration"
-            },
-            {
-              text: "Sign-in providers",
-              link: "/developers/self-hosting/sign-in"
-            },
-            {
-              text: "Deploy to production",
-              link: "/developers/self-hosting/deploy"
-            },
-            {
-              text: "Optional features",
-              link: "/developers/self-hosting/optional-features"
-            },
-            {
-              text: "Troubleshooting",
-              link: "/developers/self-hosting/troubleshooting"
-            }
-          ]
-        }
+            { text: "Webhooks", link: "/developers/webhooks" },
+            { text: "Put a bot to work", link: "/developers/bots" },
+          ],
+        },
       ],
       "/": [
         {

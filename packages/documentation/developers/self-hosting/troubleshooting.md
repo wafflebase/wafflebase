@@ -2,6 +2,7 @@
 title: Troubleshooting
 description: Fix common startup, sign-in, sync, upload, and feature errors on a self-hosted Wafflebase.
 type: troubleshooting
+audience: operator
 ---
 
 # Troubleshooting

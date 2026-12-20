@@ -2,6 +2,7 @@
 title: Paste from other apps
 description: Paste text, tables, and images into a doc from web pages, spreadsheets, Markdown, and other documents, with or without formatting.
 type: how-to
+audience: editor
 ---
 
 # Paste from other apps

@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Keyboard shortcuts for moving, selecting, editing, and formatting in a sheet.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

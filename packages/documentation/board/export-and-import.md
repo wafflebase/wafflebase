@@ -2,6 +2,7 @@
 title: Export and import a board
 description: Download a board or a selection as a PNG or PDF, and import an existing Miro board as a new board.
 type: how-to
+audience: editor
 ---
 
 # Export and import a board
