@@ -1,6 +1,6 @@
 # Template improvements — the gaps wave 1 surfaced
 
-Follow-up to [wave 1](20261220-template-wave1-todo.md): fix what building
+Follow-up to [wave 1](../archive/2026/12/20261220-template-wave1-todo.md): fix what building
 and publishing 34 seeds exposed, in one PR, with parallel agents on
 disjoint files. Design docs are integrated centrally at the end.
 
