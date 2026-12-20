@@ -1,19 +1,18 @@
-import { frontendOrigin } from '../chat/chat-document-refs';
-import { documentUrl } from '../webhook/webhook-config';
+import { documentRoutePath } from '../webhook/webhook-config';
 
 /**
  * The editor link for a document (`https://app…/d/<id>`), so an authoring
- * tool can hand the user something to open. The same link webhooks and chat
- * document cards build from `FRONTEND_URL`; read at call time and omitted
- * (undefined) when that is unset or not http(s), or the type has no editor
- * route.
+ * tool can hand the user something to open. Built from `FRONTEND_URL`, read
+ * at call time, keeping its path so a sub-path deployment
+ * (`https://host/app`) links under its base. Undefined when `FRONTEND_URL`
+ * is unset or not http(s), or the type has no editor route.
  */
 export function webUrl(doc: { id: string; type?: string }): string | undefined {
   if (!doc.type) return undefined;
-  return documentUrl(
-    { frontendOrigin: frontendOrigin(process.env.FRONTEND_URL) },
-    { id: doc.id, type: doc.type },
-  );
+  const base = frontendBase(process.env.FRONTEND_URL);
+  const path = documentRoutePath({ id: doc.id, type: doc.type });
+  if (!base || !path) return undefined;
+  return `${base}/${path}`;
 }
 
 /** `doc` plus its `url` when one can be built. */
@@ -22,4 +21,17 @@ export function withUrl<T extends { id: string; type?: string }>(
 ): T & { url?: string } {
   const url = webUrl(doc);
   return url ? { ...doc, url } : doc;
+}
+
+/** Origin plus path of an http(s) URL, without trailing slash, query or hash. */
+function frontendBase(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }

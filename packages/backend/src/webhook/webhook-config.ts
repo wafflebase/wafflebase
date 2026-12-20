@@ -185,14 +185,27 @@ const DOCUMENT_ROUTE_PREFIX: Record<string, string> = {
   file: 'f',
 };
 
+/**
+ * The editor route for a document relative to the SPA's base (`d/<id>`), or
+ * `undefined` for a type with no editor route.
+ */
+export function documentRoutePath(document: {
+  id: string;
+  type: string;
+}): string | undefined {
+  const prefix = DOCUMENT_ROUTE_PREFIX[document.type];
+  if (!prefix) return undefined;
+  return `${prefix}/${encodeURIComponent(document.id)}`;
+}
+
 /** The editor link for a document, or `undefined` when unknown. */
 export function documentUrl(
   config: Pick<WebhookConfig, 'frontendOrigin'>,
   document: { id: string; type: string },
 ): string | undefined {
-  const prefix = DOCUMENT_ROUTE_PREFIX[document.type];
-  if (!config.frontendOrigin || !prefix) return undefined;
-  return `${config.frontendOrigin}/${prefix}/${encodeURIComponent(document.id)}`;
+  const path = documentRoutePath(document);
+  if (!config.frontendOrigin || !path) return undefined;
+  return `${config.frontendOrigin}/${path}`;
 }
 
 /** The `/api/v1` metadata link for a document, or `undefined` when unknown. */
