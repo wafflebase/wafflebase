@@ -44,6 +44,14 @@ describe('form templates', () => {
       'event-registration',
       'employee-pulse-survey',
       'customer-feedback',
+      'celebration-rsvp',
+      'job-application',
+      'training-feedback',
+      'nps-survey',
+      'workshop-sign-up',
+      'bug-report',
+      'time-off-request',
+      'volunteer-sign-up',
     ]);
   });
 

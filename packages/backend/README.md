@@ -871,11 +871,11 @@ pnpm backend sync:templates:build --author <userId> --thumbnails thumbs/ \
 pnpm backend register:templates:build --author <userId> [--frontend URL] [--reset]
 ```
 
-**Two publishing commands until the Phase 2 renderers land.**
-`sync:templates` publishes slides, note and form seeds; sheet, doc and board
+**Two publishing commands until the Phase 2 doc renderer lands.**
+`sync:templates` publishes slides, note, form, sheet and board seeds; doc
 seeds have no offline thumbnail yet, so sync skips them (its message says to
 use `register:templates`) and the Playwright `register:templates` publishes
-them through the real Share dialog instead — refusing slides, note and form,
+them through the real Share dialog instead — refusing every other type,
 which are sync's. `register:templates` needs Chromium
 (`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
 running frontend and API. It approves in-process through

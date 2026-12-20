@@ -342,7 +342,9 @@ command**, and keeps it for any network-reachable path.
    the `render:slides` harness (`scripts/render-slides.mjs`,
    `render-slides-entry.ts`): Vite-served renderer, no backend, Yorkie or
    login. `renderBoardThumbnail` and `renderSheetThumbnail` move out of their
-   views into `*-thumbnail.ts` modules; docs gets a model-driven renderer by
+   views into `*-thumbnail.ts` modules (done: `sheet-thumbnail.ts`,
+   `board-thumbnail.ts`, so sheet and board seeds render and publish through
+   `sync:templates`); docs gets a model-driven renderer by
    mounting its editor on an in-memory store offscreen, as sheet does. All
    types share `encodeThumbnail` (`thumbnail-capture.ts:145`), so the 1280 px
    WebP contract is unchanged. Headless Chromium is a rasterizer holding no
@@ -485,8 +487,9 @@ Where the shipped command differs from the proposal above, and why:
   Tracker" and could pick a stranger's row once the 100-row queue truncated
   the seed's own, so it now approves in-process by the id of the listing it
   just published, and re-files a drifted card of an already-approved listing
-  the same way. When the
-  Phase 2 renderers land, `register-templates.ts`, its scripts and the
+  the same way. Status: sheet and board now render offline and moved to
+  `sync:templates`, so `register:templates` handles doc seeds only. When the
+  Phase 2 doc renderer lands, `register-templates.ts`, its scripts and the
   backend Playwright devDependency are deleted.
 - **A listing with no record** (one `register:templates` made) counts as
   entirely changed, so its card, thumbnail and content are reapplied and

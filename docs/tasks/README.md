@@ -19,7 +19,9 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./active/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./active/20261220-agent-authoring-tools-lessons.md) |
+| template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
+| template wave1 (2026-12-20) | [20261220-template-wave1-todo.md](./active/20261220-template-wave1-todo.md) | [20261220-template-wave1-lessons.md](./active/20261220-template-wave1-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |

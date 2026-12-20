@@ -154,7 +154,7 @@ describe('the single-run lock', () => {
 describe('syncSeeds', () => {
   const seeds = [
     { slug: 'deck', content: { kind: 'slides' } },
-    { slug: 'sheet', content: { kind: 'sheet' } },
+    { slug: 'prd', content: { kind: 'doc' } },
     { slug: 'broken', content: { kind: 'note' } },
   ] as TemplateSeed[];
   const thumb = { sha256: 'x' } as SeedThumbnail;
@@ -169,7 +169,7 @@ describe('syncSeeds', () => {
     );
     const lookups = {
       deck: { kind: 'ok' as const, thumbnail: thumb },
-      sheet: { kind: 'skipped' as const, reason: 'no renderer yet' },
+      prd: { kind: 'skipped' as const, reason: 'no renderer yet' },
       broken: { kind: 'failed' as const, reason: 'render threw' },
     };
     const report = jest.fn();
@@ -186,12 +186,12 @@ describe('syncSeeds', () => {
     expect(outcomes).toEqual([
       { slug: 'deck', result: 'published', detail: 'ok' },
       {
-        slug: 'sheet',
+        slug: 'prd',
         result: 'skipped',
         // Points the operator at the command that still handles the type.
         detail:
-          'no thumbnail: no renderer yet; publish sheet seeds with ' +
-          '`pnpm backend register:templates` until the Phase 2 renderers land',
+          'no thumbnail: no renderer yet; publish doc seeds with ' +
+          '`pnpm backend register:templates` until the Phase 2 doc renderer lands',
       },
       {
         slug: 'broken',
@@ -237,20 +237,17 @@ describe('which command publishes which seed type', () => {
   const seed = (kind: string) =>
     ({ slug: kind, content: { kind } }) as unknown as TemplateSeed;
 
-  it('register:templates refuses slides, note and form, which sync owns', () => {
-    expect(registerRefusal(seed('slides'))).toMatch(/sync:templates/);
-    expect(registerRefusal(seed('note'))).toMatch(/sync:templates/);
-    expect(registerRefusal(seed('form'))).toMatch(/sync:templates/);
-    for (const kind of ['sheet', 'doc', 'board']) {
-      expect(registerRefusal(seed(kind))).toBeNull();
+  it('register:templates refuses every type but doc, which sync owns', () => {
+    for (const kind of ['slides', 'note', 'form', 'sheet', 'board']) {
+      expect(registerRefusal(seed(kind))).toMatch(/sync:templates/);
     }
+    expect(registerRefusal(seed('doc'))).toBeNull();
   });
 
-  it('sync points a skipped sheet/doc/board seed at register:templates', () => {
-    for (const kind of ['sheet', 'doc', 'board']) {
-      expect(syncSkipHint(seed(kind))).toMatch(/register:templates/);
+  it('sync points a skipped doc seed at register:templates', () => {
+    expect(syncSkipHint(seed('doc'))).toMatch(/register:templates/);
+    for (const kind of ['slides', 'form', 'sheet', 'board']) {
+      expect(syncSkipHint(seed(kind))).toBe('');
     }
-    expect(syncSkipHint(seed('slides'))).toBe('');
-    expect(syncSkipHint(seed('form'))).toBe('');
   });
 });

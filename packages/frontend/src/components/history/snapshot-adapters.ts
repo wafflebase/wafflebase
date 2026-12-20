@@ -70,7 +70,20 @@ export function parseSlidesSnapshot(snapshot: string): SlidesDocument {
  * banner naming a date instead of raising anything the preview could report.
  */
 export function parseBoardSnapshot(snapshot: string): SlidesDocument {
-  const root = unwrapYsonScalars<Partial<YorkieBoardRoot>>(YSON.parse(snapshot));
+  return boardRootToSlidesDocument(
+    unwrapYsonScalars<Partial<YorkieBoardRoot>>(YSON.parse(snapshot)),
+  );
+}
+
+/**
+ * A plain board root — `{meta, elements}` with every value already a plain
+ * scalar, as an unwrapped snapshot or a board seed holds it — as the
+ * `SlidesDocument` the slides renderer draws, by the same synthesis
+ * `YorkieBoardStore.read()` runs over the live document.
+ */
+export function boardRootToSlidesDocument(
+  root: Partial<YorkieBoardRoot>,
+): SlidesDocument {
   // Banded after synthesis rather than before, so the walk sees the elements
   // where the renderer does — see {@link parseSlidesSnapshot}.
   return bandSlidesDocumentNumerics(boardToSlidesDocument({
@@ -82,8 +95,8 @@ export function parseBoardSnapshot(snapshot: string): SlidesDocument {
       unit: root.meta?.unit,
       recentColors: root.meta?.recentColors,
     },
-    // Unwrapped above, so these are already the plain `Element` objects the
-    // model wants — every `frame` number a number, no proxy left to detach.
+    // Plain already, so these are the `Element` objects the model wants —
+    // every `frame` number a number, no proxy left to detach.
     // Ink paths are stored packed (`YorkieBoardStore`); decode them as the
     // live store does, so a preview paints them.
     // Stickies stored before the preset pinned a radius and padding get
