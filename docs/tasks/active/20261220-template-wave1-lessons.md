@@ -22,3 +22,4 @@
   workarounds; when a rule blocks the right element, change the rule.
 - Round 2: correctness + blast-radius — the no-record skip made an interrupted first publish unrecoverable and left hand-published sheet/board listings with no managing command. The record is now written before publish, and `--adopt` hands a hand-published listing to sync explicitly (e2e 21/21 on a scratch DB).
 - Round 2 (second pass): security — time-off-request collected sick/bereavement reasons from anyone with a link; now members-only (spec pins it).
+- Round 3: docs — the todo's Review still described the faked diagram lines; rewritten. Loop bound reached; remaining work goes to PR review.

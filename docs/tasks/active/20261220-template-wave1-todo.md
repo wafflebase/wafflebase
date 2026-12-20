@@ -21,7 +21,7 @@ where boards are our native type. Every template original (catalog README).
       timeline, moodboard
 - [x] Design polish: each author renders thumbnails and runs an Impeccable
       polish pass (hierarchy, spacing, colour, type) before handing back
-- [ ] Integrate, contact sheet review, verify:fast, self-review, PR
+- [x] Integrate, contact sheet review, verify:fast, self-review (3 rounds) — PR next
 
 ## Review
 
@@ -31,8 +31,13 @@ where boards are our native type. Every template original (catalog README).
   the editors, one conversion path shared with revision preview); routing
   moves sheet + board to `sync:templates`, leaving only doc on
   `register:templates`.
-- Board seeds use sections, stickies and text only (boards.spec allows no
-  connectors), so diagram lines are thin filled text boxes on the sticky grid.
+- Diagram boards use real `connector` elements bound at both ends and
+  `shape` elements (diamond, terminals, milestones); `boards.spec.ts` now
+  allows both and checks every connector is attached to elements on the
+  board.
+- `sync:templates` writes its seed record before publishing (an interrupted
+  first publish resumes) and leaves a listing published elsewhere alone
+  unless run with `--adopt`.
 - "Business model canvas" renamed "Business model board"
   (`board-business-model`): the layout is ours, the name is Strategyzer's.
 - Known gaps: sheet seeds have no conditional formats or column widths, so
