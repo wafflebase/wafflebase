@@ -81,7 +81,7 @@ Four parallel workstreams with disjoint file ownership.
   pages, docs IA, agent-readable docs); a fifth updated the design docs.
   Integration fixed two seams between C and D (see lessons).
 - Homepage: 11 → 8 sections. The facts ledger states only true figures
-  (440+ functions, 6 editors, 45+ agent tools, Apache-2.0); a scripts test
+  (440+ functions, 6 editors, 45+ agent tools, 23 slide themes); a scripts test
   fails if the MCP catalog drops below the stated tool count.
 - Agent trust copy follows `agents/limits.md`: agents have no cursor or
   presence, so the page says edits "arrive live", not "you see its cursor".

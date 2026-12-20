@@ -9,7 +9,7 @@ export const homeSectionsMessages = defineMessages({
   en: {
     jobs: {
       title: "From the first number to the final deck",
-      sub: "Six editors in one workspace, with the same sharing links, comments and version history, so the work moves from a sheet to a doc to a deck without exports.",
+      sub: "Six editors in one workspace, with chat beside them and the same sharing links, comments and version history, so the work moves from a sheet to a doc to a deck without exports.",
       replacesLabel: "Replaces",
       listLabel: "What the workspace is for",
       templates: "Start any of them from a template →",
@@ -139,8 +139,9 @@ export const homeSectionsMessages = defineMessages({
         functions: "spreadsheet functions",
         editors: "editors in one workspace",
         agentTools: "tools your AI agents can call",
-        license: "license for the whole stack",
+        themes: "built-in slide themes",
       },
+      license: "Apache-2.0 licensed, the whole stack",
     },
     routes: {
       title: "What do you want to do?",
@@ -225,7 +226,7 @@ export const homeSectionsMessages = defineMessages({
   ko: {
     jobs: {
       title: "첫 숫자부터 마지막 발표 자료까지",
-      sub: "편집기 여섯 개가 한 워크스페이스에서 같은 공유 링크, 댓글, 버전 기록을 씁니다. 그래서 스프레드시트에서 문서로, 문서에서 발표 자료로 내보내기 없이 이어집니다.",
+      sub: "편집기 여섯 개가 채팅과 함께 한 워크스페이스에 있고, 같은 공유 링크, 댓글, 버전 기록을 씁니다. 그래서 스프레드시트에서 문서로, 문서에서 발표 자료로 내보내기 없이 이어집니다.",
       replacesLabel: "대신하는 도구",
       listLabel: "워크스페이스로 하는 일",
       templates: "템플릿에서 바로 시작하기 →",
@@ -355,8 +356,9 @@ export const homeSectionsMessages = defineMessages({
         functions: "스프레드시트 함수",
         editors: "한 워크스페이스의 편집기",
         agentTools: "AI 에이전트가 쓸 수 있는 도구",
-        license: "전체 스택의 라이선스",
+        themes: "기본 제공 슬라이드 테마",
       },
+      license: "전체 스택이 Apache-2.0 라이선스입니다",
     },
     routes: {
       title: "무엇을 하고 싶으세요?",
@@ -409,7 +411,7 @@ export const homeSectionsMessages = defineMessages({
         bot: {
           label: "봇과 함께",
           shortLabel: "봇",
-          alt: "팀원이 봇을 멘션해 4분기 차이를 요약해 달라고 요청하고, Bot 배지가 붙은 봇이 문서 카드로 답하는 스레드.",
+          alt: "팀원이 봇을 멘션해 4분기 편차를 요약해 달라고 요청하고, Bot 배지가 붙은 봇이 문서 카드로 답하는 스레드.",
           caption:
             "Claude Code 세션에 연결된 봇을 멘션하세요. 세션이 작업을 처리하고 봇이 스레드에 답합니다.",
         },

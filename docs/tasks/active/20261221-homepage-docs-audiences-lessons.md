@@ -94,3 +94,11 @@ Paired with [`20261221-homepage-docs-audiences-todo.md`](20261221-homepage-docs-
 - A: **`impeccable shot --full` stitches oddly and ignores `#hash`.** For
   per-section review, a throwaway Playwright script run from
   `packages/frontend` (`locator('#id').screenshot()`) gives clean crops.
+- Self-review, Impeccable: `harden` + `clarify` on /compare found router
+  `Link`s keeping the old scroll offset (fixed in `MarketingPage`), Google's
+  apps marked "Yes" though it has no desktop editors (now "Partial"),
+  restacked tables losing semantics (explicit roles), weak focus rings and
+  redirecting ONLYOFFICE source URLs. `polish` on the homepage found every
+  client pill opening the Claude tab (now per-client anchors), drifting
+  content widths (now 1200 / 1100 / 960 tiers) and a non-metric
+  "Apache-2.0" in the numbers grid (now 23 slide themes, license below).

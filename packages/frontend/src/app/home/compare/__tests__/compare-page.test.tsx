@@ -79,6 +79,22 @@ describe("comparison pages", () => {
     // Where Google is stronger, the table says so.
     expect(verdicts("Offline editing")).toEqual(["no", "yes"]);
     expect(verdicts("AI agents through MCP")).toEqual(["yes", "yes"]);
+    // Google has mobile apps but no desktop editors.
+    expect(verdicts("Desktop and mobile apps")).toEqual(["partial", "partial"]);
+  });
+
+  it("opens the next comparison at the top, not where the last one was scrolled", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    await open("/compare/google-workspace");
+    await screen.findByRole("table");
+    scrollTo.mockClear();
+    const other = screen
+      .getAllByRole("link", { name: /ONLYOFFICE/ })
+      .find((a) => a.getAttribute("href") === "/compare/onlyoffice")!;
+    other.click();
+    await screen.findByRole("heading", { level: 1, name: /ONLYOFFICE/ });
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
   });
 
   it("lists its sources as outbound links", async () => {

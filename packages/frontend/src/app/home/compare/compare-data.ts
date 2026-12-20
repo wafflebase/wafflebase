@@ -10,6 +10,13 @@ import type { CompetitorSlug } from "./pages";
  * that competitor's own site. Anything we could not verify is left out,
  * not marked "No" (docs/tasks: 20261221-homepage-docs-audiences).
  */
+/**
+ * The month every claim on the pages was last checked, as a `<time>`
+ * dateTime. The visible "Last checked" line in `compare.messages.ts` names
+ * the same month in words: change them together when the pages are re-checked.
+ */
+export const LAST_CHECKED = "2026-12";
+
 export type Verdict = "yes" | "no" | "partial" | "info";
 
 export type RowId =
@@ -105,7 +112,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
       {
         id: "apps",
         rows: [
-          { id: "apps", them: "yes" },
+          { id: "apps", them: "partial" },
           { id: "mailCalendar", them: "yes" },
         ],
       },
@@ -204,19 +211,19 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
       },
       {
         label: "Compare ONLYOFFICE Docs editions",
-        url: "https://www.onlyoffice.com/compare-editions.aspx",
+        url: "https://www.onlyoffice.com/compare-editions",
       },
       {
         label: "ONLYOFFICE Docs Enterprise",
-        url: "https://www.onlyoffice.com/docs-enterprise.aspx",
+        url: "https://www.onlyoffice.com/docs-enterprise",
       },
       {
         label: "ONLYOFFICE Spreadsheet Editor",
-        url: "https://www.onlyoffice.com/spreadsheet-editor.aspx",
+        url: "https://www.onlyoffice.com/sheets",
       },
       {
         label: "ONLYOFFICE Desktop Editors",
-        url: "https://www.onlyoffice.com/desktop.aspx",
+        url: "https://www.onlyoffice.com/desktop",
       },
       {
         label: "ONLYOFFICE for Android",
@@ -228,23 +235,23 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
       },
       {
         label: "Collaborative editing (Help Center)",
-        url: "https://helpcenter.onlyoffice.com/docs/userguides/document_editor/CollaborativeEditing.aspx",
+        url: "https://helpcenter.onlyoffice.com/docs/userguides/document-editor/collaboration/collaborative-editing",
       },
       {
         label: "Meet the new AI agent for ONLYOFFICE",
-        url: "https://onlyoffice.com/blog/2025/08/meet-the-new-ai-agent-for-onlyoffice",
+        url: "https://www.onlyoffice.com/blog/2025/08/meet-the-new-ai-agent-for-onlyoffice",
       },
       {
         label: "ONLYOFFICE MCP server",
-        url: "https://onlyoffice.com/mcp-server",
+        url: "https://www.onlyoffice.com/mcp-server",
       },
       {
         label: "ONLYOFFICE connectors",
-        url: "https://www.onlyoffice.com/all-connectors.aspx",
+        url: "https://www.onlyoffice.com/all-connectors",
       },
       {
         label: "ONLYOFFICE Docs API: WOPI",
-        url: "https://api.onlyoffice.com/docs/docs-api/using-wopi/overview/",
+        url: "https://api.onlyoffice.com/docs/docs-api/using-wopi/overview",
       },
     ],
   },

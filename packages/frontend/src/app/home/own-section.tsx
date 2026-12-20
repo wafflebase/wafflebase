@@ -17,7 +17,7 @@ const FACTS: { id: FactId; value: string }[] = [
   { id: "functions", value: "440+" },
   { id: "editors", value: "6" },
   { id: "agentTools", value: "45+" },
-  { id: "license", value: "Apache-2.0" },
+  { id: "themes", value: "23" },
 ];
 
 /**
@@ -80,28 +80,34 @@ export function OwnSection() {
             </div>
           </div>
 
-          {/* A two-by-two ledger of figures, ruled like the rest of the page. */}
-          <dl
-            aria-label={t.factsLabel}
-            className="grid grid-cols-2 m-0 border-t border-l border-[color:var(--wb-rule)]"
-          >
-            {FACTS.map(({ id, value }) => (
-              <div
-                key={id}
-                className="border-r border-b border-[color:var(--wb-rule)] px-4 py-5 md:px-6 md:py-6 flex flex-col-reverse gap-1.5"
-              >
-                <dt className="font-body text-[13.5px] leading-[1.4] text-[color:var(--wb-sub)] text-pretty">
-                  {t.facts[id]}
-                </dt>
-                <dd
-                  className="m-0 font-display font-semibold leading-none tracking-[-0.02em] text-[color:var(--wb-ink)] text-[clamp(22px,2.4vw,34px)] whitespace-nowrap tabular-nums"
-                  style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
+          {/* A two-by-two ledger of figures, ruled like the rest of the page,
+              and the license under it: a fact, not a figure. */}
+          <div>
+            <dl
+              aria-label={t.factsLabel}
+              className="grid grid-cols-2 m-0 border-t border-l border-[color:var(--wb-rule)]"
+            >
+              {FACTS.map(({ id, value }) => (
+                <div
+                  key={id}
+                  className="border-r border-b border-[color:var(--wb-rule)] px-4 py-5 md:px-6 md:py-6 flex flex-col-reverse justify-end gap-1.5"
                 >
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
+                  <dt className="font-body text-[13.5px] leading-[1.4] text-[color:var(--wb-sub)] text-pretty">
+                    {t.facts[id]}
+                  </dt>
+                  <dd
+                    className="m-0 font-display font-semibold leading-none tracking-[-0.02em] text-[color:var(--wb-ink)] text-[clamp(22px,2.4vw,34px)] whitespace-nowrap tabular-nums"
+                    style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
+                  >
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-4 mb-0 font-body text-[13.5px] leading-[1.4] text-[color:var(--wb-sub)]">
+              {t.license}
+            </p>
+          </div>
         </div>
 
         <AppsSection />

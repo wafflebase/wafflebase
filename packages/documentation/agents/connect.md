@@ -93,7 +93,7 @@ To have Claude Code work through the `wafflebase` CLI on your computer instead, 
 
 ## Connect another MCP client
 
-Any client that supports remote MCP servers over Streamable HTTP can connect.
+Any client that supports remote MCP servers over Streamable HTTP can connect. That includes Cursor, VS Code, and other editors that take a remote MCP server URL and sign in with OAuth.
 
 1. Add a remote MCP server in your client with the server URL. A client configured by a JSON file usually takes an entry like this one, in Claude Code's `.mcp.json` format. Field names vary by client:
 

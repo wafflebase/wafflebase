@@ -111,7 +111,7 @@ export function Footer() {
                           onClick={() =>
                             scrollToHashTarget(link.href.split("#")[1])
                           }
-                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                         >
                           {linkLabel(link.id)}
                         </Link>
@@ -121,7 +121,7 @@ export function Footer() {
                           {...("external" in link && link.external
                             ? { target: "_blank", rel: "noopener noreferrer" }
                             : {})}
-                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                         >
                           {linkLabel(link.id)}
                         </a>
@@ -167,7 +167,7 @@ export function Footer() {
 function CompareColumn() {
   const t = compareMessages();
   const link =
-    "text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors";
+    "text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]";
   return (
     <div>
       <h4 className="font-code text-[11.5px] uppercase tracking-[0.14em] text-[color:var(--wb-syrup-deep)] m-0 mb-3">

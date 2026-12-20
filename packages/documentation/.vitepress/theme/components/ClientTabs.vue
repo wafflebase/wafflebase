@@ -75,7 +75,7 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", revealHash));
 
 <template>
   <div class="client-tabs">
-    <div class="tablist" role="tablist" aria-label="Client">
+    <div class="tablist" role="tablist" aria-label="Choose your AI client">
       <button
         v-for="(tab, index) in tabs"
         :id="tabId(tab.id)"
@@ -114,10 +114,14 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", revealHash));
   margin: 28px 0 8px;
 }
 
-/* The bar scrolls sideways rather than wrapping on a phone. */
+/*
+ * The bar scrolls sideways rather than wrapping on a phone. That clips
+ * overflow, so the top and side padding leave room for the focus ring.
+ */
 .tablist {
   display: flex;
   gap: 4px;
+  padding: 4px 4px 0;
   overflow-x: auto;
   border-bottom: 1px solid var(--vp-c-divider);
   scrollbar-width: none;
@@ -156,7 +160,8 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", revealHash));
 }
 
 .tab:focus-visible {
-  outline-offset: -3px;
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
 }
 
 .panel {
@@ -176,7 +181,7 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", revealHash));
   .tablist {
     gap: 0;
     margin: 0 -24px;
-    padding: 0 12px;
+    padding: 4px 12px 0;
   }
 
   .tab {

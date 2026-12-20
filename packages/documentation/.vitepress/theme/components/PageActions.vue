@@ -186,7 +186,6 @@ onBeforeUnmount(() => {
         ref="toggle"
         type="button"
         class="button toggle"
-        aria-haspopup="true"
         :aria-expanded="open"
         aria-controls="page-actions-menu"
         aria-label="More ways to use this page"

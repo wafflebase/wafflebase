@@ -24,11 +24,11 @@ import {
 const GITHUB_ISSUES_URL = "https://github.com/wafflebase/wafflebase/issues";
 const SELF_HOST_URL = `${DOCUMENTATION_URL}developers/self-hosting/`;
 
-/** `/compare/:slug`. An unknown slug is the site's ordinary 404. */
 /**
- * `/compare` and `/compare/:slug` share one lazy route, so the index, the
- * comparisons and their parts load as one chunk (the frontend chunk-count
- * gate in harness.config.json).
+ * `/compare` and `/compare/:slug`. Both share one lazy route, so the index,
+ * the comparisons and their parts load as one chunk (the frontend
+ * chunk-count gate in harness.config.json). An unknown slug is the site's
+ * ordinary 404.
  */
 export default function ComparePage() {
   const { slug } = useParams();
@@ -114,7 +114,7 @@ function Comparison({ slug, name }: { slug: CompetitorSlug; name: string }) {
               <li key={c.slug}>
                 <Link
                   to={competitorHref(c.slug)}
-                  className="text-[14px] text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)]"
+                  className="text-[14px] text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)] rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                 >
                   {t.index.read(c.name)}
                 </Link>
@@ -123,7 +123,7 @@ function Comparison({ slug, name }: { slug: CompetitorSlug; name: string }) {
             <li>
               <Link
                 to={COMPARE_INDEX.href}
-                className="text-[14px] text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)]"
+                className="text-[14px] text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)] rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
               >
                 {t.allComparisons}
               </Link>
@@ -141,7 +141,7 @@ function Comparison({ slug, name }: { slug: CompetitorSlug; name: string }) {
               href={GITHUB_ISSUES_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[color:var(--wb-ink)] underline decoration-[color:var(--wb-syrup)] underline-offset-4"
+              className="text-[color:var(--wb-ink)] underline decoration-[color:var(--wb-syrup)] underline-offset-4 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
             >
               {t.reportIssue}
             </a>
@@ -153,7 +153,7 @@ function Comparison({ slug, name }: { slug: CompetitorSlug; name: string }) {
                   href={source.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="break-words text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)]"
+                  className="break-words text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-4 transition-colors hover:text-[color:var(--wb-ink)] hover:decoration-[color:var(--wb-syrup)] rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                 >
                   {source.label}
                 </a>
@@ -255,35 +255,43 @@ function ComparisonTable({
           "0 1px 0 rgba(42,30,18,0.04), 0 12px 28px -16px rgba(42,30,18,0.18)",
       }}
     >
-      <table className="w-full border-separate border-spacing-0 text-left max-md:block">
+      {/* Below md the table restacks with display:block, which drops its
+          implicit table semantics in Chrome and Safari; the explicit roles
+          keep the row and column headers for screen readers. */}
+      <table
+        role="table"
+        className="w-full border-separate border-spacing-0 text-left max-md:block"
+      >
         <colgroup>
           <col className="md:w-[28%]" />
           <col className="md:w-[36%]" />
           <col className="md:w-[36%]" />
         </colgroup>
-        <thead className="max-md:hidden">
+        <thead role="rowgroup" className="max-md:hidden">
           <tr
+            role="row"
             className="text-[14px]"
             style={{
               background:
                 "color-mix(in srgb, var(--wb-rule) 30%, var(--wb-paper))",
             }}
           >
-            <th scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-sub)]">
+            <th role="columnheader" scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-sub)]">
               {t.feature}
             </th>
-            <th scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-ink)]">
+            <th role="columnheader" scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-ink)]">
               Wafflebase
             </th>
-            <th scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-ink)]">
+            <th role="columnheader" scope="col" className="px-5 py-3.5 font-semibold text-[color:var(--wb-ink)]">
               {name}
             </th>
           </tr>
         </thead>
         {data.groups.map((group) => (
-          <tbody key={group.id} className="max-md:block">
-            <tr className="max-md:block">
+          <tbody key={group.id} role="rowgroup" className="max-md:block">
+            <tr role="row" className="max-md:block">
               <th
+                role="columnheader"
                 scope="colgroup"
                 colSpan={3}
                 className="border-t border-[color:var(--wb-rule)] px-5 pt-6 pb-2 font-display text-[17px] font-semibold text-[color:var(--wb-ink)] max-md:block max-md:pt-5 first-of-type:max-md:border-t-0"
@@ -295,23 +303,26 @@ function ComparisonTable({
             {group.rows.map((row) => (
               <tr
                 key={row.id}
+                role="row"
                 className="max-md:mx-5 max-md:block max-md:border-t max-md:border-[color:var(--wb-rule)] max-md:py-4"
               >
                 <th
+                  role="rowheader"
                   scope="row"
                   className={`${cell} text-[15px] font-medium text-[color:var(--wb-ink)] max-md:mb-3`}
                 >
                   {t.rows[row.id]}
                 </th>
-                <td className={`${cell} max-md:mb-3`}>
+                <td role="cell" className={`${cell} max-md:mb-3`}>
                   <VerdictCell
                     label="Wafflebase"
                     verdict={WAFFLEBASE_VERDICTS[row.id]}
                     note={t.wafflebase[row.id]}
                   />
                 </td>
-                <td className={cell}>
+                <td role="cell" className={cell}>
                   <VerdictCell
+                    ours={false}
                     label={name}
                     verdict={row.them}
                     note={them[row.id] ?? ""}

@@ -122,7 +122,7 @@ export const compareMessages = defineMessages({
           builtinAi:
             "Gemini in Docs, Sheets and Slides from Business Standard up; not on Business Starter.",
           api: "REST APIs, Apps Script, and Drive push notifications.",
-          apps: "Docs works on phones and tablets.",
+          apps: "Mobile apps for phones and tablets; no desktop editor apps.",
           mailCalendar: "Gmail, Calendar, Meet and Drive.",
         },
       },
@@ -310,7 +310,7 @@ export const compareMessages = defineMessages({
           builtinAi:
             "Business Standard 이상에서 Docs, Sheets, Slides의 Gemini. Business Starter에는 없습니다.",
           api: "REST API, Apps Script, Drive 푸시 알림.",
-          apps: "Docs를 휴대폰과 태블릿에서 쓸 수 있습니다.",
+          apps: "휴대폰과 태블릿용 모바일 앱이 있고, 데스크톱 편집기 앱은 없습니다.",
           mailCalendar: "Gmail, Calendar, Meet, Drive.",
         },
       },
@@ -348,7 +348,7 @@ export const compareMessages = defineMessages({
         },
       },
       notion: {
-        sub: "Notion은 페이지와 데이터베이스로 이어진 워크스페이스이고, Wafflebase는 스프레드시트, 문서, 슬라이드의 오피스 제품군입니다. 대부분의 팀에는 둘 중 하나가 더 필요합니다.",
+        sub: "Notion은 페이지와 데이터베이스로 이어진 워크스페이스이고, Wafflebase는 스프레드시트, 문서, 슬라이드의 오피스 제품군입니다. 많은 팀에는 둘 중 하나가 더 필요합니다.",
         pickWafflebase: [
           "셀 수식이 있는 진짜 스프레드시트, 페이지가 있는 문서, 완전한 슬라이드가 필요할 때.",
           "직접 호스팅해야 할 때.",

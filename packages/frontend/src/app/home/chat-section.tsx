@@ -197,7 +197,7 @@ export function ChatSection() {
         </div>
 
         {/* Shipped specifics, as a ruled list. */}
-        <ul className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
+        <ul className="max-w-[960px] mx-auto grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
           {SPECIFICS.map(({ id, href }) => (
             <li key={id} className="border-t border-[color:var(--wb-rule)]">
               <a

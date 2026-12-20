@@ -2,7 +2,7 @@ import { Check, Contrast, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { RulerBackdrop } from "../primitives/ruler-backdrop";
 import { compareMessages } from "./compare.messages";
-import type { Verdict } from "./compare-data";
+import { LAST_CHECKED, type Verdict } from "./compare-data";
 
 const DISPLAY_FEATURES = { fontFeatureSettings: "'ss01' on, 'ss02' on" };
 
@@ -33,7 +33,7 @@ export function CompareHeader({
           {sub}
         </p>
         <p className="mt-6 mb-0 text-[13px] text-[color:var(--wb-sub)]">
-          <time dateTime="2026-12">{t.lastChecked}</time>
+          <time dateTime={LAST_CHECKED}>{t.lastChecked}</time>
         </p>
       </div>
     </header>
@@ -96,8 +96,11 @@ export function VerdictCell({
   label,
   verdict,
   note,
+  ours = true,
 }: {
   label: string;
+  /** Syrup marks Wafflebase's own label; a competitor's stays ink. */
+  ours?: boolean;
   verdict: Verdict;
   note: string;
 }) {
@@ -107,7 +110,9 @@ export function VerdictCell({
       <span
         className={`mb-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 max-md:mb-1.5 ${verdict === "info" ? "md:hidden" : ""}`}
       >
-        <span className="text-[13px] font-semibold text-[color:var(--wb-syrup-deep)] md:hidden">
+        <span
+          className={`text-[13px] font-semibold md:hidden ${ours ? "text-[color:var(--wb-syrup-deep)]" : "text-[color:var(--wb-ink)]"}`}
+        >
           {label}
         </span>
         {verdict !== "info" && (

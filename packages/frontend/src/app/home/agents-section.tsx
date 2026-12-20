@@ -15,19 +15,28 @@ const EXAMPLES: ExampleId[] = ["plan", "budget", "deck"];
 
 const POINTS: PointId[] = ["scope", "live", "labeled"];
 
+/** The connect guide's heading for any remote MCP client. */
+const OTHER_CLIENT_ANCHOR = "connect-another-mcp-client";
+
 /**
- * Clients with a setup path in the connect guide. Product names, set as
- * plain text: no third-party marks are shipped. Cursor connects as a
- * remote MCP client, which the guide's last section covers.
+ * Each client and the connect-guide heading that sets it up; a link to a
+ * heading opens its tab there. Claude, ChatGPT and Claude Code have their
+ * own steps; Cursor is named in the guide's generic remote-MCP steps.
+ * Product names, set as plain text: no third-party marks are shipped.
  */
-const CLIENTS = ["Claude", "ChatGPT", "Claude Code", "Cursor"] as const;
+const CLIENTS: { name: string; anchor: string }[] = [
+  { name: "Claude", anchor: "connect-claude" },
+  { name: "ChatGPT", anchor: "connect-chatgpt" },
+  { name: "Claude Code", anchor: "connect-claude-code" },
+  { name: "Cursor", anchor: OTHER_CLIENT_ANCHOR },
+];
 
 /**
  * The remote MCP connector: an AI assistant signs in to one workspace and
  * builds documents the team edits alongside it. It leads with the clients
  * that connect, then what you get back, then how the agent is kept in check.
  * Only what ships — Claude's directory listing is live, so it gets the
- * direct link; every client is set up through the connect guide.
+ * direct link; each client name opens its steps in the connect guide.
  */
 export function AgentsSection() {
   const t = homeSectionsMessages().agents;
@@ -37,7 +46,7 @@ export function AgentsSection() {
       aria-labelledby="agents-title"
       className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8"
     >
-      <div className="max-w-[1200px] mx-auto">
+      <div className="max-w-[1100px] mx-auto">
         <SectionHead
           title={t.title}
           titleId="agents-title"
@@ -45,7 +54,7 @@ export function AgentsSection() {
           className="mb-8 md:mb-10"
         />
 
-        {/* Names, not logos: each one opens the guide that sets it up. */}
+        {/* Names, not logos: each one opens its steps in the guide. */}
         <div className="mb-12 md:mb-14 flex flex-col items-center gap-3 sm:flex-row sm:justify-center sm:gap-5">
           <span
             id="agents-clients"
@@ -57,13 +66,15 @@ export function AgentsSection() {
             aria-labelledby="agents-clients"
             className="flex flex-wrap justify-center gap-2 list-none m-0 p-0"
           >
-            {CLIENTS.map((name) => (
+            {CLIENTS.map(({ name, anchor }) => (
               <li key={name}>
-                <ClientLink>{name}</ClientLink>
+                <ClientLink anchor={anchor}>{name}</ClientLink>
               </li>
             ))}
             <li>
-              <ClientLink quiet>{t.anyClient}</ClientLink>
+              <ClientLink anchor={OTHER_CLIENT_ANCHOR} quiet>
+                {t.anyClient}
+              </ClientLink>
             </li>
           </ul>
         </div>
@@ -143,15 +154,17 @@ export function AgentsSection() {
 }
 
 function ClientLink({
+  anchor,
   quiet = false,
   children,
 }: {
+  anchor: string;
   quiet?: boolean;
   children: string;
 }) {
   return (
     <a
-      href={CONNECT_AGENT_PATH}
+      href={`${CONNECT_AGENT_PATH}#${anchor}`}
       className={
         quiet
           ? "inline-flex items-center rounded-full px-3.5 py-1.5 font-body text-[14px] text-[color:var(--wb-sub)] no-underline underline-offset-2 hover:text-[color:var(--wb-ink)] hover:underline transition-colors focus-ring"

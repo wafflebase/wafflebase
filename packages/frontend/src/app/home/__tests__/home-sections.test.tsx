@@ -54,6 +54,8 @@ describe("HeroSection", () => {
       "https://github.com/wafflebase/wafflebase",
     );
     expect(github.className).not.toContain("bg-primary");
+    // A resting underline tells it apart from the plain text beside it.
+    expect(github.className).toMatch(/(^| )underline( |$)/);
   });
 
   it("speaks Korean", () => {
@@ -98,7 +100,11 @@ describe("OwnSection", () => {
     inRouter(<OwnSection />);
     const facts = within(screen.getByLabelText("Wafflebase by the numbers"));
     expect(facts.getAllByRole("definition").map((d) => d.textContent))
-      .toEqual(["440+", "6", "45+", "Apache-2.0"]);
+      .toEqual(["440+", "6", "45+", "23"]);
+    // The license is a line under the figures, not one of them.
+    expect(
+      screen.getByText("Apache-2.0 licensed, the whole stack"),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Read the self-host guide" }),
     ).toHaveAttribute("href", "/docs/developers/self-hosting/deploy");

@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMeOptional } from "@/api/auth";
 import { fetchWorkspaces } from "@/api/workspaces";
@@ -35,6 +37,7 @@ export function MarketingPage({
 }) {
   useBrandFonts();
   useBrandGround();
+  useScrollToTopOnPush();
   const me = useQuery({
     queryKey: ["me-optional"],
     queryFn: fetchMeOptional,
@@ -60,4 +63,18 @@ export function MarketingPage({
       <Footer />
     </div>
   );
+}
+
+/**
+ * A router `Link` keeps the window's scroll position, so following the
+ * footer's Compare links (or "Other comparisons") opened the next page near
+ * its bottom. Start a pushed or replaced page at the top; leave POP (Back and
+ * Forward) to the browser's own restoration, and a `#hash` to `hash-scroll.ts`.
+ */
+function useScrollToTopOnPush() {
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  useEffect(() => {
+    if (navigationType !== "POP" && !hash) window.scrollTo(0, 0);
+  }, [pathname, hash, navigationType]);
 }

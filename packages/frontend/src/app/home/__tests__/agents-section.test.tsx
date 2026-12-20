@@ -49,23 +49,22 @@ describe("AgentsSection", () => {
     expect(points[2]).toHaveTextContent(/By you via Claude/);
   });
 
-  it("names the clients that connect, each opening the connect guide", () => {
+  it("names the clients that connect, each opening its own steps", () => {
     render(<AgentsSection />);
     const clients = within(
       screen.getByRole("list", { name: "Works with" }),
     ).getAllByRole("link");
-    expect(clients.map((a) => a.textContent)).toEqual([
-      "Claude",
-      "ChatGPT",
-      "Claude Code",
-      "Cursor",
-      "any MCP client",
+    // The user guide, not the developer MCP page, at each client's heading.
+    expect(
+      clients.map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual([
+      ["Claude", "/docs/agents/connect#connect-claude"],
+      ["ChatGPT", "/docs/agents/connect#connect-chatgpt"],
+      ["Claude Code", "/docs/agents/connect#connect-claude-code"],
+      ["Cursor", "/docs/agents/connect#connect-another-mcp-client"],
+      ["any MCP client", "/docs/agents/connect#connect-another-mcp-client"],
     ]);
-    for (const a of clients) {
-      // The user guide, not the developer MCP page.
-      expect(a).toHaveAttribute("href", "/docs/agents/connect");
-      expect(a).not.toHaveAttribute("target");
-    }
+    for (const a of clients) expect(a).not.toHaveAttribute("target");
   });
 
   it("adds to Claude in a new tab and points to the agents guide", () => {

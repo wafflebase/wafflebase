@@ -12,8 +12,10 @@ const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 export const CONNECT_AGENT_PATH = "/docs/agents/connect";
 export const SELF_HOST_PATH = "/docs/developers/self-hosting/deploy";
 
+/** Links in the plain-text facts line: a resting rule-colored underline
+ * tells them apart from the text beside them. */
 const META_LINK =
-  "text-[color:var(--wb-sub)] no-underline underline-offset-2 hover:text-[color:var(--wb-ink)] hover:underline transition-colors";
+  "text-[color:var(--wb-sub)] underline decoration-[color:var(--wb-rule)] underline-offset-2 hover:text-[color:var(--wb-ink)] hover:decoration-current transition-colors";
 
 /**
  * One idea — people and agents in the same live document, on servers you
@@ -52,7 +54,7 @@ export function HeroSection({
             <span className="block">{t.titleTail}</span>
           </h1>
 
-          <p className="text-[color:var(--wb-sub)] leading-[1.55] text-[clamp(17px,1.4vw,19px)] max-w-[620px] m-0 mb-10 text-pretty">
+          <p className="text-[color:var(--wb-sub)] leading-[1.55] text-[clamp(17px,1.4vw,19px)] max-w-[660px] m-0 mb-10 text-pretty">
             {t.sub}
           </p>
 

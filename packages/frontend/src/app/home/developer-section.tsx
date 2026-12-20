@@ -236,32 +236,36 @@ export function DeveloperSection() {
   const active = TABS.find((t) => t.key === tab) ?? TABS[0];
 
   const handleTabKey = (e: React.KeyboardEvent, key: TabKey) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    e.preventDefault();
     const idx = TABS.findIndex((t) => t.key === key);
-    const next =
-      e.key === "ArrowRight"
-        ? TABS[(idx + 1) % TABS.length]
-        : TABS[(idx - 1 + TABS.length) % TABS.length];
-    setTab(next.key);
-    document.getElementById(`dev-tab-${next.key}`)?.focus();
+    let next: number;
+    if (e.key === "ArrowRight") next = (idx + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const nextKey = TABS[next].key;
+    setTab(nextKey);
+    document.getElementById(`dev-tab-${nextKey}`)?.focus();
   };
   const m = homeSectionsMessages().developer;
 
   return (
     <section
       id="developers"
+      aria-labelledby="developers-title"
       className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8"
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
           title={m.title}
+          titleId="developers-title"
           sub={m.sub}
         />
 
         <div
           data-selection="dark"
-          className="max-w-[880px] mx-auto rounded-2xl overflow-hidden bg-[color:var(--wb-terminal-bg)]"
+          className="max-w-[960px] mx-auto rounded-2xl overflow-hidden bg-[color:var(--wb-terminal-bg)]"
           style={{
             boxShadow:
               "0 30px 60px -30px color-mix(in srgb, var(--wb-syrup-deep) 30%, transparent)",
@@ -347,7 +351,7 @@ export function DeveloperSection() {
           </div>
         </div>
 
-        <ul className="max-w-[880px] mx-auto mt-10 md:mt-12 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none p-0 border-b border-[color:var(--wb-rule)]">
+        <ul className="max-w-[960px] mx-auto mt-10 md:mt-12 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none p-0 border-b border-[color:var(--wb-rule)]">
           {INTEGRATIONS.map(({ id, href }) => (
             <li key={id} className="border-t border-[color:var(--wb-rule)]">
               <a

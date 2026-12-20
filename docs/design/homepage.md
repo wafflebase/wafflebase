@@ -370,11 +370,15 @@ on the left and the facts ledger on the right from `md` up:
   | 440+ | spreadsheet functions |
   | 6 | editors in one workspace |
   | 45+ | tools your AI agents can call |
-  | Apache-2.0 | license for the whole stack |
+  | 23 | built-in slide themes |
 
+  A line under the grid says "Apache-2.0 licensed, the whole stack": the
+  license is a fact, not a figure, so it stays out of the numbers.
   Only figures that are true of the code today; the values are constants in
-  `FACTS` in `own-section.tsx`. When the function catalog, the editor count
-  or the MCP tool catalog crosses a threshold, update them. Never add star
+  `FACTS` in `own-section.tsx`. When the function catalog, the editor count,
+  the MCP tool catalog (`scripts/test/docs-mcp-tools.test.mjs` fails if it
+  drops below the stated count) or `BUILT_IN_THEMES` in
+  `packages/slides/src/themes/index.ts` changes, update them. Never add star
   or user counts. The ledger sits here, not under the hero, where a row of
   figures would read as a stat strip.
 
