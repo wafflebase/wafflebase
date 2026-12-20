@@ -57,6 +57,30 @@ describe('shortcuts catalog', () => {
     expect(formatCombo('Ctrl+Mod+-', true)).toBe('⌃⌘-');
   });
 
+  it('lists find next / previous', () => {
+    for (const mac of [true, false]) {
+      const keys = docsShortcuts(mac).flatMap((s) => s.keys);
+      expect(keys).toContain('Mod+G');
+      expect(keys).toContain('Mod+Shift+G');
+    }
+  });
+
+  it('lists the caret keys a MacBook has (⌘←/→, ⌘↑/↓, ⌘⌫)', () => {
+    const keysOf = (mac: boolean, description: string) =>
+      docsShortcuts(mac).find((s) => s.description === description)?.keys ?? [];
+    expect(keysOf(true, 'Go to start / end of line')).toEqual(
+      expect.arrayContaining(['Mod+ArrowLeft', 'Mod+ArrowRight']),
+    );
+    expect(keysOf(true, 'Go to start / end of document')).toEqual(
+      expect.arrayContaining(['Mod+ArrowUp', 'Mod+ArrowDown']),
+    );
+    expect(keysOf(true, 'Delete to start of line')).toEqual(['Mod+Backspace']);
+    // Elsewhere Ctrl+← is word-wise and Ctrl+Backspace deletes a word.
+    expect(keysOf(false, 'Go to start / end of line')).toEqual(['Home', 'End']);
+    expect(keysOf(false, 'Go to start / end of document')).toEqual(['Mod+Home', 'Mod+End']);
+    expect(keysOf(false, 'Delete to start of line')).toEqual([]);
+  });
+
   it('lists the zoom chords the frontend zoom kit binds', () => {
     const view = SHORTCUTS.filter((s) => s.category === 'View').flatMap((s) => s.keys);
     expect(view).toEqual(['Mod+=', 'Mod+-', 'Mod+0']);

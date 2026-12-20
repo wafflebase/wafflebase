@@ -840,6 +840,45 @@ describe('startPresenter — keyboard', () => {
     expect(blank()).toBeNull();
   });
 
+  it('letter keys follow the physical key on a non-Latin layout (Korean)', () => {
+    const container = makeContainer();
+    const { doc, ids } = makeDoc();
+    const presenter = startPresenter({ container, doc, startSlideId: ids[0], onExit: vi.fn() });
+    const blank = () => container.querySelector<HTMLElement>('[data-blank]');
+    try {
+      dispatchKey('ㅜ', { code: 'KeyN' });
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+      dispatchKey('ㅔ', { code: 'KeyP' });
+      expect(presenter.getCurrentSlideId()).toBe(ids[0]);
+      dispatchKey('ㅠ', { code: 'KeyB' });
+      expect(blank()?.dataset.blank).toBe('black');
+      dispatchKey('ㅈ', { code: 'KeyW' });
+      expect(blank()?.dataset.blank).toBe('white');
+    } finally {
+      presenter.dispose();
+    }
+  });
+
+  it('Shift does not block a presenter key (Shift+N advances)', () => {
+    const { presenter, ids } = mountAt(0);
+    try {
+      dispatchKey('N', { code: 'KeyN', shiftKey: true });
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
+  it('an IME keydown (keyCode 229) is ignored', () => {
+    const { presenter, ids } = mountAt(0);
+    try {
+      dispatchKey('Process', { code: 'KeyN', keyCode: 229 } as KeyboardEventInit);
+      expect(presenter.getCurrentSlideId()).toBe(ids[0]);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
   it('keydown listener is installed in capture phase', () => {
     const addSpy = vi.spyOn(document, 'addEventListener');
     const { doc, ids } = makeDoc();

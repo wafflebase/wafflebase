@@ -11,6 +11,7 @@ import { createHandTool } from "./board-hand";
 import { createDrawingTools } from "./board-drawing-extras";
 import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
+import { formatCombo } from "@wafflebase/core/keymap";
 
 /** An idle editor whose insert mode can be driven from the test. */
 function fakeEditor() {
@@ -108,6 +109,17 @@ describe("BoardToolDock", () => {
     renderDock();
     await userEvent.hover(button("Text box"));
     expect((await screen.findByRole("tooltip")).textContent).toContain("Text box (T)");
+  });
+
+  it("names every shape and line key in the Shape tooltip and aria-keyshortcuts", async () => {
+    renderDock();
+    const shape = button("Shape");
+    expect(shape.getAttribute("aria-keyshortcuts")).toBe("R O L Shift+L X");
+    await userEvent.hover(shape);
+    const tip = (await screen.findByRole("tooltip")).textContent ?? "";
+    for (const combo of [formatCombo("R"), formatCombo("O"), formatCombo("L"), formatCombo("Shift+L"), formatCombo("X")]) {
+      expect(tip).toContain(combo);
+    }
   });
 
   it("moves focus between tools with the arrow keys", async () => {
@@ -323,6 +335,45 @@ describe("BoardToolDock sticky tray", () => {
     await userEvent.click(button("Sticky note"));
     act(() => editor.setInsertMode("text"));
     expect(tray("Sticky note color")).toBeNull();
+  });
+
+  it("takes the Escape that closes the tray, so it does not also deselect", async () => {
+    renderDock();
+    await userEvent.click(button("Sticky note"));
+    const later = vi.fn();
+    document.addEventListener("keydown", later);
+    try {
+      const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(esc);
+      });
+      expect(tray("Sticky note color")).toBeNull();
+      expect(esc.defaultPrevented).toBe(true);
+      expect(later).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("keydown", later);
+    }
+  });
+
+  it("leaves an Escape something inner already took", async () => {
+    renderDock();
+    await userEvent.click(button("Sticky note"));
+    const inner = document.createElement("div");
+    document.body.appendChild(inner);
+    const take = (e: KeyboardEvent) => e.preventDefault();
+    // Capture on window runs before the dock's capture on document.
+    window.addEventListener("keydown", take, true);
+    try {
+      act(() => {
+        inner.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(tray("Sticky note color")).toBeTruthy();
+    } finally {
+      window.removeEventListener("keydown", take, true);
+      inner.remove();
+    }
   });
 
   it("closes when Select is picked, and Select reads as live again", async () => {

@@ -62,6 +62,7 @@ import {
   boardShortcuts,
   boardShortcutCategories,
   handleBoardToolKey,
+  isTextEntryTarget,
 } from "./board-shortcuts";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 import { BoardEmptyHint } from "./board-empty-hint";
@@ -83,6 +84,7 @@ import {
   BOARD_PAN_CURSOR_CSS,
   claimsPanDrag,
   createHandTool,
+  handleBoardSpaceKey,
   panCursor,
   type HandTool,
 } from "./board-hand";
@@ -1097,19 +1099,22 @@ export function BoardView({
       }
     });
 
+    // Space-to-pan. Capture phase so it beats the slides editor's
+    // type-to-edit (Space on a selected sticky would otherwise open a
+    // text edit); `handleBoardSpaceKey` leaves Space to editable fields
+    // (the SiteHeader rename input, the Share dialog, a focused toolbar
+    // button), menus and dialogs, and a live text edit.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || spaceDown) return;
-      // Don't hijack Space when a regular editable field has focus (the
-      // SiteHeader rename input, the Share dialog, any other
-      // input/textarea/contenteditable) — it must type a literal space
-      // there, not enter pan mode.
-      if (isEditableTarget(e.target)) return;
-      // Don't hijack Space from an in-progress text edit (it must type
-      // a space character there, not enter pan mode).
-      if (editor.isTextEditing()) return;
-      spaceDown = true;
-      e.preventDefault();
-      syncPanCursor();
+      handleBoardSpaceKey(e, {
+        isTextEditing: () => editor.isTextEditing(),
+        isEditableTarget: (target) =>
+          isEditableTarget(target) || isTextEntryTarget(target),
+        setSpaceDown: (on) => {
+          if (spaceDown === on) return;
+          spaceDown = on;
+          syncPanCursor();
+        },
+      });
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
@@ -1182,7 +1187,7 @@ export function BoardView({
         tidyUp: () => tidyUpSelection(editor, store),
       });
     };
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("keydown", onToolKey, true);
     document.addEventListener("keydown", onUtilityKey, true);
     document.addEventListener("keyup", onKeyUp);
@@ -1363,7 +1368,7 @@ export function BoardView({
       container.removeEventListener("dblclick", onDoubleClick, { capture: true });
       delete canvas.dataset.boardPan;
       delete overlay.dataset.boardPan;
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("keydown", onToolKey, true);
       document.removeEventListener("keydown", onUtilityKey, true);
       offZoomNote();
@@ -1507,6 +1512,10 @@ export function BoardView({
           readOnly={readOnly === true}
           menuRef={ritualMenusRef}
           navigateRef={navigateRef}
+          isBoardTarget={(target) =>
+            target === document.body ||
+            (target instanceof Node && rootRef.current?.contains(target) === true)
+          }
         />
         {isEmpty && !readOnly && <BoardEmptyHint workspaceId={workspaceId} />}
         {/* The insert tools, floating bottom-centre (FigJam, Miro); hidden

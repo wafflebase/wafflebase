@@ -54,6 +54,7 @@ const FORMATS: NoteInlineFormats = {
   bold: false,
   italic: false,
   strikethrough: false,
+  code: false,
   link: false,
   list: null,
   canIndent: true,
@@ -75,6 +76,7 @@ function stubEditor(): NoteEditorAPI {
     toggleBold: vi.fn(),
     toggleItalic: vi.fn(),
     toggleStrikethrough: vi.fn(),
+    toggleInlineCode: vi.fn(),
     toggleLink: vi.fn(),
     toggleQuote: vi.fn(),
     insertCodeBlock: vi.fn(),
@@ -237,6 +239,13 @@ describe("NotesToolbar on a desktop viewport", () => {
       "Numbered list": "Control+Shift+7",
       "Bullet list": "Control+Shift+8",
       Checkbox: "Control+Shift+9",
+      "Inline code": "Control+E",
+      Quote: "Control+Shift+.",
+      "Code block": "Control+Alt+C",
+      Indent: "Control+]",
+      Outdent: "Control+[",
+      Undo: "Control+Z",
+      Redo: "Control+Shift+Z",
     };
     for (const [label, chord] of Object.entries(expected)) {
       expect(
@@ -245,6 +254,14 @@ describe("NotesToolbar on a desktop viewport", () => {
           .getAttribute("aria-keyshortcuts"),
       ).toBe(chord);
     }
+  });
+
+  it("toggles inline code from its button", async () => {
+    const user = userEvent.setup();
+    const editor = stubEditor();
+    renderToolbar(editor);
+    await user.click(within(strip()).getByRole("button", { name: "Inline code" }));
+    expect(editor.toggleInlineCode).toHaveBeenCalledTimes(1);
   });
 
   it("advertises no Ctrl shortcut in vim mode, which leaves them to vim", () => {

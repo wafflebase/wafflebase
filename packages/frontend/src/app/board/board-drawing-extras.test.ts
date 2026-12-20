@@ -202,4 +202,24 @@ describe("one live tool at a time", () => {
     expect(s.tools.lasso.get()).toBe(false);
     s.detach();
   });
+
+  it("Esc that disarms laser or lasso is consumed; an Esc already taken is left alone", () => {
+    const s = setup();
+    s.tools.lasso.set(true);
+    const taken = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    taken.preventDefault();
+    document.dispatchEvent(taken);
+    expect(s.tools.lasso.get()).toBe(true);
+
+    const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    document.dispatchEvent(esc);
+    expect(s.tools.lasso.get()).toBe(false);
+    expect(esc.defaultPrevented).toBe(true);
+
+    // With nothing armed, Esc stays the editor's (deselect).
+    const idle = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    document.dispatchEvent(idle);
+    expect(idle.defaultPrevented).toBe(false);
+    s.detach();
+  });
 });

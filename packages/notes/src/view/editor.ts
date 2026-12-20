@@ -35,6 +35,7 @@ import {
   toggleBold,
   toggleItalic,
   toggleStrikethrough,
+  toggleInlineCode,
   toggleLink,
   toggleQuote,
   insertCodeBlock,
@@ -53,8 +54,11 @@ import {
 import { noteBlameGutter, noteBlameTracker } from './blame-gutter.js';
 import {
   indentList,
+  indentListKey,
   outdentList,
+  outdentListKey,
   setTaskChecked,
+  toggleTaskKey,
   toggleBulletList,
   toggleOrderedList,
   toggleTaskList,
@@ -91,7 +95,10 @@ function formattingBindings(macOnly: boolean): KeyBinding[] {
     bold: toggleBold,
     italic: toggleItalic,
     strikethrough: toggleStrikethrough,
+    inlineCode: toggleInlineCode,
     link: toggleLink,
+    quote: toggleQuote,
+    codeBlock: insertCodeBlock,
     numberedList: toggleOrderedList,
     bulletedList: toggleBulletList,
     checklist: toggleTaskList,
@@ -109,6 +116,27 @@ function formattingBindings(macOnly: boolean): KeyBinding[] {
   return bindings.map(([key, command]) =>
     macOnly ? { mac: key, run: run(command) } : { key, run: run(command) },
   );
+}
+
+/**
+ * The list keys, which act only on list lines and otherwise fall through:
+ * Tab / Shift-Tab and Mod-] / Mod-[ nest and lift list items the way the
+ * toolbar's Indent / Outdent do (a plain indent does not nest an ordered
+ * item), and Mod-Enter checks a task (elsewhere it stays CodeMirror's insert
+ * blank line).
+ *
+ * Tab is bound in both keymaps (vim binds no Tab). The Mod chords follow
+ * `formattingBindings`' `macOnly`: off the Mac vim owns Ctrl-[ (Escape).
+ */
+function listKeyBindings(macOnly: boolean): KeyBinding[] {
+  const mod = (key: string, run: (view: EditorView) => boolean): KeyBinding =>
+    macOnly ? { mac: key, run } : { key, run };
+  return [
+    { key: 'Tab', run: indentListKey, shift: outdentListKey },
+    mod('Mod-]', indentListKey),
+    mod('Mod-[', outdentListKey),
+    mod('Mod-Enter', toggleTaskKey),
+  ];
 }
 
 /**
@@ -234,6 +262,8 @@ export interface NoteEditorAPI {
   toggleItalic(): void;
   /** Toggle `~~strikethrough~~` around the selection. */
   toggleStrikethrough(): void;
+  /** Toggle `` `inline code` `` around the selection. */
+  toggleInlineCode(): void;
   /** Wrap the selection as a `[text](url)` link, or unwrap the link at cursor. */
   toggleLink(): void;
   /**
@@ -550,10 +580,18 @@ export function initialize(
     // indent in both modes; `vim()` sits ahead of it so vim still wins for every
     // key it does handle.
     // Formatting keys are ahead of `basicSetup`'s keymaps (`Prec.high`), which
-    // bind `Mod-i` to "select parent syntax". A read-only mount gets none:
-    // every one of them is a write.
+    // bind `Mod-i` to "select parent syntax". The list keys ride along, so on a
+    // list line Tab nests the item before `indentWithTab` sees it. A read-only
+    // mount gets none: every one of them is a write.
     const formatting = (macOnly: boolean): Extension =>
-      readOnly ? [] : Prec.high(keymap.of(formattingBindings(macOnly)));
+      readOnly
+        ? []
+        : Prec.high(
+            keymap.of([
+              ...formattingBindings(macOnly),
+              ...listKeyBindings(macOnly),
+            ]),
+          );
     if (currentKeymap === 'vim') {
       return [vim(), formatting(true), keymap.of([indentWithTab])];
     }
@@ -896,6 +934,7 @@ export function initialize(
     toggleBold: () => toggleBold(view),
     toggleItalic: () => toggleItalic(view),
     toggleStrikethrough: () => toggleStrikethrough(view),
+    toggleInlineCode: () => toggleInlineCode(view),
     toggleLink: () => toggleLink(view),
     setHeading: (level) => setHeading(view, level),
     toggleQuote: () => toggleQuote(view),

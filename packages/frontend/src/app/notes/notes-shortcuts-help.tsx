@@ -8,6 +8,7 @@ import {
 import {
   formatCombo,
   isImeKeyEvent,
+  isMac,
   matchesCombo,
 } from "@wafflebase/core/keymap";
 
@@ -23,8 +24,16 @@ import { notesMessages } from "./messages";
  * does not open over another dialog or menu.
  *
  * Lists the keys of the active keymap: vim takes most Ctrl chords off the Mac.
+ * A `readOnly` mount (a viewer's share link) binds no formatting, history or
+ * list keys, so its sheet lists only find, focus, zoom and help.
  */
-export function NotesShortcutsHelp({ keymap }: { keymap: NoteKeymap }) {
+export function NotesShortcutsHelp({
+  keymap,
+  readOnly = false,
+}: {
+  keymap: NoteKeymap;
+  readOnly?: boolean;
+}) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -43,7 +52,7 @@ export function NotesShortcutsHelp({ keymap }: { keymap: NoteKeymap }) {
       open={open}
       onOpenChange={setOpen}
       title={notesMessages().keyboardShortcuts}
-      shortcuts={noteShortcuts(keymap)}
+      shortcuts={noteShortcuts(keymap, isMac, readOnly)}
       categoryOrder={NOTE_SHORTCUT_CATEGORIES}
       categoryLabel={noteShortcutCategoryLabel}
       formatCombo={formatCombo}

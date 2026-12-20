@@ -1,5 +1,5 @@
-import type { Block, BlockCellInfo, CellAddress, DocPosition, DocRange, ImageData, Inline, InlineStyle, HeadingLevel, TableCell } from '../model/types.js';
-import { generateBlockId, getBlockText, getBlockTextLength, unlistedBlockType, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
+import type { Block, BlockCellInfo, BlockType, CellAddress, DocPosition, DocRange, ImageData, Inline, InlineStyle, HeadingLevel, TableCell } from '../model/types.js';
+import { generateBlockId, getBlockText, getBlockTextLength, unlistedBlockType, isRuleBlock, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
 import { Doc, type EditContext } from '../model/document.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
 import { serializeClipboard, deserializeClipboard, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
@@ -346,6 +346,12 @@ export class TextEditor {
    * Mac, Ctrl+H elsewhere) to open the find & replace bar.
    */
   onFindReplaceRequest?: () => void;
+
+  /**
+   * Callback invoked by Mod+G / Mod+Shift+G to step to the next (`1`) or
+   * previous (`-1`) find match. Unset, the chord keeps the browser default.
+   */
+  onFindStepRequest?: (direction: 1 | -1) => void;
 
   /**
    * Callback invoked by Mod+Shift+. / Mod+Shift+, to step the selection's
@@ -1326,7 +1332,14 @@ export class TextEditor {
         this.onFindRequest?.();
         return true;
       case 'findReplace':
-        this.onFindReplaceRequest?.();
+        // View-only has no replace: answer with plain find.
+        if (this.readOnly) this.onFindRequest?.();
+        else this.onFindReplaceRequest?.();
+        return true;
+      case 'findNext':
+      case 'findPrevious':
+        if (!this.onFindStepRequest) return false;
+        this.onFindStepRequest(command === 'findNext' ? 1 : -1);
         return true;
       case 'undo':
         this.undoAction();
@@ -1399,10 +1412,7 @@ export class TextEditor {
         this.handleIndent();
         return true;
       case 'paragraph':
-        this.saveSnapshot();
-        this.doc.setBlockType(this.cursor.position.blockId, 'paragraph');
-        this.invalidateLayout();
-        this.requestRender();
+        this.setSelectionBlockType('paragraph');
         return true;
       case 'heading1':
       case 'heading2':
@@ -1410,16 +1420,16 @@ export class TextEditor {
       case 'heading4':
       case 'heading5':
       case 'heading6': {
-        this.saveSnapshot();
         const level = Number(command.slice('heading'.length)) as HeadingLevel;
-        const block = this.doc.getBlock(this.cursor.position.blockId);
-        if (block && block.type === 'heading' && block.headingLevel === level) {
-          this.doc.setBlockType(block.id, 'paragraph');
-        } else if (block) {
-          this.doc.setBlockType(block.id, 'heading', { headingLevel: level });
-        }
-        this.invalidateLayout();
-        this.requestRender();
+        // Like Google Docs: the chord toggles off only when every selected
+        // block is already at that level; a mixed selection all becomes it.
+        let allAtLevel = true;
+        this.forEachBlockInSelection((block) => {
+          if (isRuleBlock(block)) return;
+          if (block.type !== 'heading' || block.headingLevel !== level) allAtLevel = false;
+        });
+        if (allAtLevel) this.setSelectionBlockType('paragraph');
+        else this.setSelectionBlockType('heading', { headingLevel: level });
         return true;
       }
       case 'pageBreak':
@@ -2822,27 +2832,53 @@ export class TextEditor {
     }
   }
 
+  /**
+   * The block chords act on every block in the selection, as the toolbar
+   * controls do, and cost one undo unit — see {@link withUndoUnit}.
+   */
   private handleAlign(alignment: 'left' | 'center' | 'right' | 'justify'): void {
     this.saveSnapshot();
-    this.doc.applyBlockStyle(this.cursor.position.blockId, { alignment });
+    this.withUndoUnit(() => {
+      this.forEachBlockInSelection((block) => {
+        this.doc.applyBlockStyle(block.id, { alignment });
+      });
+    });
     this.invalidateLayout();
     this.requestRender();
   }
 
   private toggleList(kind: 'ordered' | 'unordered'): void {
     this.saveSnapshot();
-    {
-      const block = this.doc.getBlock(this.cursor.position.blockId);
-      if (block.type === 'list-item' && block.listKind === kind) {
-        const exit = unlistedBlockType(block);
-        this.doc.setBlockType(block.id, exit.type, exit.opts);
-      } else {
-        this.doc.setBlockType(block.id, 'list-item', {
-          listKind: kind,
-          listLevel: block.listLevel ?? 0,
-        });
-      }
-    }
+    this.withUndoUnit(() => {
+      this.forEachBlockInSelection((block) => {
+        if (isRuleBlock(block)) return;
+        if (block.type === 'list-item' && block.listKind === kind) {
+          const exit = unlistedBlockType(block);
+          this.doc.setBlockType(block.id, exit.type, exit.opts);
+        } else {
+          this.doc.setBlockType(block.id, 'list-item', {
+            listKind: kind,
+            listLevel: block.listLevel ?? 0,
+          });
+        }
+      });
+    });
+    this.invalidateLayout();
+    this.requestRender();
+  }
+
+  /** Set every selected block's type in one undo unit. */
+  private setSelectionBlockType(
+    type: BlockType,
+    opts?: { headingLevel?: HeadingLevel },
+  ): void {
+    this.saveSnapshot();
+    this.withUndoUnit(() => {
+      this.forEachBlockInSelection((block) => {
+        if (isRuleBlock(block)) return;
+        this.doc.setBlockType(block.id, type, opts);
+      });
+    });
     this.invalidateLayout();
     this.requestRender();
   }
@@ -3648,6 +3684,12 @@ export class TextEditor {
         (resolved as Record<string, unknown>)[key] = style[key];
       }
     }
+    // Superscript and subscript are exclusive. The store enforces it on a
+    // range write (`resolveScriptExclusion`), but the collapsed path below
+    // layers `resolved` over the caret style into pending, where a
+    // subscript caret would otherwise show — and seed — both.
+    if (resolved.superscript) resolved.subscript = false;
+    else if (resolved.subscript) resolved.superscript = false;
 
     if (!this.selection.hasSelection() || !this.selection.range) {
       // Collapsed caret — record the toggle in pending so the next

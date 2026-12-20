@@ -35,6 +35,9 @@ export type PasteSource = Element;
  * `updateConnectorEndpoint` recomputes the connector frame from the new
  * endpoints.
  *
+ * `parentGroupId` inserts the copies into that group (a drilled-in Cmd+D),
+ * in which case `sources` frames are already in that group's local space.
+ *
  * Must be called inside `store.batch()`. Returns the new ids in source order.
  */
 export function pasteElements(
@@ -43,6 +46,7 @@ export function pasteElements(
   sources: readonly PasteSource[],
   dx: number,
   dy: number,
+  parentGroupId?: string,
 ): string[] {
   const idMap = new Map<string, string>();
   const newIds: string[] = [];
@@ -64,7 +68,7 @@ export function pasteElements(
         end: shiftEndpoint(src.end, dx, dy),
       } as ElementInit;
     }
-    const newId = store.addElement(slideId, init);
+    const newId = store.addElement(slideId, init, parentGroupId);
     newIds.push(newId);
     idMap.set(src.id, newId);
   }

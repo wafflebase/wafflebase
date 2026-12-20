@@ -60,6 +60,11 @@ export const SHEET_KEYS = {
   insertTime: ['Mod+Shift+;'],
   toggleCheckbox: ['Space'],
   openDropdown: ['Alt+Down'],
+  // Rows and columns: on a row / column header selection, as in Google.
+  insertRowsOrColumns: ['Mod+Alt+='],
+  deleteRowsOrColumns: ['Mod+Alt+-'],
+  hideRows: ['Mod+Alt+9'],
+  hideColumns: ['Mod+Alt+0'],
   // While editing a cell
   insertLineBreak: ['Alt+Enter', 'Mod+Enter'],
   toggleReference: ['F4'],
@@ -77,6 +82,14 @@ export const SHEET_KEYS = {
   alignLeft: ['Mod+Shift+L'],
   alignCenter: ['Mod+Shift+E'],
   alignRight: ['Mod+Shift+R'],
+  // Number formats: Ctrl, not Mod, as Google binds them — ⌘⇧3/4/5 are
+  // macOS screenshots.
+  formatNumber: ['Ctrl+Shift+1'],
+  formatTime: ['Ctrl+Shift+2'],
+  formatDate: ['Ctrl+Shift+3'],
+  formatCurrency: ['Ctrl+Shift+4'],
+  formatPercent: ['Ctrl+Shift+5'],
+  formatScientific: ['Ctrl+Shift+6'],
   // History
   undo: ['Mod+Z'],
   redo: ['Mod+Shift+Z', 'Mod+Y'],
@@ -150,6 +163,10 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { category: 'Editing', keys: K.toggleCheckbox,              id: 'toggleCheckbox' },
   { category: 'Editing', keys: K.openDropdown,                id: 'openDropdown' },
   { category: 'Editing', keys: K.toggleMerge,                 id: 'toggleMerge' },
+  { category: 'Editing', keys: K.insertRowsOrColumns,         id: 'insertRowsOrColumns' },
+  { category: 'Editing', keys: K.deleteRowsOrColumns,         id: 'deleteRowsOrColumns' },
+  { category: 'Editing', keys: K.hideRows,                    id: 'hideRows' },
+  { category: 'Editing', keys: K.hideColumns,                 id: 'hideColumns' },
   { category: 'Editing', keys: ['Mod+Click'],                 id: 'openLinkUnderPointer' },
   { category: 'Editing', keys: K.openLinksInCell,             id: 'openLinksInCell' },
 
@@ -168,6 +185,12 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { category: 'Format', keys: K.alignCenter,                  id: 'alignCenter' },
   { category: 'Format', keys: K.alignRight,                   id: 'alignRight' },
   { category: 'Format', keys: K.clearFormatting,              id: 'clearFormatting' },
+  { category: 'Format', keys: K.formatNumber,                 id: 'formatNumber' },
+  { category: 'Format', keys: K.formatTime,                   id: 'formatTime' },
+  { category: 'Format', keys: K.formatDate,                   id: 'formatDate' },
+  { category: 'Format', keys: K.formatCurrency,               id: 'formatCurrency' },
+  { category: 'Format', keys: K.formatPercent,                id: 'formatPercent' },
+  { category: 'Format', keys: K.formatScientific,             id: 'formatScientific' },
 
   // Find ---------------------------------------------------------------
   { category: 'Find', keys: K.find,                           id: 'find' },

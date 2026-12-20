@@ -6,8 +6,9 @@
  * formatting keymap from `NOTE_FORMAT_SHORTCUTS`, so the sheet cannot drift
  * from what the keys do. The rest are CodeMirror's `basicSetup` keymaps
  * (`defaultKeymap`, `searchKeymap`) worth knowing, the store-backed history,
- * and the ways out of the editor; a test checks each CodeMirror row is still
- * bound.
+ * the list keys (`listKeyBindings` in `editor.ts`), the host's zoom keys, and
+ * the ways out of the editor; a test checks each CodeMirror row is still
+ * bound in a mounted editor.
  *
  * Keys use the `@wafflebase/core/keymap` tokens (`Mod`, `Alt`, `Shift`,
  * `Ctrl`, a key), rendered by the host with `formatCombo`.
@@ -21,6 +22,7 @@ export type NoteShortcutCategory =
   | 'Editing'
   | 'Find'
   | 'Focus'
+  | 'View'
   | 'Help';
 
 /** Display order of the sheet's sections. */
@@ -29,6 +31,7 @@ export const NOTE_SHORTCUT_CATEGORIES: ReadonlyArray<NoteShortcutCategory> = [
   'Editing',
   'Find',
   'Focus',
+  'View',
   'Help',
 ];
 
@@ -51,14 +54,19 @@ export type NoteFormatShortcut = {
 };
 
 /**
- * The formatting keys, mirroring Google Docs. `editor.ts` binds each `combo`
- * to its command, keyed by `id`.
+ * The formatting keys, mirroring Google Docs where it has one (inline code,
+ * quote and code block follow the common markdown editors). `editor.ts` binds
+ * each `combo` to its command, keyed by `id`; the toolbar reads its tooltips
+ * from here too.
  */
 export const NOTE_FORMAT_SHORTCUTS = [
   { combo: 'Mod+B', id: 'bold' },
   { combo: 'Mod+I', id: 'italic' },
   { combo: 'Mod+Shift+X', id: 'strikethrough' },
+  { combo: 'Mod+E', id: 'inlineCode' },
   { combo: 'Mod+K', id: 'link' },
+  { combo: 'Mod+Shift+.', id: 'quote' },
+  { combo: 'Mod+Alt+C', id: 'codeBlock' },
   { combo: 'Mod+Shift+7', id: 'numberedList' },
   { combo: 'Mod+Shift+8', id: 'bulletedList' },
   { combo: 'Mod+Shift+9', id: 'checklist' },
@@ -95,7 +103,7 @@ type Row = {
   category: NoteShortcutCategory;
   keys: ReadonlyArray<string>;
   id: ShortcutId;
-  /** CodeMirror built-ins, checked against `defaultKeymap` by a test. */
+  /** CodeMirror built-ins, checked against the mounted keymap by a test. */
   builtin?: boolean;
   /** Default keymap only: vim owns this key (Escape). */
   defaultOnly?: boolean;
@@ -105,17 +113,22 @@ function rows(mac: boolean): Row[] {
   return [
     { category: 'Editing', keys: ['Mod+Z'], id: 'undo' },
     { category: 'Editing', keys: mac ? ['Mod+Shift+Z'] : ['Mod+Y', 'Mod+Shift+Z'], id: 'redo' },
-    { category: 'Editing', keys: ['Tab', 'Shift+Tab'], id: 'indent' },
+    { category: 'Editing', keys: ['Tab', 'Shift+Tab', 'Mod+]', 'Mod+['], id: 'indent' },
+    { category: 'Editing', keys: ['Mod+Enter'], id: 'toggleTask' },
     { category: 'Editing', keys: ['Alt+ArrowUp', 'Alt+ArrowDown'], id: 'moveLine', builtin: true },
     { category: 'Editing', keys: ['Shift+Alt+ArrowUp', 'Shift+Alt+ArrowDown'], id: 'copyLine', builtin: true },
     { category: 'Editing', keys: ['Shift+Mod+K'], id: 'deleteLine', builtin: true },
     { category: 'Editing', keys: ['Mod+Alt+ArrowUp', 'Mod+Alt+ArrowDown'], id: 'addCursor', builtin: true },
-    { category: 'Editing', keys: ['Mod+D'], id: 'selectNextOccurrence' },
-    { category: 'Find', keys: ['Mod+F'], id: 'find' },
-    { category: 'Find', keys: ['Mod+G', 'Shift+Mod+G'], id: 'findNext' },
-    { category: 'Find', keys: ['Mod+Alt+G'], id: 'goToLine' },
+    { category: 'Editing', keys: ['Mod+D'], id: 'selectNextOccurrence', builtin: true },
+    { category: 'Find', keys: ['Mod+F'], id: 'find', builtin: true },
+    { category: 'Find', keys: ['Mod+G', 'Shift+Mod+G'], id: 'findNext', builtin: true },
+    { category: 'Find', keys: ['Mod+Alt+G'], id: 'goToLine', builtin: true },
     { category: 'Focus', keys: ['Esc'], id: 'leaveEditor', defaultOnly: true },
     { category: 'Focus', keys: [tabFocusCombo(mac)], id: 'tabMovesFocus', builtin: true },
+    // Bound by the frontend zoom kit (`useNotesZoom`), not the editor.
+    { category: 'View', keys: ['Mod+='], id: 'zoomIn' },
+    { category: 'View', keys: ['Mod+-'], id: 'zoomOut' },
+    { category: 'View', keys: ['Mod+0'], id: 'zoomReset' },
     { category: 'Help', keys: ['Mod+/'], id: 'showShortcuts' },
   ];
 }
@@ -127,24 +140,41 @@ export function noteBuiltinShortcutKeys(mac: boolean = isMac): string[] {
     .flatMap((r) => r.keys);
 }
 
+/** What a read-only mount still binds: nothing that writes. */
+const READ_ONLY_CATEGORIES: ReadonlySet<NoteShortcutCategory> = new Set([
+  'Find',
+  'Focus',
+  'View',
+  'Help',
+]);
+
+/** Keys vim leaves alone even off the Mac: the store history and the host's. */
+const VIM_SAFE: ReadonlySet<ShortcutId> = new Set([
+  'undo',
+  'redo',
+  'zoomIn',
+  'zoomOut',
+  'zoomReset',
+  'showShortcuts',
+]);
+
 /**
  * The sheet's rows for a keymap. Off the Mac, vim takes most Ctrl chords for
- * its own (Ctrl-F, Ctrl-D, Ctrl-B …) and the formatting keys are not bound
- * there, so a vim sheet lists only what still works: the history, Tab, the
- * Alt chords, the Tab-focus toggle and the sheet itself.
+ * its own (Ctrl-F, Ctrl-D, Ctrl-B, Ctrl-[ …) and the formatting keys are not
+ * bound there, so a vim sheet lists only what still works: the history, Tab,
+ * the Alt chords, the Tab-focus toggle, zoom and the sheet itself.
+ *
+ * A `readOnly` mount binds no formatting, history or list keys
+ * (`editor.ts`), so its sheet keeps only Find, Focus, View and Help.
  */
 export function noteShortcuts(
   keymap: 'default' | 'vim' = 'default',
   mac: boolean = isMac,
+  readOnly: boolean = false,
 ): NoteShortcutEntry[] {
   const vim = keymap === 'vim';
-  const shadowedByVim = (keys: ReadonlyArray<string>, id: ShortcutId) =>
-    vim &&
-    !mac &&
-    id !== 'showShortcuts' &&
-    id !== 'undo' &&
-    id !== 'redo' &&
-    keys.every((k) => k.split('+').includes('Mod'));
+  const shadowedByVim = (key: string, id: ShortcutId) =>
+    vim && !mac && !VIM_SAFE.has(id) && key.split('+').includes('Mod');
   const format: Row[] = [
     ...NOTE_FORMAT_SHORTCUTS.filter((s) => !/^heading[2-6]$/.test(s.id)).map(
       (s): Row => ({
@@ -155,7 +185,10 @@ export function noteShortcuts(
     ),
   ];
   return [...format, ...rows(mac)]
-    .filter((r) => !(vim && r.defaultOnly) && !shadowedByVim(r.keys, r.id))
+    .filter((r) => !(vim && r.defaultOnly))
+    .filter((r) => !readOnly || READ_ONLY_CATEGORIES.has(r.category))
+    .map((r) => ({ ...r, keys: r.keys.filter((k) => !shadowedByVim(k, r.id)) }))
+    .filter((r) => r.keys.length > 0)
     .map((r) => entry(r.category, r.keys, r.id));
 }
 

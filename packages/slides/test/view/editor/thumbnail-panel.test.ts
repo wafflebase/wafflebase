@@ -410,6 +410,38 @@ describe('mountThumbnailPanel — arrow key navigation', () => {
     expect(store.read().slides).toHaveLength(1);
   });
 
+  it('a canvas click hands Delete and Mod+Arrow back to the canvas', () => {
+    // Click thumbnail → click canvas (shape, then Esc clears the
+    // selection) → Backspace. Focus never left the filmstrip, but the
+    // user's last pointer was on the canvas: the slide must survive.
+    const { panel, store, ids } = fourSlides();
+    const thumb = panel.querySelector<HTMLDivElement>(`[data-slide-id="${ids[0]}"]`)!;
+    thumb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const canvas = document.createElement('canvas');
+    document.body.appendChild(canvas);
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(chord(panel, 'Backspace').defaultPrevented).toBe(false);
+    chord(panel, 'Delete');
+    chord(panel, 'ArrowDown', MOD);
+    expect(store.read().slides.map((s) => s.id)).toEqual(ids);
+    // Clicking a thumbnail again re-arms the filmstrip keys.
+    thumb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    chord(panel, 'Delete');
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[1], ids[2], ids[3]]);
+    canvas.remove();
+  });
+
+  it('filmstrip keyboard navigation re-arms Delete after a canvas click', () => {
+    const { panel, store, ids } = fourSlides();
+    const canvas = document.createElement('canvas');
+    document.body.appendChild(canvas);
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    chord(panel, 'ArrowDown');
+    chord(panel, 'Delete');
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[0], ids[2], ids[3]]);
+    canvas.remove();
+  });
+
   it('read-only panels navigate but do not move or delete', () => {
     const fixture = makeFixture();
     mountThumbnailPanel(fixture.panel, fixture.store, fixture.editor, { readOnly: true });

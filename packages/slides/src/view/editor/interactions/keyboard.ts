@@ -24,6 +24,22 @@ function findElementInTree(
 }
 
 /**
+ * The sibling list the selection lives in: the slide root, or — drilled
+ * into a group — that group's children. Selection ids are always members
+ * of this list, so every rule that maps ids to elements, cycles through
+ * them or reorders them must read it instead of top-level
+ * `slide.elements`.
+ */
+function scopeElements(
+  slide: { elements: readonly Element[] },
+  scope: readonly string[],
+): readonly Element[] {
+  if (scope.length === 0) return slide.elements;
+  const group = findElementInTree(slide.elements, scope[scope.length - 1]);
+  return group?.type === 'group' ? group.data.children : [];
+}
+
+/**
  * True when `el`, or any descendant nested inside a group, is of the
  * given element `type`. Used by the Cmd+C/Cmd+V/Cmd+D paste paths to
  * keep a `'table'` element from ever landing on a board: the shared
@@ -88,6 +104,14 @@ export interface KeyboardContext {
   isPaintingFormat(): boolean;
   /** Cancel a staged format-paint snapshot. */
   cancelFormatPaint(): void;
+  /**
+   * Copy the single selected element's style (Mod+Alt+C). Returns false
+   * when nothing eligible is selected, leaving the chord to the browser.
+   * Optional: a host without it leaves the chord alone.
+   */
+  copyStyle?(): boolean;
+  /** Paste the copied style onto the selection (Mod+Alt+V). */
+  pasteStyle?(): boolean;
   /**
    * Live cell-range selection inside a table, or `null` when none is
    * set. Read by the Escape rule (peel cell-range first) and by the
@@ -384,7 +408,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         if (ids.length === 0) return;
         const slide = currentSlide(ctx);
         if (!slide) return;
-        const selected = slide.elements.filter((el) => ids.includes(el.id));
+        const selected = selectedForClipboard(ctx, slide, ids);
         if (selected.length === 0) return;
         e.preventDefault();
         await writeClipboard(selected);
@@ -401,7 +425,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         if (ids.length === 0) return;
         const slide = currentSlide(ctx);
         if (!slide) return;
-        const selected = slide.elements.filter((el) => ids.includes(el.id));
+        const selected = selectedForClipboard(ctx, slide, ids);
         if (selected.length === 0) return;
         e.preventDefault();
         await writeClipboard(selected);
@@ -459,7 +483,12 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           if (ctx.suppressSlideChrome) return;
           ctx.store.batch(() => ctx.store.duplicateSlide(slide.id));
         } else {
-          const selected = slide.elements.filter((el) => ids.includes(el.id));
+          // Drilled in, the copies stay in the same group (frames are
+          // already group-local), so the selection stays in scope.
+          const scope = ctx.selection.getScope();
+          const parentGroupId = scope.length > 0 ? scope[scope.length - 1] : undefined;
+          const selected = scopeElements(slide, scope).filter((el) => ids.includes(el.id));
+          if (selected.length === 0) return;
           // See the Cmd+V rule above: a table can only be selected on a
           // board if one slipped in via a cross-doc paste before that
           // guard existed, but filter here too for defense in depth.
@@ -469,11 +498,32 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           const { dx, dy } = pasteOffsetFor(ctx, pasteSources, 'duplicate');
           let newIds: string[] = [];
           ctx.store.batch(() => {
-            newIds = pasteElements(ctx.store, slide.id, pasteSources, dx, dy);
+            newIds = pasteElements(ctx.store, slide.id, pasteSources, dx, dy, parentGroupId);
           });
           ctx.selection.set(newIds);
         }
         ctx.requestRender();
+      },
+    },
+
+    // Cmd+Alt+C / Cmd+Alt+V — copy / paste style (Google Slides). In a
+    // text box the docs editor owns the same chords for text formatting.
+    {
+      match: (e) =>
+        ctx.copyStyle !== undefined &&
+        is(e, 'Mod+Alt+C') &&
+        !isEditableTarget(e.target),
+      run: (e) => {
+        if (ctx.copyStyle?.()) e.preventDefault();
+      },
+    },
+    {
+      match: (e) =>
+        ctx.pasteStyle !== undefined &&
+        is(e, 'Mod+Alt+V') &&
+        !isEditableTarget(e.target),
+      run: (e) => {
+        if (ctx.pasteStyle?.()) e.preventDefault();
       },
     },
 
@@ -504,14 +554,17 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           e.key === 'ArrowUp' ? 'forward' : 'backward';
         const toEnd = e.shiftKey;
         const slideId = slide.id;
+        const scope = ctx.selection.getScope();
         ctx.store.batch(() => {
           for (const id of ids) {
             const live = ctx.store.read().slides.find((s) => s.id === slideId);
             if (!live) continue;
-            // TODO(group): walk via findElementPath when the editor stack is group-aware
-            const idx = live.elements.findIndex((el) => el.id === id);
+            // `reorderElement`'s index is relative to the element's parent
+            // array — the scope's sibling list.
+            const siblings = scopeElements(live, scope);
+            const idx = siblings.findIndex((el) => el.id === id);
             if (idx === -1) continue;
-            const length = live.elements.length;
+            const length = siblings.length;
             let target: number;
             if (direction === 'forward') {
               target = toEnd ? length - 1 : Math.min(idx + 1, length - 1);
@@ -580,14 +633,11 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
-        if (!slide || slide.elements.length === 0) return;
+        if (!slide) return;
+        const ids = selectableScopeIds(ctx, slide);
+        if (ids.length === 0) return;
         e.preventDefault();
-        const unselectable = ctx.getUnselectableIds?.(slide);
-        ctx.selection.set(
-          slide.elements
-            .map((el) => el.id)
-            .filter((id) => !unselectable?.has(id)),
-        );
+        ctx.selection.set(ids);
         ctx.requestRender();
       },
     },
@@ -669,11 +719,13 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         !isEditableTarget(e.target),
       run: (e) => {
         const slide = currentSlide(ctx);
-        if (!slide || slide.elements.length === 0) return;
+        if (!slide) return;
+        const order = selectableScopeIds(ctx, slide);
+        if (order.length === 0) return;
         e.preventDefault();
         const direction: 'next' | 'prev' = e.shiftKey ? 'prev' : 'next';
         const selected = ctx.selection.get();
-        const len = slide.elements.length;
+        const len = order.length;
         let nextIdx: number;
         if (selected.length === 0) {
           nextIdx = direction === 'next' ? 0 : len - 1;
@@ -682,7 +734,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           // so repeated Tab walks forward through the slide.
           let anchor = -1;
           for (let i = len - 1; i >= 0; i--) {
-            if (selected.includes(slide.elements[i].id)) {
+            if (selected.includes(order[i])) {
               anchor = i;
               break;
             }
@@ -694,7 +746,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
             nextIdx = (anchor + step + len) % len;
           }
         }
-        ctx.selection.set([slide.elements[nextIdx].id]);
+        ctx.selection.set([order[nextIdx]]);
         ctx.requestRender();
       },
     },
@@ -837,6 +889,41 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
       },
     },
   ];
+}
+
+/**
+ * Ids Mod+A and Tab may select, in z-order: the scope's sibling list
+ * minus whatever the host marks unselectable (a board's locked items).
+ */
+function selectableScopeIds(
+  ctx: KeyboardContext,
+  slide: NonNullable<ReturnType<typeof currentSlide>>,
+): string[] {
+  const unselectable = ctx.getUnselectableIds?.(slide);
+  return scopeElements(slide, ctx.selection.getScope())
+    .map((el) => el.id)
+    .filter((id) => !unselectable?.has(id));
+}
+
+/**
+ * The selected elements as clipboard sources. Drilled into a group their
+ * stored frames are group-local; a paste lands at the slide root, so the
+ * copies carry world frames. Connector frames derive from world-space
+ * endpoints and need no conversion.
+ */
+function selectedForClipboard(
+  ctx: KeyboardContext,
+  slide: NonNullable<ReturnType<typeof currentSlide>>,
+  ids: readonly string[],
+): Element[] {
+  const scope = ctx.selection.getScope();
+  return scopeElements(slide, scope)
+    .filter((el) => ids.includes(el.id))
+    .map((el) =>
+      scope.length === 0 || el.type === 'connector'
+        ? el
+        : ({ ...el, frame: toWorldFrame(el.frame, scope, slide) } as Element),
+    );
 }
 
 function currentSlide(ctx: KeyboardContext) {

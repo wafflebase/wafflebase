@@ -4,6 +4,7 @@ import '../../../src/view/canvas/test-canvas-env';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { initialize, type SlidesEditor } from '../../../src/view/editor/editor';
 import type { ShapeElement } from '../../../src/model/element';
+import { isMac } from '@wafflebase/core/keymap';
 
 /**
  * Editor-level tests for the format-painter state machine.
@@ -259,5 +260,52 @@ describe('Format painter (editor-level)', () => {
 
     expect(batchCalls).toBe(0);
     expect(editor.isPaintingFormat()).toBe(false);
+  });
+});
+
+describe('Copy / paste style (Mod+Alt+C / Mod+Alt+V)', () => {
+  const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
+  const press = (key: string, code: string) =>
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key, code, ...MOD, altKey: true, bubbles: true, cancelable: true }),
+    );
+
+  it('copies the selected shape style and pastes it onto every selected shape', () => {
+    document.body.innerHTML = '';
+    const { canvas, overlay, store } = makeFixture();
+    const src = addShape(store, { kind: 'srgb', value: '#f00' });
+    const a = addShape(store, { kind: 'srgb', value: '#0f0' });
+    const b = addShape(store, { kind: 'srgb', value: '#00f' });
+    const editor = initialize({ canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1 });
+    try {
+      editor.setSelection([src]);
+      press('c', 'KeyC');
+      // Copying a style does not arm the one-shot painter.
+      expect(editor.isPaintingFormat()).toBe(false);
+      editor.setSelection([a, b]);
+      press('v', 'KeyV');
+      expect(shapeFill(store, a)).toEqual({ kind: 'srgb', value: '#f00' });
+      expect(shapeFill(store, b)).toEqual({ kind: 'srgb', value: '#f00' });
+      // One undo step reverts both.
+      store.undo();
+      expect(shapeFill(store, a)).toEqual({ kind: 'srgb', value: '#0f0' });
+      expect(shapeFill(store, b)).toEqual({ kind: 'srgb', value: '#00f' });
+    } finally {
+      editor.detach();
+    }
+  });
+
+  it('Mod+Alt+V with no copied style changes nothing', () => {
+    document.body.innerHTML = '';
+    const { canvas, overlay, store } = makeFixture();
+    const a = addShape(store, { kind: 'srgb', value: '#0f0' });
+    const editor = initialize({ canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1 });
+    try {
+      editor.setSelection([a]);
+      press('v', 'KeyV');
+      expect(shapeFill(store, a)).toEqual({ kind: 'srgb', value: '#0f0' });
+    } finally {
+      editor.detach();
+    }
   });
 });

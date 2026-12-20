@@ -242,6 +242,9 @@ export function handleStickyFlowKey(e: KeyboardEvent, ctx: StickyFlowKeyContext)
     if (!(isModEnter(e) || isPlainTab(e)) || !ctx.isSticky(editing)) return false;
     e.preventDefault();
     e.stopPropagation();
+    // A held key auto-repeats into the sticky just added: swallow the
+    // repeats rather than chain a sticky per repeat (or type a tab).
+    if (e.repeat) return true;
     ctx.editor.exitTextEditing();
     ctx.addAdjacent(editing, "right");
     return true;

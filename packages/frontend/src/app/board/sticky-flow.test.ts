@@ -230,6 +230,16 @@ describe("handleStickyFlowKey", () => {
     }
   });
 
+  it("swallows a held Tab or Mod+Enter in a sticky instead of chaining stickies", () => {
+    for (const e of [key("Tab", { repeat: true }), key("Enter", { ...MOD, repeat: true })]) {
+      const { ctx, addAdjacent, exitTextEditing } = ctxWith({ getEditingElementId: () => "s1" });
+      expect(handleStickyFlowKey(e, ctx)).toBe(true);
+      expect(e.defaultPrevented).toBe(true);
+      expect(exitTextEditing).not.toHaveBeenCalled();
+      expect(addAdjacent).not.toHaveBeenCalled();
+    }
+  });
+
   it("leaves Tab to a text edit in anything but a sticky, and Shift+Tab always", () => {
     const shape = ctxWith({ getEditingElementId: () => "t1" }, false);
     expect(handleStickyFlowKey(key("Tab"), shape.ctx)).toBe(false);

@@ -56,6 +56,18 @@ describe('docs keymap', () => {
     expect(cmd({ key: 'h', code: 'KeyH', ctrlKey: true }, false)).toBe('findReplace');
   });
 
+  it('binds find next / previous to Mod+G / Mod+Shift+G, view-only too', () => {
+    expect(cmd({ key: 'g', code: 'KeyG', metaKey: true }, true)).toBe('findNext');
+    expect(cmd({ key: 'G', code: 'KeyG', metaKey: true, shiftKey: true }, true)).toBe('findPrevious');
+    expect(cmd({ key: 'g', code: 'KeyG', ctrlKey: true }, false)).toBe('findNext');
+    expect(cmd({ key: 'G', code: 'KeyG', ctrlKey: true, shiftKey: true }, false)).toBe('findPrevious');
+    expect(matchDocsKeyCommand(ev({ key: 'g', code: 'KeyG', ctrlKey: true }), false)?.readOnly).toBe(true);
+  });
+
+  it('allows the find & replace chord in view-only (it opens find there)', () => {
+    expect(matchDocsKeyCommand(ev({ key: 'h', code: 'KeyH', ctrlKey: true }), false)?.readOnly).toBe(true);
+  });
+
   it('adds Alt+Shift+5 strikethrough off the Mac only', () => {
     expect(cmd({ key: '%', code: 'Digit5', altKey: true, shiftKey: true }, false)).toBe('strikethrough');
     expect(cmd({ key: '∞', code: 'Digit5', altKey: true, shiftKey: true }, true)).toBeNull();
@@ -155,6 +167,42 @@ describe('TextEditor chords', () => {
     expect(onFind).not.toHaveBeenCalled();
     press({ key: 'f', code: 'KeyF', ...MOD });
     expect(onFind).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the host to step find matches on Mod+G / Mod+Shift+G', () => {
+    const { editor, press } = setup();
+    const onStep = vi.fn();
+    editor.onFindStepRequest(onStep);
+    expect(press({ key: 'g', code: 'KeyG', ...MOD }).defaultPrevented).toBe(true);
+    expect(press({ key: 'G', code: 'KeyG', ...MOD, shiftKey: true }).defaultPrevented).toBe(true);
+    expect(onStep.mock.calls).toEqual([[1], [-1]]);
+  });
+
+  it('opens find, not browser history, on Mod+H in view-only', () => {
+    const store = new MemDocStore();
+    store.setDocument({
+      blocks: [{
+        id: 'b1', type: 'paragraph', inlines: [{ text: 'hello', style: {} }],
+        style: normalizeBlockStyle({}),
+      }] as Block[],
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const editor = initialize(container, store, undefined, true);
+    editors.push(editor);
+    const onFind = vi.fn();
+    const onReplace = vi.fn();
+    editor.onFindRequest(onFind);
+    editor.onFindReplaceRequest(onReplace);
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    const event = new KeyboardEvent('keydown', {
+      key: 'h', code: 'KeyH', ...MOD, ...(MOD.metaKey ? { shiftKey: true } : {}),
+      bubbles: true, cancelable: true,
+    });
+    textarea.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onFind).toHaveBeenCalledTimes(1);
+    expect(onReplace).not.toHaveBeenCalled();
   });
 
   it('does not bold on Mod+Shift+B', () => {

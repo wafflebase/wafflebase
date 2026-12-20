@@ -1061,11 +1061,14 @@ describe('keyboard — Cmd+V paste drops unsupported types on a board', () => {
 });
 
 describe('keyboard — shared keymap behavior', () => {
-  it('Mod+Alt+G groups when Option turned G into © (macOS)', () => {
+  it('Mod+Alt+G groups when the key reports a glyph, not G', () => {
     const { store, slideId, aId, bId, editor } = makeTwoElementFixture();
     editor.setSelection([aId, bId]);
+    // A Mac's Option turns G into ©. Elsewhere Ctrl+Alt is AltGr, where a
+    // Latin or symbol glyph is typed text (not a chord), so the physical-key
+    // fallback is exercised with a non-Latin layout instead (Korean ㅎ).
     document.dispatchEvent(new KeyboardEvent('keydown', {
-      key: '©', code: 'KeyG', ...MOD, altKey: true, bubbles: true,
+      key: isMac ? '©' : 'ㅎ', code: 'KeyG', ...MOD, altKey: true, bubbles: true,
     }));
     expect(store.read().slides.find((s) => s.id === slideId)!.elements[0].type).toBe('group');
   });
@@ -1115,5 +1118,94 @@ describe('keyboard — shared keymap behavior', () => {
     editor.setSelection([elementId]);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true, ctrlKey: true, bubbles: true }));
     expect(editor.getEditingElementId()).toBe(null);
+  });
+});
+
+describe('keyboard — drilled-in group scope', () => {
+  // a + b grouped into g; c stays at the slide root. Drilled into g
+  // with `a` selected.
+  function drilledFixture() {
+    const fx = makeTwoElementFixture();
+    let cId = '';
+    let groupId = '';
+    fx.store.batch(() => {
+      cId = fx.store.addElement(fx.slideId, {
+        type: 'shape',
+        frame: { x: 400, y: 0, w: 100, h: 100, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#0f0' } },
+      });
+      groupId = fx.store.group(fx.slideId, [fx.aId, fx.bId]).groupId;
+    });
+    const sel = (fx.editor as unknown as {
+      selection: { setScope(s: string[]): void; set(ids: string[]): void };
+    }).selection;
+    sel.setScope([groupId]);
+    sel.set([fx.aId]);
+    const children = () => {
+      const slide = fx.store.read().slides.find((s) => s.id === fx.slideId)!;
+      const g = slide.elements.find((el) => el.id === groupId)!;
+      return g.type === 'group' ? g.data.children.map((c) => c.id) : [];
+    };
+    return { ...fx, cId, groupId, children };
+  }
+  const press = (key: string, init: KeyboardEventInit = {}) =>
+    document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+
+  it('Mod+A selects the scope siblings, not the slide root', () => {
+    const { editor, aId, bId } = drilledFixture();
+    press('a', MOD);
+    expect([...editor.getSelection()].sort()).toEqual([aId, bId].sort());
+  });
+
+  it('Tab cycles within the scope', () => {
+    const { editor, aId, bId } = drilledFixture();
+    press('Tab');
+    expect(editor.getSelection()).toEqual([bId]);
+    press('Tab');
+    expect(editor.getSelection()).toEqual([aId]);
+  });
+
+  it('Mod+D duplicates the child inside its group and selects the copy', () => {
+    const { editor, children, aId } = drilledFixture();
+    press('d', MOD);
+    const ids = children();
+    expect(ids).toHaveLength(3);
+    const sel = editor.getSelection();
+    expect(sel).toHaveLength(1);
+    expect(sel[0]).not.toBe(aId);
+    expect(ids).toContain(sel[0]);
+  });
+
+  it('Mod+ArrowUp reorders within the group', () => {
+    const { children, aId, bId } = drilledFixture();
+    press('ArrowUp', MOD);
+    expect(children()).toEqual([bId, aId]);
+  });
+
+  it('Mod+C copies a drilled-in child', async () => {
+    const { aId } = drilledFixture();
+    const write = vi.fn(async (_items: unknown[]) => {});
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalItem = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
+    (globalThis as unknown as { ClipboardItem: unknown }).ClipboardItem = class {
+      constructor(public readonly parts: Record<string, Blob>) {}
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    try {
+      press('c', MOD);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(write).toHaveBeenCalledOnce();
+      const item = (write.mock.calls[0][0] as Array<{ parts: Record<string, Blob> }>)[0];
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(item.parts[MIME_TYPE]);
+      });
+      expect(text).toContain(aId);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      (globalThis as { ClipboardItem?: unknown }).ClipboardItem = originalItem as never;
+    }
   });
 });

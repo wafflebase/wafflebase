@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isMac } from '@wafflebase/core/keymap';
 import { Worksheet } from '../../src/view/worksheet';
 
 type EditorSource = 'formulaBar' | 'cellInput';
@@ -216,5 +217,118 @@ describe('Worksheet editor keymap', () => {
     await handleEditorKeydown.call(ctx, event, 'cellInput');
 
     expect(preventDefault).toHaveBeenCalled();
+  });
+});
+
+describe('Worksheet editor keymap — format chords', () => {
+  /** The platform modifier (⌘ on a Mac, Ctrl elsewhere) of the test host. */
+  const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
+  const execCommand = vi.fn();
+  beforeEach(() => {
+    execCommand.mockClear();
+    vi.stubGlobal('document', { execCommand });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const styledContext = () => {
+    const ctx = createContext();
+    const sheet = Object.assign(ctx.sheet, {
+      toggleRangeStyle: vi.fn().mockResolvedValue(true),
+      setRangeStyle: vi.fn().mockResolvedValue(true),
+      resetRangeStyleToDefault: vi.fn().mockResolvedValue(true),
+    });
+    return Object.assign(ctx, { sheet, readOnly: false });
+  };
+
+  it('aligns the cell on Mod+Shift+L / E / R instead of reloading', async () => {
+    for (const [k, al] of [
+      ['L', 'left'],
+      ['E', 'center'],
+      ['R', 'right'],
+    ] as const) {
+      const ctx = styledContext();
+      const { event, preventDefault } = createEvent(k, {
+        ...MOD,
+        shiftKey: true,
+      });
+      await handleEditorKeydown.call(ctx, event, 'cellInput');
+      expect(preventDefault).toHaveBeenCalled();
+      expect(ctx.sheet.setRangeStyle).toHaveBeenCalledWith({ al });
+      expect(ctx.finishEditing).not.toHaveBeenCalled();
+    }
+  });
+
+  it('strikes the cell through on Mod+Shift+X', async () => {
+    const ctx = styledContext();
+    const { event, preventDefault } = createEvent('x', {
+      ...MOD,
+      shiftKey: true,
+    });
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(ctx.sheet.toggleRangeStyle).toHaveBeenCalledWith('st');
+  });
+
+  it('leaves Alt+Shift+5 typing a percent sign while editing', async () => {
+    const ctx = styledContext();
+    const { event, preventDefault } = createEvent('%', {
+      altKey: true,
+      shiftKey: true,
+    });
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(ctx.sheet.toggleRangeStyle).not.toHaveBeenCalled();
+  });
+
+  it('clears the cell formatting on Mod+\\', async () => {
+    const ctx = styledContext();
+    const { event, preventDefault } = createEvent('\\', MOD);
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(ctx.sheet.resetRangeStyleToDefault).toHaveBeenCalled();
+  });
+
+  it('does not restyle a read-only cell', async () => {
+    const ctx = Object.assign(styledContext(), { readOnly: true });
+    const { event, preventDefault } = createEvent('R', {
+      ...MOD,
+      shiftKey: true,
+    });
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(ctx.sheet.setRangeStyle).not.toHaveBeenCalled();
+  });
+
+  it('redoes in the editor on Mod+Y instead of opening browser history', async () => {
+    const ctx = styledContext();
+    const { event, preventDefault } = createEvent('y', MOD);
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(execCommand).toHaveBeenCalledWith('redo');
+  });
+
+  it('swallows Mod+Shift+M so the browser profile menu stays shut', async () => {
+    const ctx = styledContext();
+    const { event, preventDefault } = createEvent('m', {
+      ...MOD,
+      shiftKey: true,
+    });
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(preventDefault).toHaveBeenCalled();
+    expect(ctx.finishEditing).not.toHaveBeenCalled();
+  });
+
+  it('cancels only on a bare Esc', async () => {
+    const ctx = styledContext();
+    const { event } = createEvent('Escape', { shiftKey: true });
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+    expect(ctx.focusGrid).not.toHaveBeenCalled();
+
+    const bare = createEvent('Escape');
+    await handleEditorKeydown.call(ctx, bare.event, 'cellInput');
+    expect(ctx.focusGrid).toHaveBeenCalledTimes(1);
+    expect(bare.preventDefault).toHaveBeenCalled();
   });
 });
