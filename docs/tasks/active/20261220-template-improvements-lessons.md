@@ -6,3 +6,4 @@
   framing mid-run) instead of waiting for integration.
 - A guard on the destructive helper beats a rule in the docs: the dev DB
   wipe came through `.env` loading, which no fallback removal would catch.
+- Round 1: test-adequacy — sheetFormatProblems was only ever seen returning []; sheet-format.spec.ts now shows each rule failing on purpose.
