@@ -8,6 +8,7 @@ import { OAuthTokenService } from '../oauth/oauth-token.service';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { MCP_V1_BASE_URL, MCP_V1_FETCH, McpController } from './mcp.controller';
 import { MCP_INSTRUCTIONS } from './mcp-server';
+import { TOOLS } from './tools';
 
 const BASE = 'https://api.example.com';
 const MODERN = '2026-07-28';
@@ -152,7 +153,7 @@ describe('McpController (HTTP)', () => {
       title?: string;
       annotations?: Record<string, unknown>;
     }>;
-    expect(tools).toHaveLength(27);
+    expect(tools).toHaveLength(TOOLS.length);
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.get('read_document')?.annotations).toMatchObject({
       readOnlyHint: true,
@@ -185,7 +186,7 @@ describe('McpController (HTTP)', () => {
     });
     expect(list.status).toBe(200);
     const tools = rpc(list).result!.tools as unknown[];
-    expect(tools).toHaveLength(27);
+    expect(tools).toHaveLength(TOOLS.length);
   });
 
   it('calls /api/v1 over loopback with the caller token for a tool call', async () => {
