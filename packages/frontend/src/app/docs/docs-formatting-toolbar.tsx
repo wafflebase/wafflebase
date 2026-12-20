@@ -915,9 +915,11 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         // the tail, into a ⋮ More menu when the window (or the homepage
         // demo's frame) is too narrow. DOM order is the fold priority:
         // document-level and paragraph controls go first, text style,
-        // font and B/I/U stay longest. The dialogs these open are mounted
-        // at the toolbar root, outside the strip, so folding never
-        // unmounts or duplicates them.
+        // font and B/I/U stay longest. Page setup and Shortcuts open
+        // dialogs whose state lives at the toolbar root, outside the strip,
+        // so the menu copy cannot mount a second one. A picker that owns
+        // its dialog (Font's "More fonts") keeps it per instance: the copy
+        // the user opened is the only one with it open.
         <ToolbarOverflow moreLabel={t.moreFormatting} moreTooltip={t.more}>
           <TextStyleGroup
             editor={editor}

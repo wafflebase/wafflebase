@@ -21,3 +21,9 @@
   and folded-state tests: one named Page setup dialog, one color palette,
   the single file input clicked from the menu copy.
 - Count dialogs by name in folded tests: the ⋮ popover is a `dialog` too.
+- Round 2: blast-radius blocked on More fonts' dialog living inside the
+  strip. Not a defect (per-instance state; verified in the browser and
+  by a new test) but the "dialogs at the toolbar root" comment was wrong;
+  corrected it and disputed with evidence.
+- UI check: `/impeccable audit` 17/20, no P0/P1; detector clean on both
+  surfaces at 960×540.

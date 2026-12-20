@@ -139,4 +139,14 @@ describe("DocsFormattingToolbar folded", () => {
       expect(screen.getAllByRole("dialog", { name: "Page setup" })).toHaveLength(1),
     );
   });
+
+  it("opens one More fonts dialog from the folded Font picker", async () => {
+    const menu = await openMore();
+    await userEvent.click(within(menu).getByRole("button", { name: "Font" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /More fonts/ }));
+    // The picker owns this dialog per instance, so only the menu copy's opens.
+    await waitFor(() =>
+      expect(screen.getAllByRole("dialog", { name: "Fonts" })).toHaveLength(1),
+    );
+  });
 });
