@@ -146,13 +146,62 @@ export default defineConfig({
         link: "/board/"
       },
       {
+        text: "AI agents",
+        link: "/agents/"
+      },
+      {
         text: "Developers",
         link: "/developers/"
       }
     ],
 
-    // Developers get their own sidebar so the user-facing tree stays short.
+    // AI agents and Developers get their own sidebars so the user-facing tree
+    // stays short.
     sidebar: {
+      "/agents/": [
+        {
+          text: "AI agents",
+          items: [
+            {
+              text: "Overview",
+              link: "/agents/"
+            },
+            {
+              text: "Connect an AI agent",
+              link: "/agents/connect"
+            },
+            {
+              text: "Recipes for AI agents",
+              link: "/agents/recipes"
+            },
+            {
+              text: "Review what an agent changed",
+              link: "/agents/review"
+            },
+            {
+              text: "Permissions and safety",
+              link: "/agents/security"
+            },
+            {
+              text: "Limits and known gaps",
+              link: "/agents/limits"
+            }
+          ]
+        },
+        {
+          text: "For developers",
+          items: [
+            {
+              text: "Use the MCP server",
+              link: "/developers/mcp"
+            },
+            {
+              text: "Claude Code plugin",
+              link: "/developers/claude-code-plugin"
+            }
+          ]
+        }
+      ],
       "/developers/": [
         {
           text: "Developers",
@@ -166,7 +215,7 @@ export default defineConfig({
               link: "/developers/claude-code-plugin"
             },
             {
-              text: "Connect an AI agent (MCP)",
+              text: "Use the MCP server",
               link: "/developers/mcp"
             },
             {

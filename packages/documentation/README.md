@@ -115,12 +115,24 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [View images](files/images.md) | View an uploaded image, zoom in and out, page through the images in a folder, and download the original. |
 | [Import and export files](files/import-export.md) | Which file formats each Wafflebase editor imports and exports, what each conversion keeps, and the size limits. |
 
+### AI agents
+
+| Page | Description |
+|------|-------------|
+| [Overview](agents/index.md) | Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace so it drafts documents that you and your team then review and finish together. |
+| [Connect an AI agent](agents/connect.md) | Add Wafflebase to Claude, ChatGPT, Claude Code, or another MCP client, approve access to one workspace, and disconnect it later. |
+| [Recipes for AI agents](agents/recipes.md) | Example prompts that get a connected AI agent to build a doc, a budget sheet, a deck, a document from a template, a form, and comment replies, and what to check afterward. |
+| [Review what an agent changed](agents/review.md) | See which versions an AI agent saved, take a snapshot before a big edit, restore an earlier version, and send feedback through comments. |
+| [Permissions and safety](agents/security.md) | What a connected AI agent can reach in Wafflebase, which actions ask you first, how document text is kept from steering it, and how to revoke access. |
+| [Limits and known gaps](agents/limits.md) | Size limits on what an AI agent reads and writes in Wafflebase, behavior to expect, and the things an agent can't do yet, with workarounds. |
+
 ### Developers
 
 | Page | Description |
 |------|-------------|
 | [Overview](developers/index.md) | Script Wafflebase from the terminal, call it over HTTP, let Claude Code work in your workspace, or run your own server. |
 | [Claude Code plugin](developers/claude-code-plugin.md) | Install the Wafflebase plugin for Claude Code so Claude can find, read, and edit your documents, with your confirmation before every change. |
+| [Use the MCP server](developers/mcp.md) | The Wafflebase remote MCP server for AI agents, with its URL, API key connections, every tool it offers, how agent edits behave, and how to self-host it. |
 
 ### CLI
 
@@ -171,7 +183,7 @@ Site configuration is in `.vitepress/config.ts`:
 
 - **Base path**: `/docs/` (deployed as subpath of the main site)
 - **Search**: Local search provider (no external service)
-- **Navigation**: Two sidebars. `/developers/` gets its own (Developers, CLI, REST API, Self-hosting) so the user-facing tree stays short; every other page shares one with Get started, Collaborate & organize, Sheets, Docs, Slides, Notes, Board, and Files. Editor sections open collapsed. The top nav carries one entry per product plus Get started and Developers
+- **Navigation**: Three sidebars. `/agents/` gets its own (AI agents, plus links to the MCP server and Claude Code plugin pages) and `/developers/` gets its own (Developers, CLI, REST API, Self-hosting) so the user-facing tree stays short; every other page shares one with Get started, Collaborate & organize, Sheets, Docs, Slides, Notes, Board, and Files. Editor sections open collapsed. The top nav carries one entry per product plus Get started, AI agents, and Developers
 - **`srcExclude`**: keeps this README and `STYLE.md` out of the built site — neither has a sidebar entry, so each would otherwise publish as an orphan page (`/docs/README.html`) and enter the local search index
 - **Theme**: Default VitePress theme with custom CSS overrides
 
