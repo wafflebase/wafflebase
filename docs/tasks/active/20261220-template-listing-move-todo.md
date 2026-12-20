@@ -15,7 +15,7 @@ document had already left it.
 - [x] Audit other denormalized `workspaceId` columns for the same hazard
 - [x] Update docs/design/template-gallery.md
 - [x] Recovery runbook for prod (re-publish seeds, clear orphan share links)
-- [ ] verify:fast, self-review, PR
+- [x] verify:fast, self-review (2 rounds, clean) — PR next
 
 ## Follow-ups (out of scope)
 

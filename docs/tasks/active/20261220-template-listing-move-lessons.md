@@ -17,3 +17,4 @@
   `clearDatabase` emptied it (no backup). Rule: every e2e run, and every
   prompt that asks an agent for one, names a scratch `DATABASE_URL`
   explicitly — never rely on the default.
+- Round 2: clean on all six lenses; loop stopped.
