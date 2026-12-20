@@ -30,7 +30,7 @@ Next.js streams `<title>` / `og:*` into `<body>` (`htmlLimitedBots`), and
 - [x] Design doc `chat-link-previews.md` § Fetch, § Async fetch, Risks
 - [x] Local check: the naver URL yields `ok` via `fetchLinkPreview`
 - [x] `pnpm backend test`, backend eslint, self-review (3 rounds)
-- [ ] PR
+- [x] PR (#1339)
 
 ## Review
 - Self-review ran 3 rounds (bound). Rounds 1–2 tightened the body fallback

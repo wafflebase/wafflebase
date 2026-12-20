@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 766
+Total archived tasks: 767
 
-## 2026/12 (65 tasks)
+## 2026/12 (66 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -21,6 +21,7 @@ Total archived tasks: 766
 | sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./2026/12/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./2026/12/20261220-sharing-bulk-revoke-lessons.md) |
 | sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./2026/12/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./2026/12/20261220-sidebar-search-dedupe-lessons.md) |
 | template wave1 (2026-12-20) | [20261220-template-wave1-todo.md](./2026/12/20261220-template-wave1-todo.md) | [20261220-template-wave1-lessons.md](./2026/12/20261220-template-wave1-lessons.md) |
+| unfurl body metadata (2026-12-20) | [20261220-unfurl-body-metadata-todo.md](./2026/12/20261220-unfurl-body-metadata-todo.md) | [20261220-unfurl-body-metadata-lessons.md](./2026/12/20261220-unfurl-body-metadata-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./2026/12/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./2026/12/20261219-agent-integration-messaging-lessons.md) |
 | workspace reorder (2026-12-19) | [20261219-workspace-reorder-todo.md](./2026/12/20261219-workspace-reorder-todo.md) | [20261219-workspace-reorder-lessons.md](./2026/12/20261219-workspace-reorder-lessons.md) |
 | board figjam dock (2026-12-18) | [20261218-board-figjam-dock-todo.md](./2026/12/20261218-board-figjam-dock-todo.md) | [20261218-board-figjam-dock-lessons.md](./2026/12/20261218-board-figjam-dock-lessons.md) |
