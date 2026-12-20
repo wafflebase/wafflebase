@@ -9,6 +9,7 @@ import {
   CHAT_PAGE_SIZE,
   createChannel,
   deleteMessage,
+  dismissUnfurl,
   fetchChannelMembers,
   editMessage,
   fetchChannels,
@@ -23,12 +24,15 @@ import {
   updateChannel,
   type ChannelSummary,
   type ChatMessageDto,
+  type ChatUnfurlDto,
 } from "@/api/chat";
+import { HttpError } from "@/api/http-error";
 import type { User } from "@/types/users";
 import {
   chatKeys,
   lastSeqOf,
   markChannelRead,
+  messageCacheKeys,
   mergeMessages,
   replaceMessage,
   type ChatLine,
@@ -544,6 +548,61 @@ export function useDeleteMessage(workspaceId: string) {
         body: "",
         ...(message.reactions ? { reactions: [] } : {}),
       }),
+  });
+}
+
+/** Rewrite one message's previews in every cache that holds a copy of it. */
+function patchUnfurls(
+  queryClient: QueryClient,
+  message: ChatMessageDto,
+  fn: (unfurls: ChatUnfurlDto[]) => ChatUnfurlDto[],
+): void {
+  const e = { ...message, messageId: message.id };
+  for (const key of messageCacheKeys(e)) {
+    queryClient.setQueryData<ChatMessageDto[]>(key, (old) => {
+      const row = old?.find((m) => m.id === message.id);
+      if (!row?.unfurls) return old;
+      return replaceMessage(old, { ...row, unfurls: fn(row.unfurls) });
+    });
+  }
+}
+
+/**
+ * The author removes one link preview (docs/design/chat-link-previews.md).
+ * The card goes from every cached copy at once; the server's `update` then
+ * refetches the message. A 404 (an older backend, or not the author any
+ * more) leaves it gone locally; any other failure puts it back where it was
+ * and rejects, for the caller to say so.
+ */
+export function useDismissUnfurl(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { message: ChatMessageDto; url: string }) => {
+      try {
+        await dismissUnfurl(workspaceId, input.message.id, input.url);
+      } catch (err) {
+        if (err instanceof HttpError && err.status === 404) return;
+        throw err;
+      }
+    },
+    onMutate: ({ message, url }) => {
+      const index = message.unfurls?.findIndex((u) => u.url === url) ?? -1;
+      const card = index >= 0 ? message.unfurls![index] : undefined;
+      patchUnfurls(queryClient, message, (list) =>
+        list.filter((u) => u.url !== url),
+      );
+      return { card, index };
+    },
+    onError: (_err, { message, url }, context) => {
+      const card = context?.card;
+      if (!card) return;
+      patchUnfurls(queryClient, message, (list) => {
+        if (list.some((u) => u.url === url)) return list;
+        const next = [...list];
+        next.splice(Math.min(context.index, next.length), 0, card);
+        return next;
+      });
+    },
   });
 }
 

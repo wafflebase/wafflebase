@@ -117,6 +117,11 @@ export const messageMessages = defineMessages({
       invitePeople: "Invite people",
       goToDocuments: "Go to Documents",
     },
+    unfurl: {
+      remove: (label: string) => `Remove preview of ${label}`,
+      removeFailed: "Couldn't remove the preview. Try again.",
+      viewImage: (name: string) => `View image ${name}`,
+    },
   },
   ko: {
     row: {
@@ -226,6 +231,11 @@ export const messageMessages = defineMessages({
       addTopic: "주제 추가",
       invitePeople: "사람 초대",
       goToDocuments: "문서로 이동",
+    },
+    unfurl: {
+      remove: (label: string) => `${label} 미리보기 제거`,
+      removeFailed: "미리보기를 제거하지 못했습니다. 다시 시도하세요.",
+      viewImage: (name: string) => `이미지 보기: ${name}`,
     },
   },
 });

@@ -190,3 +190,26 @@ describe("fetchDocumentSharedIn", () => {
     });
   });
 });
+
+describe("dismissUnfurl", () => {
+  beforeEach(() => mockFetch.mockReset());
+
+  it("deletes the preview named by its url, encoded into the query", async () => {
+    const { dismissUnfurl } = await load();
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await dismissUnfurl("ws", "m1", "https://example.com/a?b=1&c=d e#f");
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toMatch(
+      /\/workspaces\/ws\/chat\/messages\/m1\/unfurls\?url=https%3A%2F%2Fexample\.com%2Fa%3Fb%3D1%26c%3Dd%20e%23f$/,
+    );
+    expect(init?.method).toBe("DELETE");
+  });
+
+  it("rejects with the status on a 404", async () => {
+    const { dismissUnfurl } = await load();
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(dismissUnfurl("ws", "m1", "https://x.test/")).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+});
