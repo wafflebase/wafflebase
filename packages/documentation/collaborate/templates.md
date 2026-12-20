@@ -31,7 +31,7 @@ Each gallery has **Search templates**, filters for document type and category, a
 
 The new document opens. It's named after the template and is in the current workspace and folder. An empty board also has a **Start from a template** link that opens the board templates.
 
-The public gallery includes four form templates: **IT Equipment Request**, **Event Registration**, **Employee Pulse Survey**, and **Customer Feedback**. A form made from one starts unpublished. See [Forms](/forms/).
+The public gallery includes form templates such as **IT Equipment Request**, **Event Registration**, and **Customer Feedback**. A form made from one starts unpublished. See [Forms](/forms/).
 
 ### Use a template from its page
 
