@@ -122,9 +122,6 @@ export class ChatUnfurlService implements OnModuleDestroy {
       WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP: config.get<string>(
         'WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP',
       ),
-      WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS: config.get<string>(
-        'WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS',
-      ),
     });
     this.origin = frontendOrigin(config.get<string>('FRONTEND_URL'));
   }
@@ -306,7 +303,7 @@ export class ChatUnfurlService implements OnModuleDestroy {
     try {
       const result = await fetchLinkPreview(job.normalized, {
         allowHttp: this.config.allowHttp,
-        allowedCidrs: this.config.allowedCidrs,
+        allowedCidrs: [],
       });
       await this.store(job, result);
       // Read the waiters after the write: a message that joined while the
@@ -321,9 +318,9 @@ export class ChatUnfurlService implements OnModuleDestroy {
   /** Writes the cache row for a landed fetch, re-hosting its image. */
   private async store(job: Job, result: LinkPreviewResult): Promise<void> {
     const now = new Date();
-    if (result.status === 'failed') {
-      // A transient failure keeps an earlier good card; only its refetch
-      // is pushed back.
+    // A transient failure keeps an earlier good card; only its refetch is
+    // pushed back.
+    const fail = async () => {
       const expiresAt = new Date(now.getTime() + UNFURL_FAILED_TTL_MS);
       const kept = await this.prisma.linkPreview.updateMany({
         where: { urlHash: job.urlHash, status: 'ok' },
@@ -331,10 +328,18 @@ export class ChatUnfurlService implements OnModuleDestroy {
       });
       if (kept.count > 0) return;
       await this.write(job, { status: 'failed', fetchedAt: now, expiresAt });
+    };
+    if (result.status === 'failed') {
+      await fail();
       return;
     }
     const expiresAt = new Date(now.getTime() + UNFURL_TTL_MS);
     if (result.status === 'none') {
+      await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
+      return;
+    }
+    // A link to an image is nothing without the image.
+    if (result.kind === 'image' && !result.image) {
       await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
       return;
     }
@@ -353,15 +358,14 @@ export class ChatUnfurlService implements OnModuleDestroy {
         );
         image = { id, width: result.image.width, height: result.image.height };
       } catch (err) {
+        // Our storage failed, not the page: treat it as transient rather
+        // than replace a good card (and its image) with a lesser one.
         this.logger.warn(
           `chat unfurl image upload failed: ${describeError(err)}`,
         );
+        await fail();
+        return;
       }
-    }
-    // A link to an image is nothing without the image.
-    if (result.kind === 'image' && !image.id) {
-      await this.write(job, { status: 'none', fetchedAt: now, expiresAt });
-      return;
     }
     await this.write(job, {
       status: 'ok',

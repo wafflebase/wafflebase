@@ -25,3 +25,9 @@
   not a scratch name; ask before running DB suites on a shared Postgres.
 - A stopped agent can leave a mutation-test edit behind: diff every file it
   touched after a TaskStop.
+- Self-review round 2: blocked on correctness (an image-upload failure on
+  refetch overwrote a good card and deleted its image) and security
+  (`WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS` copied the webhook knob, but a
+  preview reads the page back — a read-SSRF). Fixed: upload failure takes
+  the transient-failure path; the CIDR knob is gone. Lesson: a knob safe
+  for a blind outbound POST is not safe for a fetch whose response is shown.

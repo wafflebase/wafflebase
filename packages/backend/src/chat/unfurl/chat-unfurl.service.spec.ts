@@ -502,17 +502,34 @@ describe('ChatUnfurlService', () => {
     expect(images.delete).toHaveBeenCalledWith('img-1.png');
   });
 
-  it('stores a card without its image when the upload fails', async () => {
+  it('treats an upload failure as transient, keeping an earlier card', async () => {
     fetchMock.mockResolvedValue(OK);
     const { service, prisma, images, post } = setup();
-    images.upload.mockRejectedValue(new Error('s3 down'));
+    images.upload.mockRejectedValueOnce(new Error('s3 down'));
     await post('m1', A);
+    await service.drain();
+    let p = prisma.previews.get(hashA)!;
+    expect(p.status).toBe('failed');
+    expect(p.expiresAt.getTime() - p.fetchedAt.getTime()).toBe(HOUR);
+
+    // The retry lands a good card; its later refetch hits an outage.
+    p.expiresAt = new Date(Date.now() - 1);
+    await post('m2', A);
+    await service.drain();
+    p = prisma.previews.get(hashA)!;
+    expect(p).toMatchObject({ status: 'ok', imageId: 'img-1.png' });
+    images.upload.mockRejectedValueOnce(new Error('s3 down'));
+    p.expiresAt = new Date(Date.now() - 1);
+    await post('m3', A);
     await service.drain();
     expect(prisma.previews.get(hashA)).toMatchObject({
       status: 'ok',
-      imageId: null,
-      imageWidth: null,
+      imageId: 'img-1.png',
     });
+    expect(prisma.previews.get(hashA)!.expiresAt.getTime()).toBeGreaterThan(
+      Date.now(),
+    );
+    expect(images.delete).not.toHaveBeenCalled();
   });
 
   it('never throws to the caller', async () => {

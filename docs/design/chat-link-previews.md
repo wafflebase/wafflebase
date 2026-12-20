@@ -216,8 +216,10 @@ fail the post.
 `WAFFLEBASE_CHAT_UNFURL_ENABLED`: the literal `true` turns unfurl on.
 Anything else: no rows written, no outbound requests, and `unfurls` is `[]`.
 `WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP` (literal `true`) permits `http://`
-pages, and `WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS` lets exact private CIDRs
-through, as the webhook knobs do.
+pages. There is deliberately no private-CIDR allowlist like the webhook
+one: a webhook POSTs blind, but a preview renders the fetched page back to
+the poster, so an allowed private range would turn the fetcher into a
+read-SSRF for any member. Intranet links stay plain links.
 
 #### Rendering
 

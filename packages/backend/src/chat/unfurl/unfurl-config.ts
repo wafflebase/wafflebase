@@ -1,5 +1,3 @@
-import { parseCidrList } from '../../webhook/webhook-config';
-
 /**
  * Configuration for chat link previews (docs/design/chat-link-previews.md
  * § Configuration). Kept free of Nest so parsing is testable without it.
@@ -21,21 +19,21 @@ export interface UnfurlConfig {
   enabled: boolean;
   /** `WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP === 'true'`: permit `http://`. */
   allowHttp: boolean;
-  /** Ranges the SSRF guard lets through despite being private. */
-  allowedCidrs: string[];
 }
 
 type Env = Record<string, string | undefined>;
 
 /**
  * Read the `WAFFLEBASE_CHAT_UNFURL_*` settings. Fails closed on a typo: only
- * the literal `true` enables the feature or `http://`, and a CIDR that does
- * not parse is dropped (`parseCidrList`, shared with webhooks).
+ * the literal `true` enables the feature or `http://`.
+ *
+ * Unlike webhooks there is no private-CIDR allowlist: a webhook POSTs blind,
+ * but a preview shows the fetched page back to whoever posted the link, so
+ * an allowed private range would let any member read internal pages.
  */
 export function loadUnfurlConfig(env: Env): UnfurlConfig {
   return {
     enabled: env.WAFFLEBASE_CHAT_UNFURL_ENABLED?.trim() === 'true',
     allowHttp: env.WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP?.trim() === 'true',
-    allowedCidrs: parseCidrList(env.WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS),
   };
 }

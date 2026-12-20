@@ -243,11 +243,6 @@ WAFFLEBASE_CHAT_UNFURL_ENABLED=         # Optional. The literal `true` turns on
 WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP=      # Optional. The literal `true` previews
                                         # `http://` pages too; anything else
                                         # keeps https only.
-WAFFLEBASE_CHAT_UNFURL_ALLOWED_CIDRS=   # Optional, comma-separated exact CIDRs
-                                        # the preview fetcher's SSRF guard lets
-                                        # through although private (an
-                                        # intranet wiki). Parsed like
-                                        # WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS.
 LAKEHOUSE_ALLOWED_ENDPOINTS=            # Optional comma-separated exact HTTP(S)
                                         # origins for custom S3/Azure/GCS-interop
                                         # endpoints and Iceberg REST catalogs

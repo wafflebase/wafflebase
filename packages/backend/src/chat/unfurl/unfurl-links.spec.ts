@@ -78,11 +78,10 @@ describe('pickUnfurlLinks', () => {
 });
 
 describe('loadUnfurlConfig', () => {
-  it('is off unless the literal true, and drops CIDRs that do not parse', () => {
+  it('is off unless the literal true, and has no private-range allowlist', () => {
     expect(loadUnfurlConfig({})).toEqual({
       enabled: false,
       allowHttp: false,
-      allowedCidrs: [],
     });
     expect(
       loadUnfurlConfig({
@@ -93,7 +92,6 @@ describe('loadUnfurlConfig', () => {
     ).toEqual({
       enabled: true,
       allowHttp: false,
-      allowedCidrs: ['10.0.0.0/8'],
     });
   });
 });
