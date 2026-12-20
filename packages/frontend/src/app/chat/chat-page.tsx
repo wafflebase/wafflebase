@@ -49,6 +49,9 @@ import {
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
+import { modalSurfaceOpen } from "@/components/quick-switcher/mod-k";
+import { searchOpenedOverPage } from "@/components/quick-switcher/sources/actions-source";
+import { useQuickSwitcher } from "@/components/quick-switcher/use-quick-switcher";
 import { setPageTitle } from "@/lib/page-title";
 import {
   forgetLastChannel,
@@ -79,7 +82,6 @@ import {
   ChannelSettingsDialog,
   type ChannelSettingsMode,
 } from "./channel-settings-dialog";
-import { ChannelSwitcher } from "./channel-switcher";
 import {
   channelMenu,
   chatLayout,
@@ -90,7 +92,6 @@ import {
   chatShortcutCategories,
   chatShortcutItems,
   formatChatCombo,
-  modalSurfaceOpen,
 } from "./chat-shortcuts";
 import { chatPageMessages } from "./messages";
 import { chatMessages } from "@/components/chat/messages";
@@ -110,7 +111,9 @@ import { MessageSearchResults } from "./message-search-results";
 /**
  * `/w/:workspaceId/chat/:channelId?` — channel list, conversation and, with
  * `?thread=<rootId>`, a thread column. `?message=<id>` (a bell deep link)
- * scrolls to that message and opens its thread when it is a reply. On a phone
+ * scrolls to that message and opens its thread when it is a reply.
+ * `?search=<q>` (the quick switcher's "Search messages") shows message
+ * search results in the thread's column. On a phone
  * — and below `dock`, where the sidebar leaves the page too narrow for the
  * list beside the conversation — the page shows one level at a time; see
  * `chatLayout`.
@@ -123,6 +126,9 @@ export default function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const threadId = searchParams.get("thread");
   const messageId = searchParams.get("message");
+  // Message search lives in the URL, so the quick switcher can open it from
+  // any page (a push: Back closes it) and the results can be linked.
+  const searchQuery = searchParams.get("search") || null;
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   // One level at a time: on a phone, and on a 640–767px viewport (an
@@ -146,7 +152,15 @@ export default function ChatPage() {
   const channel = channelId ? channels.find((c) => c.id === channelId) : undefined;
 
   const base = `/w/${workspaceParam}/chat`;
-  const hrefFor = useCallback((id: string) => `${base}/${id}`, [base]);
+  // An open message search rides along to the next channel — the landing
+  // redirect, the list, Alt+arrows — so the results stay beside it.
+  const hrefFor = useCallback(
+    (id: string) =>
+      searchQuery
+        ? `${base}/${id}?${new URLSearchParams({ search: searchQuery })}`
+        : `${base}/${id}`,
+    [base, searchQuery],
+  );
 
   const [newChannelOpen, setNewChannelOpen] = useState(false);
   const [newChannelTab, setNewChannelTab] =
@@ -331,26 +345,47 @@ export default function ChatPage() {
   const requestLeave = (c: ChannelSummary) =>
     c.kind === "private" ? setConfirmLeave(c) : leaveChannel(c);
 
-  // Alt+↑/↓ walk the list, Alt+Shift+↑/↓ the unread part of it, Mod+K opens
-  // the switcher, Mod+/ the shortcut sheet, Shift+Esc marks everything read
-  // once confirmed. Read through a ref so the listener is bound once.
-  const [switcherOpen, setSwitcherOpen] = useState(false);
+  // Alt+↑/↓ walk the list, Alt+Shift+↑/↓ the unread part of it, Mod+/ opens
+  // the shortcut sheet, Shift+Esc marks everything read once confirmed.
+  // Mod+K is the shell's quick switcher. Read through a ref so the listener
+  // is bound once.
   const [helpOpen, setHelpOpen] = useState(false);
-  // Message search: the switcher's "Search messages" row opens
-  // the results in the thread column; a thread, when open, takes it.
-  const [searchQuery, setSearchQuery] = useState<string | null>(null);
-  // After a switcher pick that left nothing focused: the composer, else
-  // the conversation's current message (a preview has no composer).
-  const focusConversation = () => {
-    const pane = conversationRef.current;
-    const composer = isCoarsePointer()
-      ? null
-      : pane?.querySelector<HTMLElement>("textarea");
-    (
-      composer ??
-      pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
-    )?.focus();
+  // Closing the results steps Back when the switcher pushed them over this
+  // page, so no duplicate entry is left for Back to stall on; otherwise
+  // (a cold load, a link, a search opened from another page) it takes
+  // `?search=` out in place, so Back does not reopen them.
+  const closeSearch = () => {
+    if (searchOpenedOverPage(location.state)) {
+      navigate(-1);
+      return;
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("search");
+        return next;
+      },
+      { replace: true },
+    );
   };
+  // After a quick switcher pick that left nothing focused: the composer,
+  // else the conversation's current message (a preview has no composer).
+  const quickSwitcher = useQuickSwitcher();
+  const registerRestoreFocus = quickSwitcher?.registerRestoreFocus;
+  useEffect(
+    () =>
+      registerRestoreFocus?.(() => {
+        const pane = conversationRef.current;
+        const composer = isCoarsePointer()
+          ? null
+          : pane?.querySelector<HTMLElement>("textarea");
+        (
+          composer ??
+          pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
+        )?.focus();
+      }),
+    [registerRestoreFocus],
+  );
   // What Shift+Esc found unread, while its confirmation is open.
   const [readAll, setReadAll] = useState<ChannelSummary[] | null>(null);
   const keysRef = useRef({ channels, channelId, hrefFor, navigate });
@@ -362,12 +397,6 @@ export default function ChatPage() {
       // Moving channel would unmount an open message edit and lose it.
       if (document.querySelector("[data-chat-edit]")) return;
       const { channels, channelId, hrefFor, navigate } = keysRef.current;
-      if (action === "switcher") {
-        // A second Mod+K closes it, as in Slack; any other dialog keeps it shut.
-        e.preventDefault();
-        setSwitcherOpen((open) => (open ? false : !modalSurfaceOpen()));
-        return;
-      }
       if (action === "help") {
         e.preventDefault();
         setHelpOpen((open) => (open ? false : !modalSurfaceOpen()));
@@ -481,7 +510,7 @@ export default function ChatPage() {
             onNewChannel={() => openChannelDialog("create")}
             onBrowse={() => openChannelDialog("browse")}
             onNewMessage={() => setNewDmOpen(true)}
-            onJumpTo={() => setSwitcherOpen(true)}
+            onJumpTo={quickSwitcher?.open}
             onShowShortcuts={() => setHelpOpen(true)}
             onMarkRead={(c) =>
               readChannels([c]).catch((err: unknown) =>
@@ -761,13 +790,15 @@ export default function ChatPage() {
             query={searchQuery}
             channels={channels}
             me={meId}
-            hrefFor={(r) =>
-              `${hrefFor(r.channelId)}?message=${encodeURIComponent(r.messageId)}`
-            }
-            // On a phone the results cover the page; following one closes
-            // them. Beside the conversation they stay, to try the next.
-            onOpen={onePane ? () => setSearchQuery(null) : undefined}
-            onClose={() => setSearchQuery(null)}
+            // Beside the conversation the results stay, to try the next, so
+            // the link keeps `?search=`. On a phone they cover the page, and
+            // following one leaves them (Back returns to them).
+            hrefFor={(r) => {
+              const params = new URLSearchParams({ message: r.messageId });
+              if (!onePane) params.set("search", searchQuery);
+              return `${base}/${r.channelId}?${params}`;
+            }}
+            onClose={closeSearch}
             isMobile={onePane}
           />
         </section>
@@ -835,17 +866,6 @@ export default function ChatPage() {
         onTabChange={setNewChannelTab}
         onOpenChange={setNewChannelOpen}
         onOpened={(id) => navigate(hrefFor(id))}
-      />
-      <ChannelSwitcher
-        open={switcherOpen}
-        onOpenChange={setSwitcherOpen}
-        workspaceId={workspaceId}
-        channels={channels}
-        me={meId}
-        activeId={channelId}
-        onPick={(id) => navigate(hrefFor(id))}
-        onSearch={setSearchQuery}
-        restoreFocus={focusConversation}
       />
       <ShortcutsHelpDialog
         open={helpOpen}
