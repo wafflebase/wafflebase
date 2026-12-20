@@ -331,8 +331,11 @@ describe('ApiV1SlidesElementsController', () => {
         alt: 'Chart',
       });
       const uploaded = slide().elements.at(-1) as Element & { type: 'image' };
+      // The origin prefix depends on the environment; see 'image id URL'.
       expect(uploaded.data).toEqual({
-        src: `/api/v1/workspaces/${WS}/images/${IMAGE_ID}`,
+        src: expect.stringMatching(
+          new RegExp(`/api/v1/workspaces/${WS}/images/${IMAGE_ID}$`),
+        ) as unknown,
         alt: 'Chart',
       });
 
@@ -343,6 +346,52 @@ describe('ApiV1SlidesElementsController', () => {
       });
       const external = slide().elements.at(-1) as Element & { type: 'image' };
       expect(external.data.src).toBe('https://example.com/logo.png');
+    });
+
+    describe('image id URL', () => {
+      const API_ENV = [
+        'PUBLIC_API_URL',
+        'WAFFLEBASE_API_ORIGIN',
+        'GITHUB_CALLBACK_URL',
+      ] as const;
+      let saved: Record<string, string | undefined>;
+      beforeEach(() => {
+        saved = Object.fromEntries(API_ENV.map((k) => [k, process.env[k]]));
+        for (const k of API_ENV) delete process.env[k];
+      });
+      afterEach(() => {
+        for (const k of API_ENV) {
+          if (saved[k] === undefined) delete process.env[k];
+          else process.env[k] = saved[k];
+        }
+      });
+
+      const addImage = async () => {
+        const { controller, slideId, slide } = harness();
+        await controller.add(WS, DOC, slideId, {
+          type: 'image',
+          ...BOX,
+          imageId: IMAGE_ID,
+        });
+        return (slide().elements.at(-1) as Element & { type: 'image' }).data
+          .src;
+      };
+
+      // The editor stores `VITE_BACKEND_API_URL` + the upload's path
+      // (`resolveImageUrl`); the frontend and API are different origins in
+      // production, so a relative src would resolve against the frontend.
+      it('is absolute on the public API origin when one is configured', async () => {
+        process.env.PUBLIC_API_URL = 'https://api.example.com/';
+        expect(await addImage()).toBe(
+          `https://api.example.com/api/v1/workspaces/${WS}/images/${IMAGE_ID}`,
+        );
+      });
+
+      it('stays relative when no public API origin is configured', async () => {
+        expect(await addImage()).toBe(
+          `/api/v1/workspaces/${WS}/images/${IMAGE_ID}`,
+        );
+      });
     });
 
     it('400s an invalid request without writing', async () => {
