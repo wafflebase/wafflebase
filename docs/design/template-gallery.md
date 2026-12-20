@@ -253,6 +253,17 @@ model TemplateReport {                       // Phase 3d
 `documentId` is unique: one document has at most one listing, so "publish" is
 an upsert and the listing is the document's publish mode, matching Canva.
 
+`workspaceId` is a denormalized copy of `document.workspaceId`, kept so the
+workspace-tier gallery query needs no join (read authorization still follows
+the document). The invariant: **the listing's `workspaceId` follows its
+document on every move**, in the same transaction as the move, so deleting a
+workspace cascades only to listings whose documents it actually contains.
+Without it, a moved document kept its listing pinned to the old workspace,
+and deleting that workspace deleted the listing — which is how the public
+gallery emptied on 2026-12-19 (migration
+`20261220100000_template_listing_workspace_realign` realigned rows that had
+drifted).
+
 ### The two mechanics
 
 **Publish** is gated at the *manager* tier — workspace owner or document author,
