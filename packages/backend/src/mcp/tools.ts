@@ -20,6 +20,7 @@ import { COMMENTS_TOOLS } from './tools-comments';
 import { SHEETS_TOOLS } from './tools-sheets';
 import { CREATE_TOOLS } from './tools-create';
 import { withUrl } from './web-url';
+import { SLIDES_TOOLS } from './tools-slides';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -993,6 +994,7 @@ export const TOOLS: ToolDef[] = [
   ...COMMENTS_TOOLS,
   ...SHEETS_TOOLS,
   ...CREATE_TOOLS,
+  ...SLIDES_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running
