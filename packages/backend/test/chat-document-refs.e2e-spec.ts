@@ -19,6 +19,9 @@ import {
   setIntegrationEnvDefaults,
 } from './helpers/integration-helpers';
 
+// Refs carry their document's thumbnail (chat-link-previews.md); none here.
+const noThumbnail = { thumbnailVersion: null, thumbnailHash: null };
+
 type TestUser = {
   id: number;
   username: string;
@@ -164,7 +167,13 @@ describeDb('Chat document refs integration', () => {
       .expect(201);
 
     expect(res.body.refs).toEqual([
-      { documentId: live.id, type: 'sheet', title: 'Q4 budget', anchor },
+      {
+        documentId: live.id,
+        type: 'sheet',
+        title: 'Q4 budget',
+        anchor,
+        ...noThumbnail,
+      },
     ]);
     const rows = await prisma.chatDocumentRef.findMany();
     expect(rows.map((r) => r.documentId)).toEqual([live.id]);
@@ -179,7 +188,13 @@ describeDb('Chat document refs integration', () => {
       .send({ body: `see ${base}/app/d/${live.id}` })
       .expect(201);
     expect(res.body.refs).toEqual([
-      { documentId: live.id, type: 'doc', title: 'Plan', anchor: null },
+      {
+        documentId: live.id,
+        type: 'doc',
+        title: 'Plan',
+        anchor: null,
+        ...noThumbnail,
+      },
     ]);
   });
 
@@ -225,7 +240,13 @@ describeDb('Chat document refs integration', () => {
       .send({ body: `/p/${live.id}?at=%%%garbage` })
       .expect(201);
     expect(res.body.refs).toEqual([
-      { documentId: live.id, type: 'slides', title: 'Deck', anchor: null },
+      {
+        documentId: live.id,
+        type: 'slides',
+        title: 'Deck',
+        anchor: null,
+        ...noThumbnail,
+      },
     ]);
   });
 
@@ -249,7 +270,13 @@ describeDb('Chat document refs integration', () => {
       .get(messagesUrl(workspace.id, general.id))
       .expect(200);
     expect(page.body[0].refs).toEqual([
-      { documentId: a.id, type: 'sheet', title: 'A renamed', anchor: null },
+      {
+        documentId: a.id,
+        type: 'sheet',
+        title: 'A renamed',
+        anchor: null,
+        ...noThumbnail,
+      },
     ]);
   });
 
