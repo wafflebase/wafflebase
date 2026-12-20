@@ -10,6 +10,7 @@ Enter, fill, move, and find data in a sheet, and format cells with number format
 
 ::: info Before you start
 - You need edit access. With a viewer link the grid is read-only and the toolbar is hidden.
+- In a narrow window, toolbar buttons that don't fit move into ⋮ (**More formatting options**) at the right end of the toolbar.
 - A sheet tab has 1,000,000 rows and 18,278 columns (**A** to **ZZZ**).
 :::
 

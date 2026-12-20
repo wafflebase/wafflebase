@@ -27,3 +27,6 @@
   corrected it and disputed with evidence.
 - UI check: `/impeccable audit` 17/20, no P0/P1; detector clean on both
   surfaces at 960×540.
+- Round 3: clean (rebuttal overturned, all six lenses pass). Fixed one
+  non-blocking finding — the user guides now mention the narrow-window ⋮
+  menu; the rest go to the PR's Known limitations.
