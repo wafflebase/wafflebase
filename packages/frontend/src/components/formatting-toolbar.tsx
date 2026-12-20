@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import type {
   Spreadsheet,
@@ -54,6 +55,7 @@ import { BG_COLORS, TEXT_COLORS } from "@/components/formatting-colors";
 import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
 import { toolbarMessages } from "@/components/toolbar.messages";
+import { ToolbarOverflow } from "@/components/toolbar-overflow";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ZoomControl } from "@/app/shared/zoom/zoom-control";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
@@ -222,10 +224,6 @@ export function FormattingToolbar({
   const [canMerge, setCanMerge] = useState(false);
   const [hasFilter, setHasFilter] = useState(false);
   const [dataValidationActive, setDataValidationActive] = useState(false);
-  // Controlled open state for color palettes — the swatches are plain
-  // <button>s (not DropdownMenuItem), so Radix can't auto-close them.
-  const [textColorOpen, setTextColorOpen] = useState(false);
-  const [bgColorOpen, setBgColorOpen] = useState(false);
   const presets: NumberFormatPreset[] = useMemo(
     () => buildNumberFormatPresets(),
     [],
@@ -283,31 +281,20 @@ export function FormattingToolbar({
     [spreadsheet],
   );
 
+  // An empty string resets the color.
   const handleTextColor = useCallback(
     (color: string) => {
       spreadsheet?.applyStyle({ tc: color });
-      setTextColorOpen(false);
     },
     [spreadsheet],
   );
-
-  const handleResetTextColor = useCallback(() => {
-    spreadsheet?.applyStyle({ tc: "" });
-    setTextColorOpen(false);
-  }, [spreadsheet]);
 
   const handleBgColor = useCallback(
     (color: string) => {
       spreadsheet?.applyStyle({ bg: color });
-      setBgColorOpen(false);
     },
     [spreadsheet],
   );
-
-  const handleResetBgColor = useCallback(() => {
-    spreadsheet?.applyStyle({ bg: "" });
-    setBgColorOpen(false);
-  }, [spreadsheet]);
 
   const handleUndo = useCallback(() => {
     spreadsheet?.undo();
@@ -375,8 +362,95 @@ export function FormattingToolbar({
   const currentVAlign = style?.va || "top";
   const CurrentVAlignIcon = VALIGN_ICONS[currentVAlign];
 
+  // Shared by the phone strip and the desktop fold strip.
+  const boldToggle = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Toggle
+          size="sm"
+          pressed={style?.b || false}
+          onPressedChange={() => handleToggle("b")}
+          className="h-7 w-7 cursor-pointer"
+          aria-label={t.bold}
+          aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.bold)}
+        >
+          <IconBold size={16} />
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipContent>{withShortcut(t.bold, SHEET_KEYS.bold[0])}</TooltipContent>
+    </Tooltip>
+  );
+
+  const italicToggle = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Toggle
+          size="sm"
+          pressed={style?.i || false}
+          onPressedChange={() => handleToggle("i")}
+          className="h-7 w-7 cursor-pointer"
+          aria-label={t.italic}
+          aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.italic)}
+        >
+          <IconItalic size={16} />
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipContent>{withShortcut(t.italic, SHEET_KEYS.italic[0])}</TooltipContent>
+    </Tooltip>
+  );
+
+  const textColorPicker = (
+    <CellColorPicker
+      icon={<IconTypography size={14} />}
+      color={style?.tc || "var(--foreground)"}
+      label={t.textColor}
+      colors={TEXT_COLORS}
+      colorKind={t.textColorKind}
+      onSelect={handleTextColor}
+    />
+  );
+
+  const fillColorPicker = (
+    <CellColorPicker
+      icon={<IconDropletHalf2Filled size={14} />}
+      color={style?.bg || "var(--background)"}
+      label={t.fillColor}
+      colors={BG_COLORS}
+      colorKind={t.fillColorKind}
+      onSelect={handleBgColor}
+      noneLabel={t.none}
+    />
+  );
+
+  const mergeButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <ToolbarButton
+          className={selectionMerged ? "bg-muted" : ""}
+          onClick={handleToggleMerge}
+          disabled={isPivotTab || (!selectionMerged && !canMerge)}
+          aria-label={selectionMerged ? t.unmergeCells : t.mergeCells}
+          aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.toggleMerge)}
+        >
+          <IconTableAlias size={16} />
+        </ToolbarButton>
+      </TooltipTrigger>
+      <TooltipContent>
+        {withShortcut(
+          selectionMerged ? t.unmergeCells : t.mergeCells,
+          SHEET_KEYS.toggleMerge[0],
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+
   const toolbar = (
-    <Toolbar className={isMobile ? "min-w-0 flex-1 border-b-0" : undefined}>
+    <Toolbar
+      className={isMobile ? "min-w-0 flex-1 border-b-0" : "[&>*]:shrink-0"}
+    >
+      {/* One file input for both the strip and the More menu copy: it sits
+          outside the fold strip, so the menu's re-rendered image button
+          clicks this same element through the ref. */}
       <input
         ref={imageInputRef}
         type="file"
@@ -443,8 +517,31 @@ export function FormattingToolbar({
 
       <ToolbarSeparator />
 
-      {!isMobile && (
+      {isMobile ? (
         <>
+          {boldToggle}
+          {italicToggle}
+          {textColorPicker}
+          <ToolbarSeparator />
+          {fillColorPicker}
+          {mergeButton}
+          {zoomController && (
+            <>
+              <ToolbarSeparator />
+              <ZoomControl controller={zoomController} />
+            </>
+          )}
+        </>
+      ) : (
+        // Undo / Redo / Paint format and the zoom stay pinned; everything
+        // after them folds from the tail into ⋮ when the row is too narrow
+        // (the homepage demo frame, a split window). DOM order is the fold
+        // priority: the rarely used inserts and dialogs at the end go
+        // first, number formats and text style stay longest.
+        <ToolbarOverflow
+          moreLabel={t.moreFormattingOptions}
+          moreTooltip={t.more}
+        >
           {/* Currency shortcut */}
           <Tooltip>
             <TooltipTrigger asChild>
@@ -548,208 +645,103 @@ export function FormattingToolbar({
           </DropdownMenu>
 
           <ToolbarSeparator />
-        </>
-      )}
 
-      {/* Text Style */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Toggle
-            size="sm"
-            pressed={style?.b || false}
-            onPressedChange={() => handleToggle("b")}
-            className="h-7 w-7 cursor-pointer"
-            aria-label={t.bold}
-            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.bold)}
-          >
-            <IconBold size={16} />
-          </Toggle>
-        </TooltipTrigger>
-        <TooltipContent>{withShortcut(t.bold, SHEET_KEYS.bold[0])}</TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Toggle
-            size="sm"
-            pressed={style?.i || false}
-            onPressedChange={() => handleToggle("i")}
-            className="h-7 w-7 cursor-pointer"
-            aria-label={t.italic}
-            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.italic)}
-          >
-            <IconItalic size={16} />
-          </Toggle>
-        </TooltipTrigger>
-        <TooltipContent>{withShortcut(t.italic, SHEET_KEYS.italic[0])}</TooltipContent>
-      </Tooltip>
-
-      {!isMobile && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              size="sm"
-              pressed={style?.u || false}
-              onPressedChange={() => handleToggle("u")}
-              className="h-7 w-7 cursor-pointer"
-              aria-label={t.underline}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.underline)}
-            >
-              <IconUnderline size={16} />
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent>
-            {withShortcut(t.underline, SHEET_KEYS.underline[0])}
-          </TooltipContent>
-        </Tooltip>
-      )}
-
-      {!isMobile && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              size="sm"
-              pressed={style?.st || false}
-              onPressedChange={() => handleToggle("st")}
-              className="h-7 w-7 cursor-pointer"
-              aria-label={t.strikethrough}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.strikethrough)}
-            >
-              <IconStrikethrough size={16} />
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent>
-            {withShortcut(t.strikethrough, SHEET_KEYS.strikethrough[0])}
-          </TooltipContent>
-        </Tooltip>
-      )}
-
-      {/* Text Color */}
-      <Popover modal open={textColorOpen} onOpenChange={setTextColorOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <PopoverTrigger asChild>
-              <ColorSwatchButton
-                icon={<IconTypography size={14} />}
-                color={style?.tc || "var(--foreground)"}
-                label={t.textColor}
-              />
-            </PopoverTrigger>
-          </TooltipTrigger>
-          <TooltipContent>{t.textColor}</TooltipContent>
-        </Tooltip>
-        <PopoverContent align="start" className="w-auto p-2">
-          <ColorPickerGrid
-            colors={TEXT_COLORS}
-            colorKind={t.textColorKind}
-            onSelect={handleTextColor}
-            onReset={handleResetTextColor}
-          />
-        </PopoverContent>
-      </Popover>
-
-      <ToolbarSeparator />
-
-      {/* Background Color */}
-      <Popover modal open={bgColorOpen} onOpenChange={setBgColorOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <PopoverTrigger asChild>
-              <ColorSwatchButton
-                icon={<IconDropletHalf2Filled size={14} />}
-                color={style?.bg || "var(--background)"}
-                label={t.fillColor}
-              />
-            </PopoverTrigger>
-          </TooltipTrigger>
-          <TooltipContent>{t.fillColor}</TooltipContent>
-        </Tooltip>
-        <PopoverContent align="start" className="w-auto p-2">
-          <ColorPickerGrid
-            colors={BG_COLORS}
-            colorKind={t.fillColorKind}
-            onSelect={handleBgColor}
-            onReset={handleResetBgColor}
-            noneLabel={t.none}
-          />
-        </PopoverContent>
-      </Popover>
-
-      {/* Borders */}
-      {!isMobile && (
-        <DropdownMenu>
+          {boldToggle}
+          {italicToggle}
           <Tooltip>
             <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <ToolbarButton variant="menu" aria-label={t.cellBorders}>
-                  <IconBorderAll size={14} />
-                  <IconChevronDown size={12} className="ml-0.5 opacity-50" />
-                </ToolbarButton>
-              </DropdownMenuTrigger>
+              <Toggle
+                size="sm"
+                pressed={style?.u || false}
+                onPressedChange={() => handleToggle("u")}
+                className="h-7 w-7 cursor-pointer"
+                aria-label={t.underline}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.underline)}
+              >
+                <IconUnderline size={16} />
+              </Toggle>
             </TooltipTrigger>
-            <TooltipContent>{t.cellBorders}</TooltipContent>
+            <TooltipContent>
+              {withShortcut(t.underline, SHEET_KEYS.underline[0])}
+            </TooltipContent>
           </Tooltip>
-          <DropdownMenuContent>
-            <DropdownMenuItem onClick={() => handleBorders("all")}>
-              <IconBorderAll size={14} className="mr-2" />
-              {t.borders.all}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleBorders("outer")}>
-              <IconBorderOuter size={14} className="mr-2" />
-              {t.borders.outer}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleBorders("inner")}>
-              <IconBorderInner size={14} className="mr-2" />
-              {t.borders.inner}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => handleBorders("top")}>
-              <IconBorderTop size={14} className="mr-2" />
-              {t.borders.top}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleBorders("bottom")}>
-              <IconBorderBottom size={14} className="mr-2" />
-              {t.borders.bottom}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleBorders("left")}>
-              <IconBorderLeft size={14} className="mr-2" />
-              {t.borders.left}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => handleBorders("right")}>
-              <IconBorderRight size={14} className="mr-2" />
-              {t.borders.right}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => handleBorders("clear")}>
-              <IconBorderNone size={14} className="mr-2" />
-              {t.borders.clear}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
 
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <ToolbarButton
-            className={selectionMerged ? "bg-muted" : ""}
-            onClick={handleToggleMerge}
-            disabled={isPivotTab || (!selectionMerged && !canMerge)}
-            aria-label={selectionMerged ? t.unmergeCells : t.mergeCells}
-            aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.toggleMerge)}
-          >
-            <IconTableAlias size={16} />
-          </ToolbarButton>
-        </TooltipTrigger>
-        <TooltipContent>
-          {withShortcut(
-            selectionMerged ? t.unmergeCells : t.mergeCells,
-            SHEET_KEYS.toggleMerge[0],
-          )}
-        </TooltipContent>
-      </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle
+                size="sm"
+                pressed={style?.st || false}
+                onPressedChange={() => handleToggle("st")}
+                className="h-7 w-7 cursor-pointer"
+                aria-label={t.strikethrough}
+                aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.strikethrough)}
+              >
+                <IconStrikethrough size={16} />
+              </Toggle>
+            </TooltipTrigger>
+            <TooltipContent>
+              {withShortcut(t.strikethrough, SHEET_KEYS.strikethrough[0])}
+            </TooltipContent>
+          </Tooltip>
 
-      {!isMobile && (
-        <>
+          {textColorPicker}
+
+          <ToolbarSeparator />
+
+          {fillColorPicker}
+
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <ToolbarButton variant="menu" aria-label={t.cellBorders}>
+                    <IconBorderAll size={14} />
+                    <IconChevronDown size={12} className="ml-0.5 opacity-50" />
+                  </ToolbarButton>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t.cellBorders}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent>
+              <DropdownMenuItem onClick={() => handleBorders("all")}>
+                <IconBorderAll size={14} className="mr-2" />
+                {t.borders.all}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleBorders("outer")}>
+                <IconBorderOuter size={14} className="mr-2" />
+                {t.borders.outer}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleBorders("inner")}>
+                <IconBorderInner size={14} className="mr-2" />
+                {t.borders.inner}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => handleBorders("top")}>
+                <IconBorderTop size={14} className="mr-2" />
+                {t.borders.top}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleBorders("bottom")}>
+                <IconBorderBottom size={14} className="mr-2" />
+                {t.borders.bottom}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleBorders("left")}>
+                <IconBorderLeft size={14} className="mr-2" />
+                {t.borders.left}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => handleBorders("right")}>
+                <IconBorderRight size={14} className="mr-2" />
+                {t.borders.right}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => handleBorders("clear")}>
+                <IconBorderNone size={14} className="mr-2" />
+                {t.borders.clear}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {mergeButton}
+
           <ToolbarSeparator />
 
           {/* Horizontal Alignment Dropdown */}
@@ -940,14 +932,7 @@ export function FormattingToolbar({
               </TooltipContent>
             </Tooltip>
           )}
-        </>
-      )}
-
-      {isMobile && zoomController && (
-        <>
-          <ToolbarSeparator />
-          <ZoomControl controller={zoomController} />
-        </>
+        </ToolbarOverflow>
       )}
     </Toolbar>
   );
@@ -1111,5 +1096,59 @@ export function FormattingToolbar({
         </DropdownMenu>
       </div>
     </div>
+  );
+}
+
+/**
+ * A cell color swatch and its palette. The open state is the picker's own:
+ * on desktop the toolbar can render it twice — in the strip and again in
+ * the ⋮ More menu once it folds — and a state shared between the two would
+ * open both palettes at once, one anchored to a hidden trigger. The
+ * swatches are plain <button>s (not DropdownMenuItem), so Radix can't
+ * auto-close the palette; picking closes it here.
+ */
+function CellColorPicker({
+  icon,
+  color,
+  label,
+  colors,
+  colorKind,
+  onSelect,
+  noneLabel,
+}: {
+  icon: ReactNode;
+  color: string;
+  label: string;
+  colors: string[];
+  colorKind: string;
+  /** Called with the picked color, or `""` for reset / none. */
+  onSelect: (color: string) => void;
+  noneLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const pick = (value: string) => {
+    onSelect(value);
+    setOpen(false);
+  };
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <ColorSwatchButton icon={icon} color={color} label={label} />
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align="start" className="w-auto p-2">
+        <ColorPickerGrid
+          colors={colors}
+          colorKind={colorKind}
+          onSelect={pick}
+          onReset={() => pick("")}
+          noneLabel={noneLabel}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

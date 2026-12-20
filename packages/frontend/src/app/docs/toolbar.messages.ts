@@ -42,6 +42,7 @@ export const docsToolbarMessages = defineMessages({
     undo: "Undo",
     redo: "Redo",
     moreFormatting: "More formatting options",
+    more: "More",
     menu: {
       font: "Font",
       styles: "Styles",
@@ -140,6 +141,7 @@ export const docsToolbarMessages = defineMessages({
     undo: "실행 취소",
     redo: "다시 실행",
     moreFormatting: "서식 옵션 더보기",
+    more: "더보기",
     menu: {
       font: "글꼴",
       styles: "스타일",

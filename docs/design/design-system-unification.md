@@ -155,6 +155,12 @@ Extract reusable toolbar primitives that all three editors can build on.
   (`forwardRef` + CVA).
 - `<ColorSwatch>` — **shipped** via #498 in
   `packages/frontend/src/components/color-swatch.tsx`.
+- `<ToolbarOverflow>` — width-measured fold of a toolbar's tail into a ⋮
+  More popover, in `packages/frontend/src/components/toolbar-overflow.tsx`.
+  Built for Slides, then shared with the Docs and Sheets desktop toolbars:
+  they used to fold only below the 640px viewport breakpoint, so the
+  960px homepage demo iframe showed every control squeezed. DOM order is
+  the fold priority; phones keep their own toolbars.
 - Migrate the Docs formatting toolbar first (single file, lowest risk).
 - Depends on PR #1, PR #2.
 

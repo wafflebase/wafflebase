@@ -13,7 +13,8 @@ import { IdleSection } from "./idle-section";
 import { ObjectSection } from "./object-section";
 import { TextEditSection } from "./text-edit-section";
 import { MobileSlidesToolbar } from "./mobile-toolbar";
-import { ToolbarOverflow } from "./toolbar-overflow";
+import { ToolbarOverflow } from "@/components/toolbar-overflow";
+import { toolbarMessages } from "./messages";
 
 export interface SlidesToolbarProps {
   editor: SlidesEditor | null;
@@ -137,6 +138,8 @@ export function SlidesToolbar({
         <ToolbarOverflow
           resetKey={state.kind === "object" ? `object:${state.selectionType}` : state.kind}
           keepTextEdit={state.kind === "text-edit"}
+          moreLabel={toolbarMessages().moreOptions}
+          moreTooltip={toolbarMessages().more}
         >
           {state.kind === "idle" && (
             <IdleSection editor={editor} onImagePick={onImagePick} />

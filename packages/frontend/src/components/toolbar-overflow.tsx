@@ -19,7 +19,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeFoldIndex, isHiddenInMenu } from "./toolbar-overflow-layout";
-import { toolbarMessages } from "./messages";
 
 /** Marks the More button while nothing is folded (it is hidden then). */
 const MORE_IDLE_ATTR = "data-toolbar-more-idle";
@@ -43,7 +42,11 @@ export interface ToolbarOverflowProps {
    * Closes the menu when the toolbar morphs (idle / object / text-edit):
    * a menu left open would suddenly hold a different set of controls.
    */
-  resetKey: string;
+  resetKey?: string;
+  /** Accessible name of the ⋮ More button, from the host toolbar's messages. */
+  moreLabel: string;
+  /** Tooltip on the ⋮ More button. */
+  moreTooltip: string;
   /**
    * A text box is being edited. The More trigger and menu then carry
    * `data-text-edit-keepalive`, so opening the menu does not blur-commit
@@ -54,18 +57,19 @@ export interface ToolbarOverflowProps {
 }
 
 /**
- * The toolbar's contextual middle, folding whatever does not fit into a
- * "More" (⋮) menu — Google Slides' narrow-window behaviour, and the same
- * ⋮ `ToolbarButton` the Docs and Sheets toolbars use for their "More
- * formatting options" menus.
+ * A toolbar's foldable run of controls: whatever does not fit folds, from
+ * the tail, into a "More" (⋮) menu — Google Docs/Slides' narrow-window
+ * behaviour. Used by the Slides contextual middle and by the Docs and
+ * Sheets desktop toolbars, so a toolbar embedded in a narrow frame (the
+ * homepage demo, a split window) shows what fits instead of squeezing
+ * every control. The DOM order of the children is the fold priority:
+ * put the controls that should stay visible longest first.
  *
- * Docs and Sheets fold a fixed set of controls behind a viewport
- * breakpoint, into menu items. That does not carry over: the slides
- * middle morphs between three states whose widths differ by ~500px, the
- * sidebar takes a varying share of the window, and the controls here
- * are pickers and toggles rather than menu actions. So the fold point is
- * measured, from the tail, and the menu is a popover that renders the
- * same section a second time with the controls still shown in the strip
+ * Phones keep their own toolbars (bottom sheets, scrolling strips); this
+ * is the desktop path, where the window can be any width.
+ *
+ * The fold point is measured, and the menu is a popover that renders the
+ * same children a second time with the controls still shown in the strip
  * hidden — the folded ones keep their own picker UI and behaviour,
  * re-mounted inside the menu, instead of being re-implemented as menu
  * items. The menu copy is a separate instance: local draft state is not
@@ -75,13 +79,18 @@ export interface ToolbarOverflowProps {
  * top-level children) inside the measuring pass, so the strip never
  * paints a frame with controls past its edge. jsdom has no layout, so
  * nothing ever folds there.
+ *
+ * The host row must let only this strip shrink (`[&>*]:shrink-0` on the
+ * row; the strip opts back in with `!shrink`), so the strip's
+ * `clientWidth` is exactly the room left once everything else is laid out.
  */
 export function ToolbarOverflow({
   children,
   resetKey,
   keepTextEdit = false,
+  moreLabel,
+  moreTooltip,
 }: ToolbarOverflowProps) {
-  const t = toolbarMessages();
   const stripRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [foldAt, setFoldAt] = useState<number | null>(null);
@@ -160,7 +169,7 @@ export function ToolbarOverflow({
       <div
         ref={stripRef}
         data-testid="toolbar-contextual"
-        // `!shrink` against the row's `[&>*]:shrink-0` (see ./index.tsx):
+        // `!shrink` against the row's `[&>*]:shrink-0` (see the doc comment):
         // the strip is the one item that gives up room, so `clientWidth`
         // is exactly what is left once everything else is laid out.
         className="relative flex min-w-0 !shrink items-center gap-0.5 [&>*]:shrink-0 [&>[data-toolbar-folded]]:!hidden"
@@ -173,7 +182,7 @@ export function ToolbarOverflow({
             <PopoverTrigger asChild>
               <ToolbarButton
                 ref={moreRef}
-                aria-label={t.moreOptions}
+                aria-label={moreLabel}
                 // Visibility is written by `measure()`, never by React: a
                 // className keyed on `foldAt` would lag the fold markers.
                 className="shrink-0 data-[toolbar-more-idle]:!hidden"
@@ -185,7 +194,7 @@ export function ToolbarOverflow({
               </ToolbarButton>
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>{t.more}</TooltipContent>
+          <TooltipContent>{moreTooltip}</TooltipContent>
         </Tooltip>
         {foldAt !== null && (
           <PopoverContent
