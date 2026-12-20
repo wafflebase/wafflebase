@@ -86,7 +86,7 @@ source shape". Content search then becomes one more source.
 - If another modal is open, Mod+K does nothing. This reuses the
   `modalSurfaceOpen()` rule, which moves to the shared helper. While a chat
   message edit is open (`[data-chat-edit]`), Mod+K also stays shut, as
-  today. Once the switcher is open (from the sidebar or Jump to), a second
+  today. Once the switcher is open (from the sidebar or the key), a second
   Mod+K still closes it. Losing the workspace closes it, so it never
   reopens by itself on the next workspace route.
 
@@ -203,8 +203,12 @@ never shows while one is up — a failure is not a negative answer.
   `/w/:ws/analytics/:id`, which sits under Layout.
 - The app sidebar gets a "Search ⌘K" row at the top (the label shows the
   platform's modifier). This is the phone and touch entry point.
-- The chat sidebar's existing "Jump to… ⌘K" button calls
-  `useQuickSwitcher().open()`.
+- Nothing else. The chat channel list's "Jump to… ⌘K" button opened the
+  same dialog as the sidebar row, so it was removed; the list keeps a
+  "Keyboard shortcuts ⌘/" footer row (fine pointer only) for the shortcut
+  sheet. The documents list's box stays — it is the full results view
+  that "Show all matching documents" opens — but reads "Find documents by
+  title" so it is not taken for a second Search.
 
 ### Focus
 
@@ -237,7 +241,7 @@ These keep the current `ChannelSwitcher` contract:
 - Component tests: ↑/↓ crossing sections, Enter on each row kind, the IME
   guard (`isComposing` / 229), a second Mod+K closing it, Mod+K blocked
   while another dialog is open, and focus restore.
-- Chat page: the "Jump to" button and Mod+K still open the switcher, and
+- Chat page: Mod+K still opens the switcher, and
   `?search=` opens message results.
 - Browser check: Mod+K on documents and chat. Also check that Mod+K inside
   the docs editor still opens the link dialog.

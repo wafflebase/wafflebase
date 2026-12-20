@@ -49,7 +49,7 @@ export const documentListMessages = defineMessages({
       clearFilters: "Clear filters",
     },
     search: {
-      placeholderAll: "Search documents",
+      placeholderAll: "Find documents by title",
       placeholderTitle: "Search by title",
       label: "Search documents by title",
       clear: "Clear search",
@@ -226,7 +226,7 @@ export const documentListMessages = defineMessages({
       clearFilters: "필터 지우기",
     },
     search: {
-      placeholderAll: "문서 검색",
+      placeholderAll: "제목으로 문서 찾기",
       placeholderTitle: "제목으로 검색",
       label: "제목으로 문서 검색",
       clear: "검색어 지우기",

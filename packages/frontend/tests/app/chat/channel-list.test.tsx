@@ -248,9 +248,8 @@ describe("ChannelList group DMs", () => {
   });
 });
 
-describe("ChannelList jump to", () => {
-  it("opens the switcher from a visible control, with its key beside it", async () => {
-    const onJumpTo = vi.fn();
+describe("ChannelList shortcuts row", () => {
+  it("opens the shortcut sheet, with its key beside it, and leaves the switcher to the sidebar", async () => {
     const onShowShortcuts = vi.fn();
     render(
       <MemoryRouter>
@@ -264,17 +263,14 @@ describe("ChannelList jump to", () => {
           onNewChannel={() => {}}
           onBrowse={() => {}}
           onNewMessage={() => {}}
-          onJumpTo={onJumpTo}
           onShowShortcuts={onShowShortcuts}
         />
       </MemoryRouter>,
     );
-    const user = userEvent.setup();
-    const jump = screen.getByRole("button", { name: /Jump to…/ });
-    expect(jump).toHaveAttribute("aria-keyshortcuts");
-    await user.click(jump);
-    expect(onJumpTo).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "Keyboard shortcuts" }));
+    expect(screen.queryByRole("button", { name: /Jump to/ })).toBeNull();
+    const row = screen.getByRole("button", { name: "Keyboard shortcuts" });
+    expect(row).toHaveAttribute("aria-keyshortcuts");
+    await userEvent.setup().click(row);
     expect(onShowShortcuts).toHaveBeenCalledTimes(1);
   });
 });

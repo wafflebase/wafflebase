@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import {
@@ -115,15 +122,7 @@ vi.mock("@/components/chat/thread-view", () => ({
   ),
 }));
 vi.mock("@/app/chat/channel-list", () => ({
-  ChannelList: ({ onJumpTo }: { onJumpTo?: () => void }) => (
-    <div data-testid="channel-list">
-      {onJumpTo && (
-        <button type="button" onClick={onJumpTo}>
-          Jump to…
-        </button>
-      )}
-    </div>
-  ),
+  ChannelList: () => <div data-testid="channel-list" />,
 }));
 vi.mock("@/app/chat/new-channel-dialog", () => ({
   NewChannelDialog: () => null,
@@ -223,6 +222,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Unmount first: an unmount's effect cleanups (the switcher's
+  // unregisterRestoreFocus) would otherwise land in the next test's counts.
+  cleanup();
   vi.clearAllMocks();
 });
 
@@ -718,19 +720,6 @@ describe("ChatPage keyboard", () => {
 });
 
 describe("ChatPage quick switcher", () => {
-  it("opens the shell's switcher from Jump to…", async () => {
-    renderAt("/w/team/chat/c1");
-    await screen.findByTestId("conversation");
-    await userEvent.click(screen.getByRole("button", { name: "Jump to…" }));
-    expect(quickSwitcher.open).toHaveBeenCalledOnce();
-  });
-
-  it("offers no Jump to… outside the shell's switcher", async () => {
-    renderAt("/w/team/chat/c1", { switcher: null });
-    await screen.findByTestId("conversation");
-    expect(screen.getByTestId("channel-list")).toBeEmptyDOMElement();
-  });
-
   it("hands the switcher the composer for focus after a pick, until it unmounts", async () => {
     const view = renderAt("/w/team/chat/c1");
     const conversation = await screen.findByTestId("conversation");
