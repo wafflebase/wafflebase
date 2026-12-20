@@ -6,6 +6,8 @@ import {
   buildSectionInit,
   buildStickyInit,
 } from '@wafflebase/board';
+import { computeConnectorFrame } from '@wafflebase/slides';
+import type { ConnectorElement } from '@wafflebase/slides';
 import type { SlidesElement } from '../../../../yorkie/yorkie.types';
 import type { TemplateSeed } from '../../types';
 
@@ -16,15 +18,15 @@ import type { TemplateSeed } from '../../types';
  *
  * They share the visual grammar of `sections.ts` — board-factory sections
  * and stickies, the same title block, gutters and palettes — so the two
- * files read as one family, and `boards.spec.ts` holds them to the same
- * rule: every element is a section, a sticky or a text box.
+ * files read as one family.
  *
- * The diagram marks are therefore text boxes. A text box carries a fill
- * and a border (`TextElement.data.fill` / `stroke`), so it draws the
- * flowchart's terminals and decision diamond, the mind map's centre, the
- * colour swatches and image placeholders, and — one line-width thin — the
- * connectors. Connectors run orthogonally, in one ink and one width on
- * every board, and end in a two-stroke chevron where direction matters.
+ * The diagram marks are the board's own objects, so they behave like the
+ * ones a person draws: the flowchart's terminals and decision diamond, the
+ * mind map's centre and the timeline's milestones are `shape` elements,
+ * and every line is a `connector` attached to the two elements it joins,
+ * so moving a sticky or a section drags its lines along. Connectors are
+ * elbow-routed, in one ink and one width on every board, and end in an
+ * arrowhead only where direction matters.
  */
 
 type StickyColor = 'yellow' | 'green' | 'blue' | 'pink' | 'orange' | 'purple';
@@ -65,8 +67,6 @@ const BRIEF_COLOR = { kind: 'role', role: 'textSecondary' } as const;
 const INK = '#71717A';
 /** Connector width, thick enough to survive a gallery thumbnail. */
 const LINE_W = 3;
-/** Length of each stroke of an arrowhead chevron. */
-const HEAD_LEN = 14;
 /** The one dark fill: terminals, the mind map's centre, milestones. */
 const DARK = '#27272A';
 const ON_DARK = { kind: 'srgb', value: '#FFFFFF' } as const;
@@ -216,14 +216,13 @@ interface BoxOptions {
   anchor?: 'top' | 'middle' | 'bottom';
   fill?: string;
   stroke?: { color: string; width: number; dash?: 'dashed' };
-  rotation?: number;
   inset?: number;
 }
 
 /**
- * A text box with an optional fill and border — the diagram mark. Its
- * autofit is off, so the frame stays the size it is drawn at even with
- * no text in it (a connector, a swatch).
+ * A text box with an optional fill and border — a label, a colour swatch,
+ * an image placeholder. Its autofit is off, so the frame stays the size it
+ * is drawn at even with no text in it (a swatch).
  */
 function box(
   id: string,
@@ -235,7 +234,7 @@ function box(
   return {
     id,
     type: 'text',
-    frame: { ...frame, rotation: o.rotation ?? 0 },
+    frame: { ...frame, rotation: 0 },
     data: {
       blocks: lines.map((run, i) =>
         paragraph(`${id}-p${i}`, run, o.align ?? 'center'),
@@ -249,78 +248,104 @@ function box(
   } as unknown as SlidesElement;
 }
 
-type Point = readonly [number, number];
+interface ShapeOptions {
+  kind: 'roundRect' | 'diamond';
+  fill: string;
+  /** The `roundRect` corner, in OOXML thousandths of the short side. */
+  corner?: number;
+  lines?: Run[];
+  inset?: number;
+}
 
-/** One straight, axis-aligned connector segment, square-capped. */
-function segment(id: string, [x1, y1]: Point, [x2, y2]: Point): SlidesElement {
-  if (x1 !== x2 && y1 !== y2) {
-    throw new Error(`board template: ${id} is not axis-aligned`);
-  }
-  const h = LINE_W / 2;
-  return box(
+/**
+ * A plain board shape — a terminal, a decision, the mind map's centre, a
+ * milestone. It carries no `role` and no shadow, so a board client never
+ * mistakes it for a sticky (`isStickyData`).
+ */
+function shape(
+  id: string,
+  frame: { x: number; y: number; w: number; h: number },
+  o: ShapeOptions,
+): SlidesElement {
+  const pad = o.inset ?? 0;
+  return {
     id,
-    {
-      x: Math.min(x1, x2) - h,
-      y: Math.min(y1, y2) - h,
-      w: Math.abs(x2 - x1) + LINE_W,
-      h: Math.abs(y2 - y1) + LINE_W,
+    type: 'shape',
+    frame: { ...frame, rotation: 0 },
+    data: {
+      kind: o.kind,
+      ...(o.corner !== undefined ? { adjustments: [o.corner] } : {}),
+      fill: { kind: 'srgb', value: o.fill },
+      ...(o.lines?.length
+        ? {
+            text: {
+              blocks: o.lines.map((run, i) =>
+                paragraph(`${id}-p${i}`, run, 'center'),
+              ),
+              autofit: 'none',
+              verticalAnchor: 'middle',
+              inset: { left: pad, top: pad, right: pad, bottom: pad },
+            },
+          }
+        : {}),
     },
-    { fill: INK },
+  } as unknown as SlidesElement;
+}
+
+/**
+ * Connection-site indices on a rect, round rect, section, sticky or
+ * diamond: the four mid-edges (a diamond's vertices), N / E / S / W.
+ */
+const SITE = { n: 0, e: 1, s: 2, w: 3 } as const;
+type Side = keyof typeof SITE;
+
+interface LinkOptions {
+  /** An arrowhead at the far end. */
+  arrow?: boolean;
+  /**
+   * Where a Z-shaped elbow crosses, as a share of the way from start to
+   * end (the router's default is halfway).
+   */
+  bend?: number;
+}
+
+/**
+ * An elbow connector attached to `from`'s `fromSide` and `to`'s `toSide`.
+ * Its frame is filled in by {@link withConnectorFrames} once every element
+ * it can attach to exists.
+ */
+function link(
+  id: string,
+  [from, fromSide]: readonly [SlidesElement, Side],
+  [to, toSide]: readonly [SlidesElement, Side],
+  o: LinkOptions = {},
+): SlidesElement {
+  const c: ConnectorElement = {
+    id,
+    type: 'connector',
+    frame: { x: 0, y: 0, w: 0, h: 0, rotation: 0 },
+    routing: 'elbow',
+    start: { kind: 'attached', elementId: from.id, siteIndex: SITE[fromSide] },
+    end: { kind: 'attached', elementId: to.id, siteIndex: SITE[toSide] },
+    arrowheads: o.arrow ? { end: { kind: 'triangle', size: 'lg' } } : {},
+    stroke: { color: INK, width: LINE_W },
+    ...(o.bend !== undefined ? { elbowBend: o.bend } : {}),
+  };
+  return c;
+}
+
+/**
+ * Each connector's frame, the bounding box of its routed path — what
+ * `YorkieBoardStore` stores when a person draws one, so the board's
+ * content bounds (fit-to-screen, the thumbnail) include the lines.
+ */
+function withConnectorFrames(els: SlidesElement[]): SlidesElement[] {
+  const byId = new Map(els.map((e) => [e.id, e]));
+  return els.map((e) =>
+    e.type === 'connector'
+      ? { ...e, frame: computeConnectorFrame(e, byId) }
+      : e,
   );
-}
-
-/**
- * An open chevron whose point is `tip`, pointing along the unit vector
- * (dx, dy): two strokes of the connector ink, each swept back 45°.
- */
-function arrowhead(
-  id: string,
-  [tx, ty]: Point,
-  [dx, dy]: Point,
-): SlidesElement[] {
-  return [1, -1].map((side, i) => {
-    // The stroke runs from the tip back along -d, turned 45° either way.
-    const c = Math.SQRT1_2;
-    const bx = -dx * c - side * -dy * c;
-    const by = -dy * c - side * dx * c;
-    // Pull the centre in by half the stroke so its square end does not
-    // overshoot the line's end.
-    const reach = HEAD_LEN / 2 - LINE_W / 2;
-    return box(
-      `${id}-${i}`,
-      {
-        x: tx + bx * reach - HEAD_LEN / 2,
-        y: ty + by * reach - LINE_W / 2,
-        w: HEAD_LEN,
-        h: LINE_W,
-      },
-      { fill: INK, rotation: Math.atan2(by, bx) },
-    );
-  });
-}
-
-/**
- * An orthogonal connector through `points`, with an arrowhead at the last
- * one unless `arrow` is false.
- */
-function connector(
-  id: string,
-  points: readonly Point[],
-  arrow = true,
-): SlidesElement[] {
-  const out: SlidesElement[] = [];
-  for (let i = 1; i < points.length; i++) {
-    out.push(segment(`${id}-s${i}`, points[i - 1], points[i]));
-  }
-  if (arrow) {
-    const [ax, ay] = points[points.length - 2];
-    const [bx, by] = points[points.length - 1];
-    const len = Math.hypot(bx - ax, by - ay);
-    out.push(
-      ...arrowhead(`${id}-head`, [bx, by], [(bx - ax) / len, (by - ay) / len]),
-    );
-  }
-  return out;
 }
 
 /** A small label set beside a connector. */
@@ -369,9 +394,11 @@ const FLOW_STRIDE = STICKY_SIZE + FLOW_COL_GAP;
 const FLOW_COLS = 5;
 const FLOW_LANE_H = sectionHeight(1);
 const FLOW_LANE_STRIDE = FLOW_LANE_H + SECTION_GAP;
-/** The decision diamond's side; its diagonal spans one sticky. */
-const DIAMOND = Math.round(STICKY_SIZE / Math.SQRT2);
-const DIAMOND_R = STICKY_SIZE / 2;
+/** The terminals: a pill narrower and shorter than a sticky. */
+const TERM_W = 136;
+const TERM_H = 60;
+/** A pill: the corner radius is half the short side. */
+const PILL = 50000;
 
 function flowchartElements(): SlidesElement[] {
   const w =
@@ -380,40 +407,63 @@ function flowchartElements(): SlidesElement[] {
     x: SECTION_PAD + c * FLOW_STRIDE,
     y: lane * FLOW_LANE_STRIDE + SECTION_HEAD,
   });
-  const centre = (c: number, lane: number): Point => [
-    cell(c, lane).x + STICKY_SIZE / 2,
-    cell(c, lane).y + STICKY_SIZE / 2,
-  ];
-  const right = (c: number, lane: number): number =>
-    cell(c, lane).x + STICKY_SIZE;
-  const left = (c: number, lane: number): number => cell(c, lane).x;
-  const top = (c: number, lane: number): number => cell(c, lane).y;
-  const bottom = (c: number, lane: number): number =>
-    cell(c, lane).y + STICKY_SIZE;
-
-  const TERM_W = 136;
-  const TERM_H = 60;
   const terminal = (id: string, c: number, lane: number, text: string) => {
-    const [cx, cy] = centre(c, lane);
-    return box(
+    const { x, y } = cell(c, lane);
+    return shape(
       id,
-      { x: cx - TERM_W / 2, y: cy - TERM_H / 2, w: TERM_W, h: TERM_H },
       {
+        x: x + (STICKY_SIZE - TERM_W) / 2,
+        y: y + (STICKY_SIZE - TERM_H) / 2,
+        w: TERM_W,
+        h: TERM_H,
+      },
+      {
+        kind: 'roundRect',
+        corner: PILL,
         fill: DARK,
         lines: [{ text, fontSize: 18, bold: true, color: ON_DARK }],
       },
     );
   };
+  const step = (
+    id: string,
+    c: number,
+    lane: number,
+    color: StickyColor,
+    text: string,
+  ) => sticky(id, cell(c, lane).x, cell(c, lane).y, color, text);
 
-  const [dx, dy] = centre(2, 1);
   const lanes = [
     { key: 'requester', heading: 'Requester', color: 'blue' },
     { key: 'team', heading: 'Team', color: 'green' },
     { key: 'approver', heading: 'Approver', color: 'purple' },
   ] as const;
-  const mid = (a: number, b: number) => (a + b) / 2;
 
-  return [
+  const start = terminal('flow-start', 0, 0, 'Start');
+  const done = terminal('flow-end', 4, 0, 'Done');
+  // The decision: a diamond whose diagonals span one sticky, so its
+  // vertices line up with the steps either side of it.
+  const decision = shape(
+    'flow-decision',
+    { ...cell(2, 1), w: STICKY_SIZE, h: STICKY_SIZE },
+    {
+      kind: 'diamond',
+      fill: byName(STICKY_COLORS, 'orange').value,
+      lines: [{ text: 'Needs sign-off?', fontSize: 14, bold: true }],
+    },
+  );
+  const submit = step('flow-submit', 1, 0, 'blue', 'Submit a request');
+  const review = step('flow-review', 1, 1, 'green', 'Review the request');
+  const work = step('flow-work', 3, 1, 'green', 'Do the work');
+  const share = step('flow-share', 4, 1, 'green', 'Share the result');
+  const signoff = step('flow-signoff', 2, 2, 'purple', 'Review and sign off');
+
+  // The branch labels sit just past the diamond's vertex, off the line.
+  const { x: dx, y: dy } = cell(2, 1);
+  const half = STICKY_SIZE / 2;
+  const arrow = { arrow: true };
+
+  return withConnectorFrames([
     ...lanes.map((l, i) =>
       section(
         `flow-${l.key}`,
@@ -431,99 +481,33 @@ function flowchartElements(): SlidesElement[] {
       'Process flowchart',
       'One lane per role: steps are stickies, the diamond is a decision. Follow the arrows from Start to Done.',
     ),
-    // The decision: a square turned 45°, its text in an upright box on top.
-    box(
-      'flow-decision',
-      { x: dx - DIAMOND / 2, y: dy - DIAMOND / 2, w: DIAMOND, h: DIAMOND },
-      { fill: byName(STICKY_COLORS, 'orange').value, rotation: Math.PI / 4 },
-    ),
-    box(
-      'flow-decision-text',
-      { x: dx - 60, y: dy - 30, w: 120, h: 60 },
-      { lines: [{ text: 'Needs sign-off?', fontSize: 16, bold: true }] },
-    ),
-    terminal('flow-start', 0, 0, 'Start'),
-    terminal('flow-end', 4, 0, 'Done'),
-    // Start → Submit.
-    ...connector('flow-c1', [
-      [centre(0, 0)[0] + TERM_W / 2, centre(0, 0)[1]],
-      [left(1, 0), centre(1, 0)[1]],
-    ]),
-    // Submit ↓ Review.
-    ...connector('flow-c2', [
-      [centre(1, 0)[0], bottom(1, 0)],
-      [centre(1, 1)[0], top(1, 1)],
-    ]),
-    // Review → decision.
-    ...connector('flow-c3', [
-      [right(1, 1), dy],
-      [dx - DIAMOND_R, dy],
-    ]),
-    // No → Do the work.
-    ...connector('flow-c4', [
-      [dx + DIAMOND_R, dy],
-      [left(3, 1), dy],
-    ]),
-    label('flow-no', dx + DIAMOND_R, dy - 32, FLOW_COL_GAP, 'No'),
-    // Yes ↓ Sign off.
-    ...connector('flow-c5', [
-      [dx, dy + DIAMOND_R],
-      [dx, top(2, 2)],
-    ]),
+    link('flow-c1', [start, 'e'], [submit, 'w'], arrow),
+    link('flow-c2', [submit, 's'], [review, 'n'], arrow),
+    link('flow-c3', [review, 'e'], [decision, 'w'], arrow),
+    link('flow-c4', [decision, 'e'], [work, 'w'], arrow),
+    link('flow-c5', [decision, 's'], [signoff, 'n'], arrow),
+    // Signed off: right, then up into the work.
+    link('flow-c6', [signoff, 'e'], [work, 's'], arrow),
+    link('flow-c7', [work, 'e'], [share, 'w'], arrow),
+    link('flow-c8', [share, 'n'], [done, 's'], arrow),
+    label('flow-no', dx + STICKY_SIZE + 8, dy + half - 32, 40, 'No', 'left'),
     label(
       'flow-yes',
-      dx + 12,
-      mid(dy + DIAMOND_R, top(2, 2)) - 12,
+      dx + half + 12,
+      dy + STICKY_SIZE + (FLOW_LANE_STRIDE - STICKY_SIZE) / 2 - 12,
       60,
       'Yes',
       'left',
     ),
-    // Signed off → back up to Do the work.
-    ...connector('flow-c6', [
-      [right(2, 2), centre(2, 2)[1]],
-      [centre(3, 1)[0], centre(2, 2)[1]],
-      [centre(3, 1)[0], bottom(3, 1)],
-    ]),
-    // Do the work → Share.
-    ...connector('flow-c7', [
-      [right(3, 1), centre(3, 1)[1]],
-      [left(4, 1), centre(4, 1)[1]],
-    ]),
-    // Share ↑ Done.
-    ...connector('flow-c8', [
-      [centre(4, 1)[0], top(4, 1)],
-      [centre(4, 0)[0], centre(4, 0)[1] + TERM_H / 2],
-    ]),
-    sticky(
-      'flow-submit',
-      cell(1, 0).x,
-      cell(1, 0).y,
-      'blue',
-      'Submit a request',
-    ),
-    sticky(
-      'flow-review',
-      cell(1, 1).x,
-      cell(1, 1).y,
-      'green',
-      'Review the request',
-    ),
-    sticky('flow-work', cell(3, 1).x, cell(3, 1).y, 'green', 'Do the work'),
-    sticky(
-      'flow-share',
-      cell(4, 1).x,
-      cell(4, 1).y,
-      'green',
-      'Share the result',
-    ),
-    sticky(
-      'flow-signoff',
-      cell(2, 2).x,
-      cell(2, 2).y,
-      'purple',
-      'Review and sign off',
-    ),
-  ];
+    start,
+    done,
+    decision,
+    submit,
+    review,
+    work,
+    share,
+    signoff,
+  ]);
 }
 
 const processFlowchart = seed(
@@ -597,84 +581,41 @@ function mindMapElements(): SlidesElement[] {
   const cy = totalH / 2;
   const CORE_W = 280;
   const CORE_H = 120;
-  // A bracket halfway between the centre and each column of branches.
-  const leftBus = bw + (centreColW - CORE_W) / 4;
-  const rightBus = rightX - (centreColW - CORE_W) / 4;
-  const rowY = (r: number) => r * rowStride + bh / 2;
   const at = (i: number) => ({ x: i < 3 ? 0 : rightX, y: (i % 3) * rowStride });
 
-  return [
-    ...MIND_BRANCHES.map((b, i) =>
-      section(`mind-${b.key}`, at(i).x, at(i).y, bw, bh, b.heading, b.section),
-    ),
+  const branches = MIND_BRANCHES.map((b, i) =>
+    section(`mind-${b.key}`, at(i).x, at(i).y, bw, bh, b.heading, b.section),
+  );
+  const core = shape(
+    'mind-core',
+    { x: cx - CORE_W / 2, y: cy - CORE_H / 2, w: CORE_W, h: CORE_H },
+    {
+      kind: 'roundRect',
+      corner: 20000,
+      fill: DARK,
+      inset: 8,
+      lines: [
+        { text: 'Central topic', fontSize: 28, bold: true, color: ON_DARK },
+      ],
+    },
+  );
+
+  return withConnectorFrames([
+    ...branches,
     ...title(
       'mind-title',
       totalW,
       'Mind map',
       'Put the topic in the middle, then grow each branch outward with one thought per sticky.',
     ),
-    // Bus lines: centre out to each bracket, bracket to each branch.
-    ...connector(
-      'mind-left',
-      [
-        [cx - CORE_W / 2, cy],
-        [bw, cy],
-      ],
-      false,
+    // One line from the centre to each branch's facing edge; the elbows on
+    // a side share one crossing, so the three read as a bracket.
+    ...MIND_BRANCHES.map((b, i) =>
+      i < 3
+        ? link(`mind-to-${b.key}`, [core, 'w'], [branches[i], 'e'])
+        : link(`mind-to-${b.key}`, [core, 'e'], [branches[i], 'w']),
     ),
-    ...connector(
-      'mind-right',
-      [
-        [cx + CORE_W / 2, cy],
-        [rightX, cy],
-      ],
-      false,
-    ),
-    ...connector(
-      'mind-left-bus',
-      [
-        [leftBus, rowY(0)],
-        [leftBus, rowY(2)],
-      ],
-      false,
-    ),
-    ...connector(
-      'mind-right-bus',
-      [
-        [rightBus, rowY(0)],
-        [rightBus, rowY(2)],
-      ],
-      false,
-    ),
-    ...[0, 2].flatMap((r) => [
-      ...connector(
-        `mind-left-${r}`,
-        [
-          [leftBus, rowY(r)],
-          [bw, rowY(r)],
-        ],
-        false,
-      ),
-      ...connector(
-        `mind-right-${r}`,
-        [
-          [rightBus, rowY(r)],
-          [rightX, rowY(r)],
-        ],
-        false,
-      ),
-    ]),
-    box(
-      'mind-core',
-      { x: cx - CORE_W / 2, y: cy - CORE_H / 2, w: CORE_W, h: CORE_H },
-      {
-        fill: DARK,
-        inset: 16,
-        lines: [
-          { text: 'Central topic', fontSize: 28, bold: true, color: ON_DARK },
-        ],
-      },
-    ),
+    core,
     ...MIND_BRANCHES.flatMap((b, i) =>
       stickiesIn(
         `mind-${b.key}-sticky`,
@@ -685,7 +626,7 @@ function mindMapElements(): SlidesElement[] {
         b.notes,
       ),
     ),
-  ];
+  ]);
 }
 
 const mindMap = seed(
@@ -824,18 +765,34 @@ function orgChartElements(): SlidesElement[] {
   const leadH = sectionHeight(1);
   const leadX = (totalW - leadW) / 2;
   const teamY = leadH + ORG_TIER_GAP;
-  const half = STICKY_SIZE / 2;
 
-  const ceoX = leadX + SECTION_PAD;
   const ceoBottom = SECTION_HEAD + STICKY_SIZE;
-  const busY = leadH + ORG_TIER_GAP / 2;
   const headX = (i: number) => i * stride + (teamW - STICKY_SIZE) / 2;
   const headY = teamY + SECTION_HEAD;
   const reportY = headY + STICKY_SIZE + ORG_ROW_GAP;
   const reportX = (i: number, j: number) =>
     i * stride + SECTION_PAD + j * (STICKY_SIZE + GAP);
+  // The leader's lines cross in the middle of the gap between the tiers,
+  // not halfway down to the leads, so the bus never touches a frame.
+  const busY = leadH + ORG_TIER_GAP / 2;
+  const busBend = (busY - ceoBottom) / (headY - ceoBottom);
 
-  return [
+  const ceo = sticky(
+    'org-ceo-sticky',
+    leadX + SECTION_PAD,
+    SECTION_HEAD,
+    'yellow',
+    'Chief executive, <name>',
+  );
+  const teams = ORG_TEAMS.map((t, i) => ({
+    t,
+    lead: sticky(`org-${t.key}-lead`, headX(i), headY, t.color, t.lead),
+    reports: t.reports.map((text, j) =>
+      sticky(`org-${t.key}-report-${j}`, reportX(i, j), reportY, t.color, text),
+    ),
+  }));
+
+  return withConnectorFrames([
     section('org-leadership', leadX, 0, leadW, leadH, 'Leadership', 'yellow'),
     ...ORG_TEAMS.map((t, i) =>
       section(
@@ -854,83 +811,17 @@ function orgChartElements(): SlidesElement[] {
       'Org chart',
       'One sticky per person: role, then name. Copy a team to add another.',
     ),
-    // Leader down to the bus, the bus across, and a drop to each lead.
-    ...connector(
-      'org-ceo',
-      [
-        [ceoX + half, ceoBottom],
-        [ceoX + half, busY],
-      ],
-      false,
-    ),
-    ...connector(
-      'org-bus',
-      [
-        [headX(0) + half, busY],
-        [headX(2) + half, busY],
-      ],
-      false,
-    ),
-    ...ORG_TEAMS.flatMap((t, i) => {
-      const x = headX(i) + half;
-      const elbowY = headY + STICKY_SIZE + ORG_ROW_GAP / 2;
-      return [
-        ...connector(
-          `org-${t.key}-drop`,
-          [
-            [x, busY],
-            [x, headY],
-          ],
-          false,
-        ),
-        ...connector(
-          `org-${t.key}-stem`,
-          [
-            [x, headY + STICKY_SIZE],
-            [x, elbowY],
-          ],
-          false,
-        ),
-        ...connector(
-          `org-${t.key}-bar`,
-          [
-            [reportX(i, 0) + half, elbowY],
-            [reportX(i, 1) + half, elbowY],
-          ],
-          false,
-        ),
-        ...[0, 1].flatMap((j) =>
-          connector(
-            `org-${t.key}-to-${j}`,
-            [
-              [reportX(i, j) + half, elbowY],
-              [reportX(i, j) + half, reportY],
-            ],
-            false,
-          ),
-        ),
-      ];
-    }),
-    sticky(
-      'org-ceo-sticky',
-      ceoX,
-      SECTION_HEAD,
-      'yellow',
-      'Chief executive, <name>',
-    ),
-    ...ORG_TEAMS.flatMap((t, i) => [
-      sticky(`org-${t.key}-lead`, headX(i), headY, t.color, t.lead),
-      ...t.reports.map((text, j) =>
-        sticky(
-          `org-${t.key}-report-${j}`,
-          reportX(i, j),
-          reportY,
-          t.color,
-          text,
-        ),
+    // Leader down to each lead, each lead down to their reports. Lines
+    // from one sticky share a stem and a crossing, so they read as a tree.
+    ...teams.flatMap(({ t, lead, reports }) => [
+      link(`org-${t.key}-line`, [ceo, 's'], [lead, 'n'], { bend: busBend }),
+      ...reports.map((r, j) =>
+        link(`org-${t.key}-to-${j}`, [lead, 's'], [r, 'n']),
       ),
     ]),
-  ];
+    ceo,
+    ...teams.flatMap(({ lead, reports }) => [lead, ...reports]),
+  ]);
 }
 
 const orgChart = seed(
@@ -998,7 +889,8 @@ const TIMELINE_MILESTONES = [
 /** Height of the band above the phases that carries the axis. */
 const AXIS_BAND = 128;
 const AXIS_Y = 60;
-const MILESTONE = 22;
+/** A milestone diamond's diagonal. */
+const MILESTONE = 32;
 
 function timelineElements(): SlidesElement[] {
   const w = sectionWidth(2);
@@ -1010,10 +902,20 @@ function timelineElements(): SlidesElement[] {
   const markX = (i: number) =>
     i < TIMELINE_PHASES.length ? i * stride : totalW;
   const labelW = 200;
-  /** Half a turned milestone's diagonal: how far its corner reaches. */
-  const inset = (MILESTONE * Math.SQRT2) / 2;
+  const last = TIMELINE_MILESTONES.length - 1;
 
-  return [
+  // The end marks sit inside the axis, their outer vertices flush with it.
+  const marks = TIMELINE_MILESTONES.map((_, i) => {
+    const x = markX(i);
+    const left = i === 0 ? x : i === last ? x - MILESTONE : x - MILESTONE / 2;
+    return shape(
+      `timeline-mark-${i}`,
+      { x: left, y: AXIS_Y - MILESTONE / 2, w: MILESTONE, h: MILESTONE },
+      { kind: 'diamond', fill: DARK },
+    );
+  });
+
+  return withConnectorFrames([
     ...TIMELINE_PHASES.map((p, i) =>
       section(
         `timeline-${p.key}`,
@@ -1040,32 +942,16 @@ function timelineElements(): SlidesElement[] {
       'Project timeline',
       'Set the dates on each milestone, then list the work in its phase. Move a sticky to reschedule it.',
     ),
-    ...connector(
-      'timeline-axis',
-      [
-        [0, AXIS_Y],
-        [totalW, AXIS_Y],
-      ],
-      false,
-    ),
+    // The axis: one line from each milestone to the next.
+    ...marks
+      .slice(1)
+      .map((m, i) => link(`timeline-axis-${i}`, [marks[i], 'e'], [m, 'w'])),
+    ...marks,
     ...TIMELINE_MILESTONES.flatMap((name, i) => {
       const x = markX(i);
-      const first = i === 0;
-      const last = i === TIMELINE_MILESTONES.length - 1;
-      const align = first ? 'left' : last ? 'right' : 'center';
-      const lx = first ? 0 : last ? x - labelW : x - labelW / 2;
+      const align = i === 0 ? 'left' : i === last ? 'right' : 'center';
+      const lx = i === 0 ? 0 : i === last ? x - labelW : x - labelW / 2;
       return [
-        box(
-          `timeline-mark-${i}`,
-          {
-            // The end marks sit inside the axis, their corners flush with it.
-            x: x - MILESTONE / 2 + (first ? inset : last ? -inset : 0),
-            y: AXIS_Y - MILESTONE / 2,
-            w: MILESTONE,
-            h: MILESTONE,
-          },
-          { fill: DARK, rotation: Math.PI / 4 },
-        ),
         box(
           `timeline-mark-${i}-name`,
           { x: lx, y: 0, w: labelW, h: 28 },
@@ -1096,7 +982,7 @@ function timelineElements(): SlidesElement[] {
       'What do we need from other teams?',
       '',
     ]),
-  ];
+  ]);
 }
 
 const projectTimeline = seed(

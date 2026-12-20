@@ -267,6 +267,21 @@ export class TemplateSync {
       throw new SeedStop('skipped', 'removed by a reviewer; left alone');
     }
 
+    // A listing with no record of ours was published outside this command —
+    // by hand from the Share dialog, before the seed kind was routed here.
+    // Adopting it would mean rewriting a live listing's card, content and
+    // thumbnail and re-approving it, which can pull a public listing out of
+    // the gallery on the strength of a catalogue it was never synced from.
+    // Handing it over is an explicit operator act: unpublish it, and the
+    // next run takes the first-publish path.
+    if (listing && !record) {
+      throw new SeedStop(
+        'skipped',
+        'published outside sync:templates (no seed record); left alone — ' +
+          'unpublish it to hand it to this command',
+      );
+    }
+
     // No record, or no observed write of ours, counts as content changed: an
     // approval may only attest to content this command wrote and saw land.
     // A first publish therefore writes the catalogue content too, rather

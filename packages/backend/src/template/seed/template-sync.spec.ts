@@ -786,19 +786,33 @@ describe('TemplateSync', () => {
     expect(templates.submit).not.toHaveBeenCalled();
   });
 
-  it('treats a listing without a record as entirely changed', async () => {
-    const { make, templates, images, writeContent } = setup({
-      listing: listingRow(),
-    });
+  // A listing with no seed record was published outside this command (by
+  // hand, before its kind was routed to sync). It used to be adopted by
+  // rewriting card, content and thumbnail and re-approving; now it is left
+  // alone, since that rewrite could pull a live listing out of the gallery.
+  it.each([
+    ['public and listed', { visibility: 'public', status: 'listed' }],
+    ['pending review', { visibility: 'public', status: 'pending' }],
+    ['unlisted', { visibility: 'unlisted', status: 'listed' }],
+  ] as const)(
+    'leaves a %s listing published outside this command alone',
+    async (_name, state) => {
+      const { make, prisma, templates, images, writeContent } = setup({
+        listing: listingRow({ ...state, title: 'Hand-edited title' }),
+      });
 
-    const outcome = await make().syncOne(SEED, THUMB);
+      const outcome = await make().syncOne(SEED, THUMB);
 
-    expect(outcome.result).toBe('approved');
-    expect(images.upload).toHaveBeenCalledTimes(1);
-    expect(templates.update).toHaveBeenCalledTimes(1);
-    expect(writeContent).toHaveBeenCalledTimes(1);
-    expect(templates.review).toHaveBeenCalledTimes(1);
-  });
+      expect(outcome.result).toBe('skipped');
+      expect(outcome.detail).toContain(
+        'published outside sync:templates (no seed record)',
+      );
+      expectNoServiceWrites(templates);
+      expect(images.upload).not.toHaveBeenCalled();
+      expect(writeContent).not.toHaveBeenCalled();
+      expect(prisma.templateSeedRecord.upsert).not.toHaveBeenCalled();
+    },
+  );
 
   it('deletes the uploaded thumbnail when publishing fails', async () => {
     const { make, templates, images } = setup();

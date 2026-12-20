@@ -18,18 +18,11 @@
  * whose assets have not arrived by the deadline is a failed render, never a
  * card with a hole in it that the manifest would then record as current.
  */
-import type { FormDefinition } from "@wafflebase/core/forms";
-import {
-  createWorksheet,
-  parseRef,
-  replaceWorksheetCells,
-  type Cell,
-  type Ref,
-  type Worksheet,
-} from "@wafflebase/sheets";
 import type { SlidesDocument } from "@wafflebase/slides";
-import type { YorkieBoardRoot } from "../src/types/board-document";
-import { boardRootToSlidesDocument } from "../src/components/history/snapshot-adapters";
+import {
+  seedThumbnailSource,
+  type SeedContent,
+} from "../src/app/templates/seed-thumbnail-source";
 import { renderSheetThumbnail } from "../src/app/spreadsheet/sheet-thumbnail";
 import { renderBoardThumbnail } from "../src/app/board/board-thumbnail";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
@@ -43,15 +36,6 @@ import {
   renderFormThumbnail,
 } from "../src/app/forms/form-thumbnail";
 import { encodeThumbnail } from "../src/lib/thumbnail-capture";
-
-/** A seed's content, as `pnpm backend template:dump` writes it. */
-type SeedContent =
-  | { kind: "slides"; document: SlidesDocument }
-  | { kind: "note"; document: { content: string } }
-  | { kind: "form"; definition: FormDefinition }
-  | { kind: "sheet"; tabName: string; cells: Record<string, Cell>; frozenRows?: number }
-  | { kind: "board"; root: Partial<YorkieBoardRoot> }
-  | { kind: string };
 
 type ThumbnailResult =
   | { ok: true; dataUrl: string; mimeType: string }
@@ -92,26 +76,6 @@ async function settledDeckThumbnail(
   return "a web font did not finish loading";
 }
 
-/**
- * The worksheet a sheet seed becomes, built the way the backend's seed
- * writer (`seed-templates.ts` `applyContent`) builds it: the canonical empty
- * worksheet, the seed's frozen rows, and its A1-keyed cells written through
- * `replaceWorksheetCells`. The tab name is chrome the thumbnail never shows.
- */
-function seedWorksheet(content: {
-  cells: Record<string, Cell>;
-  frozenRows?: number;
-}): Worksheet {
-  const worksheet = createWorksheet({ frozenRows: content.frozenRows ?? 0 });
-  replaceWorksheetCells(
-    worksheet,
-    Object.entries(content.cells).map(
-      ([ref, cell]): [Ref, Cell] => [parseRef(ref), cell],
-    ),
-  );
-  return worksheet;
-}
-
 function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -122,52 +86,44 @@ function readAsDataUrl(blob: Blob): Promise<string> {
 }
 
 window.__renderThumbnail = async (content) => {
+  const source = seedThumbnailSource(content);
   let canvas: HTMLCanvasElement | null;
-  if (content.kind === "slides" && "document" in content) {
-    const settled = await settledDeckThumbnail(
-      content.document as SlidesDocument,
-    );
-    if (typeof settled === "string") {
-      return { ok: false, unsupported: false, reason: settled };
+  switch (source.kind) {
+    case "slides": {
+      const settled = await settledDeckThumbnail(source.document);
+      if (typeof settled === "string") {
+        return { ok: false, unsupported: false, reason: settled };
+      }
+      canvas = settled;
+      break;
     }
-    canvas = settled;
-  } else if (content.kind === "note" && "document" in content) {
-    // The light card, as `notes-view.tsx` registers it.
-    canvas = renderNoteThumbnail(
-      (content.document as { content: string }).content,
-      NOTE_THUMBNAIL_THEMES.light,
-    );
-  } else if (content.kind === "form" && "definition" in content) {
-    // The same drawing the form builder registers as its source, in the
-    // bundled faces the respondent page uses, never the machine's own.
-    const definition = content.definition as FormDefinition;
-    try {
-      await loadFormThumbnailFonts(definition);
-    } catch {
-      return { ok: false, unsupported: false, reason: "a web font did not finish loading" };
-    }
-    canvas = renderFormThumbnail(definition);
-  } else if (content.kind === "sheet" && "cells" in content) {
-    // The offscreen read-only engine the spreadsheet registers as its source;
-    // it resolves only after a completed paint, so the grid is on the canvas.
-    canvas = await renderSheetThumbnail(
-      seedWorksheet(content as { cells: Record<string, Cell>; frozenRows?: number }),
-    );
-  } else if (content.kind === "board" && "root" in content) {
-    // The stored root, read as `YorkieBoardStore.read()` reads it, through the
-    // export path the board registers as its source — which loads the deck's
-    // fonts and fetches its images before rasterizing.
-    canvas = await renderBoardThumbnail(
-      boardRootToSlidesDocument(
-        (content as { root: Partial<YorkieBoardRoot> }).root,
-      ),
-    );
-  } else {
-    return {
-      ok: false,
-      unsupported: true,
-      reason: `no model-driven thumbnail renderer for "${content.kind}" yet`,
-    };
+    case "note":
+      // The light card, as `notes-view.tsx` registers it.
+      canvas = renderNoteThumbnail(source.content, NOTE_THUMBNAIL_THEMES.light);
+      break;
+    case "form":
+      // The same drawing the form builder registers as its source, in the
+      // bundled faces the respondent page uses, never the machine's own.
+      try {
+        await loadFormThumbnailFonts(source.definition);
+      } catch {
+        return { ok: false, unsupported: false, reason: "a web font did not finish loading" };
+      }
+      canvas = renderFormThumbnail(source.definition);
+      break;
+    case "sheet":
+      // The offscreen read-only engine the spreadsheet registers as its
+      // source; it resolves only after a completed paint, so the grid is on
+      // the canvas.
+      canvas = await renderSheetThumbnail(source.worksheet);
+      break;
+    case "board":
+      // The export path the board registers as its source — which loads the
+      // deck's fonts and fetches its images before rasterizing.
+      canvas = await renderBoardThumbnail(source.document);
+      break;
+    case "unsupported":
+      return { ok: false, unsupported: true, reason: source.reason };
   }
   if (!canvas) return { ok: false, unsupported: false, reason: "nothing to render" };
   const blob = await encodeThumbnail(canvas);

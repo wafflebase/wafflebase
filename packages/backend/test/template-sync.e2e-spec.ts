@@ -462,7 +462,10 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
     afterEach(restoreDelegate);
 
     it('is refused, so sync approves the card it checked', async () => {
-      // An unlisted listing (no record) that sync will submit and approve.
+      // An unlisted listing that sync will submit and approve: the state a
+      // first publish interrupted before its content write leaves behind. The
+      // record matters — a listing with none was published outside sync and
+      // is left alone.
       await templates.publish(DOC_ID, ownerId, {
         title: SEED.title,
         description: SEED.description,
@@ -471,6 +474,17 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
         thumbnailId: 'seed-thumb.webp',
         visibility: 'unlisted',
         acceptLicense: true,
+      });
+      await prisma.templateSeedRecord.create({
+        data: {
+          documentId: DOC_ID,
+          slug: SEED.slug,
+          contentHash: '',
+          writtenHash: '',
+          thumbnailHash: thumbnailFor(SEED).sha256,
+          thumbnailId: 'seed-thumb.webp',
+          appliedAt: null,
+        },
       });
       const beforeSubmit = await listing();
       let delayed: Promise<unknown> | undefined;

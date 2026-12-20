@@ -491,9 +491,11 @@ Where the shipped command differs from the proposal above, and why:
   `sync:templates`, so `register:templates` handles doc seeds only. When the
   Phase 2 doc renderer lands, `register-templates.ts`, its scripts and the
   backend Playwright devDependency are deleted.
-- **A listing with no record** (one `register:templates` made) counts as
-  entirely changed, so its card, thumbnail and content are reapplied and
-  re-approved once.
+- **A listing with no record is left alone.** One published outside this
+  command (by hand, or by `register:templates`) is `skipped` before any write:
+  adopting it would rewrite a live listing and re-approve it, which can pull a
+  public listing out of the gallery. Unpublishing it hands it over — the next
+  run then takes the first-publish path.
 - **Card drift is read from the listing, not the record.** The Share dialog
   edits card columns through the same `update()` and never touches
   `TemplateSeedRecord`, so a record-held card hash reported a hand-edited card
