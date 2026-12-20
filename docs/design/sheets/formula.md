@@ -283,7 +283,7 @@ Source: `packages/sheets/src/model/core/coordinates.ts`
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `isCrossSheetRef(ref)`    | Returns `true` if the reference contains `!`                                                                |
 | `parseCrossSheetRef(ref)` | Splits `"Sheet2!A1"` → `{ sheetName: "Sheet2", localRef: "A1" }`                                            |
-| `toSrefs(references)`     | Generator that decomposes ranges (including cross-sheet ranges like `SHEET2!A1:B2`) into individual `Sref`s |
+| `toSrefs(references)`     | Generator that decomposes ranges (including cross-sheet ranges like `SHEET2!A1:B2`) into individual `Sref`s; absolute markers are stripped, so `$A$1` yields `A1` |
 
 #### GridResolver
 

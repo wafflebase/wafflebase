@@ -23,3 +23,11 @@
   test-adequacy (near-duplicate fingerprints only tested on notes). Fixed
   both: rewrote the todo; added per-kind tests (a renamed real seed is
   flagged; two real seeds of a kind differ), mutation-checked.
+- Round 2: clean (no blocking findings); loop stopped. Took the cheap
+  non-blocking ones: sheets design docs for canonical `toSrefs` keys and
+  `recalculateGrid`; template locales now alias `@wafflebase/core/i18n`
+  `LOCALES` (declared once); `review-kit contact` names a missing cover;
+  provenance prose scan catches `file://`. Declined: dropping the
+  conditional `update()` argument in sync (nine specs assert the exact
+  call, behaviour is the same); `checkCatalogOrder` "before undefined"
+  is unreachable (pinned and current slugs are both unique sets).

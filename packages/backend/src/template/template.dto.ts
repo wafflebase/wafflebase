@@ -1,3 +1,4 @@
+import { LOCALES, type Locale } from '@wafflebase/core/i18n';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -44,8 +45,8 @@ import {
  * (docs/design/template-catalog-scaling.md §1, "Locale policy"). Closed so the
  * gallery's locale filter partitions the catalogue rather than fragmenting it.
  */
-export const TEMPLATE_LOCALES = ['en', 'ko'] as const;
-export type TemplateLocale = (typeof TEMPLATE_LOCALES)[number];
+export const TEMPLATE_LOCALES = LOCALES;
+export type TemplateLocale = Locale;
 
 export const TEMPLATE_VISIBILITIES = [
   'unlisted',

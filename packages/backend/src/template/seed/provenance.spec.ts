@@ -105,6 +105,20 @@ describe('collectExternalRefs', () => {
     expect(refKey(data)).toMatch(/^data:sha256-[0-9a-f]{64}$/);
   });
 
+  it('finds blob: and file: URLs inside text', () => {
+    const refs = collectExternalRefs({
+      kind: 'note',
+      document: {
+        content:
+          'See blob:https://app.example.com/1f2e and file:///Users/x/logo.png.',
+      },
+    });
+    expect(refs.map((r) => r.ref)).toEqual([
+      'https://app.example.com/1f2e',
+      'file:///Users/x/logo.png',
+    ]);
+  });
+
   it('finds URLs in sheet cells and formulas, not ordinary words', () => {
     const refs = collectExternalRefs({
       kind: 'sheet',

@@ -99,10 +99,12 @@ const REF_PREFIX = /^(?:https?:\/\/|\/\/|data:|asset:|blob:|file:)/i;
  * References embedded in prose: markdown in a note, a URL typed into a sheet
  * cell or a paragraph, a `HYPERLINK("…")` formula. Each alternative starts at
  * a word boundary so `metadata:` or `Raw data: 12` are not references, and a
- * `data:` URI must name a media type.
+ * `data:` URI must name a media type. A `blob:` URL is caught by its inner
+ * http(s) URL; a protocol-relative `//host` is only recognised as a whole
+ * string, since `//` in prose is too often a comment or a path.
  */
 const EMBEDDED_REF =
-  /(?<![A-Za-z0-9])(?:https?:\/\/[^\s<>"'`()[\]{}]+|asset:[A-Za-z0-9._-]+|data:[a-z]+\/[A-Za-z0-9.+-]+[;,][^\s<>"'`()[\]{}]*)/g;
+  /(?<![A-Za-z0-9])(?:https?:\/\/[^\s<>"'`()[\]{}]+|file:\/\/[^\s<>"'`()[\]{}]+|asset:[A-Za-z0-9._-]+|data:[a-z]+\/[A-Za-z0-9.+-]+[;,][^\s<>"'`()[\]{}]*)/g;
 
 /** Punctuation that ends a sentence rather than a URL. */
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;

@@ -1,3 +1,4 @@
+import { LOCALES, type Locale } from "@wafflebase/core/i18n";
 import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -12,8 +13,8 @@ import { browserTimeZone } from "@/types/form-document";
 export type TemplateVisibility = "unlisted" | "workspace" | "public";
 
 /** The languages a listing may claim; the backend's `TEMPLATE_LOCALES`. */
-export const TEMPLATE_LOCALES = ["en", "ko"] as const;
-export type TemplateLocale = (typeof TEMPLATE_LOCALES)[number];
+export const TEMPLATE_LOCALES = LOCALES;
+export type TemplateLocale = Locale;
 
 export type TemplateListing = {
   id: string;

@@ -236,6 +236,7 @@ async function contact({ dir, slugs }) {
       if (!fs.existsSync(listingFile)) throw new Error(`${slug}: run prepare first`);
       const listing = readJson(listingFile);
       const cover = fs.readdirSync(d).find((f) => f.startsWith("cover."));
+      if (!cover) throw new Error(`${slug}: no cover in ${d}; run prepare first`);
       const pages = pagesOf(dir, slug).slice(0, 8);
       const tile = (file, label) => `
         <figure style="margin:0">

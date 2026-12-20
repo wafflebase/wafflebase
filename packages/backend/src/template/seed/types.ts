@@ -1,3 +1,4 @@
+import type { Locale } from '@wafflebase/core/i18n';
 import type { FormDefinition } from '@wafflebase/core/forms';
 import type {
   Cell,
@@ -58,7 +59,7 @@ export type SeedContent =
     };
 
 /** A seed's language; the same closed list `TemplateListing.locale` takes. */
-export type SeedLocale = 'en' | 'ko';
+export type SeedLocale = Locale;
 
 /** The `Document.type` a seed's content implies. */
 export type SeedDocumentType = SeedContent['kind'];
