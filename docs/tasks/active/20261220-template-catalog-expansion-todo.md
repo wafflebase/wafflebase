@@ -46,6 +46,7 @@ redistribution. The catalog README already forbids them. The safe path:
    only on paper.
 2. sheet, doc and board have no offline thumbnail renderer, so they still
    need a browser. The 2026-12-20 recovery published 16 of them by hand.
+   (Resolved by B2.)
 3. Sheet cached totals are checked per slug by hand.
 4. There is no `locale` field.
 5. Browsing does not scale: single-select filters, substring search, no
@@ -71,15 +72,15 @@ redistribution. The catalog README already forbids them. The safe path:
 
 ### Wave 1: ~55 seeds, no new product capability needed
 
-- [ ] **Sheet (14):** expense report, inventory/stock tracker, attendance,
+- [x] **Sheet (14):** expense report, inventory/stock tracker, attendance,
       employee timesheet, OKR tracker, habit tracker, CRM/lead pipeline,
       project timeline (Gantt-style bars via conditional fill), purchase
       order, P&L/income statement, decision matrix, event budget, savings
       goal, grade book
-- [ ] **Form (8):** RSVP, job application, course/training feedback, NPS
+- [x] **Form (8):** RSVP, job application, course/training feedback, NPS
       survey, workshop sign-up, bug report, leave request, volunteer
       sign-up
-- [ ] **Board (12):** flowchart, mind map, SWOT, customer journey map,
+- [x] **Board (12):** flowchart, mind map, SWOT, customer journey map,
       business model canvas, Eisenhower matrix, kanban, org chart, RACI,
       stakeholder map, timeline, moodboard (fills `design/moodboard`)
 - [ ] **Doc (11):** resume, cover letter (fills
@@ -119,7 +120,7 @@ note; work at no more than 40% of seeds.
       reviewer → batch PR of ≤12 with contact sheets → human merge →
       `sync:templates`. Use obvious placeholders (`<team>`, `$0`), never
       real-looking figures, and require meaningful human edits.
-- [ ] **B2 Offline thumbnail renderers for sheet/doc/board** (scaling
+- [x] **B2 Offline thumbnail renderers for sheet/doc/board** (scaling
       Phase 2). This removes the browser step entirely: every kind goes
       through `sync:templates` and `register:templates` is deleted.
 - [ ] **B3 Node formula evaluation for sheet seeds.** Replace the per-slug
@@ -128,9 +129,13 @@ note; work at no more than 40% of seeds.
       gallery locale filter, and ko slugs.
 - [ ] **B5 Near-duplicate gate and derived order pin**, so adding a seed
       is one file plus one import.
-- [ ] **B6 Taxonomy v3.** Add leaves the waves need, such as
+- [x] **B6 Taxonomy v3.** Add leaves the waves need, such as
       `work/diagram-framework`, `education/quiz-assessment`,
       `people/hr-forms` and `personal/health-habits`, with a migration.
+      Shipped additively, no migration: `work/diagram-framework`,
+      `people/{hiring,time-attendance,performance}`, new tops `sales` and
+      `operations` (scaling doc §1 "Taxonomy v3"). Leaves for the doc,
+      note and ko waves are added when those seeds land.
 - [ ] **B7 Provenance.** Add a per-seed asset list (URL + license), plus a
       gate that fails on any asset without one, and fill in the README's
       Attribution section.
@@ -183,6 +188,7 @@ roadmap items, listed here only as dependencies.
 
 - Public listings per kind, and empty leaves (target 0)
 - Share of seeds outside `work` (target ≥ 60%)
-- Gallery view → "Use template" conversion; `useCount` distribution
+- Gallery view → "Use template" conversion (`viewCount`, reviewer
+  Performance view on `/admin/templates`); `useCount` distribution
 - Review throughput (templates per week) and rejection-code mix
 - Organic sessions landing on `/templates/*` and `/t/*` (after D2)

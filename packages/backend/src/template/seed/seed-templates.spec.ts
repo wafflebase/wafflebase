@@ -273,4 +273,62 @@ describe('writeContent', () => {
     expect(options?.docKeyPrefix).toBe('form-');
     expect(JSON.parse(doc.toSortedJSON())).toEqual(form.content.definition);
   });
+
+  describe('a sheet seed’s widths and conditional formats', () => {
+    const timeline = TEMPLATE_CATALOG.find(
+      (s) => s.slug === 'project-timeline',
+    );
+    if (!timeline || timeline.content.kind !== 'sheet') {
+      throw new Error('no project-timeline seed');
+    }
+    const sheet = timeline.content;
+
+    it('lands them on the worksheet, as the editor’s store keeps them', async () => {
+      const doc = new yorkieSdk.Document<Record<string, unknown>>(
+        'seed-sheet-test',
+      );
+      const yorkie = {
+        withDocument: (_id: string, cb: (d: unknown) => unknown) => cb(doc),
+      } as unknown as YorkieService;
+      await writeContent(yorkie, 'doc-id', sheet);
+      const root = JSON.parse(doc.toSortedJSON()) as {
+        sheets: Record<
+          string,
+          { colWidths: unknown; conditionalFormats: unknown }
+        >;
+      };
+      const ws = Object.values(root.sheets)[0];
+      expect(ws.colWidths).toEqual(sheet.colWidths);
+      expect(ws.conditionalFormats).toEqual(sheet.conditionalFormats);
+    });
+
+    it('moves the root hash, so sync rewrites a document missing them', () => {
+      const base = expectedRootHash(sheet);
+      expect(expectedRootHash({ ...sheet, colWidths: undefined })).not.toBe(
+        base,
+      );
+      expect(
+        expectedRootHash({ ...sheet, conditionalFormats: undefined }),
+      ).not.toBe(base);
+      expect(
+        expectedRootHash({
+          ...sheet,
+          colWidths: { ...sheet.colWidths, '1': 151 },
+        }),
+      ).not.toBe(base);
+    });
+
+    it('leaves a seed without them hashing as the empty worksheet did', () => {
+      // `[]` / `{}` are what the canonical empty worksheet already holds, so
+      // adding the fields to the format did not move any untouched seed.
+      const plain = {
+        ...sheet,
+        colWidths: undefined,
+        conditionalFormats: undefined,
+      };
+      expect(
+        expectedRootHash({ ...plain, colWidths: {}, conditionalFormats: [] }),
+      ).toBe(expectedRootHash(plain));
+    });
+  });
 });

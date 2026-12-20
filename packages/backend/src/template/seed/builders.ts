@@ -13,7 +13,20 @@ import {
 } from '@wafflebase/slides';
 import { DEFAULT_BLOCK_STYLE } from '@wafflebase/docs';
 import type { Block, BlockType } from '@wafflebase/docs';
-import type { Cell, CellStyle } from '@wafflebase/sheets';
+import {
+  normalizeConditionalFormatRule,
+  parseRange,
+  parseRef,
+  resolveConditionalFormatStyleAt,
+  type Cell,
+  type CellStyle,
+  type ConditionalFormatOperator,
+  type ConditionalFormatRule,
+  type ConditionalFormatStyle,
+  type Worksheet,
+} from '@wafflebase/sheets';
+import { stableStringify } from './seed-hash';
+import type { SeedContent } from './types';
 import type {
   SlidesDocument,
   SlidesShapeElement,
@@ -585,6 +598,109 @@ export const boldMoneyFormula = (f: string, v: string): Cell => ({
   v,
   s: { ...USD, b: true },
 });
+
+/**
+ * A sheet seed's `colWidths`, written by column letter: `{ A: 160, G: 220 }`
+ * becomes the worksheet's own position-keyed map (`{ "1": 160, "7": 220 }`).
+ * Widths are CSS pixels; the grid's default column is 100.
+ */
+export function colWidths(
+  byLetter: Record<string, number>,
+): Worksheet['colWidths'] {
+  const out: Worksheet['colWidths'] = {};
+  for (const [letter, width] of Object.entries(byLetter)) {
+    if (!/^[A-Z]+$/.test(letter)) {
+      throw new Error(`Bad column letter: ${letter}`);
+    }
+    if (!(width > 0)) throw new Error(`Bad width for ${letter}: ${width}`);
+    out[String(colIndex(letter))] = width;
+  }
+  return out;
+}
+
+/**
+ * One conditional-format rule in the engine's own shape, from A1 ranges.
+ *
+ * `ranges` are A1 (`H2:H200`, or a bare `H5` for one cell). `id` must be
+ * unique within the sheet; the seeds prefix it with their template's name.
+ * The engine matches against a cell's *value* (its cached `v` for a
+ * formula), so a rule over a formula column colours the preview too.
+ * `textContains` is a case-insensitive substring test — keep the words in a
+ * ruled column distinct enough that one never contains another.
+ */
+export function conditionalFormat(
+  id: string,
+  ranges: string | string[],
+  op: ConditionalFormatOperator,
+  style: ConditionalFormatStyle,
+  value?: string,
+  value2?: string,
+): ConditionalFormatRule {
+  return {
+    id,
+    // A bare `H5` is the one-cell range `H5:H5`.
+    ranges: (Array.isArray(ranges) ? ranges : [ranges]).map((r) =>
+      parseRange(r.includes(':') ? r : `${r}:${r}`),
+    ),
+    op,
+    ...(value !== undefined ? { value } : {}),
+    ...(value2 !== undefined ? { value2 } : {}),
+    style,
+  };
+}
+
+/**
+ * What is wrong with a sheet seed's widths and conditional formats, as one
+ * line per problem — empty when nothing is. The family specs assert it is
+ * empty for every sheet they hold.
+ *
+ * - A width is keyed by 1-based column position and is a whole number of
+ *   pixels a person could still read (20–600).
+ * - A rule is exactly what the editor's store would keep: it survives
+ *   `normalizeConditionalFormatRule` unchanged, so no range is reversed or
+ *   malformed and no operator is missing its value.
+ * - Rule ids are unique within the sheet.
+ * - No range reaches row 1 — the header (or a form's title) on every sheet
+ *   here — where a status word in a column title would light up.
+ * - Every rule matches at least one cell of the sample, so a rule over the
+ *   wrong column, or a word misspelled against the data, fails here rather
+ *   than shipping a sheet that never colours.
+ */
+export function sheetFormatProblems(
+  content: Extract<SeedContent, { kind: 'sheet' }>,
+): string[] {
+  const problems: string[] = [];
+  for (const [key, width] of Object.entries(content.colWidths ?? {})) {
+    if (!/^[1-9]\d*$/.test(key))
+      problems.push(`width key ${key} is not a position`);
+    if (!Number.isInteger(width) || width < 20 || width > 600) {
+      problems.push(`width ${key}=${width} is out of range`);
+    }
+  }
+  const cells = Object.entries(content.cells).map(
+    ([a1, c]) => [parseRef(a1), c] as const,
+  );
+  const ids = new Set<string>();
+  for (const rule of content.conditionalFormats ?? []) {
+    if (ids.has(rule.id)) problems.push(`rule id ${rule.id} is repeated`);
+    ids.add(rule.id);
+    const normalized = normalizeConditionalFormatRule(rule);
+    if (!normalized || stableStringify(normalized) !== stableStringify(rule)) {
+      problems.push(`rule ${rule.id} does not survive normalization`);
+      continue;
+    }
+    if (rule.ranges.some(([from]) => from.r <= 1)) {
+      problems.push(`rule ${rule.id} reaches into the header row`);
+    }
+    // The engine's own resolver, which checks the range and the value.
+    const matched = cells.some(
+      ([ref, c]) =>
+        resolveConditionalFormatStyleAt([rule], ref.r, ref.c, c) !== undefined,
+    );
+    if (!matched) problems.push(`rule ${rule.id} matches no sample cell`);
+  }
+  return problems;
+}
 
 /**
  * Lay a rectangular block of cells out from `A1`-style top-left corner.

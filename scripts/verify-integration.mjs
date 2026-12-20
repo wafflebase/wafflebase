@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 
 const DEFAULT_TEST_DATABASE_URL =
-  "postgresql://wafflebase:wafflebase@localhost:5432/wafflebase";
+  "postgresql://wafflebase:wafflebase@localhost:5432/wafflebase_test";
 const DEFAULT_ENCRYPTION_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

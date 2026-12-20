@@ -1,15 +1,14 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 
 export const TEST_ENCRYPTION_KEY =
   '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-export const DEFAULT_TEST_DATABASE_URL =
-  'postgresql://wafflebase:wafflebase@localhost:5432/wafflebase';
 export const TEST_JWT_SECRET = 'test-jwt-secret';
 
-const runDbIntegrationTests =
-  process.env.RUN_DB_INTEGRATION_TESTS === 'true';
+const runDbIntegrationTests = process.env.RUN_DB_INTEGRATION_TESTS === 'true';
 export const describeDb = runDbIntegrationTests ? describe : describe.skip;
 
 export function parseDatabaseUrl(databaseUrl: string) {
@@ -23,7 +22,83 @@ export function parseDatabaseUrl(databaseUrl: string) {
   };
 }
 
+/** Set to `1` to let e2e suites wipe a database the guard would refuse. */
+export const ALLOW_DESTRUCTIVE_TEST_DB_ENV = 'ALLOW_DESTRUCTIVE_TEST_DB';
+
+const SCRATCH_DB_HELP = [
+  'Point DATABASE_URL at a scratch database. For example:',
+  "  docker exec wafflebase-postgres-1 psql -U wafflebase -d postgres -c 'create database wafflebase_test'",
+  '  export DATABASE_URL=postgresql://wafflebase:wafflebase@localhost:5432/wafflebase_test',
+  '  pnpm --filter @wafflebase/backend exec prisma migrate deploy',
+  `(${ALLOW_DESTRUCTIVE_TEST_DB_ENV}=1 overrides the name check for a throwaway server.)`,
+].join('\n');
+
+/**
+ * Names of databases that hold someone's real data: the docker-compose
+ * default and whatever `packages/backend/.env` points `pnpm dev` at.
+ */
+export function devDatabaseNames(
+  envFile = join(__dirname, '..', '..', '.env'),
+): string[] {
+  const names = new Set(['wafflebase']);
+  let text = '';
+  try {
+    text = readFileSync(envFile, 'utf8');
+  } catch {
+    // No .env (CI, fresh clone): only the compose default is protected.
+  }
+  const match = /^\s*DATABASE_URL\s*=\s*["']?([^"'\s#]+)/m.exec(text);
+  if (match) {
+    try {
+      names.add(parseDatabaseUrl(match[1]).database);
+    } catch {
+      // Unparsable value: nothing more to protect.
+    }
+  }
+  return [...names];
+}
+
+/**
+ * Throws unless `databaseUrl` names a database the e2e suites may wipe.
+ * `clearDatabase` deletes every row, so the dev database is off limits.
+ */
+export function assertDisposableTestDatabase(
+  databaseUrl: string | undefined,
+  options: { protectedNames?: string[]; allowOverride?: boolean } = {},
+): void {
+  const {
+    protectedNames = devDatabaseNames(),
+    allowOverride = process.env[ALLOW_DESTRUCTIVE_TEST_DB_ENV] === '1',
+  } = options;
+  if (!databaseUrl) {
+    throw new Error(
+      'DB e2e suites need DATABASE_URL, and there is no default because ' +
+        'clearDatabase deletes every row.\n' +
+        SCRATCH_DB_HELP,
+    );
+  }
+  if (allowOverride) return;
+  let database: string;
+  try {
+    database = parseDatabaseUrl(databaseUrl).database;
+  } catch {
+    throw new Error(`DATABASE_URL is not a valid URL.\n${SCRATCH_DB_HELP}`);
+  }
+  if (protectedNames.includes(database)) {
+    throw new Error(
+      `Refusing to run DB e2e suites against "${database}": that is the ` +
+        'dev database, and clearDatabase deletes every row.\n' +
+        SCRATCH_DB_HELP,
+    );
+  }
+}
+
 export async function clearDatabase(prisma: PrismaService) {
+  // Check the database this client is actually connected to, so a caller
+  // that skipped setIntegrationEnvDefaults is still protected.
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`
+    SELECT current_database() AS db`;
+  assertDisposableTestDatabase(`postgresql://localhost/${db}`);
   await prisma.chatChannel.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.apiKey.deleteMany();
@@ -75,7 +150,7 @@ export function createUserFactory(prisma: PrismaService, prefix = 'test') {
 
 export function setIntegrationEnvDefaults() {
   process.env.DATASOURCE_ENCRYPTION_KEY ??= TEST_ENCRYPTION_KEY;
-  process.env.DATABASE_URL ??= DEFAULT_TEST_DATABASE_URL;
+  assertDisposableTestDatabase(process.env.DATABASE_URL);
 }
 
 /**

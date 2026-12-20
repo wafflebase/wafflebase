@@ -252,7 +252,11 @@ The respondent page carries the author's theme; builder chrome never does
   still wait for Publish.
 - **Time zone** (`settings.timeZone`, IANA, seeded from the creator's
   browser) sets the zone the sheet's Timestamp column is written in; with
-  none it is UTC and the header reads "Timestamp (UTC)". The labels the
+  none it is UTC and the header reads "Timestamp (UTC)". A form created from
+  a template gets the same seeding: `POST /templates/:id/use` carries the
+  browser's zone, a copy without `settings.timeZone` adopts it, and one that
+  names a zone keeps it (`withFormTimeZone`, `document-copy.service.ts`). The
+  CLI and `/api/v1` use paths send none yet, so their copies stay UTC. The labels the
   server writes (sheet suffix, tab name, Timestamp, "Untitled question")
   follow the linking member's locale (Korean: "(응답)", "설문 응답",
   "타임스탬프"), recorded on the tab so later rewrites keep its language.
@@ -492,6 +496,16 @@ CLI/REST/MCP; abuse controls.
 parameters; calculations and quiz scoring; response editing; grid
 questions; chat notifications; anonymous file upload (MinIO, size/type
 caps); AI drafting and response summaries.
+
+**File upload question — assessed, not built.** It is not a question type
+but a new public write surface: an unauthenticated upload route keyed by
+`publicId` with staged uploads that a submit claims, attachment rows tied to the response, a link column in the
+response sheet, per-question type and size limits (~10 MB), a per-form
+storage quota and upload rate limits, serving that only ever downloads
+(`Content-Disposition: attachment`, `nosniff`) so an upload cannot run as
+our origin, and optionally a malware scan. Until that is worth building, a
+form asks for a URL to a file the respondent hosts (a text question with
+`url` validation).
 
 ### Registration footprint
 

@@ -7,8 +7,8 @@ target-version: 0.7.0
 
 ## Summary
 
-The template gallery ([template-gallery.md](template-gallery.md)) ships 38
-hand-written TypeScript seeds, all English, behind a closed list of eight
+The template gallery ([template-gallery.md](template-gallery.md)) shipped 38
+hand-written TypeScript seeds when this plan was written (76 today), all English, behind a closed list of eight
 categories and a substring search. This document plans growing it into a
 Canva-lite curated catalog — roughly **230 structures / 440 listings across
 English and Korean** — without giving up the review guarantees the gallery
@@ -30,9 +30,9 @@ Five pieces make that possible:
    template" time instead of near-duplicate cards.
 2. A **generation pipeline**: brief → seed → deterministic gates → offline
    render → independent vision review → human PR review.
-3. **Headless, idempotent registration** (`sync:templates`) that replaces the
-   Playwright-driven `register:templates`, calling only existing guarded
-   `TemplateService` methods.
+3. **Headless, idempotent registration** (`sync:templates`) that replaced the
+   Playwright-driven `register:templates` (since deleted), calling only
+   existing guarded `TemplateService` methods.
 4. **Gallery browse v2**: locale, collections, combinable filters, trigram
    search, multi-page previews, and prerendered pages crawlers can read.
 5. **Openly licensed import with provenance**, and a listing `attribution`
@@ -75,6 +75,9 @@ holds 38 entries: 20 slides (17 `themedDeck` decks, each on a different
 theme), 7 sheets, 4 docs, 2 notes, 5 boards — every one English, every one
 under one of eight closed labels (`template-taxonomy.ts:10-19`). Budgets,
 resumes, lesson plans and personal use are empty.
+
+Today it holds 76: 20 slides, 21 sheets, 4 docs, 2 notes, 17 boards and 12
+forms, filed under the v3 tree below.
 
 #### Grid
 
@@ -171,14 +174,41 @@ and jest configs already map `@wafflebase/core/*` by wildcard and the backend
 already loaded core at runtime (`@wafflebase/core/document-link`), with the
 image already copying `packages/core/dist`. The tree is declared `as const`
 and `TemplateCategorySlug` is derived from it, so the slug list is written
-once. Labels are English strings in that module for now; moving them to
-frontend i18n keyed by slug is deferred to the ko locale work. The migration is
+once. The module's English labels are only a fallback: the frontend
+translates by slug (`app/templates/messages.ts`), its en and ko tables typed
+`Record<TemplateCategorySlug, string>`, so a slug without a translation fails
+the build. The migration is
 `20261126000000_template_category_slugs`, and a backend spec pins both its
 `CASE` arms and its `WHERE … IN` list to the alias map. Seeds are filed under
 a leaf (`catalog.spec.ts` refuses a bare top), and the picker lists each top
 followed by its leaves. The Share dialog shows a stored v1 label as the slug it
 maps to and sends only the fields the user changed, so a row the migration has
 not reached does not fail an unrelated save.
+
+#### Taxonomy v3
+
+The 34 sheet, form and board seeds piled into `work` (diagrams filed as
+plans, forms as reports), so v3 adds the leaves and tops they belong to.
+
+| Top (sort) | Added |
+|---|---|
+| `work` Work (10) | `diagram-framework` |
+| `sales` Sales & customers (45) | new top: `pipeline-crm`, `sales-report`, `customer-feedback` |
+| `people` HR & people (50) | `hiring`, `time-attendance`, `performance` |
+| `operations` Operations (55) | new top: `inventory`, `purchasing`, `requests` |
+
+It is **purely additive**: no slug is renamed or removed, so no data
+migration, no alias, and no stored listing or link changes meaning. The
+rule is written on the tree in `packages/core/src/templates/index.ts`:
+slugs are permanent, display order (`sort`, leaf order) is free. Seeds were
+re-filed in their catalogue files (`category:` lines): the frameworks and
+diagrams boards and the decision matrix to `work/diagram-framework`, the
+trackers, forms, purchase order and vendor onboarding to the new leaves.
+
+In production a re-filed seed reaches its listing as card drift on the next
+`sync:templates` run: `update()` returns a public listing to review and the
+same run approves it. A listing sync does not own (no seed record) is
+skipped and needs `--adopt`, as for any card change.
 
 #### Theme variants at "Use template"
 
@@ -285,29 +315,61 @@ Per deck: (7) misleading title or description — R; (8) fabricated specifics
 | Type | Has today | Gate to add before scaling |
 |---|---|---|
 | **Slides** | validators, `lintSlides` (6 rules), brief capacity check, `render:slides` | Ready. Needs only `template:dump` and the near-duplicate spec |
-| **Sheets** | validators, cached-`v` invariant (`catalog.spec.ts:107-119`); totals re-derived per slug by hand (`:131-272`) | Export a Node-safe `evaluateCells(cells)` from `@wafflebase/sheets`; one generic test asserting every cached value equals its evaluation, no `#REF!`/`#NAME?`, ranges inside the populated block, header + `frozenRows: 1`. Model-driven thumbnail module (§3) |
-| **Board** | validators, finite frames, section/sticky rules (`boards.spec.ts:76-146`) | Run `lintSlides` over the board's elements (they are `SlidesElement`) with `overflow`/`overlap`/`contrast`/`min-font` on and `out-of-bounds`/`edge-margin` off (`lint/index.ts:51`). Model-driven thumbnail module (§3) |
-| **Docs** | validators, unique block ids | Render via the Node `PdfExporter` (`packages/docs/src/export/pdf-exporter.ts`) then rasterize; `docs-lint.spec`: single title first, no skipped heading levels, ≤2 consecutive empty paragraphs, page count from `paginateLayout` within the brief's budget |
+| **Sheets** | validators, cached-`v` invariant (`catalog.spec.ts:107-119`); totals re-derived per slug by hand (`:131-272`) | Export a Node-safe `evaluateCells(cells)` from `@wafflebase/sheets`; one generic test asserting every cached value equals its evaluation, no `#REF!`/`#NAME?`, ranges inside the populated block, header + `frozenRows: 1`. Model-driven thumbnail module (§3) — shipped |
+| **Board** | validators, finite frames, section/sticky rules (`boards.spec.ts:76-146`) | Run `lintSlides` over the board's elements (they are `SlidesElement`) with `overflow`/`overlap`/`contrast`/`min-font` on and `out-of-bounds`/`edge-margin` off (`lint/index.ts:51`). Model-driven thumbnail module (§3) — shipped |
+| **Docs** | validators, unique block ids, offline thumbnail (the editor mounted over a `MemDocStore`, `docs-thumbnail.ts`) | `docs-lint.spec`: single title first, no skipped heading levels, ≤2 consecutive empty paragraphs, page count from `paginateLayout` within the brief's budget |
 | **Notes** | validators | Heading-structure lint; thumbnails are already synthesized from text |
+| **Forms** | validators, `form-thumbnail.ts`; `forms.spec` walks every combination of branch answers (each option, plus blank when optional; capped at 1024 walks) and asserts each reaches the end and every page is reachable | — |
 
 Rollout order: slides → sheets → boards → docs; each type's first scaled PR
 adds its fingerprint to `near-duplicate.spec`.
 
+#### 2.5 Sheet seeds: column widths and conditional formats
+
+A sheet seed (`seed/types.ts`) carries two optional fields beside
+`frozenRows`, both stored verbatim as the worksheet's own:
+
+- **`colWidths`** — CSS px keyed by 1-based column position as a string
+  (`"2"` is column B), never by axis id, since sizes are positional in the
+  model. Authored as `colWidths({ A: 160 })` (`builders.ts`).
+- **`conditionalFormats`** — the engine's `ConditionalFormatRule[]`.
+  Authored as `conditionalFormat(id, 'H2:H200', op, style, value)`.
+
+`applyContent` (`seed-templates.ts`) writes both unconditionally, like
+`frozenRows`, so a revision that drops one drops it from the document; an
+absent field writes `{}` / `[]`, the canonical empty worksheet's values, so
+older seeds hash exactly as before. Both are in `seedContentHash` and in the
+root hash sync attests to, and `seedWorksheet`
+(`frontend/src/app/templates/seed-thumbnail-source.ts`) mirrors them so the
+thumbnail shows the widths and colours. `sheetFormatProblems()`
+(`builders.ts`), asserted empty by each family spec, rejects a width key that
+is not a position or a width outside 20–600 px, a rule that does not survive
+`normalizeConditionalFormatRule` unchanged, a repeated rule id, a range
+reaching the header row, and a rule matching no sample cell.
+
+Rules match a cell's value — its cached `v` for a formula — and there is no
+custom-formula operator. So the project timeline puts the span test in the
+cell, `=IF(AND(E$1>=$B2,E$1<=$D2),"■","·")`, and colours on
+`textContains "■"`. One palette across the sheets: leaf `#E0EAD0` for good,
+butter `#FBE8A8` for warning, berry `#F4C2C5` for a problem, apricot
+`#FAD7B0` for a timeline bar. Status rules set only `bg`, never a text colour,
+so the dark theme's ink flip still applies.
+
 ### 3. Headless bulk registration and thumbnails
 
-#### Why `register:templates` stops at ~40
+#### Why `register:templates` stopped at ~40 (historical)
 
-It drives the Share dialog with Playwright, serially, 10–30 s per template
-(`register-templates.ts:259-275`), and:
+The former command (`register-templates.ts`, deleted in Phase 2) drove the
+Share dialog with Playwright, serially, 10–30 s per template, and:
 
-- **is not idempotent**: an existing listing is skipped (`:238-242`); the only
-  update is `--reset`, whose `unpublish` revokes the preview share link and
-  breaks every link already handed out (`:251-256`);
-- **approves by substring title match** (`page.locator('li').filter({ hasText })`,
-  `:430` — "Budget" matches "Budget Tracker") against a queue capped at
-  `REVIEW_QUEUE_LIMIT = 100` (`template.service.ts:50`), so behind 100 real
-  submissions a seed never appears;
-- **mints a real session JWT** into a browser (`:170-205`).
+- **was not idempotent**: an existing listing was skipped; the only update
+  was `--reset`, whose `unpublish` revoked the preview share link and broke
+  every link already handed out;
+- **approved by substring title match** (`page.locator('li').filter({ hasText })`
+  — "Budget" matches "Budget Tracker") against a queue capped at
+  `REVIEW_QUEUE_LIMIT = 100` (`template.service.ts`), so behind 100 real
+  submissions a seed never appeared;
+- **minted a real session JWT** into a browser.
 
 #### Re-examining the rejected service path
 
@@ -323,13 +385,15 @@ gallery card". Neither holds for an operator command that calls the service:
   dialog. A command calling `publish`/`update`/`submit`/`review` is exactly as
   guarded as the UI. What remains forbidden is a second implementation that
   writes `TemplateListing` fields directly.
-- **"No thumbnail without an editor"** is mostly no longer true: four of five
-  capture sources already render from the model — slides
-  `renderDeckThumbnail(store.read())` (`slides-thumbnail.ts:24`), board
-  `renderBoardThumbnail` (`board-view.tsx:1382`), sheet `renderSheetThumbnail`
-  on a `MemStore` offscreen (`sheet-view.tsx:1550`), note
-  `renderNoteThumbnail(text)` (`notes-thumbnail.ts:110`). Only docs
-  photographs the mounted container (`docs-view.tsx:695-711`).
+- **"No thumbnail without an editor"** no longer holds: every type renders
+  without a mounted view — slides `renderDeckThumbnail(store.read())`
+  (`slides-thumbnail.ts`), board `renderBoardThumbnail`
+  (`board-thumbnail.ts`), sheet `renderSheetThumbnail` on a `MemStore`
+  offscreen (`sheet-thumbnail.ts`), note `renderNoteThumbnail(text)`
+  (`notes-thumbnail.ts`), form `form-thumbnail.ts`, and doc
+  `renderDocThumbnail` (`docs-thumbnail.ts`), which mounts the real editor
+  read-only over a `MemDocStore` offscreen and captures it with the same
+  `captureDocThumbnail` the mounted `docs-view` registers.
 - **The ordering constraint stays**, and a command satisfies it trivially by
   passing `thumbnailId` into `publish()`, before `submit`.
 
@@ -342,16 +406,17 @@ command**, and keeps it for any network-reachable path.
    the `render:slides` harness (`scripts/render-slides.mjs`,
    `render-slides-entry.ts`): Vite-served renderer, no backend, Yorkie or
    login. `renderBoardThumbnail` and `renderSheetThumbnail` move out of their
-   views into `*-thumbnail.ts` modules (done: `sheet-thumbnail.ts`,
-   `board-thumbnail.ts`, so sheet and board seeds render and publish through
-   `sync:templates`); docs gets a model-driven renderer by
-   mounting its editor on an in-memory store offscreen, as sheet does. All
+   views into `*-thumbnail.ts` modules, and docs gets a renderer by mounting
+   its editor on an in-memory store offscreen, as sheet does (done:
+   `sheet-thumbnail.ts`, `board-thumbnail.ts`, `docs-thumbnail.ts`, so every
+   seed kind renders offline and publishes through `sync:templates`). All
    types share `encodeThumbnail` (`thumbnail-capture.ts:145`), so the 1280 px
    WebP contract is unchanged. Headless Chromium is a rasterizer holding no
    session; non-loopback requests are blocked. It also emits up to six
    per-page images for `previewImageIds` (§4).
 2. **`pnpm backend sync:templates --author <userId>`** replaces
-   `register:templates`. In-process, it uploads images with
+   `register:templates` (done: the Playwright command, its scripts and
+   `seed-routing.ts` are deleted). In-process, it uploads images with
    `ImageService.upload` (`image.service.ts:102`) and calls only existing
    `TemplateService` methods. It is a sequence of compare-and-set steps, not a
    transaction — `publish()` mints a share link and reads Yorkie, `submit` and
@@ -480,28 +545,19 @@ Where the shipped command differs from the proposal above, and why:
   content event does so asynchronously, after which a card edit is refused.
 - **The event wait has two halves**: the watermark reaching the write, and —
   for a listing that was `public` + `listed` — the status flip that follows it.
-- **Two commands until Phase 2; `register:templates` is kept, not retired.**
-  Thumbnails cover slides and notes only (forms were added later, drawn by
-  `form-thumbnail.ts`), so sheet, board and doc seeds are
-  `skipped` in the manifest and left unpublished by `sync:templates`, per
-  "fail that seed instead of publishing an icon-only card". Deleting
-  `register:templates` would have left those 16 seeds with no operator path,
-  so it stays — restricted to sheet, doc and board, refusing slides and note
-  with a pointer at `sync:templates`, while sync's skip message for the other
-  three points at `register:templates` (`seed-routing.ts` holds the split, so
-  the two never write the same listing). Its approve step no longer touches the
-  admin page: the old substring title match let "Budget" approve "Budget
-  Tracker" and could pick a stranger's row once the 100-row queue truncated
-  the seed's own, so it now approves in-process by the id of the listing it
-  just published, and re-files a drifted card of an already-approved listing
-  the same way. Status: sheet and board now render offline and moved to
-  `sync:templates`, so `register:templates` handles doc seeds only. When the
-  Phase 2 doc renderer lands, `register-templates.ts`, its scripts and the
+- **One command since Phase 2.** PR4 shipped thumbnails for slides and
+  notes only (forms followed with `form-thumbnail.ts`), so sync left sheet,
+  board and doc seeds `skipped` rather than publish an icon-only card, and
+  `register:templates` was kept for those three types, its approve step moved
+  in-process (by the id of the listing it had just published, replacing the
+  substring title match). Sheet and board then gained offline renderers, and
+  doc followed with `docs-thumbnail.ts`; every seed kind now publishes
+  through `sync:templates`, and `register-templates.ts`, its spec, its
+  scripts, `seed-routing.ts` (which split the kinds between the two) and the
   backend Playwright devDependency are deleted.
 - **A listing with no record is left alone unless `--adopt`.** One published
-  outside this command (by hand, or by `register:templates` before sheet and
-  board moved here) is `skipped` before any write, with a detail naming the
-  flag: adopting it rewrites a live listing and re-approves it, which takes a
+  outside this command (by hand, or by the former `register:templates`) is
+  `skipped` before any write, with a detail naming the flag: adopting it rewrites a live listing and re-approves it, which takes a
   public listing out of the gallery until the approval lands, so it is an
   explicit operator act. With `--adopt` it takes the "entirely changed" path:
   the thumbnail is never ours, so `update()` always carries a new
@@ -675,7 +731,13 @@ Where the shipped command differs from the proposal above, and why:
   third-party edit after approval (rewritten, then our write approved) and
   inside the wait (refused), an author who does not manage the document
   (refused before any write), re-sync after unpublish, and the `contentAt`
-  CAS.
+  CAS. Like every DB e2e suite it runs only against a scratch database (CI
+  and the verify scripts use `wafflebase_test`, migrated by
+  `prisma migrate deploy`): `setIntegrationEnvDefaults` and `clearDatabase`
+  (`test/helpers/integration-helpers.ts`) refuse `wafflebase` and the
+  database named in `packages/backend/.env` unless
+  `ALLOW_DESTRUCTIVE_TEST_DB=1`, and `clearDatabase` checks
+  `current_database()` before deleting.
 
 ### 4. Gallery browse v2
 
@@ -922,8 +984,8 @@ intake, takedown and content-pinned approval. Needed:
 | Phase | Infrastructure | Catalog |
 |---|---|---|
 | **P1** | Taxonomy v2 + label migration; `locale`/`familyKey`; per-file catalog registration; `template-author` skill + rubric + near-duplicate spec; `render:thumbnails` (slides, note) + `sync:templates`; browse: multi-filter, trigram search, collections, URL-synced chips, locale default, 2-col mobile; SEO prerender of `/templates`, `/t/:id`, sitemap; Hangul font check | 92 structures, slides-heavy, en + ko |
-| **P2** | Theme picker at use (`rethemeSlidesRoot`); sheet + board thumbnail modules and lint gates; `previewImageIds`; `facets=1`; prerendered category pages; takedown-triggered rebuild; zero-result logging | 170 structures; sheets and boards scale |
-| **P3** | Docs PDF→PNG render + `docs-lint`; import loader + `provenance.spec` + `attribution` / `sourceAttribution`; community license choice, attestation, creator profiles | 232 structures; first vetted imports |
+| **P2** | Theme picker at use (`rethemeSlidesRoot`); sheet + board + doc thumbnail modules (shipped; `register:templates` deleted) and sheet/board lint gates; `previewImageIds`; `facets=1`; prerendered category pages; takedown-triggered rebuild; zero-result logging | 170 structures; sheets and boards scale |
+| **P3** | `docs-lint`; import loader + `provenance.spec` + `attribution` / `sourceAttribution`; community license choice, attestation, creator profiles | 232 structures; first vetted imports |
 
 ## Risks and Mitigation
 

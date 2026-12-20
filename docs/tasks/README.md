@@ -20,6 +20,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 |---|---|---|
 | agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./active/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./active/20261220-agent-first-site-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
+| template improvements (2026-12-20) | [20261220-template-improvements-todo.md](./active/20261220-template-improvements-todo.md) | [20261220-template-improvements-lessons.md](./active/20261220-template-improvements-lessons.md) |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |

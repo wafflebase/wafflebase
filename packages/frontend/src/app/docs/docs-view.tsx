@@ -1,6 +1,5 @@
 import {
   DOCS_HOST_SHORTCUTS,
-  getTheme,
   initialize,
   type EditorAPI,
   type ThemeMode,
@@ -37,11 +36,8 @@ import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { DocsCommentPopover } from "./comments/DocsCommentPopover";
 import { useDocsComments } from "./comments/docs-comments-controller";
-import {
-  captureFromContainer,
-  registerThumbnailSource,
-  withTheme,
-} from "@/lib/thumbnail-capture";
+import { registerThumbnailSource } from "@/lib/thumbnail-capture";
+import { captureDocThumbnail } from "./docs-thumbnail";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
 import { insertImageFromFile, type DocsImageUpload } from "./image-insert";
@@ -753,34 +749,17 @@ export function DocsView({
   }, []);
 
   // The document's picture for the template gallery
-  // (docs/design/template-gallery.md). The paginated page renderer is private
-  // to the mounted editor, so the capture reads the canvas it already painted
-  // — the same pixels, framed at wherever the author is scrolled.
-  //
-  // Painted in the light theme whatever the author's app theme is: a
-  // published template is a white page to everyone who opens it, and a card
-  // captured from a dark-mode session showed a black one. Spell-check
-  // squiggles are switched off for the same frame — they mark the author's
-  // session, not the document — and come back on the next recheck.
+  // (docs/design/template-gallery.md): the canvas this editor already
+  // painted, in the light theme — see `captureDocThumbnail`.
   useEffect(() => {
     if (!documentId) return;
-    return registerThumbnailSource(documentId, () => {
-      const editor = editorRef.current;
-      const container = containerRef.current;
-      if (!editor) return captureFromContainer(container);
-      const current: ThemeMode =
-        themeRef.current === "dark" ? "dark" : "light";
-      editor.setSpellCheckEnabled(false);
-      try {
-        return withTheme(current, "light", editor.setTheme, () =>
-          captureFromContainer(container, {
-            background: getTheme().canvasBackground,
-          }),
-        );
-      } finally {
-        editor.setSpellCheckEnabled(true);
-      }
-    });
+    return registerThumbnailSource(documentId, () =>
+      captureDocThumbnail(
+        editorRef.current,
+        containerRef.current,
+        themeRef.current === "dark" ? "dark" : "light",
+      ),
+    );
   }, [documentId]);
 
   if (loading) {

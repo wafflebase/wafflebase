@@ -7,7 +7,6 @@ import {
   syncSeeds,
   type LockClient,
 } from './sync-run';
-import { registerRefusal, syncSkipHint } from './seed-routing';
 import type { SeedThumbnail } from './template-sync';
 import type { TemplateSeed } from './types';
 
@@ -202,10 +201,7 @@ describe('syncSeeds', () => {
       {
         slug: 'prd',
         result: 'skipped',
-        // Points the operator at the command that still handles the type.
-        detail:
-          'no thumbnail: no renderer yet; publish doc seeds with ' +
-          '`pnpm backend register:templates` until the Phase 2 doc renderer lands',
+        detail: 'no thumbnail: no renderer yet',
       },
       {
         slug: 'broken',
@@ -244,24 +240,5 @@ describe('syncSeeds', () => {
       },
       { slug: 'deck', result: 'published', detail: 'ok' },
     ]);
-  });
-});
-
-describe('which command publishes which seed type', () => {
-  const seed = (kind: string) =>
-    ({ slug: kind, content: { kind } }) as unknown as TemplateSeed;
-
-  it('register:templates refuses every type but doc, which sync owns', () => {
-    for (const kind of ['slides', 'note', 'form', 'sheet', 'board']) {
-      expect(registerRefusal(seed(kind))).toMatch(/sync:templates/);
-    }
-    expect(registerRefusal(seed('doc'))).toBeNull();
-  });
-
-  it('sync points a skipped doc seed at register:templates', () => {
-    expect(syncSkipHint(seed('doc'))).toMatch(/register:templates/);
-    for (const kind of ['slides', 'form', 'sheet', 'board']) {
-      expect(syncSkipHint(seed(kind))).toBe('');
-    }
   });
 });

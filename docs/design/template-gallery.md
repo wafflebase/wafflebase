@@ -50,6 +50,7 @@ Phase 3 is the branch this table now describes.
 | Takedown state (`removed`) + reviewer queue | 3a | shipped |
 | License grant, attribution, report intake | 3d | shipped |
 | Ranking guards (self-use, rate limits) | 3d | shipped |
+| `viewCount` + reviewer Performance view (conversion) | — | shipped, see [Views and conversion](#views-and-conversion) |
 | Monetization, versioning, parameterized slots | — | Non-Goal |
 
 Phase 1 built the *spine* — one template, one link, one copy. Phase 2 built the
@@ -217,6 +218,7 @@ model TemplateListing {
   visibility  String    @default("unlisted") // unlisted | workspace | public
   status      String    @default("listed")   // listed | pending | rejected | removed
   useCount    Int       @default(0)
+  viewCount   Int       @default(0)      // landing/preview opens; reviewer-only
   licensedAt  DateTime?                      // publisher's license grant
   originId    String?                        // publisher's original, once
                                              // `documentId` points at a frozen copy
@@ -303,6 +305,13 @@ existing)` variant returns `base` when it is free and falls back to the same
 
 `useCount` increments on success in the same transaction as nothing else — it
 is a counter, not a ledger, and an occasional lost increment is acceptable.
+
+The body may also carry the browser's IANA `timeZone`, which the frontend
+sends. A **form** copied without `settings.timeZone` adopts it, so its
+Timestamp column reads in the user's zone rather than UTC; a form that names
+a zone keeps it (`CopyDestination.formTimeZone`, `withFormTimeZone` in
+`document-copy.service.ts`). An invalid zone is ignored. The CLI and
+`/api/v1` use paths send none yet (follow-up).
 
 ### Live source vs. frozen copy
 
@@ -836,6 +845,33 @@ separate project (prerendering or an SSR surface) and is not smuggled in here.
   which is another reason monetization stays a Non-Goal: the counter is a
   ranking hint, not money.
 
+#### Views and conversion
+
+`useCount` alone cannot tell a template nobody opens from one people open and
+pass over. `viewCount` (migration
+`20261220300000_template_listing_view_count`) is the other half of the
+funnel. `GET /templates/:id` increments it fire-and-forget (`recordView` in
+`template.service.ts`), skipping the listing's managers and publisher,
+crawlers and anything not claiming to be a browser (`servesPreviewPage`, the
+share-link preview test), and a repeat open by the same viewer — user id, or
+IP when signed out — within 30 minutes (`template-view-dedupe.ts`, in memory,
+capped at 50k keys). It is best-effort: the dedupe is per process and forgets
+on restart, and a failed write is logged, never surfaced to the visitor.
+
+It is **not** on cards or `TemplateListingView`; a public view count is one
+more number to inflate and says nothing a visitor needs. Reviewers see it in
+a sortable Performance section on `/admin/templates`, fed by the
+reviewer-gated `GET /admin/templates/performance`: live, public, not-removed
+listings (no preview token, no document id), with conversion =
+`useCount / viewCount`, `null` when there are no views. Conversion can exceed
+100%: the New-from-template picker, CLI and MCP use a listing without opening
+its page, and views before the migration were never recorded.
+
+The Kafka view-event pipeline
+([share-link-analytics.md](share-link-analytics.md)) was not reused: it is
+document-scoped, optional per deployment, and has no template dimension, so
+answering "which template converts" would need a join it cannot make.
+
 ### Discovery: the collection endpoint
 
 One endpoint serves the workspace tab, the New-from-template picker, and the
@@ -884,10 +920,26 @@ gallery exists. It is also what the frontend's architecture lint requires —
 | Type | Source | State |
 | --- | --- | --- |
 | `slides` | `renderThumbnail()` into an offscreen canvas — **slide 1**, the same call the left-rail panel makes | shipped |
-| `doc`, `sheet`, `board` | composite of the live editor canvases | shipped |
+| `doc`, `sheet`, `board` | the editor's own renderer — live in the Share dialog, and offscreen for seeds (`docs-thumbnail.ts`, `sheet-thumbnail.ts`, `board-thumbnail.ts`) | shipped |
 | `note` | **synthesized** — the first lines of the markdown drawn onto a canvas | shipped |
 | `pdf`, `image` | the stored blob's first page / the image itself | not built |
 | `file` | none — a document-type icon | by design |
+
+**Update (2026-12).** Seeds now render every type offscreen through those same
+editor renderers (`pnpm frontend render:thumbnails`), so the paragraph below is
+history for the Share-dialog path only. Sheet framing is shared by both paths
+(`sheetThumbnailFrame` in `sheet-thumbnail.ts`): the full used width plus one
+margin column is always shown — columns are never cropped — and empty rows
+below fill out 16:10; a tall range is cropped from the bottom past 2× width
+growth; the frame stays between 480×300 and 1600×1000 CSS px and the grid
+zooms by `clamp(1280 / (frame.width × dpr), 1, 2)` so a small sheet fills the
+1280 px card. The offline harness runs at device-pixel ratio 2 with HMR off,
+loads each deck's fonts as the board renderer and PDF export do, and answers
+Google Fonts requests from recordings in `packages/frontend/scripts/render-fonts/`
+(a missing font fails the run with its URL; refresh with
+`RECORD_RENDER_FONTS=true` on Playwright's Chromium, network on). Board body
+text paints in the text engine's default face; only section labels use the
+theme font.
 
 Two arms differ from the offscreen-per-type sketch this section used to carry,
 and the reasons are worth keeping:
@@ -909,6 +961,10 @@ and the reasons are worth keeping:
   what is skipped as chrome has to be outside the picture, and what shows
   through a transparent overlay has to be the editor's own colour rather than a
   colour that is only right in one theme.
+  Where no editor is mounted (`render:thumbnails`), `renderDocThumbnail`
+  (`docs-thumbnail.ts`) mounts the real editor read-only over a
+  `MemDocStore` in an offscreen host sized to the card's 16:10 and takes the
+  same `captureDocThumbnail` picture the mounted `docs-view` registers.
 - **`board` reads it too, and always will.** A board is an unbounded plane with
   no first page; the view the author left it on is the honest cover.
 - **`note` is not captured at all — it is drawn.** Notes is the one DOM editor
@@ -1015,12 +1071,11 @@ attached, because `thumbnailId` is a `CARD_FIELD`:
 goes through `update()`, which returns an approved listing to review like any
 other card edit.
 
-Until the Phase 2 offline renderers land there are **two** publishing commands:
-`sync:templates` for slides, note and form seeds, and the earlier Playwright command
-`register:templates` — kept, restricted to sheet, doc and board seeds, and
-deleted once those types render offline. It drives the real Share dialog
-because the only thumbnail renderers for those types still live inside the
-mounted editors. A service-level publish path was rejected at the time as
+Every seed kind — slides, sheet, doc, note, board and form — renders offline,
+so `sync:templates` is the only publishing command; the earlier Playwright
+`register:templates`, which drove the real Share dialog while sheet, doc and
+board thumbnails could only come from mounted editors, is deleted.
+A service-level publish path was rejected at the time as
 "a second, unguarded way to swap an approved gallery card"; that rejection
 still holds for any **network-reachable** path. It does not hold for an
 in-process operator command that calls only the guarded `publish` / `update` /
@@ -1112,7 +1167,10 @@ Marketing, Design, Other) and is now a two-level slug tree (`work`,
 `work/meeting`, …) in `@wafflebase/core/templates`, where browsing a top also
 matches its leaves and the old labels are browse-only aliases for one release;
 see [template-catalog-scaling.md](template-catalog-scaling.md) §1 "Taxonomy
-v2" for the tree and the label → slug data migration. `tags`
+v2" for the tree and the label → slug data migration. Taxonomy v3 added
+leaves and two tops, `sales` and `operations`, without renaming a slug, so
+the tops are now work, finance, education, marketing, sales, people,
+operations, personal, design and other. `tags`
 stay freeform but are normalized on write (trimmed, lowercased, de-duplicated,
 max 10), so `Budget`, `budget ` and `budget` are one facet.
 

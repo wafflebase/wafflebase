@@ -1,5 +1,9 @@
 import type { FormDefinition } from '@wafflebase/core/forms';
-import type { Cell } from '@wafflebase/sheets';
+import type {
+  Cell,
+  ConditionalFormatRule,
+  Worksheet,
+} from '@wafflebase/sheets';
 import type { TemplateCategorySlug } from '../template-taxonomy';
 import type { NoteDocument } from '../../yorkie/note-content';
 import type { DocsDocument, SlidesDocument } from '../../yorkie/yorkie.types';
@@ -32,14 +36,25 @@ export type SeedContent =
       tabName: string;
       /** A1-keyed cells, written through `updateWorksheetCell`. */
       cells: Record<string, Cell>;
-      /**
-       * Rows frozen at the top — a header row, for every sheet here.
-       *
-       * Column widths are deliberately absent; the grid's default width is
-       * fine for a seed. (`colWidths` is keyed by 1-based column position,
-       * not axis id: see docs/design/sheets/sheet.md.)
-       */
+      /** Rows frozen at the top — a header row, for every sheet here. */
       frozenRows?: number;
+      /**
+       * Column widths in CSS pixels, stored verbatim as the worksheet's own
+       * `colWidths`: keyed by **1-based column position** as a string
+       * (`"2"` is column B), never by axis id — sizes are positional in the
+       * model (docs/design/sheets/sheet.md). A column left out keeps the
+       * grid's default width. Author it with `colWidths({ A: 160 })` from
+       * `builders.ts` rather than by hand.
+       */
+      colWidths?: Worksheet['colWidths'];
+      /**
+       * Conditional formats, stored verbatim as the worksheet's own rules:
+       * 1-based `{ r, c }` ranges, the engine's operators, and the subset of
+       * styles a rule may set. Each rule must survive
+       * `normalizeConditionalFormatRule` unchanged, which the catalogue spec
+       * checks. Author them with `conditionalFormat()` from `builders.ts`.
+       */
+      conditionalFormats?: ConditionalFormatRule[];
     };
 
 /** The `Document.type` a seed's content implies. */

@@ -21,6 +21,8 @@ vi.mock("sonner", () => ({
 vi.mock("@/api/templates", () => ({
   listTemplatesForReview: vi.fn(),
   listTemplateReports: vi.fn(),
+  // The Performance section has its own tests (template-performance.test.tsx).
+  listTemplatePerformance: vi.fn(() => Promise.resolve([])),
   resolveTemplateReport: vi.fn(),
   reviewTemplate: vi.fn(),
 }));

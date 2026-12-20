@@ -16,6 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from 'src/database/prisma.service';
 import { isDocumentManager } from '../document/document-access';
 import { DocumentCopyService } from '../document/document-copy.service';
+import { isValidTimeZone } from '../form/form-definition';
 import { isLiveDocument, LIVE_DOCUMENT } from '../document/live-document';
 import { ShareLinkService } from '../share-link/share-link.service';
 import { WorkspaceService } from '../workspace/workspace.service';
@@ -41,6 +42,8 @@ import {
 import { YorkieService } from '../yorkie/yorkie.service';
 import { ImageService } from '../image/image.service';
 import { NotificationService } from '../notification/notification.service';
+import { servesPreviewPage } from '../share-link/share-link-preview';
+import { TemplateViewDedupe } from './template-view-dedupe';
 
 /**
  * How many pending submissions the queue page shows at once. A ceiling rather
@@ -48,6 +51,13 @@ import { NotificationService } from '../notification/notification.service';
  * a queue deeper than this is an operational signal, not a page to turn.
  */
 const REVIEW_QUEUE_LIMIT = 100;
+
+/**
+ * How many public listings the reviewer Performance view returns, most viewed
+ * first. A ceiling for the same reason as the queue's: the public tier is
+ * reviewed by hand, so it is small by construction.
+ */
+const PERFORMANCE_LIMIT = 500;
 
 /**
  * The listing fields a gallery visitor actually sees on a card. Changing one
@@ -268,6 +278,27 @@ export interface TemplateListingView {
   } | null;
 }
 
+/** Who opened a listing, as `recordView` needs it. */
+export interface TemplateViewer {
+  ip?: string;
+  userAgent?: string;
+}
+
+/** One row of the reviewer Performance view (`GET /admin/templates/performance`). */
+export interface TemplatePerformanceRow {
+  id: string;
+  title: string;
+  documentType: string;
+  category: string | null;
+  status: string;
+  author: string;
+  publishedAt: string | null;
+  viewCount: number;
+  useCount: number;
+  /** `useCount / viewCount`, or `null` when there are no views yet. */
+  conversion: number | null;
+}
+
 /**
  * A gallery card. `TemplateListingView` minus two fields — deliberately a
  * separate type rather than optional fields, so a collection response cannot
@@ -329,6 +360,8 @@ type ListingWithRelations = TemplateListing & {
 @Injectable()
 export class TemplateService {
   private readonly logger = new Logger(TemplateService.name);
+  /** Per-viewer dedupe for `viewCount` (see `recordView`). */
+  private readonly viewDedupe = new TemplateViewDedupe();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1111,6 +1144,11 @@ export class TemplateService {
   async findForViewer(
     id: string,
     userId?: number,
+    /**
+     * Who is looking, for `viewCount`. Only the HTTP route passes it — a
+     * caller without one (an internal read) reads without counting.
+     */
+    viewer?: TemplateViewer,
   ): Promise<TemplateListingView> {
     const listing = await this.prisma.templateListing.findUnique({
       where: { id },
@@ -1126,6 +1164,7 @@ export class TemplateService {
     if (!canManage && !(await this.isVisibleTo(listing, userId))) {
       throw new NotFoundException('Template not found');
     }
+    if (viewer && !canManage) this.recordView(listing, userId, viewer);
     const view = toView(listing, canManage);
     // The same reasoning `toCard` applies to the collection, applied to the
     // single read the collection links to: a document id is a Yorkie doc key
@@ -1134,6 +1173,90 @@ export class TemplateService {
     // `findByDocument` anyway. `previewToken` stays — it is the whole point of
     // the page, and it is a `viewer` capability rather than a document key.
     return canManage ? view : { ...view, documentId: '' };
+  }
+
+  /**
+   * Count a landing-page or preview open toward `viewCount`, the denominator
+   * of the gallery funnel (`useCount / viewCount`).
+   *
+   * The guards mirror `useCount`'s, adapted to a public read:
+   * - Not the listing's managers (the caller already skips them) nor its
+   *   publisher — their own opens say nothing about whether a template draws
+   *   people in, and the publisher iterating on a listing would otherwise
+   *   dominate its numbers.
+   * - Once per viewer per listing per dedupe window, keyed on the user when
+   *   signed in and on the address otherwise — the stand-in for `use`'s
+   *   per-user throttle, which a read must not have (it would refuse the page
+   *   instead of declining to count it).
+   * - Not crawlers or anything that does not claim to be a browser, by the
+   *   same test the share-link preview route uses: the landing page is a
+   *   public URL, and a crawler rendering it is not a person considering it.
+   *
+   * Fire-and-forget: the counter is best-effort, so the page a stranger asked
+   * for neither waits on nor fails with the write.
+   */
+  private recordView(
+    listing: TemplateListing,
+    userId: number | undefined,
+    viewer: TemplateViewer,
+  ): void {
+    if (userId !== undefined && listing.createdBy === userId) return;
+    if (servesPreviewPage(viewer.userAgent)) return;
+    const key = userId !== undefined ? `u:${userId}` : `ip:${viewer.ip ?? ''}`;
+    if (key === 'ip:') return;
+    if (!this.viewDedupe.take(listing.id, key)) return;
+    void this.prisma.templateListing
+      .update({
+        where: { id: listing.id },
+        data: { viewCount: { increment: 1 } },
+      })
+      .catch((err) => {
+        this.logger.warn(
+          `failed to increment viewCount for ${listing.id}: ${err}`,
+        );
+      });
+  }
+
+  /**
+   * The reviewer Performance view: views, uses and conversion for each public
+   * listing, most viewed first.
+   *
+   * Public listings only, for the reason `listForReview` gives: a workspace
+   * or unlisted listing has its own trust boundary, and global reviewers are
+   * not inside it — not even for a title and two numbers. Taken-down listings
+   * are left out (nothing to tune), trashed sources likewise. No preview token
+   * and no document id: this is a table of numbers, not a review surface.
+   */
+  async listPerformance(): Promise<TemplatePerformanceRow[]> {
+    const rows = await this.prisma.templateListing.findMany({
+      where: {
+        visibility: 'public',
+        status: { not: 'removed' },
+        document: LIVE_DOCUMENT,
+      },
+      orderBy: [{ viewCount: 'desc' }, { useCount: 'desc' }, { id: 'asc' }],
+      take: PERFORMANCE_LIMIT,
+      include: {
+        document: { select: { type: true } },
+        creator: { select: { username: true } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      documentType: row.document.type,
+      category: row.category,
+      status: row.status,
+      author: row.creator.username,
+      publishedAt: row.publishedAt?.toISOString() ?? null,
+      viewCount: row.viewCount,
+      useCount: row.useCount,
+      // Null rather than 0 or Infinity when nothing was viewed: uses can
+      // outrun views (the New-from-template picker uses a card without
+      // opening its page, and views older than this counter were never
+      // recorded), and a reader should see "no data", not a fake rate.
+      conversion: row.viewCount > 0 ? row.useCount / row.viewCount : null,
+    }));
   }
 
   /**
@@ -1214,6 +1337,9 @@ export class TemplateService {
         folderId: dto.folderId ?? null,
         title: listing.title,
         templateId: listing.id,
+        ...(isValidTimeZone(dto.timeZone)
+          ? { formTimeZone: dto.timeZone }
+          : {}),
       },
     );
 

@@ -314,6 +314,44 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
       expect(after?.useCount).toBe(1);
     });
 
+    it('counts a visitor view once, and never the publisher’s', async () => {
+      // A real browser UA: anything that does not claim to be one is treated
+      // as a crawler and not counted, supertest's default included.
+      const browser =
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+      const listing = await publish({ visibility: 'unlisted' });
+      const viewCount = async () =>
+        (
+          await prisma.templateListing.findUniqueOrThrow({
+            where: { id: listing.id },
+          })
+        ).viewCount;
+      // The increment is fire-and-forget, so poll briefly for it to land.
+      const settle = async (want: number) => {
+        for (let i = 0; i < 50 && (await viewCount()) !== want; i++) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        return viewCount();
+      };
+
+      for (let i = 0; i < 2; i++) {
+        await request(app.getHttpServer())
+          .get(`/templates/${listing.id}`)
+          .set('Cookie', authCookie(outsider))
+          .set('User-Agent', browser)
+          .expect(200);
+      }
+      await request(app.getHttpServer())
+        .get(`/templates/${listing.id}`)
+        .set('Cookie', authCookie(owner))
+        .set('User-Agent', browser)
+        .expect(200);
+      await request(app.getHttpServer())
+        .get(`/templates/${listing.id}`)
+        .expect(200);
+      expect(await settle(1)).toBe(1);
+    });
+
     it('refuses a destination workspace the caller does not belong to', async () => {
       // Read authority comes from the listing; write authority from membership
       // of the destination.
@@ -421,6 +459,57 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         .get('/admin/templates/review')
         .set('Cookie', authCookie(owner))
         .expect(403);
+      await request(app.getHttpServer())
+        .get('/admin/templates/performance')
+        .set('Cookie', authCookie(owner))
+        .expect(403);
+    });
+
+    it('reports the funnel of public listings to a reviewer', async () => {
+      const listing = await publish({ visibility: 'unlisted' });
+      const hidden = await prisma.document.create({
+        data: {
+          title: 'Hidden',
+          type: 'sheet',
+          workspaceId,
+          authorID: owner.id,
+        },
+      });
+      await request(app.getHttpServer())
+        .post(`/documents/${hidden.id}/template`)
+        .set('Cookie', authCookie(owner))
+        .send({ visibility: 'workspace' })
+        .expect(201);
+      // Approval is a whole pipeline of its own; the tier is what this reads.
+      await prisma.templateListing.update({
+        where: { id: listing.id },
+        data: { visibility: 'public', viewCount: 8, useCount: 2 },
+      });
+
+      const previous = process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
+      process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = `${outsider.id}`;
+      try {
+        const res = await request(app.getHttpServer())
+          .get('/admin/templates/performance')
+          .set('Cookie', authCookie(outsider))
+          .expect(200);
+        // The workspace listing stays inside its workspace.
+        expect(res.body).toEqual([
+          expect.objectContaining({
+            id: listing.id,
+            viewCount: 8,
+            useCount: 2,
+            conversion: 0.25,
+          }),
+        ]);
+        expect(res.body[0]).not.toHaveProperty('previewToken');
+      } finally {
+        if (previous === undefined) {
+          delete process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
+        } else {
+          process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = previous;
+        }
+      }
     });
   });
 

@@ -509,6 +509,42 @@ describe('DocumentCopyService', () => {
     expect(withDocument).toHaveBeenCalledTimes(2);
   });
 
+  it("gives a copied form without a zone the caller's zone", async () => {
+    const { service, targetRoot } = makeService({
+      sourceRoot: { title: 'Sign-up', settings: { accepting: true } },
+    });
+    await service.copy({ ...SOURCE, type: 'form' } as never, 42, {
+      workspaceId: 'ws-1',
+      formTimeZone: 'Asia/Seoul',
+    });
+    expect(targetRoot.settings).toEqual({
+      accepting: true,
+      timeZone: 'Asia/Seoul',
+    });
+  });
+
+  it('keeps the zone a copied form already names', async () => {
+    const { service, targetRoot } = makeService({
+      sourceRoot: { settings: { timeZone: 'Europe/Paris' } },
+    });
+    await service.copy({ ...SOURCE, type: 'form' } as never, 42, {
+      workspaceId: 'ws-1',
+      formTimeZone: 'Asia/Seoul',
+    });
+    expect(targetRoot.settings).toEqual({ timeZone: 'Europe/Paris' });
+  });
+
+  it('applies the form zone to forms only', async () => {
+    const { service, targetRoot } = makeService({
+      sourceRoot: { settings: { foo: 1 } },
+    });
+    await service.copy({ ...SOURCE, type: 'board' } as never, 42, {
+      workspaceId: 'ws-1',
+      formTimeZone: 'Asia/Seoul',
+    });
+    expect(targetRoot.settings).toEqual({ foo: 1 });
+  });
+
   it('copies a document that sits at the workspace root', async () => {
     const { service, documentService } = makeService();
     await service.copy({ ...SOURCE, folderId: null } as never, 42);

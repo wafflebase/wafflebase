@@ -37,6 +37,30 @@ function targets(definition: FormDefinition): SectionTarget[] {
   return out;
 }
 
+/** Forms are small; a template past this many walks wants a redesign. */
+const MAX_WALKS = 1024;
+
+/**
+ * Every combination of answers to the form's branching questions: each one
+ * answered with each of its options, or left blank when it is optional (a
+ * blank answer follows the section's own `next`). Non-branching answers do
+ * not steer the walk, so they are left out.
+ */
+function branchAnswerSets(definition: FormDefinition): FormAnswers[] {
+  let sets: FormAnswers[] = [{}];
+  for (const q of formQuestions(definition).filter(questionBranches)) {
+    const choices: Array<string | undefined> = (q.options ?? []).map(
+      (o) => o.id,
+    );
+    if (!q.required) choices.push(undefined);
+    sets = sets.flatMap((answers) =>
+      choices.map((id) => (id ? { ...answers, [q.id]: id } : answers)),
+    );
+    expect(sets.length).toBeLessThanOrEqual(MAX_WALKS);
+  }
+  return sets;
+}
+
 describe('form templates', () => {
   it('ships the form templates', () => {
     expect(FORMS.map(([slug]) => slug)).toEqual([
@@ -109,19 +133,11 @@ describe('form templates', () => {
   );
 
   it.each(FORMS)(
-    '%s reaches the end on every branch, without visiting a dead page',
+    '%s reaches the end on every combination of branch answers, and every page is reachable',
     (_, definition) => {
       const pages = formPages(definition);
-      const branching = formQuestions(definition).filter(questionBranches);
       const reached = new Set<number>();
-      // One walk per branching option, the other branching questions left
-      // unanswered (each template here branches on one question).
-      const answerSets: FormAnswers[] = branching.length
-        ? branching.flatMap((q) =>
-            (q.options ?? []).map((o) => ({ [q.id]: o.id })),
-          )
-        : [{}];
-      for (const answers of answerSets) {
+      for (const answers of branchAnswerSets(definition)) {
         const path = formPath(definition, answers);
         path.forEach((i) => reached.add(i));
         // `formPath` also stops at a repeated page; the walk must instead run

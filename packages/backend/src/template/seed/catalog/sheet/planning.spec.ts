@@ -1,4 +1,10 @@
-import type { Cell } from '@wafflebase/sheets';
+import {
+  parseRef,
+  resolveConditionalFormatStyleAt,
+  type Cell,
+  type ConditionalFormatStyle,
+} from '@wafflebase/sheets';
+import { sheetFormatProblems } from '../../builders';
 import { seeds } from './planning';
 
 /**
@@ -22,6 +28,22 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const col = (c: Record<string, Cell>, letter: string, rows: number[]) =>
   rows.map((r) => num(c, `${letter}${r}`));
 
+/** What a seed's conditional formats paint on the cell at `a1`, if any. */
+const cfStyle = (
+  slug: string,
+  a1: string,
+): ConditionalFormatStyle | undefined => {
+  const seed = seeds.find((s) => s.slug === slug);
+  if (!seed || seed.content.kind !== 'sheet') throw new Error(slug);
+  const { r, c } = parseRef(a1);
+  return resolveConditionalFormatStyleAt(
+    seed.content.conditionalFormats ?? [],
+    r,
+    c,
+    seed.content.cells[a1],
+  );
+};
+
 describe('planning sheet seeds', () => {
   it('has seven templates', () => {
     expect(seeds).toHaveLength(7);
@@ -36,26 +58,87 @@ describe('planning sheet seeds', () => {
     }
   });
 
+  it('sizes columns and writes conditional formats the store would keep', () => {
+    for (const seed of seeds) {
+      if (seed.content.kind !== 'sheet') continue;
+      expect([seed.slug, sheetFormatProblems(seed.content)]).toEqual([
+        seed.slug,
+        [],
+      ]);
+    }
+  });
+
   it('project-timeline: end weeks, span and bars match start + length', () => {
     const c = cellsOf('project-timeline');
     const weekCols = ['E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+    // The headers are the week numbers every bar cell compares against.
+    weekCols.forEach((letter, i) => expect(num(c, `${letter}1`)).toBe(i + 1));
     const tasks = range(2, 7);
     for (const r of tasks) {
       const start = num(c, `B${r}`);
       const end = start + num(c, `C${r}`) - 1;
       expect(num(c, `D${r}`)).toBe(end);
       weekCols.forEach((letter, i) => {
-        const shaded = Boolean(c[`${letter}${r}`]?.s?.bg);
-        expect(`${letter}${r} ${shaded}`).toBe(
-          `${letter}${r} ${i + 1 >= start && i + 1 <= end}`,
+        const ref = `${letter}${r}`;
+        const inSpan = i + 1 >= start && i + 1 <= end;
+        // The formula reads its own column's week against this row's span …
+        expect(c[ref]?.f).toBe(
+          `=IF(AND(${letter}$1>=$B${r},${letter}$1<=$D${r}),"■","·")`,
+        );
+        // … its cached value is what that evaluates to …
+        expect(`${ref} ${c[ref]?.v}`).toBe(`${ref} ${inSpan ? '■' : '·'}`);
+        // … and the bar is the conditional format, not a static fill.
+        expect(c[ref]?.s?.bg).toBeUndefined();
+        expect(`${ref} ${cfStyle('project-timeline', ref)?.bg}`).toBe(
+          `${ref} ${inSpan ? '#FAD7B0' : undefined}`,
         );
       });
     }
+    // The marker vanishes into the bar: same colour as the fill.
+    const bar = cfStyle('project-timeline', 'E2');
+    expect(bar?.tc).toBe(bar?.bg);
     const first = Math.min(...col(c, 'B', tasks));
     const last = Math.max(...col(c, 'D', tasks));
     expect(num(c, 'B8')).toBe(first);
     expect(num(c, 'D8')).toBe(last);
     expect(num(c, 'C8')).toBe(last - first + 1);
+  });
+
+  it('event-budget and grade-book: statuses colour by value', () => {
+    const event = cellsOf('event-budget');
+    const eventFill: Record<string, string | undefined> = {
+      Paid: '#E0EAD0',
+      Deposit: '#FBE8A8',
+      Quoted: undefined,
+      '—': undefined,
+    };
+    for (const r of range(2, 9)) {
+      const status = String(event[`B${r}`]?.v);
+      expect([status, cfStyle('event-budget', `B${r}`)?.bg]).toEqual([
+        status,
+        eventFill[status],
+      ]);
+    }
+    const grades = cellsOf('grade-book');
+    const gradeFill: Record<string, string | undefined> = {
+      A: '#E0EAD0',
+      B: undefined,
+      C: undefined,
+      D: '#FBE8A8',
+      F: '#F4C2C5',
+    };
+    for (const r of range(3, 8)) {
+      const g = String(grades[`H${r}`]?.v);
+      expect([g, cfStyle('grade-book', `H${r}`)?.bg]).toEqual([
+        g,
+        gradeFill[g],
+      ]);
+    }
+    // The summary's letters are the legend.
+    for (const r of range(2, 6)) {
+      const g = String(grades[`J${r}`]?.v);
+      expect(cfStyle('grade-book', `J${r}`)?.bg).toBe(gradeFill[g]);
+    }
   });
 
   it('purchase-order: amounts, subtotal, tax and total', () => {

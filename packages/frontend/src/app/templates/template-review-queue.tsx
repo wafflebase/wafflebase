@@ -19,6 +19,7 @@ import { SharedDocumentByToken } from "@/app/shared/shared-document";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { templateCategoryLabel } from "./messages";
 import { templateReviewMessages } from "./review.messages";
+import { TemplatePerformance } from "./template-performance";
 
 /**
  * What each decision is called once it is done. A table rather than
@@ -367,6 +368,8 @@ export function TemplateReviewQueue() {
           ))}
         </ul>
       )}
+
+      <TemplatePerformance />
     </div>
   );
 }

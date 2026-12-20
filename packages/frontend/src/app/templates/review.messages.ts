@@ -36,6 +36,16 @@ export const templateReviewMessages = defineMessages({
     takedownPlaceholder: "Your reason (sent to the publisher)",
     takedownLabel: (title: string) => `Reason for taking down ${title}`,
     dismiss: "Dismiss",
+    performance: "Performance",
+    performanceHint:
+      "How often each public template's page or preview is opened, and how often that ends in Use template. Views exclude the listing's own managers and repeat opens within 30 minutes; uses from the New-from-template picker skip the page, so conversion can exceed 100%.",
+    noPerformance: "No public templates yet.",
+    performanceFailed: "Couldn't load template performance.",
+    colTemplate: "Template",
+    colViews: "Views",
+    colUses: "Uses",
+    colConversion: "Conversion",
+    sortBy: (column: string) => `Sort by ${column}`,
   },
   ko: {
     done: {
@@ -70,5 +80,15 @@ export const templateReviewMessages = defineMessages({
     takedownPlaceholder: "사유 (게시자에게 전달됩니다)",
     takedownLabel: (title: string) => `${title}을(를) 내리는 사유`,
     dismiss: "기각",
+    performance: "성과",
+    performanceHint:
+      "공개 템플릿마다 페이지나 미리보기가 열린 횟수와 그중 템플릿 사용으로 이어진 횟수입니다. 조회수에는 템플릿 관리자의 조회와 30분 안의 반복 조회가 빠집니다. 새 문서 템플릿 선택기에서 바로 사용하면 페이지를 거치지 않으므로 전환율이 100%를 넘을 수 있습니다.",
+    noPerformance: "아직 공개 템플릿이 없습니다.",
+    performanceFailed: "템플릿 성과를 불러오지 못했습니다.",
+    colTemplate: "템플릿",
+    colViews: "조회",
+    colUses: "사용",
+    colConversion: "전환율",
+    sortBy: (column: string) => `${column} 기준으로 정렬`,
   },
 });

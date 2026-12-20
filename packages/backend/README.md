@@ -868,7 +868,7 @@ teaching every deployment a new setting.
 
 #### Seeding the gallery
 
-Five operator commands fill a deployment's public gallery from the catalogue in
+Four operator commands fill a deployment's public gallery from the catalogue in
 `src/template/seed/catalog/` (everything there is authored for this repo and
 Apache-2.0 licensed; see that directory's `README.md` before adding to it).
 
@@ -878,24 +878,12 @@ pnpm backend template:dump --out catalog.json
 pnpm frontend render:thumbnails catalog.json --out thumbs/
 pnpm backend sync:templates:build --author <userId> --thumbnails thumbs/ \
   [--workspace <workspaceId>] [--event-timeout <seconds>] [--adopt] [slug...]
-pnpm backend register:templates:build --author <userId> [--frontend URL] [--reset]
 ```
 
-**Two publishing commands until the Phase 2 doc renderer lands.**
-`sync:templates` publishes slides, note, form, sheet and board seeds; doc
-seeds have no offline thumbnail yet, so sync skips them (its message says to
-use `register:templates`) and the Playwright `register:templates` publishes
-them through the real Share dialog instead — refusing every other type,
-which are sync's. `register:templates` needs Chromium
-(`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
-running frontend and API. It approves in-process through
-`TemplateService.review()` by the id of the listing it just published (the
-review queue renders no listing id, so no UI row is ever matched). Without
-`--reset` an existing listing is not republished, but a card that drifted from
-the catalogue is updated and re-approved, and only while the listing is public
-and its reviewed content is still the current content; `--reset` unpublishes
-first. It is deleted, with the backend Playwright devDependency, once every type renders
-offline.
+Every seed type — doc, slides, note, form, sheet and board — renders offline
+and publishes through `sync:templates`. (The Playwright `register:templates`
+command that published doc seeds through the Share dialog until docs rendered
+offline is gone; listings it published are adopted with `--adopt`, below.)
 
 The Nest commands run from `dist`, not through `tsx`: esbuild emits no
 `design:paramtypes`, so a Nest context booted under `tsx` resolves every
@@ -912,9 +900,10 @@ each one in headless Chromium with the same model-driven function its editor
 registers as a thumbnail source, encodes it with `encodeThumbnail` (the
 1280 px WebP the Share dialog uploads), blocks every non-loopback request, and
 writes `<slug>.webp` plus a `manifest.json` carrying each file's sha256 and the
-`contentHash` it was rendered from. Slides and notes are covered; sheet, board
-and doc seeds are listed as `skipped` until their renderers land, and
-`sync:templates` leaves them unpublished rather than publish an icon-only card.
+`contentHash` it was rendered from. Every seed type is covered (a doc seed is
+painted by the docs editor itself, mounted read-only offscreen over the seed's
+document); a type with no renderer would be listed as `skipped`, and
+`sync:templates` leaves it unpublished rather than publish an icon-only card.
 
 **`sync:templates` publishes, updates and approves**, in-process, through the
 guarded `TemplateService` methods only (`publish`, `update`, `submit`,
@@ -935,7 +924,7 @@ what changed:
 | Listing | What the run does |
 | --- | --- |
 | none (also after an unpublish, or a first publish that never committed: the leftover record is discarded) | upload thumbnail → write the record → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve. The record goes in before `publish` and names the listing once it returns; a run interrupted in between leaves a listing showing the record's thumbnail, which the next run recognises as its own and continues |
-| exists with no record that owns it (published outside this command: by hand, or by `register:templates` before its type moved here — including by hand after a failed first publish or an unpublish left a record naming another listing, or no listing and another thumbnail) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record names this listing and later runs need no flag |
+| exists with no record that owns it (published outside this command: by hand, or by the former `register:templates` — including by hand after a failed first publish or an unpublish left a record naming another listing, or no listing and another thumbnail) | skipped, no writes: "pass --adopt to take it over". With `--adopt` it is treated as entirely changed — new thumbnail recorded and attached with the catalogue card via `update` (a public + listed listing returns to review on that update), content rewritten, then approved, ending public + listed. A pending one with a card or thumbnail it did not apply, and a public + rejected one, are skipped as below even with `--adopt`. Once adopted the record names this listing and later runs need no flag |
 | public + listed, nothing changed | nothing |
 | card drifted (listing columns vs the catalogue), or thumbnail bytes changed / replaced from the dialog | `update` (returns it to review; the preview link is kept) → approve. Identical thumbnail bytes are not re-uploaded; a tags-only change needs no review |
 | content changed, no record of a write of ours, or the document no longer holds what we wrote (edited by somebody else) | rewrite the document, wait for its `DocumentRootChanged` event to reach the listing, approve that watermark |
