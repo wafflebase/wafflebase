@@ -93,6 +93,7 @@ describe('ShareLinkController.revokeInWorkspace', () => {
     ['more than 100', { ids: Array.from({ length: 101 }, (_, i) => `${i}`) }],
     ['a non-string', { ids: ['a', 1] }],
     ['an empty string', { ids: ['a', ''] }],
+    ['an over-long id', { ids: ['a'.repeat(65)] }],
     ['duplicates', { ids: ['a', 'a'] }],
     ['an unknown field', { ids: ['a'], all: true }],
   ])('rejects %s with 400', async (_label, body) => {
