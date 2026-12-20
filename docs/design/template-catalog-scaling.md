@@ -359,7 +359,7 @@ so the dark theme's ink flip still applies.
 
 #### Why `register:templates` stopped at ~40 (historical)
 
-The former command (`register-templates.ts`, deleted in Phase 2) drove the
+The former command (the `register:templates` source, deleted in Phase 2) drove the
 Share dialog with Playwright, serially, 10–30 s per template, and:
 
 - **was not idempotent**: an existing listing was skipped; the only update
@@ -416,7 +416,7 @@ command**, and keeps it for any network-reachable path.
    per-page images for `previewImageIds` (§4).
 2. **`pnpm backend sync:templates --author <userId>`** replaces
    `register:templates` (done: the Playwright command, its scripts and
-   `seed-routing.ts` are deleted). In-process, it uploads images with
+   the seed-routing module are deleted). In-process, it uploads images with
    `ImageService.upload` (`image.service.ts:102`) and calls only existing
    `TemplateService` methods. It is a sequence of compare-and-set steps, not a
    transaction — `publish()` mints a share link and reads Yorkie, `submit` and
@@ -552,8 +552,8 @@ Where the shipped command differs from the proposal above, and why:
   in-process (by the id of the listing it had just published, replacing the
   substring title match). Sheet and board then gained offline renderers, and
   doc followed with `docs-thumbnail.ts`; every seed kind now publishes
-  through `sync:templates`, and `register-templates.ts`, its spec, its
-  scripts, `seed-routing.ts` (which split the kinds between the two) and the
+  through `sync:templates`, and the `register:templates` source, its spec, its
+  scripts, the seed-routing module (which split the kinds between the two) and the
   backend Playwright devDependency are deleted.
 - **A listing with no record is left alone unless `--adopt`.** One published
   outside this command (by hand, or by the former `register:templates`) is
