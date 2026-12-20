@@ -31,3 +31,8 @@
   conditional `update()` argument in sync (nine specs assert the exact
   call, behaviour is the same); `checkCatalogOrder` "before undefined"
   is unreachable (pinned and current slugs are both unique sets).
+- UI check: Impeccable `polish` on the gallery filter bar, from 393×659
+  and 1440×900 captures of this tree against main (a second Vite per
+  checkout plus a CORS route shim; :5173 served another checkout). The
+  language select matches the other facets in the 2×2 phone grid and the
+  desktop row; no findings.
