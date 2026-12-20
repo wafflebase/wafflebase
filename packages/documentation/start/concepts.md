@@ -34,9 +34,10 @@ Everything in a workspace is a document. The type decides which editor opens it:
 | Presentation | A slide deck |
 | Note | A Markdown note |
 | Board | An infinite canvas for sticky notes, shapes, and drawing |
+| Form | A survey or intake form whose responses land in a sheet |
 | PDF, image, or file | An uploaded file you view, comment on (PDFs), and download, but don't edit |
 
-Sheets, documents, presentations, notes, and boards save automatically as you type, and several people can edit one at the same time. They also keep a [version history](/collaborate/version-history) you can restore from.
+Sheets, documents, presentations, notes, boards, and forms save automatically as you type, and several people can edit one at the same time. They also keep a [version history](/collaborate/version-history) you can restore from.
 
 ## Chat
 
@@ -54,6 +55,7 @@ A share link gives anyone who has it access to one document, without signing in 
 - An **Editor** link lets people change it. Only the document's author or a workspace owner can create one.
 - A link can expire after 1 hour, 8 hours, 24 hours, or 7 days, or never (**No limit**).
 - People who open a link without signing in show as **Anonymous** to everyone else.
+- A form's share link doesn't open the form. Respondents answer it at its own response link, which you get when you [publish the form](/forms/collect-responses).
 
 Revoking a link stops it working at once. See [Share a document](/collaborate/share).
 

@@ -51,6 +51,7 @@ A document row looks like this:
 | `slides` | Presentation |
 | `note` | Markdown note |
 | `board` | Board |
+| `form` | Form |
 | `pdf` | Uploaded PDF |
 | `image` | Uploaded PNG, JPEG, GIF, or WebP image |
 | `file` | Any other uploaded file |
@@ -91,7 +92,7 @@ This returns up to 10 docs and decks whose titles contain "launch", as document 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `title` | string | Yes | 1 to 200 characters |
-| `type` | string | No | `doc`, `slides`, `note`, or `board`. Any other value, or none, creates a `sheet` |
+| `type` | string | No | `doc`, `slides`, `note`, `board`, or `form`. Any other value, or none, creates a `sheet` |
 | `folderId` | string | No | Folder to create the document in. Omit it for the workspace root |
 
 ```bash
@@ -106,6 +107,7 @@ This creates an empty doc at the workspace root and returns its row. The caller 
 - `folderId` must be a folder ID (a UUID) in the same workspace. `null` is a `400`; omit the field instead.
 - Any other field is a `400 property <name> should not exist`.
 - PDFs, images, and other files are created by [uploading them](#upload-a-file).
+- A new `form` has no questions. Add them with [`PUT /forms/<documentId>/definition`](/developers/api/forms#replace-the-definition) or in the builder.
 
 ### Get a document
 
@@ -211,7 +213,7 @@ This copies the template into the workspace and returns the new document row. Th
 
 ## Revisions
 
-Revisions are saved versions of a `sheet`, `doc`, `slides`, `note`, or `board` document, the same ones the [Version history](/collaborate/version-history) panel lists. Snapshot a document before a large scripted edit, and restore it if the edit goes wrong. On a PDF, image, or file document, these return `400 Revisions are only available on sheet, doc, slides, note and board documents; ...`.
+Revisions are saved versions of a `sheet`, `doc`, `slides`, `note`, `board`, or `form` document, the same ones the [Version history](/collaborate/version-history) panel lists. Snapshot a document before a large scripted edit, and restore it if the edit goes wrong. On a PDF, image, or file document, these return `400 Revisions are only available on sheet, doc, slides, note, board and form documents; ...`.
 
 A revision looks like this:
 
@@ -419,3 +421,4 @@ This path is not under a workspace. It uploads an image with an **editor** share
 - [Trash](/collaborate/trash) to restore what a script deleted.
 - [Upload files](/files/upload) for the file types the viewers open.
 - [Document content](/developers/api/content) to write inside a doc, deck, note, or board.
+- [Forms](/developers/api/forms) to add questions to a form and publish it.

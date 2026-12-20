@@ -21,6 +21,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./active/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./active/20261220-agent-authoring-tools-lessons.md) |
 | agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./active/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./active/20261220-agent-first-site-lessons.md) |
 | docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./active/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./active/20261220-docs-llms-txt-lessons.md) |
+| forms docs (2026-12-20) | [20261220-forms-docs-todo.md](./active/20261220-forms-docs-todo.md) | [20261220-forms-docs-lessons.md](./active/20261220-forms-docs-lessons.md) |
 | release v0.7.0 (2026-12-20) | [20261220-release-v0.7.0-todo.md](./active/20261220-release-v0.7.0-todo.md) | [20261220-release-v0.7.0-lessons.md](./active/20261220-release-v0.7.0-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template listing move (2026-12-20) | [20261220-template-listing-move-todo.md](./active/20261220-template-listing-move-todo.md) | [20261220-template-listing-move-lessons.md](./active/20261220-template-listing-move-lessons.md) |

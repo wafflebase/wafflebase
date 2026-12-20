@@ -175,6 +175,10 @@ export default defineConfig({
         link: "/board/"
       },
       {
+        text: "Forms",
+        link: "/forms/"
+      },
+      {
         text: "AI agents",
         link: "/agents/"
       },
@@ -277,6 +281,10 @@ export default defineConfig({
               link: "/developers/cli/slides-and-board"
             },
             {
+              text: "Forms",
+              link: "/developers/cli/forms"
+            },
+            {
               text: "Files and images",
               link: "/developers/cli/files-and-images"
             },
@@ -312,6 +320,10 @@ export default defineConfig({
             {
               text: "Boards",
               link: "/developers/api/board"
+            },
+            {
+              text: "Forms",
+              link: "/developers/api/forms"
             },
             {
               text: "Chat",
@@ -656,8 +668,36 @@ export default defineConfig({
               link: "/forms/"
             },
             {
+              text: "Run a workshop sign-up form",
+              link: "/forms/run-a-sign-up-form"
+            },
+            {
+              text: "Build a form",
+              link: "/forms/build-a-form"
+            },
+            {
+              text: "Add sections and branches",
+              link: "/forms/sections-and-branching"
+            },
+            {
+              text: "Ask for a date and time",
+              link: "/forms/date-and-time"
+            },
+            {
+              text: "Change how a form looks",
+              link: "/forms/themes"
+            },
+            {
               text: "Publish a form and collect responses",
               link: "/forms/collect-responses"
+            },
+            {
+              text: "Review responses",
+              link: "/forms/review-responses"
+            },
+            {
+              text: "Keyboard shortcuts",
+              link: "/forms/keyboard-shortcuts"
             }
           ]
         },

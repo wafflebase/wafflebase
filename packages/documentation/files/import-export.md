@@ -19,6 +19,7 @@ Importing always creates a new document; it never changes an open one. To import
 | [Slides](/slides/) | PowerPoint (`.pptx`) | PowerPoint (`.pptx`), PDF (`.pdf`) |
 | [Notes](/notes/) | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. |
 | [Board](/board/) | A Miro board, with **New > Import from Miro…** | PNG, PDF (whole board or selection) |
+| [Forms](/forms/) | None | None. Responses are rows in the form's [response sheet](/forms/review-responses). |
 | [PDF](/files/pdfs) | `.pdf`, stored as-is | Download the original |
 | [Image](/files/images) | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, stored as-is | Download the original |
 | Other files | Any other extension, stored as-is | Download the original |

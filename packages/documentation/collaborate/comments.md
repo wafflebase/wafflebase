@@ -9,7 +9,7 @@ type: how-to
 Leave feedback on part of a document without changing it, and use `@` to bring a teammate into the discussion.
 
 ::: info Before you start
-- Comments work in sheets, docs, boards, and PDFs. Presentations and notes don't have comments.
+- Comments work in sheets, docs, boards, and PDFs. Presentations, notes, and forms don't have comments.
 - To comment, sign in and have edit access: a workspace member, or someone on an editor [share link](/collaborate/share). Viewer links can read comments but not add them.
 - You can mention only members of the document's workspace.
 :::
@@ -100,6 +100,7 @@ You're notified when:
 - someone mentions you in a comment or a [chat](/collaborate/chat-catch-up#get-notified-about-chat) message, sends you a direct message, or replies to a chat thread you're in
 - someone replies to or resolves a thread you commented in
 - someone joins a workspace you own, or accepts an invite you created
+- someone responds to a form you made, if **Notify me of new responses** is on in its **Settings**
 - a template you published is approved, rejected, removed from the public gallery, or sent back for review
 - a template is waiting for review, if your deployment made you a template reviewer
 

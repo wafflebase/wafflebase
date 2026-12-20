@@ -64,7 +64,7 @@ To go back to the official server, open **Change server…** again and click **U
 - **Zoom:** choose **View > Zoom In** (`⌘+Option+=`), **Zoom Out** (`⌘+Option+-`), or **Actual Size** to make everything in the window bigger or smaller, including the header and toolbars. Each window keeps its own zoom until you close it. To zoom only the document you're in, press `⌘+=`, `⌘+-`, or `⌘+0` instead.
 - **Downloads:** exported and downloaded files go straight to your **Downloads** folder. A file with the same name gets a number added, such as `budget (1).xlsx`, instead of replacing the old one.
 
-Back, Forward, Reload, and **Actual Size** have no keyboard shortcuts in the app, because the editors already use those keys. Editor keyboard shortcuts work the same as in a browser. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), and [Board](/board/keyboard-shortcuts).
+Back, Forward, Reload, and **Actual Size** have no keyboard shortcuts in the app, because the editors already use those keys. Editor keyboard shortcuts work the same as in a browser. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), [Board](/board/keyboard-shortcuts), and [Forms](/forms/keyboard-shortcuts).
 
 ## Keep the app up to date
 

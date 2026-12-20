@@ -106,6 +106,20 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Export and import a board](board/export-and-import.md) | Download a board or a selection as a PNG or PDF, and import an existing Miro board as a new board. |
 | [Keyboard shortcuts](board/keyboard-shortcuts.md) | Every keyboard shortcut on a board, for tools, sticky notes, navigation, selection, editing, and collaboration. |
 
+### Forms
+
+| Page | Description |
+|------|-------------|
+| [Overview](forms/index.md) | A form collects answers from people inside or outside your workspace, and every response becomes a row in a sheet you can analyze. |
+| [Run a workshop sign-up form](forms/run-a-sign-up-form.md) | Build a workshop sign-up form with bookable session times, publish it to your workspace, test it, and close it when the seats run out. |
+| [Build a form](forms/build-a-form.md) | Add questions to a form, pick their types, mark them required, check answers, and preview the form the way respondents see it. |
+| [Add sections and branches](forms/sections-and-branching.md) | Split a form into pages with sections, and send respondents to a different section based on their answers. |
+| [Ask for a date and time](forms/date-and-time.md) | Let respondents pick one time slot, such as an interview time or a booking, and limit how many people each slot takes. |
+| [Change how a form looks](forms/themes.md) | Change how the respondent page looks with a preset theme, a header image, an accent color, fonts, and a background. |
+| [Publish a form and collect responses](forms/collect-responses.md) | Choose who can respond, publish a form, send its link, and collect every response as a row in a linked sheet. |
+| [Review responses](forms/review-responses.md) | See a summary of a form's answers, page through individual responses, get notified of new ones, and analyze or export them. |
+| [Keyboard shortcuts](forms/keyboard-shortcuts.md) | Keyboard shortcuts for the form builder, for the outline, question titles, options, and editing. |
+
 ### Files
 
 | Page | Description |
@@ -142,6 +156,7 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Documents and notes](developers/cli/documents.md) | Command reference for managing documents, docs, notes, folders, comments, and templates with the wafflebase CLI. |
 | [Sheets](developers/cli/sheets.md) | Command reference for reading and writing sheet tabs, cells, rows and columns, formatting, charts, and images with the wafflebase CLI. |
 | [Slides and boards](developers/cli/slides-and-board.md) | Command reference for decks, individual slides, PowerPoint import and export, deck checks, and board elements with the wafflebase CLI. |
+| [Forms](developers/cli/forms.md) | Command reference for creating forms, replacing their definition, publishing them, linking a response sheet, and reading or submitting responses with the wafflebase CLI. |
 | [Files and images](developers/cli/files-and-images.md) | Command reference for storing any file as a document and managing the workspace images that documents embed, with the wafflebase CLI. |
 | [Automation and agents](developers/cli/automation.md) | Run the wafflebase CLI from scripts, CI jobs, and AI agents with API keys, dry runs, machine-readable output, and error codes. |
 
@@ -155,6 +170,7 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Sheets](developers/api/sheets.md) | Endpoints to manage a sheet's tabs, read and write cells, edit rows and columns, and set worksheet formatting, rules, charts, images, filters, and pivots. |
 | [Document content](developers/api/content.md) | Endpoints to read and replace the content of docs, decks, notes, and boards, edit a deck's slides, and work with comment threads. |
 | [Boards](developers/api/board.md) | Endpoints to read a board's elements, add sticky notes, sections, and text, and move or resize elements without replacing the board. |
+| [Forms](developers/api/forms.md) | Endpoints to read and replace a form's definition, publish it, open or close it, link a response sheet, read responses, and submit responses to a published form. |
 
 ### Self-hosting
 

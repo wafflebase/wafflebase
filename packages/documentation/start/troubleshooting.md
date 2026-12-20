@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, chat, and the desktop and iPhone apps, by the message you see.
+description: Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, forms, chat, and the desktop and iPhone apps, by the message you see.
 type: troubleshooting
 ---
 
@@ -14,6 +14,7 @@ Find the message or symptom you see, then work through the fixes in order.
 - Documents: [a document disappeared](#a-document-disappeared), [can't move or delete](#you-can-only-move-documents-you-own), [upload too large](#file-is-larger-than-the-100-mb-limit), [Markdown upload](#an-uploaded-md-file-didn-t-become-a-note)
 - Sheets: [chart needs 2 rows and 2 columns](#select-at-least-2-rows-and-2-columns), [query refused](#only-select-queries-are-allowed), [local lakehouse paths disabled](#local-lakehouse-paths-are-disabled-on-this-server)
 - Docs: [image upload failed](#couldn-t-upload-the-image), [image URL refused](#image-url-must-start-with-http-or-https), [margins refused](#margins-must-be-zero-or-a-positive-number-of-inches), [link edit refused](#the-cursor-left-this-link-click-it-again-to-edit-it)
+- Forms: [form is closed](#a-form-says-it-s-no-longer-accepting-responses), [responses missing from the sheet](#form-responses-don-t-appear-in-the-sheet)
 - Desktop app: [server too old](#this-server-is-too-old-for-desktop-sign-in), [sign-in turned off](#this-server-has-desktop-sign-in-turned-off), [sign-in timed out](#sign-in-timed-out-try-again), [can't reach the server](#can-t-reach-appears-in-the-desktop-app), [Mac warning](#a-mac-says-wafflebase-is-damaged-or-can-t-be-opened)
 - iPhone and iPad app: [sign-in from the app turned off](#this-server-has-sign-in-from-the-wafflebase-app-turned-off)
 - Chat: [channel not found](#this-channel-doesn-t-exist-or-you-don-t-have-access-to-it), [can't message someone](#you-can-t-message-this-person), [channel name taken](#that-channel-name-is-taken), [notified twice](#you-ve-notified-a-channel-twice-in-10-minutes), [new messages don't appear](#chat-says-reconnecting)
@@ -267,6 +268,35 @@ The cursor moved out of the link while you were editing its address, so **Apply*
 3. Paste the address and click **Apply**.
 
 See [Add a link](/docs-editor/format-text#add-a-link).
+
+## A form says it's no longer accepting responses {#a-form-says-it-s-no-longer-accepting-responses}
+
+### What it means
+
+Someone turned off **Accepting responses** for the form, so respondents see its closed message instead of the questions. The default message is *This form is no longer accepting responses.* The form's header shows **Published · Closed**.
+
+### Try this
+
+1. Open the form from your workspace.
+2. Click **Send** in the header, then click **Reopen**.
+3. Or open the **Settings** tab and turn on **Accepting responses**.
+
+Respondents can submit again at once, at the same link. See [Publish a form and collect responses](/forms/collect-responses).
+
+## Form responses don't appear in the sheet {#form-responses-don-t-appear-in-the-sheet}
+
+### What it means
+
+Responses reach the response sheet within a few seconds. They wait, and aren't lost, while no sheet is linked, the response tab was deleted, or the sheet is full. The form's **Responses** tab shows how many are *on the way to the sheet* or *waiting for a sheet*, and **Sheet N% full** once the sheet is half full.
+
+### Try this
+
+1. Wait a few seconds. The count on the **Responses** tab drops as rows are written.
+2. If the **Responses** tab says **No response sheet yet**, click **Link a new sheet**.
+3. If the sheet is full or the count doesn't drop, open the **Settings** tab and click **Change sheet…** under **Response sheet**.
+4. Click **Link a new sheet**, then click **Change sheet** to confirm.
+
+Waiting responses go to the new sheet. Rows already in the old sheet stay there. See [Review form responses](/forms/review-responses).
 
 ## **Template not found**
 

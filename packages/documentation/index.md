@@ -1,12 +1,12 @@
 ---
 title: Wafflebase
-description: Wafflebase is a collaborative office suite for sheets, documents, presentations, notes, and boards that your team edits together in the browser.
+description: Wafflebase is a collaborative office suite for sheets, documents, presentations, notes, boards, and forms that your team edits together in the browser.
 type: overview
 ---
 
 # Wafflebase
 
-Wafflebase is a collaborative office suite for sheets, documents, presentations, notes, and boards that your team edits together in the browser.
+Wafflebase is a collaborative office suite for sheets, documents, presentations, notes, boards, and forms that your team edits together in the browser.
 
 Use it to:
 

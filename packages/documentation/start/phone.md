@@ -19,8 +19,11 @@ The phone layout applies when the window is less than 640 pixels wide, so it als
 | Slides | Yes | Not available | **⋮** menu | Not on a phone | **⋮** menu | Header |
 | Notes | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | Header |
 | Board | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
+| Forms | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | **Add editors** in the **⋮** menu |
 
-Slides and notes have no comments on any device. Sheets and notes have no export in the app on any device; you can export them from the command line with the CLI. See [Import and export CSV or JSON](/developers/cli/sheets#import-and-export-csv-or-json) and [Read and export a note](/developers/cli/documents#read-and-export-a-note). To use version history for a presentation, open it in a wider window.
+Slides, notes, and forms have no comments on any device. Sheets and notes have no export in the app on any device; you can export them from the command line with the CLI. See [Import and export CSV or JSON](/developers/cli/sheets#import-and-export-csv-or-json) and [Read and export a note](/developers/cli/documents#read-and-export-a-note). To use version history for a presentation, open it in a wider window.
+
+A form has nothing to export; its responses are rows in its response sheet.
 
 PDFs, images, and other uploaded files open in the same viewer as on a desktop, with download and **Share** in the header.
 
@@ -98,6 +101,15 @@ See [Notes](/notes/).
 See [Board](/board/).
 
 ![Board on a phone with three sticky notes and the tool dock at the bottom](/images/start/phone-board.png)
+
+### Forms
+
+- The outline of sections and questions fills the screen. Tap a question to edit it full screen, and tap **Back to outline** to return.
+- **Publish** (or **Send**, once there is nothing to publish) stays in the header. **Preview**, **Theme**, and **Add editors** are in the ⋮ (**More**) menu.
+- **Send** opens as a sheet from the bottom of the screen, with **Share** to pass the link to another app.
+- Keyboard shortcuts need a hardware keyboard.
+
+Respondents can fill in a form on a phone, one section per page. See [Forms](/forms/).
 
 ## Use chat on a phone
 

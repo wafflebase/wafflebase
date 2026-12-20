@@ -10,6 +10,8 @@ Create a share link to let anyone open a document in their browser, with or with
 
 A share link works for every document type: sheets, docs, presentations, notes, boards, PDFs, images, and other files. Members of your workspace don't need a link; they can already open everything in it.
 
+A form is the exception: its share link opens a page that says *Forms aren't viewed through share links*. To collect answers, send the form's response link instead. See [Publish a form and collect responses](/forms/collect-responses).
+
 ::: info Before you start
 - Any member can create a **Viewer** link.
 - An **Editor** link needs the document's author or a workspace owner.

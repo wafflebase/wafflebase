@@ -1,69 +1,117 @@
 ---
 title: Publish a form and collect responses
-description: Choose who can respond, publish a form, link a sheet for its responses, and read them from the sheet, the CLI, or an AI agent.
+description: Choose who can respond, publish a form, send its link, and collect every response as a row in a linked sheet.
 type: how-to
 ---
 
 # Publish a form and collect responses
 
-Choose who can respond, publish your form, and link a sheet where every response lands as a row.
+Choose who can respond, publish your form, send its link, and collect every response as a row in a linked sheet.
 
 ::: info Before you start
-- You need edit access to the form to publish it or link a sheet.
+- You need edit access to the form to publish it, change its settings, or link a sheet.
+- Respondents don't need edit access. They open the form link.
 :::
 
 ## Choose who can respond
 
 1. Open the form and click the **Settings** tab.
-2. Pick who can respond:
-   - Workspace members (the default): respondents must sign in and belong to your workspace.
-   - Anyone with the link: respondents don't need to sign in.
-3. For workspace members, optionally allow only one response per member.
-4. Optionally, write the confirmation message respondents see after they submit, and the message they see when the form is closed.
+2. Under **Respondents**, pick an option in **Who can respond**:
+   - **Workspace members** (the default): respondents sign in, and you see who answered.
+   - **Anyone with the link**: respondents don't sign in, and responses are anonymous.
+3. For workspace members, optionally turn on **Limit to one response per member**.
+4. Optionally, write the **Confirmation message** respondents see after they submit.
 
-People outside your workspace can't be limited to one response each, because they don't sign in.
+Anonymous respondents can't be limited to one response each, because they don't sign in.
 
 ## Publish the form
 
 1. Click **Publish** in the top right of the builder.
-2. The **Send** panel opens with the form link, who can respond, and the response sheet. Copy the link and share it. It looks like `https://<your-server>/r/<public-id>`.
+2. If the form has branching warnings, a dialog lists them. Click **Review** to fix them, or **Publish anyway**. See [Add sections and branches](/forms/sections-and-branching).
 
-The first publish also creates a response sheet named after the form, such as "Survey (Responses)", in the same folder, unless you already linked one. The labels Wafflebase writes into the sheet (sheet name, tab name and the Timestamp header) follow your language setting: in Korean the sheet is "설문 (응답)", the tab **설문 응답** and the first column **타임스탬프**.
+The form is live, and the **Send** panel opens with its link. The first publish also creates a response sheet named after the form, such as "Survey (Responses)", in the same folder, unless you already linked one.
 
-Respondents see the version you last published. Question, theme and audience edits stay private until you publish again: the button reads **Publish changes** while there are unpublished edits, and **Discard changes** in its menu returns the draft to the published version. The form link stays the same when you publish again.
+Respondents see the version you last published. Edits to questions, the theme, and the **Respondents** settings stay private until you publish again. The form link never changes.
 
-Some settings apply to the live form at once, without publishing. In **Settings**, each row is marked **Applies now** or **On publish**:
+### Publish later changes
 
-- **Applies now:** accepting responses, the closed message, notifications and the time zone
-- **On publish:** who can respond, one response per member, and the confirmation message
+While there are unpublished edits, the header shows **Live · unpublished changes** and the button reads **Publish N changes**, such as **Publish 3 changes**. Hover over it to see what changed, for example "2 questions and the theme changed since the last publish." Click it to publish.
 
-To stop taking responses, turn off accepting responses in **Settings** or use **Reopen** in the **Send** panel to open again. Respondents see your closed message right away.
+To drop your edits instead, click the arrow next to the header buttons (**More options**) and select **Discard changes**, then **Discard**. The form goes back to the published version for everyone editing it. Click **Undo** in the confirmation to bring the edits back.
+
+When nothing waits to be published, the same menu offers **Publish again**.
+
+### On a phone
+
+Only **Publish** (or **Send** once nothing waits to be published) stays in the header. **Preview**, **Theme**, **Send**, **Publish again**, and **Discard changes** move to the **More** menu, and **Send** opens as a bottom sheet.
+
+## Send the form link
+
+1. Click **Send** in the header.
+2. Click **Copy** next to **Form link** and paste the link where respondents will see it. It looks like `https://<your-server>/r/<public-id>`.
+
+The **Send** panel also lets you:
+
+- Open the live form in a new tab to check it as respondents see it
+- See who can respond, and click **Change** to jump to that setting
+- See which sheet responses go to, and open it in a new tab
+- Click **Share** on a phone or tablet to send the link with the device's share sheet
+- Click **Reopen** when the form is closed
+
+## Stop or reopen responses
+
+1. Open the **Settings** tab.
+2. Under **Responses**, turn off **Accepting responses**.
+3. Optionally, edit the **Closed message**.
+
+Respondents see your closed message right away. To take responses again, turn **Accepting responses** back on, or click **Reopen** in the **Send** panel.
+
+Settings under **Responses** change the live form at once, without publishing: **Accepting responses**, **Closed message**, **Notify me of new responses**, and **Time zone**. Settings under **Respondents** reach respondents when you publish.
+
+## Get notified of new responses
+
+1. Open the **Settings** tab.
+2. Under **Responses**, turn on **Notify me of new responses**.
+
+The form's creator gets a notification in the bell, and a push notification in the [iPhone and iPad app](/start/ios). New responses gather into one notification until you read it. There are no email notifications. See [Review responses](/forms/review-responses).
 
 ## Link a sheet for responses
 
-Responses go into a sheet tab named **Form responses**. Publishing links a new sheet automatically; to keep responses with other data instead, choose an existing sheet:
+Responses go into a sheet tab named **Form responses**. Publishing creates a sheet for you. To use a different one:
 
-1. Open the form and click the **Settings** tab.
-2. Under **Response sheet**, choose **Change sheet…** (or **Use an existing sheet…** before the first publish) and pick a sheet. New responses go to a tab added to it; rows already written stay where they are.
+1. Open the **Settings** tab.
+2. Under **Response sheet**, click **Change sheet…**.
+3. Click **Link a new sheet**, or pick an existing sheet from the list. Before the first publish, choose **Use an existing sheet…** first.
 
-The tab's first row is a header: **Timestamp**, then one column per question in form order. Each new response is added as a row below the last one, usually within a few seconds of being submitted. The **Timestamp** is written in the form's time zone (or UTC, labeled as such). The **Responses** tab shows how many responses are on the way to the sheet.
+New responses go to a tab added to that sheet. Rows already written stay in the old sheet.
+
+The tab's first row is a header: **Timestamp**, then one column per question in form order. Each response lands as a row below the last one, usually within a few seconds. The **Timestamp** uses the form's **Time zone**, or UTC.
+
+Labels Wafflebase writes into the sheet follow your language setting. In Korean, the tab is **설문 응답** and the first column **타임스탬프**.
 
 ## Work with the response sheet
 
-The response tab is an ordinary sheet tab, so you can:
+The response tab is an ordinary sheet tab. You can sort, filter, format, chart, and comment on responses, add your own columns such as status or owner, and rename, move, or insert columns. Responses keep landing in the right columns.
 
-- Sort, filter, format, chart, and comment on responses
-- Add your own columns next to the answers, such as status, owner, or notes
-- Rename, move, or insert columns
+Changes to the form are safe too:
 
-Responses keep landing in the right columns while you do this. Changes to the form are safe too:
-
-- **Rename a question.** Its header cell changes to the new title. Earlier answers stay in the same column.
+- **Rename a question.** Its header cell changes. Earlier answers stay in the same column.
 - **Add a question.** A new column appears at the right.
-- **Delete a question.** Its column and earlier answers stay in the sheet.
+- **Delete a question.** Its column and earlier answers stay.
 - **Change a question's type.** It keeps its column.
 
 Choice answers appear as option labels. Checkbox answers are joined with commas.
+
+## Know what respondents see
+
+- One page per section, with a progress bar and **Back**, **Next**, and **Submit** buttons.
+- Answers stay in place if they reload the page in the same tab.
+- If you publish while someone is answering, they see "This form was updated. Please review your answers and submit again." Their answers are kept.
+- After submitting, they see your confirmation message and a **Submit another response** link, unless the form allows one response per member.
+- The page follows their browser's language, so a Korean browser shows Korean buttons and messages. Your questions appear as you wrote them.
+- On a workspace-members form, people who aren't signed in see **Sign in to respond**. People signed in to another account see **You can't respond to this form**, with **Sign in with another account**.
+- Members who already responded to a one-response form see **You've already responded**.
+- On an **Anyone with the link** form, a note says **Anonymous · no sign-in needed**.
 
 ## Know the limits
 
@@ -76,66 +124,30 @@ A sheet holds a limited number of responses, depending on how many questions a f
 | 5 questions with long answers (about 200 characters) | about 2,900 |
 | 20 questions | about 2,200 |
 
-When a sheet nears its limit, the builder warns you. When it is full, Wafflebase keeps accepting responses and holds them until you link a new sheet; no response is lost. Link a new sheet from the **Responses** tab to resume writing responses.
+The **Responses** tab shows how full the sheet is and warns you before it fills. When the sheet is full, Wafflebase keeps accepting responses and holds them; none is lost. Link a new sheet in **Settings** to resume writing them.
 
 Other limits:
 
 - A short answer holds up to 1,000 characters, and a paragraph up to 10,000.
-- Forms open to anyone with the link have a submission rate limit, so a burst of automated submissions is slowed down.
+- Each member can submit up to 10 responses a minute to a form. Anonymous submissions are limited to 60 a minute per form from one network address.
+- Automated submissions that fill a hidden field are dropped.
+- Submissions stay on the server for 30 days after they land in the sheet. The sheet keeps them after that.
 
-## Use forms from the CLI
+## Automate forms
 
-The [CLI](/developers/cli/) can create and edit forms, publish them, and read responses.
-
-```bash
-# Create a form, with its questions from a JSON file
-wafflebase forms create --title "Equipment request" --from-json form.json
-
-# Print a form's definition, edit it, and save it back
-wafflebase forms get <form-id> > form.json
-wafflebase forms set <form-id> --from-json form.json
-
-# Publish it and print the respondent URL
-wafflebase forms publish <form-id>
-
-# Link a new response sheet, or an existing one
-wafflebase forms link <form-id>
-wafflebase forms link <form-id> --sheet <sheet-id>
-
-# Check the publication, linked sheet, and response counts
-wafflebase forms status <form-id>
-
-# Read responses, 50 at a time, as a table
-wafflebase forms responses <form-id> --limit 50 --format table
-
-# Submit a response by the public ID from `forms status`
-wafflebase forms submit <public-id> --answers '{"<question-id>": "Laptop"}'
-```
-
-`--answers` takes a JSON object of question IDs to answers, or a path to a file holding one. Choice and dropdown answers are option IDs, checkbox answers are arrays of option IDs, scale and rating answers are numbers as strings, dates are `YYYY-MM-DD`, and times are `HH:MM`. A rejected submission exits with `INVALID_ANSWERS` and names each question and the problem.
-
-A form definition is a JSON object with `title`, `description`, `items` (questions and sections, each with an `id`), `theme`, and `settings`. The easiest way to get one is `forms get` on a form you built in the browser. When you edit a definition, keep the IDs of existing questions and options so their answers stay in the same sheet columns, and give new items new IDs. An invalid definition is rejected with a message that names the field. Changes reach respondents the next time you publish.
-
-`forms status` and `forms publish` print the respondent link as `respondUrl`. It is `null` until the form is published, and also when the server has no `FRONTEND_URL` set.
-
-## Use forms from an AI agent
-
-An agent connected through [MCP](/developers/mcp) can work with forms:
-
-- `create_document` with type `form` creates a form.
-- `read_document` on a form returns its definition and status.
-- `forms_set_definition` replaces the definition. Clients ask you before running it.
-- `forms_publish` publishes the form and returns the respondent URL.
-- `forms_status` shows the publication, linked sheet, and response counts.
-- `forms_responses` reads responses, with `offset` and `limit` for paging.
+You can create a form, replace its definition, publish it, and read its responses from the [CLI](/developers/cli/forms) or the [REST API](/developers/api/forms). An AI agent connected through [MCP](/developers/mcp) can do the same. For ready-made prompts, see [Agent recipes](/agents/recipes).
 
 ## Known limitations
 
+- A published form can't be unpublished. Turn off **Accepting responses** instead.
+- Forms can't be embedded in a web page and have no QR code, pre-filled links, automatic close date, or respondent email collection.
+- Responses can't be edited or deleted from the form. Edit or delete the row in the sheet.
 - The CLI and agents replace a form's definition as a whole. Edits a teammate makes in the builder at the same moment can be overwritten.
-- Responses can't be edited after they are submitted. Edit the row in the sheet instead.
+- The CLI and agents can't close or reopen a form. Use **Settings** in the builder.
 
 ## Related
 
-- [Forms](/forms/) to build questions, sections, and branches.
-- [Sheets](/sheets/) to analyze responses.
+- [Build a form](/forms/build-a-form) to add questions and options.
+- [Review responses](/forms/review-responses) to see charts and individual answers.
+- [Run a workshop sign-up form](/forms/run-a-sign-up-form) for a worked example with time slots.
 - [Share a document](/collaborate/share) to invite teammates to the form or the response sheet.

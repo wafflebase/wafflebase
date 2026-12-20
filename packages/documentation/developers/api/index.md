@@ -42,6 +42,7 @@ The [Quickstart](/developers/api/quickstart) walks through all three in about 10
 | Add, duplicate, move, and delete slides, add elements, set element text and speaker notes, and lint a deck | [Document content](/developers/api/content#slides) |
 | List, add, reply to, resolve, and delete comments | [Document content](/developers/api/content#comments) |
 | Add sticky notes, sections, and text to a board, and move elements | [Boards](/developers/api/board) |
+| Edit and publish a form, open or close it, link a response sheet, and read or submit responses | [Forms](/developers/api/forms) |
 | List chat channels and post a message | [Chat](/developers/api/chat) |
 
 ## Base URL
