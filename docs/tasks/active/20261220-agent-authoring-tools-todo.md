@@ -9,20 +9,20 @@ Plan source: the 2026-12-20 agent-first plan (homepage/docs direction).
 
 ## Plan
 
-- [ ] A. Create, templates, links: `create_document` returns the web URL and
+- [x] A. Create, templates, links: `create_document` returns the web URL and
       takes a folder; tools to list templates, create from a template, and
       copy a document (v1 route for templates if missing).
-- [ ] B. Comments: list threads, reply, resolve/reopen over v1 comments.
-- [ ] C. Sheets: range styles and number formats, column widths, tabs,
+- [x] B. Comments: list threads, reply, resolve/reopen over v1 comments.
+- [x] C. Sheets: range styles and number formats, column widths, tabs,
       charts, conditional formats, insert image — over existing v1 routes.
-- [ ] D. Slides: list layouts, add text/shape/image elements, duplicate and
+- [x] D. Slides: list layouts, add text/shape/image elements, duplicate and
       move slides, speaker notes — over existing v1 routes.
-- [ ] E. Attribution: record the OAuth client ("via Claude") on writes made
+- [x] E. Attribution: record the OAuth client ("via Claude") on writes made
       through MCP/OAuth — revision meta, comments, chat, webhook writer — and
       show it in version history.
-- [ ] Merge the five branches; reconcile `tools.ts` registration and the
+- [x] Merge the five branches; reconcile `tools.ts` registration and the
       exact tool list in `tools.spec.ts`.
-- [ ] Docs: `docs/design/remote-mcp.md` tool table and
+- [x] Docs: `docs/design/remote-mcp.md` tool table and
       `packages/documentation/developers/mcp.md` tool reference.
 - [ ] verify:fast, verify:self, self-review, PR.
 
@@ -35,4 +35,24 @@ Plan source: the 2026-12-20 agent-first plan (homepage/docs direction).
 
 ## Review
 
-(fill in after the PR)
+Five slices built in parallel agent worktrees, merged into
+`feat/agent-authoring-tools`; conflicts only in `tools.ts` registration and
+the `tools.spec.ts` catalog arrays, resolved as a union. 27 → 47 MCP tools.
+
+- A: `create_document` returns a web `url` (when FRONTEND_URL is set) and
+  takes `folder_id`; `copy_document`; new v1 templates routes plus
+  `list_templates` / `create_from_template`.
+- B: `comments_list` / `comment_reply` / `comment_resolve`. Agents still
+  cannot start a thread on docs text (needs live tree positions).
+- C: 8 sheets tools (format, dimensions/freeze, tabs, chart, conditional
+  format, image). Collection routes are read-then-replace, so a concurrent
+  edit to the same collection can be lost.
+- D: 6 slides tools + v1 routes for elements, notes, lint; layouts expose the
+  slide size.
+- E: OAuth client recorded as `via` on API revisions, as `oauth_writers` on
+  `content_updated` webhooks; history shows "By you via Claude". Comments and
+  chat are not labeled yet (chat needs a migration, comments a cross-package
+  author field).
+
+Verification: backend jest 246 suites / 5218 tests, backend tsc, frontend
+history tests 171, docs checks and docs build.

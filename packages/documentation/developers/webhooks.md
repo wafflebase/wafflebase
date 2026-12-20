@@ -87,6 +87,7 @@ Every request is a `POST` with a JSON body:
 ```
 
 - `actor` is who did it. It is `null` on `document.content_updated`.
+- `document.content_updated` adds `api_writers` and `oauth_writers`, the API key and connected-app writes inside the window. See [Trigger an agent without looping](#trigger-an-agent-without-looping).
 - `folder` is `null` for a document at the top of the workspace.
 - `url` opens the document in the browser; `api_url` is its REST API address. Either is left out when your server does not know its own address.
 
@@ -203,9 +204,11 @@ git commit -qm "$type $(jq -r .data.document.title <<<"$event")" || true
 
 ### Trigger an agent without looping
 
-An agent that reacts to `document.content_updated` and then writes back through the REST API causes another `content_updated` for its own write. Guard on two things:
+An agent that reacts to `document.content_updated` and then writes back through the REST API or the [MCP connector](/developers/mcp) causes another `content_updated` for its own write. Guard on two things:
 
-1. **Its own API key.** `data.api_writers` lists the REST API writes inside the event's window, as `{ api_key_id, user_id, at }`. Find your key's ID with `wafflebase api-keys list`.
+1. **Its own writes.** The event lists the writes made inside its window in two arrays. Both are always present and may be empty.
+   - `data.api_writers` lists writes made with an API key, as `{ api_key_id, user_id, at }`. Find your key's ID with `wafflebase api-keys list`.
+   - `data.oauth_writers` lists writes made by a connected app, such as an MCP client, as `{ client_id, client_name, user_id, at }`. Match your app's OAuth `client_id` and the `user_id` it acts for. `client_name` is the name the app gave itself, so do not match on it.
 2. **A content hash.** Writes by people can land in the same window, so a matching key alone does not mean nothing else changed. Keep a hash of what you last wrote and compare.
 
 ```js
@@ -238,6 +241,14 @@ async function onContentUpdated(event) {
     crypto.createHash("sha256").update(updated).digest("hex"),
   );
 }
+```
+
+An agent connected over OAuth checks `oauth_writers` instead:
+
+```js
+const wroteThis = event.data.oauth_writers.some(
+  (w) => w.client_id === MY_CLIENT_ID && w.user_id === MY_USER_ID,
+);
 ```
 
 To act only on documents made from one template, check `document.created`'s `data.source`: `kind` is `template` and `id` is the template's ID.

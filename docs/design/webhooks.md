@@ -102,9 +102,13 @@ What the cases change in the proposal:
     `content_updated` carries them as `data.api_writers: [{ api_key_id,
     user_id, at }]`. This is a hint that the window *contains* those
     writes, not a claim that nothing else changed.
-  - Receivers guard on two things: their own key appearing in
-    `api_writers`, and a content hash being unchanged since their last
-    write. The docs recipe shows both.
+  - A write made with an OAuth token (an MCP client such as Claude) has no
+    key; it is listed separately as `data.oauth_writers: [{ client_id,
+    client_name, user_id, at }]`, so `api_writers` stays API-key-only.
+  - Receivers guard on two things: their own writer appearing (their key in
+    `api_writers`, or their `client_id` and `user_id` in `oauth_writers`),
+    and a content hash being unchanged since their last write. The docs
+    recipe shows both.
   - The per-webhook hourly cap is the backstop when a receiver gets this
     wrong.
 - **`document.created` carries `source`** (case 3): `{ kind: 'blank' |
@@ -237,7 +241,8 @@ which would otherwise trigger Yorkie's retries.
 The worker flushes a row when `lastIssuedAt + 60s ≤ now` (quiet) **or**
 `firstSeenAt + 5m ≤ now` (max wait), so a document under continuous editing
 still signals every five minutes. `/api/v1` content writes append
-`{ api_key_id, user_id, at }` to `apiWriters` from `YorkieService` before
+`{ api_key_id, user_id, at }` (or, for an OAuth token,
+`{ oauth_client_id, oauth_client_name, user_id, at }`) to `apiWriters` from `YorkieService` before
 they commit to Yorkie (the loop guard, [use case 3](#use-cases)). Coalescing is per document, not per
 webhook, so state stays one row per document however many subscribers
 there are. A trashed document at flush time is dropped (`LIVE_DOCUMENT`).
@@ -262,6 +267,8 @@ Standard Webhooks envelope, thin `data`, links to fetch:
                   "folder": { "id": "…", "name": "Planning" } },
     "actor": null,
     "api_writers": [{ "api_key_id": "…", "user_id": 7, "at": "2026-11-20T09:10:02Z" }],
+    "oauth_writers": [{ "client_id": "…", "client_name": "Claude", "user_id": 7,
+                        "at": "2026-11-20T09:10:40Z" }],
     "window_start": "2026-11-20T09:07:44Z",
     "updated_at": "2026-11-20T09:11:40Z",
     "url": "https://<origin>/s/…",
@@ -622,6 +629,14 @@ why:
   set by a global interceptor from the API key `ApiKeyStrategy` now puts on
   the request (`apiKeyId`), and read in `YorkieService.withDocument` — one call
   site instead of forty controllers. One entry per key, the latest write.
+  An OAuth-token write has no key: `apiWriterOf` falls back to the acting
+  client (`actingClientOf`, `req.user.oauthClient`), so `ApiWriterIdentity`
+  is `{ apiKeyId, userId } | { oauthClient, userId }`. Its stored entry is
+  `{ oauth_client_id, oauth_client_name, user_id, at }`, deduplicated per
+  app and user, and the delivery worker splits the column into `api_writers`
+  (keys) and `oauth_writers` (`{ client_id, client_name, user_id, at }`).
+  Both arrays are always present. `client_name` is the client's
+  self-asserted name; `client_id` is the stable key to match on.
 - **Content intake** writes no pending row for a trashed document or a
   workspace with no active webhook subscribed to `content_updated`. Yorkie's
   own throttle has still not been measured; both windows stay env-tunable.
