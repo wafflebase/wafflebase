@@ -1,0 +1,38 @@
+# Agent authoring tools (MCP)
+
+Agents (Claude, ChatGPT, Codex) are becoming the main way documents get
+created, but through MCP an agent can only make an empty document and fill it
+with text and values. Most of what a finished document needs already exists
+in `/api/v1`; this task exposes it as MCP tools and makes agent edits visible.
+
+Plan source: the 2026-12-20 agent-first plan (homepage/docs direction).
+
+## Plan
+
+- [ ] A. Create, templates, links: `create_document` returns the web URL and
+      takes a folder; tools to list templates, create from a template, and
+      copy a document (v1 route for templates if missing).
+- [ ] B. Comments: list threads, reply, resolve/reopen over v1 comments.
+- [ ] C. Sheets: range styles and number formats, column widths, tabs,
+      charts, conditional formats, insert image — over existing v1 routes.
+- [ ] D. Slides: list layouts, add text/shape/image elements, duplicate and
+      move slides, speaker notes — over existing v1 routes.
+- [ ] E. Attribution: record the OAuth client ("via Claude") on writes made
+      through MCP/OAuth — revision meta, comments, chat, webhook writer — and
+      show it in version history.
+- [ ] Merge the five branches; reconcile `tools.ts` registration and the
+      exact tool list in `tools.spec.ts`.
+- [ ] Docs: `docs/design/remote-mcp.md` tool table and
+      `packages/documentation/developers/mcp.md` tool reference.
+- [ ] verify:fast, verify:self, self-review, PR.
+
+## Deferred (too large for this PR)
+
+- Server-side formula recalculation (`recalcPending` stays).
+- Revision diff and "changes by agent" summaries.
+- Always-on agent identity (bot-member grants for MCP, chat thread replies).
+- Images inside docs (the markdown importer lacks image dimensions).
+
+## Review
+
+(fill in after the PR)
