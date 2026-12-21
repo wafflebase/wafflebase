@@ -38,6 +38,13 @@ Source: `packages/sheets/src/model/worksheet/calculator.ts`
    (which cells are depended upon by which formula cells). Cross-sheet refs
    are excluded from this map since they are resolved through a different
    mechanism.
+   Keys are canonical srefs: `toSrefs` strips absolute markers from
+   single-cell references (`$A$2`, `$A2`, `A$2`, `Sheet2!$A$1` → `A2`,
+   `SHEET2!A1`) as it already did for ranges, and the evaluator's
+   `visitReference` looks cells up by the same key. Before this, a
+   dependency written with `$` was keyed `$A$2`, which the sort never
+   reaches from `A2`, so the formula was not recalculated when its
+   precedent changed.
 2. **Topological sort** — `topologicalSort(dependantsMap, refs)` performs a
    DFS on the dependants graph:
    - Tracks `visited` and `stack` (in-progress) sets to detect cycles.
@@ -81,6 +88,15 @@ setData(ref, value)
               ├── fetchGridByReferences(refs)  ──→  Grid (including cross-sheet data)
               └── evaluateWithSpill(formula, grid)  ──→  value or SpillResult
 ```
+
+### Headless recalculation
+
+`recalculateGrid(grid)` (`model/worksheet/recalculate.ts`, exported from
+the package root) runs the same `buildDependantsMap` + `calculate` over a
+throwaway `MemStore`, with cached values on formula cells dropped first, and
+returns the evaluated grid. It needs no view or document, so it runs in Node:
+the backend uses it to check that every template seed's cached values equal
+what its formulas evaluate to (`sheet-formulas.spec.ts`).
 
 ### Cross-Sheet Recalculation
 

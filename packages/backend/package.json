@@ -32,7 +32,8 @@
     "review-login:hash": "tsx scripts/review-login-hash.ts",
     "sync:templates": "node dist/template/seed/sync-templates.js",
     "sync:templates:build": "nest build && node dist/template/seed/sync-templates.js",
-    "template:dump": "tsx src/template/seed/template-dump.ts"
+    "template:dump": "tsx src/template/seed/template-dump.ts",
+    "template:pin-order": "tsx src/template/seed/pin-catalog-order.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1028.0",

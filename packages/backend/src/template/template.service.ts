@@ -70,6 +70,9 @@ const CARD_FIELDS = [
   'description',
   'category',
   'thumbnailId',
+  // The language a card claims is something a reviewer checks — a mismatch
+  // is a rejection reason (docs/design/template-catalog-scaling.md §1, §2.2).
+  'locale',
 ] as const;
 
 /** Treats `null` and `undefined` as the same absence, which Prisma does not. */
@@ -80,8 +83,8 @@ function isSame(a: unknown, b: unknown): boolean {
 /**
  * The write that returns an approved listing to review when its *card* changes.
  *
- * The gallery card **is** its title, description, category and thumbnail, so
- * editing one of those on a `public` + `listed` listing is the same
+ * The gallery card **is** its title, description, category, thumbnail and
+ * locale, so editing one of those on a `public` + `listed` listing is the same
  * bait-and-switch as editing the document — and it needs no Yorkie edit at all,
  * so `TemplateReviewSyncService` would never see it.
  *
@@ -182,6 +185,7 @@ function listingVersion(
   | 'description'
   | 'category'
   | 'thumbnailId'
+  | 'locale'
 > {
   return {
     updatedAt: listing.updatedAt,
@@ -191,6 +195,7 @@ function listingVersion(
     description: listing.description,
     category: listing.category,
     thumbnailId: listing.thumbnailId,
+    locale: listing.locale,
   };
 }
 
@@ -216,6 +221,23 @@ const STALE_CARD_EDIT =
  * `workspaceId` and `createdBy` are internal, and `previewToken` is a
  * capability that only a permitted viewer may receive.
  */
+/**
+ * In-process-only listing columns for {@link TemplateService.publish} and
+ * {@link TemplateService.update} — never part of a request body.
+ */
+export interface ListingWriteOptions {
+  /**
+   * The en seed slug shared by a template's locale variants
+   * (docs/design/template-catalog-scaling.md §1). Written only by
+   * `sync:templates`: a publisher who could set it could attach their listing
+   * to another template's family. Not a card field — it groups variants for
+   * browse and is invisible on the card — so it neither returns an approved
+   * listing to review nor is refused while one is pending. `undefined` leaves
+   * it as it is; `null` clears it.
+   */
+  familyKey?: string | null;
+}
+
 /** In-process-only options for {@link TemplateService.submit}. */
 export interface SubmitOptions {
   /** Do not notify the reviewer allowlist of this submission. */
@@ -238,6 +260,8 @@ export interface TemplateListingView {
   title: string;
   description: string | null;
   category: string | null;
+  /** `en` | `ko` — the language the card and content are written in. */
+  locale: string;
   tags: string[];
   thumbnailId: string | null;
   visibility: string;
@@ -452,6 +476,7 @@ export class TemplateService {
     documentId: string,
     userId: number,
     dto: PublishTemplateDto,
+    options: ListingWriteOptions = {},
   ): Promise<TemplateListingView> {
     const doc = await this.assertManager(documentId, userId);
     await this.assertContentIsShareable(doc);
@@ -492,6 +517,11 @@ export class TemplateService {
       title: dto.title ?? existing?.title ?? doc.title,
       description: dto.description ?? existing?.description ?? null,
       category: dto.category ?? existing?.category ?? null,
+      locale: dto.locale ?? existing?.locale ?? 'en',
+      familyKey:
+        options.familyKey !== undefined
+          ? options.familyKey
+          : (existing?.familyKey ?? null),
       tags: dto.tags ? normalizeTags(dto.tags) : (existing?.tags ?? []),
       thumbnailId: dto.thumbnailId ?? existing?.thumbnailId ?? null,
       visibility,
@@ -549,6 +579,7 @@ export class TemplateService {
     id: string,
     userId: number,
     dto: UpdateTemplateDto,
+    options: ListingWriteOptions = {},
   ): Promise<TemplateListingView> {
     const listing = await this.prisma.templateListing.findUnique({
       where: { id },
@@ -574,8 +605,8 @@ export class TemplateService {
     // approved meanwhile, with `cardReviewReset` acting on the stale
     // unlisted read and so never returning the changed public card to
     // review. "Carrying", not "changing": a field equal to the stale read
-    // still overwrites whatever is there now. Tags-only writes stay
-    // unconditioned, since tags may change under review.
+    // still overwrites whatever is there now. Tags-only (and familyKey-only)
+    // writes stay unconditioned, since neither is a card field.
     const guarded = touchesCard(dto);
     let updated: ListingWithRelations;
     try {
@@ -588,6 +619,10 @@ export class TemplateService {
             ? { description: dto.description }
             : {}),
           ...(dto.category !== undefined ? { category: dto.category } : {}),
+          ...(dto.locale !== undefined ? { locale: dto.locale } : {}),
+          ...(options.familyKey !== undefined
+            ? { familyKey: options.familyKey }
+            : {}),
           ...(dto.tags !== undefined ? { tags: normalizeTags(dto.tags) } : {}),
           ...(dto.thumbnailId !== undefined
             ? { thumbnailId: dto.thumbnailId }
@@ -1448,6 +1483,7 @@ export class TemplateService {
 
     if (dto.type) documentWhere.type = dto.type;
     where.document = documentWhere;
+    if (dto.locale) where.locale = dto.locale;
     // A top expands to itself and its leaves; a v1 label resolves first.
     if (dto.category) {
       where.category = { in: categoryFilterValues(dto.category) };
@@ -1684,6 +1720,7 @@ function toView(
     title: listing.title,
     description: listing.description,
     category: listing.category,
+    locale: listing.locale,
     tags: listing.tags,
     thumbnailId: listing.thumbnailId,
     visibility: listing.visibility,
