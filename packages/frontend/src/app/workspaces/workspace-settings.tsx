@@ -217,7 +217,7 @@ export default function WorkspaceSettings() {
         updated.chatEnabled ? t.chat.enabledToast : t.chat.disabledToast,
       );
     },
-    onError: () => toast.error(t.toast.updateFailed),
+    onError: () => toast.error(t.chat.failed),
   });
 
   const createInviteMutation = useMutation({
