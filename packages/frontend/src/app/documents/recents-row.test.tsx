@@ -95,16 +95,6 @@ describe("RecentsRow", () => {
     Object.defineProperty(list, "clientWidth", { value: 400, configurable: true });
     Object.defineProperty(list, "scrollWidth", { value: 1000, configurable: true });
     list.scrollBy = vi.fn();
-    fireEvent.scroll(list);
-    expect(list.dataset.overflow).toBe("end");
-
-    list.scrollLeft = 300;
-    fireEvent.scroll(list);
-    expect(list.dataset.overflow).toBe("both");
-
-    list.scrollLeft = 600;
-    fireEvent.scroll(list);
-    expect(list.dataset.overflow).toBe("start");
 
     // The arrows are pointer shortcuts: out of the tab order, and only the
     // cards are buttons to assistive tech.
@@ -114,8 +104,32 @@ describe("RecentsRow", () => {
     expect(end.tabIndex).toBe(-1);
     expect(screen.getAllByRole("button")).toHaveLength(6);
 
+    // jsdom applies no Tailwind, so pin the CSS contract instead: each arrow
+    // is hidden by default and shown on a fine pointer only for the
+    // data-overflow states where its own edge hides cards.
+    const shownFor = (arrow: HTMLElement) =>
+      [...arrow.classList]
+        .map((c) => /^pointer-fine:peer-data-\[overflow=(\w+)\]\/recents:flex$/.exec(c)?.[1])
+        .filter(Boolean)
+        .sort();
+    expect(start.classList).toContain("hidden");
+    expect(end.classList).toContain("hidden");
+    expect(shownFor(start)).toEqual(["both", "start"]);
+    expect(shownFor(end)).toEqual(["both", "end"]);
+
+    // Page each way only from a state where that arrow is showing.
+    fireEvent.scroll(list);
+    expect(list.dataset.overflow).toBe("end");
     fireEvent.click(end);
     expect(list.scrollBy).toHaveBeenLastCalledWith({ left: 320, behavior: "smooth" });
+
+    list.scrollLeft = 300;
+    fireEvent.scroll(list);
+    expect(list.dataset.overflow).toBe("both");
+
+    list.scrollLeft = 600;
+    fireEvent.scroll(list);
+    expect(list.dataset.overflow).toBe("start");
     fireEvent.click(start);
     expect(list.scrollBy).toHaveBeenLastCalledWith({ left: -320, behavior: "smooth" });
   });

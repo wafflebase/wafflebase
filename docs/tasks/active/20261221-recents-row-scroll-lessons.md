@@ -13,3 +13,8 @@
   reuse the shared hook + `data-overflow` mask classes in a `RecentsStrip`
   that mounts with the list, arrows shown by CSS `peer-data` variants, and a
   test covering end/both/start and paging both ways.
+- Round 2: blocked on untested arrow visibility gating (clicks happened in
+  states where the arrow is hidden). jsdom applies no Tailwind, so the test
+  now pins the CSS contract (each arrow hidden by default, shown only for its
+  own edge's data-overflow states) and clicks each arrow only where it shows.
+  Real class generation checked once with a throwaway Tailwind build.
