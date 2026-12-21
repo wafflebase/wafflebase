@@ -99,10 +99,11 @@ describe("open({ messageId })", () => {
       return null;
     }
     const client = new QueryClient();
+    client.setQueryData(["workspaces"], [{ id: "w1", chatEnabled: true }]);
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <ChatPanelProvider open={false} onOpenChange={() => {}}>
+          <ChatPanelProvider workspaceId="w1" open={false} onOpenChange={() => {}}>
             <Probe />
           </ChatPanelProvider>
         </MemoryRouter>

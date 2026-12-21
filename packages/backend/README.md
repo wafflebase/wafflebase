@@ -1200,6 +1200,12 @@ or its slug. A channel the caller cannot read — another workspace's, a private
 one they are not in, any channel once they leave the workspace — answers
 `404`, the same as an unknown id.
 
+Chat is opt-in per workspace: `Workspace.chatEnabled` (default `false`) is
+returned with every workspace and set by an owner with
+`PATCH /workspaces/:id` `{ "chatEnabled": true }`. The flag only decides
+whether the web app shows chat; these routes answer either way
+([`docs/design/chat-first-workspace.md`](../../docs/design/chat-first-workspace.md)).
+
 | Method | Route | Description |
 |--------|-------|-------------|
 | `GET` | `/workspaces/:wid/chat/channels` | Channels the caller can see, with `unreadCount` / `mentionCount` |

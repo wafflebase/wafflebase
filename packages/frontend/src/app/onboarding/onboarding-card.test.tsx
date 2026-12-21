@@ -73,7 +73,8 @@ function workspaceWithRole(role: "owner" | "member") {
 
 function renderCard({
   workspaceSlug = "ada",
-}: { workspaceSlug?: string | null } = {}) {
+  chatEnabled = true,
+}: { workspaceSlug?: string | null; chatEnabled?: boolean } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -83,7 +84,10 @@ function renderCard({
         <SidebarProvider>
           {/* The footer: the card, then the account row it hands focus to. */}
           <div>
-            <OnboardingCard workspaceSlug={workspaceSlug ?? undefined} />
+            <OnboardingCard
+              workspaceSlug={workspaceSlug ?? undefined}
+              chatEnabled={chatEnabled}
+            />
             <button type="button" data-sidebar="menu-button">
               Account
             </button>
@@ -227,6 +231,16 @@ describe("OnboardingCard", () => {
     expect(screen.getByText("0 of 4")).toBeInTheDocument();
   });
 
+  it("leaves Send a message out where the workspace has chat off", async () => {
+    vi.mocked(fetchOnboardingState).mockResolvedValue(PROMPTED);
+    renderCard({ chatEnabled: false });
+    await screen.findByRole("link", { name: /Invite a teammate/ });
+    expect(screen.getByText("0 of 3")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /Send a message/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("leaves the invite item out for a member", async () => {
     vi.mocked(fetchWorkspace).mockResolvedValue(
       workspaceWithRole("member") as never,
@@ -296,7 +310,7 @@ describe("OnboardingCard", () => {
 
 describe("checklistItems", () => {
   it("links each item into the workspace", () => {
-    expect(checklistItems("ada", true).map((i) => i.href)).toEqual([
+    expect(checklistItems("ada", true, true).map((i) => i.href)).toEqual([
       "/w/ada/documents",
       "/w/ada/settings#members",
       "/w/ada/chat",
@@ -305,9 +319,17 @@ describe("checklistItems", () => {
   });
 
   it("drops the invite item for a non-owner", () => {
-    expect(checklistItems("ada", false).map((i) => i.key)).toEqual([
+    expect(checklistItems("ada", false, true).map((i) => i.key)).toEqual([
       "createdDocument",
       "sentMessage",
+      "usedTemplate",
+    ]);
+  });
+
+  it("drops the chat item where chat is off", () => {
+    expect(checklistItems("ada", true, false).map((i) => i.key)).toEqual([
+      "createdDocument",
+      "invitedTeammate",
       "usedTemplate",
     ]);
   });

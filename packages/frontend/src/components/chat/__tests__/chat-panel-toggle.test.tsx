@@ -43,15 +43,18 @@ function renderToggle({
   channels,
   sharedIn = "planning",
   open = false,
+  chatEnabled = true,
 }: {
   channels: ChannelSummary[];
   sharedIn?: string | null;
   open?: boolean;
+  chatEnabled?: boolean;
 }) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   });
   client.setQueryData(["me"], { id: 1 });
+  client.setQueryData(["workspaces"], [{ id: "w1", slug: "acme", chatEnabled }]);
   client.setQueryData(chatKeys.channels("w1"), channels);
   client.setQueryData(
     [...chatKeys.all, "shared-in", "w1", "doc-1"],
@@ -61,7 +64,7 @@ function renderToggle({
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TooltipProvider>
-          <ChatPanelProvider open={open} onOpenChange={() => {}}>
+          <ChatPanelProvider workspaceId="w1" open={open} onOpenChange={() => {}}>
             <ChatPanelToggle workspaceId="w1" documentId="doc-1" />
           </ChatPanelProvider>
         </TooltipProvider>
@@ -91,6 +94,11 @@ describe("ChatPanelToggle", () => {
     const open = renderToggle({ channels: [planning], open: true });
     expect(open.container.querySelector("[data-unread-dot]")).toBeNull();
     expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
+  });
+
+  it("renders nothing where the workspace has chat off", () => {
+    renderToggle({ channels: [planning], chatEnabled: false });
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("shows no dot for a document not shared anywhere", () => {

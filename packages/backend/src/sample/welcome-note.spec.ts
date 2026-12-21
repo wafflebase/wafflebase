@@ -22,9 +22,10 @@ describe('welcomeNoteMarkdown', () => {
     expect(markdown).toContain('(/w/team-x/documents)');
   });
 
-  it("is the sidebar checklist's four items, in its order", () => {
+  it("is the sidebar checklist's items for a chat-off workspace", () => {
     // Mirrors the frontend `checklistItems` labels: both lists can be on
-    // screen at once and must not disagree.
+    // screen at once and must not disagree. A new workspace starts with
+    // chat off, so "Send a message" is not one of them.
     const labels = welcomeNoteMarkdown({ workspaceSlug: 'w' })
       .split('\n')
       .filter((line) => line.startsWith('- [ ] '))
@@ -32,9 +33,14 @@ describe('welcomeNoteMarkdown', () => {
     expect(labels).toEqual([
       'Create a document',
       'Invite a teammate',
-      'Send a message',
       'Try a template',
     ]);
+  });
+
+  it('does not point at chat, which starts off', () => {
+    const markdown = welcomeNoteMarkdown({ workspaceSlug: 'w' });
+    expect(markdown).not.toContain('/chat');
+    expect(markdown).not.toMatch(/\bchat\b/i);
   });
 
   it('does not promise members owner-only actions', () => {

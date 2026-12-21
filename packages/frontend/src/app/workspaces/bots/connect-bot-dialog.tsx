@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useWorkspaceChatEnabled } from '@/hooks/use-workspace-chat-enabled';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -87,6 +88,7 @@ export function ConnectBotDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const chatEnabled = useWorkspaceChatEnabled(workspaceId);
   const t = botsMessages().connect;
   const [code, setCode] = useState<PairingCode | null>(null);
   // The hosts the bot had when this code was minted: a host outside it is
@@ -220,7 +222,8 @@ export function ConnectBotDialog({
     );
   };
 
-  const messageButton = (
+  // Talking to a bot is a chat DM, so the button needs chat on.
+  const messageButton = chatEnabled ? (
     <Button
       type="button"
       disabled={!bot || dmMutation.isPending}
@@ -228,7 +231,7 @@ export function ConnectBotDialog({
     >
       {t.message(name)}
     </Button>
-  );
+  ) : null;
 
   // What the dialog is showing, in the order the moments happen.
   const view:

@@ -452,6 +452,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
 
   return (
     <ChatPanelProvider
+      workspaceId={documentData?.workspaceId}
       open={rightPanel === "chat"}
       onOpenChange={setChatOpen}
       available={!previewing}
@@ -846,7 +847,11 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   }, [store, editor, uploadFn, workspaceId]);
 
   return (
-    <ChatPanelProvider open={rightPanel === "chat"} onOpenChange={setChatOpen}>
+    <ChatPanelProvider
+      workspaceId={documentData?.workspaceId}
+      open={rightPanel === "chat"}
+      onOpenChange={setChatOpen}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"

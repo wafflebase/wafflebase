@@ -6,6 +6,7 @@ import {
   IconUserCog,
 } from "@tabler/icons-react";
 
+import { useAnyWorkspaceChatEnabled } from "@/hooks/use-workspace-chat-enabled";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   AVATAR_INITIALS_CLASS,
@@ -55,6 +56,7 @@ export function NavUser({ user }: { user: User }) {
   const isAdmin = user.isAdmin === true;
   const { data: adminSummary } = useAdminSummary(isAdmin);
   const adminWaiting = isAdmin && adminWaitingTotal(adminSummary) > 0;
+  const chatAnywhere = useAnyWorkspaceChatEnabled();
 
   return (
     <SidebarMenu>
@@ -124,10 +126,17 @@ export function NavUser({ user }: { user: User }) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <AwayMenuItem />
-            {/* The mode lives in Settings → Appearance, with System beside
-                Light and Dark; a two-state toggle here could not show it. */}
-            <DropdownMenuSeparator />
+            {/* Away is chat presence, so it shows only once some workspace
+                has chat on (chat is opt-in per workspace). */}
+            {chatAnywhere && (
+              <>
+                <AwayMenuItem />
+                {/* The mode lives in Settings → Appearance, with System
+                    beside Light and Dark; a two-state toggle here could not
+                    show it. */}
+                <DropdownMenuSeparator />
+              </>
+            )}
             {/* Inside a workspace the sidebar's Settings is the workspace's;
                 the account's own settings (profile, Delete account) are only
                 reachable from here, which App Review 5.1.1(v) requires. They

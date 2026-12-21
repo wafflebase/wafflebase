@@ -16,8 +16,9 @@ import { AccountSettingsContext } from "@/app/settings/use-account-settings";
 import type { User } from "@/types/users";
 
 const fetchShowDocument = vi.fn(() => Promise.resolve<boolean | null>(null));
+// Presence answers, so Away renders wherever the menu lets it.
 vi.mock("@/api/chat-live", () => ({
-  fetchAway: () => Promise.resolve(null),
+  fetchAway: () => Promise.resolve(false),
   setAway: () => Promise.resolve(false),
   fetchShowDocument: () => fetchShowDocument(),
   setShowDocument: (show: boolean) => Promise.resolve(show),
@@ -65,9 +66,16 @@ function Here() {
 
 const openSettings = vi.fn();
 
-function renderAt(path: string, who: User = user) {
+function renderAt(
+  path: string,
+  { chatEnabled = false, who = user }: { chatEnabled?: boolean; who?: User } = {},
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
+  client.setQueryData(["workspaces"], [{ id: "w1", slug: "team", chatEnabled }]);
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <TooltipProvider>
           <SidebarProvider>
@@ -190,7 +198,7 @@ describe("NavUser", () => {
         templateReports: 1,
         contentReports: 4,
       });
-      renderAt("/w/team", admin);
+      renderAt("/w/team", { who: admin });
       // Something waits, so the closed trigger carries the dot.
       expect(await screen.findByTestId("admin-waiting-dot")).toBeTruthy();
       openMenu();
@@ -212,7 +220,7 @@ describe("NavUser", () => {
         templateReports: 0,
         contentReports: 150,
       });
-      renderAt("/w/team", admin);
+      renderAt("/w/team", { who: admin });
       await screen.findByTestId("admin-waiting-dot");
       openMenu();
       const reports = screen.getByRole("menuitem", { name: /Reported content/ });
@@ -225,7 +233,7 @@ describe("NavUser", () => {
 
     it("drops the counts and the dot when nothing waits", async () => {
       fetchAdminSummary.mockClear();
-      renderAt("/w/team", admin);
+      renderAt("/w/team", { who: admin });
       await waitFor(() => expect(fetchAdminSummary).toHaveBeenCalled());
       openMenu();
       const review = await screen.findByRole("menuitem", {
@@ -234,5 +242,29 @@ describe("NavUser", () => {
       expect(review.textContent).toBe("Template review");
       expect(screen.queryByTestId("admin-waiting-dot")).toBeNull();
     });
+  });
+
+  // Away is chat presence: offered once some workspace has chat on.
+  it("offers Away only once a workspace has chat on", async () => {
+    renderAt("/w/team");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
+    // Give the away query the time it takes to show where it is allowed.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("menuitem", { name: /Set yourself away/ })).toBeNull();
+  });
+
+  it("offers Away where a workspace has chat on", async () => {
+    renderAt("/w/team", { chatEnabled: true });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(
+      await screen.findByRole("menuitem", { name: /Set yourself away/ }),
+    ).toBeTruthy();
   });
 });

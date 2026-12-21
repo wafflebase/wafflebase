@@ -11,11 +11,13 @@ export type ChecklistItem = {
 /**
  * The get-started rows for a workspace, in order. "Invite a teammate" is
  * for the workspace owner only — the one role that can create an invite
- * link — so a member sees three.
+ * link. "Send a message" shows only where chat is on: it is opt-in and off
+ * in a new workspace, so the welcome note leaves it out too.
  */
 export function checklistItems(
   workspaceSlug: string,
   isOwner: boolean,
+  chatEnabled: boolean,
 ): ChecklistItem[] {
   const t = onboardingMessages().items;
   return [
@@ -33,11 +35,15 @@ export function checklistItems(
           },
         ]
       : []),
-    {
-      key: "sentMessage",
-      label: t.sentMessage,
-      href: `/w/${workspaceSlug}/chat`,
-    },
+    ...(chatEnabled
+      ? [
+          {
+            key: "sentMessage" as const,
+            label: t.sentMessage,
+            href: `/w/${workspaceSlug}/chat`,
+          },
+        ]
+      : []),
     {
       key: "usedTemplate",
       label: t.usedTemplate,

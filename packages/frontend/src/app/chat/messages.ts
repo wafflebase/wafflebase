@@ -11,6 +11,8 @@ export const chatPageMessages = defineMessages({
       title: (where: string) => `${where} · Chat — Wafflebase`,
       titleDefault: "Chat — Wafflebase",
       workspaceUnavailable: "This workspace isn't available.",
+      chatOff:
+        "Chat is off in this workspace. A workspace owner can turn it on in Settings.",
       conversation: "Conversation",
       conversationWith: (label: string) => `Conversation: ${label}`,
       pickChannel: "Pick a channel, or start a conversation",
@@ -150,6 +152,8 @@ export const chatPageMessages = defineMessages({
       title: (where: string) => `${where} · 채팅 — Wafflebase`,
       titleDefault: "채팅 — Wafflebase",
       workspaceUnavailable: "이 워크스페이스를 사용할 수 없습니다.",
+      chatOff:
+        "이 워크스페이스는 채팅이 꺼져 있습니다. 워크스페이스 소유자가 설정에서 켤 수 있습니다.",
       conversation: "대화",
       conversationWith: (label: string) => `대화: ${label}`,
       pickChannel: "채널을 선택하거나 대화를 시작하세요",

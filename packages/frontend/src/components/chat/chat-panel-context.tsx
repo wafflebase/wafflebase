@@ -28,6 +28,11 @@ export interface ChatPanelApi {
 export interface ChatPanelState {
   api: ChatPanelApi;
   /**
+   * Whether the document's workspace has chat on. Off, the toggle and the
+   * panel render nothing (docs/design/chat-first-workspace.md).
+   */
+  enabled: boolean;
+  /**
    * Whether an editor may offer "Send to chat" right now: false while the
    * page withholds the panel (a revision preview).
    */

@@ -62,11 +62,18 @@ function Probe() {
 
 function renderAt(
   url: string,
-  { workspaceId }: { workspaceId?: string } = { workspaceId: "w1" },
+  opts: { workspaceId?: string; chatEnabled?: boolean } = {},
 ) {
+  // An explicit `workspaceId: undefined` means no workspace.
+  const workspaceId = "workspaceId" in opts ? opts.workspaceId : "w1";
+  const chatEnabled = opts.chatEnabled ?? true;
   return render(
     <MemoryRouter initialEntries={[url]}>
-      <QuickSwitcherProvider workspaceId={workspaceId} workspaceRef="team">
+      <QuickSwitcherProvider
+        workspaceId={workspaceId}
+        workspaceRef="team"
+        chatEnabled={chatEnabled}
+      >
         <Probe />
       </QuickSwitcherProvider>
     </MemoryRouter>,
@@ -235,7 +242,14 @@ describe("QuickSwitcherProvider", () => {
       query: "",
       open: true,
       activeChannelId: "c1",
+      chatEnabled: true,
     });
+  });
+
+  it("tells the sources when the workspace has chat off", () => {
+    renderAt("/w/team/documents", { chatEnabled: false });
+    modK();
+    expect(seen.chat.at(-1)?.chatEnabled).toBe(false);
   });
 
   it("puts chat first on the chat landing, with no open channel", () => {

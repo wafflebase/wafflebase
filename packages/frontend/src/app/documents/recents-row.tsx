@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Document } from "@/types/documents";
 import { useDateFormat } from "@/lib/date-format-preference";
+import { useOverflowEdges } from "@/components/ui/use-overflow-edges";
 import { DocThumbnail } from "./doc-thumbnail";
 import { typeMeta } from "./document-type-meta";
 import { formatFullDateTime, formatListDate } from "./document-list-utils";
@@ -32,7 +34,9 @@ function pickRecents(docs: Document[], max: number = DEFAULT_MAX): Document[] {
  * One row of large preview cards for the documents touched most recently.
  * The grid flows into columns and scrolls sideways with snap when the
  * container is too narrow for all of them, so a phone shows a swipeable strip
- * while a desktop shows the whole row at once. Hidden for small folders,
+ * while a desktop shows the whole row at once. The native scrollbar is
+ * hidden: a faded edge says more cards are there, and on a mouse, arrow
+ * buttons appear on hover to page through them. Hidden for small folders,
  * where the list below already fits on screen.
  */
 export function RecentsRow({
@@ -53,9 +57,7 @@ export function RecentsRow({
   return (
     <section aria-label={t.recent} className="flex flex-col gap-2">
       <h2 className="text-sm font-medium text-muted-foreground">{t.recent}</h2>
-      <ul
-        className="-mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1"
-      >
+      <RecentsStrip>
         {recents.map((doc) => {
           const { Icon, color } = typeMeta(doc.type);
           const modified = doc.updatedAt ?? doc.createdAt;
@@ -83,7 +85,81 @@ export function RecentsRow({
             </li>
           );
         })}
-      </ul>
+      </RecentsStrip>
     </section>
+  );
+}
+
+/**
+ * The scroller itself, mounted only once the row has cards so the overflow
+ * hook measures a list that exists. `useOverflowEdges` keeps
+ * `data-overflow` current; the edge fade and the arrows read it from CSS,
+ * so scrolling never re-renders the row.
+ */
+function RecentsStrip({ children }: { children: ReactNode }) {
+  const ref = useOverflowEdges<HTMLUListElement>();
+
+  const page = (direction: 1 | -1) => {
+    const el = ref.current;
+    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
+  };
+
+  return (
+    <div className="group/recents relative">
+      <ul
+        ref={ref}
+        className={[
+          "peer/recents -mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1",
+          "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]",
+          "data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]",
+          "data-[overflow=both]:[mask-image:linear-gradient(to_right,transparent,#000_2.5rem,#000_calc(100%-2.5rem),transparent)]",
+        ].join(" ")}
+      >
+        {children}
+      </ul>
+      {/* Pointer-only shortcuts: keyboard users reach every card by Tab,
+          which scrolls it into view, so the arrows stay out of the tab
+          order and the accessibility tree. */}
+      <ScrollArrow
+        side="start"
+        onClick={() => page(-1)}
+        className="left-1 pointer-fine:peer-data-[overflow=start]/recents:flex pointer-fine:peer-data-[overflow=both]/recents:flex"
+      />
+      <ScrollArrow
+        side="end"
+        onClick={() => page(1)}
+        className="right-1 pointer-fine:peer-data-[overflow=end]/recents:flex pointer-fine:peer-data-[overflow=both]/recents:flex"
+      />
+    </div>
+  );
+}
+
+/**
+ * Invisible until the strip is hovered, and inert until then too, so a tap
+ * on a touch-screen laptop (a fine primary pointer with no hover) lands on
+ * the card under the arrow rather than on a button nobody can see.
+ */
+function ScrollArrow({
+  side,
+  onClick,
+  className,
+}: {
+  side: "start" | "end";
+  onClick: () => void;
+  className: string;
+}) {
+  const Icon = side === "start" ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      aria-hidden
+      tabIndex={-1}
+      data-side={side}
+      onClick={onClick}
+      className={`absolute top-[calc(50%-1.25rem)] z-10 hidden size-8 items-center justify-center rounded-full border bg-background/90 text-foreground pointer-events-none opacity-0 shadow-md backdrop-blur transition-opacity hover:bg-accent group-hover/recents:pointer-events-auto group-hover/recents:opacity-100 ${className}`}
+    >
+      <Icon className="size-4" />
+    </button>
   );
 }

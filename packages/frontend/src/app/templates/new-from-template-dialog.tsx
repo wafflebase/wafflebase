@@ -19,6 +19,7 @@ import { userFacingError } from "@/api/http-error";
 import { getDocumentPath } from "@/app/documents/document-list-utils";
 import type { DocumentType } from "@/types/documents";
 import { templatesMessages } from "./messages";
+import { useTemplateTab } from "./use-template-tab";
 
 /**
  * "New from template" — the picker behind the documents list's create menu
@@ -45,6 +46,9 @@ export function NewFromTemplateDialog({
 }) {
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  // Asked only while open; the workspace's own tab when it has templates,
+  // else the public gallery (`useTemplateTab`).
+  const initialTab = useTemplateTab(open ? workspaceId : undefined);
 
   const useTemplate = (card: { id: string }) => {
     if (creating) return;
@@ -61,10 +65,7 @@ export function NewFromTemplateDialog({
       .catch((error) => {
         if (isAuthExpiredError(error)) return;
         toast.error(
-          userFacingError(
-            error,
-            templatesMessages().newFrom.createFailed,
-          ),
+          userFacingError(error, templatesMessages().newFrom.createFailed),
         );
       })
       .finally(() => setCreating(false));
@@ -85,36 +86,36 @@ export function NewFromTemplateDialog({
       >
         <DialogHeader>
           <DialogTitle>{t.title}</DialogTitle>
-          <DialogDescription>
-            {t.description}
-          </DialogDescription>
+          <DialogDescription>{t.description}</DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue="workspace">
-          <TabsList>
-            <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
-            <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
-          </TabsList>
-          {/* Both panes create into the *same* destination — the workspace and
+        {initialTab && (
+          <Tabs defaultValue={initialTab}>
+            <TabsList>
+              <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
+              <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
+            </TabsList>
+            {/* Both panes create into the *same* destination — the workspace and
               folder being viewed — so the tab changes where the template comes
               from and nothing about where the document lands. */}
-          <TabsContent value="workspace" className="mt-4">
-            <TemplateGallery
-              scope="workspace"
-              workspaceId={workspaceId}
-              selectLabel={creating ? t.creating : t.use}
-              emptyHint={t.workspaceEmpty}
-              onSelect={useTemplate}
-            />
-          </TabsContent>
-          <TabsContent value="public" className="mt-4">
-            <TemplateGallery
-              scope="public"
-              selectLabel={creating ? t.creating : t.use}
-              emptyHint={t.publicEmpty}
-              onSelect={useTemplate}
-            />
-          </TabsContent>
-        </Tabs>
+            <TabsContent value="workspace" className="mt-4">
+              <TemplateGallery
+                scope="workspace"
+                workspaceId={workspaceId}
+                selectLabel={creating ? t.creating : t.use}
+                emptyHint={t.workspaceEmpty}
+                onSelect={useTemplate}
+              />
+            </TabsContent>
+            <TabsContent value="public" className="mt-4">
+              <TemplateGallery
+                scope="public"
+                selectLabel={creating ? t.creating : t.use}
+                emptyHint={t.publicEmpty}
+                onSelect={useTemplate}
+              />
+            </TabsContent>
+          </Tabs>
+        )}
       </DialogContent>
     </Dialog>
   );

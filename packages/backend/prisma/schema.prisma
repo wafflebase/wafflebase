@@ -283,6 +283,9 @@ model Workspace {
   name      String
   slug      String   @unique
   createdAt DateTime @default(now())
+  /// Whether members see workspace chat. Opt-in: off until an owner turns
+  /// it on (docs/design/chat-first-workspace.md).
+  chatEnabled Boolean @default(false)
 
   members     WorkspaceMember[]
   documents   Document[]

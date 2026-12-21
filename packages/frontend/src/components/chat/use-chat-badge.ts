@@ -31,6 +31,7 @@ export function useChatBadge(workspaceId: string | undefined): number {
  * The tab title's count: what needs the reader in every workspace they
  * belong to, since the tab is the one place that shows while they are in
  * none of them — an editor, settings, another workspace's documents.
+ * Only workspaces with chat on count: elsewhere there is no chat to open.
  */
 export function useTotalChatBadge(): number {
   const { data: workspaces } = useQuery<Workspace[]>({
@@ -38,7 +39,9 @@ export function useTotalChatBadge(): number {
     queryFn: fetchWorkspaces,
   });
   return useQueries({
-    queries: (workspaces ?? []).map((w) => channelsQuery(w.id)),
+    queries: (workspaces ?? [])
+      .filter((w) => w.chatEnabled)
+      .map((w) => channelsQuery(w.id)),
     combine: (results) =>
       results.reduce(
         (sum, r) => sum + (r.data ? chatBadgeCount(r.data) : 0),

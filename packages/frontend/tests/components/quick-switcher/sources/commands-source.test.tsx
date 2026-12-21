@@ -27,6 +27,7 @@ const ctx = (query: string): SwitcherContext => ({
   query,
   open: true,
   activeChannelId: null,
+  chatEnabled: true,
 });
 
 const openSheet = vi.fn();
