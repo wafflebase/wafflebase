@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Document } from "@/types/documents";
 import { useDateFormat } from "@/lib/date-format-preference";
+import { useOverflowEdges } from "@/components/ui/use-overflow-edges";
 import { DocThumbnail } from "./doc-thumbnail";
 import { typeMeta } from "./document-type-meta";
 import { formatFullDateTime, formatListDate } from "./document-list-utils";
@@ -30,49 +31,6 @@ function pickRecents(docs: Document[], max: number = DEFAULT_MAX): Document[] {
 }
 
 /**
- * Which ends of a horizontal scroller still hide content. Recomputed on
- * scroll and whenever the scroller or its content changes size.
- */
-function useScrollEdges() {
-  // A callback ref, because the list mounts only once there are enough docs.
-  const [el, setEl] = useState<HTMLUListElement | null>(null);
-  const [edges, setEdges] = useState({ start: false, end: false });
-
-  useEffect(() => {
-    if (!el) return;
-    const update = () => {
-      // One pixel of slack absorbs subpixel widths at fractional zoom.
-      const start = el.scrollLeft > 1;
-      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-      setEdges((prev) =>
-        prev.start === start && prev.end === end ? prev : { start, end },
-      );
-    };
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
-    observer?.observe(el);
-    return () => {
-      el.removeEventListener("scroll", update);
-      observer?.disconnect();
-    };
-  }, [el]);
-
-  return { el, ref: setEl, edges };
-}
-
-/** Fades whichever edge still has cards beyond it. */
-function edgeMask({ start, end }: { start: boolean; end: boolean }) {
-  if (!start && !end) return undefined;
-  const fade = "2.5rem";
-  const from = start ? `transparent, black ${fade}` : "black";
-  const to = end ? `black calc(100% - ${fade}), transparent` : "black";
-  const image = `linear-gradient(to right, ${from}, ${to})`;
-  return { maskImage: image, WebkitMaskImage: image };
-}
-
-/**
  * One row of large preview cards for the documents touched most recently.
  * The grid flows into columns and scrolls sideways with snap when the
  * container is too narrow for all of them, so a phone shows a swipeable strip
@@ -93,69 +51,98 @@ export function RecentsRow({
   const recents = useMemo(() => pickRecents(docs, max), [docs, max]);
   const format = useDateFormat();
   const t = documentListMessages();
-  const { el, ref, edges } = useScrollEdges();
-
-  const page = (direction: 1 | -1) => {
-    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
-  };
 
   if (docs.length < MIN_DOCS || recents.length === 0) return null;
 
   return (
     <section aria-label={t.recent} className="flex flex-col gap-2">
       <h2 className="text-sm font-medium text-muted-foreground">{t.recent}</h2>
-      <div className="group/recents relative">
-        <ul
-          ref={ref}
-          style={edgeMask(edges)}
-          className="-mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {recents.map((doc) => {
-            const { Icon, color } = typeMeta(doc.type);
-            const modified = doc.updatedAt ?? doc.createdAt;
-            return (
-              <li key={doc.id} className="snap-start">
-                <button
-                  type="button"
-                  onClick={() => onOpen(doc)}
-                  aria-label={t.open(doc.title)}
-                  className="group flex w-full flex-col overflow-hidden rounded-xl border bg-card text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring/50"
-                >
-                  <div className="aspect-[16/10] w-full overflow-hidden border-b bg-muted">
-                    <DocThumbnail doc={doc} size="lg" className="h-full w-full" />
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
-                    <span className="truncate text-sm font-medium">{doc.title}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                      <Icon className={`h-3.5 w-3.5 shrink-0 ${color}`} />
-                      <span className="truncate tabular-nums" title={formatFullDateTime(modified)}>
-                        {formatListDate(modified, format)}
-                      </span>
+      <RecentsStrip>
+        {recents.map((doc) => {
+          const { Icon, color } = typeMeta(doc.type);
+          const modified = doc.updatedAt ?? doc.createdAt;
+          return (
+            <li key={doc.id} className="snap-start">
+              <button
+                type="button"
+                onClick={() => onOpen(doc)}
+                aria-label={t.open(doc.title)}
+                className="group flex w-full flex-col overflow-hidden rounded-xl border bg-card text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <div className="aspect-[16/10] w-full overflow-hidden border-b bg-muted">
+                  <DocThumbnail doc={doc} size="lg" className="h-full w-full" />
+                </div>
+                <div className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
+                  <span className="truncate text-sm font-medium">{doc.title}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${color}`} />
+                    <span className="truncate tabular-nums" title={formatFullDateTime(modified)}>
+                      {formatListDate(modified, format)}
                     </span>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {/* Pointer-only shortcuts: keyboard users reach every card by Tab,
-            which scrolls it into view, so the arrows stay out of the tab
-            order and the accessibility tree. */}
-        {edges.start && (
-          <ScrollArrow side="start" onClick={() => page(-1)} />
-        )}
-        {edges.end && <ScrollArrow side="end" onClick={() => page(1)} />}
-      </div>
+                  </span>
+                </div>
+              </button>
+            </li>
+          );
+        })}
+      </RecentsStrip>
     </section>
+  );
+}
+
+/**
+ * The scroller itself, mounted only once the row has cards so the overflow
+ * hook measures a list that exists. `useOverflowEdges` keeps
+ * `data-overflow` current; the edge fade and the arrows read it from CSS,
+ * so scrolling never re-renders the row.
+ */
+function RecentsStrip({ children }: { children: ReactNode }) {
+  const ref = useOverflowEdges<HTMLUListElement>();
+
+  const page = (direction: 1 | -1) => {
+    const el = ref.current;
+    el?.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
+  };
+
+  return (
+    <div className="group/recents relative">
+      <ul
+        ref={ref}
+        className={[
+          "peer/recents -mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1",
+          "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]",
+          "data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]",
+          "data-[overflow=both]:[mask-image:linear-gradient(to_right,transparent,#000_2.5rem,#000_calc(100%-2.5rem),transparent)]",
+        ].join(" ")}
+      >
+        {children}
+      </ul>
+      {/* Pointer-only shortcuts: keyboard users reach every card by Tab,
+          which scrolls it into view, so the arrows stay out of the tab
+          order and the accessibility tree. */}
+      <ScrollArrow
+        side="start"
+        onClick={() => page(-1)}
+        className="left-1 pointer-fine:peer-data-[overflow=start]/recents:flex pointer-fine:peer-data-[overflow=both]/recents:flex"
+      />
+      <ScrollArrow
+        side="end"
+        onClick={() => page(1)}
+        className="right-1 pointer-fine:peer-data-[overflow=end]/recents:flex pointer-fine:peer-data-[overflow=both]/recents:flex"
+      />
+    </div>
   );
 }
 
 function ScrollArrow({
   side,
   onClick,
+  className,
 }: {
   side: "start" | "end";
   onClick: () => void;
+  className: string;
 }) {
   const Icon = side === "start" ? ChevronLeft : ChevronRight;
   return (
@@ -163,10 +150,9 @@ function ScrollArrow({
       type="button"
       aria-hidden
       tabIndex={-1}
+      data-side={side}
       onClick={onClick}
-      className={`absolute top-[calc(50%-1.25rem)] z-10 hidden size-8 items-center justify-center rounded-full border bg-background/90 text-foreground opacity-0 shadow-md backdrop-blur transition-opacity hover:bg-accent group-hover/recents:opacity-100 pointer-fine:flex ${
-        side === "start" ? "left-1" : "right-1"
-      }`}
+      className={`absolute top-[calc(50%-1.25rem)] z-10 hidden size-8 items-center justify-center rounded-full border bg-background/90 text-foreground opacity-0 shadow-md backdrop-blur transition-opacity hover:bg-accent group-hover/recents:opacity-100 ${className}`}
     >
       <Icon className="size-4" />
     </button>
