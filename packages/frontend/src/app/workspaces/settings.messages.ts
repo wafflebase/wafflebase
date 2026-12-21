@@ -11,6 +11,7 @@ export const workspaceSettingsMessages = defineMessages({
     indexLabel: "Settings sections",
     index: {
       general: "General",
+      chat: "Chat",
       members: "Members",
       "api-keys": "API keys",
       bots: "Bots",
@@ -52,6 +53,13 @@ export const workspaceSettingsMessages = defineMessages({
       urlHelp:
         "A unique URL slug used to access this workspace. Changing it updates all links.",
       save: "Save changes",
+    },
+    chat: {
+      label: "Workspace chat",
+      hint: "Channels and direct messages for everyone here, and a chat panel beside every document.",
+      ownerOnly: "Only the workspace owner can turn chat on or off.",
+      enabledToast: "Chat turned on",
+      disabledToast: "Chat turned off",
     },
     members: {
       description: "People who have access to this workspace.",
@@ -126,6 +134,7 @@ export const workspaceSettingsMessages = defineMessages({
     indexLabel: "설정 섹션",
     index: {
       general: "일반",
+      chat: "채팅",
       members: "멤버",
       "api-keys": "API 키",
       bots: "봇",
@@ -168,6 +177,13 @@ export const workspaceSettingsMessages = defineMessages({
       urlHelp:
         "이 워크스페이스에 접속할 때 쓰는 고유한 URL 슬러그입니다. 바꾸면 모든 링크가 업데이트됩니다.",
       save: "변경사항 저장",
+    },
+    chat: {
+      label: "워크스페이스 채팅",
+      hint: "모든 멤버가 쓰는 채널과 다이렉트 메시지, 그리고 모든 문서 옆의 채팅 패널입니다.",
+      ownerOnly: "채팅은 워크스페이스 소유자만 켜거나 끌 수 있습니다.",
+      enabledToast: "채팅을 켰습니다",
+      disabledToast: "채팅을 껐습니다",
     },
     members: {
       description: "이 워크스페이스에 액세스할 수 있는 사람입니다.",

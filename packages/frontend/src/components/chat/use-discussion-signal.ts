@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchMe } from "@/api/auth";
 import { fetchChannels, fetchDocumentsDiscussed } from "@/api/chat";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
+import { useWorkspaceChatEnabled } from "@/hooks/use-workspace-chat-enabled";
 
 import { chatKeys } from "./chat-cache";
 import { useDocumentSharedChannelId } from "./chat-panel-channel";
@@ -61,7 +62,10 @@ function useWorkspaceUuid(idOrSlug: string | undefined): string | undefined {
 export function useDiscussedDocuments(
   workspaceIdOrSlug: string | undefined,
 ): Map<string, DiscussionSignal> {
-  const workspaceId = useWorkspaceUuid(workspaceIdOrSlug);
+  // Chat is opt-in: a workspace with it off has no conversations to point at.
+  const chatEnabled = useWorkspaceChatEnabled(workspaceIdOrSlug);
+  const uuid = useWorkspaceUuid(workspaceIdOrSlug);
+  const workspaceId = chatEnabled ? uuid : undefined;
   const { data: refs } = useQuery({
     queryKey: chatKeys.discussed(workspaceId ?? ""),
     queryFn: () => fetchDocumentsDiscussed(workspaceId!),

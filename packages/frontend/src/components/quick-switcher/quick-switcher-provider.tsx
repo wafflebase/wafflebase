@@ -35,12 +35,15 @@ import {
 export function QuickSwitcherProvider({
   workspaceId,
   workspaceRef,
+  chatEnabled = false,
   children,
 }: {
   /** The workspace's id, for API calls; undefined turns the switcher off. */
   workspaceId?: string;
   /** The route's workspace segment, for building paths. */
   workspaceRef?: string;
+  /** Whether the workspace has chat on: its channels and message search. */
+  chatEnabled?: boolean;
   children: ReactNode;
 }) {
   const enabled = !!workspaceId && !!workspaceRef;
@@ -104,6 +107,7 @@ export function QuickSwitcherProvider({
             query,
             open: isOpen,
             activeChannelId: null,
+            chatEnabled,
           }}
           onOpenChange={(next) => (next ? open() : close())}
           onQueryChange={setQuery}

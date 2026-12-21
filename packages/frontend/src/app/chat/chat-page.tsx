@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   Link,
+  Navigate,
   useLocation,
   useNavigate,
   useParams,
@@ -117,8 +118,31 @@ import { MessageSearchResults } from "./message-search-results";
  * — and below `dock`, where the sidebar leaves the page too narrow for the
  * list beside the conversation — the page shows one level at a time; see
  * `chatLayout`.
+ *
+ * Chat is opt-in per workspace: where an owner has not turned it on, the
+ * route forwards to the documents list rather than showing a chat no one
+ * else can see (docs/design/chat-first-workspace.md § Chat is opt-in).
  */
 export default function ChatPage() {
+  const { workspaceId: workspaceParam = "" } = useParams<{
+    workspaceId: string;
+  }>();
+  const { data: workspaces } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+  if (!workspaces) return null;
+  const workspace = workspaces.find(
+    (w) => w.slug === workspaceParam || w.id === workspaceParam,
+  );
+  // An unknown workspace stays on the page, which says so itself.
+  if (workspace && !workspace.chatEnabled) {
+    return <Navigate to={workspaceDocumentsPath(workspaceParam)} replace />;
+  }
+  return <ChatPageContent />;
+}
+
+function ChatPageContent() {
   const { workspaceId: workspaceParam = "", channelId = null } = useParams<{
     workspaceId: string;
     channelId?: string;

@@ -132,3 +132,19 @@ describe('CreateInviteDto', () => {
     ).toHaveLength(0);
   });
 });
+
+describe('UpdateWorkspaceDto chatEnabled', () => {
+  it('accepts a boolean', async () => {
+    expect(
+      await errorsFor(UpdateWorkspaceDto, { chatEnabled: true }),
+    ).toHaveLength(0);
+    expect(
+      await errorsFor(UpdateWorkspaceDto, { chatEnabled: false }),
+    ).toHaveLength(0);
+  });
+
+  it('rejects a non-boolean', async () => {
+    const errs = await errorsFor(UpdateWorkspaceDto, { chatEnabled: 'yes' });
+    expect(errs).not.toHaveLength(0);
+  });
+});

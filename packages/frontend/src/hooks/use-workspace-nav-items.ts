@@ -8,6 +8,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import type { NavItem } from "@/types/nav-items";
+import { useWorkspaceChatEnabled } from "./use-workspace-chat-enabled";
 import { navMessages } from "./messages";
 
 export interface NavItems {
@@ -34,6 +35,7 @@ export interface NavItems {
  * says so itself (docs/design/workspace-analytics-tabs.md).
  */
 export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
+  const chatEnabled = useWorkspaceChatEnabled(workspaceSlug);
   return useMemo(() => {
     const t = navMessages();
     if (!workspaceSlug) {
@@ -46,14 +48,17 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
       };
     }
 
-    // Chat first: it is the workspace's front door. Documents is the list
-    // itself (`workspaceDocumentsPath`, which `hooks/` may not import), not
-    // the bare `/w/:ws` home that forwards to one or the other.
-    // See docs/design/chat-first-workspace.md.
+    // Chat first when the workspace has it on: it is then the workspace's
+    // front door. Chat is opt-in, so most workspaces start at Documents.
+    // Documents is the list itself (`workspaceDocumentsPath`, which
+    // `hooks/` may not import), not the bare `/w/:ws` home that forwards to
+    // one or the other. See docs/design/chat-first-workspace.md.
     const at = (section: string) => `/w/${workspaceSlug}/${section}`;
     return {
       main: [
-        { title: t.chat, url: at("chat"), icon: IconMessages },
+        ...(chatEnabled
+          ? [{ title: t.chat, url: at("chat"), icon: IconMessages }]
+          : []),
         { title: t.documents, url: at("documents"), icon: IconFolder },
         { title: t.templates, url: at("templates"), icon: IconLayoutGrid },
         { title: t.analytics, url: at("analytics"), icon: IconChartBar },
@@ -62,5 +67,5 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
       ],
       secondary: [],
     };
-  }, [workspaceSlug]);
+  }, [workspaceSlug, chatEnabled]);
 }

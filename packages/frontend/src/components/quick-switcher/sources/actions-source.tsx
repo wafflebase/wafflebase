@@ -39,6 +39,7 @@ export function useActionsSource({
   query,
   open,
   activeChannelId,
+  chatEnabled,
 }: SwitcherContext): SwitcherSection {
   const navigate = useNavigate();
   const location = useLocation();
@@ -73,7 +74,7 @@ export function useActionsSource({
         muted: true,
       });
     }
-    if (trimmed.length >= CHAT_SEARCH_MIN) {
+    if (chatEnabled && trimmed.length >= CHAT_SEARCH_MIN) {
       out.push({
         key: "action-search-messages",
         label: t.searchMessages(trimmed),
@@ -118,6 +119,7 @@ export function useActionsSource({
     moreDocuments,
     workspaceRef,
     activeChannelId,
+    chatEnabled,
     location,
     navigate,
   ]);

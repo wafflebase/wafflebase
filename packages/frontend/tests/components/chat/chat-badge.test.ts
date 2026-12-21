@@ -42,11 +42,13 @@ const lists: Record<string, ChannelSummary[]> = {
 vi.mock("@/api/chat", () => ({
   fetchChannels: (workspaceId: string) => Promise.resolve(lists[workspaceId]),
 }));
+// Whether w2 has chat on, per test.
+let w2Chat = true;
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: () =>
     Promise.resolve([
-      { id: "w1", name: "One", slug: "one", createdAt: "" },
-      { id: "w2", name: "Two", slug: "two", createdAt: "" },
+      { id: "w1", name: "One", slug: "one", createdAt: "", chatEnabled: true },
+      { id: "w2", name: "Two", slug: "two", createdAt: "", chatEnabled: w2Chat },
     ]),
 }));
 // The stream and presence are `ChatStreamHost`'s other jobs, not this one's.
@@ -61,7 +63,10 @@ function client() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
 
-afterEach(() => setTitleCount(0));
+afterEach(() => {
+  setTitleCount(0);
+  w2Chat = true;
+});
 
 describe("useChatBadge", () => {
   it("counts one workspace the way the sidebar badge does", async () => {
@@ -108,5 +113,22 @@ describe("ChatStreamHost's tab count", () => {
     // Signed out: no count is left behind.
     unmount();
     expect(document.title).toBe("Budget — Wafflebase");
+  });
+
+  it("leaves out workspaces with chat off", async () => {
+    w2Chat = false;
+    setPageTitle("Budget — Wafflebase");
+    const { unmount } = render(
+      createElement(
+        QueryClientProvider,
+        { client: client() },
+        createElement(ChatStreamHost),
+      ),
+    );
+    // w1's three alone; w2's three would make it six.
+    await waitFor(() =>
+      expect(document.title).toBe("(3) Budget — Wafflebase"),
+    );
+    unmount();
   });
 });

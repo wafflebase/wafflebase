@@ -112,6 +112,14 @@ async function main(): Promise<void> {
         return created;
       });
     }
+    // The screenshots show chat, which is opt-in; a workspace seeded before
+    // the flag existed reads false after the migration, so set it each run.
+    if (!workspace.chatEnabled) {
+      workspace = await prisma.workspace.update({
+        where: { id: workspace.id },
+        data: { chatEnabled: true },
+      });
+    }
     const workspaceId = workspace.id;
     for (const u of USERS) {
       const userId = userIds[u.key];

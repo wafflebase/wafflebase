@@ -85,11 +85,16 @@ function renderCard({
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  client.setQueryData(["workspaces"], [{ id: "ws1", chatEnabled: true }]);
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <ChatPanelProvider open={false} onOpenChange={onOpenChange}>
+        <ChatPanelProvider
+          workspaceId="ws1"
+          open={false}
+          onOpenChange={onOpenChange}
+        >
           <Routes>
             <Route
               path="*"

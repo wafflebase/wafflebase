@@ -126,7 +126,11 @@ export function FileShell({
   );
 
   return (
-    <ChatPanelProvider open={chatOpen} onOpenChange={setChatOpen}>
+    <ChatPanelProvider
+      workspaceId={documentData?.workspaceId}
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+    >
     <SidebarProvider keyboardShortcut>
       <AppSidebar
         variant="inset"

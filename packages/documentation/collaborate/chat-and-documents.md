@@ -13,6 +13,7 @@ Open chat beside a document, send a link to a cell range, text, or slide to a ch
 - The chat panel is in sheets, docs, presentations, notes, boards, PDFs, images, and files.
 - **Send to chat** is in sheets, docs, and presentations.
 - You need to be a member of the document's workspace. People on a share link don't see chat.
+- The workspace needs chat turned on. See [Turn chat on or off](/collaborate/chat#turn-chat-on-or-off).
 :::
 
 ## Open chat beside a document

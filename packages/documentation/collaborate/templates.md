@@ -19,6 +19,8 @@ Open the gallery in one of three ways:
 - Go to `/templates` to see the public gallery. You don't need to be signed in.
 - On the documents list, click **New** > **New from template**.
 
+The **Templates** page and **New from template** open on **Public gallery** until your workspace publishes a template of its own.
+
 Each gallery has **Search templates**, filters for document type and category, and a sort menu with **Most used** and **Newest**. Click **Load more** at the bottom for more results.
 
 ![Workspace Templates page on the This workspace tab with search, filters, and three template cards](/images/collaborate/templates-gallery.png)

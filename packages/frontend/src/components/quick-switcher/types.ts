@@ -53,6 +53,11 @@ export interface SwitcherContext {
   open: boolean;
   /** The chat channel the route shows, else null. */
   activeChannelId: string | null;
+  /**
+   * Whether the workspace has chat on (it is opt-in). Off, the switcher
+   * lists no channels or people and offers no message search.
+   */
+  chatEnabled: boolean;
 }
 
 /** A source is a hook: its data comes from React Query. */

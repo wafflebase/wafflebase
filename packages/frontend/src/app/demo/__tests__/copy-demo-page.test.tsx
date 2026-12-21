@@ -27,12 +27,14 @@ const acme: Workspace = {
   name: "Acme",
   slug: "acme",
   createdAt: "2026-01-01T00:00:00.000Z",
+  chatEnabled: false,
 };
 const home: Workspace = {
   id: "ws-home",
   name: "Home",
   slug: "home",
   createdAt: "2026-01-01T00:00:00.000Z",
+  chatEnabled: false,
 };
 const copied = { id: "doc-1", title: "Budget", type: "sheet" };
 

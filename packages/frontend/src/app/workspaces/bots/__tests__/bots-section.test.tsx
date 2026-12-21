@@ -59,11 +59,12 @@ const LISTENING = bot(11, 'reviewer', new Date(NOW - 20_000).toISOString());
 const OFFLINE = bot(12, 'triager', new Date(NOW - 5 * 60_000).toISOString());
 const SOMEONE_ELSES = bot(13, 'theirs', null, 2);
 
-function renderSection(bots: BotDto[], isOwner = false) {
+function renderSection(bots: BotDto[], isOwner = false, chatEnabled = true) {
   vi.mocked(fetchBots).mockResolvedValue(bots);
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
+  client.setQueryData(['workspaces'], [{ id: 'ws-1', slug: 'ws-1', chatEnabled }]);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/w/ws-1/settings']}>

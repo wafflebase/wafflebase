@@ -13,6 +13,7 @@ function render(opts: { provider?: boolean; available?: boolean; documentId?: st
   const onOpenChange = vi.fn();
   const client = new QueryClient();
   client.setQueryData(["me"], { id: 1 });
+  client.setQueryData(["workspaces"], [{ id: "w1", chatEnabled: true }]);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/s/doc"]}>
@@ -20,6 +21,7 @@ function render(opts: { provider?: boolean; available?: boolean; documentId?: st
           children
         ) : (
           <ChatPanelProvider
+            workspaceId="w1"
             open={false}
             onOpenChange={onOpenChange}
             available={opts.available}

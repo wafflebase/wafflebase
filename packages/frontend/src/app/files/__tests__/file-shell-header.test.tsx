@@ -28,7 +28,9 @@ vi.mock("@/api/documents", () => ({
   renameDocument: vi.fn(async () => {}),
 }));
 vi.mock("@/api/workspaces", () => ({
-  fetchWorkspaces: vi.fn(async () => []),
+  fetchWorkspaces: vi.fn(async () => [
+    { id: "w1", name: "W", slug: "w", createdAt: "", chatEnabled: true },
+  ]),
 }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/notifications/notification-bell", () => ({

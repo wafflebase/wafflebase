@@ -1,0 +1,15 @@
+# Workspace chat opt-in — lessons
+
+- A per-workspace switch over an app-wide feature touches many surfaces;
+  an inventory sub-agent first (sidebar, routes, editors, list, stream,
+  switcher, settings, onboarding) kept the gate list complete.
+- Gate at the provider, not the leaves: `ChatPanelProvider` taking
+  `workspaceId` made the toggle, panel, `?chat=` and "Send to chat" go
+  inert with one prop per page.
+- Adding a required field to a shared type turns every fixture red;
+  `tests/` is outside `tsconfig.app.json`, so tsc does not list those —
+  run the full Vitest suite, not just tsc.
+- Frontend files use double quotes, but a bare `prettier --write` picks up
+  the repo root's single-quote config; use `--no-config` (or skip it).
+- A server-confirmed switch that waits for a refetch feels broken; show
+  the pending value and write the answer into the detail cache.

@@ -68,6 +68,7 @@ const ctx = (over: Partial<SwitcherContext> = {}): SwitcherContext => ({
   query: "",
   open: true,
   activeChannelId: null,
+  chatEnabled: true,
   ...over,
 });
 
@@ -115,6 +116,13 @@ describe("useChatSource", () => {
 
   it("fetches nothing while closed", () => {
     const { result } = setup(ctx({ open: false }));
+    expect(fetchChannelsSpy).not.toHaveBeenCalled();
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("fetches nothing where the workspace has chat off", () => {
+    const { result } = setup(ctx({ chatEnabled: false }));
     expect(fetchChannelsSpy).not.toHaveBeenCalled();
     expect(result.current.rows).toEqual([]);
     expect(result.current.loading).toBe(false);

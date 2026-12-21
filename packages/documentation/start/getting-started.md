@@ -1,13 +1,13 @@
 ---
 title: Getting started
-description: Sign in, find your way from Chat, build a small contact list in a sheet, share it with a link, and watch a second person edit it live.
+description: Sign in, find your way around your workspace, build a small contact list in a sheet, share it with a link, and watch a second person edit it live.
 type: tutorial
 audience: editor
 ---
 
 # Getting started
 
-In this tutorial you sign in, find your way from Chat, build a contact list in a sheet, share it with a link, and watch a second person edit it live. It takes about 10 minutes.
+In this tutorial you sign in, find your way around your workspace, build a contact list in a sheet, share it with a link, and watch a second person edit it live. It takes about 10 minutes.
 
 ::: info Before you start
 - You need a GitHub, Google, or Apple account. Google and Apple appear only where the deployment offers them.
@@ -20,15 +20,14 @@ In this tutorial you sign in, find your way from Chat, build a contact list in a
 2. Click **Continue with Google**, **Continue with Apple**, or **Continue with GitHub**. Google and Apple appear only where the deployment offers them.
 3. Approve the request on the provider's page.
 
-Your first sign-in creates a workspace for you and opens it on **Chat**, the first item in the sidebar, in the **#general** channel.
+Your first sign-in creates a workspace for you and opens it on **Documents**, the first item in the sidebar.
 
-## 2. Find your way from Chat
+## 2. Find your way around
 
-1. Read the welcome message from Wafflebase at the top of **#general**. Its buttons create a document, open the template gallery, and invite teammates.
-2. In the sidebar, answer **What will you use Wafflebase for?**, or click **Skip**. A **Get started** checklist takes its place, with **Create a document**, **Invite a teammate**, **Send a message**, and **Try a template**. Each item is checked off as you do it.
-3. In the sidebar, click **Documents**.
+1. Open the sample note, **Welcome to Wafflebase**, marked **Sample**. It lists your first steps and what each editor is for. When you no longer need it, click **Remove samples** in the documents list to move it to the Trash.
+2. In the sidebar, answer **What will you use Wafflebase for?**, or click **Skip**. A **Get started** checklist takes its place, with **Create a document**, **Invite a teammate**, and **Try a template**. Each item is checked off as you do it.
 
-The documents list opens with a sample note, **Welcome to Wafflebase**, marked **Sample**. It lists the same first steps and what each editor is for. When you no longer need it, click **Remove samples** to move it to the Trash.
+Chat is off in a new workspace. To talk with your team in channels and beside documents, see [Turn chat on or off](/collaborate/chat#turn-chat-on-or-off).
 
 ## 3. Create a sheet
 

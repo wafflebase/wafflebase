@@ -34,6 +34,38 @@ chat-first app rail, stays rejected):
 This amends chat.md's "Documents stay the centre" (see
 [Relation to chat.md](#relation-to-chatmd)).
 
+### Chat is opt-in (amended for 0.7.2)
+
+Chat-first proved too much for a new account: sign-up landed in an empty
+`#general`, the sidebar led with Chat, and every editor carried a chat
+toggle, so someone who came to write a document met two products at once.
+Chat is now a **workspace setting**, owned by the workspace's owners and
+**off by default** — for new workspaces and, by the maintainers' call,
+for existing ones too (the migration adds the column `false` everywhere).
+
+- **Data.** `Workspace.chatEnabled Boolean @default(false)`, returned with
+  every workspace and changed through `PATCH /workspaces/:id`
+  (`{ chatEnabled }`, owner only). Channels, messages and the default
+  `#general` are still created and kept, so turning chat on later shows a
+  workspace's history as it was.
+- **Off means invisible, not deleted.** With chat off: no Chat sidebar item,
+  badge or Online list; `/w/:ws` and `/w/:ws/chat` go to the documents list;
+  editors render no chat toggle or panel and ignore `?chat=` and the
+  remembered panel (`ChatPanelProvider` takes the document's `workspaceId`
+  and goes inert); no "Send to chat"; no discussion chip; the tab-title
+  count, quick-switcher chat section and "Search messages", the account
+  menu's Away (shown once any workspace has chat on), the bot dialog's
+  Message button and the Emoji settings section all drop out. The
+  onboarding checklist loses "Send a message", and the welcome note never
+  had it to begin with.
+- **One read.** The frontend reads the flag from the cached `["workspaces"]`
+  list (`useWorkspaceChatEnabled`), false until it resolves, so chat appears
+  once known rather than flashing away.
+- **With chat on**, everything below applies unchanged.
+- **Not in this pass.** The server does not refuse chat APIs, MCP tools or
+  CLI verbs in a workspace with chat off; an agent can still post. A
+  server-side gate is a follow-up.
+
 ### Goals
 
 - Entering a workspace answers "what happened while I was away" with no
@@ -57,7 +89,8 @@ This amends chat.md's "Documents stay the centre" (see
   is. Syncing them across devices is a later step.
 - **No workspace-level setting** for the landing page. The per-person memory
   covers teams that do not use chat; an owner-set default can come later
-  if teams ask for one.
+  if teams ask for one. (Superseded in 0.7.2: chat as a whole is now a
+  workspace setting, off by default; see "Chat is opt-in" above.)
 - **No `/api/v1` or CLI verb for the discussion signal** in this pass. An
   agent can already read a channel's Files list; a "discussed documents"
   verb can follow if an agent needs it.

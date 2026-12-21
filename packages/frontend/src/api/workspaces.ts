@@ -13,6 +13,8 @@ export interface Workspace {
   name: string;
   slug: string;
   createdAt: string;
+  /** Workspace chat is on for every member (owner setting, off by default). */
+  chatEnabled: boolean;
 }
 
 export interface WorkspaceMember {
@@ -79,7 +81,7 @@ export async function createWorkspace(data: {
  */
 export async function updateWorkspace(
   id: string,
-  data: { name?: string; slug?: string },
+  data: { name?: string; slug?: string; chatEnabled?: boolean },
 ): Promise<Workspace> {
   const res = await fetchWithAuth(`${BASE}/${seg(id)}`, {
     method: "PATCH",

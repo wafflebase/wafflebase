@@ -28,8 +28,11 @@ import { useOnboarding } from "./use-onboarding";
  */
 export function OnboardingCard({
   workspaceSlug,
+  chatEnabled = false,
 }: {
   workspaceSlug: string | undefined;
+  /** Whether the workspace has chat on, which adds "Send a message". */
+  chatEnabled?: boolean;
 }) {
   const { query, mutation } = useOnboarding();
   const state = query.data;
@@ -84,6 +87,7 @@ export function OnboardingCard({
       ) : (
         <Checklist
           workspaceSlug={workspaceSlug}
+          chatEnabled={chatEnabled}
           checklist={state.checklist}
           pending={mutation.isPending}
           focusHeading={focusChecklist}
@@ -97,6 +101,7 @@ export function OnboardingCard({
 
 function Checklist({
   workspaceSlug,
+  chatEnabled,
   checklist,
   pending,
   focusHeading,
@@ -104,6 +109,7 @@ function Checklist({
   onDismiss,
 }: {
   workspaceSlug: string;
+  chatEnabled: boolean;
   checklist: OnboardingChecklist;
   pending: boolean;
   /** Take focus to the heading once, right after the prompt was answered. */
@@ -129,7 +135,7 @@ function Checklist({
     (m) => m.user.id === me?.id && m.role === "owner",
   );
 
-  const items = checklistItems(workspaceSlug, isOwner);
+  const items = checklistItems(workspaceSlug, isOwner, chatEnabled);
   const done = items.filter((item) => checklist[item.key]).length;
   const allDone = done === items.length;
   const t = onboardingMessages();

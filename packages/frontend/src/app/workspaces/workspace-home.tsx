@@ -10,7 +10,9 @@ import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
  *
  * 1. A `folder` query is an old documents link: forward it, whole query
  *    string kept, to the documents list.
- * 2. Otherwise go where the person last worked in this workspace (Chat
+ * 2. A workspace without chat (the default; an owner turns it on) goes to
+ *    the documents list.
+ * 3. Otherwise go where the person last worked in this workspace (Chat
  *    until they choose Documents; see `last-section.ts`).
  *
  * The redirect keeps the slug or id the URL used. The memory is keyed by the
@@ -42,6 +44,8 @@ export default function WorkspaceHome() {
   // it; the refetch that mount (or the creator's invalidate) started knows it.
   if (!workspace && isFetching) return null;
   if (!workspace) return <Navigate to={documents} replace />;
+
+  if (!workspace.chatEnabled) return <Navigate to={documents} replace />;
 
   const section = readLastSection(workspace.id);
   return (

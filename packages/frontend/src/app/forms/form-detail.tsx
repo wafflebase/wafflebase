@@ -865,7 +865,12 @@ function FormLayout({ documentId }: { documentId: string }) {
   }
 
   return (
-    <ChatPanelProvider open={chatOpen} onOpenChange={setChatOpen} available>
+    <ChatPanelProvider
+      workspaceId={workspaceId}
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+      available
+    >
       <SidebarProvider keyboardShortcut>
         <AppSidebar
           variant="inset"

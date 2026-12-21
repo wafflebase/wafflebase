@@ -81,13 +81,14 @@ function channel(over: Partial<ChannelSummary> & { id: string }): ChannelSummary
 function chatClient(
   channels: ChannelSummary[],
   discussed: ChatDiscussedDocument[],
+  chatEnabled = true,
 ): QueryClient {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   });
   client.setQueryData(["me"], { id: 1 });
   client.setQueryData(["workspaces"], [
-    { id: "ws-1", name: "Team", slug: "team", createdAt: "" },
+    { id: "ws-1", name: "Team", slug: "team", createdAt: "", chatEnabled },
   ]);
   client.setQueryData(chatKeys.channels("ws-1"), channels);
   client.setQueryData(chatKeys.discussed("ws-1"), discussed);
@@ -360,6 +361,17 @@ describe("DocumentList", () => {
       expect(chip.textContent).toBe("# q4-planning");
       expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
       expect(chip.querySelector("[data-unread-dot]")).toBeNull();
+    });
+
+    it("shows no chip where the workspace has chat off", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([planning], [shared()], false),
+      );
+      await screen.findByText("Q4 plan");
+      expect(
+        screen.queryByRole("link", { name: /Shared in #q4-planning/ }),
+      ).toBeNull();
     });
 
     it("carries the unread dot when the share is past the read position", async () => {

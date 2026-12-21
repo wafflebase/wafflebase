@@ -72,7 +72,9 @@ vi.mock("@/api/auth", () => ({
 }));
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: () =>
-    Promise.resolve([{ id: "w1", slug: "team", name: "Team" }]),
+    Promise.resolve([
+      { id: "w1", slug: "team", name: "Team", chatEnabled: true },
+    ]),
   fetchWorkspace: () =>
     Promise.resolve({
       id: "w1",
