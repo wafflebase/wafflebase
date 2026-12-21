@@ -343,6 +343,15 @@ change to the undo-unit rule has to be made three times. Routing the
 one acts on the whole selection, and `textEditor` is absent on a read-only
 mount), so unifying them is its own change. Tracked in issue #1048.
 
+The block-*type* half of that duplication is now shared:
+`packages/docs/src/model/block-commands.ts` holds the per-block loops for
+`setBlockType` (`setBlocksType`), `toggleList` (`toggleBlocksList`) and the
+heading chord's toggle-off test (`allBlocksAtHeadingLevel`). All three
+copies call it over their own selection walker inside their own undo unit,
+so a multi-block selection gets the same verdict from the keyboard and the
+toolbar in the docs editor and in a text box alike. `indent` / `outdent`
+remain triplicated.
+
 ##### One user action, one undo unit
 
 `deleteSelection()` removes a multi-block selection with one store write per

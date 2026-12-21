@@ -184,3 +184,68 @@ describe('table cell text-edit entry — box sizing', () => {
     expect(opts.overflowBounds!.top).toBe(opts.frame.y);
   });
 });
+
+describe('table cell text-edit — arrow keys at the cell edge', () => {
+  let editor: SlidesEditor | null = null;
+  afterEach(() => {
+    if (editor) { editor.detach(); editor = null; }
+  });
+
+  /** Mount that counts mounts and reports a caret so the edge check runs. */
+  function setupEditing() {
+    const { canvas, overlay, store } = setup();
+    store.batch(() => {
+      const sid = store.addSlide('blank');
+      store.addElement(sid, {
+        type: 'table',
+        frame: { x: 200, y: 200, w: 200, h: 200, rotation: 0 },
+        data: tableData(),
+      });
+    });
+    const mounts: SlidesTextBoxEditor[] = [];
+    const base = makeCapturingMount({});
+    editor = initialize({
+      canvas, overlay, store,
+      hostWidth: 1920, hostHeight: 1080, dpr: 1,
+      mountTextBox: (opts) => {
+        const tb = base(opts);
+        tb.onCursorMove = (cb) => {
+          cb({ blockId: opts.blocks[0]?.id ?? 'b', offset: 0 });
+          return () => {};
+        };
+        mounts.push(tb);
+        return tb;
+      },
+    });
+    canvas.dispatchEvent(
+      new MouseEvent('dblclick', { clientX: 250, clientY: 250, bubbles: true }),
+    );
+    expect(mounts).toHaveLength(1);
+    const press = (init: KeyboardEventInit) => {
+      const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      mounts[mounts.length - 1].container.dispatchEvent(ev);
+      return ev;
+    };
+    return { mounts, press };
+  }
+
+  it('plain ArrowRight at the edge moves to the next cell', () => {
+    const { mounts, press } = setupEditing();
+    press({ key: 'ArrowRight', code: 'ArrowRight' });
+    expect(mounts).toHaveLength(2);
+  });
+
+  it('Shift/Alt/Mod+ArrowRight at the edge stay in the cell', () => {
+    const { mounts, press } = setupEditing();
+    for (const init of [{ shiftKey: true }, { altKey: true }, { metaKey: true }, { ctrlKey: true }]) {
+      press({ key: 'ArrowRight', code: 'ArrowRight', ...init });
+    }
+    expect(mounts).toHaveLength(1);
+  });
+
+  it('an IME keydown does not jump cells', () => {
+    const { mounts, press } = setupEditing();
+    press({ key: 'ArrowRight', code: 'ArrowRight', isComposing: true });
+    expect(mounts).toHaveLength(1);
+  });
+});

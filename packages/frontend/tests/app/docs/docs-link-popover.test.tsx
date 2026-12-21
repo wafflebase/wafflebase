@@ -137,6 +137,24 @@ describe("DocsLinkPopover Apply guard", () => {
   });
 });
 
+describe("DocsLinkPopover IME guard", () => {
+  it("leaves the Enter and Escape that end an IME composition alone", () => {
+    const { editor, calls } = makeEditor(undefined);
+    renderPopover(editor, "");
+    typeUrl("https://example.org");
+    const input = screen.getByLabelText("Link URL");
+
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(calls.insertLink).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(screen.getByLabelText("Link URL")).toBeTruthy();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(calls.insertLink).toHaveBeenCalledWith("https://example.org");
+  });
+});
+
 /**
  * On a 393px phone, a caret near the end of a line opened the popover with
  * its left edge past the middle of the screen and Apply off it. The

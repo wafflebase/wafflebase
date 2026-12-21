@@ -602,6 +602,164 @@ describe('Google Sheets parity chords', () => {
     expect(time?.s?.nf).toBe('time');
   });
 
+  it('applies number formats on Ctrl+Shift+1…6, as Google binds them', async () => {
+    const ctx = chordCtx();
+    const formats: Array<[string, string, string]> = [
+      ['!', 'Digit1', 'number'],
+      ['@', 'Digit2', 'time'],
+      ['#', 'Digit3', 'date'],
+      ['$', 'Digit4', 'currency'],
+      ['%', 'Digit5', 'percent'],
+      ['^', 'Digit6', 'scientific'],
+    ];
+    for (const [k, code, nf] of formats) {
+      const made = rich(k, code, { ctrlKey: true, shiftKey: true });
+      await proto.handleGridKeydown.call(ctx, made.event);
+      expect(made.preventDefault, nf).toHaveBeenCalled();
+      expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.nf, nf).toBe(nf);
+    }
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.dp).toBe(2);
+  });
+
+  it('leaves number formats alone for a read-only viewer', async () => {
+    const ctx = Object.assign(chordCtx(), { readOnly: true });
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich('$', 'Digit4', { ctrlKey: true, shiftKey: true }).event,
+    );
+    expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.nf).toBeUndefined();
+  });
+
+  it('leaves Mod+Alt+= / Mod+Alt+- to the browser and desktop zoom', async () => {
+    const ctx = chordCtx();
+    ctx.sheet.selectStart({ r: 2, c: 1 });
+    proto.selectEntireAxis.call(ctx, 'row');
+    const inserted = vi.spyOn(ctx.sheet, 'insertRows');
+    const deleted = vi.spyOn(ctx.sheet, 'deleteRows');
+    for (const made of [
+      rich('=', 'Equal', { ...MOD, altKey: true }),
+      rich('-', 'Minus', { ...MOD, altKey: true }),
+    ]) {
+      await proto.handleGridKeydown.call(ctx, made.event);
+      expect(made.preventDefault, made.event.key).not.toHaveBeenCalled();
+    }
+    expect(inserted).not.toHaveBeenCalled();
+    expect(deleted).not.toHaveBeenCalled();
+  });
+
+  it('hides the selection rows on Mod+Alt+9 and columns on Mod+Alt+0', async () => {
+    const ctx = chordCtx();
+    ctx.sheet.selectStart({ r: 2, c: 3 });
+    ctx.sheet.selectEnd({ r: 3, c: 4 });
+
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich('9', 'Digit9', { ...MOD, altKey: true }).event,
+    );
+    expect([...ctx.sheet.getHiddenRows()].sort()).toEqual([2, 3]);
+
+    // Hiding moved the active cell off the hidden rows; select again.
+    ctx.sheet.selectStart({ r: 5, c: 3 });
+    ctx.sheet.selectEnd({ r: 5, c: 4 });
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich('0', 'Digit0', { ...MOD, altKey: true }).event,
+    );
+    expect([...ctx.sheet.getHiddenColumns()].sort()).toEqual([3, 4]);
+  });
+
+  it('hides nothing across the axis a whole-row or whole-column selection spans', async () => {
+    // A whole column spans every row, so Mod+Alt+9 must not hide all rows
+    // (and a whole row must not hide every column with Mod+Alt+0). The
+    // same-axis chord still hides.
+    const cases = [
+      { axis: 'column', refused: ['9', 'Digit9'], allowed: ['0', 'Digit0'] },
+      { axis: 'row', refused: ['0', 'Digit0'], allowed: ['9', 'Digit9'] },
+    ] as const;
+    for (const { axis, refused, allowed } of cases) {
+      const ctx = chordCtx();
+      const hideRows = vi.spyOn(ctx.sheet, 'hideRows');
+      const hideColumns = vi.spyOn(ctx.sheet, 'hideColumns');
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      proto.selectEntireAxis.call(ctx, axis);
+
+      const no = rich(refused[0], refused[1], { ...MOD, altKey: true });
+      await proto.handleGridKeydown.call(ctx, no.event);
+      expect(no.preventDefault, axis).toHaveBeenCalled();
+      expect(hideRows, axis).not.toHaveBeenCalled();
+      expect(hideColumns, axis).not.toHaveBeenCalled();
+
+      await proto.handleGridKeydown.call(
+        ctx,
+        rich(allowed[0], allowed[1], { ...MOD, altKey: true }).event,
+      );
+      expect(axis === 'row' ? hideRows : hideColumns, axis).toHaveBeenCalledWith([2]);
+    }
+  });
+
+  it('refuses hide chords on a read-only sheet', async () => {
+    for (const axis of ['row', 'column'] as const) {
+      const ctx = Object.assign(chordCtx(), { readOnly: true });
+      const hideRows = vi.spyOn(ctx.sheet, 'hideRows');
+      const hideColumns = vi.spyOn(ctx.sheet, 'hideColumns');
+      const chords = () => [
+        rich('9', 'Digit9', { ...MOD, altKey: true }),
+        rich('0', 'Digit0', { ...MOD, altKey: true }),
+      ];
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      proto.selectEntireAxis.call(ctx, axis);
+      for (const made of chords()) {
+        await proto.handleGridKeydown.call(ctx, made.event);
+        expect(made.preventDefault, `${axis} ${made.event.key}`).toHaveBeenCalled();
+      }
+      // A cell selection reaches the hide paths for both axes.
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      for (const made of chords()) {
+        await proto.handleGridKeydown.call(ctx, made.event);
+        expect(made.preventDefault).toHaveBeenCalled();
+      }
+      expect(hideRows, axis).not.toHaveBeenCalled();
+      expect(hideColumns, axis).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still hides rows on a pivot sheet, as the context menu allows', async () => {
+    const ctx = chordCtx();
+    vi.spyOn(ctx.sheet, 'isPivotSheet').mockReturnValue(true);
+    ctx.sheet.selectStart({ r: 2, c: 3 });
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich('9', 'Digit9', { ...MOD, altKey: true }).event,
+    );
+    expect([...ctx.sheet.getHiddenRows()]).toEqual([2]);
+  });
+
+  it('clears contents on a bare Delete / Backspace only', async () => {
+    const ctx = chordCtx();
+    await ctx.sheet.setData({ r: 1, c: 1 }, 'keep');
+
+    await gridKey(ctx, 'Backspace', { altKey: true });
+    await gridKey(ctx, 'Delete', { shiftKey: true });
+    expect((await ctx.sheet.getCell({ r: 1, c: 1 }))?.v).toBe('keep');
+
+    await gridKey(ctx, 'Backspace');
+    expect(await ctx.sheet.getCell({ r: 1, c: 1 })).toBeUndefined();
+  });
+
+  it('clears the copy buffer on a bare Esc only', async () => {
+    const ctx = chordCtx();
+    const clearCopyBuffer = vi.spyOn(ctx.sheet, 'clearCopyBuffer');
+    vi.spyOn(ctx.sheet, 'getCopyRange').mockReturnValue([
+      { r: 1, c: 1 },
+      { r: 1, c: 1 },
+    ]);
+
+    await gridKey(ctx, 'Escape', { shiftKey: true });
+    expect(clearCopyBuffer).not.toHaveBeenCalled();
+    await gridKey(ctx, 'Escape');
+    expect(clearCopyBuffer).toHaveBeenCalledTimes(1);
+  });
+
   describe('while editing', () => {
     const execCommand = vi.fn();
     beforeEach(() => {

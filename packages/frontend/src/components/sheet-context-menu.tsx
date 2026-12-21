@@ -496,8 +496,13 @@ export function SheetContextMenu({
               <IconTrash size={16} /> {t.deleteRows(count)}
             </ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem disabled={readOnly} onSelect={handleHideRowCol}>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={handleHideRowCol}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.hideRows)}
+            >
               <IconEyeOff size={16} /> {t.hideRows(count)}
+              <MenuShortcut combo={SHEET_KEYS.hideRows[0]} />
             </ContextMenuItem>
             {adjacentHidden.length > 0 && (
               <ContextMenuItem
@@ -538,8 +543,13 @@ export function SheetContextMenu({
               <IconTrash size={16} /> {t.deleteColumns(count)}
             </ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem disabled={readOnly} onSelect={handleHideRowCol}>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={handleHideRowCol}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.hideColumns)}
+            >
               <IconEyeOff size={16} /> {t.hideColumns(count)}
+              <MenuShortcut combo={SHEET_KEYS.hideColumns[0]} />
             </ContextMenuItem>
             {adjacentHidden.length > 0 && (
               <ContextMenuItem

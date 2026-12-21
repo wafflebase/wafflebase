@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Element } from "@wafflebase/slides";
 import type { Viewport } from "@wafflebase/board";
@@ -137,5 +137,17 @@ describe("BoardFindBox", () => {
     expect(screen.queryByTestId("board-find-highlight")).toBeNull();
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("leaves Enter and Escape to an IME composition", async () => {
+    const { commits, onClose } = setup();
+    const input = screen.getByRole("textbox", { name: "Find on board" });
+    await userEvent.type(input, "launch");
+    const before = commits.length;
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
+    expect(commits.length).toBe(before);
+    expect(screen.getByText("1/3")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

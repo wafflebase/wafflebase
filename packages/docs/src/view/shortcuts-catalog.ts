@@ -80,14 +80,29 @@ export function docsShortcuts(mac: boolean): ReadonlyArray<ShortcutEntry> {
     entry('Editing', k('pasteFormat'), 'pasteFormat'),
     entry('Editing', ['WordMod+Backspace'], 'deleteWordBack'),
     entry('Editing', ['WordMod+Delete'], 'deleteWordForward'),
+    // A Mac's ⌘⌫ (text-editor.ts's caret switch); elsewhere Ctrl+Backspace
+    // is the word delete above.
+    ...(mac ? [entry('Editing', ['Mod+Backspace'], 'deleteLineBack')] : []),
     entry('Editing', k('softBreak'), 'softBreak'),
 
     // Navigation --------------------------------------------------------
     entry('Navigation', ['Arrow ←/→'], 'moveChar'),
     entry('Navigation', ['WordMod+Arrow ←/→'], 'moveWord'),
     entry('Navigation', ['Arrow ↑/↓'], 'moveLine'),
-    entry('Navigation', ['Home', 'End'], 'lineStartEnd'),
-    entry('Navigation', ['Mod+Home', 'Mod+End'], 'docStartEnd'),
+    // MacBooks have no Home/End keys; ⌘←/→ and ⌘↑/↓ are the Cocoa motions
+    // the caret switch binds. Listed first so the sheet leads with them.
+    entry(
+      'Navigation',
+      mac ? ['Mod+ArrowLeft', 'Mod+ArrowRight', 'Home', 'End'] : ['Home', 'End'],
+      'lineStartEnd',
+    ),
+    entry(
+      'Navigation',
+      mac
+        ? ['Mod+ArrowUp', 'Mod+ArrowDown', 'Mod+Home', 'Mod+End']
+        : ['Mod+Home', 'Mod+End'],
+      'docStartEnd',
+    ),
     entry('Navigation', ['Tab', 'Shift+Tab'], 'indentListItem'),
 
     // Format (inline) ---------------------------------------------------
@@ -122,6 +137,8 @@ export function docsShortcuts(mac: boolean): ReadonlyArray<ShortcutEntry> {
     // Find --------------------------------------------------------------
     entry('Find', k('find'), 'find'),
     entry('Find', k('findReplace'), 'findReplace'),
+    entry('Find', k('findNext'), 'findNext'),
+    entry('Find', k('findPrevious'), 'findPrevious'),
 
     // Comments ----------------------------------------------------------
     entry('Comments', [host.comment], 'comment'),

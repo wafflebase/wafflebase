@@ -129,6 +129,8 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   entry('Clipboard', ['Mod+X'], 'cut'),
   entry('Clipboard', ['Mod+V'], 'paste'),
   entry('Clipboard', ['Mod+Shift+V'], 'pastePlain'),
+  entry('Clipboard', ['Mod+Alt+C'], 'copyStyle'),
+  entry('Clipboard', ['Mod+Alt+V'], 'pasteStyle'),
 
   // Z-order --------------------------------------------------------------
   entry('Z-order', ['Mod+ArrowUp', 'Mod+ArrowDown'], 'forwardBackward'),
@@ -141,14 +143,28 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   entry('Format', ['Mod+K'], 'link', 'text'),
   entry('Format', ['Mod+\\'], 'clearFormatting', 'text'),
   entry('Format', ['Mod+Shift+L', 'Mod+Shift+E', 'Mod+Shift+R'], 'align', 'text'),
+  entry('Format', ['Mod+Shift+J'], 'justify', 'text'),
+  entry('Format', ['Mod+Shift+7'], 'numberedList', 'text'),
+  entry('Format', ['Mod+Shift+8'], 'bulletedList', 'text'),
+  entry('Format', ['Mod+[', 'Mod+]'], 'outdentIndent', 'text'),
+  entry('Format', ['Mod+.'], 'superscript', 'text'),
+  entry('Format', ['Mod+,'], 'subscript', 'text'),
+  entry('Format', ['Mod+Shift+.', 'Mod+Shift+,'], 'fontSizeUpDown', 'text'),
+  entry('Format', ['Shift+Enter'], 'lineBreak', 'text'),
 
   // Present --------------------------------------------------------------
   entry('Present', ['Mod+Enter'], 'presentCurrent'),
   entry('Present', ['Mod+Shift+Enter'], 'presentFirst'),
 
   // Slideshow (while presenting) -----------------------------------------
-  entry('Slideshow', ['ArrowRight', 'ArrowDown', 'Space', 'Enter'], 'showNext', 'presenter'),
-  entry('Slideshow', ['ArrowLeft', 'ArrowUp', 'Backspace'], 'showPrev', 'presenter'),
+  // Checked against `PRESENTER_KEYS` (present/presenter.ts).
+  entry(
+    'Slideshow',
+    ['ArrowRight', 'ArrowDown', 'Space', 'Enter', 'PageDown', 'N'],
+    'showNext',
+    'presenter',
+  ),
+  entry('Slideshow', ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'P'], 'showPrev', 'presenter'),
   entry('Slideshow', ['Home', 'End'], 'showFirstLast', 'presenter'),
   entry('Slideshow', ['Enter'], 'showGoTo', 'presenter'),
   entry('Slideshow', ['B', 'W'], 'showBlank', 'presenter'),

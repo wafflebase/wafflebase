@@ -1,3 +1,5 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it, vi } from 'vitest';
 import { isMac } from '@wafflebase/core/keymap';
 import { Worksheet } from '../../src/view/worksheet';
@@ -180,5 +182,109 @@ describe('Worksheet grid keymap', () => {
     await handleGridKeydown.call(ctx, event);
 
     expect(ctx.showCellInput).not.toHaveBeenCalled();
+  });
+});
+
+describe('Worksheet document keydown routing', () => {
+  const handleKeyDown = (
+    Worksheet.prototype as unknown as {
+      handleKeyDown: (e: KeyboardEvent) => void;
+    }
+  ).handleKeyDown;
+
+  const setup = () => {
+    document.body.innerHTML = '';
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const handleGridKeydown = vi.fn();
+    const ctx = {
+      container,
+      formulaBar: {
+        isNameBoxTarget: () => false,
+        isFocused: () => false,
+      },
+      functionBrowser: {
+        isVisible: () => false,
+        contains: () => false,
+      },
+      cellInput: { isFocused: () => false, isPrimed: () => false },
+      isExternalInput: (
+        Worksheet.prototype as unknown as { isExternalInput: unknown }
+      ).isExternalInput,
+      isHostLayerKey: (
+        Worksheet.prototype as unknown as { isHostLayerKey: unknown }
+      ).isHostLayerKey,
+      handleGridKeydown,
+    };
+    return { ctx, container, handleGridKeydown };
+  };
+
+  const dispatch = (
+    ctx: unknown,
+    target: EventTarget,
+    key: string,
+    init: KeyboardEventInit = {},
+    prevented = false,
+  ) => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    Object.defineProperty(event, 'target', { value: target });
+    if (prevented) event.preventDefault();
+    handleKeyDown.call(ctx, event);
+  };
+
+  it('routes a plain key from the page body to the grid', () => {
+    const { ctx, handleGridKeydown } = setup();
+    dispatch(ctx, document.body, 'ArrowDown');
+    expect(handleGridKeydown).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a key another handler already consumed', () => {
+    const { ctx, handleGridKeydown } = setup();
+    dispatch(ctx, document.body, 'ArrowDown', {}, true);
+    expect(handleGridKeydown).not.toHaveBeenCalled();
+  });
+
+  it('skips keys aimed at an open host menu or dialog', () => {
+    const { ctx, handleGridKeydown } = setup();
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('data-state', 'open');
+    const item = document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    menu.appendChild(item);
+    document.body.appendChild(menu);
+
+    dispatch(ctx, item, 'ArrowDown');
+    dispatch(ctx, menu, 'a');
+    dispatch(ctx, item, 'Enter');
+
+    expect(handleGridKeydown).not.toHaveBeenCalled();
+  });
+
+  it('leaves Enter and Space on a focused toolbar button to the button', () => {
+    const { ctx, handleGridKeydown } = setup();
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+
+    dispatch(ctx, button, 'Enter');
+    dispatch(ctx, button, ' ');
+    expect(handleGridKeydown).not.toHaveBeenCalled();
+
+    // Typing after clicking a toolbar button still starts an edit.
+    dispatch(ctx, button, 'a');
+    expect(handleGridKeydown).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps handling keys whose target is inside the sheet', () => {
+    const { ctx, container, handleGridKeydown } = setup();
+    const inner = document.createElement('button');
+    container.appendChild(inner);
+    dispatch(ctx, inner, 'Enter');
+    expect(handleGridKeydown).toHaveBeenCalledTimes(1);
   });
 });

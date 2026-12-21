@@ -431,6 +431,14 @@ export function createBlock(
 }
 
 /**
+ * A horizontal rule or page break: a block with no text, which block-type
+ * and list commands over a selection must step over rather than convert.
+ */
+export function isRuleBlock(block: Pick<Block, 'type'>): boolean {
+  return block.type === 'horizontal-rule' || block.type === 'page-break';
+}
+
+/**
  * The block type a list item returns to when its list is removed: the heading
  * it was bulleted from, if any, else a plain paragraph. Keeps the three
  * `toggleList` implementations (docs editor, text editor, text-box editor)

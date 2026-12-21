@@ -6,6 +6,7 @@ import {
   computeResizeDraft,
   reanchorAfterMove,
 } from "./object-layer-utils";
+import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
 
 // ---------------------------------------------------------------------------
 // Shared DragState type
@@ -28,6 +29,11 @@ export type DragState = {
 // useObjectKeyboardShortcuts
 // ---------------------------------------------------------------------------
 
+/** Strict combos: Mod+Backspace or Option+Backspace must not delete. */
+const OBJECT_DELETE_KEYS = ["Delete", "Backspace"];
+const OBJECT_NUDGE_KEYS = ["Up", "Down", "Left", "Right"];
+const OBJECT_NUDGE_FAR_KEYS = OBJECT_NUDGE_KEYS.map((k) => `Shift+${k}`);
+
 export function useObjectKeyboardShortcuts(opts: {
   selectedId: string | null;
   readOnly: boolean;
@@ -41,6 +47,9 @@ export function useObjectKeyboardShortcuts(opts: {
   useEffect(() => {
     if (!selectedId || readOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      // A key an inner surface already consumed, or one an IME is
+      // composing, is not a command for the selected object.
+      if (event.defaultPrevented || isImeKeyEvent(event)) return;
       const target = event.target;
       if (target instanceof Element) {
         const grid = document.querySelector("[data-sheet-container]");
@@ -56,29 +65,34 @@ export function useObjectKeyboardShortcuts(opts: {
         }
       }
 
-      if (event.key === "Delete" || event.key === "Backspace") {
+      if (matchesAny(event, OBJECT_DELETE_KEYS)) {
         event.preventDefault();
         event.stopPropagation();
         onDelete(selectedId);
         onDeselect();
-      } else if (
-        event.key === "ArrowUp" ||
-        event.key === "ArrowDown" ||
-        event.key === "ArrowLeft" ||
-        event.key === "ArrowRight"
-      ) {
+        return;
+      }
+      const step = matchesAny(event, OBJECT_NUDGE_KEYS)
+        ? 1
+        : matchesAny(event, OBJECT_NUDGE_FAR_KEYS)
+          ? 10
+          : 0;
+      if (step > 0) {
         event.preventDefault();
         event.stopPropagation();
         const dx =
-          event.key === "ArrowLeft" ? -10 : event.key === "ArrowRight" ? 10 : 0;
+          event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
         const dy =
-          event.key === "ArrowUp" ? -10 : event.key === "ArrowDown" ? 10 : 0;
+          event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
         const item = items.find((i) => i.id === selectedId);
         onUpdate(selectedId, {
           offsetX: (item?.offsetX ?? 0) + dx,
           offsetY: (item?.offsetY ?? 0) + dy,
         });
-      } else if (event.key === "Escape") {
+        return;
+      }
+      if (matchesAny(event, ["Esc"])) {
+        event.preventDefault();
         event.stopPropagation();
         onDeselect();
       }

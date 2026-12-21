@@ -294,11 +294,15 @@ content must remain in lock-step with the catalog — see the
   `isEditableTarget` gate handles form inputs; the rule no-ops when
   the selection isn't exactly one text element.
 
-- **Present-mode side effects.** `Cmd+Enter` while editing a text-box
-  routes through the docs text-editor first, which binds it to
-  `handlePageBreak()` — inserts a `page-break` block. That block is
-  filtered at render but persists in the in-memory store and would
-  be committed to the slide on blur. Mitigation: the present-mode
-  keyRule respects the editable-target gate, so Cmd+Enter inside a
-  text-box defers to the docs handler. A cleaner fix (a docs
-  text-box `disablePageBreak` option) is tracked as a follow-up.
+- **Present-mode side effects (resolved).** `Cmd+Enter` while editing
+  a text-box used to route through the docs text-editor first, which
+  binds it to `handlePageBreak()` and inserted a `page-break` block that
+  was filtered at render but committed to the slide on blur. The slides
+  text-box editor now swallows the docs `pageBreak` command before docs
+  sees it (`SLIDES_SWALLOWED_DOCS_COMMANDS` in
+  `packages/slides/src/view/editor/text-box-editor.ts`), so no page break
+  is ever written; the present-mode keyRule still respects the
+  editable-target gate. The same list stops docs' `find` / `findReplace`
+  without preventing them, so Mod+F and the find-and-replace chord
+  (⌘⇧H on a Mac, Ctrl+H elsewhere) inside a text-box now reach the
+  browser, since slides wires no find UI.

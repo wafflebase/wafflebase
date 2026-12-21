@@ -39,4 +39,16 @@ describe("NotesShortcutsHelp", () => {
     expect(dialog).not.toHaveTextContent("Ctrl+B");
     expect(dialog).toHaveTextContent("Ctrl+M");
   });
+
+  it("lists only the read-only keys on a read-only mount", () => {
+    render(<NotesShortcutsHelp keymap="default" readOnly />);
+    act(() => {
+      fireEvent.keyDown(window, modSlash);
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).not.toHaveTextContent("Ctrl+B");
+    expect(dialog).not.toHaveTextContent("Undo");
+    expect(dialog).toHaveTextContent("Zoom in");
+    expect(dialog).toHaveTextContent("Ctrl+F");
+  });
 });

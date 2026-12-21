@@ -65,8 +65,9 @@ afterEach(() => {
 
 describe("presenceKeyAction", () => {
   const base = {
-    key: "/", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+    key: "/", code: "Slash", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
     repeat: false, target: document.body, defaultPrevented: false,
+    isComposing: false, keyCode: 0,
   };
   const ctx = { readOnly: false, isBoardTarget: () => true, editor: editor() };
   it("maps / to chat and E to emotes with nothing selected", () => {
@@ -82,6 +83,14 @@ describe("presenceKeyAction", () => {
   it("ignores keys aimed at a field", () => {
     const input = document.createElement("input");
     expect(presenceKeyAction({ ...base, target: input }, ctx)).toBeNull();
+  });
+  it("finds E by its physical key on a non-Latin layout", () => {
+    expect(presenceKeyAction({ ...base, key: "ㄷ", code: "KeyE" }, ctx)).toBe("emote");
+    expect(presenceKeyAction({ ...base, key: "у", code: "KeyE" }, ctx)).toBe("emote");
+  });
+  it("stands down inside an IME composition", () => {
+    expect(presenceKeyAction({ ...base, isComposing: true }, ctx)).toBeNull();
+    expect(presenceKeyAction({ ...base, key: "Process", code: "KeyE", keyCode: 229 }, ctx)).toBeNull();
   });
 });
 
@@ -191,6 +200,39 @@ describe("attachBoardPresence", () => {
     key("2");
     expect(updatePresence.mock.calls.filter((c) => "emote" in c[0])).toHaveLength(2);
     expect(picker.style.display).toBe("none");
+    ctl.dispose();
+  });
+
+  it("picks an emote by the physical digit key on AZERTY", () => {
+    const { container, updatePresence, ctl } = setup({
+      others: [{ clientID: "p", presence: { username: "Ada" } }],
+    });
+    key("e");
+    const picker = container.querySelector<HTMLElement>("[data-board-emote-picker]")!;
+    expect(picker.style.display).toBe("flex");
+    // AZERTY's unshifted digit row types "&é\"'…"; Digit2 is "é".
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "é", code: "Digit2", bubbles: true, cancelable: true }),
+    );
+    expect(updatePresence.mock.calls.filter((c) => "emote" in c[0])).toHaveLength(1);
+    expect(picker.style.display).toBe("none");
+    ctl.dispose();
+  });
+
+  it("leaves digits typed into a field, or composing, alone while the picker is open", () => {
+    const { container, updatePresence, ctl } = setup({
+      others: [{ clientID: "p", presence: { username: "Ada" } }],
+    });
+    key("e");
+    const picker = container.querySelector<HTMLElement>("[data-board-emote-picker]")!;
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "2", code: "Digit2", bubbles: true, cancelable: true }));
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "2", code: "Digit2", isComposing: true, bubbles: true, cancelable: true }),
+    );
+    expect(updatePresence.mock.calls.filter((c) => "emote" in c[0])).toHaveLength(0);
+    expect(picker.style.display).toBe("flex");
     ctl.dispose();
   });
 

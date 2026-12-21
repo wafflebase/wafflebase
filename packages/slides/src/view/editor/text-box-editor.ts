@@ -22,7 +22,7 @@
  * Refs: docs/tasks/active/20260507-slides-phase5a-plan.md Task 4.
  */
 import { SELECTION_COLOR } from './chrome-colors';
-import { matchesAny } from '@wafflebase/core/keymap';
+import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 import {
   initializeTextBox,
   CanvasTextMeasurer,
@@ -34,10 +34,21 @@ import {
   type BlockType,
   type HeadingLevel,
   type ColorResolver,
+  type DocsKeyCommand,
 } from '@wafflebase/docs';
 import type { AutofitMode, Element, Frame, VerticalAnchorMode } from '../../model/element';
 import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
 import { resizeFrameToSize } from './interactions/resize';
+
+/** Docs chords swallowed and prevented inside a slides text box. */
+const SWALLOWED_BLOCK: ReadonlyArray<DocsKeyCommand> = ['strikethrough', 'pageBreak'];
+/** Docs chords kept from docs but left to the browser (its find bar). */
+const SWALLOWED_PASS_THROUGH: ReadonlyArray<DocsKeyCommand> = ['find', 'findReplace'];
+/** Every docs command a slides text box does not run. */
+export const SLIDES_SWALLOWED_DOCS_COMMANDS: ReadonlyArray<DocsKeyCommand> = [
+  ...SWALLOWED_BLOCK,
+  ...SWALLOWED_PASS_THROUGH,
+];
 
 /**
  * Logical-px inset applied to a text-capable element's frame when
@@ -548,25 +559,35 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     verticalAnchor,
   });
 
-  // The slides toolbar deliberately omits the Strikethrough toggle (see
-  // packages/frontend/src/app/slides/toolbar/text-edit-section.tsx and
-  // docs/design/slides/slides-toolbar-redesign.md). The underlying docs
-  // text-editor still binds a strike toggle (Mod+Shift+X, and Alt+Shift+5
-  // on Windows), which would apply the style with no UI to read or clear
-  // it. Swallow the docs chords — read from docs' own keymap, so the two
-  // cannot drift — at the capture phase before docs sees them. Matches
-  // the Escape-handler pattern used inside `initializeTextBox`.
+  // Docs chords the slides text box must not run. Read from docs' own
+  // keymap so the two cannot drift; `SLIDES_SWALLOWED_DOCS_COMMANDS` is
+  // also what the shortcut-catalog drift test subtracts.
+  //  - strikethrough: the slides toolbar deliberately omits the toggle
+  //    (docs/design/slides/slides-toolbar-redesign.md), so the style would
+  //    land with no UI to read or clear it — swallowed (preventDefault).
+  //  - pageBreak: a slide text box has no pages — swallowed.
+  //  - find / findReplace: slides wires no find UI, and docs claims the
+  //    chord anyway — stopped before docs sees it but NOT prevented, so the
+  //    browser's own find opens.
+  // The listener is a capture listener on the same textarea docs binds,
+  // so `stopImmediatePropagation` (not just `stopPropagation`) is what
+  // keeps docs' bubble listener on that target from running.
   const textareaEl = container.querySelector(
     'textarea',
   ) as HTMLTextAreaElement | null;
-  const strikeCombos = docsKeyCombos('strikethrough');
-  const swallowStrikeShortcut = (e: KeyboardEvent): void => {
-    if (!matchesAny(e, strikeCombos)) return;
-    e.preventDefault();
-    e.stopPropagation();
+  const blockedCombos = SWALLOWED_BLOCK.flatMap((c) => docsKeyCombos(c));
+  const passThroughCombos = SWALLOWED_PASS_THROUGH.flatMap((c) => docsKeyCombos(c));
+  const swallowDocsShortcut = (e: KeyboardEvent): void => {
+    if (isImeKeyEvent(e)) return;
+    if (matchesAny(e, blockedCombos)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    } else if (matchesAny(e, passThroughCombos)) {
+      e.stopImmediatePropagation();
+    }
   };
   if (textareaEl) {
-    textareaEl.addEventListener('keydown', swallowStrikeShortcut, true);
+    textareaEl.addEventListener('keydown', swallowDocsShortcut, true);
   }
 
   return {

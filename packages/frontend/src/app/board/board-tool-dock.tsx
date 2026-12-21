@@ -45,8 +45,17 @@ import { LineIconButton } from "../slides/line-picker";
 import { linePickerEntries } from "../slides/line-picker-helpers";
 import { shapesMessages } from "../slides/shapes.messages";
 import { STICKY_COLORS } from "./sticky";
-import { TOOL_HINTS } from "./board-shortcuts";
-import { ariaKeyShortcuts, formatCombo, withShortcut } from "@wafflebase/core/keymap";
+import {
+  SHAPE_TOOL_HINTS,
+  TOOL_HINTS,
+  isTextEntryTarget,
+} from "./board-shortcuts";
+import {
+  ariaKeyShortcuts,
+  formatCombo,
+  isImeKeyEvent,
+  withShortcut,
+} from "@wafflebase/core/keymap";
 import type { HandTool } from "./board-hand";
 import { isInkArmed, type InkTool } from "./board-ink";
 import { BoardDrawTool, BoardDrawTray } from "./board-ink-controls";
@@ -69,7 +78,7 @@ import type { RitualMode } from "./rituals/ritual-tool";
 import { boardColorLabel } from "@wafflebase/board";
 
 /** Shape and line tool keys, spoken in the Shape tool's tooltip. */
-const SHAPE_HINT = "R, O, L";
+const SHAPE_HINT = SHAPE_TOOL_HINTS.map((c) => formatCombo(c)).join(", ");
 
 /** What the Shape tool arms before any shape has been picked. */
 const DEFAULT_SHAPE: InsertKind = "rect";
@@ -276,8 +285,17 @@ export function BoardToolDock({
     const onPointerDown = (e: PointerEvent) => {
       if (!wrapRef.current?.contains(e.target as Node)) setStickyTrayOpen(false);
     };
+    // Innermost first: the tray is the innermost thing an Esc can close,
+    // so it takes the key — the editor must not also clear the selection
+    // (the sticky just dropped) on the same press. This listener runs in
+    // capture, before anything inside a dialog, menu or text field sees
+    // the key, so an Esc aimed at one of those is theirs, not the tray's.
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setStickyTrayOpen(false);
+      if (e.key !== "Escape" || e.defaultPrevented || isImeKeyEvent(e)) return;
+      if (isTextEntryTarget(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setStickyTrayOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
@@ -455,6 +473,7 @@ export function BoardToolDock({
           pressed={shapeLive}
           onPressedChange={(pressed) => editor?.setInsertMode(pressed ? lastShape : null)}
           aria-label={t.shape}
+          aria-keyshortcuts={ariaKeyShortcuts(SHAPE_TOOL_HINTS)}
           disabled={off}
         >
           <IconShape size={16} />
