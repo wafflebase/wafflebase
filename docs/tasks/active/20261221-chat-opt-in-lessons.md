@@ -30,3 +30,4 @@
   with a visible ring, Space toggles, focus stays) found nothing else.
 - Round 2: test-adequacy (Away-menu gating untested) → nav-user tests for
   chat off (no Away) and on (Away offered).
+- Round 3: all six lenses clean; loop stopped.
