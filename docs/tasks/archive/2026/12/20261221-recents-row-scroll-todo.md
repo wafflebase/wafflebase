@@ -10,7 +10,7 @@ it.
 - [x] Keep arrows out of the tab order and accessibility tree
 - [x] Unit test for fade, arrows, and paging
 - [x] /self-review (3 rounds, bound reached)
-- [ ] PR
+- [x] PR #1348
 
 ## Review
 
