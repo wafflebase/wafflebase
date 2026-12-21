@@ -135,6 +135,11 @@ function RecentsStrip({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Invisible until the strip is hovered, and inert until then too, so a tap
+ * on a touch-screen laptop (a fine primary pointer with no hover) lands on
+ * the card under the arrow rather than on a button nobody can see.
+ */
 function ScrollArrow({
   side,
   onClick,
@@ -152,7 +157,7 @@ function ScrollArrow({
       tabIndex={-1}
       data-side={side}
       onClick={onClick}
-      className={`absolute top-[calc(50%-1.25rem)] z-10 hidden size-8 items-center justify-center rounded-full border bg-background/90 text-foreground opacity-0 shadow-md backdrop-blur transition-opacity hover:bg-accent group-hover/recents:opacity-100 ${className}`}
+      className={`absolute top-[calc(50%-1.25rem)] z-10 hidden size-8 items-center justify-center rounded-full border bg-background/90 text-foreground pointer-events-none opacity-0 shadow-md backdrop-blur transition-opacity hover:bg-accent group-hover/recents:pointer-events-auto group-hover/recents:opacity-100 ${className}`}
     >
       <Icon className="size-4" />
     </button>

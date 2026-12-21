@@ -18,3 +18,10 @@
   now pins the CSS contract (each arrow hidden by default, shown only for its
   own edge's data-overflow states) and clicks each arrow only where it shows.
   Real class generation checked once with a throwaway Tailwind build.
+- Round 3 (bound reached, no round 4): fixed invisible arrows catching taps
+  on fine-pointer touch laptops (inert until hover). Disputed "CSS contract
+  test is self-referential": it fails if gating classes are dropped or
+  swapped; only Tailwind compilation is outside jsdom, checked by a
+  throwaway build. Carried to the PR body.
+- UI checks: Impeccable not run and no phone Before→After captured; phone
+  renders arrows `display:none` (coarse pointer), only the edge fade is new.

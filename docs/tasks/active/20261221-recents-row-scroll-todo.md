@@ -9,7 +9,13 @@ it.
 - [x] Pointer-only arrow buttons on hover that page the row
 - [x] Keep arrows out of the tab order and accessibility tree
 - [x] Unit test for fade, arrows, and paging
-- [ ] /self-review, then PR
+- [x] /self-review (3 rounds, bound reached)
+- [ ] PR
 
 ## Review
+
+Self-review ran 3 rounds. Fixed: stale edge state and duplicate hook
+(reused `useOverflowEdges`), missing start-edge tests, arrow visibility
+contract, invisible arrows catching taps. Disputed one test-adequacy finding
+(see PR body).
 

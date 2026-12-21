@@ -116,6 +116,11 @@ describe("RecentsRow", () => {
     expect(end.classList).toContain("hidden");
     expect(shownFor(start)).toEqual(["both", "start"]);
     expect(shownFor(end)).toEqual(["both", "end"]);
+    // Inert until the strip is hovered, so an unseen arrow never eats a tap.
+    for (const arrow of [start, end]) {
+      expect(arrow.classList).toContain("pointer-events-none");
+      expect(arrow.classList).toContain("group-hover/recents:pointer-events-auto");
+    }
 
     // Page each way only from a state where that arrow is showing.
     fireEvent.scroll(list);
