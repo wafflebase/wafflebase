@@ -61,15 +61,15 @@ that nobody can open `/admin/*`. If the new variable is also set, it logs a
   render. Access is still decided by `AdminGuard` on every request.
 - `GET /admin/summary` (admin only) returns `{ templateReviews,
   templateReports, contentReports }`. The counts use the same filters as the
-  queue pages, so a count always matches its page. The counts get their own
-  route so that the session check every page makes runs no queue queries.
+  queue pages but no row limit, so a count can exceed what a capped page
+  lists at once. The counts get their own route so that the session check
+  every page makes runs no queue queries.
 - The account menu (`nav-user.tsx`) adds an **Admin** group for admins only,
   between Documentation and Sign out:
   - Template review → `/admin/templates`, count = reviews + gallery reports
   - Reported content → `/admin/reports`, count = content reports
-- The counts look like the sidebar's unread badge, a plain number. They are
-  in syrup, the one accent, and are hidden at zero. The avatar dot is syrup,
-  ringed in the sidebar colour.
+- The counts are a plain neutral number, capped at 99+ and hidden at zero.
+  The avatar dot is the one syrup accent, ringed in the sidebar colour.
 - The summary is fetched only when `isAdmin` is true, with one minute of
   staleness. The admin pages invalidate it after every decision.
 

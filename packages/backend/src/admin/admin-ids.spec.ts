@@ -43,4 +43,17 @@ describe('isAdminUser', () => {
     expect(isAdminUser(config('7') as never, undefined)).toBe(false);
     expect(isAdminUser(config('7') as never, 'seven')).toBe(false);
   });
+
+  it('refuses strings Number() would loosely coerce to an allowed id', () => {
+    for (const loose of [' 7 ', '0x7', '7e0', '+7', '7.0', '']) {
+      expect(isAdminUser(config('7') as never, loose)).toBe(false);
+    }
+  });
+
+  it('refuses non-integer and non-positive numbers', () => {
+    expect(isAdminUser(config('7') as never, 7.5)).toBe(false);
+    expect(isAdminUser(config('7') as never, NaN)).toBe(false);
+    expect(isAdminUser(config('7') as never, 0)).toBe(false);
+    expect(isAdminUser(config('7') as never, -7)).toBe(false);
+  });
 });

@@ -52,14 +52,14 @@ export function AdminMenuGroup({
           <DropdownMenuItem key={to} asChild className="cursor-pointer">
             <Link to={to} onClick={onNavigate}>
               <Icon />
-              {label}
+              <span className="truncate">{label}</span>
               {count > 0 && (
                 <>
-                  {/* Plain number, like the sidebar's unread badge; syrup is
-                      the one accent, and here it says "waiting". */}
+                  {/* A plain neutral number: the avatar dot on the trigger
+                      already carries the one syrup accent for "waiting". */}
                   <span
                     aria-hidden
-                    className="text-primary ml-auto text-xs font-medium tabular-nums"
+                    className="text-muted-foreground ml-auto text-xs font-medium tabular-nums"
                   >
                     {count > 99 ? "99+" : count}
                   </span>

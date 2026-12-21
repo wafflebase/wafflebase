@@ -89,12 +89,12 @@ export function NavUser({ user }: { user: User }) {
               </span>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{user.username}</span>
-                {adminWaiting && (
-                  <span className="sr-only">{t.account.adminWaiting}</span>
-                )}
                 <span className="text-sidebar-muted-foreground truncate text-xs">
                   {user.email}
                 </span>
+                {adminWaiting && (
+                  <span className="sr-only">, {t.account.adminWaiting}</span>
+                )}
               </div>
               <IconDotsVertical className="ml-auto size-4" />
             </SidebarMenuButton>

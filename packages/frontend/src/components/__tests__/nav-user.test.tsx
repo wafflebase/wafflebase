@@ -206,6 +206,23 @@ describe("NavUser", () => {
       expect(screen.getByTestId("here").textContent).toBe("/admin/reports");
     });
 
+    it("caps a long queue at 99+ but tells a screen reader the number", async () => {
+      fetchAdminSummary.mockResolvedValueOnce({
+        templateReviews: 0,
+        templateReports: 0,
+        contentReports: 150,
+      });
+      renderAt("/w/team", admin);
+      await screen.findByTestId("admin-waiting-dot");
+      openMenu();
+      const reports = screen.getByRole("menuitem", { name: /Reported content/ });
+      const shown = reports.querySelector("span[aria-hidden]");
+      expect(shown?.textContent).toBe("99+");
+      expect(reports.querySelector(".sr-only")?.textContent).toBe(
+        ", 150 waiting",
+      );
+    });
+
     it("drops the counts and the dot when nothing waits", async () => {
       fetchAdminSummary.mockClear();
       renderAt("/w/team", admin);

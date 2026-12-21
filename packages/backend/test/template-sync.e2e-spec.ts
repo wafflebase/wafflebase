@@ -48,6 +48,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
   let templates: TemplateService;
   let reviewSync: TemplateReviewSyncService;
   let createUser: ReturnType<typeof createUserFactory>;
+  const previousAdmins = process.env.WAFFLEBASE_ADMIN_IDS;
 
   let ownerId: number;
   let workspaceId: string;
@@ -211,6 +212,11 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
   });
 
   afterAll(async () => {
+    if (previousAdmins === undefined) {
+      delete process.env.WAFFLEBASE_ADMIN_IDS;
+    } else {
+      process.env.WAFFLEBASE_ADMIN_IDS = previousAdmins;
+    }
     await clearDatabase(prisma);
     await moduleRef.close();
   });

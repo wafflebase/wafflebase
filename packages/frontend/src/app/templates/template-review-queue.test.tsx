@@ -14,6 +14,7 @@ import {
   reviewTemplate,
 } from "@/api/templates";
 import { HttpError } from "@/api/http-error";
+import { ADMIN_SUMMARY_KEY } from "@/api/admin";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -59,13 +60,14 @@ function renderQueue() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/admin/templates"]}>
         <TemplateReviewQueue />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("TemplateReviewQueue", () => {
@@ -159,6 +161,22 @@ describe("TemplateReviewQueue", () => {
     await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
 
     await waitFor(() => expect(listTemplatePerformance).toHaveBeenCalledTimes(2));
+  });
+
+  it("refreshes the account menu's admin counts after a decision", async () => {
+    // The account menu's counts and avatar dot read ADMIN_SUMMARY_KEY; a
+    // decision that leaves it stale keeps announcing work that is done.
+    vi.mocked(listTemplatesForReview).mockResolvedValue([SUBMISSION]);
+    vi.mocked(reviewTemplate).mockResolvedValue(SUBMISSION);
+    const client = renderQueue();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await waitFor(() => expect(screen.getByText("Weekly Report")).toBeTruthy());
+
+    await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ADMIN_SUMMARY_KEY }),
+    );
   });
 
   it("previews on the submission's own token", async () => {

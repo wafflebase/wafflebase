@@ -39,12 +39,23 @@ export function adminIdsFrom(config: ConfigReader): Set<number> {
   return parseAdminIds(config.get<string>(ADMIN_IDS_ENV));
 }
 
-/** Whether `userId` is on the allowlist. A non-integer id never is. */
+/**
+ * Whether `userId` is on the allowlist. Only a positive safe integer, or a
+ * string of plain decimal digits, is ever an id: `Number()` would also read
+ * `" 7 "`, `"0x7"`, `"7e0"` and `"+7"` as 7, so strings are matched first.
+ */
 export function isAdminUser(
   config: ConfigReader,
   userId: number | string | undefined,
 ): boolean {
-  const id = typeof userId === 'string' ? Number(userId) : userId;
-  if (typeof id !== 'number' || !Number.isSafeInteger(id)) return false;
+  let id: number;
+  if (typeof userId === 'number') {
+    id = userId;
+  } else if (typeof userId === 'string' && /^[0-9]+$/.test(userId)) {
+    id = Number(userId);
+  } else {
+    return false;
+  }
+  if (!Number.isSafeInteger(id) || id <= 0) return false;
   return adminIdsFrom(config).has(id);
 }

@@ -182,7 +182,9 @@ was written before the decision.
       `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` (configuration, not a new admin console)
       — `template.controller.ts:161` stacks
       `@UseGuards(JwtAuthGuard, TemplateReviewerGuard)`; the guard is
-      `packages/backend/src/template/template-reviewer.guard.ts`.
+      `packages/backend/src/template/template-reviewer.guard.ts` (since
+      replaced by `packages/backend/src/admin/admin.guard.ts`; see
+      docs/design/admin-role.md).
 - [x] `template_reviewed` notification on both outcomes; the rejection reason is
       the notification `preview` — a submission that disappears silently is the
       failure mode CapCut's help pages are mostly about.

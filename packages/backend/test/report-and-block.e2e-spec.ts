@@ -37,7 +37,7 @@ describeDb('Report and Block HTTP integration', () => {
   let jwtService: JwtService;
   let createUser: ReturnType<typeof createUserFactory>;
   let moderator: TestUser;
-  const previousModerators = process.env.WAFFLEBASE_ADMIN_IDS;
+  const previousAdmins = process.env.WAFFLEBASE_ADMIN_IDS;
 
   function as(user: TestUser) {
     const token = jwtService.sign(
@@ -95,7 +95,11 @@ describeDb('Report and Block HTTP integration', () => {
   });
 
   afterAll(async () => {
-    process.env.WAFFLEBASE_ADMIN_IDS = previousModerators;
+    if (previousAdmins === undefined) {
+      delete process.env.WAFFLEBASE_ADMIN_IDS;
+    } else {
+      process.env.WAFFLEBASE_ADMIN_IDS = previousAdmins;
+    }
     await clearDatabase(prisma);
     await app.close();
     await moduleRef.close();
