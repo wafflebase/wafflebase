@@ -84,4 +84,28 @@ describe("RecentsRow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Title a" }));
     expect(onOpen).toHaveBeenCalledWith(docs[0]);
   });
+
+  it("fades the hidden edge and pages with arrows kept out of the a11y tree", () => {
+    const docs = Array.from({ length: 6 }, (_, i) => doc(`d${i}`, day(i + 1)));
+    const { container } = render(<RecentsRow docs={docs} onOpen={vi.fn()} />);
+    const list = container.querySelector("ul")!;
+    // jsdom lays nothing out, so nothing overflows yet.
+    expect(list.style.maskImage).toBe("");
+    expect(container.querySelectorAll("button[aria-hidden]")).toHaveLength(0);
+
+    Object.defineProperty(list, "clientWidth", { value: 400, configurable: true });
+    Object.defineProperty(list, "scrollWidth", { value: 1000, configurable: true });
+    list.scrollBy = vi.fn();
+    fireEvent.scroll(list);
+
+    expect(list.style.maskImage).toContain("transparent");
+    const arrows = container.querySelectorAll<HTMLButtonElement>("button[aria-hidden]");
+    expect(arrows).toHaveLength(1);
+    expect(arrows[0].tabIndex).toBe(-1);
+    // Only the cards are buttons to assistive tech.
+    expect(screen.getAllByRole("button")).toHaveLength(6);
+
+    fireEvent.click(arrows[0]);
+    expect(list.scrollBy).toHaveBeenCalledWith({ left: 320, behavior: "smooth" });
+  });
 });
