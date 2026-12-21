@@ -2,6 +2,7 @@
 title: Webhooks
 description: Get a signed HTTP request when a document, folder, or member changes in a workspace, and react to it from n8n, a script, or an agent.
 type: how-to
+audience: developer
 ---
 
 # Webhooks

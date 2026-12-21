@@ -16,6 +16,7 @@ import { loadEnv, type Plugin, type Connect } from "vite";
 import { defineConfig } from "vitest/config";
 import { serviceWorker } from "./service-worker/plugin";
 import { socialCard } from "./social-card/plugin";
+import { comparePages } from "./compare-pages/plugin";
 
 /** The pinned `emojibase-data` version; see `emojibaseAssets`. */
 const emojibaseVersion = (
@@ -420,6 +421,8 @@ export default defineConfig({
   plugins: [
     gaSnippet(),
     socialCard(),
+    // A 200 HTML entry per comparison page (compare-pages/plugin.ts).
+    comparePages(),
     antlr4tsAssertShim(),
     pdfjsAssets(),
     emojibaseAssets(),

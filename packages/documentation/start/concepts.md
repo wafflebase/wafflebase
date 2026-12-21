@@ -2,6 +2,7 @@
 title: Concepts
 description: How workspaces, documents, folders, share links, templates, and the Trash fit together, and who can see and change what.
 type: explanation
+audience: editor
 ---
 
 # Concepts

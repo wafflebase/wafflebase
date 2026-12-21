@@ -2,6 +2,7 @@
 title: Add checkboxes, dropdowns, and validation
 description: Add checkboxes, dropdown lists, and date pickers to cells, and flag or block values that break a rule.
 type: how-to
+audience: editor
 ---
 
 # Add checkboxes, dropdowns, and validation

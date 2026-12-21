@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Keyboard shortcuts for the form builder, for the outline, question titles, options, and editing.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

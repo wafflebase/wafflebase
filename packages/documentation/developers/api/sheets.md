@@ -2,6 +2,7 @@
 title: Sheets
 description: Endpoints to manage a sheet's tabs, read and write cells, edit rows and columns, and set worksheet formatting, rules, charts, images, filters, and pivots.
 type: reference
+audience: developer
 ---
 
 # Sheets

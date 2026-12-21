@@ -2,6 +2,7 @@
 title: Format text
 description: Style text in a doc with bold, fonts, colors, headings, alignment, line spacing, and links.
 type: how-to
+audience: editor
 ---
 
 # Format text

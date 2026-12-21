@@ -2,6 +2,7 @@
 title: Add stickies, shapes, and connectors
 description: Add sticky notes, shapes, text boxes, images, and connectors to a board, then style and arrange them.
 type: how-to
+audience: editor
 ---
 
 # Add stickies, shapes, and connectors

@@ -2,6 +2,7 @@
 title: Write and format a note
 description: Write a note in Markdown, format it from the toolbar, and set up the editor the way you like.
 type: how-to
+audience: editor
 ---
 
 # Write and format a note

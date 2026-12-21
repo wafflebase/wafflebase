@@ -2,6 +2,7 @@
 title: Recipes for AI agents
 description: Example prompts that get a connected AI agent to build a doc, a budget sheet, a deck, a document from a template, a form, and comment replies, and what to check afterward.
 type: how-to
+audience: agent
 ---
 
 # Recipes for AI agents

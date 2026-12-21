@@ -2,6 +2,7 @@
 title: Chat formatting and shortcuts
 description: The formatting you can type in a chat message, the limits that apply, and every keyboard shortcut on the Chat page.
 type: reference
+audience: editor
 ---
 
 # Chat formatting and shortcuts

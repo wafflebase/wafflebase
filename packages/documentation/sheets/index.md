@@ -2,6 +2,7 @@
 title: Sheets
 description: Sheets is a spreadsheet for formulas, charts, and live data that your team edits together.
 type: overview
+audience: editor
 ---
 
 # Sheets
@@ -64,6 +65,10 @@ You can view and edit a sheet on a phone. Double-tap a cell to edit it in a pane
 - [Function reference](/sheets/functions)
 - [Import and export files](/files/import-export) for `.xlsx` and `.csv`
 - [Comments](/collaborate/comments) and [version history](/collaborate/version-history)
+
+::: tip Automate this
+Ask a connected AI agent to [build a formatted budget sheet](/agents/recipes#build-a-formatted-budget-sheet-with-a-chart), or script cells and tabs with the [sheets CLI](/developers/cli/sheets) and [REST API](/developers/api/sheets).
+:::
 
 ## Next steps
 

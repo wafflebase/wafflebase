@@ -13,11 +13,12 @@ const docsRoot = path.resolve(here, "../../../../../documentation");
  * The marketing page links into the docs site by URL, and nothing else
  * notices when a docs page moves. A moved page leaves a redirect stub, so an
  * old link still "works" — through a meta refresh that drops the anchor and
- * flashes a "This page moved" page. Pin every `/docs/...` href to a real page
- * that is not one of those stubs.
+ * flashes a "This page moved" page. Pin every `docsUrl("...")` page to a real
+ * page that is not one of those stubs.
  */
-function docsPageFor(href: string): string | null {
-  const route = href.replace(/^\/docs\//, "").replace(/#.*$/, "");
+function docsPageFor(page: string): string | null {
+  const route = page.replace(/#.*$/, "");
+  if (/\.\w+$/.test(route)) return null; // a file such as llms.txt, not a page
   const candidates = route.endsWith("/") || route === ""
     ? [`${route}index.md`]
     : [`${route}.md`, `${route}/index.md`];
@@ -25,24 +26,39 @@ function docsPageFor(href: string): string | null {
   return hit ? path.join(docsRoot, hit) : null;
 }
 
-const links = readdirSync(homeDir)
-  // `.ts` too: a docs path kept as a constant (`desktop-download.ts`) is a
-  // link all the same.
-  .filter((f) => /\.tsx?$/.test(f))
-  .flatMap((file) =>
-    [...readFileSync(path.join(homeDir, file), "utf8").matchAll(/"(\/docs\/[^"]*)"/g)].map(
-      (m) => [file, m[1]] as const,
-    ),
-  );
+/** Every `.ts`/`.tsx` source under the marketing pages, tests aside. */
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sources(full);
+    return /\.tsx?$/.test(entry.name) ? [full] : [];
+  });
+}
+
+const files = sources(homeDir).map(
+  (file) => [path.relative(homeDir, file), readFileSync(file, "utf8")] as const,
+);
+
+const links = files.flatMap(([file, text]) =>
+  [...text.matchAll(/docsUrl\("([^"]*)"\)/g)]
+    .map((m) => [file, m[1]] as const)
+    .filter(([, page]) => !page.endsWith(".txt")),
+);
 
 describe("homepage docs links", () => {
   it("finds the links it is meant to check", () => {
     expect(links.length).toBeGreaterThan(5);
   });
 
-  it.each(links)("%s links %s to a docs page that is not a moved-page stub", (_file, href) => {
-    const page = docsPageFor(href);
-    expect(page, `no docs page for ${href}`).not.toBeNull();
-    expect(readFileSync(page!, "utf8")).not.toMatch(/http-equiv: refresh/);
+  it.each(links)("%s links %s to a docs page that is not a moved-page stub", (_file, page) => {
+    const md = docsPageFor(page);
+    expect(md, `no docs page for ${page}`).not.toBeNull();
+    expect(readFileSync(md!, "utf8")).not.toMatch(/http-equiv: refresh/);
+  });
+
+  // `/docs` is served only beside wafflebase.io, so a root-relative link
+  // 404s on a self-hosted server; links go through `docsUrl` instead.
+  it.each(files)("%s has no root-relative /docs link", (_file, text) => {
+    expect(text).not.toMatch(/["']\/docs[/"'#]/);
   });
 });

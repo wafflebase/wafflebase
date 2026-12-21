@@ -2,6 +2,7 @@
 title: Boards
 description: Endpoints to read a board's elements, add sticky notes, sections, and text, and move or resize elements without replacing the board.
 type: reference
+audience: developer
 ---
 
 # Boards

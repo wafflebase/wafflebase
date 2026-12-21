@@ -2,6 +2,7 @@
 title: Put a bot to work
 description: Create a workspace bot, connect it to your Claude Code session, and give it work by mentioning it in chat.
 type: how-to
+audience: developer
 ---
 
 # Put a bot to work

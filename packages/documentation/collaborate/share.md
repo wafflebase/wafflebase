@@ -2,6 +2,7 @@
 title: Share a document
 description: Create a share link so people outside your workspace can view or edit a document, and copy or revoke links later.
 type: how-to
+audience: editor
 ---
 
 # Share a document

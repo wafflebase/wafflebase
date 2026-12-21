@@ -2,6 +2,7 @@
 title: Read lakehouse tables
 description: Read an Apache Iceberg or Delta Lake table from object storage into a read-only tab, and look at earlier versions with time travel.
 type: how-to
+audience: editor
 ---
 
 # Read lakehouse tables

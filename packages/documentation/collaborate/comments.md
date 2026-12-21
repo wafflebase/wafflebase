@@ -2,6 +2,7 @@
 title: Comment and mention people
 description: Comment on cells, text, board items, and PDFs, mention teammates with @, and follow up from the notifications bell.
 type: how-to
+audience: editor
 ---
 
 # Comment and mention people

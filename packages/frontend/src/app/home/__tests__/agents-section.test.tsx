@@ -43,12 +43,31 @@ describe("AgentsSection", () => {
       screen.getByRole("list", { name: "How agents stay in check" }),
     ).getAllByRole("listitem");
     expect(points).toHaveLength(3);
-    expect(points[0]).toHaveTextContent(/Read only by default/);
-    expect(points[1]).toHaveTextContent(/sent, deleted or overwritten/);
+    expect(points[0]).toHaveTextContent(/Sees only what you can/);
+    expect(points[1]).toHaveTextContent(/arrive live/);
+    expect(points[1]).toHaveTextContent(/deletes, overwrites or sends/);
     expect(points[2]).toHaveTextContent(/By you via Claude/);
   });
 
-  it("adds to Claude in a new tab and points to the agents guide and the setup guide", () => {
+  it("names the clients that connect, each opening its own steps", () => {
+    render(<AgentsSection />);
+    const clients = within(
+      screen.getByRole("list", { name: "Works with" }),
+    ).getAllByRole("link");
+    // The user guide, not the developer MCP page, at each client's heading.
+    expect(
+      clients.map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual([
+      ["Claude", "https://wafflebase.io/docs/agents/connect#connect-claude"],
+      ["ChatGPT", "https://wafflebase.io/docs/agents/connect#connect-chatgpt"],
+      ["Claude Code", "https://wafflebase.io/docs/agents/connect#connect-claude-code"],
+      ["Cursor", "https://wafflebase.io/docs/agents/connect#connect-another-mcp-client"],
+      ["any MCP client", "https://wafflebase.io/docs/agents/connect#connect-another-mcp-client"],
+    ]);
+    for (const a of clients) expect(a).not.toHaveAttribute("target");
+  });
+
+  it("adds to Claude in a new tab and points to the agents guide", () => {
     render(<AgentsSection />);
     const claude = screen.getByRole("link", { name: "Add to Claude" });
     expect(claude).toHaveAttribute(
@@ -59,12 +78,12 @@ describe("AgentsSection", () => {
     expect(claude).toHaveAttribute("rel", "noopener noreferrer");
 
     const learn = screen.getByRole("link", { name: /See what agents can do/ });
-    expect(learn).toHaveAttribute("href", "/docs/agents/");
+    expect(learn).toHaveAttribute("href", "https://wafflebase.io/docs/agents/");
     expect(learn).not.toHaveAttribute("target");
 
-    const other = screen.getByRole("link", { name: /another agent\? Connect it/ });
-    expect(other).toHaveAttribute("href", "/docs/developers/mcp");
-    expect(other).not.toHaveAttribute("target");
+    for (const a of screen.getAllByRole("link")) {
+      expect(a.getAttribute("href")).not.toBe("https://wafflebase.io/docs/developers/mcp");
+    }
   });
 
   it("speaks Korean", () => {
@@ -86,6 +105,6 @@ describe("AgentsSection", () => {
     expect(screen.getByRole("link", { name: "Claude에 추가" })).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /에이전트로 할 수 있는 일 보기/ }),
-    ).toHaveAttribute("href", "/docs/agents/");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/agents/");
   });
 });

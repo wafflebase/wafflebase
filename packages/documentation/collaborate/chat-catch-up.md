@@ -2,6 +2,7 @@
 title: Catch up on chat
 description: Find unread messages, mark messages read or unread, search messages, jump to a date, share a link to a message, and see who is active.
 type: how-to
+audience: editor
 ---
 
 # Catch up on chat

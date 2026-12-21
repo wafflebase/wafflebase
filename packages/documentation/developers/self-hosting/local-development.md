@@ -2,6 +2,7 @@
 title: Local development
 description: Start the full Wafflebase stack on localhost with Docker Compose and the dev servers.
 type: how-to
+audience: operator
 ---
 
 # Local development

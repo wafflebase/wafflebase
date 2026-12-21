@@ -2,6 +2,7 @@
 title: Summarize data with a pivot table
 description: Group and total a range of data on its own tab with a pivot table.
 type: how-to
+audience: editor
 ---
 
 # Summarize data with a pivot table

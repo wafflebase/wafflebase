@@ -2,6 +2,7 @@
 title: Forms
 description: A form collects answers from people inside or outside your workspace, and every response becomes a row in a sheet you can analyze.
 type: overview
+audience: editor
 ---
 
 # Forms

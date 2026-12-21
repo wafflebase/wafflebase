@@ -43,15 +43,6 @@ export function offerDesktopDownload(version: string = __APP_VERSION__): boolean
 }
 
 /**
- * Install notes in the docs site. A plain `<a href>`, never a router `Link`:
- * `/docs` is a separate VitePress site, and `Link` would route it into the SPA.
- */
-export const DESKTOP_GUIDE_PATH = "/docs/start/desktop";
-
-/** The iPhone and iPad app's guide in the docs site; a plain `<a href>`, as above. */
-export const IOS_GUIDE_PATH = "/docs/start/ios";
-
-/**
  * The iPhone and iPad app's App Store page. Region-neutral on purpose: Apple
  * redirects it to the visitor's own storefront, where a `/us/` link would
  * land everyone on the US one. One universal app for iPhone and iPad; the

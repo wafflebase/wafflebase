@@ -4,8 +4,8 @@ import { loadEnv, type Plugin } from "vite";
 export const SOCIAL_CARD_MARKER = "<!--SOCIAL_CARD-->";
 
 const IMAGE_ALT =
-  "Wafflebase — the office suite you can own. Sheets, Docs, Slides, " +
-  "Notes and Boards, edited together in real time.";
+  "Wafflebase — office for your team and its agents. Open source, " +
+  "on servers you own.";
 
 /**
  * The link-preview tags for a raw `VITE_FRONTEND_URL` value. Unset or empty

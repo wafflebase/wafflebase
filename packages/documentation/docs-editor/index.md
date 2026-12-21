@@ -2,6 +2,7 @@
 title: Docs
 description: Docs is a page-based word processor where you write, format, and lay out documents with your team.
 type: overview
+audience: editor
 ---
 
 # Docs
@@ -63,6 +64,10 @@ You can write and format on a phone. The toolbar keeps undo, redo, **Format pain
 - [Keyboard shortcuts](/docs-editor/keyboard-shortcuts)
 - [Import and export](/files/import-export)
 - [Troubleshooting](/start/troubleshooting)
+
+::: tip Automate this
+Ask a connected AI agent to [draft a doc from meeting notes](/agents/recipes#draft-a-doc-from-meeting-notes), or read, import, and export docs with the [CLI](/developers/cli/documents) and [REST API](/developers/api/content).
+:::
 
 ## Next steps
 

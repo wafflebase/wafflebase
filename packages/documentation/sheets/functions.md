@@ -2,6 +2,7 @@
 title: Function reference
 description: Every function you can use in a Sheets formula, grouped by category, with its syntax and a short description.
 type: reference
+audience: editor
 ---
 
 # Function reference

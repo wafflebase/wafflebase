@@ -27,3 +27,13 @@ export const SITE_PAGES = [page("privacy"), page("terms"), page("support")];
  * in this app's own `public/`, so they resolve on any server.)
  */
 export const DOCUMENTATION_URL = "https://wafflebase.io/docs/";
+
+/**
+ * A page of the documentation site, for example `docsUrl("agents/connect")`.
+ * Every link into the docs goes through here, so none of them is the
+ * root-relative `/docs/...` that 404s on a self-hosted server. The docs-link
+ * test reads the literal paths passed to it, so pass a string literal.
+ */
+export function docsUrl(page = ""): string {
+  return `${DOCUMENTATION_URL}${page.replace(/^\/+/, "")}`;
+}

@@ -2,23 +2,38 @@
 title: Connect an AI agent
 description: Add Wafflebase to Claude, ChatGPT, Claude Code, or another MCP client, approve access to one workspace, and disconnect it later.
 type: how-to
+audience: agent
 ---
+
+<script setup>
+import ClientTabs from "../.vitepress/theme/components/ClientTabs.vue";
+</script>
 
 # Connect an AI agent
 
 Add Wafflebase to Claude, ChatGPT, Claude Code, or another AI agent so it can work in one of your workspaces.
 
-Every agent connects to the same Wafflebase server and asks you to sign in and approve access. The server URL is:
+Every agent connects to a Wafflebase server URL and asks you to sign in and approve access. Which URL you use depends on where your workspace lives:
 
-```text
-https://api.wafflebase.io/mcp
-```
+| Your workspace is on | Server URL |
+|---|---|
+| wafflebase.io | `https://api.wafflebase.io/mcp` |
+| Your team's own server | Your API address followed by `/mcp`, such as `https://api.example.com/mcp` |
+
+The steps below use the wafflebase.io URL. On a self-hosted server, put your own URL in its place. Your server's operator sets it up with [Self-host the connector](/developers/mcp#self-host-the-connector).
 
 ::: info Before you start
 - You need a Wafflebase account and a workspace.
 - One connection reaches one workspace. Connect again to give an agent another one.
-- On a self-hosted server, use your API address followed by `/mcp`. See [Self-host the connector](/developers/mcp#self-host-the-connector).
 :::
+
+<ClientTabs :tabs="[
+  { id: 'claude', label: 'Claude' },
+  { id: 'chatgpt', label: 'ChatGPT' },
+  { id: 'claude-code', label: 'Claude Code' },
+  { id: 'other', label: 'Other MCP clients' },
+]">
+<template #claude>
 
 ## Connect Claude
 
@@ -40,6 +55,9 @@ Use this route for a self-hosted server, or when the directory isn't available t
 3. Click **Add**, then **Connect**.
 4. Sign in to Wafflebase if asked, and [approve access](#approve-access).
 
+</template>
+<template #chatgpt>
+
 ## Connect ChatGPT
 
 A Wafflebase listing in the ChatGPT directory is in review. Until it is available, add Wafflebase as a custom MCP server.
@@ -52,6 +70,9 @@ A Wafflebase listing in the ChatGPT directory is in review. Until it is availabl
 
 To use it in a chat, type `@` and the name you gave it, such as `@Wafflebase`. Menu names can differ by ChatGPT plan and version.
 
+</template>
+<template #claude-code>
+
 ## Connect Claude Code
 
 1. In a terminal, add the server:
@@ -63,16 +84,36 @@ To use it in a chat, type `@` and the name you gave it, such as `@Wafflebase`. M
 2. In Claude Code, run `/mcp`, choose `wafflebase`, and select **Authenticate**.
 3. In the browser window that opens, sign in to Wafflebase if asked, and [approve access](#approve-access).
 
-The tools are available in every new Claude Code session. To have Claude Code work through the `wafflebase` CLI on your computer instead, install the [Claude Code plugin](/developers/claude-code-plugin).
+On a self-hosted server, use your own server URL in the command. The tools are available in every new Claude Code session.
+
+To have Claude Code work through the `wafflebase` CLI on your computer instead, install the [Claude Code plugin](/developers/claude-code-plugin).
+
+</template>
+<template #other>
 
 ## Connect another MCP client
 
-Any client that supports remote MCP servers over Streamable HTTP can connect.
+Any client that supports remote MCP servers over Streamable HTTP can connect. That includes Cursor, VS Code, and other editors that take a remote MCP server URL and sign in with OAuth.
 
-1. Add a remote MCP server in your client with the server URL.
+1. Add a remote MCP server in your client with the server URL. A client configured by a JSON file usually takes an entry like this one, in Claude Code's `.mcp.json` format. Field names vary by client:
+
+   ```json
+   {
+     "mcpServers": {
+       "wafflebase": {
+         "type": "http",
+         "url": "https://api.wafflebase.io/mcp"
+       }
+     }
+   }
+   ```
+
 2. Sign in to Wafflebase when the client asks, and [approve access](#approve-access).
 
 If your client can't sign in with OAuth, connect it with a workspace API key instead. See [Connect with an API key](/developers/mcp#connect-with-an-api-key).
+
+</template>
+</ClientTabs>
 
 ## Approve access
 

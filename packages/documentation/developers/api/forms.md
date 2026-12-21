@@ -2,6 +2,7 @@
 title: Forms
 description: Endpoints to read and replace a form's definition, publish it, open or close it, link a response sheet, read responses, and submit responses to a published form.
 type: reference
+audience: developer
 ---
 
 # Forms

@@ -2,6 +2,7 @@
 title: Present a deck
 description: Write speaker notes, present a deck full screen, and download it as PowerPoint or PDF.
 type: how-to
+audience: editor
 ---
 
 # Present a deck

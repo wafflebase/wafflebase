@@ -2,6 +2,7 @@
 title: Configuration
 description: Every backend environment variable and frontend build-time variable a Wafflebase deployment reads.
 type: reference
+audience: operator
 ---
 
 # Configuration

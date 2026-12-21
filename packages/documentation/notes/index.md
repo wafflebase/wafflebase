@@ -2,6 +2,7 @@
 title: Notes
 description: A note is a Markdown document you write with a live preview, together with your team in real time.
 type: overview
+audience: editor
 ---
 
 # Notes

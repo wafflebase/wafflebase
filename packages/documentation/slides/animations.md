@@ -2,6 +2,7 @@
 title: Add animations and transitions
 description: Add slide transitions and object animations to a deck, set their timing, and preview them in the editor.
 type: how-to
+audience: editor
 ---
 
 # Add animations and transitions

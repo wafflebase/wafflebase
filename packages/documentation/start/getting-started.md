@@ -2,6 +2,7 @@
 title: Getting started
 description: Sign in, find your way from Chat, build a small contact list in a sheet, share it with a link, and watch a second person edit it live.
 type: tutorial
+audience: editor
 ---
 
 # Getting started

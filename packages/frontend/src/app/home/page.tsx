@@ -4,15 +4,12 @@ import { scrollToHashTarget } from "./hash-scroll";
 import { NavBar } from "./nav-bar";
 import { HeroSection } from "./hero-section";
 import { DemoSection } from "./demo-section";
-import { FeaturesSection } from "./features-section";
-import { ChatSection } from "./chat-section";
-import { UseCasesSection } from "./use-cases-section";
-import { InteropSection } from "./interop-section";
-import { WhySection } from "./why-section";
 import { AgentsSection } from "./agents-section";
+import { JobsSection } from "./jobs-section";
+import { ChatSection } from "./chat-section";
 import { DeveloperSection } from "./developer-section";
-import { AppsSection } from "./apps-section";
-import { OpenSourceSection } from "./opensource-section";
+import { OwnSection } from "./own-section";
+import { RoutesSection } from "./routes-section";
 import { Footer } from "./footer";
 import { useBrandFonts } from "@/lib/brand-fonts";
 import { useBrandGround } from "./brand-ground";
@@ -44,17 +41,18 @@ export default function HomePage({
     <div className="bg-[color:var(--wb-bg)]">
       <NavBar workspacePath={workspacePath} />
       <main>
+        {/* One idea, its proof, then a door per audience: the agent story,
+            the jobs the suite does, how to build on it, how to own it, and
+            where each reader goes next. The Google comparison moved to
+            /compare/google-workspace (`compare/compare-page.tsx`). */}
         <HeroSection workspacePath={workspacePath} />
         <DemoSection />
         <AgentsSection />
-        <FeaturesSection />
+        <JobsSection />
         <ChatSection />
-        <UseCasesSection />
-        <InteropSection />
-        <WhySection />
         <DeveloperSection />
-        <AppsSection />
-        <OpenSourceSection />
+        <OwnSection />
+        <RoutesSection />
       </main>
       <Footer />
     </div>

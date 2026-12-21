@@ -2,6 +2,7 @@
 title: REST API
 description: The Wafflebase REST API reads and writes the documents in a workspace over HTTP, with an API key or a signed-in session.
 type: overview
+audience: developer
 ---
 
 # REST API

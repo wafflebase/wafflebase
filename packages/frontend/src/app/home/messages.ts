@@ -2,11 +2,11 @@ import { defineMessages } from "@wafflebase/core/i18n";
 
 /**
  * The public brand pages' chrome — nav, footer, 404 — plus the landing
- * page's hero, live demo and apps sections.
+ * page's hero, live demo and apps row.
  */
 export const homeMessages = defineMessages({
   en: {
-    pageTitle: "Wafflebase — the open-source office suite you can own",
+    pageTitle: "Wafflebase — office for your team and its agents",
     notFound: {
       pageTitle: "Page not found — Wafflebase",
       title: "Page not found",
@@ -49,18 +49,22 @@ export const homeMessages = defineMessages({
       } as Record<string, string>,
     },
     hero: {
-      titleLead: "The office suite",
-      titleEmphasis: "you can own",
-      sub: "Sheets, Docs, Slides, Notes and Boards, edited together in real time by your team and its AI agents, with chat beside every document. Connect Claude, ChatGPT or another agent, script it with the REST API and CLI, and run it on your own servers.",
+      titleLead: "Office for your team",
+      titleEmphasis: "and its agents",
+      sub: "Sheets, docs, slides and forms your team edits in real time, while Claude or ChatGPT works in the same file. Open source, so you choose where it runs.",
+      ctaLabel: "Get started",
       goToWorkspace: "Go to workspace →",
       start: "Start a workspace →",
-      github: "View on GitHub →",
+      connectAgent: "Connect an AI agent",
+      selfHost: "Self-host",
+      deployModes: "Use it on wafflebase.io or on your own servers",
+      github: "Apache-2.0 on GitHub",
       alsoMac: "Also on Mac, iPhone and iPad →",
       alsoIos: "Also on iPhone and iPad →",
     },
     demo: {
       title: "Try it live",
-      sub: "Edit cells, type formulas, see updates instantly. All three panes are real Wafflebase documents running in your browser.",
+      sub: "Edit a cell, a paragraph or a slide. These are real Wafflebase documents running in your browser, the same kind a connected agent edits while your team has them open.",
       tablist: "Live demo surface",
       tabs: {
         sheet: { label: "Spreadsheet", shortLabel: "Sheet" },
@@ -85,7 +89,7 @@ export const homeMessages = defineMessages({
     },
     apps: {
       title: "On your Mac, iPhone and iPad",
-      sub: "The apps open wafflebase.io, or your team's own server.",
+      sub: "The apps open wafflebase.io or your team's own server.",
       androidNote:
         "There is no app for this phone yet. Wafflebase works in its browser.",
       ios: "iPhone and iPad",
@@ -99,12 +103,10 @@ export const homeMessages = defineMessages({
       comingLater: "Coming later",
       iosGuide: "iPhone and iPad guide →",
       macGuide: "Mac install notes →",
-      ipadAlt: "Wafflebase on an iPad in landscape, with the desktop layout",
-      iphoneAlt: "Wafflebase chat on an iPhone, in the phone layout",
     },
   },
   ko: {
-    pageTitle: "Wafflebase — 직접 운영하는 오픈 소스 오피스",
+    pageTitle: "Wafflebase — 팀과 에이전트를 위한 오피스",
     notFound: {
       pageTitle: "페이지를 찾을 수 없음 — Wafflebase",
       title: "페이지를 찾을 수 없습니다",
@@ -147,18 +149,22 @@ export const homeMessages = defineMessages({
       },
     },
     hero: {
-      titleLead: "우리 팀 오피스,",
-      titleEmphasis: "이제 직접 운영하세요",
-      sub: "스프레드시트, 문서, 프레젠테이션, 노트, 보드를 팀과 AI 에이전트가 실시간으로 함께 편집하고, 문서 바로 옆에서 채팅합니다. Claude, ChatGPT 같은 에이전트를 연결하고, REST API와 CLI로 자동화하고, 우리 서버에서 직접 운영하세요.",
+      titleLead: "팀과",
+      titleEmphasis: "에이전트를 위한 오피스",
+      sub: "팀이 실시간으로 함께 편집하는 스프레드시트, 문서, 프레젠테이션, 폼. Claude나 ChatGPT도 같은 파일에서 일합니다. 오픈 소스라 어디서 운영할지 직접 정합니다.",
+      ctaLabel: "시작하기",
       goToWorkspace: "워크스페이스로 이동 →",
       start: "워크스페이스 시작하기 →",
-      github: "GitHub에서 보기 →",
+      connectAgent: "AI 에이전트 연결하기",
+      selfHost: "직접 설치하기",
+      deployModes: "wafflebase.io에서 쓰거나 우리 서버에 설치하세요",
+      github: "GitHub의 Apache-2.0 소스",
       alsoMac: "Mac, iPhone, iPad에서도 사용 가능 →",
       alsoIos: "iPhone, iPad에서도 사용 가능 →",
     },
     demo: {
       title: "직접 사용해 보세요",
-      sub: "셀을 편집하고 수식을 입력하면 즉시 반영됩니다. 세 화면 모두 브라우저에서 실행되는 실제 Wafflebase 문서입니다.",
+      sub: "셀, 단락, 슬라이드를 직접 고쳐 보세요. 브라우저에서 실행되는 실제 Wafflebase 문서이며, 연결된 에이전트도 팀이 열어 둔 이런 문서를 그대로 편집합니다.",
       tablist: "라이브 데모 화면",
       tabs: {
         sheet: { label: "스프레드시트", shortLabel: "시트" },
@@ -197,8 +203,6 @@ export const homeMessages = defineMessages({
       comingLater: "추후 지원 예정",
       iosGuide: "iPhone 및 iPad 안내 →",
       macGuide: "Mac 설치 안내 →",
-      ipadAlt: "가로 방향 iPad에서 데스크톱 레이아웃으로 표시된 Wafflebase",
-      iphoneAlt: "iPhone에서 휴대폰 레이아웃으로 표시된 Wafflebase 채팅",
     },
   },
 });

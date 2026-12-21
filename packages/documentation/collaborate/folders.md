@@ -2,6 +2,7 @@
 title: Organize documents in folders
 description: Organize a workspace's documents into folders, find documents in the list, and move, rename, copy, or delete them.
 type: how-to
+audience: editor
 ---
 
 # Organize documents in folders

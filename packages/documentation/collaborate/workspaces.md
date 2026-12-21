@@ -2,6 +2,7 @@
 title: Manage workspaces and members
 description: Create and switch workspaces, invite and remove members, and see what owners and members can do.
 type: how-to
+audience: editor
 ---
 
 # Manage workspaces and members

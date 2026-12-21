@@ -57,6 +57,9 @@ const PublicTemplates = lazyWithRetry(
 );
 const Settings = lazyWithRetry(() => import("@/app/settings/page"));
 const NotFoundPage = lazyWithRetry(() => import("@/app/home/not-found-page"));
+const ComparePage = lazyWithRetry(
+  () => import("@/app/home/compare/compare-page"),
+);
 const VisualHarnessPage = lazyWithRetry(
   () => import("@/app/harness/visual/page"),
 );
@@ -183,6 +186,10 @@ function App() {
                       without an account is not a public gallery. Using a
                       template still needs one. */}
                   <Route path="/templates" element={<PublicTemplates />} />
+                  {/* Public marketing pages. Each also ships as a real HTML
+                      file so a plain GET answers 200 (compare-pages/plugin.ts). */}
+                  <Route path="/compare" element={<ComparePage />} />
+                  <Route path="/compare/:slug" element={<ComparePage />} />
                   <Route path="/" element={<HomeOrRedirect />} />
                   <Route element={<PrivateRoute />}>
                     <Route element={<Layout />}>

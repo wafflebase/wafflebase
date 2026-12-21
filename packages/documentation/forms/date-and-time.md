@@ -2,6 +2,7 @@
 title: Ask for a date and time
 description: Let respondents pick one time slot, such as an interview time or a booking, and limit how many people each slot takes.
 type: how-to
+audience: editor
 ---
 
 # Ask for a date and time

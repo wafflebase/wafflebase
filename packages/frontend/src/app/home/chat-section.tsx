@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { chatShots, type ChatScene } from "@/assets/home/shots";
 import { cn } from "@/lib/utils";
+import { CHAT_GUIDE_URL } from "./docs-links";
+import { docsUrl } from "./site-pages";
 import { SectionHead } from "./primitives/section-head";
 import { Shot } from "./primitives/shot";
 import { homeSectionsMessages } from "./sections.messages";
@@ -29,27 +31,19 @@ type Specific = {
 const SPECIFICS: Specific[] = [
   {
     id: "channels",
-    href: "/docs/collaborate/chat",
+    href: CHAT_GUIDE_URL,
   },
   {
     id: "files",
-    href: "/docs/collaborate/chat#share-a-file",
+    href: `${CHAT_GUIDE_URL}#share-a-file`,
   },
   {
     id: "discussed",
-    href: "/docs/collaborate/chat-and-documents#open-a-document-from-the-channel-discussing-it",
-  },
-  {
-    id: "location",
-    href: "/docs/collaborate/chat-catch-up#see-who-is-active",
+    href: `${docsUrl("collaborate/chat-and-documents")}#open-a-document-from-the-channel-discussing-it`,
   },
   {
     id: "search",
-    href: "/docs/collaborate/chat-catch-up#search-messages",
-  },
-  {
-    id: "keyboard",
-    href: "/docs/collaborate/chat-reference",
+    href: `${docsUrl("collaborate/chat-catch-up")}#search-messages`,
   },
 ];
 
@@ -204,8 +198,8 @@ export function ChatSection() {
           ))}
         </div>
 
-        {/* Shipped specifics — the Features section's ruled list. */}
-        <ul className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
+        {/* Shipped specifics, as a ruled list. */}
+        <ul className="max-w-[960px] mx-auto grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
           {SPECIFICS.map(({ id, href }) => (
             <li key={id} className="border-t border-[color:var(--wb-rule)]">
               <a

@@ -85,10 +85,10 @@ describe("ChatSection", () => {
   it("links every specific to a chat or bots docs page", () => {
     render(<ChatSection />);
     const links = screen.getAllByRole("link");
-    expect(links).toHaveLength(6);
+    expect(links).toHaveLength(4);
     for (const link of links) {
       expect(link.getAttribute("href")).toMatch(
-        /^\/docs\/(collaborate\/(chat|chat-and-documents|chat-catch-up|chat-reference|report-and-block)|developers\/bots)(#[a-z0-9-]+)?$/,
+        /^https:\/\/wafflebase\.io\/docs\/(collaborate\/(chat|chat-and-documents|chat-catch-up|chat-reference|report-and-block)|developers\/bots)(#[a-z0-9-]+)?$/,
       );
     }
   });

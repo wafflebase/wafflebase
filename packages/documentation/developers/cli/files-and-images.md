@@ -2,6 +2,7 @@
 title: Files and images
 description: Command reference for storing any file as a document and managing the workspace images that documents embed, with the wafflebase CLI.
 type: reference
+audience: developer
 ---
 
 # Files and images

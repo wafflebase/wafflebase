@@ -2,6 +2,7 @@
 title: Edit and format cells
 description: Enter, fill, move, and find data in a sheet, and format cells with number formats, colors, borders, and alignment.
 type: how-to
+audience: editor
 ---
 
 # Edit and format cells

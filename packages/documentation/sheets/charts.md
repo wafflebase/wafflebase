@@ -2,6 +2,7 @@
 title: Add a chart
 description: Turn a range of cells into a bar, line, area, pie, or scatter chart, and place images on a sheet.
 type: how-to
+audience: editor
 ---
 
 # Add a chart
