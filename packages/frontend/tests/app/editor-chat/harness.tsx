@@ -62,7 +62,13 @@ export const authMock = {
 /** `@/api/workspaces`, with the one workspace every document lives in. */
 export const workspacesMock = {
   fetchWorkspaces: vi.fn(async () => [
-    { id: WORKSPACE_ID, name: 'Team', slug: 'team', createdAt: '' },
+    {
+      id: WORKSPACE_ID,
+      name: 'Team',
+      slug: 'team',
+      createdAt: '',
+      chatEnabled: true,
+    },
   ]),
 };
 

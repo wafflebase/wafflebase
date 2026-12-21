@@ -9,13 +9,22 @@ audience: editor
 
 Talk with your workspace in channels, direct messages, and threads, mention people, react to messages, and share files.
 
-Every workspace has chat. **Chat** is the first item in the sidebar, and a workspace opens on it unless you last worked in **Documents**. Every workspace starts with a **#general** channel that every member is in.
+Chat is off in a new workspace until a workspace owner turns it on. Once it is on, **Chat** is the first item in the sidebar, and the workspace opens on it unless you last worked in **Documents**. Every workspace has a **#general** channel that every member is in.
 
 ::: info Before you start
 - Chat is for workspace members. People on a [share link](/collaborate/share) can't see it.
 - A message can be up to 4,000 characters.
 - Chat works on a phone. See [On a phone](#on-a-phone).
 :::
+
+## Turn chat on or off
+
+1. In the sidebar, click **Settings**.
+2. Under **Chat**, switch **Workspace chat** on.
+
+Chat appears for every member: the **Chat** item in the sidebar, the chat panel in each editor, and the **Online** list. Only a workspace owner can change the switch; other members see it greyed out.
+
+Turning chat off hides all of it again. Channels and messages are kept, so turning it back on shows them as they were.
 
 ## Find your way around
 

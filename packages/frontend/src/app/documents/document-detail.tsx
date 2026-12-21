@@ -807,6 +807,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
   return (
     <ChatPanelProvider
+      workspaceId={documentData?.workspaceId}
       open={chatOpen}
       onOpenChange={setChatOpen}
       available={!previewing}

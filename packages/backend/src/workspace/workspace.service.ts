@@ -169,7 +169,7 @@ export class WorkspaceService {
   async update(
     workspaceId: string,
     userId: number,
-    data: { name?: string; slug?: string },
+    data: { name?: string; slug?: string; chatEnabled?: boolean },
   ) {
     await this.assertOwner(workspaceId, userId);
     return this.prisma.workspace.update({

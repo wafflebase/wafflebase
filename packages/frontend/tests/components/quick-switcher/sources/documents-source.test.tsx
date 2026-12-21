@@ -47,6 +47,7 @@ const ctx = (over: Partial<SwitcherContext> = {}): SwitcherContext => ({
   query: "",
   open: true,
   activeChannelId: null,
+  chatEnabled: true,
   ...over,
 });
 

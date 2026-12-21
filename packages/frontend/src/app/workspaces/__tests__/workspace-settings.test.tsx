@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -118,6 +118,7 @@ const WORKSPACE: WorkspaceDetail = {
   name: "Acme",
   slug: "acme",
   createdAt: "2026-01-01T00:00:00.000Z",
+  chatEnabled: false,
   members: [OWNER, MEMBER, OTHER_MEMBER],
 };
 
@@ -766,7 +767,10 @@ describe("WorkspaceSettings bots", () => {
   });
 
   it("lists Bots and Emoji in the index, between API keys and Data sources", async () => {
-    renderAs(MEMBER.user.id);
+    renderAs(MEMBER.user.id, [], [], undefined, {
+      ...WORKSPACE,
+      chatEnabled: true,
+    });
     const nav = await screen.findByRole("navigation", {
       name: "Settings sections",
     });
@@ -775,6 +779,7 @@ describe("WorkspaceSettings bots", () => {
       .map((a) => a.textContent);
     expect(labels).toEqual([
       "General",
+      "Chat",
       "Members",
       "API keys",
       "Bots",
@@ -789,5 +794,49 @@ describe("WorkspaceSettings bots", () => {
     await waitFor(() =>
       expect(vi.mocked(fetchBots)).toHaveBeenCalledWith(WORKSPACE.id),
     );
+  });
+
+  it("leaves Emoji out while the workspace has chat off", async () => {
+    renderAs(MEMBER.user.id);
+    const nav = await screen.findByRole("navigation", {
+      name: "Settings sections",
+    });
+    await waitFor(() =>
+      expect(within(nav).getAllByRole("link").map((a) => a.textContent))
+        .not.toContain("Emoji"),
+    );
+    expect(document.getElementById("emoji")).toBeNull();
+  });
+});
+
+describe("WorkspaceSettings chat", () => {
+  it("lets the owner turn chat on", async () => {
+    vi.mocked(updateWorkspace).mockResolvedValue({
+      ...WORKSPACE,
+      chatEnabled: true,
+    });
+    renderAs(OWNER.user.id);
+    const toggle = await screen.findByRole("switch", {
+      name: "Workspace chat",
+    });
+    await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(vi.mocked(updateWorkspace)).toHaveBeenCalledWith("acme", {
+        chatEnabled: true,
+      }),
+    );
+  });
+
+  it("shows a member the setting without letting them change it", async () => {
+    renderAs(MEMBER.user.id);
+    const toggle = await screen.findByRole("switch", {
+      name: "Workspace chat",
+    });
+    expect(toggle.hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getByText(/Only the workspace owner can turn chat on or off/),
+    ).toBeTruthy();
   });
 });

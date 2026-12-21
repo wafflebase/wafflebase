@@ -190,6 +190,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
       panel={[commentsOpen, setCommentsOpen]}
     >
     <ChatPanelProvider
+      workspaceId={documentData?.workspaceId}
       open={chatOpen}
       onOpenChange={setChatOpen}
       available={!previewing}

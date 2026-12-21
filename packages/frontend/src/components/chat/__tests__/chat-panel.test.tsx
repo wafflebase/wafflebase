@@ -7,7 +7,9 @@ import type { ChannelSummary } from "@/api/chat";
 
 vi.mock("@/api/auth", () => ({ fetchMe: vi.fn(async () => ({ id: 1 })) }));
 vi.mock("@/api/workspaces", () => ({
-  fetchWorkspaces: vi.fn(async () => [{ id: "w1", slug: "acme", name: "Acme" }]),
+  fetchWorkspaces: vi.fn(async () => [
+    { id: "w1", slug: "acme", name: "Acme", chatEnabled: true },
+  ]),
 }));
 vi.mock("@/api/chat", () => ({
   fetchChannels: vi.fn(),
@@ -85,10 +87,14 @@ function Grab() {
 
 function renderPanel(url = "/s/doc-1") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // An editor has the workspace list cached by the time its panel opens.
+  client.setQueryData(["workspaces"], [
+    { id: "w1", slug: "acme", name: "Acme", chatEnabled: true },
+  ]);
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
-        <ChatPanelProvider open onOpenChange={() => {}}>
+        <ChatPanelProvider workspaceId="w1" open onOpenChange={() => {}}>
           <Grab />
           <ChatPanel workspaceId="w1" documentId="doc-1" />
         </ChatPanelProvider>

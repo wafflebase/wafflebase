@@ -133,6 +133,7 @@ function workspaceDetail(myRole: string): WorkspaceDetail {
     name: "Acme",
     slug: "acme",
     createdAt: "2026-01-01",
+    chatEnabled: false,
     members: [
       member(ME, "me", myRole),
       member(2, "Alice"),
@@ -171,7 +172,7 @@ function renderPage(
     vi.mocked(getWorkspaceAnalytics).mockResolvedValue(overview);
   }
   vi.mocked(fetchWorkspaces).mockResolvedValue([
-    { id: "ws-1", name: "Acme", slug: "acme", createdAt: "2026-01-01" },
+    { id: "ws-1", name: "Acme", slug: "acme", createdAt: "2026-01-01", chatEnabled: false },
   ]);
   vi.mocked(fetchWorkspace).mockResolvedValue(workspaceDetail(myRole));
   vi.mocked(fetchMe).mockResolvedValue({ id: ME } as Awaited<

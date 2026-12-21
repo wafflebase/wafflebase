@@ -3,12 +3,11 @@
 exports[`welcomeNoteMarkdown matches the snapshot 1`] = `
 "# Welcome to Wafflebase
 
-A workspace for your team: documents, chat, and templates in one place.
+A workspace for your team: documents and templates in one place.
 Tick these off as you go:
 
 - [ ] [Create a document](/w/ada-s-workspace/documents)
 - [ ] [Invite a teammate](/w/ada-s-workspace/settings#members) (workspace owners)
-- [ ] [Send a message](/w/ada-s-workspace/chat) in #general
 - [ ] [Try a template](/w/ada-s-workspace/templates)
 
 ## What each editor is for

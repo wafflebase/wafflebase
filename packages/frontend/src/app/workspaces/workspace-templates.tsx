@@ -1,6 +1,7 @@
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TemplateGallery } from "@/app/templates/template-gallery";
+import { useTemplateTab } from "@/app/templates/use-template-tab";
 import { workspaceTemplatesMessages } from "./templates.messages";
 
 /**
@@ -26,6 +27,11 @@ export default function WorkspaceTemplates() {
   // template" lands on board templates (`board-empty-hint.tsx`).
   const [params] = useSearchParams();
   const initialType = params.get("type");
+  // An explicit `?tab=public` wins; otherwise open on the workspace's own
+  // templates only when it has some (`useTemplateTab`).
+  const askedPublic = params.get("tab") === "public";
+  const probed = useTemplateTab(askedPublic ? undefined : workspaceId);
+  const initialTab = askedPublic ? "public" : probed;
 
   // No heading of its own: `Layout`'s `ROUTE_TITLES` already puts "Templates"
   // in the site header for this route, and no other workspace page (Documents,
@@ -35,37 +41,39 @@ export default function WorkspaceTemplates() {
   // someone already inside their own workspace.
   return (
     <div className="space-y-4 p-4 lg:p-6">
-      <Tabs defaultValue={params.get("tab") === "public" ? "public" : "workspace"}>
-        <TabsList>
-          <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
-          <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
-        </TabsList>
+      {initialTab && (
+        <Tabs defaultValue={initialTab}>
+          <TabsList>
+            <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
+            <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
+          </TabsList>
 
-        {/* Each pane mounts its own gallery, so the filters you set on one
+          {/* Each pane mounts its own gallery, so the filters you set on one
             audience are never silently applied to the other. Radix unmounts
             the inactive pane, so those filters are discarded rather than
             preserved — which also means the hidden pane issues no request. */}
-        <TabsContent value="workspace" className="mt-4">
-          <TemplateGallery
-            scope="workspace"
-            workspaceId={workspaceId}
-            selectLabel={t.open}
-            onSelect={(card) => navigate(`/t/${card.id}`)}
-            initialType={initialType}
-            emptyHint={t.workspaceEmpty}
-          />
-        </TabsContent>
+          <TabsContent value="workspace" className="mt-4">
+            <TemplateGallery
+              scope="workspace"
+              workspaceId={workspaceId}
+              selectLabel={t.open}
+              onSelect={(card) => navigate(`/t/${card.id}`)}
+              initialType={initialType}
+              emptyHint={t.workspaceEmpty}
+            />
+          </TabsContent>
 
-        <TabsContent value="public" className="mt-4">
-          <TemplateGallery
-            scope="public"
-            selectLabel={t.open}
-            onSelect={(card) => navigate(`/t/${card.id}`)}
-            initialType={initialType}
-            emptyHint={t.publicEmpty}
-          />
-        </TabsContent>
-      </Tabs>
+          <TabsContent value="public" className="mt-4">
+            <TemplateGallery
+              scope="public"
+              selectLabel={t.open}
+              onSelect={(card) => navigate(`/t/${card.id}`)}
+              initialType={initialType}
+              emptyHint={t.publicEmpty}
+            />
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }

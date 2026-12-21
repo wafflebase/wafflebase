@@ -76,6 +76,7 @@ export default function Layout() {
         <QuickSwitcherProvider
           workspaceId={switcherWorkspace}
           workspaceRef={workspaceId}
+          chatEnabled={!!currentWorkspace?.chatEnabled}
         >
           <AppSidebar
             variant="inset"

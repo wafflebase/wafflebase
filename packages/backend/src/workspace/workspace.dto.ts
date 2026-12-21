@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -34,6 +35,11 @@ export class UpdateWorkspaceDto {
       'slug must be 1-64 chars: lowercase letters, digits, hyphens, not edge-hyphenated',
   })
   slug?: string;
+
+  /** Turns workspace chat on or off for every member. */
+  @IsOptional()
+  @IsBoolean()
+  chatEnabled?: boolean;
 }
 
 /**

@@ -15,12 +15,16 @@ const ME = 1;
  * An editor in miniature: the page's `useRightPanels` feeding the provider,
  * as every detail page wires it.
  */
-function harness(url = "/s/doc-1") {
+function harness(url = "/s/doc-1", chatEnabled = true) {
   let panels: ReturnType<typeof useRightPanels> | null = null;
   function Page({ children }: { children: ReactNode }) {
     panels = useRightPanels(false);
     return (
-      <ChatPanelProvider open={panels.chatOpen} onOpenChange={panels.setChatOpen}>
+      <ChatPanelProvider
+        workspaceId="w1"
+        open={panels.chatOpen}
+        onOpenChange={panels.setChatOpen}
+      >
         {children}
       </ChatPanelProvider>
     );
@@ -29,6 +33,7 @@ function harness(url = "/s/doc-1") {
   // is in any editor.
   const client = new QueryClient();
   client.setQueryData(["me"], { id: ME });
+  client.setQueryData(["workspaces"], [{ id: "w1", slug: "acme", chatEnabled }]);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -112,6 +117,23 @@ describe("useChatPanel", () => {
     const { result, rerender } = harness("/d/doc-1?chat=c-7");
     act(() => result.current.api.close());
     rerender();
+    expect(result.current.api.isOpen).toBe(false);
+  });
+
+  it("stays shut in a workspace that has not turned chat on", () => {
+    const { result } = harness("/d/doc-1?chat=c-7", false);
+    // Neither the link nor an explicit open shows a panel there.
+    expect(result.current.api.isOpen).toBe(false);
+    act(() => result.current.api.open({ channelId: "c-2" }));
+    expect(result.current.api.isOpen).toBe(false);
+    expect(result.current.state?.enabled).toBe(false);
+    // "Send to chat" reads this and hides.
+    expect(result.current.state?.available).toBe(false);
+  });
+
+  it("ignores a chat panel remembered open from another workspace", () => {
+    window.localStorage.setItem("wafflebase:chat-panel-open", "1");
+    const { result } = harness("/d/doc-1", false);
     expect(result.current.api.isOpen).toBe(false);
   });
 

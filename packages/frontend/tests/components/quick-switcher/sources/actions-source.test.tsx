@@ -47,6 +47,7 @@ const ctx = (over: Partial<SwitcherContext> = {}): SwitcherContext => ({
   query: "",
   open: true,
   activeChannelId: null,
+  chatEnabled: true,
   ...over,
 });
 
@@ -113,6 +114,11 @@ describe("useActionsSource", () => {
       label: "Search messages for “ab”",
       muted: true,
     });
+  });
+
+  it("offers no message search where the workspace has chat off", () => {
+    const { result } = setup(ctx({ query: "ab", chatEnabled: false }));
+    expect(keys(result.current.rows)).not.toContain("action-search-messages");
   });
 
   it("offers all documents only when the section holds hits back", async () => {

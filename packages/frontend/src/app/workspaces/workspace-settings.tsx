@@ -57,15 +57,17 @@ import { BOTS_SECTION_ID } from "./bots/bot-status";
 import { EMOJI_SECTION_ID, EmojiSection } from "./emoji-section";
 import { CLI_DEFAULT_SERVER, apiServer } from "./cli-server";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
+import { SettingSwitchRow } from "@/components/setting-switch-row";
 import { SectionIndex, type IndexedSection } from "./section-index";
 import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
 import { workspaceSettingsMessages } from "./settings.messages";
 import { intlLocale } from "@/lib/i18n/format";
 
 const GENERAL_SECTION_ID = "general";
+const CHAT_SECTION_ID = "chat";
 const MEMBERS_SECTION_ID = "members";
 const API_KEYS_SECTION_ID = "api-keys";
-const DANGER_SECTION_ID = "danger-zone";
+const DANGER_SECTION_ID = "danger-zone" as const;
 
 /** The index's entries, labelled in the UI language at render time. */
 function indexedSections(
@@ -83,6 +85,7 @@ function indexedSections(
  */
 const SECTION_INDEX = [
   GENERAL_SECTION_ID,
+  CHAT_SECTION_ID,
   MEMBERS_SECTION_ID,
   API_KEYS_SECTION_ID,
   BOTS_SECTION_ID,
@@ -178,6 +181,7 @@ export default function WorkspaceSettings() {
   const isOwner =
     me &&
     workspace?.members.some((m) => m.user.id === me.id && m.role === "owner");
+  const chatEnabled = !!workspace?.chatEnabled;
 
   const { data: invites = [] } = useQuery<WorkspaceInvite[]>({
     queryKey: ["workspaces", workspaceId, "invites"],
@@ -196,6 +200,24 @@ export default function WorkspaceSettings() {
       toast.success(t.toast.updated);
     },
     onError: () => toast.error(t.toast.updateFailed),
+  });
+
+  const chatMutation = useMutation({
+    mutationFn: (chatEnabled: boolean) =>
+      updateWorkspace(workspaceId!, { chatEnabled }),
+    onSuccess: (updated) => {
+      // Settle the switch on the answer now, not after the refetch below.
+      queryClient.setQueryData<WorkspaceDetail>(
+        ["workspaces", workspaceId],
+        (prev) => prev && { ...prev, chatEnabled: updated.chatEnabled },
+      );
+      // The sidebar, editors and the workspace home all read the list.
+      queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+      toast.success(
+        updated.chatEnabled ? t.chat.enabledToast : t.chat.disabledToast,
+      );
+    },
+    onError: () => toast.error(t.chat.failed),
   });
 
   const createInviteMutation = useMutation({
@@ -363,7 +385,12 @@ export default function WorkspaceSettings() {
     <div className="pb-[60dvh]">
       <SectionIndex
         sections={indexedSections(
-          isOwner ? [...SECTION_INDEX, DANGER_SECTION_ID] : SECTION_INDEX,
+          [
+            ...SECTION_INDEX,
+            ...(isOwner ? [DANGER_SECTION_ID] : []),
+          ].filter((id) => chatEnabled || id !== EMOJI_SECTION_ID) as Array<
+            (typeof SECTION_INDEX)[number] | typeof DANGER_SECTION_ID
+          >,
         )}
       />
       <div className="max-w-4xl space-y-8 p-4 lg:p-6">
@@ -422,6 +449,31 @@ export default function WorkspaceSettings() {
               {t.general.save}
             </Button>
           </form>
+        </section>
+
+        <Separator />
+
+        {/* Chat is opt-in per workspace and off until an owner turns it on
+            (docs/design/chat-first-workspace.md). It applies on the switch,
+            like the account settings' switches, not through General's Save:
+            it is one decision, not a field among a form's edits. */}
+        <section id={CHAT_SECTION_ID} className="scroll-mt-16 space-y-3">
+          <SettingsSectionHeader title={t.index.chat} />
+          <div className="max-w-2xl divide-y rounded-md border">
+            <SettingSwitchRow
+              label={t.chat.label}
+              hint={isOwner ? t.chat.hint : `${t.chat.hint} ${t.chat.ownerOnly}`}
+              // While the change is in flight the switch shows where it is
+              // going, so the click answers at once.
+              checked={
+                chatMutation.isPending
+                  ? (chatMutation.variables ?? chatEnabled)
+                  : chatEnabled
+              }
+              disabled={!isOwner || chatMutation.isPending}
+              onCheckedChange={(next) => chatMutation.mutate(next)}
+            />
+          </div>
         </section>
 
         <Separator />
@@ -698,12 +750,17 @@ export default function WorkspaceSettings() {
           }
         />
 
-        <Separator />
-        <EmojiSection
-          workspaceId={workspace.id}
-          meId={me?.id}
-          isOwner={!!isOwner}
-        />
+        {/* Custom emoji exist only for chat. */}
+        {chatEnabled && (
+          <>
+            <Separator />
+            <EmojiSection
+              workspaceId={workspace.id}
+              meId={me?.id}
+              isOwner={!!isOwner}
+            />
+          </>
+        )}
 
         <Separator />
         <WorkspaceDataSourcesSection workspaceId={workspaceId!} />

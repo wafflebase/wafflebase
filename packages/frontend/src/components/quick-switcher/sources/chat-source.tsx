@@ -33,9 +33,13 @@ export function useChatSource({
   workspaceId,
   workspaceRef,
   query,
-  open,
+  open: switcherOpen,
   activeChannelId,
+  chatEnabled,
 }: SwitcherContext): SwitcherSection {
+  // Where chat is off the section reads nothing and stays empty, as it
+  // does while the switcher is closed.
+  const open = switcherOpen && chatEnabled;
   const navigate = useNavigate();
   // On a chat route an open message search rides along to the picked
   // channel, as the chat page's own links keep it (chat-page.tsx hrefFor).
@@ -70,7 +74,7 @@ export function useChatSource({
   const channels = channelsQuery.data;
 
   const rows = useMemo(() => {
-    if (!channels) return [];
+    if (!channels || !chatEnabled) return [];
     const hrefFor = (id: string) =>
       search
         ? `/w/${workspaceRef}/chat/${id}?${new URLSearchParams({ search })}`
@@ -100,6 +104,7 @@ export function useChatSource({
     }));
   }, [
     channels,
+    chatEnabled,
     meId,
     query,
     people,

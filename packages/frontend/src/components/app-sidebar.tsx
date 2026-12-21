@@ -107,9 +107,12 @@ export function AppSidebar({
     retry: false,
   });
 
+  // Chat is opt-in per workspace; off, the sidebar has no Chat item, no
+  // badge and no Online list (its presence and "Message" are chat's).
+  const chatEnabled = !!currentWorkspace?.chatEnabled;
   // The badge only reads the channel list; `ChatStreamHost` keeps it live.
   const { data: chatChannels } = useChannels(
-    me ? currentWorkspace?.id : undefined,
+    me && chatEnabled ? currentWorkspace?.id : undefined,
   );
   const chatUnread = chatChannels ? chatBadgeCount(chatChannels) : 0;
   const mainItems = React.useMemo(
@@ -198,11 +201,16 @@ export function AppSidebar({
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={mainItems} workspace={currentWorkspace} />
-        <WorkspaceOnline workspaceId={currentWorkspace?.id} meId={me?.id} />
+        {chatEnabled && (
+          <WorkspaceOnline workspaceId={currentWorkspace?.id} meId={me?.id} />
+        )}
         <NavSecondary items={items.secondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
-        <OnboardingCard workspaceSlug={currentWorkspace?.slug} />
+        <OnboardingCard
+          workspaceSlug={currentWorkspace?.slug}
+          chatEnabled={chatEnabled}
+        />
         <NavUser user={me!} />
       </SidebarFooter>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

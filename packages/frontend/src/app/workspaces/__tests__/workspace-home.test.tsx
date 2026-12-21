@@ -22,6 +22,7 @@ const ACME: Workspace = {
   name: "Acme",
   slug: "acme",
   createdAt: "2026-01-01T00:00:00.000Z",
+  chatEnabled: true,
 };
 
 /** Shows where the redirect landed, with a Back button. */
@@ -66,6 +67,17 @@ afterEach(() => {
 });
 
 describe("WorkspaceHome", () => {
+  it("opens Documents in a workspace that has not turned chat on", async () => {
+    vi.mocked(fetchWorkspaces).mockResolvedValue([
+      { ...ACME, chatEnabled: false },
+    ]);
+    writeLastSection("ws-1", "chat");
+    renderAt("/w/acme");
+    expect((await screen.findByTestId("landed")).textContent).toBe(
+      "/w/acme/documents",
+    );
+  });
+
   it("opens Chat for someone new to the workspace", async () => {
     renderAt("/w/acme");
     expect((await screen.findByTestId("landed")).textContent).toBe(

@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
 import { fetchMe } from "@/api/auth";
+import { useWorkspaceChatEnabled } from "@/hooks/use-workspace-chat-enabled";
 
 import {
   ChatPanelContext,
@@ -28,13 +29,23 @@ import {
  * A `?chat=<channelId>` in the URL — what a document card in chat links to —
  * opens the panel on that channel when the editor loads. The parameter is
  * left in place, like `?at=`: the URL keeps saying where the user came from.
+ *
+ * Chat is opt-in per workspace. Where the document's workspace has it off,
+ * the provider is inert: the toggle and panel render nothing, a `?chat=`
+ * link and a remembered open panel are ignored, and "Send to chat" hides.
  */
 export function ChatPanelProvider({
-  open,
+  workspaceId,
+  open: openRequested,
   onOpenChange,
-  available = true,
+  available: availableRequested = true,
   children,
 }: {
+  /**
+   * The document's workspace, by id or slug; undefined until the document
+   * loads. Decides whether chat is on (`useWorkspaceChatEnabled`).
+   */
+  workspaceId: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /**
@@ -44,6 +55,9 @@ export function ChatPanelProvider({
   available?: boolean;
   children: ReactNode;
 }) {
+  const enabled = useWorkspaceChatEnabled(workspaceId);
+  const open = enabled && openRequested;
+  const available = enabled && availableRequested;
   const [channelId, setChannelId] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
   const [draftSeed, setDraftSeed] = useState(0);
@@ -66,6 +80,7 @@ export function ChatPanelProvider({
 
   const openPanel = useCallback(
     (opts?: ChatPanelOpenOptions) => {
+      if (!enabled) return;
       if (opts?.channelId) setChannelId(opts.channelId);
       if (opts?.channelId && opts.messageId) {
         setMessageTarget(opts.channelId, opts.messageId);
@@ -83,17 +98,18 @@ export function ChatPanelProvider({
       }
       onOpenChange(true);
     },
-    [onOpenChange, userId, setMessageTarget],
+    [enabled, onOpenChange, userId, setMessageTarget],
   );
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   const [searchParams] = useSearchParams();
   const linked = searchParams.get("chat");
   useEffect(() => {
-    if (linked) openPanel({ channelId: linked });
+    if (linked && enabled) openPanel({ channelId: linked });
     // Only a new link reopens the panel; closing it must not bounce back.
+    // `enabled` turns true once, when the workspace list resolves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linked]);
+  }, [linked, enabled]);
 
   const takePendingDraft = useCallback(
     (target: string) => {
@@ -112,6 +128,7 @@ export function ChatPanelProvider({
   const value = useMemo<ChatPanelState>(
     () => ({
       api,
+      enabled,
       available,
       channelId,
       selectChannel: setChannelId,
@@ -123,6 +140,7 @@ export function ChatPanelProvider({
     }),
     [
       api,
+      enabled,
       available,
       channelId,
       pendingDraft,
