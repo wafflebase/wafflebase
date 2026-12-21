@@ -10,6 +10,8 @@ This document describes the release process and maintenance procedures.
 - GitHub CLI (`gh`) installed and authenticated
 - npm publish token configured as `NPM_TOKEN` secret
 - Docker Hub credentials configured as `DOCKER_USERNAME` / `DOCKER_PASSWORD` secrets
+- MCP Registry key configured as `MCP_REGISTRY_PRIVATE_KEY` secret (hex ed25519
+  seed; its public key is `packages/frontend/public/.well-known/mcp-registry-auth`)
 
 ### 1. Pre-release Checks
 
@@ -30,6 +32,9 @@ Bump the version in all packages that will be published:
 # packages/cli/package.json (published to npm)
 # packages/backend/package.json (if applicable)
 ```
+
+Bump `packages/backend/mcp-registry/server.json` to the same version: the
+MCP Registry workflow refuses a release whose tag does not match it.
 
 The Claude Code plugin (`plugins/wafflebase/`) ships in lockstep with the
 CLI: its `version`, its command-safety table and its reference docs are
@@ -151,6 +156,16 @@ Creating a GitHub release triggers these workflows:
 |----------|----------|-----|
 | `npm-publish.yml` | `@wafflebase/cli` on npm | version from `packages/cli/package.json` |
 | `docker-publish.yml` | `yorkieteam/wafflebase` on Docker Hub | `vX.Y.Z` + `latest` |
+| `mcp-registry-publish.yml` | `io.wafflebase/wafflebase` on the MCP Registry | version from `packages/backend/mcp-registry/server.json` |
+
+To publish the MCP Registry entry by hand (the workflow failed, or the key
+rotated), with the key file at `~/.config/wafflebase/mcp-registry-key.pem`:
+
+```bash
+(cd packages/backend/mcp-registry && MCP_PRIVATE_KEY=$(openssl pkey -in ~/.config/wafflebase/mcp-registry-key.pem -outform DER | tail -c 32 | xxd -p -c 64) mcp-publisher login http --domain wafflebase.io && mcp-publisher publish --skip-existing)
+```
+
+The login token is short-lived, so log in right before publishing.
 
 The frontend is deployed to GitHub Pages on every push to `main` (not tied to releases).
 
