@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { TemplateReviewerGuard } from './template-reviewer.guard';
+import { AdminGuard } from './admin.guard';
 
 function contextFor(user: unknown) {
   return {
@@ -8,11 +8,14 @@ function contextFor(user: unknown) {
 }
 
 function guardWith(allowlist: string | undefined) {
-  const config = { get: () => allowlist };
-  return new TemplateReviewerGuard(config as never);
+  const config = {
+    get: (key: string) =>
+      key === 'WAFFLEBASE_ADMIN_IDS' ? allowlist : undefined,
+  };
+  return new AdminGuard(config as never);
 }
 
-describe('TemplateReviewerGuard', () => {
+describe('AdminGuard', () => {
   it('admits a user on the allowlist', () => {
     expect(guardWith('7,9').canActivate(contextFor({ id: 9 }))).toBe(true);
   });
@@ -28,16 +31,13 @@ describe('TemplateReviewerGuard', () => {
   });
 
   it('refuses everyone when the allowlist is unset', () => {
-    // No reviewers configured means no review pipeline, so the public tier
-    // stays shut rather than opening to whoever happens to be signed in.
     expect(() =>
       guardWith(undefined).canActivate(contextFor({ id: 7 })),
     ).toThrow(ForbiddenException);
   });
 
   it('refuses an unauthenticated request rather than treating it as allowed', () => {
-    // This guard answers "may this user review", not "who is this user" — it
-    // stacks after JwtAuthGuard. A request arriving with no user is a
+    // Stacks after JwtAuthGuard. A request arriving with no user is a
     // misconfiguration, and the safe reading of one is "no".
     expect(() => guardWith('7').canActivate(contextFor(undefined))).toThrow(
       ForbiddenException,

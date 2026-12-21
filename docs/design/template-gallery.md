@@ -384,8 +384,8 @@ The sections below carry the detail.
 Two preconditions gate the tier at runtime rather than being documented and
 hoped for, and both are checked at `submit` *and* `approve` because a setting
 can change between a submission and its decision:
-`WAFFLEBASE_TEMPLATE_REVIEWER_IDS` must name somebody (no reviewers means no
-review pipeline), and `YORKIE_AUTH_WEBHOOK_ENFORCE` must be `true` (see
+`WAFFLEBASE_ADMIN_IDS` must name somebody (no admins means no review
+pipeline), and `YORKIE_AUTH_WEBHOOK_ENFORCE` must be `true` (see
 [Keeping an approved listing honest](#keeping-an-approved-listing-honest)).
 
 Note what Phase 3 is *not*: it is not what makes a template readable outside its
@@ -490,10 +490,10 @@ non-public tier, which every rule above leaves alone.
 
 #### Review
 
-`POST /templates/:id/review` is gated by a `TemplateReviewerGuard` reading a
-comma-separated allowlist of user ids from `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`,
-not by a new admin console — there is no admin surface today and building one is
-a larger project than this feature. **An empty allowlist means no reviewers,
+`POST /templates/:id/review` is gated by an `AdminGuard` reading a
+comma-separated allowlist of user ids from `WAFFLEBASE_ADMIN_IDS` — the one
+admin list, shared with the content report queue (see
+[admin-role.md](admin-role.md)) — not by a database role or an admin console. **An empty allowlist means no reviewers,
 which means the public tier stays closed**: the same direction the current `400`
 fails in, so a deployment that never configures anything never accidentally
 opens a gallery.

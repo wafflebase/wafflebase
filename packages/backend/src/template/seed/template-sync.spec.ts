@@ -42,7 +42,7 @@ const THUMB: SeedThumbnail = {
 /** A Yorkie-issued watermark from a previous, observed write of ours. */
 const OURS = new Date(1_000);
 const GOOD_CONFIG: Record<string, string> = {
-  WAFFLEBASE_TEMPLATE_REVIEWER_IDS: `${AUTHOR}`,
+  WAFFLEBASE_ADMIN_IDS: `${AUTHOR}`,
   YORKIE_AUTH_WEBHOOK_ENFORCE: 'true',
 };
 
@@ -1544,19 +1544,16 @@ describe('TemplateSync', () => {
   });
 
   describe('authorization lives in the class, not only the CLI', () => {
-    it('refuses an author outside the reviewer allowlist', () => {
+    it('refuses an author outside the admin allowlist', () => {
       const { make } = setup(
         {},
-        { ...GOOD_CONFIG, WAFFLEBASE_TEMPLATE_REVIEWER_IDS: '1,2' },
+        { ...GOOD_CONFIG, WAFFLEBASE_ADMIN_IDS: '1,2' },
       );
-      expect(make).toThrow(/not in WAFFLEBASE_TEMPLATE_REVIEWER_IDS/);
+      expect(make).toThrow(/not in WAFFLEBASE_ADMIN_IDS/);
     });
 
     it('refuses a deployment whose Yorkie auth webhook is not enforced', () => {
-      const { make } = setup(
-        {},
-        { WAFFLEBASE_TEMPLATE_REVIEWER_IDS: `${AUTHOR}` },
-      );
+      const { make } = setup({}, { WAFFLEBASE_ADMIN_IDS: `${AUTHOR}` });
       expect(make).toThrow(/requires YORKIE_AUTH_WEBHOOK_ENFORCE=true/);
     });
 
@@ -1564,7 +1561,7 @@ describe('TemplateSync', () => {
       const config = { ...GOOD_CONFIG };
       const { make, templates } = setup({}, config);
       const sync = make();
-      config.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = '99';
+      config.WAFFLEBASE_ADMIN_IDS = '99';
 
       const outcome = await sync.syncOne(SEED, THUMB);
 

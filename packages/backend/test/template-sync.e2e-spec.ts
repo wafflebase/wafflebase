@@ -202,7 +202,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
         authorID: owner.id,
       },
     });
-    process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = `${owner.id}`;
+    process.env.WAFFLEBASE_ADMIN_IDS = `${owner.id}`;
     process.env.YORKIE_AUTH_WEBHOOK_ENFORCE = 'true';
   });
 
@@ -349,7 +349,7 @@ describeDb('sync:templates (TemplateService + Postgres)', () => {
   it('refuses an author who does not manage the document, before any write', async () => {
     // On the allowlist, but no member of the seed's workspace.
     const outsider = await createUser();
-    process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = `${ownerId},${outsider.id}`;
+    process.env.WAFFLEBASE_ADMIN_IDS = `${ownerId},${outsider.id}`;
     await makeSync().syncOne(SEED, thumbnailFor(SEED));
     const root = roots.get(DOC_ID);
     await prisma.templateSeedRecord.update({

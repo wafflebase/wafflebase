@@ -543,7 +543,7 @@ bells (`:561-566`).
   key verb; exposing one would recreate the rejected network-reachable path.
 - **Authority minted:** none. No session cookie (removes today's minted JWT),
   no API key, no share link beyond the one `publish()` mints. The command
-  re-checks `--author` against `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` (the guard
+  re-checks `--author` against `WAFFLEBASE_ADMIN_IDS` (the guard
   sits on the route, not the service); `submit`/`approve` still run
   `assertPublicTierOpen`, `assertYorkieAuthEnforced` and
   `assertReviewersConfigured`; `visibility: 'public'` is still written only by
@@ -850,7 +850,7 @@ model TemplateCollectionItem {
   drift from content.
 - Collections are a table while categories are a constant because they change
   when an editor curates, not when we release. Writes sit behind
-  `TemplateReviewerGuard`; `sync:templates` seeds them from the catalog.
+  `AdminGuard`; `sync:templates` seeds them from the catalog.
 - **Collections grant no visibility**: their reads reuse `browse()`'s `where`,
   so a listing that leaves `public`/`listed` — or whose content moved past
   `reviewedContentAt` — drops out of every row.

@@ -34,7 +34,7 @@ import {
   UpdateTemplateDto,
   UseTemplateDto,
 } from './template.dto';
-import { TemplateReviewerGuard } from './template-reviewer.guard';
+import { AdminGuard } from '../admin/admin.guard';
 import {
   type WithThumbnail,
   withThumbnail,
@@ -157,19 +157,19 @@ export class TemplateController {
    * The review queue — pending submissions, with their preview tokens.
    *
    * Gated by both guards in order: `JwtAuthGuard` establishes who the caller
-   * is, `TemplateReviewerGuard` whether they may review. Unlike `GET
+   * is, `AdminGuard` whether they may review. Unlike `GET
    * /templates`, this one needs no ordering care — it sits under a different
    * first path segment, so `GET /templates/:id` cannot swallow it.
    */
   @Get('admin/templates/review')
-  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async listForReview(): Promise<TemplateListingView[]> {
     return this.templateService.listForReview();
   }
 
-  /** Approve, reject, or take down. Reviewer-allowlist gated. */
+  /** Approve, reject, or take down. Admin-allowlist gated. */
   @Post('templates/:id/review')
-  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async review(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
@@ -197,24 +197,24 @@ export class TemplateController {
 
   /**
    * The gallery funnel per public listing — views, uses, conversion — for the
-   * Performance section of the review page. Reviewer-gated like the queue.
+   * Performance section of the review page. Admin-gated like the queue.
    */
   @Get('admin/templates/performance')
-  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async listPerformance(): Promise<TemplatePerformanceRow[]> {
     return this.templateService.listPerformance();
   }
 
   /** Open reports, for the review queue. */
   @Get('admin/templates/reports')
-  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async listReports(): Promise<TemplateReportView[]> {
     return this.templateService.listReports();
   }
 
   /** Close a report, whether or not the listing was touched. */
   @Post('admin/templates/reports/:reportId')
-  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  @UseGuards(JwtAuthGuard, AdminGuard)
   async resolveReport(
     @Param('reportId') reportId: string,
     @Req() req: AuthenticatedRequest,

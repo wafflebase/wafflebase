@@ -216,11 +216,11 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 
 ## The public template gallery stays closed
 
-**What it means:** Submitting to the public gallery needs reviewers and `YORKIE_AUTH_WEBHOOK_ENFORCE=true`.
+**What it means:** Submitting to the public gallery needs admins and `YORKIE_AUTH_WEBHOOK_ENFORCE=true`.
 
 **Try this:**
 
-1. Set `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` to at least one user ID.
+1. Set `WAFFLEBASE_ADMIN_IDS` to at least one user ID. The older `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` is no longer read.
 2. Set `YORKIE_AUTH_WEBHOOK_ENFORCE=true` exactly.
 3. Restart the backend. See [Open the public template gallery](/developers/self-hosting/optional-features#open-the-public-template-gallery).
 

@@ -234,7 +234,7 @@ function App() {
                       <Route path="/documents" element={<Documents />} />
                       {/* Workspace-less: "/" resolves the user's workspace. */}
                       <Route path="/datasources" element={<Navigate to="/" replace />} />
-                      {/* The reviewer allowlist lives in the backend, so this
+                      {/* The admin allowlist lives in the backend, so this
                           route is behind PrivateRoute and nothing more: a
                           non-reviewer who reaches it gets a 403 from the queue
                           request. Hiding it client-side would be decoration. */}
@@ -242,7 +242,7 @@ function App() {
                         path="/admin/templates"
                         element={<TemplateReviewQueue />}
                       />
-                      {/* Gated by the backend's moderator allowlist, like
+                      {/* Gated by the backend's admin allowlist, like
                           /admin/templates. */}
                       <Route path="/admin/reports" element={<ReportQueue />} />
                       <Route path="/settings" element={<Settings />} />

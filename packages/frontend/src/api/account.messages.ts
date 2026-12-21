@@ -30,6 +30,7 @@ export const accountApiMessages = defineMessages({
     // moderation.ts
     sendReportFailed: "Couldn't send the report",
     loadYourReportsFailed: "Couldn't load your reports",
+    loadAdminSummaryFailed: "Couldn't load the admin queues",
     loadBlockedUsersFailed: "Couldn't load your blocked users",
     blockFailed: "Couldn't block this person",
     unblockFailed: "Couldn't unblock this person",
@@ -59,6 +60,7 @@ export const accountApiMessages = defineMessages({
     // moderation.ts
     sendReportFailed: "신고를 보내지 못했습니다",
     loadYourReportsFailed: "내 신고 내역을 불러오지 못했습니다",
+    loadAdminSummaryFailed: "관리 대기열을 불러오지 못했습니다",
     loadBlockedUsersFailed: "차단한 사용자를 불러오지 못했습니다",
     blockFailed: "이 사용자를 차단하지 못했습니다",
     unblockFailed: "이 사용자의 차단을 해제하지 못했습니다",

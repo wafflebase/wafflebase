@@ -23,7 +23,7 @@ import {
   ReportContentDto,
   ResolveContentReportDto,
 } from './moderation.dto';
-import { ModeratorGuard } from './moderator.guard';
+import { AdminGuard } from '../admin/admin.guard';
 import { UserBlockService, UserBlockView } from './user-block.service';
 
 /**
@@ -79,13 +79,13 @@ export class ModerationController {
 
   /** The moderators' queue. */
   @Get('admin/reports')
-  @UseGuards(ModeratorGuard)
+  @UseGuards(AdminGuard)
   list(@Query() query: ListReportsQueryDto): Promise<ContentReportView[]> {
     return this.reports.list(query.status);
   }
 
   @Post('admin/reports/:reportId')
-  @UseGuards(ModeratorGuard)
+  @UseGuards(AdminGuard)
   resolve(
     @Param('reportId') reportId: string,
     @Req() req: AuthenticatedRequest,

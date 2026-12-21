@@ -117,40 +117,17 @@ export function assertYorkieAuthEnforced(enforce: string | undefined): void {
  * Without this, a deployment with the webhook enforcing but no reviewer ids
  * configured accepts a submission, moves the listing to `pending` — and strands
  * it: `submit` refuses a resubmission ("already under review"), nothing can
- * pass `TemplateReviewerGuard` to decide it, and the publisher is told nothing.
+ * pass `AdminGuard` to decide it, and the publisher is told nothing.
  * That is exactly the "believes their template is in a gallery that nothing
  * reviews" failure the tier gate exists to prevent, reached by a different
  * door.
  */
-export function assertReviewersConfigured(raw: string | undefined): void {
-  if (parseReviewerIds(raw).size > 0) return;
+export function assertReviewersConfigured(admins: ReadonlySet<number>): void {
+  if (admins.size > 0) return;
   throw new BadRequestException(
-    'The public template gallery has no reviewers configured ' +
-      '(WAFFLEBASE_TEMPLATE_REVIEWER_IDS), so a submission could never be decided',
+    'The public template gallery has no admins configured ' +
+      '(WAFFLEBASE_ADMIN_IDS), so a submission could never be decided',
   );
-}
-
-/**
- * Who may decide a submission, read from `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`
- * (comma-separated user ids).
- *
- * Configuration rather than a database role because there is no admin surface
- * in this deployment and building one is a larger project than this feature.
- * **An unset or empty value means nobody**, which keeps the gallery shut on a
- * deployment that never configured anything — the same direction every other
- * gate in this feature fails in. Anything unparseable is dropped rather than
- * defaulting to a user id, since the failure mode of a typo must not be
- * "grants review authority to user 0".
- */
-export function parseReviewerIds(raw: string | undefined): Set<number> {
-  if (!raw) return new Set();
-  const ids = raw
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => /^[0-9]+$/.test(part))
-    .map(Number)
-    .filter((id) => Number.isSafeInteger(id) && id > 0);
-  return new Set(ids);
 }
 
 /**

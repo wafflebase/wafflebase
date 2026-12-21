@@ -1,5 +1,3 @@
-import { parseReviewerIds } from '../template/template-review';
-
 /**
  * The vocabulary of a content report (docs/design/report-and-block.md). A
  * closed list of reasons, as the template gallery's, because the reason routes
@@ -46,23 +44,3 @@ export const MAX_REPORT_NOTE = 1000;
 export const MAX_REPORT_SNAPSHOT = 4000;
 /** One page of the moderators' queue. */
 export const REPORT_QUEUE_LIMIT = 100;
-
-/**
- * Who works the content report queue: `WAFFLEBASE_MODERATOR_IDS`, or, when
- * that is unset, the template reviewers. The fallback exists because a
- * deployment that already names people to review public templates has
- * already named the people who answer for its content, and a report queue
- * nobody can open is the failure Guideline 1.2 is about. Set the variable to
- * separate the two roles. Parsed like the reviewer list: anything that is not
- * a positive integer is dropped, and empty means nobody.
- */
-export function parseModeratorIds(
-  moderators: string | undefined,
-  templateReviewers: string | undefined,
-): Set<number> {
-  const raw =
-    moderators !== undefined && moderators.trim() !== ''
-      ? moderators
-      : templateReviewers;
-  return parseReviewerIds(raw);
-}

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { isAuthExpiredError } from "@/api/auth";
+import { ADMIN_SUMMARY_KEY } from "@/api/admin";
 import { HttpError, userFacingError } from "@/api/http-error";
 import {
   listContentReports,
@@ -23,7 +24,7 @@ type Decision = "remove" | "actioned" | "reviewed";
 /**
  * `/admin/reports` — the moderators' queue of reported chat messages and
  * comments (docs/design/report-and-block.md). Like `/admin/templates`, the
- * backend's moderator allowlist (`WAFFLEBASE_MODERATOR_IDS`) decides who may
+ * backend's admin allowlist (`WAFFLEBASE_ADMIN_IDS`) decides who may
  * open it, so this page has no gate of its own: anybody else gets a 403 and
  * the "not a moderator" state.
  *
@@ -56,6 +57,8 @@ export function ReportQueue() {
     onSuccess: (_result, { decision }) => {
       toast.success(reportQueueMessages().done[decision]);
       void queryClient.invalidateQueries({ queryKey: QUEUE_KEY });
+      // The account menu's count follows the queue.
+      void queryClient.invalidateQueries({ queryKey: ADMIN_SUMMARY_KEY });
     },
     onError: (error: unknown) => {
       if (isAuthExpiredError(error)) return;

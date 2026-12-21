@@ -18,6 +18,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isAdminUser } from '../admin/admin-ids';
 import { Throttle } from '@nestjs/throttler';
 import { User } from '@prisma/client';
 import { AuthService } from './auth.service';
@@ -285,10 +286,18 @@ export class AuthController {
     private readonly appleSignIn: AppleSignInService,
   ) {}
 
+  /**
+   * The signed-in user, plus `isAdmin` so the client can show the way into
+   * `/admin/*`. Display only: every admin route is still gated by
+   * `AdminGuard`.
+   */
   @Get('me')
   @UseGuards(JwtAuthGuard)
   async getMe(@Req() req: AuthenticatedRequest) {
-    return req.user;
+    return {
+      ...req.user,
+      isAdmin: isAdminUser(this.configService, req.user.id),
+    };
   }
 
   /**

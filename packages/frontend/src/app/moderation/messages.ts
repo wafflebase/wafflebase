@@ -10,10 +10,10 @@ export const reportQueueMessages = defineMessages({
     },
     decisionFailed:
       "Couldn't record this decision. Check your connection and try again.",
-    notModerator: "Not a moderator",
+    notModerator: "Not an admin",
     loadFailed: "Couldn't load the reports",
     allowlistOnly:
-      "Reviewing reported content is limited to the accounts named in this deployment's moderator allowlist.",
+      "Reviewing reported content is limited to the accounts named in this deployment's admin allowlist.",
     tryAgain: "Try again",
     title: "Reported content",
     subtitle: "Open reports, oldest first. Act on each within 24 hours.",
@@ -40,10 +40,10 @@ export const reportQueueMessages = defineMessages({
     },
     decisionFailed:
       "결정을 기록하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.",
-    notModerator: "운영자가 아닙니다",
+    notModerator: "관리자가 아닙니다",
     loadFailed: "신고를 불러오지 못했습니다",
     allowlistOnly:
-      "신고된 콘텐츠 검토는 이 배포의 운영자 허용 목록에 있는 계정만 할 수 있습니다.",
+      "신고된 콘텐츠 검토는 이 배포의 관리자 허용 목록에 있는 계정만 할 수 있습니다.",
     tryAgain: "다시 시도",
     title: "신고된 콘텐츠",
     subtitle: "처리되지 않은 신고를 오래된 순으로 표시합니다. 각 신고는 24시간 이내에 처리하세요.",

@@ -37,7 +37,7 @@ describeDb('Report and Block HTTP integration', () => {
   let jwtService: JwtService;
   let createUser: ReturnType<typeof createUserFactory>;
   let moderator: TestUser;
-  const previousModerators = process.env.WAFFLEBASE_MODERATOR_IDS;
+  const previousModerators = process.env.WAFFLEBASE_ADMIN_IDS;
 
   function as(user: TestUser) {
     const token = jwtService.sign(
@@ -90,12 +90,12 @@ describeDb('Report and Block HTTP integration', () => {
   beforeEach(async () => {
     await clearDatabase(prisma);
     moderator = await createUser();
-    // Read per request by `ModeratorGuard` and the report service.
-    process.env.WAFFLEBASE_MODERATOR_IDS = String(moderator.id);
+    // Read per request by `AdminGuard` and the report service.
+    process.env.WAFFLEBASE_ADMIN_IDS = String(moderator.id);
   });
 
   afterAll(async () => {
-    process.env.WAFFLEBASE_MODERATOR_IDS = previousModerators;
+    process.env.WAFFLEBASE_ADMIN_IDS = previousModerators;
     await clearDatabase(prisma);
     await app.close();
     await moduleRef.close();
@@ -361,6 +361,35 @@ describeDb('Report and Block HTTP integration', () => {
       expect(
         (await as(moderator).get('/admin/reports').expect(200)).body,
       ).toEqual([]);
+    });
+
+    it('tells only an admin that they are one, and what waits', async () => {
+      const { alice, bob, base, channelId } = await team();
+      const message = await post(bob, base, channelId, 'spam');
+      await as(alice)
+        .post(`${base}/reports`)
+        .send({
+          targetType: 'chat_message',
+          targetId: message.id,
+          reason: 'spam',
+        })
+        .expect(201);
+
+      // `isAdmin` is display only; the summary route is the gated one.
+      expect((await as(alice).get('/auth/me').expect(200)).body.isAdmin).toBe(
+        false,
+      );
+      await as(alice).get('/admin/summary').expect(403);
+
+      expect(
+        (await as(moderator).get('/auth/me').expect(200)).body.isAdmin,
+      ).toBe(true);
+      const summary = await as(moderator).get('/admin/summary').expect(200);
+      expect(summary.body).toEqual({
+        templateReviews: 0,
+        templateReports: 0,
+        contentReports: 1,
+      });
     });
 
     it("lets a workspace owner delete a member's message, closing its reports; not a member", async () => {

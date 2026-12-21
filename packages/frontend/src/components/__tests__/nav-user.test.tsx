@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -27,6 +27,14 @@ const fetchRecordViews = vi.fn(() => Promise.resolve<boolean | null>(null));
 vi.mock("@/api/analytics", () => ({
   fetchRecordViews: () => fetchRecordViews(),
   setRecordViews: (next: boolean) => Promise.resolve(next),
+}));
+
+const fetchAdminSummary = vi.fn(() =>
+  Promise.resolve({ templateReviews: 0, templateReports: 0, contentReports: 0 }),
+);
+vi.mock("@/api/admin", () => ({
+  ADMIN_SUMMARY_KEY: ["admin-summary"],
+  fetchAdminSummary: () => fetchAdminSummary(),
 }));
 
 // jsdom ships no matchMedia; `SidebarProvider` reads it via `useIsMobile()`.
@@ -57,7 +65,7 @@ function Here() {
 
 const openSettings = vi.fn();
 
-function renderAt(path: string) {
+function renderAt(path: string, who: User = user) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
@@ -69,7 +77,7 @@ function renderAt(path: string) {
                   path="*"
                   element={
                     <>
-                      <NavUser user={user} />
+                      <NavUser user={who} />
                       <Here />
                     </>
                   }
@@ -152,5 +160,62 @@ describe("NavUser", () => {
     await screen.findByRole("menu");
     expect(screen.queryByText("Show which document I'm in")).toBeNull();
     expect(screen.queryByText("Record my document views")).toBeNull();
+  });
+
+  describe("admin entry point", () => {
+    const admin = { ...user, isAdmin: true } as User;
+
+    function openMenu() {
+      fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+        button: 0,
+        ctrlKey: false,
+      });
+    }
+
+    it("shows nothing admin to a regular user, and asks for nothing", async () => {
+      fetchAdminSummary.mockClear();
+      renderAt("/w/team");
+      openMenu();
+      await screen.findByRole("menu");
+      expect(screen.queryByText("Admin")).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: /Template review/ })).toBeNull();
+      expect(screen.queryByTestId("admin-waiting-dot")).toBeNull();
+      // A non-admin would only collect a 403.
+      expect(fetchAdminSummary).not.toHaveBeenCalled();
+    });
+
+    it("links both admin pages, with what waits in each", async () => {
+      fetchAdminSummary.mockResolvedValueOnce({
+        templateReviews: 2,
+        templateReports: 1,
+        contentReports: 4,
+      });
+      renderAt("/w/team", admin);
+      // Something waits, so the closed trigger carries the dot.
+      expect(await screen.findByTestId("admin-waiting-dot")).toBeTruthy();
+      openMenu();
+      const review = screen.getByRole("menuitem", { name: /Template review/ });
+      expect(review.getAttribute("href")).toBe("/admin/templates");
+      // Submissions and gallery reports share the review page.
+      expect(review.textContent).toContain("3");
+      const reports = screen.getByRole("menuitem", { name: /Reported content/ });
+      expect(reports.getAttribute("href")).toBe("/admin/reports");
+      expect(reports.textContent).toContain("4");
+
+      fireEvent.click(reports);
+      expect(screen.getByTestId("here").textContent).toBe("/admin/reports");
+    });
+
+    it("drops the counts and the dot when nothing waits", async () => {
+      fetchAdminSummary.mockClear();
+      renderAt("/w/team", admin);
+      await waitFor(() => expect(fetchAdminSummary).toHaveBeenCalled());
+      openMenu();
+      const review = await screen.findByRole("menuitem", {
+        name: "Template review",
+      });
+      expect(review.textContent).toBe("Template review");
+      expect(screen.queryByTestId("admin-waiting-dot")).toBeNull();
+    });
   });
 });

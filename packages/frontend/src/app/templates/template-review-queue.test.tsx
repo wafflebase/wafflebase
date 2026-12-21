@@ -75,15 +75,15 @@ describe("TemplateReviewQueue", () => {
   });
 
   it("explains the allowlist when the backend refuses", async () => {
-    // The authority is `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` in the backend, so a
+    // The authority is `WAFFLEBASE_ADMIN_IDS` in the backend, so a
     // non-reviewer reaching this route gets a 403 rather than a hidden link.
     // Telling them why beats a generic failure.
     vi.mocked(listTemplatesForReview).mockRejectedValue(
-      new HttpError("Not a template reviewer", 403),
+      new HttpError("Not an admin", 403),
     );
     renderQueue();
     await waitFor(() =>
-      expect(screen.getByText(/not a template reviewer/i)).toBeTruthy(),
+      expect(screen.getByText(/not an admin/i)).toBeTruthy(),
     );
   });
 
@@ -254,11 +254,11 @@ describe("TemplateReviewQueue reports", () => {
     // A second 403 would only produce a second error state saying the same
     // thing the first one already said.
     vi.mocked(listTemplatesForReview).mockRejectedValue(
-      new HttpError("Not a template reviewer", 403),
+      new HttpError("Not an admin", 403),
     );
     renderQueue();
     await waitFor(() =>
-      expect(screen.getByText(/not a template reviewer/i)).toBeTruthy(),
+      expect(screen.getByText(/not an admin/i)).toBeTruthy(),
     );
     expect(listTemplateReports).not.toHaveBeenCalled();
   });

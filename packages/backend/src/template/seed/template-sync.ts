@@ -8,8 +8,8 @@ import type { ImageService } from '../../image/image.service';
 import {
   assertPublicTierOpen,
   assertYorkieAuthEnforced,
-  parseReviewerIds,
 } from '../template-review';
+import { ADMIN_IDS_ENV, adminIdsFrom } from '../../admin/admin-ids';
 import type { TemplateService } from '../template.service';
 import { normalizeTags } from '../template-taxonomy';
 import { seedFamilyKey, seedLocale } from './locale';
@@ -80,7 +80,7 @@ export interface TemplateSyncDeps {
     documentId: string,
     kind: SeedContent['kind'],
   ) => Promise<string>;
-  /** Reads `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` and `YORKIE_AUTH_WEBHOOK_ENFORCE`. */
+  /** Reads `WAFFLEBASE_ADMIN_IDS` and `YORKIE_AUTH_WEBHOOK_ENFORCE`. */
   config: { get<T = string>(key: string): T | undefined };
   /** Measures elapsed time while waiting; never compared with Yorkie's. */
   now?: () => Date;
@@ -222,21 +222,18 @@ export class TemplateSync {
   }
 
   /**
-   * The gates `review(approve)` relies on its HTTP route for. The reviewer
-   * allowlist is enforced by `TemplateReviewerGuard` on the route, not inside
+   * The gates `review(approve)` relies on its HTTP route for. The admin
+   * allowlist is enforced by `AdminGuard` on the route, not inside
    * `TemplateService.review()`, so any in-process caller of this class has to
    * be held to it here — not only the CLI entry that happens to construct it.
    * Checked at construction (fail before touching anything) and again before
    * every seed, since a setting can change during a long run.
    */
   private assertAuthorized(): void {
-    const reviewers = parseReviewerIds(
-      this.deps.config.get<string>('WAFFLEBASE_TEMPLATE_REVIEWER_IDS'),
-    );
-    if (!reviewers.has(this.options.authorId)) {
+    if (!adminIdsFrom(this.deps.config).has(this.options.authorId)) {
       throw new Error(
-        `User ${this.options.authorId} is not in WAFFLEBASE_TEMPLATE_REVIEWER_IDS; ` +
-          'only a reviewer may approve seeded templates.',
+        `User ${this.options.authorId} is not in ${ADMIN_IDS_ENV}; ` +
+          'only an admin may approve seeded templates.',
       );
     }
     assertPublicTierOpen();

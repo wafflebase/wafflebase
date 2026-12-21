@@ -99,7 +99,7 @@ function setup(
   const messages = { removeAsModerator: jest.fn().mockResolvedValue(true) };
   const config = {
     get: jest.fn((key: string) =>
-      key === 'WAFFLEBASE_MODERATOR_IDS' ? moderators : undefined,
+      key === 'WAFFLEBASE_ADMIN_IDS' ? moderators : undefined,
     ),
   };
   const shareLinks = {
@@ -262,7 +262,7 @@ describe('ContentReportService.report (chat message)', () => {
     await service.report(REPORTER, 'w1', messageReport());
     expect(prisma.contentReport.create).toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('WAFFLEBASE_MODERATOR_IDS'),
+      expect.stringContaining('WAFFLEBASE_ADMIN_IDS'),
     );
   });
 });

@@ -481,7 +481,7 @@ them all wrong:
   invite's creator — are members, so the page is theirs to open.
 - **`template_review_queued` → `/admin/templates`.** It carries a document its
   recipient *cannot open*: a reviewer is on the global
-  `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` allowlist and belongs to neither the
+  `WAFFLEBASE_ADMIN_IDS` allowlist and belongs to neither the
   publishing workspace nor the document. The queue is the whole reason the
   notification exists.
 - **`webhook_failing` / `webhook_disabled` → `/w/:workspaceId/settings/webhooks/:id`.**

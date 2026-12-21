@@ -442,7 +442,7 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
   });
   describe('reports', () => {
     it('refuses a report on a listing that is not public', async () => {
-      // A report routes the listing to the global reviewer allowlist with its
+      // A report routes the listing to the global admin allowlist with its
       // preview token; a workspace or unlisted listing has its own trust
       // boundary and does not go there.
       const listing = await publish({ visibility: 'unlisted' });
@@ -510,8 +510,8 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         data: { visibility: 'public', viewCount: 8, useCount: 2 },
       });
 
-      const previous = process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
-      process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = `${outsider.id}`;
+      const previous = process.env.WAFFLEBASE_ADMIN_IDS;
+      process.env.WAFFLEBASE_ADMIN_IDS = `${outsider.id}`;
       try {
         const res = await request(app.getHttpServer())
           .get('/admin/templates/performance')
@@ -529,9 +529,9 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         expect(res.body[0]).not.toHaveProperty('previewToken');
       } finally {
         if (previous === undefined) {
-          delete process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
+          delete process.env.WAFFLEBASE_ADMIN_IDS;
         } else {
-          process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = previous;
+          process.env.WAFFLEBASE_ADMIN_IDS = previous;
         }
       }
     });

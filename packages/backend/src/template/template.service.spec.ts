@@ -142,7 +142,7 @@ function makeService(
     yorkieEnforce?: string;
     /** Rows the reviewer's report queue returns. */
     reports?: Array<Record<string, unknown>>;
-    /** `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`, which the public tier requires. */
+    /** `WAFFLEBASE_ADMIN_IDS`, which the public tier requires. */
     reviewerIds?: string;
   } = {},
 ) {
@@ -292,7 +292,7 @@ function makeService(
   // does not have to know it exists.
   const config = {
     get: (key: string) =>
-      key === 'WAFFLEBASE_TEMPLATE_REVIEWER_IDS'
+      key === 'WAFFLEBASE_ADMIN_IDS'
         ? 'reviewerIds' in opts
           ? opts.reviewerIds
           : '99'
@@ -2164,7 +2164,7 @@ describe('report intake', () => {
   });
 
   it('refuses a listing that is not public', async () => {
-    // A report routes the listing to the global reviewer allowlist, preview
+    // A report routes the listing to the global admin allowlist, preview
     // token and all. A workspace or unlisted listing has its own trust
     // boundary and does not go there.
     const { service } = makeService({

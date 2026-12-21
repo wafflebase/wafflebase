@@ -746,7 +746,7 @@ export class ChatMessageService {
   /**
    * A moderator removes a reported message from the queue
    * (`/admin/reports`). Moderators belong to no workspace, so there is no
-   * channel access to check: the moderator allowlist is the authority, and
+   * channel access to check: the admin allowlist is the authority, and
    * the route's guard enforces it. False when the message is already gone.
    *
    * The delete and the closing of every open report about the message are

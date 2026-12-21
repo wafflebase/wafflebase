@@ -151,8 +151,7 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
-| `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` | For the public gallery | empty | Comma-separated user IDs allowed to approve public templates. Empty means nobody, which keeps the public gallery closed. Entries that are not positive integers are ignored |
-| `WAFFLEBASE_MODERATOR_IDS` | For the App Store | template reviewers | Comma-separated user IDs who review reported chat messages and comments at `/admin/reports` and are notified of each report. Unset falls back to `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`; empty in both means nobody, and every report logs an error |
+| `WAFFLEBASE_ADMIN_IDS` | For the public gallery and the App Store | empty | Comma-separated user IDs of your admins. They approve public templates at `/admin/templates`, review reported chat messages and comments at `/admin/reports`, are notified of each, and reach both pages from the account menu. Empty means nobody: the public gallery stays closed and every report logs an error. Entries that are not positive integers are ignored. Replaces `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` and `WAFFLEBASE_MODERATOR_IDS`, which are no longer read |
 
 ## Backend: chat and push notifications
 

@@ -30,6 +30,7 @@ import { ChatModule } from './chat/chat.module';
 import { WebhookModule } from './webhook/webhook.module';
 import { BotModule } from './bot/bot.module';
 import { ModerationModule } from './moderation/moderation.module';
+import { AdminModule } from './admin/admin.module';
 import { ShareModule } from './share/share.module';
 import { OAuthModule } from './oauth/oauth.module';
 import { McpModule } from './mcp/mcp.module';
@@ -140,6 +141,7 @@ import { FormModule } from './form/form.module';
     WebhookModule,
     BotModule,
     ModerationModule,
+    AdminModule,
     ShareModule,
     OAuthModule,
     McpModule,
