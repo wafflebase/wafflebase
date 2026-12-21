@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| chat opt in (2026-12-21) | [20261221-chat-opt-in-todo.md](./active/20261221-chat-opt-in-todo.md) | [20261221-chat-opt-in-lessons.md](./active/20261221-chat-opt-in-lessons.md) |
 | release v0.7.1 (2026-12-21) | [20261221-release-v0.7.1-todo.md](./active/20261221-release-v0.7.1-todo.md) | [20261221-release-v0.7.1-lessons.md](./active/20261221-release-v0.7.1-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template improvements (2026-12-20) | [20261220-template-improvements-todo.md](./active/20261220-template-improvements-todo.md) | [20261220-template-improvements-lessons.md](./active/20261220-template-improvements-lessons.md) |
@@ -46,7 +45,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 795
+- Archived task count: 796
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: chat opt in (2026-12-21)
+Latest active task: release v0.7.1 (2026-12-21)
