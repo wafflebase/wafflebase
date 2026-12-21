@@ -486,12 +486,13 @@ before novel"). No menu bar was added; the controls gained labels:
   affordance.
 - **Overflow.** The toggles live in their own pinned, non-shrinking
   strip; everything else sits in a left strip that folds its tail into
-  a ⋮ **More** popover (`toolbar/toolbar-overflow.tsx`) when it runs
+  a ⋮ **More** popover (`components/toolbar-overflow.tsx`, since shared
+  with the Docs and Sheets desktop toolbars) when it runs
   out of room — at 1024px with the sidebar open, an object selection
   needs ~850px in ~760px. Before this the whole row was one
   `overflow-x-auto` strip, so the toggles scrolled off-screen and were
   reachable only by Shift+wheel. The fold point is measured on resize
-  and content change (fold arithmetic in `toolbar-overflow-layout.ts`),
+  and content change (fold arithmetic in `components/toolbar-overflow-layout.ts`),
   and the popover re-renders the same section with the still-visible
   children hidden, so a folded picker keeps its own UI and focus
   behavior — re-mounted inside the menu, not sharing local draft state

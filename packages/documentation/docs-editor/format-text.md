@@ -9,6 +9,8 @@ audience: editor
 
 Style the words in a doc, set paragraph styles such as headings, and add links. Formatting changes apply to the selected text, or to what you type next if nothing is selected.
 
+In a narrow window, toolbar buttons that don't fit move into ⋮ (**More formatting options**) at the right end of the toolbar.
+
 ## Make text bold, italic, or underlined
 
 1. Select the text.

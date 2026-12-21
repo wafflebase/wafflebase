@@ -119,7 +119,7 @@ async function renderOverflow(width: number, keepTextEdit = false) {
   const utils = render(
     <TooltipProvider>
       <div>
-        <ToolbarOverflow resetKey="idle" keepTextEdit={keepTextEdit}>
+        <ToolbarOverflow resetKey="idle" moreLabel="More toolbar options" moreTooltip="More" keepTextEdit={keepTextEdit}>
           <Section />
         </ToolbarOverflow>
       </div>
@@ -218,7 +218,7 @@ describe("ToolbarOverflow", () => {
       <TooltipProvider>
         <FocusRelease />
         <div data-canvas-toolbar="">
-          <ToolbarOverflow resetKey="idle">
+          <ToolbarOverflow resetKey="idle" moreLabel="More toolbar options" moreTooltip="More">
             <Section />
           </ToolbarOverflow>
         </div>
@@ -260,7 +260,7 @@ describe("ToolbarOverflow", () => {
     render(
       <TooltipProvider>
         <div>
-          <ToolbarOverflow resetKey="idle">
+          <ToolbarOverflow resetKey="idle" moreLabel="More toolbar options" moreTooltip="More">
             <PickerSection />
           </ToolbarOverflow>
         </div>

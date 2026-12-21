@@ -90,6 +90,7 @@ import {
   type DocsKeyCommand,
 } from "@wafflebase/docs";
 import { DocsShortcutsHelp } from "./docs-shortcuts-help";
+import { ToolbarOverflow } from "@/components/toolbar-overflow";
 
 // ─── Docs-specific sub-components ────────────────────────────────────────────
 
@@ -344,8 +345,11 @@ function InsertImageDropdown({
     }
   };
 
+  // One box for the input and its trigger: the toolbar's fold strip
+  // measures its top-level children, and a bare `display: none` input
+  // would be a zero-width child the fold arithmetic cannot place.
   return (
-    <>
+    <span className="inline-flex">
       <input
         ref={fileInputRef}
         type="file"
@@ -418,7 +422,7 @@ function InsertImageDropdown({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    </>
+    </span>
   );
 }
 
@@ -839,8 +843,25 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
     editor?.requestLink();
   };
 
+  // Strikethrough hidden in the Docs toolbar — it lives on the shared
+  // component for the slides text-edit state, but the Docs toolbar keeps
+  // the primary inline-format row compact (B/I/U + colors). Link is
+  // hoisted out of the format group into the Insert cluster so "insert
+  // something" actions (Link/Image/Table) sit together.
+  const textFormatGroup = (
+    <TextFormatGroup
+      editor={editor}
+      showStrikethrough={false}
+      showLink={false}
+      defaultTextColor="var(--wb-ink)"
+      defaultHighlightColor="var(--wb-paper)"
+    />
+  );
+
   return (
-    <Toolbar className={isMobile ? "overflow-hidden" : undefined}>
+    // Desktop: `[&>*]:shrink-0` keeps every pinned control at its size, so
+    // only the `ToolbarOverflow` strip gives up room in a narrow window.
+    <Toolbar className={isMobile ? "overflow-hidden" : "[&>*]:shrink-0"}>
       <ScrollingStrip enabled={isMobile}>
       {/* ── Undo / Redo ── */}
       <Tooltip>
@@ -879,9 +900,27 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         </>
       )}
 
-      {/* ── Styles (desktop only) ── */}
-      {!isMobile && (
+      {isMobile ? (
         <>
+          {textFormatGroup}
+          {zoom && (
+            <>
+              <ToolbarSeparator />
+              <ZoomControl controller={zoom} fitLabel={t.fitWidth} />
+            </>
+          )}
+        </>
+      ) : (
+        // Everything after Undo/Redo, Paint format and Zoom folds, from
+        // the tail, into a ⋮ More menu when the window (or the homepage
+        // demo's frame) is too narrow. DOM order is the fold priority:
+        // document-level and paragraph controls go first, text style,
+        // font and B/I/U stay longest. Page setup and Shortcuts open
+        // dialogs whose state lives at the toolbar root, outside the strip,
+        // so the menu copy cannot mount a second one. A picker that owns
+        // its dialog (Font's "More fonts") keeps it per instance: the copy
+        // the user opened is the only one with it open.
+        <ToolbarOverflow moreLabel={t.moreFormatting} moreTooltip={t.more}>
           <TextStyleGroup
             editor={editor}
             onSaveDefaultStyles={handleSaveDefaultStyles}
@@ -895,27 +934,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           />
           <FontSizePicker value={sizeValue} onChange={handleFontSize} onStepMixed={handleFontSizeStepMixed} />
           <ToolbarSeparator />
-        </>
-      )}
 
-      {/* ── Text format (B/I/U, colors, clear) ── */}
-      {/* Strikethrough hidden in the Docs toolbar — it lives on the shared
-          component for the slides text-edit state, but the Docs toolbar
-          keeps the primary inline-format row compact (B/I/U + colors).
-          Link is hoisted out of the format group into the Insert cluster
-          below so "insert something" actions (Link/Image/Table) sit
-          together. */}
-      <TextFormatGroup
-        editor={editor}
-        showStrikethrough={false}
-        showLink={false}
-        defaultTextColor="var(--wb-ink)"
-        defaultHighlightColor="var(--wb-paper)"
-      />
+          {textFormatGroup}
 
-      {/* ── Insert / Block Styles / Export (desktop only) ── */}
-      {!isMobile && (
-        <>
           <ToolbarSeparator />
 
           <InsertLinkButton
@@ -942,14 +963,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               rather than among the inline/paragraph controls. */}
           <PageSetupButton editor={editor} onOpen={() => setPageSetupOpen(true)} />
           <ShortcutsButton onOpen={() => setShortcutsOpen(true)} />
-        </>
-      )}
-
-      {isMobile && zoom && (
-        <>
-          <ToolbarSeparator />
-          <ZoomControl controller={zoom} fitLabel={t.fitWidth} />
-        </>
+        </ToolbarOverflow>
       )}
       </ScrollingStrip>
 

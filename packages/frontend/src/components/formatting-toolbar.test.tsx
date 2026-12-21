@@ -1,12 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CellStyle, Spreadsheet } from "@wafflebase/sheets";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { createSheetZoomController } from "@/app/spreadsheet/sheet-zoom";
 import { FormattingToolbar } from "./formatting-toolbar";
+import { foldGeometry } from "../../tests/helpers/fold-geometry";
 
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+const viewport = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 
 /**
  * A stand-in for the `Spreadsheet` the toolbar reads its state from. Only the
@@ -183,5 +185,143 @@ describe("FormattingToolbar shortcuts", () => {
     expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+/");
     await userEvent.click(button);
     expect(onOpenShortcuts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FormattingToolbar overflow", () => {
+  afterEach(() => {
+    viewport.mobile = false;
+  });
+
+  function renderFull() {
+    const fake = fakeSpreadsheet();
+    const view = render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fake.spreadsheet}
+          zoomController={createSheetZoomController()}
+          onOpenShortcuts={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    return { ...fake, container: view.container };
+  }
+
+  it("pins history and zoom, and folds the rest from one strip", () => {
+    const { container } = renderFull();
+    const strip = screen.getByTestId("toolbar-contextual");
+    for (const name of ["Undo", "Redo", "Paint format", "Zoom, 100%"]) {
+      expect(strip.contains(screen.getByRole("button", { name }))).toBe(false);
+    }
+    for (const name of [
+      "Format as currency (USD)",
+      "More formats",
+      "Bold",
+      "Text color",
+      "Cell borders",
+      "Horizontal align",
+      "Insert chart",
+      "Insert image",
+      "Keyboard shortcuts",
+    ]) {
+      expect(strip.contains(screen.getByRole("button", { name }))).toBe(true);
+    }
+    // The strip folds its own top-level children, so each must be a real
+    // element and none may grow or squeeze the row: the row holds them at
+    // their size and only the strip itself gives up room.
+    expect(strip.parentElement?.className).toContain("[&>*]:shrink-0");
+    // The one image input lives outside the strip, so the More menu's copy
+    // of the image button cannot mount a second one.
+    const inputs = container.querySelectorAll('input[type="file"]');
+    expect(inputs).toHaveLength(1);
+    expect(strip.contains(inputs[0])).toBe(false);
+  });
+
+  it("keeps More hidden while everything fits", () => {
+    renderFull();
+    // jsdom has no layout, so nothing folds and More stays idle.
+    const more = screen.getByRole("button", {
+      name: "More formatting options",
+      hidden: true,
+    });
+    expect(more.hasAttribute("data-toolbar-more-idle")).toBe(true);
+    expect(screen.queryByTestId("toolbar-overflow-menu")).toBeNull();
+  });
+
+  it("closes a color palette after a pick", async () => {
+    const { applyStyle } = renderFull();
+    await userEvent.click(screen.getByRole("button", { name: "Text color" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reset" }));
+    expect(applyStyle).toHaveBeenCalledWith({ tc: "" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("leaves the phone strip and its pinned menu unchanged", () => {
+    viewport.mobile = true;
+    renderFull();
+    expect(screen.queryByTestId("toolbar-contextual")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "More formatting options" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bold" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Underline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Insert chart" })).toBeNull();
+  });
+});
+
+/**
+ * The folded state, with stubbed geometry: a strip too narrow for any
+ * control folds them all into the ⋮ menu, which renders the same controls
+ * a second time. These pin what that duplicate render must not break.
+ */
+describe("FormattingToolbar folded", () => {
+  const geometry = foldGeometry({ stripWidth: 0 });
+  beforeEach(() => geometry.install());
+  afterEach(() => {
+    geometry.restore();
+    vi.restoreAllMocks();
+  });
+
+  async function openMore() {
+    const fake = fakeSpreadsheet();
+    const view = render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fake.spreadsheet}
+          onInsertImage={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    await act(async () => {});
+    const more = screen.getByRole("button", { name: "More formatting options" });
+    expect(more.hasAttribute("data-toolbar-more-idle")).toBe(false);
+    await userEvent.click(more);
+    const menu = await screen.findByTestId("toolbar-overflow-menu");
+    return { ...fake, menu, container: view.container };
+  }
+
+  it("opens one color palette from the folded copy and closes it on a pick", async () => {
+    const { menu, applyStyle } = await openMore();
+    await userEvent.click(within(menu).getByRole("button", { name: "Text color" }));
+    // The ⋮ popover is a dialog too; the palette is the one holding Reset.
+    // A shared open state would open the strip copy's palette as well.
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Reset" })).toHaveLength(1),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(applyStyle).toHaveBeenCalledWith({ tc: "" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Reset" })).toBeNull(),
+    );
+  });
+
+  it("opens the one file input from the folded image button", async () => {
+    const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+    const { menu, container } = await openMore();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    await userEvent.click(within(menu).getByRole("button", { name: "Insert image" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(click.mock.contexts[0]).toBe(container.querySelector('input[type="file"]'));
   });
 });
