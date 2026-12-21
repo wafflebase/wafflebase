@@ -23,3 +23,10 @@
   Blast-radius (bell/push chat links bounce silently) → redirect now
   toasts why; stopping chat notifications server-side deferred with the
   server-gate follow-up.
+- UI check: `/impeccable clarify` on the Chat setting and the chat-off
+  toast → the hint now says turning chat off keeps messages, and a failed
+  toggle names chat instead of "the workspace". 393×659 captures (home,
+  settings, templates) and a keyboard pass (Tab reaches the named switch
+  with a visible ring, Space toggles, focus stays) found nothing else.
+- Round 2: test-adequacy (Away-menu gating untested) → nav-user tests for
+  chat off (no Away) and on (Away offered).
