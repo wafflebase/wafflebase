@@ -250,6 +250,9 @@ export type { BlockPageMeta, SerializedJson } from './serialize/json.js';
 // Import / Export (DOCX)
 export { DocxImporter } from './import/docx-importer.js';
 export type { ImageUploader } from './import/docx-importer.js';
+
+// HWP / HWPX import lives in its own entry, `@wafflebase/docs/hwp`
+// (src/hwp.ts), so it stays out of the shared editor chunk.
 export { DocxExporter } from './export/docx-exporter.js';
 // `ImageFetcher` is the historical name; `DocxImageFetcher` is the
 // disambiguated alias that survives both the browser entry and the

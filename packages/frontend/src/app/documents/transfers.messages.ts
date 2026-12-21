@@ -14,6 +14,10 @@ export const transfersMessages = defineMessages({
       untitledPdf: "Untitled PDF",
       untitledImage: "Untitled Image",
       untitledFile: "Untitled File",
+      hwpEncrypted: "Password-protected Hangul documents can't be imported. Remove the password in Hangul, then upload again.",
+      hwpInvalid: "This file isn't a readable Hangul (.hwp/.hwpx) document. It may be damaged.",
+      hwpLimit: "This Hangul document is too large or complex to import. Split it into smaller files in Hangul, then upload them.",
+      hwpUnsupported: "This Hangul file version isn't supported. Save it as .hwpx in Hangul, then upload again.",
     },
     download: {
       failed: "Couldn't download this file. Check your connection and retry.",
@@ -67,6 +71,10 @@ export const transfersMessages = defineMessages({
       untitledPdf: "제목 없는 PDF",
       untitledImage: "제목 없는 이미지",
       untitledFile: "제목 없는 파일",
+      hwpEncrypted: "암호가 걸린 한글 문서는 가져올 수 없습니다. 한글에서 암호를 해제한 뒤 다시 올려 주세요.",
+      hwpInvalid: "읽을 수 있는 한글(.hwp/.hwpx) 문서가 아닙니다. 파일이 손상되었을 수 있습니다.",
+      hwpLimit: "한글 문서가 너무 크거나 복잡해서 가져올 수 없습니다. 한글에서 여러 파일로 나눈 뒤 올려 주세요.",
+      hwpUnsupported: "지원하지 않는 한글 파일 버전입니다. 한글에서 .hwpx로 저장한 뒤 다시 올려 주세요.",
     },
     download: {
       failed:

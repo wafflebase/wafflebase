@@ -446,8 +446,15 @@ export function renderTableContent(
             continue;
           }
 
+          // Super/subscript and letter spacing mirror `renderRun` (the body
+          // path): `layoutBlock` measured this run at 0.6× size with the
+          // spacing folded into `run.width`, so painting it at full size or
+          // without the spacing makes it overflow into the next run.
+          const isSuperscript = style.superscript === true;
+          const isSubscript = style.subscript === true;
+          const isSuperOrSub = isSuperscript || isSubscript;
           ctx.font = buildFont(
-            style.fontSize,
+            isSuperOrSub ? fontSize * 0.6 : style.fontSize,
             style.fontFamily,
             style.bold,
             style.italic,
@@ -469,9 +476,11 @@ export function renderTableContent(
           // tight line heights (lineHeight ≈ 1.0), so a line clipped
           // exactly at its top — the case at a paginated row split —
           // bled a sliver onto the previous page.
-          const baselineY = Math.round(
+          let baselineY = Math.round(
             lineBaselineY(runLineY, line.height, line.maxFontSizePx ?? fontSizePx, line.baseline),
           );
+          if (isSuperscript) baselineY -= Math.round(fontSizePx * 0.4);
+          else if (isSubscript) baselineY += Math.round(fontSizePx * 0.2);
 
           // Inline run backgrounds (style.backgroundColor) were drawn
           // in `renderTableBackgrounds` before the selection layer, so
@@ -485,7 +494,13 @@ export function renderTableContent(
             pageNumber !== undefined && style.pageNumber
               ? String(pageNumber)
               : run.text;
+          const letterSpacingPx = style.letterSpacing
+            ? ptToPx(isSuperOrSub ? style.letterSpacing * 0.6 : style.letterSpacing)
+            : 0;
+          const spacingCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
+          if (letterSpacingPx) spacingCtx.letterSpacing = `${letterSpacingPx}px`;
           ctx.fillText(drawText, runX, baselineY);
+          if (letterSpacingPx) spacingCtx.letterSpacing = '0px';
 
           // Underline
           if (style.underline) {

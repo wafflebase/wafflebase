@@ -31,7 +31,7 @@ examples, and safety notes.
 | [docs-read-content.md](docs-read-content.md) | read-only | Read word-processor docs as JSON, Markdown, or plain text |
 | [docs-export-pdf.md](docs-export-pdf.md) | read-only | Export a doc to PDF (with `--pages` subset) |
 | [docs-export-docx.md](docs-export-docx.md) | read-only | Export a doc to .docx (full document only) |
-| [docs-import-docx.md](docs-import-docx.md) | write / destructive | Import a .docx as a new or replacement doc |
+| [docs-import-docx.md](docs-import-docx.md) | write / destructive | Import a .docx, .hwp or .hwpx as a new or replacement doc |
 
 ## Slides Skills
 

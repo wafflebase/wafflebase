@@ -410,7 +410,9 @@ interface ImportOpts {
 export function registerDocsImportCommand(doc: Command) {
   doc
     .command('import <file>')
-    .description('Import a .docx file as a new (or replacement) document')
+    .description(
+      'Import a .docx, .hwp or .hwpx file as a new (or replacement) document',
+    )
     .option('--title <title>', 'Document title (default: file basename)')
     .option('--replace <doc-id>', 'Replace content of an existing document')
     .option('--yes', 'Skip --replace confirmation prompt', false)

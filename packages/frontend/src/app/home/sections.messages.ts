@@ -24,7 +24,7 @@ export const homeSectionsMessages = defineMessages({
           verb: "Write",
           editor: "Docs",
           description:
-            "Paginated documents with tables, headers and footers, inline comments and @mentions. Opens DOCX, and exports DOCX or PDF.",
+            "Paginated documents with tables, headers and footers, inline comments and @mentions. Opens DOCX and Hangul (HWP, HWPX), and exports DOCX or PDF.",
         },
         present: {
           verb: "Present",
@@ -241,7 +241,7 @@ export const homeSectionsMessages = defineMessages({
           verb: "작성",
           editor: "문서",
           description:
-            "표, 머리글과 바닥글, 인라인 댓글과 @멘션을 지원하는 페이지 단위 문서. DOCX를 열고, DOCX나 PDF로 내보냅니다.",
+            "표, 머리글과 바닥글, 인라인 댓글과 @멘션을 지원하는 페이지 단위 문서. DOCX와 한글(HWP, HWPX) 파일을 열고, DOCX나 PDF로 내보냅니다.",
         },
         present: {
           verb: "발표",

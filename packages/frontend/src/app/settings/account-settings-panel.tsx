@@ -169,6 +169,7 @@ export function AccountSettingsPanel({
         <p className="mt-1 tabular-nums md:mt-3">
           {t.footer.version(__APP_VERSION__)}
         </p>
+        <p className="mt-1">{t.footer.hancomNotice}</p>
       </footer>
     </Tabs>
   );

@@ -486,6 +486,10 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@wafflebase/sheets": path.resolve(__dirname, "../sheets/src/index.ts"),
+      // Listed before `@wafflebase/docs`: an alias key matches its own
+      // subpaths, so the bare key would rewrite `@wafflebase/docs/hwp` to
+      // `src/index.ts/hwp`.
+      "@wafflebase/docs/hwp": path.resolve(__dirname, "../docs/src/hwp.ts"),
       "@wafflebase/docs": path.resolve(__dirname, "../docs/src/index.ts"),
       "@wafflebase/notes": path.resolve(__dirname, "../notes/src/index.ts"),
       "@wafflebase/slides": path.resolve(__dirname, "../slides/src/index.ts"),

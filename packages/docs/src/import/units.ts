@@ -49,3 +49,13 @@ export function halfPointsToPoints(halfPts: number): number {
 export function pointsToHalfPoints(pts: number): number {
   return Math.round(pts * 2);
 }
+
+/** HWPUNIT (1/7200 inch, Hangul's length unit) → CSS pixels. */
+export function hwpUnitToPx(v: number): number {
+  return v / 7200 * 96;
+}
+
+/** Hangul char-shape height (1/100 pt) → points. */
+export function hwpHeightToPt(v: number): number {
+  return v / 100;
+}

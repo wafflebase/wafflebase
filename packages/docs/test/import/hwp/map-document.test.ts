@@ -1,0 +1,325 @@
+import { describe, it, expect, vi } from 'vitest';
+import type { HwpPageDef } from '../../../src/import/hwp/ir.js';
+import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
+import {
+  makeDoc,
+  section,
+  para,
+  text,
+  control,
+  paraShape,
+  bin,
+  run,
+  blockText,
+  PNG_BYTES,
+  BMP_BYTES,
+  WMF_BYTES,
+} from './map-fixtures.js';
+
+const A4: HwpPageDef = {
+  width: 59528,
+  height: 84188,
+  landscape: false,
+  marginLeft: 8504,
+  marginRight: 8504,
+  marginTop: 5668,
+  marginBottom: 4252,
+  marginHeader: 4252,
+  marginFooter: 4252,
+  marginGutter: 0,
+};
+
+describe('block kinds', () => {
+  it('maps outline paragraphs and 개요 styles to headings', async () => {
+    const ir = makeDoc({
+      paraShapes: [paraShape({}), paraShape({ headingType: 'outline', headingLevel: 1 })],
+      styles: [
+        { name: '바탕글', kind: 'para', paraShapeId: 0, charShapeId: 0 },
+        { name: '개요 3', kind: 'para', paraShapeId: 0, charShapeId: 0 },
+      ],
+      sections: [section([para([text('a')], { paraShapeId: 1 }), para([text('b')], { styleId: 1 })])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks[0]).toMatchObject({ type: 'heading', headingLevel: 2 });
+    expect(doc.blocks[1]).toMatchObject({ type: 'heading', headingLevel: 3 });
+  });
+
+  it('maps number/bullet paragraphs to list items', async () => {
+    const ir = makeDoc({
+      paraShapes: [
+        paraShape({ headingType: 'number', headingLevel: 0 }),
+        paraShape({ headingType: 'bullet', headingLevel: 2 }),
+      ],
+      sections: [section([para([text('one')]), para([text('dot')], { paraShapeId: 1 })])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listKind: 'ordered', listLevel: 0 });
+    expect(doc.blocks[1]).toMatchObject({ type: 'list-item', listKind: 'unordered', listLevel: 2 });
+  });
+
+  it('inserts a page break before a breakBefore paragraph', async () => {
+    const ir = makeDoc({
+      sections: [section([para([text('a')]), para([text('b')], { breakBefore: 'page' })])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+});
+
+describe('sections and page setup', () => {
+  it('maps A4 portrait with header/footer folded into body margins', async () => {
+    const setup = mapPageSetup(A4);
+    expect(setup.paperSize.name).toBe('A4');
+    expect(setup.orientation).toBe('portrait');
+    expect(setup.margins.left).toBeCloseTo(113.39, 1);
+    expect(setup.margins.top).toBeCloseTo((5668 + 4252) / 75, 1);
+  });
+
+  it('maps landscape and custom sizes', () => {
+    const land = mapPageSetup({ ...A4, landscape: true });
+    expect(land.orientation).toBe('landscape');
+    expect(land.paperSize).toMatchObject({ name: 'A4', width: 794, height: 1123 });
+    const custom = mapPageSetup({ ...A4, width: 36000, height: 50000 });
+    expect(custom.paperSize).toMatchObject({ name: 'Custom', width: 480 });
+  });
+
+  it('joins sections with page breaks and counts differing setups and columns', async () => {
+    const ir = makeDoc({
+      sections: [
+        section([para([text('one')])], { pageDef: A4 }),
+        section([para([text('two')])], { pageDef: A4, columnCount: 2 }),
+        section([para([text('three')])], { pageDef: { ...A4, landscape: true } }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(doc.blocks.map((b) => b.type)).toEqual([
+      'paragraph', 'page-break', 'paragraph', 'page-break', 'paragraph',
+    ]);
+    expect(report.sectionsMerged).toBe(1);
+    expect(report.multiColumnFlattened).toBe(1);
+    expect(doc.pageSetup?.paperSize.name).toBe('A4');
+  });
+
+  it('prefers the both-pages header, drops even/odd, and places it from the edge', async () => {
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          pageDef: A4,
+          headers: [
+            { kind: 'header', apply: 'even', paragraphs: [para([text('even')])] },
+            { kind: 'header', apply: 'both', paragraphs: [para([text('both')])] },
+          ],
+          footers: [{ kind: 'footer', apply: 'odd', paragraphs: [para([text('odd')])] }],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.header!.blocks[0])).toBe('both');
+    expect(doc.header!.marginFromEdge).toBeCloseTo(5668 / 75, 1);
+    expect(blockText(doc.footer!.blocks[0])).toBe('odd');
+    expect(report.evenOddHeaderFooterDropped).toBe(1);
+  });
+
+  it('reports later-section headers/footers that differ from the first section', async () => {
+    const hf = (kind: 'header' | 'footer', t: string) => ({ kind, apply: 'both' as const, paragraphs: [para([text(t)])] });
+    const ir = makeDoc({
+      sections: [
+        section([para([text('one')])], { pageDef: A4, headers: [hf('header', 'Title')], footers: [hf('footer', 'p')] }),
+        // Same header repeated: not a loss.
+        section([para([text('two')])], { pageDef: A4, headers: [hf('header', 'Title')] }),
+        // New header and footer: both lost.
+        section([para([text('three')])], { pageDef: A4, headers: [hf('header', 'Annex')], footers: [hf('footer', 'q')] }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.header!.blocks[0])).toBe('Title');
+    expect(report.sectionHeaderFooterDropped).toBe(2);
+    expect(report.notices().map((n) => n.kind)).toContain('sectionHeaderFooterDropped');
+  });
+
+  it('synthesizes a page-number footer from pageNumberPosition', async () => {
+    const ir = makeDoc({
+      sections: [section([para([text('x')])], { pageDef: A4, pageNumberPosition: 'bottom', pageNumberAlign: 'right' })],
+    });
+    const { doc } = await run(ir);
+    expect(doc.header).toBeUndefined();
+    const block = doc.footer!.blocks[0];
+    expect(block.style.alignment).toBe('right');
+    expect(block.inlines[0]).toMatchObject({ text: '#', style: { pageNumber: true } });
+  });
+});
+
+describe('controls', () => {
+  it('imports an equation as linear text in the run style', async () => {
+    const ir = makeDoc({
+      sections: [section([para([text('x = '), control({ kind: 'equation', script: '{a} over {b}', width: 1, height: 1, placement: 'inline' })])])],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('x = a/b');
+    expect(doc.blocks[0].inlines).toHaveLength(1);
+    expect(doc.blocks[0].inlines[0].style.italic).toBeUndefined();
+    expect(report.equations).toBe(1);
+  });
+
+  it('styles top-level equation scripts as superscript/subscript runs', async () => {
+    const ir = makeDoc({
+      sections: [section([para([control({ kind: 'equation', script: 'a _{n} = x ^{2}', width: 1, height: 1, placement: 'inline' })])])],
+    });
+    const { doc } = await run(ir);
+    const runs = doc.blocks[0].inlines.map((i) => [i.text, !!i.style.superscript, !!i.style.subscript]);
+    expect(runs).toEqual([
+      ['a', false, false],
+      ['n', false, true],
+      ['=x', false, false],
+      ['2', true, false],
+    ]);
+  });
+
+  it('marks footnotes in place and appends their text after a rule', async () => {
+    const ir = makeDoc({
+      sections: [
+        section([
+          para([text('claim'), control({ kind: 'footnote', paragraphs: [para([text('source')])] }), text(' more')]),
+          para([text('next'), control({ kind: 'endnote', paragraphs: [para([text('end')])] })]),
+        ]),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('claim1 more');
+    expect(doc.blocks[0].inlines[1]).toMatchObject({ text: '1', style: { superscript: true } });
+    const types = doc.blocks.map((b) => b.type);
+    expect(types.slice(2)).toEqual(['horizontal-rule', 'paragraph', 'paragraph']);
+    expect(blockText(doc.blocks[3])).toBe('1 source');
+    expect(blockText(doc.blocks[4])).toBe('2 end');
+    expect(report.footnotes).toBe(1);
+    expect(report.endnotes).toBe(1);
+  });
+
+  it('flattens text boxes, recurses containers, drops pure shapes', async () => {
+    const ir = makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      sections: [
+        section([
+          para([
+            text('anchor'),
+            control({ kind: 'shape', shapeType: 'rect', width: 1, height: 1, placement: 'floating', textParagraphs: [para([text('boxed')])] }),
+            control({
+              kind: 'shape', shapeType: 'container', width: 1, height: 1, placement: 'floating',
+              children: [
+                { kind: 'shape', shapeType: 'line', width: 1, height: 1, placement: 'floating' },
+                { kind: 'picture', binDataId: '1', width: 7200, height: 7200, placement: 'floating' },
+              ],
+            }),
+          ]),
+        ]),
+      ],
+    });
+    const { doc, report } = await run(ir, { imageUploader: async () => 'https://img/1' });
+    expect(blockText(doc.blocks[0])).toBe('anchor\uFFFC');
+    expect(blockText(doc.blocks[1])).toBe('boxed');
+    expect(report.textBoxesFlattened).toBe(1);
+    expect(report.shapes).toBe(1);
+    expect(report.floatingObjectsInlined).toBe(1);
+  });
+
+  it('places an inline table at its anchor, splitting the paragraph', async () => {
+    const ir = makeDoc({
+      sections: [
+        section([
+          para([
+            text('before'),
+            control({
+              kind: 'table', rowCount: 1, colCount: 1, placement: 'floating',
+              cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, width: 100, height: 100, verticalAlign: 'top', paragraphs: [para([text('cell')])] }],
+              caption: [para([text('Table 1')])],
+            }),
+            text('after'),
+          ]),
+        ]),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph', 'paragraph']);
+    expect(blockText(doc.blocks[0])).toBe('before');
+    expect(blockText(doc.blocks[2])).toBe('Table 1');
+    expect(blockText(doc.blocks[3])).toBe('after');
+    expect(report.floatingObjectsInlined).toBe(1);
+  });
+
+  it('adds a trailing paragraph after a final table', async () => {
+    const ir = makeDoc({
+      sections: [section([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, placement: 'inline',
+        cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, width: 100, height: 100, verticalAlign: 'top', paragraphs: [] }],
+      })])])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+});
+
+describe('pictures', () => {
+  const pic = (id: string, extra = {}) =>
+    control({ kind: 'picture', binDataId: id, width: 14400, height: 7200, placement: 'inline', ...extra });
+
+  it('uploads once per binData id with progress and sizes from HWPUNIT', async () => {
+    const uploader = vi.fn(async (_b: Blob, name: string) => `https://img/${name}`);
+    const progress = vi.fn();
+    const ir = makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)], ['2', bin(PNG_BYTES, 'jpg')]]),
+      sections: [section([para([pic('1'), pic('1', { crop: { left: 0.1, top: 0, right: 0.2, bottom: 0 }, alt: 'logo' }), pic('2')])])],
+    });
+    const { doc } = await run(ir, { imageUploader: uploader, onProgress: progress });
+    expect(uploader).toHaveBeenCalledTimes(2);
+    expect(uploader.mock.calls[0][0].type).toBe('image/png');
+    expect(progress.mock.calls).toEqual([[0, 2], [1, 2], [2, 2]]);
+    const imgs = doc.blocks[0].inlines.map((i) => i.style.image!);
+    expect(imgs).toHaveLength(3);
+    expect(imgs[0]).toMatchObject({ src: 'https://img/1.png', width: 192, height: 96 });
+    expect(imgs[1]).toMatchObject({ cropLeft: 0.1, cropRight: 0.2, alt: 'logo' });
+    expect(imgs[1].cropTop).toBeUndefined();
+  });
+
+  it('clamps wide pictures to the content width preserving aspect', async () => {
+    const ir = makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      sections: [section([para([pic('1', { width: 72000, height: 36000 })])], { pageDef: A4 })],
+    });
+    const { doc } = await run(ir, { imageUploader: async () => 'u' });
+    const img = doc.blocks[0].inlines[0].style.image!;
+    const content = 794 - 2 * (8504 / 75);
+    expect(img.width).toBe(Math.round(content));
+    expect(img.height).toBe(Math.round(Math.round(content) / 2));
+  });
+
+  it('converts BMP and WMF via convertImage, skips them without one, never decodes EPS', async () => {
+    const eps = new Uint8Array(Array.from('%!PS-Adobe', (c) => c.charCodeAt(0)));
+    const ir = makeDoc({
+      binData: new Map([['b', bin(BMP_BYTES, 'bmp')], ['w', bin(WMF_BYTES, 'wmf')], ['e', bin(eps, 'eps')]]),
+      sections: [section([para([pic('b'), pic('w'), pic('e')])])],
+    });
+    const convert = vi.fn(async (_bytes: Uint8Array, _mime: string) => ({ bytes: PNG_BYTES, mime: 'image/png' }));
+    const withConv = await run(ir, { imageUploader: async () => 'u', convertImage: convert });
+    expect(convert.mock.calls.map((c) => c[1])).toEqual(['image/bmp', 'image/wmf']);
+    expect(withConv.doc.blocks[0].inlines).toHaveLength(2);
+    expect(withConv.report.unsupportedImages).toBe(1);
+
+    const without = await run(ir, { imageUploader: async () => 'u' });
+    expect(blockText(without.doc.blocks[0])).toBe('');
+    expect(without.report.unsupportedImages).toBe(3);
+  });
+
+  it('counts links and failed uploads as skipped, and drops silently without an uploader', async () => {
+    const ir = makeDoc({
+      binData: new Map([['l', bin(PNG_BYTES, 'png', 'link')], ['f', bin(PNG_BYTES)]]),
+      sections: [section([para([pic('l'), pic('f'), pic('missing')])])],
+    });
+    const failing = await run(ir, { imageUploader: async () => { throw new Error('nope'); } });
+    expect(failing.report.imagesSkipped).toBe(3);
+    expect(failing.doc.blocks[0].inlines).toEqual([{ text: '', style: expect.any(Object) }]);
+
+    const none = await run(ir);
+    expect(none.report.imagesSkipped).toBe(0);
+    expect(none.report.unsupportedImages).toBe(0);
+  });
+});

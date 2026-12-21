@@ -1,0 +1,357 @@
+---
+title: docs-hwp-import
+target-version: 0.8.0
+---
+
+# HWP / HWPX Import
+
+## Summary
+
+Import Hancom Hangul word-processor files — `.hwpx` (OWPML, ZIP + XML),
+`.hwp` (HWP 5.0 binary, OLE2/CFB + deflate record streams, including
+distribution documents) and legacy `.hwp` (HWP 3.x) — into the Docs
+editor as an editable `Document`, the same way `.docx` import works today
+(see [docs-docx-import-export.md](docs-docx-import-export.md)).
+
+The importer is a hand-written, client-side TypeScript parser inside
+`@wafflebase/docs`, mirroring the DOCX importer: no server-side conversion,
+no copyleft dependencies, and untrusted bytes never reach the backend. It has
+three front-ends (HWPX XML reader, HWP 5.0 binary reader, HWP 3.x binary
+reader) that produce one shared intermediate representation (HwpIR,
+`packages/docs/src/import/hwp/ir.ts`), and one IR → `Document` mapper.
+Format coverage targets rhwp (MIT), which served as the reading reference
+for record layouts alongside Hancom's published specifications.
+
+### Why now
+
+- Korean public-sector documents are overwhelmingly `.hwp`/`.hwpx`. Central
+  government 온나라 has required HWPX since 2022, local governments since
+  2026-05, the 공직자통합메일 blocks `.hwp` attachments since 2026-10, and
+  Hancom announced (2026-11-24) HWPX as the default save format. The existing
+  corpus is still mostly HWP 5.0 binary, so both are needed.
+- Today an uploaded `.hwp`/`.hwpx` falls through `upload-kind.ts` to the
+  generic `file` blob type: users can store it but not open or edit it.
+
+### Goals
+
+- Upload / drag-drop / CLI `docs import` of `.hwpx` and `.hwp` produces an
+  editable `doc` with: paragraphs and runs (font, size, bold/italic/underline/
+  strike, color, highlight, super/subscript, letter spacing), paragraph
+  alignment / indents / spacing / line height, headings from outline levels,
+  lists (once the DOCX importer gains list support, same mapping), tables
+  (merges, column widths, borders, cell fills), inline images, page setup,
+  default header/footer, page breaks.
+- Same `ImageUploader` contract and progress callback as `DocxImporter`.
+- A lossy-conversion `ImportReport` (pattern from the PPTX importer) so the
+  UI can tell the user what was dropped (equations, shapes, OLE, footnotes…).
+- Bounded, hostile-input-safe parsing (size/ratio/depth caps).
+
+### Non-Goals
+
+- HWP / HWPX export (possible later via the same IR; out of scope here).
+- HWPML (`.hml`, the pre-OWPML XML format) — rare; revisit on demand.
+- Password-encrypted documents (rejected with a clear error). Distribution
+  (배포용) documents *are* supported: their ViewText is decrypted (the key is
+  embedded in the file by design).
+- Equations as editable math (they import as linear Unicode text; see
+  [Equations](#equations)).
+- Floating / anchored objects, text boxes, shapes (`gso`) beyond inline
+  pictures — reported as dropped, or flattened inline where safe.
+- Footnotes/endnotes, comments, track changes, fields other than page number
+  (same non-goals as DOCX import).
+- Pixel-exact layout parity with Hancom Office.
+
+## Options Considered
+
+| Option | Verdict |
+|---|---|
+| **A. Own TS parser, client-side (chosen)** | Fits the existing DOCX/PPTX/XLSX pattern (JSZip + DOMParser, `ImageUploader`, Node entry for CLI). All deps Apache/MIT. Cost: writing the HWP5 record reader. |
+| B. `rhwp` (MIT, Rust→WASM, `@rhwp/core`) | Most complete OSS implementation (HWP5/HWPX/HWP3/distribution, very active, v0.9.x). But the npm WASM is ~30 MB uncompressed, the API is editor/renderer-oriented with no AST export, and it is pre-1.0 with fast churn. **Used as a reading reference** (MIT; ported logic is marked), not a runtime dependency. Re-evaluate if it ships a slim parser-only build with a JSON model. |
+| C. LibreOffice + H2Orestart (GPL-3.0) server conversion → DOCX → existing importer | Two lossy hops (char spacing, line spacing, table borders, outline numbering), ~1 GB image, 1–5 s conversions, new sandboxed service, long LibreOffice CVE history. Keep only as a possible future fallback. |
+| D. hwplib / hwpxlib (Java, Apache-2.0) backend | Mature models but adds a JVM to a NestJS stack and still needs our own mapping. Use as a **reading reference** for record layouts. |
+| E. pyhwp (AGPL), hwp.js (dormant since 2020/2024), text-only npm converters (kordoc, unhwp…) | Rejected: license, maintenance, or styling loss. |
+| F. Hancom DocsConverter / Synap / Polaris (commercial) | Best fidelity, but per-volume cost, vendor lock-in, and typically PDF/HTML output rather than an editable model. |
+
+## Proposal Details
+
+### Architecture
+
+```
+            ┌──────────── packages/docs/src/import/hwp/ ─────────────┐
+ .hwpx ──►  │ hwpx-reader.ts   (JSZip + DOMParser)  ──┐              │
+            │                                          ├─► HwpIR ──► │ hwp-to-document.ts ──► Document
+ .hwp  ──►  │ hwp5-reader.ts   (cfb + inflate-raw)  ──┘              │        │
+            │   hwp5-records.ts / hwp5-docinfo.ts / hwp5-bodytext.ts │        └─► ImportReport
+            └────────────────────────────────────────────────────────┘
+                                   │ images (BinData)
+                                   ▼
+                        ImageUploader (POST /images, or data: URL in CLI)
+```
+
+Public entry, parallel to `DocxImporter`:
+
+```ts
+// packages/docs/src/import/hwp/index.ts
+export type HwpFormat = 'hwp' | 'hwpx';
+export function sniffHwpFormat(buf: ArrayBuffer): HwpFormat | null;
+  // D0 CF 11 E0 (CFB) + "HWP Document File" FileHeader → 'hwp'
+  // PK + mimetype "application/hwp+zip" → 'hwpx'
+export class HwpImporter {
+  static async import(
+    buffer: ArrayBuffer,
+    imageUploader?: ImageUploader,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<{ document: Document; report: ImportReport }>;
+}
+```
+
+Sniff by magic bytes, not extension (users rename files). Exported from
+`src/index.ts` and the Node-safe `src/node.ts` (CLI uses the existing
+`@xmldom/xmldom` DOM polyfill).
+
+### Shared intermediate representation (HwpIR)
+
+Both formats carry the same logical model: HWP5 `DocInfo` ≈ HWPX
+`Contents/header.xml`, HWP5 `BodyText/SectionN` ≈ HWPX
+`Contents/sectionN.xml`. The IR keeps ID-referenced tables so each reader
+stays a thin decoder:
+
+```ts
+interface HwpIR {
+  fontFaces: Record<Lang, string[]>;      // 7 language slots (Hangul, Latin, Hanja, …)
+  charShapes: HwpCharShape[];             // height (1/100 pt), fontRef per lang, ratio, spacing, bold, italic, underline, strike, color, shade, super/sub
+  paraShapes: HwpParaShape[];             // align, margins/indent (HWPUNIT), line spacing (type+value), spacing before/after, outline level, heading/numbering ref
+  borderFills: HwpBorderFill[];           // 4 sides + fill color
+  styles: HwpStyle[];                     // name, paraShapeRef, charShapeRef (개요 1..7 → heading)
+  numberings: HwpNumbering[];             // for lists, later
+  binData: Map<string, { ext: string; bytes: () => Promise<Uint8Array> }>;
+  sections: HwpSection[];                 // pageDef (paper, margins, orientation), header/footer subLists, paragraphs
+}
+interface HwpParagraph { paraShapeRef; styleRef; runs: HwpRun[]; controls: HwpControl[]; breakBefore?: 'page' | 'column' }
+interface HwpRun { charShapeRef; text: string }       // text already stripped of control chars
+type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUnsupported;
+```
+
+### HWPX reader (Phase 1)
+
+- Unzip with JSZip, verify `mimetype`, read `Contents/content.hpf` (OPF
+  manifest) for section order and BinData item ids.
+- `header.xml` (`hh:` ns): `hh:fontfaces`, `hh:charProperties/hh:charPr`,
+  `hh:paraProperties/hh:paraPr`, `hh:borderFills`, `hh:styles`,
+  `hh:numberings`. Booleans are child elements (`<hh:bold/>`), not attributes.
+- `sectionN.xml` (`hp:` ns): `hp:p[paraPrIDRef, styleIDRef] > hp:run[charPrIDRef] > hp:t`;
+  `hp:secPr/hp:pagePr` for page setup; tables `hp:tbl > hp:tr > hp:tc`
+  (`hp:cellAddr`, `hp:cellSpan`, `hp:cellSz`, `hp:subList`); pictures
+  `hp:pic` → `hc:img@binaryItemIDRef`; `hp:header`/`hp:footer` subLists;
+  `hp:equation` → `HwpEquation{script}`.
+- Element and attribute names must be verified against real files (the
+  research notes are partly secondhand) — fixtures first, mapping second.
+
+### HWP5 reader (Phase 2)
+
+- Container: SheetJS `cfb` (Apache-2.0) — new dependency, pure JS, small.
+- `FileHeader`: signature, version, flags bit 0 = compressed, bit 1 =
+  password (reject), bit 2 = distribution (Phase 4).
+- Inflate: compressed streams are **raw deflate**. Use
+  `DecompressionStream('deflate-raw')` in browsers; `node:zlib`
+  `inflateRawSync` in Node; `fflate` only if we hit an environment without
+  either. (`pako` is already in the lockfile transitively via JSZip, but do not
+  rely on a transitive dep.)
+- Records: 32-bit header = TagID (10 bits) | Level (10) | Size (12, 0xFFF →
+  next u32). Build a tree by `Level`.
+- `DocInfo`: `ID_MAPPINGS`, `FACE_NAME`, `BORDER_FILL`, `CHAR_SHAPE`,
+  `PARA_SHAPE`, `STYLE`, `NUMBERING`, `BIN_DATA`.
+- `BodyText/SectionN`: `PARA_HEADER` → `PARA_TEXT` (UTF-16LE, with inline
+  control chars: char controls are 1 unit, inline/extended controls occupy 8
+  units and must be skipped/linked to the next `CTRL_HEADER`) →
+  `PARA_CHAR_SHAPE` (position → charShape id runs; split text into runs) →
+  `CTRL_HEADER` children: `secd` (section/page def), `tbl ` (+ `LIST_HEADER`
+  cell subLists), `gso ` with `SHAPE_COMPONENT_PICTURE` (picture → BinData id),
+  `head`/`foot`, `eqed` (equation script), others → unsupported.
+- References for record layouts: Hancom spec rev 1.3 (primary), hwplib
+  (Apache-2.0) and hwp.js (Apache-2.0). Copy no code from AGPL/GPL projects.
+
+### IR → Document mapping
+
+| HWP concept | Docs model |
+|---|---|
+| Paragraph | `Block{type:'paragraph'}` |
+| Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
+| Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) once the DOCX list work lands; until then paragraph + report entry |
+| charShape height (1/100 pt) | `fontSize` pt |
+| fontRef (Hangul slot first, then Latin) | `fontFamily` (map 함초롬바탕/함초롬돋움/한컴바탕 to bundled Korean faces via the `view/fonts.ts` fallback chain) |
+| bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields |
+| char spacing (%) | `letterSpacing` (px from font size) |
+| char ratio (장평) | dropped, reported once |
+| align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
+| line spacing percent / fixed | `lineHeight` |
+| Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background |
+| Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
+| Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
+| Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
+| Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
+| Header/footer (both/odd page) | `Document.header`/`footer` |
+| Column/page break | `page-break` block |
+| Multiple sections with different page setups | first section wins; report |
+
+Shared unit helpers go in `units.ts` (`hwpUnitToPx`, `hwpHeightToPt`).
+
+### Fidelity rules learned against rhwp
+
+Checked by rendering samples side by side with rhwp's SVG export:
+
+- **Cell padding.** A cell uses its own margins only when "안 여백 지정"
+  is on (HWP5 LIST_HEADER flag bit 0, HWPX `hasMargin="1"`); otherwise
+  the table's default inner margin applies. The model holds one padding
+  per cell, so the mapper keeps the *vertical* margin: HWP row heights
+  are line height + top + bottom margin, and the larger side margin
+  inflated every row and drifted pagination.
+- **Strikeout.** Hangul writes `<hh:strikeout shape="3D">` on charPrs
+  whose strikeout is *off*; only the 13 real line shapes enable it.
+  (HWPX `DOT` is the long dash and `DASH` the dotted line, as in rhwp.)
+- **Paragraph units.** HWP5 ParaShape margins, indent and spacing (and
+  non-percent line spacing) are stored at 2× HWPUNIT; an odd value
+  counts characters of the base style's size (rhwp
+  `para_margin_hwpunit`).
+- **Justify.** HWP runs split wherever the char shape changes, often
+  mid-word. The editor's justify now stretches only word gaps
+  (whitespace on either side of a run boundary), falling back to every
+  run boundary on a line without spaces.
+- **Table cell text** now paints `letterSpacing` and super/subscript like
+  body text; layout already measured them, so tight 자간 overlapped.
+- **Deflate tails.** Chrome's `DecompressionStream` drops everything a
+  failing write had decoded when junk follows the final block (HWP 3.x
+  bodies, AES-padded distribution streams). The decoder replays the
+  failing chunk byte by byte, which loses nothing. HWP 3.x keeps its
+  pictures at the very end of the body, so before this fix every HWP 3.x
+  image was lost in the browser while the Node corpus run looked clean.
+
+Known gaps: per-page header/footer hiding (감추기) and different first
+page headers have no model equivalent; multi-column sections, floating
+objects and text boxes are flattened into the flow (each reported).
+
+### Equations
+
+The model has no math type, so an equation script (Hancom equation-editor
+language) becomes the text a person would type: `{2} over {3}` → `2/3`,
+`sqrt {x+1}` → `√(x+1)`, `lim _{x -> 2}` → `lim` + subscript `x→2`, Greek
+names and operators → Unicode (`≤ ≠ ∞ → × ·`), `cases`/`matrix` → rows
+joined with `; ` inside `{…}`/`[…]`. Top-level scripts become separate
+inlines with `superscript`/`subscript`; nested scripts use Unicode script
+letters or `^(…)`/`_(…)`. Decorations use combining marks (`x̄`, `AB⃗`).
+Unknown commands and Korean or quoted text pass through. `equation.ts`
+ports rhwp's (MIT) token rules and symbol tables, not its layout; its
+recursive-descent parser is depth-capped, and scripts over 4 KB or that trip
+a guard fall back to `[수식: <script>]`. The `equations` notice reports the
+count converted to text.
+
+### Images
+
+- BinData may hold BMP, WMF/EMF, EPS, TIFF, OLE besides PNG/JPEG/GIF. The
+  backend `/images` accepts png/jpeg/gif/webp only (10 MB cap).
+- Sniff magic bytes (ignore the declared extension). PNG/JPEG/GIF pass
+  through; BMP (and TIFF if cheap) are re-encoded to PNG on an
+  `OffscreenCanvas` in the browser (CLI: keep as `data:` URL only if the
+  type is allowed, otherwise drop + report).
+- WMF/EMF (charts and clip art in government documents) go to the same
+  `convertImage` hook as `image/wmf` / `image/emf`. The browser converter
+  plays them back with our own GDI subset (`import/hwp/metafile/`, ported
+  from rhwp (MIT)): bounds-checked parsing into a display list, then
+  Canvas2D drawing to a PNG on an `OffscreenCanvas`. No platform decoder
+  and no EMF+ — the GDI records that dual-mode files also carry are used.
+  Caps: 200k records, 65k objects, 2M points, 16 MP per bitmap, 4 MP /
+  8192 px output; failures return nothing and count as unsupported.
+- **Never** decode EPS/PS or OLE — drop and report. Historic HWP malware
+  relies on EPS (Ghostscript) and embedded OLE.
+
+### Frontend / CLI integration
+
+- `packages/frontend/src/app/documents/upload-kind.ts`: `hwp: "doc"`,
+  `hwpx: "doc"`.
+- `upload-queue.ts` doc branch: dispatch by extension to a new
+  `importHwp` dep (lazy-loaded like `importDocx`), wrapper
+  `packages/frontend/src/app/docs/hwp-actions.ts` next to `docx-actions.ts`.
+- The importer ships as its own entry, `@wafflebase/docs/hwp`
+  (`src/hwp.ts`, built to `dist/hwp.*`), not from the main
+  `@wafflebase/docs` entry: kept there it pushed the eagerly loaded
+  `slides-editor-engine` chunk past its 2000 kB budget. The frontend
+  aliases the subpath ahead of the package root in `vite.config.ts`; the
+  Node entry (`src/node.ts`) still re-exports it for the CLI.
+- Run parsing in a Web Worker if profiling on large government docs shows
+  main-thread stalls > 100 ms; image upload stays on the main thread.
+- Surface `ImportReport` in the upload panel ("가져오기 중 일부 요소가
+  생략되었습니다" + details), reusing the PPTX report UI.
+- CLI: `wafflebase docs import` accepts `.hwp`/`.hwpx` (sniffed);
+  `InvalidHwpError` code `INVALID_HWP`; update the `docs-import-docx` skill
+  references.
+- i18n strings for errors (encrypted, distribution, corrupt).
+
+### Legal / compliance
+
+- Hancom's HWP 5.0 spec (rev 1.3, 2018-11-08) permits implementation, but
+  requires the notice **"본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개
+  문서를 참고하여 개발하였습니다."** in the product's UI/about, manual/help,
+  and source. It appears in the account settings footer ("Help and legal",
+  next to the version), the documentation site import page, and
+  `packages/docs/src/import/hwp/THIRD_PARTY_NOTICES.md`.
+- Confirm the license terms of Hancom's HWPX/OWPML developer docs before
+  Phase 1 ships (unverified). KS X 6101 itself is paid.
+- New dep: `cfb` (Apache-2.0). Raw deflate uses the platform
+  (`DecompressionStream`, `node:zlib`). No GPL/AGPL/MPL.
+- Code ported from rhwp (MIT) carries a "ported from rhwp (MIT)" comment;
+  rhwp's MIT notice and the Hancom sentence live in
+  `packages/docs/src/import/hwp/THIRD_PARTY_NOTICES.md`.
+
+### Testing
+
+- Unit tests (`packages/docs/test/import/hwp/`, vitest + jsdom):
+  - HWPX: synthetic in-memory builders (like `createMinimalDocx`) per feature.
+  - HWP5: a tiny record-stream builder for `DocInfo`/`BodyText`, plus a CFB
+    writer via `cfb` to assemble whole files.
+- Golden fixtures: a small set of **self-authored** `.hwp`/`.hwpx` files saved
+  from Hancom Office (cleanest licensing) covering each feature; KOGL Type 1
+  public documents for realistic size. Commit only files whose license
+  allows it; record provenance next to them.
+- Oracle check (dev-only, not CI-gated): every HWP 5.0 file carries a
+  `PrvText` stream and most HWPX files a `Preview/PrvText.txt` — the
+  writer's own plain-text preview of the first ~1 KB. Comparing it with the
+  IR's text is a format-independent check that needs no third-party
+  binary.
+- Fuzz/hostile tests: truncated records, size field overflow, cyclic CFB
+  sector chains, deflate bombs, deep nesting, huge cell spans.
+- Visual: add a docs visual scenario rendering an imported fixture (keep
+  harness scenario ids in lockstep).
+- Backend e2e: extend `docs-cli-roundtrip.e2e-spec.ts` with an HWPX fixture.
+
+### Rollout
+
+Shipped as a single PR, built by parallel agents against a contract that
+landed first (`ir.ts`, `limits.ts`, `report.ts`, `hwp5/records.ts`, the
+`HwpImporter` orchestrator and stubs). Ownership was split by file so the
+agents never touched the same module:
+
+| Workstream | Files |
+|---|---|
+| HWPX reader | `import/hwp/hwpx/**` |
+| HWP 5.0 container, DocInfo, distribution decryption | `import/hwp/hwp5/{index,container,inflate,docinfo,crypto,distribution}.ts` |
+| HWP 5.0 BodyText and controls | `import/hwp/hwp5/bodytext.ts` + control decoders |
+| HWP 3.x reader | `import/hwp/hwp3/**` |
+| IR → Document mapper, images, fonts, report text | `import/hwp/hwp-to-document.ts`, `map-*.ts`, `images.ts`, `fonts.ts` |
+| Frontend, CLI, docs site, skills | `packages/frontend`, `packages/cli`, `packages/documentation` |
+
+Validation ran every reader over a local copy of rhwp's sample corpus
+(~1,900 HWPX, ~1,500 HWP 5.0, 35 HWP 3.x files; not committed because the
+files' licences are unknown), checking no-throw rate and text containment
+against each file's own `PrvText` preview stream.
+
+### Risks and Mitigation
+
+| Risk | Mitigation |
+|---|---|
+| HWP5 binary edge cases (control chars, bit-packed fields) blow up effort | Phase HWPX first (shipping value early); spec + hwplib as references; rhwp as oracle; strict "unknown → skip + report" policy |
+| Hostile files (zip/deflate bombs, cyclic CFB, deep nesting, XXE) | Caps on decompressed bytes per stream/entry and total, entry count, record count, nesting depth; DOMParser has no external entity resolution; parsing stays client-side |
+| Malicious embedded objects (EPS, OLE) | Never decode/render; only sniffed PNG/JPEG/GIF/BMP pass |
+| Typography mismatch (장평, 자간, Korean fonts) | Map to closest `InlineStyle`; font fallback chain; report dropped attributes once per document |
+| Spec license wording / HWPX doc terms | Ship mandatory notice; legal check of HWPX docs before Phase 1 release |
+| Test corpus licensing | Self-authored fixtures + provenance file; KOGL Type 1 only |
+| Bundle size | Lazy chunk loaded only on HWP import; `cfb` is small; chunk budget checked by `verify:self` |

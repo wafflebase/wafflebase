@@ -17,6 +17,10 @@ const mods = vi.hoisted(() => ({
     fileName: f.name,
   })),
   importDocx: vi.fn(async () => ({ doc: { blocks: [] } })),
+  importHwpFile: vi.fn(async () => ({
+    doc: { blocks: [] },
+    report: { hasNotices: () => false, summary: () => "" },
+  })),
   importPptxFile: vi.fn(async () => ({
     document: { slides: [] },
     report: {
@@ -31,6 +35,9 @@ vi.mock("@/app/spreadsheet/sheet-import-actions", () => ({
   importSheetFile: mods.importSheetFile,
 }));
 vi.mock("@/app/docs/docx-actions", () => ({ importDocx: mods.importDocx }));
+vi.mock("@/app/docs/hwp-actions", () => ({
+  importHwpFile: mods.importHwpFile,
+}));
 vi.mock("@/app/slides/pptx-actions", () => ({
   importPptxFile: mods.importPptxFile,
 }));
@@ -68,6 +75,7 @@ describe("upload queue lazy default deps: real modules", () => {
   it.each([
     ["@/app/spreadsheet/sheet-import-actions", "importSheetFile"],
     ["@/app/docs/docx-actions", "importDocx"],
+    ["@/app/docs/hwp-actions", "importHwpFile"],
     ["@/app/slides/pptx-actions", "importPptxFile"],
     ["@/app/documents/apply-imported-content", "applyImportedContent"],
   ])("%s exports %s", async (specifier, name) => {
@@ -102,6 +110,20 @@ describe("upload queue lazy default deps", () => {
     await settle(item.id);
 
     expect(mods.importDocx).toHaveBeenCalledWith(file, expect.any(Function));
+    expect(mods.applyImportedContent).toHaveBeenCalledWith("doc-doc", {
+      type: "doc",
+      document: { blocks: [] },
+    });
+  });
+
+  it("passes the file and the progress callback to the hwp importer", async () => {
+    const file = new File([new Uint8Array([1])], "Report.hwp");
+    const [item] = q.enqueue([file], "ws1");
+    startWithDefaultImporters();
+    await settle(item.id);
+
+    expect(mods.importHwpFile).toHaveBeenCalledWith(file, expect.any(Function));
+    expect(mods.importDocx).not.toHaveBeenCalled();
     expect(mods.applyImportedContent).toHaveBeenCalledWith("doc-doc", {
       type: "doc",
       document: { blocks: [] },

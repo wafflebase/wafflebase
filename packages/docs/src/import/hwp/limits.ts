@@ -1,0 +1,90 @@
+import type { HwpImportReport } from './report.js';
+
+/**
+ * Hard caps that keep hostile Hangul files (deflate/zip bombs, cyclic CFB
+ * chains, absurd record sizes, runaway nesting) from exhausting the tab or
+ * the CLI process. Every reader checks these; exceeding one throws
+ * `HwpImportError('limit', …)` so the user sees a clear failure instead of
+ * a frozen page.
+ */
+export interface HwpLimits {
+  /** Max decompressed bytes for any single stream / zip entry. */
+  maxStreamBytes: number;
+  /** Max decompressed bytes summed over the whole file. */
+  maxTotalBytes: number;
+  /** Max decompressed/compressed ratio for one stream (bomb guard). */
+  maxCompressionRatio: number;
+  /** Max entries in a zip / streams in a CFB container. */
+  maxEntries: number;
+  /** Max records in one HWP5 stream. */
+  maxRecords: number;
+  /** Max nesting depth of tables / sub-lists / shape containers. */
+  maxNestingDepth: number;
+  /** Max table rows × cols for a single table. */
+  maxTableCells: number;
+  /** Max XML nodes parsed from one HWPX part (rough, by tag count). */
+  maxXmlBytes: number;
+}
+
+export const DEFAULT_HWP_LIMITS: HwpLimits = {
+  maxStreamBytes: 64 * 1024 * 1024,
+  maxTotalBytes: 256 * 1024 * 1024,
+  maxCompressionRatio: 1000,
+  maxEntries: 10_000,
+  maxRecords: 2_000_000,
+  maxNestingDepth: 16,
+  maxTableCells: 100_000,
+  maxXmlBytes: 64 * 1024 * 1024,
+};
+
+export type HwpImportErrorCode =
+  /** Not a recognised HWP/HWPX/HWP3 file, or the container is corrupt. */
+  | 'invalid'
+  /** Password-protected document. */
+  | 'encrypted'
+  /** A safety limit tripped. */
+  | 'limit'
+  /** Recognised but unsupported variant (e.g. HWP 2.x). */
+  | 'unsupported';
+
+export class HwpImportError extends Error {
+  readonly code: HwpImportErrorCode;
+  constructor(code: HwpImportErrorCode, message: string) {
+    super(message);
+    this.name = 'HwpImportError';
+    this.code = code;
+  }
+}
+
+/** State threaded through every reader. */
+export interface HwpReadContext {
+  report: HwpImportReport;
+  limits: HwpLimits;
+  /** Running total of decompressed bytes (readers add to it via `trackBytes`). */
+  totalBytes: number;
+}
+
+/**
+ * Account for `n` freshly decompressed bytes from a stream whose compressed
+ * size was `compressed`. Throws `HwpImportError('limit')` past any cap.
+ */
+export function trackBytes(ctx: HwpReadContext, n: number, compressed?: number): void {
+  const { limits } = ctx;
+  if (n > limits.maxStreamBytes) {
+    throw new HwpImportError('limit', `Stream too large (${n} bytes)`);
+  }
+  if (compressed !== undefined && compressed > 0 && n / compressed > limits.maxCompressionRatio) {
+    throw new HwpImportError('limit', 'Compression ratio too high');
+  }
+  ctx.totalBytes += n;
+  if (ctx.totalBytes > limits.maxTotalBytes) {
+    throw new HwpImportError('limit', 'Document too large after decompression');
+  }
+}
+
+/** Throw if `depth` exceeds the nesting cap. */
+export function checkDepth(ctx: HwpReadContext, depth: number): void {
+  if (depth > ctx.limits.maxNestingDepth) {
+    throw new HwpImportError('limit', `Nesting too deep (${depth})`);
+  }
+}

@@ -1,0 +1,409 @@
+/**
+ * HwpIR — the format-neutral intermediate representation every Hangul
+ * reader (HWPX, HWP 5.0 binary, HWP 3.x binary) produces and the single
+ * `mapHwpToDocument` mapper consumes.
+ *
+ * Design rules:
+ * - Keep the ID-referenced tables HWP itself uses (char/para shapes, border
+ *   fills, styles, numberings) so each reader stays a thin decoder. Ids are
+ *   0-based indices into the arrays below; readers translate any 1-based or
+ *   string ids of their format into these indices.
+ * - Keep source units. Lengths are HWPUNIT (1/7200 inch); font heights are
+ *   1/100 pt. The mapper owns every conversion to CSS px.
+ * - Colors are normalized by readers to `#rrggbb` (lowercase). A color the
+ *   source marks as "none"/transparent is `undefined`.
+ * - Anything a reader cannot decode becomes an `unsupported` control (and a
+ *   report counter bump) — never a thrown error, unless the container
+ *   itself is unreadable.
+ */
+
+/** Source format the IR was decoded from. */
+export type HwpFormat = 'hwpx' | 'hwp5' | 'hwp3';
+
+/**
+ * The seven HWP language slots a char shape carries a font/ratio/spacing
+ * for, in HWP's order. Mapper picks `hangul` first, then `latin`.
+ */
+export const HWP_LANGS = ['hangul', 'latin', 'hanja', 'japanese', 'other', 'symbol', 'user'] as const;
+export type HwpLang = (typeof HWP_LANGS)[number];
+
+/** Seven values, one per `HWP_LANGS` slot. */
+export type PerLang<T> = [T, T, T, T, T, T, T];
+
+/** Line shape for borders, underline and strike (subset; others → 'solid'). */
+export type HwpLineType =
+  | 'none'
+  | 'solid'
+  | 'dash'
+  | 'dot'
+  | 'dashDot'
+  | 'dashDotDot'
+  | 'longDash'
+  | 'circle'
+  | 'double'
+  | 'thinThick'
+  | 'thickThin'
+  | 'thinThickThin'
+  | 'wave'
+  | 'doubleWave';
+
+export interface HwpFontFace {
+  name: string;
+  /** Substitute font name the file declares, if any. */
+  altName?: string;
+}
+
+export interface HwpCharShape {
+  /** Index into `HwpDocument.fontFaces[lang]`, per language slot. */
+  fontIds: PerLang<number>;
+  /** 장평 (width ratio) percent, 100 = normal. */
+  ratios: PerLang<number>;
+  /** 자간 (char spacing) percent of font size, 0 = normal, -50..50. */
+  spacings: PerLang<number>;
+  /** Relative size percent, 100 = normal. */
+  relSizes: PerLang<number>;
+  /** Base font height in 1/100 pt (1000 = 10 pt). */
+  height: number;
+  bold: boolean;
+  italic: boolean;
+  underline: 'none' | 'bottom' | 'top';
+  underlineShape: HwpLineType;
+  underlineColor?: string;
+  strike: boolean;
+  strikeShape: HwpLineType;
+  superscript: boolean;
+  subscript: boolean;
+  outline: boolean;
+  shadow: boolean;
+  emboss: boolean;
+  engrave: boolean;
+  /** Text color (`#rrggbb`); undefined = default black. */
+  color?: string;
+  /** Shade (highlight) color; undefined = none. */
+  shadeColor?: string;
+  borderFillId?: number;
+}
+
+export type HwpAlign = 'justify' | 'left' | 'right' | 'center' | 'distribute' | 'divide';
+
+export interface HwpParaShape {
+  align: HwpAlign;
+  /** Left margin (HWPUNIT). */
+  marginLeft: number;
+  /** Right margin (HWPUNIT). */
+  marginRight: number;
+  /** First-line indent (HWPUNIT); negative = hanging indent. */
+  indent: number;
+  /** Space before / after paragraph (HWPUNIT). */
+  spacingBefore: number;
+  spacingAfter: number;
+  /**
+   * `percent`: value is percent of the line (160 = 1.6×).
+   * `fixed` / `atLeast` / `betweenLines`: value is HWPUNIT.
+   */
+  lineSpacingType: 'percent' | 'fixed' | 'betweenLines' | 'atLeast';
+  lineSpacing: number;
+  /** Paragraph heading kind (개요/번호/글머리표). */
+  headingType: 'none' | 'outline' | 'number' | 'bullet';
+  /** 0-based level for outline/number/bullet (0..6, HWPX up to 9). */
+  headingLevel: number;
+  /** Index into `numberings` (headingType number/outline) or `bullets` (bullet). */
+  headingRefId?: number;
+  borderFillId?: number;
+  keepWithNext?: boolean;
+  pageBreakBefore?: boolean;
+}
+
+export interface HwpStyle {
+  name: string;
+  engName?: string;
+  kind: 'para' | 'char';
+  paraShapeId: number;
+  charShapeId: number;
+  nextStyleId?: number;
+}
+
+/** Number glyph format for one numbering level. */
+export type HwpNumberFormat =
+  | 'digit'
+  | 'circledDigit'
+  | 'romanUpper'
+  | 'romanLower'
+  | 'latinUpper'
+  | 'latinLower'
+  | 'circledLatinUpper'
+  | 'circledLatinLower'
+  | 'hangulSyllable'
+  | 'circledHangulSyllable'
+  | 'hangulJamo'
+  | 'circledHangulJamo'
+  | 'hangulPhonetic'
+  | 'ideograph'
+  | 'circledIdeograph'
+  | 'other';
+
+export interface HwpNumberingLevel {
+  /** Display template, e.g. `^1.` / `(^2)`; `^N` is the level-N counter. */
+  format: string;
+  numberFormat: HwpNumberFormat;
+  start: number;
+  charShapeId?: number;
+}
+
+export interface HwpNumbering {
+  /** Up to 7 (HWP5) or 10 (HWPX) levels. */
+  levels: HwpNumberingLevel[];
+}
+
+export interface HwpBullet {
+  char: string;
+  charShapeId?: number;
+}
+
+export interface HwpBorder {
+  type: HwpLineType;
+  /** Width in millimetres (HWP widths are an enumerated 0.1..5 mm ladder). */
+  widthMm: number;
+  color?: string;
+}
+
+export interface HwpBorderFill {
+  left: HwpBorder;
+  right: HwpBorder;
+  top: HwpBorder;
+  bottom: HwpBorder;
+  /** Solid fill (face) color; undefined = no fill. */
+  fillColor?: string;
+}
+
+export interface HwpBinData {
+  /** Lowercase extension the file declares (`png`, `bmp`, `wmf`…). Do not trust it: sniff bytes. */
+  ext: string;
+  /** Embedded storage kind. `link` targets an external path and has no bytes. */
+  kind: 'embedding' | 'storage' | 'link';
+  /** Lazily load (and decompress) the bytes. Rejects if absent/over limit. */
+  load: () => Promise<Uint8Array>;
+}
+
+export interface HwpPageDef {
+  /** Paper width/height (HWPUNIT), as stored (before orientation). */
+  width: number;
+  height: number;
+  landscape: boolean;
+  marginLeft: number;
+  marginRight: number;
+  marginTop: number;
+  marginBottom: number;
+  marginHeader: number;
+  marginFooter: number;
+  marginGutter: number;
+}
+
+export type HwpPageApply = 'both' | 'even' | 'odd';
+
+export interface HwpHeaderFooter {
+  kind: 'header' | 'footer';
+  apply: HwpPageApply;
+  paragraphs: HwpParagraph[];
+}
+
+export interface HwpSection {
+  pageDef?: HwpPageDef;
+  /** Column count of the section's first column definition (1 = single). */
+  columnCount?: number;
+  headers: HwpHeaderFooter[];
+  footers: HwpHeaderFooter[];
+  /**
+   * Page-number position declared by the section (HWP "쪽 번호 매기기"),
+   * when the file shows page numbers without a header/footer control.
+   */
+  pageNumberPosition?: 'top' | 'bottom';
+  pageNumberAlign?: 'left' | 'center' | 'right';
+  paragraphs: HwpParagraph[];
+}
+
+/** One item in a paragraph's inline sequence, in reading order. */
+export type HwpInline =
+  | HwpTextRun
+  | { kind: 'tab' }
+  | { kind: 'lineBreak' }
+  | { kind: 'pageNumber'; charShapeId: number }
+  | { kind: 'control'; control: HwpControl };
+
+export interface HwpTextRun {
+  kind: 'text';
+  charShapeId: number;
+  /** Plain text with every HWP control character already removed. */
+  text: string;
+  /** Hyperlink target when this run sits inside a hyperlink field. */
+  href?: string;
+}
+
+export interface HwpParagraph {
+  paraShapeId: number;
+  styleId: number;
+  inlines: HwpInline[];
+  /** Page/column break recorded on the paragraph itself. */
+  breakBefore?: 'page' | 'column';
+}
+
+export type HwpControl =
+  | HwpTable
+  | HwpPicture
+  | HwpEquation
+  | HwpNote
+  | HwpShape
+  | HwpUnsupported;
+
+/** How an object sits relative to text. Only `inline` (글자처럼 취급) maps 1:1. */
+export type HwpPlacement = 'inline' | 'floating';
+
+export interface HwpTableCell {
+  row: number;
+  col: number;
+  rowSpan: number;
+  colSpan: number;
+  /** Cell box size (HWPUNIT). */
+  width: number;
+  height: number;
+  borderFillId?: number;
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  /** Inner padding left/right/top/bottom (HWPUNIT). */
+  padding?: [number, number, number, number];
+  paragraphs: HwpParagraph[];
+}
+
+export interface HwpTable {
+  kind: 'table';
+  rowCount: number;
+  colCount: number;
+  /** Cells as stored (only owning cells; covered positions are absent). */
+  cells: HwpTableCell[];
+  borderFillId?: number;
+  placement: HwpPlacement;
+  /** Outer width/height (HWPUNIT) when known. */
+  width?: number;
+  height?: number;
+  caption?: HwpParagraph[];
+}
+
+export interface HwpPicture {
+  kind: 'picture';
+  /** Key into `HwpDocument.binData`. */
+  binDataId: string;
+  /** Displayed size (HWPUNIT). */
+  width: number;
+  height: number;
+  placement: HwpPlacement;
+  /** Crop insets as fraction 0..1 of the original image, when known. */
+  crop?: { left: number; top: number; right: number; bottom: number };
+  alt?: string;
+  caption?: HwpParagraph[];
+}
+
+export interface HwpEquation {
+  kind: 'equation';
+  /** Hancom equation script (e.g. `{a} over {b}`). */
+  script: string;
+  width: number;
+  height: number;
+  placement: HwpPlacement;
+}
+
+export interface HwpNote {
+  kind: 'footnote' | 'endnote';
+  paragraphs: HwpParagraph[];
+}
+
+/** Drawing objects (rect, ellipse, line, polygon, container, text art…). */
+export interface HwpShape {
+  kind: 'shape';
+  shapeType: string;
+  width: number;
+  height: number;
+  placement: HwpPlacement;
+  /** Text inside a text box / drawing object, if any. */
+  textParagraphs?: HwpParagraph[];
+  /** Pictures/shapes grouped inside a container object. */
+  children?: HwpControl[];
+}
+
+export interface HwpUnsupported {
+  kind: 'unsupported';
+  /** Control id / element name, e.g. `ole`, `chart`, `memo`, `form`. */
+  name: string;
+}
+
+export interface HwpDocument {
+  format: HwpFormat;
+  /** e.g. `5.1.0.1`, `1.4` (HWPX), `3.0`. */
+  version: string;
+  /** Font faces per language slot. */
+  fontFaces: PerLang<HwpFontFace[]>;
+  charShapes: HwpCharShape[];
+  paraShapes: HwpParaShape[];
+  styles: HwpStyle[];
+  borderFills: HwpBorderFill[];
+  numberings: HwpNumbering[];
+  bullets: HwpBullet[];
+  binData: Map<string, HwpBinData>;
+  sections: HwpSection[];
+}
+
+/** Empty per-language font table helper for readers. */
+export function emptyFontFaces(): PerLang<HwpFontFace[]> {
+  return [[], [], [], [], [], [], []];
+}
+
+/** Fill a PerLang tuple with one value. */
+export function perLang<T>(value: T): PerLang<T> {
+  return [value, value, value, value, value, value, value];
+}
+
+/** A neutral char shape (10 pt, black) readers can fall back on. */
+export function defaultCharShape(): HwpCharShape {
+  return {
+    fontIds: perLang(0),
+    ratios: perLang(100),
+    spacings: perLang(0),
+    relSizes: perLang(100),
+    height: 1000,
+    bold: false,
+    italic: false,
+    underline: 'none',
+    underlineShape: 'solid',
+    strike: false,
+    strikeShape: 'solid',
+    superscript: false,
+    subscript: false,
+    outline: false,
+    shadow: false,
+    emboss: false,
+    engrave: false,
+  };
+}
+
+/** A neutral para shape (justify, 160 % line spacing) readers can fall back on. */
+export function defaultParaShape(): HwpParaShape {
+  return {
+    align: 'justify',
+    marginLeft: 0,
+    marginRight: 0,
+    indent: 0,
+    spacingBefore: 0,
+    spacingAfter: 0,
+    lineSpacingType: 'percent',
+    lineSpacing: 160,
+    headingType: 'none',
+    headingLevel: 0,
+  };
+}
+
+/** Convert a Windows COLORREF (0x00BBGGRR) to `#rrggbb`. */
+export function colorRefToHex(colorRef: number): string {
+  const r = colorRef & 0xff;
+  const g = (colorRef >>> 8) & 0xff;
+  const b = (colorRef >>> 16) & 0xff;
+  const hex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}

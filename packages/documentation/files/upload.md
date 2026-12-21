@@ -45,6 +45,7 @@ Tap **New**, then **Upload files…**. Your phone's file picker opens, so you ca
 | `.json`, `.jsonl`, `.ndjson` | A sheet with one tab. Object keys become a bold header row. |
 | `.parquet` | A sheet with one tab. |
 | `.docx` | A [doc](/docs-editor/). |
+| `.hwp`, `.hwpx` | A doc. See [Hangul documents](/files/import-export#hangul-documents). |
 | `.pptx` | A [presentation](/slides/). |
 | `.pdf` | A [PDF](/files/pdfs) you can read and comment on. The file is not converted. |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | An [image](/files/images) you can view and download. |

@@ -42,3 +42,12 @@ describe('OOXML unit conversions', () => {
     expect(Number.isInteger(pointsToHalfPoints(10.25))).toBe(true);
   });
 });
+
+describe('HWP unit conversions', () => {
+  it('converts HWPUNIT to px and char heights to pt', async () => {
+    const { hwpUnitToPx, hwpHeightToPt } = await import('../../src/import/units.js');
+    expect(hwpUnitToPx(7200)).toBe(96);
+    expect(hwpUnitToPx(59528)).toBeCloseTo(793.7, 1);
+    expect(hwpHeightToPt(1000)).toBe(10);
+  });
+});

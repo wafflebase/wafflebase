@@ -1145,10 +1145,21 @@ export function applyAlignment(
     if (isLastLine || line.runs.length <= 1) return;
     const extraSpace = maxWidth - line.width;
     if (extraSpace <= 0) return;
-    const gaps = line.runs.length - 1;
+    // Stretch only at word boundaries (whitespace on either side). Runs
+    // also split where the style changes mid-word — e.g. "달러" + "로" —
+    // and padding those boundaries tears words apart. Fall back to every
+    // run boundary when the line has no word gap at all.
+    const runs = line.runs;
+    const isWordGap = (i: number) => /\s$/.test(runs[i - 1].text) || /^\s/.test(runs[i].text);
+    let gaps = 0;
+    for (let i = 1; i < runs.length; i++) if (isWordGap(i)) gaps++;
+    const everyGap = gaps === 0;
+    if (everyGap) gaps = runs.length - 1;
     const perGap = extraSpace / gaps;
-    for (let i = 1; i < line.runs.length; i++) {
-      line.runs[i].x += perGap * i;
+    let shift = 0;
+    for (let i = 1; i < runs.length; i++) {
+      if (everyGap || isWordGap(i)) shift += perGap;
+      runs[i].x += shift;
     }
     line.width = maxWidth;
     return;

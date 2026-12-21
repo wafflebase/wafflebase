@@ -1,0 +1,221 @@
+import { describe, it, expect } from 'vitest';
+import { mapCharShape, mapParaShape, hwpLineHeight } from '../../../src/import/hwp/map-style.js';
+import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
+import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
+import { perLang } from '../../../src/import/hwp/ir.js';
+import { makeDoc, charShape, paraShape, para, text, section, run, control, cell } from './map-fixtures.js';
+
+describe('mapHwpFontName', () => {
+  it('ignores Object.prototype keys used as face names', () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(mapHwpFontName(name)).toBe(name);
+    }
+  });
+
+  it('maps Hancom serif/sans faces onto Noto KR', () => {
+    expect(mapHwpFontName('함초롬바탕')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('한컴바탕')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('HY신명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('함초롬돋움')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('굴림')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('HY견고딕')).toBe('Noto Sans KR');
+  });
+
+  it('keeps faces the editor already resolves, and Latin faces', () => {
+    expect(mapHwpFontName('맑은 고딕')).toBe('맑은 고딕');
+    expect(mapHwpFontName('바탕')).toBe('바탕');
+    expect(mapHwpFontName('Arial')).toBe('Arial');
+  });
+
+  it('classifies unknown Hangul names by their family hint', () => {
+    expect(mapHwpFontName('양재 명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('휴먼고딕')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('')).toBeUndefined();
+  });
+});
+
+describe('mapCharShape', () => {
+  const ir = makeDoc();
+
+  it('maps size × relSize, family, and toggles', () => {
+    const { style, ratioDropped } = mapCharShape(
+      ir,
+      charShape({
+        height: 1200,
+        relSizes: perLang(90),
+        bold: true,
+        italic: true,
+        superscript: true,
+        color: '#ff0000',
+        shadeColor: '#ffff00',
+      }),
+    );
+    expect(style.fontSize).toBe(10.8);
+    expect(style.fontFamily).toBe('Noto Serif KR');
+    expect(style).toMatchObject({ bold: true, italic: true, superscript: true, color: '#ff0000', backgroundColor: '#ffff00' });
+    expect(ratioDropped).toBe(false);
+  });
+
+  it('falls back to the Latin face when the Hangul slot is missing', () => {
+    const doc = makeDoc();
+    doc.fontFaces[0] = [];
+    expect(mapCharShape(doc, charShape({})).style.fontFamily).toBe('Arial');
+  });
+
+  it('maps underline/strike shapes and colours', () => {
+    const s = mapCharShape(ir, charShape({ underline: 'bottom', underlineShape: 'wave', underlineColor: '#0000ff', strike: true, strikeShape: 'double' })).style;
+    expect(s).toMatchObject({ underline: true, underlineStyle: 'wavy', underlineColor: '#0000ff', strikethrough: true, strikeStyle: 'double' });
+    const top = mapCharShape(ir, charShape({ underline: 'top' })).style;
+    expect(top.underline).toBeUndefined();
+    const plain = mapCharShape(ir, charShape({ underline: 'bottom', underlineShape: 'solid' })).style;
+    expect(plain.underline).toBe(true);
+    expect(plain.underlineStyle).toBeUndefined();
+  });
+
+  it('turns 자간 percent into letterSpacing points and flags 장평', () => {
+    const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
+    expect(r.style.letterSpacing).toBe(-1);
+    expect(r.ratioDropped).toBe(true);
+  });
+
+  it('ignores a white shade (HWP5 "no shade")', () => {
+    expect(mapCharShape(ir, charShape({ shadeColor: '#ffffff' })).style.backgroundColor).toBeUndefined();
+  });
+});
+
+describe('mapParaShape', () => {
+  const font = { family: 'Noto Serif KR', sizePt: 10 };
+  const em = (() => {
+    const m = docsSingleLineMetrics('Noto Serif KR');
+    return m.above + m.below;
+  })();
+
+  it('maps alignment, margins, indent and marks spacing authored', () => {
+    const s = mapParaShape(
+      paraShape({ align: 'distribute', marginLeft: 7200, indent: 3600, spacingBefore: 720, spacingAfter: 0 }),
+      font,
+    );
+    expect(s.alignment).toBe('justify');
+    expect(s.marginLeft).toBe(96);
+    expect(s.textIndent).toBe(48);
+    expect(s.marginTop).toBe(9.6);
+    expect(s.marginBottom).toBe(0);
+    expect(s).toMatchObject({ authoredMarginTop: true, authoredMarginBottom: true, authoredLineHeight: true });
+  });
+
+  it('maps a hanging indent (내어쓰기) to a wider margin and negative first line', () => {
+    const s = mapParaShape(paraShape({ marginLeft: 0, indent: -1440 }), font);
+    expect(s.marginLeft).toBe(19.2);
+    expect(s.textIndent).toBe(-19.2);
+  });
+
+  it('subtracts the list indent the renderer adds', () => {
+    const s = mapParaShape(paraShape({ marginLeft: 7200, indent: -1000 }), font, { listIndentPx: 36 });
+    expect(s.marginLeft).toBe(60);
+    expect(s.textIndent).toBe(0);
+  });
+
+  it('solves percent spacing for the same pitch as HWP (size × percent)', () => {
+    const lh = hwpLineHeight(paraShape({ lineSpacingType: 'percent', lineSpacing: 160 }), font)!;
+    expect(lh).toBeCloseTo(1.6 / em, 2);
+    // Arial's single line is much shorter, so the same 160 % needs a bigger multiplier.
+    const arial = hwpLineHeight(paraShape({ lineSpacing: 160 }), { family: 'Arial', sizePt: 10 })!;
+    expect(arial).toBeGreaterThan(lh);
+  });
+
+  it('converts fixed and between-lines spacing relative to the font', () => {
+    const fixed = hwpLineHeight(paraShape({ lineSpacingType: 'fixed', lineSpacing: 2000 }), font)!;
+    expect(fixed).toBeCloseTo(20 / (10 * em), 2);
+    const between = hwpLineHeight(paraShape({ lineSpacingType: 'betweenLines', lineSpacing: 500 }), font)!;
+    expect(between).toBeCloseTo(15 / (10 * em), 2);
+    const atLeast = hwpLineHeight(paraShape({ lineSpacingType: 'atLeast', lineSpacing: 100 }), font)!;
+    expect(atLeast).toBeCloseTo(10 / (10 * em), 2);
+  });
+});
+
+describe('inline mapping through the document mapper', () => {
+  it('maps runs, href, tab, line break and page number; merges equal runs', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({}), charShape({ bold: true })],
+      sections: [
+        section([
+          para([
+            text('A'),
+            text('B'),
+            { kind: 'tab' },
+            text('bold', 1, 'https://example.com'),
+            { kind: 'lineBreak' },
+            { kind: 'pageNumber', charShapeId: 0 },
+          ]),
+        ]),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    const inlines = doc.blocks[0].inlines;
+    // A body page number would paint its bare `#` placeholder: dropped.
+    expect(inlines.map((i) => i.text)).toEqual(['AB\t', 'bold\n']);
+    expect(inlines[1].style).toMatchObject({ bold: true, href: 'https://example.com' });
+    expect(report.fieldsDropped).toBe(1);
+  });
+
+  it('keeps a page number inside a header, even in a table cell', async () => {
+    const cellPara = para([{ kind: 'pageNumber', charShapeId: 0 }]);
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          headers: [
+            {
+              kind: 'header',
+              apply: 'both',
+              paragraphs: [
+                para([text('p. '), { kind: 'pageNumber', charShapeId: 0 }]),
+                para([
+                  control({
+                    kind: 'table',
+                    rowCount: 1,
+                    colCount: 1,
+                    placement: 'inline',
+                    cells: [cell(0, 0, '', { paragraphs: [cellPara] })],
+                  }),
+                ]),
+              ],
+            },
+          ],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    const inlines = doc.header!.blocks[0].inlines;
+    expect(inlines.map((i) => i.text)).toEqual(['p. ', '#']);
+    expect(inlines[1].style.pageNumber).toBe(true);
+    const table = doc.header!.blocks.find((b) => b.type === 'table') as never as {
+      tableData: { rows: { cells: { blocks: { inlines: { style: { pageNumber?: boolean } }[] }[] }[] }[] };
+    };
+    expect(table.tableData.rows[0].cells[0].blocks[0].inlines.some((i) => i.style.pageNumber)).toBe(true);
+    expect(report.fieldsDropped).toBe(0);
+  });
+
+  it('bumps charRatioDropped once per document, not per run', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({ ratios: perLang(90) })],
+      sections: [section([para([text('a')]), para([text('b')]), para([text('c')])])],
+    });
+    const { report } = await run(ir);
+    expect(report.charRatioDropped).toBe(1);
+  });
+
+  it('keeps one styled empty inline for an empty paragraph', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({ height: 2000 })],
+      sections: [section([para([]), para([text('')])])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks).toHaveLength(2);
+    for (const b of doc.blocks) {
+      expect(b.type).toBe('paragraph');
+      expect(b.inlines).toHaveLength(1);
+      expect(b.inlines[0].text).toBe('');
+      expect(b.inlines[0].style.fontSize).toBe(20);
+    }
+  });
+});
