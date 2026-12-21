@@ -62,9 +62,13 @@ for existing ones too (the migration adds the column `false` everywhere).
   list (`useWorkspaceChatEnabled`), false until it resolves, so chat appears
   once known rather than flashing away.
 - **With chat on**, everything below applies unchanged.
+- **Chat links.** A bell row, push or bookmark that opens `/w/:ws/chat/…`
+  in a chat-off workspace lands on the documents list with a toast saying
+  chat is off and that an owner can turn it on.
 - **Not in this pass.** The server does not refuse chat APIs, MCP tools or
-  CLI verbs in a workspace with chat off; an agent can still post. A
-  server-side gate is a follow-up.
+  CLI verbs in a workspace with chat off, and still writes chat
+  notifications; an agent can still post. A server-side gate is a
+  follow-up.
 
 ### Goals
 

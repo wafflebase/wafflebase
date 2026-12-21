@@ -13,3 +13,13 @@
   the repo root's single-quote config; use `--no-config` (or skip it).
 - A server-confirmed switch that waits for a refetch feels broken; show
   the pending value and write the answer into the detail cache.
+
+## Self-review
+
+- Round 1: docs (workspaces.md implied #general membership depends on chat;
+  it is unconditional) → reworded. Correctness (ChatPage blank forever if
+  the workspace list fails) → gate only while pending, fall through on
+  error. Test-adequacy (no test for the chat-off redirect) → added.
+  Blast-radius (bell/push chat links bounce silently) → redirect now
+  toasts why; stopping chat notifications server-side deferred with the
+  server-gate follow-up.

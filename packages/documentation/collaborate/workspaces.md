@@ -46,7 +46,7 @@ Tap the sidebar button at the top left of the header to open the sidebar, then u
 3. In the new row, click the copy icon (**Copy invite link**).
 4. Send the link to the person you want to invite.
 
-When they open the link, they sign in if needed and land in the workspace as a member. Where chat is on, they are already in the **#general** [chat](/collaborate/chat) channel. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
+When they open the link, they sign in if needed and land in the workspace as a member. They join the **#general** [chat](/collaborate/chat) channel either way, so it is there for them once chat is turned on. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
 
 ::: warning An invite link works for anyone who has it
 The link isn't tied to an email address, never expires, and can be used by more than one person. Treat it like a password and revoke it when you're done.

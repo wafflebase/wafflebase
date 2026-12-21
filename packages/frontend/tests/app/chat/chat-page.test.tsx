@@ -43,6 +43,9 @@ const searchSpy = vi.fn<
 const openDmSpy = vi.fn<(w: string, ids: number[]) => Promise<ChannelSummary>>();
 const markReadSpy = vi.fn<(w: string, c: string, seq: number) => Promise<void>>();
 const toastSuccess = vi.fn();
+const toastInfo = vi.fn();
+// Whether the workspace has chat on (it is opt-in), per test.
+let chatOn = true;
 const mobile = { value: false };
 
 vi.mock("@/api/chat", () => ({
@@ -64,6 +67,7 @@ vi.mock("@/api/chat", () => ({
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), {
     success: (...args: unknown[]) => toastSuccess(...args),
+    info: (...args: unknown[]) => toastInfo(...args),
     error: vi.fn(),
   }),
 }));
@@ -73,7 +77,7 @@ vi.mock("@/api/auth", () => ({
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: () =>
     Promise.resolve([
-      { id: "w1", slug: "team", name: "Team", chatEnabled: true },
+      { id: "w1", slug: "team", name: "Team", chatEnabled: chatOn },
     ]),
   fetchWorkspace: () =>
     Promise.resolve({
@@ -198,6 +202,7 @@ function renderAt(
                   </>
                 }
               />
+              <Route path="/w/:workspaceId/documents" element={<Probe />} />
             </Routes>
           </MemoryRouter>
         </TooltipProvider>
@@ -216,6 +221,8 @@ const settle = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
 
 beforeEach(() => {
+  chatOn = true;
+  toastInfo.mockReset();
   mobile.value = false;
   leaveSpy.mockResolvedValue(undefined);
   joinSpy.mockResolvedValue(undefined);
@@ -228,6 +235,18 @@ afterEach(() => {
   // unregisterRestoreFocus) would otherwise land in the next test's counts.
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("ChatPage in a workspace with chat off", () => {
+  it("forwards a chat link to the documents list and says why", async () => {
+    chatOn = false;
+    const location = renderAt("/w/team/chat/general?message=m-1");
+    await waitFor(() => expect(location.current).toBe("/w/team/documents"));
+    expect(toastInfo).toHaveBeenCalledWith(
+      "Chat is off in this workspace. A workspace owner can turn it on in Settings.",
+      { id: "chat-off" },
+    );
+  });
 });
 
 describe("ChatPage deep links", () => {

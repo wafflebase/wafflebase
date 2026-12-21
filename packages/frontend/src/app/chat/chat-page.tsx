@@ -127,19 +127,32 @@ export default function ChatPage() {
   const { workspaceId: workspaceParam = "" } = useParams<{
     workspaceId: string;
   }>();
-  const { data: workspaces } = useQuery<Workspace[]>({
+  const { data: workspaces, isPending } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
     queryFn: fetchWorkspaces,
   });
-  if (!workspaces) return null;
-  const workspace = workspaces.find(
+  if (isPending) return null;
+  const workspace = workspaces?.find(
     (w) => w.slug === workspaceParam || w.id === workspaceParam,
   );
-  // An unknown workspace stays on the page, which says so itself.
+  // An unknown workspace, or a list that failed to load, stays on the page,
+  // which says so itself.
   if (workspace && !workspace.chatEnabled) {
-    return <Navigate to={workspaceDocumentsPath(workspaceParam)} replace />;
+    return <ChatOffRedirect to={workspaceDocumentsPath(workspaceParam)} />;
   }
   return <ChatPageContent />;
+}
+
+/**
+ * Where a chat link (a bell row, a push, a bookmark) lands when the
+ * workspace has chat off: the documents list, saying why rather than
+ * silently dropping the reader somewhere else.
+ */
+function ChatOffRedirect({ to }: { to: string }) {
+  useEffect(() => {
+    toast.info(chatPageMessages().page.chatOff, { id: "chat-off" });
+  }, []);
+  return <Navigate to={to} replace />;
 }
 
 function ChatPageContent() {
