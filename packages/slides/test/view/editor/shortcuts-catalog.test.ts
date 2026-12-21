@@ -10,6 +10,9 @@ import {
   buildKeyRules,
   type KeyboardContext,
 } from '../../../src/view/editor/interactions/keyboard';
+import { docsKeyCombos, type DocsKeyCommand } from '@wafflebase/docs';
+import { SLIDES_SWALLOWED_DOCS_COMMANDS } from '../../../src/view/editor/text-box-editor';
+import { PRESENTER_KEYS } from '../../../src/view/present/presenter';
 
 describe('shortcuts catalog', () => {
   it('every entry has at least one key combo', () => {
@@ -91,6 +94,8 @@ function permissiveContext(): KeyboardContext {
     rotateBy: () => {},
     isPaintingFormat: () => true,
     cancelFormatPaint: () => {},
+    copyStyle: () => true,
+    pasteStyle: () => true,
     getCellSelection: () => ({ tableId: 't', r0: 0, c0: 0, r1: 0, c1: 0 }),
     clearCellSelection: () => {},
   };
@@ -153,5 +158,65 @@ describe('shortcuts catalog ⇄ key rules', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+// --- catalog ⇄ text box / slideshow ----------------------------------------
+
+/**
+ * Docs commands a slides text row may name. Not exhaustive on purpose:
+ * a command missing here only makes the check stricter (its chords count
+ * as dead), never lets a dead row through.
+ */
+const DOCS_COMMANDS: ReadonlyArray<DocsKeyCommand> = [
+  'selectAll', 'find', 'findReplace', 'undo', 'redo', 'copyFormat',
+  'pasteFormat', 'pastePlain', 'bold', 'italic', 'underline',
+  'strikethrough', 'superscript', 'subscript', 'fontSizeUp', 'fontSizeDown',
+  'link', 'clearFormatting', 'alignLeft', 'alignCenter', 'alignRight',
+  'justify', 'orderedList', 'unorderedList', 'outdent', 'indent',
+  'paragraph', 'heading1', 'heading2', 'heading3', 'heading4', 'heading5',
+  'heading6', 'pageBreak', 'softBreak',
+];
+
+const canon = (combo: string, mac: boolean): string => canonical(parseCombo(combo, mac));
+
+describe('shortcuts catalog ⇄ text box and slideshow', () => {
+  it.each([true, false])('every text row is a docs chord the text box runs (mac=%s)', (mac) => {
+    const swallowed = new Set<string>(SLIDES_SWALLOWED_DOCS_COMMANDS);
+    const live = new Set(
+      DOCS_COMMANDS
+        .filter((c) => !swallowed.has(c))
+        .flatMap((c) => docsKeyCombos(c, mac))
+        .map((c) => canon(c, mac)),
+    );
+    const dead = SHORTCUTS.filter((s) => s.source === 'text')
+      .flatMap((s) => s.keys)
+      .filter((k) => !live.has(canon(k, mac)));
+    expect(dead).toEqual([]);
+  });
+
+  it('lists the text chords that work in a slides text box', () => {
+    const text = new Set(
+      SHORTCUTS.filter((s) => s.source === 'text').flatMap((s) => s.keys),
+    );
+    for (const combo of [
+      'Mod+Shift+J', 'Mod+Shift+7', 'Mod+Shift+8', 'Mod+[', 'Mod+]',
+      'Mod+.', 'Mod+,', 'Mod+Shift+.', 'Mod+Shift+,', 'Shift+Enter',
+    ]) {
+      expect(text.has(combo), combo).toBe(true);
+    }
+  });
+
+  it('slideshow rows match the presenter key table in both directions', () => {
+    const listed = new Set(
+      SHORTCUTS.filter((s) => s.source === 'presenter')
+        .flatMap((s) => s.keys)
+        .map((k) => canon(k, isMac)),
+    );
+    const bound = new Set(
+      Object.values(PRESENTER_KEYS).flat().map((k) => canon(k, isMac)),
+    );
+    expect([...listed].filter((k) => !bound.has(k))).toEqual([]);
+    expect([...bound].filter((k) => !listed.has(k))).toEqual([]);
   });
 });

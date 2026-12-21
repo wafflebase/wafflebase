@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import type { EditorAPI } from "@wafflebase/docs";
 import { FindReplaceState, docsKeyCombos } from "@wafflebase/docs";
-import { matchesAny } from "@wafflebase/core/keymap";
+import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
 import {
   IconChevronUp,
   IconChevronDown,
@@ -36,6 +36,11 @@ interface DocsFindBarProps {
   readOnly?: boolean;
   /** Reveal the replace row — the find & replace chord pressed in the bar. */
   onShowReplace?: () => void;
+  /**
+   * Filled with the bar's step function while it is mounted, so the host
+   * can answer Mod+G / Mod+Shift+G pressed in the editor.
+   */
+  stepRef?: { current: ((direction: 1 | -1) => void) | null };
 }
 
 /**
@@ -50,6 +55,7 @@ export function DocsFindBar({
   containerRef,
   readOnly = false,
   onShowReplace,
+  stepRef,
 }: DocsFindBarProps) {
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
@@ -128,6 +134,17 @@ export function DocsFindBar({
     syncHighlights();
   };
 
+  // Re-published every render: `handleNext` closes over the latest
+  // `syncHighlights`.
+  useEffect(() => {
+    if (!stepRef) return;
+    stepRef.current = (direction) =>
+      direction > 0 ? handleNext() : handlePrevious();
+    return () => {
+      stepRef.current = null;
+    };
+  });
+
   // A replace deletes and inserts text of a different length, shifting every
   // offset after it — including the (blockId, offset) coordinate a
   // click-selected image is expressed in, which would then name whichever
@@ -169,6 +186,9 @@ export function DocsFindBar({
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+    // The Enter or Escape that commits or cancels an IME composition
+    // belongs to the IME.
+    if (isImeKeyEvent(e.nativeEvent)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       handleClose();
@@ -184,8 +204,20 @@ export function DocsFindBar({
 
   // The find chords pressed inside the bar's inputs never reach the editor,
   // so the browser's own find (or nothing) would answer them. Mod+F goes
-  // back to the query; the find & replace chord opens the replace row.
+  // back to the query; the find & replace chord opens the replace row;
+  // Mod+G / Mod+Shift+G step the matches.
   const handleBarKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeKeyEvent(e.nativeEvent)) return;
+    if (matchesAny(e.nativeEvent, docsKeyCombos("findNext"))) {
+      e.preventDefault();
+      handleNext();
+      return;
+    }
+    if (matchesAny(e.nativeEvent, docsKeyCombos("findPrevious"))) {
+      e.preventDefault();
+      handlePrevious();
+      return;
+    }
     const find = matchesAny(e.nativeEvent, docsKeyCombos("find"));
     const replace = matchesAny(e.nativeEvent, docsKeyCombos("findReplace"));
     if (!find && !replace) return;
@@ -196,6 +228,7 @@ export function DocsFindBar({
   };
 
   const handleReplaceKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeKeyEvent(e.nativeEvent)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       handleClose();

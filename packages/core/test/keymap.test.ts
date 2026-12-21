@@ -46,8 +46,14 @@ describe('keyMatches', () => {
   });
 
   it('falls back to the physical key when Shift rewrote a digit', () => {
-    expect(keyMatches(ev({ key: '&', code: 'Digit7' }), '7')).toBe(true);
-    expect(keyMatches(ev({ key: '>', code: 'Period' }), '.')).toBe(true);
+    expect(keyMatches(ev({ key: '&', code: 'Digit7', shiftKey: true }), '7')).toBe(true);
+    expect(keyMatches(ev({ key: '>', code: 'Period', shiftKey: true }), '.')).toBe(true);
+  });
+
+  it('trusts unshifted ASCII punctuation over its position (German)', () => {
+    // German Ctrl+- reports `-` on the US `/` key.
+    expect(keyMatches(ev({ key: '-', code: 'Slash' }), '/')).toBe(false);
+    expect(keyMatches(ev({ key: '-', code: 'Slash' }), '-')).toBe(true);
   });
 
   it('falls back on non-Latin layouts (Korean, Cyrillic)', () => {
@@ -94,6 +100,60 @@ describe('matchesCombo', () => {
   it('matches Mod+Alt+M on macOS where key is µ', () => {
     expect(
       matchesCombo(ev({ key: 'µ', code: 'KeyM', metaKey: true, altKey: true }), { key: 'm', mod: true, alt: true }, true),
+    ).toBe(true);
+  });
+});
+
+describe('matchesCombo — layout fallbacks', () => {
+  it('German Ctrl+- does not match Mod+/', () => {
+    const e = ev({ key: '-', code: 'Slash', ctrlKey: true });
+    expect(matchesCombo(e, parseCombo('Mod+/', false), false)).toBe(false);
+    expect(matchesCombo(e, parseCombo('Mod+-', false), false)).toBe(true);
+  });
+
+  it('Shift+7 (&) matches Mod+Shift+7', () => {
+    const e = ev({ key: '&', code: 'Digit7', ctrlKey: true, shiftKey: true });
+    expect(matchesCombo(e, parseCombo('Mod+Shift+7', false), false)).toBe(true);
+  });
+
+  it('Mac ⌘⌥M (µ) matches Mod+Alt+M', () => {
+    const e = ev({ key: 'µ', code: 'KeyM', metaKey: true, altKey: true });
+    expect(matchesCombo(e, parseCombo('Mod+Alt+M', true), true)).toBe(true);
+  });
+
+  it('Korean ㅠ on KeyB matches Mod+B', () => {
+    const e = ev({ key: 'ㅠ', code: 'KeyB', ctrlKey: true });
+    expect(matchesCombo(e, parseCombo('Mod+B', false), false)).toBe(true);
+  });
+});
+
+describe('matchesCombo — AltGr typing (Windows/Linux)', () => {
+  const altGr = (key: string, code: string) =>
+    ev({ key, code, ctrlKey: true, altKey: true });
+
+  it('does not fire Mod+Alt chords for characters AltGr typed', () => {
+    // German: AltGr+0 is `}`, AltGr+2 `²`, AltGr+3 `³`, AltGr+M `µ`.
+    expect(matchesCombo(altGr('}', 'Digit0'), parseCombo('Mod+Alt+0', false), false)).toBe(false);
+    expect(matchesCombo(altGr('²', 'Digit2'), parseCombo('Mod+Alt+2', false), false)).toBe(false);
+    expect(matchesCombo(altGr('³', 'Digit3'), parseCombo('Mod+Alt+3', false), false)).toBe(false);
+    expect(matchesCombo(altGr('µ', 'KeyM'), parseCombo('Mod+Alt+M', false), false)).toBe(false);
+    // Polish: AltGr+C is `ć`.
+    expect(matchesCombo(altGr('ć', 'KeyC'), parseCombo('Mod+Alt+C', false), false)).toBe(false);
+  });
+
+  it('still matches Ctrl+Alt chords whose key is the plain character', () => {
+    expect(matchesCombo(altGr('2', 'Digit2'), parseCombo('Mod+Alt+2', false), false)).toBe(true);
+    expect(matchesCombo(altGr('m', 'KeyM'), parseCombo('Mod+Alt+M', false), false)).toBe(true);
+  });
+
+  it('keeps the physical-key fallback on non-Latin layouts', () => {
+    expect(matchesCombo(altGr('ㅡ', 'KeyM'), parseCombo('Mod+Alt+M', false), false)).toBe(true);
+    expect(matchesCombo(altGr('ь', 'KeyM'), parseCombo('Mod+Alt+M', false), false)).toBe(true);
+  });
+
+  it('keeps the Option fallback on a Mac', () => {
+    expect(
+      matchesCombo(ev({ key: 'µ', code: 'KeyM', metaKey: true, altKey: true, ctrlKey: true }), parseCombo('Ctrl+Mod+Alt+M', true), true),
     ).toBe(true);
   });
 });

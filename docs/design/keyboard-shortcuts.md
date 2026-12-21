@@ -106,6 +106,9 @@ bar. Google has no hold hints, so this is additive to parity.
 - Docs copy formatting moves to Mod+Alt+C (Google), freeing Mod+Shift+C.
   Plain-text paste (Mod+Shift+V) rides the native paste event instead of
   reading the clipboard, so it prompts for no permission.
+- Docs Mod+G / Mod+Shift+G step to the next or previous find match
+  (Google), opening the find bar when it is closed. In view-only, Mod+H
+  opens find instead of falling through to browser history.
 - Slides keeps Mod+M for a new slide; the desktop app drops the accelerator
   from Window › Minimize so the page receives it.
 
@@ -131,6 +134,22 @@ Board adds FigJam's conventions on top of the slides rules: Mod+G /
 Mod+Shift+G group, Mod+] / Mod+[ reorder, Shift+0 zoom to 100%. The
 slideshow adds ↑/↓/Enter, a slide number then Enter, and B/W screens, and
 lets Mod, Alt and F-key chords through to the browser.
+The slideshow matches its keys through the shared matcher, so B/W/N/P work
+on a Korean layout too.
+
+Grid and canvas keys skip events another handler already consumed and
+events aimed at an open menu, dialog or focused toolbar button, so ArrowDown
+in a context menu no longer moves the active cell behind it. Repeating keys
+(`e.repeat`) never re-run one-shot actions such as creating a sticky.
+
+### Chords that reach the browser
+
+A chord the surface cannot serve must not be swallowed. The slides text box
+reuses the docs text editor but drops its page-break and find chords, so
+Mod+F opens the browser's find bar instead of doing nothing. Sheets cell
+editing handles format chords (Mod+Shift+R align right) so Chrome's hard
+reload never runs mid-edit; Sheets number formats bind Ctrl+Shift+1…6, not
+Mod, because ⌘⇧3/4/5 are macOS screenshots.
 
 ### Risks and Mitigation
 
@@ -139,6 +158,13 @@ lets Mod, Alt and F-key chords through to the browser.
   tests were updated to the platform-correct modifier.
 - The `e.code` fallback could fire the wrong chord on a non-Latin layout
   whose Latin mapping differs from US QWERTY. The fallback only applies
-  when `e.key` is not a Latin letter or digit, which is the case it fixes.
+  when `e.key` is outside ASCII (`µ`, `ㅠ`) or Shift rewrote it (Shift+7 is
+  `&`). ASCII punctuation the layout typed decides on its own: German
+  Ctrl+- sits on the US `/` key and must not open the Mod+/ sheet.
+- On Windows and Linux, AltGr arrives as Ctrl+Alt. When Ctrl+Alt is held
+  off a Mac and `e.key` is a Latin letter or symbol other than the combo's
+  key, it is typed text (AltGr+0 is `}` on a German layout), not a chord.
+  Non-Latin letters (Hangul, Cyrillic) still fall back. The cost: French
+  AZERTY Ctrl+Alt+1 (`&`) no longer fires a heading chord.
 - Hold hints could distract experienced users; they can be switched off,
   and they never appear during a chord.

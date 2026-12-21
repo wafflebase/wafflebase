@@ -6,12 +6,13 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type {
-  NoteEditorAPI,
-  NoteViewMode,
-  NoteInlineFormats,
-  NoteKeymap,
-  NoteHeadingLevel,
+import {
+  NOTE_FORMAT_SHORTCUTS,
+  type NoteEditorAPI,
+  type NoteViewMode,
+  type NoteInlineFormats,
+  type NoteKeymap,
+  type NoteHeadingLevel,
 } from "@wafflebase/notes";
 import { Toggle } from "@/components/ui/toggle";
 import {
@@ -51,6 +52,7 @@ import {
   IconLink,
   IconBlockquote,
   IconCode,
+  IconSourceCode,
   IconFold,
   IconTable,
   IconPhoto,
@@ -85,6 +87,7 @@ const EMPTY_FORMATS: NoteInlineFormats = {
   bold: false,
   italic: false,
   strikethrough: false,
+  code: false,
   link: false,
   list: null,
   canIndent: false,
@@ -92,21 +95,26 @@ const EMPTY_FORMATS: NoteInlineFormats = {
   heading: 0,
 };
 
-/**
- * A formatting shortcut as `packages/notes` binds it (`NOTE_FORMAT_SHORTCUTS`
- * in its `shortcuts.ts`), in `@wafflebase/core/keymap` tokens.
- */
+/** A shortcut in `@wafflebase/core/keymap` tokens. */
 type Shortcut = string;
 
-const SHORTCUTS = {
-  bold: "Mod+B",
-  italic: "Mod+I",
-  strikethrough: "Mod+Shift+X",
-  link: "Mod+K",
-  ordered: "Mod+Shift+7",
-  bullet: "Mod+Shift+8",
-  task: "Mod+Shift+9",
-} satisfies Record<string, Shortcut>;
+type FormatId = (typeof NOTE_FORMAT_SHORTCUTS)[number]["id"];
+
+/**
+ * The formatting shortcuts exactly as `packages/notes` binds them, read from
+ * its catalog so a tooltip cannot advertise a chord the editor does not have.
+ */
+const SHORTCUTS = Object.fromEntries(
+  NOTE_FORMAT_SHORTCUTS.map(({ id, combo }) => [id, combo]),
+) as Record<FormatId, Shortcut>;
+
+/**
+ * Keys the editor binds outside the formatting catalog: the store history
+ * (bound in every keymap) and the list nesting chords (`listKeyBindings` in
+ * `packages/notes`, bound only where the formatting keys are).
+ */
+const HISTORY_SHORTCUTS = { undo: "Mod+Z", redo: "Mod+Shift+Z" } as const;
+const LIST_SHORTCUTS = { indent: "Mod+]", outdent: "Mod+[" } as const;
 
 /**
  * Markdown has six heading levels and no Title / Subtitle, so this is the
@@ -170,21 +178,28 @@ function TooltipButton({
   label,
   disabled,
   onClick,
+  shortcut,
   children,
 }: {
   label: string;
   disabled?: boolean;
   onClick: () => void;
+  shortcut?: Shortcut;
   children: ReactNode;
 }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <ToolbarButton aria-label={label} disabled={disabled} onClick={onClick}>
+        <ToolbarButton
+          aria-label={label}
+          aria-keyshortcuts={shortcut ? ariaKeyShortcuts(shortcut) : undefined}
+          disabled={disabled}
+          onClick={onClick}
+        >
           {children}
         </ToolbarButton>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>{tooltipText(label, shortcut)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -376,8 +391,9 @@ function MobileOverflowMenu({
           editor.focus();
         }}
       >
-        {/* Strikethrough lives here on a phone so the strip keeps room for
-            undo/redo, heading, bold and italic beside the pinned controls. */}
+        {/* Strikethrough and inline code live here on a phone so the strip
+            keeps room for undo/redo, heading, bold and italic beside the
+            pinned controls. */}
         <DropdownMenuCheckboxItem
           checked={formats.strikethrough}
           onCheckedChange={() => editor.toggleStrikethrough()}
@@ -385,6 +401,14 @@ function MobileOverflowMenu({
         >
           <IconStrikethrough size={16} />
           {t.strikethrough}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={formats.code}
+          onCheckedChange={() => editor.toggleInlineCode()}
+          className="gap-2"
+        >
+          <IconSourceCode size={16} />
+          {t.inlineCode}
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel inset>{t.lists}</DropdownMenuLabel>
@@ -635,6 +659,7 @@ export function NotesToolbar({
             label={t.undo}
             disabled={!history.canUndo}
             onClick={() => editor.undo()}
+            shortcut={HISTORY_SHORTCUTS.undo}
           >
             <IconArrowBackUp size={16} />
           </TooltipButton>
@@ -642,6 +667,7 @@ export function NotesToolbar({
             label={t.redo}
             disabled={!history.canRedo}
             onClick={() => editor.redo()}
+            shortcut={HISTORY_SHORTCUTS.redo}
           >
             <IconArrowForwardUp size={16} />
           </TooltipButton>
@@ -679,6 +705,16 @@ export function NotesToolbar({
               <IconStrikethrough size={16} />
             </TooltipToggle>
           )}
+          {!isMobile && (
+            <TooltipToggle
+              label={t.inlineCode}
+              pressed={formats.code}
+              onToggle={() => editor.toggleInlineCode()}
+              shortcut={sc(SHORTCUTS.inlineCode)}
+            >
+              <IconSourceCode size={16} />
+            </TooltipToggle>
+          )}
           {!isMobile && <ToolbarSeparator />}
 
           {/* One hidden input for both triggers (button / overflow item). */}
@@ -686,7 +722,7 @@ export function NotesToolbar({
             <ImageFileInput inputRef={imageInputRef} editor={editor} />
           )}
 
-          {/* Eighteen controls do not fit a phone: there only undo/redo,
+          {/* Nineteen controls do not fit a phone: there only undo/redo,
               the heading menu and the inline formats stay in the strip, and
               the rest moves into the overflow menu pinned at the far right
               below. */}
@@ -700,7 +736,7 @@ export function NotesToolbar({
                 label={t.bulletList}
                 pressed={formats.list === "bullet"}
                 onToggle={() => editor.toggleBulletList()}
-                shortcut={sc(SHORTCUTS.bullet)}
+                shortcut={sc(SHORTCUTS.bulletedList)}
               >
                 <IconList size={16} />
               </TooltipToggle>
@@ -708,7 +744,7 @@ export function NotesToolbar({
                 label={t.numberedList}
                 pressed={formats.list === "ordered"}
                 onToggle={() => editor.toggleOrderedList()}
-                shortcut={sc(SHORTCUTS.ordered)}
+                shortcut={sc(SHORTCUTS.numberedList)}
               >
                 <IconListNumbers size={16} />
               </TooltipToggle>
@@ -716,7 +752,7 @@ export function NotesToolbar({
                 label={t.checkbox}
                 pressed={formats.list === "task"}
                 onToggle={() => editor.toggleTaskList()}
-                shortcut={sc(SHORTCUTS.task)}
+                shortcut={sc(SHORTCUTS.checklist)}
               >
                 <IconListCheck size={16} />
               </TooltipToggle>
@@ -724,6 +760,7 @@ export function NotesToolbar({
                 label={t.indent}
                 disabled={!formats.canIndent}
                 onClick={() => editor.indentList()}
+                shortcut={sc(LIST_SHORTCUTS.indent)}
               >
                 <IconIndentIncrease size={16} />
               </TooltipButton>
@@ -731,6 +768,7 @@ export function NotesToolbar({
                 label={t.outdent}
                 disabled={!formats.canOutdent}
                 onClick={() => editor.outdentList()}
+                shortcut={sc(LIST_SHORTCUTS.outdent)}
               >
                 <IconIndentDecrease size={16} />
               </TooltipButton>
@@ -743,12 +781,17 @@ export function NotesToolbar({
               >
                 <IconLink size={16} />
               </TooltipToggle>
-              <TooltipButton label={t.quote} onClick={() => editor.toggleQuote()}>
+              <TooltipButton
+                label={t.quote}
+                onClick={() => editor.toggleQuote()}
+                shortcut={sc(SHORTCUTS.quote)}
+              >
                 <IconBlockquote size={16} />
               </TooltipButton>
               <TooltipButton
                 label={t.codeBlock}
                 onClick={() => editor.insertCodeBlock()}
+                shortcut={sc(SHORTCUTS.codeBlock)}
               >
                 <IconCode size={16} />
               </TooltipButton>

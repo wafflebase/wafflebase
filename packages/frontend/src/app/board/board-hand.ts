@@ -1,3 +1,5 @@
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
+
 /**
  * The board's hand (drag-to-pan) tool state.
  *
@@ -27,6 +29,35 @@ export function createHandTool(): HandTool {
       return () => listeners.delete(cb);
     },
   };
+}
+
+/**
+ * The board's Space-to-pan keydown, run in the capture phase.
+ *
+ * Capture, and `stopPropagation`, because the slides editor's own
+ * document keydown treats Space as a printable key: with a sticky or
+ * shape selected it would start a text edit before a bubble-phase pan
+ * listener ever ran. Every Space it handles is claimed, auto-repeats
+ * included, so a held Space never leaks a repeat to the editor. Space
+ * passes through inside a live text edit, an editable target (where it
+ * types or activates a control), an IME composition, or with a modifier.
+ */
+export function handleBoardSpaceKey(
+  e: KeyboardEvent,
+  ctx: {
+    isTextEditing(): boolean;
+    isEditableTarget(target: EventTarget | null): boolean;
+    setSpaceDown(on: boolean): void;
+  },
+): boolean {
+  if (e.code !== "Space") return false;
+  if (isImeKeyEvent(e)) return false;
+  if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
+  if (ctx.isEditableTarget(e.target) || ctx.isTextEditing()) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  ctx.setSpaceDown(true);
+  return true;
 }
 
 /**

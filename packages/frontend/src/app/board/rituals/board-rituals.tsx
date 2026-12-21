@@ -87,6 +87,7 @@ export function BoardRituals({
   readOnly,
   menuRef,
   navigateRef,
+  isBoardTarget,
 }: {
   editor: SlidesEditor | null;
   store: YorkieBoardStore | null;
@@ -98,11 +99,21 @@ export function BoardRituals({
   menuRef: MutableRefObject<RitualMenus | null>;
   /** `BoardView`'s "centre the viewport on this world point". */
   navigateRef: MutableRefObject<((world: { x: number; y: number }) => void) | null>;
+  /**
+   * Whether a key event's target is this board (its root or the body), as
+   * for the board's other document key handlers: Mod+Alt+M aimed at
+   * another panel is not a board comment.
+   */
+  isBoardTarget: (target: EventTarget | null) => boolean;
 }) {
   const collab = useBoardCollab();
   const doc = useBoardDoc();
   const voting = useBoardVoting();
   const layerRef = useRef<HTMLDivElement>(null);
+  // Read by the key handler, so a fresh callback each render does not
+  // re-run the mount effect.
+  const isBoardTargetRef = useRef(isBoardTarget);
+  isBoardTargetRef.current = isBoardTarget;
 
   // Live values the imperative loop reads without re-running the effect.
   const collabRef = useRef<BoardCollabValue | null>(collab);
@@ -364,6 +375,7 @@ export function BoardRituals({
       const isComment = matchesAny(e, [COMMENT_SHORTCUT]);
       if (isComment) {
         if (!canAct || e.repeat) return;
+        if (!isBoardTargetRef.current(e.target)) return;
         if (isTextEntryTarget(e.target) && !editor.isTextEditing()) return;
         e.preventDefault();
         e.stopPropagation();

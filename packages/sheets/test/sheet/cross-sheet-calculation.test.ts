@@ -215,6 +215,38 @@ describe('Cross-Sheet Calculation', () => {
     expect(await sheet.toDisplayString({ r: 1, c: 2 })).toBe('4');
   });
 
+  it('should resolve and recalculate absolute cross-sheet references', async () => {
+    const sheet = new Sheet(new MemStore());
+
+    let externalValue = '1';
+    const resolver: GridResolver = (
+      sheetName: string,
+      refs: Set<Sref>,
+    ): Grid | undefined => {
+      if (sheetName !== 'SHEET2') return undefined;
+      const grid: Grid = new Map<Sref, Cell>();
+      for (const ref of refs) {
+        if (ref === 'A1') {
+          grid.set(ref, { v: externalValue });
+        }
+      }
+      return grid;
+    };
+
+    sheet.setGridResolver(resolver);
+    await sheet.setData({ r: 1, c: 1 }, '=Sheet2!$A$1'); // A1 = 1
+    await sheet.setData({ r: 1, c: 2 }, '=$A$1*10'); // B1 = 10
+
+    expect(await sheet.toDisplayString({ r: 1, c: 1 })).toBe('1');
+    expect(await sheet.toDisplayString({ r: 1, c: 2 })).toBe('10');
+
+    externalValue = '3';
+    await sheet.recalculateCrossSheetFormulas();
+
+    expect(await sheet.toDisplayString({ r: 1, c: 1 })).toBe('3');
+    expect(await sheet.toDisplayString({ r: 1, c: 2 })).toBe('30');
+  });
+
   it('should skip local-only formulas during cross-sheet recalculation', async () => {
     const store = new MemStore();
     const setSpy = vi.spyOn(store, 'set');

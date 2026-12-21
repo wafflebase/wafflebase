@@ -145,7 +145,7 @@ import {
   hideAdjustmentTooltip,
 } from './adjustment-tooltip';
 import { runKeyRules, type KeyRule } from './keymap';
-import { codeForKey, isMac } from '@wafflebase/core/keymap';
+import { codeForKey, isImeKeyEvent, isMac, matchesAny } from '@wafflebase/core/keymap';
 import { showLayoutPicker } from './layout-picker';
 import { slidesEditorMessages } from './messages';
 import {
@@ -1234,6 +1234,8 @@ class SlidesEditorImpl implements SlidesEditor {
    */
   private paintSnapshot: PaintSnapshot | null = null;
   private paintFormatListeners = new Set<() => void>();
+  /** The style Mod+Alt+C copied, pasted by Mod+Alt+V. */
+  private copiedStyle: PaintSnapshot | null = null;
   /** The currently active text-box editor, or null when not editing. */
   private activeTextEditor: SlidesTextBoxEditor | null = null;
   /**
@@ -1908,6 +1910,8 @@ class SlidesEditorImpl implements SlidesEditor {
       rotateBy: (radians: number) => this.rotateBy(radians),
       isPaintingFormat: () => this.isPaintingFormat(),
       cancelFormatPaint: () => this.cancelFormatPaint(),
+      copyStyle: () => this.copyStyle(),
+      pasteStyle: () => this.pasteStyle(),
       getCellSelection: () => this.cellSelection,
       clearCellSelection: () => {
         if (this.cellSelection === null) return;
@@ -2481,17 +2485,30 @@ class SlidesEditorImpl implements SlidesEditor {
       this.cancelFormatPaint();
       return;
     }
-    // Self-paint is a no-op: clicking the same element you captured
-    // from would produce an empty undo entry. Bail before reaching the
-    // store so the user can re-click without polluting history.
-    if (target.id === snapshot.sourceId) {
-      this.cancelFormatPaint();
-      return;
-    }
+    // `paintWriter` declines a self-paint or a cross-type drop, so neither
+    // pushes an empty undo entry.
+    const write = this.paintWriter(slide.id, snapshot, target);
+    if (write) this.options.store.batch(write);
+    // Always exit paint mode after the click — single-shot semantics.
+    this.cancelFormatPaint();
+  }
+
+  /**
+   * The store write that pastes `snapshot` onto `target`, or null when it
+   * would change nothing (self-paste, a cross-type pair, an empty
+   * snapshot) — so callers never push an empty undo entry. Call the writer
+   * inside `store.batch`.
+   */
+  private paintWriter(
+    slideId: string,
+    snapshot: PaintSnapshot,
+    target: Element,
+  ): (() => void) | null {
+    if (target.id === snapshot.sourceId) return null;
     const store = this.options.store;
     // Homogeneous paste only. Shape ↔ text mix shares the fill+stroke
     // shape so we group them; connector paste is stroke-only and only
-    // lands on another connector. Anything else exits silently.
+    // lands on another connector. Anything else is a no-op.
     if (
       snapshot.sourceType !== 'connector' &&
       (target.type === 'shape' || target.type === 'text')
@@ -2509,24 +2526,52 @@ class SlidesEditorImpl implements SlidesEditor {
           target.type === 'text' ? representativeColor(snapshot.fill) : snapshot.fill;
       }
       if (snapshot.stroke !== undefined) patch.stroke = snapshot.stroke;
-      if (Object.keys(patch).length === 0) {
-        this.cancelFormatPaint();
-        return;
-      }
-      store.batch(() => {
-        store.updateElementData(slide.id, target.id, patch);
-      });
-    } else if (
+      if (Object.keys(patch).length === 0) return null;
+      return () => store.updateElementData(slideId, target.id, patch);
+    }
+    if (
       snapshot.sourceType === 'connector' &&
       target.type === 'connector' &&
       snapshot.stroke !== undefined
     ) {
-      store.batch(() => {
-        store.updateConnectorStroke(slide.id, target.id, snapshot.stroke);
-      });
+      const stroke = snapshot.stroke;
+      return () => store.updateConnectorStroke(slideId, target.id, stroke);
     }
-    // Always exit paint mode after the click — single-shot semantics.
-    this.cancelFormatPaint();
+    return null;
+  }
+
+  // ─── Copy / paste style (Mod+Alt+C / Mod+Alt+V) ─────────────────────────
+  //
+  // Google Slides' keyboard twin of the format painter: the copied style
+  // persists (paste it onto as many selections as you like) and lands on
+  // every selected element at once, in one undo step. It shares the
+  // painter's snapshot and type rules but not its one-shot armed state.
+
+  /** Copy the single selected element's style. False when nothing eligible. */
+  private copyStyle(): boolean {
+    const snapshot = this.captureFormatPaintSnapshot();
+    if (snapshot === null) return false;
+    this.copiedStyle = snapshot;
+    return true;
+  }
+
+  /** Paste the copied style onto the selection. False when nothing changed. */
+  private pasteStyle(): boolean {
+    const snapshot = this.copiedStyle;
+    const slide = this.currentSlide();
+    if (!snapshot || !slide) return false;
+    const writers: Array<() => void> = [];
+    for (const id of this.selection.get()) {
+      const target = findElement(slide.elements, id);
+      const write = target && this.paintWriter(slide.id, snapshot, target);
+      if (write) writers.push(write);
+    }
+    if (writers.length === 0) return false;
+    this.options.store.batch(() => {
+      for (const write of writers) write();
+    });
+    this.requestRender();
+    return true;
   }
 
   /**
@@ -4920,8 +4965,12 @@ class SlidesEditorImpl implements SlidesEditor {
           // to the previous / next cell. Inside the body the docs
           // editor handles the arrow normally; the boundary check
           // bypasses preventDefault so character-by-character
-          // navigation inside text keeps working.
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          // navigation inside text keeps working. Only the plain arrow:
+          // Shift extends the text selection, Alt / Mod move by word or
+          // line, and none of those may leave the cell. An IME keydown
+          // belongs to the composition.
+          if (isImeKeyEvent(e)) return;
+          if (matchesAny(e, ['ArrowLeft', 'ArrowRight'])) {
             const direction: 1 | -1 = e.key === 'ArrowRight' ? 1 : -1;
             const { atStart, atEnd } = cellBodyBoundary();
             const atBoundary = direction === 1 ? atEnd : atStart;

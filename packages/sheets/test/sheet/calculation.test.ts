@@ -305,6 +305,38 @@ describe('Sheet.Calcuation', () => {
     expect(await sheet.toDisplayString({ r: 1, c: 3 })).toBe('FALSE');
   });
 
+  it('should recalculate dependants of absolute references', async () => {
+    const sheet = new Sheet(new MemStore());
+    await sheet.setData({ r: 1, c: 1 }, '2');
+    await sheet.setData({ r: 2, c: 1 }, '=A1*2');
+    await sheet.setData({ r: 1, c: 2 }, '=$A$2+1');
+    await sheet.setData({ r: 2, c: 2 }, '=$A2+2');
+    await sheet.setData({ r: 3, c: 2 }, '=A$2+3');
+    await sheet.setData({ r: 4, c: 2 }, '=SUM($A$1:$A$2)');
+    expect(await sheet.toDisplayString({ r: 1, c: 2 })).toBe('5');
+    expect(await sheet.toDisplayString({ r: 2, c: 2 })).toBe('6');
+    expect(await sheet.toDisplayString({ r: 3, c: 2 })).toBe('7');
+    expect(await sheet.toDisplayString({ r: 4, c: 2 })).toBe('6');
+
+    await sheet.setData({ r: 1, c: 1 }, '10');
+    expect(await sheet.toDisplayString({ r: 2, c: 1 })).toBe('20');
+    expect(await sheet.toDisplayString({ r: 1, c: 2 })).toBe('21');
+    expect(await sheet.toDisplayString({ r: 2, c: 2 })).toBe('22');
+    expect(await sheet.toDisplayString({ r: 3, c: 2 })).toBe('23');
+    expect(await sheet.toDisplayString({ r: 4, c: 2 })).toBe('30');
+  });
+
+  it('should key absolute references by their plain Sref in the dependants map', async () => {
+    const store = new MemStore();
+    const sheet = new Sheet(store);
+    await sheet.setData({ r: 1, c: 1 }, '1');
+    await sheet.setData({ r: 1, c: 2 }, '=$A$1+A$1+$A1');
+
+    const dependants = await store.buildDependantsMap([]);
+    expect([...dependants.keys()]).toEqual(['A1']);
+    expect([...dependants.get('A1')!]).toEqual(['B1']);
+  });
+
   describe('whole-column / whole-row / open-ended ranges', () => {
     // Setup shared with issue #280:
     // A1=10 A2=20 A3=30  B1=100 B2=200

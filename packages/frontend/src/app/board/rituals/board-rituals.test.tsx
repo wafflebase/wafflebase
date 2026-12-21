@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { YorkieBoardRoot } from "@/types/board-document";
 import type { YorkieBoardStore } from "../yorkie-board-store";
 import { createHandTool } from "../board-hand";
+import { isMac } from "@wafflebase/core/keymap";
 import type { BoardVoting } from "./types";
 
 // The Yorkie document hooks need a live `DocumentProvider`; the tests feed
@@ -130,6 +131,7 @@ function mount(readOnly: boolean) {
           readOnly={readOnly}
           menuRef={menuRef}
           navigateRef={{ current: null }}
+          isBoardTarget={(t) => t === document.body || (t instanceof Node && container.contains(t))}
         />
       </BoardCollabContext.Provider>
     </TooltipProvider>
@@ -219,6 +221,22 @@ describe("BoardRituals on an editable mount", () => {
     expect(store.batches).toBe(before + 1);
     expect((yorkie.root.voting as BoardVoting).ballots.u1).toEqual(["a"]);
     expect(yorkie.root.stamps).toEqual({});
+  });
+
+  it("arms the comment tool on Mod+Alt+M only for keys aimed at the board", () => {
+    const { tool } = mount(false);
+    const chord = { key: "m", code: "KeyM", altKey: true, bubbles: true, cancelable: true, ...(isMac ? { metaKey: true } : { ctrlKey: true }) };
+    // A key aimed outside the board (another panel's button) is not ours.
+    const elsewhere = document.createElement("button");
+    document.body.appendChild(elsewhere);
+    act(() => {
+      elsewhere.dispatchEvent(new KeyboardEvent("keydown", chord));
+    });
+    expect(tool.get().mode).toBe("none");
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", chord));
+    });
+    expect(tool.get().mode).toBe("comment");
   });
 
   it("keeps Start voting out of the stamp tray", () => {

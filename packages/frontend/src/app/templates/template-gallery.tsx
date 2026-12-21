@@ -1,11 +1,14 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { LOCALE_NAMES } from "@wafflebase/core/i18n";
 import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 import { LayoutTemplate } from "lucide-react";
 import {
   browseTemplates,
+  TEMPLATE_LOCALES,
   type TemplateBrowsePage,
   type TemplateCard,
+  type TemplateLocale,
 } from "@/api/templates";
 import { isAuthExpiredError } from "@/api/auth";
 import { imageUrl } from "@/api/images";
@@ -136,6 +139,7 @@ export function TemplateGallery({
       : ANY,
   );
   const [category, setCategory] = useState(ANY);
+  const [locale, setLocale] = useState<TemplateLocale | typeof ANY>(ANY);
   const [sort, setSort] = useState<"popular" | "recent">("popular");
   const [q, setQ] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");
@@ -147,6 +151,7 @@ export function TemplateGallery({
       workspaceId,
       type,
       category,
+      locale,
       sort,
       submittedQ,
     ],
@@ -156,6 +161,7 @@ export function TemplateGallery({
         workspaceId,
         ...(type !== ANY ? { type } : {}),
         ...(category !== ANY ? { category } : {}),
+        ...(locale !== ANY ? { locale } : {}),
         sort,
         ...(submittedQ ? { q: submittedQ } : {}),
         ...(pageParam ? { cursor: pageParam as string } : {}),
@@ -183,8 +189,8 @@ export function TemplateGallery({
     <div className="space-y-4">
       {/*
         On a phone the filters stack as a grid — search with its button on
-        one full-width row, then the facets two to a row with the sort
-        spanning — rather than fixed-width boxes wrapping wherever they fall.
+        one full-width row, then the facets and sort two to a row — rather
+        than fixed-width boxes wrapping wherever they fall.
         From sm up they sit in one wrapping row at their fixed widths.
       */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -264,11 +270,31 @@ export function TemplateGallery({
           </Select>
 
           <Select
+            value={locale}
+            onValueChange={(v) => setLocale(v as TemplateLocale | typeof ANY)}
+          >
+            <SelectTrigger
+              className={cn("w-full sm:w-36", field)}
+              aria-label={t.language}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>{t.allLanguages}</SelectItem>
+              {TEMPLATE_LOCALES.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {LOCALE_NAMES[option]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
             value={sort}
             onValueChange={(v) => setSort(v as "popular" | "recent")}
           >
             <SelectTrigger
-              className={cn("col-span-2 w-full sm:w-36", field)}
+              className={cn("w-full sm:w-36", field)}
               aria-label={t.sort}
             >
               <SelectValue />

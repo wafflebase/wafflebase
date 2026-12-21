@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { type EditorAPI, normalizeLinkUrl, isSafeUrl } from "@wafflebase/docs";
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import { IconEdit, IconUnlink } from "@tabler/icons-react";
 import { docsMessages } from "./messages";
 
@@ -210,6 +211,9 @@ export function DocsLinkPopover({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // The Enter or Escape that commits or cancels an IME composition
+      // belongs to the IME.
+      if (isImeKeyEvent(e.nativeEvent)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         handleApply();

@@ -1,7 +1,7 @@
 import { screenToWorld, type Viewport } from "@wafflebase/board";
 import type { SlidesEditor, SlidesEditorOptions } from "@wafflebase/slides";
 import type { BoardLaserTrail, BoardPresence } from "@/types/board-document";
-import { isMac } from "@wafflebase/core/keymap";
+import { isImeKeyEvent, isMac } from "@wafflebase/core/keymap";
 import { createHandTool, type HandTool } from "./board-hand";
 import { boardToolsMessages } from "./tools.messages";
 import type { InkTool } from "./board-ink";
@@ -287,9 +287,15 @@ export function createBoardDrawingExtras(deps: {
       const ritual = a.ritualTool;
       offs.push(ritual.subscribe(() => ritual.get().mode !== "none" && standDown()));
     }
-    // Esc returns to Select from these tools as from any other.
+    // Esc returns to Select from these tools as from any other. It takes
+    // the key when it disarms one, so the same press does not also clear
+    // the selection, and leaves an Esc something inner already took.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") standDown();
+      if (e.key !== "Escape" || e.defaultPrevented || isImeKeyEvent(e)) return;
+      if (!tools.laser.get() && !tools.lasso.get()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      standDown();
     };
     document.addEventListener("keydown", onKey);
     offs.push(() => document.removeEventListener("keydown", onKey));

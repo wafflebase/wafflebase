@@ -90,7 +90,21 @@ export const TOOL_HINTS = {
   text: "T",
   sticky: "S",
   section: "Shift+S",
+  rectangle: "R",
+  ellipse: "O",
+  line: "L",
+  arrow: "Shift+L",
+  connector: "X",
 } as const;
+
+/** The Shape tool's keys, in the order its tooltip names them. */
+export const SHAPE_TOOL_HINTS: readonly string[] = [
+  TOOL_HINTS.rectangle,
+  TOOL_HINTS.ellipse,
+  TOOL_HINTS.line,
+  TOOL_HINTS.arrow,
+  TOOL_HINTS.connector,
+];
 
 /** Shift+0: zoom to 100% (FigJam). */
 const ZOOM_ACTUAL = "Shift+0";
@@ -145,11 +159,11 @@ const SHORTCUT_ROWS: ReadonlyArray<
   ["tools", [TOOL_HINTS.text], "textBox"],
   ["tools", [TOOL_HINTS.sticky], "sticky"],
   ["tools", [TOOL_HINTS.section], "section"],
-  ["tools", ["R"], "rectangle"],
-  ["tools", ["O"], "ellipse"],
-  ["tools", ["L"], "line"],
-  ["tools", ["Shift+L"], "arrow"],
-  ["tools", ["X"], "connector"],
+  ["tools", [TOOL_HINTS.rectangle], "rectangle"],
+  ["tools", [TOOL_HINTS.ellipse], "ellipse"],
+  ["tools", [TOOL_HINTS.line], "line"],
+  ["tools", [TOOL_HINTS.arrow], "arrow"],
+  ["tools", [TOOL_HINTS.connector], "connector"],
   ["tools", [COMMENT_SHORTCUT], "comment"],
   ["tools", ["/"], "cursorChat"],
   ["tools", ["E"], "emotes"],

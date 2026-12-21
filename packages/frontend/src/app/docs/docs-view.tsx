@@ -6,7 +6,8 @@ import {
   type PeerCursor,
 } from "@wafflebase/docs";
 import { getPeerCursorColor } from "@wafflebase/sheets";
-import { matchesAny } from "@wafflebase/core/keymap";
+import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
+import { modalSurfaceOpen } from "@/components/quick-switcher/mod-k";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useDocument, Tree } from "@yorkie-js/react";
 import { useQuery } from "@tanstack/react-query";
@@ -233,6 +234,9 @@ export function DocsView({
   useZoomShortcuts(zoom, { enabled: !previewing });
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findBarShowReplace, setFindBarShowReplace] = useState(false);
+  // The open find bar's step function, for Mod+G / Mod+Shift+G pressed in
+  // the editor.
+  const findStepRef = useRef<((direction: 1 | -1) => void) | null>(null);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const [linkInputRequest, setLinkInputRequest] = useState<{
     initialUrl: string;
@@ -560,6 +564,15 @@ export function DocsView({
       setFindBarOpen(true);
       setFindBarShowReplace(true);
     });
+    // Mod+G / Mod+Shift+G step the open bar's matches, or open the bar.
+    editor.onFindStepRequest((direction) => {
+      if (findStepRef.current) {
+        findStepRef.current(direction);
+        return;
+      }
+      setFindBarOpen(true);
+      setFindBarShowReplace(false);
+    });
 
     editor.onFontSizeStepRequest((delta) => {
       editor.stepSelectionFontSize(delta, clampFontSize);
@@ -731,17 +744,19 @@ export function DocsView({
     editorRef.current?.clearSearchMatches();
   }, [previewing]);
 
-  // Cmd/Ctrl+/ opens the shortcuts help modal. The docs text-editor
-  // doesn't bind "/" so the event bubbles to window unhindered. Open-only
-  // (Esc closes via Radix) matches the Slides binding for cross-app
-  // consistency; `e.repeat` is filtered so auto-repeat on a held chord
-  // doesn't flicker the dialog.
+  // Cmd/Ctrl+/ toggles the shortcuts help modal, like the notes and shell
+  // sheets. The docs text-editor doesn't bind "/" so the event bubbles to
+  // window unhindered. An event something else already handled (the docked
+  // chat opens its own sheet) or an IME keydown is left alone, and the
+  // sheet never opens on top of another dialog or menu
+  // (docs/design/keyboard-shortcuts.md). `e.repeat` is filtered so
+  // auto-repeat on a held chord doesn't flicker the dialog.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (e.repeat || e.defaultPrevented || isImeKeyEvent(e)) return;
       if (matchesAny(e, [DOCS_HOST_SHORTCUTS.showShortcuts])) {
         e.preventDefault();
-        setShortcutsHelpOpen(true);
+        setShortcutsHelpOpen((open) => (open ? false : !modalSurfaceOpen()));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -811,6 +826,7 @@ export function DocsView({
           onClose={() => setFindBarOpen(false)}
           containerRef={containerRef}
           readOnly={readOnly}
+          stepRef={findStepRef}
         />
       )}
       {!previewing && (

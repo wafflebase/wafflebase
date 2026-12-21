@@ -1,6 +1,11 @@
 // @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
-import { claimsPanDrag, createHandTool, panCursor } from "./board-hand";
+import {
+  claimsPanDrag,
+  createHandTool,
+  handleBoardSpaceKey,
+  panCursor,
+} from "./board-hand";
 
 describe("createHandTool", () => {
   it("notifies only on a real change", () => {
@@ -65,5 +70,71 @@ describe("claimsPanDrag", () => {
   it("never claims touch or a right button", () => {
     expect(claimsPanDrag({ ...base, hand: true, pointerType: "touch" })).toBe(false);
     expect(claimsPanDrag({ ...base, hand: true, button: 2 })).toBe(false);
+  });
+});
+
+describe("handleBoardSpaceKey", () => {
+  const key = (over: Partial<KeyboardEvent> = {}) => {
+    const e = {
+      code: "Space",
+      key: " ",
+      repeat: false,
+      isComposing: false,
+      keyCode: 32,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      target: null,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      ...over,
+    };
+    return e as unknown as KeyboardEvent & {
+      preventDefault: ReturnType<typeof vi.fn>;
+      stopPropagation: ReturnType<typeof vi.fn>;
+    };
+  };
+  const ctx = (over: Partial<Parameters<typeof handleBoardSpaceKey>[1]> = {}) => ({
+    isTextEditing: () => false,
+    isEditableTarget: () => false,
+    setSpaceDown: vi.fn(),
+    ...over,
+  });
+
+  it("claims Space before the editor's type-to-edit sees it", () => {
+    const e = key();
+    const c = ctx();
+    expect(handleBoardSpaceKey(e, c)).toBe(true);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(e.stopPropagation).toHaveBeenCalled();
+    expect(c.setSpaceDown).toHaveBeenCalledWith(true);
+  });
+
+  it("claims auto-repeated Spaces too, so none leak to the editor", () => {
+    const e = key({ repeat: true });
+    expect(handleBoardSpaceKey(e, ctx())).toBe(true);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(e.stopPropagation).toHaveBeenCalled();
+  });
+
+  it("leaves Space alone in a text edit, an editable target, IME, or with modifiers", () => {
+    const cases: Array<[Partial<KeyboardEvent>, Partial<Parameters<typeof handleBoardSpaceKey>[1]>]> = [
+      [{}, { isTextEditing: () => true }],
+      [{}, { isEditableTarget: () => true }],
+      [{ isComposing: true }, {}],
+      [{ keyCode: 229 }, {}],
+      [{ shiftKey: true }, {}],
+      [{ ctrlKey: true }, {}],
+      [{ metaKey: true }, {}],
+      [{ altKey: true }, {}],
+      [{ code: "KeyA", key: "a" }, {}],
+    ];
+    for (const [ev, c] of cases) {
+      const e = key(ev);
+      expect(handleBoardSpaceKey(e, ctx(c))).toBe(false);
+      expect(e.preventDefault).not.toHaveBeenCalled();
+      expect(e.stopPropagation).not.toHaveBeenCalled();
+    }
   });
 });

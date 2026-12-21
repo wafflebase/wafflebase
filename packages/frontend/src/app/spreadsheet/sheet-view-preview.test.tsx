@@ -408,4 +408,53 @@ describe('SheetView under a revision preview', () => {
 
     expect(onToggleCommentsPanel).not.toHaveBeenCalled();
   });
+
+  // Esc and Mod+/ close or open the innermost surface only: a panel that
+  // consumed the key calls preventDefault, and an IME key is not a chord.
+  it('ignores shortcuts another handler consumed or an IME is composing', async () => {
+    const onToggleCommentsPanel = vi.fn();
+    await mountSheet(false, { onToggleCommentsPanel });
+    const chord = (init: KeyboardEventInit, prevent: boolean) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'M',
+        code: 'KeyM',
+        ...MOD,
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      if (prevent) event.preventDefault();
+      act(() => {
+        window.dispatchEvent(event);
+      });
+    };
+
+    chord({}, true);
+    chord({ isComposing: true }, false);
+    expect(onToggleCommentsPanel).not.toHaveBeenCalled();
+  });
+
+  it('opens the shortcut sheet on Mod+/ unless the key was consumed', async () => {
+    await mountSheet(false);
+    const slash = (prevent: boolean) => {
+      const event = new KeyboardEvent('keydown', {
+        key: '/',
+        code: 'Slash',
+        ...MOD,
+        bubbles: true,
+        cancelable: true,
+      });
+      if (prevent) event.preventDefault();
+      act(() => {
+        window.dispatchEvent(event);
+      });
+    };
+
+    slash(true);
+    expect(screen.queryByText('Keyboard shortcuts')).toBeNull();
+    slash(false);
+    expect(await screen.findByText('Keyboard shortcuts')).toBeInTheDocument();
+  });
 });

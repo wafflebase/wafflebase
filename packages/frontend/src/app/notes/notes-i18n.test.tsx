@@ -23,6 +23,7 @@ const FORMATS: NoteInlineFormats = {
   bold: false,
   italic: false,
   strikethrough: false,
+  code: false,
   link: false,
   list: null,
   canIndent: true,

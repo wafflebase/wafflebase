@@ -44,4 +44,16 @@ describe("createCursorChat", () => {
     expect(publish).toHaveBeenLastCalledWith(null);
     chat.dispose();
   });
+
+  it("leaves Enter and Escape to an IME composition", () => {
+    const { chat, input, publish } = setup();
+    chat.open({ x: 0, y: 0 });
+    input.value = "안녕";
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229 }));
+    expect(chat.isOpen()).toBe(true);
+    expect(publish).toHaveBeenLastCalledWith("안녕");
+    chat.dispose();
+  });
 });

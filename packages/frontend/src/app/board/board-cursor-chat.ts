@@ -9,6 +9,7 @@
  * so a forgotten bubble never sticks to a cursor.
  */
 
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import { boardMessages } from "./messages";
 import { BUBBLE_RADIUS, OVERLAY_SHADOW } from "./board-overlay-style";
 
@@ -113,6 +114,8 @@ export function createCursorChat(deps: CursorChatDeps): CursorChat {
     // slides editor (Delete would delete the selection, letters would
     // arm tools).
     e.stopPropagation();
+    // Enter/Escape inside an IME composition belong to the candidate.
+    if (isImeKeyEvent(e)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       clearFade();

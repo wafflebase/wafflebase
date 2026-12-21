@@ -16,6 +16,8 @@ export type DocsKeyCommand =
   | 'selectAll'
   | 'find'
   | 'findReplace'
+  | 'findNext'
+  | 'findPrevious'
   | 'undo'
   | 'redo'
   | 'copyFormat'
@@ -62,8 +64,16 @@ interface KeyRule {
 const RULES: ReadonlyArray<KeyRule> = [
   { command: 'selectAll', keys: ['Mod+A'], readOnly: true },
   { command: 'find', keys: ['Mod+F'], readOnly: true },
-  // ⌘H is macOS Hide, so the Mac binding is Google's ⌘⇧H.
-  { command: 'findReplace', keys: { mac: ['Mod+Shift+H'], other: ['Mod+H'] } },
+  // ⌘H is macOS Hide, so the Mac binding is Google's ⌘⇧H. View-only has
+  // no replace, so the editor opens plain find there — otherwise Ctrl+H
+  // would fall through to the browser's history page.
+  {
+    command: 'findReplace',
+    keys: { mac: ['Mod+Shift+H'], other: ['Mod+H'] },
+    readOnly: true,
+  },
+  { command: 'findNext', keys: ['Mod+G'], readOnly: true },
+  { command: 'findPrevious', keys: ['Mod+Shift+G'], readOnly: true },
   { command: 'undo', keys: ['Mod+Z'] },
   { command: 'redo', keys: ['Mod+Shift+Z', 'Mod+Y'] },
   { command: 'copyFormat', keys: ['Mod+Alt+C'] },

@@ -1,7 +1,8 @@
 import { Doc } from '../model/document.js';
 import { readOnlyDocStore, revocableDocStore } from '../store/read-only.js';
 import type { Block, InlineStyle, BlockStyle, BlockType, HeadingLevel, SearchMatch, CellAddress, CellRange, CellStyle, ImageData, PageSetup } from '../model/types.js';
-import { resolvePageSetup, getEffectiveDimensions, getBlockTextLength, getBlockText, findImageAtOffset, clampImageToWidth, unlistedBlockType, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE, MIN_CONTENT_PX } from '../model/types.js';
+import { resolvePageSetup, getEffectiveDimensions, getBlockTextLength, getBlockText, findImageAtOffset, clampImageToWidth, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE, MIN_CONTENT_PX } from '../model/types.js';
+import { setBlocksType, toggleBlocksList } from '../model/block-commands.js';
 import { MemDocStore } from '../store/memory.js';
 import type { DocStore } from '../store/store.js';
 import { effectiveBlockSpacing, omitBuiltinStyleDefaults } from '../model/named-styles.js';
@@ -220,7 +221,7 @@ export interface EditorAPI {
    * current block's `lineHeight`, `textAlign`, etc.
    */
   getBlockStyle(): Partial<BlockStyle>;
-  /** Set the block type for the block at cursor */
+  /** Set the block type for every block in the selection (or at the caret). */
   setBlockType(type: BlockType, opts?: { headingLevel?: HeadingLevel; listKind?: 'ordered' | 'unordered'; listLevel?: number }): void;
   /** Read the document's named-style overrides registry (built-ins omitted). */
   getDocStyles(): DocStyles;
@@ -266,6 +267,8 @@ export interface EditorAPI {
   onFindRequest(cb: () => void): void;
   /** Register a callback for find & replace requests (⌘⇧H on a Mac, Ctrl+H elsewhere) */
   onFindReplaceRequest(cb: () => void): void;
+  /** Register a callback for Mod+G / Mod+Shift+G find next (1) / previous (-1). */
+  onFindStepRequest(cb: (direction: 1 | -1) => void): void;
   /**
    * Register a callback for Mod+Shift+. / Mod+Shift+, font-size steps;
    * `delta` is +1 or -1. Typically `stepSelectionFontSize(delta, clamp)`.
@@ -3806,7 +3809,8 @@ export function initialize(
     },
     setBlockType(type: BlockType, opts?: { headingLevel?: HeadingLevel; listKind?: 'ordered' | 'unordered'; listLevel?: number }) {
       docStore.snapshot();
-      doc.setBlockType(cursor.position.blockId, type, opts);
+      // Every selected block, in one undo unit — see `applyBlockStyle` above.
+      doc.batch(() => setBlocksType(doc, forEachBlockInSelection, type, opts));
       invalidateLayout();
       render();
       // The caret did not move but the block under it is a different type
@@ -3873,19 +3877,7 @@ export function initialize(
     toggleList(kind: 'ordered' | 'unordered') {
       docStore.snapshot();
       // One undo unit — see `applyBlockStyle` above (issue #1045).
-      doc.batch(() => {
-        forEachBlockInSelection((block) => {
-          if (block.type === 'list-item' && block.listKind === kind) {
-            const exit = unlistedBlockType(block);
-            doc.setBlockType(block.id, exit.type, exit.opts);
-          } else {
-            doc.setBlockType(block.id, 'list-item', {
-              listKind: kind,
-              listLevel: block.listLevel ?? 0,
-            });
-          }
-        });
-      });
+      doc.batch(() => toggleBlocksList(doc, forEachBlockInSelection, kind));
       invalidateLayout();
       render();
       // Toggling a bullet rewrites the block's type — a Heading 2 becomes a
@@ -4166,6 +4158,9 @@ export function initialize(
     },
     onFindReplaceRequest: (cb: () => void) => {
       if (textEditor) textEditor.onFindReplaceRequest = cb;
+    },
+    onFindStepRequest: (cb: (direction: 1 | -1) => void) => {
+      if (textEditor) textEditor.onFindStepRequest = cb;
     },
     onFontSizeStepRequest: (cb: (delta: number) => void) => {
       if (textEditor) textEditor.onFontSizeStepRequest = cb;
