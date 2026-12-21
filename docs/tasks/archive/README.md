@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 794
+Total archived tasks: 795
 
-## 2026/12 (83 tasks)
+## 2026/12 (84 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | editor shortcut improvements (2026-12-21) | [20261221-editor-shortcut-improvements-todo.md](./2026/12/20261221-editor-shortcut-improvements-todo.md) | [20261221-editor-shortcut-improvements-lessons.md](./2026/12/20261221-editor-shortcut-improvements-lessons.md) |
+| fold docs sheets toolbar (2026-12-21) | [20261221-fold-docs-sheets-toolbar-todo.md](./2026/12/20261221-fold-docs-sheets-toolbar-todo.md) | [20261221-fold-docs-sheets-toolbar-lessons.md](./2026/12/20261221-fold-docs-sheets-toolbar-lessons.md) |
 | homepage docs audiences (2026-12-21) | [20261221-homepage-docs-audiences-todo.md](./2026/12/20261221-homepage-docs-audiences-todo.md) | [20261221-homepage-docs-audiences-lessons.md](./2026/12/20261221-homepage-docs-audiences-lessons.md) |
 | template track b (2026-12-21) | [20261221-template-track-b-todo.md](./2026/12/20261221-template-track-b-todo.md) | [20261221-template-track-b-lessons.md](./2026/12/20261221-template-track-b-lessons.md) |
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
