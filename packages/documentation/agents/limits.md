@@ -2,6 +2,7 @@
 title: Limits and known gaps
 description: Size limits on what an AI agent reads and writes in Wafflebase, behavior to expect, and the things an agent can't do yet, with workarounds.
 type: reference
+audience: agent
 ---
 
 # Limits and known gaps

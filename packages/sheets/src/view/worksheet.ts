@@ -6,6 +6,7 @@ import {
   FilterCondition,
   DataValidationRule,
   CellStyle,
+  TextAlign,
 } from '../model/core/types';
 import {
   toColumnLabel,
@@ -22,6 +23,10 @@ import {
 import { anchorToRef } from '../model/workbook/anchor-conversion';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { RangeOpRefusal, Sheet } from '../model/worksheet/sheet';
+import {
+  buildNumberFormatPresets,
+  type NumberFormatPresetId,
+} from '../model/worksheet/format-presets';
 import { getLocale } from '@wafflebase/core/i18n';
 import { Theme, getThemeColor } from './theme';
 import { sheetsViewMessages } from './worksheet.messages';
@@ -156,6 +161,11 @@ const FilterPanelMaxVisibleValues = 200;
 const OpenLayerSelector = ['dialog', 'alertdialog', 'menu', 'listbox']
   .map((role) => `[role="${role}"][data-state="open"]`)
   .join(', ');
+/** Menu items, which can outlive their menu's `data-state="open"`. */
+const MenuItemSelector =
+  '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+/** Host controls that Enter / Space activate. */
+const ActivatableSelector = 'button, [role="button"], a[href]';
 const CellInputPinnedMargin = 8;
 
 /**
@@ -241,6 +251,69 @@ function isInLinkCard(target: EventTarget | null): boolean {
 
 function isImeComposingKeyEvent(e: KeyboardEvent): boolean {
   return e.isComposing || e.key === 'Process' || e.keyCode === 229;
+}
+
+/**
+ * Redo chords the editor handles itself: Mod+Shift+Z is the browser's own
+ * contentEditable redo already, Mod+Y is not on a Mac.
+ */
+const EditorRedoKeys = SHEET_KEYS.redo.filter((c) => c !== 'Mod+Shift+Z');
+
+/**
+ * Strikethrough chords that are chords while editing. Alt+Shift+5 types `%`
+ * in the editor, so only the Mod chord styles the cell there.
+ */
+const EditorStrikethroughKeys = SHEET_KEYS.strikethrough.filter((c) =>
+  c.startsWith('Mod+'),
+);
+
+/** The number-format chords of the grid, by toolbar preset. */
+const GridNumberFormatKeys: ReadonlyArray<
+  [ReadonlyArray<string>, NumberFormatPresetId]
+> = [
+  [SHEET_KEYS.formatNumber, 'number'],
+  [SHEET_KEYS.formatTime, 'time'],
+  [SHEET_KEYS.formatDate, 'date'],
+  [SHEET_KEYS.formatCurrency, 'currency'],
+  [SHEET_KEYS.formatPercent, 'percent'],
+  [SHEET_KEYS.formatScientific, 'scientific'],
+];
+
+/** `gridNumberFormat` names the preset a number-format chord applies. */
+function gridNumberFormat(e: KeyboardEvent): NumberFormatPresetId | null {
+  for (const [keys, id] of GridNumberFormatKeys) {
+    if (matchesAny(e, keys)) return id;
+  }
+  return null;
+}
+
+type EditorFormatChord =
+  | { kind: 'toggle'; style: 'b' | 'i' | 'u' | 'st' }
+  | { kind: 'align'; al: TextAlign }
+  | { kind: 'clear' };
+
+/**
+ * `editorFormatChord` names the cell-format chord the event is while a cell
+ * is being edited, or `null`.
+ */
+function editorFormatChord(e: KeyboardEvent): EditorFormatChord | null {
+  if (matchesAny(e, SHEET_KEYS.bold)) return { kind: 'toggle', style: 'b' };
+  if (matchesAny(e, SHEET_KEYS.italic)) return { kind: 'toggle', style: 'i' };
+  if (matchesAny(e, SHEET_KEYS.underline)) {
+    return { kind: 'toggle', style: 'u' };
+  }
+  if (matchesAny(e, EditorStrikethroughKeys)) {
+    return { kind: 'toggle', style: 'st' };
+  }
+  if (matchesAny(e, SHEET_KEYS.alignLeft)) return { kind: 'align', al: 'left' };
+  if (matchesAny(e, SHEET_KEYS.alignCenter)) {
+    return { kind: 'align', al: 'center' };
+  }
+  if (matchesAny(e, SHEET_KEYS.alignRight)) {
+    return { kind: 'align', al: 'right' };
+  }
+  if (matchesAny(e, SHEET_KEYS.clearFormatting)) return { kind: 'clear' };
+  return null;
 }
 
 function hiddenBoundaryAbove(row: number, hidden: Set<number>): boolean {
@@ -1397,7 +1470,35 @@ export class Worksheet {
     return false;
   }
 
+  /**
+   * `isHostLayerKey` returns true when a key belongs to host UI outside the
+   * sheet rather than to the grid: anything aimed at an open menu, dialog or
+   * listbox (Radix lets those keys bubble to the document), and the keys
+   * that activate a focused button or link. Other keys on a focused toolbar
+   * button still reach the grid, so typing after clicking Bold starts an
+   * edit.
+   */
+  private isHostLayerKey(e: KeyboardEvent): boolean {
+    const target = e.target;
+    if (!(target instanceof Element)) return false;
+    if (this.container.contains(target)) return false;
+    if (target.closest(OpenLayerSelector) || target.closest(MenuItemSelector)) {
+      return true;
+    }
+    return (
+      (e.key === 'Enter' || e.key === ' ') &&
+      target.closest(ActivatableSelector) !== null
+    );
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
+    // A key another handler consumed (an object layer, a toolbar's roving
+    // focus, a menu) is not the grid's. IME keydowns are not skipped here:
+    // a composition starting on the grid must still open the cell editor,
+    // and the editor keymap ignores IME keys itself.
+    if (e.defaultPrevented) {
+      return;
+    }
     // The name box owns its keys; typing a reference there must never reach
     // the active cell.
     if (this.formulaBar.isNameBoxTarget(e.target)) {
@@ -1413,7 +1514,7 @@ export class Worksheet {
 
     // Ignore key events originating from interactive elements outside the
     // sheet container (e.g. dialog inputs) so they can type normally.
-    if (this.isExternalInput(e.target)) {
+    if (this.isExternalInput(e.target) || this.isHostLayerKey(e)) {
       return;
     }
 
@@ -5615,35 +5716,46 @@ export class Worksheet {
       },
       {
         // The input is contentEditable, so the browser would otherwise turn
-        // Mod+B/I/U into inline markup inside the value. A cell has one
-        // style, so the chord styles the cell, as it does on the grid. The
-        // repaint waits for the commit when the formula bar holds the edit:
-        // `render` rewrites the bar from the stored value.
-        match: (event) =>
-          matchesAny(event, SHEET_KEYS.bold) ||
-          matchesAny(event, SHEET_KEYS.italic) ||
-          matchesAny(event, SHEET_KEYS.underline),
+        // Mod+B/I/U into inline markup inside the value, and Mod+Shift+R
+        // would hard-reload the page and lose the edit. A cell has one
+        // style, so the format chords style the cell, as they do on the
+        // grid. The repaint waits for the commit when the formula bar holds
+        // the edit: `render` rewrites the bar from the stored value.
+        match: (event) => editorFormatChord(event) !== null,
         run: async (event) => {
           event.preventDefault();
           if (this.readOnly) return;
-          await this.sheet!.toggleRangeStyle(
-            matchesAny(event, SHEET_KEYS.bold)
-              ? 'b'
-              : matchesAny(event, SHEET_KEYS.italic)
-                ? 'i'
-                : 'u',
-          );
+          const chord = editorFormatChord(event)!;
+          if (chord.kind === 'toggle') {
+            await this.sheet!.toggleRangeStyle(chord.style);
+          } else if (chord.kind === 'align') {
+            await this.sheet!.setRangeStyle({ al: chord.al });
+          } else {
+            await this.sheet!.resetRangeStyleToDefault();
+          }
           if (source === 'cellInput') this.render();
         },
       },
       {
-        // Mod+R / Mod+D fill on the grid; mid-edit they mean nothing, and
-        // must not reload the page or open the bookmark dialog.
+        // Mod+R / Mod+D fill on the grid and Mod+Shift+M merges; mid-edit
+        // they mean nothing, and must not reload the page, open the
+        // bookmark dialog or the browser's profile menu.
         match: (event) =>
           matchesAny(event, SHEET_KEYS.fillDown) ||
-          matchesAny(event, SHEET_KEYS.fillRight),
+          matchesAny(event, SHEET_KEYS.fillRight) ||
+          matchesAny(event, SHEET_KEYS.toggleMerge),
         run: (event) => {
           event.preventDefault();
+        },
+      },
+      {
+        // Mod+Y is redo on the grid, and ⌘Y opens History in Chrome on a
+        // Mac. In the editor it redoes the text edit, as Ctrl+Y does
+        // natively on Windows.
+        match: (event) => matchesAny(event, EditorRedoKeys),
+        run: (event) => {
+          event.preventDefault();
+          document.execCommand('redo');
         },
       },
       {
@@ -5748,7 +5860,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => keyEquals(event, 'Escape'),
+        match: (event) => matchesAny(event, SHEET_KEYS.cancelEdit),
         run: (event) => {
           event.preventDefault();
           this.focusGrid();
@@ -6032,7 +6144,6 @@ export class Worksheet {
       },
       {
         // Brings the active cell back on screen after a scroll wandered off.
-        // Must precede the Delete/Backspace rule, which reads no modifiers.
         match: (event) => matchesAny(event, SHEET_KEYS.scrollToActiveCell),
         run: (event) => {
           event.preventDefault();
@@ -6104,8 +6215,9 @@ export class Worksheet {
         },
       },
       {
-        match: (event) =>
-          keyEquals(event, 'Delete') || keyEquals(event, 'Backspace'),
+        // Strict: Option+Backspace (delete word) or Shift+Delete must not
+        // clear the range.
+        match: (event) => matchesAny(event, SHEET_KEYS.clearContents),
         run: async (event) => {
           if (this.readOnly) return;
           event.preventDefault();
@@ -6234,7 +6346,7 @@ export class Worksheet {
         },
       },
       {
-        match: (event) => keyEquals(event, 'Escape'),
+        match: (event) => matchesAny(event, SHEET_KEYS.cancelEdit),
         run: (event) => {
           event.preventDefault();
           if (this.sheet!.getCopyRange()) {
@@ -6319,6 +6431,44 @@ export class Worksheet {
           if (await this.sheet!.resetRangeStyleToDefault()) {
             this.render();
           }
+        },
+      },
+      {
+        // Ctrl+Shift+1…6 apply the toolbar's number-format presets, so the
+        // chord writes exactly what the menu entry would (decimals and the
+        // locale currency included).
+        match: (event) => gridNumberFormat(event) !== null,
+        run: async (event) => {
+          if (this.readOnly) return;
+          event.preventDefault();
+          const id = gridNumberFormat(event)!;
+          const preset = buildNumberFormatPresets().find((p) => p.id === id);
+          if (!preset) return;
+          await this.sheet!.setRangeStyle({ ...preset.style });
+          this.render();
+        },
+      },
+      {
+        // Mod+Alt+9 / Mod+Alt+0 hide the selection's rows / columns. A whole
+        // column selection spans every row, so it hides no rows (and a row
+        // selection no columns).
+        match: (event) =>
+          matchesAny(event, SHEET_KEYS.hideRows) ||
+          matchesAny(event, SHEET_KEYS.hideColumns),
+        run: async (event) => {
+          event.preventDefault();
+          if (this.readOnly) return;
+          const rows = matchesAny(event, SHEET_KEYS.hideRows);
+          const type = this.sheet!.getSelectionType();
+          if (type === 'all' || type === (rows ? 'column' : 'row')) return;
+          const [start, end] = this.sheet!.getRangeOrActiveCell();
+          const lo = rows ? Math.min(start.r, end.r) : Math.min(start.c, end.c);
+          const hi = rows ? Math.max(start.r, end.r) : Math.max(start.c, end.c);
+          const indices = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+          await (rows
+            ? this.sheet!.hideRows(indices)
+            : this.sheet!.hideColumns(indices));
+          this.render();
         },
       },
       {

@@ -2,6 +2,7 @@
 title: Highlight cells with conditional formatting
 description: Color, bold, or underline cells automatically when their values match a rule.
 type: how-to
+audience: editor
 ---
 
 # Highlight cells with conditional formatting

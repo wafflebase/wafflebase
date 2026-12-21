@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Show the shortcut list on any screen, see shortcut hints on buttons, and use the quick switcher and documents list from the keyboard.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

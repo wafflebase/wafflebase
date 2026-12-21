@@ -2,6 +2,7 @@
 title: Work with rows, columns, and tabs
 description: Insert, delete, hide, freeze, move, and resize rows and columns, and add, rename, duplicate, reorder, or delete tabs.
 type: how-to
+audience: editor
 ---
 
 # Work with rows, columns, and tabs

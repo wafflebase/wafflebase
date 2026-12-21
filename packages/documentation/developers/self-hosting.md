@@ -1,6 +1,7 @@
 ---
 # Moved. Kept so links to the old URL still land somewhere.
 search: false
+audience: operator
 head:
   - - meta
     - http-equiv: refresh

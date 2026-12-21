@@ -7,7 +7,7 @@ import { findMatches, frameOnScreen, matchViewport } from "./board-find";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import type { BoardNav } from "./board-nav";
 import { boardMessages } from "./messages";
-import { withShortcut } from "@wafflebase/core/keymap";
+import { isImeKeyEvent, withShortcut } from "@wafflebase/core/keymap";
 
 export interface BoardFindBoxProps {
   nav: BoardNav;
@@ -89,6 +89,8 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Enter/Escape inside an IME composition belong to the candidate.
+    if (isImeKeyEvent(e.nativeEvent)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();

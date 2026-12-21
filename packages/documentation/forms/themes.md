@@ -2,6 +2,7 @@
 title: Change how a form looks
 description: Change how the respondent page looks with a preset theme, a header image, an accent color, fonts, and a background.
 type: how-to
+audience: editor
 ---
 
 # Change how a form looks

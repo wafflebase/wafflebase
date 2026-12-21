@@ -2,6 +2,7 @@
 title: Self-hosting
 description: Run Wafflebase on your own infrastructure so your documents, accounts, and files stay on servers you control.
 type: overview
+audience: operator
 ---
 
 # Self-hosting

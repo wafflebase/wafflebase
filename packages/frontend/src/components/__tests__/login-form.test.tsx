@@ -349,7 +349,8 @@ describe('LoginPage', () => {
       </MemoryRouter>,
     );
     const docs = screen.getByRole('link', { name: 'Docs' });
-    expect(docs.getAttribute('href')).toBe('/docs/');
+    // Absolute: a self-hosted server does not serve /docs (site-pages.ts).
+    expect(docs.getAttribute('href')).toBe('https://wafflebase.io/docs/');
     fireEvent.click(docs);
     expect(screen.queryByText('unmatched route')).toBeNull();
   });

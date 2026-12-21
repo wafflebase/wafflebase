@@ -34,6 +34,8 @@ MemNoteStore
 // View
 initialize, type NoteEditorAPI, type ThemeMode, type NoteViewMode, type NoteKeymap
 type NoteInlineFormats
+NOTE_FORMAT_SHORTCUTS, NOTE_SHORTCUT_CATEGORIES, noteShortcuts,
+  noteShortcutCategoryLabel   // Mod+/ sheet + toolbar tooltips
 noteStoreFacet, noteSync
 noteRemoteSelections, noteRemoteSelectionsTheme
 ```

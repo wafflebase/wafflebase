@@ -2,6 +2,7 @@
 title: Markdown reference
 description: The Markdown syntax a note's preview renders, including math, diagrams, and the HTML tags it allows.
 type: reference
+audience: editor
 ---
 
 # Markdown reference

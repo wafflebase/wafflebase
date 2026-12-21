@@ -2,6 +2,7 @@
 title: Write a project proposal
 description: Build a one-page project proposal with a title, headings, a list, a budget table, an image, a link, and page numbers.
 type: tutorial
+audience: editor
 ---
 
 # Write a project proposal

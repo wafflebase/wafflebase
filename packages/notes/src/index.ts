@@ -30,9 +30,11 @@ export type {
 } from './view/commands.js';
 export type { NoteListKind } from './view/list-commands.js';
 export {
+  NOTE_FORMAT_SHORTCUTS,
   NOTE_SHORTCUT_CATEGORIES,
   noteShortcuts,
   noteShortcutCategoryLabel,
+  type NoteFormatShortcut,
   type NoteShortcutCategory,
   type NoteShortcutEntry,
 } from './view/shortcuts.js';

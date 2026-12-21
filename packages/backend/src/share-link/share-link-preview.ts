@@ -13,7 +13,7 @@ export const SITE_NAME = 'Wafflebase';
 
 /** The generic card's description, also the site's own `og:description`. */
 export const SITE_DESCRIPTION =
-  'Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document.';
+  'Sheets, docs, slides and forms your team edits in real time, while Claude or ChatGPT works in the same file. Open source, so you can run it on your own servers.';
 
 const MAX_TITLE_LENGTH = 200;
 

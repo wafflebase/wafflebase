@@ -2,6 +2,7 @@
 title: Add content
 description: Add and manage slides, then fill them with text, images, shapes, tables, and connector lines.
 type: how-to
+audience: editor
 ---
 
 # Add content

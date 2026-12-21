@@ -259,6 +259,19 @@ describe("sections in the editor", () => {
     expect(sectionOf(byId(store, id))?.title).toBe("Keep");
   });
 
+  it("lets Enter and Escape confirm an IME candidate in the rename input", () => {
+    const store = makeStore();
+    const id = createSection(store, { x: 0, y: 0, w: 1000, h: 800 }, { title: "Keep" });
+    const { container, sections } = mount(store);
+    sections.rename(id);
+    const input = container.querySelector<HTMLInputElement>("input[data-board-section-title]")!;
+    input.value = "회고";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true }));
+    expect(container.querySelector("input[data-board-section-title]")).toBe(input);
+    expect(sectionOf(byId(store, id))?.title).toBe("Keep");
+  });
+
   it("keeps the rename input's selected text dark in the dark app theme", () => {
     const store = makeStore();
     const id = createSection(store, { x: 0, y: 0, w: 1000, h: 800 }, { title: "Ink" });

@@ -16,12 +16,16 @@ import { fileURLToPath } from 'node:url';
 
 import {
   buildLlmsFiles,
+  componentsToMarkdown,
   isListed,
+  pageForLink,
   markdownAlternateHref,
   sidebarSections,
   splitFrontmatter,
+  withIndexNote,
   writeLlmsFiles,
 } from '../../packages/documentation/.vitepress/llms.mjs';
+import { AUDIENCE_PATHS } from '../../packages/documentation/.vitepress/theme/audiences.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const docsRoot = path.join(repoRoot, 'packages/documentation');
@@ -222,5 +226,118 @@ test('the real pages: every titled page is emitted and no site-relative link sur
     assert.ok(entry.description, `${entry.page} has a description`);
     const leftover = outsideCode(files.get(entry.file)).match(/\]\((?!https?:|mailto:|#)[^)]*\)/g);
     assert.equal(leftover, null, `${entry.page}: ${leftover}`);
+  }
+});
+
+test('a cross-linked page stays in the section of the sidebar that owns its path', () => {
+  const sections = sidebarSections({
+    '/': [{ text: 'Use', items: [{ text: 'Start', link: '/start' }] }],
+    '/agents/': [
+      { text: 'Work with AI', items: [{ text: 'Connect', link: '/agents/connect' }] },
+      { text: 'Claude Code and MCP', items: [{ text: 'MCP', link: '/developers/mcp' }, { text: 'Only here', link: '/developers/orphan' }] },
+    ],
+    '/developers/': [{ text: 'Build', items: [{ text: 'MCP', link: '/developers/mcp' }] }],
+  });
+  const where = Object.fromEntries(sections.flatMap((s) => s.links.map((l) => [l.link, s.title])));
+  assert.equal(where['/developers/mcp'], 'Build');
+  assert.equal(where['/developers/orphan'], 'Claude Code and MCP');
+  assert.equal(where['/agents/connect'], 'Work with AI');
+});
+
+test('component tags become plain Markdown in the agent copy', () => {
+  const md = componentsToMarkdown([
+    '<script setup>',
+    'import X from "./x.vue";',
+    '</script>',
+    '',
+    '# Title',
+    '',
+    '<AudienceCards />',
+    '',
+    '<ClientTabs :tabs="[',
+    "  { id: 'a', label: 'A' },",
+    ']">',
+    '<template #a>',
+    '',
+    '## Connect A',
+    '',
+    'Body.',
+    '',
+    '</template>',
+    '</ClientTabs>',
+    '',
+  ].join('\n'));
+  assert.doesNotMatch(md, /<script|<AudienceCards|<ClientTabs|<\/?template/);
+  assert.match(md, /^# Title$/m);
+  assert.match(md, /^## Connect A$/m);
+  for (const p of AUDIENCE_PATHS) assert.ok(md.includes(`[${p.title}](${p.href})`), p.title);
+});
+
+test('component rewriting leaves fenced code alone, blank lines included', () => {
+  const fenced = [
+    '```vue',
+    '<script setup>',
+    'import X from "./x.vue";',
+    '</script>',
+    '',
+    '',
+    '',
+    '<template>',
+    '  <AudienceCards />',
+    '</template>',
+    '```',
+  ].join('\n');
+  const tilde = ['~~~', '<ClientTabs :tabs="[]">', '</ClientTabs>', '~~~'].join('\n');
+  const md = componentsToMarkdown(
+    ['# Title', '', '<template #a>', '', '', '', fenced, '', tilde, '</template>', ''].join('\n'),
+  );
+  assert.ok(md.includes(fenced), 'the backtick fence survives unchanged');
+  assert.ok(md.includes(tilde), 'the tilde fence survives unchanged');
+  assert.ok(!md.startsWith('<template'), 'prose tags outside the fence are still dropped');
+  assert.doesNotMatch(md.split('```')[0], /\n{3,}/, 'blank runs outside fences collapse');
+});
+
+test('withIndexNote puts the index note under the H1, or first without one', () => {
+  const url = 'https://acme.test/docs/llms.txt';
+  assert.equal(
+    withIndexNote('# Title\n\nBody.', url),
+    `# Title\n\n> Documentation index: ${url}\n\nBody.`,
+  );
+  assert.equal(withIndexNote('Body.\n\n# Later', url), `> Documentation index: ${url}\n\nBody.\n\n# Later`);
+});
+
+test('llms.txt and llms-full.txt carry the agent instructions, pointing at emitted pages', () => {
+  const head = 'Instructions for agents working in Wafflebase through its MCP server';
+  withTree(PLANTED, (root) => {
+    const { files } = buildLlmsFiles(planted(root));
+    for (const name of ['llms.txt', 'llms-full.txt']) {
+      const txt = files.get(name);
+      assert.ok(txt.includes(`${head}:`), `${name} has the block with no pointers`);
+      assert.ok(txt.includes('snapshot_document'), name);
+      assert.ok(!txt.includes('connect a client:'), `${name} names no unemitted page`);
+    }
+  });
+  const withPages = {
+    ...PLANTED,
+    'agents/connect.md': page('Connect', 'Connect a client.', 'Body.'),
+    'developers/mcp.md': page('MCP', 'Every tool.', 'Body.'),
+  };
+  withTree(withPages, (root) => {
+    const { files } = buildLlmsFiles(planted(root, { pages: Object.keys(withPages) }));
+    const pointers =
+      `${head} (connect a client: https://acme.test/docs/agents/connect.md; ` +
+      'every tool: https://acme.test/docs/developers/mcp.md):';
+    for (const name of ['llms.txt', 'llms-full.txt']) {
+      assert.ok(files.get(name).includes(pointers), `${name} points at connect and tools`);
+    }
+  });
+});
+
+test('every docs landing card link names a real page', () => {
+  const pages = new Set(realPages());
+  for (const p of AUDIENCE_PATHS) {
+    for (const href of [p.href, ...p.links.map((l) => l.href)]) {
+      assert.ok(pageForLink(href, pages), `${p.title}: ${href}`);
+    }
   }
 });

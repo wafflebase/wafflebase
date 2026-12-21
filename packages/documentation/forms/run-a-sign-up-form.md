@@ -2,6 +2,7 @@
 title: Run a workshop sign-up form
 description: Build a workshop sign-up form with bookable session times, publish it to your workspace, test it, and close it when the seats run out.
 type: tutorial
+audience: editor
 ---
 
 # Run a workshop sign-up form

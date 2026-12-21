@@ -2,6 +2,7 @@
 title: Facilitate a session
 description: Run a live session on a board with a shared timer, dot voting, stamps, follow and spotlight, cursor chat, emotes, and comments.
 type: how-to
+audience: editor
 ---
 
 # Facilitate a session

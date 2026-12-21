@@ -12,6 +12,7 @@ import type { ResolvedShareLink } from "@/api/share-links";
 import { SharedHeaderStatus } from "@/app/shared/shared-header-status";
 import { UserPresence } from "@/components/user-presence";
 import { NotesView } from "@/app/notes/notes-view";
+import { NotesShortcutsHelp } from "@/app/notes/notes-shortcuts-help";
 import {
   readKeymap,
   readShowAuthors,
@@ -163,6 +164,9 @@ export function SharedNotesLayout({
           zoomController={zoomController}
         />
       </div>
+      {/* Mod+/ as on the workspace route; a viewer's sheet lists only the
+          keys a read-only mount binds. */}
+      <NotesShortcutsHelp keymap={keymap} readOnly={readOnly} />
     </div>
   );
 }

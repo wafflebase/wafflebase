@@ -2,6 +2,7 @@
 title: Build a form
 description: Add questions to a form, pick their types, mark them required, check answers, and preview the form the way respondents see it.
 type: how-to
+audience: editor
 ---
 
 # Build a form

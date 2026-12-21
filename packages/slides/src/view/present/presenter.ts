@@ -4,12 +4,38 @@ import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
 import { AnimationPlayer, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
 import { flattenElements } from '../../model/group';
+import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 /**
  * Options for `startPresenter`. The presenter mounts a canvas inside
  * `container`, listens for input, and tears everything down on
  * `dispose`. v1 is local-only — no Yorkie presence broadcast.
  */
+/**
+ * The slideshow's plain-key bindings — Google Slides' set, plus N / P and
+ * B / W screens. Matched through `@wafflebase/core/keymap`, so a letter
+ * follows the physical key on a Korean or Cyrillic layout. Shift may be
+ * held (the presenter owns plain keys; Shift+N still advances). The
+ * shortcut catalog's slideshow rows are checked against this table.
+ */
+export const PRESENTER_KEYS = {
+  next: ['ArrowRight', 'ArrowDown', 'Space', 'Enter', 'PageDown', 'N'],
+  prev: ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'P'],
+  first: ['Home'],
+  last: ['End'],
+  blackScreen: ['B'],
+  whiteScreen: ['W'],
+  exit: ['Escape'],
+} as const satisfies Record<string, ReadonlyArray<string>>;
+
+export type PresenterKeyAction = keyof typeof PRESENTER_KEYS;
+
+/** Whether `ev` is one of `action`'s keys, with or without Shift. */
+function matchesPresenterKey(ev: KeyboardEvent, action: PresenterKeyAction): boolean {
+  const keys = PRESENTER_KEYS[action];
+  return matchesAny(ev, ev.shiftKey ? keys.map((k) => `Shift+${k}`) : keys);
+}
+
 export interface PresenterOptions {
   container: HTMLElement;
   doc: SlidesDocument;
@@ -630,33 +656,17 @@ export function startPresenter(options: PresenterOptions): Presenter {
     return state.atEndScreen;
   }
 
-  // Keyboard mapping: each entry corresponds to an `event.key` value
-  // the presenter consumes when no modifier but Shift is held — Google
-  // Slides' set, plus N / P.
-  const keyActions = new Map<string, () => void>([
-    ['ArrowRight', next],
-    ['ArrowDown', next],
-    [' ', next],
-    ['Enter', next],
-    ['PageDown', next],
-    ['n', next],
-    ['N', next],
-    ['ArrowLeft', prev],
-    ['ArrowUp', prev],
-    ['PageUp', prev],
-    ['Backspace', prev],
-    ['p', prev],
-    ['P', prev],
-    ['Home', goToFirst],
-    ['End', goToLast],
-    ['b', () => toggleBlank('black')],
-    ['B', () => toggleBlank('black')],
-    ['w', () => toggleBlank('white')],
-    ['W', () => toggleBlank('white')],
-    ['Escape', () => options.onExit()],
-  ]);
-
-  const BLANK_KEYS = new Set(['b', 'B', 'w', 'W']);
+  const keyActions: ReadonlyArray<[PresenterKeyAction, () => void]> = [
+    ['next', next],
+    ['prev', prev],
+    ['first', goToFirst],
+    ['last', goToLast],
+    ['blackScreen', () => toggleBlank('black')],
+    ['whiteScreen', () => toggleBlank('white')],
+    ['exit', () => options.onExit()],
+  ];
+  /** Actions that leave a black / white screen up. */
+  const KEEPS_BLANK = new Set<PresenterKeyAction>(['blackScreen', 'whiteScreen', 'exit']);
 
   // Digits typed before Enter: "3 Enter" jumps to slide 3 (Google
   // Slides). Any other key drops them.
@@ -702,7 +712,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // never see these events while the presenter is mounted — e.g.
     // Cmd+Z must not undo the live deck.
     ev.stopImmediatePropagation();
-    if (ev.isComposing || ev.keyCode === 229) return;
+    if (isImeKeyEvent(ev)) return;
     // Browser chords (Mod+R reload, Mod+= zoom, Alt+Tab, F5, F11) keep
     // their default: the presenter owns plain keys only.
     if (ev.metaKey || ev.ctrlKey || ev.altKey || /^F\d+$/.test(ev.key)) {
@@ -724,10 +734,10 @@ export function startPresenter(options: PresenterOptions): Presenter {
       return;
     }
     typedNumber = '';
-    const action = keyActions.get(ev.key);
-    if (!action) return;
-    if (!BLANK_KEYS.has(ev.key) && ev.key !== 'Escape') clearBlank();
-    action();
+    const hit = keyActions.find(([name]) => matchesPresenterKey(ev, name));
+    if (!hit) return;
+    if (!KEEPS_BLANK.has(hit[0])) clearBlank();
+    hit[1]();
   }
   document.addEventListener('keydown', onKeyDown, { capture: true });
 

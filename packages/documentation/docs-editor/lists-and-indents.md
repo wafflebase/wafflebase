@@ -2,6 +2,7 @@
 title: Use lists and indents
 description: Make bulleted and numbered lists in a doc, nest list items, and set paragraph indents with the toolbar or the ruler.
 type: how-to
+audience: editor
 ---
 
 # Use lists and indents

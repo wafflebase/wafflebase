@@ -11,7 +11,14 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NoteEditorAPI, NoteInlineFormats } from "@wafflebase/notes";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -46,6 +53,7 @@ const FORMATS: NoteInlineFormats = {
   bold: false,
   italic: false,
   strikethrough: false,
+  code: false,
   link: false,
   list: null,
   canIndent: true,
@@ -304,6 +312,18 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
   });
 });
 
+describe("SharedNotesLayout shortcut sheet for an editor-role visitor", () => {
+  it("lists the formatting keys on Mod+/", async () => {
+    await renderLayout("editor");
+    act(() => {
+      fireEvent.keyDown(window, { key: "/", code: "Slash", ctrlKey: true });
+    });
+    expect(
+      screen.getByRole("dialog", { name: /note keyboard shortcuts/i }),
+    ).toHaveTextContent("Bold");
+  });
+});
+
 describe("SharedNotesLayout for a viewer-role visitor", () => {
   it("keeps the view modes but drops the formatting group", async () => {
     const strip = await renderLayout("viewer");
@@ -319,6 +339,19 @@ describe("SharedNotesLayout for a viewer-role visitor", () => {
     expect(viewProps.current.viewMode).toBe("view");
     expect(viewProps.current.readOnly).toBe(true);
     expect(viewProps.current.uploadImage).toBeUndefined();
+  });
+
+  // Mod+/ works on a share link too, and a viewer's sheet lists only the keys
+  // a read-only mount binds (no formatting, no history).
+  it("opens a read-only shortcut sheet on Mod+/", async () => {
+    await renderLayout("viewer");
+    act(() => {
+      fireEvent.keyDown(window, { key: "/", code: "Slash", ctrlKey: true });
+    });
+    const dialog = screen.getByRole("dialog", { name: /note keyboard shortcuts/i });
+    expect(dialog).toHaveTextContent("Find and replace");
+    expect(dialog).not.toHaveTextContent("Bold");
+    expect(dialog).not.toHaveTextContent("Undo");
   });
 
   it("can reach the markdown source through the view modes", async () => {

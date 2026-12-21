@@ -362,6 +362,40 @@ export function outdentList(view: EditorView): void {
 }
 
 /**
+ * The Tab / Mod-] key: nest the selected list lines, as the toolbar's Indent
+ * does (an ordered item nests under its parent's content, which two spaces of
+ * plain indent would not). Consumed on a list line even when it cannot nest
+ * further, so the item is not pushed in by a plain indent instead; returns
+ * `false` off a list so the key falls through to CodeMirror's indent.
+ */
+export function indentListKey(view: EditorView): boolean {
+  if (!selectedTargets(view.state).some((p) => p.marker)) return false;
+  indentList(view);
+  return true;
+}
+
+/** The Shift-Tab / Mod-[ key: `indentListKey`'s outdent. */
+export function outdentListKey(view: EditorView): boolean {
+  if (!selectedTargets(view.state).some((p) => p.marker)) return false;
+  outdentList(view);
+  return true;
+}
+
+/**
+ * The Mod-Enter key on task lines: check every selected task, or uncheck
+ * them all when every one is already checked. Returns `false` when no
+ * selected line has a checkbox, so the key keeps its default (insert a
+ * blank line).
+ */
+export function toggleTaskKey(view: EditorView): boolean {
+  const tasks = selectedTargets(view.state).filter((p) => p.check !== null);
+  if (tasks.length === 0) return false;
+  const check = tasks.every((p) => p.check === 'x') ? ' ' : 'x';
+  replacePrefixes(view, tasks, (p) => prefixOf({ ...p, check }));
+  return true;
+}
+
+/**
  * Flip the checkbox on `lineNumber` (1-based) between `[ ]` and `[x]`, which
  * is what a click in the preview does. A line without a checkbox is left
  * alone: the preview can lag the document by one remote edit, and a stale

@@ -2,6 +2,7 @@
 title: Use the MCP server
 description: The Wafflebase remote MCP server for AI agents, with its URL, API key connections, every tool it offers, how agent edits behave, and how to self-host it.
 type: how-to
+audience: developer
 ---
 
 # Use the MCP server
@@ -55,6 +56,8 @@ An API key can read, change, and delete everything its creator can in that works
 
 Each tool is marked for the client as read-only, a write, or a sensitive write. Clients use these marks to decide when to ask you first. Sensitive writes delete something, roll a document back, or are seen by other people. Writes marked "overwrites" replace existing content, so clients may also ask before running them; take a snapshot first if you may want to undo.
 
+<!-- mcp-tools:start -->
+
 | Tool | What it does | Kind |
 |---|---|---|
 | `list_documents` | List documents, most recently updated first, optionally of one type | Read |
@@ -104,6 +107,8 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `restore_revision` | Restore a document to a saved version | Sensitive |
 | `chat_send_message` | Post a message to a chat channel as you | Sensitive |
 | `forms_set_definition` | Replace a form's questions, sections, theme, and settings | Sensitive |
+
+<!-- mcp-tools:end -->
 
 Apart from `forms_set_definition`, which replaces a form's definition, there is no tool that replaces a whole document. Use the [REST API](/developers/api/content#replace-content) for that.
 

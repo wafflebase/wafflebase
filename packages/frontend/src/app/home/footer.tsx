@@ -5,9 +5,16 @@ import { LOCALES, LOCALE_NAMES, getLocale, type Locale } from "@wafflebase/core/
 import { applyLocaleChoice } from "@/lib/i18n/account-locale";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
-import { SITE_PAGES } from "./site-pages";
+import { CHAT_GUIDE_URL, CLI_URL, REST_API_URL } from "./docs-links";
+import { DOCUMENTATION_URL, SITE_PAGES } from "./site-pages";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { homeMessages } from "./messages";
+import { compareMessages } from "./compare/compare.messages";
+import {
+  COMPARE_INDEX,
+  COMPETITORS,
+  competitorHref,
+} from "./compare/pages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -19,14 +26,14 @@ const columns = [
       // `/templates` and `/t/:id`, where a bare `#features` fragment points at
       // nothing on the page — and the router carries a `basename`, so a plain
       // `<a href="/#features">` would miss it. Everything else here is a real
-      // anchor: `/docs` is a separate VitePress site and the rest is GitHub.
+      // anchor: the docs are a separate VitePress site and the rest is GitHub.
       { id: "features", href: "/#features", route: true },
       // Hidden inside the app shells, like the section it points at.
       { id: "apps", href: "/#apps", route: true, web: true },
-      { id: "chat", href: "/docs/collaborate/chat" },
-      { id: "documentation", href: "/docs" },
-      { id: "REST API", href: "/docs/developers/api/" },
-      { id: "CLI", href: "/docs/developers/cli/" },
+      { id: "chat", href: CHAT_GUIDE_URL },
+      { id: "documentation", href: DOCUMENTATION_URL },
+      { id: "REST API", href: REST_API_URL },
+      { id: "CLI", href: CLI_URL },
     ],
   },
   {
@@ -86,7 +93,7 @@ export function Footer() {
           </div>
 
           {/* Columns */}
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-8">
             {columns.map((col) => (
               <div key={col.id}>
                 <h4 className="font-code text-[11.5px] uppercase tracking-[0.14em] text-[color:var(--wb-syrup-deep)] m-0 mb-3">
@@ -105,7 +112,7 @@ export function Footer() {
                           onClick={() =>
                             scrollToHashTarget(link.href.split("#")[1])
                           }
-                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                         >
                           {linkLabel(link.id)}
                         </Link>
@@ -115,7 +122,7 @@ export function Footer() {
                           {...("external" in link && link.external
                             ? { target: "_blank", rel: "noopener noreferrer" }
                             : {})}
-                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                          className="text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
                         >
                           {linkLabel(link.id)}
                         </a>
@@ -125,6 +132,7 @@ export function Footer() {
                 </ul>
               </div>
             ))}
+            <CompareColumn />
           </div>
         </div>
 
@@ -148,6 +156,39 @@ export function Footer() {
         </div>
       </div>
     </footer>
+  );
+}
+
+/**
+ * The comparison pages, as router `Link`s: they are app routes (each also
+ * ships as a real HTML file, so a cold GET answers 200; see
+ * `compare-pages/plugin.ts`). Labels are the plain product names, plus the
+ * index page.
+ */
+function CompareColumn() {
+  const t = compareMessages();
+  const link =
+    "text-[14px] text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)] transition-colors rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]";
+  return (
+    <div>
+      <h4 className="font-code text-[11.5px] uppercase tracking-[0.14em] text-[color:var(--wb-syrup-deep)] m-0 mb-3">
+        {t.footerColumn}
+      </h4>
+      <ul className="space-y-2 list-none p-0 m-0">
+        {COMPETITORS.map((c) => (
+          <li key={c.slug}>
+            <Link to={competitorHref(c.slug)} className={link}>
+              {c.name}
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link to={COMPARE_INDEX.href} className={link}>
+            {t.allComparisons}
+          </Link>
+        </li>
+      </ul>
+    </div>
   );
 }
 

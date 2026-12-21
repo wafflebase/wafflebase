@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Keyboard shortcuts and drag modifiers for the Slides editor and slideshow.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

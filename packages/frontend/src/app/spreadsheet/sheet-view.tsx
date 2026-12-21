@@ -19,7 +19,7 @@ import {
   type UndoSelection,
   SHEET_KEYS,
 } from "@wafflebase/sheets";
-import { matchesAny } from "@wafflebase/core/keymap";
+import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
 import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
@@ -1104,6 +1104,9 @@ export function SheetView({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A surface that consumed the key (the docked chat's own Mod+/, a
+      // panel's Esc) calls preventDefault; an IME keydown is not a chord.
+      if (e.defaultPrevented || isImeKeyEvent(e)) return;
       if (matchesAny(e, SHEET_KEYS.find)) {
         e.preventDefault();
         // The bar is withheld below while a preview is open, and Replace /

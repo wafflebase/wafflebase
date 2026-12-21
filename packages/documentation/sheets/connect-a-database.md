@@ -2,6 +2,7 @@
 title: Connect a database
 description: Run a SQL query against a PostgreSQL database and see the results in a read-only tab of your sheet.
 type: how-to
+audience: editor
 ---
 
 # Connect a database

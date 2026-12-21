@@ -2,6 +2,7 @@
 title: Set up pages, headers, and footers
 description: Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, and page numbers.
 type: how-to
+audience: editor
 ---
 
 # Set up pages, headers, and footers

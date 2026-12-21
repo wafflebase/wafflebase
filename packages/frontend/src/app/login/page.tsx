@@ -8,7 +8,7 @@ import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
 import { useBrandFonts } from "@/lib/brand-fonts";
 import { useBrandGround } from "@/app/home/brand-ground";
-import { SITE_PAGES } from "@/app/home/site-pages";
+import { DOCUMENTATION_URL, SITE_PAGES } from "@/app/home/site-pages";
 import { setPageTitle } from "@/lib/page-title";
 import { loginPageMessages } from "./messages";
 
@@ -100,10 +100,10 @@ export default function LoginPage() {
               GitHub
             </a>
             <span className="mx-2 opacity-50">·</span>
-            {/* A page navigation, not a <Link>: the docs are a separate site
-                served under /docs, not a route of this app. */}
+            {/* A page navigation, not a <Link>: the docs are a separate site,
+                not a route of this app (see `DOCUMENTATION_URL`). */}
             <a
-              href="/docs/"
+              href={DOCUMENTATION_URL}
               className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
             >
               {loginPageMessages().docs}

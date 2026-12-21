@@ -2,6 +2,7 @@
 title: Claude Code plugin
 description: Install the Wafflebase plugin for Claude Code so Claude can find, read, and edit your documents, with your confirmation before every change.
 type: how-to
+audience: agent
 ---
 
 # Claude Code plugin

@@ -2,6 +2,7 @@
 title: Board
 description: A board is an infinite canvas where you arrange sticky notes, shapes, drawings, and images with your team.
 type: overview
+audience: editor
 ---
 
 # Board
@@ -90,6 +91,10 @@ On a phone, drag empty canvas with one finger to pan and pinch to zoom. Touch an
 ## Reference
 
 - [Keyboard shortcuts](/board/keyboard-shortcuts): every board key, matching the in-app list
+
+::: tip Automate this
+A connected [AI agent](/agents/) can add sticky notes to a board, and the [CLI](/developers/cli/slides-and-board#boards) and [REST API](/developers/api/board) add stickies, sections, and text.
+:::
 
 ## Next steps
 

@@ -2,6 +2,7 @@
 title: Optional features
 description: Turn on share-link analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery on a self-hosted Wafflebase.
 type: how-to
+audience: operator
 ---
 
 # Optional features

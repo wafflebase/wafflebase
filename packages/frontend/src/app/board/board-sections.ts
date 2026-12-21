@@ -29,6 +29,7 @@ import {
 import { paintSections, titleLabel, titleRect, TITLE_FONT_PX } from "./board-section-paint";
 import type { YorkieBoardStore } from "./yorkie-board-store";
 import { palette } from "@wafflebase/core/tokens";
+import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import { BOARD_PLANE_BACKGROUND, BOARD_PLANE_INK } from "./board-plane";
 import { OVERLAY_RADIUS } from "./board-overlay-style";
 import { boardMessages } from "./messages";
@@ -327,6 +328,9 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       // The board's tool keys and the editor's key rules are document
       // listeners; a title being typed is none of their business.
       e.stopPropagation();
+      // Enter/Escape inside an IME composition confirm or cancel the
+      // candidate; they must not commit or drop the title.
+      if (isImeKeyEvent(e)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         finish(true);

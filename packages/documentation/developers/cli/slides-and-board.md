@@ -2,6 +2,7 @@
 title: Slides and boards
 description: Command reference for decks, individual slides, PowerPoint import and export, deck checks, and board elements with the wafflebase CLI.
 type: reference
+audience: developer
 ---
 
 # Slides and boards

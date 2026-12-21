@@ -6,6 +6,7 @@ import {
   toggleBold,
   toggleItalic,
   toggleStrikethrough,
+  toggleInlineCode,
   toggleLink,
   toggleQuote,
   insertCodeBlock,
@@ -285,6 +286,75 @@ describe('headings and code blocks', () => {
     const out = view.state.doc.toString();
     expect(out).toContain('\n```\n# code\n```\n# end');
     expect(out.startsWith('# line 0\n')).toBe(true);
+    view.destroy();
+  });
+});
+
+describe('emphasis markers that share `*`', () => {
+  const text = (v: EditorView) => v.state.doc.toString();
+  const selected = (v: EditorView) =>
+    v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to);
+
+  it('italicizes bold text instead of unwrapping its bold', () => {
+    const view = mount('**word**', 2, 6);
+    toggleItalic(view);
+    expect(text(view)).toBe('***word***');
+    expect(selected(view)).toBe('word');
+    view.destroy();
+  });
+
+  it('unitalicizes bold italic text and keeps it bold', () => {
+    const view = mount('***word***', 3, 7);
+    toggleItalic(view);
+    expect(text(view)).toBe('**word**');
+    expect(selected(view)).toBe('word');
+    view.destroy();
+  });
+
+  it('unbolds bold italic text and keeps it italic', () => {
+    const view = mount('***word***', 3, 7);
+    toggleBold(view);
+    expect(text(view)).toBe('*word*');
+    expect(selected(view)).toBe('word');
+    view.destroy();
+  });
+
+  it('bolds italic text instead of unwrapping its italic', () => {
+    const view = mount('*word*', 1, 5);
+    toggleBold(view);
+    expect(text(view)).toBe('***word***');
+    view.destroy();
+  });
+
+  it('unwraps markers the selection itself carries', () => {
+    const view = mount('***word***', 0, 10);
+    toggleItalic(view);
+    expect(text(view)).toBe('**word**');
+    view.destroy();
+  });
+
+  it('reports italic and bold from the number of stars', () => {
+    const formats = (doc: string, from: number, to: number) => {
+      const v = mount(doc, from, to);
+      const f = computeActiveFormats(v.state);
+      v.destroy();
+      return { bold: f.bold, italic: f.italic };
+    };
+    expect(formats('*word*', 1, 5)).toEqual({ bold: false, italic: true });
+    expect(formats('**word**', 2, 6)).toEqual({ bold: true, italic: false });
+    expect(formats('***word***', 3, 7)).toEqual({ bold: true, italic: true });
+    expect(formats('word', 0, 4)).toEqual({ bold: false, italic: false });
+  });
+});
+
+describe('toggleInlineCode', () => {
+  it('wraps the selection in backticks and unwraps it', () => {
+    const view = mount('word', 0, 4);
+    toggleInlineCode(view);
+    expect(view.state.doc.toString()).toBe('`word`');
+    expect(computeActiveFormats(view.state).code).toBe(true);
+    toggleInlineCode(view);
+    expect(view.state.doc.toString()).toBe('word');
     view.destroy();
   });
 });

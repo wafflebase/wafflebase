@@ -344,6 +344,35 @@ describe('SheetContextMenu shortcuts', () => {
     expect(item.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+M');
     expect(item.textContent).toContain('Ctrl+Alt+M');
   });
+
+  it('labels header hide with its chord, but not insert or delete', async () => {
+    renderMenu(
+      createSpreadsheet({
+        hit: { axis: 'row', index: 2 },
+        indices: { axis: 'row', from: 2, to: 2 },
+      }),
+    );
+    // Mod+Alt+= / Mod+Alt+- belong to the desktop app's page zoom.
+    const insert = await screen.findByRole('menuitem', {
+      name: 'Insert row above',
+    });
+    expect(insert.hasAttribute('aria-keyshortcuts')).toBe(false);
+    const del = screen.getByRole('menuitem', { name: 'Delete row' });
+    expect(del.hasAttribute('aria-keyshortcuts')).toBe(false);
+    const hide = screen.getByRole('menuitem', { name: 'Hide row' });
+    expect(hide.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+9');
+  });
+
+  it('labels column hide with its own chord', async () => {
+    renderMenu(
+      createSpreadsheet({
+        hit: { axis: 'column', index: 2 },
+        indices: { axis: 'column', from: 2, to: 2 },
+      }),
+    );
+    const hide = await screen.findByRole('menuitem', { name: 'Hide column' });
+    expect(hide.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+0');
+  });
 });
 
 describe('SheetContextMenu in Korean', () => {

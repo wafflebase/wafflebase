@@ -205,6 +205,17 @@ const LANES = [
     anyPkg: true,
     tags: ["docsProse"],
   },
+  // The tool table in the docs site's `developers/mcp.md` against the MCP
+  // server's catalog in packages/backend/src/mcp/tools*.ts, read with the
+  // TypeScript parser: no build, so it sits with the gates above. Either side
+  // can drift the other, hence both packages.
+  {
+    name: "verify:mcp-tools",
+    cmd: "pnpm verify:mcp-tools",
+    group: "misc",
+    pkgs: ["backend", "documentation"],
+    tags: ["documentation"],
+  },
   // Import-boundary rules. Neither arch config sets `parserOptions.project`, so
   // both are pure syntactic lints and need no `dist/` — which is why they sit
   // above the builds rather than after them.

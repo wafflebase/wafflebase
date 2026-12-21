@@ -2,6 +2,7 @@
 title: Style and arrange objects
 description: Change how shapes, images, and text boxes look, and place, align, group, and order them on a slide.
 type: how-to
+audience: editor
 ---
 
 # Style and arrange objects

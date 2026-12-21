@@ -53,6 +53,20 @@ describe('toSrefs', () => {
     expect(srefs.next().value).toEqual('A2');
     expect(srefs.next().value).toEqual('B2');
   });
+
+  it('should strip absolute markers so every reference is a plain Sref', () => {
+    expect(Array.from(toSrefs(['$A$2', '$A2', 'A$2']))).toEqual([
+      'A2',
+      'A2',
+      'A2',
+    ]);
+    expect(Array.from(toSrefs(['$A$1:$A$2']))).toEqual(['A1', 'A2']);
+    expect(Array.from(toSrefs(['SHEET2!$B$3']))).toEqual(['SHEET2!B3']);
+    expect(Array.from(toSrefs(['SHEET2!$A$1:A$2']))).toEqual([
+      'SHEET2!A1',
+      'SHEET2!A2',
+    ]);
+  });
 });
 
 describe('toBorderRanges', () => {

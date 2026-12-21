@@ -867,6 +867,24 @@ export function mountThumbnailPanel(
   // keeps focus (the canvas isn't focusable, so selecting an element does
   // not move focus away), and without this gate ↑/↓ would steal the
   // user's nudge and Delete would remove a slide instead of the element.
+  //
+  // The panel keeps focus after a canvas click too, so focus alone does not
+  // say the user is working in the filmstrip: click a thumbnail, click a
+  // shape, Esc, Backspace would delete the slide. `filmstripActive` tracks
+  // where the user last acted — a pointer press inside the panel, focus
+  // entering it, or filmstrip key navigation arms it; a pointer press
+  // anywhere else disarms it. The destructive keys (Delete, Mod+↑/↓)
+  // require it.
+  let filmstripActive = true;
+  const ownerDoc = container.ownerDocument;
+  const onDocPointerDown = (e: PointerEvent): void => {
+    filmstripActive = e.target instanceof Node && container.contains(e.target);
+  };
+  ownerDoc.addEventListener('pointerdown', onDocPointerDown, true);
+  container.addEventListener('focusin', () => {
+    filmstripActive = true;
+  });
+
   container.addEventListener('keydown', (e) => {
     if (isImeKeyEvent(e)) return;
     if (editor.getSelection().length > 0) return;
@@ -884,6 +902,7 @@ export function mountThumbnailPanel(
               : Math.min(slides.length - 1, idx + 1);
       if (nextIdx === idx) return;
       e.preventDefault();
+      filmstripActive = true;
       rangeAnchorId = null;
       focusSlide(slides[nextIdx].id, [slides[nextIdx].id]);
       return;
@@ -893,6 +912,7 @@ export function mountThumbnailPanel(
       const nextIdx =
         e.key === 'ArrowUp' ? Math.max(0, idx - 1) : Math.min(slides.length - 1, idx + 1);
       e.preventDefault();
+      filmstripActive = true;
       if (nextIdx === idx) return;
       if (rangeAnchorId === null || !slides.some((s) => s.id === rangeAnchorId)) {
         rangeAnchorId = currentId;
@@ -907,7 +927,7 @@ export function mountThumbnailPanel(
       return;
     }
 
-    if (readOnly) return;
+    if (readOnly || !filmstripActive) return;
 
     if (
       matchesAny(e, [
@@ -1019,6 +1039,7 @@ export function mountThumbnailPanel(
       // below and GC bails out before touching torn-down canvas state.
       disposed = true;
       off();
+      ownerDoc.removeEventListener('pointerdown', onDocPointerDown, true);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       intersectionObserver = null;

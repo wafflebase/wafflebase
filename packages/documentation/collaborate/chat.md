@@ -2,6 +2,7 @@
 title: Chat with your team
 description: Talk with your workspace in channels, direct messages, and threads, mention people, react to messages, and share files.
 type: how-to
+audience: editor
 ---
 
 # Chat with your team

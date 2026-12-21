@@ -49,7 +49,7 @@ describe('keymap helpers', () => {
   it('falls back to the physical key when a modifier rewrote it', () => {
     // Option+M on a Mac types µ; Shift+5 types %.
     expect(keyEquals(toEvent({ key: 'µ', code: 'KeyM' }), 'm')).toBe(true);
-    expect(keyEquals(toEvent({ key: '%', code: 'Digit5' }), '5')).toBe(true);
+    expect(keyEquals(toEvent({ key: '%', code: 'Digit5', shiftKey: true }), '5')).toBe(true);
   });
 
   it('requires omitted modifiers to be up', () => {

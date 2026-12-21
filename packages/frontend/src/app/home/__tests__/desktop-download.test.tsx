@@ -16,13 +16,12 @@ vi.mock("../desktop-download", async (importOriginal) => {
 
 import {
   APP_STORE_URL,
-  DESKTOP_GUIDE_PATH,
   desktopDownloadsPublished,
   detectDesktopPlatform,
   FIRST_DESKTOP_RELEASE,
-  IOS_GUIDE_PATH,
   MAC_DOWNLOAD_URL,
 } from "../desktop-download";
+import { DESKTOP_GUIDE_URL, IOS_GUIDE_URL } from "../docs-links";
 import { AppsSection } from "../apps-section";
 import { HeroSection } from "../hero-section";
 import { Footer } from "../footer";
@@ -194,11 +193,11 @@ describe("AppsSection", () => {
   it("links install notes to the docs site with a plain anchor", () => {
     renderSection();
     const notes = screen.getByRole("link", { name: /install notes/ });
-    expect(DESKTOP_GUIDE_PATH).toBe("/docs/start/desktop");
+    expect(DESKTOP_GUIDE_URL).toBe("https://wafflebase.io/docs/start/desktop");
     // No router around it, so this anchor did not come from `Link`, which
-    // would route `/docs` into the SPA instead of the separate docs site.
+    // would route the docs into the SPA instead of the separate docs site.
     expect(notes.tagName).toBe("A");
-    expect(notes).toHaveAttribute("href", "/docs/start/desktop");
+    expect(notes).toHaveAttribute("href", "https://wafflebase.io/docs/start/desktop");
   });
 
   function guides() {
@@ -212,9 +211,9 @@ describe("AppsSection", () => {
     stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
     renderSection();
     const { ios, mac } = guides();
-    expect(IOS_GUIDE_PATH).toBe("/docs/start/ios");
+    expect(IOS_GUIDE_URL).toBe("https://wafflebase.io/docs/start/ios");
     expect(ios.tagName).toBe("A");
-    expect(ios).toHaveAttribute("href", "/docs/start/ios");
+    expect(ios).toHaveAttribute("href", "https://wafflebase.io/docs/start/ios");
     // Only the visitor's own guide carries the accent.
     expect(mac.className).toContain(SYRUP);
     expect(ios.className).not.toContain(SYRUP);

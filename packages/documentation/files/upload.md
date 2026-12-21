@@ -2,6 +2,7 @@
 title: Upload files
 description: Upload any file to a workspace and see what each file type becomes.
 type: how-to
+audience: editor
 ---
 
 # Upload files

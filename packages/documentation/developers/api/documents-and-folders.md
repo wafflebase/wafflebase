@@ -2,6 +2,7 @@
 title: Documents and folders
 description: Endpoints to list, search, create, rename, copy, file, trash, and restore documents, start documents from templates, save and restore versions, manage folders, and upload files and images.
 type: reference
+audience: developer
 ---
 
 # Documents and folders

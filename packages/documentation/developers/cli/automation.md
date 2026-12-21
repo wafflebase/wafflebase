@@ -2,6 +2,7 @@
 title: Automation and agents
 description: Run the wafflebase CLI from scripts, CI jobs, and AI agents with API keys, dry runs, machine-readable output, and error codes.
 type: how-to
+audience: developer
 ---
 
 # Automation and agents

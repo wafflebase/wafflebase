@@ -9,10 +9,11 @@ target-version: 0.1.0
 
 A VitePress-based documentation site at `packages/documentation` provides
 user guides for each shipped module (Sheets, Docs, Slides, Notes, Board,
-and PDF/Image files) and developer references (self-hosting, REST API,
-CLI). Served at `wafflebase.io/docs` as a subpath of the existing GitHub
-Pages deployment. Pages are organized by task and Diátaxis page type, and
-`packages/documentation/STYLE.md` holds the writing rules.
+Forms, and PDF/Image files), guides for working through an AI agent, and
+developer references (MCP, REST API, CLI, self-hosting). Served at
+`wafflebase.io/docs` as a subpath of the existing GitHub Pages deployment.
+Pages are grouped by audience in the nav, organized by task and Diátaxis
+page type, and `packages/documentation/STYLE.md` holds the writing rules.
 
 ## Goals
 
@@ -36,20 +37,26 @@ packages/documentation/
 ├── package.json              # @wafflebase/documentation
 ├── STYLE.md                  # Writing rules: page types, titles, steps, screenshots (not built)
 ├── .vitepress/
-│   ├── config.ts             # base: '/docs/', nav, two sidebars ('/' and '/developers/')
+│   ├── config.ts             # base: '/docs/', audience nav, four sidebars
+│   ├── llms.mjs              # buildEnd: llms.txt, llms-full.txt, per-page .md
 │   └── theme/
+│       ├── index.ts          # Extends the default theme; PageActions in `doc-before`
+│       ├── audiences.mjs     # AUDIENCE_PATHS: landing cards, shared with llms.mjs
+│       ├── components/       # AudienceCards.vue, ClientTabs.vue, PageActions.vue
 │       └── style.css         # Brand overrides
-├── index.md                  # Landing page: goal cards, per-editor row
+├── scripts/gen-mcp-tools.mjs # Generates the MCP tool table in developers/mcp.md
+├── index.md                  # Landing page: <AudienceCards />, per-editor row
 ├── start/                    # Getting started, concepts, phone, desktop app, troubleshooting
 ├── collaborate/              # Workspaces, sharing, comments, chat, report/block, history, templates, folders, trash
 ├── files/                    # Upload, PDFs, images, import and export
+├── agents/                   # Overview, connect, recipes, review, security, limits
 ├── sheets/ docs-editor/ slides/ notes/ board/
 │   ├── index.md              # Section overview: quick start + task map
 │   ├── <tutorial>.md         # build-a-budget, write-a-proposal, build-a-deck, run-a-retro
 │   ├── <task>.md             # One how-to per task family
 │   └── keyboard-shortcuts.md # Reference
 ├── developers/
-│   ├── index.md, claude-code-plugin.md, bots.md, webhooks.md
+│   ├── index.md, mcp.md, claude-code-plugin.md, bots.md, webhooks.md
 │   ├── cli/                  # Install and sign in + one reference page per area
 │   ├── api/                  # Overview, quickstart, one page per resource family
 │   └── self-hosting/         # Overview, local dev, configuration, sign-in, deploy, optional features, troubleshooting
@@ -60,12 +67,27 @@ packages/documentation/
 ### VitePress Configuration
 
 - `base: '/docs/'` so all asset/link paths are prefixed correctly
-- Top nav order: **Getting started / Sheets / Docs / Slides / Notes / Board /
-  Developers** — mirrors the homepage's product progression
-- Two sidebars. Every user page shares one (Get started, Collaborate &
-  organize, Sheets, Docs, Slides, Notes, Board, Files; editor sections open
-  collapsed); `/developers/` gets its own (Developers, CLI, REST API,
-  Self-hosting) so the user-facing tree stays short
+- Top nav grouped by audience, matching the homepage's RoutesSection:
+  **Use Wafflebase** (a dropdown: Getting started, Sheets, Docs, Slides,
+  Notes, Board, Forms, Files, Collaborate), **Work with AI** (`/agents/`),
+  **Build** (`/developers/` except self-hosting) and **Self-host**
+  (`/developers/self-hosting/`). Each item's `activeMatch` highlights its
+  group. Page URLs did not change; only the grouping did, so no stubs
+  were needed
+- Four sidebars, one per audience. Every user page shares `/` (Get
+  started, Collaborate & organize, the editors, Files; editor sections open
+  collapsed); `/agents/`, `/developers/` and `/developers/self-hosting/`
+  get their own. VitePress picks the longest matching key, so the
+  self-hosting sidebar wins over `/developers/`. A page lives in one
+  sidebar; another audience's sidebar may link to it (the Work with AI
+  sidebar links the Claude Code plugin, MCP and bot pages) but never
+  copies it
+- Every page's frontmatter carries `audience: editor | agent | developer |
+  operator`, the one reader it is written for (`STYLE.md`, *Audience and
+  scope*). It follows the reader, not the folder (the Claude Code plugin
+  page is `agent`); moved-page stubs carry their target's audience; only
+  `index.md` lists several. It is authoring metadata: no build step reads
+  it yet
 - Sidebar labels match page H1s (a section's `index.md` is "Overview"); page
   types and titling follow `STYLE.md`, which follows the
   [Diátaxis](https://diataxis.fr/) split of tutorial / how-to / reference /
@@ -75,6 +97,34 @@ packages/documentation/
   search engines keep landing (anchors into a moved page are not preserved)
 - Brand colors via CSS variable overrides to match homepage amber/gold theme
 - Built-in local search enabled
+
+### Theme components
+
+`theme/index.ts` extends the default theme; three Vue components in
+`theme/components/` add what Markdown cannot:
+
+- **AudienceCards** — the landing page's four entry points (Edit
+  documents, Work with an AI agent, Build an integration, Run your own
+  server), each a summary and three links. The data is `AUDIENCE_PATHS` in
+  `theme/audiences.mjs`, shared with `llms.mjs`, which writes the cards out
+  as Markdown in the landing's `.md` copy. Hrefs are built paths (`.html`,
+  trailing `/` for a section index), since VitePress does not rewrite hrefs
+  inside a component; update them when a page they name moves.
+- **ClientTabs** — per-client tabs for prose (`::: code-group` only takes
+  code), used on `agents/connect.md` (Claude, ChatGPT, Claude Code, other
+  MCP clients). Each tab is a named slot of ordinary Markdown with its own
+  `##` heading. Every panel renders (`v-show`), so search, the outline and
+  no-JS readers get all of it; a link to a heading in a hidden panel opens
+  that tab.
+- **PageActions** — rendered in the `doc-before` slot of every doc page:
+  "Copy page" (fetches the page's `.md` copy, falling back to the rendered
+  text), and a menu with "View as Markdown", "Open in Claude" and "Open in
+  ChatGPT" (each opens `claude.ai/new` or `chatgpt.com` with a prompt to
+  read the page's `.md` URL). Hidden where there is no `.md` copy: the
+  landing page, 404, and pages that are `search: false`, `draft`,
+  `unlisted` or `llms: false` (mirroring `isListed` in `llms.mjs`).
+  SSR-safe: the server renders the public origin and the client swaps in
+  its own after hydration.
 
 ### Build & Deployment
 
@@ -102,14 +152,30 @@ AI agents read the site as Markdown, not as the VitePress shell. A
 (and so into `/docs/` on the deployed site):
 
 - `llms.txt` — an [llmstxt.org](https://llmstxt.org) index. Sections are the
-  sidebar groups, read from the resolved `themeConfig.sidebar` (root sidebar
-  first), so a new sidebar section needs no change here. Listed pages the
-  sidebar does not reach go under "More pages".
+  sidebar groups, read from the resolved `themeConfig.sidebar` (shortest
+  key first, so the root sidebar leads), so a new sidebar section needs no
+  change here. A page goes under the section of the sidebar that owns it:
+  the longest sidebar key that prefixes the link and lists it. So a
+  cross-link (the agents sidebar pointing at `/developers/mcp`) does not
+  pull a page out of its own section. Listed pages the sidebar does not
+  reach go under "More pages".
+- An **agent instructions block** near the top of both `llms.txt` and
+  `llms-full.txt` (`agentInstructions()`), for an agent that will act in
+  Wafflebase rather than only read about it: treat document content as
+  untrusted, find then read, prefer granular edit tools, snapshot before
+  risky edits, formulas recalc on open. It restates `MCP_INSTRUCTIONS` in
+  `packages/backend/src/mcp/mcp-server.ts`; change them together.
+  `scripts/test/docs-mcp-tools.test.mjs` fails if a tool it names is not in
+  the server's catalog.
 - `llms-full.txt` — every listed page's Markdown, each under its title and
   canonical `.md` URL.
 - `<page>.md` — a raw copy of each listed page beside its HTML, frontmatter
-  stripped, with site-relative links made absolute (page links point at the
-  other page's `.md`; code is left alone).
+  stripped, with a "Documentation index: …/llms.txt" note under its title
+  and site-relative links made absolute (page links point at the other
+  page's `.md`; code is left alone). `componentsToMarkdown()` turns embedded
+  components back into Markdown: `<script setup>` dropped,
+  `<AudienceCards />` written out from `AUDIENCE_PATHS`, `<ClientTabs>`
+  unwrapped so each tab reads in order.
 
 `transformHead` adds `<link rel="alternate" type="text/markdown">` per page.
 Pages marked `search: false` (moved-page stubs), `draft: true`,
@@ -119,17 +185,32 @@ page throws, failing `pnpm documentation build` (a `verify:self` lane);
 `scripts/test/docs-llms.test.mjs` covers the generator. GitHub Pages is
 deployed with `enable_jekyll: false`, so `.md` files are served as-is.
 
+### Generated MCP tool table
+
+The tool table in `developers/mcp.md`, between `<!-- mcp-tools:start -->`
+and `<!-- mcp-tools:end -->`, is generated by
+`packages/documentation/scripts/gen-mcp-tools.mjs`. It reads `TOOLS` in
+`packages/backend/src/mcp/tools.ts` (and the `tools-*.ts` arrays it
+spreads) with the TypeScript parser, no backend build. The row set and the
+Kind column (Read / Write / Sensitive) come from the source; the "What it
+does" cell stays hand-written, since the backend descriptions are written
+for a model. A new tool starts with the first sentence of its description
+and keeps whatever rewording the table gets. Run the script to rewrite the
+table; `pnpm verify:mcp-tools` runs it with `--check`. It is part of
+`pnpm verify:fast` and a `verify:self` lane, so adding a tool without
+updating the docs fails the pre-commit gate and CI. An `overwrites` or
+`openWorld` flag that is not a `true`/`false` literal fails the script
+rather than reading as false.
+
 ### Homepage Changes
 
-**nav-bar.tsx:**
-- Change "Developers" anchor link (`#developers`) → "Docs" link (`/docs`)
-
-**developer-section.tsx, features-section.tsx, use-cases-section.tsx,
-footer.tsx:** link each card to the page that covers it — for example the
-REST API block → `/docs/developers/api/`, the CLI block →
-`/docs/developers/cli/`, collaboration → `/docs/collaborate/edit-together`,
-datasources → `/docs/sheets/connect-a-database`. Link to a page, never to
-an old URL that only survives as a redirect stub.
+The homepage ([homepage.md](homepage.md)) links into the docs with plain
+`<a href>`, never a router `Link`: the nav's "Documentation" → `/docs`, the
+hero's "Connect an AI agent" → `/docs/agents/connect` and "Self-host" →
+`/docs/developers/self-hosting/deploy`, each JobsSection row → its editor's
+section, the DeveloperSection tabs → the MCP, REST API and CLI pages, and
+the RoutesSection → one entry page per audience group. Link to a page,
+never to an old URL that only survives as a redirect stub.
 
 ### Content Outline
 
@@ -145,11 +226,16 @@ README mirrors it page by page. Its shape:
 - **Sheets / Docs / Slides / Notes / Board**: overview (quick start + task
   map), one tutorial, one how-to per task family, keyboard shortcuts.
 - **Files**: upload, PDFs, images, import and export.
-- **Developers** (own sidebar): overview, Claude Code plugin, bots,
-  webhooks, CLI (install
-  and sign in + per-area reference), REST API (overview, quickstart,
-  per-resource reference), self-hosting (local development, configuration,
-  sign-in, deploy, optional features, troubleshooting).
+- **Work with AI** (own sidebar): overview, connect an AI agent, recipes,
+  review what an agent changed, permissions and safety, limits; plus links
+  to the Claude Code plugin, MCP server and bot pages.
+- **Build** (own sidebar): overview, MCP server, Claude Code plugin, CLI
+  (install and sign in + per-area reference), REST API (overview,
+  quickstart, per-resource reference), webhooks and bots.
+- **Self-host** (own sidebar): overview, local development, then a
+  numbered production path (deploy, configuration, sign-in providers,
+  optional features, troubleshooting), plus a link to self-hosting the MCP
+  connector.
 
 ## Risks and Mitigation
 

@@ -2,6 +2,7 @@
 title: Keyboard shortcuts
 description: Every keyboard shortcut in the note editor, for formatting, editing, finding text, and folding.
 type: reference
+audience: editor
 ---
 
 # Keyboard shortcuts

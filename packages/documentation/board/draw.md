@@ -2,6 +2,7 @@
 title: Draw on a board
 description: Sketch on a board with the marker and highlighter, erase strokes, select with a lasso, and point with the laser.
 type: how-to
+audience: editor
 ---
 
 # Draw on a board

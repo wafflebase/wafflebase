@@ -105,13 +105,19 @@ const normalize = (key: string): string =>
  * letter or digit, so Dvorak and AZERTY users get the letter they typed. When
  * a modifier or layout turned it into something else — Option+G is `©`,
  * Shift+7 is `&`, a Korean or Cyrillic layout types `ㅠ` or `и` — the
- * physical key decides instead.
+ * physical key decides instead. ASCII punctuation typed without Shift is
+ * what the layout means, so it decides by itself: German Ctrl+- reports
+ * `-` on the US `/` key and must not fire Mod+/.
  */
-export function keyMatches(e: Pick<KeyboardEvent, 'key' | 'code'>, key: string): boolean {
+export function keyMatches(
+  e: Pick<KeyboardEvent, 'key' | 'code'> & { shiftKey?: boolean },
+  key: string,
+): boolean {
   const pressed = normalize(e.key);
   const wanted = normalize(key);
   if (pressed === wanted) return true;
   if (/^[a-z0-9]$/.test(pressed)) return false;
+  if (/^[\x20-\x7e]$/.test(pressed) && !e.shiftKey) return false;
   const code = codeForKey(wanted);
   return code !== undefined && e.code === code;
 }
@@ -128,6 +134,9 @@ export function matchesCombo(
   mac: boolean = isMac,
 ): boolean {
   if (!keyMatches(e, combo.key)) return false;
+  if (isAltGrText(e, mac) && normalize(e.key) !== normalize(combo.key)) {
+    return false;
+  }
   if (isModPressed(e, mac) !== !!combo.mod) return false;
   if (e.shiftKey !== !!combo.shift) return false;
   if (e.altKey !== !!combo.alt) return false;
@@ -138,6 +147,23 @@ export function matchesCombo(
   }
   return true;
 }
+
+/**
+ * Whether the event is AltGr typing a character rather than a chord. On
+ * Windows and Linux AltGr reports Ctrl+Alt, so German AltGr+0 (`}`), AltGr+2
+ * (`²`), AltGr+M (`µ`) and Polish AltGr+C (`ć`) look like Mod+Alt chords;
+ * the physical-key fallback would then fire Mod+Alt+0, a heading, or copy
+ * formatting and swallow the text. A Latin-script or symbol character
+ * means AltGr produced text. Non-Latin letters (Hangul, Cyrillic) are the
+ * base layout, where the fallback is still wanted. A Mac's Option is not
+ * AltGr: Option+M is `µ` and Mod+Alt+M must still match there.
+ */
+function isAltGrText(e: KeyEventLike, mac: boolean): boolean {
+  if (mac || !e.ctrlKey || !e.altKey) return false;
+  return [...e.key].length === 1 && ALTGR_TEXT.test(e.key);
+}
+
+const ALTGR_TEXT = /^[\p{Script=Latin}\p{Script=Common}]$/u;
 
 /** Parse a `Mod+Shift+K` string into a combo. `WordMod` resolves per platform. */
 export function parseCombo(combo: string, mac: boolean = isMac): KeyCombo {

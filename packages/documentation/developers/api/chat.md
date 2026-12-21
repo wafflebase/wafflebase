@@ -2,6 +2,7 @@
 title: Chat
 description: Endpoints to list the workspace chat channels you can read and post a message to one of them.
 type: reference
+audience: developer
 ---
 
 # Chat

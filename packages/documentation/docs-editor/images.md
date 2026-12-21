@@ -2,6 +2,7 @@
 title: Add and edit images
 description: Upload, paste, drag, or link an image into a doc, then resize, copy, or delete it.
 type: how-to
+audience: editor
 ---
 
 # Add and edit images

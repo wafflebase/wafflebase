@@ -2,6 +2,7 @@
 title: Use Wafflebase on a phone
 description: What you can do in each editor on a phone, where the header and toolbar controls move, and which touch gestures apply.
 type: overview
+audience: editor
 ---
 
 # Use Wafflebase on a phone

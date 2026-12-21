@@ -2,6 +2,7 @@
 title: Edit together
 description: See who else is in a document, jump to where they are working, see which channel is discussing it, and check that your edits are saved.
 type: how-to
+audience: editor
 ---
 
 # Edit together

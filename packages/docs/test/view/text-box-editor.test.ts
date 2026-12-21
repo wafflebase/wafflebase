@@ -1163,7 +1163,12 @@ describe('initializeTextBox — verticalAnchor', () => {
         cancelable: true,
       }),
     );
-    return { api, read: (): Block[] => (api.detach(), committed) };
+    const press = (init: KeyboardEventInit): void => {
+      textarea.dispatchEvent(
+        new KeyboardEvent('keydown', { ...MOD, bubbles: true, cancelable: true, ...init }),
+      );
+    };
+    return { api, press, read: (): Block[] => (api.detach(), committed) };
   }
 
   function listBlock(text: string): Block {
@@ -1184,6 +1189,86 @@ describe('initializeTextBox — verticalAnchor', () => {
       }
     });
   }
+
+  /**
+   * The block-type commands share `model/block-commands.ts` with the docs
+   * editor, so in a text box (what Slides and Board mount) the toolbar's
+   * `setBlockType` / `applyBlockStyle` and the `TextEditor` chords give the
+   * same answer for the same selection: every selected block, one unit.
+   */
+  function headingBlock(text: string, headingLevel: 1 | 2): Block {
+    return { ...makeBlock(text), type: 'heading', headingLevel };
+  }
+  const kinds = (blocks: Block[]): string[] =>
+    blocks.map((b) =>
+      b.type === 'heading' ? `h${b.headingLevel}` : b.type === 'list-item' ? `${b.listKind}` : b.type,
+    );
+
+  it('setBlockType heads every selected block in one undo unit', () => {
+    const mounted = mountForBlockOps([makeBlock('alpha'), makeBlock('beta')]);
+    const watch = watchBatches();
+    try {
+      mounted.api.setBlockType('heading', { headingLevel: 2 });
+      expect(watch.outermost()).toBe(1);
+      expect(watch.writesOutsideABatch()).toBe(0);
+    } finally {
+      watch.restore();
+    }
+    expect(kinds(mounted.read())).toEqual(['h2', 'h2']);
+  });
+
+  it('setBlockType is undone in one step', () => {
+    const mounted = mountForBlockOps([makeBlock('alpha'), headingBlock('beta', 1)]);
+    mounted.api.setBlockType('heading', { headingLevel: 2 });
+    mounted.api.undo();
+    expect(kinds(mounted.read())).toEqual(['paragraph', 'h1']);
+  });
+
+  it('applyBlockStyle aligns every selected block in one undo unit', () => {
+    const mounted = mountForBlockOps([makeBlock('alpha'), makeBlock('beta')]);
+    const watch = watchBatches();
+    try {
+      mounted.api.applyBlockStyle({ alignment: 'center' });
+      expect(watch.outermost()).toBe(1);
+      expect(watch.writesOutsideABatch()).toBe(0);
+    } finally {
+      watch.restore();
+    }
+    expect(mounted.read().map((b) => b.style.alignment)).toEqual(['center', 'center']);
+  });
+
+  it('Mod+Shift+E and Mod+Shift+8 act on every selected block in one unit each', () => {
+    const mounted = mountForBlockOps([makeBlock('alpha'), makeBlock('beta')]);
+    const watch = watchBatches();
+    try {
+      mounted.press({ key: 'E', code: 'KeyE', shiftKey: true });
+      mounted.press({ key: '*', code: 'Digit8', shiftKey: true });
+      expect(watch.outermost()).toBe(2);
+      expect(watch.writesOutsideABatch()).toBe(0);
+    } finally {
+      watch.restore();
+    }
+    const blocks = mounted.read();
+    expect(blocks.map((b) => b.style.alignment)).toEqual(['center', 'center']);
+    expect(kinds(blocks)).toEqual(['unordered', 'unordered']);
+  });
+
+  it('Mod+Alt+2 heads a mixed selection, and toggles off only when all are Heading 2', () => {
+    const mixed = mountForBlockOps([headingBlock('alpha', 2), makeBlock('beta')]);
+    const watch = watchBatches();
+    try {
+      mixed.press({ key: '2', code: 'Digit2', altKey: true });
+      expect(watch.outermost()).toBe(1);
+      expect(watch.writesOutsideABatch()).toBe(0);
+    } finally {
+      watch.restore();
+    }
+    expect(kinds(mixed.read())).toEqual(['h2', 'h2']);
+
+    const all = mountForBlockOps([headingBlock('alpha', 2), headingBlock('beta', 2)]);
+    all.press({ key: '2', code: 'Digit2', altKey: true });
+    expect(kinds(all.read())).toEqual(['paragraph', 'paragraph']);
+  });
 
   it('indent really moves every selected block', () => {
     const mounted = mountForBlockOps([listBlock('alpha'), listBlock('beta')]);

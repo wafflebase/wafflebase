@@ -2,6 +2,7 @@
 title: Use the iPhone and iPad app
 description: Install the Wafflebase app on an iPhone or iPad, sign in, connect it to your team's server, and manage notifications.
 type: how-to
+audience: editor
 ---
 
 # Use the iPhone and iPad app

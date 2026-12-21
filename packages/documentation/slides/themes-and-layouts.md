@@ -2,6 +2,7 @@
 title: Change themes and layouts
 description: Apply and customize a deck theme, edit layout placeholders, and set slide backgrounds.
 type: how-to
+audience: editor
 ---
 
 # Change themes and layouts

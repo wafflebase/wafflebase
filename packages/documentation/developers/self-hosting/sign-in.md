@@ -2,6 +2,7 @@
 title: Sign-in providers
 description: Configure GitHub, GitHub Enterprise, Google, and Apple sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
 type: how-to
+audience: operator
 ---
 
 # Sign-in providers

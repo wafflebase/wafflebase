@@ -2,6 +2,7 @@
 title: Sort and filter
 description: Turn a table into a filtered range, then sort it by a column or show only the rows that match values or a condition.
 type: how-to
+audience: editor
 ---
 
 # Sort and filter

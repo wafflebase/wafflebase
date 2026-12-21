@@ -1,5 +1,6 @@
 import { screenToWorld, type Viewport } from "@wafflebase/board";
 import { getPeerCursorColor } from "@wafflebase/sheets";
+import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 import type { BoardPresence } from "@/types/board-document";
 import type { JumpHint } from "@/components/jump-hint";
 import {
@@ -88,10 +89,25 @@ export type PresenceKeyAction = "chat" | "emote" | null;
  * `/` opens cursor chat and `E` the emote picker — FigJam's keys. Like the
  * board's tool keys they need an editable board with NOTHING selected, so
  * Google type-to-edit on a selection keeps winning, and nothing aimed at a
- * field, menu or dialog. `/` may carry Shift (layouts that shift it).
+ * field, menu or dialog, nor an IME composition. `/` may carry Shift
+ * (layouts that shift it); `E` falls back to its physical key, so a Korean
+ * or Cyrillic layout still opens the picker.
  */
 export function presenceKeyAction(
-  e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "repeat" | "target" | "defaultPrevented">,
+  e: Pick<
+    KeyboardEvent,
+    | "key"
+    | "code"
+    | "metaKey"
+    | "ctrlKey"
+    | "altKey"
+    | "shiftKey"
+    | "repeat"
+    | "target"
+    | "defaultPrevented"
+    | "isComposing"
+    | "keyCode"
+  >,
   ctx: {
     readOnly: boolean;
     isBoardTarget: (target: EventTarget | null) => boolean;
@@ -99,13 +115,24 @@ export function presenceKeyAction(
   },
 ): PresenceKeyAction {
   if (e.defaultPrevented || e.repeat || ctx.readOnly) return null;
+  if (isImeKeyEvent(e)) return null;
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
   if (!ctx.isBoardTarget(e.target) || isTextEntryTarget(e.target)) return null;
   if (ctx.editor.isTextEditing() || ctx.editor.isCropping()) return null;
   if (ctx.editor.getSelection().length > 0) return null;
   if (e.key === "/") return "chat";
-  if (!e.shiftKey && (e.key === "e" || e.key === "E")) return "emote";
+  if (matchesCombo(e, { key: "e" })) return "emote";
   return null;
+}
+
+/**
+ * The 1–9 an emote-picker key names: the typed digit, else the physical
+ * digit-row key, so AZERTY's unshifted `&é"'…` row still picks. 0 if none.
+ */
+function emoteDigit(e: Pick<KeyboardEvent, "key" | "code">): number {
+  if (/^[1-9]$/.test(e.key)) return Number(e.key);
+  const m = /^Digit([1-9])$/.exec(e.code ?? "");
+  return m ? Number(m[1]) : 0;
 }
 
 function prefersReducedMotion(): boolean {
@@ -345,9 +372,16 @@ export function attachBoardPresence(deps: BoardPresenceDeps): BoardPresenceContr
       if (follow!.target() && !isTextEntryTarget(e.target)) follow!.stop();
       return;
     }
-    if (emotes?.isOpen() && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const n = Number(e.key);
-      if (Number.isInteger(n) && n >= 1 && n <= BOARD_EMOTES.length) {
+    if (
+      emotes?.isOpen() &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !isImeKeyEvent(e) &&
+      !isTextEntryTarget(e.target)
+    ) {
+      const n = emoteDigit(e);
+      if (n >= 1 && n <= BOARD_EMOTES.length) {
         consume(e);
         const at = localPoint();
         const world = toWorld(at);

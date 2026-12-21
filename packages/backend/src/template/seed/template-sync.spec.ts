@@ -56,6 +56,8 @@ function listingRow(overrides: Partial<TemplateListing> = {}): TemplateListing {
     title: SEED.title,
     description: SEED.description,
     category: SEED.category,
+    locale: 'en',
+    familyKey: SEED.slug,
     tags: SEED.tags,
     thumbnailId: 'old-thumb.webp',
     visibility: 'public',
@@ -98,6 +100,7 @@ type CardDto = {
   title?: string;
   description?: string | null;
   category?: string | null;
+  locale?: string;
   tags?: string[];
   thumbnailId?: string;
 };
@@ -209,8 +212,16 @@ function setup(
     },
   };
   const templates = {
-    publish: jest.fn((_doc: string, _user: number, dto: CardDto) => {
+    publish: jest.fn(
+      (
+        _doc: string,
+        _user: number,
+        dto: CardDto,
+        opts: { familyKey?: string | null } = {},
+      ) => {
       world.listing = listingRow({
+        locale: dto.locale ?? 'en',
+        familyKey: opts.familyKey ?? null,
         visibility: 'unlisted',
         status: 'listed',
         thumbnailId: dto.thumbnailId,
@@ -218,22 +229,31 @@ function setup(
         reviewedContentAt: null,
       });
       return Promise.resolve({});
-    }),
-    update: jest.fn((_id: string, _user: number, dto: CardDto) => {
+      },
+    ),
+    update: jest.fn(
+      (
+        _id: string,
+        _user: number,
+        dto: CardDto,
+        opts: { familyKey?: string | null } = {},
+      ) => {
       const l = world.listing!;
       // `cardReviewReset`: a card field on a public listed listing → pending.
       const cardTouched = (
-        ['title', 'description', 'category', 'thumbnailId'] as const
+        ['title', 'description', 'category', 'thumbnailId', 'locale'] as const
       ).some((k) => dto[k] !== undefined);
       world.listing = {
         ...l,
         ...dto,
+        ...(opts.familyKey !== undefined ? { familyKey: opts.familyKey } : {}),
         ...(cardTouched && l.visibility === 'public' && l.status === 'listed'
           ? { status: 'pending' }
           : {}),
       } as TemplateListing;
       return Promise.resolve({});
-    }),
+      },
+    ),
     submit: jest.fn(() => {
       world.listing = { ...world.listing!, status: 'pending' };
       return Promise.resolve({});
@@ -330,15 +350,22 @@ describe('TemplateSync', () => {
       'image/webp',
       'demo-deck.webp',
     );
-    expect(templates.publish).toHaveBeenCalledWith(DOC_ID, AUTHOR, {
-      title: SEED.title,
-      description: SEED.description,
-      category: SEED.category,
-      tags: SEED.tags,
-      thumbnailId: 'new-thumb.webp',
-      visibility: 'unlisted',
-      acceptLicense: true,
-    });
+    expect(templates.publish).toHaveBeenCalledWith(
+      DOC_ID,
+      AUTHOR,
+      {
+        title: SEED.title,
+        description: SEED.description,
+        category: SEED.category,
+        locale: 'en',
+        tags: SEED.tags,
+        thumbnailId: 'new-thumb.webp',
+        visibility: 'unlisted',
+        acceptLicense: true,
+      },
+      // An en seed is its own family.
+      { familyKey: SEED.slug },
+    );
     // Written after the listing exists, so its event is recorded on it.
     expect(writeContent).toHaveBeenCalledWith(DOC_ID, SEED.content);
     expect(templates.publish.mock.invocationCallOrder[0]).toBeLessThan(
@@ -458,6 +485,94 @@ describe('TemplateSync', () => {
       decision: 'approve',
       contentAt: OURS.toISOString(),
     });
+  });
+
+  it('picks up a locale-only change, re-reviewing it like any card field', async () => {
+    // Content and thumbnail unchanged; only the listing's locale disagrees.
+    const { world, make, templates, writeContent } = setup({
+      listing: listingRow({ locale: 'ko' }),
+      record: recordRow(),
+    });
+
+    const outcome = await make().syncOne(SEED, THUMB);
+
+    expect(templates.update).toHaveBeenCalledWith('listing-1', AUTHOR, {
+      locale: 'en',
+    });
+    expect(writeContent).not.toHaveBeenCalled();
+    // A card field on an approved listing returns it to review, and this
+    // command re-approves its own card.
+    expect(outcome.result).toBe('approved');
+    expect(world.listing?.locale).toBe('en');
+  });
+
+  it('writes a missing family key off-card, with no review round', async () => {
+    const { world, make, templates } = setup({
+      listing: listingRow({ familyKey: null }),
+      record: recordRow(),
+    });
+
+    const outcome = await make().syncOne(SEED, THUMB);
+
+    expect(templates.update).toHaveBeenCalledWith(
+      'listing-1',
+      AUTHOR,
+      {},
+      { familyKey: SEED.slug },
+    );
+    expect(templates.review).not.toHaveBeenCalled();
+    expect(outcome.result).toBe('updated');
+    expect(world.listing?.familyKey).toBe(SEED.slug);
+  });
+
+  it('applies a family-key drift even while pending', async () => {
+    const { world, make } = setup({
+      listing: listingRow({
+        visibility: 'unlisted',
+        status: 'pending',
+        familyKey: null,
+      }),
+      record: recordRow(),
+    });
+
+    const outcome = await make().syncOne(SEED, THUMB);
+
+    expect(outcome.result).not.toBe('skipped');
+    expect(world.listing?.familyKey).toBe(SEED.slug);
+  });
+
+  it('refuses a locale drift on a listing under review, like any card field', async () => {
+    const { make, templates } = setup({
+      listing: listingRow({ status: 'pending', locale: 'ko' }),
+      record: recordRow(),
+    });
+
+    const outcome = await make().syncOne(SEED, THUMB);
+
+    expect(outcome.result).toBe('skipped');
+    expect(outcome.detail).toMatch(/\(locale\)/);
+    expect(templates.update).not.toHaveBeenCalled();
+  });
+
+  it('publishes a ko seed with its derived locale and en family', async () => {
+    const ko: TemplateSeed = { ...SEED, slug: 'demo-deck.ko' };
+    const { make, templates } = setup({
+      doc: {
+        id: seedDocumentId(ko.slug),
+        type: 'note',
+        workspaceId: 'ws',
+        deletedAt: null,
+      },
+    });
+
+    await make().syncOne(ko, THUMB);
+
+    expect(templates.publish).toHaveBeenCalledWith(
+      seedDocumentId(ko.slug),
+      AUTHOR,
+      expect.objectContaining({ locale: 'ko' }),
+      { familyKey: 'demo-deck' },
+    );
   });
 
   it('reads card drift off the listing: a Share-dialog tag edit is re-synced', async () => {
@@ -1507,6 +1622,8 @@ describe('seed hashes', () => {
       description: SEED.description,
       category: SEED.category,
       tags: SEED.tags,
+      locale: 'en',
+      familyKey: SEED.slug,
     };
     expect(cardDrift(listing, SEED)).toEqual({});
     // `normalizeTags` lowercases and trims: not drift.
@@ -1516,6 +1633,27 @@ describe('seed hashes', () => {
     });
     expect(cardDrift({ ...listing, description: null }, SEED)).toEqual({
       description: SEED.description,
+    });
+  });
+
+  it('compares locale and family key against the seed\'s effective values', () => {
+    const ko: TemplateSeed = { ...SEED, slug: 'demo-deck.ko' };
+    const listing = {
+      title: SEED.title,
+      description: SEED.description,
+      category: SEED.category,
+      tags: SEED.tags,
+      locale: 'ko',
+      familyKey: 'demo-deck',
+    };
+    // Derived from the `.ko` slug, with nothing stated on the seed.
+    expect(cardDrift(listing, ko)).toEqual({});
+    expect(cardDrift({ ...listing, locale: 'en' }, ko)).toEqual({
+      locale: 'ko',
+    });
+    // A listing published before this column existed has no family yet.
+    expect(cardDrift({ ...listing, familyKey: null }, ko)).toEqual({
+      familyKey: 'demo-deck',
     });
   });
 });

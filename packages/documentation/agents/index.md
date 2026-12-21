@@ -2,6 +2,7 @@
 title: Work with AI agents
 description: Connect Claude, ChatGPT, Claude Code, or another AI agent to a workspace so it drafts documents that you and your team then review and finish together.
 type: overview
+audience: agent
 ---
 
 # Work with AI agents

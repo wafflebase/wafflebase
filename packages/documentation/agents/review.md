@@ -2,6 +2,7 @@
 title: Review what an agent changed
 description: See which versions an AI agent saved, take a snapshot before a big edit, restore an earlier version, and send feedback through comments.
 type: how-to
+audience: agent
 ---
 
 # Review what an agent changed

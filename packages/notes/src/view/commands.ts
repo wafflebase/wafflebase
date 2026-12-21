@@ -12,6 +12,8 @@ export interface NoteInlineFormats {
   bold: boolean;
   italic: boolean;
   strikethrough: boolean;
+  /** Inline code: the selection is wrapped in single backticks. */
+  code: boolean;
   link: boolean;
   /** The list kind shared by every selected line, or `null` if they differ. */
   list: NoteListKind | null;
@@ -105,15 +107,39 @@ function linkAtCursor(
   return null;
 }
 
+/**
+ * The `*` emphasis markers around the main selection. Bold (`**`) and italic
+ * (`*`) share the character, so they are read together as one run: 1 star is
+ * italic, 2 bold, 3 both. `outside` counts the stars hugging the selection on
+ * both sides, `inside` those the selection itself starts and ends with.
+ */
+function starRun(state: EditorState): { outside: number; inside: number } {
+  const { from, to } = state.selection.main;
+  const isStar = (pos: number) => state.sliceDoc(pos, pos + 1) === '*';
+  const start = state.doc.lineAt(from).from;
+  let before = 0;
+  while (from - before > start && isStar(from - before - 1)) before++;
+  const end = state.doc.lineAt(to).to;
+  let after = 0;
+  while (to + after < end && isStar(to + after)) after++;
+  const selected = state.sliceDoc(from, to);
+  const lead = /^\**/.exec(selected)![0].length;
+  const trail = /\**$/.exec(selected)![0].length;
+  return {
+    outside: Math.min(before, after),
+    inside: Math.min(lead, trail, Math.floor(selected.length / 2)),
+  };
+}
+
 export function computeActiveFormats(state: EditorState): NoteInlineFormats {
-  const bold = surroundedBy(state, '**');
+  const { outside, inside } = starRun(state);
+  const stars = outside + inside;
   const list = computeListState(state);
   return {
-    bold,
-    // A single `*` around the selection means italic — unless it is actually
-    // the inner `*` of a `**` bold marker.
-    italic: surroundedBy(state, '*') && !bold,
+    bold: stars >= 2,
+    italic: stars % 2 === 1,
     strikethrough: surroundedBy(state, '~~'),
+    code: surroundedBy(state, '`'),
     link: linkAtCursor(state) !== null,
     list: list.kind,
     canIndent: list.canIndent,
@@ -125,8 +151,41 @@ export function computeActiveFormats(state: EditorState): NoteInlineFormats {
   };
 }
 
+/**
+ * Toggle bold (`size` 2) or italic (`size` 1) by the star count around the
+ * selection, so one never undoes the other: Mod+I on `**word**` makes
+ * `***word***` rather than stripping a star off the bold, and Mod+B on
+ * `***word***` leaves `*word*`. Stars come off the outside run first, then
+ * off the selection's own ends.
+ */
+function toggleStars(view: EditorView, size: 1 | 2): void {
+  const { state } = view;
+  const { outside, inside } = starRun(state);
+  const stars = outside + inside;
+  const active = size === 2 ? stars >= 2 : stars % 2 === 1;
+  if (!active) {
+    toggleWrap(view, '*'.repeat(size), true);
+    return;
+  }
+  const { from, to } = state.selection.main;
+  const out = Math.min(outside, size);
+  const inn = size - out;
+  const changes = [
+    { from: from - out, to: from + inn, insert: '' },
+    { from: to - inn, to: to + out, insert: '' },
+  ];
+  view.dispatch(
+    state.update({
+      changes,
+      selection: EditorSelection.range(from - out, to - out - 2 * inn),
+      userEvent: 'delete',
+    }),
+  );
+  view.focus();
+}
+
 /** Toggle a symmetric inline marker (`**`, `*`, `~~`) around the selection. */
-function toggleWrap(view: EditorView, marker: string): void {
+function toggleWrap(view: EditorView, marker: string, wrapOnly = false): void {
   const { state } = view;
   const { from, to } = state.selection.main;
   const mlen = marker.length;
@@ -134,7 +193,7 @@ function toggleWrap(view: EditorView, marker: string): void {
   const after = state.sliceDoc(to, Math.min(state.doc.length, to + mlen));
   const selected = state.sliceDoc(from, to);
 
-  if (before === marker && after === marker) {
+  if (!wrapOnly && before === marker && after === marker) {
     // Unwrap markers sitting just outside the selection.
     view.dispatch(
       state.update({
@@ -147,6 +206,7 @@ function toggleWrap(view: EditorView, marker: string): void {
       }),
     );
   } else if (
+    !wrapOnly &&
     selected.length >= 2 * mlen &&
     selected.startsWith(marker) &&
     selected.endsWith(marker)
@@ -177,10 +237,13 @@ function toggleWrap(view: EditorView, marker: string): void {
 }
 
 export function toggleBold(view: EditorView): void {
-  toggleWrap(view, '**');
+  toggleStars(view, 2);
 }
 export function toggleItalic(view: EditorView): void {
-  toggleWrap(view, '*');
+  toggleStars(view, 1);
+}
+export function toggleInlineCode(view: EditorView): void {
+  toggleWrap(view, '`');
 }
 export function toggleStrikethrough(view: EditorView): void {
   toggleWrap(view, '~~');
