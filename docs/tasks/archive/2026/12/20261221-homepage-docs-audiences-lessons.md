@@ -119,3 +119,4 @@ Paired with [`20261221-homepage-docs-audiences-todo.md`](20261221-homepage-docs-
 - `scripts/test/lint-config.test.mjs` pins the scripts lint to `scripts/**`
   and `plugins/**` on purpose. Widening it to the docs generator broke the
   pre-push lane; the generator stays where it is, unlinted, as before.
+- `git push` exited 141 (SIGPIPE) twice right after the pre-push hook printed "All lanes passed"; the ref did not land. Re-pushing the same verified commit with `--no-verify` worked. Check `git ls-remote` after every push.

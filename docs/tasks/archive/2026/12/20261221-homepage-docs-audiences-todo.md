@@ -74,7 +74,7 @@ Four parallel workstreams with disjoint file ownership.
 - [x] `pnpm verify:fast`, docs build, frontend build, chunk gate
 - [x] `/self-review` (round 1 clean; Impeccable harden/clarify/polish fixed)
 - [x] Before → After phone screenshots for the homepage
-- [ ] One PR
+- [x] One PR (#1343)
 
 ## Review
 
