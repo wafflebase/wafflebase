@@ -116,11 +116,11 @@ Every backend replica sends deliveries; they share the work through the database
 
 ## Open the public template gallery
 
-Workspace and link-only templates work without setup. The public gallery, where anyone on your instance can browse approved templates, needs reviewers and enforced access control. See [Templates](/collaborate/templates) for the user side.
+Workspace and link-only templates work without setup. The public gallery, where anyone on your instance can browse approved templates, needs admins to review submissions and enforced access control. See [Templates](/collaborate/templates) for the user side.
 
 1. Turn on access control and confirm it is enforcing. See [Turn on per-document access control](/developers/self-hosting/deploy#turn-on-per-document-access-control).
 2. Set `YORKIE_AUTH_WEBHOOK_ENFORCE=true`. The gallery requires this exact value; unset is not enough.
-3. Find the user IDs of your reviewers:
+3. Find the user IDs of your admins:
 
    ```sql
    SELECT id, email FROM "User";
@@ -129,10 +129,10 @@ Workspace and link-only templates work without setup. The public gallery, where 
 4. Set them and restart the backend:
 
    ```env
-   WAFFLEBASE_TEMPLATE_REVIEWER_IDS=1,7
+   WAFFLEBASE_ADMIN_IDS=1,7
    ```
 
-Reviewers decide submissions at `/admin/templates` and are notified when one arrives. Until both settings hold, publishers cannot submit to the public gallery.
+Admins decide submissions at `/admin/templates`, reached from the Admin group in the account menu, and are notified when one arrives. Until both settings hold, publishers cannot submit to the public gallery.
 
 ### Seed the gallery with starter templates
 

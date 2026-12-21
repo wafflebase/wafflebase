@@ -13,10 +13,10 @@ export const templateReviewMessages = defineMessages({
     decisionFailed:
       "Couldn't record this decision. Check your connection and try again.",
     closePreview: "Close preview",
-    notReviewer: "Not a template reviewer",
+    notReviewer: "Not an admin",
     loadFailed: "Couldn't load the review queue",
     allowlistOnly:
-      "Reviewing the public template gallery is limited to the accounts named in this deployment's reviewer allowlist.",
+      "Reviewing the public template gallery is limited to the accounts named in this deployment's admin allowlist.",
     tryAgain: "Try again",
     title: "Template review",
     subtitle:
@@ -58,10 +58,10 @@ export const templateReviewMessages = defineMessages({
     decisionFailed:
       "결정을 기록하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.",
     closePreview: "미리보기 닫기",
-    notReviewer: "템플릿 검토자가 아닙니다",
+    notReviewer: "관리자가 아닙니다",
     loadFailed: "검토 대기열을 불러오지 못했습니다",
     allowlistOnly:
-      "공개 템플릿 갤러리 검토는 이 배포의 검토자 허용 목록에 있는 계정만 할 수 있습니다.",
+      "공개 템플릿 갤러리 검토는 이 배포의 관리자 허용 목록에 있는 계정만 할 수 있습니다.",
     tryAgain: "다시 시도",
     title: "템플릿 검토",
     subtitle: "공개 갤러리에 등록되기 전에 결정을 기다리는 제출물입니다.",

@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TemplateController } from './template.controller';
 import { TemplateService } from './template.service';
-import { TemplateReviewerGuard } from './template-reviewer.guard';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
 import { DocumentModule } from '../document/document.module';
@@ -31,7 +30,7 @@ import { NotificationModule } from '../notification/notification.module';
     NotificationModule,
   ],
   controllers: [TemplateController],
-  providers: [TemplateService, TemplateReviewerGuard, PrismaService],
+  providers: [TemplateService, PrismaService],
   exports: [TemplateService],
 })
 export class TemplateModule {}

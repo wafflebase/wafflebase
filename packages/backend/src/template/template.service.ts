@@ -37,8 +37,8 @@ import {
   assertPublicTierOpen,
   assertReviewersConfigured,
   assertYorkieAuthEnforced,
-  parseReviewerIds,
 } from './template-review';
+import { adminIdsFrom } from '../admin/admin-ids';
 import { YorkieService } from '../yorkie/yorkie.service';
 import { ImageService } from '../image/image.service';
 import { NotificationService } from '../notification/notification.service';
@@ -240,7 +240,7 @@ export interface ListingWriteOptions {
 
 /** In-process-only options for {@link TemplateService.submit}. */
 export interface SubmitOptions {
-  /** Do not notify the reviewer allowlist of this submission. */
+  /** Do not notify the admin allowlist of this submission. */
   quiet?: boolean;
 }
 
@@ -656,9 +656,7 @@ export class TemplateService {
     assertYorkieAuthEnforced(
       this.config.get<string>('YORKIE_AUTH_WEBHOOK_ENFORCE'),
     );
-    assertReviewersConfigured(
-      this.config.get<string>('WAFFLEBASE_TEMPLATE_REVIEWER_IDS'),
-    );
+    assertReviewersConfigured(adminIdsFrom(this.config));
   }
 
   /**
@@ -801,11 +799,7 @@ export class TemplateService {
     listing: TemplateListing,
     actorId: number | null,
   ): Promise<void> {
-    const reviewerIds = [
-      ...parseReviewerIds(
-        this.config.get<string>('WAFFLEBASE_TEMPLATE_REVIEWER_IDS'),
-      ),
-    ];
+    const reviewerIds = [...adminIdsFrom(this.config)];
     if (reviewerIds.length === 0) return;
     await this.notificationService.createTemplateReviewQueued({
       reviewerIds,
@@ -818,8 +812,8 @@ export class TemplateService {
   /**
    * Decide a submission, or take a listing down.
    *
-   * Authorization is the reviewer allowlist, checked by `TemplateReviewerGuard`
-   * on the route — this method is reached only by someone on it, and takes the
+   * Authorization is the admin allowlist, checked by `AdminGuard` on the
+   * route — this method is reached only by someone on it, and takes the
    * reviewer's id so the decision is attributable.
    *
    * `approve` re-checks {@link assertPublicTierOpen} rather than trusting that
@@ -1011,7 +1005,7 @@ export class TemplateService {
     });
     if (!listing) throw new NotFoundException('Template not found');
     // **Public listings only.** Not a narrowing for its own sake: a report puts
-    // the listing in front of the reviewer allowlist, `previewToken` and all,
+    // the listing in front of the admin allowlist, `previewToken` and all,
     // and `listForReview` bounds that capability to things a publisher
     // volunteered. A workspace or unlisted listing has a trust boundary
     // already — its members, or whoever holds the link — and routing it to
@@ -1081,6 +1075,21 @@ export class TemplateService {
     });
     if (count === 0) throw new NotFoundException('Report not found');
     return { resolved: true };
+  }
+
+  /**
+   * What waits for an admin in the gallery, for the admin menu's count: the
+   * submissions `listForReview` shows and the reports `listReports` shows,
+   * under the same filters so the count matches the page.
+   */
+  async countAwaitingAdmin(): Promise<{ reviews: number; reports: number }> {
+    const [reviews, reports] = await Promise.all([
+      this.prisma.templateListing.count({
+        where: { status: 'pending', document: LIVE_DOCUMENT },
+      }),
+      this.prisma.templateReport.count({ where: { status: 'open' } }),
+    ]);
+    return { reviews, reports };
   }
 
   /**

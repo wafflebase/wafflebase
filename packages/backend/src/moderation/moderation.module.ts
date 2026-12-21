@@ -20,5 +20,7 @@ import { UserBlockService } from './user-block.service';
   imports: [ChatModule, NotificationModule, ShareLinkModule],
   controllers: [ModerationController, UserBlockController],
   providers: [ContentReportService, UserBlockService, PrismaService],
+  // The admin summary counts the open queue.
+  exports: [ContentReportService],
 })
 export class ModerationModule {}

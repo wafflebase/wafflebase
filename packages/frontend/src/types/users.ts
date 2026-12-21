@@ -12,6 +12,12 @@ export type User = {
    * absent when never picked (English). Only `GET /auth/me` carries it.
    */
   locale?: Locale | null;
+  /**
+   * On the deployment's admin allowlist (`WAFFLEBASE_ADMIN_IDS`): shows the
+   * account menu's Admin group. Display only; the server gates `/admin/*`.
+   * Only `GET /auth/me` carries it.
+   */
+  isAdmin?: boolean;
 };
 
 export type UserPresence = {

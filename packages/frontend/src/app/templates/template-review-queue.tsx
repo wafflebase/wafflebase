@@ -11,6 +11,7 @@ import {
 } from "@/api/templates";
 import { imageUrl } from "@/api/images";
 import { isAuthExpiredError } from "@/api/auth";
+import { ADMIN_SUMMARY_KEY } from "@/api/admin";
 import { HttpError, userFacingError } from "@/api/http-error";
 import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ import { TemplatePerformance } from "./template-performance";
  *
  * A queue, not an admin console: it can see template submissions and nothing
  * else. Who may open it is decided by the backend's
- * `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` allowlist, so this page has no gate of its
+ * `WAFFLEBASE_ADMIN_IDS` allowlist, so this page has no gate of its
  * own — an unauthorized caller gets a `403` from the queue request and the
  * "not a reviewer" state below. Hiding the route from the client would be
  * decoration; the guard is the authority.
@@ -78,6 +79,7 @@ export function TemplateReviewQueue() {
     }) => resolveTemplateReport(reportId, outcome),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["template-reports"] });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_SUMMARY_KEY });
     },
     onError: (error: unknown) => {
       if (isAuthExpiredError(error)) return;
@@ -115,6 +117,8 @@ export function TemplateReviewQueue() {
       void queryClient.invalidateQueries({
         queryKey: ["template-performance"],
       });
+      // The account menu's count follows the queue.
+      void queryClient.invalidateQueries({ queryKey: ADMIN_SUMMARY_KEY });
     },
     onError: (error: unknown) => {
       if (isAuthExpiredError(error)) return;

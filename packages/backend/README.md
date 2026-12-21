@@ -320,25 +320,24 @@ WAFFLEBASE_API_ORIGIN=                  # Optional, this deployment's own public
                                         # direction but silently does nothing
                                         # on a deployment whose frontend was
                                         # built with VITE_BACKEND_API_URL.
-WAFFLEBASE_TEMPLATE_REVIEWER_IDS=       # Optional, comma-separated user ids
-                                        # allowed to decide public template
-                                        # submissions. Unset or empty means
-                                        # nobody, which keeps the public
-                                        # template gallery shut — the same
-                                        # direction every other gate in that
-                                        # feature fails in. Anything that is
-                                        # not a positive integer is dropped,
-                                        # so a typo cannot grant review
-                                        # authority to user 0.
-WAFFLEBASE_MODERATOR_IDS=               # Comma-separated user ids who work
-                                        # the content report queue
-                                        # (/admin/reports) and get a bell +
-                                        # push per report. Unset falls back
-                                        # to the template reviewers; empty
-                                        # everywhere means nobody, and every
-                                        # report logs an error. App Store
-                                        # Guideline 1.2 expects reports acted
-                                        # on within 24 hours.
+WAFFLEBASE_ADMIN_IDS=                   # Comma-separated user ids of the
+                                        # deployment's admins: they decide
+                                        # public template submissions
+                                        # (/admin/templates), work the
+                                        # content report queue
+                                        # (/admin/reports), get a bell + push
+                                        # for each, and see an Admin group in
+                                        # the account menu. Unset or empty
+                                        # means nobody: the public template
+                                        # gallery stays shut and every report
+                                        # logs an error. Anything that is not
+                                        # a positive integer is dropped, so a
+                                        # typo cannot grant admin to user 0.
+                                        # Replaces WAFFLEBASE_TEMPLATE_
+                                        # REVIEWER_IDS and WAFFLEBASE_
+                                        # MODERATOR_IDS, which are no longer
+                                        # read; the server logs at boot if
+                                        # either is still set.
 WAFFLEBASE_KAFKA_ADDRESSES=             # Optional, comma-separated Kafka
                                         # broker addresses for the view-event
                                         # analytics producer. Unset disables
@@ -835,9 +834,8 @@ the listing's manager, who has to be able to see the decision: a listing carries
 `submittedAt` / `reviewedAt` / `reviewNote` back to its manager (and to the
 reviewer queue) and to nobody else.
 
-Both review routes are gated by `TemplateReviewerGuard`, stacked after
-`JwtAuthGuard`, reading a comma-separated allowlist from
-`WAFFLEBASE_TEMPLATE_REVIEWER_IDS`. **An unset or empty value means nobody**, so
+Both review routes are gated by `AdminGuard`, stacked after `JwtAuthGuard`,
+reading a comma-separated allowlist from `WAFFLEBASE_ADMIN_IDS`. **An unset or empty value means nobody**, so
 a deployment that configures nothing has no review pipeline and the gallery
 stays shut. `GET /admin/templates/review` is the one collection here that
 returns `previewToken`s: a reviewer belongs to neither the publisher's
@@ -847,8 +845,8 @@ deciding.
 **The tier is open**, with two runtime preconditions checked at both `submit`
 and `approve` — a setting can change between a submission and its decision:
 
-- `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` must name somebody. No reviewers means no
-  review pipeline.
+- `WAFFLEBASE_ADMIN_IDS` must name somebody. No admins means no review
+  pipeline.
 - `YORKIE_AUTH_WEBHOOK_ENFORCE` must be the literal `true`. Unless the webhook
   actually refuses them, the preview token a public card hands every visitor
   also grants *write* access to the document, and since an edit returns a
@@ -973,8 +971,8 @@ against a real Yorkie server for every seed type
 **`sync:templates` requires the webhook to be enforcing** — the same
 `YORKIE_AUTH_WEBHOOK_ENFORCE=true` the server demands, because a public
 listing's preview token would otherwise also grant write access — and
-`WAFFLEBASE_TEMPLATE_REVIEWER_IDS` to name the `--author`, who approves their
-own submissions. The reviewer guard sits on the HTTP route, so the
+`WAFFLEBASE_ADMIN_IDS` to name the `--author`, who approves their own
+submissions. The admin guard sits on the HTTP route, so the
 `TemplateSync` class re-checks the allowlist and the enforcement setting itself
 — at construction and before every seed — rather than leaving it to the CLI
 that happens to call it; it mints no authority of its own. Before touching a
@@ -1313,12 +1311,13 @@ Users report chat messages and document comments, and block other users
 | `POST /workspaces/:workspaceId/reports` | Anyone who can read the message (chat) or is a member (comment) |
 | `POST /documents/:documentId/reports` | A member of the document's workspace, or a signed-in reader with `shareToken` for a live share link to it (comments) |
 | `GET /documents/:documentId/reports/mine` | Any signed-in user; only the comments they reported there, to hide them |
-| `GET /admin/reports?status=open` | `WAFFLEBASE_MODERATOR_IDS` |
-| `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_MODERATOR_IDS` |
+| `GET /admin/reports?status=open` | `WAFFLEBASE_ADMIN_IDS` |
+| `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_ADMIN_IDS` |
+| `GET /admin/summary` | `WAFFLEBASE_ADMIN_IDS`; counts of waiting template reviews, template reports and content reports, for the account menu |
 | `GET /users/me/blocks`, `PUT`/`DELETE /users/me/blocks/:userId` | The caller |
 
 A report notifies the workspace owners who can read the content and every
-moderator, and logs a `warn` line. A deployment with no moderator logs an
+admin, and logs a `warn` line. A deployment with no admin logs an
 `error` per report instead. A workspace owner can delete any message in a
 channel they can read; that closes the open reports about it.
 

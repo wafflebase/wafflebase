@@ -49,6 +49,11 @@ export const shellMessages = defineMessages({
       documentation: "Documentation",
       signOut: "Sign out",
       changeServer: "Change server…",
+      admin: "Admin",
+      templateReview: "Template review",
+      reportedContent: "Reported content",
+      waiting: (count: number) => `${count} waiting`,
+      adminWaiting: "Admin items waiting",
       recordViews: "Record my document views",
       recordViewsHint:
         "Adds your opens to workspace view counts. Your name is never shown.",
@@ -202,6 +207,11 @@ export const shellMessages = defineMessages({
       documentation: "도움말",
       signOut: "로그아웃",
       changeServer: "서버 변경…",
+      admin: "관리",
+      templateReview: "템플릿 검토",
+      reportedContent: "신고된 콘텐츠",
+      waiting: (count: number) => `대기 ${count}건`,
+      adminWaiting: "처리할 관리 항목 있음",
       recordViews: "내 문서 조회 기록",
       recordViewsHint:
         "내가 연 기록을 워크스페이스 조회수에 더합니다. 이름은 표시되지 않습니다.",

@@ -442,7 +442,7 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
   });
   describe('reports', () => {
     it('refuses a report on a listing that is not public', async () => {
-      // A report routes the listing to the global reviewer allowlist with its
+      // A report routes the listing to the global admin allowlist with its
       // preview token; a workspace or unlisted listing has its own trust
       // boundary and does not go there.
       const listing = await publish({ visibility: 'unlisted' });
@@ -489,6 +489,127 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         .expect(403);
     });
 
+    it('refuses the mutating admin routes to a non-admin, changing nothing', async () => {
+      // The read routes are covered above; these are the two that write. Both
+      // bodies are valid, so the 403 is the guard and not the ValidationPipe.
+      const listing = await publish();
+      await prisma.templateListing.update({
+        where: { id: listing.id },
+        data: { status: 'pending' },
+      });
+      const report = await prisma.templateReport.create({
+        data: { listingId: listing.id, reporterId: outsider.id, reason: 'spam' },
+      });
+
+      await request(app.getHttpServer())
+        .post(`/templates/${listing.id}/review`)
+        .set('Cookie', authCookie(owner))
+        .send({ decision: 'approve' })
+        .expect(403);
+      await request(app.getHttpServer())
+        .post(`/admin/templates/reports/${report.id}`)
+        .set('Cookie', authCookie(owner))
+        .send({ outcome: 'actioned' })
+        .expect(403);
+
+      expect(
+        await prisma.templateListing.findUniqueOrThrow({
+          where: { id: listing.id },
+        }),
+      ).toMatchObject({ status: 'pending', visibility: 'unlisted' });
+      expect(
+        await prisma.templateReport.findUniqueOrThrow({
+          where: { id: report.id },
+        }),
+      ).toMatchObject({ status: 'open', resolvedBy: null });
+    });
+
+    it('counts only what the admin queues show in the summary', async () => {
+      // One row per queue that counts, next to rows each filter must drop:
+      // a listed (not pending) listing, a pending listing whose document is
+      // in the trash, a resolved template report, a reviewed content report.
+      const otherReporter = await createUser();
+      const makeListing = async (
+        title: string,
+        status: string,
+        trashed = false,
+      ) => {
+        const doc = await prisma.document.create({
+          data: { title, type: 'sheet', workspaceId, authorID: owner.id },
+        });
+        const res = await request(app.getHttpServer())
+          .post(`/documents/${doc.id}/template`)
+          .set('Cookie', authCookie(owner))
+          .send({})
+          .expect(201);
+        await prisma.templateListing.update({
+          where: { id: res.body.id },
+          data: { status },
+        });
+        if (trashed) {
+          await prisma.document.update({
+            where: { id: doc.id },
+            data: { deletedAt: new Date() },
+          });
+        }
+        return res.body.id as string;
+      };
+      const pending = await makeListing('Pending', 'pending');
+      await makeListing('Listed', 'listed');
+      await makeListing('Trashed', 'pending', true);
+
+      await prisma.templateReport.createMany({
+        data: [
+          { listingId: pending, reporterId: outsider.id, reason: 'spam' },
+          {
+            listingId: pending,
+            reporterId: otherReporter.id,
+            reason: 'spam',
+            status: 'dismissed',
+            resolvedAt: new Date(),
+          },
+        ],
+      });
+      const contentReport = {
+        workspaceId,
+        targetType: 'comment',
+        reason: 'spam',
+        snapshot: 'reported text',
+      };
+      await prisma.contentReport.createMany({
+        data: [
+          { ...contentReport, reporterId: outsider.id, targetId: 'c-open' },
+          {
+            ...contentReport,
+            reporterId: outsider.id,
+            targetId: 'c-reviewed',
+            status: 'reviewed',
+            resolvedAt: new Date(),
+          },
+        ],
+      });
+
+      const previous = process.env.WAFFLEBASE_ADMIN_IDS;
+      process.env.WAFFLEBASE_ADMIN_IDS = `${outsider.id}`;
+      try {
+        const res = await request(app.getHttpServer())
+          .get('/admin/summary')
+          .set('Cookie', authCookie(outsider))
+          .expect(200);
+        expect(res.body).toEqual({
+          templateReviews: 1,
+          templateReports: 1,
+          contentReports: 1,
+        });
+      } finally {
+        if (previous === undefined) {
+          delete process.env.WAFFLEBASE_ADMIN_IDS;
+        } else {
+          process.env.WAFFLEBASE_ADMIN_IDS = previous;
+        }
+      }
+    });
+
     it('reports the funnel of public listings to a reviewer', async () => {
       const listing = await publish({ visibility: 'unlisted' });
       const hidden = await prisma.document.create({
@@ -510,8 +631,8 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         data: { visibility: 'public', viewCount: 8, useCount: 2 },
       });
 
-      const previous = process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
-      process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = `${outsider.id}`;
+      const previous = process.env.WAFFLEBASE_ADMIN_IDS;
+      process.env.WAFFLEBASE_ADMIN_IDS = `${outsider.id}`;
       try {
         const res = await request(app.getHttpServer())
           .get('/admin/templates/performance')
@@ -529,9 +650,9 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
         expect(res.body[0]).not.toHaveProperty('previewToken');
       } finally {
         if (previous === undefined) {
-          delete process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS;
+          delete process.env.WAFFLEBASE_ADMIN_IDS;
         } else {
-          process.env.WAFFLEBASE_TEMPLATE_REVIEWER_IDS = previous;
+          process.env.WAFFLEBASE_ADMIN_IDS = previous;
         }
       }
     });

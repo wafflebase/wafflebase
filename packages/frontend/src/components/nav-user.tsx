@@ -34,6 +34,11 @@ import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
 import { DOCUMENTATION_URL } from "@/app/home/site-pages";
+import { AdminMenuGroup } from "@/components/admin-menu-group";
+import {
+  adminWaitingTotal,
+  useAdminSummary,
+} from "@/components/use-admin-summary";
 
 /**
  * Renders the NavUser component.
@@ -48,6 +53,9 @@ export function NavUser({ user }: { user: User }) {
     await logout();
   };
   const t = shellMessages();
+  const isAdmin = user.isAdmin === true;
+  const { data: adminSummary } = useAdminSummary(isAdmin);
+  const adminWaiting = isAdmin && adminWaitingTotal(adminSummary) > 0;
   const chatAnywhere = useAnyWorkspaceChatEnabled();
 
   return (
@@ -62,19 +70,33 @@ export function NavUser({ user }: { user: User }) {
               size="lg"
               className="data-[state=open]:bg-sidebar-hover data-[state=open]:text-sidebar-foreground cursor-pointer"
             >
-              <Avatar className={AVATAR_SIZE_CLASS[32]}>
-                {user.photo && (
-                  <AvatarImage src={user.photo} alt={user.username} />
+              <span className="relative shrink-0">
+                <Avatar className={AVATAR_SIZE_CLASS[32]}>
+                  {user.photo && (
+                    <AvatarImage src={user.photo} alt={user.username} />
+                  )}
+                  <AvatarFallback className={AVATAR_INITIALS_CLASS[32]}>
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                {/* Something waits in an admin queue. Ringed in the sidebar
+                    colour so it reads on any photo. */}
+                {adminWaiting && (
+                  <span
+                    data-testid="admin-waiting-dot"
+                    aria-hidden
+                    className="bg-sidebar-mark ring-sidebar absolute -top-px -right-px size-2.5 rounded-full ring-2"
+                  />
                 )}
-                <AvatarFallback className={AVATAR_INITIALS_CLASS[32]}>
-                  {initials}
-                </AvatarFallback>
-              </Avatar>
+              </span>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{user.username}</span>
                 <span className="text-sidebar-muted-foreground truncate text-xs">
                   {user.email}
                 </span>
+                {adminWaiting && (
+                  <span className="sr-only">, {t.account.adminWaiting}</span>
+                )}
               </div>
               <IconDotsVertical className="ml-auto size-4" />
             </SidebarMenuButton>
@@ -146,6 +168,14 @@ export function NavUser({ user }: { user: User }) {
                 />
               </a>
             </DropdownMenuItem>
+            {isAdmin && (
+              <AdminMenuGroup
+                summary={adminSummary}
+                onNavigate={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+              />
+            )}
             <DropdownMenuSeparator />
             <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">

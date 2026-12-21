@@ -25,7 +25,7 @@ export type NotificationType =
   // The publisher edited the document behind an approved public listing, so it
   // left the gallery and is waiting to be reviewed again.
   | "template_needs_review"
-  // Addressed to the reviewer allowlist: something is waiting in the queue.
+  // Addressed to the admin allowlist: something is waiting in the queue.
   | "template_review_queued"
   // Created server-side when a chat message is posted. Both carry the channel
   // id in `threadId` and the message id in `commentId`, and no document.
@@ -41,7 +41,7 @@ export type NotificationType =
   | "webhook_disabled"
   // Report and Block (docs/design/report-and-block.md). `content_reported`
   // goes to workspace owners who can read the content and names no reporter;
-  // `content_report_queued` goes to the moderator allowlist.
+  // `content_report_queued` goes to the admin allowlist.
   | "content_reported"
   | "content_report_queued"
   // Created server-side for a form's author when `settings.notify` is on.

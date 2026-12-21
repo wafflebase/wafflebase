@@ -60,7 +60,7 @@ async function main(): Promise<void> {
     if (!user) throw new Error(`No such user: ${args.authorId}`);
 
     // Constructed before the lock: `TemplateSync` refuses an `--author`
-    // outside the reviewer allowlist, or a deployment whose Yorkie auth
+    // outside the admin allowlist, or a deployment whose Yorkie auth
     // webhook is not enforcing, before anything is touched.
     const sync = new TemplateSync(
       {

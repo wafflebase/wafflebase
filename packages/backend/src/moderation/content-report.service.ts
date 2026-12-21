@@ -12,11 +12,11 @@ import { PrismaService } from '../database/prisma.service';
 import { LIVE_DOCUMENT } from '../document/live-document';
 import { NotificationService } from '../notification/notification.service';
 import { ShareLinkService } from '../share-link/share-link.service';
+import { ADMIN_IDS_ENV, adminIdsFrom } from '../admin/admin-ids';
 import {
   CONTENT_REPORT_REASON_LABELS,
   ContentReportOutcome,
   ContentReportStatus,
-  parseModeratorIds,
   REPORT_QUEUE_LIMIT,
 } from './moderation.constants';
 import { ContentReportView, ReportContentDto } from './moderation.dto';
@@ -324,18 +324,15 @@ export class ContentReportService {
       CONTENT_REPORT_REASON_LABELS[
         row.reason as keyof typeof CONTENT_REPORT_REASON_LABELS
       ] ?? row.reason;
-    const moderators = parseModeratorIds(
-      this.config.get<string>('WAFFLEBASE_MODERATOR_IDS'),
-      this.config.get<string>('WAFFLEBASE_TEMPLATE_REVIEWER_IDS'),
-    );
+    const moderators = adminIdsFrom(this.config);
     this.logger.warn(
       `content report ${row.id}: ${row.targetType} ${row.targetId} in ` +
         `workspace ${row.workspaceId}, reason ${row.reason}`,
     );
     if (moderators.size === 0) {
       this.logger.error(
-        `content report ${row.id} has no moderator to review it: set ` +
-          'WAFFLEBASE_MODERATOR_IDS',
+        `content report ${row.id} has no admin to review it: set ` +
+          ADMIN_IDS_ENV,
       );
     }
     try {
@@ -403,6 +400,11 @@ export class ContentReportService {
       select: { targetType: true, targetId: true },
     });
     return { targets: rows };
+  }
+
+  /** How many reports wait in the queue, for the admin menu's count. */
+  countOpen(): Promise<number> {
+    return this.prisma.contentReport.count({ where: { status: 'open' } });
   }
 
   /**

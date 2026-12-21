@@ -56,6 +56,7 @@ describe('AuthController', () => {
       if (key === 'FRONTEND_URL') return 'http://localhost:5173';
       if (key === 'JWT_ACCESS_COOKIE_MAX_AGE_MS') return '1000';
       if (key === 'JWT_REFRESH_COOKIE_MAX_AGE_MS') return '2000';
+      if (key === 'WAFFLEBASE_ADMIN_IDS') return '7';
       return undefined;
     }),
   } as unknown as ConfigService;
@@ -72,6 +73,13 @@ describe('AuthController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('tells the client whether the signed-in user is an admin', async () => {
+    const asUser = (id: number) =>
+      controller.getMe({ user: { id, username: 'u' } } as never);
+    await expect(asUser(7)).resolves.toMatchObject({ id: 7, isAdmin: true });
+    await expect(asUser(8)).resolves.toMatchObject({ id: 8, isAdmin: false });
   });
 
   it('clears both cookies on logout', async () => {

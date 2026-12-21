@@ -52,7 +52,7 @@ const INSERT_CHUNK = 500;
  * Almost every recipient is a member of the workspace its row belongs to, so
  * the name and id are already theirs to see. `template_review_queued` is the
  * exception and is worth stating rather than glossing: it addresses the global
- * reviewer allowlist, who are members of nothing. They receive the publishing
+ * admin allowlist, who are members of nothing. They receive the publishing
  * workspace's name here — a deliberate widening, and a small one beside the
  * document title this row already carries and the preview token that lets a
  * reviewer open the document itself. Anything added to this select later must
@@ -387,7 +387,7 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   /**
    * Something is waiting in the template review queue.
    *
-   * Addressed to the reviewer allowlist, and it exists because the queue has
+   * Addressed to the admin allowlist, and it exists because the queue has
    * no other signal: `/admin/templates` is a page somebody has to remember to
    * open, while submissions arrive whenever a publisher acts and re-reviews
    * arrive whenever anyone edits an approved template's document. An unwatched

@@ -169,7 +169,7 @@ model UserBlock {
 | Report a comment | a member of the document's workspace, or a signed-in reader with a live share link to it (`shareToken`); not its author | 404 / 400 |
 | Block | anyone sharing a workspace with the target; not yourself | 404 / 400 |
 | Delete a message | its author (not in an archived channel); **or a workspace owner who can read the channel**, archived or not | 404 / 409 |
-| List / resolve reports | `WAFFLEBASE_MODERATOR_IDS` (falls back to `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`) | 403 |
+| List / resolve reports | `WAFFLEBASE_ADMIN_IDS` (the one admin allowlist, shared with template review) | 403 |
 
 The owner delete reuses chat's access rule: an owner cannot read a DM or a
 private channel they are not in, so they cannot delete in one either. A
@@ -298,9 +298,9 @@ report, so an unwatched queue is visible in the logs.
 ### Risks and Mitigation
 
 - **Nobody watches the queue.** Apple asks for action within 24 hours.
-  Moderators get a push per report. With no moderator configured, every
-  report logs an `error`. The backend README names
-  `WAFFLEBASE_MODERATOR_IDS` beside the template reviewer setting.
+  Admins get a push per report, and the account menu shows them a count
+  of open reports. With no admin configured, every report logs an
+  `error`. The backend README documents `WAFFLEBASE_ADMIN_IDS`.
 - **Report flooding.** One row per reporter per target, and 10 reports a
   minute per user. Owner notifications are deduped per target.
 - **Retaliation against reporters.** The reporter is never shown to the
