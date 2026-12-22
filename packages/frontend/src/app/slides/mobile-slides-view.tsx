@@ -16,12 +16,15 @@ import {
   deckSlideHeight,
   initializeEditor,
   renderThumbnail,
+  showContextMenu,
+  type ContextMenuItem,
   type SlidesDocument,
   type SlidesEditor,
 } from "@wafflebase/slides";
 import { Loader } from "@/components/loader";
 import { usePointerSwipe } from "@/hooks/use-pointer-swipe";
 import { TOUCH_HANDLE_TOLERANCE } from "@/hooks/use-coarse-pointer";
+import { useLongPress, type LongPressPoint } from "@/hooks/use-long-press";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
@@ -315,6 +318,61 @@ export function MobileSlidesView({
     });
     if (newId) setCurrentSlideId(newId);
   }, [store]);
+
+  // A held thumbnail's menu: the slide actions the desktop filmstrip menu
+  // offers that make sense on a phone (no layout picker; the strip has no
+  // multi-select, so each acts on the held slide alone).
+  const openSlideMenu = useCallback(
+    (id: string, point: LongPressPoint) => {
+      if (!store) return;
+      const ids = snapshot.slideIds;
+      const index = ids.indexOf(id);
+      if (index === -1) return;
+      const msg = slidesMessages();
+      const move = (to: number) => {
+        store.batch(() => store.moveSlide(id, to));
+        setCurrentSlideId(id);
+      };
+      const items: ContextMenuItem[] = [
+        {
+          label: msg.duplicateSlide,
+          run: () => {
+            let newId = "";
+            store.batch(() => {
+              newId = store.duplicateSlide(id);
+            });
+            if (newId) setCurrentSlideId(newId);
+          },
+        },
+        {
+          label: msg.moveSlideLeft,
+          disabled: index === 0,
+          run: () => move(index - 1),
+        },
+        {
+          label: msg.moveSlideRight,
+          disabled: index === ids.length - 1,
+          run: () => move(index + 1),
+        },
+        { label: "---", run: () => undefined },
+        {
+          label: msg.deleteSlide,
+          // A deck keeps at least one slide, as on desktop.
+          disabled: ids.length <= 1,
+          run: () => {
+            // Deleting the slide on screen lands on its neighbour rather
+            // than jumping back to the first.
+            if (id === currentSlideId) {
+              setCurrentSlideId(ids[index + 1] ?? ids[index - 1]);
+            }
+            store.batch(() => store.removeSlide(id));
+          },
+        },
+      ];
+      showContextMenu(document.body, items, point.x, point.y);
+    },
+    [store, snapshot.slideIds, currentSlideId],
+  );
 
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -692,14 +750,14 @@ export function MobileSlidesView({
           // iOS long-press callout (text/image preview) is NOT a
           // contextmenu event — onContextMenu can't block it. The
           // CSS combo below is what stops it from appearing on top
-          // of the editor's own selection / context menu.
-          WebkitTouchCallout: mode === "edit" ? "none" : undefined,
-          WebkitUserSelect: mode === "edit" ? "none" : undefined,
-          userSelect: mode === "edit" ? "none" : undefined,
+          // of the editor's own selection / context menu. Both modes:
+          // a held finger in view mode used to raise the browser's
+          // image menu ("Save image") over the slide canvas.
+          WebkitTouchCallout: "none",
+          WebkitUserSelect: "none",
+          userSelect: "none",
         }}
-        onContextMenu={
-          mode === "edit" ? (e) => e.preventDefault() : undefined
-        }
+        onContextMenu={(e) => e.preventDefault()}
       >
         {mode === "edit" ? (
           // Wrapper holds canvas + overlay aligned by absolute
@@ -741,6 +799,7 @@ export function MobileSlidesView({
         currentSlideId={currentSlideId}
         onSelectSlide={setCurrentSlideId}
         onAddSlide={mode === "edit" ? addBlankSlide : undefined}
+        onSlideMenu={mode === "edit" ? openSlideMenu : undefined}
       />
     </>
   );
@@ -762,6 +821,8 @@ interface ThumbnailStripProps {
   currentSlideId: string;
   onSelectSlide: (id: string) => void;
   onAddSlide?: () => void;
+  /** A held (or right-clicked) thumbnail; omitted where nothing may edit. */
+  onSlideMenu?: (id: string, point: LongPressPoint) => void;
 }
 
 function ThumbnailStrip({
@@ -770,6 +831,7 @@ function ThumbnailStrip({
   currentSlideId,
   onSelectSlide,
   onAddSlide,
+  onSlideMenu,
 }: ThumbnailStripProps) {
   const msg = slidesMessages();
   const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
@@ -853,32 +915,23 @@ function ThumbnailStrip({
       {slideIds.map((id, idx) => {
         const isActive = id === currentSlideId;
         return (
-          <button
+          <StripThumb
             key={id}
-            ref={(el) => {
+            buttonRef={(el) => {
               if (el) itemRefs.current.set(id, el);
               else itemRefs.current.delete(id);
             }}
-            type="button"
-            onClick={() => onSelectSlide(id)}
-            aria-label={msg.slideN(idx + 1)}
-            aria-current={isActive ? "true" : undefined}
-            className={`flex shrink-0 flex-col items-center gap-1 rounded-sm border-2 p-0.5 ${
-              isActive ? "border-primary" : "border-transparent"
-            }`}
-          >
-            <canvas
-              ref={(el) => {
-                if (el) canvasRefs.current.set(id, el);
-                else canvasRefs.current.delete(id);
-              }}
-              className="block bg-white"
-              style={{ width: THUMB_W, height: thumbH }}
-            />
-            <span className="text-2xs tabular-nums text-muted-foreground">
-              {idx + 1}
-            </span>
-          </button>
+            canvasRef={(el) => {
+              if (el) canvasRefs.current.set(id, el);
+              else canvasRefs.current.delete(id);
+            }}
+            label={msg.slideN(idx + 1)}
+            number={idx + 1}
+            active={isActive}
+            thumbH={thumbH}
+            onSelect={() => onSelectSlide(id)}
+            onMenu={onSlideMenu && ((point) => onSlideMenu(id, point))}
+          />
         );
       })}
       {onAddSlide && (
@@ -901,5 +954,64 @@ function ThumbnailStrip({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * One thumbnail of the strip. A hold opens the slide menu (`useLongPress`:
+ * the strip's horizontal scroll moves the finger past the slop and
+ * cancels it, and the lifted finger's click does not also jump slides).
+ */
+function StripThumb({
+  buttonRef,
+  canvasRef,
+  label,
+  number,
+  active,
+  thumbH,
+  onSelect,
+  onMenu,
+}: {
+  buttonRef: (el: HTMLButtonElement | null) => void;
+  canvasRef: (el: HTMLCanvasElement | null) => void;
+  label: string;
+  number: number;
+  active: boolean;
+  thumbH: number;
+  onSelect: () => void;
+  onMenu?: (point: LongPressPoint) => void;
+}) {
+  const ownRef = useRef<HTMLButtonElement | null>(null);
+  const hold = useLongPress((point) => {
+    const el = ownRef.current;
+    if (!onMenu || !el) return;
+    if (point) return onMenu(point);
+    const r = el.getBoundingClientRect();
+    onMenu({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  }, !!onMenu);
+  return (
+    <button
+      ref={(el) => {
+        ownRef.current = el;
+        buttonRef(el);
+      }}
+      type="button"
+      {...hold}
+      onClick={onSelect}
+      aria-label={label}
+      aria-current={active ? "true" : undefined}
+      className={`flex shrink-0 flex-col items-center gap-1 rounded-sm border-2 p-0.5 ${
+        active ? "border-primary" : "border-transparent"
+      }`}
+    >
+      <canvas
+        ref={canvasRef}
+        className="block bg-white"
+        style={{ width: THUMB_W, height: thumbH }}
+      />
+      <span className="text-2xs tabular-nums text-muted-foreground">
+        {number}
+      </span>
+    </button>
   );
 }

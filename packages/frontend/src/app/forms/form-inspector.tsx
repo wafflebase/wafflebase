@@ -528,10 +528,14 @@ function SortableOption({
     disabled,
   });
   const t = formsMessages().inspector;
+  // touch-none: the browser would take a finger's first move as a pan and
+  // cancel the pointer stream before the drag starts. On a coarse pointer the
+  // grip grows to a finger-sized target; the negative margins keep its 24px
+  // footprint so the option row does not reflow.
   const handle = (
     <button
       type="button"
-      className="grid size-6 shrink-0 cursor-grab place-items-center rounded-sm text-muted-foreground/60 outline-none hover:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
+      className="grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted-foreground/60 outline-none hover:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default pointer-coarse:-my-1 pointer-coarse:-mr-3 pointer-coarse:-ml-2 pointer-coarse:size-11"
       aria-label={t.dragOption}
       disabled={disabled}
       {...attributes}

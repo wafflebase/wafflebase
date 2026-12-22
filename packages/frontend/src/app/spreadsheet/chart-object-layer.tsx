@@ -1,6 +1,11 @@
 import { type PointerEvent as ReactPointerEvent } from "react";
 import { formatValue, parseRef, Spreadsheet } from "@wafflebase/sheets";
-import { type DraftLayout, type HandlePosition } from "./object-layer-utils";
+import {
+  type DraftLayout,
+  type HandlePosition,
+  handleObjectTouchDown,
+  objectTouchProps,
+} from "./object-layer-utils";
 import { SelectionOverlay } from "./selection-overlay";
 import { ObjectLayerViewport } from "./object-layer-viewport";
 import { useObjectKeyboardShortcuts, useObjectDragResize } from "./use-object-layer";
@@ -238,8 +243,13 @@ function ChartObject({
         width: layout.width * zoom,
         height: layout.height * zoom,
         cursor: readOnly ? "default" : "move",
+        touchAction: "none",
       }}
+      {...objectTouchProps(selected, readOnly)}
+      // A tap selects (touch); a mouse already did on pointerdown.
+      onClick={onSelect}
       onPointerDown={(event) => {
+        if (handleObjectTouchDown(event, { selected, readOnly, onMoveStart })) return;
         if (readOnly) {
           event.stopPropagation();
           onSelect();

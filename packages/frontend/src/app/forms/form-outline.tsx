@@ -10,7 +10,8 @@ import {
 } from "react";
 import {
   DndContext,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -261,8 +262,13 @@ export function FormOutline({
   // otherwise need a hover.
   const [keyboardFocusId, setKeyboardFocusId] = useState<string | null>(null);
 
+  // The whole row is the handle, so on touch a swipe across it must stay a
+  // scroll: a PointerSensor would also claim the finger and lift the row on
+  // its first 4px. Touch lifts on a press-and-hold instead; the row lifts
+  // before the system's own long-press (500ms) would.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   );
 
   // Keyboard selection moves focus with it, but only while focus is already

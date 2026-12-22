@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -322,6 +322,60 @@ describe("the touch action sheet", () => {
     await waitFor(() =>
       expect(addReaction).toHaveBeenCalledWith("w1", "m1", "🎉"),
     );
+  });
+});
+
+describe("holding a reaction chip on a touch screen", () => {
+  beforeEach(() => setPointer(true));
+  afterEach(() => vi.useRealTimers());
+
+  const chipOf = () =>
+    screen.getByRole("button", { name: "👍, 3 reactions, including you" });
+  const touch = { clientX: 10, clientY: 10 };
+
+  it("opens only the reactors list when Android's contextmenu arrives", () => {
+    renderLine(msg());
+    const chip = chipOf();
+    fireEvent.touchStart(chip, { touches: [touch], changedTouches: [touch] });
+    // Android fires its own long-press as a contextmenu, which bubbles to
+    // the row whose hold opens the message actions.
+    fireEvent.contextMenu(chip, touch);
+    fireEvent.touchEnd(chip, { changedTouches: [touch] });
+    expect(
+      screen.getByRole("dialog", { name: "Reactions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
+  });
+
+  it("opens only the reactors list when the hold is timed (iOS)", () => {
+    vi.useFakeTimers();
+    renderLine(msg());
+    const chip = chipOf();
+    fireEvent.touchStart(chip, { touches: [touch], changedTouches: [touch] });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    fireEvent.touchEnd(chip, { changedTouches: [touch] });
+    vi.useRealTimers();
+    expect(
+      screen.getByRole("dialog", { name: "Reactions" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
+    // The lifted finger's click does not also toggle my reaction off.
+    fireEvent.click(chip);
+    expect(removeReaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("reaction chips on a mouse", () => {
+  beforeEach(() => setPointer(false));
+
+  it("names who reacted on a right-click", () => {
+    renderLine(msg());
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "👍, 3 reactions, including you" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Reactions" })).toBeInTheDocument();
   });
 });
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary } from "@/api/chat";
 import { ChannelList } from "@/app/chat/channel-list";
 import { draftStore } from "@/components/chat/draft-store";
@@ -387,5 +387,64 @@ describe("ChannelList row menu", () => {
     expect(
       screen.queryByRole("menuitem", { name: "Leave channel" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ChannelList row menu on a touch screen", () => {
+  const original = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    window.matchMedia = original;
+  });
+
+  const at = (x: number, y: number) => ({ clientX: x, clientY: y });
+
+  it("opens on a 500ms hold that jitters, and the lift does not navigate", () => {
+    renderList([channel("busy", { unreadCount: 3 })], {
+      onMarkRead: vi.fn(),
+      onLeave: vi.fn(),
+    });
+    const link = screen.getByRole("link", { name: /busy/ });
+    // A resting finger still drifts a few pixels; Radix's own hold (700ms)
+    // gives up on the first pointermove.
+    fireEvent.pointerDown(link, { pointerType: "touch", ...at(20, 20) });
+    fireEvent.touchStart(link, { touches: [at(20, 20)] });
+    fireEvent.pointerMove(link, { pointerType: "touch", ...at(23, 22) });
+    fireEvent.touchMove(link, { touches: [at(23, 22)] });
+    act(() => {
+      vi.advanceTimersByTime(520);
+    });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.pointerUp(link, { pointerType: "touch", ...at(23, 22) });
+    const liftNotPrevented = fireEvent.touchEnd(link, {
+      changedTouches: [at(23, 22)],
+    });
+    const clickNotPrevented = fireEvent.click(link);
+    // Either the compatibility click never comes or it is swallowed.
+    expect(liftNotPrevented && clickNotPrevented).toBe(false);
+  });
+
+  it("stays shut when the finger scrolls away", () => {
+    renderList([channel("busy")], { onMarkRead: vi.fn(), onLeave: vi.fn() });
+    const link = screen.getByRole("link", { name: /busy/ });
+    fireEvent.touchStart(link, { touches: [at(20, 20)] });
+    fireEvent.touchMove(link, { touches: [at(20, 60)] });
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

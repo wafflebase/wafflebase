@@ -1,4 +1,4 @@
-import type { CSSProperties, HTMLAttributes } from "react";
+import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import type { Row } from "@tanstack/react-table";
 import {
@@ -39,13 +39,11 @@ import {
   type GridDensity,
 } from "./use-documents-view";
 import { ROW_FOCUS_ATTR } from "./use-focus-recovery";
+import {
+  useRowInteractionProps,
+  type RowInteractions,
+} from "./use-row-interactions";
 import { documentListMessages } from "./document-list.messages";
-
-/** The pointer and drag handlers a row carries, shared with the table rows. */
-export type RowInteractions = Pick<
-  HTMLAttributes<HTMLElement>,
-  "onClick" | "onDragStart" | "onDragOver" | "onDragLeave" | "onDrop"
-> & { draggable?: boolean };
 
 /**
  * Above `@md` (the list's own box), as many cards of at least the density's
@@ -107,6 +105,7 @@ function FolderCard({
   dropTarget: boolean;
   interactions: RowInteractions;
 }) {
+  const props = useRowInteractionProps(interactions);
   return (
     <div
       role="group"
@@ -115,7 +114,7 @@ function FolderCard({
       className={`group flex h-12 cursor-pointer items-center gap-2 rounded-md border bg-card pr-1 pl-3 hover:bg-muted focus-within:border-ring data-[state=selected]:bg-muted ${
         dropTarget ? "ring-2 ring-primary ring-inset" : ""
       }`}
-      {...interactions}
+      {...props}
     >
       <CardCheckbox row={row} actions={actions} anySelected={anySelected} />
       <FolderIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -149,13 +148,14 @@ function DocCard({
   const format = useDateFormat();
   const { Icon, color } = typeMeta(doc.type);
   const modified = lastModified(doc);
+  const props = useRowInteractionProps(interactions);
   return (
     <div
       role="group"
       aria-label={doc.title}
       data-state={row.getIsSelected() ? "selected" : undefined}
       className="group relative flex cursor-pointer flex-col overflow-hidden rounded-md border bg-card hover:bg-muted focus-within:border-ring data-[state=selected]:bg-muted"
-      {...interactions}
+      {...props}
     >
       <div className="relative">
         <DocThumbnail

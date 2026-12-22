@@ -18,7 +18,9 @@ type Props = {
 export function CommentBody({ body }: Props) {
   const segments = parseMentionBody(body);
   return (
-    <p className="whitespace-pre-wrap text-xs text-foreground">
+    // Readable text a reader may quote or copy: it opts back into selection
+    // on a touch screen, where the app's chrome is not selectable.
+    <p data-selectable className="whitespace-pre-wrap text-xs text-foreground">
       {segments.map((segment, i) =>
         segment.type === "text" ? (
           <Fragment key={i}>{segment.value}</Fragment>

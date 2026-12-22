@@ -1191,6 +1191,11 @@ class SlidesEditorImpl implements SlidesEditor {
    */
   private longPressCleanup: (() => void) | null = null;
   /**
+   * Whether the current touch press has already opened its menu, by the
+   * timer or by Android's own `contextmenu`. Reset by the next press.
+   */
+  private longPressFired = false;
+  /**
    * Teardown for the in-flight move-drag or lasso, discarding its work.
    * See `abortCanvasGesture`.
    */
@@ -3395,8 +3400,22 @@ class SlidesEditorImpl implements SlidesEditor {
     };
   }
 
+  /**
+   * Android fires its own `contextmenu` for a held finger, at about the
+   * moment `armLongPress`'s timer does, so a hold would open the menu
+   * twice. Whichever arrives first wins: a native one while the timer is
+   * still armed takes the press over (and aborts its drag, as the timer
+   * would); one after the timer fired is the same hold's second opening.
+   */
   private onContextMenu(e: MouseEvent): void {
     e.preventDefault();
+    if (this.longPressTimer !== null) {
+      this.longPressCleanup?.();
+      this.abortCanvasGesture();
+      this.longPressFired = true;
+    } else if (this.longPressFired) {
+      return;
+    }
     this.openContextMenuAt(e.clientX, e.clientY);
   }
 
@@ -3468,6 +3487,7 @@ class SlidesEditorImpl implements SlidesEditor {
     this.longPressTimer = setTimeout(() => {
       clear();
       this.abortCanvasGesture();
+      this.longPressFired = true;
       this.openContextMenuAt(startX, startY);
     }, LONG_PRESS_DELAY_MS);
   }
@@ -4177,6 +4197,9 @@ class SlidesEditorImpl implements SlidesEditor {
     if (pe.pointerType === 'touch' && pe.isPrimary === false) return;
     this.activePointerType = pe.pointerType;
     this.activePointerId = pe.pointerId ?? null;
+    // Every press, not only touch: a mouse right-click after a hold on a
+    // hybrid device must not read as that hold's second opening.
+    this.longPressFired = false;
     if (pe.pointerType === 'touch') this.armLongPress(pe);
 
     // Clear any pending hover highlight when the user starts interacting.

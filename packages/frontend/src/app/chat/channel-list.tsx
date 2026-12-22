@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import {
   IconArchive,
@@ -33,6 +33,8 @@ import { routerBasename } from "@/components/chat/document-link";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import { dmPeer } from "@/components/chat/use-presence";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useLongPress } from "@/hooks/use-long-press";
 import { cn } from "@/lib/utils";
 
 import { chatMessages } from "@/components/chat/messages";
@@ -486,9 +488,33 @@ function ChannelRow({
   );
   const showDraft = hasDraft && !active;
   const t = chatPageMessages().list;
+  // Radix's own touch hold waits 700ms and gives up on the first
+  // pointermove, which a resting finger always sends, so on a touch screen
+  // the hold is timed like the rest of the app's (500ms, 10px) and opens
+  // the menu the way a right-click would. Its contextmenu handler is left
+  // out: a real contextmenu (a mouse, Android's own hold) goes to Radix,
+  // which opening twice at one point leaves as it was. The hook still
+  // swallows the click the lifted finger makes, so the row does not open.
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const coarse = useCoarsePointer();
+  const longPress = useLongPress((point) => {
+    const el = linkRef.current;
+    if (!el || !point) return;
+    el.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: point.x,
+        clientY: point.y,
+      }),
+    );
+  }, coarse && !!actions);
+  const hold = { ...longPress, onContextMenu: undefined };
 
   const link = (
     <Link
+      ref={linkRef}
+      {...hold}
       to={href}
       aria-current={active ? "page" : undefined}
       className={cn(

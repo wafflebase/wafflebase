@@ -363,6 +363,9 @@ export function SheetView({
   });
   useMobileSheetGestures({
     containerRef,
+    // Charts, images and shapes sit beside the grid container, inside this
+    // surface: a phone swipe that starts on one still pans the grid.
+    surfaceRef: zoomSurfaceRef,
     sheetRef,
     zoomController,
     enabled: gridMounted,

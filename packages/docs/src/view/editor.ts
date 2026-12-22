@@ -2777,6 +2777,9 @@ export function initialize(
     textEditor.setPendingStyle(pending);
     // Re-apply a host callback installed before this TextEditor existed.
     textEditor.largePasteHandler = largePasteCallback;
+    // A held finger opens the context menu at the press (see
+    // `enableTouchHold`). The slides text box host owns its own hold.
+    textEditor.enableTouchHold();
 
     // Receive view-local IME composing text so recomputeLayout injects it
     // into the caret block's layout (never written to the model). The

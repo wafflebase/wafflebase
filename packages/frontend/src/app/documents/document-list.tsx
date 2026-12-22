@@ -1,5 +1,6 @@
 import { avatarInitials } from "@/components/avatar-size";
 import {
+  ComponentProps,
   FormEvent,
   ReactNode,
   useCallback,
@@ -158,11 +159,11 @@ import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
 import { DocThumbnail } from "./doc-thumbnail";
 import { DocRowMenu, FolderRowMenu } from "./document-row";
+import { DocumentGrid, ViewControls } from "./document-grid";
 import {
-  DocumentGrid,
-  ViewControls,
+  useRowInteractionProps,
   type RowInteractions,
-} from "./document-grid";
+} from "./use-row-interactions";
 import { useDocumentsView } from "./use-documents-view";
 import { QuickLook } from "./quick-look";
 import { WorkspaceRecents } from "./workspace-recents";
@@ -334,6 +335,14 @@ function dateColumn(
       compareDates(a.getValue<string>(colId), b.getValue<string>(colId)),
     cell: ({ row }) => <DateCell value={row.getValue<string>(id)} />,
   };
+}
+
+/** A table row carrying a row's interactions (a component, for the hook). */
+function InteractiveTableRow({
+  interactions,
+  ...props
+}: ComponentProps<typeof TableRow> & { interactions: RowInteractions }) {
+  return <TableRow {...props} {...useRowInteractionProps(interactions)} />;
 }
 
 /** The list's `RowActions`, which `DocumentList` hands the table as `meta`. */
@@ -788,6 +797,7 @@ export function DocumentList({
   // The document quick look shows, by id rather than position, so a poll
   // that reorders the list keeps it on the same document.
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
+  const [menuRowId, setMenuRowId] = useState<string | null>(null);
 
   // Where each document is being discussed (docs/design/chat-first-workspace.md).
   // Empty on the cross-workspace list, which has no chat to point at.
@@ -1439,6 +1449,8 @@ export function DocumentList({
     searchActive: search.active,
     folders,
     discussed,
+    menuRowId,
+    setMenuRowId,
   };
 
   const table = useReactTable({
@@ -1673,13 +1685,23 @@ export function DocumentList({
             dropDocsIntoFolder(e.dataTransfer, r.item.id);
           }
         : undefined,
+      // A press-and-hold (or a right-click) opens the row's own "…" menu,
+      // the touch screen's way to its actions and to "Move to".
+      onLongPress: () => setMenuRowId(row.id),
       // Pointer-only enhancement: the whole row is a target for the title's
       // action. Keyboard and assistive tech reach the title link/button
       // itself, so the row is not a button.
       onClick: (e) => {
         if ((e.target as HTMLElement).closest("input, button, a")) return;
-        // A click that ends a text selection is not an open.
-        if (window.getSelection()?.toString()) return;
+        // A click that ends a text selection in this row is not an open. A
+        // selection left elsewhere on the page must not eat the tap.
+        const selection = window.getSelection();
+        if (
+          selection?.toString() &&
+          selection.getRangeAt(0).intersectsNode(e.currentTarget)
+        ) {
+          return;
+        }
         if (isFolder) onNavigateFolder?.(r.item.id);
         else navigate(getDocumentPath(r.item));
       },
@@ -2207,7 +2229,7 @@ export function DocumentList({
                 const r = row.original;
                 const isFolder = r.kind === "folder";
                 return (
-                  <TableRow
+                  <InteractiveTableRow
                     key={row.id}
                     data-state={row.getIsSelected() && "selected"}
                     className={`cursor-pointer hover:bg-muted ${
@@ -2215,7 +2237,7 @@ export function DocumentList({
                         ? "ring-2 ring-primary ring-inset"
                         : ""
                     }`}
-                    {...rowInteractions(row)}
+                    interactions={rowInteractions(row)}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
@@ -2228,7 +2250,7 @@ export function DocumentList({
                         )}
                       </TableCell>
                     ))}
-                  </TableRow>
+                  </InteractiveTableRow>
                 );
               })
             ) : (

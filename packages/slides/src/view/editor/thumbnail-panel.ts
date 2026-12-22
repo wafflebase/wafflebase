@@ -8,6 +8,7 @@ import { showContextMenu, type ContextMenuItem } from './context-menu';
 import { showLayoutPicker } from './layout-picker';
 import { slidesEditorMessages } from './messages';
 import { FILMSTRIP_ATTR } from './interactions/keyboard';
+import { LONG_PRESS_DELAY_MS, LONG_PRESS_TOLERANCE_PX } from './interactions/drag';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 // Debounce window for asset-load triggered repaints. Tight enough that
@@ -421,7 +422,7 @@ export function mountThumbnailPanel(
   const buildContextMenuItems = (
     targetIds: readonly string[],
     anchorSlideId: string,
-    event: MouseEvent,
+    event: { clientX: number; clientY: number },
   ): ContextMenuItem[] => {
     const isMulti = targetIds.length > 1;
     const t = slidesEditorMessages();
@@ -665,7 +666,63 @@ export function mountThumbnailPanel(
       frame.appendChild(canvas);
       item.appendChild(frame);
 
+      // Touch: a finger that lands on a thumbnail is as likely to be
+      // scrolling the panel as picking a slide, so a touch press selects
+      // on the click a tap ends in (a scroll ends in none), and a held
+      // press opens the thumbnail menu — iOS fires no `contextmenu` for
+      // it. Android fires one too; `hold.fired` makes them open it once.
+      let hold: {
+        x: number; y: number; timer: ReturnType<typeof setTimeout> | null; fired: boolean;
+      } | null = null;
+      const cancelHold = (): void => {
+        if (hold?.timer) clearTimeout(hold.timer);
+        if (hold) hold.timer = null;
+      };
+      const selectSlide = (): void => {
+        selectedSlideIds = [slide.id];
+        rangeAnchorId = null;
+        // Focus the panel so subsequent ArrowUp/ArrowDown navigate
+        // slides. preventScroll avoids the browser auto-scrolling the
+        // panel to the focused element — we manage scroll explicitly.
+        container.focus({ preventScroll: true });
+        editor.setCurrentSlide(slide.id);
+      };
+      item.addEventListener('pointermove', (e) => {
+        if (!hold?.timer) return;
+        if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) >= LONG_PRESS_TOLERANCE_PX) cancelHold();
+      });
+      item.addEventListener('pointerup', cancelHold);
+      // The panel claiming the finger for a scroll cancels the pointer.
+      item.addEventListener('pointercancel', cancelHold);
+      item.addEventListener('click', (e) => {
+        if (!hold) return;
+        const fired = hold.fired;
+        hold = null;
+        // The click a held finger ends in belongs to the menu it opened.
+        if (!fired && !e.shiftKey) selectSlide();
+      });
+
       item.addEventListener('pointerdown', (e) => {
+        cancelHold();
+        hold = null;
+        // A native drag on a held finger (iOS lift, Chrome's touch drag)
+        // would race the hold; a finger reorders through the menu instead.
+        item.draggable = !readOnly && e.pointerType !== 'touch';
+        if (e.pointerType === 'touch' && !e.shiftKey) {
+          const h = { x: e.clientX, y: e.clientY, timer: null as ReturnType<typeof setTimeout> | null, fired: false };
+          // A viewer has no menu to hold for; the tap still navigates.
+          if (!readOnly) {
+            h.timer = setTimeout(() => {
+              h.timer = null;
+              // A re-render or dispose mid-hold took this row away.
+              if (disposed || !item.isConnected) return;
+              h.fired = true;
+              openMenu(h.x, h.y);
+            }, LONG_PRESS_DELAY_MS);
+          }
+          hold = h;
+          return;
+        }
         if (e.shiftKey) {
           // Toggle slide-level multi-selection. Shift-click does NOT
           // change the rendered slide — that's handled by plain click.
@@ -678,14 +735,30 @@ export function mountThumbnailPanel(
           syncSelectionAria();
           return;
         }
-        selectedSlideIds = [slide.id];
-        rangeAnchorId = null;
-        // Focus the panel so subsequent ArrowUp/ArrowDown navigate
-        // slides. preventScroll avoids the browser auto-scrolling the
-        // panel to the focused element — we manage scroll explicitly.
-        container.focus({ preventScroll: true });
-        editor.setCurrentSlide(slide.id);
+        selectSlide();
       });
+
+      // Right-click, or a held finger: the thumbnail menu at the point.
+      const openMenu = (clientX: number, clientY: number): void => {
+        // If the right-clicked slide isn't already in the shift-selected
+        // set, replace selection with just that slide. Matches the
+        // canvas right-click semantics in editor.ts (right-click selects
+        // what was clicked before opening the menu) — without this, a
+        // user could right-click a slide they hadn't selected and end
+        // up with a Delete that nukes a different slide.
+        const targetIds = selectedSlideIds.includes(slide.id)
+          ? [...selectedSlideIds]
+          : [slide.id];
+        if (!selectedSlideIds.includes(slide.id)) {
+          // Visual treatment for selectedSlideIds is not implemented
+          // (only `isCurrent` styles the border); only the listbox's
+          // aria-selected state follows the new target set.
+          selectedSlideIds = [slide.id];
+          syncSelectionAria();
+        }
+        const items = buildContextMenuItems(targetIds, slide.id, { clientX, clientY });
+        showContextMenu(document.body, items, clientX, clientY);
+      };
 
       // HTML5 drag-and-drop reorder. jsdom only partially implements
       // dataTransfer, so unit-level coverage is skipped; T6 visual
@@ -711,26 +784,16 @@ export function mountThumbnailPanel(
           render();
         });
 
+
         item.addEventListener('contextmenu', (e) => {
           e.preventDefault();
-          // If the right-clicked slide isn't already in the shift-selected
-          // set, replace selection with just that slide. Matches the
-          // canvas right-click semantics in editor.ts (right-click selects
-          // what was clicked before opening the menu) — without this, a
-          // user could right-click a slide they hadn't selected and end
-          // up with a Delete that nukes a different slide.
-          const targetIds = selectedSlideIds.includes(slide.id)
-            ? [...selectedSlideIds]
-            : [slide.id];
-          if (!selectedSlideIds.includes(slide.id)) {
-            // Visual treatment for selectedSlideIds is not implemented
-            // (only `isCurrent` styles the border); only the listbox's
-            // aria-selected state follows the new target set.
-            selectedSlideIds = [slide.id];
-            syncSelectionAria();
+          if (hold) {
+            // Android's own hold: the first of it and the timer wins.
+            if (hold.fired) return;
+            cancelHold();
+            hold.fired = true;
           }
-          const items = buildContextMenuItems(targetIds, slide.id, e);
-          showContextMenu(document.body, items, e.clientX, e.clientY);
+          openMenu(e.clientX, e.clientY);
         });
       }
 

@@ -320,6 +320,16 @@ describe("ImageViewer zoom", () => {
     expect(pill().textContent).toBe("Fit · 100%");
   });
 
+  it("is not a drag source, and keeps the touch Save Image callout", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    // A held finger would otherwise lift the image as an HTML5 drag, which
+    // fights the one-finger pan the scroller owns.
+    expect(img.draggable).toBe(false);
+    // The app turns the touch callout off app-wide; on the viewer's own
+    // image, saving it is exactly what a hold should offer.
+    expect(img.className).toContain("[-webkit-touch-callout:default]");
+  });
+
   // `safe` centring: an image larger than the viewport overflows to the
   // end only, so its start edge is never pushed out of scroll reach.
   it("centres the image with safe alignment in a scroller", async () => {

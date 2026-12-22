@@ -4,10 +4,47 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
+/**
+ * What a trigger needs to open its menu itself. Radix's trigger opens on
+ * `pointerdown`, which on a touch screen fires the moment a finger lands:
+ * a swipe that starts on a "⋯" button popped its menu mid-scroll. For touch
+ * and pen the trigger below cancels that and opens on `click` instead,
+ * which the browser drops when the finger pans. It reads `open` at
+ * pointerdown, so a tap that lands while the menu is open closes it rather
+ * than toggling it shut then open again.
+ */
+type TouchOpen = { open: boolean; setOpen: (open: boolean) => void }
+const TouchOpenContext = React.createContext<TouchOpen | null>(null)
+
 function DropdownMenu({
+  open: openProp,
+  defaultOpen,
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />
+  const [uncontrolled, setUncontrolled] = React.useState(defaultOpen ?? false)
+  const controlled = openProp !== undefined
+  const open = controlled ? openProp : uncontrolled
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      if (!controlled) setUncontrolled(next)
+      onOpenChangeRef.current?.(next)
+    },
+    [controlled]
+  )
+  const touchOpen = React.useMemo(() => ({ open, setOpen }), [open, setOpen])
+  return (
+    <TouchOpenContext.Provider value={touchOpen}>
+      <DropdownMenuPrimitive.Root
+        data-slot="dropdown-menu"
+        open={open}
+        onOpenChange={setOpen}
+        {...props}
+      />
+    </TouchOpenContext.Provider>
+  )
 }
 
 function DropdownMenuPortal({
@@ -18,12 +55,41 @@ function DropdownMenuPortal({
   )
 }
 
+function isTouchLike(e: React.PointerEvent) {
+  return e.pointerType === "touch" || e.pointerType === "pen"
+}
+
 function DropdownMenuTrigger({
+  onPointerDown,
+  onClick,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
+  const touchOpen = React.useContext(TouchOpenContext)
+  // Whether the menu was open when the touch began, or null when the last
+  // press was not a touch (mouse goes through Radix; keyboard never clicks).
+  const openAtTouch = React.useRef<boolean | null>(null)
   return (
     <DropdownMenuPrimitive.Trigger
       data-slot="dropdown-menu-trigger"
+      onPointerDown={(e) => {
+        onPointerDown?.(e)
+        if (e.defaultPrevented || !touchOpen) return
+        if (!isTouchLike(e)) {
+          openAtTouch.current = null
+          return
+        }
+        openAtTouch.current = touchOpen.open
+        // Radix skips its own open when the event is already prevented.
+        e.preventDefault()
+      }}
+      onClick={(e) => {
+        onClick?.(e)
+        const wasOpen = openAtTouch.current
+        openAtTouch.current = null
+        if (wasOpen === null || e.defaultPrevented || !touchOpen) return
+        if (props.disabled) return
+        touchOpen.setOpen(!wasOpen)
+      }}
       {...props}
     />
   )

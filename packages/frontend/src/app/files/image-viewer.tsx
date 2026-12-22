@@ -36,6 +36,7 @@ import {
   captureZoomAnchor,
   type ScrollZoomAnchor,
 } from "@/app/shared/zoom/zoom-anchor";
+import { cn } from "@/lib/utils";
 
 /** Float noise allowed when comparing a level with a range end. */
 const EPS = 1e-6;
@@ -325,11 +326,16 @@ export function ImageViewer({
               })
             }
             style={sized}
-            className={
+            // Not an HTML5 drag source: a held finger would lift the image
+            // and fight the one-finger pan. The app turns the touch callout
+            // off app-wide; here Save Image is what a hold should offer.
+            draggable={false}
+            className={cn(
+              "[-webkit-touch-callout:default]",
               sized
                 ? "block max-w-none shrink-0"
-                : "max-h-full max-w-full object-contain"
-            }
+                : "max-h-full max-w-full object-contain",
+            )}
           />
         ) : (
           <Loader />

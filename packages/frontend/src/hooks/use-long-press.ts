@@ -11,19 +11,38 @@ export const LONG_PRESS_MS = 500;
 /** Travel past this is a scroll, not a hold. */
 const MOVE_SLOP_PX = 10;
 
+/** Where the hold landed, in client coordinates. */
+export type LongPressPoint = { x: number; y: number };
+
 /**
  * Press-and-hold on a touch screen, as handlers to spread on the element.
  *
  * iOS Safari fires no `contextmenu` for a held non-link, so the hold is
- * timed here; Android does fire one, which is handled too (and opening
- * twice is harmless). Once a hold fires, the click the lifted finger would
- * produce is swallowed, so holding a link or a "3 replies" button opens
- * the menu without also following it.
+ * timed here; Android fires one as well, at about the same moment. Both
+ * paths share one `fired` flag, so a hold calls `onLongPress` once however
+ * many of them arrive. A mouse right-click goes through the same callback
+ * (the desktop twin of the hold) without arming the click swallow.
+ *
+ * Once a hold fires, the click the lifted finger would produce is
+ * swallowed, so holding a link or a "3 replies" button opens the menu
+ * without also following it. A handled `contextmenu` stops here, so a
+ * hold on a nested target (a reaction chip) does not also open the
+ * menu of the row around it.
+ *
+ * The hook does not stop the native selection or the iOS callout: that is
+ * CSS (`touch-chrome` in index.css, or `select-none
+ * [-webkit-touch-callout:none]`) on the element itself.
  */
-export function useLongPress(onLongPress: () => void, enabled: boolean) {
+export function useLongPress(
+  onLongPress: (point?: LongPressPoint) => void,
+  enabled: boolean,
+) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<LongPressPoint | null>(null);
+  const touching = useRef(false);
   const fired = useRef(false);
+  const callback = useRef(onLongPress);
+  callback.current = onLongPress;
 
   const cancel = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -41,14 +60,17 @@ export function useLongPress(onLongPress: () => void, enabled: boolean) {
     onTouchStart: (e: TouchEvent) => {
       cancel();
       if (!own(e)) return;
+      touching.current = true;
       fired.current = false;
       const t = e.touches[0];
       if (e.touches.length !== 1 || !t) return;
-      start.current = { x: t.clientX, y: t.clientY };
+      const point = { x: t.clientX, y: t.clientY };
+      start.current = point;
       timer.current = setTimeout(() => {
         timer.current = null;
+        if (fired.current) return;
         fired.current = true;
-        onLongPress();
+        callback.current(point);
       }, LONG_PRESS_MS);
     },
     onTouchMove: (e: TouchEvent) => {
@@ -59,15 +81,30 @@ export function useLongPress(onLongPress: () => void, enabled: boolean) {
     },
     onTouchEnd: (e: TouchEvent) => {
       cancel();
+      touching.current = false;
       // React attaches touchend non-passively, so this suppresses the
       // compatibility click.
       if (fired.current && own(e)) e.preventDefault();
     },
-    onTouchCancel: cancel,
+    onTouchCancel: () => {
+      cancel();
+      touching.current = false;
+    },
     onContextMenu: (e: MouseEvent) => {
       if (!own(e)) return;
       e.preventDefault();
-      onLongPress();
+      e.stopPropagation();
+      if (!touching.current) {
+        // A mouse right-click (or a pen's barrel button).
+        callback.current({ x: e.clientX, y: e.clientY });
+        return;
+      }
+      // Android's own long-press: the first of it and the timer wins.
+      const point = start.current ?? { x: e.clientX, y: e.clientY };
+      cancel();
+      if (fired.current) return;
+      fired.current = true;
+      callback.current(point);
     },
     onClickCapture: (e: MouseEvent) => {
       if (!fired.current || !own(e)) return;

@@ -6,7 +6,12 @@ import {
   useRef,
 } from "react";
 import { parseRef, type SheetImage, Spreadsheet } from "@wafflebase/sheets";
-import { type DraftLayout, type HandlePosition } from "./object-layer-utils";
+import {
+  type DraftLayout,
+  type HandlePosition,
+  handleObjectTouchDown,
+  objectTouchProps,
+} from "./object-layer-utils";
 import { SelectionOverlay } from "./selection-overlay";
 import { ObjectLayerViewport } from "./object-layer-viewport";
 import { useObjectKeyboardShortcuts, useObjectDragResize } from "./use-object-layer";
@@ -204,11 +209,15 @@ function ImageObject({
         width: scaledWidth,
         height: scaledHeight,
         cursor: readOnly ? "default" : "move",
+        touchAction: "none",
       }}
+      {...objectTouchProps(selected, readOnly)}
       onPointerDown={(event) => {
         event.stopPropagation();
-        onSelect();
+        if (event.pointerType === "mouse") onSelect();
       }}
+      // A tap selects (touch); a mouse already did on pointerdown.
+      onClick={onSelect}
     >
       {/* Image content or placeholder */}
       {loadedImg ? (
@@ -216,9 +225,11 @@ function ImageObject({
           src={fetchSrc}
           alt={image.alt || ""}
           draggable={false}
-          className="h-full w-full select-none"
+          // No iOS "Save image" callout or Android image menu on a hold.
+          className="h-full w-full select-none [-webkit-touch-callout:none]"
           style={{ objectFit: "fill" }}
           onPointerDown={(event) => {
+            if (handleObjectTouchDown(event, { selected, readOnly, onMoveStart })) return;
             if (readOnly) return;
             event.preventDefault();
             event.stopPropagation();
@@ -229,6 +240,7 @@ function ImageObject({
         <div
           className="h-full w-full bg-muted"
           onPointerDown={(event) => {
+            if (handleObjectTouchDown(event, { selected, readOnly, onMoveStart })) return;
             if (readOnly) return;
             event.preventDefault();
             event.stopPropagation();

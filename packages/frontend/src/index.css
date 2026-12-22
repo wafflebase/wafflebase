@@ -259,6 +259,36 @@
     touch-action: manipulation;
   }
   /*
+   * Touch chrome. On a touch screen a press-and-hold anywhere on the app's
+   * chrome (a list row, a toolbar, the sidebar, a canvas editor's wrapper)
+   * used to start the system text selection, which iOS grows over the
+   * whole content area, or raise the link/image callout. The app owns
+   * long-press there (row menus, the editors' context menus), so on a
+   * coarse pointer nothing is selectable or callout-able by default, and
+   * the places that hold real text opt back in: form fields, editable
+   * regions, CodeMirror, and anything marked `data-selectable` (comment
+   * bodies, the notes preview, the PDF text layer sets its own). Desktop
+   * (fine pointer) selection is untouched. The tap flash goes too: focus
+   * rings and pressed states already answer a tap.
+   */
+  @media (pointer: coarse) {
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    .cm-editor,
+    [data-selectable] {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
+  }
+  /*
    * The brand faces load only the italics they use (src/lib/brand-fonts.ts), so never
    * let the browser fake a missing one: a mechanically slanted Fraunces is a
    * different, worse letterform than its true italic. Add the face to the

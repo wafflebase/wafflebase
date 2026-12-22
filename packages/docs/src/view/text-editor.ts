@@ -1895,6 +1895,157 @@ export class TextEditor {
     this.readOnlyPendingLinkHref = this.getLinkHrefAtMouse(e) ?? null;
   }
 
+  /**
+   * Press-and-hold on a touch screen opens the context menu at the finger,
+   * with the word under it selected — the touch twin of a right-click.
+   * Opt-in (`enableTouchHold`): the docs editor turns it on, while the
+   * slides text box host runs its own hold. iOS Safari fires no
+   * `contextmenu` for a held canvas, so the hold is timed here and a
+   * synthetic one is dispatched for the menus to hear; Android fires its
+   * own at about the same moment, and whichever comes first wins (see
+   * `handleTouchContextMenu`), so a hold opens the menu once.
+   */
+  enableTouchHold(): void {
+    if (this.touchHoldEnabled) return;
+    this.touchHoldEnabled = true;
+    this.container.addEventListener('touchstart', this.handleTouchStart, { passive: true });
+    this.container.addEventListener('touchmove', this.handleTouchMove, { passive: true });
+    // Not passive: a fired hold cancels the compatibility mouse events,
+    // whose mousedown would move the caret and close the menu it opened.
+    this.container.addEventListener('touchend', this.handleTouchEnd, { passive: false });
+    this.container.addEventListener('touchcancel', this.cancelTouchHold, { passive: true });
+    this.container.addEventListener('contextmenu', this.handleTouchContextMenu, true);
+  }
+
+  private touchHoldEnabled = false;
+  private touchHold: {
+    x: number;
+    y: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    fired: boolean;
+  } | null = null;
+  /** Set while this editor dispatches its own `contextmenu`. */
+  private dispatchingContextMenu = false;
+  private static readonly TOUCH_HOLD_MS = 500;
+  /** Travel past this is a scroll, not a hold. */
+  private static readonly TOUCH_HOLD_SLOP_PX = 10;
+
+  private handleTouchStart = (e: TouchEvent): void => {
+    this.cancelTouchHold();
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || !t || this.isChromeTarget(e.target)) return;
+    const hold = { x: t.clientX, y: t.clientY, timer: null as ReturnType<typeof setTimeout> | null, fired: false };
+    hold.timer = setTimeout(() => {
+      hold.timer = null;
+      this.fireTouchHold(hold);
+      // The menus listen for `contextmenu` on the docs container; aim it
+      // at whatever is under the finger so it bubbles the same way a
+      // native one would.
+      const under = document.elementFromPoint(hold.x, hold.y);
+      const target = under && this.container.contains(under) ? under : this.container;
+      this.dispatchingContextMenu = true;
+      try {
+        target.dispatchEvent(new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: hold.x,
+          clientY: hold.y,
+          button: 2,
+        }));
+      } finally {
+        this.dispatchingContextMenu = false;
+      }
+    }, TextEditor.TOUCH_HOLD_MS);
+    this.touchHold = hold;
+  };
+
+  private handleTouchMove = (e: TouchEvent): void => {
+    const hold = this.touchHold;
+    const t = e.touches[0];
+    if (!hold || hold.fired || !t) return;
+    if (Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > TextEditor.TOUCH_HOLD_SLOP_PX) {
+      this.cancelTouchHold();
+    }
+  };
+
+  private handleTouchEnd = (e: TouchEvent): void => {
+    if (this.touchHold?.fired && e.cancelable) e.preventDefault();
+    this.cancelTouchHold();
+  };
+
+  private cancelTouchHold = (): void => {
+    if (this.touchHold?.timer) clearTimeout(this.touchHold.timer);
+    this.touchHold = null;
+  };
+
+  /**
+   * Capture phase on the container, so it runs before the menus' own
+   * listeners. A native `contextmenu` during a touch is Android's hold:
+   * if it beats the timer it takes the hold over (selecting first, so the
+   * menu reads the new selection); if the timer already fired, it is the
+   * second opening of the same hold and is swallowed.
+   */
+  private handleTouchContextMenu = (e: MouseEvent): void => {
+    const hold = this.touchHold;
+    if (this.dispatchingContextMenu || !hold) return;
+    if (hold.fired) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (hold.timer) clearTimeout(hold.timer);
+    hold.timer = null;
+    this.fireTouchHold(hold);
+  };
+
+  /**
+   * Select what the hold landed on. A hold inside the current selection
+   * keeps it — the user double-tapped a range and now wants "Comment" or
+   * "Copy" on it; anywhere else selects the word under the finger, as a
+   * held word does in a native text view.
+   */
+  private fireTouchHold(hold: NonNullable<TextEditor['touchHold']>): void {
+    hold.fired = true;
+    if (this.pasting || this.isPointInSelection(hold.x, hold.y)) return;
+    const e = new MouseEvent('mousedown', { clientX: hold.x, clientY: hold.y });
+    this.pending?.clear();
+    this.flushHangul();
+    this.clickCount = 2;
+    // A later tap must not count as this hold's third click.
+    this.lastClickTime = 0;
+    this.placeAtPointer(e, true);
+    this.isMouseDown = false;
+  }
+
+  private isPointInSelection(clientX: number, clientY: number): boolean {
+    if (!this.selection.hasSelection()) return false;
+    const rect = this.container.getBoundingClientRect();
+    const s = this.getScaleFactor();
+    const x = (clientX - rect.left + this.container.scrollLeft) / s;
+    const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    return this.selection
+      .getSelectionRects(this.getPaginatedLayout(), this.getLayout(), this.getMeasurer(), this.getCanvasWidth())
+      .some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
+  }
+
+  /**
+   * UI the host renders inside the editor container (menu rows, popovers,
+   * side panels, composer fields) — presses there are theirs, not the
+   * canvas's.
+   */
+  private isChromeTarget(t: EventTarget | null): boolean {
+    const target = t as HTMLElement | null;
+    if (!target || target === this.textarea) return true;
+    return (
+      target.tagName === 'BUTTON' ||
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      !!target.closest?.(
+        'button, [role="menu"], [role="menuitem"], [role="dialog"], [data-comments-overlay]',
+      )
+    );
+  }
+
   private handleMouseDown = (e: MouseEvent): void => {
     // A large paste is mid-yield; moving the caret now would land the
     // pending write wherever the user clicked. See `pasting`.
@@ -1906,15 +2057,7 @@ export class TextEditor {
     // floating popovers, side panels, composer textareas). Without
     // letting them through the editor would call preventDefault() and
     // strip focus from anything the user actually clicked on.
-    const target = e.target as HTMLElement;
-    if (
-      target.tagName === 'BUTTON' ||
-      target.tagName === 'INPUT' ||
-      target.tagName === 'TEXTAREA' ||
-      target.closest(
-        'button, [role="menu"], [role="menuitem"], [role="dialog"], [data-comments-overlay]',
-      )
-    ) return;
+    if (this.isChromeTarget(e.target)) return;
 
     // Right-click: preserve the existing selection so context menus
     // (table cell merge, "Insert comment" on a text range) can operate
@@ -1991,6 +2134,17 @@ export class TextEditor {
     this.lastClickX = e.clientX;
     this.lastClickY = e.clientY;
 
+    this.placeAtPointer(e, false);
+  };
+
+  /**
+   * Move the caret or selection to the pointer, per `this.clickCount`
+   * (1 caret, 2 word, 3 paragraph) — the hit-testing half of a press.
+   * `hold` is a touch press-and-hold, which selects the word like a double
+   * click but must not also enter a header/footer the way one does: the
+   * hold is asking for the context menu, not for a new editing region.
+   */
+  private placeAtPointer(e: MouseEvent, hold: boolean): void {
     // Header/footer context switching via click target detection.
     // Entering a header/footer is an edit-context change (and can create
     // the region via ensureHeader/ensureFooter), so it is view-only-gated;
@@ -2018,7 +2172,7 @@ export class TextEditor {
         }
       }
 
-      if (this.clickCount >= 2 && (target === 'header' || target === 'footer') && target !== this.editContext) {
+      if (!hold && this.clickCount >= 2 && (target === 'header' || target === 'footer') && target !== this.editContext) {
         // Double-click on header/footer: enter edit mode (only if not already in it)
         this.hfActivePageIndex = clickedPageIndex;
         if (target === 'header') {
@@ -2200,7 +2354,7 @@ export class TextEditor {
       this.selection.rawAnchor = pos;
     }
     this.requestRender();
-  };
+  }
 
   private handleMouseMove = (e: MouseEvent): void => {
     // View-only mode: no border-resize cursor (resize is disabled). Show a
@@ -6395,6 +6549,12 @@ export class TextEditor {
     this.container.removeEventListener('mousedown', this.handleMouseDown);
     this.container.removeEventListener('mousemove', this.handleMouseMove);
     this.container.removeEventListener('mouseup', this.handleMouseUp);
+    this.cancelTouchHold();
+    this.container.removeEventListener('touchstart', this.handleTouchStart);
+    this.container.removeEventListener('touchmove', this.handleTouchMove);
+    this.container.removeEventListener('touchend', this.handleTouchEnd);
+    this.container.removeEventListener('touchcancel', this.cancelTouchHold);
+    this.container.removeEventListener('contextmenu', this.handleTouchContextMenu, true);
     this.stopDragScroll();
     this.textarea.remove();
   }
