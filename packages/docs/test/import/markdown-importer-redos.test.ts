@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import MarkdownIt from 'markdown-it';
 import { parseMarkdownToBlocks } from '../../src/import/markdown-importer.js';
 import {
   DEFAULT_BLOCK_STYLE,
@@ -12,57 +11,60 @@ import {
  * the shared event loop, so every pattern the extended syntax adds must stay
  * linear in the input. Each case below is crafted against one of them (the
  * shape a backtracking engine would retry from every start position) and
- * must import the content intact in time proportional to markdown-it's own
- * parse of the same input.
+ * must import the content intact.
  *
- * The budget is relative, not a fixed number of milliseconds: markdown-it
- * dominates these inputs and its cost swings several-fold between a laptop
- * and a coverage-instrumented CI runner, while a quadratic pass of our own at
- * this size would take seconds and still trip the ratio.
+ * Each case is timed at a quarter of its size and at full size, and the
+ * growth between them is what is asserted: linear work grows about 4x, a
+ * quadratic pass about 16x. A fixed millisecond budget, or one relative to
+ * markdown-it, flakes on a coverage-instrumented CI runner, which slows our
+ * code (instrumented) and markdown-it (not) by different factors; the growth
+ * ratio is measured on one machine under one instrumentation, so both cancel.
  */
 const N = 100_000;
-/** Our walk may cost this many times markdown-it's parse of the same input. */
-const RATIO = 4;
-/** Absorbs timer noise when markdown-it finishes in a few milliseconds. */
-const SLACK_MS = 50;
+/** Allowed growth from n/4 to n: linear is ~4, quadratic ~16. */
+const MAX_GROWTH = 9;
+/** Below this a full-size run is fast whatever its growth: timer noise. */
+const FLOOR_MS = 15;
 
-const reference = new MarkdownIt('default', {
-  html: false,
-  linkify: false,
-  breaks: false,
-});
+type Build = (n: number) => string;
 
-function elapsedMs(run: () => void): number {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
+function parse(md: string, images: boolean): Block[] {
+  return parseMarkdownToBlocks(
+    md,
+    images
+      ? {
+          images: {
+            resolveSrc: (src) => src,
+            naturalSize: () => ({ width: 10, height: 10 }),
+          },
+        }
+      : {},
+  );
 }
 
-function timed(md: string, images = false): Block[] {
-  const markdownItMs = elapsedMs(() => reference.parse(md, {}));
-  let blocks: Block[] = [];
-  const importerMs = elapsedMs(() => {
-    blocks = parseMarkdownToBlocks(
-      md,
-      images
-        ? {
-            images: {
-              resolveSrc: (src) => src,
-              naturalSize: () => ({ width: 10, height: 10 }),
-            },
-          }
-        : {},
-    );
-  });
-  expect(importerMs).toBeLessThan(RATIO * markdownItMs + SLACK_MS);
-  return blocks;
+/** Best of two runs, so one GC pause does not decide the case. */
+function bestMs(md: string, images: boolean): number {
+  let best = Infinity;
+  for (let i = 0; i < 2; i++) {
+    const start = performance.now();
+    parse(md, images);
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
 }
 
-/** Warm both parsers and the JIT so the first case is not charged for it. */
+function timed(build: Build, images = false, n = N): Block[] {
+  const small = bestMs(build(n / 4), images);
+  const full = bestMs(build(n), images);
+  if (full >= FLOOR_MS) {
+    expect(full / Math.max(small, 1)).toBeLessThan(MAX_GROWTH);
+  }
+  return parse(build(n), images);
+}
+
+/** Warm the parser and the JIT so the first case is not charged for it. */
 function warmUp(): void {
-  const text = 'warm up '.repeat(1000);
-  reference.parse(text, {});
-  parseMarkdownToBlocks(text);
+  parseMarkdownToBlocks('warm up '.repeat(1000));
 }
 
 describe('markdown importer: pathological inputs stay linear', () => {
@@ -70,43 +72,46 @@ describe('markdown importer: pathological inputs stay linear', () => {
 
   describe('trailing block attributes ({.title} / {align=})', () => {
     it.each([
-      ['spaces with no brace', `a${' '.repeat(N)}b`],
-      ['many " {"', `a${' {'.repeat(N / 2)}`],
-      ['unclosed brace then "="', `a {${'='.repeat(N)}`],
-      ['unclosed brace then spaces', `a {${' '.repeat(N)}x`],
-      ['long body of dots', `a {${'.'.repeat(N)}}`],
-      ['long body of spaces', `a {${' '.repeat(N)}.title}`],
-      ['many "{}"', `a ${'{}'.repeat(N / 2)}`],
-    ])('%s', (_name, md) => {
-      const blocks = timed(md);
+      ['spaces with no brace', (n: number) => `a${' '.repeat(n)}b`],
+      ['many " {"', (n: number) => `a${' {'.repeat(n / 2)}`],
+      ['unclosed brace then "="', (n: number) => `a {${'='.repeat(n)}`],
+      ['unclosed brace then spaces', (n: number) => `a {${' '.repeat(n)}x`],
+      ['long body of dots', (n: number) => `a {${'.'.repeat(n)}}`],
+      ['long body of spaces', (n: number) => `a {${' '.repeat(n)}.title}`],
+      ['many "{}"', (n: number) => `a ${'{}'.repeat(n / 2)}`],
+    ])('%s', (_name, build) => {
+      const blocks = timed(build);
       expect(blocks[0].type).toBe('paragraph');
       expect(blocks[0].style.alignment).toBe(DEFAULT_BLOCK_STYLE.alignment);
     });
 
     it('a long run before a valid attribute block still applies it', () => {
-      const [b] = timed(`${'x '.repeat(N / 2)}end {align=center}`);
+      const [b] = timed((n) => `${'x '.repeat(n / 2)}end {align=center}`);
       expect(b.style.alignment).toBe('center');
       expect(getBlockText(b).endsWith('end')).toBe(true);
     });
 
     it('many "#" in a heading line', () => {
-      const [b] = timed(`# x ${'#'.repeat(N)} {.title}`);
+      const [b] = timed((n) => `# x ${'#'.repeat(n)} {.title}`);
       expect(b.type).toBe('title');
     });
   });
 
   describe('inline colour spans ([text]{color= bg=})', () => {
     it.each([
-      ['many "]{"', `x${']{'.repeat(N / 2)}`],
+      ['many "]{"', (n: number) => `x${']{'.repeat(n / 2)}`],
       // markdown-it's own link scan dominates this one, so a quarter of N
       // keeps the run short; a quadratic span pairing would still show.
-      ['many "[" then "]{"', `${'['.repeat(N / 4)}]{${'='.repeat(N / 4)}`],
-      ['open span with long body', `[x]{${' '.repeat(N)}`],
-      ['long invalid hex', `[x]{color=#${'a'.repeat(N)}}`],
-      ['many "="', `[x]{${'='.repeat(N)}}`],
-      ['many "#"', `[x]{color=${'#'.repeat(N)}}`],
-    ])('%s', (_name, md) => {
-      const blocks = timed(md);
+      [
+        'many "[" then "]{"',
+        (n: number) => `${'['.repeat(n / 4)}]{${'='.repeat(n / 4)}`,
+      ],
+      ['open span with long body', (n: number) => `[x]{${' '.repeat(n)}`],
+      ['long invalid hex', (n: number) => `[x]{color=#${'a'.repeat(n)}}`],
+      ['many "="', (n: number) => `[x]{${'='.repeat(n)}}`],
+      ['many "#"', (n: number) => `[x]{color=${'#'.repeat(n)}}`],
+    ])('%s', (_name, build) => {
+      const blocks = timed(build);
       expect(
         blocks[0].inlines.every((i) => i.style.color === undefined),
       ).toBe(true);
@@ -114,8 +119,11 @@ describe('markdown importer: pathological inputs stay linear', () => {
 
     it('many nested valid spans', () => {
       const k = 10_000;
-      const md = `${'['.repeat(k)}${'x]{bg=#fff}'.repeat(k)}`;
-      const [b] = timed(md);
+      const [b] = timed(
+        (n) => `${'['.repeat(n)}${'x]{bg=#fff}'.repeat(n)}`,
+        false,
+        k,
+      );
       expect(getBlockText(b)).toBe('x'.repeat(k));
       expect(b.inlines.every((i) => i.style.backgroundColor === '#FFFFFF')).toBe(
         true,
@@ -124,37 +132,37 @@ describe('markdown importer: pathological inputs stay linear', () => {
 
     it('many sibling valid spans', () => {
       const k = 10_000;
-      const [b] = timed('[x]{color=#123} '.repeat(k));
+      const [b] = timed((n) => '[x]{color=#123} '.repeat(n), false, k);
       expect(b.inlines[0]).toEqual({ text: 'x', style: { color: '#112233' } });
     });
   });
 
   describe('callout marker ([!NOTE])', () => {
     it('marker followed by a long run of spaces and text', () => {
-      const blocks = timed(`> [!NOTE]${' \t'.repeat(N / 2)}x`);
+      const blocks = timed((n) => `> [!NOTE]${' \t'.repeat(n / 2)}x`);
       // Text on the marker line: a plain quote, as GitHub renders it.
       expect(blocks[0].type).toBe('paragraph');
     });
 
     it('marker then spaces then a body line', () => {
-      const [box] = timed(`> [!NOTE]${' '.repeat(N)}\n> body`);
+      const [box] = timed((n) => `> [!NOTE]${' '.repeat(n)}\n> body`);
       expect(box.type).toBe('table');
     });
 
     it('many markers', () => {
-      const blocks = timed(`> ${'[!NOTE]'.repeat(N / 7)}`);
+      const blocks = timed((n) => `> ${'[!NOTE]'.repeat(Math.floor(n / 7))}`);
       expect(blocks[0].type).toBe('paragraph');
     });
   });
 
   describe('image size title ("WxH")', () => {
     it.each([
-      ['spaces around digits', `![a](/x.png "1${' '.repeat(N)}x")`],
-      ['many digits', `![a](/x.png "${'1'.repeat(N)}x1")`],
-      ['many x', `![a](/x.png "1${'x'.repeat(N)}1")`],
-      ['digits then spaces', `![a](/x.png "1x1${' '.repeat(N)}a")`],
-    ])('%s', (_name, md) => {
-      const [b] = timed(md, true);
+      ['spaces around digits', (n: number) => `![a](/x.png "1${' '.repeat(n)}x")`],
+      ['many digits', (n: number) => `![a](/x.png "${'1'.repeat(n)}x1")`],
+      ['many x', (n: number) => `![a](/x.png "1${'x'.repeat(n)}1")`],
+      ['digits then spaces', (n: number) => `![a](/x.png "1x1${' '.repeat(n)}a")`],
+    ])('%s', (_name, build) => {
+      const [b] = timed(build, true);
       expect(b.inlines[0].style.image).toBeDefined();
     });
   });
