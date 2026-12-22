@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import MarkdownIt from 'markdown-it';
 import { parseMarkdownToBlocks } from '../../src/import/markdown-importer.js';
 import {
   DEFAULT_BLOCK_STYLE,
@@ -11,37 +12,61 @@ import {
  * the shared event loop, so every pattern the extended syntax adds must stay
  * linear in the input. Each case below is crafted against one of them (the
  * shape a backtracking engine would retry from every start position) and
- * must still finish well inside the budget and import the content intact.
+ * must import the content intact in time proportional to markdown-it's own
+ * parse of the same input.
+ *
+ * The budget is relative, not a fixed number of milliseconds: markdown-it
+ * dominates these inputs and its cost swings several-fold between a laptop
+ * and a coverage-instrumented CI runner, while a quadratic pass of our own at
+ * this size would take seconds and still trip the ratio.
  */
 const N = 100_000;
-const BUDGET_MS = 200;
+/** Our walk may cost this many times markdown-it's parse of the same input. */
+const RATIO = 4;
+/** Absorbs timer noise when markdown-it finishes in a few milliseconds. */
+const SLACK_MS = 50;
+
+const reference = new MarkdownIt('default', {
+  html: false,
+  linkify: false,
+  breaks: false,
+});
+
+function elapsedMs(run: () => void): number {
+  const start = performance.now();
+  run();
+  return performance.now() - start;
+}
 
 function timed(md: string, images = false): Block[] {
-  const start = performance.now();
-  const blocks = parseMarkdownToBlocks(
-    md,
-    images
-      ? {
-          images: {
-            resolveSrc: (src) => src,
-            naturalSize: () => ({ width: 10, height: 10 }),
-          },
-        }
-      : {},
-  );
-  const elapsed = performance.now() - start;
-  expect(elapsed).toBeLessThan(BUDGET_MS);
+  const markdownItMs = elapsedMs(() => reference.parse(md, {}));
+  let blocks: Block[] = [];
+  const importerMs = elapsedMs(() => {
+    blocks = parseMarkdownToBlocks(
+      md,
+      images
+        ? {
+            images: {
+              resolveSrc: (src) => src,
+              naturalSize: () => ({ width: 10, height: 10 }),
+            },
+          }
+        : {},
+    );
+  });
+  expect(importerMs).toBeLessThan(RATIO * markdownItMs + SLACK_MS);
   return blocks;
 }
 
-/** markdown-it's own cost on input of this size, measured on plain text. */
-function baselineSafe(): void {
-  // Warm the parser and JIT so the first case is not charged for it.
-  parseMarkdownToBlocks('warm up '.repeat(1000));
+/** Warm both parsers and the JIT so the first case is not charged for it. */
+function warmUp(): void {
+  const text = 'warm up '.repeat(1000);
+  reference.parse(text, {});
+  parseMarkdownToBlocks(text);
 }
 
 describe('markdown importer: pathological inputs stay linear', () => {
-  baselineSafe();
+  warmUp();
 
   describe('trailing block attributes ({.title} / {align=})', () => {
     it.each([
@@ -73,8 +98,8 @@ describe('markdown importer: pathological inputs stay linear', () => {
   describe('inline colour spans ([text]{color= bg=})', () => {
     it.each([
       ['many "]{"', `x${']{'.repeat(N / 2)}`],
-      // markdown-it's own link scan dominates this one; a quarter of N still
-      // shows a quadratic pass in the span pairing.
+      // markdown-it's own link scan dominates this one, so a quarter of N
+      // keeps the run short; a quadratic span pairing would still show.
       ['many "[" then "]{"', `${'['.repeat(N / 4)}]{${'='.repeat(N / 4)}`],
       ['open span with long body', `[x]{${' '.repeat(N)}`],
       ['long invalid hex', `[x]{color=#${'a'.repeat(N)}}`],
