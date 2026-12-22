@@ -17,3 +17,12 @@
   gaps at every style-run boundary and wrong list numbers that the SVG
   assertions missed. Reuse the engine's own logic (`computeListCounters`)
   instead of copying it.
+
+## Self-review rounds
+
+- Round 1: blocked by design-fit (image header sniffing duplicated
+  `@wafflebase/core` image-size; slides grew a second Markdown dialect beside
+  the docs importer) and test-adequacy (SVG escaping and font-family
+  sanitizing untested). All three fixed at the root. Lesson: before a
+  workstream writes a parser or sniffer, grep the repo for an existing one —
+  parallel agents each re-invent what they cannot see.

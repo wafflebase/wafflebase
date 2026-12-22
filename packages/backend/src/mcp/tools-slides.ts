@@ -82,14 +82,23 @@ const imageIdField = z
   .optional()
   .describe('Image id returned by upload_image');
 
+/**
+ * What slide Markdown offers, in every slides tool description that names
+ * it. It is the docs_insert_markdown dialect (one parser,
+ * `slideMarkdownToBlocks`); guide topic `markdown` lists the differences.
+ */
+const SLIDE_MARKDOWN =
+  '"- " bullets (nest by indenting to the parent\'s text), "1. " ' +
+  'numbering, **bold**, *italic*, [text]{color=#hex bg=#hex}, links; ' +
+  'each line is a paragraph, headings become bold lines';
+
 function formatField(fallback: 'plain' | 'markdown') {
   return z
     .enum(['plain', 'markdown'])
     .optional()
     .describe(
-      `How text is read; default ${fallback}. markdown: "- " bullets ` +
-        '(2-space indent nests), "1. " numbering, **bold**, *italic*, ' +
-        '[text]{color=#hex}; blank lines only separate paragraphs.',
+      `How text is read; default ${fallback}. markdown is the ` +
+        `docs_insert_markdown dialect: ${SLIDE_MARKDOWN}.`,
     );
 }
 
@@ -309,8 +318,7 @@ export const SLIDES_TOOLS: ToolDef[] = [
       'for 16:9 (a deck may differ; its layouts report the size). For an ' +
       'image, upload with upload_image first (returns imageId) and pass ' +
       'image_id, or give an https src. With format "markdown" text may use ' +
-      '"- " bullets (2-space indent nests), "1. " numbering, **bold**, ' +
-      '*italic* and [text]{color=#hex}. Prefer slides_build for whole ' +
+      `${SLIDE_MARKDOWN}. Prefer slides_build for whole ` +
       'slides and slides_add_table for tables. Returns the element id.',
     inputSchema: z.object({
       document_id: documentId,
@@ -369,8 +377,8 @@ export const SLIDES_TOOLS: ToolDef[] = [
       'get its lint findings back. Pick a layout by id or name ' +
       '(slides_list_layouts), fill its placeholders by role (title, ' +
       'subtitle, body, caption, big_number) and add extra elements ' +
-      '(text, shape, image, table). Text is Markdown: "- " bullets, ' +
-      '"1. " numbering, **bold**, *italic*, [text]{color=#hex}. Layout ' +
+      '(text, shape, image, table). Text is Markdown: ' +
+      `${SLIDE_MARKDOWN}. Layout ` +
       'image-text takes image for its left half. Example: {layout: ' +
       '"title-body", title: "Why now", body: "- **Cost** fell 40%\\n- Demand ' +
       'doubled"}. Fix any findings before moving on.',

@@ -43,7 +43,13 @@ export function readNewElement(
   defaultFormat: TextFormat = 'plain',
 ): NewElementSpec {
   const input = asObject(body);
-  if (input.type === 'table') return { type: 'table', table: readTable(input) };
+  if (input.type === 'table') {
+    return {
+      type: 'table',
+      table: readTable(input),
+      format: readFormat(input),
+    };
+  }
   const frame = readFrame(input);
   switch (input.type) {
     case 'text':
@@ -193,8 +199,8 @@ function srgb(value: string): ThemeColor {
  * `header: false`), placed at `x`/`y` with total `width` (and an optional
  * minimum `height`), `columnWidths` as relative weights, `fontSize` in
  * points, header and per-cell fills as `#RRGGBB` (`cellFills` rows and
- * columns 1-based, the header being row 1). Cell text is plain unless
- * `format: 'markdown'`.
+ * columns 1-based, the header being row 1). How the cell text is read
+ * (`format`) is the caller's: see `readNewElement`.
  */
 export function readTable(input: Record<string, unknown>): TableSpec {
   const rows = input.rows;
@@ -271,7 +277,6 @@ export function readTable(input: Record<string, unknown>): TableSpec {
       return { row: row - 1, col: col - 1, fill: srgb(readColor(o, 'fill')) };
     });
   }
-  if (readFormat(input) === 'markdown') spec.markdown = true;
   return spec;
 }
 

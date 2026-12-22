@@ -2,6 +2,7 @@ import {
   DEFAULT_BLOCK_STYLE,
   generateBlockId,
   type Block,
+  type BlockStyle,
   type InlineStyle,
 } from '@wafflebase/docs';
 import {
@@ -11,7 +12,6 @@ import {
   type TableElement,
   type TableRow,
 } from './element';
-import { markdownToBlocks, type RichTextBase } from './rich-text';
 import type { ThemeColor } from './theme';
 
 /**
@@ -37,8 +37,6 @@ export type TableSpec = {
   columnWeights?: number[];
   /** Points. Default 18. */
   fontSize?: number;
-  /** Cell text is Markdown (bold, italic, colour, bullets) rather than plain. */
-  markdown?: boolean;
   /** Header band fill; default the theme's first accent. */
   headerFill?: ThemeColor;
   /** Header text colour; default the theme background (reads on accent1). */
@@ -47,6 +45,17 @@ export type TableSpec = {
   cellFills?: Array<{ row: number; col: number; fill: ThemeColor }>;
 };
 
+/** The typography a cell's text starts from: its run and paragraph style. */
+export type TableCellBase = { inline: InlineStyle; block: BlockStyle };
+
+/**
+ * Cell text → the cell's blocks, each starting from `base`. The default reads
+ * the text as plain, one paragraph per line; the backend passes its Markdown
+ * reader (the docs importer, which this browser-bundled package must not
+ * pull in) for `format: 'markdown'`.
+ */
+export type TableCellReader = (text: string, base: TableCellBase) => Block[];
+
 export const DEFAULT_TABLE_FONT_SIZE = 18;
 const LINE_HEIGHT = 1.2;
 /** Stored points paint at the docs canvas's 96 DPI on an in-app deck. */
@@ -54,7 +63,10 @@ const PX_PER_STORED_PT = 96 / 72;
 /** Average glyph advance as a fraction of the em, for the row-height estimate. */
 const AVG_ADVANCE_EM = 0.55;
 
-export function buildTableElement(spec: TableSpec): Omit<TableElement, 'id'> {
+export function buildTableElement(
+  spec: TableSpec,
+  readCell: TableCellReader = plainCellBlocks,
+): Omit<TableElement, 'id'> {
   const cols = Math.max(1, ...spec.rows.map((r) => r.length));
   const fontSize = spec.fontSize ?? DEFAULT_TABLE_FONT_SIZE;
   const header = spec.header ?? true;
@@ -73,13 +85,13 @@ export function buildTableElement(spec: TableSpec): Omit<TableElement, 'id'> {
         : { kind: 'role', role: 'text' },
       ...(isHeader ? { bold: true } : {}),
     } as InlineStyle;
-    const base: RichTextBase = {
+    const base: TableCellBase = {
       inline,
       block: { ...DEFAULT_BLOCK_STYLE, lineHeight: LINE_HEIGHT, marginTop: 0, marginBottom: 0 },
     };
     const cells = Array.from({ length: cols }, (_, c) => {
       const text = source[c] ?? '';
-      const blocks = cellBlocks(text, base, spec.markdown === true);
+      const blocks = readCell(text, base);
       const fill =
         fills.get(`${r}:${c}`) ??
         (isHeader ? (spec.headerFill ?? { kind: 'role', role: 'accent1' }) : undefined);
@@ -128,13 +140,8 @@ function avg(xs: number[]): number {
   return xs.reduce((a, b) => a + b, 0) / xs.length;
 }
 
-function cellBlocks(text: string, base: RichTextBase, markdown: boolean): Block[] {
-  if (markdown) return markdownToBlocks(text, base);
-  // Plain: one paragraph per line, blank lines kept as written.
-  return markdownToBlocksPlain(text, base);
-}
-
-function markdownToBlocksPlain(text: string, base: RichTextBase): Block[] {
+/** Plain cell text: one paragraph per line, blank lines kept as written. */
+function plainCellBlocks(text: string, base: TableCellBase): Block[] {
   return text.split(/\r\n|\r|\n/).map((line) => ({
     id: generateBlockId(),
     type: 'paragraph',

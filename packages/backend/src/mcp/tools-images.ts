@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ToolDef } from './tools';
 import { json } from './render';
-import { readImageHeader } from './image-header';
+import { sniffImage } from '../chat/unfurl/image-sniff';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../image/image.constants';
 
 /**
@@ -65,7 +65,7 @@ export const IMAGE_TOOLS: ToolDef[] = [
       'before placing any picture: put the returned url in docs Markdown ' +
       '(`![Chart](url "640x360")`), a slides image element, or ' +
       'sheets_insert_image. data is the file as base64 (a data: URL is ' +
-      "accepted); PNG, JPEG, WebP or GIF, at most 10 MB. Returns " +
+      'accepted); PNG, JPEG, WebP or GIF, at most 10 MB. Returns ' +
       '{ imageId, url, width, height } with the size in pixels, so you can ' +
       'keep the aspect ratio. Example: { data: "iVBORw0KGgo…", mime_type: ' +
       '"image/png", filename: "roadmap.png" }.',
@@ -94,17 +94,19 @@ export const IMAGE_TOOLS: ToolDef[] = [
             `the limit is ${MAX_MB} MB. Downscale or compress it first.`,
         );
       }
-      const header = readImageHeader(bytes);
-      if (!header) {
+      // The same magic-number sniff and header size read the chat link
+      // previews use (`@wafflebase/core/image-size`, EXIF-oriented).
+      const header = sniffImage(bytes);
+      if (header && header.mime !== mime_type) {
+        throw new Error(
+          `The bytes are ${header.mime}, not ${mime_type}; pass ` +
+            `mime_type "${header.mime}".`,
+        );
+      }
+      if (!header || header.width === null || header.height === null) {
         throw new Error(
           `The bytes are not a readable ${mime_type} image (PNG, JPEG, ` +
             'WebP and GIF are accepted). Check the base64 is the whole file.',
-        );
-      }
-      if (header.mimeType !== mime_type) {
-        throw new Error(
-          `The bytes are ${header.mimeType}, not ${mime_type}; pass ` +
-            `mime_type "${header.mimeType}".`,
         );
       }
 

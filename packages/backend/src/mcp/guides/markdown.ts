@@ -1,4 +1,7 @@
-/** Guide topic `markdown`: the extended Markdown docs_insert_markdown accepts. */
+/**
+ * Guide topic `markdown`: the extended Markdown docs_insert_markdown accepts,
+ * and how slide text (`format: "markdown"`) fits it to a text box.
+ */
 export const MARKDOWN_GUIDE = `# Extended Markdown for docs
 
 \`docs_insert_markdown\` takes CommonMark (headings, lists, links,
@@ -83,4 +86,21 @@ SELECT count(*) FROM signups;
 
 GFM pipe tables. Keep cells short (about 25 words at most); the header row
 names each column, with units ("Cost (USD/mo)").
+
+## In slide text
+
+Slide text with \`format: "markdown"\` (the default in \`slides_build\`)
+is the same dialect, fitted to a text box:
+
+- Each line is its own paragraph; blank lines only separate. (In
+  \`docs_insert_markdown\` a single newline joins the lines, as in
+  CommonMark.)
+- Nest a list item by indenting it to its parent's text: 2 spaces under
+  \`- \`, 3 under \`1. \`.
+- Headings, \`{.title}\` and \`{.subtitle}\` become bold lines; the
+  placeholder sets the size.
+- Callouts and code blocks keep their lines but lose the box; a table
+  becomes one line per row, cells joined by \` | \`. Use
+  \`slides_add_table\` for a real table.
+- Rules and page breaks are dropped; images stay linked alt text.
 `;

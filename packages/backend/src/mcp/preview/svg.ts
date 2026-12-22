@@ -3,14 +3,22 @@
  * The renderer builds markup as strings: no DOM exists on the server.
  */
 
-/** Escape text for an SVG text node or a double-quoted attribute. */
+/**
+ * Escape text for an SVG text node or a double-quoted attribute (the only
+ * quoting this renderer emits, so `'` stays literal).
+ * Also drops what XML 1.0 forbids outright, which would make the whole
+ * document unparseable for resvg: control characters other than tab / LF /
+ * CR, lone UTF-16 surrogates, and the noncharacters U+FFFE / U+FFFF. (With
+ * the `u` flag a well-formed surrogate pair is one code point, so the
+ * surrogate range only matches unpaired halves.)
+ */
 export function esc(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/[\p{Cc}]/gu, (c) =>
+    .replace(/[\p{Cc}\uD800-\uDFFF\uFFFE\uFFFF]/gu, (c) =>
       c === '\t' || c === '\n' || c === '\r' ? c : '',
     );
 }
@@ -40,8 +48,22 @@ export function attrs(
 export const FALLBACK_FONTS =
   "'Pretendard', 'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
 
+/** Longest authored family name kept; real names are far shorter. */
+const MAX_FAMILY_LENGTH = 100;
+
+/**
+ * The `font-family` value for an authored family: the name as one quoted
+ * CSS string, then {@link FALLBACK_FONTS}. Document text is untrusted, so
+ * the name loses every character that could end the quoted string or the
+ * declaration (quotes, backslash escapes, `;`, markup characters, control
+ * characters) and is capped in length; {@link attrs} then XML-escapes the
+ * whole value.
+ */
 export function fontStack(family: string | undefined): string {
-  const clean = (family ?? '').replace(/["'<>&;]/g, '').trim();
+  const clean = (family ?? '')
+    .replace(/["'<>&;\\\p{Cc}]/gu, '')
+    .slice(0, MAX_FAMILY_LENGTH)
+    .trim();
   return clean ? `'${clean}', ${FALLBACK_FONTS}` : FALLBACK_FONTS;
 }
 

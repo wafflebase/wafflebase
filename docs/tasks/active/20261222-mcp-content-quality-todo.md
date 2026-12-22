@@ -60,7 +60,7 @@ file ownership; shared plumbing was wired first.
 ## Integration
 
 - [x] Contract fixtures, `docs/design/remote-mcp.md`, user-facing docs
-- [ ] `pnpm verify:fast`, backend MCP specs, package tests, builds
+- [x] `pnpm verify:fast`, backend MCP specs, package tests, builds
 - [ ] Self-review, PR
 
 ## Review

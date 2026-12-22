@@ -48,8 +48,8 @@
  * text, so a typo never drops content.
  *
  * Raw HTML is not interpreted (`html: false`): it arrives as literal text.
- * A soft line break folds to a space, as it renders; a hard break becomes the
- * model's in-run `\n` soft break.
+ * A soft line break folds to a space, as it renders (unless `breaks` is set);
+ * a hard break becomes the model's in-run `\n` soft break.
  */
 import * as markdownItModule from 'markdown-it';
 import {
@@ -109,6 +109,13 @@ export interface MarkdownImportOptions {
    * can say so instead of failing silently.
    */
   onWarning?: (message: string) => void;
+  /**
+   * Read a single newline inside a paragraph as a line break (the in-run
+   * `\n`, as a hard break is) instead of folding it to a space, as GitHub
+   * comments and markdown-it's `breaks` render it. Off by default, as in
+   * CommonMark. Slide text turns it on, where a line is meant as a line.
+   */
+  breaks?: boolean;
 }
 
 /** Monospace face used for inline code and code blocks. */
@@ -626,7 +633,7 @@ function convertInlines(
         out.push({ text: c.content, style: current() });
         break;
       case 'softbreak':
-        out.push({ text: ' ', style: current() });
+        out.push({ text: opts.breaks ? '\n' : ' ', style: current() });
         break;
       case 'hardbreak':
         out.push({ text: '\n', style: current() });

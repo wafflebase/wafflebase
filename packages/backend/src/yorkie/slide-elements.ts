@@ -3,7 +3,6 @@ import type { Block, BlockType, InlineStyle } from '@wafflebase/docs';
 import {
   buildTableElement,
   makeDefaultSlidesTextBlock,
-  markdownToBlocks,
 } from '@wafflebase/slides';
 import type {
   Element,
@@ -12,6 +11,7 @@ import type {
   Slide,
   TableSpec,
 } from '@wafflebase/slides';
+import { slideMarkdownToBlocks } from './slide-rich-text';
 import { unwrapJson } from './yorkie-json';
 
 /**
@@ -162,10 +162,9 @@ export type TextFormat = 'plain' | 'markdown';
 
 /**
  * `text` as blocks in `format`: plain is {@link textToBlocks}; Markdown (the
- * slides subset — bullets, numbering, bold, italic, colour; see
- * `markdownToBlocks` in `@wafflebase/slides`) starts every block from the
- * same first-run typography, so a placeholder keeps its font and size and
- * the Markdown only adds structure and emphasis.
+ * docs dialect, fitted to a text box by {@link slideMarkdownToBlocks}) starts
+ * every block from the same first-run typography, so a placeholder keeps its
+ * font and size and the Markdown only adds structure and emphasis.
  */
 export function formatTextToBlocks(
   text: string,
@@ -174,7 +173,7 @@ export function formatTextToBlocks(
 ): Block[] {
   if (format === 'plain') return textToBlocks(text, current);
   const { template, inlineStyle } = firstRunTemplate(current);
-  return markdownToBlocks(text, {
+  return slideMarkdownToBlocks(text, {
     inline: inlineStyle,
     block: template.style,
   }).map((block) => {
@@ -350,7 +349,7 @@ export type NewElementSpec =
       fill?: string;
     } & NewTextStyle)
   | { type: 'image'; frame: NewFrame; src: string; alt?: string }
-  | { type: 'table'; table: TableSpec };
+  | { type: 'table'; table: TableSpec; format?: TextFormat };
 
 /**
  * The element `spec` describes, styled the way the editor's insert tools
@@ -360,7 +359,11 @@ export type NewElementSpec =
  * roles rather than fixed colors, so the element follows a theme change.
  */
 export function buildElementInit(spec: NewElementSpec): ElementInit {
-  if (spec.type === 'table') return buildTableElement(spec.table);
+  if (spec.type === 'table') {
+    return spec.format === 'markdown'
+      ? buildTableElement(spec.table, slideMarkdownToBlocks)
+      : buildTableElement(spec.table);
+  }
   const frame = { ...spec.frame, rotation: 0 };
   switch (spec.type) {
     case 'text':

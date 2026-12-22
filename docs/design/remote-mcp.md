@@ -286,8 +286,9 @@ lets Claude check its work.
   Anything kept in a simpler form is reported in `warnings` of the
   `POST content/blocks` response, which the tool passes through.
 - **`upload_image`** → `{ imageId, url, width, height }` for docs and
-  slides. It checks the bytes' header against `mime_type` (`image-header.ts`
-  also reads the size), then sends multipart to `POST images` through
+  slides. It checks the bytes' magic number against `mime_type` and reads the
+  size with the chat link previews' `sniffImage` (`shared-image-type.ts`
+  plus `@wafflebase/core/image-size`), then sends multipart to `POST images` through
   `V1Client.request({ form })`.
 - **Board tools**: `board_list_elements`, `board_add_sections`,
   `board_add_text`, `board_add_shapes`, `board_add_connectors`,
@@ -304,9 +305,15 @@ lets Claude check its work.
   (title, subtitle, body, caption, big_number), adds extra elements, lands
   one `splice` (or reassigns an existing slide's layout and elements), then
   the tool calls `GET …/lint?slide=N`, so building and checking take one
-  call. Slide text may be a Markdown subset (`markdownToBlocks`: bullets,
-  numbering, bold, italic, colour). `slides_add_table` uses
-  `buildTableElement` through `POST …/elements` `type:'table'`;
+  call. Slide text may be Markdown: the docs importer's dialect
+  (`parseMarkdownToBlocks` with `breaks`, so each line is a paragraph),
+  fitted to a text box by the backend's `slideMarkdownToBlocks`
+  (`slide-rich-text.ts`: element base style under the Markdown's, headings
+  as bold lines, boxes unwrapped). It stays in the backend because the
+  importer, and `markdown-it`, are kept out of the browser bundle that
+  `@wafflebase/slides` ships in. `slides_add_table` uses
+  `buildTableElement` through `POST …/elements` `type:'table'`, passing
+  that reader for Markdown cells;
   `slides_set_background` and `slides_set_theme` write per field. New
   built-in layouts `quote` and `image-text`; `listLayouts` also offers
   built-ins an older deck lacks. Lint gains `vertical-budget` and

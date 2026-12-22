@@ -19,6 +19,8 @@ export const SLIDES_GUIDE = `# Slides
 - Tables are real tables (\`slides_add_table\`), never text boxes padded
   with blank lines.
 - Speaker notes (\`slides_set_notes\`) carry detail the slide leaves out.
+- Slide text is the docs Markdown, one line per paragraph (topic
+  \`markdown\`, "In slide text").
 
 ## Replace bullet walls
 

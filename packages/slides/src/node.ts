@@ -197,16 +197,19 @@ export {
   layoutImageArea,
   slotRefsForLayout,
 } from './model/layout';
-// Agent-facing builders: Markdown-subset slide text and tables from a
-// plain description (the /api/v1 slides routes and `slides_build`).
-export { markdownToBlocks, parseInline } from './model/rich-text';
-export type { RichTextBase } from './model/rich-text';
+// Agent-facing builder: a table from a plain description (the /api/v1
+// slides routes). Slide-text Markdown is read by the backend through the
+// docs importer, which stays out of this browser-bundled package.
 export {
   DEFAULT_TABLE_FONT_SIZE,
   buildTableElement,
   estimateCellHeight,
 } from './model/table-build';
-export type { TableSpec } from './model/table-build';
+export type {
+  TableCellBase,
+  TableCellReader,
+  TableSpec,
+} from './model/table-build';
 
 // Store interface (the data contract — implementations may pull in
 // DOM, but the interface itself does not). The reference impl

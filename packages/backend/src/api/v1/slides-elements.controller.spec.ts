@@ -374,6 +374,32 @@ describe('ApiV1SlidesElementsController', () => {
       ).toMatchObject({ text: 'Free', style: { fontSize: 20 } });
     });
 
+    it('reads table cells as markdown with format markdown', async () => {
+      const { controller, slideId, slide } = harness();
+      for (const format of ['markdown', undefined]) {
+        await controller.add(WS, DOC, slideId, {
+          type: 'table',
+          x: 0,
+          y: 0,
+          width: 600,
+          header: false,
+          rows: [['**a** [b]{color=#A93F48}']],
+          ...(format ? { format } : {}),
+        });
+      }
+      const [md, plain] = slide()
+        .elements.slice(-2)
+        .map(
+          (e) =>
+            (e as Element & { type: 'table' }).data.rows[0].cells[0].body
+              .blocks[0].inlines,
+        );
+      expect(md.map((i) => i.text)).toEqual(['a', ' ', 'b']);
+      expect(md[0].style).toMatchObject({ bold: true, fontSize: 18 });
+      expect(md[2].style.color).toEqual({ kind: 'srgb', value: '#A93F48' });
+      expect(plain.map((i) => i.text)).toEqual(['**a** [b]{color=#A93F48}']);
+    });
+
     it('400s a malformed table', async () => {
       const { controller, slideId, update } = harness();
       const base = { type: 'table', x: 0, y: 0, width: 500 };

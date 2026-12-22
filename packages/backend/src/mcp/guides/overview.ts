@@ -9,7 +9,7 @@ once per session, not before every edit.
 |---|---|
 | \`editorial\` | writing anything people will read: lead with the point, specifics over adjectives, picking the form (table, chart, diagram, list) by the shape of the content |
 | \`docs\` | creating or rewriting a docs document |
-| \`markdown\` | writing Markdown for docs_insert_markdown: images, callouts, title, alignment, colour |
+| \`markdown\` | writing Markdown for docs_insert_markdown or slide text: images, callouts, title, alignment, colour |
 | \`slides\` | building or reworking a deck |
 | \`boards\` | drawing on a board: sections, text, connectors, moving elements |
 | \`diagrams\` | any flow, architecture, timeline or 2×2, on a board or a slide |

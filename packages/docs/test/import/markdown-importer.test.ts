@@ -60,6 +60,11 @@ describe('parseMarkdownToBlocks', () => {
     expect(b.inlines).toEqual([{ text: 'one two\nthree', style: {} }]);
   });
 
+  it('keeps a single newline as \\n with breaks on', () => {
+    const [b] = parseMarkdownToBlocks('one\ntwo', { breaks: true });
+    expect(b.inlines).toEqual([{ text: 'one\ntwo', style: {} }]);
+  });
+
   it('maps bullet, ordered and nested lists', () => {
     const blocks = parse('- a\n  - b\n    - c\n- d\n\n1. x\n2. y');
     expect(
