@@ -230,15 +230,20 @@ export type LayoutSummary = {
  * The layout ids `addSlide` accepts, in the deck's own order.
  *
  * A deck imported from PPTX carries its own layouts, so this reports what
- * that document actually holds; the engine's built-in set is the fallback for
- * a deck that has none (a brand-new one created through the API), because
- * that is exactly what the store's resolution does.
+ * that document actually holds, followed by any built-in layout the deck has
+ * no copy of — a deck created before a built-in was added (`quote`,
+ * `image-text`) can still add slides from it, because the store falls back
+ * to the built-in set for an id the deck lacks.
  */
 export function listLayouts(
   document: SlidesDocument,
   builtIns: Layout[],
 ): LayoutSummary[] {
-  const layouts = document.layouts.length > 0 ? document.layouts : builtIns;
+  const own = new Set(document.layouts.map((l) => l.id));
+  const layouts = [
+    ...document.layouts,
+    ...builtIns.filter((l) => !own.has(l.id)),
+  ];
   return layouts.map((layout) => ({
     id: layout.id,
     name: layout.name,

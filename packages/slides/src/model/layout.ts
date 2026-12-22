@@ -192,7 +192,53 @@ export const BUILT_IN_LAYOUTS: Layout[] = [
     ],
     staticElements: [],
   },
+  {
+    // A pull quote: the quote in the title slot (heading typography), the
+    // attribution in the subtitle slot below it.
+    id: 'quote',
+    masterId: 'default',
+    name: 'Quote',
+    placeholders: [
+      textPlaceholder('title', PADDING * 2, SLIDE_HEIGHT / 2 - 240, W - PADDING * 2, 320),
+      textPlaceholder('subtitle', PADDING * 2, SLIDE_HEIGHT / 2 + 120, W - PADDING * 2, 80),
+    ],
+    staticElements: [],
+  },
+  {
+    // Image on the left half (see {@link layoutImageArea}), title and body
+    // in the right column.
+    id: 'image-text',
+    masterId: 'default',
+    name: 'Image and text',
+    placeholders: [
+      textPlaceholder('title', PADDING + HALF + PADDING, PADDING, HALF, 140),
+      textPlaceholder(
+        'body',
+        PADDING + HALF + PADDING,
+        PADDING + 180,
+        HALF,
+        SLIDE_HEIGHT - PADDING * 2 - 200,
+      ),
+    ],
+    staticElements: [],
+  },
 ];
+
+/**
+ * The region a layout reserves for a picture, in the canonical 1920×1080
+ * space (scale `y`/`h` for a taller deck as {@link scaleLayoutsToHeight}
+ * does). Placeholders are text slots, so a picture area is a convention of
+ * the layout rather than a slot: `image-text` keeps its left half free for
+ * an image placed full-bleed there. Undefined for layouts with none.
+ */
+export function layoutImageArea(
+  layoutId: string,
+): { x: number; y: number; w: number; h: number } | undefined {
+  if (layoutId === 'image-text') {
+    return { x: 0, y: 0, w: SLIDE_WIDTH / 2, h: SLIDE_HEIGHT };
+  }
+  return undefined;
+}
 
 /** Look up a built-in layout by id, defaulting to 'blank'. */
 export function getLayout(layoutId: string): Layout {

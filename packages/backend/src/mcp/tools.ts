@@ -21,6 +21,11 @@ import { SHEETS_TOOLS } from './tools-sheets';
 import { CREATE_TOOLS } from './tools-create';
 import { withUrl } from './web-url';
 import { SLIDES_TOOLS } from './tools-slides';
+import { GUIDE_TOOLS } from './tools-guide';
+import { IMAGE_TOOLS } from './tools-images';
+import { BOARD_TOOLS } from './tools-boards';
+import { PREVIEW_TOOLS } from './tools-preview';
+import { noMatchMessage } from './replace-candidate';
 
 /**
  * The MCP tool catalog (docs/design/remote-mcp.md § MCP tools).
@@ -38,12 +43,28 @@ export interface ToolContext {
 
 export interface ToolResult {
   [key: string]: unknown;
-  content: Array<{ type: 'text'; text: string }>;
+  content: Array<
+    | { type: 'text'; text: string }
+    | { type: 'image'; data: string; mimeType: string }
+  >;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 }
 
-type Output = string | { text: string; structured: Record<string, unknown> };
+/** A rendered picture a tool hands back (base64, PNG/JPEG/WebP). */
+export interface ToolImage {
+  data: string;
+  mimeType: string;
+}
+
+type Output =
+  | string
+  | {
+      text: string;
+      structured?: Record<string, unknown>;
+      /** Pictures shown to the model after the text (render_preview). */
+      images?: ToolImage[];
+    };
 
 export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   name: string;
@@ -542,7 +563,8 @@ export const TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Create an empty document in the workspace, optionally in a folder, ' +
-      'and return its id and web URL.',
+      'and return its id and web URL. Read guide (topic for the type: ' +
+      'docs, slides, boards, sheets) first; consider list_templates.',
     inputSchema: z.object({
       title: z.string().min(1).max(200),
       type: z.enum(DOCUMENT_TYPES),
@@ -646,7 +668,12 @@ export const TOOLS: ToolDef[] = [
     description:
       'Insert Markdown as new blocks into a docs document, after a block id ' +
       '(from docs_list_blocks) or at the start/end. Other blocks are not ' +
-      'touched, so concurrent edits survive.',
+      'touched, so concurrent edits survive. Write a new document whole in ' +
+      'one or a few calls. Beyond CommonMark/GFM it takes `# T {.title}`, ' +
+      'a trailing ` {align=center}`, `[text]{color=#A93F48 bg=#FFF4D6}`, ' +
+      'callouts `> [!NOTE]` and images `![alt](url "640x360")` (url from ' +
+      'upload_image, or https). `warnings` lists anything kept in a simpler ' +
+      'form. Read guide topics docs and markdown first.',
     inputSchema: z.object({
       document_id: documentId,
       markdown: z.string().min(1),
@@ -673,7 +700,10 @@ export const TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Find and replace plain text in a docs document, keeping inline ' +
-      'styles. Replaces the first match unless all is true.',
+      'styles. Replaces the first match unless all is true. find must ' +
+      'match the text exactly within one paragraph or table cell, without ' +
+      'Markdown markup (no **, | or list markers); copy it from ' +
+      'docs_list_blocks. Zero matches is an error quoting the closest text.',
     inputSchema: z.object({
       document_id: documentId,
       find: z.string().min(1),
@@ -681,13 +711,14 @@ export const TOOLS: ToolDef[] = [
       all: z.boolean().optional(),
     }),
     async handler({ document_id, find, replace, all }, { v1 }) {
-      return json(
-        await v1.post(docPath(document_id, '/content/replace-text'), {
-          find,
-          replace,
-          ...(all !== undefined ? { all } : {}),
-        }),
+      const res = await v1.post<{ replacements?: number }>(
+        docPath(document_id, '/content/replace-text'),
+        { find, replace, ...(all !== undefined ? { all } : {}) },
       );
+      if (res?.replacements === 0) {
+        throw new Error(await noMatchMessage(v1, document_id, find));
+      }
+      return json(res);
     },
   }),
 
@@ -738,7 +769,9 @@ export const TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Add a slide to a deck from a layout (default "blank"), at a 1-based ' +
-      'position or at the end. Returns the new slide id.',
+      'position or at the end. Returns the new slide id. To add a slide ' +
+      'with its content in one call, use slides_build instead. Read guide ' +
+      'topic slides first.',
     inputSchema: z.object({
       document_id: documentId,
       layout_id: z.string().optional(),
@@ -761,21 +794,28 @@ export const TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Replace the text of one text element (text box, shape label) on a ' +
-      'slide. Get ids from slides_list_elements.',
+      'slide, keeping its font, size and color. Get ids from ' +
+      'slides_list_elements. With format "markdown" the text may use "- " ' +
+      'bullets (2-space indent nests), "1. " numbering, **bold**, *italic* ' +
+      'and [text]{color=#hex}. To rewrite a whole slide use slides_build.',
     inputSchema: z.object({
       document_id: documentId,
       slide_id: z.string().min(1),
       element_id: z.string().min(1),
       text: z.string(),
+      format: z
+        .enum(['plain', 'markdown'])
+        .optional()
+        .describe('How text is read; default plain (literal lines)'),
     }),
-    async handler({ document_id, slide_id, element_id, text }, { v1 }) {
+    async handler({ document_id, slide_id, element_id, text, format }, { v1 }) {
       return json(
         await v1.patch(
           docPath(
             document_id,
             `/slides/${seg(slide_id)}/elements/${seg(element_id)}`,
           ),
-          { text },
+          { text, ...(format ? { format } : {}) },
         ),
       );
     },
@@ -786,12 +826,21 @@ export const TOOLS: ToolDef[] = [
     title: 'Add board stickies',
     class: 'write',
     description:
-      'Add sticky notes to a board, laid out as a grid in free space (or ' +
-      'beside the element id given as near).',
+      'Add sticky notes (180x180 px) to a board, laid out as a grid in ' +
+      'free space or beside the element id given as near. Colors: yellow ' +
+      '(default), green, blue, pink, orange, purple, or #RRGGBB; one color ' +
+      'per call, so call once per group. Stickies are for ideas and notes; ' +
+      'for flows use board_add_shapes + board_add_connectors (never "→" in ' +
+      'text), group with board_add_sections, title with board_add_text, and ' +
+      'fix with board_update_elements / board_delete_elements. Example: ' +
+      '{ texts: ["Faster onboarding", "Fewer clicks"], color: "green" }.',
     inputSchema: z.object({
       document_id: documentId,
       texts: z.array(z.string()).min(1).max(500),
-      color: z.string().optional().describe('Sticky color name or hex'),
+      color: z
+        .string()
+        .optional()
+        .describe('yellow, green, blue, pink, orange, purple or #RRGGBB'),
       near: z.string().optional().describe('Element id to place them beside'),
       columns: z.number().int().min(1).max(50).optional(),
     }),
@@ -995,6 +1044,10 @@ export const TOOLS: ToolDef[] = [
   ...SHEETS_TOOLS,
   ...CREATE_TOOLS,
   ...SLIDES_TOOLS,
+  ...GUIDE_TOOLS,
+  ...IMAGE_TOOLS,
+  ...BOARD_TOOLS,
+  ...PREVIEW_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running
@@ -1015,8 +1068,15 @@ export async function runTool(
       return { content: [{ type: 'text', text: out }] };
     }
     return {
-      content: [{ type: 'text', text: out.text }],
-      structuredContent: out.structured,
+      content: [
+        { type: 'text', text: out.text },
+        ...(out.images ?? []).map((image) => ({
+          type: 'image' as const,
+          data: image.data,
+          mimeType: image.mimeType,
+        })),
+      ],
+      ...(out.structured ? { structuredContent: out.structured } : {}),
     };
   } catch (err) {
     return toolError(err, def);

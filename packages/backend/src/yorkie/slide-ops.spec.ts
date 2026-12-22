@@ -216,6 +216,16 @@ describe('listLayouts', () => {
     });
   });
 
+  it('adds built-in layouts an older deck has no copy of', () => {
+    const document = deck(1);
+    document.layouts = document.layouts.filter(
+      (l) => l.id !== 'quote' && l.id !== 'image-text',
+    );
+    const ids = listLayouts(document, BUILT_IN_LAYOUTS).map((l) => l.id);
+    expect(ids.slice(-2)).toEqual(['quote', 'image-text']);
+    expect(ids).toHaveLength(BUILT_IN_LAYOUTS.length);
+  });
+
   it('falls back to the built-in set for a deck with no layouts', () => {
     const document = { ...deck(1), layouts: [] };
     expect(listLayouts(document, BUILT_IN_LAYOUTS)).toHaveLength(

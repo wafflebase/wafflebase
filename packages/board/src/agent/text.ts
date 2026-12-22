@@ -40,7 +40,14 @@ export function estimateTextHeight(
 export function buildTextBoxInit(
   text: string,
   at: Point,
-  opts: { w?: number; h?: number; fontSize?: number; bold?: boolean } = {},
+  opts: {
+    w?: number;
+    h?: number;
+    fontSize?: number;
+    bold?: boolean;
+    /** Text colour as `#RRGGBB`; absent follows the theme's text colour. */
+    color?: string;
+  } = {},
 ): ElementInit {
   const w = opts.w ?? TEXT_BOX_WIDTH;
   const fontSize = opts.fontSize ?? SLIDES_DEFAULT_TEXT_SIZE;
@@ -54,6 +61,7 @@ export function buildTextBoxInit(
         ...inline.style,
         fontSize,
         ...(opts.bold ? { bold: true } : {}),
+        ...(opts.color ? { color: opts.color } : {}),
       },
     }));
     return block;

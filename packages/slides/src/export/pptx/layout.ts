@@ -17,7 +17,8 @@ import { escapeXmlAttr } from './xml.js';
  *   title-only         ← titleOnly
  *   one-column-text    ← body
  *   blank              ← blank
- *   main-point, section-title-description, caption, big-number
+ *   main-point, section-title-description, caption, big-number, quote,
+ *   image-text
  *                      → no exact OOXML token; use 'blank' so a re-import
  *                        still produces a valid layout rather than crashing.
  *
@@ -44,6 +45,8 @@ const BUILT_IN_TO_TYPE = new Map<string, string>([
   ['section-title-description', 'obj'],
   ['caption', 'blank'],
   ['big-number', 'blank'],
+  ['quote', 'blank'],
+  ['image-text', 'blank'],
 ]);
 
 /**

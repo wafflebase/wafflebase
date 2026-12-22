@@ -1,0 +1,611 @@
+import { computeLayout, normalizeBlockStyle } from '@wafflebase/docs';
+import type { Block, DocumentLayout, TextMeasurer } from '@wafflebase/docs';
+import {
+  SHAPE_TEXT_RECT_FRACTIONS,
+  buildConnectorPath,
+  buildElementWorldLookup,
+} from '@wafflebase/slides';
+import type {
+  ConnectorElement,
+  Element,
+  Frame,
+  TextBody,
+  Theme,
+} from '@wafflebase/slides';
+import { resolveFill, resolvePaint, luminance, type Paint } from './color';
+import { freeformPathData, shapePathData } from './path';
+import { attrs, esc, fontStack, n } from './svg';
+import { paintLayout, type TextPaint } from './text';
+
+/**
+ * The slides scene model (slides and boards share it) painted as SVG.
+ *
+ * Geometry is exact: frames, rotation, the preset shape outlines (from the
+ * slides `PATH_BUILDERS`), connector routes (`buildConnectorPath`), table
+ * grids. Text is laid out by the docs engine with an estimating measurer,
+ * so line breaks are close to, not identical with, the browser's. Images
+ * are embedded when the caller can fetch their bytes, else drawn as
+ * labelled placeholders; charts are placeholders. Effects (shadows,
+ * reflections), image crop/recolor and gradients beyond their first stop
+ * are not drawn.
+ */
+
+export interface SceneImages {
+  /** A `data:` URI for an image `src`, or undefined to draw a placeholder. */
+  href(src: string): string | undefined;
+}
+
+export interface SceneStats {
+  elements: number;
+  imagesEmbedded: number;
+  imagePlaceholders: number;
+  charts: number;
+}
+
+export interface SceneContext {
+  theme: Theme;
+  /** Deck font pre-scale (`deckFontScale`); 1 for boards. */
+  fontScale: number;
+  measurer: TextMeasurer;
+  images: SceneImages;
+  stats: SceneStats;
+}
+
+export function newStats(): SceneStats {
+  return { elements: 0, imagesEmbedded: 0, imagePlaceholders: 0, charts: 0 };
+}
+
+const SHAPE_PAD = { left: 14.4, top: 7.2, right: 14.4, bottom: 7.2 };
+const ZERO_INSET = { left: 0, top: 0, right: 0, bottom: 0 };
+const CELL_PAD = { top: 4, right: 8, bottom: 4, left: 8 };
+const CELL_BORDER = { color: '#D1D5DB', width: 1 };
+
+type Inset = typeof ZERO_INSET;
+
+/** Paint `elements` (top level of a slide or board) in order. */
+export function renderElements(
+  elements: readonly Element[],
+  ctx: SceneContext,
+): string {
+  const list = Array.isArray(elements) ? elements.filter(isElement) : [];
+  const world = buildElementWorldLookup(list);
+  return list.map((el) => renderElement(el, world, ctx)).join('');
+}
+
+function isElement(value: unknown): value is Element {
+  const el = value as Element | null;
+  return (
+    !!el &&
+    typeof el === 'object' &&
+    typeof el.type === 'string' &&
+    (el.type === 'connector' || !!el.frame)
+  );
+}
+
+function renderElement(
+  el: Element,
+  world: ReadonlyMap<string, Element>,
+  ctx: SceneContext,
+): string {
+  ctx.stats.elements += 1;
+  try {
+    switch (el.type) {
+      case 'group':
+        return (el.data?.children ?? [])
+          .filter(isElement)
+          .map((child) =>
+            renderElement(world.get(child.id) ?? child, world, ctx),
+          )
+          .join('');
+      case 'connector':
+        return renderConnector(el, world, ctx);
+      default:
+        return framed(el.frame, renderLocal(el, ctx));
+    }
+  } catch {
+    // A malformed element must not sink the whole preview.
+    return '';
+  }
+}
+
+/** Wrap element-local markup in the frame's translate + rotation. */
+function framed(frame: Frame, body: string): string {
+  if (!body) return '';
+  const deg = ((frame.rotation ?? 0) * 180) / Math.PI;
+  const rotate = deg
+    ? ` rotate(${n(deg)} ${n(frame.w / 2)} ${n(frame.h / 2)})`
+    : '';
+  return `<g transform="translate(${n(frame.x)} ${n(frame.y)})${rotate}">${body}</g>`;
+}
+
+function renderLocal(el: Element, ctx: SceneContext): string {
+  const { w, h } = el.frame;
+  switch (el.type) {
+    case 'text': {
+      const box = boxMarkup(w, h, el.data.fill, el.data.stroke, ctx);
+      return (
+        box + textBody(el.data, w, h, el.data.inset ?? ZERO_INSET, 'top', ctx)
+      );
+    }
+    case 'shape':
+      return shape(el, ctx);
+    case 'image':
+      return image(el, ctx);
+    case 'table':
+      return table(el, ctx);
+    case 'chart':
+      return chart(el, ctx);
+    default:
+      return '';
+  }
+}
+
+function strokeAttrs(
+  stroke: { color: unknown; width: number; dash?: string } | undefined,
+  ctx: SceneContext,
+): Record<string, string | number | undefined> {
+  if (!stroke || !(stroke.width > 0)) return { stroke: 'none' };
+  const paint = resolvePaint(stroke.color, ctx.theme);
+  if (!paint) return { stroke: 'none' };
+  const dash =
+    stroke.dash === 'dashed'
+      ? `${n(stroke.width * 4)} ${n(stroke.width * 3)}`
+      : stroke.dash === 'dotted'
+        ? `${n(stroke.width)} ${n(stroke.width * 2)}`
+        : undefined;
+  return {
+    stroke: paint.color,
+    'stroke-opacity': paint.opacity < 1 ? paint.opacity : undefined,
+    'stroke-width': stroke.width,
+    'stroke-dasharray': dash,
+  };
+}
+
+function fillAttrs(paint: Paint | undefined) {
+  return paint
+    ? {
+        fill: paint.color,
+        'fill-opacity': paint.opacity < 1 ? paint.opacity : undefined,
+      }
+    : { fill: 'none' };
+}
+
+function boxMarkup(
+  w: number,
+  h: number,
+  fill: unknown,
+  stroke: { color: unknown; width: number; dash?: string } | undefined,
+  ctx: SceneContext,
+): string {
+  const paint = resolveFill(fill as never, ctx.theme);
+  if (!paint && !(stroke && stroke.width > 0)) return '';
+  return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint), ...strokeAttrs(stroke, ctx) })}/>`;
+}
+
+function shape(
+  el: Extract<Element, { type: 'shape' }>,
+  ctx: SceneContext,
+): string {
+  const { w, h } = el.frame;
+  const data = el.data;
+  const d =
+    data.kind === 'freeform'
+      ? data.path?.commands
+        ? freeformPathData(data.path.commands, w, h)
+        : undefined
+      : shapePathData(data.kind, w, h, data.adjustments);
+  const paint = resolveFill(data.fill, ctx.theme);
+  const flip =
+    el.frame.flipH || el.frame.flipV
+      ? ` transform="translate(${el.frame.flipH ? n(w) : 0} ${el.frame.flipV ? n(h) : 0}) scale(${el.frame.flipH ? -1 : 1} ${el.frame.flipV ? -1 : 1})"`
+      : '';
+  const outline = d
+    ? `<path${flip} ${attrs({ d, ...fillAttrs(paint), ...strokeAttrs(data.stroke, ctx) })}/>`
+    : boxMarkup(w, h, data.fill, data.stroke, ctx);
+  let inset: Inset = data.text?.inset ?? SHAPE_PAD;
+  const rect = (
+    SHAPE_TEXT_RECT_FRACTIONS as Record<
+      string,
+      { l: number; t: number; r: number; b: number } | undefined
+    >
+  )[data.kind];
+  if (rect) {
+    inset = {
+      left: rect.l * w + inset.left,
+      top: rect.t * h + inset.top,
+      right: (1 - rect.r) * w + inset.right,
+      bottom: (1 - rect.b) * h + inset.bottom,
+    };
+  }
+  const text = data.text
+    ? textBody(data.text, w, h, inset, 'middle', ctx, paint?.color)
+    : '';
+  return outline + text;
+}
+
+// ------------------------------------------------------------------- text
+
+function scaleBlocks(blocks: Block[], scale: number): Block[] {
+  if (scale === 1) return blocks;
+  return blocks.map((b) => ({
+    ...b,
+    style: {
+      ...b.style,
+      marginTop: b.style.marginTop * scale,
+      marginBottom: b.style.marginBottom * scale,
+      marginLeft: b.style.marginLeft * scale,
+      textIndent: b.style.textIndent * scale,
+    },
+    inlines: (b.inlines ?? []).map((inl) => ({
+      ...inl,
+      style: { ...inl.style, fontSize: (inl.style?.fontSize ?? 11) * scale },
+    })),
+    ...(b.marker?.fontSize != null
+      ? { marker: { ...b.marker, fontSize: b.marker.fontSize * scale } }
+      : {}),
+  }));
+}
+
+function hasText(blocks: Block[] | undefined): blocks is Block[] {
+  return (
+    Array.isArray(blocks) &&
+    blocks.some((b) => (b?.inlines ?? []).some((i) => i?.text))
+  );
+}
+
+/**
+ * Lay out `blocks` at `width`: styles normalized, deck pre-scale applied,
+ * then (for shrink autofit) scaled down until they fit `maxHeight`.
+ */
+export function layoutBlocks(
+  blocks: Block[],
+  width: number,
+  ctx: Pick<SceneContext, 'fontScale' | 'measurer'>,
+  shrinkToHeight?: number,
+): DocumentLayout {
+  let prepared: Block[] = blocks.map((b) => ({
+    ...b,
+    inlines: b.inlines ?? [],
+    style: normalizeBlockStyle(b.style ?? {}),
+  }));
+  prepared = scaleBlocks(prepared, ctx.fontScale);
+  let { layout } = computeLayout(prepared, ctx.measurer, Math.max(1, width));
+  if (shrinkToHeight !== undefined && layout.totalHeight > shrinkToHeight) {
+    let lo = 0.25;
+    let hi = 1;
+    let best = computeLayout(scaleBlocks(prepared, lo), ctx.measurer, width);
+    for (let i = 0; i < 6; i++) {
+      const mid = (lo + hi) / 2;
+      const attempt = computeLayout(
+        scaleBlocks(prepared, mid),
+        ctx.measurer,
+        width,
+      );
+      if (attempt.layout.totalHeight <= shrinkToHeight) {
+        lo = mid;
+        best = attempt;
+      } else hi = mid;
+    }
+    layout = best.layout;
+  }
+  return layout;
+}
+
+export function textPaint(ctx: SceneContext, backdrop?: string): TextPaint {
+  const themeText =
+    resolvePaint({ kind: 'role', role: 'text' }, ctx.theme)?.color ?? '#000000';
+  // On a dark fill with no explicit run colour, prefer a light default.
+  const fallback =
+    backdrop && luminance(backdrop) < 0.18 && luminance(themeText) < 0.18
+      ? '#ffffff'
+      : themeText;
+  return {
+    color: (stored) => {
+      if (stored == null || stored === '') return undefined;
+      // Mirrors slides `makeColorResolver`: the docs default black string
+      // means "theme text colour".
+      if (typeof stored === 'string' && stored.toLowerCase() === '#000000') {
+        return themeText;
+      }
+      return resolvePaint(stored, ctx.theme)?.color;
+    },
+    defaultColor: fallback,
+    defaultFont: ctx.theme.fonts?.body,
+    image: (box, src, alt) => imageMarkup(box, src, alt, 'contain', ctx),
+  };
+}
+
+function textBody(
+  body: TextBody,
+  w: number,
+  h: number,
+  inset: Inset,
+  defaultAnchor: 'top' | 'middle' | 'bottom',
+  ctx: SceneContext,
+  backdrop?: string,
+): string {
+  if (!body || !hasText(body.blocks)) return '';
+  const innerW = Math.max(0, w - inset.left - inset.right);
+  const innerH = Math.max(0, h - inset.top - inset.bottom);
+  const layout = layoutBlocks(
+    body.blocks,
+    innerW,
+    ctx,
+    body.autofit === 'shrink' ? innerH : undefined,
+  );
+  const anchor = body.verticalAnchor ?? defaultAnchor;
+  const slack = innerH - layout.totalHeight;
+  const originY =
+    inset.top +
+    (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
+  return paintLayout(layout, inset.left, originY, textPaint(ctx, backdrop));
+}
+
+// ------------------------------------------------------------------ media
+
+export function imageMarkup(
+  box: { x: number; y: number; w: number; h: number },
+  src: string,
+  alt: string | undefined,
+  fit: string | undefined,
+  ctx: SceneContext,
+): string {
+  const href = src ? ctx.images.href(src) : undefined;
+  if (href) {
+    ctx.stats.imagesEmbedded += 1;
+    const ratio =
+      fit === 'fill'
+        ? 'none'
+        : fit === 'cover'
+          ? 'xMidYMid slice'
+          : 'xMidYMid meet';
+    return `<image ${attrs({ x: box.x, y: box.y, width: box.w, height: box.h, preserveAspectRatio: ratio, href })}/>`;
+  }
+  ctx.stats.imagePlaceholders += 1;
+  return placeholder(box, `image${alt ? `: ${alt}` : ''}`);
+}
+
+/** A light box with a cross and a label: "something is here". */
+export function placeholder(
+  box: { x: number; y: number; w: number; h: number },
+  label: string,
+): string {
+  const { x, y, w, h } = box;
+  const size = Math.max(10, Math.min(28, h / 6, w / 12));
+  const text = label.length > 80 ? `${label.slice(0, 79)}…` : label;
+  return (
+    `<g><rect ${attrs({ x, y, width: w, height: h, fill: '#eef1f5', stroke: '#9aa4b2', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' })}/>` +
+    `<path ${attrs({ d: `M${n(x)} ${n(y)}L${n(x + w)} ${n(y + h)}M${n(x + w)} ${n(y)}L${n(x)} ${n(y + h)}`, stroke: '#c9d0da', 'stroke-width': 1 })}/>` +
+    `<text ${attrs({ x: x + w / 2, y: y + h / 2 + size / 3, 'text-anchor': 'middle', 'font-size': size, 'font-family': fontStack(undefined), fill: '#556070' })}>${esc(text)}</text></g>`
+  );
+}
+
+function image(
+  el: Extract<Element, { type: 'image' }>,
+  ctx: SceneContext,
+): string {
+  const { w, h } = el.frame;
+  if ((el.data?.opacity ?? 1) <= 0) return '';
+  return imageMarkup(
+    { x: 0, y: 0, w, h },
+    el.data?.src ?? '',
+    el.data?.alt,
+    el.data?.fit,
+    ctx,
+  );
+}
+
+function chart(
+  el: Extract<Element, { type: 'chart' }>,
+  ctx: SceneContext,
+): string {
+  ctx.stats.charts += 1;
+  const d = el.data;
+  const series = Array.isArray(d?.series) ? d.series.length : 0;
+  const cats = Array.isArray(d?.categories) ? d.categories.length : 0;
+  return placeholder(
+    { x: 0, y: 0, w: el.frame.w, h: el.frame.h },
+    `${d?.kind ?? ''} chart${d?.title ? ` "${d.title}"` : ''} (${series}×${cats})`,
+  );
+}
+
+// ------------------------------------------------------------------ table
+
+function table(
+  el: Extract<Element, { type: 'table' }>,
+  ctx: SceneContext,
+): string {
+  const { w } = el.frame;
+  const rows = Array.isArray(el.data?.rows) ? el.data.rows : [];
+  const widths = Array.isArray(el.data?.columnWidths)
+    ? el.data.columnWidths
+    : [];
+  if (rows.length === 0 || widths.length === 0) return '';
+  const total = widths.reduce((a, b) => a + b, 0) || 1;
+  const colW = widths.map((cw) => (cw / total) * w);
+  const colX = colW.map((_, i) => colW.slice(0, i).reduce((a, b) => a + b, 0));
+  const spanW = (c: number, span: number) =>
+    colW.slice(c, c + span).reduce((a, b) => a + b, 0);
+
+  // Rows grow to fit their content, as the canvas table does.
+  const heights = rows.map((row) => {
+    let hgt = row.height ?? 0;
+    (row.cells ?? []).forEach((cell, c) => {
+      if (!cell || (cell.rowSpan ?? 1) > 1) return;
+      const pad = { ...CELL_PAD, ...(cell.style?.padding ?? {}) };
+      const inner = spanW(c, cell.gridSpan ?? 1) - pad.left - pad.right;
+      if (!hasText(cell.body?.blocks)) return;
+      const lay = layoutBlocks(cell.body.blocks, inner, ctx);
+      hgt = Math.max(hgt, lay.totalHeight + pad.top + pad.bottom);
+    });
+    return hgt;
+  });
+  const rowY = heights.map((_, i) =>
+    heights.slice(0, i).reduce((a, b) => a + b, 0),
+  );
+
+  const out: string[] = [];
+  const covered = new Set<string>();
+  rows.forEach((row, r) => {
+    (row.cells ?? []).forEach((cell, c) => {
+      if (!cell || covered.has(`${r}:${c}`) || c >= colW.length) return;
+      const gs = Math.max(1, cell.gridSpan ?? 1);
+      const rs = Math.max(1, cell.rowSpan ?? 1);
+      for (let dr = 0; dr < rs; dr++) {
+        for (let dc = 0; dc < gs; dc++) {
+          if (dr || dc) covered.add(`${r + dr}:${c + dc}`);
+        }
+      }
+      const x = colX[c];
+      const y = rowY[r];
+      const cw = spanW(c, gs);
+      const ch = heights.slice(r, r + rs).reduce((a, b) => a + b, 0);
+      const fill = resolvePaint(cell.style?.fill, ctx.theme);
+      out.push(
+        `<rect ${attrs({ x, y, width: cw, height: ch, ...fillAttrs(fill) })}/>`,
+      );
+      const border = cell.style?.border ?? {};
+      const side = (
+        b: { color: unknown; width: number; dash?: string } | undefined,
+        x1: number,
+        y1: number,
+        x2: number,
+        y2: number,
+      ) => {
+        const s = strokeAttrs(b ?? CELL_BORDER, ctx);
+        if (s.stroke === 'none') return;
+        out.push(`<line ${attrs({ x1, y1, x2, y2, ...s })}/>`);
+      };
+      side(border.top, x, y, x + cw, y);
+      side(border.bottom, x, y + ch, x + cw, y + ch);
+      side(border.left, x, y, x, y + ch);
+      side(border.right, x + cw, y, x + cw, y + ch);
+      const pad = { ...CELL_PAD, ...(cell.style?.padding ?? {}) };
+      const text = textBody(
+        {
+          ...cell.body,
+          verticalAnchor:
+            cell.style?.verticalAlign ?? cell.body?.verticalAnchor,
+        },
+        cw,
+        ch,
+        pad,
+        'top',
+        ctx,
+        fill?.color,
+      );
+      if (text)
+        out.push(`<g transform="translate(${n(x)} ${n(y)})">${text}</g>`);
+    });
+  });
+  return out.join('');
+}
+
+// -------------------------------------------------------------- connector
+
+function renderConnector(
+  el: ConnectorElement,
+  world: ReadonlyMap<string, Element>,
+  ctx: SceneContext,
+): string {
+  const path = buildConnectorPath(el, world);
+  let d: string;
+  let end: { x: number; y: number };
+  let beforeEnd: { x: number; y: number };
+  let start: { x: number; y: number };
+  let afterStart: { x: number; y: number };
+  let mid: { x: number; y: number };
+  if ('p0' in path) {
+    d = `M${n(path.p0.x)} ${n(path.p0.y)}C${n(path.c1.x)} ${n(path.c1.y)} ${n(path.c2.x)} ${n(path.c2.y)} ${n(path.p1.x)} ${n(path.p1.y)}`;
+    start = path.p0;
+    afterStart = path.c1;
+    end = path.p1;
+    beforeEnd = path.c2;
+    const t = 0.5;
+    const u = 1 - t;
+    mid = {
+      x:
+        u ** 3 * path.p0.x +
+        3 * u * u * t * path.c1.x +
+        3 * u * t * t * path.c2.x +
+        t ** 3 * path.p1.x,
+      y:
+        u ** 3 * path.p0.y +
+        3 * u * u * t * path.c1.y +
+        3 * u * t * t * path.c2.y +
+        t ** 3 * path.p1.y,
+    };
+  } else {
+    const pts = path.points;
+    if (pts.length < 2) return '';
+    d = pts.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('');
+    start = pts[0];
+    afterStart = pts[1];
+    end = pts[pts.length - 1];
+    beforeEnd = pts[pts.length - 2];
+    mid = midpoint(pts);
+  }
+  const stroke = el.stroke ?? {
+    color: { kind: 'role', role: 'text' },
+    width: 2,
+  };
+  const s = strokeAttrs(stroke, ctx);
+  const color = typeof s.stroke === 'string' ? s.stroke : '#333333';
+  const out = [`<path ${attrs({ d, fill: 'none', ...s })}/>`];
+  const size = Math.max(8, (stroke.width ?? 2) * 4);
+  if (el.arrowheads?.end) out.push(arrowhead(beforeEnd, end, size, color));
+  if (el.arrowheads?.start) {
+    out.push(arrowhead(afterStart, start, size, color));
+  }
+  if (el.label && hasText(el.label.blocks)) {
+    const lay = layoutBlocks(el.label.blocks, 360, ctx);
+    const lw = Math.max(
+      20,
+      ...lay.blocks.flatMap((b) => b.lines.map((l) => l.width)),
+    );
+    const bg =
+      resolvePaint({ kind: 'role', role: 'background' }, ctx.theme)?.color ??
+      '#ffffff';
+    const x = mid.x - lw / 2;
+    const y = mid.y - lay.totalHeight / 2;
+    out.push(
+      `<rect ${attrs({ x: x - 4, y: y - 2, width: lw + 8, height: lay.totalHeight + 4, fill: bg })}/>`,
+      paintLayout(lay, x, y, textPaint(ctx)),
+    );
+  }
+  return out.join('');
+}
+
+function midpoint(pts: { x: number; y: number }[]) {
+  const segs = pts
+    .slice(1)
+    .map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+  let half = segs.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < segs.length; i++) {
+    if (half <= segs[i] && segs[i] > 0) {
+      const t = half / segs[i];
+      return {
+        x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+        y: pts[i].y + (pts[i + 1].y - pts[i].y) * t,
+      };
+    }
+    half -= segs[i];
+  }
+  return pts[0];
+}
+
+function arrowhead(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  size: number,
+  color: string,
+): string {
+  const a = Math.atan2(to.y - from.y, to.x - from.x);
+  const p = (da: number) => ({
+    x: to.x - size * Math.cos(a + da),
+    y: to.y - size * Math.sin(a + da),
+  });
+  const l = p(0.45);
+  const r = p(-0.45);
+  return `<path ${attrs({ d: `M${n(to.x)} ${n(to.y)}L${n(l.x)} ${n(l.y)}L${n(r.x)} ${n(r.y)}Z`, fill: color })}/>`;
+}

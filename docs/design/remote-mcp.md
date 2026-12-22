@@ -180,16 +180,19 @@ and `openWorldHint` as explicit booleans (the ChatGPT plugin scan rejects
 omitted hints), and maps to Muse's Read / Write / Sensitive-write classes.
 Writes that replace existing content (`overwrites: true`:
 `sheets_write_range`, `sheets_format_range`, `docs_replace_text`,
-`notes_replace_text`, `slides_set_text`, `slides_set_notes`) also set
+`notes_replace_text`, `slides_set_text`, `slides_set_notes`,
+`slides_build`, `slides_set_background`, `slides_set_theme`,
+`board_update_elements`) also set
 `destructiveHint: true`, since only a snapshot undoes them. The catalog is
-47 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
-`tools-create.ts` and `tools-slides.ts` modules it spreads in.
+62 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
+`tools-create.ts`, `tools-slides.ts`, `tools-guide.ts`, `tools-images.ts`,
+`tools-boards.ts` and `tools-preview.ts` modules it spreads in.
 
 | Tool | Class |
 |---|---|
-| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint` | Read |
-| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `board_add_stickies`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
-| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `restore_revision`, `chat_send_message`, `forms_set_definition` | Sensitive write (`destructiveHint: true` / externally visible) |
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint` | Read |
+| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
+| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
 
 Authoring tools as built:
 
@@ -238,6 +241,87 @@ granular edit routes and its definition is small, so it is classed
 Sensitive and tells agents to read first and keep item ids. `read_document`
 on a form returns the definition (`GET /forms/:id/definition`) and the
 `FormStatus`, whose `respondUrl` the server builds from `FRONTEND_URL`.
+
+### Content quality
+
+A comparison of one project built through this server and as claude.ai
+artifacts found the gap was presentation, not substance: the server taught
+mechanics only, and Claude could neither place images, draw board flows nor
+see its result. The server now teaches, widens what can be expressed, and
+lets Claude check its work.
+
+- **`guide` tool** (`tools-guide.ts`, texts in `guides/*.ts`). A Read tool
+  with no `/api/v1` call that returns static guidance by `topic`:
+  `overview` (default; lists topics and the plan → template → write whole →
+  check → rewrite loop), `docs`, `slides`, `boards`, `sheets`, `diagrams`,
+  `editorial` (lead with the conclusion, specifics over adjectives, pick
+  the form by the content's shape, one fact in one place, revise by
+  rewriting) and `markdown` (the extended syntax below). Each topic stays
+  under ~650 words. Its contract-spec fixture sets `noCalls`, which asserts
+  the tool makes no `/api/v1` call.
+- **Server instructions** stay short (sent on every connection) and point
+  to `guide`: call it with the type's topic before creating or
+  substantially rewriting; consider `list_templates` /
+  `create_from_template`; plan the outline and write a new document whole;
+  revise by rewriting, not by appending change notes; check visual work
+  with `render_preview` and the lint tools. "Prefer granular edits" now
+  applies to editing existing content others may be editing.
+  `create_document`, `docs_insert_markdown`, `slides_add_slide`,
+  `create_from_template` and `sheets_add_chart` name their guide topic.
+- **`docs_replace_text` with zero matches** is a tool error, not
+  `{ replacements: 0 }`. It reads `GET content/blocks` and quotes the
+  closest text (`replace-candidate.ts`): first the find with Markdown markup
+  stripped, matched ignoring case and whitespace runs and quoted as the
+  document's exact span; failing that, an excerpt of the block sharing the
+  most words. The error explains that markup (`**`, `|`, list markers) is
+  not part of the text.
+- **Extended docs Markdown** (`docs_insert_markdown`): images
+  `![alt](url "WxH")`, GitHub-alert callouts, `{.title}`/`{.subtitle}`,
+  `{align=…}`, inline `[text]{color=# bg=#}`, styled quotes and code.
+  The importer maps callouts and code blocks to one-cell tables, since
+  cells are the only model construct with a background and borders. Images
+  are embedded only for this workspace's stored images (sized from their
+  bytes, at most 10 reads per insert, scaled to the content width) and
+  https URLs (never fetched server-side; 624×351 without a `"WxH"` title).
+  Anything kept in a simpler form is reported in `warnings` of the
+  `POST content/blocks` response, which the tool passes through.
+- **`upload_image`** → `{ imageId, url, width, height }` for docs and
+  slides. It checks the bytes' header against `mime_type` (`image-header.ts`
+  also reads the size), then sends multipart to `POST images` through
+  `V1Client.request({ form })`.
+- **Board tools**: `board_list_elements`, `board_add_sections`,
+  `board_add_text`, `board_add_shapes`, `board_add_connectors`,
+  `board_update_elements`, `board_delete_elements` adapt
+  `/api/v1/.../board/*`. Every element comes from a `@wafflebase/board`
+  factory (`buildShapeInit`, `planConnector` — ends glued to facing
+  connection sites so a connector follows its elements — `planContentEdits`,
+  `planDelete`), and each request is one `doc.update` of short field
+  writes, so concurrent edits survive. Delete is all-or-nothing and
+  `sensitive`; locked sections answer 409.
+- **Slides in one call.** `slides_build` (`POST …/slides/build`) builds a
+  whole slide from one spec on a detached deck copy (`MemSlidesStore`), so
+  placeholders keep their master typography: it fills placeholders by role
+  (title, subtitle, body, caption, big_number), adds extra elements, lands
+  one `splice` (or reassigns an existing slide's layout and elements), then
+  the tool calls `GET …/lint?slide=N`, so building and checking take one
+  call. Slide text may be a Markdown subset (`markdownToBlocks`: bullets,
+  numbering, bold, italic, colour). `slides_add_table` uses
+  `buildTableElement` through `POST …/elements` `type:'table'`;
+  `slides_set_background` and `slides_set_theme` write per field. New
+  built-in layouts `quote` and `image-text`; `listLayouts` also offers
+  built-ins an older deck lacks. Lint gains `vertical-budget` and
+  `fake-table` (aligned boxes padded with blank lines).
+- **`render_preview` and `docs_lint`** ([mcp-preview.md](mcp-preview.md)).
+  `render_preview` calls `GET documents/:id/preview`, which draws a slide,
+  board region or docs page as SVG from the model (the product's own shape
+  paths and connector routing; text laid out by the docs engine with an
+  estimating measurer, so line breaks are approximate) and rasterizes it
+  with `@resvg/resvg-js` using the Pretendard fonts; without the rasterizer
+  it falls back to SVG text. The PNG goes back as MCP image content, so
+  Claude sees what it made. `docs_lint` runs a pure block lint
+  (`mcp/lint/docs-lint.ts`) over `GET content`: missing lead sentences,
+  bullet walls, paragraph-length table cells, long paragraphs, generic
+  headings, appended change notes, empty sections, deep headings.
 
 ### Risks and Mitigation
 

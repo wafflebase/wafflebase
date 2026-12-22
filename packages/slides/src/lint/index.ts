@@ -26,6 +26,8 @@ import { checkOverlap } from './rules/overlap';
 import { checkTokenWrap } from './rules/token-wrap';
 import { checkEmptyRegion } from './rules/empty-region';
 import { checkInsetInconsistent } from './rules/inset-inconsistent';
+import { checkVerticalBudget } from './rules/vertical-budget';
+import { checkFakeTable } from './rules/fake-table';
 import type { Finding, LintOptions, LintRuleId } from './types';
 
 type RuleCheck = (
@@ -46,6 +48,8 @@ const RULES: [LintRuleId, RuleCheck][] = [
   ['token-wrap', checkTokenWrap],
   ['empty-region', checkEmptyRegion],
   ['inset-inconsistent', checkInsetInconsistent],
+  ['vertical-budget', checkVerticalBudget],
+  ['fake-table', checkFakeTable],
 ];
 
 /**

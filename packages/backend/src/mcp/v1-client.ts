@@ -10,7 +10,8 @@ export type FetchLike = (
   init: {
     method: string;
     headers: Record<string, string>;
-    body?: string;
+    /** JSON text, or a multipart form (`request`'s `form` option). */
+    body?: string | FormData;
     signal?: AbortSignal;
   },
 ) => Promise<{
@@ -78,12 +79,18 @@ export class V1Client {
 
   /**
    * `path` is relative to `/api/v1/workspaces/:workspaceId/`; each segment
-   * the caller interpolates must already be encoded (see `seg`).
+   * the caller interpolates must already be encoded (see `seg`). `form`
+   * sends a multipart body instead of JSON (an upload route such as
+   * `POST images`); fetch sets its boundary `Content-Type` itself.
    */
   async request<T>(
     method: string,
     path: string,
-    { query, body }: { query?: Query; body?: unknown } = {},
+    {
+      query,
+      body,
+      form,
+    }: { query?: Query; body?: unknown; form?: FormData } = {},
   ): Promise<T> {
     const url = this.url(path, query);
     const headers: Record<string, string> = {
@@ -94,8 +101,10 @@ export class V1Client {
     if (this.options.clientIp) {
       headers['X-Forwarded-For'] = this.options.clientIp;
     }
-    let payload: string | undefined;
-    if (body !== undefined) {
+    let payload: string | FormData | undefined;
+    if (form !== undefined) {
+      payload = form;
+    } else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       payload = JSON.stringify(body);
     }

@@ -40,11 +40,17 @@ import {
 import type { Finding } from '../types';
 
 /** Layouts meant to be sparse: covers, section breaks, a single statement. */
-const SPARSE_LAYOUTS = new Set(['title-slide', 'section-header', 'main-point', 'big-number']);
+const SPARSE_LAYOUTS = new Set([
+  'title-slide',
+  'section-header',
+  'main-point',
+  'big-number',
+  'quote',
+]);
 const MIN_CONTENT_ELEMENTS = 3;
 const FULL_HEIGHT_DECORATION = 0.8;
 
-function isContent(p: PlacedElement, ctx: DeckContext): boolean {
+export function isContent(p: PlacedElement, ctx: DeckContext): boolean {
   if (p.el.type === 'group' || paintsNothing(p.el)) return false;
   if (isBackground(p.el, p.box, ctx) || isFooterLike(p, ctx)) return false;
   if (p.el.type === 'shape' && !hasText(p.el) && p.box.h >= ctx.slideH * FULL_HEIGHT_DECORATION) {

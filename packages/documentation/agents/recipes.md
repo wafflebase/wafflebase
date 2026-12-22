@@ -61,13 +61,12 @@ Check the deck for layout problems when you're done.
 The agent:
 
 1. Reads the doc with `read_document` and creates a deck with `create_document`.
-2. Gets the deck's layouts and slide size with `slides_list_layouts`.
-3. Adds each slide with `slides_add_slide` and fills its title and body with `slides_set_text`.
-4. Places extra text boxes, shapes, or images with `slides_add_element`.
-5. Writes speaker notes with `slides_set_notes`.
-6. Checks for overflowing text, overlaps, off-slide elements, low contrast, and small text with `slides_lint`, then fixes what it finds.
+2. Reads the deck guidance with `guide` and gets the deck's layouts and slide size with `slides_list_layouts`.
+3. Builds each slide, with its title, body, extra elements and speaker notes, in one `slides_build` call, adding tables with `slides_add_table`.
+4. Checks for overflowing text, overlaps, off-slide elements, low contrast, small text and faked tables with `slides_lint`.
+5. Looks at each slide with `render_preview`, then fixes what it finds.
 
-Lint findings are estimates made without drawing the slides, so page through the deck yourself. To change the look, see [Change themes and layouts](/slides/themes-and-layouts).
+Lint findings and previews are approximate, so page through the deck yourself. To change the look, see [Change themes and layouts](/slides/themes-and-layouts).
 
 ## Start from a template
 

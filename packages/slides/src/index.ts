@@ -202,10 +202,21 @@ export {
   buildLayoutSlide,
   getLayout,
   layoutEditSlideId,
+  layoutImageArea,
   parsePlaceholderElementId,
   placeholderElementId,
   slotRefsForLayout,
 } from './model/layout';
+// Agent-facing builders: Markdown-subset slide text and tables from a
+// plain description (the /api/v1 slides routes and `slides_build`).
+export { markdownToBlocks, parseInline } from './model/rich-text';
+export type { RichTextBase } from './model/rich-text';
+export {
+  DEFAULT_TABLE_FONT_SIZE,
+  buildTableElement,
+  estimateCellHeight,
+} from './model/table-build';
+export type { TableSpec } from './model/table-build';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
 export { defaultPresentationTitle } from './model/messages';

@@ -115,8 +115,9 @@ export const CREATE_TOOLS: ToolDef[] = [
     title: 'Create from template',
     class: 'write',
     description:
-      'Create a new document in the workspace from a template. Returns ' +
-      "the new document's id and web URL.",
+      'Create a new document in the workspace from a template (ids from ' +
+      "list_templates). Returns the new document's id and web URL. Read " +
+      'guide (topic for its type) before filling it in.',
     inputSchema: z.object({
       template_id: z.string().min(1).describe('Template id'),
       folder_id: folderId,

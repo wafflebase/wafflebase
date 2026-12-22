@@ -74,6 +74,10 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `list_revisions` | List a document's saved versions, newest first | Read |
 | `forms_status` | Show a form's publication and respondent URL, linked sheet, and response counts | Read |
 | `forms_responses` | Read a form's responses from its linked sheet, with paging | Read |
+| `guide` | Read short guidance on writing good docs, decks, boards and sheets, and the extended Markdown syntax | Read |
+| `board_list_elements` | List a board's elements with their IDs, kind, position, text and color | Read |
+| `render_preview` | Render a slide, a board region, or a doc page to a PNG so the agent can see its work | Read |
+| `docs_lint` | Check a doc for structural writing problems, such as sections without a lead sentence, bullet walls, long table cells, and appended change notes | Read |
 | `create_document` | Create an empty sheet, doc, deck, note, board, or form, optionally in a folder | Write |
 | `copy_document` | Copy a document into the same folder as "*title* (copy)" | Write |
 | `create_from_template` | Create a document from a template, optionally in a folder | Write |
@@ -101,12 +105,23 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `comment_reply` | Reply to a comment thread as you | Write |
 | `comment_resolve` | Resolve a comment thread, or reopen it | Write |
 | `snapshot_document` | Save a version of a document now | Write |
+| `slides_add_table` | Add a table to a slide, with a styled header row | Write |
+| `slides_build` | Create or replace a whole slide in one call from a layout, text, and elements, and return its lint findings | Write (overwrites) |
+| `slides_set_background` | Set a slide's background color or image | Write (overwrites) |
+| `slides_set_theme` | Switch a deck's theme, or override its colors and fonts | Write (overwrites) |
+| `upload_image` | Upload an image so docs, slides, and sheets can show it | Write |
+| `board_add_sections` | Add titled sections that group a board into frames, lanes, or columns | Write |
+| `board_add_text` | Add free text to a board, such as headings and captions | Write |
+| `board_add_shapes` | Add diagram shapes with text, such as process boxes and decisions | Write |
+| `board_add_connectors` | Draw labeled arrows between board elements | Write |
+| `board_update_elements` | Move, resize, recolor, or retext board elements | Write (overwrites) |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |
 | `restore_revision` | Restore a document to a saved version | Sensitive |
 | `chat_send_message` | Post a message to a chat channel as you | Sensitive |
 | `forms_set_definition` | Replace a form's questions, sections, theme, and settings | Sensitive |
+| `board_delete_elements` | Delete board elements | Sensitive |
 
 <!-- mcp-tools:end -->
 
@@ -134,13 +149,22 @@ After writing data, the agent can format the header with `sheets_format_range`, 
 
 ### Build a deck
 
-1. `slides_list_layouts` returns the deck's layouts and its slide size.
-2. `slides_add_slide` adds a slide from a layout, and `slides_set_text` fills its title and body.
-3. `slides_add_element` places extra text boxes, shapes, or images. Positions are in slide units: 1920 wide and, for 16:9, 1080 tall.
-4. `slides_set_notes` writes the speaker notes.
-5. `slides_lint` checks the result for overflowing text, overlaps, and low contrast.
+1. `guide` with the `slides` topic gives the agent the deck rules: a storyline in the slide titles, one idea per slide, a type scale.
+2. `slides_list_layouts` returns the deck's layouts and its slide size.
+3. `slides_build` creates each slide in one call: the layout, its title and body (Markdown bullets, bold, italic, color), extra elements, and notes. It returns the slide's lint findings. `slides_add_slide` and `slides_set_text` still work one step at a time.
+4. `slides_add_table` adds a real table; `upload_image` uploads a picture for an image element; `slides_set_background` and `slides_set_theme` change the look. Positions are in slide units: 1920 wide and, for 16:9, 1080 tall.
+5. `slides_lint` checks for overflowing text, overlaps, low contrast, small text, content taller than the slide, and tables faked with text boxes.
+6. `render_preview` returns a PNG of a slide, so the agent sees the result and fixes it.
 
-Lint findings are estimates made without rendering, so treat them as suggestions.
+Lint findings and previews are approximate (text is measured without the browser), so page through the deck yourself before presenting it.
+
+### Write a doc with pictures and callouts
+
+`docs_insert_markdown` takes Markdown plus a few extensions: `# Title {.title}`, callouts such as `> [!NOTE]`, a trailing `{align=center}`, colored text `[text]{color=#A93F48}`, and images `![alt](url "640x360")` where the URL comes from `upload_image`. Anything it keeps in a simpler form comes back as a warning. `docs_lint` then flags sections without a lead sentence, bullet walls and long table cells, and `render_preview` shows a page.
+
+### Draw on a board
+
+`board_add_sections` lays out lanes or columns, `board_add_shapes` and `board_add_stickies` add the boxes, and `board_add_connectors` draws labeled arrows that stay attached when elements move. `board_list_elements` gives the IDs, and `board_update_elements` and `board_delete_elements` fix mistakes.
 
 ## Know how agent edits behave
 

@@ -87,6 +87,8 @@ export function buildContext(
         'token-wrap',
         'empty-region',
         'inset-inconsistent',
+        'vertical-budget',
+        'fake-table',
       ],
       ignoreElementIds: options.ignoreElementIds ?? [],
       overlapMinFraction: options.overlapMinFraction ?? 0.15,

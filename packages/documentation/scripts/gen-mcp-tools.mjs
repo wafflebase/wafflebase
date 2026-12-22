@@ -59,9 +59,18 @@ function constInitializers(source) {
   return out;
 }
 
-/** A string built from literals, `+`, parentheses and file-level consts. */
+/**
+ * A string built from literals, `+`, parentheses, file-level consts, and
+ * template literals whose substitutions are themselves such strings.
+ */
 function evalString(node, consts, where) {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    return node.templateSpans.reduce(
+      (text, span) => text + evalString(span.expression, consts, where) + span.literal.text,
+      node.head.text,
+    );
+  }
   if (ts.isParenthesizedExpression(node)) return evalString(node.expression, consts, where);
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     return evalString(node.left, consts, where) + evalString(node.right, consts, where);

@@ -164,7 +164,13 @@ export {
   normalizeColumnRatio,
   bandBlockNumerics,
 } from './model/numeric-attrs.js';
-export type { StyleId, NamedStyleDef, DocStyles, BlockSpacing, BlockSpacingContext } from './model/named-styles.js';
+export type {
+  StyleId,
+  NamedStyleDef,
+  DocStyles,
+  BlockSpacing,
+  BlockSpacingContext,
+} from './model/named-styles.js';
 export {
   BUILTIN_STYLES,
   STYLE_IDS,
@@ -221,7 +227,11 @@ export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 // the Node entry. Adding a new symbol here requires the same DOM-free
 // audit as anything else in this file.
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
-export { computeLayout, DOCS_LAYOUT_OPTIONS } from './view/layout.js';
+export {
+  computeLayout,
+  computeListCounters,
+  DOCS_LAYOUT_OPTIONS,
+} from './view/layout.js';
 export type {
   DocumentLayout,
   LayoutBlock,
@@ -251,7 +261,11 @@ export type { TextOptions } from './serialize/text.js';
 export { PdfExporter } from './export/pdf-exporter.js';
 export type { PdfExportOptions } from './export/pdf-exporter.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
-export type { PdfFontKey, FontUsage, PdfFontsOptions } from './export/pdf-fonts.js';
+export type {
+  PdfFontKey,
+  FontUsage,
+  PdfFontsOptions,
+} from './export/pdf-fonts.js';
 export { DocxExporter } from './export/docx-exporter.js';
 export type { ImageFetcher as DocxImageFetcher } from './export/docx-exporter.js';
 export type { ImageFetcher as PdfImageFetcher } from './export/pdf-image-painter.js';
@@ -272,6 +286,10 @@ export type { ImageUploader } from './import/docx-importer.js';
 // need it, and leaving it out keeps `markdown-it` out of the editor chunk.
 export {
   parseMarkdownToBlocks,
+  collectMarkdownImageSources,
   MARKDOWN_CODE_FONT,
 } from './import/markdown-importer.js';
-export type { MarkdownImportOptions } from './import/markdown-importer.js';
+export type {
+  MarkdownImportOptions,
+  MarkdownImageOptions,
+} from './import/markdown-importer.js';

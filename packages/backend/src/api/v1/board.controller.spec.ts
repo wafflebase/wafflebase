@@ -638,4 +638,277 @@ describe('ApiV1BoardController', () => {
       }
     });
   });
+
+  describe('POST text colour', () => {
+    it('colours every run and 400s a non-hex colour', async () => {
+      const root: Root = { meta: { title: 'B' }, elements: [] };
+      const { controller } = harness(root);
+      const res = await controller.addText(WS, DOC, {
+        text: 'Title',
+        x: 0,
+        y: 0,
+        color: '#a93f48',
+      });
+      expect(JSON.stringify(dataOf(byId(root, res.id)))).toContain(
+        '"color":"#A93F48"',
+      );
+      await expect(
+        controller.addText(WS, DOC, { text: 'a', color: 'red' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('POST shapes', () => {
+    it('places explicit shapes and grids the rest in free space', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [sticky('a', 0, 0)],
+      };
+      const { controller } = harness(root);
+      const res = await controller.addShapes(WS, DOC, {
+        shapes: [
+          { kind: 'diamond', text: 'Ship?', x: 1000, y: 0, color: 'yellow' },
+          { kind: 'roundRect', text: 'Build' },
+          { text: 'Test', w: 300, h: 80, borderColor: '#000000' },
+        ],
+      });
+      expect(res.ids).toHaveLength(3);
+      const [d, b, t] = res.ids.map((id) => byId(root, id));
+      expect(d.frame).toMatchObject({ x: 1000, y: 0, w: 240, h: 120 });
+      expect(dataOf(d)).toMatchObject({
+        kind: 'diamond',
+        fill: { kind: 'srgb', value: '#FFF8B8' },
+      });
+      expect(dataOf(b).kind).toBe('roundRect');
+      expect(dataOf(t)).toMatchObject({
+        kind: 'rect',
+        stroke: { color: '#000000' },
+      });
+      expect(t.frame).toMatchObject({ w: 300, h: 80 });
+      expect(overlaps(b.frame, byId(root, 'a').frame)).toBe(false);
+      expect(overlaps(t.frame, byId(root, 'a').frame)).toBe(false);
+      const summary = await controller.elements(WS, DOC);
+      expect(
+        summary.elements.filter((e) => e.kind === 'shape').map((e) => e.text),
+      ).toEqual(['Ship?', 'Build', 'Test']);
+    });
+
+    it('400s a bad kind, colour or empty batch without writing', async () => {
+      const root: Root = { meta: { title: 'B' }, elements: [] };
+      const { controller, withDocument } = harness(root);
+      for (const body of [
+        {},
+        { shapes: [] },
+        { shapes: [{ kind: 'star' }] },
+        { shapes: [{ color: 'teal' }] },
+        { shapes: [{ textColor: 'black' }] },
+      ]) {
+        await expect(
+          controller.addShapes(WS, DOC, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(withDocument).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST connectors', () => {
+    it('glues both ends at facing sides, and the line follows a moved end', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [sticky('a', 0, 0), sticky('b', 600, 0)],
+      };
+      const { controller } = harness(root);
+      const res = await controller.addConnectors(WS, DOC, {
+        connectors: [{ from: 'a', to: 'b', label: 'then', routing: 'elbow' }],
+      });
+      const c = byId(root, res.ids[0]) as unknown as {
+        start: unknown;
+        end: unknown;
+        routing: string;
+        frame: Frame;
+        arrowheads: unknown;
+      };
+      expect(c.start).toEqual({
+        kind: 'attached',
+        elementId: 'a',
+        siteIndex: 1,
+      });
+      expect(c.end).toEqual({ kind: 'attached', elementId: 'b', siteIndex: 3 });
+      expect(c.routing).toBe('elbow');
+      expect(c.arrowheads).toEqual({ end: { kind: 'triangle', size: 'md' } });
+      const before = { ...c.frame };
+      const summary = await controller.elements(WS, DOC);
+      expect(summary.elements[2]).toMatchObject({
+        kind: 'connector',
+        from: 'a',
+        to: 'b',
+        text: 'then',
+      });
+
+      await controller.moveElements(WS, DOC, [{ id: 'b', x: 600, y: 600 }]);
+      const after = byId(root, res.ids[0]).frame;
+      expect(after).not.toEqual(before);
+      expect(after.y + after.h).toBeGreaterThan(600);
+    });
+
+    it('is all-or-nothing: 404 unknown end, 400 self loop or bad option', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [sticky('a', 0, 0), sticky('b', 600, 0)],
+      };
+      const { controller } = harness(root);
+      await expect(
+        controller.addConnectors(WS, DOC, [
+          { from: 'a', to: 'b' },
+          { from: 'a', to: 'zz' },
+        ]),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        controller.addConnectors(WS, DOC, [{ from: 'a', to: 'a' }]),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      for (const body of [
+        {},
+        [{ from: 'a' }],
+        [{ from: 'a', to: 'b', arrows: 'left' }],
+        [{ from: 'a', to: 'b', routing: 'zigzag' }],
+        [{ from: 'a', to: 'b', color: 'red' }],
+      ]) {
+        await expect(
+          controller.addConnectors(WS, DOC, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(els(root)).toHaveLength(2);
+    });
+  });
+
+  describe('PATCH elements content edits', () => {
+    it('retexts, recolours and resizes in one batch', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [
+          section('s', { x: 1000, y: 1000, w: 400, h: 400 }),
+          sticky('a', 0, 0, 'old'),
+        ],
+      };
+      const { controller } = harness(root);
+      const res = await controller.moveElements(WS, DOC, [
+        { id: 'a', text: 'new', color: 'pink', w: 240 },
+        { id: 's', text: 'Lane 1', color: 'blue' },
+      ]);
+      expect(res).toEqual({
+        moved: ['a'],
+        carried: [],
+        updated: ['a', 's'],
+      });
+      const a = byId(root, 'a');
+      expect(a.frame).toMatchObject({ x: 0, y: 0, w: 240 });
+      expect(dataOf(a).fill).toEqual({ kind: 'srgb', value: '#FFD6E7' });
+      expect(isStickyData(dataOf(a))).toBe(true);
+      const summary = await controller.elements(WS, DOC);
+      expect(summary.elements.find((e) => e.id === 'a')?.text).toBe('new');
+      expect(sectionOf(byId(root, 's'))?.title).toBe('Lane 1');
+    });
+
+    it('refuses unsupported edits and bad colours with a 400, writing nothing', async () => {
+      const image = {
+        id: 'i',
+        type: 'image',
+        frame: { x: 0, y: 900, w: 10, h: 10, rotation: 0 },
+        data: { src: 'x' },
+      } as unknown as Element;
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [sticky('a', 0, 0, 'keep'), image],
+      };
+      const { controller } = harness(root);
+      await expect(
+        controller.moveElements(WS, DOC, [
+          { id: 'a', text: 'changed' },
+          { id: 'i', text: 'x' },
+        ]),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.moveElements(WS, DOC, [{ id: 'a', color: 'teal' }]),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(JSON.stringify(dataOf(byId(root, 'a')))).toContain('keep');
+    });
+
+    it('writes a retext as a fresh text-blocks field, keeping the data node', async () => {
+      const doc = new YorkieDocument<Root>(`board-edit-${Date.now()}`);
+      doc.update((r) => {
+        r.meta = { title: 'B' };
+        r.elements = [sticky('a', 0, 0, 'old')] as never;
+      });
+      type Node = { getID(): { toIDString(): string } };
+      const node = () => {
+        const el = (
+          doc.getRoot().elements as unknown as ArrayLike<
+            Node & { data: Node & { fill: Node } }
+          >
+        )[0];
+        return {
+          el: el.getID().toIDString(),
+          data: el.data.getID().toIDString(),
+          fill: el.data.fill.getID().toIDString(),
+        };
+      };
+      const before = node();
+      const { controller } = harness(doc as unknown as Root, { realDoc: doc });
+      await controller.moveElements(WS, DOC, [{ id: 'a', text: 'new' }]);
+      expect(node()).toEqual(before);
+      expect(doc.toJSON()).toContain('"text":"new"');
+    });
+  });
+
+  describe('DELETE elements', () => {
+    it('removes elements, frees glued connector ends and prunes their stamps', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [sticky('a', 0, 0), sticky('b', 600, 0), sticky('c', 0, 600)],
+        stamps: {
+          'b~u1~1': { el: 'b', kind: 'plus1' },
+          'a~u1~1': { el: 'a', kind: 'heart' },
+        },
+      };
+      const { controller } = harness(root);
+      const { ids } = await controller.addConnectors(WS, DOC, [
+        { from: 'a', to: 'b' },
+      ]);
+      const res = await controller.deleteElements(WS, DOC, 'b, c');
+      expect(res).toEqual({ deleted: ['b', 'c'], detached: ids });
+      expect(els(root).map((el) => el.id)).toEqual(['a', ids[0]]);
+      const conn = byId(root, ids[0]) as unknown as {
+        start: { kind: string };
+        end: { kind: string; x: number; y: number };
+      };
+      expect(conn.start.kind).toBe('attached');
+      expect(conn.end).toEqual({ kind: 'free', x: 600, y: 90 });
+      expect(Object.keys(root.stamps as object)).toEqual(['a~u1~1']);
+    });
+
+    it('is all-or-nothing: 404 unknown, 409 locked, 400 empty', async () => {
+      const root: Root = {
+        meta: { title: 'B' },
+        elements: [
+          section('s', { x: 0, y: 0, w: 400, h: 400 }, { locked: true }),
+          sticky('a', 40, 40),
+          sticky('b', 900, 0),
+        ],
+      };
+      const { controller } = harness(root);
+      await expect(
+        controller.deleteElements(WS, DOC, 'b,zz'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        controller.deleteElements(WS, DOC, 'a'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        controller.deleteElements(WS, DOC, ' , '),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.deleteElements(WS, DOC, undefined),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(els(root)).toHaveLength(3);
+    });
+  });
 });

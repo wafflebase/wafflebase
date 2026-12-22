@@ -1,0 +1,145 @@
+---
+title: mcp-preview
+target-version: 0.7.2
+---
+
+# Server-side previews and docs lint for agents
+
+## Summary
+
+An agent building a deck, board or doc through the MCP server could not see
+what it made: `slides_lint` reported zero findings while the layout was poor,
+and nothing showed overlap, density or empty areas. `render_preview` returns a
+PNG of a slide, a board viewport or a docs page, rendered on the server from
+the live content. `docs_lint` reports structural writing problems in a doc,
+each tied to a block id.
+
+### Goals
+
+- A picture of the current content (not a stale thumbnail) in one tool call,
+  faithful enough to judge placement, overlap, hierarchy, density and empty
+  space; Korean text renders.
+- A reusable v1 route: `GET /api/v1/workspaces/:ws/documents/:id/preview`.
+- The SVG stage is pure and testable without the rasterizer.
+
+### Non-Goals
+
+- Pixel parity with the editor canvas. The preview is labelled approximate.
+- Notes, sheets, forms. `read_document` covers them.
+- Replacing the client-rendered list thumbnails
+  ([document-thumbnails.md](document-thumbnails.md)).
+
+## Proposal Details
+
+### Choosing the render path
+
+| Option | Verdict |
+| --- | --- |
+| Run the product's canvas renderers in Node (`@napi-rs/canvas`) | Rejected. The renderers live in the browser entry of `@wafflebase/slides` and reach for the DOM, `Image` and `OffscreenCanvas`. `@napi-rs/canvas` is only in the lockfile as an optional dependency of the frontend's `pdfjs-dist`, so the backend cannot resolve it. |
+| Headless Chromium (the `render:slides` harness) | Rejected for a request path: it adds a browser to the backend image, takes seconds per render, and costs a lot of memory. |
+| Use the stored `lg` thumbnail | Rejected as the main path. It is stale by design, exists only after a client has opened the document, and shows only the first slide or page. |
+| **Scene model → SVG → resvg PNG** | **Chosen.** The scene model is plain data, and the geometry helpers are already node-safe exports. Text is laid out by the same docs engine (`computeLayout`, `paginateLayout`), run with the slides `estimateMeasurer`. |
+
+The SVG reuses the engine wherever it can:
+
+- Shape outlines come from the slides `PATH_BUILDERS`. They return a `Path2D`,
+  so for one synchronous call the renderer swaps in a recording `Path2D` and
+  reads the commands back as SVG path data. The ~180 preset shapes therefore
+  have exactly the editor's geometry.
+- Connector routes come from `buildConnectorPath`, and group descendants are
+  placed by `buildElementWorldLookup`.
+- Docs pages use the real pagination. Tables use `LayoutTable` and list
+  markers follow `paint-layout.ts`.
+
+Some things are approximated:
+
+- Glyph widths are estimated, so a line break can land one word differently
+  from the editor. This is the same caveat `slides_lint` carries.
+- Charts and images that cannot be fetched are drawn as labelled
+  placeholders.
+- Effects, image crop/recolor, gradients past their first stop, and docs
+  headers and footers are not drawn.
+
+The response says what was approximated in `notes`.
+
+### Rasterizer and fonts
+
+`@resvg/resvg-js` (Rust resvg with prebuilt native binaries, and no system
+Cairo or Skia) is loaded lazily and optionally (`preview/rasterizer.ts`). If it
+is missing, the route returns the SVG with a note, and the MCP tool returns the
+SVG as text. resvg reads TTF/OTF but not WOFF2. Fonts are registered in this
+order:
+
+1. Files in `PREVIEW_FONT_DIR`.
+2. Pretendard Regular/Bold from the `pretendard` package (Latin and Hangul).
+3. System fonts.
+
+SVG text asks for the authored family first and falls back to Pretendard.
+
+### Route
+
+`GET .../documents/:documentId/preview` answers JSON so the loopback MCP
+client and the CLI can read it like any other v1 route.
+
+Query parameters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `slide` | 1-based number or slide id |
+| `page` | 1-based docs page |
+| `region` | `x,y,w,h` in board units |
+| `width` | Output width in px, 160–2400 |
+| `format` | `png` (default) or `svg` |
+
+The response holds `format`, `mimeType`, `data` (base64 PNG) or `svg`,
+`width`, `height`, `label`, `target`, `notes`, `renderedAt` and
+`documentUpdatedAt`.
+
+Access rules:
+
+- The route uses the standard v1 guards and `getDocumentOrThrow`, so a
+  document the caller cannot see is a 404.
+- A slide or page that does not exist is a 404. A type the route cannot render
+  is a 400.
+- Content is read the way `GET .../content` reads it (read-only Yorkie
+  attach).
+
+Images:
+
+1. A dry run collects the `src`s the view actually paints.
+2. Only this workspace's stored images are fetched from storage:
+   `/api/v1/workspaces/<ws>/images/<id>` for the same workspace, or the legacy
+   `/images/<id>`. At most 24 images and 16 MB in total.
+3. They are embedded as `data:` URIs.
+4. External URLs are never fetched, so the route makes no outbound requests.
+
+### docs_lint
+
+The lint core is `mcp/lint/docs-lint.ts`, a pure function over `Block[]`. The
+tool is a thin adapter that calls `GET documents/:id` and then
+`GET .../content`. Its rules:
+
+| Rule | What it flags |
+| --- | --- |
+| missing-lead | A section with no lead sentence |
+| bullet-wall | More than 7 list items in a row |
+| long-cell | A table cell over 40 words |
+| long-paragraph | A paragraph over 5 sentences or 120 words |
+| generic-heading | Headings like "Overview" or "개요" |
+| change-note | Appended change notes like "v0.2 갱신:" or "Update:" |
+| empty-section | A section with no content |
+| deep-heading | A heading deeper than H4 |
+
+The heuristics cover English and Korean. Findings carry a block id, a block
+index and an excerpt.
+
+### Risks and Mitigation
+
+- **Rendering blocks the event loop.** A resvg render takes tens to hundreds
+  of ms. The output size is capped (2400 px wide, 4096 px tall), and so is the
+  number of embedded images.
+- **Estimated line breaks mislead.** The response is always flagged
+  `approximate: true` and carries a note. Geometry (boxes, overlap,
+  whitespace) is exact.
+- **The native dependency is missing on a platform.** The route returns SVG
+  instead and keeps working.

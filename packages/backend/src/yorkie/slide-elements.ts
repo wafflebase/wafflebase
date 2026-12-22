@@ -1,11 +1,16 @@
 import { DEFAULT_BLOCK_STYLE, generateBlockId } from '@wafflebase/docs';
 import type { Block, BlockType, InlineStyle } from '@wafflebase/docs';
-import { makeDefaultSlidesTextBlock } from '@wafflebase/slides';
+import {
+  buildTableElement,
+  makeDefaultSlidesTextBlock,
+  markdownToBlocks,
+} from '@wafflebase/slides';
 import type {
   Element,
   ElementInit,
   ShapeKind,
   Slide,
+  TableSpec,
 } from '@wafflebase/slides';
 import { unwrapJson } from './yorkie-json';
 
@@ -144,6 +149,57 @@ export function textTargetKind(el: Element): TextTargetKind | undefined {
  * dropped from the template rather than smeared over every new line.
  */
 export function textToBlocks(text: string, current: Block[]): Block[] {
+  const { template, inlineStyle } = firstRunTemplate(current);
+  return text.split(/\r\n|\r|\n/).map((line) => ({
+    ...structuredClone(template),
+    id: generateBlockId(),
+    inlines: [{ text: line, style: structuredClone(inlineStyle) }],
+  }));
+}
+
+/** How a text write reads its `text`. */
+export type TextFormat = 'plain' | 'markdown';
+
+/**
+ * `text` as blocks in `format`: plain is {@link textToBlocks}; Markdown (the
+ * slides subset — bullets, numbering, bold, italic, colour; see
+ * `markdownToBlocks` in `@wafflebase/slides`) starts every block from the
+ * same first-run typography, so a placeholder keeps its font and size and
+ * the Markdown only adds structure and emphasis.
+ */
+export function formatTextToBlocks(
+  text: string,
+  current: Block[],
+  format: TextFormat = 'plain',
+): Block[] {
+  if (format === 'plain') return textToBlocks(text, current);
+  const { template, inlineStyle } = firstRunTemplate(current);
+  return markdownToBlocks(text, {
+    inline: inlineStyle,
+    block: template.style,
+  }).map((block) => {
+    if (block.type === 'list-item') return block;
+    // A plain line takes the element's own block type (a title stays a
+    // title) — but never a bullet: in Markdown, only `- ` makes one.
+    if (template.type === 'list-item') return block;
+    return {
+      ...block,
+      type: template.type,
+      ...(template.headingLevel !== undefined && {
+        headingLevel: template.headingLevel,
+      }),
+    };
+  });
+}
+
+/**
+ * The paragraph template and run style of `current`'s first run: the first
+ * block's paragraph style and type and the first inline's character style.
+ */
+function firstRunTemplate(current: Block[]): {
+  template: Omit<Block, 'id' | 'inlines'>;
+  inlineStyle: InlineStyle;
+} {
   const first = current.find((b) => b.inlines?.length) ?? current[0];
   const inlineStyle: InlineStyle = { ...(first?.inlines?.[0]?.style ?? {}) };
   delete inlineStyle.href;
@@ -166,12 +222,7 @@ export function textToBlocks(text: string, current: Block[]): Block[] {
     delete shaped.listKind;
     delete shaped.listLevel;
   }
-
-  return text.split(/\r\n|\r|\n/).map((line) => ({
-    ...structuredClone(template),
-    id: generateBlockId(),
-    inlines: [{ text: line, style: structuredClone(inlineStyle) }],
-  }));
+  return { template, inlineStyle };
 }
 
 /** The array/object slice of a Yorkie proxy the writer walks. */
@@ -273,12 +324,17 @@ export const ADDABLE_SHAPE_KINDS = [
 
 export type AddableShapeKind = (typeof ADDABLE_SHAPE_KINDS)[number];
 
-/** How a new element's text looks. Colors are `#RRGGBB`. */
+/** How a new element's text looks and is read. Colors are `#RRGGBB`. */
 export type NewTextStyle = {
   fontSize?: number;
   bold?: boolean;
+  italic?: boolean;
   color?: string;
   align?: 'left' | 'center' | 'right';
+  /** Line height as a multiple of the font size (1.0–3.0). */
+  lineHeight?: number;
+  /** How `text` is read; default plain. */
+  format?: TextFormat;
 };
 
 export type NewFrame = { x: number; y: number; w: number; h: number };
@@ -293,7 +349,8 @@ export type NewElementSpec =
       text?: string;
       fill?: string;
     } & NewTextStyle)
-  | { type: 'image'; frame: NewFrame; src: string; alt?: string };
+  | { type: 'image'; frame: NewFrame; src: string; alt?: string }
+  | { type: 'table'; table: TableSpec };
 
 /**
  * The element `spec` describes, styled the way the editor's insert tools
@@ -303,6 +360,7 @@ export type NewElementSpec =
  * roles rather than fixed colors, so the element follows a theme change.
  */
 export function buildElementInit(spec: NewElementSpec): ElementInit {
+  if (spec.type === 'table') return buildTableElement(spec.table);
   const frame = { ...spec.frame, rotation: 0 };
   switch (spec.type) {
     case 'text':
@@ -340,9 +398,13 @@ function styledBlocks(text: string, style: NewTextStyle): Block[] {
   const run = seed.inlines[0].style as Record<string, unknown>;
   if (style.fontSize !== undefined) run.fontSize = style.fontSize;
   if (style.bold) run.bold = true;
+  if (style.italic) run.italic = true;
   if (style.color) run.color = { kind: 'srgb', value: style.color };
   if (style.align) seed.style = { ...seed.style, alignment: style.align };
-  return textToBlocks(text, [seed]);
+  if (style.lineHeight !== undefined) {
+    seed.style = { ...seed.style, lineHeight: style.lineHeight };
+  }
+  return formatTextToBlocks(text, [seed], style.format);
 }
 
 /**
