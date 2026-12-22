@@ -42,3 +42,7 @@
   the PR asks a person to review those commits first. Lesson: every regex
   over user text gets a pathological-input test when it is written, and a
   new import mapping needs its export round-trip in the same change.
+- `pnpm add` also writes fresh `deprecated:` notes from the registry for
+  unrelated packages; one multi-line note broke the agent harness's
+  lockfile reader (pre-push `scripts:tests`). Diff the lockfile after
+  adding a dependency and keep only the new packages' entries.
