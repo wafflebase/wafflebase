@@ -149,6 +149,22 @@ describe('touch press-and-hold in the docs editor', () => {
     expect(menus).toHaveLength(1);
   });
 
+  it("Android's native contextmenu that lands after the lift is swallowed", () => {
+    const { x, y } = points[BRAVO];
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+    touch('touchend', x, y);
+    const late = nativeContextMenu(x, y);
+
+    expect(late.defaultPrevented).toBe(true);
+    expect(menus).toHaveLength(1);
+
+    // Long after, a right-click is a right-click again.
+    vi.advanceTimersByTime(2000);
+    nativeContextMenu(x, y);
+    expect(menus).toHaveLength(2);
+  });
+
   it("Android's native contextmenu before the timer takes the hold over", () => {
     const { x, y } = points[BRAVO];
     touch('touchstart', x, y);

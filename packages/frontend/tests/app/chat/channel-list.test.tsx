@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary } from "@/api/chat";
 import { ChannelList } from "@/app/chat/channel-list";
@@ -25,6 +25,11 @@ const channel = (id: string, over: Partial<ChannelSummary> = {}) =>
     ...over,
   }) satisfies ChannelSummary;
 
+/** Where the router is, so a test can tell whether a tap navigated. */
+function LocationProbe() {
+  return <span data-testid="location">{useLocation().pathname}</span>;
+}
+
 function renderList(
   channels: ChannelSummary[],
   {
@@ -43,6 +48,7 @@ function renderList(
 ) {
   return render(
     <MemoryRouter>
+      <LocationProbe />
       <ChannelList
         workspaceId={workspaceId}
         channels={channels}
@@ -435,6 +441,8 @@ describe("ChannelList row menu on a touch screen", () => {
     const clickNotPrevented = fireEvent.click(link);
     // Either the compatibility click never comes or it is swallowed.
     expect(liftNotPrevented && clickNotPrevented).toBe(false);
+    // Even when the browser still sends it, the router stays put.
+    expect(screen.getByTestId("location").textContent).toBe("/");
   });
 
   it("stays shut when the finger scrolls away", () => {

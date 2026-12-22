@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, renderHook } from "@testing-library/react";
 import type { Spreadsheet } from "@wafflebase/sheets";
 import { createSheetZoomController } from "@/app/spreadsheet/sheet-zoom";
 import {
@@ -235,5 +235,169 @@ describe("useMobileSheetGestures objects", () => {
     touch(object, "touchmove", [[250, 240]]);
 
     expect(sheet.panBy).not.toHaveBeenCalled();
+  });
+});
+
+describe("useMobileSheetGestures objects on a tablet", () => {
+  // An object layer is a sibling of the grid's scroller, so a native
+  // scroll that starts on it never reaches the grid: the hook pans it.
+  it("pans the grid from a swipe that starts on an unselected object", () => {
+    device.mobile = false;
+    const { object, sheet } = mount();
+
+    touch(object, "touchstart", [[250, 300]]);
+    const move = touch(object, "touchmove", [[250, 240]]);
+
+    expect(move.defaultPrevented).toBe(true);
+    expect(sheet.panBy).toHaveBeenCalledWith(-0, 60);
+  });
+
+  it("still leaves a swipe on the grid itself to native scrolling", () => {
+    device.mobile = false;
+    const { container, sheet } = mount();
+
+    touch(container, "touchstart", [[250, 300]]);
+    const move = touch(container, "touchmove", [[250, 240]]);
+
+    expect(move.defaultPrevented).toBe(false);
+    expect(sheet.panBy).not.toHaveBeenCalled();
+  });
+
+  it("leaves a touch on the selected (movable) object alone", () => {
+    device.mobile = false;
+    const { object, sheet } = mount();
+    object.removeAttribute(SHEET_PAN_THROUGH_ATTR);
+
+    touch(object, "touchstart", [[250, 300]]);
+    const move = touch(object, "touchmove", [[250, 240]]);
+
+    expect(move.defaultPrevented).toBe(false);
+    expect(sheet.panBy).not.toHaveBeenCalled();
+  });
+});
+
+describe("useMobileSheetGestures native contextmenu", () => {
+  // jsdom cannot mint a trusted event, so the hook's document listener is
+  // handed a view of a marked event that reads `isTrusted: true`;
+  // propagation and default still act on the real event.
+  const NativeMark = "__native";
+  const wrapped = new Map<EventListenerOrEventListenerObject, EventListener>();
+
+  beforeEach(() => {
+    const add = document.addEventListener.bind(document);
+    const remove = document.removeEventListener.bind(document);
+    type Listener = EventListenerOrEventListenerObject;
+    const addSpy = (type: string, fn: Listener, opts?: boolean | AddEventListenerOptions) => {
+      if (type !== "contextmenu" || typeof fn !== "function") {
+        return add(type, fn, opts);
+      }
+      const view: EventListener = (e) => {
+        if (!(NativeMark in e)) return fn(e);
+        fn(
+          new Proxy(e, {
+            get: (target, prop) => {
+              if (prop === "isTrusted") return true;
+              const value = Reflect.get(target, prop, target);
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          }),
+        );
+      };
+      wrapped.set(fn, view);
+      return add(type, view, opts);
+    };
+    const removeSpy = (type: string, fn: Listener, opts?: boolean | EventListenerOptions) =>
+      remove(type, wrapped.get(fn) ?? fn, opts);
+    vi.spyOn(document, "addEventListener").mockImplementation(
+      addSpy as typeof document.addEventListener,
+    );
+    vi.spyOn(document, "removeEventListener").mockImplementation(
+      removeSpy as typeof document.removeEventListener,
+    );
+  });
+
+  afterEach(() => {
+    // Unmount while the spies still map each listener to its view.
+    cleanup();
+    vi.restoreAllMocks();
+    wrapped.clear();
+  });
+
+  /** A browser-sent `contextmenu` (a held finger, or a right-click). */
+  function nativeMenu(el: Element, x = 250, y = 300) {
+    const e = new MouseEvent("contextmenu", {
+      clientX: x,
+      clientY: y,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(e, NativeMark, { value: true });
+    el.dispatchEvent(e);
+    return e;
+  }
+
+  it("swallows the browser's own menu event during a hold", () => {
+    vi.useFakeTimers();
+    const { container, menus } = mount();
+
+    touch(container, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(500);
+    const native = nativeMenu(container);
+
+    expect(native.defaultPrevented).toBe(true);
+    // The trigger heard the hold's synthetic event, and only that one.
+    expect(menus).toHaveLength(1);
+    expect(menus[0].isTrusted).toBe(false);
+  });
+
+  it("opens the hold at once when the browser's event beats the timer", () => {
+    vi.useFakeTimers();
+    const { container, sheet, menus } = mount();
+
+    touch(container, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(300);
+    nativeMenu(container);
+
+    expect(sheet.selectStart).toHaveBeenCalledWith({ r: 15, c: 2 });
+    expect(menus).toHaveLength(1);
+    vi.advanceTimersByTime(500);
+    expect(menus).toHaveLength(1);
+  });
+
+  it("swallows one that arrives on the lift, within the grace window", () => {
+    vi.useFakeTimers();
+    const { container, menus } = mount();
+
+    touch(container, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(500);
+    touch(container, "touchend", []);
+    vi.advanceTimersByTime(300);
+    const native = nativeMenu(container);
+
+    expect(native.defaultPrevented).toBe(true);
+    expect(menus).toHaveLength(1);
+  });
+
+  it("passes one through once the grace window has passed", () => {
+    vi.useFakeTimers();
+    const { container, menus } = mount();
+
+    touch(container, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(500);
+    touch(container, "touchend", []);
+    vi.advanceTimersByTime(700);
+    const native = nativeMenu(container);
+
+    expect(native.defaultPrevented).toBe(false);
+    expect(menus).toHaveLength(2);
+  });
+
+  it("passes a mouse right-click with no touch around it", () => {
+    const { container, menus } = mount();
+
+    const native = nativeMenu(container);
+
+    expect(native.defaultPrevented).toBe(false);
+    expect(menus).toEqual([native]);
   });
 });

@@ -1929,6 +1929,13 @@ export class TextEditor {
   private static readonly TOUCH_HOLD_MS = 500;
   /** Travel past this is a scroll, not a hold. */
   private static readonly TOUCH_HOLD_SLOP_PX = 10;
+  /**
+   * When the last fired hold's finger lifted. Android can deliver its own
+   * `contextmenu` just after `touchend`; inside this window it is still
+   * the same hold and is swallowed rather than opening the menu again.
+   */
+  private touchHoldLiftedAt = -Infinity;
+  private static readonly TOUCH_HOLD_LATE_MENU_MS = 800;
 
   private handleTouchStart = (e: TouchEvent): void => {
     this.cancelTouchHold();
@@ -1969,7 +1976,10 @@ export class TextEditor {
   };
 
   private handleTouchEnd = (e: TouchEvent): void => {
-    if (this.touchHold?.fired && e.cancelable) e.preventDefault();
+    if (this.touchHold?.fired) {
+      if (e.cancelable) e.preventDefault();
+      this.touchHoldLiftedAt = performance.now();
+    }
     this.cancelTouchHold();
   };
 
@@ -1987,7 +1997,15 @@ export class TextEditor {
    */
   private handleTouchContextMenu = (e: MouseEvent): void => {
     const hold = this.touchHold;
-    if (this.dispatchingContextMenu || !hold) return;
+    if (this.dispatchingContextMenu) return;
+    if (!hold) {
+      // A late native `contextmenu` of a hold that already fired and lifted.
+      if (performance.now() - this.touchHoldLiftedAt < TextEditor.TOUCH_HOLD_LATE_MENU_MS) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return;
+    }
     if (hold.fired) {
       e.preventDefault();
       e.stopImmediatePropagation();

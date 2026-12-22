@@ -23,9 +23,9 @@ const InertiaMaxVelocity = 60;
 const VelocitySampleCount = 4;
 
 /**
- * Marks a floating object (chart, image, shape) that a phone swipe or pinch
- * pans and zooms the grid through rather than moving. Set on every object
- * except the selected, movable one, which a drag moves instead.
+ * Marks a floating object (chart, image, shape) that a swipe pans the grid
+ * through rather than moving (and, on a phone, a pinch zooms it). Set on
+ * every object except the selected, movable one, which a drag moves instead.
  */
 export const SHEET_PAN_THROUGH_ATTR = "data-sheet-pan-through";
 
@@ -58,7 +58,9 @@ interface UseMobileSheetGesturesOptions {
  *
  * On a tablet (coarse pointer, wide viewport) the grid scrolls natively, so
  * only the long-press runs: it is the one path that opens the menu on any
- * touch screen, with a 10px slop and the hit-test of the point.
+ * touch screen, with a 10px slop and the hit-test of the point. A swipe that
+ * starts on an object is still panned here: the object layers are siblings
+ * of the grid's scroller, so a native scroll begun on one never reaches it.
  */
 export function useMobileSheetGestures({
   containerRef,
@@ -75,7 +77,8 @@ export function useMobileSheetGestures({
     if (!enabled || !container || (!isMobile && !coarse)) {
       return;
     }
-    // Phone: this hook owns every touch. Tablet: long-press only.
+    // Phone: this hook owns every touch. Tablet: long-press, and the pan of
+    // a swipe that starts on an object.
     const phone = isMobile;
     const surface = surfaceRef?.current ?? container;
 
@@ -86,7 +89,7 @@ export function useMobileSheetGestures({
     const classify = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return "none";
       if (container.contains(target)) return "grid";
-      if (phone && target.closest(`[${SHEET_PAN_THROUGH_ATTR}]`)) {
+      if (target.closest(`[${SHEET_PAN_THROUGH_ATTR}]`)) {
         return "object";
       }
       return "none";
@@ -261,8 +264,9 @@ export function useMobileSheetGestures({
       if (longPressTimer && movedDistance >= LongPressTolerancePx) {
         clearLongPress();
       }
-      // A tablet scrolls natively; only the hold was this hook's.
-      if (!phone) return;
+      // A tablet scrolls the grid natively; only the hold and an object's
+      // pan-through are this hook's.
+      if (!phone && gesture !== "object") return;
 
       const deltaX = touch.clientX - lastX;
       const deltaY = touch.clientY - lastY;
@@ -312,7 +316,7 @@ export function useMobileSheetGestures({
         return;
       }
 
-      if (!phone) return;
+      if (!phone && startedOn !== "object") return;
 
       if (hadMultiTouch) {
         hadMultiTouch = false;

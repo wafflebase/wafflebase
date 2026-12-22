@@ -184,9 +184,11 @@ export function reanchorAfterMove(opts: {
 
 /**
  * Props for an object's root element so a finger can get past it. Every
- * object except the selected, movable one lets a phone swipe or pinch pan
- * and zoom the grid underneath (see `useMobileSheetGestures`). The page
- * itself never pans or zooms under an object: the grid owns both.
+ * object except the selected, movable one lets a swipe pan the grid
+ * underneath, on a phone and a tablet alike, and a phone pinch zoom it (see
+ * `useMobileSheetGestures`). The layers sit beside the grid's scroller, not
+ * in it, so a native scroll begun on an object could never reach the grid;
+ * the root keeps `touch-action: none` and the hook pans instead.
  */
 export function objectTouchProps(selected: boolean, readOnly: boolean) {
   return selected && !readOnly ? {} : { [SHEET_PAN_THROUGH_ATTR]: "" };

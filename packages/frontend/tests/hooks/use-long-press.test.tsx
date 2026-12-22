@@ -81,6 +81,21 @@ describe('useLongPress', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it("swallows Android's contextmenu that lands just after the lift", () => {
+    const onLongPress = vi.fn();
+    render(<Target onLongPress={onLongPress} />);
+    const row = screen.getByText('Row');
+    fireEvent.touchStart(row, touch());
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    fireEvent.touchEnd(row);
+    fireEvent.contextMenu(row);
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+    // Well after, a right-click is a right-click again.
+    vi.advanceTimersByTime(1000);
+    fireEvent.contextMenu(row);
+    expect(onLongPress).toHaveBeenCalledTimes(2);
+  });
+
   it('opens on a mouse right-click without swallowing the next click', () => {
     const onLongPress = vi.fn();
     const onClick = vi.fn();

@@ -10,6 +10,11 @@ import {
 export const LONG_PRESS_MS = 500;
 /** Travel past this is a scroll, not a hold. */
 const MOVE_SLOP_PX = 10;
+/**
+ * Android can deliver its own `contextmenu` just after the finger lifts.
+ * Inside this window after a fired hold it is the same hold, not a right-click.
+ */
+const LATE_MENU_MS = 800;
 
 /** Where the hold landed, in client coordinates. */
 export type LongPressPoint = { x: number; y: number };
@@ -41,6 +46,7 @@ export function useLongPress(
   const start = useRef<LongPressPoint | null>(null);
   const touching = useRef(false);
   const fired = useRef(false);
+  const liftedAt = useRef(-Infinity);
   const callback = useRef(onLongPress);
   callback.current = onLongPress;
 
@@ -82,18 +88,22 @@ export function useLongPress(
     onTouchEnd: (e: TouchEvent) => {
       cancel();
       touching.current = false;
+      if (fired.current) liftedAt.current = performance.now();
       // React attaches touchend non-passively, so this suppresses the
       // compatibility click.
       if (fired.current && own(e)) e.preventDefault();
     },
     onTouchCancel: () => {
+      // Android cancels the touch when its own menu takes over the finger.
       cancel();
       touching.current = false;
+      if (fired.current) liftedAt.current = performance.now();
     },
     onContextMenu: (e: MouseEvent) => {
       if (!own(e)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (performance.now() - liftedAt.current < LATE_MENU_MS) return;
       if (!touching.current) {
         // A mouse right-click (or a pen's barrel button).
         callback.current({ x: e.clientX, y: e.clientY });
