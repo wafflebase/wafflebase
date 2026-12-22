@@ -5,6 +5,13 @@ import { ApiV1Module } from '../api/v1/api-v1.module';
 import { FormModule } from '../form/form.module';
 import { runTool, TOOLS, type ToolDef } from './tools';
 import type { V1Client } from './v1-client';
+import type { ContractCase } from './contract-fixtures/types';
+import { FIXTURES as GUIDE_FIXTURES } from './contract-fixtures/guide';
+import { FIXTURES as IMAGES_FIXTURES } from './contract-fixtures/images';
+import { FIXTURES as BOARDS_FIXTURES } from './contract-fixtures/boards';
+import { FIXTURES as PREVIEW_FIXTURES } from './contract-fixtures/preview';
+import { FIXTURES as SLIDES_FIXTURES } from './contract-fixtures/slides';
+import { FIXTURES as DOCS_FIXTURES } from './contract-fixtures/docs';
 
 /**
  * Every MCP tool must call `/api/v1` routes that exist.
@@ -178,9 +185,15 @@ function argsFromSchema(def: ToolDef): Record<string, unknown> {
  * One run of a tool: arguments merged over the schema-generated ones, and
  * the document type the fake reports for `GET documents/:id`.
  */
-type Case = { args?: Record<string, unknown>; docType?: string };
+type Case = ContractCase;
 
 const FIXTURES: Record<string, Case[]> = {
+  ...GUIDE_FIXTURES,
+  ...IMAGES_FIXTURES,
+  ...BOARDS_FIXTURES,
+  ...PREVIEW_FIXTURES,
+  ...SLIDES_FIXTURES,
+  ...DOCS_FIXTURES,
   // One case per branch: each document type reads different routes.
   read_document: ['note', 'doc', 'slides', 'board', 'form', 'sheet', 'pdf'].map(
     (docType) => ({ docType }),
@@ -244,11 +257,12 @@ describe('MCP tools call real /api/v1 routes', () => {
     if (result.isError) {
       throw new Error(
         `${def.name} failed with generated args ${JSON.stringify(args)}: ` +
-          `${result.content.map((x) => x.text).join(' ')}. ` +
+          `${result.content.map((x) => ('text' in x ? x.text : '')).join(' ')}. ` +
           'Add a fixture for it in FIXTURES.',
       );
     }
-    if (c.docType !== 'pdf') expect(calls.length).toBeGreaterThan(0);
+    if (c.noCalls) expect(calls).toHaveLength(0);
+    else if (c.docType !== 'pdf') expect(calls.length).toBeGreaterThan(0);
 
     const missing = calls
       .filter(

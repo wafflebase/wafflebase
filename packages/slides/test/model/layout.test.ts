@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { BUILT_IN_LAYOUTS, getLayout, scaleLayoutsToHeight } from '../../src/model/layout';
+import {
+  BUILT_IN_LAYOUTS,
+  getLayout,
+  layoutImageArea,
+  scaleLayoutsToHeight,
+} from '../../src/model/layout';
 import { SLIDE_HEIGHT } from '../../src/model/presentation';
 
 describe('BUILT_IN_LAYOUTS', () => {
-  it('has eleven entries with the expected ids', () => {
+  it('has thirteen entries with the expected ids', () => {
     expect(BUILT_IN_LAYOUTS.map((l) => l.id)).toEqual([
       'blank',
       'title-slide',
@@ -16,6 +21,8 @@ describe('BUILT_IN_LAYOUTS', () => {
       'section-title-description',
       'caption',
       'big-number',
+      'quote',
+      'image-text',
     ]);
   });
 
@@ -88,6 +95,8 @@ describe('BUILT_IN_LAYOUTS', () => {
       'section-title-description': ['title', 'body'],
       'caption': ['body', 'caption'],
       'big-number': ['big-number', 'body'],
+      'quote': ['title', 'subtitle'],
+      'image-text': ['title', 'body'],
     });
   });
 
@@ -99,6 +108,21 @@ describe('BUILT_IN_LAYOUTS', () => {
     for (const p of textPlaceholders) {
       expect(p.data.autofit).toBe('shrink');
     }
+  });
+});
+
+describe('layoutImageArea', () => {
+  it('reserves the left half of image-text, clear of its text column', () => {
+    const area = layoutImageArea('image-text')!;
+    expect(area).toEqual({ x: 0, y: 0, w: 960, h: SLIDE_HEIGHT });
+    const text = BUILT_IN_LAYOUTS.find((l) => l.id === 'image-text')!;
+    for (const p of text.placeholders) {
+      expect(p.frame.x).toBeGreaterThanOrEqual(area.x + area.w);
+    }
+  });
+
+  it('is undefined for layouts without a picture area', () => {
+    expect(layoutImageArea('title-body')).toBeUndefined();
   });
 });
 

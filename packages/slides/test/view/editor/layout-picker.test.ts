@@ -3,6 +3,7 @@ import '../../../src/view/canvas/test-canvas-env';
 import { describe, it, expect, vi } from 'vitest';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { showLayoutPicker } from '../../../src/view/editor/layout-picker';
+import { BUILT_IN_LAYOUTS } from '../../../src/model/layout';
 
 function host(): HTMLElement {
   const el = document.createElement('div');
@@ -21,7 +22,7 @@ describe('showLayoutPicker', () => {
       onClose: () => {},
     });
     const cells = h.querySelectorAll('[data-layout-id]');
-    expect(cells.length).toBe(11);
+    expect(cells.length).toBe(BUILT_IN_LAYOUTS.length);
   });
 
   it('clicking a cell calls onPick(layoutId) then onClose', () => {

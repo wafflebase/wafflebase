@@ -10,7 +10,9 @@ import yorkie, { Document as YorkieDocument } from '@yorkie-js/sdk';
 import { DEFAULT_BLOCK_STYLE } from '@wafflebase/docs';
 import {
   ApiV1DocsEditController,
+  MAX_IMAGE_SIZE_READS,
   MAX_INSERT_BLOCKS,
+  classifyImageSrc,
 } from './docs-edit.controller';
 import {
   ApiV1AppendNoteDto,
@@ -19,6 +21,7 @@ import {
 } from './docs-edit.dto';
 import { DocumentService } from '../../document/document.service';
 import { YorkieService } from '../../yorkie/yorkie.service';
+import { ImageService } from '../../image/image.service';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
@@ -34,6 +37,20 @@ import {
 } from '../../yorkie/note-content';
 import type { DocsBlock } from '../../yorkie/yorkie.types';
 
+/** The first 24 bytes of a PNG: enough for its IHDR width and height. */
+function pngHeader(width: number, height: number): Uint8Array {
+  const b = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write('IHDR', 12, 'ascii');
+  b.writeUInt32BE(width, 16);
+  b.writeUInt32BE(height, 20);
+  return new Uint8Array(b);
+}
+
+const IMG_ID = '0123abcd-0000-4000-8000-00000000abcd.png';
+const API = 'https://api.example.com';
+
 function para(id: string, text: string, bold = false): DocsBlock {
   return {
     id,
@@ -47,6 +64,7 @@ describe('ApiV1DocsEditController', () => {
   let controller: ApiV1DocsEditController;
   let documentService: { getDocumentOrThrow: jest.Mock };
   let yorkieService: { withDocument: jest.Mock };
+  let imageService: { getObject: jest.Mock };
   let docsDoc: YorkieDocument<DocsYorkieRoot>;
   let noteDoc: YorkieDocument<NoteYorkieRoot>;
 
@@ -70,6 +88,7 @@ describe('ApiV1DocsEditController', () => {
     noteDoc.update((root) => writeNoteRoot(root, { content: '# Note' }));
 
     documentService = { getDocumentOrThrow: jest.fn() };
+    imageService = { getObject: jest.fn() };
     // Run the callback against an in-memory document, so the tests exercise
     // the real tree edits rather than a stub.
     yorkieService = {
@@ -90,6 +109,7 @@ describe('ApiV1DocsEditController', () => {
       providers: [
         { provide: DocumentService, useValue: documentService },
         { provide: YorkieService, useValue: yorkieService },
+        { provide: ImageService, useValue: imageService },
       ],
     })
       .overrideGuard(CombinedAuthGuard)
@@ -242,6 +262,204 @@ describe('ApiV1DocsEditController', () => {
       await expect(
         controller.insertBlocks('ws-1', 'd1', { markdown: 'x' }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('POST content/blocks — extended Markdown', () => {
+    const savedEnv = { ...process.env };
+    beforeEach(() => {
+      process.env.PUBLIC_API_URL = API;
+      asType('doc');
+    });
+    afterEach(() => {
+      process.env = { ...savedEnv };
+    });
+
+    const inserted = () => readDocs().blocks.slice(2);
+    const firstImage = (b: DocsBlock) =>
+      b.inlines.find((i) => i.style.image)?.style.image;
+
+    it('persists callouts, code boxes, title, alignment and colour spans', async () => {
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown:
+          '# Plan {.title align=center}\n\n' +
+          '> [!WARNING]\n> Ships [late]{color=#cf222e bg=#fff8c5}.\n\n' +
+          '```\nnpm test\n```\n\n> quoted',
+      });
+      expect(Object.keys(res)).toEqual(['blockIds']);
+      const [title, callout, code, quote] = inserted();
+      expect(title).toMatchObject({
+        type: 'title',
+        style: { alignment: 'center' },
+      });
+      const cell = callout.tableData!.rows[0].cells[0];
+      expect(cell.style).toMatchObject({
+        backgroundColor: '#FFF8C5',
+        borderLeft: { width: 3, color: '#9A6700', style: 'solid' },
+      });
+      expect(cell.blocks[0].inlines[0]).toEqual({
+        text: 'Warning',
+        style: { bold: true, color: '#9A6700' },
+      });
+      expect(cell.blocks[1].inlines[1]).toEqual({
+        text: 'late',
+        style: { color: '#CF222E', backgroundColor: '#FFF8C5' },
+      });
+      expect(code.tableData!.rows[0].cells[0].blocks[0].inlines[0]).toEqual({
+        text: 'npm test',
+        style: { fontFamily: 'Courier New' },
+      });
+      expect(quote.inlines[0].style).toMatchObject({ italic: true });
+    });
+
+    it('embeds a workspace image, sized from its stored bytes', async () => {
+      imageService.getObject.mockResolvedValue({
+        body: pngHeader(1600, 900),
+        contentType: 'image/png',
+      });
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: `![Chart](/api/v1/workspaces/ws-1/images/${IMG_ID})`,
+      });
+      expect(res.warnings).toBeUndefined();
+      expect(imageService.getObject).toHaveBeenCalledWith(`ws-1/${IMG_ID}`);
+      expect(firstImage(inserted()[0])).toEqual({
+        src: `${API}/api/v1/workspaces/ws-1/images/${IMG_ID}`,
+        width: 624,
+        height: 351,
+        alt: 'Chart',
+      });
+    });
+
+    it('takes the authored size over the stored one', async () => {
+      await controller.insertBlocks('ws-1', 'd1', {
+        markdown: `![x](${API}/api/v1/workspaces/ws-1/images/${IMG_ID} "300x200")`,
+      });
+      expect(firstImage(inserted()[0])).toMatchObject({
+        width: 300,
+        height: 200,
+      });
+    });
+
+    it('hotlinks an external https image without fetching it', async () => {
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: '![Logo](https://cdn.example.org/logo.png)',
+      });
+      expect(imageService.getObject).not.toHaveBeenCalled();
+      expect(firstImage(inserted()[0])).toMatchObject({
+        src: 'https://cdn.example.org/logo.png',
+        width: 624,
+        height: 351,
+      });
+      expect(res.warnings).toEqual([
+        expect.stringContaining('its size is unknown'),
+      ]);
+    });
+
+    it.each([
+      ['http URL', 'http://cdn.example.org/a.png'],
+      ['another workspace', `/api/v1/workspaces/ws-2/images/${IMG_ID}`],
+      ['an invalid image id', '/api/v1/workspaces/ws-1/images/../../secret'],
+      ['another API path', `${API}/api/v1/workspaces/ws-1/documents/d1`],
+    ])('degrades %s to a link with a warning', async (_name, src) => {
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: `![a](${src})`,
+      });
+      expect(imageService.getObject).not.toHaveBeenCalled();
+      expect(inserted()[0].inlines.some((i) => i.style.image)).toBe(false);
+      expect(res.warnings).toEqual([
+        expect.stringContaining('was inserted as a link'),
+      ]);
+    });
+
+    it('degrades a missing workspace image to a link', async () => {
+      imageService.getObject.mockRejectedValue(
+        Object.assign(new Error('gone'), { name: 'NoSuchKey' }),
+      );
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: `![a](/api/v1/workspaces/ws-1/images/${IMG_ID})`,
+      });
+      expect(firstImage(inserted()[0])).toBeUndefined();
+      expect(res.warnings).toHaveLength(1);
+    });
+
+    it('still embeds when storage fails for another reason', async () => {
+      imageService.getObject.mockRejectedValue(new Error('S3 down'));
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: `![a](/images/${IMG_ID})`,
+      });
+      expect(firstImage(inserted()[0])).toMatchObject({
+        src: `${API}/images/${IMG_ID}`,
+        width: 624,
+        height: 351,
+      });
+      expect(res.warnings).toEqual([
+        expect.stringContaining('its size is unknown'),
+      ]);
+    });
+
+    it(`reads at most ${MAX_IMAGE_SIZE_READS} stored images`, async () => {
+      imageService.getObject.mockResolvedValue({
+        body: pngHeader(100, 100),
+        contentType: 'image/png',
+      });
+      const ids = Array.from(
+        { length: MAX_IMAGE_SIZE_READS + 2 },
+        (_, i) => `0123abcd-0000-4000-8000-${String(i).padStart(12, '0')}.png`,
+      );
+      const res = await controller.insertBlocks('ws-1', 'd1', {
+        markdown: ids
+          .map((id) => `![](/api/v1/workspaces/ws-1/images/${id})`)
+          .join(' '),
+      });
+      expect(imageService.getObject).toHaveBeenCalledTimes(
+        MAX_IMAGE_SIZE_READS,
+      );
+      expect(res.warnings).toHaveLength(2);
+    });
+  });
+
+  describe('classifyImageSrc', () => {
+    const path = `/api/v1/workspaces/ws-1/images/${IMG_ID}`;
+
+    it('keeps a workspace image relative on a same-origin install', () => {
+      expect(classifyImageSrc(path, 'ws-1', null)).toEqual({
+        stored: path,
+        key: `ws-1/${IMG_ID}`,
+      });
+      expect(classifyImageSrc(`${path}?token=t#x`, 'ws-1', null)).toEqual({
+        stored: path,
+        key: `ws-1/${IMG_ID}`,
+      });
+    });
+
+    it('accepts the absolute form on the configured API URL', () => {
+      expect(classifyImageSrc(`${API}${path}`, 'ws-1', API)).toEqual({
+        stored: `${API}${path}`,
+        key: `ws-1/${IMG_ID}`,
+      });
+    });
+
+    it.each([
+      ['protocol-relative', `//evil.example${path}`],
+      ['backslash host', `/\\evil.example${path}`],
+      ['data URL', 'data:image/png;base64,AAAA'],
+      ['javascript URL', 'javascript:alert(1)'],
+      ['relative non-image path', '/api/v1/workspaces/ws-1/documents/d1'],
+      ['too long', `https://x.example/${'a'.repeat(2100)}.png`],
+    ])('refuses a %s src', (_name, src) => {
+      expect(classifyImageSrc(src, 'ws-1', API)).toBeNull();
+    });
+
+    it('hotlinks a foreign https URL with no storage key', () => {
+      expect(
+        classifyImageSrc(
+          'https://evil.example/api/v1/workspaces/ws-1/images/x.png',
+          'ws-1',
+          API,
+        ),
+      ).toEqual({
+        stored: 'https://evil.example/api/v1/workspaces/ws-1/images/x.png',
+      });
     });
   });
 

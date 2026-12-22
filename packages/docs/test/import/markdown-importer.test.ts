@@ -60,6 +60,11 @@ describe('parseMarkdownToBlocks', () => {
     expect(b.inlines).toEqual([{ text: 'one two\nthree', style: {} }]);
   });
 
+  it('keeps a single newline as \\n with breaks on', () => {
+    const [b] = parseMarkdownToBlocks('one\ntwo', { breaks: true });
+    expect(b.inlines).toEqual([{ text: 'one\ntwo', style: {} }]);
+  });
+
   it('maps bullet, ordered and nested lists', () => {
     const blocks = parse('- a\n  - b\n    - c\n- d\n\n1. x\n2. y');
     expect(
@@ -96,13 +101,21 @@ describe('parseMarkdownToBlocks', () => {
     ]);
   });
 
-  it('degrades code blocks to one monospace paragraph per line', () => {
+  it('boxes code blocks: one monospace paragraph per line in a grey cell', () => {
     const blocks = parse('```ts\nconst a = 1;\n\n  return a;\n```');
-    expect(blocks.map((b) => b.inlines)).toEqual([
+    expect(blocks).toHaveLength(1);
+    const [box] = blocks;
+    expect(box.type).toBe('table');
+    expect(box.tableData?.columnWidths).toEqual([1]);
+    const [cell] = box.tableData!.rows[0].cells;
+    expect(cell.style.backgroundColor).toBe('#F6F8FA');
+    expect(cell.style.borderLeft?.style).toBe('solid');
+    expect(cell.blocks.map((b) => b.inlines)).toEqual([
       [{ text: 'const a = 1;', style: { fontFamily: MARKDOWN_CODE_FONT } }],
       [{ text: '', style: { fontFamily: MARKDOWN_CODE_FONT } }],
       [{ text: '  return a;', style: { fontFamily: MARKDOWN_CODE_FONT } }],
     ]);
+    expect(cell.blocks.every((b) => b.style.marginBottom === 0)).toBe(true);
   });
 
   it('maps horizontal rules and the page-break marker', () => {

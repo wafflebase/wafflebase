@@ -47,8 +47,10 @@ function fakeV1(routes: Record<string, unknown>) {
   return { v1, calls };
 }
 
-function text(result: { content: Array<{ text: string }> }): string {
-  return result.content.map((c) => c.text).join('\n');
+function text(result: {
+  content: Array<{ type: string; text?: string }>;
+}): string {
+  return result.content.map((c) => c.text ?? '').join('\n');
 }
 
 describe('tool catalog', () => {
@@ -67,6 +69,10 @@ describe('tool catalog', () => {
     'list_templates',
     'slides_list_layouts',
     'slides_lint',
+    'guide',
+    'board_list_elements',
+    'render_preview',
+    'docs_lint',
   ];
   const WRITE = [
     'create_document',
@@ -96,6 +102,16 @@ describe('tool catalog', () => {
     'slides_set_notes',
     'slides_duplicate_slide',
     'slides_move_slide',
+    'upload_image',
+    'board_add_sections',
+    'board_add_text',
+    'board_add_shapes',
+    'board_add_connectors',
+    'board_update_elements',
+    'slides_add_table',
+    'slides_build',
+    'slides_set_background',
+    'slides_set_theme',
   ];
   const SENSITIVE = [
     'docs_delete_block',
@@ -104,6 +120,7 @@ describe('tool catalog', () => {
     'chat_send_message',
     'forms_set_definition',
     'sheets_delete_tab',
+    'board_delete_elements',
   ];
 
   // Write tools that replace existing content: hard to reverse without a
@@ -115,6 +132,10 @@ describe('tool catalog', () => {
     'slides_set_text',
     'sheets_format_range',
     'slides_set_notes',
+    'board_update_elements',
+    'slides_build',
+    'slides_set_background',
+    'slides_set_theme',
   ];
 
   it('exposes exactly the design-doc tools, each with a title', () => {
@@ -425,6 +446,103 @@ describe('new granular routes', () => {
       { v1 },
     );
     expect(calls[0].path).toBe('documents/d1/slides/s%2F1/elements/e%3F');
+  });
+});
+
+describe('docs_replace_text', () => {
+  const BLOCKS = {
+    blocks: [
+      { id: 'b1', type: 'heading', text: 'Launch plan' },
+      {
+        id: 'b2',
+        type: 'paragraph',
+        text: 'Revenue grew   24% in Q3, driven by the EU rollout.',
+      },
+      { id: 'b3', type: 'table', text: 'Region\tOwner\nEU\tMina' },
+    ],
+  };
+
+  it('reports the replacement count when something matched', async () => {
+    const { v1, calls } = fakeV1({
+      'POST documents/d1/content/replace-text': { replacements: 2 },
+    });
+    const result = await runTool(
+      def('docs_replace_text'),
+      { document_id: 'd1', find: 'EU', replace: 'Europe', all: true },
+      { v1 },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].arg).toEqual({ find: 'EU', replace: 'Europe', all: true });
+    expect(text(result)).toContain('"replacements": 2');
+  });
+
+  it('fails on zero matches and quotes the text the find was meant to hit', async () => {
+    const { v1, calls } = fakeV1({
+      'POST documents/d1/content/replace-text': { replacements: 0 },
+      'GET documents/d1/content/blocks': BLOCKS,
+    });
+    const result = await runTool(
+      def('docs_replace_text'),
+      { document_id: 'd1', find: 'Revenue grew **24%** in Q3', replace: 'x' },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    const out = text(result);
+    expect(out).toContain('Nothing changed');
+    // The exact document text, extra spaces included, ready to copy.
+    expect(out).toContain('"Revenue grew   24% in Q3"');
+    expect(out).toContain('block b2');
+    expect(out).toMatch(/exact/i);
+    expect(out).toContain('**');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST documents/d1/content/replace-text',
+      'GET documents/d1/content/blocks',
+    ]);
+  });
+
+  it('matches table cells written with Markdown pipes', async () => {
+    const { v1 } = fakeV1({
+      'POST documents/d1/content/replace-text': { replacements: 0 },
+      'GET documents/d1/content/blocks': BLOCKS,
+    });
+    const result = await runTool(
+      def('docs_replace_text'),
+      { document_id: 'd1', find: '| EU | Mina |', replace: 'x' },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('block b3');
+  });
+
+  it('falls back to the block sharing the most words', async () => {
+    const { v1 } = fakeV1({
+      'POST documents/d1/content/replace-text': { replacements: 0 },
+      'GET documents/d1/content/blocks': BLOCKS,
+    });
+    const result = await runTool(
+      def('docs_replace_text'),
+      { document_id: 'd1', find: 'driven by the US rollout', replace: 'x' },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    const out = text(result);
+    expect(out).toContain('block b2');
+    expect(out).toContain('EU rollout');
+  });
+
+  it('still fails clearly when no candidate exists or blocks cannot be read', async () => {
+    const { v1 } = fakeV1({
+      'POST documents/d1/content/replace-text': { replacements: 0 },
+    });
+    const result = await runTool(
+      def('docs_replace_text'),
+      { document_id: 'd1', find: 'zzz', replace: 'x' },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('Nothing changed');
+    expect(text(result)).toContain('docs_list_blocks');
   });
 });
 

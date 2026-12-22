@@ -10,7 +10,9 @@ export type LintRuleId =
   | 'overflow'
   | 'token-wrap'
   | 'empty-region'
-  | 'inset-inconsistent';
+  | 'inset-inconsistent'
+  | 'vertical-budget'
+  | 'fake-table';
 
 /**
  * `error` — almost certainly visible to a viewer (unreadable text, text

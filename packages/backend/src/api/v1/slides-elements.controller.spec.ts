@@ -167,6 +167,44 @@ describe('ApiV1SlidesElementsController', () => {
       expect(new Set(blocks.map((b) => b.id)).size).toBe(2);
     });
 
+    it('reads markdown into bullets and emphasis in the first-run style', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const before = (el(ids.title).data as { blocks: Block[] }).blocks[0];
+      const res = await controller.setText(WS, DOC, slideId, ids.title, {
+        text: 'Plan **now**\n\n- one\n  - [two]{color=#A93F48}',
+        format: 'markdown',
+      });
+      expect(res.text).toBe('Plan now\none\ntwo');
+      const blocks = (el(ids.title).data as { blocks: Block[] }).blocks;
+      expect(blocks.map((b) => [b.type, b.listLevel])).toEqual([
+        ['paragraph', undefined],
+        ['list-item', 0],
+        ['list-item', 1],
+      ]);
+      expect(blocks[0].inlines[1].style).toEqual({
+        ...before.inlines[0].style,
+        bold: true,
+      });
+      expect(blocks[2].inlines[0].style.color).toEqual({
+        kind: 'srgb',
+        value: '#A93F48',
+      });
+    });
+
+    it('keeps plain text literal by default and refuses an unknown format', async () => {
+      const { controller, slideId, ids } = harness();
+      const res = await controller.setText(WS, DOC, slideId, ids.title, {
+        text: '**not bold**',
+      });
+      expect(res.text).toBe('**not bold**');
+      await expect(
+        controller.setText(WS, DOC, slideId, ids.title, {
+          text: 'x',
+          format: 'html',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('writes only the element’s blocks, never the whole data object', async () => {
       const { controller, slideId, ids, el } = harness();
       const data = el(ids.title).data;
@@ -283,6 +321,104 @@ describe('ApiV1SlidesElementsController', () => {
       });
       expect(first.style.alignment).toBe('center');
       expect(second.inlines[0].text).toBe('Churn fell');
+    });
+
+    it('adds a markdown text box with italic and line height', async () => {
+      const { controller, slideId, slide } = harness();
+      await controller.add(WS, DOC, slideId, {
+        type: 'text',
+        ...BOX,
+        text: '- *a*\n- b',
+        format: 'markdown',
+        italic: false,
+        lineHeight: 1.2,
+      });
+      const added = slide().elements.at(-1) as Element & { type: 'text' };
+      expect(added.data.blocks.map((b) => b.type)).toEqual([
+        'list-item',
+        'list-item',
+      ]);
+      expect(added.data.blocks[0].inlines[0].style.italic).toBe(true);
+      expect(added.data.blocks[0].style.lineHeight).toBe(1.2);
+    });
+
+    it('adds a table from rows with a header band and column weights', async () => {
+      const { controller, slideId, slide } = harness();
+      const res = await controller.add(WS, DOC, slideId, {
+        type: 'table',
+        x: 100,
+        y: 300,
+        width: 900,
+        rows: [
+          ['Plan', 'Price', 'Seats'],
+          ['Free', '$0', '1'],
+        ],
+        columnWidths: [2, 1, 1],
+        fontSize: 20,
+        headerFill: '#223344',
+        cellFills: [{ row: 2, col: 3, fill: '#FFEEEE' }],
+      });
+      expect(res).toMatchObject({ kind: 'table', x: 100, y: 300, width: 900 });
+      const table = slide().elements.at(-1) as Element & { type: 'table' };
+      expect(table.data.columnWidths).toEqual([450, 225, 225]);
+      expect(table.data.rows[0].cells[0].style.fill).toEqual({
+        kind: 'srgb',
+        value: '#223344',
+      });
+      expect(table.data.rows[1].cells[2].style.fill).toEqual({
+        kind: 'srgb',
+        value: '#FFEEEE',
+      });
+      expect(
+        table.data.rows[1].cells[0].body.blocks[0].inlines[0],
+      ).toMatchObject({ text: 'Free', style: { fontSize: 20 } });
+    });
+
+    it('reads table cells as markdown with format markdown', async () => {
+      const { controller, slideId, slide } = harness();
+      for (const format of ['markdown', undefined]) {
+        await controller.add(WS, DOC, slideId, {
+          type: 'table',
+          x: 0,
+          y: 0,
+          width: 600,
+          header: false,
+          rows: [['**a** [b]{color=#A93F48}']],
+          ...(format ? { format } : {}),
+        });
+      }
+      const [md, plain] = slide()
+        .elements.slice(-2)
+        .map(
+          (e) =>
+            (e as Element & { type: 'table' }).data.rows[0].cells[0].body
+              .blocks[0].inlines,
+        );
+      expect(md.map((i) => i.text)).toEqual(['a', ' ', 'b']);
+      expect(md[0].style).toMatchObject({ bold: true, fontSize: 18 });
+      expect(md[2].style.color).toEqual({ kind: 'srgb', value: '#A93F48' });
+      expect(plain.map((i) => i.text)).toEqual(['**a** [b]{color=#A93F48}']);
+    });
+
+    it('400s a malformed table', async () => {
+      const { controller, slideId, update } = harness();
+      const base = { type: 'table', x: 0, y: 0, width: 500 };
+      for (const body of [
+        { ...base },
+        { ...base, rows: [] },
+        { ...base, rows: [[1, 2]] },
+        { ...base, rows: [['a']], columnWidths: [0] },
+        {
+          ...base,
+          rows: [['a']],
+          cellFills: [{ row: 0, col: 1, fill: '#000000' }],
+        },
+      ]) {
+        await expect(
+          controller.add(WS, DOC, slideId, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(update).not.toHaveBeenCalled();
     });
 
     it('seeds a plain text box from the slide default run', async () => {

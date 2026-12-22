@@ -25,6 +25,7 @@ import { ApiV1SlidesElementsController } from './slides-elements.controller';
 import { ApiV1ChatController } from './chat.controller';
 import { ApiV1RevisionsController } from './revisions.controller';
 import { ApiV1TemplatesController } from './templates.controller';
+import { ApiV1PreviewController } from './preview.controller';
 // `templates` routes run the web gallery's `TemplateService`.
 import { TemplateModule } from '../../template/template.module';
 // `GET documents?q=` runs the web title search (documents.controller.ts).
@@ -100,6 +101,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1ChatController,
     ApiV1RevisionsController,
     ApiV1TemplatesController,
+    ApiV1PreviewController,
   ],
   providers: [
     DocumentService,

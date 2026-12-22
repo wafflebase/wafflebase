@@ -35,6 +35,11 @@ import type {
 // rule enforced by two copies drifts.
 import { hasUrlAlteringChars, isSafeUrl } from '@wafflebase/core/url';
 import { normalizeListLevel } from '../model/list-level.js';
+import {
+  CALLOUTS,
+  markdownBoxOf,
+  quoteDepthOf,
+} from '../model/markdown-boxes.js';
 
 /**
  * Options for the Markdown serializer.
@@ -134,8 +139,18 @@ function blockToMarkdown(block: Block, opts: MarkdownOptions): string {
       return `${'#'.repeat(level)} ${text}`;
     }
 
-    case 'paragraph':
-      return text;
+    case 'paragraph': {
+      // A paragraph the importer made from `> text`: quote it again. The
+      // italic is the quote's own look, not the author's, so it is not
+      // re-emitted as `*…*`.
+      const depth = quoteDepthOf(block);
+      if (depth === 0) return text;
+      const unstyled = block.inlines.map((i) => ({
+        text: i.text,
+        style: { ...i.style, italic: undefined },
+      }));
+      return `${'> '.repeat(depth)}${inlinesToMarkdown(unstyled, opts)}`;
+    }
 
     case 'list-item': {
       // `normalizeListLevel`, not a bare `Math.max(0, …)`: an unbounded
@@ -153,9 +168,59 @@ function blockToMarkdown(block: Block, opts: MarkdownOptions): string {
     case 'page-break':
       return '<!-- pagebreak -->';
 
-    case 'table':
+    case 'table': {
+      const box = markdownBoxOf(block);
+      if (box?.kind === 'code') return codeBoxToMarkdown(box.lines);
+      if (box?.kind === 'callout') {
+        return calloutToMarkdown(box.callout, box.body, opts);
+      }
       return tableToMarkdown(block.tableData, opts);
+    }
   }
+}
+
+/**
+ * A code box back to the fenced block it was imported from, one source line
+ * per paragraph. The text is written verbatim — a fence is the one Markdown
+ * context with no escapes — so the fence is made longer than any backtick
+ * run in the code: no line can close it early, which keeps a hostile line
+ * from ending the block and being read as live Markdown.
+ */
+function codeBoxToMarkdown(lines: Block[]): string {
+  const code = lines
+    .map((b) =>
+      b.inlines
+        .map((i) => i.text)
+        .join('')
+        .replace(/\uFFFC/g, '')
+        .replace(/\r\n/g, '\n')
+        .replace(LINE_SEPARATORS, '\n'),
+    )
+    .join('\n');
+  let longest = 0;
+  let run = 0;
+  for (const ch of code) {
+    run = ch === '`' ? run + 1 : 0;
+    if (run > longest) longest = run;
+  }
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `${fence}\n${code}\n${fence}`;
+}
+
+/**
+ * A callout box back to a GitHub alert: the `[!KIND]` marker on its own
+ * line, then the body (label paragraph excluded) serialized as blocks and
+ * quoted line by line. Every line carries the `>` prefix, so nothing in the
+ * body can end the quote early.
+ */
+function calloutToMarkdown(
+  kind: keyof typeof CALLOUTS,
+  body: Block[],
+  opts: MarkdownOptions,
+): string {
+  const inner = serializeBlocks(body, opts);
+  const lines = [`[!${kind}]`, ...(inner ? inner.split('\n') : [])];
+  return lines.map((l) => (l ? `> ${l}` : '>')).join('\n');
 }
 
 function clampHeadingLevel(level: number | undefined): number {
@@ -194,10 +259,11 @@ function tableToMarkdown(
 }
 
 function cellToMarkdown(cell: TableCell, opts: MarkdownOptions): string {
-  // Cells may hold multiple blocks. For GFM table compatibility we
-  // collapse them to a single line — newlines inside a cell would break
-  // the table layout. Nested tables are replaced with a placeholder per
-  // design § 5.1.
+  // Cells may hold multiple blocks. A GFM table row is one source line, so
+  // a newline would end the row; blocks are joined with `<br>` instead,
+  // which GFM renderers show as the line break it stands for (a space would
+  // run the paragraphs together). Nested tables are replaced with a
+  // placeholder per design § 5.1.
   const parts: string[] = [];
   for (const inner of cell.blocks) {
     if (inner.type === 'table') {
@@ -207,7 +273,7 @@ function cellToMarkdown(cell: TableCell, opts: MarkdownOptions): string {
     parts.push(inlinesToMarkdown(inner.inlines, opts));
   }
   // Pipe characters inside cell text would break the table syntax.
-  return parts.join(' ').replace(/\|/g, '\\|');
+  return parts.join('<br>').replace(/\|/g, '\\|');
 }
 
 /**

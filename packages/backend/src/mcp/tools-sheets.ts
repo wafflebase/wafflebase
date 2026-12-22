@@ -484,7 +484,8 @@ export const SHEETS_TOOLS: ToolDef[] = [
       'a spreadsheet tab. The first row of the range names the series. ' +
       'Without x_axis_column/series_columns the columns are chosen from the ' +
       'data. The chart floats over the grid at anchor; by default it sits ' +
-      'just right of its data.',
+      'just right of its data. Read guide topic sheets first: one chart per ' +
+      'question, conclusion stated above it.',
     inputSchema: z.object({
       document_id: documentId,
       tab_id: tabParam.describe(
@@ -640,9 +641,10 @@ export const SHEETS_TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Place an image (e.g. a logo) over a spreadsheet tab with its ' +
-      'top-left corner on the anchor cell. url is an https image URL or ' +
-      'the /api/v1/workspaces/.../images/... URL of an image already ' +
-      'uploaded to this workspace; this tool does not upload files.',
+      'top-left corner on the anchor cell. Upload the image with ' +
+      'upload_image first and pass the url it returns (an https image URL ' +
+      'also works); use its width/height to keep the aspect ratio. This ' +
+      'tool does not upload files.',
     inputSchema: z.object({
       document_id: documentId,
       tab_id: tabParam,

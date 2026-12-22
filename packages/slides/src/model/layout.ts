@@ -192,11 +192,75 @@ export const BUILT_IN_LAYOUTS: Layout[] = [
     ],
     staticElements: [],
   },
+  {
+    // A pull quote: the quote in the title slot (heading typography), the
+    // attribution in the subtitle slot below it.
+    id: 'quote',
+    masterId: 'default',
+    name: 'Quote',
+    placeholders: [
+      textPlaceholder('title', PADDING * 2, SLIDE_HEIGHT / 2 - 240, W - PADDING * 2, 320),
+      textPlaceholder('subtitle', PADDING * 2, SLIDE_HEIGHT / 2 + 120, W - PADDING * 2, 80),
+    ],
+    staticElements: [],
+  },
+  {
+    // Image on the left half (see {@link layoutImageArea}), title and body
+    // in the right column.
+    id: 'image-text',
+    masterId: 'default',
+    name: 'Image and text',
+    placeholders: [
+      textPlaceholder('title', PADDING + HALF + PADDING, PADDING, HALF, 140),
+      textPlaceholder(
+        'body',
+        PADDING + HALF + PADDING,
+        PADDING + 180,
+        HALF,
+        SLIDE_HEIGHT - PADDING * 2 - 200,
+      ),
+    ],
+    staticElements: [],
+  },
 ];
+
+/**
+ * The region a layout reserves for a picture, in the canonical 1920×1080
+ * space (scale `y`/`h` for a taller deck as {@link scaleLayoutsToHeight}
+ * does). Placeholders are text slots, so a picture area is a convention of
+ * the layout rather than a slot: `image-text` keeps its left half free for
+ * an image placed full-bleed there. Undefined for layouts with none.
+ */
+export function layoutImageArea(
+  layoutId: string,
+): { x: number; y: number; w: number; h: number } | undefined {
+  if (layoutId === 'image-text') {
+    return { x: 0, y: 0, w: SLIDE_WIDTH / 2, h: SLIDE_HEIGHT };
+  }
+  return undefined;
+}
 
 /** Look up a built-in layout by id, defaulting to 'blank'. */
 export function getLayout(layoutId: string): Layout {
   return BUILT_IN_LAYOUTS.find((l) => l.id === layoutId) ?? BUILT_IN_LAYOUTS[0];
+}
+
+/**
+ * The layout a slide of this deck materializes from `layoutId`: the deck's
+ * own copy (theme-builder edits honored, already in the deck's height
+ * space), else the shared built-in rescaled to `slideHeight` — the same
+ * scaling a new or imported deck applies to its own copies, so a built-in
+ * the deck predates lands where it would had the deck owned it. Both
+ * stores resolve through this so they materialize identical placeholders.
+ */
+export function resolveDeckLayout(
+  layouts: readonly Layout[],
+  layoutId: string,
+  slideHeight: number,
+): Layout {
+  const own = layouts.find((l) => l.id === layoutId);
+  if (own) return own;
+  return scaleLayoutsToHeight([getLayout(layoutId)], slideHeight)[0];
 }
 
 /**

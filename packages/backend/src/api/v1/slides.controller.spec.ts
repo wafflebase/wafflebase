@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { MAX_FONT_SIZE, MAX_LINE_HEIGHT } from '@wafflebase/docs';
-import { MemSlidesStore } from '@wafflebase/slides';
+import { BUILT_IN_LAYOUTS, MemSlidesStore } from '@wafflebase/slides';
 import type { Slide } from '@wafflebase/slides';
 import { ApiV1SlidesController } from './slides.controller';
 
@@ -329,5 +329,352 @@ describe('ApiV1SlidesController', () => {
         );
       }
     });
+  });
+
+  describe('build', () => {
+    const textOf = (el: Slide['elements'][number]) =>
+      el.type === 'text'
+        ? el.data.blocks.map((b) => b.inlines.map((i) => i.text).join(''))
+        : [];
+
+    it('builds a slide from a layout name, filling placeholders by role', async () => {
+      const { controller, slides } = harness();
+      const res = await controller.build(WS, DOC, {
+        layout: 'Title and body',
+        title: 'Roadmap',
+        body: '- **Q1** ship\n  - beta\n- Q2 *scale*',
+        index: 1,
+      });
+      expect(res).toMatchObject({
+        index: 1,
+        layoutId: 'title-body',
+        slideCount: 3,
+      });
+      const slide = slides()[0];
+      expect(slide.id).toBe(res.id);
+      const roles: Record<string, string> = {};
+      for (const e of res.elements) if (e.role) roles[e.role] = e.id;
+      const title = slide.elements.find((e) => e.id === roles.title)!;
+      const body = slide.elements.find((e) => e.id === roles.body)!;
+      expect(textOf(title)).toEqual(['Roadmap']);
+      expect(textOf(body)).toEqual(['Q1 ship', 'beta', 'Q2 scale']);
+      if (body.type !== 'text' || title.type !== 'text') throw new Error();
+      const [q1, beta] = body.data.blocks;
+      expect(q1).toMatchObject({ type: 'list-item', listKind: 'unordered' });
+      expect(beta.listLevel).toBe(1);
+      expect(q1.inlines[0].style).toMatchObject({ bold: true, fontSize: 27 });
+      // The title keeps its master typography.
+      expect(title.data.blocks[0].inlines[0].style.fontSize).toBe(44);
+    });
+
+    it('picks a layout from the texts and adds extra elements and notes', async () => {
+      const { controller, slides } = harness();
+      const res = await controller.build(WS, DOC, {
+        title: 'Pricing',
+        notes: 'Say the prices',
+        background: '#102030',
+        elements: [
+          {
+            type: 'table',
+            x: 80,
+            y: 300,
+            width: 1200,
+            rows: [
+              ['Plan', 'Price'],
+              ['Free', '$0'],
+            ],
+          },
+          {
+            type: 'text',
+            x: 80,
+            y: 900,
+            width: 600,
+            height: 60,
+            text: '*fine print*',
+          },
+        ],
+      });
+      expect(res.layoutId).toBe('title-only');
+      const slide = slides().find((s) => s.id === res.id)!;
+      expect(res.elements.map((e) => e.kind)).toEqual([
+        'text',
+        'table',
+        'text',
+      ]);
+      expect(slide.background).toEqual({
+        fill: { kind: 'srgb', value: '#102030' },
+      });
+      expect(slide.notes[0].inlines[0].text).toBe('Say the prices');
+      const note = slide.elements[2];
+      if (note.type !== 'text') throw new Error();
+      // Extra text elements follow the build's markdown default.
+      expect(note.data.blocks[0].inlines[0]).toMatchObject({
+        text: 'fine print',
+        style: { italic: true },
+      });
+    });
+
+    it('replaces an existing slide in place, keeping its position', async () => {
+      const { controller, slides } = harness();
+      const target = slides()[1];
+      const other = slides()[0];
+      const res = await controller.build(WS, DOC, {
+        slideId: target.id,
+        layout: 'quote',
+        title: 'Simplicity is prerequisite for reliability.',
+        subtitle: '— Dijkstra',
+      });
+      expect(res).toMatchObject({ id: target.id, index: 2, slideCount: 2 });
+      expect(slides()[1].layoutId).toBe('quote');
+      expect(slides()[1].elements.map((e) => e.placeholderRef?.type)).toEqual([
+        'title',
+        'subtitle',
+      ]);
+      expect(slides()[0]).toBe(other);
+    });
+
+    it('reads table cells in the build format, unless the table names its own', async () => {
+      const { controller, slides } = harness();
+      const table = (format?: string) => ({
+        type: 'table',
+        x: 80,
+        y: 300,
+        width: 1200,
+        header: false,
+        rows: [['**Free** tier']],
+        ...(format ? { format } : {}),
+      });
+      const cellRuns = async (body: Record<string, unknown>) => {
+        const res = await controller.build(WS, DOC, body);
+        const el = slides()
+          .find((s) => s.id === res.id)!
+          .elements.find((e) => e.type === 'table')!;
+        if (el.type !== 'table') throw new Error();
+        return el.data.rows[0].cells[0].body.blocks[0].inlines;
+      };
+
+      // Default build format (Markdown), like sibling text elements.
+      const md = await cellRuns({ title: 'T', elements: [table()] });
+      expect(md.map((i) => i.text).join('')).toBe('Free tier');
+      expect(md[0].style.bold).toBe(true);
+      // The build's `format: 'plain'` reaches the table too.
+      const plain = await cellRuns({
+        title: 'T',
+        format: 'plain',
+        elements: [table()],
+      });
+      expect(plain.map((i) => i.text).join('')).toBe('**Free** tier');
+      // An explicit format on the table wins over the build's.
+      const own = await cellRuns({ title: 'T', elements: [table('plain')] });
+      expect(own.map((i) => i.text).join('')).toBe('**Free** tier');
+    });
+
+    describe('rebuilding an existing slide', () => {
+      /** Give slide 2 notes, a background, a transition and an animation. */
+      function decorated() {
+        const h = harness();
+        const target = h.slides()[1];
+        const animated = target.elements[0].id;
+        target.notes = [
+          {
+            id: 'n1',
+            type: 'paragraph',
+            style: {},
+            inlines: [{ text: 'Keep me', style: {} }],
+          },
+        ] as unknown as Slide['notes'];
+        target.background = { fill: { kind: 'srgb', value: '#abcdef' } };
+        target.transition = { type: 'fade', durationMs: 300 };
+        target.animations = [
+          {
+            id: 'a1',
+            elementId: animated,
+            category: 'entrance',
+            effect: 'fadeIn',
+            start: 'onClick',
+            durationMs: 500,
+          },
+        ];
+        return { ...h, target, animated };
+      }
+
+      it('keeps notes, background and transition the spec omits, and prunes animations of removed elements', async () => {
+        const { controller, slides, target, animated } = decorated();
+        const res = await controller.build(WS, DOC, {
+          slideId: target.id,
+          layout: 'title-only',
+          title: 'Rebuilt',
+        });
+        const live = slides().find((s) => s.id === res.id)!;
+        expect(live.elements.some((e) => e.id === animated)).toBe(false);
+        expect(live.notes[0].inlines[0].text).toBe('Keep me');
+        expect(live.background).toEqual({
+          fill: { kind: 'srgb', value: '#abcdef' },
+        });
+        expect(live.transition).toEqual({ type: 'fade', durationMs: 300 });
+        expect(live.animations ?? []).toEqual([]);
+      });
+
+      it('replaces notes and background the spec provides', async () => {
+        const { controller, slides, target } = decorated();
+        await controller.build(WS, DOC, {
+          slideId: target.id,
+          title: 'Rebuilt',
+          notes: 'New notes',
+          background: '#000000',
+        });
+        const live = slides().find((s) => s.id === target.id)!;
+        expect(live.notes).toHaveLength(1);
+        expect(live.notes[0].inlines[0].text).toBe('New notes');
+        expect(live.background).toEqual({
+          fill: { kind: 'srgb', value: '#000000' },
+        });
+      });
+    });
+
+    it('scales a built-in layout the deck lacks to the deck height', async () => {
+      // A 4:3 deck (own layouts already in 1440 space) made before `quote`.
+      const h = harness();
+      const meta = h.root.meta as { slideHeight?: number };
+      meta.slideHeight = 1440;
+      const scaled = new MemSlidesStore();
+      scaled.batch(() => scaled.setSlideHeight(1440));
+      h.root.layouts = scaled.read().layouts.filter((l) => l.id !== 'quote');
+      const res = await h.controller.build(WS, DOC, {
+        layout: 'quote',
+        title: 'Less is more.',
+        subtitle: '— Mies',
+      });
+      const slide = h.slides().find((s) => s.id === res.id)!;
+      const builtIn = BUILT_IN_LAYOUTS.find((l) => l.id === 'quote')!;
+      expect(slide.elements.map((e) => e.frame)).toEqual(
+        builtIn.placeholders.map((p) => ({
+          ...p.frame,
+          y: p.frame.y * (1440 / 1080),
+          h: p.frame.h * (1440 / 1080),
+        })),
+      );
+      for (const e of slide.elements) {
+        expect(e.frame.y + e.frame.h).toBeLessThanOrEqual(1440);
+      }
+    });
+
+    it('places an image in the image-text picture area', async () => {
+      const { controller, slides } = harness();
+      const res = await controller.build(WS, DOC, {
+        layout: 'image-text',
+        title: 'Our team',
+        image: { src: 'https://example.com/team.png', alt: 'Team' },
+      });
+      const img = slides()
+        .find((s) => s.id === res.id)!
+        .elements.find((e) => e.type === 'image')!;
+      expect(img.frame).toMatchObject({ x: 0, y: 0, w: 960, h: 1080 });
+    });
+
+    it('400s an unknown layout, a role the layout lacks, and writes nothing', async () => {
+      const { controller, slides } = harness();
+      await expect(
+        controller.build(WS, DOC, { layout: 'nope', title: 'x' }),
+      ).rejects.toThrow(/Unknown layout "nope"/);
+      await expect(
+        controller.build(WS, DOC, { layout: 'title-only', body: 'x' }),
+      ).rejects.toThrow(/has 0 "body" placeholder/);
+      await expect(
+        controller.build(WS, DOC, {
+          layout: 'title-body',
+          image: { src: 'https://e.com/a.png' },
+        }),
+      ).rejects.toThrow(/no picture area/);
+      expect(slides()).toHaveLength(2);
+    });
+
+    it('404s an unknown slide id', async () => {
+      const { controller } = harness();
+      await expect(
+        controller.build(WS, DOC, { slideId: 'nope', title: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('setBackground', () => {
+    it('sets a colour and an image, and clears with neither', async () => {
+      const { controller, slides } = harness();
+      const id = slides()[0].id;
+      const res = await controller.setBackground(WS, DOC, id, {
+        color: '#FFEEDD',
+        imageId: '0123abcd-0000-4000-8000-0123456789ab.png',
+      });
+      expect(slides()[0].background.fill).toEqual({
+        kind: 'srgb',
+        value: '#FFEEDD',
+      });
+      expect(slides()[0].background.image?.src).toMatch(
+        /\/api\/v1\/workspaces\/ws-1\/images\//,
+      );
+      expect(res.id).toBe(id);
+      await controller.setBackground(WS, DOC, id, {});
+      expect(slides()[0].background).toEqual({});
+    });
+
+    it('400s a bad colour and 404s an unknown slide', async () => {
+      const { controller, slides } = harness();
+      await expect(
+        controller.setBackground(WS, DOC, slides()[0].id, { color: 'red' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.setBackground(WS, DOC, 'nope', { color: '#000000' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('setTheme', () => {
+    it('switches to a built-in theme, adding it to the deck', async () => {
+      const { controller, root } = harness();
+      const res = await controller.setTheme(WS, DOC, { themeId: 'coral' });
+      expect(res.themeId).toBe('coral');
+      expect((root.meta as { themeId: string }).themeId).toBe('coral');
+      expect((root.themes as { id: string }[]).map((t) => t.id)).toContain(
+        'coral',
+      );
+    });
+
+    it('patches colour slots and fonts of the active theme', async () => {
+      const { controller, root } = harness();
+      const res = await controller.setTheme(WS, DOC, {
+        colors: { accent1: '#A93F48' },
+        fonts: { heading: 'Georgia' },
+      });
+      expect(res.colors.accent1).toBe('#A93F48');
+      expect(res.fonts.heading).toBe('Georgia');
+      const theme = (
+        root.themes as { id: string; colors: { accent1: string } }[]
+      ).find((t) => t.id === res.themeId)!;
+      expect(theme.colors.accent1).toBe('#A93F48');
+    });
+
+    it('400s unknown themes, slots and an empty patch', async () => {
+      const { controller } = harness();
+      await expect(
+        controller.setTheme(WS, DOC, { themeId: 'nope' }),
+      ).rejects.toThrow(/Unknown theme/);
+      await expect(
+        controller.setTheme(WS, DOC, { colors: { accent9: '#000000' } }),
+      ).rejects.toThrow(/Unknown colour slot/);
+      await expect(controller.setTheme(WS, DOC, {})).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+  });
+
+  it('lints with the new rules by name', async () => {
+    const { controller } = harness();
+    const res = await controller.lint(
+      WS,
+      DOC,
+      undefined,
+      'vertical-budget,fake-table',
+    );
+    expect(res.findings).toEqual([]);
   });
 });

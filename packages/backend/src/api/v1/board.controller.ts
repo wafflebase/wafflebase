@@ -3,17 +3,22 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import {
   AGENT_GRID_GAP,
+  AGENT_SHAPE_KINDS,
+  ARROWHEAD_KINDS,
   BoardTooLargeError,
+  DEFAULT_SHAPE_SIZE,
   DEFAULT_SECTION_SIZE,
   DEFAULT_STICKY_SIZE,
   SECTION_COLORS,
@@ -22,6 +27,7 @@ import {
   besideContent,
   besideFrame,
   buildSectionInit,
+  buildShapeInit,
   buildStickyInit,
   buildTextBoxInit,
   estimateTextHeight,
@@ -31,14 +37,22 @@ import {
   gridOrigins,
   gridSize,
   isSectionElement,
+  planContentEdits,
+  planConnector,
+  planDelete,
   planGridSection,
   planMoves,
+  resolveFillColor,
   sectionInsertIndex,
   sectionMemberIds,
   summarizeBoard,
   TEXT_BOX_WIDTH,
+  type AgentConnectorOptions,
+  type AgentShapeKind,
   type BoardElementSummary,
   type BoardRitualsView,
+  type ContentEdit,
+  type FieldWrite,
   type MovePlan,
   type MoveSpec,
   type SectionColor,
@@ -326,28 +340,253 @@ export class ApiV1BoardController {
   }
 
   /**
-   * Batch move / resize: `[{ id, x, y, w?, h? }]` (or `{ moves: [...] }`).
-   * A section that moves carries its members, as a drag on the canvas does;
-   * glued connectors follow. All-or-nothing: an unknown id is a 404, a
-   * connector a 400, a locked section (or anything in one) a 409, and nothing
-   * is written.
+   * Batch edit: `[{ id, x?, y?, w?, h?, text?, color? }]` (or
+   * `{ moves: [...] }`). Geometry moves / resizes — a section that moves
+   * carries its members, as a drag on the canvas does; glued connectors
+   * follow. `text` retexts a sticky, shape or text box (keeping its run
+   * style), retitles a section or relabels a connector (empty clears the
+   * label); `color` refills a sticky / shape, retints a section, recolours a
+   * text box's runs or a connector's line. All-or-nothing: an unknown id is
+   * a 404, moving a connector or an unsupported edit a 400, a locked section
+   * (or anything in one) a 409, and nothing is written.
    */
   @Patch('elements')
   async moveElements(
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
     @Body() body: unknown,
-  ): Promise<{ moved: string[]; carried: string[] }> {
+  ): Promise<{ moved: string[]; carried: string[]; updated?: string[] }> {
     await this.assertBoardDocument(workspaceId, documentId);
-    const moves = parseMovesBody(body);
+    const { moves, edits } = parseEditsBody(body);
 
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
         const state = readState(doc.getRoot());
-        const plan = requirePlan(sized(() => planMoves(state.elements, moves)));
-        doc.update((root) => writePlan(ensureElements(root), plan));
-        return { moved: plan.moved, carried: plan.carried };
+        const byId = new Map(state.elements.map((el) => [el.id, el]));
+        const specs: MoveSpec[] = moves.map((m) => {
+          const el = byId.get(m.id);
+          const spec: MoveSpec = {
+            id: m.id,
+            x: m.x ?? el?.frame.x ?? 0,
+            y: m.y ?? el?.frame.y ?? 0,
+          };
+          if (m.w !== undefined) spec.w = m.w;
+          if (m.h !== undefined) spec.h = m.h;
+          return spec;
+        });
+        const plan =
+          specs.length > 0
+            ? requirePlan(sized(() => planMoves(state.elements, specs)))
+            : undefined;
+        const content =
+          edits.length > 0
+            ? requireEditPlan(
+                sized(() => planContentEdits(state.elements, edits)),
+              )
+            : undefined;
+        doc.update((root) => {
+          const arr = ensureElements(root);
+          if (plan) writePlan(arr, plan);
+          if (content) writeFields(arr, content);
+        });
+        return {
+          moved: plan?.moved ?? [],
+          carried: plan?.carried ?? [],
+          ...(content ? { updated: edits.map((e) => e.id) } : {}),
+        };
+      },
+      { docKeyPrefix: BOARD_KEY_PREFIX },
+    );
+  }
+
+  /**
+   * Delete top-level elements: `?ids=a,b`. A section goes alone (its
+   * contents stay, as on the canvas). A connector glued to a deleted
+   * element stays, its end freed where it was glued; stamps on deleted
+   * elements go with them. All-or-nothing: an unknown id is a 404, a locked
+   * section (or anything in one) a 409.
+   */
+  @Delete('elements')
+  async deleteElements(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Query('ids') idsParam: unknown,
+  ): Promise<{ deleted: string[]; detached: string[] }> {
+    await this.assertBoardDocument(workspaceId, documentId);
+    const ids = parseIdsQuery(idsParam);
+
+    return this.yorkieService.withDocument<
+      { deleted: string[]; detached: string[] },
+      BoardRoot
+    >(
+      documentId,
+      (doc) => {
+        const state = readState(doc.getRoot());
+        const plan = sized(() => planDelete(state.elements, ids));
+        if (!plan.ok) {
+          const list = plan.ids.join(', ');
+          if (plan.reason === 'not_found')
+            throw new NotFoundException(`Element not found: ${list}`);
+          if (plan.reason === 'duplicate')
+            throw new BadRequestException(
+              `'ids' names an element twice: ${list}`,
+            );
+          throw new ConflictException(
+            `Locked sections and their contents cannot be deleted; unlock them first: ${list}`,
+          );
+        }
+        const gone = new Set(plan.removed);
+        doc.update((root) => {
+          const arr = ensureElements(root);
+          writePlan(arr, {
+            ok: true,
+            changed: plan.detached,
+            moved: [],
+            carried: [],
+          });
+          const stamps = root.stamps as
+            | Record<string, { el?: unknown } | undefined>
+            | undefined;
+          if (stamps) {
+            for (const key of Object.keys(stamps)) {
+              const el = stamps[key]?.el;
+              if (typeof el === 'string' && gone.has(el)) delete stamps[key];
+            }
+          }
+          for (let i = arr.length - 1; i >= 0; i--) {
+            if (gone.has(String(arr[i].id))) arr.splice(i, 1);
+          }
+        });
+        return {
+          deleted: plan.removed,
+          detached: plan.detached.map((c) => c.id),
+        };
+      },
+      { docKeyPrefix: BOARD_KEY_PREFIX },
+    );
+  }
+
+  /**
+   * Add diagram shapes: `{ shapes: [{ kind, text?, x?, y?, w?, h?, color?,
+   * textColor?, borderColor?, fontSize?, bold? }], near?, columns? }` (or the
+   * bare array). A shape with `x`/`y` (top-left) goes there; the rest are laid
+   * out as a grid in free space beside `near` (an element id or `{ x, y }`)
+   * or beside the existing content.
+   */
+  @Post('shapes')
+  async addShapes(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Body() body: unknown,
+  ): Promise<{ ids: string[] }> {
+    await this.assertBoardDocument(workspaceId, documentId);
+    const input = parseShapesBody(body);
+
+    return this.yorkieService.withDocument<{ ids: string[] }, BoardRoot>(
+      documentId,
+      (doc) => {
+        const state = readState(doc.getRoot());
+        const occupied = state.elements.map((el) => el.frame);
+        const unplaced = input.items.filter((it) => it.at === undefined);
+        let origins: Point[] = [];
+        if (unplaced.length > 0) {
+          const cell = {
+            w: Math.max(...unplaced.map((it) => it.w)),
+            h: Math.max(...unplaced.map((it) => it.h)),
+          };
+          const columns = input.columns ?? gridColumns(unplaced.length);
+          const outer = gridSize(
+            unplaced.length,
+            cell,
+            columns,
+            AGENT_GRID_GAP,
+          );
+          const aim = aimFor(input.near, state.elements, occupied, outer);
+          const topLeft = findFreeRect(occupied, outer, aim);
+          origins = gridOrigins(
+            unplaced.length,
+            topLeft,
+            cell,
+            columns,
+            AGENT_GRID_GAP,
+          );
+        }
+        let next = 0;
+        const inits = input.items.map((it) => {
+          const at = it.at ?? origins[next++];
+          return buildShapeInit(
+            it.kind,
+            { x: at.x, y: at.y, w: it.w, h: it.h },
+            {
+              text: it.text,
+              fill: it.color,
+              stroke: it.borderColor,
+              textColor: it.textColor,
+              fontSize: it.fontSize,
+              bold: it.bold,
+            },
+          );
+        });
+        const ids: string[] = [];
+        doc.update((root) => {
+          const elements = ensureElements(root);
+          for (const init of inits) {
+            const id = generateId();
+            elements.push({ ...init, id });
+            ids.push(id);
+          }
+        });
+        return { ids };
+      },
+      { docKeyPrefix: BOARD_KEY_PREFIX },
+    );
+  }
+
+  /**
+   * Add connectors between elements: `{ connectors: [{ from, to, label?,
+   * arrows?, arrowhead?, routing?, color?, dashed? }] }` (or the bare
+   * array). Both ends are glued to the sides of `from` / `to` that face each
+   * other, so the line follows either element when it moves. All-or-nothing:
+   * an unknown end is a 404, a self loop or a connector end a 400.
+   */
+  @Post('connectors')
+  async addConnectors(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Body() body: unknown,
+  ): Promise<{ ids: string[] }> {
+    await this.assertBoardDocument(workspaceId, documentId);
+    const items = parseConnectorsBody(body);
+
+    return this.yorkieService.withDocument<{ ids: string[] }, BoardRoot>(
+      documentId,
+      (doc) => {
+        const state = readState(doc.getRoot());
+        const inits = items.map((it) => {
+          const plan = planConnector(state.elements, it.from, it.to, it.opts);
+          if (plan.ok) return plan.init;
+          const list = plan.ids.join(', ');
+          if (plan.reason === 'not_found')
+            throw new NotFoundException(`Element not found: ${list}`);
+          if (plan.reason === 'self')
+            throw new BadRequestException(
+              `A connector needs two different elements: ${list}`,
+            );
+          throw new BadRequestException(
+            `A connector cannot end on another connector: ${list}`,
+          );
+        });
+        const ids: string[] = [];
+        doc.update((root) => {
+          const elements = ensureElements(root);
+          for (const init of inits) {
+            const id = generateId();
+            elements.push({ ...init, id });
+            ids.push(id);
+          }
+        });
+        return { ids };
       },
       { docKeyPrefix: BOARD_KEY_PREFIX },
     );
@@ -393,6 +632,7 @@ export class ApiV1BoardController {
           h,
           fontSize: input.fontSize,
           bold: input.bold,
+          color: input.color,
         });
         const id = generateId();
         doc.update((root) => {
@@ -514,6 +754,51 @@ function writePlan(
     if (el.type === 'connector') {
       target.start = { ...el.start };
       target.end = { ...el.end };
+    }
+  }
+}
+
+function requireEditPlan(
+  plan: ReturnType<typeof planContentEdits>,
+): Map<string, FieldWrite[]> {
+  if (plan.ok) return plan.writes;
+  const ids = plan.ids.join(', ');
+  switch (plan.reason) {
+    case 'not_found':
+      throw new NotFoundException(`Element not found: ${ids}`);
+    case 'duplicate':
+      throw new BadRequestException(
+        `An element is edited twice in one batch: ${ids}`,
+      );
+    case 'locked':
+      throw new ConflictException(
+        `Locked sections and their contents cannot be edited; unlock them first: ${ids}`,
+      );
+    default:
+      throw new BadRequestException(plan.message ?? `Cannot edit: ${ids}`);
+  }
+}
+
+/**
+ * Land planned content edits as field writes on the live array: each one
+ * assigns (or deletes) one short path under its element, never the whole
+ * element, so a peer's concurrent edit to any other field survives.
+ */
+function writeFields(arr: ElementArrayLike, writes: Map<string, FieldWrite[]>) {
+  for (let i = 0; i < arr.length; i++) {
+    const list = writes.get(String(arr[i].id));
+    if (!list) continue;
+    for (const { path, value } of list) {
+      let target = arr[i];
+      for (const key of path.slice(0, -1)) {
+        if (typeof target[key] !== 'object' || target[key] === null) {
+          target[key] = {};
+        }
+        target = target[key] as Record<string, unknown>;
+      }
+      const last = path[path.length - 1];
+      if (value === undefined) delete target[last];
+      else target[last] = JSON.parse(JSON.stringify(value)) as unknown;
     }
   }
 }
@@ -790,28 +1075,256 @@ function parseSectionBody(body: unknown): {
   };
 }
 
-function parseMovesBody(body: unknown): MoveSpec[] {
+interface PartialMove {
+  id: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+}
+
+function parseEditsBody(body: unknown): {
+  moves: PartialMove[];
+  edits: ContentEdit[];
+} {
   let list: unknown = body;
   if (!Array.isArray(list)) {
     const o = asObject(body, 'Request body');
-    list = o.moves;
+    list = o.moves ?? o.edits;
     if (!Array.isArray(list)) {
       throw new BadRequestException(
-        'Body must be an array of { id, x, y, w?, h? }',
+        'Body must be an array of { id, x?, y?, w?, h?, text?, color? }',
       );
     }
   }
-  return batch(list as unknown[], 'moves', (v, i) => {
+  const moves: PartialMove[] = [];
+  const edits: ContentEdit[] = [];
+  batch(list as unknown[], 'moves', (v, i) => {
     const o = asObject(v, `moves[${i}]`);
     if (typeof o.id !== 'string' || o.id.length === 0) {
       throw new BadRequestException(`'moves[${i}].id' must be an element id`);
     }
-    const move: MoveSpec = { id: o.id, x: coord(o.x, 'x'), y: coord(o.y, 'y') };
+    const at = optionalPoint(o, `moves[${i}]`);
     const w = optionalSize(o.w, 'w');
     const h = optionalSize(o.h, 'h');
-    if (w !== undefined) move.w = w;
-    if (h !== undefined) move.h = h;
-    return move;
+    const textValue =
+      o.text === undefined || o.text === null
+        ? undefined
+        : text(o.text, `moves[${i}].text`);
+    let color: string | undefined;
+    if (o.color !== undefined && o.color !== null) {
+      if (typeof o.color !== 'string' || o.color.trim().length === 0) {
+        throw new BadRequestException(`'moves[${i}].color' must be a string`);
+      }
+      color = o.color;
+    }
+    if (at || w !== undefined || h !== undefined) {
+      const move: PartialMove = { id: o.id };
+      if (at) {
+        move.x = at.x;
+        move.y = at.y;
+      }
+      if (w !== undefined) move.w = w;
+      if (h !== undefined) move.h = h;
+      moves.push(move);
+    }
+    if (textValue !== undefined || color !== undefined) {
+      edits.push({
+        id: o.id,
+        ...(textValue !== undefined ? { text: textValue } : {}),
+        ...(color !== undefined ? { color } : {}),
+      });
+    }
+    if (
+      !at &&
+      w === undefined &&
+      h === undefined &&
+      textValue === undefined &&
+      color === undefined
+    ) {
+      throw new BadRequestException(
+        `'moves[${i}]' changes nothing: give x and y, w / h, text or color`,
+      );
+    }
+  });
+  return { moves, edits };
+}
+
+function parseIdsQuery(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value.join(',') : value;
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new BadRequestException(
+      "'ids' must be a comma-separated list of element ids",
+    );
+  }
+  return batch(
+    raw
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean),
+    'ids',
+    (v) => v as string,
+  );
+}
+
+function optionalHex(value: unknown, name: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'string' && HEX.test(value.trim())) {
+    return value.trim().toUpperCase();
+  }
+  throw new BadRequestException(`'${name}' must be #RRGGBB`);
+}
+
+function optionalFontSize(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < MIN_FONT ||
+    value > MAX_FONT
+  ) {
+    throw new BadRequestException(
+      `'fontSize' must be a number from ${MIN_FONT} to ${MAX_FONT}`,
+    );
+  }
+  return value;
+}
+
+function optionalBool(value: unknown, name: string): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'boolean') {
+    throw new BadRequestException(`'${name}' must be a boolean`);
+  }
+  return value;
+}
+
+interface ShapeItem {
+  kind: AgentShapeKind;
+  text?: string;
+  at?: Point;
+  w: number;
+  h: number;
+  color?: string;
+  borderColor?: string;
+  textColor?: string;
+  fontSize?: number;
+  bold?: boolean;
+}
+
+function parseShapesBody(body: unknown): {
+  items: ShapeItem[];
+  near: Near;
+  columns?: number;
+} {
+  let list: unknown = body;
+  let near: Near;
+  let columns: number | undefined;
+  if (!Array.isArray(list)) {
+    const o = asObject(body, 'Request body');
+    list = o.shapes;
+    if (!Array.isArray(list)) {
+      throw new BadRequestException(
+        'Body must be { shapes: [{ kind, text?, x?, y?, w?, h?, color? }], near?, columns? }',
+      );
+    }
+    near = parseNear(o.near);
+    columns = optionalColumns(o.columns);
+  }
+  const items = batch(list as unknown[], 'shapes', (v, i) => {
+    const o = asObject(v, `shapes[${i}]`);
+    const kind = o.kind ?? 'rect';
+    if (!AGENT_SHAPE_KINDS.includes(kind as AgentShapeKind)) {
+      throw new BadRequestException(
+        `'shapes[${i}].kind' must be one of ${AGENT_SHAPE_KINDS.join(' / ')}`,
+      );
+    }
+    let color: string | undefined;
+    if (o.color !== undefined && o.color !== null) {
+      color =
+        typeof o.color === 'string' ? resolveFillColor(o.color) : undefined;
+      if (!color) {
+        throw new BadRequestException(
+          `'shapes[${i}].color' must be ${STICKY_COLORS.map((c) => c.name.toLowerCase()).join(' / ')} or #RRGGBB`,
+        );
+      }
+    }
+    return {
+      kind: kind as AgentShapeKind,
+      text:
+        o.text === undefined || o.text === null
+          ? undefined
+          : text(o.text, `shapes[${i}].text`),
+      at: optionalPoint(o, `shapes[${i}]`),
+      w: optionalSize(o.w, 'w') ?? DEFAULT_SHAPE_SIZE.w,
+      h: optionalSize(o.h, 'h') ?? DEFAULT_SHAPE_SIZE.h,
+      color,
+      borderColor: optionalHex(o.borderColor, `shapes[${i}].borderColor`),
+      textColor: optionalHex(o.textColor, `shapes[${i}].textColor`),
+      fontSize: optionalFontSize(o.fontSize),
+      bold: optionalBool(o.bold, `shapes[${i}].bold`),
+    };
+  });
+  return { items, near, columns };
+}
+
+const ARROWS = ['none', 'end', 'both'] as const;
+const ROUTINGS = ['straight', 'elbow', 'curved'] as const;
+
+function oneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  name: string,
+): T | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!allowed.includes(value as T)) {
+    throw new BadRequestException(
+      `'${name}' must be one of ${allowed.join(' / ')}`,
+    );
+  }
+  return value as T;
+}
+
+function parseConnectorsBody(
+  body: unknown,
+): { from: string; to: string; opts: AgentConnectorOptions }[] {
+  let list: unknown = body;
+  if (!Array.isArray(list)) {
+    const o = asObject(body, 'Request body');
+    list = o.connectors;
+    if (!Array.isArray(list)) {
+      throw new BadRequestException(
+        'Body must be { connectors: [{ from, to, label?, arrows?, routing? }] }',
+      );
+    }
+  }
+  return batch(list as unknown[], 'connectors', (v, i) => {
+    const o = asObject(v, `connectors[${i}]`);
+    for (const end of ['from', 'to'] as const) {
+      if (typeof o[end] !== 'string' || o[end].length === 0) {
+        throw new BadRequestException(
+          `'connectors[${i}].${end}' must be an element id`,
+        );
+      }
+    }
+    const opts: AgentConnectorOptions = {};
+    if (o.label !== undefined && o.label !== null) {
+      opts.label = text(o.label, `connectors[${i}].label`);
+    }
+    const arrows = oneOf(o.arrows, ARROWS, `connectors[${i}].arrows`);
+    if (arrows) opts.arrows = arrows;
+    const arrowhead = oneOf(
+      o.arrowhead,
+      ARROWHEAD_KINDS,
+      `connectors[${i}].arrowhead`,
+    );
+    if (arrowhead) opts.arrowhead = arrowhead;
+    const routing = oneOf(o.routing, ROUTINGS, `connectors[${i}].routing`);
+    if (routing) opts.routing = routing;
+    const color = optionalHex(o.color, `connectors[${i}].color`);
+    if (color) opts.color = color;
+    const dashed = optionalBool(o.dashed, `connectors[${i}].dashed`);
+    if (dashed) opts.dashed = true;
+    return { from: o.from as string, to: o.to as string, opts };
   });
 }
 
@@ -825,12 +1338,14 @@ function parseTextBody(body: unknown): {
   bold?: boolean;
   near?: string;
   side?: Side;
+  color?: string;
 } {
   const o = asObject(body, 'Request body');
   const out: ReturnType<typeof parseTextBody> = {
     text: text(o.text, 'text', false),
     at: optionalPoint(o, 'text'),
     w: optionalSize(o.w, 'w'),
+    color: optionalHex(o.color, 'color'),
   };
   if (o.fontSize !== undefined && o.fontSize !== null) {
     if (

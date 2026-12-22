@@ -34,8 +34,10 @@ function fakeV1(routes: Record<string, unknown>) {
   return { v1, calls };
 }
 
-function text(result: { content: Array<{ text: string }> }): string {
-  return result.content.map((c) => c.text).join('\n');
+function text(result: {
+  content: Array<{ type: string; text?: string }>;
+}): string {
+  return result.content.map((c) => c.text ?? '').join('\n');
 }
 
 const DECK = 'documents/d1';
@@ -237,5 +239,203 @@ describe('slides tools', () => {
       expect(calls[0].arg).toEqual({ slide: undefined, rules: undefined });
       expect(JSON.parse(text(res))).toEqual({ count: 0, findings: [] });
     });
+  });
+
+  describe('slides_build', () => {
+    it('posts the spec, then lints the built slide in the same call', async () => {
+      const { v1, calls } = fakeV1({
+        [`POST ${DECK}/slides/build`]: {
+          id: 's9',
+          index: 3,
+          layoutId: 'title-body',
+          slideCount: 3,
+          elements: [{ id: 'e1', kind: 'text', role: 'title' }],
+        },
+        [`GET ${DECK}/lint`]: {
+          findings: [{ rule: 'overflow', slide: 3, message: 'too long' }],
+        },
+      });
+      const res = await runTool(
+        def('slides_build'),
+        {
+          document_id: 'd1',
+          layout: 'Title and body',
+          title: 'Why now',
+          body: ['- a', '- b'],
+          big_number: '42%',
+          image: { image_id: 'img.png', alt: 'Chart' },
+          elements: [
+            {
+              type: 'table',
+              x: 0,
+              y: 0,
+              width: 800,
+              rows: [['A', 'B']],
+              column_widths: [2, 1],
+            },
+            {
+              type: 'text',
+              x: 0,
+              y: 0,
+              width: 100,
+              height: 50,
+              text: 'x',
+              font_size: 20,
+            },
+          ],
+        },
+        { v1 },
+      );
+      expect(res.isError).toBeUndefined();
+      expect(calls[0]).toMatchObject({
+        method: 'POST',
+        path: `${DECK}/slides/build`,
+        arg: {
+          layout: 'Title and body',
+          title: 'Why now',
+          body: ['- a', '- b'],
+          bigNumber: '42%',
+          image: { imageId: 'img.png', alt: 'Chart' },
+          elements: [
+            {
+              type: 'table',
+              x: 0,
+              y: 0,
+              width: 800,
+              rows: [['A', 'B']],
+              columnWidths: [2, 1],
+            },
+            {
+              type: 'text',
+              x: 0,
+              y: 0,
+              width: 100,
+              height: 50,
+              text: 'x',
+              fontSize: 20,
+            },
+          ],
+        },
+      });
+      expect(calls[1]).toEqual({
+        method: 'GET',
+        path: `${DECK}/lint`,
+        arg: { slide: 3 },
+      });
+      const out: unknown = JSON.parse(text(res));
+      expect(out).toMatchObject({ id: 's9', lint: { count: 1 } });
+    });
+  });
+
+  it('slides_add_table maps rows and styling onto a table element', async () => {
+    const PATH = `POST ${DECK}/slides/s1/elements`;
+    const { v1, calls } = fakeV1({ [PATH]: { id: 't1', kind: 'table' } });
+    await runTool(
+      def('slides_add_table'),
+      {
+        document_id: 'd1',
+        slide_id: 's1',
+        x: 160,
+        y: 300,
+        width: 1600,
+        rows: [
+          ['Plan', 'Price'],
+          ['Free', '$0'],
+        ],
+        header: true,
+        header_fill: '#112233',
+        cell_fills: [{ row: 2, col: 2, fill: '#FFEEEE' }],
+        font_size: 20,
+      },
+      { v1 },
+    );
+    expect(calls[0].arg).toEqual({
+      type: 'table',
+      x: 160,
+      y: 300,
+      width: 1600,
+      rows: [
+        ['Plan', 'Price'],
+        ['Free', '$0'],
+      ],
+      header: true,
+      headerFill: '#112233',
+      cellFills: [{ row: 2, col: 2, fill: '#FFEEEE' }],
+      fontSize: 20,
+    });
+  });
+
+  it('slides_set_background PUTs colour and image id', async () => {
+    const PATH = `PUT ${DECK}/slides/s1/background`;
+    const { v1, calls } = fakeV1({ [PATH]: { id: 's1', background: {} } });
+    await runTool(
+      def('slides_set_background'),
+      {
+        document_id: 'd1',
+        slide_id: 's1',
+        color: '#000000',
+        image_id: 'a.png',
+      },
+      { v1 },
+    );
+    expect(calls[0].arg).toEqual({ color: '#000000', imageId: 'a.png' });
+  });
+
+  it('slides_set_theme PATCHes theme id, colours and fonts', async () => {
+    const { v1, calls } = fakeV1({
+      [`PATCH ${DECK}/theme`]: { themeId: 'swiss' },
+    });
+    const res = await runTool(
+      def('slides_set_theme'),
+      {
+        document_id: 'd1',
+        theme_id: 'swiss',
+        colors: { accent1: '#A93F48' },
+        fonts: { heading: 'Georgia' },
+      },
+      { v1 },
+    );
+    expect(res.isError).toBeUndefined();
+    expect(calls[0].arg).toEqual({
+      themeId: 'swiss',
+      colors: { accent1: '#A93F48' },
+      fonts: { heading: 'Georgia' },
+    });
+  });
+
+  it('slides_set_text passes format only when given', async () => {
+    const PATH = `PATCH ${DECK}/slides/s1/elements/e1`;
+    const { v1, calls } = fakeV1({ [PATH]: { id: 'e1' } });
+    await runTool(
+      def('slides_set_text'),
+      { document_id: 'd1', slide_id: 's1', element_id: 'e1', text: 'a' },
+      { v1 },
+    );
+    await runTool(
+      def('slides_set_text'),
+      {
+        document_id: 'd1',
+        slide_id: 's1',
+        element_id: 'e1',
+        text: '- a',
+        format: 'markdown',
+      },
+      { v1 },
+    );
+    expect(calls.map((c) => c.arg)).toEqual([
+      { text: 'a' },
+      { text: '- a', format: 'markdown' },
+    ]);
+  });
+
+  it('slides_lint accepts the new rules', async () => {
+    const { v1, calls } = fakeV1({ [`GET ${DECK}/lint`]: { findings: [] } });
+    const res = await runTool(
+      def('slides_lint'),
+      { document_id: 'd1', rules: ['vertical-budget', 'fake-table'] },
+      { v1 },
+    );
+    expect(res.isError).toBeUndefined();
+    expect(calls[0].arg).toMatchObject({ rules: 'vertical-budget,fake-table' });
   });
 });

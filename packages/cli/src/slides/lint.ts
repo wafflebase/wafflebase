@@ -32,6 +32,8 @@ export const LINT_RULES: LintRuleId[] = [
   'token-wrap',
   'empty-region',
   'inset-inconsistent',
+  'vertical-budget',
+  'fake-table',
 ];
 
 const SEVERITY_RANK: Record<LintSeverity, number> = { info: 0, warning: 1, error: 2 };

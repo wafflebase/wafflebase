@@ -30,7 +30,7 @@ import type {
   TableCell,
 } from '../model/element';
 import { generateId, isBlocksEmpty } from '../model/element';
-import { applyLayoutToSlide, createBuiltInLayouts, getLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
+import { applyLayoutToSlide, createBuiltInLayouts, resolveDeckLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
 import {
   deckSlideHeight,
   MAX_DECK_SLIDE_HEIGHT,
@@ -171,11 +171,16 @@ export class MemSlidesStore implements SlidesStore {
 
   /**
    * Resolve a layout by id from the document's own `layouts[]` so theme
-   * builder edits are honored, falling back to the shared built-in when
-   * the document lacks a copy (pre-PR1 docs / unknown id).
+   * builder edits are honored, falling back to the shared built-in —
+   * scaled to the deck's height — when the document lacks a copy (pre-PR1
+   * docs, a built-in added after the deck was made, unknown id).
    */
   private resolveLayout(layoutId: string) {
-    return this.doc.layouts.find((l) => l.id === layoutId) ?? getLayout(layoutId);
+    return resolveDeckLayout(
+      this.doc.layouts,
+      layoutId,
+      deckSlideHeight(this.doc.meta),
+    );
   }
 
   addSlide(layoutId: string, atIndex?: number): string {

@@ -33,8 +33,10 @@ function fakeV1(routes: Record<string, unknown>) {
   return { v1, calls };
 }
 
-function text(result: { content: Array<{ text: string }> }): string {
-  return result.content.map((c) => c.text).join('\n');
+function text(result: {
+  content: Array<{ type: string; text?: string }>;
+}): string {
+  return result.content.map((c) => c.text ?? '').join('\n');
 }
 
 const TABS = {

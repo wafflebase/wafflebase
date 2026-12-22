@@ -342,7 +342,7 @@ Returns `{ "findings": [ ... ] }`: text that overflows its box, elements off the
 | Query | Description |
 |---|---|
 | `slide` | Only this slide, 1-based |
-| `rules` | A comma-separated subset: `overflow`, `out-of-bounds`, `overlap`, `contrast`, `min-font`, `edge-margin`, `token-wrap`, `empty-region`, `inset-inconsistent` |
+| `rules` | A comma-separated subset: `overflow`, `out-of-bounds`, `overlap`, `contrast`, `min-font`, `edge-margin`, `token-wrap`, `empty-region`, `inset-inconsistent`, `vertical-budget`, `fake-table` |
 
 Each finding has `rule`, `severity` (`error`, `warning`, or `info`), `slideId`, `slide` (1-based), `message`, and, when it is about one element, `elementId` and the first 40 characters of its `text`. A `slide` past the end of the deck is `404`.
 

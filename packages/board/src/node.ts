@@ -17,3 +17,6 @@ export * from './agent/layout';
 export * from './agent/moves';
 export * from './agent/membership';
 export * from './agent/text';
+export * from './agent/shapes';
+export * from './agent/connectors';
+export * from './agent/edits';

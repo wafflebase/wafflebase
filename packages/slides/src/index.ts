@@ -201,11 +201,26 @@ export {
   createBuiltInLayouts,
   buildLayoutSlide,
   getLayout,
+  resolveDeckLayout,
   layoutEditSlideId,
+  layoutImageArea,
   parsePlaceholderElementId,
   placeholderElementId,
   slotRefsForLayout,
 } from './model/layout';
+// Agent-facing builder: a table from a plain description (the /api/v1
+// slides routes). Slide-text Markdown is read by the backend through the
+// docs importer, which stays out of this browser-bundled package.
+export {
+  DEFAULT_TABLE_FONT_SIZE,
+  buildTableElement,
+  estimateCellHeight,
+} from './model/table-build';
+export type {
+  TableCellBase,
+  TableCellReader,
+  TableSpec,
+} from './model/table-build';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
 export { defaultPresentationTitle } from './model/messages';
