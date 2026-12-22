@@ -26,6 +26,10 @@ const EXT_TO_KIND: Record<string, UploadKind> = {
   tsv: "sheet",
   parquet: "sheet",
   docx: "doc",
+  // Hangul word-processor files; the importer tells HWPX, HWP 5 and HWP 3
+  // apart by their bytes.
+  hwp: "doc",
+  hwpx: "doc",
   pptx: "slides",
   pdf: "pdf",
   png: "image",

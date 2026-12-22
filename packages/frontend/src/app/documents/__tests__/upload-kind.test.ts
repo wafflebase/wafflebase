@@ -12,6 +12,8 @@ describe("classifyUploadKind", () => {
     expect(classifyUploadKind("export.tsv")).toBe("sheet");
     expect(classifyUploadKind("metrics.PARQUET")).toBe("sheet");
     expect(classifyUploadKind("notes.docx")).toBe("doc");
+    expect(classifyUploadKind("보고서.hwp")).toBe("doc");
+    expect(classifyUploadKind("Report.HWPX")).toBe("doc");
     expect(classifyUploadKind("deck.pptx")).toBe("slides");
     expect(classifyUploadKind("report.pdf")).toBe("pdf");
   });

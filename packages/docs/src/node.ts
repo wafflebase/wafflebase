@@ -267,6 +267,24 @@ export type { ImageErrorReporter } from './export/pdf-image-painter.js';
 export { DocxImporter } from './import/docx-importer.js';
 export type { ImageUploader } from './import/docx-importer.js';
 
+// HWP / HWPX import — same DOMParser requirement as DOCX (the HWPX reader
+// parses XML); image re-encoding is injected, so this stays Canvas-free.
+export {
+  HwpImporter,
+  HwpImportError,
+  HwpImportReport,
+  sniffHwpFormat,
+} from './import/hwp/index.js';
+export type {
+  HwpFormat,
+  HwpImportOptions,
+  HwpImportResult,
+  HwpImportErrorCode,
+  HwpNotice,
+  HwpNoticeKind,
+  ImageConverter as HwpImageConverter,
+} from './import/hwp/index.js';
+
 // Markdown import — DOM-free, used by the REST/MCP "insert markdown" route.
 // Exported from this entry only: the browser bundle (`index.ts`) does not
 // need it, and leaving it out keeps `markdown-it` out of the editor chunk.

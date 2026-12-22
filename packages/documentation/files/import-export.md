@@ -16,7 +16,7 @@ Importing always creates a new document; it never changes an open one. To import
 | Editor | Import | Export in the app |
 |---|---|---|
 | [Sheets](/sheets/) | Excel (`.xlsx`), CSV (`.csv`), TSV (`.tsv`), JSON (`.json`, `.jsonl`, `.ndjson`), Parquet (`.parquet`) | None. Use the [CLI](/developers/cli/sheets) for CSV or JSON. |
-| [Docs](/docs-editor/) | Word (`.docx`) | Word (`.docx`), PDF (`.pdf`), Markdown (`.md`), plain text (`.txt`) |
+| [Docs](/docs-editor/) | Word (`.docx`), Hangul (`.hwp`, `.hwpx`) | Word (`.docx`), PDF (`.pdf`), Markdown (`.md`), plain text (`.txt`) |
 | [Slides](/slides/) | PowerPoint (`.pptx`) | PowerPoint (`.pptx`), PDF (`.pdf`) |
 | [Notes](/notes/) | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. |
 | [Board](/board/) | A Miro board, with **New > Import from Miro…** | PNG, PDF (whole board or selection) |
@@ -46,7 +46,7 @@ Docs and presentations export from the editor in your workspace, not from a shar
 |---|---|
 | Any uploaded file | 100 MB |
 | Image file (including types stored as plain files, such as HEIC) | 25 MB |
-| Each image inside an imported `.docx` or `.pptx` | 10 MB |
+| Each image inside an imported `.docx`, `.hwp`, `.hwpx`, or `.pptx` | 10 MB |
 | CSV or TSV import | 40,000 cells, plus an overall size limit |
 | Parquet import | 40,000 cells |
 | Excel or JSON import | No cell limit |
@@ -64,11 +64,39 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.json`, `.jsonl`, `.ndjson` | One row per object, with the keys as a bold header row. A file can hold one object, an array of objects, or one object per line. |
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
 | `.docx` | Paragraphs, headings, lists, tables, images, inline formatting, headers and footers, and page size and margins |
+| `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
 | `.pptx` | Slides, text boxes, shapes, images, tables, charts, groups, theme colors, transitions, and animations |
 
 When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders.
 
 Excel font family, font size, hyperlinks, and conditional formatting are not imported.
+
+## Hangul documents
+
+Wafflebase opens files made in Hancom Hangul (한글) as docs. These versions are supported:
+
+| Format | Versions |
+|---|---|
+| `.hwpx` | HWPX (OWPML), the default format in Hangul 2014 and later |
+| `.hwp` | HWP 5.x (Hangul 2002 and later), including distribution (배포용) documents |
+| `.hwp` | HWP 3.x (Hangul 96/97) |
+
+The file type is detected from the file's contents, so a renamed file still opens.
+
+Import is best effort. When something can't be converted, the upload finishes with a warning that counts what was changed:
+
+- Equations become a text placeholder.
+- Drawing shapes (lines, rectangles, polygons), embedded OLE objects, and charts are dropped.
+- Text boxes keep their text, which moves into the body.
+- Floating tables and pictures are placed inline where they are anchored.
+- Footnotes and endnotes are added as text.
+- Multi-column sections become one column.
+- Headers and footers for even or odd pages only are dropped; the one for both pages stays.
+- Images in formats a browser can't show, such as WMF or EMF, are left out.
+
+Password-protected files can't be imported. The upload fails with `Password-protected Hangul documents can't be imported.` Save an unprotected copy in Hangul, then upload that.
+
+> 본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.
 
 ## What export keeps
 
@@ -86,7 +114,7 @@ Markdown export drops alignment, indents, line spacing, color, font and size, un
 
 ## Fidelity notes
 
-- `.docx` and `.pptx` import is best effort. Rare features, such as embedded objects, macros, audio, and video, may be simplified or dropped.
+- `.docx`, `.hwp`, `.hwpx`, and `.pptx` import is best effort. Rare features, such as embedded objects, macros, audio, and video, may be simplified or dropped.
 - If an imported file uses a font that Wafflebase doesn't have, a close substitute is shown.
 - Exporting a file you imported keeps its structure and content, but the file is not identical to the original.
 

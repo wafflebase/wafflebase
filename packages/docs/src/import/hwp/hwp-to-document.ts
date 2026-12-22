@@ -1,0 +1,640 @@
+/**
+ * HwpIR → Docs `Document`.
+ *
+ * One mapper for all three readers (HWPX, HWP 5.0, HWP 3.x). It owns every
+ * unit conversion (HWPUNIT → px, 1/100 pt → pt) and every lossy decision,
+ * bumping the shared `HwpImportReport` as it goes. It never throws for
+ * content: anything it cannot express is dropped or flattened and counted.
+ *
+ * Model conventions follow `DocxImporter` (covered merge cells, nested
+ * table cap, image upload + progress, authored spacing markers, empty
+ * paragraphs carrying one empty inline). See `map-style.ts` for the line
+ * height and letter spacing conversions.
+ */
+import type {
+  Block,
+  BlockStyle,
+  Document,
+  HeaderFooter,
+  HeadingLevel,
+  Inline,
+  InlineStyle,
+  PageSetup,
+  PaperSize,
+} from '../../model/types.js';
+import {
+  DEFAULT_BLOCK_STYLE,
+  LIST_INDENT_PX,
+  PAPER_SIZES,
+  clampImageToWidth,
+  generateBlockId,
+  inlineStylesEqual,
+  isStructuralInline,
+  resolvePageSetup,
+  DEFAULT_HEADER_MARGIN_FROM_EDGE,
+  DEFAULT_PAGE_SETUP,
+} from '../../model/types.js';
+import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
+import { MAX_LIST_LEVEL } from '../../model/list-level.js';
+import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
+import type { ImageUploader } from '../docx-importer.js';
+import { hwpUnitToPx } from '../units.js';
+import type {
+  HwpCharShape,
+  HwpControl,
+  HwpDocument,
+  HwpHeaderFooter,
+  HwpPageDef,
+  HwpParagraph,
+  HwpParaShape,
+  HwpSection,
+} from './ir.js';
+import { defaultCharShape, defaultParaShape } from './ir.js';
+import type { HwpLimits } from './limits.js';
+import type { HwpImportReport } from './report.js';
+import { resolveImages } from './images.js';
+import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
+import { mapTable } from './map-table.js';
+import { equationToRuns } from './equation.js';
+
+/**
+ * Re-encode an image the editor cannot display into PNG/JPEG. Receives
+ * `image/bmp`, `image/tiff`, `image/wmf` or `image/emf` (WMF/EMF are Windows
+ * metafiles: rasterize them, e.g. with `rasterizeMetafile` from
+ * `@wafflebase/docs/hwp`). Resolve `undefined` to skip the image.
+ */
+export type ImageConverter = (
+  bytes: Uint8Array,
+  mime: string,
+) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
+
+export interface MapOptions {
+  report: HwpImportReport;
+  imageUploader?: ImageUploader;
+  onProgress?: (done: number, total: number) => void;
+  convertImage?: ImageConverter;
+  limits: HwpLimits;
+}
+
+export { equationPlaceholder } from './equation.js';
+
+const OBJECT_REPLACEMENT = '\uFFFC';
+const PAGE_NUMBER_TEXT = '#';
+const PAPER_TOLERANCE_PX = 2;
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+function textBlock(type: Block['type'], inlines: Inline[], style: BlockStyle): Block {
+  return { id: generateBlockId(), type, inlines, style };
+}
+
+function ruleBlock(type: 'page-break' | 'horizontal-rule'): Block {
+  return { id: generateBlockId(), type, inlines: [], style: { ...DEFAULT_BLOCK_STYLE } };
+}
+
+function emptyParagraph(): Block {
+  return textBlock('paragraph', [{ text: '', style: {} }], { ...DEFAULT_BLOCK_STYLE });
+}
+
+/** Merge adjacent text runs with identical styles; structural runs stay alone. */
+function mergeInlines(inlines: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const inline of inlines) {
+    const prev = out[out.length - 1];
+    if (
+      prev &&
+      !isStructuralInline(prev) &&
+      !isStructuralInline(inline) &&
+      inlineStylesEqual(prev.style, inline.style)
+    ) {
+      prev.text += inline.text;
+    } else {
+      out.push({ text: inline.text, style: { ...inline.style } });
+    }
+  }
+  return out;
+}
+
+/** Where a paragraph sits: only the body takes page breaks. */
+interface ParaContext {
+  /** Tables already entered (0 = body / header / note). */
+  tableDepth: number;
+  /** True for top-level body paragraphs (page breaks allowed). */
+  body: boolean;
+  /**
+   * Inside a header/footer, the only place the editor swaps a page-number
+   * inline's placeholder for the real number.
+   */
+  headerFooter?: boolean;
+}
+
+/** Collect every picture binDataId referenced anywhere, in reading order. */
+function collectPictureIds(ir: HwpDocument): string[] {
+  const ids: string[] = [];
+  const visitParas = (paras: HwpParagraph[] | undefined): void => {
+    for (const p of paras ?? []) {
+      for (const inline of p.inlines) {
+        if (inline.kind === 'control') visitControl(inline.control);
+      }
+    }
+  };
+  const visitControl = (c: HwpControl): void => {
+    switch (c.kind) {
+      case 'picture':
+        ids.push(c.binDataId);
+        visitParas(c.caption);
+        break;
+      case 'table':
+        for (const cell of c.cells) visitParas(cell.paragraphs);
+        visitParas(c.caption);
+        break;
+      case 'footnote':
+      case 'endnote':
+        visitParas(c.paragraphs);
+        break;
+      case 'shape':
+        visitParas(c.textParagraphs);
+        for (const child of c.children ?? []) visitControl(child);
+        break;
+      default:
+        break;
+    }
+  };
+  for (const section of ir.sections) {
+    visitParas(section.paragraphs);
+  }
+  // Header/footer of the first section are the only ones mapped.
+  const first = ir.sections[0];
+  if (first) {
+    for (const list of [first.headers, first.footers]) visitParas(chooseHeaderFooter(list)?.paragraphs);
+  }
+  return ids;
+}
+
+class HwpMapper {
+  private readonly report: HwpImportReport;
+  private ratioDropped = false;
+  private readonly notes: Block[] = [];
+  private noteNumber = 0;
+  /** Page content width (px) images are clamped to. */
+  contentWidth = DEFAULT_PAGE_SETUP.paperSize.width - 192;
+
+  constructor(
+    private readonly ir: HwpDocument,
+    options: MapOptions,
+    private readonly images: Map<string, string>,
+  ) {
+    this.report = options.report;
+  }
+
+  // ── Document ────────────────────────────────────────────────────────
+
+  map(): Document {
+    const ir = this.ir;
+    const first = ir.sections[0];
+    const pageSetup = first?.pageDef ? mapPageSetup(first.pageDef) : undefined;
+    if (pageSetup) {
+      const resolved = resolvePageSetup(pageSetup);
+      const w = resolved.orientation === 'landscape' ? resolved.paperSize.height : resolved.paperSize.width;
+      this.contentWidth = Math.max(1, w - resolved.margins.left - resolved.margins.right);
+    }
+
+    const blocks: Block[] = [];
+    ir.sections.forEach((section, i) => {
+      if (i > 0) {
+        blocks.push(ruleBlock('page-break'));
+        if (!pageDefsEqual(section.pageDef, first?.pageDef)) this.report.sectionsMerged++;
+      }
+      if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
+      blocks.push(...this.mapParagraphs(section.paragraphs, { tableDepth: 0, body: true }));
+    });
+
+    const doc: Document = { blocks };
+    if (pageSetup) doc.pageSetup = pageSetup;
+    if (first) {
+      const header = this.mapHeaderFooter(first, 'header');
+      const footer = this.mapHeaderFooter(first, 'footer');
+      if (header) doc.header = header;
+      if (footer) doc.footer = footer;
+      // The model has one header and one footer: a later section that
+      // redefines them with different content loses it — say so.
+      const firstText = {
+        header: headerFooterText(chooseHeaderFooter(first.headers)),
+        footer: headerFooterText(chooseHeaderFooter(first.footers)),
+      };
+      for (const section of ir.sections.slice(1)) {
+        for (const kind of ['header', 'footer'] as const) {
+          const chosen = chooseHeaderFooter(kind === 'header' ? section.headers : section.footers);
+          if (chosen && headerFooterText(chosen) !== firstText[kind]) {
+            this.report.sectionHeaderFooterDropped++;
+          }
+        }
+      }
+    }
+
+    if (this.notes.length > 0) {
+      blocks.push(ruleBlock('horizontal-rule'), ...this.notes);
+    }
+    // Leave the caret somewhere to land after a trailing table or break.
+    const last = blocks[blocks.length - 1];
+    if (!last || last.type === 'table' || last.type === 'page-break' || last.type === 'horizontal-rule') {
+      blocks.push(emptyParagraph());
+    }
+    if (this.ratioDropped) this.report.charRatioDropped++;
+    return doc;
+  }
+
+  private mapHeaderFooter(section: HwpSection, kind: 'header' | 'footer'): HeaderFooter | undefined {
+    const list: HwpHeaderFooter[] = kind === 'header' ? section.headers : section.footers;
+    const chosen = chooseHeaderFooter(list);
+    this.report.evenOddHeaderFooterDropped += list.filter((h) => h !== chosen).length;
+    const pd = section.pageDef;
+    const edge = pd
+      ? round2(hwpUnitToPx(kind === 'header' ? pd.marginTop : pd.marginBottom))
+      : DEFAULT_HEADER_MARGIN_FROM_EDGE;
+
+    if (chosen) {
+      const blocks = this.mapParagraphs(chosen.paragraphs, { tableDepth: 0, body: false, headerFooter: true });
+      if (blocks.length > 0) return { blocks, marginFromEdge: edge };
+    }
+    const wanted = kind === 'header' ? 'top' : 'bottom';
+    if (section.pageNumberPosition === wanted) {
+      const block = textBlock(
+        'paragraph',
+        [{ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } }],
+        { ...DEFAULT_BLOCK_STYLE, alignment: section.pageNumberAlign ?? 'center' },
+      );
+      return { blocks: [block], marginFromEdge: edge };
+    }
+    return undefined;
+  }
+
+  // ── Paragraphs ──────────────────────────────────────────────────────
+
+  mapParagraphs(paras: HwpParagraph[], ctx: ParaContext): Block[] {
+    const out: Block[] = [];
+    for (const p of paras) out.push(...this.mapParagraph(p, ctx));
+    return out;
+  }
+
+  private charShape(id: number | undefined): HwpCharShape {
+    return (id !== undefined ? this.ir.charShapes[id] : undefined) ?? defaultCharShape();
+  }
+
+  private inlineStyle(id: number | undefined): InlineStyle {
+    const mapped = mapCharShape(this.ir, this.charShape(id));
+    if (mapped.ratioDropped) this.ratioDropped = true;
+    return mapped.style;
+  }
+
+  /** The paragraph's tallest run font — what its line height is relative to. */
+  private paragraphFont(p: HwpParagraph): ParagraphFont {
+    let best: ParagraphFont | undefined;
+    for (const inline of p.inlines) {
+      if (inline.kind !== 'text' || !inline.text) continue;
+      const cs = this.charShape(inline.charShapeId);
+      const sizePt = charShapeFontSizePt(cs);
+      if (!best || sizePt > best.sizePt) {
+        best = { sizePt, family: mapCharShape(this.ir, cs).style.fontFamily };
+      }
+    }
+    if (best) return best;
+    // Empty paragraph: its first run's (or style's) char shape.
+    const firstText = p.inlines.find((i) => i.kind === 'text');
+    const csId =
+      firstText?.kind === 'text' ? firstText.charShapeId : this.ir.styles[p.styleId]?.charShapeId;
+    const cs = this.charShape(csId);
+    return { sizePt: charShapeFontSizePt(cs), family: mapCharShape(this.ir, cs).style.fontFamily };
+  }
+
+  /** Block type + list/heading metadata for a paragraph. */
+  private blockKind(p: HwpParagraph, ps: HwpParaShape): {
+    type: Block['type'];
+    headingLevel?: HeadingLevel;
+    listKind?: 'ordered' | 'unordered';
+    listLevel?: number;
+  } {
+    if (ps.headingType === 'outline') {
+      return { type: 'heading', headingLevel: clampHeading(ps.headingLevel + 1) };
+    }
+    if (ps.headingType === 'number' || ps.headingType === 'bullet') {
+      return {
+        type: 'list-item',
+        listKind: ps.headingType === 'number' ? 'ordered' : 'unordered',
+        listLevel: Math.max(0, Math.min(MAX_LIST_LEVEL, ps.headingLevel | 0)),
+      };
+    }
+    const style = this.ir.styles[p.styleId];
+    for (const name of [style?.name, style?.engName]) {
+      const m = name?.trim().match(/^(?:개요|outline)\s*(\d+)$/i);
+      if (m) return { type: 'heading', headingLevel: clampHeading(parseInt(m[1], 10)) };
+    }
+    return { type: 'paragraph' };
+  }
+
+  mapParagraph(p: HwpParagraph, ctx: ParaContext): Block[] {
+    const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
+    const kind = this.blockKind(p, ps);
+    const listIndentPx =
+      kind.type === 'list-item' ? LIST_INDENT_PX * ((kind.listLevel ?? 0) + 1) : undefined;
+    const blockStyle = mapParaShape(ps, this.paragraphFont(p), { listIndentPx });
+
+    const out: Block[] = [];
+    if (ctx.body && (p.breakBefore === 'page' || ps.pageBreakBefore)) {
+      out.push(ruleBlock('page-break'));
+    }
+    /** Blocks placed after the paragraph (captions, text boxes). */
+    const after: Block[] = [];
+    let current: Inline[] = [];
+    let emittedText = false;
+    let lastStyle: InlineStyle = this.inlineStyle(
+      (p.inlines.find((i) => i.kind === 'text') as { charShapeId?: number } | undefined)?.charShapeId ??
+        this.ir.styles[p.styleId]?.charShapeId,
+    );
+
+    const flush = (force: boolean): void => {
+      const merged = mergeInlines(current.filter((i) => i.text.length > 0));
+      if (merged.length === 0 && !force) {
+        current = [];
+        return;
+      }
+      const block = textBlock(
+        kind.type,
+        merged.length > 0 ? merged : [{ text: '', style: { ...lastStyle } }],
+        { ...blockStyle },
+      );
+      if (kind.headingLevel) block.headingLevel = kind.headingLevel;
+      if (kind.listKind) {
+        block.listKind = kind.listKind;
+        block.listLevel = kind.listLevel;
+      }
+      out.push(block);
+      emittedText = true;
+      current = [];
+    };
+
+    const placeBlocks = (blocks: Block[]): void => {
+      flush(false);
+      out.push(...blocks);
+    };
+
+    const handleControl = (control: HwpControl): void => {
+      switch (control.kind) {
+        case 'table': {
+          if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+          placeBlocks(this.mapTableOrFlatten(control, ctx));
+          if (control.caption) placeBlocks(this.mapParagraphs(control.caption, nested(ctx)));
+          break;
+        }
+        case 'picture': {
+          const src = this.images.get(control.binDataId);
+          if (src) {
+            if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src) } });
+          }
+          if (control.caption) after.push(...this.mapParagraphs(control.caption, nested(ctx)));
+          break;
+        }
+        case 'equation': {
+          // The model has no math: the script becomes linear text in the
+          // surrounding run's style, top-level scripts as super/subscript.
+          this.report.equations++;
+          for (const run of equationToRuns(control.script)) {
+            const style: InlineStyle = { ...lastStyle };
+            if (run.script) {
+              style.superscript = run.script === 'sup' ? true : undefined;
+              style.subscript = run.script === 'sub' ? true : undefined;
+            }
+            current.push({ text: run.text, style });
+          }
+          break;
+        }
+        case 'footnote':
+        case 'endnote': {
+          if (control.kind === 'footnote') this.report.footnotes++;
+          else this.report.endnotes++;
+          const n = ++this.noteNumber;
+          current.push({ text: String(n), style: { ...lastStyle, superscript: true, subscript: undefined } });
+          this.appendNote(n, control.paragraphs);
+          break;
+        }
+        case 'shape': {
+          const hasText = (control.textParagraphs?.length ?? 0) > 0;
+          const hasChildren = (control.children?.length ?? 0) > 0;
+          if (hasText) {
+            this.report.textBoxesFlattened++;
+            after.push(...this.mapParagraphs(control.textParagraphs!, nested(ctx)));
+          }
+          for (const child of control.children ?? []) handleControl(child);
+          if (!hasText && !hasChildren) this.report.shapes++;
+          break;
+        }
+        default:
+          // `unsupported`: the reader already counted it.
+          break;
+      }
+    };
+
+    for (const inline of p.inlines) {
+      switch (inline.kind) {
+        case 'text': {
+          const style = this.inlineStyle(inline.charShapeId);
+          const href = safeHref(inline.href);
+          if (href) style.href = href;
+          lastStyle = style;
+          if (inline.text) current.push({ text: inline.text, style });
+          break;
+        }
+        case 'tab':
+          current.push({ text: '\t', style: { ...lastStyle } });
+          break;
+        case 'lineBreak':
+          current.push({ text: '\n', style: { ...lastStyle } });
+          break;
+        case 'pageNumber': {
+          // Elsewhere the editor would paint the bare `#` placeholder.
+          if (!ctx.headerFooter) {
+            this.report.fieldsDropped++;
+            break;
+          }
+          const style = this.inlineStyle(inline.charShapeId);
+          current.push({ text: PAGE_NUMBER_TEXT, style: { ...style, pageNumber: true } });
+          break;
+        }
+        case 'control':
+          handleControl(inline.control);
+          break;
+      }
+    }
+    // The paragraph itself survives when it had text, or when nothing else
+    // stood in for it (an empty line is content in a Hangul document).
+    const onlyBreak = out.every((b) => b.type === 'page-break');
+    flush(!emittedText && onlyBreak);
+    out.push(...after);
+    return out;
+  }
+
+  private mapTableOrFlatten(table: Extract<HwpControl, { kind: 'table' }>, ctx: ParaContext): Block[] {
+    if (ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
+      return [
+        mapTable(
+          table,
+          {
+            borderFills: this.ir.borderFills,
+            mapCellParagraphs: (paras, depth) =>
+              this.mapParagraphs(paras, { tableDepth: depth, body: false, headerFooter: ctx.headerFooter }),
+          },
+          ctx.tableDepth,
+        ),
+      ];
+    }
+    // Past the editor's nesting cap: keep the text, lose the grid.
+    this.report.nestedTablesFlattened++;
+    const cells = [...table.cells].sort((a, b) => a.row - b.row || a.col - b.col);
+    const out: Block[] = [];
+    for (const cell of cells) out.push(...this.mapParagraphs(cell.paragraphs, { ...ctx, body: false }));
+    return out;
+  }
+
+  private appendNote(n: number, paragraphs: HwpParagraph[]): void {
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, body: false });
+    const firstText = blocks.find((b) => b.type !== 'table' && b.type !== 'page-break');
+    const { image: _image, pageNumber: _pageNumber, ...base } = firstText?.inlines[0]?.style ?? {};
+    const marker: Inline = { text: `${n} `, style: { ...base, superscript: true, subscript: undefined } };
+    if (firstText) {
+      firstText.inlines = mergeInlines([marker, ...firstText.inlines.filter((i) => i.text.length > 0)]);
+    } else {
+      blocks.unshift(textBlock('paragraph', [marker], { ...DEFAULT_BLOCK_STYLE }));
+    }
+    this.notes.push(...blocks);
+  }
+
+  private imageData(
+    pic: Extract<HwpControl, { kind: 'picture' }>,
+    src: string,
+  ): NonNullable<InlineStyle['image']> {
+    let width = Math.round(hwpUnitToPx(pic.width));
+    let height = Math.round(hwpUnitToPx(pic.height));
+    if (!(width > 0) || !(height > 0)) {
+      width = Math.max(1, width || 100);
+      height = Math.max(1, height || 100);
+    }
+    ({ width, height } = clampImageToWidth(width, height, Math.round(this.contentWidth)));
+    width = Math.min(width, MAX_IMAGE_SIZE);
+    height = Math.min(height, MAX_IMAGE_SIZE);
+    const image: NonNullable<InlineStyle['image']> = { src, width, height };
+    if (pic.alt) image.alt = pic.alt;
+    const crop = pic.crop;
+    if (crop) {
+      const frac = (v: number) => (Number.isFinite(v) ? Math.min(0.99, Math.max(0, v)) : 0);
+      const [l, r, t, b] = [frac(crop.left), frac(crop.right), frac(crop.top), frac(crop.bottom)];
+      if (l + r < 1 && t + b < 1) {
+        if (l) image.cropLeft = l;
+        if (r) image.cropRight = r;
+        if (t) image.cropTop = t;
+        if (b) image.cropBottom = b;
+      }
+    }
+    return image;
+  }
+}
+
+/** The header/footer the model keeps: both-pages first, else odd pages. */
+function chooseHeaderFooter(list: HwpHeaderFooter[]): HwpHeaderFooter | undefined {
+  return list.find((h) => h.apply === 'both') ?? list.find((h) => h.apply === 'odd');
+}
+
+/** Plain text of a header/footer, to tell a repeated one from a new one. */
+function headerFooterText(hf: HwpHeaderFooter | undefined): string | undefined {
+  if (!hf) return undefined;
+  return hf.paragraphs
+    .map((p) => p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join(''))
+    .join('\n');
+}
+
+function nested(ctx: ParaContext): ParaContext {
+  return { tableDepth: ctx.tableDepth, body: false, headerFooter: ctx.headerFooter };
+}
+
+function clampHeading(level: number): HeadingLevel {
+  return Math.max(1, Math.min(6, Number.isFinite(level) ? Math.trunc(level) : 1)) as HeadingLevel;
+}
+
+function pageDefsEqual(a: HwpPageDef | undefined, b: HwpPageDef | undefined): boolean {
+  if (!a || !b) return a === b;
+  return (Object.keys(a) as (keyof HwpPageDef)[]).every((k) => a[k] === b[k]);
+}
+
+/**
+ * HWP page definition → `PageSetup`.
+ *
+ * HWP's top/bottom margins run from the paper edge to the header/footer
+ * area, and the body starts below the header (`marginTop + marginHeader`).
+ * The model's margins are the *body* box with the header placed
+ * `marginFromEdge` from the edge, so header/footer heights fold into the
+ * body margins and the header sits at `marginTop`. The gutter folds into the
+ * left margin.
+ */
+export function mapPageSetup(pd: HwpPageDef): PageSetup {
+  const w = hwpUnitToPx(pd.width);
+  const h = hwpUnitToPx(pd.height);
+  // Effective (as-laid-out) box: HWP stores paper size before orientation.
+  const effW = pd.landscape ? h : w;
+  const effH = pd.landscape ? w : h;
+  const orientation: PageSetup['orientation'] = effW > effH ? 'landscape' : 'portrait';
+  const portraitW = Math.min(w, h);
+  const portraitH = Math.max(w, h);
+  const paperSize: PaperSize = matchPaper(portraitW, portraitH);
+  return resolvePageSetup({
+    paperSize,
+    orientation,
+    margins: {
+      top: round2(hwpUnitToPx(pd.marginTop + pd.marginHeader)),
+      bottom: round2(hwpUnitToPx(pd.marginBottom + pd.marginFooter)),
+      left: round2(hwpUnitToPx(pd.marginLeft + pd.marginGutter)),
+      right: round2(hwpUnitToPx(pd.marginRight)),
+    },
+  });
+}
+
+function matchPaper(width: number, height: number): PaperSize {
+  for (const paper of Object.values(PAPER_SIZES)) {
+    if (
+      Math.abs(paper.width - width) <= PAPER_TOLERANCE_PX &&
+      Math.abs(paper.height - height) <= PAPER_TOLERANCE_PX
+    ) {
+      return { ...paper };
+    }
+  }
+  return { name: 'Custom', width: Math.round(width), height: Math.round(height) };
+}
+
+/** Map the format-neutral IR onto a Docs `Document`. */
+export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Promise<Document> {
+  const images = await resolveImages(collectPictureIds(ir), ir.binData, {
+    report: options.report,
+    imageUploader: options.imageUploader,
+    onProgress: options.onProgress,
+    convertImage: options.convertImage,
+  });
+  return new HwpMapper(ir, options, images).map();
+}
+
+/**
+ * Link target allowed into the document. Every reader hands raw targets
+ * here, so the scheme policy lives in one place: web, mail and phone links
+ * only. Script-capable schemes (`javascript:`, `vbscript:`, `data:`) and
+ * local paths (`file:`, `C:\…`, bookmarks) are dropped; a bare `www.` host
+ * gains `http://`, as Hangul itself opens it.
+ */
+export function safeHref(raw: string | undefined): string | undefined {
+  const href = raw?.trim();
+  // Control characters and inner whitespace let `java\tscript:` slip past
+  // a scheme test, and no real link needs them.
+  if (!href || /[\u0000-\u0020\u007f]/.test(href)) return undefined;
+  if (/^(https?|mailto|tel):/i.test(href)) return href;
+  if (/^www\.[^/]+\./i.test(href)) return `http://${href}`;
+  return undefined;
+}

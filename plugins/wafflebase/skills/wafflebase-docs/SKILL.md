@@ -14,7 +14,7 @@ Two document types, two different editing stories:
 | --- | --- | --- |
 | Is | Paginated rich-text document | One Markdown text |
 | Read | `docs content <id> --format md` | `notes content <id> --format md` |
-| Create from a file | `docs import file.docx` | `notes import file.md` |
+| Create from a file | `docs import file.docx` (or `.hwp`/`.hwpx`) | `notes import file.md` |
 | Edit text | Whole replace of the JSON tree (see below) | `notes import edited.md --replace <id>` |
 
 When the user wants to publish Markdown from the repository, a **note**
@@ -36,6 +36,7 @@ Read page ranges of long docs rather than the whole thing.
 ```bash
 wafflebase notes import README.md --title "Release notes 0.7"
 wafflebase docs import proposal.docx --title "Proposal"
+wafflebase docs import 보고서.hwp                         # Hangul .hwp/.hwpx too
 wafflebase docs create "Meeting notes" --type doc        # empty doc
 ```
 

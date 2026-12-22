@@ -37,8 +37,9 @@ files.
   terminal: list, create, get, rename, delete metadata.
 - For Sheets: read/write cells, batch updates, CSV/JSON import-export.
 - For Docs: read content as JSON/Markdown/text, export to DOCX/PDF,
-  import a DOCX as either a new document or a destructive replacement
-  of an existing document. Page-based slicing (`--pages 1-3,5`) is a
+  import a DOCX or Hangul file (`.hwp`/`.hwpx`, see
+  [docs-hwp-import.md](docs/docs-hwp-import.md)) as either a new document
+  or a destructive replacement of an existing document. Page-based slicing (`--pages 1-3,5`) is a
   first-class concept for content read and PDF export.
 - For Files: upload any file as a blob document and download its bytes
   back, so a workspace is reachable as a general-purpose store from the
@@ -865,6 +866,7 @@ wafflebase docs export abc-123 out.pdf                 # export to PDF
 wafflebase docs export abc-123 out.pdf --pages 1-3     # exact page subset
 wafflebase docs export abc-123 out.docx                # export to DOCX
 wafflebase docs import draft.docx                      # new doc from .docx
+wafflebase docs import report.hwp                      # new doc from Hangul .hwp/.hwpx
 wafflebase docs import revision.docx --replace abc-123 --yes
 
 # Worksheet state beyond the cells
@@ -1000,9 +1002,12 @@ unitsPerEm × size`. The in-memory font cache is keyed by a lowercased
 `${family}|${weight}|${style}` variant. NotoKR loaders stay lazy so they
 only run when a command actually paginates.
 
-#### 6.3 DOCX Import via Backend Endpoints
+#### 6.3 DOCX / HWP Import via Backend Endpoints
 
-The CLI does not depend on the Yorkie SDK. The DOCX import flow is:
+The CLI does not depend on the Yorkie SDK. The DOCX import flow is
+below; `.hwp`/`.hwpx` input takes the same path with `HwpImporter` in
+place of `DocxImporter`, and the JSON result adds `format` and
+`notices` (what was approximated):
 
 ```text
 default (new document):
@@ -1113,6 +1118,7 @@ packages/cli/
       pdf-export.ts      exportPdf via PdfExporter + FontkitMeasurer + pdf-lib slicing
       docx-export.ts     exportDocx wrapper around DocxExporter
       docx-import.ts     importDocx + base64 ImageUploader + InvalidDocxError
+      hwp-import.ts      importHwp + InvalidHwpError (INVALID_HWP / ENCRYPTED_HWP)
       import.ts          runDocsImport orchestrator (POST + PUT, --replace flow)
       paginate.ts        paginateForCli helper (computeLayout + paginateLayout)
       page-range.ts      parsePageRange (1-3,5,7-9 + clamp warnings)

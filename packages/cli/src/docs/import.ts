@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Document, ImageUploader } from '@wafflebase/docs';
+import type { HwpFormat, HwpNotice } from '@wafflebase/docs/hwp';
 import { errorEnvelope, upstreamErrorJson } from '../output/formatter.js';
 import { seg } from '../client/url.js';
 import { importDocx, InvalidDocxError } from './docx-import.js';
+import { importHwp, InvalidHwpError, isHwpInput } from './hwp-import.js';
 import { EXIT_SYSTEM_ERROR, exitCodeForStatus } from '../errors.js';
 
 /**
@@ -28,7 +30,7 @@ export interface ImportIO {
   stdout: (line: string) => void;
   stderr: (line: string) => void;
   /**
-   * Read the docx bytes for `path`. `'-'` reads from stdin.
+   * Read the source bytes (.docx / .hwp / .hwpx) for `path`. `'-'` reads from stdin.
    *
    * Split out so tests can inject in-memory buffers without juggling
    * tmp files; the default reads `process.stdin` (or the file
@@ -108,7 +110,7 @@ export interface RunImportResult {
 
 /**
  * Pure orchestration for `docs import`. Reads the source `.docx`,
- * parses it into a `Document`, then either creates a new document
+ * `.hwp` or `.hwpx`, parses it into a `Document`, then either creates a new document
  * (default) or overwrites an existing one (`--replace`).
  *
  * Why split out from the command action: the action's layered handling
@@ -159,9 +161,9 @@ export async function runDocsImport(
       }
     }
     const buf = await io.readBytes(file);
-    const parsed = await safeImportDocx(buf, imageUploader, io, command);
+    const parsed = await safeImport(buf, file, imageUploader, io, quiet, command);
     if (parsed === null) return { exitCode: 1 };
-    const doc = parsed;
+    const { doc, hwp } = parsed;
     if (dryRun) {
       io.stdout(
         JSON.stringify(
@@ -183,15 +185,15 @@ export async function runDocsImport(
       io.stderr(upstreamErrorJson(res, command));
       return { exitCode: exitCodeForStatus(res.status) };
     }
-    io.stdout(JSON.stringify({ id: replace, replaced: true }, null, 2));
+    io.stdout(JSON.stringify({ id: replace, replaced: true, ...hwp }, null, 2));
     return { exitCode: 0 };
   }
 
   // Default flow: POST + PUT.
   const buf = await io.readBytes(file);
-  const parsedNew = await safeImportDocx(buf, imageUploader, io, command);
+  const parsedNew = await safeImport(buf, file, imageUploader, io, quiet, command);
   if (parsedNew === null) return { exitCode: 1 };
-  const doc = parsedNew;
+  const { doc, hwp } = parsedNew;
   if (dryRun) {
     io.stdout(
       JSON.stringify(
@@ -234,7 +236,9 @@ export async function runDocsImport(
     return { exitCode: exitCodeForStatus(put.status) };
   }
 
-  io.stdout(JSON.stringify({ id: newId, title: inferredTitle }, null, 2));
+  io.stdout(
+    JSON.stringify({ id: newId, title: inferredTitle, ...hwp }, null, 2),
+  );
   return { exitCode: 0 };
 }
 
@@ -244,25 +248,51 @@ function defaultTitleFor(file: string): string {
   return basename(file, extname(file)) || 'Untitled';
 }
 
+/** Extra result fields a Hangul import adds to the stdout JSON. */
+interface HwpResultFields {
+  format: HwpFormat;
+  /** Lossy-conversion counters; empty for a clean import. */
+  notices: HwpNotice[];
+}
+
 /**
- * Run `importDocx` and turn `InvalidDocxError` into a structured
- * stderr body + `null` return so callers can short-circuit with
- * `exitCode: 1` while keeping the rest of the error envelope
- * (`HTTP_ERROR`, `INVALID_RESPONSE`, etc.) consistent. The action's
- * `outputError` would technically also surface the error code today
- * (post-B1), but catching here keeps the contract local to this file
- * and matches every other failure path in `runDocsImport`.
+ * Parse the source with the importer its bytes call for (see `isHwpInput`)
+ * and turn `InvalidDocxError` / `InvalidHwpError` into a structured stderr
+ * body + `null` return so callers can short-circuit with `exitCode: 1`
+ * while keeping the rest of the error envelope (`HTTP_ERROR`,
+ * `INVALID_RESPONSE`, etc.) consistent. Catching here keeps the contract
+ * local to this file and matches every other failure path in
+ * `runDocsImport`.
+ *
+ * A lossy Hangul import also lists its notices on stderr (unless `--quiet`)
+ * so a human sees what was left behind; agents read the same counters from
+ * the stdout JSON.
  */
-async function safeImportDocx(
+async function safeImport(
   buf: Uint8Array,
+  file: string,
   imageUploader: ImageUploader | undefined,
   io: ImportIO,
+  quiet: boolean,
   command?: string,
-): Promise<Document | null> {
+): Promise<{ doc: Document; hwp?: HwpResultFields } | null> {
   try {
-    return await importDocx(buf, { imageUploader });
+    if (isHwpInput(buf, file)) {
+      const { document, format, notices } = await importHwp(buf, {
+        imageUploader,
+      });
+      if (!quiet && notices.length > 0) {
+        io.stderr(
+          `Imported ${format} with notices: ${notices
+            .map((n) => `${n.kind}=${n.count}`)
+            .join(', ')}`,
+        );
+      }
+      return { doc: document, hwp: { format, notices } };
+    }
+    return { doc: await importDocx(buf, { imageUploader }) };
   } catch (e) {
-    if (e instanceof InvalidDocxError) {
+    if (e instanceof InvalidDocxError || e instanceof InvalidHwpError) {
       io.stderr(errorEnvelope(e.code, e.message, command));
       return null;
     }

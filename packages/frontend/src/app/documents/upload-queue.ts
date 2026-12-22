@@ -4,6 +4,7 @@ import { getDocumentPath as getDocumentPathDefault } from "./document-list-utils
 import { sheetImportBaseName } from "@/app/spreadsheet/sheet-import-name";
 import type { importSheetFile } from "@/app/spreadsheet/sheet-import-actions";
 import type { importDocx } from "@/app/docs/docx-actions";
+import type { importHwpFile } from "@/app/docs/hwp-actions";
 import type { importPptxFile } from "@/app/slides/pptx-actions";
 import { uploadFile } from "@/api/files";
 import { HttpError, userFacingError } from "@/api/http-error";
@@ -27,6 +28,8 @@ import { intlLocale } from "@/lib/i18n/format";
 export function uploadFailureReason(err: unknown): string {
   const t = transfersMessages().upload;
   if (err instanceof HttpError) return userFacingError(err, t.failed);
+  const hwp = hwpFailureReason(err);
+  if (hwp) return hwp;
   // The importers load on demand; after a deploy the chunk this tab knows
   // about may be gone, and retrying in place fetches the same missing URL.
   if (isChunkLoadError(err)) return t.chunkStale;
@@ -34,6 +37,32 @@ export function uploadFailureReason(err: unknown): string {
     return err.message;
   }
   return t.failed;
+}
+
+/**
+ * The reason for a Hangul import the importer refused on purpose. Matched by
+ * name and code rather than `instanceof HwpImportError`: the class lives in
+ * the docs engine, which this module must not import statically (see the
+ * note above `defaultDeps`). Its English developer message is not shown.
+ */
+function hwpFailureReason(err: unknown): string | undefined {
+  if (!(err instanceof Error) || err.name !== "HwpImportError") return undefined;
+  const t = transfersMessages().upload;
+  switch ((err as { code?: unknown }).code) {
+    case "encrypted":
+      return t.hwpEncrypted;
+    case "limit":
+      return t.hwpLimit;
+    case "unsupported":
+      return t.hwpUnsupported;
+    default:
+      return t.hwpInvalid;
+  }
+}
+
+/** File extensions the doc branch routes to the Hangul importer. */
+function isHwpFileName(name: string): boolean {
+  return /\.hwpx?$/i.test(name);
 }
 
 export type UploadStatus =
@@ -258,6 +287,7 @@ interface DocRef {
 export interface UploadDeps {
   importSheetFile: typeof importSheetFile;
   importDocx: typeof importDocx;
+  importHwpFile: typeof importHwpFile;
   importPptxFile: typeof importPptxFile;
   uploadFile: typeof uploadFile;
   createDoc: (
@@ -295,6 +325,8 @@ const defaultDeps: UploadDeps = {
     ),
   importDocx: async (...args) =>
     (await import("@/app/docs/docx-actions")).importDocx(...args),
+  importHwpFile: async (...args) =>
+    (await import("@/app/docs/hwp-actions")).importHwpFile(...args),
   importPptxFile: async (...args) =>
     (await import("@/app/slides/pptx-actions")).importPptxFile(...args),
   uploadFile,
@@ -446,9 +478,20 @@ async function runItem(item: UploadItem): Promise<void> {
           finish(item.id, created, truncation);
         } else if (item.kind === "doc") {
           patchItem(item.id, { status: "parsing" });
-          const { doc } = await d.importDocx(file, ({ done, total }) =>
-            patchItem(item.id, { status: "uploading", done, total }),
-          );
+          const onProgress = ({ done, total }: { done: number; total: number }) =>
+            patchItem(item.id, { status: "uploading", done, total });
+          // Routed by extension; the Hangul importer then sniffs the bytes.
+          const { doc, warning } = isHwpFileName(item.fileName)
+            ? await d.importHwpFile(file, onProgress).then((r) => ({
+                doc: r.doc,
+                // Lossy conversions (equations as text, dropped shapes…),
+                // worded in the UI language by the report itself.
+                warning: r.report.hasNotices() ? r.report.summary() : undefined,
+              }))
+            : await d.importDocx(file, onProgress).then((r) => ({
+                doc: r.doc,
+                warning: undefined,
+              }));
           const title = stripExt(
             item.fileName,
             transfersMessages().upload.importedDocument,
@@ -456,7 +499,7 @@ async function runItem(item: UploadItem): Promise<void> {
           const created = await getOrCreateDoc(item, { title, type: "doc" });
           patchItem(item.id, { status: "uploading" });
           await d.applyContent(created.id, { type: "doc", document: doc });
-          finish(item.id, created);
+          finish(item.id, created, warning);
         } else if (item.kind === "slides") {
           patchItem(item.id, { status: "parsing" });
           const { document, report } = await d.importPptxFile(

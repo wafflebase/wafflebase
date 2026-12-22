@@ -279,7 +279,7 @@
               "--title"
             ],
             "safety": "write",
-            "description": "Import a .docx file as a new (or replacement) document",
+            "description": "Import a .docx, .hwp or .hwpx file as a new (or replacement) document",
             "flagSafety": {
               "--replace": "destructive"
             },

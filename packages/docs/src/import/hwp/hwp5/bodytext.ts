@@ -1,0 +1,210 @@
+import type { HwpInline, HwpParagraph, HwpSection } from '../ir.js';
+import { checkDepth, type HwpReadContext } from '../limits.js';
+import type { BodyEnv } from './body-common.js';
+import { decodeControl, readCtrlId } from './controls.js';
+import { hyperlinkHref, isFieldCtrlId, readFieldCommand } from './fields.js';
+import { decodeParaText } from './para-text.js';
+import { ByteReader, TAG, type HwpRecordNode } from './records.js';
+
+/**
+ * Decode one `BodyText/SectionN` (or decrypted `ViewText/SectionN`) record
+ * tree into an `HwpSection`. Picture `binDataId`s are the 1-based BinData
+ * ids from the file, stringified (`"1"`, `"2"`…), matching the keys
+ * `readHwp5` uses for `HwpDocument.binData`.
+ *
+ * Paragraph layout (spec §4.3.1–4.3.3): PARA_HEADER with children
+ * PARA_TEXT, PARA_CHAR_SHAPE, PARA_LINE_SEG, PARA_RANGE_TAG and one
+ * CTRL_HEADER per extended control character, in text order.
+ *
+ * Ported in part from rhwp (MIT) `src/parser/body_text.rs`.
+ */
+export function parseSection(roots: HwpRecordNode[], ctx: HwpReadContext): HwpSection {
+  const section: HwpSection = { headers: [], footers: [], paragraphs: [] };
+  const env: BodyEnv = {
+    read: ctx,
+    section,
+    sectionDefSeen: false,
+    parseParagraphs: (nodes, depth) => parseParagraphList(nodes, env, depth),
+  };
+  section.paragraphs = parseParagraphList(roots, env, 0);
+  return section;
+}
+
+/** A field opened by a field-begin control and not yet closed. */
+interface OpenField {
+  ctrlId: string;
+  href?: string;
+}
+
+function parseParagraphList(nodes: HwpRecordNode[], env: BodyEnv, depth: number): HwpParagraph[] {
+  checkDepth(env.read, depth);
+  // Fields may span paragraphs of the same list, so the stack is per list.
+  const fields: OpenField[] = [];
+  const out: HwpParagraph[] = [];
+  for (const node of nodes) {
+    if (node.tag === TAG.PARA_HEADER) out.push(parseParagraph(node, env, depth, fields));
+  }
+  return out;
+}
+
+/** PARA_CHAR_SHAPE: (u32 position, u32 charShapeId) pairs. */
+function readCharShapes(data: Uint8Array | undefined): Array<[number, number]> {
+  if (!data) return [];
+  const r = new ByteReader(data);
+  const out: Array<[number, number]> = [];
+  while (r.remaining >= 8) out.push([r.u32(), r.u32()]);
+  out.sort((a, b) => a[0] - b[0]);
+  return out;
+}
+
+function parseParagraph(
+  node: HwpRecordNode,
+  env: BodyEnv,
+  depth: number,
+  fields: OpenField[],
+): HwpParagraph {
+  const h = new ByteReader(node.data);
+  h.u32(); // text length (bit 31 = flag)
+  h.u32(); // control mask
+  const paraShapeId = h.u16();
+  const styleId = h.u8();
+  const breakType = h.u8();
+
+  let textData: Uint8Array | undefined;
+  let shapeData: Uint8Array | undefined;
+  const ctrls: HwpRecordNode[] = [];
+  for (const c of node.children) {
+    if (c.tag === TAG.PARA_TEXT) textData ??= c.data;
+    else if (c.tag === TAG.PARA_CHAR_SHAPE) shapeData ??= c.data;
+    else if (c.tag === TAG.CTRL_HEADER) ctrls.push(c);
+  }
+
+  const shapes = readCharShapes(shapeData);
+  const shapeAt = (pos: number): number => {
+    let id = shapes.length > 0 ? shapes[0][1] : 0;
+    for (const [p, s] of shapes) {
+      if (p > pos) break;
+      id = s;
+    }
+    return id;
+  };
+  const currentHref = (): string | undefined => {
+    for (let i = fields.length - 1; i >= 0; i--) {
+      if (fields[i].href) return fields[i].href;
+    }
+    return undefined;
+  };
+
+  const inlines: HwpInline[] = [];
+  const addText = (pos: number, text: string) => {
+    const href = currentHref();
+    let start = 0;
+    while (start < text.length) {
+      const at = pos + start;
+      // Next char-shape boundary strictly after `at`.
+      let end = text.length;
+      for (const [p] of shapes) {
+        if (p > at) {
+          end = Math.min(end, p - pos);
+          break;
+        }
+      }
+      const run: HwpInline = { kind: 'text', charShapeId: shapeAt(at), text: text.slice(start, end) };
+      if (href) run.href = href;
+      inlines.push(run);
+      start = end;
+    }
+  };
+
+  let next = 0;
+  const tokens = textData ? decodeParaText(textData) : [];
+  for (const t of tokens) {
+    switch (t.kind) {
+      case 'text':
+        addText(t.pos, t.text);
+        break;
+      case 'tab':
+        inlines.push({ kind: 'tab' });
+        break;
+      case 'lineBreak':
+        inlines.push({ kind: 'lineBreak' });
+        break;
+      case 'fieldEnd':
+        closeField(fields, t.ctrlId);
+        break;
+      case 'ext': {
+        const ctrl = ctrls[next++];
+        if (!ctrl) break;
+        const id = readCtrlId(ctrl);
+        if (isFieldCtrlId(id)) {
+          openField(fields, ctrl, id, env);
+        } else {
+          for (const inline of decodeControl(ctrl, env, depth, shapeAt(t.pos))) {
+            if (inline.kind === 'text') addText(t.pos, inline.text);
+            else inlines.push(inline);
+          }
+        }
+        break;
+      }
+    }
+  }
+  // CTRL_HEADERs without a matching control char (missing/short PARA_TEXT):
+  // still apply section-level effects and keep their content at the end.
+  const tailShape = shapeAt(Number.MAX_SAFE_INTEGER);
+  for (; next < ctrls.length; next++) {
+    const id = readCtrlId(ctrls[next]);
+    if (isFieldCtrlId(id)) continue;
+    inlines.push(...decodeControl(ctrls[next], env, depth, tailShape));
+  }
+
+  const para: HwpParagraph = { paraShapeId, styleId, inlines: mergeRuns(inlines) };
+  // 표 61 break type: 0x01 section, 0x02 multi-column, 0x04 page, 0x08 column.
+  // A section break (0x01) is implied by the section boundary itself.
+  if (breakType & 0x04) para.breakBefore = 'page';
+  else if (breakType & 0x08) para.breakBefore = 'column';
+  return para;
+}
+
+function openField(fields: OpenField[], ctrl: HwpRecordNode, id: string, env: BodyEnv): void {
+  if (id === '%hlk') {
+    fields.push({ ctrlId: id, href: hyperlinkHref(readFieldCommand(ctrl.data)) });
+  } else {
+    env.read.report.fieldsDropped += 1;
+    fields.push({ ctrlId: id });
+  }
+}
+
+/**
+ * Close the innermost open field of the end marker's kind (its last three
+ * id bytes; Hancom's memo end differs in the first), else the innermost.
+ */
+function closeField(fields: OpenField[], ctrlId: string): void {
+  if (fields.length === 0) return;
+  const kind = ctrlId.slice(1);
+  for (let i = fields.length - 1; i >= 0; i--) {
+    if (fields[i].ctrlId.slice(1) === kind) {
+      fields.splice(i, 1);
+      return;
+    }
+  }
+  fields.pop();
+}
+
+/** Join adjacent text runs that share char shape and link. */
+function mergeRuns(inlines: HwpInline[]): HwpInline[] {
+  const out: HwpInline[] = [];
+  for (const inline of inlines) {
+    const prev = out[out.length - 1];
+    if (
+      inline.kind === 'text' &&
+      prev?.kind === 'text' &&
+      prev.charShapeId === inline.charShapeId &&
+      prev.href === inline.href
+    ) {
+      out[out.length - 1] = { ...prev, text: prev.text + inline.text };
+    } else if (inline.kind !== 'text' || inline.text.length > 0) {
+      out.push(inline);
+    }
+  }
+  return out;
+}

@@ -79,10 +79,11 @@ The format comes from the file extension, `.pdf` or `.docx`. To write to standar
 
 The CLI fetches the images the doc embeds. An image it can't reach is reported on standard error and left out; the rest of the doc still exports. A doc with Korean text also downloads Noto KR fonts from `cdn.jsdelivr.net` during a PDF export, so the export needs network access to that host.
 
-## Import a Word file
+## Import a Word or Hangul file
 
 ```bash
 wafflebase docs import draft.docx --title "Final draft"
+wafflebase docs import report.hwp
 cat draft.docx | wafflebase docs import -
 wafflebase docs import revision.docx --replace <doc-id> --yes
 ```
@@ -94,6 +95,8 @@ wafflebase docs import revision.docx --replace <doc-id> --yes
 | `--yes` | Skip the confirmation prompt for `--replace` | off |
 
 A new doc prints `{ "id", "title" }`; a replace prints `{ "id", "replaced": true }`. `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites. In a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`. `--dry-run` never asks.
+
+The command also takes Hangul `.hwp` and `.hwpx` files and picks the importer from the file's contents. A Hangul import adds `format` (`hwpx`, `hwp5`, or `hwp3`) and `notices`, a list of `{ "kind", "count" }` for content it couldn't convert, and prints the same counts on standard error unless you pass `--quiet`. A password-protected file fails with `ENCRYPTED_HWP`; an unreadable one with `INVALID_HWP`. BMP and TIFF images are left out on the command line. See [Hangul documents](/files/import-export#hangul-documents) for what import keeps.
 
 ## Replace a doc's content from JSON
 

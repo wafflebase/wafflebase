@@ -47,7 +47,7 @@ New to the editor? Follow [Write a project proposal](/docs-editor/write-a-propos
 - [Find and spelling](/docs-editor/find-and-spelling): find and replace text and fix misspelled words
 - [Comments](/collaborate/comments): select text and press `⌘+Option+M` / `Ctrl+Alt+M` to start a thread
 - [Version history](/collaborate/version-history): see and restore earlier versions
-- [Import and export](/files/import-export): open a Word file, or download as Word (.docx), PDF (.pdf), Markdown (.md), or Plain text (.txt) from the **Export** (download icon) menu in the header
+- [Import and export](/files/import-export): open a Word or Hangul (.hwp, .hwpx) file, or download as Word (.docx), PDF (.pdf), Markdown (.md), or Plain text (.txt) from the **Export** (download icon) menu in the header
 
 ## Zoom
 

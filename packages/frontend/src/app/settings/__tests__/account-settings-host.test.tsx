@@ -233,5 +233,7 @@ describe("the settings footer", () => {
       { label: "Terms", href: "/terms", target: "_blank" },
     ]);
     expect(screen.getByText(`Wafflebase v${__APP_VERSION__}`)).toBeTruthy();
+    // Hancom's HWP spec license requires this notice in the product UI.
+    expect(screen.getByText(/Hancom's published \.hwp format/)).toBeTruthy();
   });
 });

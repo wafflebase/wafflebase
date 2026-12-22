@@ -1,0 +1,169 @@
+/**
+ * HWP 5.0 CTRL_HEADER dispatch (spec §4.3.6–4.3.10, 표 71 control ids).
+ *
+ * Section-level controls (`secd`, `cold`, `pgnp`, `head`, `foot`) update
+ * the section being built and produce no inline; object controls become
+ * `{ kind: 'control' }` inlines. Field controls (`%xxx`) are handled by the
+ * paragraph decoder because they bracket text.
+ *
+ * Ported from rhwp (MIT) `src/parser/control.rs` and
+ * `src/parser/body_text.rs` (`parse_section_def`, `parse_page_def`,
+ * `parse_column_def_ctrl`).
+ */
+import type { HwpInline, HwpPageApply, HwpPageDef, HwpSection } from '../ir.js';
+import { readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
+import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
+import { parseGso } from './shape.js';
+import { parseTable } from './table.js';
+
+/** Controls with nothing to import (navigation marks, page toggles, hidden notes). */
+const SILENT = new Set(['bokm', 'idxm', 'pghd', 'pgct', 'nwno', 'tcmt']);
+
+export function readCtrlId(node: HwpRecordNode): string {
+  return node.data.byteLength >= 4 ? ctrlIdToString(new ByteReader(node.data).u32()) : '';
+}
+
+export function decodeControl(
+  node: HwpRecordNode,
+  env: BodyEnv,
+  depth: number,
+  charShapeId: number,
+): HwpInline[] {
+  const id = readCtrlId(node);
+  const r = new ByteReader(node.data);
+  r.skip(4);
+  const section = env.section;
+  switch (id) {
+    case 'secd':
+      if (!env.sectionDefSeen) {
+        env.sectionDefSeen = true;
+        const pageDef = node.children.find((c) => c.tag === TAG.PAGE_DEF);
+        if (pageDef) section.pageDef = readPageDef(pageDef.data);
+      }
+      return [];
+    case 'cold': {
+      const count = (r.u16() >>> 2) & 0xff;
+      if (section.columnCount === undefined) section.columnCount = Math.max(1, count);
+      return [];
+    }
+    case 'pgnp':
+      applyPageNumberPos(section, (r.u32() >>> 8) & 0x0f);
+      return [];
+    case 'head':
+    case 'foot': {
+      const a = r.u32() & 3;
+      const apply: HwpPageApply = a === 1 ? 'even' : a === 2 ? 'odd' : 'both';
+      const list = splitLists(node.children)[0];
+      const paragraphs = list ? env.parseParagraphs(list.paragraphs, depth + 1) : [];
+      if (id === 'head') section.headers.push({ kind: 'header', apply, paragraphs });
+      else section.footers.push({ kind: 'footer', apply, paragraphs });
+      return [];
+    }
+    case 'atno': {
+      const type = r.u32() & 0x0f;
+      const number = r.u16();
+      if (type === 0) return [{ kind: 'pageNumber', charShapeId }];
+      // Picture / table / equation caption numbers: keep the stored number.
+      if (type >= 3 && type <= 5 && number > 0) {
+        return [{ kind: 'text', charShapeId, text: String(number) }];
+      }
+      return [];
+    }
+    case 'fn  ':
+    case 'en  ': {
+      const list = splitLists(node.children)[0];
+      return [
+        {
+          kind: 'control',
+          control: {
+            kind: id === 'fn  ' ? 'footnote' : 'endnote',
+            paragraphs: list ? env.parseParagraphs(list.paragraphs, depth + 1) : [],
+          },
+        },
+      ];
+    }
+    case 'eqed': {
+      const common = readCommonObjAttr(r);
+      const eq = node.children.find((c) => c.tag === TAG.EQEDIT);
+      let script = '';
+      if (eq) {
+        const e = new ByteReader(eq.data);
+        e.u32(); // attributes
+        script = e.hwpString();
+      }
+      return [
+        {
+          kind: 'control',
+          control: {
+            kind: 'equation',
+            script,
+            width: common.width,
+            height: common.height,
+            placement: common.placement,
+          },
+        },
+      ];
+    }
+    case 'tbl ':
+      return [{ kind: 'control', control: parseTable(node, env, depth) }];
+    case 'gso ':
+      return [{ kind: 'control', control: parseGso(node, env, depth) }];
+    case 'tdut': {
+      // 덧말 (ruby): keep the base text, drop the annotation.
+      const text = r.hwpString();
+      return text ? [{ kind: 'text', charShapeId, text }] : [];
+    }
+    case 'tcps': {
+      // 글자 겹침: keep the overlapped characters as plain text.
+      const text = r.hwpString();
+      return text ? [{ kind: 'text', charShapeId, text }] : [];
+    }
+    case 'form':
+      env.read.report.unknownControls += 1;
+      return [{ kind: 'control', control: { kind: 'unsupported', name: 'form' } }];
+    default:
+      if (SILENT.has(id)) return [];
+      if (splitLists(node.children).length > 0) env.read.report.unknownControls += 1;
+      return [{ kind: 'control', control: { kind: 'unsupported', name: id.trim() || 'unknown' } }];
+  }
+}
+
+function readPageDef(data: Uint8Array): HwpPageDef {
+  const r = new ByteReader(data);
+  const width = r.u32();
+  const height = r.u32();
+  const marginLeft = r.u32();
+  const marginRight = r.u32();
+  const marginTop = r.u32();
+  const marginBottom = r.u32();
+  const marginHeader = r.u32();
+  const marginFooter = r.u32();
+  const marginGutter = r.u32();
+  const attr = r.u32();
+  return {
+    width,
+    height,
+    landscape: (attr & 1) !== 0,
+    marginLeft,
+    marginRight,
+    marginTop,
+    marginBottom,
+    marginHeader,
+    marginFooter,
+    marginGutter,
+  };
+}
+
+/**
+ * 표 150: 0 none, 1–3 top left/center/right, 4–6 bottom left/center/right,
+ * 7 outer top, 8 outer bottom, 9 inner top, 10 inner bottom.
+ */
+function applyPageNumberPos(section: HwpSection, pos: number): void {
+  if (pos === 0 || pos > 10 || section.pageNumberPosition) return;
+  const top = pos <= 3 || pos === 7 || pos === 9;
+  let align: 'left' | 'center' | 'right';
+  if (pos <= 6) align = (['left', 'center', 'right'] as const)[(pos - 1) % 3];
+  else align = pos === 7 || pos === 8 ? 'right' : 'left';
+  section.pageNumberPosition = top ? 'top' : 'bottom';
+  section.pageNumberAlign = align;
+}

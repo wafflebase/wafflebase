@@ -208,17 +208,23 @@ const registry: CommandSchema[] = [
   },
   {
     name: 'docs.import',
-    description: 'Import a .docx file as a new (or replacement) document',
+    description: 'Import a .docx, .hwp or .hwpx file as a new (or replacement) document',
     // Default safety is `write` (create new doc); `--replace` flips it
     // to destructive. Variants spell this out for skill agents.
     safety: 'write',
     parameters: {
-      file: { type: 'string', required: true, description: 'Source .docx path or - for stdin' },
+      file: { type: 'string', required: true, description: 'Source .docx/.hwp/.hwpx path or - for stdin (format sniffed from bytes)' },
       '--title': { type: 'string', required: false, description: 'Document title (default: file basename)' },
       '--replace': { type: 'string', required: false, description: 'Existing document ID to replace' },
       '--yes': { type: 'boolean', required: false, description: 'Skip --replace confirmation', default: 'false' },
     },
-    response: { id: 'string', title: 'string', replaced: 'boolean' },
+    response: {
+      id: 'string',
+      title: 'string',
+      replaced: 'boolean',
+      format: 'hwpx | hwp5 | hwp3 (Hangul imports only)',
+      notices: 'Array<{ kind, count }> lossy-conversion counters (Hangul imports only)',
+    },
     variants: [
       { when: 'default', safety: 'write', creates: 'new document' },
       { when: '--replace given', safety: 'destructive', modifies: 'existing document content' },

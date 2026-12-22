@@ -1,17 +1,23 @@
 ---
 name: docs-import-docx
-description: Import a .docx file as a new (or replacement) Wafflebase document
+description: Import a .docx, .hwp or .hwpx file as a new (or replacement) Wafflebase document
 safety: write
 tools:
   - wafflebase docs import
 ---
 
-# Import a DOCX File
+# Import a DOCX or Hangul (HWP/HWPX) File
 
 ## When to Use
 
-When the user wants to bring a `.docx` file into Wafflebase — either as
-a brand-new document or as a replacement for an existing one.
+When the user wants to bring a `.docx` (Word) or `.hwp` / `.hwpx`
+(Hangul) file into Wafflebase — either as a brand-new document or as a
+replacement for an existing one.
+
+The same command handles every format. The CLI picks the importer from
+the file's bytes (a renamed file or stdin still works), falling back to
+the extension when the bytes are ambiguous. Hangul support covers HWPX,
+HWP 5.x (including distribution/배포용 documents) and legacy HWP 3.x.
 
 ## Variants
 
@@ -27,6 +33,8 @@ a brand-new document or as a replacement for an existing one.
 ```bash
 wafflebase docs import draft.docx
 wafflebase docs import draft.docx --title "Final Draft"
+wafflebase docs import 보고서.hwp
+wafflebase docs import report.hwpx --title "Quarterly Report"
 ```
 
 Without `--title`, the CLI uses the file basename minus its extension
@@ -75,10 +83,36 @@ Image inlines from the .docx are encoded as `data:` URLs and embedded
 directly in the imported document JSON. No external image upload
 endpoint is involved (yet) — the entire document is self-contained.
 
+## Hangul Import Notices
+
+A Hangul import is best-effort. Its stdout JSON adds the detected
+`format` (`hwpx`, `hwp5` or `hwp3`) and `notices`, the lossy-conversion
+counters (empty for a clean import):
+
+```json
+{
+  "id": "<doc-id>",
+  "title": "보고서",
+  "format": "hwp5",
+  "notices": [{ "kind": "equations", "count": 2 }, { "kind": "shapes", "count": 1 }]
+}
+```
+
+Without `--quiet`, the same counters go to stderr as one line
+(`Imported hwp5 with notices: equations=2, shapes=1`). Equations become
+text placeholders; drawing shapes, OLE objects and charts are dropped;
+multi-column sections become one column; even/odd-only headers and
+footers are dropped. BMP/TIFF images are skipped in the CLI (no canvas to
+convert them) and counted under `unsupportedImages`.
+
 ## Errors
 
 - `INVALID_DOCX` — the file is not a parseable .docx (missing
   `word/document.xml`, malformed zip, etc.)
+- `INVALID_HWP` — the file is not a readable .hwp/.hwpx, is an
+  unsupported version, or trips a safety limit (size, nesting)
+- `ENCRYPTED_HWP` — the Hangul document is password-protected; it cannot
+  be imported (ask for an unprotected copy)
 - `CONFIRMATION_REQ` — `--replace` without `--yes` on a non-TTY shell
   (not raised under `--dry-run`)
 - `HTTP_ERROR` — the server rejected the create or content PUT

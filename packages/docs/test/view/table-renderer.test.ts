@@ -703,3 +703,47 @@ describe('renderTable (facade)', () => {
     expect(bgOrder).toBeLessThan(textOrder);
   });
 });
+
+describe('renderTableContent run styling', () => {
+  /**
+   * Cell text must paint the way `layoutBlock` measured it. Letter spacing
+   * (folded into `run.width`) and the 0.6× super/subscript size were applied
+   * by the body painter only, so a spaced or scripted run inside a cell
+   * painted wider than its box and overlapped the next run.
+   */
+  function styledTable(style: Record<string, unknown>) {
+    const { tableData, layout } = makeTable();
+    const inline = { text: 'A1', style };
+    tableData.rows[0].cells[0].blocks[0].inlines = [inline];
+    layout.cells[0][0].lines[0].runs[0].inline = inline;
+    return { tableData, layout };
+  }
+
+  it('applies letter spacing around fillText and resets it', () => {
+    const { ctx, fillText } = makeRecordingCtx();
+    const spacing: string[] = [];
+    fillText.mockImplementation(() => {
+      spacing.push((ctx as unknown as { letterSpacing?: string }).letterSpacing ?? '0px');
+    });
+    const { tableData, layout } = styledTable({ letterSpacing: -1.5 });
+    renderTableContent(ctx, tableData, layout, 0, 0);
+    expect(spacing[0]).toBe('-2px');
+    expect(spacing.slice(1)).toEqual(['0px', '0px', '0px']);
+    expect((ctx as unknown as { letterSpacing?: string }).letterSpacing).toBe('0px');
+  });
+
+  it('paints superscript at 0.6× size above the baseline', () => {
+    const plain = makeRecordingCtx();
+    const fonts: string[] = [];
+    const sup = makeRecordingCtx();
+    sup.fillText.mockImplementation(() => fonts.push(sup.ctx.font));
+    const base = styledTable({ fontSize: 20 });
+    renderTableContent(plain.ctx, base.tableData, base.layout, 0, 0);
+    const scripted = styledTable({ fontSize: 20, superscript: true });
+    renderTableContent(sup.ctx, scripted.tableData, scripted.layout, 0, 0);
+    expect(fonts[0]).toContain('16px');
+    const plainY = plain.fillText.mock.calls[0][2] as number;
+    const supY = sup.fillText.mock.calls[0][2] as number;
+    expect(supY).toBeLessThan(plainY);
+  });
+});

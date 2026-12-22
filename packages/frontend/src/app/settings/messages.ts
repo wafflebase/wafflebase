@@ -79,6 +79,8 @@ export const settingsMessages = defineMessages({
       privacy: "Privacy",
       terms: "Terms",
       version: (version: string) => `Wafflebase v${version}`,
+      hancomNotice:
+        "Hangul import is based on Hancom's published .hwp format.",
     },
     appearance: {
       mode: "Mode",
@@ -193,6 +195,8 @@ export const settingsMessages = defineMessages({
       privacy: "개인정보처리방침",
       terms: "이용약관",
       version: (version: string) => `Wafflebase v${version}`,
+      hancomNotice:
+        "본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.",
     },
     appearance: {
       mode: "모드",

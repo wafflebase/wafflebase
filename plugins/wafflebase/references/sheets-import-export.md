@@ -124,7 +124,7 @@ These commands operate on **spreadsheet** documents only. For
 word-processor (`type: doc`) documents, use:
 
 - `wafflebase docs export <doc-id> <file.pdf|docx>` — see `docs-export-pdf.md` / `docs-export-docx.md`
-- `wafflebase docs import <file.docx>` — see `docs-import-docx.md`
+- `wafflebase docs import <file.docx|hwp|hwpx>` — see `docs-import-docx.md`
 
 ## Safety
 

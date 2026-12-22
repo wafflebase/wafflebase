@@ -29,6 +29,12 @@
       "import": "./dist/node.js",
       "require": "./dist/node.cjs",
       "default": "./dist/node.js"
+    },
+    "./hwp": {
+      "types": "./dist/hwp.d.ts",
+      "import": "./dist/hwp.js",
+      "require": "./dist/hwp.cjs",
+      "default": "./dist/hwp.js"
     }
   },
   "scripts": {
@@ -55,6 +61,7 @@
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
     "@wafflebase/core": "workspace:*",
+    "cfb": "^1.2.2",
     "jszip": "^3.10.1",
     "markdown-it": "^14.3.3",
     "nspell": "^2.1.5",

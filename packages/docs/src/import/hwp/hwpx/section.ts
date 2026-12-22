@@ -1,0 +1,682 @@
+/**
+ * `Contents/sectionN.xml` → `HwpSection`.
+ *
+ * Structure: `hs:sec > hp:p > hp:run > (hp:t | hp:ctrl | object…)`.
+ * Section properties (`hp:secPr`) ride inside the first run; headers,
+ * footers, footnotes, fields and page numbers are `hp:ctrl` children;
+ * tables, pictures, equations and drawing objects are direct run children.
+ * Element names are matched by local name (real files use generated
+ * prefixes such as `ns1:`). Unknown elements are skipped, never fatal.
+ */
+import {
+  type HwpControl,
+  type HwpHeaderFooter,
+  type HwpInline,
+  type HwpPageApply,
+  type HwpPageDef,
+  type HwpParagraph,
+  type HwpPlacement,
+  type HwpSection,
+  type HwpShape,
+  type HwpTable,
+  type HwpTableCell,
+} from '../ir.js';
+import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
+import { resolveId, type HwpxHeader } from './header.js';
+import {
+  attr,
+  boolAttr,
+  child,
+  children,
+  descendant,
+  elementChildren,
+  intAttr,
+  isElement,
+  isText,
+  localName,
+  pickSwitchBranch,
+  signedAttr,
+  textOf,
+} from './xml.js';
+
+/** Drawing objects that become `HwpShape`. */
+const SHAPE_ELEMENTS = new Set([
+  'rect',
+  'ellipse',
+  'line',
+  'arc',
+  'polygon',
+  'curve',
+  'connectLine',
+  'textart',
+  'container',
+]);
+
+/** Form controls (누름 단추, 체크 박스…): no IR equivalent. */
+const FORM_ELEMENTS = new Set(['btn', 'radioBtn', 'checkBtn', 'comboBox', 'listBox', 'edit', 'scrollBar']);
+
+/** Inline markers inside `hp:t` / runs that carry no content of their own. */
+const SILENT_ELEMENTS = new Set([
+  'markpenBegin',
+  'markpenEnd',
+  'titleMark',
+  'insertBegin',
+  'insertEnd',
+  'deleteBegin',
+  'deleteEnd',
+  'linesegarray',
+  'bookmark',
+  'newNum',
+  'pageNumCtrl',
+  'pageHiding',
+  'indexmark',
+  'colPr',
+]);
+
+/** Strip C0 controls (tab handled separately) from source text. */
+const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f]/g;
+
+interface FieldFrame {
+  id?: string;
+  href?: string;
+}
+
+/** Accumulates one paragraph's inline sequence, merging adjacent text. */
+class InlineBuilder {
+  readonly inlines: HwpInline[] = [];
+
+  constructor(readonly fields: FieldFrame[]) {}
+
+  get href(): string | undefined {
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      if (this.fields[i].href !== undefined) return this.fields[i].href;
+    }
+    return undefined;
+  }
+
+  text(text: string, charShapeId: number): void {
+    const clean = text.replace(CONTROL_CHARS, '');
+    if (clean === '') return;
+    const href = this.href;
+    const last = this.inlines[this.inlines.length - 1];
+    if (last && last.kind === 'text' && last.charShapeId === charShapeId && last.href === href) {
+      last.text += clean;
+      return;
+    }
+    this.inlines.push(href === undefined ? { kind: 'text', charShapeId, text: clean } : { kind: 'text', charShapeId, text: clean, href });
+  }
+
+  push(inline: HwpInline): void {
+    this.inlines.push(inline);
+  }
+}
+
+export class SectionReader {
+  readonly section: HwpSection = { headers: [], footers: [], paragraphs: [] };
+  /** `outlineShapeIDRef` of the section's `hp:secPr`, if declared. */
+  outlineShapeIdRef?: string;
+  private sawSecPr = false;
+  private sawColPr = false;
+
+  constructor(
+    private readonly ctx: HwpReadContext,
+    private readonly header: HwpxHeader,
+  ) {}
+
+  read(root: Element): HwpSection {
+    this.section.paragraphs = this.paragraphList(root, 0);
+    return this.section;
+  }
+
+  // -------------------------------------------------------------------------
+  // Paragraphs
+
+  /** Paragraphs that are direct children of `container` (a `hs:sec` or `hp:subList`). */
+  private paragraphList(container: Element, depth: number): HwpParagraph[] {
+    checkDepth(this.ctx, depth);
+    const fields: FieldFrame[] = [];
+    const out: HwpParagraph[] = [];
+    const visit = (el: Element) => {
+      for (const c of elementChildren(el)) {
+        const name = localName(c);
+        if (name === 'p') out.push(this.paragraph(c, depth, fields));
+        else if (name === 'switch') {
+          const branch = pickSwitchBranch(c, () => false);
+          if (branch) visit(branch);
+        }
+      }
+    };
+    visit(container);
+    return out;
+  }
+
+  /** Paragraphs of the first `hp:subList` child of `el` (header, cell, note…). */
+  private subListParagraphs(el: Element, depth: number): HwpParagraph[] {
+    const sub = child(el, 'subList');
+    return sub ? this.paragraphList(sub, depth + 1) : [];
+  }
+
+  private paragraph(p: Element, depth: number, fields: FieldFrame[]): HwpParagraph {
+    const para: HwpParagraph = {
+      paraShapeId: resolveId(this.header.maps.paraPr, attr(p, 'paraPrIDRef')) ?? 0,
+      styleId: resolveId(this.header.maps.style, attr(p, 'styleIDRef')) ?? 0,
+      inlines: [],
+    };
+    if (boolAttr(p, 'pageBreak')) para.breakBefore = 'page';
+    else if (boolAttr(p, 'columnBreak')) para.breakBefore = 'column';
+
+    const b = new InlineBuilder(fields);
+    const visit = (el: Element) => {
+      for (const c of elementChildren(el)) {
+        const name = localName(c);
+        if (name === 'run') this.run(c, b, depth);
+        else if (name === 'switch') {
+          const branch = pickSwitchBranch(c, () => false);
+          if (branch) visit(branch);
+        }
+      }
+    };
+    visit(p);
+    para.inlines = b.inlines;
+    return para;
+  }
+
+  private run(run: Element, b: InlineBuilder, depth: number): void {
+    const cs = resolveId(this.header.maps.charPr, attr(run, 'charPrIDRef')) ?? 0;
+    for (const c of elementChildren(run)) {
+      if (localName(c) === 'ctrl') {
+        for (const g of elementChildren(c)) this.item(g, cs, b, depth);
+      } else {
+        this.item(c, cs, b, depth);
+      }
+    }
+  }
+
+  /** One run child (or `hp:ctrl` child). */
+  private item(el: Element, cs: number, b: InlineBuilder, depth: number): void {
+    const name = localName(el);
+    const report = this.ctx.report;
+    switch (name) {
+      case 't':
+        this.textElement(el, cs, b);
+        return;
+      case 'secPr':
+        this.secPr(el);
+        return;
+      case 'colPr':
+        if (!this.sawColPr) {
+          this.sawColPr = true;
+          this.section.columnCount = Math.max(1, intAttr(el, 'colCount', 1));
+        }
+        return;
+      case 'header':
+      case 'footer':
+        this.headerFooter(el, name, depth);
+        return;
+      case 'pageNum':
+        this.pageNum(el);
+        return;
+      case 'autoNum':
+        this.autoNum(el, cs, b);
+        return;
+      case 'fieldBegin':
+        this.fieldBegin(el, b);
+        return;
+      case 'fieldEnd':
+        this.fieldEnd(el, b);
+        return;
+      case 'footNote':
+      case 'endNote':
+        b.push({
+          kind: 'control',
+          control: { kind: name === 'footNote' ? 'footnote' : 'endnote', paragraphs: this.subListParagraphs(el, depth) },
+        });
+        return;
+      case 'compose': {
+        const text = attr(el, 'composeText');
+        if (text) b.text(text, cs);
+        return;
+      }
+      case 'dutmal': {
+        const main = child(el, 'mainText');
+        if (main) b.text(textOf(main), cs);
+        return;
+      }
+      case 'tab':
+        b.push({ kind: 'tab' });
+        return;
+      case 'lineBreak':
+        b.push({ kind: 'lineBreak' });
+        return;
+      case 'switch': {
+        // Objects with a modern and a legacy encoding (chart vs. OLE
+        // preview): the first case carries the richer one.
+        const branch = pickSwitchBranch(el, () => true);
+        if (branch) for (const g of elementChildren(branch)) this.item(g, cs, b, depth);
+        return;
+      }
+      case 'hiddenComment':
+        report.unknownControls++;
+        b.push({ kind: 'control', control: { kind: 'unsupported', name: 'memo' } });
+        return;
+    }
+    if (SILENT_ELEMENTS.has(name)) return;
+    const control = this.object(el, depth);
+    if (control) {
+      b.push({ kind: 'control', control });
+      return;
+    }
+    // Unknown element: only worth a notice when it carries paragraphs.
+    if (descendant(el, 'p')) {
+      report.unknownControls++;
+      b.push({ kind: 'control', control: { kind: 'unsupported', name } });
+    }
+  }
+
+  /** `hp:t`: text nodes interleaved with tab / line-break / space markers. */
+  private textElement(t: Element, cs: number, b: InlineBuilder): void {
+    const nodes = t.childNodes;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (isText(n)) {
+        const value = n.nodeValue ?? '';
+        if (value.includes('\t')) {
+          value.split('\t').forEach((part, k) => {
+            if (k > 0) b.push({ kind: 'tab' });
+            b.text(part, cs);
+          });
+        } else {
+          b.text(value, cs);
+        }
+        continue;
+      }
+      if (!isElement(n)) continue;
+      switch (localName(n)) {
+        case 'tab':
+          b.push({ kind: 'tab' });
+          break;
+        case 'lineBreak':
+          b.push({ kind: 'lineBreak' });
+          break;
+        case 'nbSpace':
+          b.text('\u00a0', cs);
+          break;
+        case 'fwSpace':
+          b.text(' ', cs);
+          break;
+        case 'hyphen':
+          b.text('-', cs);
+          break;
+        default:
+          // markpen / titleMark / track-change markers: no text of their own.
+          break;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Controls
+
+  private secPr(el: Element): void {
+    if (this.sawSecPr) return;
+    this.sawSecPr = true;
+    const outline = attr(el, 'outlineShapeIDRef');
+    if (outline !== undefined) this.outlineShapeIdRef = outline;
+    const pagePr = child(el, 'pagePr');
+    if (pagePr) {
+      const margin = child(pagePr, 'margin');
+      const pageDef: HwpPageDef = {
+        width: intAttr(pagePr, 'width', 59528),
+        height: intAttr(pagePr, 'height', 84188),
+        // Ported from rhwp (MIT): WIDELY = portrait, NARROWLY = landscape.
+        landscape: (attr(pagePr, 'landscape') ?? '').toUpperCase() === 'NARROWLY',
+        marginLeft: intAttr(margin, 'left', 8504),
+        marginRight: intAttr(margin, 'right', 8504),
+        marginTop: intAttr(margin, 'top', 5668),
+        marginBottom: intAttr(margin, 'bottom', 4252),
+        marginHeader: intAttr(margin, 'header', 4252),
+        marginFooter: intAttr(margin, 'footer', 4252),
+        marginGutter: intAttr(margin, 'gutter', 0),
+      };
+      this.section.pageDef = pageDef;
+    }
+    // Some writers nest the column definition inside secPr.
+    const colPr = child(el, 'colPr');
+    if (colPr && !this.sawColPr) {
+      this.sawColPr = true;
+      this.section.columnCount = Math.max(1, intAttr(colPr, 'colCount', 1));
+    }
+  }
+
+  private headerFooter(el: Element, kind: 'header' | 'footer', depth: number): void {
+    const type = (attr(el, 'applyPageType') ?? 'BOTH').toUpperCase();
+    const apply: HwpPageApply = type === 'EVEN' ? 'even' : type === 'ODD' ? 'odd' : 'both';
+    const hf: HwpHeaderFooter = { kind, apply, paragraphs: this.subListParagraphs(el, depth) };
+    (kind === 'header' ? this.section.headers : this.section.footers).push(hf);
+  }
+
+  private pageNum(el: Element): void {
+    const pos = (attr(el, 'pos') ?? 'BOTTOM_CENTER').toUpperCase();
+    if (pos === 'NONE') return;
+    this.section.pageNumberPosition = pos.includes('TOP') ? 'top' : 'bottom';
+    this.section.pageNumberAlign = pos.endsWith('LEFT') || pos.startsWith('INSIDE')
+      ? 'left'
+      : pos.endsWith('RIGHT') || pos.startsWith('OUTSIDE')
+        ? 'right'
+        : 'center';
+  }
+
+  private autoNum(el: Element, cs: number, b: InlineBuilder): void {
+    const type = (attr(el, 'numType') ?? 'PAGE').toUpperCase();
+    switch (type) {
+      case 'PAGE':
+        b.push({ kind: 'pageNumber', charShapeId: cs });
+        return;
+      case 'FOOTNOTE':
+      case 'ENDNOTE':
+        // The note's own number; the mapper numbers notes itself.
+        return;
+      case 'TOTAL_PAGE':
+        this.ctx.report.fieldsDropped++;
+        return;
+      default: {
+        // Figure/table/equation captions: keep the stored number as text.
+        const num = attr(el, 'num');
+        if (num) b.text(num, cs);
+      }
+    }
+  }
+
+  private fieldBegin(el: Element, b: InlineBuilder): void {
+    const frames = b.fields;
+    const type = (attr(el, 'type') ?? '').toUpperCase();
+    const frame: FieldFrame = { id: attr(el, 'id') };
+    if (type === 'HYPERLINK') {
+      const href = hyperlinkTarget(el);
+      // An unparseable target still opens a frame so its fieldEnd pops it.
+      frame.href = href;
+    } else {
+      this.ctx.report.fieldsDropped++;
+    }
+    frames.push(frame);
+  }
+
+  private fieldEnd(el: Element, b: InlineBuilder): void {
+    const frames = b.fields;
+    if (frames.length === 0) return;
+    const ref = attr(el, 'beginIDRef');
+    if (ref !== undefined) {
+      for (let i = frames.length - 1; i >= 0; i--) {
+        if (frames[i].id === ref) {
+          frames.splice(i, 1);
+          return;
+        }
+      }
+    }
+    frames.pop();
+  }
+
+  // -------------------------------------------------------------------------
+  // Objects
+
+  private object(el: Element, depth: number): HwpControl | undefined {
+    const name = localName(el);
+    const report = this.ctx.report;
+    switch (name) {
+      case 'tbl':
+        return this.table(el, depth);
+      case 'pic':
+        return this.picture(el, depth);
+      case 'equation': {
+        const size = objectSize(el);
+        const script = child(el, 'script');
+        return {
+          kind: 'equation',
+          script: script ? textOf(script) : (attr(el, 'script') ?? ''),
+          width: size.width,
+          height: size.height,
+          placement: placementOf(el),
+        };
+      }
+      case 'ole':
+        report.oleObjects++;
+        return { kind: 'unsupported', name: 'ole' };
+      case 'chart':
+        report.charts++;
+        return { kind: 'unsupported', name: 'chart' };
+      case 'video':
+        report.unknownControls++;
+        return { kind: 'unsupported', name: 'video' };
+    }
+    if (SHAPE_ELEMENTS.has(name)) return this.shape(el, depth);
+    if (FORM_ELEMENTS.has(name)) {
+      report.unknownControls++;
+      return { kind: 'unsupported', name: 'form' };
+    }
+    return undefined;
+  }
+
+  private caption(el: Element, depth: number): HwpParagraph[] | undefined {
+    const cap = child(el, 'caption');
+    if (!cap) return undefined;
+    const paras = this.subListParagraphs(cap, depth);
+    return paras.length > 0 ? paras : undefined;
+  }
+
+  private table(el: Element, depth: number): HwpTable {
+    checkDepth(this.ctx, depth + 1);
+    const { maxTableCells } = this.ctx.limits;
+    const declaredRows = Math.max(0, intAttr(el, 'rowCnt', 0));
+    const declaredCols = Math.max(0, intAttr(el, 'colCnt', 0));
+    const tableMargin = child(el, 'inMargin');
+    const cells: HwpTableCell[] = [];
+    let rowIndex = 0;
+    for (const tr of children(el, 'tr')) {
+      let colIndex = 0;
+      for (const tc of children(tr, 'tc')) {
+        if (cells.length >= maxTableCells) {
+          throw new HwpImportError('limit', 'Table has too many cells');
+        }
+        const addr = child(tc, 'cellAddr');
+        const span = child(tc, 'cellSpan');
+        const size = child(tc, 'cellSz');
+        const sub = child(tc, 'subList');
+        const cell: HwpTableCell = {
+          row: Math.max(0, intAttr(addr, 'rowAddr', rowIndex)),
+          col: Math.max(0, intAttr(addr, 'colAddr', colIndex)),
+          rowSpan: Math.max(1, intAttr(span, 'rowSpan', 1)),
+          colSpan: Math.max(1, intAttr(span, 'colSpan', 1)),
+          width: intAttr(size, 'width', 0),
+          height: intAttr(size, 'height', 0),
+          verticalAlign: verticalAlignOf(sub ? attr(sub, 'vertAlign') : undefined),
+          paragraphs: sub ? this.paragraphList(sub, depth + 1) : [],
+        };
+        const bf = resolveId(this.header.maps.borderFill, attr(tc, 'borderFillIDRef'));
+        if (bf !== undefined) cell.borderFillId = bf;
+        const margin = boolAttr(tc, 'hasMargin') ? child(tc, 'cellMargin') : (tableMargin ?? child(tc, 'cellMargin'));
+        if (margin) {
+          cell.padding = [
+            intAttr(margin, 'left', 0),
+            intAttr(margin, 'right', 0),
+            intAttr(margin, 'top', 0),
+            intAttr(margin, 'bottom', 0),
+          ];
+        }
+        cells.push(cell);
+        colIndex = cell.col + cell.colSpan;
+      }
+      rowIndex++;
+    }
+    // Ported from rhwp (MIT) `clamp_declared_row_count`: a declared row/col
+    // count beyond the cells actually stored is not trusted (it would make
+    // consumers allocate a huge empty grid).
+    const usedRows = cells.reduce((m, c) => Math.max(m, c.row + c.rowSpan), rowIndex);
+    const usedCols = cells.reduce((m, c) => Math.max(m, c.col + c.colSpan), 0);
+    const rowCount = declaredRows > 0 && declaredRows <= usedRows ? declaredRows : usedRows || declaredRows;
+    const colCount = declaredCols > 0 && declaredCols <= usedCols ? declaredCols : usedCols || declaredCols;
+    if (rowCount * colCount > maxTableCells) {
+      throw new HwpImportError('limit', `Table too large (${rowCount}×${colCount})`);
+    }
+    const sz = child(el, 'sz');
+    const table: HwpTable = {
+      kind: 'table',
+      rowCount,
+      colCount,
+      cells,
+      placement: placementOf(el),
+    };
+    const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));
+    if (bf !== undefined) table.borderFillId = bf;
+    if (sz) {
+      table.width = intAttr(sz, 'width', 0);
+      table.height = intAttr(sz, 'height', 0);
+    }
+    const caption = this.caption(el, depth);
+    if (caption) table.caption = caption;
+    return table;
+  }
+
+  private picture(el: Element, depth: number): HwpControl {
+    const img = descendant(el, 'img');
+    const binDataId = img ? (attr(img, 'binaryItemIDRef') ?? '') : '';
+    const size = objectSize(el);
+    const pic: HwpControl = {
+      kind: 'picture',
+      binDataId,
+      width: size.width,
+      height: size.height,
+      placement: placementOf(el),
+    };
+    const crop = cropOf(el);
+    if (crop) pic.crop = crop;
+    const caption = this.caption(el, depth);
+    if (caption) pic.caption = caption;
+    return pic;
+  }
+
+  private shape(el: Element, depth: number): HwpShape {
+    checkDepth(this.ctx, depth + 1);
+    const name = localName(el);
+    const size = objectSize(el);
+    const shape: HwpShape = {
+      kind: 'shape',
+      shapeType: name,
+      width: size.width,
+      height: size.height,
+      placement: placementOf(el),
+    };
+    const drawText = child(el, 'drawText');
+    if (drawText) {
+      const paras = this.subListParagraphs(drawText, depth);
+      if (paras.length > 0) shape.textParagraphs = paras;
+    } else if (name === 'textart') {
+      const text = attr(el, 'text');
+      if (text) {
+        shape.textParagraphs = [
+          { paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: text.replace(CONTROL_CHARS, '') }] },
+        ];
+      }
+    }
+    if (name === 'container') {
+      const kids: HwpControl[] = [];
+      for (const c of elementChildren(el)) {
+        const control = this.object(c, depth + 1);
+        if (control) kids.push(control);
+      }
+      if (kids.length > 0) shape.children = kids;
+    }
+    return shape;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+function verticalAlignOf(value: string | undefined): HwpTableCell['verticalAlign'] {
+  const v = (value ?? '').toUpperCase();
+  return v === 'CENTER' ? 'middle' : v === 'BOTTOM' ? 'bottom' : 'top';
+}
+
+/** `hp:pos treatAsChar="1"` (글자처럼 취급) → inline; everything else floats. */
+function placementOf(el: Element): HwpPlacement {
+  const pos = child(el, 'pos');
+  return pos && boolAttr(pos, 'treatAsChar') ? 'inline' : 'floating';
+}
+
+/** Displayed size: `hp:sz`, else a non-zero `hp:curSz`, else `hp:orgSz`. */
+function objectSize(el: Element): { width: number; height: number } {
+  for (const name of ['sz', 'curSz', 'orgSz']) {
+    const s = child(el, name);
+    if (!s) continue;
+    const width = intAttr(s, 'width', 0);
+    const height = intAttr(s, 'height', 0);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  const s = child(el, 'sz') ?? child(el, 'orgSz');
+  return { width: Math.max(0, intAttr(s, 'width', 0)), height: Math.max(0, intAttr(s, 'height', 0)) };
+}
+
+/**
+ * `hp:imgClip` holds the visible rectangle in the image's `hp:imgDim`
+ * coordinate space (falls back to `hp:orgSz`). Returns insets as fractions,
+ * or undefined when nothing is cropped.
+ */
+function cropOf(el: Element): { left: number; top: number; right: number; bottom: number } | undefined {
+  const clip = child(el, 'imgClip');
+  if (!clip) return undefined;
+  const dim = child(el, 'imgDim');
+  const org = child(el, 'orgSz');
+  const w = intAttr(dim, 'dimwidth', 0) || intAttr(org, 'width', 0);
+  const h = intAttr(dim, 'dimheight', 0) || intAttr(org, 'height', 0);
+  if (w <= 0 || h <= 0) return undefined;
+  const l = signedAttr(clip, 'left', 0);
+  const r = signedAttr(clip, 'right', w);
+  const t = signedAttr(clip, 'top', 0);
+  const btm = signedAttr(clip, 'bottom', h);
+  if (r <= l || btm <= t) return undefined;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  const crop = {
+    left: clamp(l / w),
+    top: clamp(t / h),
+    right: clamp((w - r) / w),
+    bottom: clamp((h - btm) / h),
+  };
+  const eps = 1e-4;
+  if (crop.left < eps && crop.top < eps && crop.right < eps && crop.bottom < eps) return undefined;
+  if (crop.left + crop.right >= 1 || crop.top + crop.bottom >= 1) return undefined;
+  return crop;
+}
+
+/**
+ * Hyperlink URL from a `hp:fieldBegin type="HYPERLINK"`: the `Path`
+ * parameter when present, else the `Command` parameter up to its first
+ * unescaped `;` with `\:`-style escapes removed (rhwp (MIT) parity), else a
+ * legacy `HYPERLINK "url"` command.
+ */
+export function hyperlinkTarget(field: Element): string | undefined {
+  const params = new Map<string, string>();
+  const parameters = child(field, 'parameters');
+  if (parameters) {
+    for (const p of elementChildren(parameters)) {
+      const name = attr(p, 'name');
+      if (name) params.set(name, textOf(p));
+    }
+  }
+  const path = params.get('Path')?.trim();
+  if (path) return path;
+  const command = params.get('Command') ?? attr(field, 'command') ?? '';
+  const quoted = /HYPERLINK\s+"([^"]*)"/i.exec(command);
+  if (quoted) return quoted[1] || undefined;
+  let url = '';
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === '\\' && i + 1 < command.length) {
+      url += command[++i];
+      continue;
+    }
+    if (ch === ';') break;
+    url += ch;
+  }
+  url = url.trim();
+  return url || undefined;
+}
