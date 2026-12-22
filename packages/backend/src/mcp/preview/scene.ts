@@ -36,7 +36,10 @@ export interface SceneImages {
 }
 
 export interface SceneStats {
+  /** Elements drawn (group members included). */
   elements: number;
+  /** Elements past {@link MAX_SCENE_ELEMENTS}, not drawn. */
+  elementsSkipped: number;
   imagesEmbedded: number;
   imagePlaceholders: number;
   charts: number;
@@ -52,8 +55,21 @@ export interface SceneContext {
 }
 
 export function newStats(): SceneStats {
-  return { elements: 0, imagesEmbedded: 0, imagePlaceholders: 0, charts: 0 };
+  return {
+    elements: 0,
+    elementsSkipped: 0,
+    imagesEmbedded: 0,
+    imagePlaceholders: 0,
+    charts: 0,
+  };
 }
+
+/**
+ * Most elements (group members included) one scene draws. Bounds the SVG
+ * built on the request path for a huge board or slide; a viewer zooms into
+ * a region long before this many elements are legible.
+ */
+export const MAX_SCENE_ELEMENTS = 2000;
 
 const SHAPE_PAD = { left: 14.4, top: 7.2, right: 14.4, bottom: 7.2 };
 const ZERO_INSET = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -66,10 +82,15 @@ type Inset = typeof ZERO_INSET;
 export function renderElements(
   elements: readonly Element[],
   ctx: SceneContext,
+  include: (el: Element) => boolean = () => true,
 ): string {
   const list = Array.isArray(elements) ? elements.filter(isElement) : [];
+  // Connectors and groups resolve against every element, drawn or not.
   const world = buildElementWorldLookup(list);
-  return list.map((el) => renderElement(el, world, ctx)).join('');
+  return list
+    .filter(include)
+    .map((el) => renderElement(el, world, ctx))
+    .join('');
 }
 
 function isElement(value: unknown): value is Element {
@@ -87,6 +108,10 @@ function renderElement(
   world: ReadonlyMap<string, Element>,
   ctx: SceneContext,
 ): string {
+  if (ctx.stats.elements >= MAX_SCENE_ELEMENTS) {
+    ctx.stats.elementsSkipped += 1;
+    return '';
+  }
   ctx.stats.elements += 1;
   try {
     switch (el.type) {

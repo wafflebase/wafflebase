@@ -76,6 +76,28 @@ order:
 
 SVG text asks for the authored family first and falls back to Pretendard.
 
+Rendering stays off the event loop. `toPng` calls resvg's `renderAsync`, which
+renders on the libuv threadpool, and returns a promise. A process-wide gate
+lets at most 2 renders run at once (`MAX_CONCURRENT_RENDERS`); the threadpool
+has 4 threads by default and fs, dns and crypto share it. Up to 8 more renders
+wait in FIFO order (`MAX_QUEUED_RENDERS`). Past that, a render fails with
+`RasterizerBusyError` and the route answers 503 with a retry hint. Only the PNG
+encoding of the finished pixmap (`asPng`) runs on the main thread, and the
+pixel caps bound it.
+
+The SVG stage (`renderPreviewSvg`) is synchronous and pure, so it is bounded
+by its input:
+
+- A scene draws at most 2000 elements (`MAX_SCENE_ELEMENTS`, group members
+  included). A board region draws only the elements whose box meets it, so a
+  smaller region reaches the elements an overview skips. The response notes
+  how many were skipped.
+- A docs page lays out at most the first 4000 blocks or 200,000 characters of
+  the document (`MAX_DOCS_LAYOUT_BLOCKS`, `MAX_DOCS_LAYOUT_CHARS`). The block
+  that crosses the character budget is clipped, so a single giant paragraph is
+  bounded too. Later pages are not rendered, and the note says the page count
+  is a lower bound.
+
 ### Route
 
 `GET .../documents/:documentId/preview` answers JSON so the loopback MCP
@@ -99,6 +121,8 @@ Access rules:
 
 - The route uses the standard v1 guards and `getDocumentOrThrow`, so a
   document the caller cannot see is a 404.
+- It is rate-limited per caller to 30 a minute (`UserThrottlerGuard`,
+  `PREVIEW_THROTTLE`), on top of the process-wide render gate.
 - A slide or page that does not exist is a 404. A type the route cannot render
   is a 400.
 - Content is read the way `GET .../content` reads it (read-only Yorkie
@@ -107,9 +131,15 @@ Access rules:
 Images:
 
 1. A dry run collects the `src`s the view actually paints.
-2. Only this workspace's stored images are fetched from storage:
-   `/api/v1/workspaces/<ws>/images/<id>` for the same workspace, or the legacy
-   `/images/<id>`. At most 24 images and 16 MB in total.
+2. Only this workspace's stored images are fetched from storage. Whether a
+   `src` is one is decided by `classifyWorkspaceImageSrc`
+   (`src/image/workspace-image-src.ts`), which the docs Markdown import uses
+   too. It accepts `/api/v1/workspaces/<ws>/images/<id>` for the same
+   workspace, relative or on the configured public API URL, and the editor's
+   `/images/<id>`. Another workspace, another origin, a bad id or a malformed
+   percent-escape is not fetched. Such an image, or a missing one, becomes a
+   placeholder and never fails the render. At most 24 images and 16 MB in
+   total are fetched.
 3. They are embedded as `data:` URIs.
 4. External URLs are never fetched, so the route makes no outbound requests.
 
@@ -135,9 +165,10 @@ index and an excerpt.
 
 ### Risks and Mitigation
 
-- **Rendering blocks the event loop.** A resvg render takes tens to hundreds
-  of ms. The output size is capped (2400 px wide, 4096 px tall), and so is the
-  number of embedded images.
+- **Rendering is costly on a shared server.** A resvg render takes tens to
+  hundreds of ms. It runs on the threadpool behind the 2-render gate, and the
+  route is rate-limited. The output size is capped (2400 px wide, 4096 px
+  tall), as are the embedded images, the elements drawn and the docs layout.
 - **Estimated line breaks mislead.** The response is always flagged
   `approximate: true` and carries a note. Geometry (boxes, overlap,
   whitespace) is exact.

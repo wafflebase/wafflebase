@@ -47,7 +47,7 @@ export function readNewElement(
     return {
       type: 'table',
       table: readTable(input),
-      format: readFormat(input),
+      format: readFormat(input, defaultFormat),
     };
   }
   const frame = readFrame(input);

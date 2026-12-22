@@ -4,8 +4,11 @@ import { defaultLight } from '@wafflebase/slides';
 import {
   imageSources,
   renderPreview,
+  renderPreviewSvg,
   PreviewTargetError,
 } from './render-preview';
+import { MAX_SCENE_ELEMENTS } from './scene';
+import { MAX_DOCS_LAYOUT_BLOCKS, MAX_DOCS_LAYOUT_CHARS } from './targets';
 import { shapePathData } from './path';
 import type { Rasterizer } from './rasterizer';
 
@@ -89,14 +92,14 @@ const grid: Element = {
   },
 } as unknown as Element;
 
-const svgOnly = { rasterizer: null, now: new Date('2026-12-22T00:00:00Z') };
+const svgOnly = { now: new Date('2026-12-22T00:00:00Z') };
 
 describe('render_preview SVG renderer', () => {
   describe('slides', () => {
     const doc = deck([[title, card, picture, grid], []]);
 
     it('renders a slide at the requested width with real geometry and text', () => {
-      const out = renderPreview(
+      const out = renderPreviewSvg(
         'slides',
         doc,
         { format: 'svg', slide: '1' },
@@ -128,11 +131,11 @@ describe('render_preview SVG renderer', () => {
 
     it('selects a slide by id and reports a missing one', () => {
       expect(
-        renderPreview('slides', doc, { format: 'svg', slide: 's2' }, svgOnly)
+        renderPreviewSvg('slides', doc, { format: 'svg', slide: 's2' }, svgOnly)
           .label,
       ).toBe('slide 2 of 2 (id s2)');
       expect(() =>
-        renderPreview('slides', doc, { format: 'svg', slide: '9' }, svgOnly),
+        renderPreviewSvg('slides', doc, { format: 'svg', slide: '9' }, svgOnly),
       ).toThrow(PreviewTargetError);
     });
 
@@ -149,7 +152,7 @@ describe('render_preview SVG renderer', () => {
           ],
         },
       } as Element;
-      const svg = renderPreview(
+      const svg = renderPreviewSvg(
         'slides',
         deck([[long]]),
         { format: 'svg' },
@@ -162,7 +165,7 @@ describe('render_preview SVG renderer', () => {
       expect(
         imageSources('slides', doc, { format: 'svg', slide: '1' }),
       ).toEqual(['/api/v1/workspaces/ws-1/images/x.png']);
-      const svg = renderPreview(
+      const svg = renderPreviewSvg(
         'slides',
         doc,
         { format: 'svg', slide: '1' },
@@ -175,12 +178,12 @@ describe('render_preview SVG renderer', () => {
       expect(svg).not.toContain('image: growth chart');
     });
 
-    it('rasterizes through the injected rasterizer', () => {
+    it('rasterizes through the injected rasterizer', async () => {
       const raster: Rasterizer = {
         fonts: [],
-        toPng: (svg) => Buffer.from(`PNG:${svg.length}`),
+        toPng: (svg) => Promise.resolve(Buffer.from(`PNG:${svg.length}`)),
       };
-      const out = renderPreview(
+      const out = await renderPreview(
         'slides',
         doc,
         { format: 'png', width: 640 },
@@ -195,8 +198,13 @@ describe('render_preview SVG renderer', () => {
       expect(out.height).toBe(360);
     });
 
-    it('falls back to SVG with a note when no rasterizer is installed', () => {
-      const out = renderPreview('slides', doc, { format: 'png' }, svgOnly);
+    it('falls back to SVG with a note when no rasterizer is installed', async () => {
+      const out = await renderPreview(
+        'slides',
+        doc,
+        { format: 'png' },
+        { ...svgOnly, rasterizer: null },
+      );
       expect(out.format).toBe('svg');
       expect(out.notes.join(' ')).toMatch(/rasterizer is not installed/);
     });
@@ -207,7 +215,7 @@ describe('render_preview SVG renderer', () => {
         null,
         { id: 'y' },
       ] as unknown as Element[];
-      const out = renderPreview(
+      const out = renderPreviewSvg(
         'slides',
         deck([[...junk, title]]),
         { format: 'svg' },
@@ -246,7 +254,7 @@ describe('render_preview SVG renderer', () => {
     };
 
     it('frames every element when no region is given', () => {
-      const out = renderPreview('board', board, { format: 'svg' }, svgOnly);
+      const out = renderPreviewSvg('board', board, { format: 'svg' }, svgOnly);
       expect(out.target).toMatchObject({
         kind: 'board',
         region: { x: -48, y: -48, width: 696, height: 296 },
@@ -261,7 +269,7 @@ describe('render_preview SVG renderer', () => {
     });
 
     it('zooms into a region', () => {
-      const out = renderPreview(
+      const out = renderPreviewSvg(
         'board',
         board,
         {
@@ -277,7 +285,7 @@ describe('render_preview SVG renderer', () => {
     });
 
     it('renders an empty board', () => {
-      const out = renderPreview(
+      const out = renderPreviewSvg(
         'board',
         { elements: [] },
         { format: 'svg' },
@@ -285,6 +293,35 @@ describe('render_preview SVG renderer', () => {
       );
       expect(out.target).toMatchObject({ elementCount: 0 });
     });
+  });
+
+  it('draws at most MAX_SCENE_ELEMENTS elements and says so', () => {
+    const many = Array.from(
+      { length: MAX_SCENE_ELEMENTS + 5 },
+      (_, i) =>
+        ({
+          id: `r${i}`,
+          type: 'shape',
+          frame: frame(i, 0, 10, 10),
+          data: { kind: 'rect', fill: '#ff0000' },
+        }) as unknown as Element,
+    );
+    const out = renderPreviewSvg(
+      'board',
+      { elements: many },
+      { format: 'svg' },
+      svgOnly,
+    );
+    expect(out.notes.join(' ')).toMatch(/5 element\(s\) not drawn/);
+    // A region draws only what it shows, so it reaches the skipped ones.
+    const zoomed = renderPreviewSvg(
+      'board',
+      { elements: many },
+      { format: 'svg', region: { x: MAX_SCENE_ELEMENTS, y: 0, w: 20, h: 10 } },
+      svgOnly,
+    );
+    expect(zoomed.notes.join(' ')).not.toMatch(/element\(s\) not drawn/);
+    expect(zoomed.svg!.match(/fill="#ff0000"/g)?.length).toBeLessThan(30);
   });
 
   describe('docs', () => {
@@ -306,14 +343,14 @@ describe('render_preview SVG renderer', () => {
     };
 
     it('paginates and renders the requested page on a letter page', () => {
-      const first = renderPreview('doc', doc, { format: 'svg' }, svgOnly);
+      const first = renderPreviewSvg('doc', doc, { format: 'svg' }, svgOnly);
       expect(first.label).toMatch(/^page 1 of \d+$/);
       const pageCount = (first.target as { pageCount: number }).pageCount;
       expect(pageCount).toBeGreaterThan(1);
       expect(first.svg).toContain('viewBox="0 0 816 1056"');
       expect(first.svg).toContain('제품 계획');
       expect(first.svg).toContain('>1.</text>');
-      const last = renderPreview(
+      const last = renderPreviewSvg(
         'doc',
         doc,
         { format: 'svg', page: pageCount },
@@ -322,13 +359,55 @@ describe('render_preview SVG renderer', () => {
       expect(last.svg).toContain('Paragraph 80');
       expect(last.svg).not.toContain('제품 계획');
       expect(() =>
-        renderPreview(
+        renderPreviewSvg(
           'doc',
           doc,
           { format: 'svg', page: pageCount + 1 },
           svgOnly,
         ),
       ).toThrow(PreviewTargetError);
+    });
+
+    it('lays out at most MAX_DOCS_LAYOUT_BLOCKS blocks of a huge doc', () => {
+      const huge = {
+        blocks: Array.from({ length: MAX_DOCS_LAYOUT_BLOCKS + 10 }, (_, i) =>
+          para(`Block ${i + 1}`),
+        ),
+      };
+      const first = renderPreviewSvg('doc', huge, { format: 'svg' }, svgOnly);
+      expect(first.notes.join(' ')).toMatch(/Only the start/);
+      const pageCount = (first.target as { pageCount: number }).pageCount;
+      const last = renderPreviewSvg(
+        'doc',
+        huge,
+        { format: 'svg', page: pageCount },
+        svgOnly,
+      );
+      expect(last.svg).toContain(`Block ${MAX_DOCS_LAYOUT_BLOCKS}<`);
+      expect(last.svg).not.toContain(`Block ${MAX_DOCS_LAYOUT_BLOCKS + 1}<`);
+    });
+
+    it('bounds the text laid out, clipping one giant paragraph', () => {
+      const giant = 'word '.repeat(MAX_DOCS_LAYOUT_CHARS);
+      const huge = { blocks: [para(giant), para('after')] };
+      const first = renderPreviewSvg('doc', huge, { format: 'svg' }, svgOnly);
+      expect(first.notes.join(' ')).toMatch(/Only the start/);
+      const pageCount = (first.target as { pageCount: number }).pageCount;
+      const last = renderPreviewSvg(
+        'doc',
+        huge,
+        { format: 'svg', page: pageCount },
+        svgOnly,
+      );
+      expect(last.svg).not.toContain('after');
+      // A short doc is laid out whole, with no such note.
+      const small = renderPreviewSvg(
+        'doc',
+        { blocks: [para('hi')] },
+        { format: 'svg' },
+        svgOnly,
+      );
+      expect(small.notes.join(' ')).not.toMatch(/Only the start/);
     });
 
     it('draws tables with their cell text', () => {
@@ -349,7 +428,7 @@ describe('render_preview SVG renderer', () => {
           ],
         },
       };
-      const out = renderPreview(
+      const out = renderPreviewSvg(
         'doc',
         { blocks: [table] },
         { format: 'svg' },
@@ -371,7 +450,7 @@ describe('text painting', () => {
       data: { blocks },
     }) as Element;
   const svgOf = (blocks: Block[]) =>
-    renderPreview(
+    renderPreviewSvg(
       'slides',
       deck([[textEl(blocks)]]),
       { format: 'svg' },

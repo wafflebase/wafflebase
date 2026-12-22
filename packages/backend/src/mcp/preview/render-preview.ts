@@ -96,7 +96,43 @@ export function imageSources(
   return [...seen];
 }
 
-export function renderPreview(
+/**
+ * The SVG stage: pure and synchronous. Answers an `svg` result whatever
+ * `req.format` asks for; {@link renderPreview} rasterizes it.
+ */
+export function renderPreviewSvg(
+  type: PreviewType,
+  content: unknown,
+  req: PreviewRequest,
+  opts: { images?: SceneImages; now?: Date } = {},
+): PreviewResult {
+  const scene = buildScene(type, content, req, opts.images);
+  const width = Math.min(
+    MAX_WIDTH,
+    Math.max(MIN_WIDTH, Math.round(req.width ?? DEFAULT_WIDTH[type])),
+  );
+  const { svg, width: w, height: h } = toSvg(scene, width);
+  return {
+    type,
+    format: 'svg',
+    mimeType: 'image/svg+xml',
+    svg,
+    width: w,
+    height: h,
+    label: scene.label,
+    target: scene.target,
+    approximate: true,
+    notes: [...scene.notes],
+    renderedAt: (opts.now ?? new Date()).toISOString(),
+  };
+}
+
+/**
+ * The SVG, rasterized to PNG off the event loop when `req.format` is png
+ * and a rasterizer is installed (else the SVG with a note). Rejects with
+ * `RasterizerBusyError` when the process-wide render gate is full.
+ */
+export async function renderPreview(
   type: PreviewType,
   content: unknown,
   req: PreviewRequest,
@@ -105,44 +141,22 @@ export function renderPreview(
     rasterizer: Rasterizer | null;
     now?: Date;
   },
-): PreviewResult {
-  const scene = buildScene(type, content, req, opts.images);
-  const width = Math.min(
-    MAX_WIDTH,
-    Math.max(MIN_WIDTH, Math.round(req.width ?? DEFAULT_WIDTH[type])),
-  );
-  const { svg, width: w, height: h } = toSvg(scene, width);
-  const notes = [...scene.notes];
-  const base = {
-    type,
-    width: w,
-    height: h,
-    label: scene.label,
-    target: scene.target,
-    approximate: true as const,
-    renderedAt: (opts.now ?? new Date()).toISOString(),
-  };
-  if (req.format === 'png' && opts.rasterizer) {
-    const png = opts.rasterizer.toPng(svg);
-    return {
-      ...base,
-      format: 'png',
-      mimeType: 'image/png',
-      data: png.toString('base64'),
-      notes,
-    };
-  }
-  if (req.format === 'png') {
-    notes.push(
+): Promise<PreviewResult> {
+  const result = renderPreviewSvg(type, content, req, opts);
+  if (req.format !== 'png') return result;
+  if (!opts.rasterizer) {
+    result.notes.push(
       'PNG rasterizer is not installed on this server; returning SVG instead.',
     );
+    return result;
   }
+  const { svg, ...rest } = result;
+  const png = await opts.rasterizer.toPng(svg!);
   return {
-    ...base,
-    format: 'svg',
-    mimeType: 'image/svg+xml',
-    svg,
-    notes,
+    ...rest,
+    format: 'png',
+    mimeType: 'image/png',
+    data: png.toString('base64'),
   };
 }
 

@@ -246,6 +246,24 @@ export function getLayout(layoutId: string): Layout {
 }
 
 /**
+ * The layout a slide of this deck materializes from `layoutId`: the deck's
+ * own copy (theme-builder edits honored, already in the deck's height
+ * space), else the shared built-in rescaled to `slideHeight` — the same
+ * scaling a new or imported deck applies to its own copies, so a built-in
+ * the deck predates lands where it would had the deck owned it. Both
+ * stores resolve through this so they materialize identical placeholders.
+ */
+export function resolveDeckLayout(
+  layouts: readonly Layout[],
+  layoutId: string,
+  slideHeight: number,
+): Layout {
+  const own = layouts.find((l) => l.id === layoutId);
+  if (own) return own;
+  return scaleLayoutsToHeight([getLayout(layoutId)], slideHeight)[0];
+}
+
+/**
  * A fresh copy of the built-in layouts, named in `locale` (the UI locale by
  * default), for seeding a new deck's `layouts`. The names are document
  * content once written: they stay in the creator's language and are never

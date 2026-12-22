@@ -201,6 +201,7 @@ export {
   createBuiltInLayouts,
   buildLayoutSlide,
   getLayout,
+  resolveDeckLayout,
   layoutEditSlideId,
   layoutImageArea,
   parsePlaceholderElementId,

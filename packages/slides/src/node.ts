@@ -182,6 +182,9 @@ export {
 
 export { migrateDocument, migrateMeta } from './model/migrate';
 export { defaultPresentationTitle } from './model/messages';
+// Pure colour resolution (no DOM), for server-side renderers such as the
+// MCP render_preview.
+export { resolveColor } from './model/theme';
 export { defaultLight } from './themes/default-light';
 export { defaultDark } from './themes/default-dark';
 // The full built-in theme registry, so Node consumers (e.g. the backend
@@ -194,6 +197,7 @@ export {
   applyLayoutToSlide,
   createBuiltInLayouts,
   getLayout,
+  resolveDeckLayout,
   layoutImageArea,
   slotRefsForLayout,
 } from './model/layout';

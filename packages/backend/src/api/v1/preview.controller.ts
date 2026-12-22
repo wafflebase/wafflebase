@@ -5,18 +5,20 @@ import {
   NotFoundException,
   Param,
   Query,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { ImageService } from '../../image/image.service';
-import {
-  MAX_IMAGE_UPLOAD_BYTES,
-  VALID_IMAGE_ID_PATTERN,
-} from '../../image/image.constants';
+import { MAX_IMAGE_UPLOAD_BYTES } from '../../image/image.constants';
+import { classifyWorkspaceImageSrc } from '../../image/workspace-image-src';
+import { configuredPublicApiUrl } from '../../oauth/oauth-config';
+import { UserThrottlerGuard } from '../../notification/user-throttler.guard';
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
 import { DocsYorkieRoot, readDocsRoot } from '../../yorkie/docs-tree';
 import { SlidesYorkieRoot, readSlidesRoot } from '../../yorkie/slides-tree';
@@ -29,12 +31,23 @@ import {
   type PreviewResult,
   type PreviewType,
 } from '../../mcp/preview/render-preview';
-import { loadRasterizer } from '../../mcp/preview/rasterizer';
+import {
+  RasterizerBusyError,
+  loadRasterizer,
+} from '../../mcp/preview/rasterizer';
 
 /** Most images embedded in one preview, and their total bytes. */
 const MAX_IMAGES = 24;
 const MAX_IMAGE_BYTES_TOTAL = 16 * 1024 * 1024;
 const IMAGE_MIME = /^image\/(png|jpeg|gif|webp)$/;
+
+/**
+ * The per-caller pace of previews. Each one lays out a scene and spends
+ * threadpool time rasterizing it, far more than a content read; an agent
+ * checks its work a few times a minute. Renders are also gated process-wide
+ * (`MAX_CONCURRENT_RENDERS` in preview/rasterizer.ts).
+ */
+const PREVIEW_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
 
 export type PreviewResponse = PreviewResult & {
   documentId: string;
@@ -53,9 +66,11 @@ export type PreviewResponse = PreviewResult & {
  *
  * Query: `slide` (1-based number or id), `page` (1-based, docs),
  * `region` (`x,y,w,h` in board units), `width` (output px, 160–2400),
- * `format` (`png` default, or `svg`). Images stored in this workspace are
- * embedded; other image URLs are never fetched (no outbound requests) and
- * render as labelled placeholders.
+ * `format` (`png` default, or `svg`). Images stored in this workspace
+ * (`classifyWorkspaceImageSrc`) are embedded; other image URLs are never
+ * fetched (no outbound requests) and, like a malformed or missing image,
+ * render as labelled placeholders. Rasterization runs off the event loop
+ * behind a process-wide gate; a saturated gate answers 503.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -67,6 +82,8 @@ export class ApiV1PreviewController {
   ) {}
 
   @Get('preview')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(PREVIEW_THROTTLE)
   async preview(
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
@@ -94,13 +111,16 @@ export class ApiV1PreviewController {
     try {
       const srcs = imageSources(type, content, req);
       const images = await this.fetchImages(workspaceId, srcs);
-      result = renderPreview(type, content, req, {
+      result = await renderPreview(type, content, req, {
         images: { href: (src) => images.get(src) },
         rasterizer: loadRasterizer(),
       });
     } catch (err) {
       if (err instanceof PreviewTargetError) {
         throw new NotFoundException(err.message);
+      }
+      if (err instanceof RasterizerBusyError) {
+        throw new ServiceUnavailableException(err.message);
       }
       throw err;
     }
@@ -141,12 +161,15 @@ export class ApiV1PreviewController {
     srcs: string[],
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
+    const publicApi = configuredPublicApiUrl();
     let total = 0;
     for (const src of srcs.slice(0, MAX_IMAGES)) {
-      const key = imageObjectKey(src, workspaceId);
-      if (!key) continue;
+      const ref = classifyWorkspaceImageSrc(src, workspaceId, publicApi);
+      if (ref.kind !== 'stored') continue;
       try {
-        const { body, contentType } = await this.imageService.getObject(key);
+        const { body, contentType } = await this.imageService.getObject(
+          ref.key,
+        );
         const mime = (contentType ?? '').split(';')[0].trim().toLowerCase();
         if (!IMAGE_MIME.test(mime)) continue;
         if (body.byteLength > MAX_IMAGE_UPLOAD_BYTES) continue;
@@ -162,31 +185,6 @@ export class ApiV1PreviewController {
     }
     return out;
   }
-}
-
-/**
- * The storage key of an image `src` this workspace may read, or undefined.
- * `/api/v1/workspaces/<ws>/images/<id>` resolves only for this workspace;
- * the legacy public `/images/<id>` form maps to its bare key. Anything else
- * (external URLs) is never fetched.
- */
-export function imageObjectKey(
-  src: string,
-  workspaceId: string,
-): string | undefined {
-  const scoped =
-    /^(?:https?:\/\/[^/]+)?\/api\/v1\/workspaces\/([^/?#]+)\/images\/([^/?#]+)(?:[?#].*)?$/.exec(
-      src,
-    );
-  if (scoped) {
-    const [, ws, id] = scoped;
-    if (decodeURIComponent(ws) !== workspaceId) return undefined;
-    return VALID_IMAGE_ID_PATTERN.test(id) ? `${workspaceId}/${id}` : undefined;
-  }
-  const legacy =
-    /^(?:https?:\/\/[^/]+)?(?:\/api)?\/images\/([^/?#]+)(?:[?#].*)?$/.exec(src);
-  if (legacy && VALID_IMAGE_ID_PATTERN.test(legacy[1])) return legacy[1];
-  return undefined;
 }
 
 function parseQuery(q: {

@@ -24,6 +24,7 @@ import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
 import { resolveFill, resolvePaint } from './color';
 import {
   imageMarkup,
+  MAX_SCENE_ELEMENTS,
   newStats,
   renderElements,
   textPaint,
@@ -65,6 +66,12 @@ const TEXT_NOTE =
 
 function statNotes(stats: SceneStats): string[] {
   const out: string[] = [];
+  if (stats.elementsSkipped > 0) {
+    out.push(
+      `${stats.elementsSkipped} element(s) not drawn: a preview draws at most ` +
+        `${MAX_SCENE_ELEMENTS}. Pass a smaller region to see them.`,
+    );
+  }
   if (stats.imagePlaceholders > 0) {
     out.push(
       `${stats.imagePlaceholders} image(s) drawn as labelled placeholders (not fetchable server-side).`,
@@ -159,7 +166,7 @@ export function slideScene(
       slide: index + 1,
       slideId: current.id,
       slideCount: slides.length,
-      elementCount: stats.elements,
+      elementCount: stats.elements + stats.elementsSkipped,
     },
     notes: [TEXT_NOTE, ...statNotes(stats)],
   };
@@ -176,16 +183,21 @@ export interface Region {
 
 const BOARD_PAD = 48;
 
-function elementBox(el: Element, all: Element[]): Region | undefined {
+function elementBox(
+  el: Element,
+  byId: ReadonlyMap<string, Element>,
+): Region | undefined {
   try {
+    let b: Region;
     if (el.type === 'connector') {
-      const map = new Map(all.map((e) => [e.id, e] as const));
-      const f = computeConnectorFrame(el, map);
-      return { x: f.x, y: f.y, w: f.w, h: f.h };
+      const f = computeConnectorFrame(el, byId as Map<string, Element>);
+      b = { x: f.x, y: f.y, w: f.w, h: f.h };
+    } else {
+      if (!el.frame) return undefined;
+      const f = boundingBox(el.frame);
+      b = { x: f.x, y: f.y, w: f.w, h: f.h };
     }
-    if (!el.frame) return undefined;
-    const b = boundingBox(el.frame);
-    return { x: b.x, y: b.y, w: b.w, h: b.h };
+    return Number.isFinite(b.x + b.y + b.w + b.h) ? b : undefined;
   } catch {
     return undefined;
   }
@@ -198,23 +210,34 @@ export function boardScene(
   images: SceneImages = NO_IMAGES,
 ): SvgScene {
   const elements = Array.isArray(board?.elements) ? board.elements : [];
+  const byId = new Map(
+    elements.filter((e) => e && typeof e === 'object').map((e) => [e.id, e]),
+  );
+  const boxes = new Map<Element, Region | undefined>(
+    elements.map((el) => [el, elementBox(el, byId)]),
+  );
   let view = region;
   if (!view) {
-    const boxes = elements
-      .map((el) => elementBox(el, elements))
-      .filter(
-        (b): b is Region => !!b && Number.isFinite(b.x + b.y + b.w + b.h),
-      );
-    if (boxes.length === 0) {
-      view = { x: 0, y: 0, w: 1600, h: 900 };
-    } else {
-      const x0 = Math.min(...boxes.map((b) => b.x)) - BOARD_PAD;
-      const y0 = Math.min(...boxes.map((b) => b.y)) - BOARD_PAD;
-      const x1 = Math.max(...boxes.map((b) => b.x + b.w)) + BOARD_PAD;
-      const y1 = Math.max(...boxes.map((b) => b.y + b.h)) + BOARD_PAD;
-      view = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+    // A loop, not Math.min(...all): spreading a huge board overflows the stack.
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const b of boxes.values()) {
+      if (!b) continue;
+      x0 = Math.min(x0, b.x);
+      y0 = Math.min(y0, b.y);
+      x1 = Math.max(x1, b.x + b.w);
+      y1 = Math.max(y1, b.y + b.h);
     }
+    view =
+      x0 === Infinity
+        ? { x: 0, y: 0, w: 1600, h: 900 }
+        : {
+            x: x0 - BOARD_PAD,
+            y: y0 - BOARD_PAD,
+            w: Math.max(1, x1 - x0 + 2 * BOARD_PAD),
+            h: Math.max(1, y1 - y0 + 2 * BOARD_PAD),
+          };
   }
+  const v = view;
   const stats = newStats();
   const ctx: SceneContext = {
     theme: defaultLight,
@@ -225,7 +248,19 @@ export function boardScene(
   };
   const body =
     `<rect ${attrs({ x: view.x, y: view.y, width: view.w, height: view.h, fill: '#ffffff' })}/>` +
-    renderElements(elements, ctx);
+    renderElements(elements, ctx, (el) => {
+      // Only what can show in the viewport is drawn (and counts toward
+      // MAX_SCENE_ELEMENTS), so a smaller region reaches every element.
+      // An element with no computable box is drawn as before.
+      const b = boxes.get(el);
+      return (
+        !b ||
+        (b.x <= v.x + v.w &&
+          b.x + b.w >= v.x &&
+          b.y <= v.y + v.h &&
+          b.y + b.h >= v.y)
+      );
+    });
   const r = (v: number) => Math.round(v);
   return {
     body,
@@ -253,19 +288,86 @@ export function boardScene(
 
 // -------------------------------------------------------------------- docs
 
+/**
+ * Bounds on the docs layout one preview runs. Finding page N lays out every
+ * block before it, synchronously on the request path, so a huge document is
+ * laid out only up to these (some 60 pages of ordinary prose); pages past
+ * them are not rendered and the response says so.
+ */
+export const MAX_DOCS_LAYOUT_BLOCKS = 4000;
+export const MAX_DOCS_LAYOUT_CHARS = 200_000;
+
+/** Characters a block contributes to layout, table cells included. */
+function blockChars(block: Block, depth = 0): number {
+  let n = 1;
+  for (const inline of Array.isArray(block.inlines) ? block.inlines : []) {
+    n += typeof inline?.text === 'string' ? inline.text.length : 0;
+  }
+  if (depth > 8) return n;
+  for (const row of block.tableData?.rows ?? []) {
+    for (const cell of row?.cells ?? []) {
+      for (const inner of cell?.blocks ?? []) {
+        if (inner && typeof inner === 'object') {
+          n += blockChars(inner, depth + 1);
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/** `block` with its text cut to `budget` characters. */
+function clipBlock(block: Block, budget: number): Block {
+  let left = budget;
+  const inlines = [];
+  for (const inline of Array.isArray(block.inlines) ? block.inlines : []) {
+    if (left <= 0) break;
+    const text = typeof inline?.text === 'string' ? inline.text : '';
+    inlines.push({ ...inline, text: text.slice(0, left) });
+    left -= text.length;
+  }
+  return { ...block, inlines };
+}
+
+/**
+ * The leading blocks within the layout bounds. The block that crosses the
+ * character budget is clipped to it when it is plain text (so one giant
+ * paragraph is bounded too) and dropped when it is a table.
+ */
+function layoutPrefix(blocks: Block[]): Block[] {
+  let chars = 0;
+  const limit = Math.min(blocks.length, MAX_DOCS_LAYOUT_BLOCKS);
+  for (let i = 0; i < limit; i++) {
+    const n = blockChars(blocks[i]);
+    if (chars + n > MAX_DOCS_LAYOUT_CHARS) {
+      const head = blocks.slice(0, i);
+      if (!blocks[i].tableData) {
+        head.push(clipBlock(blocks[i], MAX_DOCS_LAYOUT_CHARS - chars));
+      }
+      return head;
+    }
+    chars += n;
+  }
+  return blocks.slice(0, limit);
+}
+
 /** One page of a docs document, 1-based `page` (default 1). */
 export function docsPageScene(
   doc: DocsDocument,
   page: number | undefined,
   images: SceneImages = NO_IMAGES,
 ): SvgScene {
-  const blocks: Block[] = (Array.isArray(doc?.blocks) ? doc.blocks : [])
-    .filter((b) => b && typeof b === 'object')
-    .map((b) => ({
-      ...b,
-      inlines: Array.isArray(b.inlines) ? b.inlines : [],
-      style: normalizeBlockStyle(b.style ?? {}),
-    }));
+  const all = (Array.isArray(doc?.blocks) ? doc.blocks : []).filter(
+    (b) => b && typeof b === 'object',
+  );
+  const prefix = layoutPrefix(all);
+  // Short of every block, or the last one clipped.
+  const truncated = prefix.length < all.length || prefix.at(-1) !== all.at(-1);
+  const blocks: Block[] = prefix.map((b) => ({
+    ...b,
+    inlines: Array.isArray(b.inlines) ? b.inlines : [],
+    style: normalizeBlockStyle(b.style ?? {}),
+  }));
   const setup = resolvePageSetup(doc?.pageSetup);
   const { width, height } = getEffectiveDimensions(setup);
   const contentWidth = width - setup.margins.left - setup.margins.right;
@@ -286,7 +388,10 @@ export function docsPageScene(
   const current = paginated.pages[index];
   if (!current) {
     throw new PreviewTargetError(
-      `No page ${page}; the document has ${pageCount} page(s)`,
+      truncated
+        ? `No page ${page} within the preview limit; only the first ` +
+          `${pageCount} page(s) of this long document can be previewed`
+        : `No page ${page}; the document has ${pageCount} page(s)`,
     );
   }
   const stats = newStats();
@@ -340,6 +445,14 @@ export function docsPageScene(
   ];
   if (doc?.header?.blocks?.length || doc?.footer?.blocks?.length) {
     notes.push('Headers and footers are not drawn.');
+  }
+  if (truncated) {
+    notes.push(
+      `Only the start of this long document was laid out (preview limit: ` +
+        `${MAX_DOCS_LAYOUT_BLOCKS} blocks, ${MAX_DOCS_LAYOUT_CHARS} ` +
+        `characters), so pages past page ${pageCount} are not rendered and ` +
+        'the page count is a lower bound.',
+    );
   }
   return {
     body: out.join(''),

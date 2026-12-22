@@ -24,7 +24,7 @@ import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import { ImageService } from '../../image/image.service';
-import { VALID_IMAGE_ID_PATTERN } from '../../image/image.constants';
+import { classifyWorkspaceImageSrc } from '../../image/workspace-image-src';
 import { configuredPublicApiUrl } from '../../oauth/oauth-config';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import type { DocsYorkieRoot } from '../../yorkie/docs-tree';
@@ -67,8 +67,6 @@ export const MAX_REPLACEMENTS = 1000;
  * default size and a warning.
  */
 export const MAX_IMAGE_SIZE_READS = 10;
-/** Longest image URL accepted in inserted Markdown. */
-const MAX_IMAGE_SRC_LENGTH = 2048;
 
 type EditableType = 'doc' | 'note';
 
@@ -341,7 +339,9 @@ export class ApiV1DocsEditController {
 type ImageRef = { stored: string; key?: string } | null;
 
 /**
- * Which Markdown image sources may become inline images.
+ * Which Markdown image sources may become inline images. Whether a src is
+ * one of our stored images is `classifyWorkspaceImageSrc`, shared with the
+ * preview route.
  *
  * - This workspace's images, `/api/v1/workspaces/:ws/images/:id` (what
  *   `upload_image` returns), relative or on the API's public URL, are stored
@@ -358,34 +358,14 @@ export function classifyImageSrc(
   workspaceId: string,
   publicApi: string | null,
 ): ImageRef {
-  if (src.length > MAX_IMAGE_SRC_LENGTH) return null;
-  let path: string | undefined;
-  if (/^\/(?![/\\])/.test(src) && !src.includes('\\')) {
-    path = src;
-  } else if (publicApi && src.startsWith(`${publicApi}/`)) {
-    path = src.slice(publicApi.length);
+  const ref = classifyWorkspaceImageSrc(src, workspaceId, publicApi);
+  if (ref.kind === 'stored') {
+    return { stored: `${publicApi ?? ''}${ref.path}`, key: ref.key };
   }
-  if (path !== undefined) {
-    path = path.split(/[?#]/)[0];
-    const base = publicApi ?? '';
-    const ws = /^\/api\/v1\/workspaces\/([^/]+)\/images\/([^/]+)$/.exec(path);
-    if (ws) {
-      if (safeDecode(ws[1]) !== workspaceId) return null;
-      if (!VALID_IMAGE_ID_PATTERN.test(ws[2])) return null;
-      return {
-        stored: `${base}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/images/${ws[2]}`,
-        key: `${workspaceId}/${ws[2]}`,
-      };
-    }
-    const pub = /^\/images\/([^/]+)$/.exec(path);
-    if (pub && VALID_IMAGE_ID_PATTERN.test(pub[1])) {
-      return { stored: `${base}/images/${pub[1]}`, key: pub[1] };
-    }
-    // Any other path on our own API is not an image we can vouch for (and
-    // the editor loads API-origin images with credentials); a relative one
-    // would resolve against the frontend.
-    return null;
-  }
+  // Any other path on our own API is not an image we can vouch for (and the
+  // editor loads API-origin images with credentials); a relative one would
+  // resolve against the frontend.
+  if (ref.kind === 'refused') return null;
   let url: URL;
   try {
     url = new URL(src);
@@ -393,14 +373,6 @@ export function classifyImageSrc(
     return null;
   }
   return url.protocol === 'https:' ? { stored: url.toString() } : null;
-}
-
-function safeDecode(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
 }
 
 /** S3 saying the key does not exist (both spellings the SDK uses). */

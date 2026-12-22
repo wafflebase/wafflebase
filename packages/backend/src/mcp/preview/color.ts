@@ -1,10 +1,14 @@
+import { resolveColor } from '@wafflebase/slides';
 import type { Fill, Theme, ThemeColor } from '@wafflebase/slides';
 
 /**
- * Theme colour resolution for the preview renderer. Mirrors
- * `resolveColor` in `packages/slides/src/model/theme.ts`, which the slides
- * node entry does not export (it lives beside Canvas helpers in the browser
- * bundle). Kept small: role lookup, lumMod/lumOff in HSL, tint/shade, alpha.
+ * Colour resolution for the preview renderer. Theme roles, lumMod/lumOff
+ * and tint/shade go through the slides model's own `resolveColor`, so the
+ * preview paints exactly what the editor paints. What the renderer adds:
+ * splitting the result into `#rrggbb` plus a separate opacity (SVG
+ * `fill`/`fill-opacity` rather than `rgba()`), accepting raw hex strings,
+ * `transparent` and docs `StoredColor` values, tolerating a role the theme
+ * lacks (black, not a throw), and a gradient's first stop.
  */
 
 type Rgb = [number, number, number];
@@ -34,43 +38,6 @@ function toHex([r, g, b]: Rgb): string {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
-function rgbToHsl([r, g, b]: Rgb): Rgb {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h: number;
-  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
-  return [h / 6, s, l];
-}
-
-function hslToRgb([h, s, l]: Rgb): Rgb {
-  if (s === 0) return [l * 255, l * 255, l * 255];
-  const hue = (p: number, q: number, t: number) => {
-    let x = t;
-    if (x < 0) x += 1;
-    if (x > 1) x -= 1;
-    if (x < 1 / 6) return p + (q - p) * 6 * x;
-    if (x < 1 / 2) return q;
-    if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
-    return p;
-  };
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  return [
-    hue(p, q, h + 1 / 3) * 255,
-    hue(p, q, h) * 255,
-    hue(p, q, h - 1 / 3) * 255,
-  ];
-}
-
 /** A resolved colour: `#rrggbb` plus an opacity (1 = opaque). */
 export interface Paint {
   color: string;
@@ -89,36 +56,17 @@ export function resolvePaint(value: unknown, theme: Theme): Paint | undefined {
     return rgb ? { color: toHex(rgb), opacity: 1 } : undefined;
   }
   if (typeof value !== 'object') return undefined;
-  const c = value as ThemeColor & {
-    lumMod?: number;
-    lumOff?: number;
-    tint?: number;
-    shade?: number;
-    alpha?: number;
-  };
-  let rgb: Rgb | undefined;
-  if (c.kind === 'srgb') {
-    rgb = parseHex(c.value);
-  } else if (c.kind === 'role') {
-    rgb = parseHex(
-      (theme.colors as Record<string, string>)[c.role] ?? '#000000',
-    );
-    if (rgb && (c.lumMod != null || c.lumOff != null)) {
-      const [h, s, l] = rgbToHsl(rgb);
-      const nl = Math.max(
-        0,
-        Math.min(1, l * (c.lumMod ?? 1) + (c.lumOff ?? 0)),
-      );
-      rgb = hslToRgb([h, s, nl]);
-    }
-    if (rgb && c.tint != null) {
-      const t = c.tint;
-      rgb = rgb.map((v) => v + (255 - v) * t) as Rgb;
-    } else if (rgb && c.shade != null) {
-      const t = c.shade;
-      rgb = rgb.map((v) => v * (1 - t)) as Rgb;
-    }
-  }
+  const c = value as ThemeColor;
+  if (c.kind !== 'srgb' && c.kind !== 'role') return undefined;
+  if (c.kind === 'srgb' && !parseHex(String(c.value))) return undefined;
+  const known =
+    c.kind === 'srgb' ||
+    typeof (theme.colors as Record<string, unknown>)[c.role] === 'string';
+  // Alpha is split off for SVG; a role the theme lacks paints black.
+  const solid: ThemeColor = known
+    ? { ...c, alpha: undefined }
+    : { kind: 'srgb', value: '#000000' };
+  const rgb = parseHex(resolveColor(solid, theme));
   if (!rgb) return undefined;
   const alpha = typeof c.alpha === 'number' ? c.alpha : 1;
   return { color: toHex(rgb), opacity: Math.max(0, Math.min(1, alpha)) };

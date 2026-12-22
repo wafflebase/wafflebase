@@ -166,6 +166,41 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
     expect(subY(yo)).toBeCloseTo(subY(mem), 3);
   });
 
+  it('materializes a built-in layout the deck lacks at the deck height, in both stores', () => {
+    // A 4:3 deck made before `quote` existed: its own layouts are scaled
+    // to 1440, but it has no copy of `quote`, so both stores fall back to
+    // the built-in — which must be scaled to the deck height too.
+    const doc = new (yorkie as unknown as {
+      Document: new (key: string) => yorkie.Document<YorkieSlidesRoot>;
+    }).Document(`equiv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    ensureSlidesRoot(doc);
+    const yo = new YorkieSlidesStore(doc);
+    const mem = new MemSlidesStore();
+    for (const store of [mem, yo] as SlidesStore[]) {
+      store.batch(() => store.setSlideHeight(1440));
+    }
+    doc.update((r) => {
+      const at = r.layouts.findIndex((l) => l.id === 'quote');
+      r.layouts.splice(at, 1);
+    });
+    const memDoc = mem.read();
+    memDoc.layouts = memDoc.layouts.filter((l) => l.id !== 'quote');
+    const memLacking = new MemSlidesStore(memDoc);
+
+    const frames = (store: SlidesStore) => {
+      let id = '';
+      store.batch(() => { id = store.addSlide('quote'); });
+      return store.read().slides.find((s) => s.id === id)!.elements.map((e) => e.frame);
+    };
+    const yoFrames = frames(yo);
+    expect(yoFrames).toEqual(frames(memLacking));
+    // Scaled, not the 1080-space built-in: the quote body sits at 4/3 its
+    // canonical y and still ends inside the 1440-high slide.
+    const owned = new MemSlidesStore(mem.read());
+    expect(yoFrames).toEqual(frames(owned));
+    for (const f of yoFrames) expect(f.y + f.h).toBeLessThanOrEqual(1440);
+  });
+
   it('setSlideHeight clamps an oversized height identically across stores', () => {
     const { mem, yo } = runBoth((store) => {
       let sid = '';

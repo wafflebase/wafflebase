@@ -1,6 +1,12 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { MemSlidesStore } from '@wafflebase/slides';
-import { ApiV1PreviewController, imageObjectKey } from './preview.controller';
+import { ApiV1PreviewController } from './preview.controller';
+import * as rasterizer from '../../mcp/preview/rasterizer';
+import { UserThrottlerGuard } from '../../notification/user-throttler.guard';
 
 const WS = 'ws-1';
 const DOC = 'doc-1';
@@ -47,6 +53,16 @@ function harness(type: string, root: Record<string, unknown>) {
 }
 
 describe('ApiV1PreviewController', () => {
+  it('rate-limits the preview route per caller', () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const handler = ApiV1PreviewController.prototype.preview;
+    expect(Reflect.getMetadata('__guards__', handler)).toContain(
+      UserThrottlerGuard,
+    );
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+
   it('renders a slide from the deck’s own Yorkie document, read-only', async () => {
     const { controller, withDocument } = harness('slides', slidesRoot());
     const res = await controller.preview(
@@ -142,6 +158,74 @@ describe('ApiV1PreviewController', () => {
     expect(res.height).toBe(200);
   });
 
+  it('degrades an image with a malformed percent-escape to a placeholder', async () => {
+    const root = {
+      meta: { title: 'B' },
+      elements: [
+        {
+          id: 'a',
+          type: 'image',
+          frame: { x: 0, y: 0, w: 100, h: 100, rotation: 0 },
+          data: { src: `/api/v1/workspaces/%E0%A4%A/images/${IMG}` },
+        },
+      ],
+    };
+    const { controller, imageService } = harness('board', root);
+    const res = await controller.preview(
+      WS,
+      DOC,
+      undefined,
+      undefined,
+      '0,0,200,100',
+      '400',
+      'svg',
+    );
+    expect(imageService.getObject).not.toHaveBeenCalled();
+    expect(res.notes.join(' ')).toMatch(/placeholder/);
+  });
+
+  it('embeds an image stored on the configured public API URL', async () => {
+    const prev = process.env.PUBLIC_API_URL;
+    process.env.PUBLIC_API_URL = 'https://api.example';
+    try {
+      const root = {
+        meta: { title: 'B' },
+        elements: [
+          {
+            id: 'a',
+            type: 'image',
+            frame: { x: 0, y: 0, w: 100, h: 100, rotation: 0 },
+            data: {
+              src: `https://api.example/api/v1/workspaces/${WS}/images/${IMG}`,
+            },
+          },
+        ],
+      };
+      const { controller, imageService } = harness('board', root);
+      await controller.preview(WS, DOC, undefined, undefined, '0,0,200,100');
+      expect(imageService.getObject).toHaveBeenCalledWith(`${WS}/${IMG}`);
+    } finally {
+      if (prev === undefined) delete process.env.PUBLIC_API_URL;
+      else process.env.PUBLIC_API_URL = prev;
+    }
+  });
+
+  it('answers 503 when the rasterizer is saturated', async () => {
+    const spy = jest.spyOn(rasterizer, 'loadRasterizer').mockReturnValue({
+      fonts: [],
+      toPng: () =>
+        Promise.reject(new rasterizer.RasterizerBusyError('busy, retry')),
+    });
+    try {
+      const { controller } = harness('slides', slidesRoot());
+      await expect(controller.preview(WS, DOC)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('renders a docs page', async () => {
     const { controller, withDocument } = harness('doc', {});
     withDocument.mockImplementationOnce(() =>
@@ -167,30 +251,5 @@ describe('ApiV1PreviewController', () => {
     );
     expect(res.target).toEqual({ kind: 'page', page: 1, pageCount: 1 });
     expect(res.svg).toContain('안녕하세요');
-  });
-});
-
-describe('imageObjectKey', () => {
-  it('maps this workspace’s image URLs to storage keys', () => {
-    expect(imageObjectKey(`/api/v1/workspaces/${WS}/images/${IMG}`, WS)).toBe(
-      `${WS}/${IMG}`,
-    );
-    expect(
-      imageObjectKey(
-        `https://app.example/api/v1/workspaces/${WS}/images/${IMG}?x=1`,
-        WS,
-      ),
-    ).toBe(`${WS}/${IMG}`);
-    expect(imageObjectKey(`/images/${IMG}`, WS)).toBe(IMG);
-  });
-
-  it('never resolves another workspace, a bad id or an external URL', () => {
-    expect(
-      imageObjectKey(`/api/v1/workspaces/ws-2/images/${IMG}`, WS),
-    ).toBeUndefined();
-    expect(
-      imageObjectKey(`/api/v1/workspaces/${WS}/images/../../etc`, WS),
-    ).toBeUndefined();
-    expect(imageObjectKey('https://evil.example/pic.png', WS)).toBeUndefined();
   });
 });

@@ -1,6 +1,9 @@
 import type { Block } from '@wafflebase/docs';
 import {
   DOCS_LINT_RULES,
+  MAX_LINT_BLOCKS,
+  MAX_LINT_CHARS,
+  lintDocs,
   lintDocsBlocks,
   type DocsLintFinding,
   type DocsLintRule,
@@ -381,6 +384,115 @@ describe('lintDocsBlocks', () => {
     it('truncates excerpts to 80 chars', () => {
       const f = lintDocsBlocks([p(words(200))]);
       expect(f[0].excerpt.length).toBeLessThanOrEqual(80);
+    });
+  });
+
+  describe('pathological input (ReDoS)', () => {
+    const N = 100_000;
+    const BUDGET_MS = 200;
+    const timed = <T>(fn: () => T): { value: T; ms: number } => {
+      const start = performance.now();
+      const value = fn();
+      return { value, ms: performance.now() - start };
+    };
+
+    // Each case targets a pattern that was quadratic before (about 4 s at
+    // 50k chars): `\s*(kw)?\s*` runs, `\s*(\(.*?\))?\s*`, and the
+    // unanchored trailing `[...]+$` strip in heading normalization.
+    it.each([
+      ['version + whitespace run', `1.1${' '.repeat(N)}x`],
+      ['version + dotted digits', `1${'.1'.repeat(N / 2)}x`],
+      ['keyword + whitespace run', `update${' '.repeat(N)}x`],
+      ['keyword + open paren + closers', `update(${')'.repeat(N)}x`],
+      ['bracket + whitespace run', `(${' '.repeat(N)}x`],
+      ['date + whitespace run', `2026-12-01${' '.repeat(N)}x`],
+      ['digits only', '9'.repeat(N)],
+      ['punctuation only', '.'.repeat(N)],
+      ['dots between letters', 'a.'.repeat(N / 2)],
+      ['whitespace only', ' \t\n'.repeat(N / 3)],
+    ])('paragraph: %s stays fast', (_name, text) => {
+      const { value, ms } = timed(() => lintDocsBlocks([p(text), li(text)]));
+      expect(ms).toBeLessThan(BUDGET_MS);
+      expect(value.some((f) => f.rule === 'change-note')).toBe(false);
+    });
+
+    it('heading: long trailing punctuation run stays fast', () => {
+      const text = `Overview${'.'.repeat(N)}x`;
+      const { value, ms } = timed(() =>
+        lintDocsBlocks([h(2, text), p('Body.')]),
+      );
+      expect(ms).toBeLessThan(BUDGET_MS);
+      expect(rulesOf(value)).not.toContain('generic-heading');
+      expect(value[0]?.excerpt.length ?? 0).toBeLessThanOrEqual(80);
+    });
+
+    it('heading: section-number and roman prefixes stay fast', () => {
+      const blocks = [
+        h(2, `1${'.1'.repeat(N / 2)}`),
+        p('x'),
+        h(2, 'i'.repeat(N)),
+        p('x'),
+        h(2, `${' '.repeat(N)}Summary${' -'.repeat(N / 2)}`),
+        p('x'),
+      ];
+      const { value, ms } = timed(() => only(blocks, 'generic-heading'));
+      expect(ms).toBeLessThan(BUDGET_MS);
+      expect(value).toEqual([]);
+    });
+
+    it('still finds real problems in huge blocks', () => {
+      const big = `v0.2 갱신: ${'word. '.repeat(N / 6)}`;
+      const { value, ms } = timed(() =>
+        lintDocsBlocks([p(big), table([[words(N / 5)]])]),
+      );
+      expect(ms).toBeLessThan(BUDGET_MS);
+      expect(rulesOf(value).sort()).toEqual(
+        ['change-note', 'long-cell', 'long-paragraph'].sort(),
+      );
+      for (const f of value) expect(f.excerpt.length).toBeLessThanOrEqual(80);
+    });
+
+    it('long unspaced CJK and sentence-dense text stays fast', () => {
+      const { value, ms } = timed(() =>
+        lintDocsBlocks([p('中'.repeat(N)), p('a. '.repeat(N / 3))]),
+      );
+      expect(ms).toBeLessThan(BUDGET_MS);
+      expect(value.filter((f) => f.rule === 'long-paragraph')).toHaveLength(2);
+    });
+  });
+
+  describe('work caps', () => {
+    it('stops after MAX_LINT_BLOCKS blocks and says so', () => {
+      const blocks = Array.from({ length: MAX_LINT_BLOCKS + 10 }, () =>
+        p('Update: x'),
+      );
+      const { findings, limited } = lintDocs(blocks, {
+        rules: ['change-note'],
+      });
+      expect(findings).toHaveLength(MAX_LINT_BLOCKS);
+      expect(limited).toEqual({
+        reason: 'blocks',
+        lintedBlocks: MAX_LINT_BLOCKS,
+        totalBlocks: MAX_LINT_BLOCKS + 10,
+      });
+    });
+
+    it('stops once MAX_LINT_CHARS of text were linted and says so', () => {
+      const chunk = 'x'.repeat(MAX_LINT_CHARS / 2);
+      const blocks = [p(chunk), p(chunk), p('Update: late'), p('Update: x')];
+      const { findings, limited } = lintDocs(blocks, {
+        rules: ['change-note'],
+      });
+      expect(findings).toEqual([]);
+      expect(limited).toEqual({
+        reason: 'chars',
+        lintedBlocks: 2,
+        totalBlocks: 4,
+      });
+    });
+
+    it('reports no limit for ordinary documents', () => {
+      expect(lintDocs([h(2, 'Plan'), p('Body.')]).limited).toBeUndefined();
     });
   });
 });

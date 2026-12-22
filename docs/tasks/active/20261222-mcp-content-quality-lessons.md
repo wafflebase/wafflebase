@@ -26,3 +26,12 @@
   sanitizing untested). All three fixed at the root. Lesson: before a
   workstream writes a parser or sniffer, grep the repo for an existing one —
   parallel agents each re-invent what they cannot see.
+- Round 2: blocked by correctness (malformed percent-escape 500s a preview;
+  tables in slides_build ignored the Markdown default), test-adequacy
+  (slide rebuild keeping notes/background), design-fit (a second
+  workspace-image classifier; theme colours re-resolved instead of
+  `resolveColor`), security (ReDoS-prone lint regexes; synchronous
+  rasterizing on the request path) and blast-radius (built-in layouts added
+  unscaled to non-16:9 decks). All fixed. Lesson: anything that runs on
+  untrusted document content in a shared backend needs a bound (input size,
+  time, concurrency) from the first version, not after review.

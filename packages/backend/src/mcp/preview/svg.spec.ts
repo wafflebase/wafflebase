@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import type { Block } from '@wafflebase/docs';
 import type { SlidesDocument } from '@wafflebase/slides';
 import { defaultLight } from '@wafflebase/slides';
-import { renderPreview } from './render-preview';
+import { renderPreviewSvg } from './render-preview';
 import { attrs, esc, FALLBACK_FONTS, fontStack } from './svg';
 
 /**
@@ -229,12 +229,11 @@ describe('rendered preview with hostile content', () => {
     ],
   } as unknown as SlidesDocument;
 
-  const svg = renderPreview(
+  const svg = renderPreviewSvg(
     'slides',
     doc,
     { format: 'svg' },
     {
-      rasterizer: null,
       images: {
         href: (src) =>
           src.startsWith('/api')

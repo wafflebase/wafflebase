@@ -57,7 +57,6 @@ import {
   flattenElements,
   framesApproxEqual,
   generateId,
-  getLayout,
   bakeGroupScale,
   isBlocksEmpty,
   groupToTransform,
@@ -65,6 +64,7 @@ import {
   migrateMeta,
   normalizeToGroupLocal,
   pushRecent,
+  resolveDeckLayout,
   resolveEndpoint,
   scaleElementHeight,
   seedPlaceholderBlocks,
@@ -1608,23 +1608,28 @@ export class YorkieSlidesStore implements SlidesStore {
 
   /**
    * Resolve a layout by id from the document's own `layouts[]` so theme
-   * builder edits are honored, falling back to the shared built-in when
-   * the document lacks a copy (pre-PR1 docs / unknown id). Reads the
-   * ambient batch root when inside a batch so it observes edits made
-   * earlier in the same transaction.
+   * builder edits are honored, falling back to the shared built-in —
+   * scaled to the deck's height, as `MemSlidesStore` does — when the
+   * document lacks a copy (pre-PR1 docs, a built-in added after the deck
+   * was made, unknown id). Reads the ambient batch root when inside a
+   * batch so it observes edits made earlier in the same transaction.
    */
   private resolveLayout(layoutId: string): Layout {
     const root = (this.activeRoot ?? this.doc.getRoot()) as {
       layouts?: unknown;
+      meta?: unknown;
     };
     const layouts = yorkieToPlain<Layout[]>(root.layouts) ?? [];
-    const layout = layouts.find((l) => l.id === layoutId);
+    const meta = yorkieToPlain<{ slideHeight?: number }>(root.meta) ?? {};
     // Banded here as well as in `read()`, and for the reason the master is
     // banded in `resolveMasterAndTheme()`: this is the reader `addSlide` and
     // `applyLayout` use, so a peer-poisoned placeholder spec's typography is
     // *committed* into the real elements the layout materializes rather than
     // merely rendered. The built-in fallback needs no band.
-    return layout ? bandLayoutNumerics(layout) : getLayout(layoutId);
+    const own = layouts.find((l) => l.id === layoutId);
+    return own
+      ? bandLayoutNumerics(own)
+      : resolveDeckLayout(layouts, layoutId, deckSlideHeight(meta));
   }
 
   // --- element ops ---

@@ -316,11 +316,14 @@ export class ApiV1SlidesController {
           } else {
             const at = slides.findIndex((s) => s.id === slide.id);
             if (at < 0) throw new NotFoundException('Slide not found');
-            const live = slides[at] as Slide & { animations?: unknown };
+            const live = slides[at];
             live.layoutId = slide.layoutId;
             live.elements = slide.elements;
-            // Animations point at element ids that no longer exist.
-            if (existing.animations) delete live.animations;
+            // `buildSlide` pruned animations whose element is gone.
+            if (existing.animations) {
+              if (slide.animations) live.animations = slide.animations;
+              else delete live.animations;
+            }
             if (spec.background !== undefined) {
               live.background = slide.background;
             }

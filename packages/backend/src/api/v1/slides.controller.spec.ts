@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { MAX_FONT_SIZE, MAX_LINE_HEIGHT } from '@wafflebase/docs';
-import { MemSlidesStore } from '@wafflebase/slides';
+import { BUILT_IN_LAYOUTS, MemSlidesStore } from '@wafflebase/slides';
 import type { Slide } from '@wafflebase/slides';
 import { ApiV1SlidesController } from './slides.controller';
 
@@ -431,6 +431,132 @@ describe('ApiV1SlidesController', () => {
         'subtitle',
       ]);
       expect(slides()[0]).toBe(other);
+    });
+
+    it('reads table cells in the build format, unless the table names its own', async () => {
+      const { controller, slides } = harness();
+      const table = (format?: string) => ({
+        type: 'table',
+        x: 80,
+        y: 300,
+        width: 1200,
+        header: false,
+        rows: [['**Free** tier']],
+        ...(format ? { format } : {}),
+      });
+      const cellRuns = async (body: Record<string, unknown>) => {
+        const res = await controller.build(WS, DOC, body);
+        const el = slides()
+          .find((s) => s.id === res.id)!
+          .elements.find((e) => e.type === 'table')!;
+        if (el.type !== 'table') throw new Error();
+        return el.data.rows[0].cells[0].body.blocks[0].inlines;
+      };
+
+      // Default build format (Markdown), like sibling text elements.
+      const md = await cellRuns({ title: 'T', elements: [table()] });
+      expect(md.map((i) => i.text).join('')).toBe('Free tier');
+      expect(md[0].style.bold).toBe(true);
+      // The build's `format: 'plain'` reaches the table too.
+      const plain = await cellRuns({
+        title: 'T',
+        format: 'plain',
+        elements: [table()],
+      });
+      expect(plain.map((i) => i.text).join('')).toBe('**Free** tier');
+      // An explicit format on the table wins over the build's.
+      const own = await cellRuns({ title: 'T', elements: [table('plain')] });
+      expect(own.map((i) => i.text).join('')).toBe('**Free** tier');
+    });
+
+    describe('rebuilding an existing slide', () => {
+      /** Give slide 2 notes, a background, a transition and an animation. */
+      function decorated() {
+        const h = harness();
+        const target = h.slides()[1];
+        const animated = target.elements[0].id;
+        target.notes = [
+          {
+            id: 'n1',
+            type: 'paragraph',
+            style: {},
+            inlines: [{ text: 'Keep me', style: {} }],
+          },
+        ] as unknown as Slide['notes'];
+        target.background = { fill: { kind: 'srgb', value: '#abcdef' } };
+        target.transition = { type: 'fade', durationMs: 300 };
+        target.animations = [
+          {
+            id: 'a1',
+            elementId: animated,
+            category: 'entrance',
+            effect: 'fadeIn',
+            start: 'onClick',
+            durationMs: 500,
+          },
+        ];
+        return { ...h, target, animated };
+      }
+
+      it('keeps notes, background and transition the spec omits, and prunes animations of removed elements', async () => {
+        const { controller, slides, target, animated } = decorated();
+        const res = await controller.build(WS, DOC, {
+          slideId: target.id,
+          layout: 'title-only',
+          title: 'Rebuilt',
+        });
+        const live = slides().find((s) => s.id === res.id)!;
+        expect(live.elements.some((e) => e.id === animated)).toBe(false);
+        expect(live.notes[0].inlines[0].text).toBe('Keep me');
+        expect(live.background).toEqual({
+          fill: { kind: 'srgb', value: '#abcdef' },
+        });
+        expect(live.transition).toEqual({ type: 'fade', durationMs: 300 });
+        expect(live.animations ?? []).toEqual([]);
+      });
+
+      it('replaces notes and background the spec provides', async () => {
+        const { controller, slides, target } = decorated();
+        await controller.build(WS, DOC, {
+          slideId: target.id,
+          title: 'Rebuilt',
+          notes: 'New notes',
+          background: '#000000',
+        });
+        const live = slides().find((s) => s.id === target.id)!;
+        expect(live.notes).toHaveLength(1);
+        expect(live.notes[0].inlines[0].text).toBe('New notes');
+        expect(live.background).toEqual({
+          fill: { kind: 'srgb', value: '#000000' },
+        });
+      });
+    });
+
+    it('scales a built-in layout the deck lacks to the deck height', async () => {
+      // A 4:3 deck (own layouts already in 1440 space) made before `quote`.
+      const h = harness();
+      const meta = h.root.meta as { slideHeight?: number };
+      meta.slideHeight = 1440;
+      const scaled = new MemSlidesStore();
+      scaled.batch(() => scaled.setSlideHeight(1440));
+      h.root.layouts = scaled.read().layouts.filter((l) => l.id !== 'quote');
+      const res = await h.controller.build(WS, DOC, {
+        layout: 'quote',
+        title: 'Less is more.',
+        subtitle: '— Mies',
+      });
+      const slide = h.slides().find((s) => s.id === res.id)!;
+      const builtIn = BUILT_IN_LAYOUTS.find((l) => l.id === 'quote')!;
+      expect(slide.elements.map((e) => e.frame)).toEqual(
+        builtIn.placeholders.map((p) => ({
+          ...p.frame,
+          y: p.frame.y * (1440 / 1080),
+          h: p.frame.h * (1440 / 1080),
+        })),
+      );
+      for (const e of slide.elements) {
+        expect(e.frame.y + e.frame.h).toBeLessThanOrEqual(1440);
+      }
     });
 
     it('places an image in the image-text picture area', async () => {

@@ -5,7 +5,7 @@ import { json, truncate } from './render';
 import { seg } from './v1-client';
 import {
   DOCS_LINT_RULES,
-  lintDocsBlocks,
+  lintDocs,
   type DocsLintFinding,
   type DocsLintRule,
 } from './lint/docs-lint';
@@ -158,20 +158,29 @@ export const PREVIEW_TOOLS: ToolDef[] = [
         docPath(document_id, '/content'),
       );
       const blocks = Array.isArray(content?.blocks) ? content.blocks : [];
-      const findings = lintDocsBlocks(blocks, rules ? { rules } : {});
+      const { findings, limited } = lintDocs(blocks, rules ? { rules } : {});
       const counts: Record<string, number> = {};
       for (const f of findings) counts[f.rule] = (counts[f.rule] ?? 0) + 1;
-      const structured = { findings, counts, blockCount: blocks.length };
+      const structured = {
+        findings,
+        counts,
+        blockCount: blocks.length,
+        ...(limited ? { limited } : {}),
+      };
+      const note = limited
+        ? ` Linted only the first ${limited.lintedBlocks} block(s): the ` +
+          `document exceeds the per-call ${limited.reason === 'blocks' ? 'block' : 'text'} limit.`
+        : '';
       if (findings.length === 0) {
         return {
-          text: `No findings in ${blocks.length} block(s).`,
+          text: `No findings in ${blocks.length} block(s).${note}`,
           structured,
         };
       }
       return {
         text: truncate(
           `${findings.length} finding(s) in ${blocks.length} block(s): ` +
-            `${json(counts).replace(/\s+/g, ' ')}\n\n` +
+            `${json(counts).replace(/\s+/g, ' ')}${note}\n\n` +
             findings.map(formatFinding).join('\n'),
           'Narrow with rules.',
         ),

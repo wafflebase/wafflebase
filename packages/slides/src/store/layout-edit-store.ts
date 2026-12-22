@@ -1,4 +1,5 @@
 import type { Block } from '@wafflebase/docs';
+import { deckSlideHeight } from '../model/presentation';
 import type {
   Background,
   GuideAxis,
@@ -25,8 +26,8 @@ import type { Master } from '../model/master';
 import type { Theme } from '../model/theme';
 import {
   buildLayoutSlide,
-  getLayout,
   parsePlaceholderElementId,
+  resolveDeckLayout,
 } from '../model/layout';
 import type {
   LayoutPatch,
@@ -71,8 +72,11 @@ export class LayoutEditStore implements SlidesStore {
 
   read(): SlidesDocument {
     const doc = this.real.read();
-    const layout =
-      doc.layouts.find((l) => l.id === this.layoutId) ?? getLayout(this.layoutId);
+    const layout = resolveDeckLayout(
+      doc.layouts,
+      this.layoutId,
+      deckSlideHeight(doc.meta),
+    );
     const master = this.resolveMaster(doc);
     const theme = this.resolveTheme(doc);
     return { ...doc, slides: [buildLayoutSlide(layout, master, theme)] };
