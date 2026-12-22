@@ -35,3 +35,10 @@
   unscaled to non-16:9 decks). All fixed. Lesson: anything that runs on
   untrusted document content in a shared backend needs a bound (input size,
   time, concurrency) from the first version, not after review.
+- Round 3 (the bound): blocked by test-adequacy (the PNG test skipped when
+  resvg was missing), blast-radius (Markdown export flattened the new
+  code/callout boxes) and security (a ReDoS-prone attribute regex in the
+  docs importer). All three fixed after the round; no fourth round ran, so
+  the PR asks a person to review those commits first. Lesson: every regex
+  over user text gets a pathological-input test when it is written, and a
+  new import mapping needs its export round-trip in the same change.

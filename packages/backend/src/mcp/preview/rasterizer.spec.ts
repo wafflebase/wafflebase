@@ -58,10 +58,17 @@ describe('createRenderGate', () => {
 });
 
 describe('loadRasterizer', () => {
+  // `@resvg/resvg-js` and `pretendard` are backend dependencies, so the PNG
+  // path must load here: a missing rasterizer fails the suite instead of
+  // silently falling back to SVG.
   const raster = loadRasterizer();
-  const maybe = raster ? it : it.skip;
 
-  maybe('rasterizes off the event loop and answers a PNG', async () => {
+  it('loads, with the Pretendard fonts for Korean text', () => {
+    expect(raster).not.toBeNull();
+    expect(raster!.fonts.some((f) => /pretendard/i.test(f))).toBe(true);
+  });
+
+  it('rasterizes off the event loop and answers a PNG', async () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4">' +
       '<rect width="8" height="4" fill="#f00"/></svg>';
@@ -71,5 +78,21 @@ describe('loadRasterizer', () => {
     expect(png.subarray(1, 4).toString()).toBe('PNG');
     expect(png.readUInt32BE(16)).toBe(8);
     expect(png.readUInt32BE(20)).toBe(4);
+  });
+
+  it('draws Korean text with visible ink', async () => {
+    const blank =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60">' +
+      '<rect width="200" height="60" fill="#fff"/></svg>';
+    const text = blank.replace(
+      '</svg>',
+      '<text x="10" y="40" font-size="32" font-family="Pretendard" ' +
+        'fill="#000">소곤</text></svg>',
+    );
+    const [a, b] = await Promise.all([
+      raster!.toPng(blank),
+      raster!.toPng(text),
+    ]);
+    expect(b.length).toBeGreaterThan(a.length);
   });
 });

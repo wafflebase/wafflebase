@@ -61,8 +61,22 @@ file ownership; shared plumbing was wired first.
 
 - [x] Contract fixtures, `docs/design/remote-mcp.md`, user-facing docs
 - [x] `pnpm verify:fast`, backend MCP specs, package tests, builds
-- [ ] Self-review, PR
+- [x] Self-review (3 rounds), PR
 
 ## Review
 
-(filled in at the end)
+- 62 MCP tools (was 47): `guide`, `upload_image`, seven board tools,
+  `slides_build` / `slides_add_table` / `slides_set_background` /
+  `slides_set_theme`, `render_preview`, `docs_lint`; extended docs
+  Markdown; `docs_replace_text` errors on no match.
+- Verified: `pnpm verify:fast` green on every commit (backend 6216+,
+  frontend 6501, slides 3251, docs 2372, cli 1385, board 191 tests); real
+  PNGs of a Korean slide and doc page inspected by eye.
+- Self-review: 3 rounds (bound). Round 1: 3 blocking, round 2: 8, round 3:
+  3; all fixed. Round 3's fixes landed after the last round, so a person
+  should review that commit first.
+- Known limitations: previews are approximate (estimated text metrics;
+  charts drawn as placeholders); slide text Markdown treats each line as a
+  paragraph (unlike docs); code/callout boxes are recognised by their
+  styling, so a hand-restyled box exports as a table; list markers in large
+  slide text sit close to the text (existing editor geometry).

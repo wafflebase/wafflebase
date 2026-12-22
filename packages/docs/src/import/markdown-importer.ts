@@ -71,6 +71,13 @@ import {
   type TableRow,
 } from '../model/types.js';
 import { normalizeListLevel } from '../model/list-level.js';
+import {
+  CALLOUTS,
+  CODE_BACKGROUND,
+  MARKDOWN_CODE_FONT,
+  QUOTE_COLOR,
+  type CalloutKind,
+} from '../model/markdown-boxes.js';
 import { MAX_TABLE_COLUMNS } from '../model/numeric-attrs.js';
 
 /**
@@ -118,8 +125,9 @@ export interface MarkdownImportOptions {
   breaks?: boolean;
 }
 
-/** Monospace face used for inline code and code blocks. */
-export const MARKDOWN_CODE_FONT = 'Courier New';
+// The styling below is also how `serializeMarkdown` recognizes a code box,
+// callout or quote again (see `model/markdown-boxes.ts`), so it lives there.
+export { MARKDOWN_CODE_FONT };
 
 const PAGE_BREAK_MARKER = '<!-- pagebreak -->';
 
@@ -138,31 +146,21 @@ const DEFAULT_CONTENT_HEIGHT =
 /** Largest number accepted in an image's `"WxH"` size. */
 const MAX_IMAGE_SIDE = 10_000;
 
-/** Plain-blockquote text colour (a mid grey that reads as quoted). */
-const QUOTE_COLOR = '#5F6368';
-
-const CODE_BACKGROUND = '#F6F8FA';
 const CODE_BORDER: BorderStyle = { width: 1, color: '#D0D7DE', style: 'solid' };
 const NO_BORDER: BorderStyle = { width: 0, color: '#FFFFFF', style: 'none' };
-
-/** GitHub's alert kinds, with GitHub's own accent and tint colours. */
-const CALLOUTS = {
-  NOTE: { label: 'Note', accent: '#0969DA', tint: '#DDF4FF' },
-  TIP: { label: 'Tip', accent: '#1A7F37', tint: '#DAFBE1' },
-  IMPORTANT: { label: 'Important', accent: '#8250DF', tint: '#FBEFFF' },
-  WARNING: { label: 'Warning', accent: '#9A6700', tint: '#FFF8C5' },
-  CAUTION: { label: 'Caution', accent: '#CF222E', tint: '#FFEBE9' },
-} as const;
-type CalloutKind = keyof typeof CALLOUTS;
 
 /**
  * A GitHub alert marker alone on the blockquote's first line, as in the
  * token's source. GitHub renders `> [!NOTE] text` (text on the marker's line)
  * as a plain quote, and so does this importer.
  */
+// Linear: anchored at `^` (no `m` flag, so one start position), a literal
+// alternation, then a single `[ \t]*` whose only continuation (`\n` or end)
+// is outside its class — a failed match backtracks over that run once.
 const CALLOUT_MARKER_RE =
   /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
 /** The same marker in converted runs, where the line break is a space. */
+// Linear: anchored, and the trailing `\s*` has nothing after it to fail on.
 const CALLOUT_LABEL_RE = /^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i;
 
 /**
@@ -745,6 +743,9 @@ function shorten(s: string): string {
 function parseImageSize(
   title: string,
 ): { width: number; height: number } | undefined {
+  // Linear: anchored at `^`, each `\s*` borders `\d` or `[x×]` (disjoint
+  // classes, so a character can only be claimed one way) and the digit runs
+  // are bounded at 5 — a failure backtracks over each run at most once.
   const m = /^\s*(\d{1,5})\s*[x×]\s*(\d{1,5})\s*$/i.exec(title);
   if (!m) return undefined;
   const width = Number(m[1]);
@@ -772,7 +773,25 @@ function fitImage(
 // Attribute braces
 // ---------------------------------------------------------------------------
 
+// Linear: anchored both ends, fixed length.
 const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/**
+ * Longest `{…}` attribute body considered, braces excluded. Real ones are a
+ * few dozen characters (`color=#AABBCC bg=#AABBCC`, `.title align=center`);
+ * the cap bounds the work per candidate whatever the input.
+ */
+const MAX_ATTR_BODY = 200;
+
+/** `\s` as the attribute grammar means it, without a regex. */
+function isSpace(ch: string | undefined): boolean {
+  return ch !== undefined && /\s/.test(ch);
+}
+
+/** Split an attribute body on whitespace (`split(/\s+/)` is linear). */
+function attrTokens(body: string): string[] {
+  return body.split(/\s+/).filter(Boolean);
+}
 
 /** `#abc` / `#AABBCC` → `#AABBCC`; anything else → undefined. */
 function normalizeHex(value: string): string | undefined {
@@ -788,14 +807,16 @@ function normalizeHex(value: string): string | undefined {
  * undefined when anything in the braces is unknown or malformed.
  */
 function parseSpanAttrs(body: string): Partial<InlineStyle> | undefined {
-  const parts = body.trim().split(/\s+/).filter(Boolean);
+  if (body.length > MAX_ATTR_BODY) return undefined;
+  const parts = attrTokens(body);
   if (parts.length === 0) return undefined;
   const style: Partial<InlineStyle> = {};
   for (const part of parts) {
-    const m = /^(color|bg)=(.+)$/.exec(part);
-    const hex = m ? normalizeHex(m[2]) : undefined;
-    if (!m || !hex) return undefined;
-    const key = m[1] === 'color' ? 'color' : 'backgroundColor';
+    const eq = part.indexOf('=');
+    const name = part.slice(0, eq);
+    const hex = eq > 0 ? normalizeHex(part.slice(eq + 1)) : undefined;
+    if ((name !== 'color' && name !== 'bg') || !hex) return undefined;
+    const key = name === 'color' ? 'color' : 'backgroundColor';
     if (style[key] !== undefined) return undefined;
     style[key] = hex;
   }
@@ -815,11 +836,27 @@ function isPlainRun(inline: Inline): boolean {
   );
 }
 
+/** A resolved colour span over `out` positions `[start, end)`. */
+interface Span {
+  start: number;
+  end: number;
+  style: Partial<InlineStyle>;
+}
+
 /**
  * Apply `[text]{color=#hex bg=#hex}` spans. markdown-it leaves an unresolved
  * `[text]` as literal brackets, so the spans are found in the converted runs:
  * a `]{…}` whose braces parse, paired with the nearest unmatched `[` before
  * it. The text between may cross bold/italic runs; code runs are opaque.
+ *
+ * Linear in the text, with no regex over it: one pass pairs brackets on a
+ * stack and records each span as a range (its `[` is marked dropped rather
+ * than spliced out, so positions stay put); a body scan stops at the first
+ * `{`/`}`/newline or after `MAX_ATTR_BODY` characters, so no character is
+ * scanned as a body twice. A second pass applies the ranges with a stack —
+ * spans pair like brackets, so they nest — giving each character the
+ * composed style of the spans around it, the innermost span winning, instead
+ * of restyling a nested span's text once per enclosing span.
  */
 function applySpanAttributes(inlines: Inline[]): Inline[] {
   if (!inlines.some((i) => isPlainRun(i) && i.text.includes(']{'))) {
@@ -837,6 +874,9 @@ function applySpanAttributes(inlines: Inline[]): Inline[] {
   }
 
   const out: StyledChar[] = [];
+  /** `out` positions dropped from the result: a span's `[`. */
+  const dropped = new Set<number>();
+  const spans: Span[] = [];
   /** Indexes into `out` of `[` not yet paired. */
   const opens: number[] = [];
   let i = 0;
@@ -859,6 +899,7 @@ function applySpanAttributes(inlines: Inline[]): Inline[] {
         let body = '';
         while (
           j < chars.length &&
+          body.length <= MAX_ATTR_BODY &&
           chars[j].plain &&
           !'{}\n'.includes(chars[j].ch)
         ) {
@@ -869,13 +910,8 @@ function applySpanAttributes(inlines: Inline[]): Inline[] {
         const style = closed ? parseSpanAttrs(body) : undefined;
         if (style) {
           // Drop the `[`, restyle what followed it, drop `]{…}`.
-          for (const ic of out.splice(open).slice(1)) {
-            out.push(
-              ic.style.image
-                ? ic
-                : { ch: ic.ch, style: { ...ic.style, ...style } },
-            );
-          }
+          dropped.add(open);
+          spans.push({ start: open + 1, end: out.length, style });
           i = j + 1;
           continue;
         }
@@ -884,7 +920,33 @@ function applySpanAttributes(inlines: Inline[]): Inline[] {
     out.push(c);
     i++;
   }
-  return mergeInlines(out.map(({ ch, style }) => ({ text: ch, style })));
+  if (spans.length === 0) {
+    return mergeInlines(out.map(({ ch, style }) => ({ text: ch, style })));
+  }
+
+  // Outer spans first at a shared start, so the stack mirrors nesting.
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  const result: Inline[] = [];
+  const active: { end: number; style: Partial<InlineStyle> }[] = [];
+  let next = 0;
+  for (let p = 0; p < out.length; p++) {
+    while (active.length > 0 && active[active.length - 1].end <= p) {
+      active.pop();
+    }
+    while (next < spans.length && spans[next].start === p) {
+      const span = spans[next++];
+      const outer = active[active.length - 1]?.style ?? {};
+      active.push({ end: span.end, style: { ...outer, ...span.style } });
+    }
+    if (dropped.has(p)) continue;
+    const { ch, style } = out[p];
+    const span = active[active.length - 1];
+    result.push({
+      text: ch,
+      style: span && !style.image ? { ...style, ...span.style } : style,
+    });
+  }
+  return mergeInlines(result);
 }
 
 interface BlockAttributes {
@@ -906,9 +968,26 @@ const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
 function takeBlockAttributes(inlines: Inline[]): BlockAttributes | undefined {
   const last = inlines[inlines.length - 1];
   if (!last || !isPlainRun(last)) return undefined;
-  const m = /\s+\{([^{}\n]*)\}\s*$/.exec(last.text);
-  if (!m) return undefined;
-  const parts = m[1].trim().split(/\s+/).filter(Boolean);
+  // Located by index scans rather than a regex such as
+  // `/\s+\{([^{}\n]*)\}\s*$/`: unanchored at the start, that pattern is
+  // retried from every whitespace run and is quadratic on a long line of
+  // spaces. Here each step is a bounded backwards walk from the end:
+  // trailing whitespace, a `}`, the nearest `{` within `MAX_ATTR_BODY`, then
+  // the whitespace that must precede it — every character visited once.
+  const text = last.text;
+  let close = text.length;
+  while (isSpace(text[close - 1])) close--;
+  if (text[close - 1] !== '}') return undefined;
+  close--;
+  const open = text.lastIndexOf('{', close - 1);
+  if (open < 0 || close - open - 1 > MAX_ATTR_BODY) return undefined;
+  const body = text.slice(open + 1, close);
+  if (body.includes('}') || body.includes('\n')) return undefined;
+  let cut = open;
+  while (isSpace(text[cut - 1])) cut--;
+  if (cut === open) return undefined;
+
+  const parts = attrTokens(body);
   if (parts.length === 0) return undefined;
   const attrs: Omit<BlockAttributes, 'inlines' | 'original'> = {};
   for (const part of parts) {
@@ -917,15 +996,14 @@ function takeBlockAttributes(inlines: Inline[]): BlockAttributes | undefined {
       attrs.kind = part === '.title' ? 'title' : 'subtitle';
       continue;
     }
-    const a = /^align=(.+)$/.exec(part);
-    const align = ALIGNMENTS.find((v) => v === a?.[1]);
+    const value = part.startsWith('align=') ? part.slice(6) : undefined;
+    const align = ALIGNMENTS.find((v) => v === value);
     if (!align || attrs.align) return undefined;
     attrs.align = align;
   }
-  const text = last.text.slice(0, m.index);
   const stripped = mergeInlines([
     ...inlines.slice(0, -1),
-    { text, style: last.style },
+    { text: text.slice(0, cut), style: last.style },
   ]);
   return { ...attrs, inlines: stripped, original: inlines };
 }
