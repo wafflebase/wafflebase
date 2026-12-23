@@ -26,7 +26,6 @@ export type HwpNoticeKind =
   | 'multiColumnFlattened'
   | 'fieldsDropped'
   | 'unknownControls'
-  | 'charRatioDropped'
   | 'evenOddHeaderFooterDropped'
   | 'sectionHeaderFooterDropped'
   | 'masterPagesDropped'
@@ -49,7 +48,6 @@ export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
   'multiColumnFlattened',
   'fieldsDropped',
   'unknownControls',
-  'charRatioDropped',
   'evenOddHeaderFooterDropped',
   'sectionHeaderFooterDropped',
   'masterPagesDropped',
@@ -92,8 +90,6 @@ export class HwpImportReport {
   fieldsDropped = 0;
   /** Controls no reader understands (memo, form, bookmark…) that carried content. */
   unknownControls = 0;
-  /** Paragraph runs whose 장평 (width ratio ≠ 100 %) could not be kept. */
-  charRatioDropped = 0;
   /**
    * Even/odd-page headers/footers dropped in favour of the kept one (one per
    * page kind; a control replaced by a later one of its kind is not lost).

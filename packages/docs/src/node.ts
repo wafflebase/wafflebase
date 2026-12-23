@@ -228,7 +228,7 @@ export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 // the Node entry. Adding a new symbol here requires the same DOM-free
 // audit as anything else in this file.
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
-export { spacingWidth } from './view/measurer.js';
+export { advanceWidth, spacingWidth } from './view/measurer.js';
 export {
   computeLayout,
   computeListCounters,

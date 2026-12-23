@@ -544,6 +544,16 @@ describe('PdfPainter letter and word spacing', () => {
     expect(operators).toContain('-0.6 Tc');
   });
 
+  it('squeezes glyphs with Tz and keeps the letter spacing absolute', async () => {
+    const { drawn, operators } = await paint(
+      { fontSize: 10, charScale: 0.8, letterSpacing: -1, wordSpacing: 4 }, 'ab cd',
+    );
+    expect(operators).toContain('80 Tz');
+    // Tz scales Tc too, so -1 pt is written as -1 / 0.8.
+    expect(operators).toContain('-1.25 Tc');
+    expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width * 0.8 - 3 + 4, 5);
+  });
+
   it('draws an unspaced run whole', async () => {
     const { drawn, operators } = await paint({ fontSize: 10 }, 'ab cd');
     expect(drawn.map((d) => d.text)).toEqual(['ab cd']);

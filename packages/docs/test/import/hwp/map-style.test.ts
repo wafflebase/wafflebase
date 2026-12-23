@@ -53,7 +53,7 @@ describe('mapCharShape', () => {
   const ir = makeDoc();
 
   it('maps size × relSize, family, and toggles', () => {
-    const { style, ratioDropped } = mapCharShape(
+    const { style } = mapCharShape(
       ir,
       charShape({
         height: 1200,
@@ -68,7 +68,6 @@ describe('mapCharShape', () => {
     expect(style.fontSize).toBe(10.8);
     expect(style.fontFamily).toBe('Noto Serif KR');
     expect(style).toMatchObject({ bold: true, italic: true, superscript: true, color: '#ff0000', backgroundColor: '#ffff00' });
-    expect(ratioDropped).toBe(false);
   });
 
   it('falls back to the Latin face when the Hangul slot is missing', () => {
@@ -87,10 +86,14 @@ describe('mapCharShape', () => {
     expect(plain.underlineStyle).toBeUndefined();
   });
 
-  it('turns 자간 percent into letterSpacing points and flags 장평', () => {
+  it('turns 자간 percent into letterSpacing points and 장평 into charScale', () => {
     const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
-    expect(r.style.letterSpacing).toBe(-1);
-    expect(r.ratioDropped).toBe(true);
+    // Hangul advances base × 장평 × (1 + 자간): the 자간 term shrinks too.
+    expect(r.style.charScale).toBe(0.95);
+    expect(r.style.letterSpacing).toBe(-0.95);
+    // Space: 10 × 0.95 × (0.5 × 0.9 − 0.256) + 0.95.
+    expect(r.style.wordSpacing).toBe(2.79);
+    expect(mapCharShape(ir, charShape({})).style.charScale).toBeUndefined();
   });
 
   it('marks heavy display faces bold', () => {
@@ -251,13 +254,14 @@ describe('inline mapping through the document mapper', () => {
     expect(report.fieldsDropped).toBe(0);
   });
 
-  it('bumps charRatioDropped once per document, not per run', async () => {
+  it('imports 장평 without a notice', async () => {
     const ir = makeDoc({
       charShapes: [charShape({ ratios: perLang(90) })],
       sections: [section([para([text('a')]), para([text('b')]), para([text('c')])])],
     });
-    const { report } = await run(ir);
-    expect(report.charRatioDropped).toBe(1);
+    const { doc, report } = await run(ir);
+    expect(doc.blocks[0].inlines[0].style.charScale).toBe(0.9);
+    expect(report.notices()).toEqual([]);
   });
 
   it('keeps one styled empty inline for an empty paragraph', async () => {

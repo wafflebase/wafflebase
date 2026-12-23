@@ -107,6 +107,15 @@ describe('the CRDT read boundary bands them', () => {
     expect(inlineStyle({ fontSize: '1e9' }).fontSize).toBe(MAX_FONT_SIZE);
   });
 
+  test('charScale', () => {
+    expect(inlineStyle({ charScale: '0.9' }).charScale).toBe(0.9);
+    expect(inlineStyle({ charScale: '1e308' }).charScale).toBe(6);
+    expect(inlineStyle({ charScale: '1e-9' }).charScale).toBe(0.01);
+    for (const bad of ['0', '-1', 'x', 'Infinity', '1']) {
+      expect('charScale' in inlineStyle({ charScale: bad })).toBe(false);
+    }
+  });
+
   test('letterSpacing and wordSpacing', () => {
     const style = inlineStyle({ letterSpacing: '-1.82', wordSpacing: '4.03' });
     expect(style.letterSpacing).toBe(-1.82);

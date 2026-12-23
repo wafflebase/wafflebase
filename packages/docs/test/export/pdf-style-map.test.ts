@@ -47,6 +47,10 @@ describe('resolveFontKey', () => {
 });
 
 describe('splitMixedScript', () => {
+  it('draws the tilde operator Hangul uses for ranges as an ASCII tilde', () => {
+    expect(splitMixedScript('6\u223C8만').map((x) => x.text)).toEqual(['6~8', '만']);
+  });
+
   it('returns single segment for ASCII-only', () => {
     const out = splitMixedScript('Hello World');
     expect(out).toEqual([{ text: 'Hello World', needsCustomFont: false }]);

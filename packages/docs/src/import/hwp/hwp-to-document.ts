@@ -316,7 +316,6 @@ function pictureCrop(pic: Extract<HwpControl, { kind: 'picture' }>): PictureCrop
 
 class HwpMapper {
   private readonly report: HwpImportReport;
-  private ratioDropped = false;
   private readonly notes: Block[] = [];
   private noteNumber = 0;
   /** The master page whose text became the header, if any. */
@@ -388,7 +387,6 @@ class HwpMapper {
     if (!last || last.type === 'table' || last.type === 'page-break' || last.type === 'horizontal-rule') {
       blocks.push(emptyParagraph());
     }
-    if (this.ratioDropped) this.report.charRatioDropped++;
     return doc;
   }
 
@@ -518,7 +516,6 @@ class HwpMapper {
 
   private inlineStyle(id: number | undefined): InlineStyle {
     const mapped = mapCharShape(this.ir, this.charShape(id));
-    if (mapped.ratioDropped) this.ratioDropped = true;
     return mapped.style;
   }
 

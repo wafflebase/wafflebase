@@ -13,11 +13,10 @@ describe('HwpImportReport.summary', () => {
     const r = new HwpImportReport();
     r.imagesSkipped = 2;
     r.equations = 1;
-    r.charRatioDropped = 1;
     expect(r.summary('en')).toBe(
-      'Imported with 1 equation(s) converted to text, 2 image(s) could not be imported, character width ratio ignored.',
+      'Imported with 1 equation(s) converted to text, 2 image(s) could not be imported.',
     );
-    expect(r.summary('ko')).toBe('가져오기 완료: 수식 1개를 텍스트로 변환함, 이미지 2개 가져오지 못함, 장평 무시.');
+    expect(r.summary('ko')).toBe('가져오기 완료: 수식 1개를 텍스트로 변환함, 이미지 2개 가져오지 못함.');
   });
 
   it('has a message for every notice kind in every locale', () => {

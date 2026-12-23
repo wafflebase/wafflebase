@@ -395,7 +395,8 @@ export interface RenderRunOpts {
  * `skipBackground` is unset).
  */
 /**
- * `fillText` with the run's letter and word spacing — the same additive px
+ * `fillText` with the run's horizontal scale and its letter and word
+ * spacing — the same additive px
  * the measurer folded into run.width (`spacingWidth`, super/sub-scaled).
  * Set on the ctx around fillText only, then reset so it never leaks to the
  * next run (underline/strike are strokes and already span run.width).
@@ -411,9 +412,19 @@ export function fillSpacedText(
   const letterPx = style.letterSpacing ? ptToPx(style.letterSpacing * scale) : 0;
   const wordPx = style.wordSpacing ? ptToPx(style.wordSpacing * scale) : 0;
   const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
-  if (letterPx) spaced.letterSpacing = `${letterPx}px`;
-  if (wordPx) spaced.wordSpacing = `${wordPx}px`;
-  ctx.fillText(text, x, y);
+  const charScale = style.charScale ?? 1;
+  // The transform scales the spacings too; they are absolute, so undo it.
+  if (letterPx) spaced.letterSpacing = `${letterPx / charScale}px`;
+  if (wordPx) spaced.wordSpacing = `${wordPx / charScale}px`;
+  if (charScale === 1) {
+    ctx.fillText(text, x, y);
+  } else {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(charScale, 1);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
   if (letterPx) spaced.letterSpacing = '0px';
   if (wordPx) spaced.wordSpacing = '0px';
 }

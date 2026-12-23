@@ -1,7 +1,7 @@
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
-  setCharacterSpacing,
+  setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Document, PageSetup, TableCell } from '../model/types.js';
@@ -14,7 +14,7 @@ import {
   computeCellLineLayouts,
   getBlockIndexForLine,
 } from '../view/table-geometry.js';
-import { spacingWidth } from '../view/measurer.js';
+import { advanceWidth } from '../view/measurer.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -42,9 +42,10 @@ const ITALIC_SHIM_SKEW = Math.tan((12 * Math.PI) / 180);
 const WORD_WITH_SPACE_RE = /[^ \u00a0]*[ \u00a0]|[^ \u00a0]+/g;
 
 /**
- * `page.drawText` with letter and word spacing (points), advancing exactly
- * as the measurers' `spacingWidth` does. Letter spacing is the PDF `Tc`
- * operator. Word spacing cannot be `Tw`: that only applies to single-byte
+ * `page.drawText` with letter and word spacing (points) and a horizontal
+ * glyph scale, advancing exactly as the measurers' `advanceWidth` does.
+ * The scale is the PDF `Tz` operator and letter spacing is `Tc`, which `Tz`
+ * scales as well. Word spacing cannot be `Tw`: that only applies to single-byte
  * code 32, never to the embedded (two-byte) Korean fonts, so each word is
  * drawn at its own x instead.
  */
@@ -54,16 +55,18 @@ function drawSpacedText(
   opts: { x: number; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> },
   letterPt: number,
   wordPt: number,
+  charScale: number,
 ): void {
-  if (!letterPt && !wordPt) {
+  if (!letterPt && !wordPt && charScale === 1) {
     page.drawText(text, opts);
     return;
   }
-  page.pushOperators(pushGraphicsState(), setCharacterSpacing(letterPt));
+  page.pushOperators(pushGraphicsState(), setCharacterSpacing(letterPt / charScale));
+  if (charScale !== 1) page.pushOperators(setCharacterSqueeze(charScale * 100));
   let x = opts.x;
   for (const chunk of wordPt ? text.match(WORD_WITH_SPACE_RE) ?? [] : [text]) {
     page.drawText(chunk, { ...opts, x });
-    x += opts.font.widthOfTextAtSize(chunk, opts.size) + letterPt * chunk.length;
+    x += opts.font.widthOfTextAtSize(chunk, opts.size) * charScale + letterPt * chunk.length;
     if (/[ \u00a0]$/.test(chunk)) x += wordPt;
   }
   page.pushOperators(popGraphicsState());
@@ -756,6 +759,7 @@ export class PdfPainter {
     const spacingScale = style.superscript || style.subscript ? 0.6 : 1;
     const letterPt = (style.letterSpacing ?? 0) * spacingScale;
     const wordPt = (style.wordSpacing ?? 0) * spacingScale;
+    const charScale = style.charScale ?? 1;
     const drawBaselineYpx = baselineYpx + yOffsetPx;
 
     // Approximate font metrics derived from the *effective* draw size so
@@ -771,8 +775,11 @@ export class PdfPainter {
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
-      const segWidthPt = font.widthOfTextAtSize(seg.text, drawSizePt)
-        + spacingWidth(seg.text, { letterSpacing: letterPt, wordSpacing: wordPt });
+      const segWidthPt = advanceWidth(
+        font.widthOfTextAtSize(seg.text, drawSizePt),
+        seg.text,
+        { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
+      );
 
       // Background must be drawn first so the text and decorations
       // appear on top of it. PDF rectangles are anchored at the bottom
@@ -808,7 +815,7 @@ export class PdfPainter {
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt);
+        }, letterPt, wordPt, charScale);
         page.pushOperators(popGraphicsState());
       } else {
         drawSpacedText(page, seg.text, {
@@ -817,7 +824,7 @@ export class PdfPainter {
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt);
+        }, letterPt, wordPt, charScale);
       }
 
       // Underline sits ~1px below the baseline (matching the canvas

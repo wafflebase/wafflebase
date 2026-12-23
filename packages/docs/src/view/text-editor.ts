@@ -5093,6 +5093,7 @@ export class TextEditor {
       a.strikeStyle === b.strikeStyle &&
       a.letterSpacing === b.letterSpacing &&
       a.wordSpacing === b.wordSpacing &&
+      a.charScale === b.charScale &&
       a.fontSize === b.fontSize &&
       a.fontFamily === b.fontFamily &&
       a.color === b.color &&
