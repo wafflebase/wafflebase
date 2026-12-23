@@ -21,3 +21,11 @@
   fan-out uncapped). Dispatched three parallel fixers (table layout,
   shapes, master pages) incl. non-blocking master-page order and group
   scaling findings.
+- Round 2 (3 rebuttals adjudicated: last-line trim, master-page bit
+  order, resized groups): blocked only on security — synthetic drawing
+  EMF bypassed the byte budget. Added `maxDrawingBytes`, XML-only
+  master-page refs, removed an unbounded spread. Kept dedup after the
+  cap (pre-encode cap check would drop duplicates of kept drawings).
+- A test that passes with the fix reverted proves nothing: the first
+  non-XML master-page test passed either way (parse failure skipped it);
+  asserting the byte budget made it discriminate.
