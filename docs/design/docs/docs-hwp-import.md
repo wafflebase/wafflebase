@@ -479,6 +479,23 @@ count converted to text.
   8192 px output; failures return nothing and count as unsupported.
 - **Never** decode EPS/PS or OLE — drop and report. Historic HWP malware
   relies on EPS (Ghostscript) and embedded OLE.
+- Picture crops are baked into the upload: `convertImage(bytes, mime,
+  insets)` re-encodes only the visible window (the browser converter draws
+  it onto the canvas), uploaded as `<id>-crop.<ext>` under
+  `cropKey(id, crop)`. The hidden part is lost, which an import can
+  afford: `ImageData.crop*` is not persisted to Yorkie, painted or
+  exported, so a model crop would show the whole image. A crop that cannot
+  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode)
+  falls back to the uncropped upload with the model fields set.
+  HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible
+  rectangle in HWPUNIT against the *image's* extent, which the component's
+  original size (the object's) often is not: when the rect does not line
+  up with it, the IR keeps `cropRect` raw and `cropRectToInsets` places it
+  against the decoded pixel size (rhwp's rule: a zero-origin axis proposes
+  `end / px` HWPUNIT per pixel, the larger proposal holds if both far
+  edges stay inside the image, else 75 per pixel). The sample's
+  868×349 px screenshot keeps 0,0–65100,23424, so 10.5 % of it is cropped
+  off the bottom.
 
 ### Frontend / CLI integration
 

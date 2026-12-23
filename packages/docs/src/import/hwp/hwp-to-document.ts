@@ -57,7 +57,7 @@ import type {
 import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
-import { resolveImages } from './images.js';
+import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
 import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
 import { equationToRuns } from './equation.js';
@@ -86,6 +86,7 @@ import {
 export type ImageConverter = (
   bytes: Uint8Array,
   mime: string,
+  crop?: CropInsets,
 ) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
 
 export interface MapOptions {
@@ -209,8 +210,14 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 function collectImages(
   ir: HwpDocument,
   limits: HwpLimits,
-): { ids: string[]; drawings: Map<HwpShape, ShapeDrawing>; uniqueDrawings: ShapeDrawing[] } {
+): {
+  ids: string[];
+  crops: Map<string, PictureCrop[]>;
+  drawings: Map<HwpShape, ShapeDrawing>;
+  uniqueDrawings: ShapeDrawing[];
+} {
   const ids: string[] = [];
+  const crops = new Map<string, PictureCrop[]>();
   const drawings = new Map<HwpShape, ShapeDrawing>();
   const uniqueDrawings: ShapeDrawing[] = [];
   const byHash = new Map<number, ShapeDrawing[]>();
@@ -244,10 +251,18 @@ function collectImages(
   };
   const visitControl = (c: HwpControl, inGroup: boolean): void => {
     switch (c.kind) {
-      case 'picture':
-        ids.push(c.binDataId);
+      case 'picture': {
+        const crop = pictureCrop(c);
+        if (crop) {
+          const list = crops.get(c.binDataId) ?? [];
+          if (!list.some((k) => cropKey(c.binDataId, k) === cropKey(c.binDataId, crop))) list.push(crop);
+          crops.set(c.binDataId, list);
+        } else {
+          ids.push(c.binDataId);
+        }
         visitParas(c.caption);
         break;
+      }
       case 'table':
         for (const cell of c.cells) visitParas(cell.paragraphs);
         visitParas(c.caption);
@@ -287,7 +302,14 @@ function collectImages(
     // The master page stands in for a header without content.
     if (!header || !hasContent(header.paragraphs)) visitParas(masterPageText(first));
   }
-  return { ids, drawings, uniqueDrawings };
+  return { ids, crops, drawings, uniqueDrawings };
+}
+
+/** A picture's crop as `resolveImages` takes it, or none when uncropped. */
+function pictureCrop(pic: Extract<HwpControl, { kind: 'picture' }>): PictureCrop | undefined {
+  if (pic.crop) return { fractions: pic.crop };
+  if (pic.cropRect) return { rect: pic.cropRect };
+  return undefined;
 }
 
 class HwpMapper {
@@ -598,10 +620,13 @@ class HwpMapper {
           break;
         }
         case 'picture': {
-          const src = this.images.get(control.binDataId);
+          // A crop baked into its own upload replaces the model's crop.
+          const crop = pictureCrop(control);
+          const baked = crop && this.images.get(cropKey(control.binDataId, crop));
+          const src = baked || this.images.get(control.binDataId);
           if (src) {
             if (control.placement === 'floating') this.report.floatingObjectsInlined++;
-            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src) } });
+            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src, !!baked) } });
           }
           if (control.caption) after.push(...this.mapParagraphs(control.caption, nested(ctx)));
           break;
@@ -735,6 +760,7 @@ class HwpMapper {
   private imageData(
     pic: Extract<HwpControl, { kind: 'picture' }>,
     src: string,
+    cropBaked = false,
   ): NonNullable<InlineStyle['image']> {
     let width = Math.round(hwpUnitToPx(pic.width));
     let height = Math.round(hwpUnitToPx(pic.height));
@@ -747,7 +773,7 @@ class HwpMapper {
     height = Math.min(height, MAX_IMAGE_SIZE);
     const image: NonNullable<InlineStyle['image']> = { src, width, height };
     if (pic.alt) image.alt = pic.alt;
-    const crop = pic.crop;
+    const crop = cropBaked ? undefined : pic.crop;
     if (crop) {
       const frac = (v: number) => (Number.isFinite(v) ? Math.min(0.99, Math.max(0, v)) : 0);
       const [l, r, t, b] = [frac(crop.left), frac(crop.right), frac(crop.top), frac(crop.bottom)];
@@ -892,10 +918,10 @@ function matchPaper(width: number, height: number): PaperSize {
 
 /** Map the format-neutral IR onto a Docs `Document`. */
 export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Promise<Document> {
-  const { ids, drawings, uniqueDrawings } = collectImages(ir, options.limits);
+  const { ids, crops, drawings, uniqueDrawings } = collectImages(ir, options.limits);
   // Pictures and drawings resolve separately (their ids are separate
   // namespaces) but report one progress run over both.
-  const pictureCount = new Set(ids).size;
+  const pictureCount = new Set([...ids, ...crops.keys()]).size;
   const total = pictureCount + uniqueDrawings.length;
   const { onProgress } = options;
   const images = await resolveImages(ids, ir.binData, {
@@ -903,6 +929,7 @@ export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Pr
     imageUploader: options.imageUploader,
     onProgress: onProgress && ((done) => onProgress(done, total)),
     convertImage: options.convertImage,
+    crops,
   });
   // Drawing objects travel as EMF so they share the picture pipeline
   // (convertImage → upload) without touching the IR.
