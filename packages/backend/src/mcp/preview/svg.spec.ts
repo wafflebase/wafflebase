@@ -278,65 +278,53 @@ describe('rendered preview with hostile content', () => {
 });
 
 describe('paintLine charScale', () => {
-  it('narrows a scaled run with a transform at its laid-out x', () => {
-    const run = (
-      text: string,
-      x: number,
-      inlineIndex: number,
-      charScale?: number,
-    ) => ({
-      text,
-      x,
-      width: 20,
-      inlineIndex,
-      inline: { text, style: charScale ? { charScale } : {} },
-    });
-    const line = {
-      height: 20,
-      baseline: 15,
-      runs: [run('wide', 0, 0), run('slim', 20, 1, 0.8)],
-    } as unknown as Parameters<typeof paintLine>[0];
-    const svg = paintLine(line, 100, 50, {
-      color: () => undefined,
-      defaultColor: '#000000',
-      image: () => '',
-    });
-    expect(svg.match(/<text /g)).toHaveLength(2);
-    expect(svg).toMatch(/<text x="100" y="65"[^>]*><tspan[^>]*>wide/);
-    expect(svg).toMatch(
-      /<text transform="translate\(120 65\) scale\(0\.8 1\)"[^>]*><tspan[^>]*>slim/,
+  const run = (
+    text: string,
+    x: number,
+    inlineIndex: number,
+    charScale?: number,
+  ) => ({
+    text,
+    x,
+    width: 50,
+    inlineIndex,
+    inline: { text, style: { fontSize: 12, ...(charScale && { charScale }) } },
+  });
+  const paint = (
+    runs: ReturnType<typeof run>[],
+    align?: Parameters<typeof paintLine>[4],
+  ) =>
+    paintLine(
+      { height: 20, baseline: 15, runs } as unknown as Parameters<
+        typeof paintLine
+      >[0],
+      100,
+      50,
+      {
+        color: () => undefined,
+        defaultColor: '#000000',
+        image: () => '',
+      },
+      align,
     );
+
+  it('narrows a line of one scale with a transform, and keeps its anchor', () => {
+    const svg = paint([run('Title', 0, 0, 0.8), run(' ', 50, 1)], 'center');
+    expect(svg).toContain('translate(150 65) scale(0.8 1)');
+    expect(svg).toContain('text-anchor="middle"');
+    expect(svg).toContain('font-size="16"');
   });
 
-  it('keeps a centred line anchored when only a blank run differs', () => {
-    const line = {
-      height: 20,
-      baseline: 15,
-      runs: [
-        {
-          text: 'Title',
-          x: 0,
-          width: 50,
-          inlineIndex: 0,
-          inline: { text: 'Title', style: { charScale: 0.9 } },
-        },
-        {
-          text: ' ',
-          x: 50,
-          width: 5,
-          inlineIndex: 1,
-          inline: { text: ' ', style: {} },
-        },
-      ],
-    } as unknown as Parameters<typeof paintLine>[0];
-    const svg = paintLine(
-      line,
-      100,
-      0,
-      { color: () => undefined, defaultColor: '#000000', image: () => '' },
-      'center',
-    );
-    expect(svg).toContain('translate(125 15) scale(0.9 1)');
-    expect(svg).toContain('text-anchor="middle"');
+  it('keeps one flowing text when scales mix, so runs cannot overlap', () => {
+    const svg = paint([
+      run('wide', 0, 0),
+      run('slim', 50, 1, 0.8),
+      run('broad', 100, 2, 1.5),
+    ]);
+    expect(svg.match(/<text /g)).toHaveLength(1);
+    expect(svg).not.toContain('transform');
+    expect(svg).toMatch(/font-size="16"[^>]*>wide/);
+    expect(svg).toMatch(/font-size="12.8"[^>]*>slim/);
+    expect(svg).toMatch(/font-size="16" letter-spacing="4"[^>]*>broad/);
   });
 });

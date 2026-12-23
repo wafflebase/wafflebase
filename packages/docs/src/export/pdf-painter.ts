@@ -133,6 +133,8 @@ export interface PaintContext {
   embeddableFamilies?: ReadonlySet<string>;
   /** Every page, to tell which table lines earlier pages cut off. */
   pages?: LayoutPage[];
+  /** Page-local px where a table's content starts; bounds its links. */
+  clipTopPx?: number;
 }
 
 export class PdfPainter {
@@ -556,6 +558,10 @@ export class PdfPainter {
     // page-local coordinates, and rect.y - rowYOffsets[row] === tableY).
     const tableY = cellY - layoutTable.rowYOffsets[row];
 
+    // Split fragments hide their overhang by a clip too, so this holds for
+    // every line. A nested cell keeps the bound of the line it is in.
+    const lineCtx = contentTopPx > 0 ? { ...ctx, clipTopPx: contentTopPx } : ctx;
+
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
       const line = layoutCell.lines[li];
@@ -605,7 +611,7 @@ export class PdfPainter {
                 nestedTable.rowHeights.length,
                 pageHeightPt,
                 fonts,
-                ctx,
+                lineCtx,
               );
             },
           );
@@ -624,7 +630,7 @@ export class PdfPainter {
         // a future reader can't silently treat this as a real page index.
         pageIndex: NaN,
       };
-      PdfPainter.paintLine(page, pseudoPl, pageHeightPt, fonts, ctx);
+      PdfPainter.paintLine(page, pseudoPl, pageHeightPt, fonts, lineCtx);
       if (carried) page.pushOperators(popGraphicsState());
     }
 
@@ -934,8 +940,10 @@ export class PdfPainter {
         const x1Pt = px2pt(xpx);
         const y1Pt = pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx);
         const x2Pt = px2pt(xpx) + segWidthPt;
-        const y2Pt = pageHeightPt - px2pt(drawBaselineYpx - drawAscentPx);
-        addLinkAnnotation(page, [x1Pt, y1Pt, x2Pt, y2Pt], href);
+        // An annotation ignores the graphics clip, so cut it by hand.
+        const topPx = Math.max(drawBaselineYpx - drawAscentPx, ctx.clipTopPx ?? -Infinity);
+        const y2Pt = pageHeightPt - px2pt(topPx);
+        if (y2Pt > y1Pt) addLinkAnnotation(page, [x1Pt, y1Pt, x2Pt, y2Pt], href);
       }
 
       // Advance by the glyph width in the embedded font, converted

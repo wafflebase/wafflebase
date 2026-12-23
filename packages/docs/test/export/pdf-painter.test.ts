@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument, PDFName, PDFDict } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFDict } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { PdfPainter } from '../../src/export/pdf-painter.js';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
@@ -567,7 +567,7 @@ describe('PdfPainter merged-cell line over a row break', () => {
   /** How many passes draw the centred merged line, over all pages. */
   async function timesPainted(
     filler: number,
-    opts: { rowLines?: number; cantSplit?: boolean; log?: string[]; boxTops?: number[];
+    opts: { rowLines?: number; cantSplit?: boolean; log?: string[]; boxTops?: number[]; linkTops?: number[];
       rules?: Array<{ page: number; y: number; x: number }>; setup?: (merged: TableCell) => void } = {},
   ): Promise<number> {
     const log = opts.log ?? [];
@@ -630,6 +630,11 @@ describe('PdfPainter merged-cell line over a row break', () => {
       PdfPainter.paintPage(page, lp, DEFAULT_PAGE_SETUP, fonts, {
         doc, imageMap: new Map(), layoutBlocks: layout.blocks, pages,
       });
+      const annots = page.node.Annots();
+      for (let i = 0; i < (annots?.size() ?? 0); i++) {
+        const { y, height } = annots!.lookup(i, PDFDict).lookup(PDFName.of('Rect'), PDFArray).asRectangle();
+        if (lp !== pages[0]) opts.linkTops?.push(((800 - y - height) * 96) / 72);
+      }
     });
     return count;
   }
@@ -684,6 +689,18 @@ describe('PdfPainter merged-cell line over a row break', () => {
     expect(Math.min(...ys(1))).toBe(Math.round(top));
     const { height } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
     expect(Math.max(...ys(0))).toBeLessThanOrEqual(height - DEFAULT_PAGE_SETUP.margins.bottom);
+  });
+
+  it('keeps the link of a carried line out of the top margin too', async () => {
+    // The line overhangs the page top both in row 0's last fragment and in
+    // the pass over row 1 that carries it.
+    const linkTops: number[] = [];
+    await timesPainted(35, {
+      linkTops, rowLines: 6,
+      setup: (m) => { m.blocks[0].inlines[0].style = { fontSize: 72, href: 'https://example.com' }; },
+    });
+    expect(linkTops).toHaveLength(2);
+    for (const y of linkTops) expect(y).toBeCloseTo(DEFAULT_PAGE_SETUP.margins.top, 6);
   });
 
   it('leaves out cells that end above the pass, met on the way to a merged one', async () => {

@@ -138,6 +138,18 @@ describe('updateStyleToMatch stores only what the document redefined', () => {
     expect(store.getDocStyles()['heading-3']?.inline?.color).toBeUndefined();
   });
 
+  test('character width and spacing are captured together', () => {
+    const block = heading3();
+    const spacing = { charScale: 0.9, letterSpacing: -1, wordSpacing: 2 };
+    block.inlines[0].style = { ...spacing };
+    const { editor, store } = setupEditor([block]);
+    selectWholeFirstRun(editor, block);
+
+    editor.updateStyleToMatch('heading-3');
+
+    expect(store.getDocStyles()['heading-3']?.inline).toEqual(spacing);
+  });
+
   test('a color the user picked is stored and wins on both surfaces', () => {
     setThemeMode('dark');
     const block = heading3();

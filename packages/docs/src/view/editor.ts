@@ -3870,6 +3870,10 @@ export function initialize(
           backgroundColor: s.backgroundColor,
           superscript: s.superscript,
           subscript: s.subscript,
+          // The three go together: an HWP import sizes the spacings for the scale.
+          charScale: s.charScale,
+          letterSpacing: s.letterSpacing,
+          wordSpacing: s.wordSpacing,
         },
         // Spacing must be the *resolved* value, not the raw one, for the same
         // reason the inline half above is computed rather than read: a block

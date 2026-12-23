@@ -83,8 +83,20 @@ function charScaleOf(run: LayoutRun): number {
 
 export type LineAlign = 'left' | 'center' | 'right' | 'justify';
 
-function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
+/**
+ * `approximateScale`: give the run about its `charScale`d width on its own,
+ * by a smaller size when narrowed and by letter spacing when widened (a
+ * larger size would grow into the lines around it).
+ */
+function tspan(
+  run: LayoutRun,
+  text: string,
+  paint: TextPaint,
+  approximateScale: boolean,
+): string {
   const style = run.inline.style ?? {};
+  const scale = approximateScale ? charScaleOf(run) : 1;
+  const fontPx = runFontPx(run);
   const decoration = [
     style.underline || style.href ? 'underline' : '',
     style.strikethrough ? 'line-through' : '',
@@ -92,7 +104,9 @@ function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
     .filter(Boolean)
     .join(' ');
   return `<tspan ${attrs({
-    'font-size': runFontPx(run),
+    'font-size': fontPx * Math.min(scale, 1),
+    // Half an em is about an average glyph's advance.
+    'letter-spacing': scale > 1 ? (scale - 1) * fontPx * 0.5 : undefined,
     'font-family': fontStack(style.fontFamily ?? paint.defaultFont),
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
@@ -117,8 +131,11 @@ function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
  * Only the segment start is positioned: the first run's x for left-aligned
  * text, the estimated centre or right edge (with a matching `text-anchor`)
  * for centred or right-aligned text. Inline images split a line into
- * segments and keep their laid-out boxes. So does a change of `charScale`:
- * only a whole `<text>` can be narrowed, by a transform.
+ * segments and keep their laid-out boxes.
+ *
+ * `charScale` narrows a whole `<text>` by a transform. SVG cannot do that to
+ * part of one, and splitting it would bring back the gaps and overlaps above,
+ * so in a line of mixed scales `tspan` approximates the width instead.
  */
 export function paintLine(
   line: LayoutLine,
@@ -155,19 +172,12 @@ export function paintLine(
       );
       segments.push([]);
     } else if (run.text && run.text !== '\n') {
-      const seg = segments[segments.length - 1];
-      if (seg.length > 0 && charScaleOf(seg[0]) !== charScaleOf(run)) {
-        segments.push([run]);
-      } else {
-        seg.push(run);
-      }
+      segments[segments.length - 1].push(run);
     }
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
   const y = baselineY(line, lineY, maxPx || DEFAULT_FONT_PT * PX_PER_PT);
-  // A blank segment paints nothing, so it does not cost the line its anchor.
-  const single =
-    segments.filter((seg) => seg.some((r) => r.text.trim())).length === 1;
+  const single = segments.filter((seg) => seg.length > 0).length === 1;
   for (const seg of segments) {
     // Trailing spaces carry no ink but would shift centred/right text.
     const texts = seg.map((r) => r.text);
@@ -180,7 +190,12 @@ export function paintLine(
     const last = seg[seg.length - 1];
     const left = lineX + first.x;
     const right = lineX + last.x + last.width;
-    const scale = charScaleOf(first);
+    // One scale for every run that has ink, or 1 and `tspan` approximates.
+    const scales = new Set(
+      seg.filter((r) => r.text.trim()).map((r) => charScaleOf(r)),
+    );
+    const mixed = scales.size > 1;
+    const scale = mixed ? 1 : [...scales][0];
     let x = left;
     let anchor: string | undefined;
     if (single && align === 'center') {
@@ -198,7 +213,7 @@ export function paintLine(
         'text-anchor': anchor,
       })} xml:space="preserve">` +
         seg
-          .map((run, i) => (texts[i] ? tspan(run, texts[i], paint) : ''))
+          .map((run, i) => (texts[i] ? tspan(run, texts[i], paint, mixed) : ''))
           .join('') +
         '</text>',
     );

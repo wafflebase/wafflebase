@@ -39,3 +39,7 @@
   the page (`tableExtentOnPage`).
 - Copying the canvas's behaviour is not proof it is right. Look at what the
   copied behaviour draws first.
+- CodeRabbit on the PR: six findings, all valid and fixed. A PDF link
+  annotation ignores the graphics clip, so clipping text is not enough. A
+  new limit must read the caller's limits, not the defaults. A store test
+  that reads back through the same store only tests its cache.

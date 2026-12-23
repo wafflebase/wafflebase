@@ -13,7 +13,7 @@
  */
 import type { ImageUploader } from '../docx-importer.js';
 import type { HwpBinData } from './ir.js';
-import { DEFAULT_HWP_LIMITS } from './limits.js';
+import { DEFAULT_HWP_LIMITS, type HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
 
 export type SniffedImageKind =
@@ -129,6 +129,8 @@ export interface ResolveImagesOptions {
    * under the plain id, which is then uploaded even when `ids` lacks it.
    */
   crops?: ReadonlyMap<string, readonly PictureCrop[]>;
+  /** The import's effective limits; the defaults when absent. */
+  limits?: Pick<HwpLimits, 'maxDecodePixels' | 'maxTotalCropPixels'>;
   /**
    * Called instead of bumping `report[reason]` when an id resolves to
    * nothing, for callers that account for some ids themselves (drawing
@@ -169,14 +171,18 @@ export async function resolveImages(
   if (!imageUploader) return urls;
 
   let done = 0;
-  const cropBudget = { pixels: DEFAULT_HWP_LIMITS.maxTotalCropPixels };
+  const limits = options.limits ?? DEFAULT_HWP_LIMITS;
+  const cropBudget = { pixels: limits.maxTotalCropPixels };
   for (const id of unique) {
     try {
       const image = await loadDisplayable(binData.get(id), options, (reason) => skip(id, reason));
       if (image) {
         let needPlain = plain.has(id);
-        for (const crop of crops.get(id) ?? []) {
-          const url = await uploadCropped(id, image, crop, imageUploader, options, cropBudget);
+        const imageCrops = crops.get(id) ?? [];
+        // Once per image: a hostile GIF can make this a walk of the whole file.
+        const size = imageCrops.length > 0 ? imagePixelSize(image.bytes, image.kind) : undefined;
+        for (const crop of imageCrops) {
+          const url = await uploadCropped(id, image, size, crop, imageUploader, options, cropBudget);
           if (url) urls.set(cropKey(id, crop), url);
           else needPlain = true;
         }
@@ -221,7 +227,7 @@ async function loadDisplayable(
     // size its header claims, so it must be known and affordable first.
     if (kind === 'bmp' || kind === 'tiff') {
       const size = imagePixelSize(bytes, kind);
-      if (!size || size.width * size.height > DEFAULT_HWP_LIMITS.maxDecodePixels) {
+      if (!size || size.width * size.height > (options.limits ?? DEFAULT_HWP_LIMITS).maxDecodePixels) {
         skip('unsupportedImages');
         return undefined;
       }
@@ -256,6 +262,7 @@ function upload(id: string, image: DisplayableImage, uploader: ImageUploader, su
 async function uploadCropped(
   id: string,
   image: DisplayableImage,
+  size: { width: number; height: number } | undefined,
   crop: PictureCrop,
   uploader: ImageUploader,
   options: ResolveImagesOptions,
@@ -266,10 +273,9 @@ async function uploadCropped(
   // Uncropped PNG/JPEG/GIF/WEBP are uploaded undecoded, so a crop is what
   // would decode a small file claiming a huge bitmap: no known, affordable
   // size, no decode.
-  const size = imagePixelSize(image.bytes, image.kind);
   if (!size) return undefined;
   const pixels = size.width * size.height;
-  if (pixels > DEFAULT_HWP_LIMITS.maxDecodePixels || pixels > budget.pixels) return undefined;
+  if (pixels > (options.limits ?? DEFAULT_HWP_LIMITS).maxDecodePixels || pixels > budget.pixels) return undefined;
   const insets = crop.fractions
     ?? (crop.rect && cropRectToInsets(crop.rect, size.width, size.height));
   if (!insets) return undefined;

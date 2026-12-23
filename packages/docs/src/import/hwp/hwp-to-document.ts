@@ -949,6 +949,7 @@ export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Pr
     onProgress: onProgress && ((done) => onProgress(done, total)),
     convertImage: options.convertImage,
     crops,
+    limits: options.limits,
   });
   // Drawing objects travel as EMF so they share the picture pipeline
   // (convertImage → upload) without touching the IR.
@@ -964,6 +965,7 @@ export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Pr
       imageUploader: options.imageUploader,
       onProgress: onProgress && ((done) => done > 0 && onProgress(pictureCount + done, total)),
       convertImage: options.convertImage,
+      limits: options.limits,
       // A shape that does not render is a dropped shape; the mapper counts it.
       onSkip: () => {},
     },
