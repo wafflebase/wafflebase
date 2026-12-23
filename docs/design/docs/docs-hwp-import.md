@@ -279,7 +279,30 @@ HWP's packed line attribute (line type, arrowheads).
 |---|---|
 | HWP 5.0 `gso ` | `SHAPE_COMPONENT` rendering matrices, line info (colour, width, type, arrows) and fill (solid colour; a gradient's first colour), plus the LINE / RECTANGLE / ELLIPSE / ARC / POLYGON / CURVE record |
 | HWPX | `hp:renderingInfo`, `hp:lineShape`, `hc:fillBrush` and the primitive points (`hc:pt0..3`, `center`/`ax1`/`ax2`, `startPt`/`endPt`, `hc:pt`, `hp:seg`) of `rect`, `ellipse`, `arc`, `line`, `connectLine`, `polygon`, `curve` |
-| HWP 3.x | not decoded yet (its sentinel colours and fill rules need their own port); still reported as dropped |
+| HWP 3.x | each object's common header (size, position in the picture frame, rotation parallelogram, 표 69 line / arrow / fill attributes, gradient colours) plus the line flip bits and polygon / curve points of its detail block, for line, rectangle (rounded corners), ellipse (plain and rotated), polygon, closed polygon, curve and an empty text box (drawn as its frame) |
+
+HWP 3.x follows rhwp's rules (`hwp3/drawing.ts`). Coordinates are
+HWP 3.x units × 4; an object's frame position already includes every
+parent container's offset, and the rotation parallelogram (three
+displayed corners) becomes the matrix, except that an axis-aligned line
+keeps its stored length and an all-zero parallelogram is ignored. The
+colour `0x10000000` is a "no colour" marker, not black: on a line it
+means no outline, on a plain rectangle (no pattern, no gradient) no
+fill; elsewhere a set high byte over black RGB is the default white face
+(text boxes). Line style 0 with a width is solid and style 2 is HWP
+5.0's dot; arrow kinds pack into the shared line attribute. A gradient
+fills with the mean of its two colours: HWP 3.x clip art shades nearly
+every face white-to-colour, so the start colour alone (the HWP 5.0
+rule) turned whole pictures white. Arcs (types 4 and 9) and extended
+curves (type 10) store too little to place and stay undrawn, as in
+rhwp. Checked against rhwp's SVG on `hwp3-curve.hwp` (line end points
+and flips, the ellipse diameter, the curve's control points within
+4 HWPUNIT), `issue1892_hwp3_drawing_group_roundtrip.hwp` (grouped
+arrow lines: lengths, offsets, spear heads) and the clip-art groups of
+`hwp3-sample11.hwp` (member offsets, 180° parallelograms). Point counts
+are checked against the bytes left (past them the drawing is
+truncated) and against `maxDrawingPoints` (the points are skipped, the
+stream stays aligned).
 
 Group members keep the coordinates of the top-level group (as Hangul
 and rhwp do), so a group made only of drawable shapes becomes one
