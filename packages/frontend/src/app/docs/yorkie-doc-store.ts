@@ -140,6 +140,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
   setIfDefined(attrs, 'fontSize', style.fontSize);
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
+  setIfDefined(attrs, 'charScale', style.charScale);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Yorkie attribute payload is a flat string map. Docs / sheets only
   // ever store hex strings, so we serialize plain strings verbatim and
@@ -183,6 +184,7 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('fontSize', 'fontSize');
   clear('letterSpacing', 'letterSpacing');
   clear('wordSpacing', 'wordSpacing');
+  clear('charScale', 'charScale');
   clear('fontFamily', 'fontFamily');
   clear('color', 'color');
   clear('backgroundColor', 'backgroundColor');

@@ -5,7 +5,7 @@ import { twipsToPx, halfPointsToPoints } from './units.js';
 // fields. The importer is a *producer* of them, so it has to agree: a value it
 // writes but a reader bands renders one way on import and another on the next
 // read of the same document.
-import { normalizeFontSize, normalizeLineHeight } from '../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from '../model/numeric-attrs.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -65,6 +65,13 @@ export function mapRunProperties(rPr: Element): InlineStyle {
       const fontSize = normalizeFontSize(halfPointsToPoints(parseInt(val, 10)));
       if (fontSize !== undefined) style.fontSize = fontSize;
     }
+  }
+
+  const textScale = getW(rPr, 'w');
+  if (textScale) {
+    // `w:val` is a percent, with an optional `%` in the strict form.
+    const charScale = normalizeCharScale(parseFloat(getWAttr(textScale, 'val') ?? '') / 100);
+    if (charScale !== undefined) style.charScale = charScale;
   }
 
   const rFonts = getW(rPr, 'rFonts');

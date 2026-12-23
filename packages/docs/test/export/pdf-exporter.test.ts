@@ -1,3 +1,4 @@
+import { PdfPainter } from '../../src/export/pdf-painter.js';
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -808,5 +809,17 @@ describe('PdfExporter (named-style colors are always the light surface)', () => 
     setThemeMode('dark');
     const dark = await fillColorOps(await PdfExporter.export(greyDoc(), exportOpts()));
     expect(dark).toEqual(light);
+  });
+});
+
+describe('PdfExporter page context', () => {
+  it('gives every page the whole pagination, for lines carried between pages', async () => {
+    const paint = vi.spyOn(PdfPainter, 'paintPage');
+    await PdfExporter.export(simpleFixture, exportOpts());
+    expect(paint).toHaveBeenCalled();
+    for (const [, layoutPage, , , ctx] of paint.mock.calls) {
+      expect(ctx.pages).toContain(layoutPage);
+    }
+    paint.mockRestore();
   });
 });

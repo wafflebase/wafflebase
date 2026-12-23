@@ -77,10 +77,26 @@ export function lineRuns(line: LayoutLine): LayoutRun[] {
   return out;
 }
 
+function charScaleOf(run: LayoutRun): number {
+  return run.inline.style?.charScale ?? 1;
+}
+
 export type LineAlign = 'left' | 'center' | 'right' | 'justify';
 
-function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
+/**
+ * `approximateScale`: give the run about its `charScale`d width on its own,
+ * by a smaller size when narrowed and by letter spacing when widened (a
+ * larger size would grow into the lines around it).
+ */
+function tspan(
+  run: LayoutRun,
+  text: string,
+  paint: TextPaint,
+  approximateScale: boolean,
+): string {
   const style = run.inline.style ?? {};
+  const scale = approximateScale ? charScaleOf(run) : 1;
+  const fontPx = runFontPx(run);
   const decoration = [
     style.underline || style.href ? 'underline' : '',
     style.strikethrough ? 'line-through' : '',
@@ -88,7 +104,9 @@ function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
     .filter(Boolean)
     .join(' ');
   return `<tspan ${attrs({
-    'font-size': runFontPx(run),
+    'font-size': fontPx * Math.min(scale, 1),
+    // Half an em is about an average glyph's advance.
+    'letter-spacing': scale > 1 ? (scale - 1) * fontPx * 0.5 : undefined,
     'font-family': fontStack(style.fontFamily ?? paint.defaultFont),
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
@@ -114,6 +132,10 @@ function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
  * text, the estimated centre or right edge (with a matching `text-anchor`)
  * for centred or right-aligned text. Inline images split a line into
  * segments and keep their laid-out boxes.
+ *
+ * `charScale` narrows a whole `<text>` by a transform. SVG cannot do that to
+ * part of one, and splitting it would bring back the gaps and overlaps above,
+ * so in a line of mixed scales `tspan` approximates the width instead.
  */
 export function paintLine(
   line: LayoutLine,
@@ -168,6 +190,12 @@ export function paintLine(
     const last = seg[seg.length - 1];
     const left = lineX + first.x;
     const right = lineX + last.x + last.width;
+    // One scale for every run that has ink, or 1 and `tspan` approximates.
+    const scales = new Set(
+      seg.filter((r) => r.text.trim()).map((r) => charScaleOf(r)),
+    );
+    const mixed = scales.size > 1;
+    const scale = mixed ? 1 : [...scales][0];
     let x = left;
     let anchor: string | undefined;
     if (single && align === 'center') {
@@ -178,9 +206,14 @@ export function paintLine(
       anchor = 'end';
     }
     out.push(
-      `<text ${attrs({ x, y, 'text-anchor': anchor })} xml:space="preserve">` +
+      `<text ${attrs({
+        ...(scale === 1
+          ? { x, y }
+          : { transform: `translate(${x} ${y}) scale(${scale} 1)` }),
+        'text-anchor': anchor,
+      })} xml:space="preserve">` +
         seg
-          .map((run, i) => (texts[i] ? tspan(run, texts[i], paint) : ''))
+          .map((run, i) => (texts[i] ? tspan(run, texts[i], paint, mixed) : ''))
           .join('') +
         '</text>',
     );

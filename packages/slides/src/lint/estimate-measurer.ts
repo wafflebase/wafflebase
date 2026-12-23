@@ -25,7 +25,7 @@ export function estimateMeasurer(): TextMeasurer {
       const spaces = font.wordSpacing ? text.split(/[ \u00a0]/).length - 1 : 0;
       const spacing =
         (font.letterSpacing ?? 0) * [...text].length + (font.wordSpacing ?? 0) * spaces;
-      return ems * font.size * (bold ? 1.05 : 1) + spacing;
+      return ems * font.size * (bold ? 1.05 : 1) * (font.charScale ?? 1) + spacing;
     },
   };
 }

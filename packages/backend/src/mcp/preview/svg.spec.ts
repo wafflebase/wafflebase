@@ -4,6 +4,7 @@ import type { SlidesDocument } from '@wafflebase/slides';
 import { defaultLight } from '@wafflebase/slides';
 import { renderPreviewSvg } from './render-preview';
 import { attrs, esc, FALLBACK_FONTS, fontStack } from './svg';
+import { paintLine } from './text';
 
 /**
  * Every preview pipes untrusted document text (run text, font families,
@@ -273,5 +274,57 @@ describe('rendered preview with hostile content', () => {
     expect(parsed).toBe(true);
     // The parse is strict: the same markup with one bare `&` is refused.
     expect(resvgParses(svg.replace('&amp;', '&'))).toBe(false);
+  });
+});
+
+describe('paintLine charScale', () => {
+  const run = (
+    text: string,
+    x: number,
+    inlineIndex: number,
+    charScale?: number,
+  ) => ({
+    text,
+    x,
+    width: 50,
+    inlineIndex,
+    inline: { text, style: { fontSize: 12, ...(charScale && { charScale }) } },
+  });
+  const paint = (
+    runs: ReturnType<typeof run>[],
+    align?: Parameters<typeof paintLine>[4],
+  ) =>
+    paintLine(
+      { height: 20, baseline: 15, runs } as unknown as Parameters<
+        typeof paintLine
+      >[0],
+      100,
+      50,
+      {
+        color: () => undefined,
+        defaultColor: '#000000',
+        image: () => '',
+      },
+      align,
+    );
+
+  it('narrows a line of one scale with a transform, and keeps its anchor', () => {
+    const svg = paint([run('Title', 0, 0, 0.8), run(' ', 50, 1)], 'center');
+    expect(svg).toContain('translate(150 65) scale(0.8 1)');
+    expect(svg).toContain('text-anchor="middle"');
+    expect(svg).toContain('font-size="16"');
+  });
+
+  it('keeps one flowing text when scales mix, so runs cannot overlap', () => {
+    const svg = paint([
+      run('wide', 0, 0),
+      run('slim', 50, 1, 0.8),
+      run('broad', 100, 2, 1.5),
+    ]);
+    expect(svg.match(/<text /g)).toHaveLength(1);
+    expect(svg).not.toContain('transform');
+    expect(svg).toMatch(/font-size="16"[^>]*>wide/);
+    expect(svg).toMatch(/font-size="12.8"[^>]*>slim/);
+    expect(svg).toMatch(/font-size="16" letter-spacing="4"[^>]*>broad/);
   });
 });

@@ -9,7 +9,7 @@
  */
 import type { BlockStyle, InlineStyle } from '../../model/types.js';
 import { DEFAULT_BLOCK_STYLE } from '../../model/types.js';
-import { normalizeFontSize, normalizeLineHeight } from '../../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from '../../model/numeric-attrs.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { hwpHeightToPt, hwpUnitToPx } from '../units.js';
 import { isHeavyHwpFont, mapHwpFontName } from './fonts.js';
@@ -72,8 +72,6 @@ function isDoubleLine(shape: HwpLineType): boolean {
 
 export interface MappedCharShape {
   style: InlineStyle;
-  /** 장평 ≠ 100 % — the model has no horizontal scale, so it is dropped. */
-  ratioDropped: boolean;
 }
 
 /** Map one char shape onto an inline style. */
@@ -108,11 +106,10 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   if (cs.shadeColor && cs.shadeColor !== '#ffffff') style.backgroundColor = cs.shadeColor;
 
   if (fontSize !== undefined) {
-    Object.assign(style, hangulAdvanceSpacing(cs, fontSize, family, !!style.bold));
+    Object.assign(style, hangulAdvanceSpacing(ir, cs, fontSize, family, !!style.bold));
   }
 
-  const ratio = cs.ratios[HANGUL] ?? 100;
-  return { style, ratioDropped: Number.isFinite(ratio) && ratio !== 100 };
+  return { style };
 }
 
 /**
@@ -137,7 +134,18 @@ const DEFAULT_SPACE_EM = 0.25;
 const HALF_EM_SPACE = 0.5;
 
 /**
- * `letterSpacing` / `wordSpacing` (points) that advance the substituted face
+ * Own space, in em, of source faces a `useFontSpace` run names in its Latin
+ * slot (rhwp, measured on Hangul's output). A web substitute's space is
+ * about half as wide, so falling back to it runs lines short.
+ */
+const SOURCE_SPACE_EM = new Map<string, number>([
+  ['휴먼명조', 0.5],
+  ['바탕', 0.333],
+  ['Batang', 0.333],
+]);
+
+/**
+ * `letterSpacing` / `wordSpacing` (points) and `charScale` that advance the substituted face
  * the way Hangul lays the Hancom face out.
  *
  * Hangul sets a syllable 1 em wide and a space half an em, and applies 자간
@@ -156,23 +164,29 @@ const HALF_EM_SPACE = 0.5;
  * pushed mixed lines past Hangul's breaks.
  *
  * The half em is Hangul's layout rule, not a metric of Hancom faces: it
- * holds for Arial too. Only a run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
- * uses the face's own space, and then only the 자간 correction applies.
+ * holds for Arial too. A run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
+ * takes its Latin-slot face's own space instead (`SOURCE_SPACE_EM`).
  */
 function hangulAdvanceSpacing(
+  ir: HwpDocument,
   cs: HwpCharShape,
   fontSizePt: number,
   family: string | undefined,
   bold: boolean,
-): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing'> {
+): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> {
   const spacing = cs.spacings[HANGUL] ?? 0;
   const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
   const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
   const spaceEm = known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
-  const targetEm = cs.useFontSpace ? spaceEm : HALF_EM_SPACE;
-  const letter = round2(fontSizePt * (scale - 1));
-  const word = round2(fontSizePt * (targetEm * scale - spaceEm) - letter);
-  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing'> = {};
+  const targetEm = cs.useFontSpace
+    ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
+    : HALF_EM_SPACE;
+  // 장평 scales every advance, 자간 and spaces included.
+  const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
+  const letter = round2(fontSizePt * ratio * (scale - 1));
+  const word = round2(fontSizePt * ratio * (targetEm * scale - spaceEm) - letter);
+  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> = {};
+  if (ratio !== 1) out.charScale = ratio;
   if (letter !== 0) out.letterSpacing = letter;
   if (word !== 0) out.wordSpacing = word;
   return out;

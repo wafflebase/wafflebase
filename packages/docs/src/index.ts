@@ -103,6 +103,7 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
   normalizeCellPadding,
@@ -182,7 +183,7 @@ export type {
 export { Theme, buildFont, ptToPx, setThemeMode, getTheme, getThemeMode } from './view/theme.js';
 export type { ThemeMode, DocTheme } from './view/theme.js';
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
-export { spacingWidth } from './view/measurer.js';
+export { advanceWidth, spacingWidth } from './view/measurer.js';
 export { CanvasTextMeasurer } from './view/canvas-measurer.js';
 export { DocCanvas } from './view/doc-canvas.js';
 export { Cursor } from './view/cursor.js';

@@ -51,6 +51,7 @@ import {
   isPaintableImageSize,
   normalizeCellPadding,
   normalizeColumnRatio,
+  normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
   normalizeListLevel,
@@ -1323,18 +1324,23 @@ function normalizeSlideInlines(
     // which is the band's own rule — and one the readers already apply, so
     // a `GET` → edit → `PUT` cannot be 400ed by it.
     const style = inline.style as Record<string, unknown>;
-    if (
-      style.fontSize !== undefined &&
-      style.fontSize !== null &&
-      typeof style.fontSize !== 'number'
-    ) {
-      throw new BadRequestException(
-        `Invalid block at ${path}.inlines[${i}]: 'style.fontSize' must be a number`,
-      );
+    for (const key of ['fontSize', 'charScale'] as const) {
+      if (
+        style[key] !== undefined &&
+        style[key] !== null &&
+        typeof style[key] !== 'number'
+      ) {
+        throw new BadRequestException(
+          `Invalid block at ${path}.inlines[${i}]: 'style.${key}' must be a number`,
+        );
+      }
     }
     const fontSize = normalizeFontSize(asFiniteNumber(style.fontSize));
     if (fontSize === undefined) delete style.fontSize;
     else style.fontSize = fontSize;
+    const charScale = normalizeCharScale(asFiniteNumber(style.charScale));
+    if (charScale === undefined) delete style.charScale;
+    else style.charScale = charScale;
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs
     // here as well — `bandBlockNumerics`, this walk's client-side twin, drops

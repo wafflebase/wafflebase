@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { CanvasTextMeasurer } from '../../src/view/canvas-measurer.js';
+import { advanceWidth } from '../../src/view/measurer.js';
 import type { ResolvedFont } from '../../src/view/measurer.js';
 
 function injectedCtxMeasurer(): {
@@ -69,6 +70,12 @@ describe('CanvasTextMeasurer', () => {
     measurer.measureWidth('hello', font);
     measurer.measureWidth('world', font);
     expect(fonts).toEqual(["16px 'Arial', 'Noto Sans KR', sans-serif"]);
+  });
+
+  it('scales glyphs by charScale but not the absolute spacings', () => {
+    expect(advanceWidth(100, 'a b', { charScale: 0.9, letterSpacing: -1, wordSpacing: 4 }))
+      .toBeCloseTo(90 - 3 + 4, 10);
+    expect(advanceWidth(100, 'a b', {})).toBe(100);
   });
 
   it('adds letterSpacing per character and wordSpacing per space', () => {

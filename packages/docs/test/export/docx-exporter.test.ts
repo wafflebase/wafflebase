@@ -277,6 +277,22 @@ describe('DocxExporter', () => {
     expect(rows[1].cells[1].blocks[0].inlines[0].text).toBe('B2');
   });
 
+  it('should round-trip charScale through <w:w>', async () => {
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(), type: 'paragraph',
+        inlines: [{ text: '또는', style: { charScale: 0.9 } }, { text: ' x', style: { bold: true } }],
+        style: { ...DEFAULT_BLOCK_STYLE },
+      }],
+    };
+    const blob = await DocxExporter.export(doc);
+    const buffer = await blob.arrayBuffer();
+    const docXml = await (await (await import('jszip')).default.loadAsync(buffer)).file('word/document.xml')!.async('string');
+    expect(docXml.match(/<w:w w:val="90"\/>/g)).toHaveLength(1);
+    const back = await DocxImporter.import(buffer);
+    expect(back.blocks[0].inlines.map((i) => i.style.charScale)).toEqual([0.9, undefined]);
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],

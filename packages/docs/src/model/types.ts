@@ -213,6 +213,12 @@ export interface InlineStyle {
    * while web faces draw them about a quarter em. `undefined` = normal.
    */
   wordSpacing?: number;
+  /**
+   * Horizontal scale of the glyphs, 1 = normal (Hangul's 장평, OOXML `w:w`).
+   * Scales each glyph's advance and shape, not its height, and not
+   * `letterSpacing` / `wordSpacing`, which stay absolute points.
+   */
+  charScale?: number;
   fontSize?: number;
   fontFamily?: string;
   /**
@@ -314,6 +320,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   strikeStyle: undefined,
   letterSpacing: undefined,
   wordSpacing: undefined,
+  charScale: undefined,
   fontSize: undefined,
   fontFamily: undefined,
   color: undefined,
@@ -553,6 +560,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.strikeStyle === b.strikeStyle &&
     a.letterSpacing === b.letterSpacing &&
     a.wordSpacing === b.wordSpacing &&
+    a.charScale === b.charScale &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     storedColorsEqual(a.color, b.color) &&

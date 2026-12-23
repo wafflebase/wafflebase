@@ -3,6 +3,7 @@ import { computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../../s
 import { createBlock } from '../../src/model/types.js';
 import { ptToPx } from '../../src/view/theme.js';
 import { StubMeasurer, stubMeasurer } from './_stub-measurer.js';
+import { advanceWidth, type ResolvedFont } from '../../src/view/measurer.js';
 import { docsSingleLineMetrics } from '../../src/view/font-metrics.js';
 
 /** Arial's single line in em; the docs host multiplies line spacing by it. */
@@ -523,5 +524,24 @@ describe('soft line break (`\\n`) layout', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0].runs[0].text).toBe('aaaa');
     expect(lines[1].runs[0].text).toBe('bbbb');
+  });
+});
+
+describe('charScale in layout', () => {
+  it('narrows widths and caret offsets, without sharing cached widths', () => {
+    const measurer = {
+      measureWidth: (text: string, font: ResolvedFont) => advanceWidth(text.length * 10, text, font),
+    };
+    const widthAt = (charScale?: number) => {
+      const block = createBlock('paragraph');
+      block.inlines = [{ text: 'word', style: charScale ? { charScale } : {} }];
+      const run = computeLayout([block], measurer, 500).layout.blocks[0].lines[0].runs[0];
+      return { width: run.width, offsets: [...run.charOffsets] };
+    };
+    const full = widthAt();
+    const narrow = widthAt(0.8);
+    expect(narrow.width).toBeCloseTo(full.width * 0.8, 6);
+    full.offsets.forEach((x, i) => expect(narrow.offsets[i]).toBeCloseTo(x * 0.8, 6));
+    expect(widthAt().width).toBe(full.width);
   });
 });
