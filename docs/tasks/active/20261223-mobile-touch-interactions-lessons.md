@@ -59,3 +59,15 @@ Paired with [`20261223-mobile-touch-interactions-todo.md`](20261223-mobile-touch
   the scrollport edge (`scrollLeft` 4 on load), so the overflow check read
   "both" and faded the start edge next to the first card. Give the strip a
   `scroll-padding` equal to its inline padding (`scroll-px-1`).
+- Round 3 (the bound): 2 blocking. The panel upheld "touch `pointerdown`
+  preventDefault may suppress click on iOS" over the spec-based rebuttal;
+  rather than argue it a fourth time, the trigger no longer depends on
+  `click`: touch opens on `pointerup`, a pan's `pointercancel` drops the
+  press, `click` is only a fallback (CDP runs: a swipe gives
+  pointerdown + pointercancel and opens nothing; a tap opens on lift).
+  Fixed a hold inside the open sheet cell editor moving the selection and
+  opening the cell menu (editable targets are left alone; red-then-green
+  test). Loop stopped at the three-round bound; no fourth round.
+- **Don't let a menu trigger hinge on one engine's click semantics.** Opening
+  on `pointerup` with `pointercancel` as the "it was a scroll" signal is
+  the same everywhere Pointer Events exist and needs no spec argument.

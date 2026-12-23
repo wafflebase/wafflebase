@@ -189,6 +189,22 @@ describe("useMobileSheetGestures long-press", () => {
     expect(sheet.selectRow).toHaveBeenCalledWith(10);
   });
 
+  it("leaves a hold inside the open cell editor to the editor", () => {
+    vi.useFakeTimers();
+    device.mobile = false;
+    const { container, sheet, menus } = mount();
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    container.appendChild(editor);
+
+    touch(editor, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(800);
+    touch(editor, "touchend", []);
+
+    expect(sheet.selectStart).not.toHaveBeenCalled();
+    expect(menus).toHaveLength(0);
+  });
+
   it("runs on a tablet too, and tolerates finger jitter", () => {
     vi.useFakeTimers();
     device.mobile = false;

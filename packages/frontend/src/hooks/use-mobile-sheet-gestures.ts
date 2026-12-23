@@ -88,6 +88,12 @@ export function useMobileSheetGestures({
     let gesture: "none" | "grid" | "object" = "none";
     const classify = (target: EventTarget | null) => {
       if (!(target instanceof Element)) return "none";
+      // The open cell editor (and any field over the grid) owns its own
+      // touches: a hold there places the caret or selects text natively,
+      // never moves the cell selection or opens the cell menu.
+      if (target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+        return "none";
+      }
       if (container.contains(target)) return "grid";
       if (target.closest(`[${SHEET_PAN_THROUGH_ATTR}]`)) {
         return "object";

@@ -23,7 +23,8 @@ callout, so selection/callout is asserted through computed `user-select`,
 
 ## 0. Shared foundation (integrator)
 
-- [x] `DropdownMenuTrigger`: touch/pen open on `click`, not `pointerdown`
+- [x] `DropdownMenuTrigger`: touch/pen open on lift (`pointerup`; a pan's
+      `pointercancel` drops it; `click` fallback), not `pointerdown`
       (Radix 2.1.7 opens on pointerdown for every pointer type). Mouse and
       keyboard unchanged. One fix covers all 46 call sites.
 - [x] `useLongPress` moved to `src/hooks/`; one `fired` flag for the timer
@@ -90,7 +91,7 @@ callout, so selection/callout is asserted through computed `user-select`,
 - [x] Browser before/after per workstream, then all workstreams rerun on
       the integrated tree (documents, docs, board, slides phone/iPad,
       sheets iPad, forms, chat, comments, files, notes)
-- [ ] `/self-review`
+- [x] `/self-review`: 3 rounds (bound), last fixes landed after round 3
 
 ## Review
 

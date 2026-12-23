@@ -44,6 +44,27 @@ describe('DropdownMenuTrigger on touch', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
   });
 
+  it('opens as the finger lifts, without waiting for a click', () => {
+    render(<Menu />);
+    const trigger = screen.getByText('More');
+    pointerDown(trigger, 'touch');
+    fireEvent.pointerUp(trigger, { pointerType: 'touch' });
+    expect(menu()).not.toBeNull();
+    // The click that follows the lift does not toggle it shut again.
+    fireEvent.click(trigger);
+    expect(menu()).not.toBeNull();
+  });
+
+  it('stays shut when the browser takes the touch for a scroll', () => {
+    render(<Menu />);
+    const trigger = screen.getByText('More');
+    pointerDown(trigger, 'touch');
+    fireEvent.pointerCancel(trigger, { pointerType: 'touch' });
+    fireEvent.pointerUp(trigger, { pointerType: 'touch' });
+    fireEvent.click(trigger);
+    expect(menu()).toBeNull();
+  });
+
   it('treats a pen like a finger', () => {
     render(<Menu />);
     const trigger = screen.getByText('More');
