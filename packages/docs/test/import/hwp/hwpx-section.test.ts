@@ -209,6 +209,10 @@ describe('readHwpx section: tables', () => {
     expect(await policyOf('NONE')).toBe('none');
     expect(await policyOf('TABLE')).toBe('cell');
     expect(await policyOf('CELL')).toBe('split');
+    // `ROW` is the alias some writers emit for the same mid-row split.
+    expect(await policyOf('ROW')).toBe('split');
+    expect(await policyOf('row')).toBe('split');
+    expect(await policyOf('BOGUS')).toBeUndefined();
     expect(await policyOf()).toBeUndefined();
   });
 

@@ -247,9 +247,20 @@ function layoutCellBlocks(
  * Hangul ends a cell at its last line's text: a line is its font height
  * plus the line-spacing gap to the next line, and the last line has no next
  * line (rhwp: "셀 마지막 줄의 높이는 유지하고, 뒤에 줄이 없으면 줄간격은
- * 제외한다"). The imported multiplier folds that gap into the line, so the
- * line keeps its tallest font size (or inline image) and loses the rest.
- * The baseline is untouched, so no glyph moves.
+ * 제외한다"). The line keeps its tallest font size (or inline image) and
+ * loses the rest.
+ *
+ * Not the font-relative glyph box (`textHeight`): the importer sets the
+ * multiplier to Hangul's pitch over the font's single line
+ * (`hwpLineHeight`), so below ~188 % the glyph box is squeezed to the whole
+ * pitch and holds Hangul's gap — trimming to it would trim nothing (the
+ * sample's 12×9 table measured 256.9 px against Hangul's 226.5).
+ *
+ * A baseline that fits the trimmed line stays put. A CJK face's `above`
+ * can exceed its size (Noto Sans KR at 160 %: 1.17 em); that baseline is
+ * raised to the line's bottom so the descent stays in the cell instead of
+ * spilling across its bottom border. The ink top still lands below the
+ * line top, so nothing reaches the line above.
  */
 function trimTrailingLineGap(line: LayoutLine | undefined): void {
   if (!line || line.nestedTable) return;

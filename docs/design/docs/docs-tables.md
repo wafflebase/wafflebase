@@ -308,7 +308,12 @@ Hangul's, whose stored row heights are its own layout results:
   before merged cells spread their excess, as Hangul does.
 - A cell's last line keeps only its tallest font size (or inline image):
   Hangul's line is font height plus the gap to the next line, and the
-  last line has none. The gap sits below the text, so no glyph moves.
+  last line has none. Not the font-relative glyph box: the imported
+  multiplier is Hangul's pitch over the font's single line, so below
+  ~188 % that box is the whole pitch, gap included. A baseline that fits
+  stays put; a CJK `above` taller than the font size (Noto Sans KR at
+  160 %: 1.17 em) is raised to the line's bottom so descenders stay in
+  the cell.
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 

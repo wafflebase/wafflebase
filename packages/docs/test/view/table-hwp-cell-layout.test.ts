@@ -68,9 +68,38 @@ describe("cellLayout 'hwp'", () => {
     expect(first.height).toBeCloseTo(plain.lines[0].height, 5);
     expect(last.height).toBeCloseTo(ptToPx(12), 5);
     expect(last.height).toBeLessThan(plain.lines[1].height);
-    expect(last.baseline).toBeLessThanOrEqual(last.height);
+    // Arial's baseline fits inside 16 px, so it does not move.
+    expect(plain.lines[1].baseline!).toBeLessThan(ptToPx(12));
+    expect(last.baseline).toBeCloseTo(plain.lines[1].baseline!, 5);
     expect(hwp.height).toBeCloseTo(first.height + ptToPx(12) + PAD * 2, 5);
     expect(plain.height).toBeCloseTo(plain.lines[0].height + plain.lines[1].height + PAD * 2, 5);
+  });
+
+  it('trims to the font size, not the squeezed CJK glyph box', () => {
+    // An imported Hangul paragraph: 13 pt Malgun Gothic (Noto Sans KR
+    // metrics, single line 1.8824 em) at 160 %, stored as 1.6 / 1.8824 =
+    // 0.85. The glyph box is squeezed to the whole 1.6 em pitch, so it holds
+    // Hangul's line gap; the last line keeps only the 13 pt font height.
+    const hangul = (): Block => ({
+      ...para('현행', 13, 0.85),
+      inlines: [{ text: '현행', style: { fontSize: 13, fontFamily: '맑은 고딕' } }],
+    });
+    const block = createTableBlock(1, 1);
+    const td = block.tableData!;
+    td.rows[0].cells[0].style.padding = PAD;
+    td.rows[0].cells[0].blocks = [hangul()];
+
+    const size = ptToPx(13);
+    const plain = layout(withFlag(td, false)).cells[0][0].lines[0];
+    const hwp = layout(withFlag(td, true)).cells[0][0].lines[0];
+    expect(plain.textHeight).toBeCloseTo(plain.height, 5);
+    expect(plain.height).toBeCloseTo(size * 1.6, 1);
+    expect(hwp.height).toBeCloseTo(size, 5);
+    // `above` (1.3772 × 0.85 = 1.17 em) does not fit 1 em: the baseline is
+    // raised to the line bottom so the descent stays inside the cell.
+    expect(plain.baseline!).toBeGreaterThan(size);
+    expect(hwp.baseline).toBeCloseTo(size, 5);
+    expect(hwp.textHeight).toBeCloseTo(size, 5);
   });
 
   it('lets a centred merged cell span short rows without growing them', () => {

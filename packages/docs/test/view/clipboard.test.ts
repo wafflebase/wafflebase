@@ -325,6 +325,35 @@ describe('clipboard payload validation', () => {
     expect(td.rows[0].cells[1].colSpan).toBe(0);
   });
 
+  it('round-trips cantSplit, keepTogether and the hwp cell layout', () => {
+    const table = createTableBlock(2, 1);
+    table.tableData!.rows[1].cantSplit = true;
+    table.tableData!.keepTogether = true;
+    table.tableData!.cellLayout = 'hwp';
+
+    const td = deserializeBlocks(serializeBlocks([table]))[0].tableData!;
+    expect(td.rows[0].cantSplit).toBeUndefined();
+    expect(td.rows[1].cantSplit).toBe(true);
+    expect(td.keepTogether).toBe(true);
+    expect(td.cellLayout).toBe('hwp');
+  });
+
+  it('drops a non-boolean cantSplit / keepTogether and an unknown cellLayout', () => {
+    for (const [cantSplit, keepTogether, cellLayout] of [
+      ['true', 1, 'docx'],
+      [1, 'yes', 'HWP'],
+      [{}, null, { hwp: true }],
+    ] as const) {
+      const td = parseOne({
+        type: 'table',
+        tableData: { rows: [{ cells: [{}], cantSplit }], keepTogether, cellLayout },
+      }).tableData!;
+      expect(td.rows[0]).not.toHaveProperty('cantSplit');
+      expect(td).not.toHaveProperty('keepTogether');
+      expect(td).not.toHaveProperty('cellLayout');
+    }
+  });
+
   it('round-trips an inline image', () => {
     const block = parseOne({
       type: 'paragraph',
