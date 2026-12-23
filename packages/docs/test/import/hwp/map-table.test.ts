@@ -142,3 +142,32 @@ describe('nested tables', () => {
     expect(blockText(b)).toBe('deep');
   });
 });
+
+describe('table page breaks', () => {
+  const cells = () => [cell(0, 0, 'a'), cell(1, 0, 'b')];
+
+  it('keeps a treat-as-char table together whatever its policy', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'inline', pageBreak: 'split' }));
+    expect(block.tableData!.keepTogether).toBe(true);
+    expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
+  });
+
+  it('keeps a floating "none" table together', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak: 'none' }));
+    expect(block.tableData!.keepTogether).toBe(true);
+  });
+
+  it('marks every row cantSplit for a floating "cell" table', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak: 'cell' }));
+    expect(block.tableData!.keepTogether).toBeUndefined();
+    expect(block.tableData!.rows.map((r) => r.cantSplit)).toEqual([true, true]);
+  });
+
+  it('leaves a floating "split" (or unknown) table splittable', async () => {
+    for (const pageBreak of ['split', undefined] as const) {
+      const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak }));
+      expect(block.tableData!.keepTogether).toBeUndefined();
+      expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
+    }
+  });
+});

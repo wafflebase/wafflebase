@@ -304,11 +304,22 @@ export interface HwpTable {
   cells: HwpTableCell[];
   borderFillId?: number;
   placement: HwpPlacement;
+  /**
+   * "쪽 경계에서" — how the table may break at a page boundary (HWP5
+   * `HWPTAG_TABLE` attribute bits 0–1, HWPX `hp:tbl/@pageBreak`):
+   * - `none` (0, HWPX `NONE`): never split; moved whole to the next page.
+   * - `cell` (1, HWPX `TABLE`, "셀 단위로 나눔"): split only between rows.
+   * - `split` (2, HWPX `CELL`, "나눔"): rows may split mid-row.
+   * Undefined when the format does not record it (HWP 3.x).
+   */
+  pageBreak?: HwpTablePageBreak;
   /** Outer width/height (HWPUNIT) when known. */
   width?: number;
   height?: number;
   caption?: HwpParagraph[];
 }
+
+export type HwpTablePageBreak = 'none' | 'cell' | 'split';
 
 export interface HwpPicture {
   kind: 'picture';

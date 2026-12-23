@@ -3598,6 +3598,19 @@ describe('YorkieDocStore', () => {
       expect(paddingOf(1e9)).toBe(MAX_CELL_PADDING);
     });
 
+    it('round-trips table keepTogether and row cantSplit', () => {
+      const flagged = writeTable((table) => {
+        table.tableData!.keepTogether = true;
+        table.tableData!.rows[0].cantSplit = true;
+      });
+      expect(flagged.tableData!.keepTogether).toBe(true);
+      expect(flagged.tableData!.rows[0].cantSplit).toBe(true);
+
+      const plain = writeTable(() => {});
+      expect(plain.tableData!.keepTogether).toBeUndefined();
+      expect(plain.tableData!.rows[0].cantSplit).toBeUndefined();
+    });
+
     it('bands a peer-written rowHeights entry, keeping its position', () => {
       // The read is cloned through JSON on the way out, so an entry the band
       // dropped comes back as `null` rather than `undefined`. Both mean

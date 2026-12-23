@@ -199,11 +199,13 @@ function treeNodeToCell(node: DocsTreeNode, depth: number): TableCell {
 }
 
 function treeNodeToRow(node: DocsTreeNode, depth: number): TableRow {
-  return {
+  const row: TableRow = {
     cells: (node.children ?? [])
       .filter((c) => c.type === 'cell')
       .map((c) => treeNodeToCell(c, depth)),
   };
+  if (attrsOf(node).cantSplit === 'true') row.cantSplit = true;
+  return row;
 }
 
 /**
@@ -251,6 +253,7 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
         rows,
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
+        ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
       },
     };
   }

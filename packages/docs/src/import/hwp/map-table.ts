@@ -171,16 +171,26 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
 
   // Holes (a malformed file left a grid position unowned) become plain cells
   // so every position stays reachable.
+  // "셀 단위로 나눔" breaks only between rows: every row is unsplittable.
+  const rowsCantSplit = table.pageBreak === 'cell';
   const rows: TableRow[] = grid.map((cells) => ({
     cells: cells.map(
       (cell) => cell ?? { blocks: [emptyParagraph()], style: { ...DEFAULT_CELL_STYLE } },
     ),
+    ...(rowsCantSplit ? { cantSplit: true } : {}),
   }));
 
   const rawWidths = deriveColumnWidths(table, colCount);
   const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
   const tableData: TableData = { rows, columnWidths: rawWidths.map((w) => w / total) };
   if (hasRowHeight) tableData.rowHeights = rowHeights;
+  // Hangul never splits a treat-as-char table (it is one character on one
+  // line) nor a "나누지 않음" one: it moves the whole table to the next page,
+  // splitting only when it is taller than a page. See
+  // docs/design/docs/docs-hwp-import.md "Table page breaks".
+  if (table.placement === 'inline' || table.pageBreak === 'none') {
+    tableData.keepTogether = true;
+  }
   normalizeTableMerges(tableData);
 
   return {

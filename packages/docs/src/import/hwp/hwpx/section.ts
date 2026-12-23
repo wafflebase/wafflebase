@@ -21,6 +21,7 @@ import {
   type HwpShape,
   type HwpTable,
   type HwpTableCell,
+  type HwpTablePageBreak,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
 import { resolveId, type HwpxHeader } from './header.js';
@@ -548,6 +549,8 @@ export class SectionReader {
       cells,
       placement: placementOf(el),
     };
+    const pageBreak = pageBreakOf(attr(el, 'pageBreak'));
+    if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));
     if (bf !== undefined) table.borderFillId = bf;
     if (sz) {
@@ -618,6 +621,25 @@ export class SectionReader {
 function verticalAlignOf(value: string | undefined): HwpTableCell['verticalAlign'] {
   const v = (value ?? '').toUpperCase();
   return v === 'CENTER' ? 'middle' : v === 'BOTTOM' ? 'bottom' : 'top';
+}
+
+/**
+ * `hp:tbl/@pageBreak` → IR page-break policy. HWPX names read opposite to
+ * their meaning: `TABLE` is HWP5 value 1 (split between rows only) and
+ * `CELL` is value 2 (split mid-row) — rhwp (MIT) `serializer/hwpx/table.rs`.
+ */
+function pageBreakOf(value: string | undefined): HwpTablePageBreak | undefined {
+  switch (value?.toUpperCase()) {
+    case 'NONE':
+      return 'none';
+    case 'TABLE':
+      return 'cell';
+    case 'CELL':
+    case 'ROW':
+      return 'split';
+    default:
+      return undefined;
+  }
 }
 
 /** `hp:pos treatAsChar="1"` (글자처럼 취급) → inline; everything else floats. */

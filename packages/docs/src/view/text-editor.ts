@@ -4499,7 +4499,9 @@ export class TextEditor {
         cloned.tableData = {
           columnWidths: [...block.tableData.columnWidths],
           ...(block.tableData.rowHeights ? { rowHeights: [...block.tableData.rowHeights] } : {}),
+          ...(block.tableData.keepTogether ? { keepTogether: true } : {}),
           rows: block.tableData.rows.map(row => ({
+            ...(row.cantSplit ? { cantSplit: true } : {}),
             cells: row.cells.map(cell => ({
               style: { ...cell.style },
               ...(cell.colSpan != null ? { colSpan: cell.colSpan } : {}),

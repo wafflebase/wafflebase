@@ -320,8 +320,8 @@ function cellHeader(o: {
   return listHeader(1, (o.vAlign ?? 0) << 21, extra, o.ownMargin === false ? 0 : 1);
 }
 
-function tableRecord(rows: number, cols: number, borderFill: number): RecSpec {
-  const w = new W().u32(0).u16(rows).u16(cols).i16(0).i16(10).i16(20).i16(30).i16(40);
+function tableRecord(rows: number, cols: number, borderFill: number, attr = 0): RecSpec {
+  const w = new W().u32(attr).u16(rows).u16(cols).i16(0).i16(10).i16(20).i16(30).i16(40);
   for (let i = 0; i < rows; i++) w.u16(cols);
   w.u16(borderFill);
   return rec(TAG.TABLE, w.done());
@@ -343,6 +343,24 @@ describe('parseSection table grid bounds', () => {
     expect(() => decode([para([EXT(11, 'tbl ')], { controls: [tbl] })])).toThrow(
       expect.objectContaining({ code: 'limit' }),
     );
+  });
+});
+
+describe('parseSection table page-break policy', () => {
+  it('decodes attribute bits 0–1', () => {
+    const policyOf = (attr: number) => {
+      const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
+        tableRecord(1, 1, 0, attr),
+        cellHeader({ col: 0, row: 0 }),
+        para(['x']),
+      ]);
+      const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+      return (onlyControl(section.paragraphs[0].inlines) as HwpTable).pageBreak;
+    };
+    expect(policyOf(0)).toBe('none');
+    expect(policyOf(1)).toBe('cell');
+    // The sample's 0x04000006: higher bits (repeat header, …) are ignored.
+    expect(policyOf(0x04000006)).toBe('split');
   });
 });
 

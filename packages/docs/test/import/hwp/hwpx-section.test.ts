@@ -186,6 +186,19 @@ describe('readHwpx section: tables', () => {
   const cell = (row: number, col: number, body: string, extra = '', span = [1, 1]) =>
     `<hp:tc borderFillIDRef="1"${extra}><hp:subList vertAlign="CENTER">${body}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${span[0]}" rowSpan="${span[1]}"/><hp:cellSz width="${1000 * span[0]}" height="500"/><hp:cellMargin left="10" right="20" top="30" bottom="40"/></hp:tc>`;
 
+  it('reads the pageBreak policy (TABLE = between rows, CELL = mid-row)', async () => {
+    const policyOf = async (value?: string) => {
+      const attr = value ? ` pageBreak="${value}"` : '';
+      const tbl = `<hp:tbl rowCnt="1" colCnt="1"${attr}>${POS_INLINE}<hp:tr>${cell(0, 0, para('A'))}</hp:tr></hp:tbl>`;
+      const { doc } = await readSections([run(tbl)]);
+      return (controls(doc.sections[0].paragraphs[0])[0] as HwpTable).pageBreak;
+    };
+    expect(await policyOf('NONE')).toBe('none');
+    expect(await policyOf('TABLE')).toBe('cell');
+    expect(await policyOf('CELL')).toBe('split');
+    expect(await policyOf()).toBeUndefined();
+  });
+
   it('reads cells with address, span, size, margins, and placement', async () => {
     const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT}<hp:inMargin left="141" right="141" top="141" bottom="141"/>
       <hp:tr>${cell(0, 0, para('A'), '', [2, 1])}</hp:tr>

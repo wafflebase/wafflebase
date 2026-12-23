@@ -360,6 +360,7 @@ ${bodyXml}
       const trPrParts: string[] = [];
       if (gridBefore > 0) trPrParts.push(`<w:gridBefore w:val="${gridBefore}"/>`);
       if (gridAfter > 0) trPrParts.push(`<w:gridAfter w:val="${gridAfter}"/>`);
+      if (row.cantSplit) trPrParts.push('<w:cantSplit/>');
       const trPr = trPrParts.length > 0 ? `<w:trPr>${trPrParts.join('')}</w:trPr>` : '';
 
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;
