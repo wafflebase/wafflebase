@@ -116,6 +116,25 @@ export interface DrawObjSpec {
   children?: DrawObjSpec[];
   /** Basic-attr option flags; defaults to rotation + gradient like Hancom-saved files. */
   options?: number;
+  /** Position in the picture frame (hunits). */
+  x?: number;
+  y?: number;
+  /** Basic attributes (표 69): line style / colour / width, arrows, face colour, pattern. */
+  lineStyle?: number;
+  lineColor?: number;
+  lineWidth?: number;
+  arrowStart?: number;
+  arrowEnd?: number;
+  fillColor?: number;
+  patternType?: number;
+  /** Rotation block's parallelogram (x0, y0, x1, y1, x2, y2); zeros by default. */
+  parallelogram?: number[];
+  /** Gradient block's start / end colours; zeros by default. */
+  gradient?: [number, number];
+  /** Line / arc detail `shape_info` (flip bits). */
+  shapeInfo?: number;
+  /** Explicit polygon/curve points (hunits), overriding `points`. */
+  pointList?: [number, number][];
 }
 
 export interface DrawingSpec {
@@ -166,9 +185,16 @@ function drawObjList(b: Bytes, objs: DrawObjSpec[]) {
     // Non-text-box objects carry text as a header surplus ([info1][info2][list]).
     const surplus = text && o.type !== 6 ? 8 + text.length : 0;
     b.u32(OBJ_HEADER_BASE + optional + surplus).u16(o.type).u16(conn);
-    b.zeros(8).u32(o.width ?? 0).u32(o.height ?? 0).zeros(8 + 16);
-    b.zeros(40).u32(options);
-    b.zeros(optional);
+    b.zeros(8).u32(o.width ?? 0).u32(o.height ?? 0).u32(o.x ?? 0).u32(o.y ?? 0).zeros(16);
+    b.u32(o.lineStyle ?? 0).u32(o.arrowEnd ?? 0).u32(o.arrowStart ?? 0).u32(o.lineColor ?? 0);
+    b.u32(o.lineWidth ?? 0).u32(o.fillColor ?? 0).u32(o.patternType ?? 0).u32(0).zeros(8);
+    b.u32(options);
+    if (options & OPT_ROTATION) {
+      b.zeros(8);
+      for (let k = 0; k < 6; k++) b.u32((o.parallelogram?.[k] ?? 0) >>> 0);
+    }
+    if (options & OPT_GRADIENT) b.u32(o.gradient?.[0] ?? 0).u32(o.gradient?.[1] ?? 0).zeros(20);
+    if (options & OPT_BITMAP) b.zeros(278);
     if (surplus && text) b.u32(0).u32(text.length).raw(text);
     switch (o.type) {
       case 0:
@@ -178,15 +204,16 @@ function drawObjList(b: Bytes, objs: DrawObjSpec[]) {
         break;
       case 1:
       case 4:
-        b.zeros(12);
+        b.u32(0).u32(o.shapeInfo ?? 0).u32(0);
         break;
       case 5:
       case 7:
       case 10:
       case 11: {
-        const n = o.points ?? 3;
+        const pts = o.pointList ?? Array.from({ length: o.points ?? 3 }, (_, p): [number, number] => [p * 100, p * 50]);
+        const n = pts.length;
         b.u32(0).u32(n).u32(0);
-        for (let p = 0; p < n; p++) b.u32(p * 100).u32(p * 50);
+        for (const [px, py] of pts) b.u32(px >>> 0).u32(py >>> 0);
         if (o.type >= 10) b.zeros(n); // per-point line attributes
         break;
       }

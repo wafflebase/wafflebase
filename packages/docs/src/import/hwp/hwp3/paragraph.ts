@@ -594,6 +594,7 @@ function parsePicture(r: Hwp3Reader, st: Hwp3State, depth: number): HwpControl {
       placement,
       ...(drawing?.textParagraphs ? { textParagraphs: drawing.textParagraphs } : {}),
       ...(drawing?.children ? { children: drawing.children } : {}),
+      ...(drawing?.drawing ? { drawing: drawing.drawing } : {}),
     };
   }
   if (picType === 1) {
