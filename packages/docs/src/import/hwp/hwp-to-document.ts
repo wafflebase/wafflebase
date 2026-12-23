@@ -324,6 +324,16 @@ class HwpMapper {
     return mapped.style;
   }
 
+  /**
+   * The char shape an empty paragraph's line is measured with: the
+   * paragraph's start shape, else its first run's, else its style's.
+   */
+  private startCharShapeId(p: HwpParagraph): number | undefined {
+    if (p.charShapeId !== undefined) return p.charShapeId;
+    const firstText = p.inlines.find((i) => i.kind === 'text');
+    return firstText?.kind === 'text' ? firstText.charShapeId : this.ir.styles[p.styleId]?.charShapeId;
+  }
+
   /** The paragraph's tallest run font — what its line height is relative to. */
   private paragraphFont(p: HwpParagraph): ParagraphFont {
     let best: ParagraphFont | undefined;
@@ -336,11 +346,8 @@ class HwpMapper {
       }
     }
     if (best) return best;
-    // Empty paragraph: its first run's (or style's) char shape.
-    const firstText = p.inlines.find((i) => i.kind === 'text');
-    const csId =
-      firstText?.kind === 'text' ? firstText.charShapeId : this.ir.styles[p.styleId]?.charShapeId;
-    const cs = this.charShape(csId);
+    // Empty paragraph: its own (or its first run's, or style's) char shape.
+    const cs = this.charShape(this.startCharShapeId(p));
     return { sizePt: charShapeFontSizePt(cs), family: mapCharShape(this.ir, cs).style.fontFamily };
   }
 
@@ -384,10 +391,7 @@ class HwpMapper {
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
-    let lastStyle: InlineStyle = this.inlineStyle(
-      (p.inlines.find((i) => i.kind === 'text') as { charShapeId?: number } | undefined)?.charShapeId ??
-        this.ir.styles[p.styleId]?.charShapeId,
-    );
+    let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));

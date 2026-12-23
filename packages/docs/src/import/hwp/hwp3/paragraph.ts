@@ -114,6 +114,7 @@ export function parseParagraphList(r: Hwp3Reader, st: Hwp3State, depth: number, 
     breakNext = (flags & 0x02) !== 0;
 
     parseText(r, st, depth, charCount, repId, changes, para.inlines);
+    if (!para.inlines.some((i) => i.kind === 'text')) para.charShapeId = changes?.get(0) ?? repId;
     out.push(para);
   }
 }

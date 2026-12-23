@@ -280,6 +280,14 @@ describe('readHwp3', () => {
     expect(doc.sections[0].paragraphs.map(text)).toEqual(['첫째 문단']);
   });
 
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", async () => {
+    const doc = await read({ paragraphs: [{ items: [], rep: { size: 100 } }, { items: ['x'], rep: { size: 100 } }] });
+    const [empty, full] = doc.sections[0].paragraphs;
+    expect(empty.inlines).toEqual([]);
+    expect(doc.charShapes[empty.charShapeId!].height).toBe(400); // hunit × 4
+    expect(full.charShapeId).toBeUndefined();
+  });
+
   it('marks a page break requested by the previous paragraph', async () => {
     const doc = await read({ paragraphs: [{ items: ['a'], flags: 0x02 }, { items: ['b'] }, { items: ['c'] }] });
     expect(doc.sections[0].paragraphs.map((p) => p.breakBefore)).toEqual([undefined, 'page', undefined]);

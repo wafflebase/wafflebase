@@ -94,6 +94,13 @@ describe('parseSection paragraphs', () => {
     expect(section.paragraphs[1].inlines).toEqual([]);
   });
 
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", () => {
+    const { section } = decode([para([], { charShapes: [[0, 4]] }), para(['x'], { charShapes: [[0, 4]] })]);
+    expect(section.paragraphs[0].charShapeId).toBe(4);
+    // A paragraph with text carries its shape on the runs only.
+    expect(section.paragraphs[1].charShapeId).toBeUndefined();
+  });
+
   it('maps page and column break bits; section break is implied', () => {
     const { section } = decode([
       para(['a'], { breakType: 0x04 }),
