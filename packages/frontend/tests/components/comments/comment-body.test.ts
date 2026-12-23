@@ -67,4 +67,9 @@ describe('CommentBody', () => {
     const el = render(h(CommentBody, { body: '@[a](1) and @[b](2)' }));
     expect(el.querySelectorAll('[data-mention-user-id]').length).toBe(2);
   });
+
+  test('stays selectable on a touch screen, where the chrome is not', () => {
+    const el = render(h(CommentBody, { body: 'Quote me' }));
+    expect(el.querySelector('p')!.hasAttribute('data-selectable')).toBe(true);
+  });
 });

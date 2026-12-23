@@ -346,3 +346,51 @@ describe('a handle tap that never moves', () => {
     expect(commits).not.toHaveBeenCalled();
   });
 });
+
+describe("Android's native contextmenu on a held finger", () => {
+  // Android fires `contextmenu` for a hold too, at about the moment the
+  // timer does; one hold must open the menu once, whichever comes first.
+  const native = (x: number, y: number) =>
+    new MouseEvent('contextmenu', {
+      clientX: x, clientY: y, bubbles: true, cancelable: true,
+    });
+
+  it('is swallowed after the timer already opened the menu', () => {
+    const { canvas } = mount();
+    const open = vi.spyOn(editor as unknown as { openContextMenuAt: () => void }, 'openContextMenuAt');
+    canvas.dispatchEvent(touch('pointerdown', 50, 50));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    const ev = native(50, 50);
+    canvas.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the press over when it beats the timer', () => {
+    const { canvas } = mount();
+    const open = vi.spyOn(editor as unknown as { openContextMenuAt: () => void }, 'openContextMenuAt');
+    canvas.dispatchEvent(touch('pointerdown', 50, 50));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS - 100);
+    canvas.dispatchEvent(native(50, 50));
+    vi.advanceTimersByTime(1000);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(menu()).toBeTruthy();
+  });
+
+  it('still opens for a mouse right-click after a hold', () => {
+    const { canvas } = mount();
+    const open = vi.spyOn(editor as unknown as { openContextMenuAt: () => void }, 'openContextMenuAt');
+    canvas.dispatchEvent(touch('pointerdown', 50, 50));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    document.dispatchEvent(touch('pointerup', 50, 50));
+    dismiss();
+    canvas.dispatchEvent(new PointerEvent('pointerdown', {
+      clientX: 60, clientY: 60, pointerType: 'mouse', button: 2, bubbles: true,
+    }));
+    document.dispatchEvent(new PointerEvent('pointerup', {
+      clientX: 60, clientY: 60, pointerType: 'mouse', button: 2, bubbles: true,
+    }));
+    canvas.dispatchEvent(native(60, 60));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+});

@@ -144,4 +144,15 @@ describe("DocumentList start-new panel", () => {
     });
     expect(startNew()).toBeNull();
   });
+
+  it("keeps the toolbar's New beside the search, one row on a phone", () => {
+    // Both toolbar states are two rows on a phone only while New shares
+    // the search's row: wrapped onto a third, it made the list jump 58px
+    // each time a checkbox was ticked or cleared.
+    renderList({ data: [doc(1, "Budget")], workspaceId: "ws-1" });
+    const search = screen.getByRole("searchbox");
+    const row = screen.getAllByRole("button", { name: "New" })[0].parentElement!;
+    expect(row.contains(search)).toBe(true);
+    expect(row.className).toContain("sm:contents");
+  });
 });

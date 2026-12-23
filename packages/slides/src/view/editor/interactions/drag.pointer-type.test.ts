@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   allowsSlowDoubleClick,
+  isTouchSecondTap,
   dragThresholdFor,
   pointerTypeOf,
   DRAG_THRESHOLD_PX,
@@ -43,6 +44,19 @@ describe('allowsSlowDoubleClick', () => {
     // touch it fires on taps the user meant as a single tap. Double-tap
     // (`dblclick`) remains the touch route into text editing.
     expect(allowsSlowDoubleClick('touch')).toBe(false);
+  });
+});
+
+describe('isTouchSecondTap', () => {
+  it('takes a short, still finger press', () => {
+    expect(isTouchSecondTap('touch', 6, 120)).toBe(true);
+  });
+
+  it('refuses a drag, a hold, and anything but a finger', () => {
+    expect(isTouchSecondTap('touch', 12, 120)).toBe(false);
+    expect(isTouchSecondTap('touch', 2, 500)).toBe(false);
+    expect(isTouchSecondTap('mouse', 0, 50)).toBe(false);
+    expect(isTouchSecondTap(undefined, 0, 50)).toBe(false);
   });
 });
 

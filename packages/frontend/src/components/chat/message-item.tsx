@@ -74,7 +74,7 @@ import {
 import { useLineReactions, type LineReactions } from "./use-line-reactions";
 import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
-import { useLongPress } from "./use-long-press";
+import { useLongPress } from "@/hooks/use-long-press";
 import { WelcomeCard } from "./welcome-card";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
 import { EmojiInsertButton } from "./emoji-insert-button";

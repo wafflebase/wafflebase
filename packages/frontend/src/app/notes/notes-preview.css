@@ -387,3 +387,16 @@
   height: 0.95em;
   accent-color: var(--ring);
 }
+
+/*
+ * On a touch screen the app's chrome is not selectable (index.css), and the
+ * notes engine builds this element itself, so it opts back in here: the
+ * rendered note is text a reader copies from.
+ */
+@media (pointer: coarse) {
+  .note-preview {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}

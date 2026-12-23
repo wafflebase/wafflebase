@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { Dispatch, MouseEvent, SetStateAction } from "react";
 import type { DiscussionSignal } from "@/components/chat/discussion-signal";
 import type { Document, Folder } from "@/types/documents";
 
@@ -51,4 +51,10 @@ export type RowActions = {
   searchActive: boolean;
   folders: Folder[];
   discussed: Map<string, DiscussionSignal>;
+  /**
+   * The row whose "…" menu is open, by `rowKey`. Lifted out of the menu so
+   * a long-press (or a right-click) anywhere on the row opens it too.
+   */
+  menuRowId: string | null;
+  setMenuRowId: Dispatch<SetStateAction<string | null>>;
 };

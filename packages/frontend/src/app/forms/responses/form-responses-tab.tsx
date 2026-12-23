@@ -301,7 +301,9 @@ function SummaryView({
                   <div className="mb-1.5 text-xs font-medium text-muted-foreground">
                     {t.latestAnswers}
                   </div>
-                  <ul className="flex max-w-prose flex-col divide-y">
+                  {/* Answers are text to copy out (an email, an order
+                      number), so they stay selectable on a touch screen. */}
+                  <ul data-selectable className="flex max-w-prose flex-col divide-y">
                     {summary.latest.map((answer, i) => (
                       <li
                         key={i}
@@ -501,7 +503,8 @@ function IndividualView({
           {single.isError ? t.loadFailed : t.loading}
         </p>
       ) : (
-        <dl className="flex flex-col divide-y rounded-xl border">
+        // A response is text to copy out, so it stays selectable on touch.
+        <dl data-selectable className="flex flex-col divide-y rounded-xl border">
           <div className="px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{t.submitted}</dt>
             <dd className="mt-0.5 text-sm tabular-nums">

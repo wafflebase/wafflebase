@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 799
+Total archived tasks: 800
 
-## 2026/12 (88 tasks)
+## 2026/12 (89 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| mobile touch interactions (2026-12-23) | [20261223-mobile-touch-interactions-todo.md](./2026/12/20261223-mobile-touch-interactions-todo.md) | [20261223-mobile-touch-interactions-lessons.md](./2026/12/20261223-mobile-touch-interactions-lessons.md) |
 | docs hwp import (2026-12-22) | [20261222-docs-hwp-import-todo.md](./2026/12/20261222-docs-hwp-import-todo.md) | [20261222-docs-hwp-import-lessons.md](./2026/12/20261222-docs-hwp-import-lessons.md) |
 | admin role entry point (2026-12-21) | [20261221-admin-role-entry-point-todo.md](./2026/12/20261221-admin-role-entry-point-todo.md) | [20261221-admin-role-entry-point-lessons.md](./2026/12/20261221-admin-role-entry-point-lessons.md) |
 | chat opt in (2026-12-21) | [20261221-chat-opt-in-todo.md](./2026/12/20261221-chat-opt-in-todo.md) | [20261221-chat-opt-in-lessons.md](./2026/12/20261221-chat-opt-in-lessons.md) |

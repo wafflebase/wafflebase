@@ -82,6 +82,8 @@ export const slidesEditorMessages = defineMessages({
       n > 1 ? `Duplicate ${n} slides` : 'Duplicate slide',
     deleteSlides: (n: number) =>
       n > 1 ? `Delete ${n} slides` : 'Delete slide',
+    moveSlidesUp: 'Move up',
+    moveSlidesDown: 'Move down',
     /** Accessible name of a thumbnail; `title` is empty when the slide has none. */
     slideOption: (position: number, total: number, title: string) =>
       title
@@ -204,6 +206,8 @@ export const slidesEditorMessages = defineMessages({
       n > 1 ? `슬라이드 ${n}개 복제` : '슬라이드 복제',
     deleteSlides: (n: number) =>
       n > 1 ? `슬라이드 ${n}개 삭제` : '슬라이드 삭제',
+    moveSlidesUp: '위로 이동',
+    moveSlidesDown: '아래로 이동',
     slideOption: (position: number, total: number, title: string) =>
       title
         ? `슬라이드 ${position}/${total}: ${title}`

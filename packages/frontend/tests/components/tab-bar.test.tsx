@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TabBar } from '@/components/tab-bar';
 import {
   SHEET_TAB_PANEL_ID,
@@ -150,5 +150,62 @@ describe('TabBar', () => {
         .getByRole('menuitem', { name: 'Move right' })
         .getAttribute('aria-disabled'),
     ).toBeNull();
+  });
+});
+
+describe('TabBar on a touch screen', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function coarse() {
+    vi.stubGlobal(
+      'matchMedia',
+      (query: string) =>
+        ({
+          matches: query === '(pointer: coarse)',
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+  }
+
+  it('opens the tab menu on a hold, even with finger jitter', () => {
+    coarse();
+    vi.useFakeTimers();
+    const { onSelectTab } = renderTabBar();
+    const tab = screen.getByRole('tab', { name: /Sheet1/ });
+
+    fireEvent.touchStart(tab, { touches: [{ clientX: 50, clientY: 10 }] });
+    // Radix's own hold gives up on any movement; this one does not.
+    fireEvent.pointerMove(tab, { pointerType: 'touch' });
+    fireEvent.touchMove(tab, { touches: [{ clientX: 54, clientY: 13 }] });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeTruthy();
+    // Lifting the finger does not also switch to the held tab.
+    fireEvent.touchEnd(tab);
+    fireEvent.click(tab);
+    expect(onSelectTab).not.toHaveBeenCalled();
+  });
+
+  it('does not open the menu for a swipe along the strip', () => {
+    coarse();
+    vi.useFakeTimers();
+    renderTabBar();
+    const tab = screen.getByRole('tab', { name: /Sheet1/ });
+
+    fireEvent.touchStart(tab, { touches: [{ clientX: 50, clientY: 10 }] });
+    fireEvent.touchMove(tab, { touches: [{ clientX: 10, clientY: 10 }] });
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

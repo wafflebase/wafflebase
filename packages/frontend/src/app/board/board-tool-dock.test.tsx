@@ -13,6 +13,9 @@ import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import { formatCombo } from "@wafflebase/core/keymap";
 
+// jsdom has no matchMedia; the dock lays its trays out as on a desktop.
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
 /** An idle editor whose insert mode can be driven from the test. */
 function fakeEditor() {
   let mode: InsertKind | null = null;
