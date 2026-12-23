@@ -95,4 +95,13 @@ callout, so selection/callout is asserted through computed `user-select`,
 
 ## Review
 
-(filled in at the end)
+PR #1355. Both reported problems are fixed at the root (the shared
+trigger, the coarse-pointer selection policy) and every audited surface has
+its long-press path, each reproduced in the browser on `main` and
+re-verified on the integrated branch with real CDP touch gestures. A third
+report during the work (the recents strip's start fade on load) was
+reproduced (`scrollLeft` 4, `both`) and fixed (0, `end`). Self-review ran
+the full three rounds; the last round's two findings were fixed rather than
+disputed. Open for a human: a pass on a real iPhone/iPad, since the iOS
+simulator GUI was not available; the deferred items above go in the PR's
+Known limitations.
