@@ -69,7 +69,10 @@ package changes, on the crate's `rust-version` (1.90): Windows because its
 `cfg(windows)` code compiles nowhere else, which keeps that build ready for
 the release it is held out of (see [Releasing](#releasing)). The macOS job
 also runs clippy for the iOS simulator target, since a desktop-only API used
-outside `cfg(desktop)` breaks only the iOS build. Linux runners cannot build
+outside `cfg(desktop)` breaks only the iOS build. When GitHub has no runner
+free, the job is cancelled and `verify-desktop-verdict` warns instead of failing
+CI: that commit was not checked on that platform, so re-run the job before
+relying on it. Linux runners cannot build
 the crate without the WebKitGTK development libraries.
 
 ## Choosing a server

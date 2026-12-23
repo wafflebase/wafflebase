@@ -551,9 +551,15 @@ jobs:
   # Gated on the STEPS, like the heavy jobs below, so the check always reports
   # under one name. A macOS minute costs ten Linux ones, so the steps run only
   # when the resolution names the `desktop` package — or when it could not be
-  # read, which runs everything as every other gate here does. Not required by
-  # branch protection: a desktop regression fails the run, which is what the
-  # agent pipeline's promotion gate reads.
+  # read, which runs everything as every other gate here does. With the gate
+  # closed the job runs on Ubuntu: waiting for a scarce Mac just to print "nothing
+  # to test" failed most of the runs that failed here in December 2026. Not
+  # required by branch protection: a desktop regression fails the run, which is
+  # what the agent pipeline's promotion gate reads.
+  #
+  # `continue-on-error`, because GitHub cancels a job it finds no runner for and
+  # that fails the run. `verify-desktop-verdict` below is what fails the run on a
+  # real failure; never drop one without the other.
   #
   # Windows too, because its `cfg(windows)` / `cfg(not(target_os = "macos"))`
   # code compiles nowhere else. The release is macOS-only for now (the Windows
@@ -563,9 +569,17 @@ jobs:
   # beyond the runner's MSVC toolchain.
   verify-desktop:
     name: verify-desktop (${{ matrix.label }})
-    runs-on: ${{ matrix.runner }}
+    # RUN_DESKTOP's condition again, because `runs-on` cannot read `env`.
+    # scripts/test/desktop-verdict.test.mjs holds the two equal.
+    runs-on: >-
+      ${{ (needs.changes.result != 'success' ||
+           needs.changes.outputs.full == 'true' ||
+           contains(fromJSON(needs.changes.outputs.areas || '{"packages":[]}').packages, 'desktop') ||
+           contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && matrix.runner || 'ubuntu-latest' }}
     needs: changes
     if: ${{ !cancelled() }}
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -641,6 +655,28 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios-sim --toolchain "$RUST_TOOLCHAIN"
           cargo "+$RUST_TOOLCHAIN" clippy --locked --target aarch64-apple-ios-sim --all-targets -- -D warnings
+
+  # Fails the run when a verify-desktop job ran and did not pass; warns when one
+  # never got a runner. `needs.verify-desktop.result` cannot tell those apart, so
+  # the script reads the jobs API.
+  verify-desktop-verdict:
+    runs-on: ubuntu-latest
+    needs: verify-desktop
+    if: ${{ always() }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Fail on a real failure, warn on a missing runner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node ./scripts/ci/desktop-verdict.mjs
 
   verify-backend-image:
     runs-on: ubuntu-latest
