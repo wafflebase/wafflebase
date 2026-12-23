@@ -116,20 +116,30 @@ function readComponent(data: Uint8Array): ComponentInfo {
   return info;
 }
 
-/** Fill info (표 30): a solid face colour, or a gradient's first colour; images are not filled. */
+/**
+ * Fill info (표 30): a solid face colour, or a gradient's first colour;
+ * images are not filled. A truncated block is no fill: `ByteReader` reads
+ * 0 past the end, which would otherwise paint opaque black.
+ */
 function readFill(r: ByteReader): string | undefined {
+  if (r.remaining < 4) return undefined;
   const type = r.u32();
   let fill: string | undefined;
   if (type & 0x01) {
+    if (r.remaining < 12) return undefined;
     fill = hwpColor(r.u32());
     r.u32(); // pattern colour
     r.i32(); // pattern type
   }
   if (type & 0x04) {
+    if (r.remaining < 1 + 16 + 4) return undefined;
     r.u8(); // gradient type
     r.skip(16); // angle, centre x/y, blur
     const count = Math.min(r.u32(), 64);
-    if (count > 2) r.skip(count * 4);
+    // Positions (only stored past two colours), then the colours.
+    const skipped = count > 2 ? count * 4 : 0;
+    if (count > 0 && r.remaining < skipped + 4) return undefined;
+    r.skip(skipped);
     const first = count > 0 ? hwpColor(r.u32()) : undefined;
     fill = fill ?? first;
   }

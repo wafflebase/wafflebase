@@ -30,6 +30,13 @@ export interface HwpLimits {
    * as dropped rather than failing the import.
    */
   maxDrawingPoints: number;
+  /**
+   * Max distinct drawing objects rasterized and uploaded per import
+   * (identical drawings share one picture). Each costs a canvas render and
+   * an upload while a `gso` record is ~200 bytes, so past it shapes are
+   * reported as dropped rather than failing the import.
+   */
+  maxDrawings: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -42,6 +49,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxTableCells: 100_000,
   maxXmlBytes: 64 * 1024 * 1024,
   maxDrawingPoints: 20_000,
+  maxDrawings: 500,
 };
 
 export type HwpImportErrorCode =
