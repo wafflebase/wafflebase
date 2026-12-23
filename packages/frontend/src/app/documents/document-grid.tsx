@@ -311,12 +311,17 @@ export function ViewControls({
   const t = documentListMessages().grid;
   return (
     <div className="flex items-center gap-1">
-      <div className="flex items-center rounded-md border p-0.5">
+      {/* Pinned to the row's control height (36px, 44px on touch) with the
+          buttons filling it: sized by its buttons, the border and inset
+          made it 6px taller than the search field and Type beside it, so
+          the toolbar changed height against the selection bar, and the
+          list jumped when a checkbox was ticked. */}
+      <div className="flex h-9 items-stretch rounded-md border p-0.5 pointer-coarse:h-11">
         <Button
           type="button"
           variant={view === "list" ? "secondary" : "ghost"}
           size="icon"
-          className="size-8"
+          className="h-full w-8 pointer-coarse:min-h-0 pointer-coarse:w-10 pointer-coarse:min-w-0"
           aria-label={t.listView}
           aria-pressed={view === "list"}
           onClick={() => onViewChange("list")}
@@ -327,7 +332,7 @@ export function ViewControls({
           type="button"
           variant={view === "grid" ? "secondary" : "ghost"}
           size="icon"
-          className="size-8"
+          className="h-full w-8 pointer-coarse:min-h-0 pointer-coarse:w-10 pointer-coarse:min-w-0"
           aria-label={t.gridView}
           aria-pressed={view === "grid"}
           onClick={() => onViewChange("grid")}

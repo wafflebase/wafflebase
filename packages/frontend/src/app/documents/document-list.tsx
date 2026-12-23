@@ -2007,6 +2007,11 @@ export function DocumentList({
           </>
         ) : (
           <>
+        {/* Search and New share the first row on a phone, so this state is
+            two rows like the selection bar above: the list no longer jumps
+            when a checkbox is ticked. On sm+ the row dissolves (`contents`)
+            and New goes back to the end of the one-line toolbar. */}
+        <div className="flex items-center gap-2 sm:contents">
         <DocumentSearchBox
           value={titleQuery}
           onChange={setTitleQuery}
@@ -2014,8 +2019,44 @@ export function DocumentList({
             searchState ? t.search.placeholderAll : t.search.placeholderTitle
           }
         />
-        {/* Wraps on a phone: Type, Remove samples, the view switch and New
-            together outgrow a 393px row. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="flex shrink-0 items-center gap-2 sm:order-last sm:ml-auto">
+              <Plus className="w-4 h-4" />
+              {t.actions.new}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <CreateMenuItems
+              onCreate={(payload) => createDocumentMutation.mutate(payload)}
+            />
+            {workspaceId && (
+              <>
+                <DropdownMenuSeparator />
+                {/* Workspace-only: a template use needs a destination
+                    workspace, and the all-workspaces list has no single one
+                    to offer (docs/design/template-gallery.md). */}
+                <DropdownMenuItem onClick={() => setTemplatePickerOpen(true)}>
+                  <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t.actions.newFromTemplate}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCreatingFolder(true)}>
+                  <FolderIcon className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t.actions.newFolder}
+                </DropdownMenuItem>
+              </>
+            )}
+            <DropdownMenuSeparator />
+            <ImportMenuItems
+              onImport={handleImportPick}
+              onImportMiro={() => setMiroImportOpen(true)}
+              workspaceId={workspaceId}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+        </div>
+        {/* Type, Remove samples and the view switch fit one 393px row once
+            New sits beside the search. */}
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1 sm:flex-nowrap">
         {/*
           One menu rather than a toggle button per type. Icon-only chips grew
@@ -2105,41 +2146,6 @@ export function DocumentList({
           sort={userSorting[0] ?? null}
           onSortChange={(next) => setUserSorting([next])}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="ml-auto flex items-center gap-2">
-              <Plus className="w-4 h-4" />
-              {t.actions.new}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <CreateMenuItems
-              onCreate={(payload) => createDocumentMutation.mutate(payload)}
-            />
-            {workspaceId && (
-              <>
-                <DropdownMenuSeparator />
-                {/* Workspace-only: a template use needs a destination
-                    workspace, and the all-workspaces list has no single one
-                    to offer (docs/design/template-gallery.md). */}
-                <DropdownMenuItem onClick={() => setTemplatePickerOpen(true)}>
-                  <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
-                  {t.actions.newFromTemplate}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCreatingFolder(true)}>
-                  <FolderIcon className="mr-2 h-4 w-4 text-muted-foreground" />
-                  {t.actions.newFolder}
-                </DropdownMenuItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <ImportMenuItems
-              onImport={handleImportPick}
-              onImportMiro={() => setMiroImportOpen(true)}
-              workspaceId={workspaceId}
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
         </div>
           </>
         )}
