@@ -10,7 +10,7 @@ import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
-  computeMergedCellLineLayouts,
+  computeCellLineLayouts,
   getBlockIndexForLine,
 } from '../view/table-geometry.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
@@ -475,33 +475,17 @@ export class PdfPainter {
     const padding = cell.style?.padding ?? 4;
     const cellX = rect.x;
     const cellY = rect.y;
-    const cellHeight = rect.h;
 
-    const verticalAlign = cell.style?.verticalAlign ?? 'top';
-    const totalTextHeight = layoutCell.lines.reduce((s, l) => s + l.height, 0);
-
-    // Cell-local Y of the first line's top (before line.y is added).
-    let textYOffset: number;
-    if (verticalAlign === 'middle') {
-      textYOffset = padding + (cellHeight - padding * 2 - totalTextHeight) / 2;
-    } else if (verticalAlign === 'bottom') {
-      textYOffset = cellHeight - padding - totalTextHeight;
-    } else {
-      textYOffset = padding;
-    }
-
-    const rowSpan = cell.rowSpan ?? 1;
-    const mergedLineLayouts =
-      rowSpan > 1 && verticalAlign === 'top'
-        ? computeMergedCellLineLayouts(
-            layoutCell.lines,
-            row,
-            rowSpan,
-            padding,
-            layoutTable.rowYOffsets,
-            layoutTable.rowHeights,
-          )
-        : undefined;
+    // Line placement shared with the Canvas painter and the editor's
+    // caret / selection / hit-testing (vertical alignment, and the
+    // row-by-row flow of a top-aligned merged cell).
+    const lineLayouts = computeCellLineLayouts(
+      layoutCell.lines,
+      cell,
+      row,
+      layoutTable.rowYOffsets,
+      layoutTable.rowHeights,
+    );
 
     // tableY = page-local Y of the table's top edge (rect.y is in
     // page-local coordinates, and rect.y - rowYOffsets[row] === tableY).
@@ -510,19 +494,14 @@ export class PdfPainter {
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
       const line = layoutCell.lines[li];
-      let lineYpx: number;
-      if (mergedLineLayouts) {
-        const lineLayout = mergedLineLayouts[li];
-        if (
-          lineLayout.ownerRow < pageStartRow ||
-          lineLayout.ownerRow >= endRowIndex
-        ) {
-          continue;
-        }
-        lineYpx = tableY + lineLayout.runLineY;
-      } else {
-        lineYpx = cellY + textYOffset + line.y;
+      const lineLayout = lineLayouts[li];
+      if (
+        lineLayout.ownerRow < pageStartRow ||
+        lineLayout.ownerRow >= endRowIndex
+      ) {
+        continue;
       }
+      const lineYpx = tableY + lineLayout.runLineY;
       if (line.nestedTable) {
         const nestedTable = line.nestedTable;
         const blockIndex = getBlockIndexForLine(layoutCell.blockBoundaries, li);
@@ -610,19 +589,14 @@ export class PdfPainter {
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
         const firstLine = layoutCell.lines[firstLineIdx];
 
-        let markerLineY: number;
-        if (mergedLineLayouts) {
-          const lineLayout = mergedLineLayouts[firstLineIdx];
-          if (
-            lineLayout.ownerRow < pageStartRow ||
-            lineLayout.ownerRow >= endRowIndex
-          ) {
-            continue;
-          }
-          markerLineY = tableY + lineLayout.runLineY;
-        } else {
-          markerLineY = cellY + textYOffset + firstLine.y;
+        const markerLayout = lineLayouts[firstLineIdx];
+        if (
+          markerLayout.ownerRow < pageStartRow ||
+          markerLayout.ownerRow >= endRowIndex
+        ) {
+          continue;
         }
+        const markerLineY = tableY + markerLayout.runLineY;
 
         const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
         const markerXpx = cellX + padding + markerIndent;
