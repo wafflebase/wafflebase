@@ -16,30 +16,42 @@ and the importer IR dump.
 3. Drawing objects dropped: an arrow shape inside a table cell, and the
    master page (바탕쪽) text box "공공서식 한글에서 작성된 문서입니다." is
    dropped silently.
-4. Font substitution (휴먼명조/HY → Noto KR) widens lines enough that two
-   paragraphs wrap one extra line, pushing the table off page 1.
+4. Suspected font width; measurement disproved it (web faces run
+   narrower than Hancom faces). The real cause of the page-1 overflow was
+   table height: 346 px vs Hangul's 226.5 px (see E).
 
 ## Plan (parallel agents, one worktree each, merged into this branch)
 
-- [ ] A. Header/footer: last control of each apply kind wins; report counts
+- [x] A. Header/footer: last control of each apply kind wins; report counts
       redefined vs even/odd separately; master page text boxes go to the
       header when it is empty, otherwise reported.
-- [ ] B. Table keep-together: model field + CRDT attr + pagination moves a
+- [x] B. Table keep-together: model field + CRDT attr + pagination moves a
       table that fits one page whole to the next page; HWP maps
       treat-as-char / page-break=none; DOCX maps `w:cantSplit`.
       Design doc update.
-- [ ] C. Simple drawing shapes (arrows, rectangles, lines) rasterized to an
+- [x] C. Simple drawing shapes (arrows, rectangles, lines) rasterized to an
       inline image instead of dropped.
-- [ ] D. Font mapping: measure Hancom face widths vs available web faces
+- [x] D. Font mapping: measure Hancom face widths vs available web faces
       and map to the closest-width face the editor ships.
 - [x] E. Table heights: empty paragraphs keep their 1 pt char shape;
       `TableData.cellLayout: 'hwp'` drops the 20 px row floor for stored
       heights, the gap after a cell's last line, and centred merged-cell
       row growth. Sample 12×9 table 346 → 226.6 px (Hangul 226.5), title
       80.2 → 70.4 px (70.4); the table fits page 1.
-- [ ] Merge, regression test with the sample's structure, verify:fast,
+- [x] F. Indent scaling check: importer already halves HWP5 2× values;
+      rhwp `dump` prints raw values. Comment + design note only.
+- [x] Merge, regression test with the sample's structure, verify:fast,
       self-review, PR.
 
 ## Review
 
-(to fill in)
+- Six agents (A–F) in separate worktrees; merged into this branch with
+  two design-doc conflicts resolved by keeping both sections.
+- End-to-end on the sample (real importer → layout → pagination with
+  Chromium widths): 2 pages like Hangul (was 3); header is the master
+  page text; both tables `keepTogether` + `cellLayout: 'hwp'`; 12×9 table
+  226.6 px (Hangul 226.5); the arrow becomes an inline image.
+- D's mapping change (Hancom sans → Gothic A1) is a measured width
+  improvement, not what fixed this sample.
+- Not done: HWP 3.x shapes, master page position/frame, flags not
+  editable in the UI, browser eyeball of the 22 pt title last line.
