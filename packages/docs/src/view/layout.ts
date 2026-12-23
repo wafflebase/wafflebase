@@ -27,7 +27,7 @@ import type { SingleLineMetricsFn } from '../model/line-metrics.js';
  * keys remain readable when debugging.
  */
 function fontKey(font: ResolvedFont): string {
-  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}`;
+  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}`;
 }
 
 /**
@@ -142,6 +142,9 @@ export function resolveInlineFont(style: InlineStyle): ResolvedFont {
   // Sup/sub runs scale their spacing with the 60% font size too.
   if (style.letterSpacing) {
     resolved.letterSpacing = ptToPx(isSuperOrSub ? style.letterSpacing * 0.6 : style.letterSpacing);
+  }
+  if (style.wordSpacing) {
+    resolved.wordSpacing = ptToPx(isSuperOrSub ? style.wordSpacing * 0.6 : style.wordSpacing);
   }
   return resolved;
 }
@@ -583,9 +586,13 @@ export function computeLayout(
       // a second time (and cannot drift from the one this loop accumulated).
       assignLineHeights(lines, effectiveBlock, docStyles, spacing, ctx);
 
-      const alignWidth = availableWidth - effectiveBlock.style.marginLeft;
       for (let li = 0; li < lines.length; li++) {
-        applyAlignment(lines[li], alignWidth, effectiveBlock.style.alignment, li === lines.length - 1);
+        applyAlignment(
+          lines[li],
+          lineAlignWidth(availableWidth, effectiveBlock.style, li),
+          effectiveBlock.style.alignment,
+          li === lines.length - 1,
+        );
       }
     }
 
@@ -1127,6 +1134,24 @@ function splitWords(text: string): string[] {
   }
 
   return words;
+}
+
+/**
+ * The width line `lineIndex` of a block is aligned within: what `layoutBlock`
+ * wrapped it against. The first line starts at `marginLeft + textIndent`,
+ * later ones at `marginLeft` (a soft break drops the indent too), so a
+ * hanging indent widens the first line and a first-line indent narrows it.
+ * Aligning every line in `maxWidth - marginLeft` left a justified hanging
+ * first line short of the right margin and pushed an indented justified,
+ * centred or right-aligned first line past it by the indent.
+ */
+export function lineAlignWidth(
+  maxWidth: number,
+  style: { marginLeft?: number; textIndent?: number },
+  lineIndex: number,
+): number {
+  const indent = lineIndex === 0 ? (style.textIndent ?? 0) : 0;
+  return maxWidth - (style.marginLeft ?? 0) - indent;
 }
 
 /**

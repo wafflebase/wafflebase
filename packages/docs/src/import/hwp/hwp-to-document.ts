@@ -40,32 +40,55 @@ import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
 import type { ImageUploader } from '../docx-importer.js';
 import { hwpUnitToPx } from '../units.js';
 import type {
+  HwpBinData,
   HwpCharShape,
   HwpControl,
   HwpDocument,
+  HwpDrawItem,
   HwpHeaderFooter,
+  HwpMasterPage,
+  HwpPageApply,
   HwpPageDef,
+  HwpPageNumberDecoration,
   HwpParagraph,
   HwpParaShape,
   HwpSection,
+  HwpShape,
 } from './ir.js';
 import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
-import { resolveImages } from './images.js';
+import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
 import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
+import { mapSymbolChars, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
+import { countPoints } from './drawing.js';
+import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
+import {
+  boxRect,
+  docsFirstBaseline,
+  hangulFirstBaseline,
+  hangulLinePitch,
+  hasVisibleFrame,
+  masterPageItems,
+  paperFrame,
+  placeHorizontally,
+  type MasterText,
+} from './master-page.js';
 
 /**
  * Re-encode an image the editor cannot display into PNG/JPEG. Receives
  * `image/bmp`, `image/tiff`, `image/wmf` or `image/emf` (WMF/EMF are Windows
  * metafiles: rasterize them, e.g. with `rasterizeMetafile` from
- * `@wafflebase/docs/hwp`). Resolve `undefined` to skip the image.
+ * `@wafflebase/docs/hwp`). Simple drawing objects (lines, rectangles,
+ * ellipses, polygons…) arrive here too, encoded as `image/emf`. Resolve
+ * `undefined` to skip the image.
  */
 export type ImageConverter = (
   bytes: Uint8Array,
   mime: string,
+  crop?: CropInsets,
 ) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
 
 export interface MapOptions {
@@ -130,22 +153,118 @@ interface ParaContext {
   headerFooter?: boolean;
 }
 
-/** Collect every picture binDataId referenced anywhere, in reading order. */
-function collectPictureIds(ir: HwpDocument): string[] {
+/** A drawing object rendered as one picture: its image id and EMF encoding. */
+interface ShapeDrawing {
+  id: string;
+  emf: DrawingEmf;
+}
+
+/**
+ * The geometry a shape is drawn with as a single picture: its own items, or
+ * every member's for a group made only of such shapes. A shape that holds
+ * text keeps flattening its text instead (no picture).
+ */
+function shapeItems(shape: HwpShape): HwpDrawItem[] | undefined {
+  if (shape.textParagraphs?.length) return undefined;
+  if (shape.children?.length) {
+    const items: HwpDrawItem[] = [];
+    for (const child of shape.children) {
+      const childItems = child.kind === 'shape' ? shapeItems(child) : undefined;
+      if (!childItems) return undefined;
+      items.push(...childItems);
+    }
+    return items;
+  }
+  return shape.drawing?.length ? shape.drawing : undefined;
+}
+
+/** Shapes a drawn shape stands for in the `shapes` notice: one per group member. */
+function shapeCount(shape: HwpShape): number {
+  if (!shape.children?.length) return 1;
+  let n = 0;
+  for (const child of shape.children) n += child.kind === 'shape' ? shapeCount(child) : 1;
+  return n;
+}
+
+/** FNV-1a over the bytes: buckets identical EMF encodings for dedup. */
+function bytesHash(bytes: Uint8Array): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+  return h >>> 0;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * Collect every picture binDataId referenced anywhere, in reading order,
+ * and encode each drawable shape. Drawings live in their own namespace
+ * (never in the bin-id one, whose ids a hostile HWPX manifest chooses):
+ * identical encodings share one id, and at most `maxDrawings` distinct
+ * drawings, holding at most `maxDrawingBytes` of encoded EMF and
+ * `maxDrawingPixels` of displayed area, are kept —
+ * past either a new shape is walked like an undrawable one, so the mapper
+ * reports it dropped (duplicates of kept drawings still share theirs).
+ */
+function collectImages(
+  ir: HwpDocument,
+  limits: HwpLimits,
+): {
+  ids: string[];
+  crops: Map<string, PictureCrop[]>;
+  drawings: Map<HwpShape, ShapeDrawing>;
+  uniqueDrawings: ShapeDrawing[];
+} {
   const ids: string[] = [];
+  const crops = new Map<string, PictureCrop[]>();
+  const drawings = new Map<HwpShape, ShapeDrawing>();
+  const uniqueDrawings: ShapeDrawing[] = [];
+  const byHash = new Map<number, ShapeDrawing[]>();
+  /** The drawing for `emf`: an identical earlier one, a new one, or none past the cap. */
+  let drawingBytes = 0;
+  let drawingPixels = 0;
+  const register = (emf: DrawingEmf): ShapeDrawing | undefined => {
+    const hash = bytesHash(emf.bytes);
+    const bucket = byHash.get(hash) ?? [];
+    const same = bucket.find((d) => bytesEqual(d.emf.bytes, emf.bytes));
+    if (same) return same;
+    if (uniqueDrawings.length >= limits.maxDrawings) return undefined;
+    if (drawingBytes + emf.bytes.byteLength > limits.maxDrawingBytes) return undefined;
+    // Raster cost follows the declared box, not the (tiny) EMF: bound it too.
+    const pixels = hwpUnitToPx(Math.max(0, emf.width)) * hwpUnitToPx(Math.max(0, emf.height));
+    if (!Number.isFinite(pixels) || drawingPixels + pixels > limits.maxDrawingPixels) return undefined;
+    drawingBytes += emf.bytes.byteLength;
+    drawingPixels += pixels;
+    const drawing = { id: `shape-${uniqueDrawings.length + 1}`, emf };
+    uniqueDrawings.push(drawing);
+    bucket.push(drawing);
+    byHash.set(hash, bucket);
+    return drawing;
+  };
   const visitParas = (paras: HwpParagraph[] | undefined): void => {
     for (const p of paras ?? []) {
       for (const inline of p.inlines) {
-        if (inline.kind === 'control') visitControl(inline.control);
+        if (inline.kind === 'control') visitControl(inline.control, false);
       }
     }
   };
-  const visitControl = (c: HwpControl): void => {
+  const visitControl = (c: HwpControl, inGroup: boolean): void => {
     switch (c.kind) {
-      case 'picture':
-        ids.push(c.binDataId);
+      case 'picture': {
+        const crop = pictureCrop(c);
+        if (crop) {
+          const list = crops.get(c.binDataId) ?? [];
+          if (!list.some((k) => cropKey(c.binDataId, k) === cropKey(c.binDataId, crop))) list.push(crop);
+          crops.set(c.binDataId, list);
+        } else {
+          ids.push(c.binDataId);
+        }
         visitParas(c.caption);
         break;
+      }
       case 'table':
         for (const cell of c.cells) visitParas(cell.paragraphs);
         visitParas(c.caption);
@@ -154,10 +273,21 @@ function collectPictureIds(ir: HwpDocument): string[] {
       case 'endnote':
         visitParas(c.paragraphs);
         break;
-      case 'shape':
+      case 'shape': {
+        const items = shapeItems(c);
+        if (items && countPoints(items) <= limits.maxDrawingPoints) {
+          // A group member's coordinates are its group's: crop to its own bounds.
+          const emf = drawingToEmf(items, inGroup ? undefined : c);
+          const drawing = emf && register(emf);
+          if (drawing) {
+            drawings.set(c, drawing);
+            break;
+          }
+        }
         visitParas(c.textParagraphs);
-        for (const child of c.children ?? []) visitControl(child);
+        for (const child of c.children ?? []) visitControl(child, true);
         break;
+      }
       default:
         break;
     }
@@ -168,9 +298,20 @@ function collectPictureIds(ir: HwpDocument): string[] {
   // Header/footer of the first section are the only ones mapped.
   const first = ir.sections[0];
   if (first) {
-    for (const list of [first.headers, first.footers]) visitParas(chooseHeaderFooter(list)?.paragraphs);
+    const header = chooseHeaderFooter(first.headers);
+    visitParas(header?.paragraphs);
+    visitParas(chooseHeaderFooter(first.footers)?.paragraphs);
+    // The master page stands in for a header without content.
+    if (!header || !hasContent(header.paragraphs)) visitParas(masterPageText(first));
   }
-  return ids;
+  return { ids, crops, drawings, uniqueDrawings };
+}
+
+/** A picture's crop as `resolveImages` takes it, or none when uncropped. */
+function pictureCrop(pic: Extract<HwpControl, { kind: 'picture' }>): PictureCrop | undefined {
+  if (pic.crop) return { fractions: pic.crop };
+  if (pic.cropRect) return { rect: pic.cropRect };
+  return undefined;
 }
 
 class HwpMapper {
@@ -178,6 +319,8 @@ class HwpMapper {
   private ratioDropped = false;
   private readonly notes: Block[] = [];
   private noteNumber = 0;
+  /** The master page whose text became the header, if any. */
+  private masterPageUsed: HwpMasterPage | undefined;
   /** Page content width (px) images are clamped to. */
   contentWidth = DEFAULT_PAGE_SETUP.paperSize.width - 192;
 
@@ -185,6 +328,8 @@ class HwpMapper {
     private readonly ir: HwpDocument,
     options: MapOptions,
     private readonly images: Map<string, string>,
+    private readonly drawings: Map<HwpShape, ShapeDrawing> = new Map(),
+    private readonly drawingImages: Map<string, string> = new Map(),
   ) {
     this.report = options.report;
   }
@@ -218,6 +363,7 @@ class HwpMapper {
       const footer = this.mapHeaderFooter(first, 'footer');
       if (header) doc.header = header;
       if (footer) doc.footer = footer;
+      this.countDroppedMasterPages();
       // The model has one header and one footer: a later section that
       // redefines them with different content loses it — say so.
       const firstText = {
@@ -249,26 +395,108 @@ class HwpMapper {
   private mapHeaderFooter(section: HwpSection, kind: 'header' | 'footer'): HeaderFooter | undefined {
     const list: HwpHeaderFooter[] = kind === 'header' ? section.headers : section.footers;
     const chosen = chooseHeaderFooter(list);
-    this.report.evenOddHeaderFooterDropped += list.filter((h) => h !== chosen).length;
+    this.report.evenOddHeaderFooterDropped += countOtherPageKinds(list, chosen?.apply);
     const pd = section.pageDef;
-    const edge = pd
+    let edge = pd
       ? round2(hwpUnitToPx(kind === 'header' ? pd.marginTop : pd.marginBottom))
       : DEFAULT_HEADER_MARGIN_FROM_EDGE;
+    const hfCtx: ParaContext = { tableDepth: 0, body: false, headerFooter: true };
 
-    if (chosen) {
-      const blocks = this.mapParagraphs(chosen.paragraphs, { tableDepth: 0, body: false, headerFooter: true });
-      if (blocks.length > 0) return { blocks, marginFromEdge: edge };
+    let blocks = chosen && hasContent(chosen.paragraphs) ? this.mapParagraphs(chosen.paragraphs, hfCtx) : [];
+    const own = blocks.length > 0;
+    if (!own && kind === 'header') {
+      // Hangul paints the master page's text on every page; with no
+      // header of its own, the header is the nearest place for it.
+      const items = masterPageItems(chooseMasterPage(section.masterPages)?.paragraphs);
+      if (items.length > 0) {
+        const placed = this.mapMasterText(items, section, hfCtx);
+        blocks = placed.blocks;
+        if (placed.marginFromEdge !== undefined) edge = placed.marginFromEdge;
+        if (blocks.length > 0) this.masterPageUsed = chooseMasterPage(section.masterPages);
+      }
     }
     const wanted = kind === 'header' ? 'top' : 'bottom';
-    if (section.pageNumberPosition === wanted) {
-      const block = textBlock(
-        'paragraph',
-        [{ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } }],
-        { ...DEFAULT_BLOCK_STYLE, alignment: section.pageNumberAlign ?? 'center' },
+    // A header/footer of the file's own wins over the page-number setting.
+    if (!own && section.pageNumberPosition === wanted && !blocks.some(hasPageNumber)) {
+      blocks.push(
+        textBlock('paragraph', pageNumberInlines(section.pageNumberDecoration), {
+          ...DEFAULT_BLOCK_STYLE,
+          alignment: section.pageNumberAlign ?? 'center',
+        }),
       );
-      return { blocks: [block], marginFromEdge: edge };
     }
-    return undefined;
+    return blocks.length > 0 ? { blocks, marginFromEdge: edge } : undefined;
+  }
+
+  /**
+   * Master-page text as header blocks, each paragraph aligned/indented to
+   * sit where Hangul draws its text box, and the header edge solved so the
+   * first box's first baseline matches Hangul's (see `master-page.ts`).
+   * A box's visible outline or fill has no block equivalent: reported.
+   */
+  private mapMasterText(
+    items: MasterText[],
+    section: HwpSection,
+    ctx: ParaContext,
+  ): { blocks: Block[]; marginFromEdge?: number } {
+    const blocks: Block[] = [];
+    const paper = section.pageDef ? paperFrame(section.pageDef) : undefined;
+    const framed = new Set<HwpShape>();
+    let marginFromEdge: number | undefined;
+    let firstBox: HwpShape | undefined;
+    for (const { para, box } of items) {
+      const mapped = this.mapParagraphs([para], ctx);
+      const rect = box && paper ? boxRect(box, paper) : undefined;
+      if (box && hasVisibleFrame(box) && !framed.has(box)) {
+        framed.add(box);
+        this.report.textBoxesFlattened++;
+      }
+      if (box && rect && paper) {
+        const tb = box.textBox;
+        const textLeft = rect.x + hwpUnitToPx(tb?.marginLeft ?? 0);
+        const textRight = rect.x + rect.width - hwpUnitToPx(tb?.marginRight ?? 0);
+        for (const b of mapped) {
+          if (b.type === 'table' || b.type === 'page-break' || b.type === 'horizontal-rule') continue;
+          b.style = { ...b.style, ...placeHorizontally(b.style, textLeft, textRight, paper.bodyLeft, paper.bodyRight) };
+        }
+        const first = mapped.find((b) => b.type !== 'table');
+        if (firstBox === undefined && first) {
+          firstBox = box;
+          const lines = items
+            .filter((i) => i.box === box)
+            .map((i) => {
+              const size = (charShapeFontSizePt(this.charShape(firstCharShapeId(i.para))) * 96) / 72;
+              return { size, pitch: hangulLinePitch(this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape(), size) };
+            });
+          const baseline = hangulFirstBaseline(box, rect, lines);
+          // Only a box whose text starts inside the header band moves the edge.
+          if (baseline - (lines[0]?.size ?? 0) < paper.bodyTop) {
+            marginFromEdge = round2(Math.max(0, baseline - docsFirstBaseline(first)));
+          }
+        }
+      }
+      blocks.push(...mapped);
+    }
+    return marginFromEdge === undefined ? { blocks } : { blocks, marginFromEdge };
+  }
+
+  /**
+   * Every master page with content is lost except the one standing in for
+   * the header (and later sections' copies of its text).
+   */
+  private countDroppedMasterPages(): void {
+    const used = this.masterPageUsed;
+    const usedText = used ? paragraphsText(textBoxParagraphs(used.paragraphs)) : undefined;
+    for (const section of this.ir.sections) {
+      for (const page of section.masterPages ?? []) {
+        if (page === used || !hasContent(page.paragraphs)) continue;
+        if (usedText !== undefined && paragraphsText(textBoxParagraphs(page.paragraphs)) === usedText) continue;
+        // A page bound to the last page / page N would need a header that
+        // differs per page; the model has one header for every page.
+        if (page.pageSpecific) this.report.pageMasterPagesDropped++;
+        else this.report.masterPagesDropped++;
+      }
+    }
   }
 
   // ── Paragraphs ──────────────────────────────────────────────────────
@@ -283,10 +511,25 @@ class HwpMapper {
     return (id !== undefined ? this.ir.charShapes[id] : undefined) ?? defaultCharShape();
   }
 
+  /** Run text with symbol-font private-use characters decoded. */
+  private inlineText(text: string, charShapeId: number): string {
+    return mapSymbolChars(text, symbolTableFor(this.ir, this.charShape(charShapeId)));
+  }
+
   private inlineStyle(id: number | undefined): InlineStyle {
     const mapped = mapCharShape(this.ir, this.charShape(id));
     if (mapped.ratioDropped) this.ratioDropped = true;
     return mapped.style;
+  }
+
+  /**
+   * The char shape an empty paragraph's line is measured with: the
+   * paragraph's start shape, else its first run's, else its style's.
+   */
+  private startCharShapeId(p: HwpParagraph): number | undefined {
+    if (p.charShapeId !== undefined) return p.charShapeId;
+    const firstText = p.inlines.find((i) => i.kind === 'text');
+    return firstText?.kind === 'text' ? firstText.charShapeId : this.ir.styles[p.styleId]?.charShapeId;
   }
 
   /** The paragraph's tallest run font — what its line height is relative to. */
@@ -301,11 +544,8 @@ class HwpMapper {
       }
     }
     if (best) return best;
-    // Empty paragraph: its first run's (or style's) char shape.
-    const firstText = p.inlines.find((i) => i.kind === 'text');
-    const csId =
-      firstText?.kind === 'text' ? firstText.charShapeId : this.ir.styles[p.styleId]?.charShapeId;
-    const cs = this.charShape(csId);
+    // Empty paragraph: its own (or its first run's, or style's) char shape.
+    const cs = this.charShape(this.startCharShapeId(p));
     return { sizePt: charShapeFontSizePt(cs), family: mapCharShape(this.ir, cs).style.fontFamily };
   }
 
@@ -349,10 +589,7 @@ class HwpMapper {
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
-    let lastStyle: InlineStyle = this.inlineStyle(
-      (p.inlines.find((i) => i.kind === 'text') as { charShapeId?: number } | undefined)?.charShapeId ??
-        this.ir.styles[p.styleId]?.charShapeId,
-    );
+    let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));
@@ -389,10 +626,13 @@ class HwpMapper {
           break;
         }
         case 'picture': {
-          const src = this.images.get(control.binDataId);
+          // A crop baked into its own upload replaces the model's crop.
+          const crop = pictureCrop(control);
+          const baked = crop && this.images.get(cropKey(control.binDataId, crop));
+          const src = baked || this.images.get(control.binDataId);
           if (src) {
             if (control.placement === 'floating') this.report.floatingObjectsInlined++;
-            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src) } });
+            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src, !!baked) } });
           }
           if (control.caption) after.push(...this.mapParagraphs(control.caption, nested(ctx)));
           break;
@@ -421,6 +661,18 @@ class HwpMapper {
           break;
         }
         case 'shape': {
+          const drawn = this.drawings.get(control);
+          if (drawn) {
+            const src = this.drawingImages.get(drawn.id);
+            if (!src) {
+              this.report.shapes += shapeCount(control);
+              break;
+            }
+            if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+            const box = { kind: 'picture' as const, binDataId: drawn.id, width: drawn.emf.width, height: drawn.emf.height, placement: control.placement };
+            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(box, src) } });
+            break;
+          }
           const hasText = (control.textParagraphs?.length ?? 0) > 0;
           const hasChildren = (control.children?.length ?? 0) > 0;
           if (hasText) {
@@ -444,7 +696,7 @@ class HwpMapper {
           const href = safeHref(inline.href);
           if (href) style.href = href;
           lastStyle = style;
-          if (inline.text) current.push({ text: inline.text, style });
+          if (inline.text) current.push({ text: this.inlineText(inline.text, inline.charShapeId), style });
           break;
         }
         case 'tab':
@@ -514,6 +766,7 @@ class HwpMapper {
   private imageData(
     pic: Extract<HwpControl, { kind: 'picture' }>,
     src: string,
+    cropBaked = false,
   ): NonNullable<InlineStyle['image']> {
     let width = Math.round(hwpUnitToPx(pic.width));
     let height = Math.round(hwpUnitToPx(pic.height));
@@ -526,7 +779,7 @@ class HwpMapper {
     height = Math.min(height, MAX_IMAGE_SIZE);
     const image: NonNullable<InlineStyle['image']> = { src, width, height };
     if (pic.alt) image.alt = pic.alt;
-    const crop = pic.crop;
+    const crop = cropBaked ? undefined : pic.crop;
     if (crop) {
       const frac = (v: number) => (Number.isFinite(v) ? Math.min(0.99, Math.max(0, v)) : 0);
       const [l, r, t, b] = [frac(crop.left), frac(crop.right), frac(crop.top), frac(crop.bottom)];
@@ -541,17 +794,91 @@ class HwpMapper {
   }
 }
 
-/** The header/footer the model keeps: both-pages first, else odd pages. */
+/** Last item of `list` with apply kind `apply`. */
+function lastOfKind<T extends { apply: HwpPageApply }>(list: readonly T[], apply: HwpPageApply): T | undefined {
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].apply === apply) return list[i];
+  return undefined;
+}
+
+/**
+ * The header/footer the model keeps: both-pages first, else odd pages.
+ * Within a kind the last control wins — Hangul lets a later control
+ * replace an earlier one of the same kind, even with an empty one.
+ */
 function chooseHeaderFooter(list: HwpHeaderFooter[]): HwpHeaderFooter | undefined {
-  return list.find((h) => h.apply === 'both') ?? list.find((h) => h.apply === 'odd');
+  return lastOfKind(list, 'both') ?? lastOfKind(list, 'odd');
+}
+
+/** The master page that applies to every (else odd) page, by the same rule. */
+function chooseMasterPage(list: HwpMasterPage[] | undefined): HwpMasterPage | undefined {
+  const pages = (list ?? []).filter((m) => !m.pageSpecific);
+  return lastOfKind(pages, 'both') ?? lastOfKind(pages, 'odd');
+}
+
+/**
+ * Page kinds other than the kept one whose (last) control has content:
+ * the even/odd-page headers the single-header model loses. A control
+ * replaced by a later one of its own kind is not counted — Hangul never
+ * shows it either.
+ */
+function countOtherPageKinds(list: HwpHeaderFooter[], kept: HwpPageApply | undefined): number {
+  return (['both', 'even', 'odd'] as const).filter((apply) => {
+    if (apply === kept) return false;
+    const last = lastOfKind(list, apply);
+    return last !== undefined && hasContent(last.paragraphs);
+  }).length;
+}
+
+/** True when the paragraphs hold any text or object (not just empty lines). */
+function hasContent(paras: HwpParagraph[]): boolean {
+  return paras.some((p) =>
+    p.inlines.some((i) => (i.kind === 'text' ? i.text.trim().length > 0 : i.kind !== 'tab' && i.kind !== 'lineBreak')),
+  );
+}
+
+/**
+ * The page-number paragraph for a "쪽 번호 매기기" setting: the field with
+ * its prefix/suffix attached and the dash one space out, as Hangul draws
+ * it ("- 1 -", "(1)").
+ */
+function pageNumberInlines(decoration: HwpPageNumberDecoration | undefined): Inline[] {
+  const dash = decoration?.dash;
+  const before = (dash ? `${dash} ` : '') + (decoration?.prefix ?? '');
+  const after = (decoration?.suffix ?? '') + (dash ? ` ${dash}` : '');
+  const inlines: Inline[] = [];
+  if (before) inlines.push({ text: before, style: {} });
+  inlines.push({ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } });
+  if (after) inlines.push({ text: after, style: {} });
+  return inlines;
+}
+
+function hasPageNumber(block: Block): boolean {
+  return block.inlines.some((i) => i.style.pageNumber);
+}
+
+/** The paragraphs a master page shows (see `masterPageItems`). */
+function textBoxParagraphs(paras: HwpParagraph[] | undefined): HwpParagraph[] {
+  return masterPageItems(paras).map((i) => i.para);
+}
+
+/** Char shape of a paragraph's first text run (its dominant face for sizing). */
+function firstCharShapeId(p: HwpParagraph): number | undefined {
+  for (const i of p.inlines) if (i.kind === 'text') return i.charShapeId;
+  return undefined;
+}
+
+/** Text paragraphs of the section's master page (empty when it has none). */
+function masterPageText(section: HwpSection): HwpParagraph[] {
+  return textBoxParagraphs(chooseMasterPage(section.masterPages)?.paragraphs);
+}
+
+function paragraphsText(paras: HwpParagraph[]): string {
+  return paras.map((p) => p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('')).join('\n');
 }
 
 /** Plain text of a header/footer, to tell a repeated one from a new one. */
 function headerFooterText(hf: HwpHeaderFooter | undefined): string | undefined {
-  if (!hf) return undefined;
-  return hf.paragraphs
-    .map((p) => p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join(''))
-    .join('\n');
+  return hf ? paragraphsText(hf.paragraphs) : undefined;
 }
 
 function nested(ctx: ParaContext): ParaContext {
@@ -613,13 +940,38 @@ function matchPaper(width: number, height: number): PaperSize {
 
 /** Map the format-neutral IR onto a Docs `Document`. */
 export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Promise<Document> {
-  const images = await resolveImages(collectPictureIds(ir), ir.binData, {
+  const { ids, crops, drawings, uniqueDrawings } = collectImages(ir, options.limits);
+  // Pictures and drawings resolve separately (their ids are separate
+  // namespaces) but report one progress run over both.
+  const pictureCount = new Set([...ids, ...crops.keys()]).size;
+  const total = pictureCount + uniqueDrawings.length;
+  const { onProgress } = options;
+  const images = await resolveImages(ids, ir.binData, {
     report: options.report,
     imageUploader: options.imageUploader,
-    onProgress: options.onProgress,
+    onProgress: onProgress && ((done) => onProgress(done, total)),
     convertImage: options.convertImage,
+    crops,
   });
-  return new HwpMapper(ir, options, images).map();
+  // Drawing objects travel as EMF so they share the picture pipeline
+  // (convertImage → upload) without touching the IR.
+  const shapeBin = new Map<string, HwpBinData>();
+  for (const { id, emf } of uniqueDrawings) {
+    shapeBin.set(id, { ext: 'emf', kind: 'embedding', load: async () => emf.bytes });
+  }
+  const drawingImages = await resolveImages(
+    uniqueDrawings.map((d) => d.id),
+    shapeBin,
+    {
+      report: options.report,
+      imageUploader: options.imageUploader,
+      onProgress: onProgress && ((done) => done > 0 && onProgress(pictureCount + done, total)),
+      convertImage: options.convertImage,
+      // A shape that does not render is a dropped shape; the mapper counts it.
+      onSkip: () => {},
+    },
+  );
+  return new HwpMapper(ir, options, images, drawings, drawingImages).map();
 }
 
 /**

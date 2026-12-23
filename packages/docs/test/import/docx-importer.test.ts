@@ -235,6 +235,77 @@ describe('DocxImporter', () => {
     expect(td.rowHeights![1]).toBeUndefined();
   });
 
+  it('should import w:cantSplit onto the row', async () => {
+    const buffer = await createMinimalDocx(`
+      <w:tbl>
+        <w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+        <w:tr>
+          <w:trPr><w:cantSplit/></w:trPr>
+          <w:tc><w:p><w:r><w:t>kept</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:trPr><w:cantSplit w:val="0"/></w:trPr>
+          <w:tc><w:p><w:r><w:t>off</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:tc><w:p><w:r><w:t>default</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:trPr><x:cantSplit xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main" x:val="0"/></w:trPr>
+          <w:tc><w:p><w:r><w:t>off, other prefix</w:t></w:r></w:p></w:tc>
+        </w:tr>
+      </w:tbl>
+    `);
+    const doc = await DocxImporter.import(buffer);
+    const rows = doc.blocks[0].tableData!.rows;
+    expect(rows.map((r) => r.cantSplit)).toEqual([true, undefined, undefined, undefined]);
+  });
+
+  it("should read Word's keep-together pattern as keepTogether", async () => {
+    const kept = '<w:pPr><w:keepNext/></w:pPr>';
+    const table = (row2Para: string, lastCantSplit = '<w:cantSplit/>') => `
+      <w:tbl>
+        <w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>
+        <w:tr>
+          <w:trPr><w:cantSplit/></w:trPr>
+          <w:tc><w:p>${kept}<w:r><w:t>a</w:t></w:r></w:p><w:p>${kept}</w:p></w:tc>
+          <w:tc><w:p>${kept}<w:r><w:t>b</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:trPr><w:cantSplit/></w:trPr>
+          <w:tc>${row2Para}</w:tc>
+          <w:tc><w:p>${kept}<w:r><w:t>d</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:trPr>${lastCantSplit}</w:trPr>
+          <w:tc><w:p><w:r><w:t>e</w:t></w:r></w:p></w:tc>
+          <w:tc><w:p><w:r><w:t>f</w:t></w:r></w:p></w:tc>
+        </w:tr>
+      </w:tbl>`;
+    const read = async (xml: string) =>
+      (await DocxImporter.import(await createMinimalDocx(xml))).blocks[0].tableData!;
+
+    const together = await read(table(`<w:p>${kept}<w:r><w:t>c</w:t></w:r></w:p>`));
+    expect(together.keepTogether).toBe(true);
+    expect(together.rows.map((r) => r.cantSplit)).toEqual([undefined, undefined, undefined]);
+
+    // One paragraph without keepNext (or with it switched off) breaks the
+    // chain: the rows keep their cantSplit and the table is not kept whole.
+    for (const para of [
+      '<w:p><w:r><w:t>c</w:t></w:r></w:p>',
+      '<w:p><w:pPr><w:keepNext w:val="0"/></w:pPr><w:r><w:t>c</w:t></w:r></w:p>',
+    ]) {
+      const td = await read(table(para));
+      expect(td.keepTogether).toBeUndefined();
+      expect(td.rows.map((r) => r.cantSplit)).toEqual([true, true, true]);
+    }
+
+    // So does a row that may split.
+    const splittable = await read(table(`<w:p>${kept}<w:r><w:t>c</w:t></w:r></w:p>`, ''));
+    expect(splittable.keepTogether).toBeUndefined();
+    expect(splittable.rows.map((r) => r.cantSplit)).toEqual([true, true, undefined]);
+  });
+
   it('should inherit w:tblBorders onto cell sides without explicit tcBorders', async () => {
     // Outer 4 sides red; insideH/insideV green. A 2×2 grid lets us assert
     // outer cells get red on their grid-edge sides and green on the

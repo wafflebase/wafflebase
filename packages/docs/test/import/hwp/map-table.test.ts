@@ -1,9 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import type { HwpControl, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
-import { deriveColumnWidths, mapBorder } from '../../../src/import/hwp/map-table.js';
+import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
-import { makeDoc, section, para, text, control, cell, run, blockText } from './map-fixtures.js';
+import {
+  makeDoc,
+  section,
+  para,
+  text,
+  control,
+  cell,
+  run,
+  blockText,
+  charShape,
+  paraShape,
+} from './map-fixtures.js';
 
 function table(cells: HwpTable['cells'], extra: Partial<HwpTable> = {}): HwpTable {
   return { kind: 'table', rowCount: 0, colCount: 0, cells, placement: 'inline', ...extra };
@@ -86,7 +97,8 @@ describe('table grid', () => {
     expect(style.backgroundColor).toBe('#eeeeee');
     expect(style.borderLeft).toEqual({ width: 0.45, color: '#000000', style: 'solid' });
     expect(style.borderRight?.style).toBe('none');
-    expect(style.borderTop).toEqual({ width: 1.89, color: '#ff0000', style: 'solid' });
+    // 0.5 mm double ≈ 1.89 px stack → 0.63 px per line.
+    expect(style.borderTop).toEqual({ width: 0.63, color: '#ff0000', style: 'double' });
     expect(style.verticalAlign).toBe('middle');
     // Vertical margin (141 HU), not the 510 HU side margin: rows keep
     // Hangul's height.
@@ -102,6 +114,35 @@ describe('table grid', () => {
 
   it('mapBorder treats zero width as 1px', () => {
     expect(mapBorder({ type: 'solid', widthMm: 0 })?.width).toBe(1);
+  });
+
+  it('maps HWP line types to the closest border kind', () => {
+    expect(mapBorderKind('dot')).toBe('dotted');
+    expect(mapBorderKind('circle')).toBe('dotted');
+    expect(mapBorderKind('dash')).toBe('dashed');
+    expect(mapBorderKind('longDash')).toBe('dashed');
+    expect(mapBorderKind('dashDot')).toBe('dashed');
+    expect(mapBorderKind('dashDotDot')).toBe('dashed');
+    expect(mapBorderKind('double')).toBe('double');
+    expect(mapBorderKind('thinThickThin')).toBe('double');
+    expect(mapBorderKind('wave')).toBe('solid');
+    expect(mapBorderKind('none')).toBe('none');
+  });
+
+  it('keeps the colour and kind of a dotted hairline', () => {
+    expect(mapBorder({ type: 'dot', widthMm: 0.12, color: '#808080' })).toEqual({
+      width: 0.45,
+      color: '#808080',
+      style: 'dotted',
+    });
+  });
+
+  it('splits a double border width across its two lines', () => {
+    // 1.5 mm ≈ 5.67 px total → ~1.89 px per line.
+    expect(mapBorder({ type: 'double', widthMm: 1.5 })).toMatchObject({
+      style: 'double',
+      width: 1.89,
+    });
   });
 });
 
@@ -140,5 +181,58 @@ describe('nested tables', () => {
     let b: Block = doc.blocks[0];
     while (b.type === 'table') b = b.tableData!.rows[0].cells[0].blocks[0];
     expect(blockText(b)).toBe('deep');
+  });
+});
+
+describe('table page breaks', () => {
+  const cells = () => [cell(0, 0, 'a'), cell(1, 0, 'b')];
+
+  it('keeps a treat-as-char table together whatever its policy', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'inline', pageBreak: 'split' }));
+    expect(block.tableData!.keepTogether).toBe(true);
+    expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
+  });
+
+  it('keeps a floating "none" table together', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak: 'none' }));
+    expect(block.tableData!.keepTogether).toBe(true);
+  });
+
+  it('marks every row cantSplit for a floating "cell" table', async () => {
+    const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak: 'cell' }));
+    expect(block.tableData!.keepTogether).toBeUndefined();
+    expect(block.tableData!.rows.map((r) => r.cantSplit)).toEqual([true, true]);
+  });
+
+  it('leaves a floating "split" (or unknown) table splittable', async () => {
+    for (const pageBreak of ['split', undefined] as const) {
+      const { block } = await mapOne(table(cells(), { placement: 'floating', pageBreak }));
+      expect(block.tableData!.keepTogether).toBeUndefined();
+      expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
+    }
+  });
+});
+
+describe('cell metrics', () => {
+  it('marks every imported table for Hangul cell layout', async () => {
+    const { block } = await mapOne(table([cell(0, 0, 'a')], { rowCount: 1, colCount: 1 }));
+    expect(block.tableData!.cellLayout).toBe('hwp');
+  });
+
+  it("sizes an empty spacer cell's line with its own 1 pt char shape", async () => {
+    // A 665 HU spacer row whose empty paragraph carries a 1 pt char shape
+    // (charShape 1) while its style says 10 pt (charShape 0).
+    const spacer = cell(0, 0, '', {
+      height: 665,
+      paragraphs: [para([], { charShapeId: 1, paraShapeId: 1 })],
+    });
+    const { block } = await mapOne(table([spacer], { rowCount: 1, colCount: 1 }), {
+      charShapes: [charShape({ height: 1000 }), charShape({ height: 100 })],
+      paraShapes: [paraShape({}), paraShape({ lineSpacingType: 'percent', lineSpacing: 160 })],
+    });
+    const p = block.tableData!.rows[0].cells[0].blocks[0];
+    expect(p.inlines).toEqual([{ text: '', style: expect.objectContaining({ fontSize: 1 }) }]);
+    expect(p.style.marginBottom).toBe(0);
+    expect(block.tableData!.rowHeights).toEqual([8.87]);
   });
 });

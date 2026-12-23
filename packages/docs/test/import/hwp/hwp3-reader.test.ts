@@ -241,6 +241,16 @@ describe('readHwp3', () => {
     expect(ctx.report.fieldsDropped).toBe(2);
   });
 
+  it('reads the page-number position and its dashed formats', async () => {
+    const pos = (format: number) =>
+      read({ paragraphs: [{ items: ['a', { rawCode: 20, data: [5, 0, format, 0, 0, 0], slots: 4 }] }] });
+    const dashed = (await pos(3)).sections[0];
+    expect(dashed.pageNumberPosition).toBe('bottom');
+    expect(dashed.pageNumberAlign).toBe('center');
+    expect(dashed.pageNumberDecoration).toEqual({ dash: '-' });
+    expect((await pos(0)).sections[0].pageNumberDecoration).toBeUndefined();
+  });
+
   it('decodes Hanja and symbols stored as private KS X 1001 codes', async () => {
     const doc = await read({
       paragraphs: [
@@ -278,6 +288,14 @@ describe('readHwp3', () => {
     const cut = full.slice(0, full.length - 43 - 4 - 8);
     const doc = await readHwp3(cut.buffer, createHwpReadContext());
     expect(doc.sections[0].paragraphs.map(text)).toEqual(['첫째 문단']);
+  });
+
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", async () => {
+    const doc = await read({ paragraphs: [{ items: [], rep: { size: 100 } }, { items: ['x'], rep: { size: 100 } }] });
+    const [empty, full] = doc.sections[0].paragraphs;
+    expect(empty.inlines).toEqual([]);
+    expect(doc.charShapes[empty.charShapeId!].height).toBe(400); // hunit × 4
+    expect(full.charShapeId).toBeUndefined();
   });
 
   it('marks a page break requested by the previous paragraph', async () => {

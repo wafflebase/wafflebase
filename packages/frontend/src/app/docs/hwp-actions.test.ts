@@ -78,6 +78,20 @@ describe("browserImageConverter", () => {
       expect(rasterizeMetafile).not.toHaveBeenCalled();
     });
 
+    it("encodes only the cropped window when asked to crop", async () => {
+      const bitmap = { width: 200, height: 100, close: vi.fn() };
+      const stub = stubDecoder(async () => bitmap);
+      const out = await browserImageConverter(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+        "image/png",
+        { left: 0.1, top: 0, right: 0, bottom: 0.25 },
+      );
+      expect(out?.mime).toBe("image/png");
+      expect(stub.canvases).toEqual([{ width: 180, height: 75 }]);
+      expect(stub.drawn).toEqual([[bitmap, 20, 0, 180, 75, 0, 0, 180, 75]]);
+      expect(bitmap.close).toHaveBeenCalledOnce();
+    });
+
     it("resolves undefined when the browser cannot decode the bitmap", async () => {
       const stub = stubDecoder(async () => {
         throw new DOMException("bad image", "InvalidStateError");

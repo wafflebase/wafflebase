@@ -732,6 +732,18 @@ describe('renderTableContent run styling', () => {
     expect((ctx as unknown as { letterSpacing?: string }).letterSpacing).toBe('0px');
   });
 
+  it('applies word spacing around fillText and resets it', () => {
+    const { ctx, fillText } = makeRecordingCtx();
+    const spacing: string[] = [];
+    fillText.mockImplementation(() => {
+      spacing.push((ctx as unknown as { wordSpacing?: string }).wordSpacing ?? '0px');
+    });
+    const { tableData, layout } = styledTable({ wordSpacing: 3 });
+    renderTableContent(ctx, tableData, layout, 0, 0);
+    expect(spacing[0]).toBe('4px');
+    expect((ctx as unknown as { wordSpacing?: string }).wordSpacing).toBe('0px');
+  });
+
   it('paints superscript at 0.6× size above the baseline', () => {
     const plain = makeRecordingCtx();
     const fonts: string[] = [];

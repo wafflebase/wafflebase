@@ -23,7 +23,7 @@ import { detectUrlBeforeCursor, isSafeUrl } from './url-detect.js';
 import { findNextWordBoundary, findPrevWordBoundary, getWordRange } from './word-boundary.js';
 import { findVisualLine, hitTestLineAffinity } from './visual-line.js';
 import { detectTableBorder, createDragState, type BorderDragState } from './table-resize.js';
-import { computeMergedCellLineLayouts } from './table-renderer.js';
+import { computeCellLineLayouts } from './table-renderer.js';
 import { resolveNestedTableLayout } from './table-layout.js';
 import type { PendingStyle } from './pending-style.js';
 import { visitStyledRunsInRange } from '../model/range-runs.js';
@@ -4707,7 +4707,10 @@ export class TextEditor {
         cloned.tableData = {
           columnWidths: [...block.tableData.columnWidths],
           ...(block.tableData.rowHeights ? { rowHeights: [...block.tableData.rowHeights] } : {}),
+          ...(block.tableData.keepTogether ? { keepTogether: true } : {}),
+          ...(block.tableData.cellLayout ? { cellLayout: block.tableData.cellLayout } : {}),
           rows: block.tableData.rows.map(row => ({
+            ...(row.cantSplit ? { cantSplit: true } : {}),
             cells: row.cells.map(cell => ({
               style: { ...cell.style },
               ...(cell.colSpan != null ? { colSpan: cell.colSpan } : {}),
@@ -5089,6 +5092,7 @@ export class TextEditor {
       a.strikethrough === b.strikethrough &&
       a.strikeStyle === b.strikeStyle &&
       a.letterSpacing === b.letterSpacing &&
+      a.wordSpacing === b.wordSpacing &&
       a.fontSize === b.fontSize &&
       a.fontFamily === b.fontFamily &&
       a.color === b.color &&
@@ -5672,7 +5676,7 @@ export class TextEditor {
    * Resolve a click inside a header/footer table to a cell's inner block +
    * offset. Coordinates are table-logical (relative to the table's top-left).
    * Header/footer tables are a single non-paginated band, so line Y is just
-   * the table-logical `runLineY` from `computeMergedCellLineLayouts` — no
+   * the table-logical `runLineY` from `computeCellLineLayouts` — no
    * page/split mapping is needed (unlike the body's `resolveOffsetInCellAtXY`).
    */
   private resolveHFCellOffset(
@@ -5716,13 +5720,12 @@ export class TextEditor {
       return undefined;
     }
     const padding = dataCell.style.padding ?? 4;
-    const rowSpan = dataCell.rowSpan ?? 1;
 
     // Map Y → line index using the same per-line placement the renderer uses.
     let targetLineIdx = Math.max(0, cell.lines.length - 1);
     if (cell.lines.length > 0) {
-      const lineLayouts = computeMergedCellLineLayouts(
-        cell.lines, row, rowSpan, padding, tl.rowYOffsets, tl.rowHeights,
+      const lineLayouts = computeCellLineLayouts(
+        cell.lines, dataCell, row, tl.rowYOffsets, tl.rowHeights,
       );
       for (let li = 0; li < cell.lines.length; li++) {
         if (tableLocalY < lineLayouts[li].runLineY + cell.lines[li].height) {
@@ -5897,7 +5900,6 @@ export class TextEditor {
     const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
     const dataCell = lb.block.tableData?.rows[cellAddr.rowIndex]?.cells[cellAddr.colIndex];
     const cellPadding = dataCell?.style.padding ?? 4;
-    const rowSpan = dataCell?.rowSpan ?? 1;
     const cellOriginX = pageX + margins.left + tl.columnXOffsets[cellAddr.colIndex] + cellPadding;
     const localX = logicalX - cellOriginX;
 
@@ -5908,13 +5910,8 @@ export class TextEditor {
     // single continuous cell Y axis.
     let targetLineIdx = cell.lines.length - 1; // default: last line
     if (logicalY !== undefined && cell.lines.length > 0) {
-      const lineLayouts = computeMergedCellLineLayouts(
-        cell.lines,
-        cellAddr.rowIndex,
-        rowSpan,
-        cellPadding,
-        tl.rowYOffsets,
-        tl.rowHeights,
+      const lineLayouts = computeCellLineLayouts(
+        cell.lines, dataCell, cellAddr.rowIndex, tl.rowYOffsets, tl.rowHeights,
       );
       const blockIndex = layout.blocks.indexOf(lb);
 
@@ -6024,9 +6021,8 @@ export class TextEditor {
         // resolveOffsetInNestedTable.
         let innerTableAbsY = 0;
         if (logicalY !== undefined) {
-          const lineLayouts = computeMergedCellLineLayouts(
-            cell.lines, cellAddr.rowIndex, dataCell?.rowSpan ?? 1,
-            cellPadding, tl.rowYOffsets, tl.rowHeights,
+          const lineLayouts = computeCellLineLayouts(
+            cell.lines, dataCell, cellAddr.rowIndex, tl.rowYOffsets, tl.rowHeights,
           );
           const ll = lineLayouts[targetLineIdx];
           const blockIndex = layout.blocks.indexOf(lb);
@@ -6148,14 +6144,18 @@ export class TextEditor {
     const cellPadding = cellData.style.padding ?? 4;
     const cellOriginX = layoutTable.columnXOffsets[col] + cellPadding;
     const cellLocalX = localX - cellOriginX;
-    const cellOriginY = tableAbsY + layoutTable.rowYOffsets[row] + cellPadding;
+    // Line placement shared with the painter (vertical alignment and
+    // merged-row flow), in table-logical Y.
+    const lineLayouts = computeCellLineLayouts(
+      cellLayout.lines, cellData, row, layoutTable.rowYOffsets, layoutTable.rowHeights,
+    );
 
     // Find the target line within the cell by Y.
     let lineIdx = cellLayout.lines.length - 1;
     if (logicalY !== undefined) {
-      const relY = logicalY - cellOriginY;
+      const relY = logicalY - tableAbsY;
       for (let li = 0; li < cellLayout.lines.length; li++) {
-        if (relY < cellLayout.lines[li].y + cellLayout.lines[li].height) {
+        if (relY < lineLayouts[li].runLineY + cellLayout.lines[li].height) {
           lineIdx = li;
           break;
         }
@@ -6181,7 +6181,7 @@ export class TextEditor {
         return this.resolveOffsetInNestedTable(
           nestedBlock,
           targetLine.nestedTable,
-          cellOriginY + targetLine.y,
+          tableAbsY + lineLayouts[lineIdx].runLineY,
           cellLocalX,
           logicalY,
         );

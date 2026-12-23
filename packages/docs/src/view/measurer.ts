@@ -21,6 +21,34 @@ export interface ResolvedFont {
    * `0` = normal spacing.
    */
   letterSpacing?: number;
+  /**
+   * Extra width per space (U+0020, U+00A0) in CSS pixels, on top of
+   * `letterSpacing` (from `InlineStyle.wordSpacing`). Additive like
+   * `letterSpacing`; absent / `0` = normal.
+   */
+  wordSpacing?: number;
+}
+
+/**
+ * The width `letterSpacing` and `wordSpacing` add to `text`, in px. Every
+ * `TextMeasurer` adds this to the face's own advance so measured widths
+ * stay slice-additive and match what Canvas paints with `ctx.letterSpacing`
+ * and `ctx.wordSpacing`.
+ */
+export function spacingWidth(
+  text: string,
+  font: Pick<ResolvedFont, 'letterSpacing' | 'wordSpacing'>,
+): number {
+  let extra = font.letterSpacing ? font.letterSpacing * text.length : 0;
+  if (font.wordSpacing) {
+    let spaces = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c === 0x20 || c === 0xa0) spaces++;
+    }
+    extra += font.wordSpacing * spaces;
+  }
+  return extra;
 }
 
 /**

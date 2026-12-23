@@ -13,6 +13,7 @@
  */
 import type { ImageUploader } from '../docx-importer.js';
 import type { HwpBinData } from './ir.js';
+import { DEFAULT_HWP_LIMITS } from './limits.js';
 import type { HwpImportReport } from './report.js';
 
 export type SniffedImageKind =
@@ -85,6 +86,33 @@ export function sniffImage(bytes: Uint8Array): SniffedImageKind {
   return 'unknown';
 }
 
+/** Edges hidden on each side, as fractions 0..1 of the image's size. */
+export interface CropInsets {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * How a picture is cropped: insets already known as fractions, or (HWP 5,
+ * when the record alone cannot place them) the raw visible rectangle in
+ * HWPUNIT, resolved against the decoded image's pixel size here.
+ */
+export interface PictureCrop {
+  fractions?: CropInsets;
+  rect?: CropInsets;
+}
+
+/** The `resolveImages` key a cropped variant of `id` is uploaded under. */
+export function cropKey(id: string, crop: PictureCrop): string {
+  const f = crop.fractions;
+  const r = crop.rect;
+  return f
+    ? `${id}#f:${f.left},${f.top},${f.right},${f.bottom}`
+    : `${id}#r:${r?.left},${r?.top},${r?.right},${r?.bottom}`;
+}
+
 export interface ResolveImagesOptions {
   report: HwpImportReport;
   imageUploader?: ImageUploader;
@@ -92,7 +120,21 @@ export interface ResolveImagesOptions {
   convertImage?: (
     bytes: Uint8Array,
     mime: string,
+    crop?: CropInsets,
   ) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
+  /**
+   * Crops per id. Each is baked into its own upload (`cropKey`) through
+   * `convertImage(bytes, mime, insets)`; one that cannot be baked (no
+   * converter, a metafile, a failed re-encode) leaves the uncropped upload
+   * under the plain id, which is then uploaded even when `ids` lacks it.
+   */
+  crops?: ReadonlyMap<string, readonly PictureCrop[]>;
+  /**
+   * Called instead of bumping `report[reason]` when an id resolves to
+   * nothing, for callers that account for some ids themselves (drawing
+   * objects count as dropped shapes, not images).
+   */
+  onSkip?: (id: string, reason: 'imagesSkipped' | 'unsupportedImages') => void;
 }
 
 /** Copy into a fresh ArrayBuffer-backed view so `Blob` accepts it everywhere. */
@@ -117,19 +159,31 @@ export async function resolveImages(
   options: ResolveImagesOptions,
 ): Promise<Map<string, string>> {
   const urls = new Map<string, string>();
-  const unique = [...new Set(ids)];
+  const plain = new Set(ids);
+  const crops = options.crops ?? new Map<string, readonly PictureCrop[]>();
+  const unique = [...new Set([...ids, ...crops.keys()])];
   const total = unique.length;
-  const { onProgress, imageUploader, report } = options;
+  const { onProgress, imageUploader } = options;
+  const skip = options.onSkip ?? ((_id: string, reason: 'imagesSkipped' | 'unsupportedImages') => options.report[reason]++);
   onProgress?.(0, total);
   if (!imageUploader) return urls;
 
   let done = 0;
+  const cropBudget = { pixels: DEFAULT_HWP_LIMITS.maxTotalCropPixels };
   for (const id of unique) {
     try {
-      const url = await resolveOne(id, binData.get(id), imageUploader, options, report);
-      if (url) urls.set(id, url);
+      const image = await loadDisplayable(binData.get(id), options, (reason) => skip(id, reason));
+      if (image) {
+        let needPlain = plain.has(id);
+        for (const crop of crops.get(id) ?? []) {
+          const url = await uploadCropped(id, image, crop, imageUploader, options, cropBudget);
+          if (url) urls.set(cropKey(id, crop), url);
+          else needPlain = true;
+        }
+        if (needPlain) urls.set(id, await upload(id, image, imageUploader));
+      }
     } catch {
-      report.imagesSkipped++;
+      skip(id, 'imagesSkipped');
     } finally {
       done++;
       onProgress?.(done, total);
@@ -138,36 +192,170 @@ export async function resolveImages(
   return urls;
 }
 
-async function resolveOne(
-  id: string,
+interface DisplayableImage {
+  bytes: Uint8Array;
+  kind: SniffedImageKind;
+  /** What the bin item held before any conversion. */
+  sourceKind: SniffedImageKind;
+}
+
+async function loadDisplayable(
   entry: HwpBinData | undefined,
-  uploader: ImageUploader,
   options: ResolveImagesOptions,
-  report: HwpImportReport,
-): Promise<string | undefined> {
+  skip: (reason: 'imagesSkipped' | 'unsupportedImages') => void,
+): Promise<DisplayableImage | undefined> {
   if (!entry || entry.kind === 'link') {
-    report.imagesSkipped++;
+    skip('imagesSkipped');
     return undefined;
   }
   let bytes = await entry.load();
-  let kind = sniffImage(bytes);
+  const sourceKind = sniffImage(bytes);
+  let kind = sourceKind;
   if (!DISPLAYABLE_MIME[kind]) {
     const sourceMime = CONVERTIBLE_MIME[kind];
     if (!sourceMime || !options.convertImage) {
-      report.unsupportedImages++;
+      skip('unsupportedImages');
       return undefined;
     }
     const converted = await options.convertImage(bytes, sourceMime);
     // Re-sniff the converter's output rather than trusting its `mime`.
     const convertedKind = converted ? sniffImage(converted.bytes) : 'unknown';
     if (!converted || !DISPLAYABLE_MIME[convertedKind]) {
-      report.unsupportedImages++;
+      skip('unsupportedImages');
       return undefined;
     }
     bytes = converted.bytes;
     kind = convertedKind;
   }
-  const mime = DISPLAYABLE_MIME[kind]!;
+  return { bytes, kind, sourceKind };
+}
+
+function upload(id: string, image: DisplayableImage, uploader: ImageUploader, suffix = ''): Promise<string> {
+  const mime = DISPLAYABLE_MIME[image.kind]!;
   const safeId = id.replace(/[^A-Za-z0-9_-]/g, '_') || 'image';
-  return uploader(toBlob(bytes, mime), `${safeId}.${EXT_FOR_KIND[kind]}`);
+  return uploader(toBlob(image.bytes, mime), `${safeId}${suffix}.${EXT_FOR_KIND[image.kind]}`);
+}
+
+/**
+ * Bake `crop` into a fresh upload of `image`, or `undefined` when it cannot
+ * be: no converter, a metafile (its crop space is not its raster's), a
+ * bitmap of unknown or over-budget size, an unplaceable rectangle, or a
+ * converter that fails. Cropping at import
+ * drops the hidden part, which an import can afford: the Docs image has no
+ * crop of its own that survives storage, painting and export.
+ */
+async function uploadCropped(
+  id: string,
+  image: DisplayableImage,
+  crop: PictureCrop,
+  uploader: ImageUploader,
+  options: ResolveImagesOptions,
+  budget: { pixels: number },
+): Promise<string | undefined> {
+  if (!options.convertImage) return undefined;
+  if (image.sourceKind === 'wmf' || image.sourceKind === 'emf') return undefined;
+  // Uncropped pictures are never decoded here, so this is where a small file
+  // claiming a huge bitmap would be: no known, affordable size, no decode.
+  const size = imagePixelSize(image.bytes, image.kind);
+  if (!size) return undefined;
+  const pixels = size.width * size.height;
+  if (pixels > DEFAULT_HWP_LIMITS.maxCropPixels || pixels > budget.pixels) return undefined;
+  const insets = crop.fractions
+    ?? (crop.rect && cropRectToInsets(crop.rect, size.width, size.height));
+  if (!insets) return undefined;
+  budget.pixels -= pixels;
+  try {
+    const converted = await options.convertImage(image.bytes, DISPLAYABLE_MIME[image.kind]!, insets);
+    const kind = converted ? sniffImage(converted.bytes) : 'unknown';
+    if (!converted || !DISPLAYABLE_MIME[kind]) return undefined;
+    return await upload(id, { bytes: converted.bytes, kind, sourceKind: image.sourceKind }, uploader, '-crop');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Pixel size from a displayable image's header, or `undefined`. */
+export function imagePixelSize(
+  bytes: Uint8Array,
+  kind: SniffedImageKind,
+): { width: number; height: number } | undefined {
+  const be16 = (i: number) => (bytes[i] << 8) | bytes[i + 1];
+  const le16 = (i: number) => bytes[i] | (bytes[i + 1] << 8);
+  const be32 = (i: number) => ((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0;
+  const ok = (width: number, height: number) =>
+    width > 0 && height > 0 ? { width, height } : undefined;
+  switch (kind) {
+    case 'png':
+      return bytes.byteLength >= 24 ? ok(be32(16), be32(20)) : undefined;
+    case 'gif':
+      return bytes.byteLength >= 10 ? ok(le16(6), le16(8)) : undefined;
+    case 'jpeg': {
+      // Walk the markers to the first start-of-frame (SOF0–SOF15 bar
+      // DHT/JPG/DAC); its height and width follow the precision byte.
+      let i = 2;
+      while (i + 9 < bytes.byteLength) {
+        if (bytes[i] !== 0xff) return undefined;
+        const marker = bytes[i + 1];
+        if (marker === 0xff) { i++; continue; }
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+          return ok(be16(i + 7), be16(i + 5));
+        }
+        i += 2 + be16(i + 2);
+      }
+      return undefined;
+    }
+    case 'webp': {
+      if (bytes.byteLength < 30) return undefined;
+      const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+      if (chunk === 'VP8 ') return ok(le16(26) & 0x3fff, le16(28) & 0x3fff);
+      if (chunk === 'VP8L') {
+        const b = (i: number) => bytes[21 + i];
+        return ok(1 + (((b(1) & 0x3f) << 8) | b(0)), 1 + (((b(3) & 0x0f) << 10) | (b(2) << 2) | ((b(1) & 0xc0) >> 6)));
+      }
+      if (chunk === 'VP8X') {
+        const le24 = (i: number) => bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16);
+        return ok(1 + le24(24), 1 + le24(27));
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * HWP 5's crop rectangle (HWPUNIT) as insets of a `width`×`height` px
+ * image. Ported from rhwp (MIT) `compute_image_crop_src`'s fallback for
+ * records without the image's stored extent: an axis whose rectangle starts
+ * at 0 proposes `end / px` HWPUNIT per pixel, the larger proposal wins (one
+ * scale for both axes), and it holds only if both far edges then land
+ * inside the image; otherwise the standard 75 HWPUNIT per pixel (96 dpi).
+ * `undefined` when nothing is cropped or the window is degenerate.
+ */
+export function cropRectToInsets(rect: CropInsets, width: number, height: number): CropInsets | undefined {
+  if (!(width > 0 && height > 0) || !(rect.right > rect.left && rect.bottom > rect.top)) return undefined;
+  const axis = (start: number, end: number, px: number) =>
+    start === 0 && end > 0 ? end / px : undefined;
+  const sx = axis(rect.left, rect.right, width);
+  const sy = axis(rect.top, rect.bottom, height);
+  let scale = sx !== undefined && sy !== undefined ? Math.max(sx, sy) : (sx ?? sy);
+  if (scale !== undefined && !(rect.right / scale <= width + 1 && rect.bottom / scale <= height + 1)) {
+    scale = undefined;
+  }
+  const s = scale ?? 75;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  const insets = {
+    left: clamp(rect.left / s / width),
+    top: clamp(rect.top / s / height),
+    right: clamp(1 - rect.right / s / width),
+    bottom: clamp(1 - rect.bottom / s / height),
+  };
+  // Looser than the fraction readers' epsilon: the scale is inferred, and
+  // a rounding sliver is not worth re-encoding the image for.
+  const EPS = 0.005;
+  for (const k of ['left', 'top', 'right', 'bottom'] as const) if (insets[k] < EPS) insets[k] = 0;
+  if (!insets.left && !insets.top && !insets.right && !insets.bottom) return undefined;
+  if (insets.left + insets.right >= 1 || insets.top + insets.bottom >= 1) return undefined;
+  return insets;
 }

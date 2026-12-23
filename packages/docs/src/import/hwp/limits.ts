@@ -24,6 +24,46 @@ export interface HwpLimits {
   maxTableCells: number;
   /** Max XML nodes parsed from one HWPX part (rough, by tag count). */
   maxXmlBytes: number;
+  /**
+   * Max path points kept for one drawing object (a group counts all its
+   * members). Past it the geometry is discarded and the shape is reported
+   * as dropped rather than failing the import.
+   */
+  maxDrawingPoints: number;
+  /**
+   * Max master pages (바탕쪽) read per section. Hangul makes at most one
+   * each for both/even/odd pages plus a few page-bound ones; extras are
+   * ignored and counted as dropped rather than failing the import.
+   */
+  maxMasterPages: number;
+  /**
+   * Max distinct drawing objects rasterized and uploaded per import
+   * (identical drawings share one picture). Each costs a canvas render and
+   * an upload while a `gso` record is ~200 bytes, so past it shapes are
+   * reported as dropped rather than failing the import.
+   */
+  maxDrawings: number;
+  /**
+   * Max total bytes of encoded drawing EMF kept per import. Synthetic EMF is
+   * built in memory, not read from the file, so it is not counted by
+   * `maxTotalBytes`; this bounds it the same way, and with `maxDrawings`
+   * caps the rasterize/upload work a small file can ask for.
+   */
+  maxDrawingBytes: number;
+  /**
+   * Max total displayed area (CSS px²) of drawings kept per import. A tiny
+   * record can declare a page-sized box, and raster + upload cost follows
+   * the box, not the record; 16 M px² is ~18 full A4 pages of shapes.
+   */
+  maxDrawingPixels: number;
+  /**
+   * Max pixels of a picture decoded to bake its crop. The decoder allocates
+   * 4 bytes a pixel from a header a few hundred bytes can claim; 64 M px
+   * (256 MB) is above any camera photo.
+   */
+  maxCropPixels: number;
+  /** Max pixels decoded for crops per import (one picture, many crops). */
+  maxTotalCropPixels: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -35,6 +75,13 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxNestingDepth: 16,
   maxTableCells: 100_000,
   maxXmlBytes: 64 * 1024 * 1024,
+  maxDrawingPoints: 20_000,
+  maxMasterPages: 8,
+  maxDrawings: 500,
+  maxDrawingBytes: 16 * 1024 * 1024,
+  maxDrawingPixels: 16_000_000,
+  maxCropPixels: 64_000_000,
+  maxTotalCropPixels: 1_000_000_000,
 };
 
 export type HwpImportErrorCode =

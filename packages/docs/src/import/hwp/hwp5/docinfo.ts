@@ -196,6 +196,7 @@ export function parseCharShape(data: Uint8Array, versionNumber = 0): HwpCharShap
     shadow: ((attr >>> 11) & 0x03) !== 0,
     emboss: (attr & (1 << 13)) !== 0,
     engrave: (attr & (1 << 14)) !== 0,
+    useFontSpace: (attr & (1 << 25)) !== 0,
     color: hwpColor(textColor),
     // White shade is Hangul's "no shade" in practice.
     shadeColor: shade === '#ffffff' ? undefined : shade,
@@ -423,6 +424,10 @@ export function decodeDocInfo(records: HwpRecord[], versionNumber = 0): Hwp5DocI
  * for the character form), so normalizing here keeps the IR's "lengths are
  * HWPUNIT" contract identical across readers. Ported from rhwp (MIT)
  * `para_margin_hwpunit` / `para_margin_char_unit_hu`.
+ *
+ * `rhwp dump` prints the *stored* (2×) values: its `indent=-6264` is a
+ * −3132 HU (−41.76 px) hanging indent, which is what Hangul and rhwp's own
+ * layout render. Compare against `dump-pages` / SVG output, not the dump.
  */
 function normalizeParaShapeUnits(info: Hwp5DocInfo): void {
   const baseStyle = info.styles[0];

@@ -491,6 +491,8 @@ describe('docs-tree', () => {
                 superscript: false,
                 subscript: false,
                 fontSize: 14,
+                letterSpacing: -1.5,
+                wordSpacing: 2.25,
                 fontFamily: 'Inter',
                 color: '#222222',
                 backgroundColor: '#ffff00',
@@ -563,6 +565,8 @@ describe('docs-tree', () => {
           tableData: {
             columnWidths: [0.5, 0.5],
             rowHeights: [40, undefined],
+            keepTogether: true,
+            cellLayout: 'hwp',
             rows: [
               {
                 cells: [
@@ -587,19 +591,21 @@ describe('docs-tree', () => {
                       verticalAlign: 'middle',
                       padding: 6,
                       borderTop: { width: 1, style: 'solid', color: '#000000' },
+                      // Non-solid kinds must survive the
+                      // `width,style,color` attribute round trip.
                       borderBottom: {
                         width: 1,
-                        style: 'solid',
+                        style: 'dotted',
                         color: '#000000',
                       },
                       borderLeft: {
                         width: 1,
-                        style: 'solid',
+                        style: 'dashed',
                         color: '#000000',
                       },
                       borderRight: {
                         width: 1,
-                        style: 'solid',
+                        style: 'double',
                         color: '#000000',
                       },
                     },
@@ -608,6 +614,7 @@ describe('docs-tree', () => {
                 ],
               },
               {
+                cantSplit: true,
                 cells: [
                   {
                     blocks: [

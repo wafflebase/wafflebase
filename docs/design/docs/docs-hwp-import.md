@@ -55,8 +55,10 @@ for record layouts alongside Hancom's published specifications.
   embedded in the file by design).
 - Equations as editable math (they import as linear Unicode text; see
   [Equations](#equations)).
-- Floating / anchored objects, text boxes, shapes (`gso`) beyond inline
-  pictures — reported as dropped, or flattened inline where safe.
+- Floating / anchored positioning, editable shapes and text-box frames.
+  Simple drawing objects become inline pictures (see
+  [Drawing objects](#drawing-objects)); text boxes are flattened to
+  paragraphs; anything else is reported as dropped.
 - Footnotes/endnotes, comments, track changes, fields other than page number
   (same non-goals as DOCX import).
 - Pixel-exact layout parity with Hancom Office.
@@ -179,18 +181,23 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) once the DOCX list work lands; until then paragraph + report entry |
 | charShape height (1/100 pt) | `fontSize` pt |
-| fontRef (Hangul slot first, then Latin) | `fontFamily` (map 함초롬바탕/함초롬돋움/한컴바탕 to bundled Korean faces via the `view/fonts.ts` fallback chain) |
-| bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields |
-| char spacing (%) | `letterSpacing` (px from font size) |
+| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/돋움/굴림 faces → Gothic A1; see [Font substitution](#font-substitution)) |
+| bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields (heavy display faces also set `bold`; see [Font substitution](#font-substitution)) |
+| Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
+| Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
+| char spacing (%) | `letterSpacing` (pt, percent × size) + `wordSpacing` (pt) for Hangul's half-em space (see [Character and space advance](#character-and-space-advance)) |
 | char ratio (장평) | dropped, reported once |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
-| Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background |
+| Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
+| Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
+| Line / rect / ellipse / arc / polygon / curve, or a group of only these | `'\uFFFC'` inline image rasterized from the shape (see [Drawing objects](#drawing-objects)) |
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
 | Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
-| Header/footer (both/odd page) | `Document.header`/`footer` |
+| Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below) |
+| Master page (바탕쪽) text boxes | header, when the section has no header with content, placed where the box sits (see below); otherwise reported |
 | Column/page break | `page-break` block |
 | Multiple sections with different page setups | first section wins; report |
 
@@ -212,7 +219,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
 - **Paragraph units.** HWP5 ParaShape margins, indent and spacing (and
   non-percent line spacing) are stored at 2× HWPUNIT; an odd value
   counts characters of the base style's size (rhwp
-  `para_margin_hwpunit`).
+  `para_margin_hwpunit`). `rhwp dump` prints the stored 2× values;
+  its layout (`dump-pages`, SVG) halves them as the importer does.
 - **Justify.** HWP runs split wherever the char shape changes, often
   mid-word. The editor's justify now stretches only word gaps
   (whitespace on either side of a run boundary), falling back to every
@@ -226,9 +234,311 @@ Checked by rendering samples side by side with rhwp's SVG export:
   pictures at the very end of the body, so before this fix every HWP 3.x
   image was lost in the browser while the Node corpus run looked clean.
 
+- **Table heights.** Hangul's stored cell heights are exact results, so
+  tables set `TableData.cellLayout: 'hwp'` (see
+  [docs-tables.md](docs-tables.md#computation)): no 20 px row floor, no
+  line gap after a cell's last line (rhwp: "뒤에 줄이 없으면 줄간격은
+  제외한다"; a cell with no blocks trims its placeholder line too), and
+  centred merged cells do not grow their rows. Empty
+  paragraphs keep their own char shape (`HwpParagraph.charShapeId`):
+  spacer cells hold 1 pt empty paragraphs whose style says 10 pt. On the
+  sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
+  and the 1×1 title from 80.2 px to 70.4 px (Hangul 70.4), and the table
+  is back on page 1.
+
+- **Header/footer replacement.** A later header/footer control of the
+  same apply kind replaces the earlier one, even when it is empty (rhwp
+  `ActiveHeaderFooter::accumulate`). The mapper keeps the last `both`,
+  else the last `odd`; replaced controls are not reported, and the
+  even/odd notice counts one per other page kind that still has content.
+- **Master pages.** HWP5 stores 바탕쪽 as LIST_HEADERs under `secd`
+  (section-def bits 29/30/31 name both/even/odd and the lists are stored
+  in that bit order, so even precedes odd; a bit/list count mismatch falls
+  back to both, odd, even; 0×0 lists are not master pages); HWPX
+  references `masterpageN.xml` parts from `hp:secPr`. A part referenced
+  more than once in a section is read once, and a section keeps at most
+  `maxMasterPages` (8) master pages; the rest are reported without being
+  read. The model has no page layer, so the text of the chosen master
+  page's text boxes stands in for an empty header (the same text near the
+  top of every page). Other master pages with content are reported;
+  master pages bound to the last page or page N get their own notice
+  (`pageMasterPagesDropped`), since the model has one header for every
+  page.
+- **Master text placement** (`master-page.ts`). Readers keep a floating
+  object's position (HWP5 common attr bits 3–12 and the signed offsets,
+  HWPX `hp:pos`) and a text box's frame (inner margins, vertical
+  alignment, outline, fill: the HWP5 text-box LIST_HEADER and shape
+  component, HWPX `hp:drawText`/`hp:textMargin`/`hp:lineShape`/
+  `hc:fillBrush`). The mapper resolves the box on the first page as rhwp
+  does for master pages (paper = the sheet, page = the body box, column/
+  paragraph = the body horizontally and the paper vertically; the first
+  page is odd, so inside/outside read as left/right), then:
+  - *x*: the header band spans the body width with only a left indent,
+    so left/justified text gets `marginLeft` = the box's text edge less
+    the band's left; centred text gets the indent that centres
+    `[band left + indent, band right]` on the box's text centre; right
+    text stays right when the box reaches the band's right edge. A centred
+    box left of the band's centre, or a right-aligned box short of the
+    band's right edge, falls back to left alignment at the box's text
+    edge (there is no right indent).
+  - *y*: Hangul's first baseline (box top/middle/bottom of the inner area
+    by the box's vertical alignment, the text block's height from each
+    paragraph's line pitch, the baseline at 85 % of the first line's
+    height) minus the docs layout's first baseline (block top margin plus
+    the font's `above` share of a single line) becomes `marginFromEdge`.
+    Only a box whose text starts above the body top moves the edge; one
+    lower on the page keeps the default edge.
+  - The box's outline or a non-white fill has no `BlockStyle` equivalent
+    (no paragraph border or shading): counted as `textBoxesFlattened`.
+  On the reference sample (a 268.8 × 42.2 px notice box at (263.05,
+  33.03) px) the header line lands at baseline y 58.80 px against rhwp's
+  58.80 px, with its centre ~0.2 px from rhwp's.
+
+- **Symbol characters** (`symbol-chars.ts`). Hangul stores a character
+  picked from a symbol font as `U+F000 + code` (the Windows symbol-font
+  convention), often under an ordinary Korean face: the sample's
+  "신고·신청서" stores U+F09E under 한양중고딕. Web fonts have no glyph
+  there, so the mapper decodes each run's text: a run whose face (symbol
+  slot first, then Latin, Hangul, user) is `Symbol` uses the Adobe Symbol
+  table; `Wingdings 2/3` and `Webdings` keep the codes; every other face
+  uses the Wingdings table (rhwp `map_pua_bullet_char`, checked against
+  Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
+  (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
+  table are kept as stored, not guessed, and not reported.
+- **Page-number decoration.** The 쪽 번호 매기기 control carries the number
+  format and decoration characters: HWP5 `pgnp` (표 149: WCHAR user
+  symbol, prefix, suffix, dash after the attribute word), HWPX
+  `hp:pageNum sideChar`, HWP 3.x position-control formats 3–5 (dashed
+  arabic/roman). The synthesized page-number paragraph draws the prefix
+  and suffix against the field and the dash one space out, as rhwp and
+  Hangul do: `- 1 -`. NUL or blank characters mean none. The number
+  format (roman, circled, Hangul) is dropped: the model's page-number
+  field paints decimal only.
+
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
-objects and text boxes are flattened into the flow (each reported).
+objects and text boxes are flattened into the flow (each reported);
+floating drawing objects become inline pictures at their anchor.
+
+### Drawing objects
+
+Simple drawing objects (그리기 개체) are drawn, not dropped. The readers
+decode each primitive into format-neutral paths on `HwpShape.drawing`
+(`HwpDrawItem[]`, HWPUNIT, in the displayed box with the rendering
+matrix — scale, rotation, flip — already applied); `drawing.ts` holds the
+shared geometry (matrix composition, rectangle with rounded corners,
+ellipse and quarter arc as béziers, polygon, rhwp's curve smoothing) and
+HWP's packed line attribute (line type, arrowheads).
+
+| Source | Decoded |
+|---|---|
+| HWP 5.0 `gso ` | `SHAPE_COMPONENT` rendering matrices, line info (colour, width, type, arrows) and fill (solid colour; a gradient's first colour), plus the LINE / RECTANGLE / ELLIPSE / ARC / POLYGON / CURVE record |
+| HWPX | `hp:renderingInfo`, `hp:lineShape`, `hc:fillBrush` and the primitive points (`hc:pt0..3`, `center`/`ax1`/`ax2`, `startPt`/`endPt`, `hc:pt`, `hp:seg`) of `rect`, `ellipse`, `arc`, `line`, `connectLine`, `polygon`, `curve` |
+| HWP 3.x | each object's common header (size, position in the picture frame, rotation parallelogram, 표 69 line / arrow / fill attributes, gradient colours) plus the line flip bits and polygon / curve points of its detail block, for line, rectangle (rounded corners), ellipse (plain and rotated), polygon, closed polygon, curve and an empty text box (drawn as its frame) |
+
+HWP 3.x follows rhwp's rules (`hwp3/drawing.ts`). Coordinates are
+HWP 3.x units × 4; an object's frame position already includes every
+parent container's offset, and the rotation parallelogram (three
+displayed corners) becomes the matrix, except that an axis-aligned line
+keeps its stored length and an all-zero parallelogram is ignored. The
+colour `0x10000000` is a "no colour" marker, not black: on a line it
+means no outline, on a plain rectangle (no pattern, no gradient) no
+fill; elsewhere a set high byte over black RGB is the default white face
+(text boxes). Line style 0 with a width is solid and style 2 is HWP
+5.0's dot; arrow kinds pack into the shared line attribute. A gradient
+fills with the mean of its two colours: HWP 3.x clip art shades nearly
+every face white-to-colour, so the start colour alone (the HWP 5.0
+rule) turned whole pictures white. Arcs (types 4 and 9) and extended
+curves (type 10) store too little to place and stay undrawn, as in
+rhwp. Checked against rhwp's SVG on `hwp3-curve.hwp` (line end points
+and flips, the ellipse diameter, the curve's control points within
+4 HWPUNIT), `issue1892_hwp3_drawing_group_roundtrip.hwp` (grouped
+arrow lines: lengths, offsets, spear heads) and the clip-art groups of
+`hwp3-sample11.hwp` (member offsets, 180° parallelograms). Point counts
+are checked against the bytes left (past them the drawing is
+truncated) and against `maxDrawingPoints` (the points are skipped, the
+stream stays aligned).
+
+Group members keep the coordinates of the top-level group (as Hangul
+and rhwp do), so a group made only of drawable shapes becomes one
+picture. The mapper encodes the paths as a small EMF (`shape-emf.ts`;
+logical unit = HWPUNIT, frame = displayed size plus stroke and arrowhead
+overhang, arrowheads added as paths) and sends it through the same
+`convertImage` → upload pipeline as embedded metafile charts, so the
+browser rasterizes it with the metafile player into a PNG and no second
+canvas path or converter contract exists. The CLI passes no converter
+(Node has no canvas), so there, as for charts, the shape is dropped and
+counted.
+
+Not drawn: a shape holding text keeps today's behaviour (its paragraphs
+are flattened after the anchor, the frame is lost); a group that mixes
+text boxes or pictures with shapes is walked member by member (pictures
+and drawable members become separate inline images, cropped to their own
+bounds); text art, OLE, image or pattern fills, shadows, and shapes with
+neither a line nor a fill. Only these, and shapes whose conversion
+fails, count toward the `shapes` notice. Hostile input is bounded by the
+record size (point counts are clamped to the bytes present),
+`maxDrawingPoints` (20k points per drawing, groups included; past it the
+geometry is discarded), `maxDrawings` (500 distinct drawings rasterized
+and uploaded per import — a `gso` record is ~200 bytes, so without it a
+small file could demand hundreds of thousands of canvas renders; past it
+shapes are dropped and counted), `maxDrawingBytes` (16 MB of encoded EMF
+per import: synthetic EMF is built in memory and is not counted by
+`maxTotalBytes`), `maxDrawingPixels` (16 M px² of displayed drawing area:
+raster and upload cost follows a shape's declared box, which a ~200-byte
+record can make page-sized) and the metafile rasterizer's caps (4 MP /
+8192 px output). Identical encodings share one picture, so repeated
+shapes cost one render. Drawings are keyed in their own namespace and
+resolved in a second pass after the pictures (one progress run over
+both), never mixed with bin ids, which a hostile HWPX manifest chooses.
+A master-page reference is read only when its manifest item is an `.xml`
+part, so a section cannot make a BinData blob inflate as XML.
+A group picture that fails to render counts each member it stands for.
+
+Group members are not scaled again by the container's own matrix: when
+a group is resized, Hangul rewrites every member's matrix to the group's
+displayed box, and rhwp likewise draws members with only their own
+matrix offset by the group origin.
+
+### Table page breaks
+
+Hangul's table property "쪽 경계에서" is HWP5 `HWPTAG_TABLE` attribute
+bits 0–1 and HWPX `hp:tbl/@pageBreak`. The readers decode it into
+`HwpTable.pageBreak` (HWP 3.x has no equivalent and leaves it
+undefined). The HWPX names read opposite to their meaning, as rhwp's
+`renderer/typeset.rs` (`none_table_is_atomic_here`) and
+`serializer/hwpx/table.rs` document from Hangul-saved twin files:
+
+| HWP5 bits | HWPX | Hangul label | IR | Docs model |
+|---|---|---|---|---|
+| 0 | `NONE` | 나누지 않음 | `none` | `keepTogether` |
+| 1 | `TABLE` | 셀 단위로 나눔 (rows never split) | `cell` | `cantSplit` on every row |
+| 2 | `CELL` | 나눔 (split mid-row) | `split` | — |
+
+Treat-as-char tables (`placement: 'inline'`) also get `keepTogether`,
+whatever their policy: the table is one character on one line and a line
+never splits. rhwp learned this against Hancom's PDFs (its task #991:
+"한컴 2022 PDF는 이 표를 분할하지 않고 통째로 배치", fixed by moving any
+treat-as-char table that fits a page to the next one, falling back to
+splitting only when it is taller than a page — the same rule our
+paginator applies). The motivating sample's 12×9 table is treat-as-char
+with policy 2 (`attr=0x04000006`); Hangul keeps it whole on page 1.
+Pagination behaviour, and how `keepTogether` survives a DOCX export
+(`w:cantSplit` rows chained by `w:keepNext`), is in
+[`docs/design/docs/docs-tables.md`](docs-tables.md#pagination).
+
+### Font substitution
+
+`import/hwp/fonts.ts` maps each Hancom face to one face the editor loads
+eagerly (Noto Sans/Serif KR, Nanum Gothic/Myeongjo, Gothic A1, Gowun
+Dodum/Batang). Hangul lays Hancom faces out with **1 em syllables and a
+half-em space** (rhwp's metric DB and `measure-width`; Hangul's re-layout
+uses a half-width space unless `useFontSpace`), while every web face has
+narrower syllables (0.91–0.97 em) and spaces (0.22–0.31 em). Substituted
+text therefore always runs narrower than in Hangul, and the closest match
+is the widest face of the same class.
+
+Measured on the 1,444 characters of a government-form sample (Hancom
+widths from rhwp, web widths from Chromium canvas with the Google Fonts
+files; delta = substituted total width vs Hangul):
+
+| Hancom face | Before | Δ | After | Δ |
+|---|---|---|---|---|
+| 휴먼명조 | Noto Serif KR | −9.1 % | Noto Serif KR (kept) | −9.1 % |
+| 한양신명조 / 신명조 | Noto Serif KR | −9.8 % | Noto Serif KR (kept) | −9.8 % |
+| 함초롬바탕 | Noto Serif KR | −7.9 % | Noto Serif KR (kept) | −7.9 % |
+| 한컴바탕 / HY신명조 | Noto Serif KR | −10.9 / −11.3 % | Noto Serif KR (kept) | same |
+| 한양중고딕 | Noto Sans KR | −13.7 % | Gothic A1 | −9.3 % |
+| 휴먼고딕 | Noto Sans KR | −13.7 % | Gothic A1 | −9.3 % |
+| 함초롬돋움 | Noto Sans KR | −12.3 % | Gothic A1 | −7.8 % |
+| HY헤드라인M / 한컴돋움 | Noto Sans KR | −14.1 / −15.0 % | Gothic A1 | −9.7 / −10.7 % |
+| 굴림 / 돋움 / HY중고딕 | Noto Sans KR | −15.0 … −15.6 % | Gothic A1 | −10.6 … −11.2 % |
+
+Syllable advance per web face: Noto Serif KR 0.966, Gothic A1 0.961,
+Nanum Myeongjo 0.950, Nanum Gothic 0.940, Noto Sans KR 0.920, Gowun
+0.896–0.908 em. No serif face beats Noto Serif KR; Gothic A1 is the
+widest sans (Nanum Gothic is within one percentage point, but its digits are wider and its
+syllables narrower). Gothic A1 covers the full Hangul syllable block and
+its chain still ends in Noto Sans KR. Line height is unaffected: the
+importer solves the multiplier against the mapped face's single line.
+
+**Heavy faces.** HY헤드라인M, (HY)견고딕, (HY)견명조 and (HY)태고딕 are
+black-weight display faces that Hangul draws heavy even when the char
+shape is not bold, but they map to regular-weight families. `fonts.ts`
+marks them (`isHeavyHwpFont`, a name pattern so unlisted 견고딕-style
+faces match too) and the style mapper sets `bold` on their runs; titles
+and □ headings in government forms otherwise rendered regular.
+
+Width is not why this sample's page 1 overflowed. With either mapping the
+docs layout (real Chromium widths) gives every paragraph Hangul's line
+count, e.g. `* 약 25만개 …` is 518 px (Noto Sans KR) / 549 px (Gothic A1)
+against Hangul's 627 px on a 642.5 px line. The overflow came from height:
+the 12×9 table laid out 346 px tall against Hangul's 226.5 px (fixed; see
+"Table heights" above).
+
+### Character and space advance
+
+How Hangul spaces glyphs, read off rhwp's SVG export glyph by glyph and
+its `text_measurement.rs` (`glyph_letter_spacing`): a glyph advances
+`base × 장평 × (1 + 자간)`. 자간 is a percent of **each glyph's own
+advance**, not of the font size, and it applies to spaces and to the last
+glyph too. In the sample's `* 약 25만개 …` line (13 pt 한양중고딕,
+자간 −14 %): syllable 17.33 → 14.88 px, digit 8.69 → 7.47 px, space
+8.64 → 7.41 px, `:` 4.32 → 3.68 px. Hancom faces have 1 em syllables and
+a half-em space.
+
+The model's `letterSpacing` is one constant per character, so the mapper
+solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
+in `map-style.ts`):
+
+- `letterSpacing = size × 자간` — exact for a 1 em syllable (unchanged).
+- `wordSpacing = size × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
+  added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
+  space lands on Hangul's width. `spaceEm` is the mapped web face's space
+  (Noto Serif KR 0.256, Gothic A1 0.244, Noto Sans KR 0.224, Nanum
+  0.27–0.28, Gowun 0.31; 0.25 for a face outside the table).
+
+Before, a web space (~0.25 em) also took the full syllable spacing:
+4.2 px − 2.4 px left 1.8 px per space at −14 %, and even at 0 % a space
+was half Hangul's. Visible line widths in the sample (real Chromium,
+docs layout) against rhwp:
+
+| Line | Before | After | rhwp |
+|---|---|---|---|
+| `* 약 25만개 : 법령·행정규칙서식 …` (−14 %) | 527.9 | 588.9 | 591.8 |
+| `※ 국내 워드 프로그램 시장점유율 …` | 452.3 | 496.7 | 496.7 |
+| `개인이나 기업의 ｢한글｣ 사용률이 …` | 485.6 | 527.1 | 543.1 |
+| `- ‘한글뷰어(무료)’로 hwp파일 …` | 557.1 | 592.5 | 606.2 |
+| `* 한글 유료 소프트웨어 : …` | 514.3 | 545.4 | 558.4 |
+
+Lines went from ~10 % short to ~0–3 % short, and every paragraph of the
+sample now wraps at the same word as Hangul (before, e.g. `민원` and
+`불가능` sat on the wrong line). The remaining gap is the web face's
+narrower syllable (0.92–0.97 em). Padding every glyph to 1 em was tried
+and rejected: web digits, Latin and brackets already run wider than
+Hancom's, so mixed lines overshot and wrapped early (the sample's table
+fell to page 2).
+
+`wordSpacing` is a plain `InlineStyle` field (CSS `word-spacing`, pt).
+`spacingWidth` in `view/measurer.ts` adds both spacings in every measurer
+(Canvas, the CLI's fontkit), and `fillSpacedText` sets `ctx.letterSpacing`
+/ `ctx.wordSpacing` around `fillText`. Both fields persist as Yorkie Tree
+attributes (`letterSpacing` was not persisted before, so imported 자간
+was lost on the first save); `parseSpacingAttrs` reads them back
+finite-only, clamped to ±`MAX_FONT_SIZE`. No editor control sets
+`wordSpacing`. The PDF painter draws both: `letterSpacing` as the `Tc`
+operator, `wordSpacing` by placing each word (`Tw` does not apply to the
+embedded two-byte Korean fonts).
+
+The half-em space is Hangul's layout rule for every face, Arial included,
+unless the run turns on 글꼴에 어울리는 빈칸 (HWP5 char-shape bit 25, HWPX
+`useFontSpace`). Such a run keeps the face's own space and gets just the
+자간 correction.
+
+장평 stays dropped: the only way to approximate it is a negative
+`letterSpacing`, which narrows the pitch without narrowing the glyph, so
+a 90 % 장평 at −11 % 자간 would overlap syllables. The sample's only
+장평 run (`또는`, 90 %) fits without it.
 
 ### Equations
 
@@ -263,6 +573,25 @@ count converted to text.
   8192 px output; failures return nothing and count as unsupported.
 - **Never** decode EPS/PS or OLE — drop and report. Historic HWP malware
   relies on EPS (Ghostscript) and embedded OLE.
+- Picture crops are baked into the upload: `convertImage(bytes, mime,
+  insets)` re-encodes only the visible window (the browser converter draws
+  it onto the canvas), uploaded as `<id>-crop.<ext>` under
+  `cropKey(id, crop)`. The hidden part is lost, which an import can
+  afford: `ImageData.crop*` is not persisted to Yorkie, painted or
+  exported, so a model crop would show the whole image. A crop that cannot
+  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
+  whose header size is unreadable or over `maxCropPixels` /
+  `maxTotalCropPixels`)
+  falls back to the uncropped upload with the model fields set.
+  HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible
+  rectangle in HWPUNIT against the *image's* extent, which the component's
+  original size (the object's) often is not: when the rect does not line
+  up with it, the IR keeps `cropRect` raw and `cropRectToInsets` places it
+  against the decoded pixel size (rhwp's rule: a zero-origin axis proposes
+  `end / px` HWPUNIT per pixel, the larger proposal holds if both far
+  edges stay inside the image, else 75 per pixel). The sample's
+  868×349 px screenshot keeps 0,0–65100,23424, so 10.5 % of it is cropped
+  off the bottom.
 
 ### Frontend / CLI integration
 

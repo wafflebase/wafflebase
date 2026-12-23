@@ -31,7 +31,9 @@ export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): Hw
   let tablePadding: [number, number, number, number] | undefined;
   if (tableIdx >= 0) {
     const t = new ByteReader(children[tableIdx].data);
-    t.u32(); // attributes
+    // Attribute bits 0–1: page-break policy (0 none, 1 cell, 2 split).
+    const pageBreakBits = t.u32() & 0x3;
+    table.pageBreak = pageBreakBits === 0 ? 'none' : pageBreakBits === 1 ? 'cell' : 'split';
     table.rowCount = t.u16();
     table.colCount = t.u16();
     t.i16(); // cell spacing

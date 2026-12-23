@@ -7,7 +7,7 @@ import { findPageForPosition, getPageYOffset, getPageXOffset } from './paginatio
 import type { DocumentLayout } from './layout.js';
 import { caretOffsetX } from './layout.js';
 import type { TextMeasurer } from './measurer.js';
-import { computeMergedCellLineLayouts } from './table-renderer.js';
+import { computeCellLineLayouts } from './table-renderer.js';
 
 /**
  * Find the split fragment (PageLine) that should render a cursor at
@@ -185,8 +185,14 @@ export function resolvePositionPixel(
 
         // Accumulate X offset: cell origin + padding
         xOffset += tl.columnXOffsets[colIndex] + cellPadding;
-        // Accumulate Y offset: row Y + cell padding + line Y within cell
-        yOffsetInTable += tl.rowYOffsets[rowIndex] + cellPadding + nestedTableLine.y;
+        // Accumulate Y offset: where the painter places the line holding
+        // the nested table (vertical alignment and merged-row flow).
+        const nestedLayout = computeCellLineLayouts(
+          cell.lines, cellData, rowIndex, tl.rowYOffsets, tl.rowHeights,
+        )[nestedLineIdx];
+        yOffsetInTable += nestedLayout
+          ? nestedLayout.runLineY
+          : tl.rowYOffsets[rowIndex] + cellPadding + nestedTableLine.y;
 
         // Descend into the nested table
         const nextBlock = cellData?.blocks.find((b) => b.id === nextTableId);
@@ -195,10 +201,8 @@ export function resolvePositionPixel(
         dataBlock = nextBlock;
       } else {
         // Innermost level — resolve cursor position in this cell
-        const rowSpan = cellData?.rowSpan ?? 1;
-        const lineLayouts = computeMergedCellLineLayouts(
-          cell.lines, rowIndex, rowSpan, cellPadding,
-          tl.rowYOffsets, tl.rowHeights,
+        const lineLayouts = computeCellLineLayouts(
+          cell.lines, cellData, rowIndex, tl.rowYOffsets, tl.rowHeights,
         );
 
         const cbi = cellData ? cellData.blocks.findIndex((b) => b.id === position.blockId) : 0;

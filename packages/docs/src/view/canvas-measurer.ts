@@ -1,4 +1,4 @@
-import type { ResolvedFont, TextMeasurer } from './measurer.js';
+import { spacingWidth, type ResolvedFont, type TextMeasurer } from './measurer.js';
 import { resolveFontFamily } from './fonts.js';
 
 /**
@@ -76,7 +76,7 @@ export class CanvasTextMeasurer implements TextMeasurer {
       this.lastFont = fontStr;
     }
     const base = ctx.measureText(text).width;
-    return font.letterSpacing ? base + font.letterSpacing * text.length : base;
+    return base + spacingWidth(text, font);
   }
 
   private getCtx(): CanvasRenderingContext2D {

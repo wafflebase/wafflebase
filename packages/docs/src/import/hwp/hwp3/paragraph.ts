@@ -114,6 +114,7 @@ export function parseParagraphList(r: Hwp3Reader, st: Hwp3State, depth: number, 
     breakNext = (flags & 0x02) !== 0;
 
     parseText(r, st, depth, charCount, repId, changes, para.inlines);
+    if (!para.inlines.some((i) => i.kind === 'text')) para.charShapeId = changes?.get(0) ?? repId;
     out.push(para);
   }
 }
@@ -242,7 +243,7 @@ function parseControl(r: Hwp3Reader, st: Hwp3State, depth: number, ch: number, s
     case 20: {
       // page-number position (쪽 번호 매기기)
       const buf = r.bytesN(6);
-      applyPageNumberPosition(st.section, u16At(buf, 0));
+      applyPageNumberPosition(st.section, u16At(buf, 0), u16At(buf, 2));
       return 3;
     }
     default:
@@ -250,8 +251,10 @@ function parseControl(r: Hwp3Reader, st: Hwp3State, depth: number, ch: number, s
   }
 }
 
-function applyPageNumberPosition(section: HwpSection, position: number): void {
+function applyPageNumberPosition(section: HwpSection, position: number, format: number): void {
   if (section.pageNumberPosition || position === 0 || position > 10) return;
+  // Formats 3–5 are 0–2 (arabic, upper/lower roman) drawn as "- n -".
+  if (format >= 3 && format <= 5) section.pageNumberDecoration = { dash: '-' };
   const top = position <= 3 || position === 7 || position === 9;
   section.pageNumberPosition = top ? 'top' : 'bottom';
   const aligns: Record<number, 'left' | 'center' | 'right'> = {
@@ -593,6 +596,7 @@ function parsePicture(r: Hwp3Reader, st: Hwp3State, depth: number): HwpControl {
       placement,
       ...(drawing?.textParagraphs ? { textParagraphs: drawing.textParagraphs } : {}),
       ...(drawing?.children ? { children: drawing.children } : {}),
+      ...(drawing?.drawing ? { drawing: drawing.drawing } : {}),
     };
   }
   if (picType === 1) {

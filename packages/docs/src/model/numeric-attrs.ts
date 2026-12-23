@@ -134,6 +134,31 @@ export function normalizeFontSize(raw: number | undefined): number | undefined {
   return Math.min(MAX_FONT_SIZE, raw);
 }
 
+/** Letter/word spacing (points) clamped to ±`MAX_FONT_SIZE`. */
+export const clampSpacing = (v: number): number =>
+  Math.max(-MAX_FONT_SIZE, Math.min(MAX_FONT_SIZE, v));
+
+/**
+ * The `letterSpacing` / `wordSpacing` run attributes (points), each kept only
+ * when finite and clamped to ±`MAX_FONT_SIZE`, so a corrupt value cannot
+ * overflow a line's measured width. Shared by the editor's Yorkie reader and the
+ * snapshot reader so both decode a run the same way.
+ */
+export function parseSpacingAttrs(
+  attrs: Record<string, string>,
+): { letterSpacing?: number; wordSpacing?: number } {
+  const out: { letterSpacing?: number; wordSpacing?: number } = {};
+  if ('letterSpacing' in attrs) {
+    const v = Number(attrs.letterSpacing);
+    if (Number.isFinite(v) && v !== 0) out.letterSpacing = clampSpacing(v);
+  }
+  if ('wordSpacing' in attrs) {
+    const v = Number(attrs.wordSpacing);
+    if (Number.isFinite(v) && v !== 0) out.wordSpacing = clampSpacing(v);
+  }
+  return out;
+}
+
 /**
  * One `lineHeight` block attribute as a multiple every reader can trust: a
  * finite multiple inside `(0, MAX_LINE_HEIGHT]`, or `undefined` so the

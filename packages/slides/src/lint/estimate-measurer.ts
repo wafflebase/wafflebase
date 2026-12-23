@@ -22,7 +22,9 @@ export function estimateMeasurer(): TextMeasurer {
       let ems = 0;
       for (const ch of text) ems += charEm(ch);
       const bold = font.weight === 'bold';
-      const spacing = (font.letterSpacing ?? 0) * [...text].length;
+      const spaces = font.wordSpacing ? text.split(/[ \u00a0]/).length - 1 : 0;
+      const spacing =
+        (font.letterSpacing ?? 0) * [...text].length + (font.wordSpacing ?? 0) * spaces;
       return ems * font.size * (bold ? 1.05 : 1) + spacing;
     },
   };

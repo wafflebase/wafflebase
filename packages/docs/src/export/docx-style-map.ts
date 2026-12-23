@@ -1,5 +1,5 @@
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
-import type { InlineStyle, BlockStyle } from '../model/types.js';
+import type { InlineStyle, BlockStyle, BorderStyle, CellStyle } from '../model/types.js';
 import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
 import { pointsToHalfPoints, pxToTwips } from '../import/units.js';
 import { isKoreanCapableFamily } from '../view/fonts.js';
@@ -48,6 +48,46 @@ function escapeXmlAttr(value: string): string {
  */
 export function toDocxHexColor(color: string | undefined): string | undefined {
   return toRgbHexColor(color);
+}
+
+const DOCX_BORDER_VAL: Record<BorderStyle['style'], string> = {
+  solid: 'single',
+  dotted: 'dotted',
+  dashed: 'dashed',
+  double: 'double',
+  none: 'nil',
+};
+
+function borderEdgeXml(tag: string, border: BorderStyle): string {
+  const val = Object.prototype.hasOwnProperty.call(DOCX_BORDER_VAL, border.style)
+    ? DOCX_BORDER_VAL[border.style]
+    : 'single';
+  if (val === 'nil') return `<w:${tag} w:val="nil"/>`;
+  // The importer reads `w:sz` (eighths of a point) as `sz / 8` px, so the
+  // inverse keeps a round trip stable. ST_EighthPointMeasure for line
+  // borders is 2..96.
+  const width = Number.isFinite(border.width) ? border.width : 1;
+  const sz = Math.min(96, Math.max(2, Math.round(width * 8)));
+  const color = toDocxHexColor(border.color) ?? 'auto';
+  return `<w:${tag} w:val="${val}" w:sz="${sz}" w:space="0" w:color="${color}"/>`;
+}
+
+/**
+ * Build `<w:tcBorders>` from a cell's explicit border edges, or '' when the
+ * cell sets none (Word then falls back to the table's borders).
+ */
+export function buildCellBordersXml(style: CellStyle): string {
+  // CT_TcBorders order: top, left (start), bottom, right (end).
+  const edges: [string, BorderStyle | undefined][] = [
+    ['top', style.borderTop],
+    ['left', style.borderLeft],
+    ['bottom', style.borderBottom],
+    ['right', style.borderRight],
+  ];
+  const parts = edges
+    .filter((e): e is [string, BorderStyle] => e[1] !== undefined)
+    .map(([tag, border]) => borderEdgeXml(tag, border));
+  return parts.length > 0 ? `<w:tcBorders>${parts.join('')}</w:tcBorders>` : '';
 }
 
 /**
@@ -177,6 +217,13 @@ export function buildParagraphPropertiesXml(
      * Word rejects the file, which is a worse failure than a mis-spaced bullet.
      */
     listItem?: boolean;
+    /**
+     * Emit `<w:keepNext/>` (keep with next). The exporter sets it on the
+     * paragraphs of every row but the last of a `keepTogether` table — the
+     * half of Word's keep-the-table-on-one-page idiom that `w:cantSplit`
+     * on each row does not cover.
+     */
+    keepNext?: boolean;
   },
 ): string {
   const parts: string[] = [];
@@ -187,6 +234,9 @@ export function buildParagraphPropertiesXml(
   } else if (opts?.listItem) {
     parts.push(`<w:pStyle w:val="${LIST_PARAGRAPH_STYLE_ID}"/>`);
   }
+
+  // Right after `<w:pStyle>`: `CT_PPr`'s sequence is pStyle, keepNext, ….
+  if (opts?.keepNext) parts.push('<w:keepNext/>');
 
   // `BlockStyle.alignment` is typed, but the value reaching an exporter is
   // whatever string was persisted into the CRDT (DOCX/PPTX import, the

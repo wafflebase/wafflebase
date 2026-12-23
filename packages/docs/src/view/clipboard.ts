@@ -14,12 +14,14 @@ import {
   isPaintableImageSize,
   normalizeCellPadding,
   normalizeFontSize,
+  clampSpacing,
   normalizeLineHeight,
 } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import {
   generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE,
+  BORDER_LINE_STYLES,
   inlineStylesEqual, createEmptyBlock, createTableBlock, normalizeTableMerges,
 } from '../model/types.js';
 
@@ -66,7 +68,6 @@ const LIST_KINDS = ['ordered', 'unordered'] as const;
 const UNDERLINE_STYLES = ['single', 'double', 'heavy', 'dotted', 'dashed', 'wavy'] as const;
 const STRIKE_STYLES = ['single', 'double'] as const;
 const VERTICAL_ALIGNS = ['top', 'middle', 'bottom'] as const;
-const BORDER_KINDS = ['solid', 'none'] as const;
 
 /** Nested tables are legal but a payload could nest them without bound. */
 const MAX_TABLE_DEPTH = 8;
@@ -157,13 +158,15 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
     if (flag !== undefined) style[key] = flag;
   }
   const letterSpacing = asNumber(value.letterSpacing);
-  if (letterSpacing !== undefined) style.letterSpacing = letterSpacing;
+  if (letterSpacing !== undefined) style.letterSpacing = clampSpacing(letterSpacing);
+  const wordSpacing = asNumber(value.wordSpacing);
+  if (wordSpacing !== undefined) style.wordSpacing = clampSpacing(wordSpacing);
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
   // paginator splits an oversized row one page per iteration. Banded exactly
   // as `crdt-tree.ts` and `yorkie-doc-store.ts` band it, so the pasting
-  // client and every other reader agree. `letterSpacing` reaches no such
-  // sink and stays finite-only.
+  // client and every other reader agree. `letterSpacing` / `wordSpacing`
+  // are clamped the same way `parseSpacingAttrs` clamps them.
   const fontSize = normalizeFontSize(asNumber(value.fontSize));
   if (fontSize !== undefined) style.fontSize = fontSize;
   const fontFamily = asString(value.fontFamily);
@@ -255,7 +258,7 @@ function sanitizeBorder(value: unknown): BorderStyle | undefined {
   return {
     width: asNumber(value.width) ?? DEFAULT_BORDER_STYLE.width,
     color: asString(value.color) ?? DEFAULT_BORDER_STYLE.color,
-    style: asOneOf(value.style, BORDER_KINDS) ?? DEFAULT_BORDER_STYLE.style,
+    style: asOneOf(value.style, BORDER_LINE_STYLES) ?? DEFAULT_BORDER_STYLE.style,
   };
 }
 
@@ -316,7 +319,10 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   for (let i = 0; i < rawRows.length; i++) {
     const rawRow: unknown = rawRows[i];
     if (!isRecord(rawRow) || !Array.isArray(rawRow.cells)) continue;
-    rows.push({ cells: rawRow.cells.map((cell) => sanitizeCell(cell, depth + 1)) });
+    rows.push({
+      cells: rawRow.cells.map((cell) => sanitizeCell(cell, depth + 1)),
+      ...(rawRow.cantSplit === true ? { cantSplit: true } : {}),
+    });
     sourceIndices.push(i);
   }
   if (rows.length === 0) return undefined;
@@ -333,6 +339,8 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   // entry defaults to an even share, not to 100 content-widths.
   for (let c = 0; c < cols; c++) columnWidths.push(asNumber(rawWidths[c]) ?? 1 / cols);
   const table: TableData = { rows, columnWidths };
+  if (value.keepTogether === true) table.keepTogether = true;
+  if (value.cellLayout === 'hwp') table.cellLayout = 'hwp';
   if (Array.isArray(value.rowHeights)) {
     const rawHeights = value.rowHeights as unknown[];
     // Banded, not merely finite: a stored row height is the one the paginator

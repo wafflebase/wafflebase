@@ -141,6 +141,9 @@ function sanitizeRegistryInline(raw: unknown): Partial<InlineStyle> | undefined 
   if (finiteOrUndefined(inline.letterSpacing) === undefined) {
     delete inline.letterSpacing;
   }
+  if (finiteOrUndefined(inline.wordSpacing) === undefined) {
+    delete inline.wordSpacing;
+  }
   // A named style is character defaults for *text*; an `image` here would be
   // painted under every run of every paragraph the style covers, which no
   // writer of the registry produces and no reader wants.

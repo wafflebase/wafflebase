@@ -371,6 +371,32 @@ describe('copy path integrity', () => {
     });
   });
 
+  test('a copied table keeps cantSplit, keepTogether and the hwp cell layout', () => {
+    // The body copy clones each table field by field (`sliceBlockRange`), so
+    // a field it forgets is silently lost on copy, cut and paste.
+    const table = createTableBlock(2, 1);
+    table.id = 't1';
+    table.tableData!.rows[1].cantSplit = true;
+    table.tableData!.keepTogether = true;
+    table.tableData!.cellLayout = 'hwp';
+    const para = (id: string): Block => ({
+      id, type: 'paragraph', inlines: [{ text: id, style: {} }], style: EMPTY_BLOCK_STYLE,
+    });
+    const { editor, textarea } = setupEditor([para('p1'), table, para('p2')]);
+    editor._setSelectionForTest({
+      anchor: { blockId: 'p1', offset: 0 },
+      focus: { blockId: 'p2', offset: 2 },
+    });
+
+    const blocks = payloadBlocks(dispatchCopy(textarea));
+    const td = blocks.find((b) => b.type === 'table')!.tableData!;
+    expect(td.rows[0].cantSplit).toBeUndefined();
+    expect(td.rows[1].cantSplit).toBe(true);
+    expect(td.keepTogether).toBe(true);
+    expect(td.cellLayout).toBe('hwp');
+    editor.dispose();
+  });
+
   describe('copying a click-selected image (issue #870)', () => {
     test('the copy shortcut does not drop the image selection', () => {
       const { editor, textarea } = setupEditor([blockWithImage('ab', 'cd')]);

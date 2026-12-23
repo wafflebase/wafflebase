@@ -1,6 +1,7 @@
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
+  setCharacterSpacing,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Document, PageSetup, TableCell } from '../model/types.js';
@@ -10,9 +11,10 @@ import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
-  computeMergedCellLineLayouts,
+  computeCellLineLayouts,
   getBlockIndexForLine,
 } from '../view/table-geometry.js';
+import { spacingWidth } from '../view/measurer.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -35,6 +37,37 @@ import { hasUrlAlteringChars, isSafeUrl } from '../view/url-detect.js';
  * a PDF text-state transformation matrix.
  */
 const ITALIC_SHIM_SKEW = Math.tan((12 * Math.PI) / 180);
+
+/** A word with the one space that ends it, or a trailing word. */
+const WORD_WITH_SPACE_RE = /[^ \u00a0]*[ \u00a0]|[^ \u00a0]+/g;
+
+/**
+ * `page.drawText` with letter and word spacing (points), advancing exactly
+ * as the measurers' `spacingWidth` does. Letter spacing is the PDF `Tc`
+ * operator. Word spacing cannot be `Tw`: that only applies to single-byte
+ * code 32, never to the embedded (two-byte) Korean fonts, so each word is
+ * drawn at its own x instead.
+ */
+function drawSpacedText(
+  page: PDFPage,
+  text: string,
+  opts: { x: number; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> },
+  letterPt: number,
+  wordPt: number,
+): void {
+  if (!letterPt && !wordPt) {
+    page.drawText(text, opts);
+    return;
+  }
+  page.pushOperators(pushGraphicsState(), setCharacterSpacing(letterPt));
+  let x = opts.x;
+  for (const chunk of wordPt ? text.match(WORD_WITH_SPACE_RE) ?? [] : [text]) {
+    page.drawText(chunk, { ...opts, x });
+    x += opts.font.widthOfTextAtSize(chunk, opts.size) + letterPt * chunk.length;
+    if (/[ \u00a0]$/.test(chunk)) x += wordPt;
+  }
+  page.pushOperators(popGraphicsState());
+}
 
 const PX_PER_PT = 96 / 72;
 const px2pt = (px: number) => px / PX_PER_PT;
@@ -475,33 +508,17 @@ export class PdfPainter {
     const padding = cell.style?.padding ?? 4;
     const cellX = rect.x;
     const cellY = rect.y;
-    const cellHeight = rect.h;
 
-    const verticalAlign = cell.style?.verticalAlign ?? 'top';
-    const totalTextHeight = layoutCell.lines.reduce((s, l) => s + l.height, 0);
-
-    // Cell-local Y of the first line's top (before line.y is added).
-    let textYOffset: number;
-    if (verticalAlign === 'middle') {
-      textYOffset = padding + (cellHeight - padding * 2 - totalTextHeight) / 2;
-    } else if (verticalAlign === 'bottom') {
-      textYOffset = cellHeight - padding - totalTextHeight;
-    } else {
-      textYOffset = padding;
-    }
-
-    const rowSpan = cell.rowSpan ?? 1;
-    const mergedLineLayouts =
-      rowSpan > 1 && verticalAlign === 'top'
-        ? computeMergedCellLineLayouts(
-            layoutCell.lines,
-            row,
-            rowSpan,
-            padding,
-            layoutTable.rowYOffsets,
-            layoutTable.rowHeights,
-          )
-        : undefined;
+    // Line placement shared with the Canvas painter and the editor's
+    // caret / selection / hit-testing (vertical alignment, and the
+    // row-by-row flow of a top-aligned merged cell).
+    const lineLayouts = computeCellLineLayouts(
+      layoutCell.lines,
+      cell,
+      row,
+      layoutTable.rowYOffsets,
+      layoutTable.rowHeights,
+    );
 
     // tableY = page-local Y of the table's top edge (rect.y is in
     // page-local coordinates, and rect.y - rowYOffsets[row] === tableY).
@@ -510,19 +527,14 @@ export class PdfPainter {
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
       const line = layoutCell.lines[li];
-      let lineYpx: number;
-      if (mergedLineLayouts) {
-        const lineLayout = mergedLineLayouts[li];
-        if (
-          lineLayout.ownerRow < pageStartRow ||
-          lineLayout.ownerRow >= endRowIndex
-        ) {
-          continue;
-        }
-        lineYpx = tableY + lineLayout.runLineY;
-      } else {
-        lineYpx = cellY + textYOffset + line.y;
+      const lineLayout = lineLayouts[li];
+      if (
+        lineLayout.ownerRow < pageStartRow ||
+        lineLayout.ownerRow >= endRowIndex
+      ) {
+        continue;
       }
+      const lineYpx = tableY + lineLayout.runLineY;
       if (line.nestedTable) {
         const nestedTable = line.nestedTable;
         const blockIndex = getBlockIndexForLine(layoutCell.blockBoundaries, li);
@@ -610,19 +622,14 @@ export class PdfPainter {
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
         const firstLine = layoutCell.lines[firstLineIdx];
 
-        let markerLineY: number;
-        if (mergedLineLayouts) {
-          const lineLayout = mergedLineLayouts[firstLineIdx];
-          if (
-            lineLayout.ownerRow < pageStartRow ||
-            lineLayout.ownerRow >= endRowIndex
-          ) {
-            continue;
-          }
-          markerLineY = tableY + lineLayout.runLineY;
-        } else {
-          markerLineY = cellY + textYOffset + firstLine.y;
+        const markerLayout = lineLayouts[firstLineIdx];
+        if (
+          markerLayout.ownerRow < pageStartRow ||
+          markerLayout.ownerRow >= endRowIndex
+        ) {
+          continue;
         }
+        const markerLineY = tableY + markerLayout.runLineY;
 
         const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
         const markerXpx = cellX + padding + markerIndent;
@@ -745,6 +752,10 @@ export class PdfPainter {
       yOffsetPx = ascentPxForOffset * 0.2;
     }
     const drawSizePx = ptToPx(drawSizePt);
+    // Same scale layout measured sup/sub spacing with (`resolveInlineFont`).
+    const spacingScale = style.superscript || style.subscript ? 0.6 : 1;
+    const letterPt = (style.letterSpacing ?? 0) * spacingScale;
+    const wordPt = (style.wordSpacing ?? 0) * spacingScale;
     const drawBaselineYpx = baselineYpx + yOffsetPx;
 
     // Approximate font metrics derived from the *effective* draw size so
@@ -760,7 +771,8 @@ export class PdfPainter {
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
-      const segWidthPt = font.widthOfTextAtSize(seg.text, drawSizePt);
+      const segWidthPt = font.widthOfTextAtSize(seg.text, drawSizePt)
+        + spacingWidth(seg.text, { letterSpacing: letterPt, wordSpacing: wordPt });
 
       // Background must be drawn first so the text and decorations
       // appear on top of it. PDF rectangles are anchored at the bottom
@@ -790,22 +802,22 @@ export class PdfPainter {
         page.pushOperators(
           concatTransformationMatrix(1, 0, ITALIC_SHIM_SKEW, 1, tx, ty),
         );
-        page.drawText(seg.text, {
+        drawSpacedText(page, seg.text, {
           x: 0,
           y: 0,
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        });
+        }, letterPt, wordPt);
         page.pushOperators(popGraphicsState());
       } else {
-        page.drawText(seg.text, {
+        drawSpacedText(page, seg.text, {
           x: px2pt(xpx),
           y: pageHeightPt - px2pt(drawBaselineYpx),
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        });
+        }, letterPt, wordPt);
       }
 
       // Underline sits ~1px below the baseline (matching the canvas

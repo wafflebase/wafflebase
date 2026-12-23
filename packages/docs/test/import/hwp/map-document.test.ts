@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { HwpPageDef } from '../../../src/import/hwp/ir.js';
+import type { HwpMasterPage, HwpPageDef, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
+import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
 import {
   makeDoc,
   section,
@@ -8,9 +9,11 @@ import {
   text,
   control,
   paraShape,
+  charShape,
   bin,
   run,
   blockText,
+  cell,
   PNG_BYTES,
   BMP_BYTES,
   WMF_BYTES,
@@ -120,6 +123,58 @@ describe('sections and page setup', () => {
     expect(report.evenOddHeaderFooterDropped).toBe(1);
   });
 
+  it('lets the last header of a kind replace earlier ones, even when empty', async () => {
+    const floatingTable = control({
+      kind: 'table',
+      rowCount: 1,
+      colCount: 1,
+      cells: [cell(0, 0, 'old header')],
+      placement: 'floating',
+    });
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          pageDef: A4,
+          headers: [
+            { kind: 'header', apply: 'both', paragraphs: [para([floatingTable])] },
+            { kind: 'header', apply: 'both', paragraphs: [para([])] },
+          ],
+          footers: [
+            { kind: 'footer', apply: 'odd', paragraphs: [para([text('first')])] },
+            { kind: 'footer', apply: 'odd', paragraphs: [para([text('second')])] },
+          ],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(doc.header).toBeUndefined();
+    expect(doc.footer!.blocks.map(blockText)).toEqual(['second']);
+    // Replaced controls are not lost content: Hangul never shows them.
+    expect(report.evenOddHeaderFooterDropped).toBe(0);
+    expect(report.floatingObjectsInlined).toBe(0);
+    expect(report.notices()).toEqual([]);
+  });
+
+  it('counts one dropped header per other page kind that has content', async () => {
+    const hf = (apply: 'both' | 'even' | 'odd', t: string) => ({
+      kind: 'header' as const,
+      apply,
+      paragraphs: [para(t ? [text(t)] : [])],
+    });
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          pageDef: A4,
+          headers: [hf('even', 'even 1'), hf('even', 'even 2'), hf('odd', ''), hf('both', 'all')],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.header!.blocks[0])).toBe('all');
+    // The two evens are one page kind; the empty odd hides nothing.
+    expect(report.evenOddHeaderFooterDropped).toBe(1);
+  });
+
   it('reports later-section headers/footers that differ from the first section', async () => {
     const hf = (kind: 'header' | 'footer', t: string) => ({ kind, apply: 'both' as const, paragraphs: [para([text(t)])] });
     const ir = makeDoc({
@@ -137,6 +192,163 @@ describe('sections and page setup', () => {
     expect(report.notices().map((n) => n.kind)).toContain('sectionHeaderFooterDropped');
   });
 
+  describe('master pages', () => {
+    const textBox = (t: string) =>
+      control({ kind: 'shape', shapeType: 'rect', width: 20000, height: 3000, placement: 'floating', textParagraphs: [para([text(t)])] });
+    const master = (t: string, extra: Partial<HwpMasterPage> = {}): HwpMasterPage => ({
+      apply: 'both',
+      paragraphs: [para([textBox(t)])],
+      ...extra,
+    });
+
+    it('puts the master page text box in the header when the header is empty', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            headers: [
+              { kind: 'header', apply: 'both', paragraphs: [para([text('replaced')])] },
+              { kind: 'header', apply: 'both', paragraphs: [para([])] },
+            ],
+            masterPages: [master('공공서식 한글에서 작성된 문서입니다.')],
+          }),
+          // A later section repeating the same master page loses nothing.
+          section([para([text('two')])], { pageDef: A4, masterPages: [master('공공서식 한글에서 작성된 문서입니다.')] }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['공공서식 한글에서 작성된 문서입니다.']);
+      expect(doc.header!.marginFromEdge).toBeCloseTo(5668 / 75, 1);
+      expect(report.masterPagesDropped).toBe(0);
+      expect(report.textBoxesFlattened).toBe(0);
+      expect(report.notices()).toEqual([]);
+    });
+
+    it('keeps a page-number position alongside master page text, and skips page-bound pages', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            pageNumberPosition: 'top',
+            pageNumberAlign: 'right',
+            masterPages: [master('Notice'), master('Last page only', { pageSpecific: true })],
+          }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['Notice', '#']);
+      expect(doc.header!.blocks[1].style.alignment).toBe('right');
+      expect(report.masterPagesDropped).toBe(0);
+      expect(report.pageMasterPagesDropped).toBe(1);
+      expect(report.summary('en')).toBe(
+        'Imported with 1 master page(s) for the last page or a given page dropped (one header applies to every page).',
+      );
+    });
+
+    // A4 here: body box x 113.39–680.32 px, body top 132.27 px.
+    const placedBox = (t: string, patch: Partial<HwpShape> = {}) =>
+      control({
+        kind: 'shape',
+        shapeType: 'rect',
+        width: 20160,
+        height: 3166,
+        placement: 'floating',
+        textParagraphs: [para([text(t)], { paraShapeId: 1 })],
+        position: {
+          horzRelTo: 'paper',
+          horzAlign: 'left',
+          horzOffset: 19729,
+          vertRelTo: 'paper',
+          vertAlign: 'top',
+          vertOffset: 2477,
+        },
+        textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle' },
+        ...patch,
+      });
+    const placed = (box: ReturnType<typeof control>, align: 'center' | 'left' | 'right' = 'center') =>
+      makeDoc({
+        paraShapes: [paraShape({}), paraShape({ align })],
+        sections: [section([para([text('body')])], { pageDef: A4, masterPages: [{ apply: 'both', paragraphs: [para([box])] }] })],
+      });
+
+    it('places master text where Hangul draws its text box', async () => {
+      // The sample notice: a 268.8 × 42.2 px box at (263.05, 33.03) on the
+      // paper, its 10 pt line centred both ways. rhwp draws the baseline at
+      // y 58.8 and centres the text on x 397.45.
+      const { doc, report } = await run(placed(placedBox('공공서식 한글에서 작성된 문서입니다.')));
+      const [block] = doc.header!.blocks;
+      expect(block.style.alignment).toBe('center');
+      // Centred in [113.39 + indent, 680.32] → centre 397.45.
+      expect(block.style.marginLeft).toBeCloseTo(1.2, 1);
+      const hangulBaseline = 2477 / 75 + (3166 / 75 - 1000 / 75) / 2 + 0.85 * (1000 / 75);
+      expect(doc.header!.marginFromEdge + docsFirstBaseline(block)).toBeCloseTo(hangulBaseline, 1);
+      expect(report.notices()).toEqual([]);
+    });
+
+    it('indents left-aligned master text to the box and keeps right-aligned text flush', async () => {
+      const left = await run(placed(placedBox('L', {
+        textBox: { marginLeft: 1500, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'top' },
+      }), 'left'));
+      // 19729 + 1500 HU = 283.05 px; less the band's 113.39.
+      expect(left.doc.header!.blocks[0].style).toMatchObject({ alignment: 'left' });
+      expect(left.doc.header!.blocks[0].style.marginLeft).toBeCloseTo(169.66, 1);
+
+      const flush: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'right', horzOffset: 0, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 2477 },
+      };
+      const right = await run(placed(placedBox('R', flush), 'right'));
+      expect(right.doc.header!.blocks[0].style.alignment).toBe('right');
+    });
+
+    it('falls back to left alignment where no indent can reach the box', async () => {
+      // A centred box left of the band's centre, and right-aligned text whose
+      // box ends short of the band's right edge: the model has no right indent.
+      const offLeft: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'left', horzOffset: 0, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 0 },
+      };
+      for (const align of ['center', 'right'] as const) {
+        const { doc } = await run(placed(placedBox('X', offLeft), align));
+        expect(doc.header!.blocks[0].style).toMatchObject({ alignment: 'left', marginLeft: 0 });
+      }
+    });
+
+    it('keeps the header edge for a box below the header band, and reports a visible frame', async () => {
+      const low: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'center', horzOffset: 0, vertRelTo: 'page', vertAlign: 'bottom', vertOffset: 0 },
+        textBox: {
+          marginLeft: 0,
+          marginRight: 0,
+          marginTop: 0,
+          marginBottom: 0,
+          verticalAlign: 'top',
+          stroke: { color: '#000000', width: 12, lineType: 'solid' },
+          fill: '#ffffff',
+        },
+      };
+      const { doc, report } = await run(placed(placedBox('Footer-ish', low)));
+      expect(doc.header!.marginFromEdge).toBeCloseTo(5668 / 75, 1);
+      expect(report.textBoxesFlattened).toBe(1);
+    });
+
+    it('reports the master page as dropped when a header exists', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            headers: [{ kind: 'header', apply: 'both', paragraphs: [para([text('Title')])] }],
+            masterPages: [master('Notice'), { apply: 'even', paragraphs: [para([])] }],
+          }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['Title']);
+      // The empty even master page carried nothing.
+      expect(report.masterPagesDropped).toBe(1);
+      expect(report.summary('en')).toBe('Imported with 1 master page(s) dropped.');
+      expect(report.summary('ko')).toBe('가져오기 완료: 바탕쪽 1개 제외.');
+    });
+  });
+
   it('synthesizes a page-number footer from pageNumberPosition', async () => {
     const ir = makeDoc({
       sections: [section([para([text('x')])], { pageDef: A4, pageNumberPosition: 'bottom', pageNumberAlign: 'right' })],
@@ -146,6 +358,49 @@ describe('sections and page setup', () => {
     const block = doc.footer!.blocks[0];
     expect(block.style.alignment).toBe('right');
     expect(block.inlines[0]).toMatchObject({ text: '#', style: { pageNumber: true } });
+  });
+
+  it('draws the page-number dash and prefix/suffix around the field', async () => {
+    const footer = async (decoration: { prefix?: string; suffix?: string; dash?: string }) => {
+      const ir = makeDoc({
+        sections: [section([para([text('x')])], { pageDef: A4, pageNumberPosition: 'bottom', pageNumberDecoration: decoration })],
+      });
+      return (await run(ir)).doc.footer!.blocks[0].inlines;
+    };
+    const dashed = await footer({ dash: '-' });
+    expect(dashed.map((i) => i.text)).toEqual(['- ', '#', ' -']);
+    expect(dashed[1].style.pageNumber).toBe(true);
+    expect((await footer({ prefix: '(', suffix: ')' })).map((i) => i.text)).toEqual(['(', '#', ')']);
+    expect((await footer({ prefix: '<', suffix: '>', dash: '-' })).map((i) => i.text)).toEqual(['- <', '#', '> -']);
+  });
+});
+
+describe('symbol characters', () => {
+  it('decodes Wingdings private-use characters under a Korean face', async () => {
+    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855}')])])] });
+    const { doc } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』');
+  });
+
+  it('decodes with the Symbol table when the run names the Symbol face', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({}), charShape({ fontIds: [0, 1, 0, 0, 0, 0, 0] })],
+      sections: [section([para([text('\uf061\uf0b9\uf062', 1), text('\uf061')])])],
+    });
+    ir.fontFaces[1] = [{ name: 'Arial' }, { name: 'Symbol' }];
+    const { doc } = await run(ir);
+    // The second run names no symbol face: Wingdings has no 0x61, so it stays.
+    expect(blockText(doc.blocks[0])).toBe('α≠β\uf061');
+  });
+
+  it('keeps Wingdings 2 and unmapped codes as stored', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({}), charShape({ fontIds: [0, 1, 0, 0, 0, 0, 0] })],
+      sections: [section([para([text('\uf09e', 1), text('\uf021')])])],
+    });
+    ir.fontFaces[1] = [{ name: 'Arial' }, { name: 'Wingdings 2' }];
+    const { doc } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('\uf09e\uf021');
   });
 });
 
@@ -278,6 +533,27 @@ describe('pictures', () => {
     expect(imgs[0]).toMatchObject({ src: 'https://img/1.png', width: 192, height: 96 });
     expect(imgs[1]).toMatchObject({ cropLeft: 0.1, cropRight: 0.2, alt: 'logo' });
     expect(imgs[1].cropTop).toBeUndefined();
+  });
+
+  it('bakes a crop into the uploaded image instead of the model', async () => {
+    const uploader = vi.fn(async (_b: Blob, name: string) => `https://img/${name}`);
+    const convertImage = vi.fn(async () => ({ bytes: PNG_BYTES, mime: 'image/png' }));
+    const crop = { left: 0.1, top: 0, right: 0.2, bottom: 0 };
+    // Cropping needs a readable size, so give the PNG an IHDR (100 × 50).
+    const png = new Uint8Array(33);
+    png.set([...PNG_BYTES.subarray(0, 8), 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 100, 0, 0, 0, 50]);
+    const ir = makeDoc({
+      binData: new Map([['1', bin(png)]]),
+      sections: [section([para([pic('1'), pic('1', { crop })])])],
+    });
+    const { doc } = await run(ir, { imageUploader: uploader, convertImage });
+    expect(convertImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/png', crop);
+    const imgs = doc.blocks[0].inlines.map((i) => i.style.image!);
+    expect(imgs[0].src).toBe('https://img/1.png');
+    expect(imgs[1].src).toBe('https://img/1-crop.png');
+    // The hidden part is gone from the bytes, so the model carries no crop.
+    expect(imgs[1].cropLeft).toBeUndefined();
+    expect(imgs[1].cropRight).toBeUndefined();
   });
 
   it('clamps wide pictures to the content width preserving aspect', async () => {

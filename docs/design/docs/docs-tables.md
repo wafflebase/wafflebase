@@ -78,10 +78,13 @@ interface TableData {
   rows: TableRow[];
   columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
+  keepTogether?: boolean;              // Never split across pages when it fits one
+  cellLayout?: 'hwp';                  // Hangul cell metrics (HWP import only)
 }
 
 interface TableRow {
   cells: TableCell[];
+  cantSplit?: boolean;                 // Never split this row when it fits one page
 }
 
 interface TableCell {
@@ -104,9 +107,20 @@ interface CellStyle {
 interface BorderStyle {
   width: number;               // px, default 1
   color: string;               // Default '#000000'
-  style: 'solid' | 'none';     // Default 'solid'
+  style: 'solid' | 'dotted' | 'dashed' | 'double' | 'none'; // Default 'solid'
 }
 ```
+
+**Border kinds.** `dotted` and `dashed` draw one line with a dash pattern
+from `borderDashPattern` (segments scale with `width`, floored at 1 px so a
+hairline still reads as dots); `double` draws two parallel lines of `width`
+each with a `max(width, 1)` gap (`borderStrokeOffsets`). The canvas
+`drawBorder` and the PDF `drawEdge` share both helpers. Borders never
+affect layout. Readers that meet an unknown kind (`parseBorderStyle`, the
+clipboard sanitizer) degrade it to `solid`, so a value from a newer client
+still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
+`double`/`nil`; dash variants import as `dashed`, thin-thick stacks as
+`double`) and the exporter writes explicit edges as `<w:tcBorders>`.
 
 ### Key Decisions
 
@@ -155,6 +169,12 @@ doc (root)
 
 **Table-level attributes** (on the `block` node):
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
+- `rowHeights` — comma-separated pixel heights, empty for auto.
+- `keepTogether` — `"true"` when set; absent otherwise.
+- `cellLayout` — `"hwp"` when set; absent otherwise.
+
+**Row-level attributes** (on each `row` node):
+- `cantSplit` — `"true"` when set; absent otherwise.
 
 **Cell-level attributes** (on each `cell` node, individually for LWW):
 - `backgroundColor` — CSS color string.
@@ -291,6 +311,52 @@ interface LayoutTableCell {
 stacks the resulting lines vertically. Row height is the max content
 height across cells in the row.
 
+`cellLayout: 'hwp'` (set only by the HWP importer) switches four rules to
+Hangul's, whose stored row heights are its own layout results:
+
+- A row with a stored height is not raised to `MIN_ROW_HEIGHT` (20 px);
+  Hangul forms use spacer rows of 8–10 px. Stored heights are applied
+  before merged cells spread their excess, as Hangul does.
+- A cell's last line keeps only its tallest font size (or inline image):
+  Hangul's line is font height plus the gap to the next line, and the
+  last line has none. Not the font-relative glyph box: the imported
+  multiplier is Hangul's pitch over the font's single line, so below
+  ~188 % that box is the whole pitch, gap included. A cell with no blocks
+  follows the same rule: its placeholder line is the default font size
+  tall, not `defaultLineHeight()` (1.5×), exactly as a cell holding one
+  empty default-size paragraph trims.
+- Every text line's baseline sits 0.85 × its tallest font size below the
+  line top, Hangul's rule (rhwp `baseline_distance_hwp`), whatever the
+  face; line heights are unchanged. The font-relative baseline (`above`
+  scaled into the squeezed glyph box) put Noto Sans KR at 140 % ~1.02 em
+  down and the trimmed last line at 1.0 em, 3–4 px below Hangul in the
+  sample's title cell. A line whose inline image is taller than its text
+  keeps the image rule.
+- A merged cell that is not top-aligned is painted centred across its
+  span, so step 5c no longer grows its spanned rows line by line.
+
+Editor-authored and DOCX tables keep the editor's rules.
+
+### Line placement
+
+`computeCellLineLayouts` (`view/table-geometry.ts`) is the one answer to
+where a cell's lines sit: each line's table-logical `runLineY` and the
+spanned row that owns it. The Canvas and PDF painters and every geometry
+consumer — caret (`resolvePositionPixel`, header/footer caret), selection
+rects, click hit-testing, nested-table offsets — call it, so what is
+hit-tested is what is painted, under both cell layouts.
+
+- **Top-aligned** cells flow their lines row by row
+  (`computeMergedCellLineLayouts`): a line that no longer fits the
+  current spanned row starts at the next row's top padding. For a
+  single-row cell that is `padding + line.y`.
+- **Middle- and bottom-aligned** cells are aligned once across the whole
+  span (the sum of the spanned row heights); each line is owned by the
+  spanned row its top falls in. A painter skips lines whose owner row is
+  not on the page it is drawing, so a split span paints each line once.
+  The exception is Canvas, which clips to the content area: a line that
+  straddles the page break is painted on both pages, a slice on each.
+
 ```typescript
 const cellLines: LayoutLine[] = [];
 for (const block of cell.blocks) {
@@ -311,13 +377,44 @@ for (const block of cell.blocks) {
 
 ### Pagination
 
-Tables split at **row boundaries** only — a row is never split across
-pages by the default pagination pass. Cell content with multiple blocks
-makes rows taller but they remain atomic for page splitting.
+`paginateLayout` (`packages/docs/src/view/pagination.ts`) places a table
+row by row. A row that fits goes whole; a row that does not is split
+mid-row at a safe line boundary (tall rows, recursive nested-table
+support) — see
+[`docs/design/docs/tables/docs-table-row-splitting.md`](tables/docs-table-row-splitting.md).
 
-The optional row-splitting extension (tall rows broken across pages,
-recursive nested-table support) lives in
-[`tables/docs-table-row-splitting.md`](tables/docs-table-row-splitting.md).
+Two optional flags restrain that, both imported rather than authored in
+the editor today:
+
+- **`TableData.keepTogether`** — before the first row, if the table is
+  not at the top of a page, does not fit in what is left of it, but is no
+  taller than an empty page, pagination starts a new page so the whole
+  table lands there. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
+  tables set it. Word has no table-level flag; it keeps a table on one
+  page when every row is `w:cantSplit` and every paragraph of every row
+  but the last is `w:keepNext`. The DOCX exporter writes exactly that for
+  `keepTogether` (empty and vMerge-continuation cell paragraphs included),
+  and the importer reads the pattern back — two rows or more, all
+  `cantSplit`, direct `w:pPr/w:keepNext` on every paragraph of the rows
+  before the last — as `keepTogether` with the rows' `cantSplit` dropped,
+  so the round trip is lossless. A table that is merely `cantSplit` on
+  every row has no keepNext and stays as it was; a single-row
+  `keepTogether` table comes back as one `cantSplit` row (same
+  pagination). `keepTogether` plus `cantSplit` on every row comes back as
+  `keepTogether` alone, which differs only for a table taller than a page.
+  `keepNext` is read only for this pattern; it is not a paragraph
+  property in the model.
+- **`TableRow.cantSplit`** — a row that does not fit but is no taller than
+  an empty page moves whole to the next page instead of splitting.
+  DOCX `w:trPr/w:cantSplit` sets it (and the DOCX exporter writes it
+  back); HWP "셀 단위로 나눔" tables set it on every row.
+
+Anything taller than an empty page falls back to ordinary splitting —
+moving it could not make it fit. The flags are per table and per row
+because that is where the source formats keep them: HWP's page-break
+policy is a table property, Word's `cantSplit` a row property. A
+per-table flag alone could not carry Word's rows; per-row flags alone
+could not stop a table splitting *between* rows.
 
 ### Dirty Block Cache
 

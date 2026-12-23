@@ -10,7 +10,14 @@
  * `src/parser/body_text.rs` (`parse_section_def`, `parse_page_def`,
  * `parse_column_def_ctrl`).
  */
-import type { HwpInline, HwpPageApply, HwpPageDef, HwpSection } from '../ir.js';
+import type {
+  HwpInline,
+  HwpMasterPage,
+  HwpPageApply,
+  HwpPageDef,
+  HwpPageNumberDecoration,
+  HwpSection,
+} from '../ir.js';
 import { readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 import { parseGso } from './shape.js';
@@ -37,8 +44,11 @@ export function decodeControl(
     case 'secd':
       if (!env.sectionDefSeen) {
         env.sectionDefSeen = true;
+        const flags = r.remaining >= 4 ? r.u32() : 0;
         const pageDef = node.children.find((c) => c.tag === TAG.PAGE_DEF);
         if (pageDef) section.pageDef = readPageDef(pageDef.data);
+        const masterPages = readMasterPages(node, flags, env, depth);
+        if (masterPages.length > 0) section.masterPages = masterPages;
       }
       return [];
     case 'cold': {
@@ -46,9 +56,16 @@ export function decodeControl(
       if (section.columnCount === undefined) section.columnCount = Math.max(1, count);
       return [];
     }
-    case 'pgnp':
-      applyPageNumberPos(section, (r.u32() >>> 8) & 0x0f);
+    case 'pgnp': {
+      const attr = r.remaining >= 4 ? r.u32() : 0;
+      if (applyPageNumberPos(section, (attr >>> 8) & 0x0f)) {
+        // 표 149: user symbol, prefix, suffix, dash — one WCHAR each.
+        const chars = [0, 0, 0, 0].map(() => (r.remaining >= 2 ? r.u16() : 0));
+        const decoration = pageNumberDecoration(chars[1], chars[2], chars[3]);
+        if (decoration) section.pageNumberDecoration = decoration;
+      }
       return [];
+    }
     case 'head':
     case 'foot': {
       const a = r.u32() & 3;
@@ -128,6 +145,48 @@ export function decodeControl(
   }
 }
 
+/**
+ * 바탕쪽 lists stored as LIST_HEADER children of `secd` (spec 표 139: the
+ * LIST_HEADER carries text width/height, refs and extension flags after
+ * the common 8-byte list prefix). Section-def bits 29/30/31 say which of
+ * both/even/odd exist, and the lists are stored in that bit order — so an
+ * even+odd section (0xc0000000) stores the even list first (verified
+ * against Hangul 12.30 saves; rhwp `master_page_apply_to` tests). Only when
+ * the bit count disagrees with the list count does the fallback order
+ * both, odd, even apply. Lists past `maxMasterPages` are counted as dropped.
+ *
+ * Ported from rhwp (MIT) `src/parser/body_text.rs`
+ * (`parse_master_pages_from_raw`, `master_page_apply_to`).
+ */
+function readMasterPages(node: HwpRecordNode, flags: number, env: BodyEnv, depth: number): HwpMasterPage[] {
+  const lists = splitLists(node.children).filter((list) => {
+    // A 0×0 area is not a master page (a misfiled memo/note text box).
+    const r = new ByteReader(list.header.data);
+    if (r.remaining < 16) return false;
+    r.skip(8);
+    return r.u32() > 0 || r.u32() > 0;
+  });
+  const flagged = ([[29, 'both'], [30, 'even'], [31, 'odd']] as const)
+    .filter(([bit]) => (flags >>> bit) & 1)
+    .map(([, apply]) => apply);
+  const order: HwpPageApply[] = flagged.length === lists.length ? [...flagged] : ['both', 'odd', 'even'];
+  const max = env.read.limits.maxMasterPages;
+  if (lists.length > max) env.read.report.masterPagesDropped += lists.length - max;
+  return lists.slice(0, max).map((list, i) => {
+    const r = new ByteReader(list.header.data);
+    r.skip(18);
+    // 0 = regular; 3 = the section's last page; n + 3 = page n. Bit 1
+    // marks an extension master page.
+    const ext = r.remaining >= 2 ? r.u16() : 0;
+    const page: HwpMasterPage = {
+      apply: order[i] ?? 'both',
+      paragraphs: env.parseParagraphs(list.paragraphs, depth + 1),
+    };
+    if (ext >= 3 || ext & 0x02) page.pageSpecific = true;
+    return page;
+  });
+}
+
 function readPageDef(data: Uint8Array): HwpPageDef {
   const r = new ByteReader(data);
   const width = r.u32();
@@ -158,12 +217,29 @@ function readPageDef(data: Uint8Array): HwpPageDef {
  * 표 150: 0 none, 1–3 top left/center/right, 4–6 bottom left/center/right,
  * 7 outer top, 8 outer bottom, 9 inner top, 10 inner bottom.
  */
-function applyPageNumberPos(section: HwpSection, pos: number): void {
-  if (pos === 0 || pos > 10 || section.pageNumberPosition) return;
+function applyPageNumberPos(section: HwpSection, pos: number): boolean {
+  if (pos === 0 || pos > 10 || section.pageNumberPosition) return false;
   const top = pos <= 3 || pos === 7 || pos === 9;
   let align: 'left' | 'center' | 'right';
   if (pos <= 6) align = (['left', 'center', 'right'] as const)[(pos - 1) % 3];
   else align = pos === 7 || pos === 8 ? 'right' : 'left';
   section.pageNumberPosition = top ? 'top' : 'bottom';
   section.pageNumberAlign = align;
+  return true;
+}
+
+/** Visible decoration characters (NUL and whitespace mean none). */
+function pageNumberDecoration(prefix: number, suffix: number, dash: number): HwpPageNumberDecoration | undefined {
+  const decoration: HwpPageNumberDecoration = {};
+  const visible = (code: number) => {
+    const ch = code ? String.fromCharCode(code) : '';
+    return ch.trim() ? ch : undefined;
+  };
+  const p = visible(prefix);
+  const s = visible(suffix);
+  const d = visible(dash);
+  if (p) decoration.prefix = p;
+  if (s) decoration.suffix = s;
+  if (d) decoration.dash = d;
+  return p || s || d ? decoration : undefined;
 }

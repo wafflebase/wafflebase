@@ -84,6 +84,8 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'superscript', style.superscript);
   setIfDefined(attrs, 'subscript', style.subscript);
   setIfDefined(attrs, 'fontSize', style.fontSize);
+  setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
+  setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound
   // StoredColor objects (slides) live on the slide-element layer and
@@ -172,6 +174,8 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .map((h) => h ?? '')
         .join(',');
     }
+    if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
+    if (block.tableData.cellLayout === 'hwp') tableAttrs.cellLayout = 'hwp';
     return {
       type: 'block',
       attributes: tableAttrs,
@@ -211,7 +215,7 @@ function buildCellNode(cell: DocsTableCell, depth: number): ElementNode {
 function buildRowNode(row: DocsTableRow, depth: number): ElementNode {
   return {
     type: 'row',
-    attributes: {},
+    attributes: row.cantSplit ? { cantSplit: 'true' } : {},
     children: row.cells.map((c) => buildCellNode(c, depth)),
   };
 }

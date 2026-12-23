@@ -75,6 +75,19 @@ describe('readHwpx section: paragraphs and text', () => {
     expect(text(doc.sections[0].paragraphs)).toBe('prefixed');
   });
 
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", async () => {
+    const charPrs = `${DEFAULT_CHAR_PR}<hh:charPr id="1" height="100"/>`;
+    const { doc } = await readSections(
+      [`<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="1"/></hp:p>` + run('<hp:t>x</hp:t>', 1)],
+      { header: { charPrs } },
+    );
+    const [empty, full] = doc.sections[0].paragraphs;
+    expect(empty.inlines).toEqual([]);
+    expect(empty.charShapeId).toBe(1);
+    // A paragraph with text carries its shape on the runs only.
+    expect(full.charShapeId).toBeUndefined();
+  });
+
   it('reads compose and dutmal text', async () => {
     const { doc } = await readSections([
       run('<hp:compose composeText="㉠"/><hp:dutmal posType="TOP"><hp:mainText>漢字</hp:mainText><hp:subText>한자</hp:subText></hp:dutmal>'),
@@ -144,6 +157,13 @@ describe('readHwpx section: page setup, headers, footers, page numbers', () => {
     }
   });
 
+  it('reads hp:pageNum sideChar as the page-number dash', async () => {
+    const pageNum = (side: string) => run(`<hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="${side}"/></hp:ctrl>`);
+    expect((await readSections([pageNum('-')])).doc.sections[0].pageNumberDecoration).toEqual({ dash: '-' });
+    expect((await readSections([pageNum('')])).doc.sections[0].pageNumberDecoration).toBeUndefined();
+    expect((await readSections([pageNum(' ')])).doc.sections[0].pageNumberDecoration).toBeUndefined();
+  });
+
   it('reads multiple sections in spine order', async () => {
     const { doc } = await readSections([para('first'), para('second')], { spine: ['section1', 'section0'] });
     expect(doc.sections.map((s) => text(s.paragraphs))).toEqual(['second', 'first']);
@@ -185,6 +205,23 @@ describe('readHwpx section: fields', () => {
 describe('readHwpx section: tables', () => {
   const cell = (row: number, col: number, body: string, extra = '', span = [1, 1]) =>
     `<hp:tc borderFillIDRef="1"${extra}><hp:subList vertAlign="CENTER">${body}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${span[0]}" rowSpan="${span[1]}"/><hp:cellSz width="${1000 * span[0]}" height="500"/><hp:cellMargin left="10" right="20" top="30" bottom="40"/></hp:tc>`;
+
+  it('reads the pageBreak policy (TABLE = between rows, CELL = mid-row)', async () => {
+    const policyOf = async (value?: string) => {
+      const attr = value ? ` pageBreak="${value}"` : '';
+      const tbl = `<hp:tbl rowCnt="1" colCnt="1"${attr}>${POS_INLINE}<hp:tr>${cell(0, 0, para('A'))}</hp:tr></hp:tbl>`;
+      const { doc } = await readSections([run(tbl)]);
+      return (controls(doc.sections[0].paragraphs[0])[0] as HwpTable).pageBreak;
+    };
+    expect(await policyOf('NONE')).toBe('none');
+    expect(await policyOf('TABLE')).toBe('cell');
+    expect(await policyOf('CELL')).toBe('split');
+    // `ROW` is the alias some writers emit for the same mid-row split.
+    expect(await policyOf('ROW')).toBe('split');
+    expect(await policyOf('row')).toBe('split');
+    expect(await policyOf('BOGUS')).toBeUndefined();
+    expect(await policyOf()).toBeUndefined();
+  });
 
   it('reads cells with address, span, size, margins, and placement', async () => {
     const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT}<hp:inMargin left="141" right="141" top="141" bottom="141"/>
@@ -298,6 +335,30 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
     expect(en).toMatchObject({ kind: 'endnote' });
     expect(text((fn as { paragraphs: HwpParagraph[] }).paragraphs)).toBe(' foot');
     expect(text((en as { paragraphs: HwpParagraph[] }).paragraphs)).toBe(' end');
+  });
+
+  it('reads a floating text box position, margins and outline', async () => {
+    const rect = `<hp:rect id="1"><hp:sz width="20160" height="3166"/>
+      <hp:pos treatAsChar="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="CENTER" vertOffset="2477" horzOffset="4294967196"/>
+      <hp:lineShape color="#FF0000" width="33" style="SOLID"/>
+      <hc:fillBrush><hc:winBrush faceColor="#FFFF00"/></hc:fillBrush>
+      <hp:drawText lastWidth="20160"><hp:subList vertAlign="BOTTOM">${para('notice')}</hp:subList>
+      <hp:textMargin left="283" right="283" top="141" bottom="141"/></hp:drawText></hp:rect>`;
+    const art = `<hp:textart text="Word Art"><hp:sz width="3600" height="2400"/>${POS_INLINE}</hp:textart>`;
+    const { doc } = await readSections([run(rect + art)]);
+    const [r, a] = controls(doc.sections[0].paragraphs[0]) as HwpShape[];
+    expect(r.position).toEqual({
+      horzRelTo: 'paper',
+      horzAlign: 'center',
+      horzOffset: -100,
+      vertRelTo: 'paper',
+      vertAlign: 'top',
+      vertOffset: 2477,
+    });
+    expect(r.textBox).toMatchObject({ marginLeft: 283, marginRight: 283, marginTop: 141, marginBottom: 141, verticalAlign: 'bottom' });
+    expect(r.textBox!.stroke).toMatchObject({ color: '#ff0000', width: 33 });
+    expect(r.textBox!.fill).toMatch(/^#ffff00$/i);
+    expect(a.position).toBeUndefined();
   });
 
   it('reads drawing objects, text boxes, containers and text art', async () => {

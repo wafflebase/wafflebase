@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mapCharShape, mapParaShape, hwpLineHeight } from '../../../src/import/hwp/map-style.js';
 import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
+import { isKoreanCapableFamily } from '../../../src/view/fonts.js';
 import { perLang } from '../../../src/import/hwp/ir.js';
 import { makeDoc, charShape, paraShape, para, text, section, run, control, cell } from './map-fixtures.js';
 
@@ -12,13 +13,24 @@ describe('mapHwpFontName', () => {
     }
   });
 
-  it('maps Hancom serif/sans faces onto Noto KR', () => {
+  it('maps Hancom serif faces onto Noto Serif KR, sans faces onto Gothic A1', () => {
     expect(mapHwpFontName('함초롬바탕')).toBe('Noto Serif KR');
     expect(mapHwpFontName('한컴바탕')).toBe('Noto Serif KR');
     expect(mapHwpFontName('HY신명조')).toBe('Noto Serif KR');
-    expect(mapHwpFontName('함초롬돋움')).toBe('Noto Sans KR');
-    expect(mapHwpFontName('굴림')).toBe('Noto Sans KR');
-    expect(mapHwpFontName('HY견고딕')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('함초롬돋움')).toBe('Gothic A1');
+    expect(mapHwpFontName('굴림')).toBe('Gothic A1');
+    expect(mapHwpFontName('HY견고딕')).toBe('Gothic A1');
+    expect(mapHwpFontName('HY헤드라인M')).toBe('Gothic A1');
+    expect(mapHwpFontName('Dotum')).toBe('Gothic A1');
+  });
+
+  it('substitutes only faces whose chain carries Korean glyphs', () => {
+    const faces = ['함초롬바탕', '휴먼명조', '한양신명조', '함초롬돋움', '한양중고딕', '휴먼고딕', 'HY헤드라인M', 'Gulim'];
+    for (const face of faces) {
+      const family = mapHwpFontName(face);
+      expect(family).toBeDefined();
+      expect(isKoreanCapableFamily(family!)).toBe(true);
+    }
   });
 
   it('keeps faces the editor already resolves, and Latin faces', () => {
@@ -29,7 +41,10 @@ describe('mapHwpFontName', () => {
 
   it('classifies unknown Hangul names by their family hint', () => {
     expect(mapHwpFontName('양재 명조')).toBe('Noto Serif KR');
-    expect(mapHwpFontName('휴먼고딕')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('휴먼명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('한양신명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('휴먼고딕')).toBe('Gothic A1');
+    expect(mapHwpFontName('한양중고딕')).toBe('Gothic A1');
     expect(mapHwpFontName('')).toBeUndefined();
   });
 });
@@ -76,6 +91,47 @@ describe('mapCharShape', () => {
     const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
     expect(r.style.letterSpacing).toBe(-1);
     expect(r.ratioDropped).toBe(true);
+  });
+
+  it('marks heavy display faces bold', () => {
+    for (const face of ['HY헤드라인M', 'HY견고딕', '견고딕', 'HY견명조', '견명조', 'HY태고딕']) {
+      const doc = makeDoc();
+      doc.fontFaces[0] = [{ name: face }];
+      expect(mapCharShape(doc, charShape({})).style.bold, face).toBe(true);
+    }
+    expect(mapCharShape(ir, charShape({})).style.bold).toBeUndefined();
+    const doc = makeDoc();
+    doc.fontFaces[0] = [{ name: '견명조' }];
+    expect(mapCharShape(doc, charShape({})).style.fontFamily).toBe('Noto Serif KR');
+  });
+
+  it('widens spaces to Hangul\'s half em, after 자간, with wordSpacing', () => {
+    // Noto Serif KR's space is 0.256 em. At −10 % Hangul advances a space
+    // 0.45 em; the space already carries letterSpacing (−1 pt), so
+    // wordSpacing = 10 × (0.45 − 0.256) + 1.
+    const tight = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10) })).style;
+    expect(tight.wordSpacing).toBe(2.94);
+    const plain = mapCharShape(ir, charShape({ height: 1000 })).style;
+    expect(plain.letterSpacing).toBeUndefined();
+    expect(plain.wordSpacing).toBe(2.44);
+    // No face at all: Hangul's default face, over a 0.25 em web space.
+    const doc = makeDoc();
+    doc.fontFaces.forEach((_, slot) => { doc.fontFaces[slot] = []; });
+    expect(mapCharShape(doc, charShape({ height: 1000 })).style.wordSpacing).toBe(2.5);
+  });
+
+  it('uses the own space of a face only with 글꼴에 어울리는 빈칸 on', () => {
+    const doc = makeDoc();
+    doc.fontFaces[0] = [{ name: 'Arial' }];
+    // Off by default: Hangul sets half-em spaces even in Arial.
+    expect(mapCharShape(doc, charShape({ height: 1000 })).style.wordSpacing).toBe(2.5);
+    const plain = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true })).style;
+    expect(plain.fontFamily).toBe('Arial');
+    expect(plain.wordSpacing).toBeUndefined();
+    // −10 %: the 0.25 em space loses 10 % of itself, not of the font size.
+    const tight = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true, spacings: perLang(-10) })).style;
+    expect(tight.letterSpacing).toBe(-1);
+    expect(tight.wordSpacing).toBe(0.75);
   });
 
   it('ignores a white shade (HWP5 "no shade")', () => {

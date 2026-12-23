@@ -94,6 +94,13 @@ describe('parseSection paragraphs', () => {
     expect(section.paragraphs[1].inlines).toEqual([]);
   });
 
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", () => {
+    const { section } = decode([para([], { charShapes: [[0, 4]] }), para(['x'], { charShapes: [[0, 4]] })]);
+    expect(section.paragraphs[0].charShapeId).toBe(4);
+    // A paragraph with text carries its shape on the runs only.
+    expect(section.paragraphs[1].charShapeId).toBeUndefined();
+  });
+
   it('maps page and column break bits; section break is implied', () => {
     const { section } = decode([
       para(['a'], { breakType: 0x04 }),
@@ -177,7 +184,7 @@ describe('parseSection section controls', () => {
         controls: [
           ctrl('secd', new W().zeros(24).done(), [rec(TAG.PAGE_DEF, pageDef)]),
           ctrl('cold', new W().u16(2 << 2).done()),
-          ctrl('pgnp', new W().u32(5 << 8).done()),
+          ctrl('pgnp', new W().u32(5 << 8).u16(0).u16(0).u16(0).u16(0x2d).done()),
           header,
           footer,
         ],
@@ -198,6 +205,7 @@ describe('parseSection section controls', () => {
     expect(section.columnCount).toBe(2);
     expect(section.pageNumberPosition).toBe('bottom');
     expect(section.pageNumberAlign).toBe('center');
+    expect(section.pageNumberDecoration).toEqual({ dash: '-' });
     expect(section.headers).toEqual([
       { kind: 'header', apply: 'both', paragraphs: [{ paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'Head' }] }] },
     ]);
@@ -207,6 +215,73 @@ describe('parseSection section controls', () => {
       { kind: 'pageNumber', charShapeId: 4 },
     ]);
     expect(section.paragraphs[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Body' }]);
+  });
+
+  describe('master pages', () => {
+    /** 바탕쪽 LIST_HEADER: common prefix + text width/height, refs, ext flags (표 139). */
+    const masterList = (width: number, height: number, ext = 0) =>
+      listHeader(1, 0, new W().u32(width).u32(height).u8(0).u8(0).u16(ext).done());
+    const secd = (flags: number, lists: RecSpec[]) =>
+      para([EXT(2, 'secd'), 'Body'], {
+        controls: [ctrl('secd', new W().u32(flags).zeros(20).done(), [rec(TAG.PAGE_DEF, pageDef), ...lists])],
+      });
+    const textOf = (inlines: HwpInline[]) => inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('');
+
+    it('reads master pages under secd, kinds from section-def bits 29–31', () => {
+      const flags = ((1 << 29) | (1 << 31)) >>> 0; // both + odd
+      const { section } = decode([
+        secd(flags, [masterList(48190, 70018), para(['All pages']), masterList(48190, 70018), para(['Odd pages'])]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines), m.pageSpecific])).toEqual([
+        ['both', 'All pages', undefined],
+        ['odd', 'Odd pages', undefined],
+      ]);
+      expect(section.paragraphs[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Body' }]);
+    });
+
+    it('labels an even+odd section in bit order: the even list is stored first', () => {
+      // Hangul 12.30 saves even+odd as 0xc0000000 with the even list first
+      // (rhwp `master_page_apply_to` tests); the fallback order differs.
+      const flags = ((1 << 30) | (1 << 31)) >>> 0;
+      const { section } = decode([
+        secd(flags, [masterList(100, 100), para(['Even pages']), masterList(100, 100), para(['Odd pages'])]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines)])).toEqual([
+        ['even', 'Even pages'],
+        ['odd', 'Odd pages'],
+      ]);
+    });
+
+    it('keeps at most maxMasterPages lists and counts the rest as dropped', () => {
+      const ctx = makeCtx();
+      ctx.limits.maxMasterPages = 2;
+      const lists = ['A', 'B', 'C', 'D'].flatMap((t) => [masterList(100, 100), para([t])]);
+      const { section } = decode([secd(0, lists)], ctx);
+      expect(section.masterPages?.map((m) => textOf(m.paragraphs[0].inlines))).toEqual(['A', 'B']);
+      expect(ctx.report.masterPagesDropped).toBe(2);
+    });
+
+    it('skips 0×0 lists, falls back to stored order and marks page-bound ones', () => {
+      const { section } = decode([
+        secd(0, [
+          masterList(0, 0),
+          para(['not a master page']),
+          masterList(100, 100),
+          para(['Base']),
+          masterList(100, 100, 3),
+          para(['Last page']),
+        ]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines), m.pageSpecific])).toEqual([
+        ['both', 'Base', undefined],
+        ['odd', 'Last page', true],
+      ]);
+    });
+
+    it('leaves masterPages unset when the section has none', () => {
+      const { section } = decode([secd(0, [])]);
+      expect(section.masterPages).toBeUndefined();
+    });
   });
 
   it('decodes footnotes and equations', () => {
@@ -275,8 +350,8 @@ function cellHeader(o: {
   return listHeader(1, (o.vAlign ?? 0) << 21, extra, o.ownMargin === false ? 0 : 1);
 }
 
-function tableRecord(rows: number, cols: number, borderFill: number): RecSpec {
-  const w = new W().u32(0).u16(rows).u16(cols).i16(0).i16(10).i16(20).i16(30).i16(40);
+function tableRecord(rows: number, cols: number, borderFill: number, attr = 0): RecSpec {
+  const w = new W().u32(attr).u16(rows).u16(cols).i16(0).i16(10).i16(20).i16(30).i16(40);
   for (let i = 0; i < rows; i++) w.u16(cols);
   w.u16(borderFill);
   return rec(TAG.TABLE, w.done());
@@ -298,6 +373,24 @@ describe('parseSection table grid bounds', () => {
     expect(() => decode([para([EXT(11, 'tbl ')], { controls: [tbl] })])).toThrow(
       expect.objectContaining({ code: 'limit' }),
     );
+  });
+});
+
+describe('parseSection table page-break policy', () => {
+  it('decodes attribute bits 0–1', () => {
+    const policyOf = (attr: number) => {
+      const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
+        tableRecord(1, 1, 0, attr),
+        cellHeader({ col: 0, row: 0 }),
+        para(['x']),
+      ]);
+      const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+      return (onlyControl(section.paragraphs[0].inlines) as HwpTable).pageBreak;
+    };
+    expect(policyOf(0)).toBe('none');
+    expect(policyOf(1)).toBe('cell');
+    // The sample's 0x04000006: higher bits (repeat header, …) are ignored.
+    expect(policyOf(0x04000006)).toBe('split');
   });
 });
 
@@ -403,7 +496,7 @@ describe('parseSection drawing objects', () => {
     expect(pic.caption?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Figure' }]);
   });
 
-  it('leaves crop unset when the crop space does not match the original size', () => {
+  it('keeps the raw crop rect when its space does not match the original size', () => {
     const gso = ctrl('gso ', commonAttr({ width: 10, height: 10 }).done(), [
       rec(TAG.SHAPE_COMPONENT, shapeComponent('$pic', { ow: 11400, oh: 7620 }), [
         rec(TAG.SHAPE_COMPONENT_PICTURE, pictureRecord(1, [0, 0, 8580, 5700])),
@@ -412,6 +505,8 @@ describe('parseSection drawing objects', () => {
     const { section } = decode([para([EXT(11, 'gso ')], { controls: [gso] })]);
     const pic = onlyControl(section.paragraphs[0].inlines) as HwpPicture;
     expect(pic.crop).toBeUndefined();
+    // Placed against the decoded image's pixels at import instead.
+    expect(pic.cropRect).toEqual({ left: 0, top: 0, right: 8580, bottom: 5700 });
     expect(pic.placement).toBe('floating');
   });
 
@@ -443,6 +538,37 @@ describe('parseSection drawing objects', () => {
       { kind: 'shape', shapeType: 'ellipse', width: 100, height: 50, placement: 'floating' },
       { kind: 'picture', binDataId: '5', width: 70, height: 60, placement: 'floating' },
     ]);
+  });
+
+  it('decodes a floating text box position and frame', () => {
+    // vertRelTo paper (0), vertAlign top; horzRelTo page (1 << 8), horzAlign
+    // right (2 << 10); offsets are signed.
+    const attr = (1 << 8) | (2 << 10);
+    const margins = new W().i16(141).i16(283).i16(510).i16(-1).done();
+    const box = ctrl('gso ', commonAttr({ attr, width: 20160, height: 3166, vertOffset: 2477, horzOffset: -300 }).done(), [
+      rec(TAG.SHAPE_COMPONENT, shapeComponent('$rec'), [
+        // List attribute bit 21 here = bit 5 of the text box's u32: middle.
+        listHeader(1, 1 << 21, margins),
+        para(['notice']),
+        rec(TAG.SHAPE_COMPONENT_RECTANGLE, new W().u8(0).zeros(32).done()),
+      ]),
+    ]);
+    const inline = ctrl('gso ', commonAttr({ treatAsChar: true, attr, width: 10, height: 10 }).done(), [
+      rec(TAG.SHAPE_COMPONENT, shapeComponent('$rec'), [rec(TAG.SHAPE_COMPONENT_RECTANGLE, new W().u8(0).zeros(32).done())]),
+    ]);
+    const { section } = decode([para([EXT(11, 'gso '), EXT(11, 'gso ')], { controls: [box, inline] })]);
+    const [a, b] = section.paragraphs[0].inlines.map((i) => (i.kind === 'control' ? i.control : null)) as HwpShape[];
+    expect(a.position).toEqual({
+      horzRelTo: 'page',
+      horzAlign: 'right',
+      horzOffset: -300,
+      vertRelTo: 'paper',
+      vertAlign: 'top',
+      vertOffset: 2477,
+    });
+    expect(a.textBox).toEqual({ marginLeft: 141, marginRight: 283, marginTop: 510, marginBottom: -1, verticalAlign: 'middle' });
+    // An inline object has no position.
+    expect(b.position).toBeUndefined();
   });
 
   it('maps OLE and chart objects to unsupported with report counts', () => {

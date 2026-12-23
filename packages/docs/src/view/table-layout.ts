@@ -6,10 +6,10 @@ import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, layoutBlock } from './layout.js';
+import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
-import { computeMergedCellLineLayouts } from './table-geometry.js';
+import { computeCellLineLayouts } from './table-geometry.js';
 
 export interface LayoutTableCell {
   lines: LayoutLine[];
@@ -135,13 +135,18 @@ function layoutCellBlocks(
   surface?: StyleSurface,
   spacingCtx?: BlockSpacingContext,
   nestingDepth = 0,
+  trimLastLineGap = false,
 ): { lines: LayoutLine[]; blockBoundaries: number[] } {
   if (blocks.length === 0) {
-    const defaultHeight = defaultLineHeight();
-    return {
-      lines: [{ runs: [], y: 0, height: defaultHeight, width: 0 }],
-      blockBoundaries: [0],
-    };
+    const line: LayoutLine = { runs: [], y: 0, height: defaultLineHeight(), width: 0 };
+    // The placeholder is the cell's last line too, so Hangul's rule applies
+    // to it as it does to an empty paragraph: it keeps its (default) font
+    // height and drops the spacing gap below it.
+    if (trimLastLineGap) {
+      line.maxFontSizePx = ptToPx(Theme.defaultFontSize);
+      trimTrailingLineGap(line);
+    }
+    return { lines: [line], blockBoundaries: [0] };
   }
 
   const allLines: LayoutLine[] = [];
@@ -217,18 +222,22 @@ function layoutCellBlocks(
     // and lay out at 1.5 while the body around the table ran at 1.15.
     assignLineHeights(blockLines, effectiveBlock, docStyles, undefined, spacingCtx);
 
-    const alignWidth = maxWidth - (effectiveBlock.style.marginLeft ?? 0);
     const alignment = effectiveBlock.style.alignment ?? 'left';
     for (let li = 0; li < blockLines.length; li++) {
       applyAlignment(
         blockLines[li],
-        alignWidth,
+        lineAlignWidth(maxWidth, effectiveBlock.style, li),
         alignment,
         li === blockLines.length - 1,
       );
     }
 
     allLines.push(...blockLines);
+  }
+
+  if (trimLastLineGap) {
+    trimTrailingLineGap(allLines[allLines.length - 1]);
+    for (const line of allLines) placeHangulBaseline(line);
   }
 
   let y = 0;
@@ -238,6 +247,75 @@ function layoutCellBlocks(
   }
 
   return { lines: allLines, blockBoundaries };
+}
+
+/**
+ * Hangul ends a cell at its last line's text: a line is its font height
+ * plus the line-spacing gap to the next line, and the last line has no next
+ * line (rhwp: "셀 마지막 줄의 높이는 유지하고, 뒤에 줄이 없으면 줄간격은
+ * 제외한다"). The line keeps its tallest font size (or inline image) and
+ * loses the rest.
+ *
+ * Not the font-relative glyph box (`textHeight`): the importer sets the
+ * multiplier to Hangul's pitch over the font's single line
+ * (`hwpLineHeight`), so below ~188 % the glyph box is squeezed to the whole
+ * pitch and holds Hangul's gap — trimming to it would trim nothing (the
+ * sample's 12×9 table measured 256.9 px against Hangul's 226.5).
+ *
+ * The baseline is placed afterwards by `placeHangulBaseline`, which keeps
+ * it inside the trimmed line.
+ */
+function trimTrailingLineGap(line: LayoutLine | undefined): void {
+  if (!line || line.nestedTable) return;
+  const content = lineContentHeight(line);
+  if (!(Number.isFinite(content) && content > 0 && content < line.height)) return;
+  line.height = content;
+  if (line.textHeight !== undefined && line.textHeight > content) line.textHeight = content;
+  if (line.baseline !== undefined && line.baseline > content) line.baseline = content;
+}
+
+/** A line's tallest font size or inline image, in px. */
+function lineContentHeight(line: LayoutLine): number {
+  let content = line.maxFontSizePx ?? 0;
+  for (const run of line.runs) {
+    if (run.imageHeight !== undefined) content = Math.max(content, run.imageHeight);
+  }
+  return content;
+}
+
+/**
+ * Hangul's share of a line's text height that lies above the baseline
+ * (rhwp `baseline_distance_hwp`: `round(line_height × 0.85)`, the line
+ * height being the tallest font size, gap excluded).
+ */
+const HANGUL_BASELINE_RATIO = 0.85;
+
+/**
+ * Hangul puts a line's baseline 0.85 × its tallest font size below the
+ * line top, whatever the face. The font-relative rule (`above` scaled into
+ * the squeezed glyph box) puts a CJK face's baseline ~1.02 em down at
+ * 140 % and the trimmed last line's at 1.0 em, so imported cell text sat
+ * 3–4 px low against Hangul. Line heights stay as they are; only where the
+ * glyphs hang in them moves. A line whose inline image is taller than its
+ * text keeps the image rule (glyphs and image share the content bottom).
+ */
+function placeHangulBaseline(line: LayoutLine): void {
+  if (line.nestedTable) return;
+  const size = line.maxFontSizePx;
+  if (size === undefined || !(Number.isFinite(size) && size > 0)) return;
+  if (lineContentHeight(line) > size) return;
+  const baseline = size * HANGUL_BASELINE_RATIO;
+  if (baseline > line.height) return;
+  line.baseline = baseline;
+}
+
+/** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */
+function applyStoredRowHeights(tableData: TableData, rowHeights: number[]): void {
+  if (!tableData.rowHeights) return;
+  for (let r = 0; r < rowHeights.length; r++) {
+    const stored = normalizeRowHeight(tableData.rowHeights[r]);
+    if (stored !== undefined && stored > rowHeights[r]) rowHeights[r] = stored;
+  }
 }
 
 /**
@@ -262,6 +340,7 @@ export function computeTableLayout(
   const { rows, columnWidths } = tableData;
   const numCols = columnWidths.length;
   const numRows = rows.length;
+  const hwpCells = tableData.cellLayout === 'hwp';
 
   // 1. Convert column width ratios to pixel widths
   const columnPixelWidths = columnWidths.map((ratio) => ratio * contentWidth);
@@ -301,7 +380,7 @@ export function computeTableLayout(
 
       const { lines, blockBoundaries } = layoutCellBlocks(
         cell?.blocks ?? [], measurer, innerWidth, blockParentMap, composingContext, docStyles, surface,
-        spacingCtx, nestingDepth,
+        spacingCtx, nestingDepth, hwpCells,
       );
       const cellHeight = lines.reduce((sum, l) => sum + l.height, 0) + padding * 2;
 
@@ -312,6 +391,9 @@ export function computeTableLayout(
 
   // 4. Compute row heights: max cell height per row
   const rowHeights: number[] = new Array(numRows).fill(0);
+  // Hangul's stored heights are its own floors: merged cells spread only
+  // what exceeds them, so apply them before step 4 distributes the excess.
+  if (hwpCells) applyStoredRowHeights(tableData, rowHeights);
 
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
@@ -345,8 +427,10 @@ export function computeTableLayout(
     }
   }
 
-  // 5. Ensure MIN_ROW_HEIGHT for each row
+  // 5. Ensure MIN_ROW_HEIGHT for each row (a Hangul table's stored height
+  // replaces the floor: spacer rows a few pixels tall are common there).
   for (let r = 0; r < numRows; r++) {
+    if (hwpCells && normalizeRowHeight(tableData.rowHeights?.[r]) !== undefined) continue;
     if (rowHeights[r] < MIN_ROW_HEIGHT) {
       rowHeights[r] = MIN_ROW_HEIGHT;
     }
@@ -361,14 +445,7 @@ export function computeTableLayout(
   // passes a read boundary before layout runs. Everything downstream — the
   // paginator's per-page row-split loop above all — reads
   // `LayoutTable.rowHeights`, so bounding it here bounds all of them.
-  if (tableData.rowHeights) {
-    for (let r = 0; r < numRows; r++) {
-      const userHeight = normalizeRowHeight(tableData.rowHeights[r]);
-      if (userHeight !== undefined && userHeight > rowHeights[r]) {
-        rowHeights[r] = userHeight;
-      }
-    }
-  }
+  applyStoredRowHeights(tableData, rowHeights);
 
   // 5c. Grow rows that overflow due to merged-cell content redistribution.
   // computeMergedCellLineLayouts (used at render time) pushes lines from
@@ -382,6 +459,10 @@ export function computeTableLayout(
       if (cell.merged) continue;
       const rowSpan = rows[r].cells[c]?.rowSpan ?? 1;
       if (rowSpan <= 1) continue;
+      // computeCellLineLayouts flows only top-aligned merged cells row by
+      // row; a centred or bottom-aligned one is placed across its span
+      // (painted and hit-tested alike), which step 4 already made fit.
+      if (hwpCells && (rows[r].cells[c]?.style?.verticalAlign ?? 'top') !== 'top') continue;
 
       const padding = rows[r].cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING;
       const spanEnd = Math.min(r + rowSpan, numRows);
@@ -599,12 +680,10 @@ export function resolveNestedTableLayout(
     }
     if (!nestedLine?.nestedTable || nestedLineIdx < 0) return undefined;
 
-    // Use computeMergedCellLineLayouts for accurate Y positioning that
+    // Use computeCellLineLayouts for accurate Y positioning that
     // accounts for merged-row redistribution and vertical alignment.
-    const rowSpan = cellData?.rowSpan ?? 1;
-    const lineLayouts = computeMergedCellLineLayouts(
-      cell.lines, rowIndex, rowSpan, cellPadding,
-      tl.rowYOffsets, tl.rowHeights,
+    const lineLayouts = computeCellLineLayouts(
+      cell.lines, cellData, rowIndex, tl.rowYOffsets, tl.rowHeights,
     );
     const ll = lineLayouts[nestedLineIdx];
 

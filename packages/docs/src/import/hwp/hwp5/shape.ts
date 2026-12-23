@@ -10,9 +10,36 @@
  *
  * Ported from rhwp (MIT) `src/parser/control/shape.rs` `parse_gso_control`.
  */
-import type { HwpControl, HwpPicture, HwpPlacement, HwpShape } from '../ir.js';
+import {
+  IDENTITY,
+  arcPath,
+  curvePath,
+  ellipsePath,
+  hasExtent,
+  linePath,
+  polygonPath,
+  rectPath,
+  renderingMatrix,
+  sizeMatrix,
+  strokeFromAttr,
+  transformPath,
+  type Matrix,
+  type Point,
+} from '../drawing.js';
+import type {
+  HwpControl,
+  HwpDrawItem,
+  HwpObjectPosition,
+  HwpPathOp,
+  HwpPicture,
+  HwpPlacement,
+  HwpShape,
+  HwpShapeStroke,
+  HwpTextBoxFrame,
+} from '../ir.js';
 import { checkDepth } from '../limits.js';
 import { containsTag, readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
+import { hwpColor } from './docinfo.js';
 import { parseCaption } from './table.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 
@@ -37,8 +64,17 @@ interface ComponentInfo {
   originalHeight: number;
   currentWidth: number;
   currentHeight: number;
+  /** Original → displayed (top level) or → group (child) coordinates. */
+  matrix: Matrix;
+  stroke?: HwpShapeStroke;
+  fill?: string;
 }
 
+/**
+ * SHAPE_COMPONENT (표 83–87): object attributes, rendering matrices, then
+ * the outline (표 87 line info) and fill (표 30) every drawing object has.
+ * Ported from rhwp (MIT) `parse_shape_component_full`.
+ */
 function readComponent(data: Uint8Array): ComponentInfo {
   const r = new ByteReader(data);
   const id = r.u32();
@@ -49,13 +85,116 @@ function readComponent(data: Uint8Array): ComponentInfo {
   r.i32(); // y offset in group
   r.u16(); // group level
   r.u16(); // local file version
-  return {
+  const info: ComponentInfo = {
     ctrlId: ctrlIdToString(id),
     originalWidth: r.u32(),
     originalHeight: r.u32(),
     currentWidth: r.u32(),
     currentHeight: r.u32(),
+    matrix: IDENTITY,
   };
+  const fallback = sizeMatrix(info.originalWidth, info.originalHeight, info.currentWidth, info.currentHeight);
+  info.matrix = fallback;
+  r.u32(); // flip (already folded into the matrices)
+  r.skip(2 + 8); // rotation angle, rotation centre (likewise)
+  if (r.remaining < 2 + 48) return info;
+  const pairCount = r.u16();
+  const matrix = () => [r.f64(), r.f64(), r.f64(), r.f64(), r.f64(), r.f64()] as const;
+  const translation = matrix();
+  if (r.remaining < pairCount * 96) return info;
+  const pairs: (readonly [Matrix, Matrix])[] = [];
+  for (let i = 0; i < pairCount; i++) {
+    const scale = matrix();
+    pairs.push([scale, matrix()]);
+  }
+  info.matrix = renderingMatrix(translation, pairs) ?? fallback;
+  if (r.remaining < 13) return info;
+  const lineColor = hwpColor(r.u32());
+  const lineWidth = r.i32();
+  const lineAttr = r.u32();
+  r.u8(); // outline style
+  info.stroke = strokeFromAttr(lineAttr, lineColor, lineWidth);
+  if (r.remaining >= 4) info.fill = readFill(r);
+  return info;
+}
+
+/**
+ * Fill info (표 30): a solid face colour, or a gradient's first colour;
+ * images are not filled. A truncated block is no fill: `ByteReader` reads
+ * 0 past the end, which would otherwise paint opaque black.
+ */
+function readFill(r: ByteReader): string | undefined {
+  if (r.remaining < 4) return undefined;
+  const type = r.u32();
+  let fill: string | undefined;
+  if (type & 0x01) {
+    if (r.remaining < 12) return undefined;
+    fill = hwpColor(r.u32());
+    r.u32(); // pattern colour
+    r.i32(); // pattern type
+  }
+  if (type & 0x04) {
+    if (r.remaining < 1 + 16 + 4) return undefined;
+    r.u8(); // gradient type
+    r.skip(16); // angle, centre x/y, blur
+    const count = Math.min(r.u32(), 64);
+    // Positions (only stored past two colours), then the colours.
+    const skipped = count > 2 ? count * 4 : 0;
+    if (count > 0 && r.remaining < skipped + 4) return undefined;
+    r.skip(skipped);
+    const first = count > 0 ? hwpColor(r.u32()) : undefined;
+    fill = fill ?? first;
+  }
+  return fill;
+}
+
+/** Primitive record → source-local path, or `undefined` when degenerate / over the point cap. */
+function primitivePath(node: HwpRecordNode, maxPoints: number): HwpPathOp[] | undefined {
+  const r = new ByteReader(node.data);
+  const pt = (): Point => [r.i32(), r.i32()];
+  switch (node.tag) {
+    case TAG.SHAPE_COMPONENT_LINE:
+      return linePath(pt(), pt());
+    case TAG.SHAPE_COMPONENT_RECTANGLE: {
+      const round = r.u8();
+      return rectPath([pt(), pt(), pt(), pt()], round);
+    }
+    case TAG.SHAPE_COMPONENT_ELLIPSE: {
+      r.u32(); // attributes (arc flags)
+      return ellipsePath(pt(), pt(), pt());
+    }
+    case TAG.SHAPE_COMPONENT_ARC: {
+      const type = r.u8();
+      return arcPath(pt(), pt(), pt(), type);
+    }
+    case TAG.SHAPE_COMPONENT_POLYGON:
+    case TAG.SHAPE_COMPONENT_CURVE: {
+      // The count is untrusted: bound it by the bytes actually present.
+      const count = Math.min(Math.max(0, r.i32()), Math.floor(r.remaining / 8));
+      if (count > maxPoints) return undefined;
+      const points: Point[] = [];
+      for (let i = 0; i < count; i++) points.push(pt());
+      if (node.tag === TAG.SHAPE_COMPONENT_POLYGON) return polygonPath(points);
+      const segments: number[] = [];
+      for (let i = 0; i + 1 < count; i++) segments.push(r.u8());
+      return curvePath(points, segments);
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Geometry of a primitive in its parent's space, with the component's outline and fill. */
+function decodeDrawing(typeNode: HwpRecordNode, info: ComponentInfo, env: BodyEnv): HwpDrawItem[] | undefined {
+  if (!info.stroke && !info.fill) return undefined;
+  const local = primitivePath(typeNode, env.read.limits.maxDrawingPoints);
+  if (!local || !hasExtent(local)) return undefined;
+  const item: HwpDrawItem = { path: transformPath(local, info.matrix) };
+  if (info.stroke) item.stroke = info.stroke;
+  // An open line has nothing to fill.
+  if (info.fill && typeNode.tag !== TAG.SHAPE_COMPONENT_LINE) item.fill = info.fill;
+  if (!item.stroke && !item.fill) return undefined;
+  return [item];
 }
 
 export function parseGso(node: HwpRecordNode, env: BodyEnv, depth: number): HwpControl {
@@ -76,7 +215,7 @@ export function parseGso(node: HwpRecordNode, env: BodyEnv, depth: number): HwpC
   }
   const control = decodeComponent(
     children[rootIdx],
-    { width: common.width, height: common.height, placement: common.placement },
+    { width: common.width, height: common.height, placement: common.placement, position: common.position },
     env,
     depth,
   );
@@ -92,6 +231,8 @@ interface Frame {
   width: number;
   height: number;
   placement: HwpPlacement;
+  /** Top-level objects only: a group member sits where its group puts it. */
+  position?: HwpObjectPosition;
 }
 
 function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: number): HwpControl {
@@ -126,6 +267,7 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
     height: frame.height,
     placement: frame.placement,
   };
+  if (frame.position) shape.position = frame.position;
   if (isContainer) {
     shape.children = childNodes.map((child) => {
       const ci = readComponent(child.data);
@@ -145,9 +287,39 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
   const textBox = splitLists(kids)[0];
   if (textBox) {
     const paragraphs = env.parseParagraphs(textBox.paragraphs, depth + 1);
-    if (paragraphs.length > 0) shape.textParagraphs = paragraphs;
+    if (paragraphs.length > 0) {
+      shape.textParagraphs = paragraphs;
+      shape.textBox = readTextBoxFrame(textBox.header.data, info);
+    }
+  }
+  if (typeNode && !shape.textParagraphs) {
+    const drawing = decodeDrawing(typeNode, info, env);
+    if (drawing) shape.drawing = drawing;
   }
   return shape;
+}
+
+/**
+ * A text box's LIST_HEADER: paragraph count (stored as u32 in practice),
+ * list attribute (bits 5–6 vertical alignment, 표 67), then the four inner
+ * margins. The outline and fill come from the shape component.
+ * Ported from rhwp (MIT) `parse_gso_control` text-box setup.
+ */
+function readTextBoxFrame(data: Uint8Array, info: ComponentInfo): HwpTextBoxFrame {
+  const r = new ByteReader(data);
+  r.skip(4); // paragraph count
+  const attr = r.u32();
+  const v = (attr >>> 5) & 0x03;
+  const frame: HwpTextBoxFrame = {
+    marginLeft: r.remaining >= 2 ? r.i16() : 0,
+    marginRight: r.remaining >= 2 ? r.i16() : 0,
+    marginTop: r.remaining >= 2 ? r.i16() : 0,
+    marginBottom: r.remaining >= 2 ? r.i16() : 0,
+    verticalAlign: v === 1 ? 'middle' : v === 2 ? 'bottom' : 'top',
+  };
+  if (info.stroke) frame.stroke = info.stroke;
+  if (info.fill) frame.fill = info.fill;
+  return frame;
 }
 
 function decodePicture(data: Uint8Array, info: ComponentInfo, frame: Frame): HwpPicture | HwpControl {
@@ -171,6 +343,9 @@ function decodePicture(data: Uint8Array, info: ComponentInfo, frame: Frame): Hwp
   };
   const crop = cropInsets(left, top, right, bottom, info);
   if (crop) picture.crop = crop;
+  // The record's original size is the object's, not the image's: when the
+  // rect does not line up with it, keep the rect for the image's pixels.
+  else if (right > left && bottom > top) picture.cropRect = { left, top, right, bottom };
   return picture;
 }
 

@@ -77,6 +77,11 @@ export interface HwpCharShape {
   shadow: boolean;
   emboss: boolean;
   engrave: boolean;
+  /**
+   * 글꼴에 어울리는 빈칸: spaces take the face's own width. Off (the
+   * default), Hangul sets every space half an em, whatever the face.
+   */
+  useFontSpace?: boolean;
   /** Text color (`#rrggbb`); undefined = default black. */
   color?: string;
   /** Shade (highlight) color; undefined = none. */
@@ -201,10 +206,37 @@ export interface HwpPageDef {
 
 export type HwpPageApply = 'both' | 'even' | 'odd';
 
+/**
+ * A header/footer control. Several may share an `apply` kind: as in Hangul,
+ * the later one replaces the earlier (an empty one blanks it).
+ */
 export interface HwpHeaderFooter {
   kind: 'header' | 'footer';
   apply: HwpPageApply;
   paragraphs: HwpParagraph[];
+}
+
+/**
+ * 바탕쪽 (master page): content Hangul paints behind the body of every page
+ * it applies to — typically a text box with a notice, a logo or page
+ * numbers. The model has no such layer; the mapper may stand its text in
+ * for an empty header.
+ */
+export interface HwpMasterPage {
+  apply: HwpPageApply;
+  /**
+   * True for a master page bound to particular pages (the section's last
+   * page, or page N) rather than to all/odd/even pages.
+   */
+  pageSpecific?: boolean;
+  /** Paragraphs of the master page as stored (text boxes are shape controls). */
+  paragraphs: HwpParagraph[];
+}
+
+export interface HwpPageNumberDecoration {
+  prefix?: string;
+  suffix?: string;
+  dash?: string;
 }
 
 export interface HwpSection {
@@ -213,12 +245,21 @@ export interface HwpSection {
   columnCount?: number;
   headers: HwpHeaderFooter[];
   footers: HwpHeaderFooter[];
+  /** Master pages in stored order (later ones of a kind replace earlier). */
+  masterPages?: HwpMasterPage[];
   /**
    * Page-number position declared by the section (HWP "쪽 번호 매기기"),
    * when the file shows page numbers without a header/footer control.
    */
   pageNumberPosition?: 'top' | 'bottom';
   pageNumberAlign?: 'left' | 'center' | 'right';
+  /**
+   * Decoration Hangul draws around that page number: prefix/suffix
+   * characters hug the number, a dash (줄표, "- 1 -") sits one space out.
+   * The number format (roman, circled…) is not kept: the model's page
+   * number field is decimal only.
+   */
+  pageNumberDecoration?: HwpPageNumberDecoration;
   paragraphs: HwpParagraph[];
 }
 
@@ -243,6 +284,12 @@ export interface HwpParagraph {
   paraShapeId: number;
   styleId: number;
   inlines: HwpInline[];
+  /**
+   * Char shape of a paragraph with no text run (readers set it only then).
+   * Hangul still sizes the empty line with it: spacer rows in tables are
+   * often 1 pt empty paragraphs.
+   */
+  charShapeId?: number;
   /** Page/column break recorded on the paragraph itself. */
   breakBefore?: 'page' | 'column';
 }
@@ -281,11 +328,22 @@ export interface HwpTable {
   cells: HwpTableCell[];
   borderFillId?: number;
   placement: HwpPlacement;
+  /**
+   * "쪽 경계에서" — how the table may break at a page boundary (HWP5
+   * `HWPTAG_TABLE` attribute bits 0–1, HWPX `hp:tbl/@pageBreak`):
+   * - `none` (0, HWPX `NONE`): never split; moved whole to the next page.
+   * - `cell` (1, HWPX `TABLE`, "셀 단위로 나눔"): split only between rows.
+   * - `split` (2, HWPX `CELL`, "나눔"): rows may split mid-row.
+   * Undefined when the format does not record it (HWP 3.x).
+   */
+  pageBreak?: HwpTablePageBreak;
   /** Outer width/height (HWPUNIT) when known. */
   width?: number;
   height?: number;
   caption?: HwpParagraph[];
 }
+
+export type HwpTablePageBreak = 'none' | 'cell' | 'split';
 
 export interface HwpPicture {
   kind: 'picture';
@@ -297,6 +355,12 @@ export interface HwpPicture {
   placement: HwpPlacement;
   /** Crop insets as fraction 0..1 of the original image, when known. */
   crop?: { left: number; top: number; right: number; bottom: number };
+  /**
+   * HWP 5 only, when `crop` is unknown: the visible rectangle's edges in
+   * HWPUNIT, placed against the decoded image's pixel size at import
+   * (`cropRectToInsets`).
+   */
+  cropRect?: { left: number; top: number; right: number; bottom: number };
   alt?: string;
   caption?: HwpParagraph[];
 }
@@ -315,6 +379,44 @@ export interface HwpNote {
   paragraphs: HwpParagraph[];
 }
 
+/**
+ * One drawing-path segment. Coordinates are HWPUNIT in the space of the
+ * top-level object's displayed box: `(0, 0)`–`(width, height)` of the
+ * outermost `HwpShape` (group children use their group's box), with the
+ * source's rendering matrix (scale, rotation, flip) already applied.
+ */
+export type HwpPathOp =
+  | readonly ['M', number, number]
+  | readonly ['L', number, number]
+  | readonly ['C', number, number, number, number, number, number]
+  | readonly ['Z'];
+
+/** Arrowhead at a line end (HWP 화살표 모양; size code 0..8 = length × 3 + width). */
+export interface HwpArrowHead {
+  style: 'arrow' | 'spear' | 'concave' | 'diamond' | 'circle' | 'square';
+  filled: boolean;
+  size: number;
+}
+
+export interface HwpShapeStroke {
+  color: string;
+  /** Pen width (HWPUNIT); 0 = the thinnest visible line. */
+  width: number;
+  lineType: HwpLineType;
+  /** Arrowhead at the path's first / last point (open paths only). */
+  startArrow?: HwpArrowHead;
+  endArrow?: HwpArrowHead;
+}
+
+/** One painted path of a drawing object. */
+export interface HwpDrawItem {
+  path: HwpPathOp[];
+  /** Solid fill colour; undefined = not filled. */
+  fill?: string;
+  /** Outline; undefined = no line. */
+  stroke?: HwpShapeStroke;
+}
+
 /** Drawing objects (rect, ellipse, line, polygon, container, text art…). */
 export interface HwpShape {
   kind: 'shape';
@@ -326,6 +428,47 @@ export interface HwpShape {
   textParagraphs?: HwpParagraph[];
   /** Pictures/shapes grouped inside a container object. */
   children?: HwpControl[];
+  /**
+   * Decoded geometry of a simple drawing object (line, rect, ellipse, arc,
+   * polygon, curve), when the reader could recover it. The mapper
+   * rasterizes it to an inline image; without it the shape is dropped.
+   */
+  drawing?: HwpDrawItem[];
+  /**
+   * Where a floating object sits (top-level objects only; a group member's
+   * place is its group's). Undefined for inline objects and old writers.
+   */
+  position?: HwpObjectPosition;
+  /** Frame of a text box: inner margins, vertical alignment, outline/fill. */
+  textBox?: HwpTextBoxFrame;
+}
+
+/**
+ * Floating object placement (spec 표 70 attr bits 3–12, HWPX `hp:pos`):
+ * an offset from a reference box edge chosen by `*RelTo` and `*Align`.
+ * `inside`/`outside` resolve like left/right on odd pages.
+ */
+export interface HwpObjectPosition {
+  horzRelTo: 'paper' | 'page' | 'column' | 'para';
+  horzAlign: 'left' | 'center' | 'right' | 'inside' | 'outside';
+  /** HWPUNIT, signed; measured from the aligned edge toward the inside. */
+  horzOffset: number;
+  vertRelTo: 'paper' | 'page' | 'para';
+  vertAlign: 'top' | 'center' | 'bottom' | 'inside' | 'outside';
+  vertOffset: number;
+}
+
+export interface HwpTextBoxFrame {
+  /** Inner margins between the box and its text (HWPUNIT). */
+  marginLeft: number;
+  marginRight: number;
+  marginTop: number;
+  marginBottom: number;
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  /** Visible outline of the box; undefined = none. */
+  stroke?: HwpShapeStroke;
+  /** Solid fill colour of the box; undefined = not filled. */
+  fill?: string;
 }
 
 export interface HwpUnsupported {

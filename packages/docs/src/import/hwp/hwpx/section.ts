@@ -12,6 +12,8 @@ import {
   type HwpControl,
   type HwpHeaderFooter,
   type HwpInline,
+  type HwpMasterPage,
+  type HwpObjectPosition,
   type HwpPageApply,
   type HwpPageDef,
   type HwpParagraph,
@@ -20,8 +22,11 @@ import {
   type HwpShape,
   type HwpTable,
   type HwpTableCell,
+  type HwpTablePageBreak,
+  type HwpTextBoxFrame,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
+import { shapeDrawing, shapeOutline } from './drawing.js';
 import { resolveId, type HwpxHeader } from './header.js';
 import {
   attr,
@@ -115,6 +120,8 @@ export class SectionReader {
   readonly section: HwpSection = { headers: [], footers: [], paragraphs: [] };
   /** `outlineShapeIDRef` of the section's `hp:secPr`, if declared. */
   outlineShapeIdRef?: string;
+  /** Manifest ids of the section's master pages (`hp:secPr > hp:masterPage@idRef`). */
+  readonly masterPageRefs: string[] = [];
   private sawSecPr = false;
   private sawColPr = false;
 
@@ -126,6 +133,22 @@ export class SectionReader {
   read(root: Element): HwpSection {
     this.section.paragraphs = this.paragraphList(root, 0);
     return this.section;
+  }
+
+  /**
+   * A `Contents/masterpageN.xml` part (root `masterPage`, content in its
+   * `hp:subList`) → appended to the section's master pages. `type` is
+   * BOTH/EVEN/ODD, or LAST_PAGE/OPTIONAL_PAGE for page-bound ones.
+   */
+  readMasterPage(root: Element): void {
+    if (localName(root) !== 'masterPage') return;
+    const type = (attr(root, 'type') ?? 'BOTH').toUpperCase().replace(/[^A-Z]/g, '');
+    const page: HwpMasterPage = {
+      apply: type === 'EVEN' ? 'even' : type === 'ODD' ? 'odd' : 'both',
+      paragraphs: this.subListParagraphs(root, 0),
+    };
+    if (type === 'LASTPAGE' || type === 'OPTIONALPAGE') page.pageSpecific = true;
+    (this.section.masterPages ??= []).push(page);
   }
 
   // -------------------------------------------------------------------------
@@ -178,6 +201,11 @@ export class SectionReader {
     };
     visit(p);
     para.inlines = b.inlines;
+    const firstRun = child(p, 'run');
+    if (firstRun && !para.inlines.some((i) => i.kind === 'text')) {
+      const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
+      if (runShape !== undefined) para.charShapeId = runShape;
+    }
     return para;
   }
 
@@ -322,6 +350,10 @@ export class SectionReader {
     this.sawSecPr = true;
     const outline = attr(el, 'outlineShapeIDRef');
     if (outline !== undefined) this.outlineShapeIdRef = outline;
+    for (const ref of children(el, 'masterPage')) {
+      const id = attr(ref, 'idRef');
+      if (id) this.masterPageRefs.push(id);
+    }
     const pagePr = child(el, 'pagePr');
     if (pagePr) {
       const margin = child(pagePr, 'margin');
@@ -364,6 +396,10 @@ export class SectionReader {
       : pos.endsWith('RIGHT') || pos.startsWith('OUTSIDE')
         ? 'right'
         : 'center';
+    // `sideChar` is the dash ("- 1 -"); empty or blank means none.
+    const side = (attr(el, 'sideChar') ?? '').trim().charAt(0);
+    if (side) this.section.pageNumberDecoration = { dash: side };
+    else delete this.section.pageNumberDecoration;
   }
 
   private autoNum(el: Element, cs: number, b: InlineBuilder): void {
@@ -525,6 +561,8 @@ export class SectionReader {
       cells,
       placement: placementOf(el),
     };
+    const pageBreak = pageBreakOf(attr(el, 'pageBreak'));
+    if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));
     if (bf !== undefined) table.borderFillId = bf;
     if (sz) {
@@ -565,10 +603,15 @@ export class SectionReader {
       height: size.height,
       placement: placementOf(el),
     };
+    const position = positionOf(el);
+    if (position) shape.position = position;
     const drawText = child(el, 'drawText');
     if (drawText) {
       const paras = this.subListParagraphs(drawText, depth);
-      if (paras.length > 0) shape.textParagraphs = paras;
+      if (paras.length > 0) {
+        shape.textParagraphs = paras;
+        shape.textBox = textBoxFrameOf(el, drawText);
+      }
     } else if (name === 'textart') {
       const text = attr(el, 'text');
       if (text) {
@@ -576,6 +619,10 @@ export class SectionReader {
           { paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: text.replace(CONTROL_CHARS, '') }] },
         ];
       }
+    }
+    if (!shape.textParagraphs) {
+      const drawing = shapeDrawing(el, size.width, size.height, this.ctx.limits.maxDrawingPoints);
+      if (drawing) shape.drawing = drawing;
     }
     if (name === 'container') {
       const kids: HwpControl[] = [];
@@ -597,10 +644,75 @@ function verticalAlignOf(value: string | undefined): HwpTableCell['verticalAlign
   return v === 'CENTER' ? 'middle' : v === 'BOTTOM' ? 'bottom' : 'top';
 }
 
+/**
+ * `hp:tbl/@pageBreak` → IR page-break policy. HWPX names read opposite to
+ * their meaning: `TABLE` is HWP5 value 1 (split between rows only) and
+ * `CELL` is value 2 (split mid-row) — rhwp (MIT) `serializer/hwpx/table.rs`.
+ */
+function pageBreakOf(value: string | undefined): HwpTablePageBreak | undefined {
+  switch (value?.toUpperCase()) {
+    case 'NONE':
+      return 'none';
+    case 'TABLE':
+      return 'cell';
+    case 'CELL':
+    case 'ROW':
+      return 'split';
+    default:
+      return undefined;
+  }
+}
+
 /** `hp:pos treatAsChar="1"` (글자처럼 취급) → inline; everything else floats. */
 function placementOf(el: Element): HwpPlacement {
   const pos = child(el, 'pos');
   return pos && boolAttr(pos, 'treatAsChar') ? 'inline' : 'floating';
+}
+
+const POS_VERT_REL: Record<string, HwpObjectPosition['vertRelTo']> = { PAPER: 'paper', PAGE: 'page', PARA: 'para' };
+const POS_HORZ_REL: Record<string, HwpObjectPosition['horzRelTo']> = {
+  PAPER: 'paper',
+  PAGE: 'page',
+  COLUMN: 'column',
+  PARA: 'para',
+};
+const POS_ALIGN = new Set(['TOP', 'CENTER', 'BOTTOM', 'LEFT', 'RIGHT', 'INSIDE', 'OUTSIDE']);
+
+/**
+ * `hp:pos` of a floating object → its placement; undefined when inline or
+ * absent (a group member carries `hp:offset` instead). Missing relative-to
+ * values default to `PARA`, as Hangul writes them.
+ */
+function positionOf(el: Element): HwpObjectPosition | undefined {
+  const pos = child(el, 'pos');
+  if (!pos || boolAttr(pos, 'treatAsChar')) return undefined;
+  const up = (name: string) => (attr(pos, name) ?? '').toUpperCase();
+  const vAlign = POS_ALIGN.has(up('vertAlign')) ? up('vertAlign') : 'TOP';
+  const hAlign = POS_ALIGN.has(up('horzAlign')) ? up('horzAlign') : 'LEFT';
+  return {
+    horzRelTo: POS_HORZ_REL[up('horzRelTo')] ?? 'para',
+    horzAlign: (hAlign === 'TOP' || hAlign === 'BOTTOM' ? 'left' : hAlign.toLowerCase()) as HwpObjectPosition['horzAlign'],
+    horzOffset: signedAttr(pos, 'horzOffset', 0),
+    vertRelTo: POS_VERT_REL[up('vertRelTo')] ?? 'para',
+    vertAlign: (vAlign === 'LEFT' || vAlign === 'RIGHT' ? 'top' : vAlign.toLowerCase()) as HwpObjectPosition['vertAlign'],
+    vertOffset: signedAttr(pos, 'vertOffset', 0),
+  };
+}
+
+/** `hp:drawText` → the box's inner margins (`hp:textMargin`), alignment and outline. */
+function textBoxFrameOf(el: Element, drawText: Element): HwpTextBoxFrame {
+  const margin = child(drawText, 'textMargin');
+  const frame: HwpTextBoxFrame = {
+    marginLeft: signedAttr(margin, 'left', 0),
+    marginRight: signedAttr(margin, 'right', 0),
+    marginTop: signedAttr(margin, 'top', 0),
+    marginBottom: signedAttr(margin, 'bottom', 0),
+    verticalAlign: verticalAlignOf(attr(child(drawText, 'subList') ?? drawText, 'vertAlign')),
+  };
+  const { stroke, fill } = shapeOutline(el);
+  if (stroke) frame.stroke = stroke;
+  if (fill) frame.fill = fill;
+  return frame;
 }
 
 /** Displayed size: `hp:sz`, else a non-zero `hp:curSz`, else `hp:orgSz`. */

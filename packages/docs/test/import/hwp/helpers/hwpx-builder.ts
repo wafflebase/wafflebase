@@ -76,6 +76,11 @@ export function sectionXml(body: string): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec ${HWPX_NS}>${body}</hs:sec>`;
 }
 
+/** A `masterpageN.xml` part of the given `type` holding raw `hp:p` markup. */
+export function masterPageXml(id: string, type: string, body: string): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><masterPage ${HWPX_NS} id="${id}" type="${type}" pageNumber="0" pageDuplicate="0" pageFront="0"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP">${body}</hp:subList></masterPage>`;
+}
+
 /** One paragraph with one run of plain text. */
 export function para(text: string, opts: { charPr?: number; paraPr?: number; style?: number; extra?: string } = {}): string {
   return `<hp:p paraPrIDRef="${opts.paraPr ?? 0}" styleIDRef="${opts.style ?? 0}" pageBreak="0" columnBreak="0"${opts.extra ?? ''}><hp:run charPrIDRef="${opts.charPr ?? 0}"><hp:t>${text}</hp:t></hp:run></hp:p>`;
@@ -101,6 +106,8 @@ export interface HwpxOptions {
   noContentHpf?: boolean;
   /** Extra raw entries. */
   extraFiles?: Record<string, string | Uint8Array>;
+  /** Master page parts: manifest id → full XML, written to `Contents/<id>.xml`. */
+  masterPages?: Record<string, string>;
 }
 
 export async function createHwpx(opts: HwpxOptions = {}): Promise<ArrayBuffer> {
@@ -119,6 +126,10 @@ export async function createHwpx(opts: HwpxOptions = {}): Promise<ArrayBuffer> {
     zip.file(`Contents/section${i}.xml`, sectionXml(body));
     items.push(`<opf:item id="section${i}" href="Contents/section${i}.xml" media-type="application/xml"/>`);
   });
+  for (const [id, xml] of Object.entries(opts.masterPages ?? {})) {
+    zip.file(`Contents/${id}.xml`, xml);
+    items.push(`<opf:item id="${id}" href="Contents/${id}.xml" media-type="application/xml"/>`);
+  }
   for (const [id, bin] of Object.entries(opts.binData ?? {})) {
     if (bin.bytes) zip.file(bin.path, bin.bytes);
     items.push(

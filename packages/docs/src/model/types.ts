@@ -206,6 +206,13 @@ export interface InlineStyle {
    * measure and paint time; `undefined` = normal spacing.
    */
   letterSpacing?: number;
+  /**
+   * Extra width added to every space (U+0020, U+00A0), in points, on top of
+   * `letterSpacing` — CSS `word-spacing`. No editor control sets it; the
+   * Hangul importer does, because Hangul lays spaces out half an em wide
+   * while web faces draw them about a quarter em. `undefined` = normal.
+   */
+  wordSpacing?: number;
   fontSize?: number;
   fontFamily?: string;
   /**
@@ -306,6 +313,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   strikethrough: undefined,
   strikeStyle: undefined,
   letterSpacing: undefined,
+  wordSpacing: undefined,
   fontSize: undefined,
   fontFamily: undefined,
   color: undefined,
@@ -544,6 +552,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.strikethrough === b.strikethrough &&
     a.strikeStyle === b.strikeStyle &&
     a.letterSpacing === b.letterSpacing &&
+    a.wordSpacing === b.wordSpacing &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     storedColorsEqual(a.color, b.color) &&
@@ -574,10 +583,51 @@ export function isStructuralInline(inline: Inline): boolean {
 
 // --- Table types ---
 
+/**
+ * Line kind of a table-cell border edge. `double` draws two parallel lines
+ * of `width` each, separated by a gap; the others draw one line of `width`.
+ */
+export type BorderLineStyle = 'solid' | 'dotted' | 'dashed' | 'double' | 'none';
+
+/** Every `BorderLineStyle`, for validating persisted or pasted values. */
+export const BORDER_LINE_STYLES: readonly BorderLineStyle[] = [
+  'solid', 'dotted', 'dashed', 'double', 'none',
+];
+
 export interface BorderStyle {
   width: number;
   color: string;
-  style: 'solid' | 'none';
+  style: BorderLineStyle;
+}
+
+/**
+ * Dash pattern (in the border's own units) for a dotted or dashed edge;
+ * an empty array means a continuous line. Shared by the canvas renderer
+ * and the PDF painter so both draw the same rhythm. Segments scale with
+ * the line width but never shrink below one unit, so a hairline dotted
+ * border still reads as dots instead of a grey smear.
+ */
+export function borderDashPattern(border: BorderStyle): number[] {
+  const unit = Math.max(border.width, 1);
+  switch (border.style) {
+    case 'dotted':
+      return [unit, unit * 1.5];
+    case 'dashed':
+      return [unit * 4, unit * 2];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Perpendicular offsets of the strokes that make up one edge: `[0]` for a
+ * single line, two offsets (each line `width` thick, gap `max(width, 1)`)
+ * for `double`.
+ */
+export function borderStrokeOffsets(border: BorderStyle): number[] {
+  if (border.style !== 'double') return [0];
+  const offset = (border.width + Math.max(border.width, 1)) / 2;
+  return [-offset, offset];
 }
 
 export const DEFAULT_BORDER_STYLE: BorderStyle = {
@@ -609,12 +659,35 @@ export interface TableCell {
 
 export interface TableRow {
   cells: TableCell[];
+  /**
+   * The row must not be split across pages: when it does not fit in the
+   * space left on a page but fits on an empty one, pagination moves it whole
+   * to the next page. Rows taller than a page still split. DOCX
+   * `w:trPr/w:cantSplit`; HWP "셀 단위로 나눔" sets it on every row.
+   */
+  cantSplit?: boolean;
 }
 
 export interface TableData {
   rows: TableRow[];
   columnWidths: number[];
   rowHeights?: (number | undefined)[];
+  /**
+   * The whole table must not be split across pages: when it does not fit in
+   * the space left on a page but fits on an empty one, pagination moves it
+   * whole to the next page. A table taller than a page falls back to row
+   * splitting. HWP treat-as-char tables and "나누지 않음" tables set it.
+   */
+  keepTogether?: boolean;
+  /**
+   * Size cells the way Hangul does (set by the HWP importer, whose stored
+   * row heights are Hangul's own results): a stored row height is not
+   * raised to the editor's minimum row height, a cell's last line drops
+   * the line-spacing gap below its text, and a merged cell that is not
+   * top-aligned does not grow its spanned rows one line at a time (it is
+   * painted centred across them). See docs/design/docs/docs-tables.md.
+   */
+  cellLayout?: 'hwp';
 }
 
 export interface CellAddress {
