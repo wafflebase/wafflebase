@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 802
+Total archived tasks: 803
 
-## 2026/12 (91 tasks)
+## 2026/12 (92 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| hwp char scale (2026-12-24) | [20261224-hwp-char-scale-todo.md](./2026/12/20261224-hwp-char-scale-todo.md) | [20261224-hwp-char-scale-lessons.md](./2026/12/20261224-hwp-char-scale-lessons.md) |
 | folder drop upload (2026-12-23) | [20261223-folder-drop-upload-todo.md](./2026/12/20261223-folder-drop-upload-todo.md) | [20261223-folder-drop-upload-lessons.md](./2026/12/20261223-folder-drop-upload-lessons.md) |
 | hwp import fidelity (2026-12-23) | [20261223-hwp-import-fidelity-todo.md](./2026/12/20261223-hwp-import-fidelity-todo.md) | [20261223-hwp-import-fidelity-lessons.md](./2026/12/20261223-hwp-import-fidelity-lessons.md) |
 | mobile touch interactions (2026-12-23) | [20261223-mobile-touch-interactions-todo.md](./2026/12/20261223-mobile-touch-interactions-todo.md) | [20261223-mobile-touch-interactions-lessons.md](./2026/12/20261223-mobile-touch-interactions-lessons.md) |

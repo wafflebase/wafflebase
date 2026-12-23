@@ -10,8 +10,11 @@ Follow-up to `20261223-hwp-import-fidelity` (PR #1357), which still dropped
 - [x] PDF: draw U+223C as `~` (it was a box)
 - [x] Re-review the round 4 fixes of #1357 and fix what it found
 - [x] Three rounds of independent agent review, findings fixed
-- [ ] `/self-review` panel (not run; see the lessons file)
-- [ ] Signed-in import, save and reload
+
+Not done, left to a person after the merge:
+
+- `/self-review` panel (not run; see the lessons file)
+- Signed-in import, save and reload
 
 ## Review
 
