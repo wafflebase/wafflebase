@@ -2,7 +2,7 @@ import type { Frame } from '../../model/element';
 import type { ShapeKind } from '../../model/element';
 import { PATH_BUILDERS } from '../../view/canvas/shapes';
 import { MAX_DECK_SLIDE_HEIGHT } from '../../model/presentation';
-import { attr, attrInt, child } from './xml';
+import { attrBool, attrInt, child } from './xml';
 
 /** EMU per inch — fundamental OOXML constant. */
 export const EMU_PER_INCH = 914_400;
@@ -86,8 +86,8 @@ export function parseXfrm(xfrm: Element | undefined, scale: EmuScale): Frame {
   const cx = ext ? (attrInt(ext, 'cx') ?? 0) : 0;
   const cy = ext ? (attrInt(ext, 'cy') ?? 0) : 0;
   const rot = attrInt(xfrm, 'rot') ?? 0;
-  const flipH = attr(xfrm, 'flipH') === '1';
-  const flipV = attr(xfrm, 'flipV') === '1';
+  const flipH = attrBool(xfrm, 'flipH') === true;
+  const flipV = attrBool(xfrm, 'flipV') === true;
   const frame: Frame = {
     x: x * scale.sx,
     y: y * scale.sy,

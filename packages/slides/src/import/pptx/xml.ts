@@ -86,6 +86,17 @@ export function attrInt(el: Element, name: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/**
+ * Parse an `xsd:boolean` attribute. OOXML allows `1` / `0` (PowerPoint,
+ * Google Slides) and `true` / `false` (Canva); anything else is `undefined`.
+ */
+export function attrBool(el: Element, name: string): boolean | undefined {
+  const v = el.getAttribute(name)?.trim();
+  if (v === '1' || v === 'true') return true;
+  if (v === '0' || v === 'false') return false;
+  return undefined;
+}
+
 export function textOf(el: Element): string {
   return el.textContent ?? '';
 }

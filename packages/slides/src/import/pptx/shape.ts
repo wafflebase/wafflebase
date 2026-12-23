@@ -56,7 +56,7 @@ import {
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
 import type { UploadImage } from './index';
-import { attr, attrInt, child, children, descendant, NS, parseXml } from './xml';
+import { attr, attrBool, attrInt, child, children, descendant, NS, parseXml } from './xml';
 
 /**
  * Per-slide context plumbed through every element-level parser.
@@ -569,7 +569,7 @@ function resolvePlaceholderFrame(
 async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElement[]> {
   const nvSpPr = child(sp, 'nvSpPr');
   const cNvSpPr = nvSpPr ? child(nvSpPr, 'cNvSpPr') : undefined;
-  const isTextBox = cNvSpPr ? attr(cNvSpPr, 'txBox') === '1' : false;
+  const isTextBox = cNvSpPr ? attrBool(cNvSpPr, 'txBox') === true : false;
 
   const txBody = child(sp, 'txBody');
   const hasText = !!txBody && hasVisibleText(txBody);
@@ -645,6 +645,12 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // — it lives on the element itself, not on the text body, so the
   // layout-slot identity transfers naturally to the shape.
   const prstGeom = spPr ? child(spPr, 'prstGeom') : undefined;
+  // A line is legal as a plain `<p:sp>` too, and that is how Canva writes
+  // every rule and divider. It has no area to fill, so it is a connector.
+  if (prstGeom && !hasText && isLinePreset(attr(prstGeom, 'prst'))) {
+    const line = parseCxnSp(sp, ctx);
+    return line ? [line] : [];
+  }
   if (prstGeom) {
     const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx, refs);
     if (hasText) shape.data.text = textBody(txBody!);
@@ -1084,13 +1090,19 @@ function parseShapeStroke(
   return stroke;
 }
 
+/** Presets that draw an open line: `line` and the connector family. */
+function isLinePreset(prst: string | undefined): boolean {
+  return prst === 'line' || /^(straight|bent|curved)Connector\d$/.test(prst ?? '');
+}
+
+/** Parse a `<p:cxnSp>`, or a `<p:sp>` whose preset is a line. */
 function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | undefined {
   const elementId = idForSp(cxn, ctx);
   const spPr = child(cxn, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
   const frame = parseXfrm(xfrm, ctx.scale);
-  const flipH = xfrm ? attr(xfrm, 'flipH') === '1' : false;
-  const flipV = xfrm ? attr(xfrm, 'flipV') === '1' : false;
+  const flipH = xfrm ? attrBool(xfrm, 'flipH') === true : false;
+  const flipV = xfrm ? attrBool(xfrm, 'flipV') === true : false;
 
   const prstGeom = spPr ? child(spPr, 'prstGeom') : undefined;
   const prst = prstGeom ? attr(prstGeom, 'prst') ?? '' : '';

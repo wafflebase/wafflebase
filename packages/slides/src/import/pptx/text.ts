@@ -4,7 +4,7 @@ import { parseColorFromContainer, type ClrMap } from './color';
 import { parsePrimaryTypeface } from './font';
 import { ImportReport } from './report';
 import type { PptxRel } from './rels';
-import { attr, attrInt, child, children, NS, textOf } from './xml';
+import { attr, attrBool, attrInt, child, children, NS, textOf } from './xml';
 import type { AutofitMode, VerticalAnchorMode } from '../../model/element';
 import type { ThemeColor } from '../../model/theme';
 
@@ -499,8 +499,8 @@ function parseRunStyle(
   if (ctx.defaultColor) style.color = ctx.defaultColor;
 
   if (rPr) {
-    if (attr(rPr, 'b') === '1') style.bold = true;
-    if (attr(rPr, 'i') === '1') style.italic = true;
+    if (attrBool(rPr, 'b') === true) style.bold = true;
+    if (attrBool(rPr, 'i') === true) style.italic = true;
     const u = attr(rPr, 'u');
     if (u && u !== 'none') {
       style.underline = true;

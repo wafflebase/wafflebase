@@ -14,7 +14,7 @@ import { readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
 import type { SlideParseContext } from './shape';
 import { detectVerticalAnchor, parseTextBody } from './text';
-import { attr, attrInt, child, children, descendant } from './xml';
+import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
 /**
  * Parse a `<p:graphicFrame>/<a:tbl>` into a single structured
@@ -101,8 +101,8 @@ function parseCell(tc: Element, ctx: SlideParseContext): TableCell {
   // OOXML covered-cell markers — see TableCell JSDoc for the contract.
   // `hMerge` / `vMerge` translate to `gridSpan: 0` / `rowSpan: 0` so
   // renderer / store ops can short-circuit via `isCovered`.
-  const hMerge = attr(tc, 'hMerge') === '1';
-  const vMerge = attr(tc, 'vMerge') === '1';
+  const hMerge = attrBool(tc, 'hMerge') === true;
+  const vMerge = attrBool(tc, 'vMerge') === true;
   const gridSpanAttr = attrInt(tc, 'gridSpan');
   const rowSpanAttr = attrInt(tc, 'rowSpan');
 
