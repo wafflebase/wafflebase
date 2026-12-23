@@ -537,6 +537,37 @@ describe('parseSection drawing objects', () => {
     ]);
   });
 
+  it('decodes a floating text box position and frame', () => {
+    // vertRelTo paper (0), vertAlign top; horzRelTo page (1 << 8), horzAlign
+    // right (2 << 10); offsets are signed.
+    const attr = (1 << 8) | (2 << 10);
+    const margins = new W().i16(141).i16(283).i16(510).i16(-1).done();
+    const box = ctrl('gso ', commonAttr({ attr, width: 20160, height: 3166, vertOffset: 2477, horzOffset: -300 }).done(), [
+      rec(TAG.SHAPE_COMPONENT, shapeComponent('$rec'), [
+        // List attribute bit 21 here = bit 5 of the text box's u32: middle.
+        listHeader(1, 1 << 21, margins),
+        para(['notice']),
+        rec(TAG.SHAPE_COMPONENT_RECTANGLE, new W().u8(0).zeros(32).done()),
+      ]),
+    ]);
+    const inline = ctrl('gso ', commonAttr({ treatAsChar: true, attr, width: 10, height: 10 }).done(), [
+      rec(TAG.SHAPE_COMPONENT, shapeComponent('$rec'), [rec(TAG.SHAPE_COMPONENT_RECTANGLE, new W().u8(0).zeros(32).done())]),
+    ]);
+    const { section } = decode([para([EXT(11, 'gso '), EXT(11, 'gso ')], { controls: [box, inline] })]);
+    const [a, b] = section.paragraphs[0].inlines.map((i) => (i.kind === 'control' ? i.control : null)) as HwpShape[];
+    expect(a.position).toEqual({
+      horzRelTo: 'page',
+      horzAlign: 'right',
+      horzOffset: -300,
+      vertRelTo: 'paper',
+      vertAlign: 'top',
+      vertOffset: 2477,
+    });
+    expect(a.textBox).toEqual({ marginLeft: 141, marginRight: 283, marginTop: 510, marginBottom: -1, verticalAlign: 'middle' });
+    // An inline object has no position.
+    expect(b.position).toBeUndefined();
+  });
+
   it('maps OLE and chart objects to unsupported with report counts', () => {
     const ctx = makeCtx();
     const ole = ctrl('gso ', commonAttr().done(), [

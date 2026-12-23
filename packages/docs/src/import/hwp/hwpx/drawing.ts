@@ -23,7 +23,7 @@ import {
   type Matrix,
   type Point,
 } from '../drawing.js';
-import type { HwpDrawItem, HwpPathOp } from '../ir.js';
+import type { HwpDrawItem, HwpPathOp, HwpShapeStroke } from '../ir.js';
 import { attr, child, children, elementChildren, intAttr, localName, numAttr, parseColor, signedAttr } from './xml.js';
 
 /** OWPML line style → HWP line-type code (DASH and DOT swapped vs. their names, as in rhwp). */
@@ -138,6 +138,17 @@ function primitive(el: Element, maxPoints: number): HwpPathOp[] | undefined {
   }
 }
 
+/** A drawing object's outline (`hp:lineShape`) and fill (`hc:fillBrush`). */
+export function shapeOutline(el: Element): { stroke?: HwpShapeStroke; fill?: string } {
+  const lineShape = child(el, 'lineShape');
+  const stroke = lineShape
+    ? strokeFromAttr(lineAttr(lineShape), parseColor(attr(lineShape, 'color')), intAttr(lineShape, 'width', 0))
+    : undefined;
+  const name = localName(el);
+  const fill = name === 'line' || name === 'connectLine' ? undefined : fillOf(el);
+  return { stroke, fill };
+}
+
 /**
  * Geometry of a simple drawing object in its parent's space (the displayed
  * box at top level, the top-level group's box for a group member), or
@@ -146,12 +157,7 @@ function primitive(el: Element, maxPoints: number): HwpPathOp[] | undefined {
 export function shapeDrawing(el: Element, width: number, height: number, maxPoints: number): HwpDrawItem[] | undefined {
   const local = primitive(el, maxPoints);
   if (!local || !hasExtent(local)) return undefined;
-  const lineShape = child(el, 'lineShape');
-  const stroke = lineShape
-    ? strokeFromAttr(lineAttr(lineShape), parseColor(attr(lineShape, 'color')), intAttr(lineShape, 'width', 0))
-    : undefined;
-  const name = localName(el);
-  const fill = name === 'line' || name === 'connectLine' ? undefined : fillOf(el);
+  const { stroke, fill } = shapeOutline(el);
   if (!stroke && !fill) return undefined;
   const item: HwpDrawItem = { path: transformPath(local, shapeMatrix(el, width, height)) };
   if (stroke) item.stroke = stroke;

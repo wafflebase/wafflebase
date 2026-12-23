@@ -63,6 +63,17 @@ import { mapTable } from './map-table.js';
 import { equationToRuns } from './equation.js';
 import { countPoints } from './drawing.js';
 import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
+import {
+  boxRect,
+  docsFirstBaseline,
+  hangulFirstBaseline,
+  hangulLinePitch,
+  hasVisibleFrame,
+  masterPageItems,
+  paperFrame,
+  placeHorizontally,
+  type MasterText,
+} from './master-page.js';
 
 /**
  * Re-encode an image the editor cannot display into PNG/JPEG. Receives
@@ -362,7 +373,7 @@ class HwpMapper {
     const chosen = chooseHeaderFooter(list);
     this.report.evenOddHeaderFooterDropped += countOtherPageKinds(list, chosen?.apply);
     const pd = section.pageDef;
-    const edge = pd
+    let edge = pd
       ? round2(hwpUnitToPx(kind === 'header' ? pd.marginTop : pd.marginBottom))
       : DEFAULT_HEADER_MARGIN_FROM_EDGE;
     const hfCtx: ParaContext = { tableDepth: 0, body: false, headerFooter: true };
@@ -372,9 +383,11 @@ class HwpMapper {
     if (!own && kind === 'header') {
       // Hangul paints the master page's text on every page; with no
       // header of its own, the header is the nearest place for it.
-      const masterText = masterPageText(section);
-      if (masterText.length > 0) {
-        blocks = this.mapParagraphs(masterText, hfCtx);
+      const items = masterPageItems(chooseMasterPage(section.masterPages)?.paragraphs);
+      if (items.length > 0) {
+        const placed = this.mapMasterText(items, section, hfCtx);
+        blocks = placed.blocks;
+        if (placed.marginFromEdge !== undefined) edge = placed.marginFromEdge;
         if (blocks.length > 0) this.masterPageUsed = chooseMasterPage(section.masterPages);
       }
     }
@@ -393,6 +406,58 @@ class HwpMapper {
   }
 
   /**
+   * Master-page text as header blocks, each paragraph aligned/indented to
+   * sit where Hangul draws its text box, and the header edge solved so the
+   * first box's first baseline matches Hangul's (see `master-page.ts`).
+   * A box's visible outline or fill has no block equivalent: reported.
+   */
+  private mapMasterText(
+    items: MasterText[],
+    section: HwpSection,
+    ctx: ParaContext,
+  ): { blocks: Block[]; marginFromEdge?: number } {
+    const blocks: Block[] = [];
+    const paper = section.pageDef ? paperFrame(section.pageDef) : undefined;
+    const framed = new Set<HwpShape>();
+    let marginFromEdge: number | undefined;
+    let firstBox: HwpShape | undefined;
+    for (const { para, box } of items) {
+      const mapped = this.mapParagraphs([para], ctx);
+      const rect = box && paper ? boxRect(box, paper) : undefined;
+      if (box && hasVisibleFrame(box) && !framed.has(box)) {
+        framed.add(box);
+        this.report.textBoxesFlattened++;
+      }
+      if (box && rect && paper) {
+        const tb = box.textBox;
+        const textLeft = rect.x + hwpUnitToPx(tb?.marginLeft ?? 0);
+        const textRight = rect.x + rect.width - hwpUnitToPx(tb?.marginRight ?? 0);
+        for (const b of mapped) {
+          if (b.type === 'table' || b.type === 'page-break' || b.type === 'horizontal-rule') continue;
+          b.style = { ...b.style, ...placeHorizontally(b.style, textLeft, textRight, paper.bodyLeft, paper.bodyRight) };
+        }
+        const first = mapped.find((b) => b.type !== 'table');
+        if (firstBox === undefined && first) {
+          firstBox = box;
+          const lines = items
+            .filter((i) => i.box === box)
+            .map((i) => {
+              const size = (charShapeFontSizePt(this.charShape(firstCharShapeId(i.para))) * 96) / 72;
+              return { size, pitch: hangulLinePitch(this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape(), size) };
+            });
+          const baseline = hangulFirstBaseline(box, rect, lines);
+          // Only a box whose text starts inside the header band moves the edge.
+          if (baseline - (lines[0]?.size ?? 0) < paper.bodyTop) {
+            marginFromEdge = round2(Math.max(0, baseline - docsFirstBaseline(first)));
+          }
+        }
+      }
+      blocks.push(...mapped);
+    }
+    return marginFromEdge === undefined ? { blocks } : { blocks, marginFromEdge };
+  }
+
+  /**
    * Every master page with content is lost except the one standing in for
    * the header (and later sections' copies of its text).
    */
@@ -403,7 +468,10 @@ class HwpMapper {
       for (const page of section.masterPages ?? []) {
         if (page === used || !hasContent(page.paragraphs)) continue;
         if (usedText !== undefined && paragraphsText(textBoxParagraphs(page.paragraphs)) === usedText) continue;
-        this.report.masterPagesDropped++;
+        // A page bound to the last page / page N would need a header that
+        // differs per page; the model has one header for every page.
+        if (page.pageSpecific) this.report.pageMasterPagesDropped++;
+        else this.report.masterPagesDropped++;
       }
     }
   }
@@ -740,26 +808,15 @@ function hasPageNumber(block: Block): boolean {
   return block.inlines.some((i) => i.style.pageNumber);
 }
 
-/**
- * The text a master page shows: its own non-empty paragraphs (objects
- * stripped) and the paragraphs of its text boxes, in reading order.
- * Pictures, tables and bare shapes have no header equivalent.
- */
+/** The paragraphs a master page shows (see `masterPageItems`). */
 function textBoxParagraphs(paras: HwpParagraph[] | undefined): HwpParagraph[] {
-  const out: HwpParagraph[] = [];
-  const visitControl = (c: HwpControl): void => {
-    if (c.kind !== 'shape') return;
-    for (const p of textBoxParagraphs(c.textParagraphs)) out.push(p);
-    for (const child of c.children ?? []) visitControl(child);
-  };
-  for (const p of paras ?? []) {
-    const own = p.inlines.filter((i) => i.kind !== 'control');
-    if (own.some((i) => (i.kind === 'text' ? i.text.trim().length > 0 : i.kind === 'pageNumber'))) {
-      out.push({ ...p, inlines: own });
-    }
-    for (const inline of p.inlines) if (inline.kind === 'control') visitControl(inline.control);
-  }
-  return out;
+  return masterPageItems(paras).map((i) => i.para);
+}
+
+/** Char shape of a paragraph's first text run (its dominant face for sizing). */
+function firstCharShapeId(p: HwpParagraph): number | undefined {
+  for (const i of p.inlines) if (i.kind === 'text') return i.charShapeId;
+  return undefined;
 }
 
 /** Text paragraphs of the section's master page (empty when it has none). */

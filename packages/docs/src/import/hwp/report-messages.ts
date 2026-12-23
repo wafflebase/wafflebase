@@ -32,6 +32,8 @@ export const hwpImportMessages = defineMessages<{
       evenOddHeaderFooterDropped: (n) => `${n} even/odd-page header/footer(s) dropped`,
       sectionHeaderFooterDropped: (n) => `${n} header/footer(s) of later sections dropped`,
       masterPagesDropped: (n) => `${n} master page(s) dropped`,
+      pageMasterPagesDropped: (n) =>
+        `${n} master page(s) for the last page or a given page dropped (one header applies to every page)`,
       distributionDecrypted: () => 'distribution document opened',
     },
     clean: 'Imported everything as is.',
@@ -58,6 +60,7 @@ export const hwpImportMessages = defineMessages<{
       evenOddHeaderFooterDropped: (n) => `홀수/짝수 쪽 머리말·꼬리말 ${n}개 제외`,
       sectionHeaderFooterDropped: (n) => `뒤 구역의 머리말·꼬리말 ${n}개 제외`,
       masterPagesDropped: (n) => `바탕쪽 ${n}개 제외`,
+      pageMasterPagesDropped: (n) => `마지막 쪽·특정 쪽 바탕쪽 ${n}개 제외(모든 쪽에 같은 머리말만 지원)`,
       distributionDecrypted: () => '배포용 문서 열림',
     },
     clean: '모든 내용을 그대로 가져왔습니다.',

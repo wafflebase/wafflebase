@@ -3,7 +3,7 @@
  * between the paragraph decoder and the control decoders (which recurse
  * into paragraph lists), sub-list grouping and the common object header.
  */
-import type { HwpParagraph, HwpPlacement, HwpSection } from '../ir.js';
+import type { HwpObjectPosition, HwpParagraph, HwpPlacement, HwpSection } from '../ir.js';
 import type { HwpReadContext } from '../limits.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
 
@@ -61,13 +61,25 @@ export interface CommonObjAttr {
   width: number;
   height: number;
   description: string;
+  /** Placement of a floating object (undefined when inline). */
+  position?: HwpObjectPosition;
 }
 
-/** `r` positioned right after the 4-byte control id. */
+const VERT_REL: readonly HwpObjectPosition['vertRelTo'][] = ['paper', 'page', 'para', 'para'];
+const HORZ_REL: readonly HwpObjectPosition['horzRelTo'][] = ['paper', 'page', 'column', 'para'];
+const VERT_ALIGN: readonly HwpObjectPosition['vertAlign'][] = ['top', 'center', 'bottom', 'inside', 'outside'];
+const HORZ_ALIGN: readonly HwpObjectPosition['horzAlign'][] = ['left', 'center', 'right', 'inside', 'outside'];
+
+/**
+ * `r` positioned right after the 4-byte control id. Attribute bits (표 70):
+ * 0 treat-as-char, 3–4 vertical relative-to, 5–7 vertical alignment, 8–9
+ * horizontal relative-to, 10–12 horizontal alignment. Offsets are signed.
+ * Ported from rhwp (MIT) `parse_common_obj_attr`.
+ */
 export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
   const attr = r.u32();
-  r.u32(); // vertical offset
-  r.u32(); // horizontal offset
+  const vertOffset = r.i32();
+  const horzOffset = r.i32();
   const width = r.u32();
   const height = r.u32();
   r.i32(); // z-order
@@ -76,7 +88,19 @@ export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
   let description = '';
   if (r.remaining >= 4) r.i32(); // prevent page break
   if (r.remaining >= 2) description = r.hwpString();
-  return { placement: attr & 1 ? 'inline' : 'floating', width, height, description };
+  const inline = (attr & 1) !== 0;
+  const common: CommonObjAttr = { placement: inline ? 'inline' : 'floating', width, height, description };
+  if (!inline) {
+    common.position = {
+      horzRelTo: HORZ_REL[(attr >>> 8) & 0x03],
+      horzAlign: HORZ_ALIGN[(attr >>> 10) & 0x07] ?? 'left',
+      horzOffset,
+      vertRelTo: VERT_REL[(attr >>> 3) & 0x03],
+      vertAlign: VERT_ALIGN[(attr >>> 5) & 0x07] ?? 'top',
+      vertOffset,
+    };
+  }
+  return common;
 }
 
 export function nodesWithTag(nodes: HwpRecordNode[], tag: number): HwpRecordNode[] {

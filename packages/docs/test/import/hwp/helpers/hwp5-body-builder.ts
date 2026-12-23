@@ -131,14 +131,18 @@ export interface CommonOpts {
   width?: number;
   height?: number;
   description?: string;
+  /** Attribute bits past bit 0 (relative-to / alignment fields, 표 70). */
+  attr?: number;
+  vertOffset?: number;
+  horzOffset?: number;
 }
 
 /** Common object attributes (표 69). */
 export function commonAttr(o: CommonOpts = {}): W {
   const w = new W()
-    .u32(o.treatAsChar ? 1 : 0)
-    .u32(0)
-    .u32(0)
+    .u32(((o.attr ?? 0) | (o.treatAsChar ? 1 : 0)) >>> 0)
+    .i32(o.vertOffset ?? 0)
+    .i32(o.horzOffset ?? 0)
     .u32(o.width ?? 0)
     .u32(o.height ?? 0)
     .i32(0)

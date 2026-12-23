@@ -29,11 +29,13 @@ import {
 import type {
   HwpControl,
   HwpDrawItem,
+  HwpObjectPosition,
   HwpPathOp,
   HwpPicture,
   HwpPlacement,
   HwpShape,
   HwpShapeStroke,
+  HwpTextBoxFrame,
 } from '../ir.js';
 import { checkDepth } from '../limits.js';
 import { containsTag, readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
@@ -213,7 +215,7 @@ export function parseGso(node: HwpRecordNode, env: BodyEnv, depth: number): HwpC
   }
   const control = decodeComponent(
     children[rootIdx],
-    { width: common.width, height: common.height, placement: common.placement },
+    { width: common.width, height: common.height, placement: common.placement, position: common.position },
     env,
     depth,
   );
@@ -229,6 +231,8 @@ interface Frame {
   width: number;
   height: number;
   placement: HwpPlacement;
+  /** Top-level objects only: a group member sits where its group puts it. */
+  position?: HwpObjectPosition;
 }
 
 function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: number): HwpControl {
@@ -263,6 +267,7 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
     height: frame.height,
     placement: frame.placement,
   };
+  if (frame.position) shape.position = frame.position;
   if (isContainer) {
     shape.children = childNodes.map((child) => {
       const ci = readComponent(child.data);
@@ -282,13 +287,39 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
   const textBox = splitLists(kids)[0];
   if (textBox) {
     const paragraphs = env.parseParagraphs(textBox.paragraphs, depth + 1);
-    if (paragraphs.length > 0) shape.textParagraphs = paragraphs;
+    if (paragraphs.length > 0) {
+      shape.textParagraphs = paragraphs;
+      shape.textBox = readTextBoxFrame(textBox.header.data, info);
+    }
   }
   if (typeNode && !shape.textParagraphs) {
     const drawing = decodeDrawing(typeNode, info, env);
     if (drawing) shape.drawing = drawing;
   }
   return shape;
+}
+
+/**
+ * A text box's LIST_HEADER: paragraph count (stored as u32 in practice),
+ * list attribute (bits 5–6 vertical alignment, 표 67), then the four inner
+ * margins. The outline and fill come from the shape component.
+ * Ported from rhwp (MIT) `parse_gso_control` text-box setup.
+ */
+function readTextBoxFrame(data: Uint8Array, info: ComponentInfo): HwpTextBoxFrame {
+  const r = new ByteReader(data);
+  r.skip(4); // paragraph count
+  const attr = r.u32();
+  const v = (attr >>> 5) & 0x03;
+  const frame: HwpTextBoxFrame = {
+    marginLeft: r.remaining >= 2 ? r.i16() : 0,
+    marginRight: r.remaining >= 2 ? r.i16() : 0,
+    marginTop: r.remaining >= 2 ? r.i16() : 0,
+    marginBottom: r.remaining >= 2 ? r.i16() : 0,
+    verticalAlign: v === 1 ? 'middle' : v === 2 ? 'bottom' : 'top',
+  };
+  if (info.stroke) frame.stroke = info.stroke;
+  if (info.fill) frame.fill = info.fill;
+  return frame;
 }
 
 function decodePicture(data: Uint8Array, info: ComponentInfo, frame: Frame): HwpPicture | HwpControl {

@@ -30,6 +30,7 @@ export type HwpNoticeKind =
   | 'evenOddHeaderFooterDropped'
   | 'sectionHeaderFooterDropped'
   | 'masterPagesDropped'
+  | 'pageMasterPagesDropped'
   | 'distributionDecrypted';
 
 export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
@@ -52,6 +53,7 @@ export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
   'evenOddHeaderFooterDropped',
   'sectionHeaderFooterDropped',
   'masterPagesDropped',
+  'pageMasterPagesDropped',
   'distributionDecrypted',
 ];
 
@@ -107,6 +109,11 @@ export class HwpImportReport {
    * stands in for an empty header is not counted.
    */
   masterPagesDropped = 0;
+  /**
+   * Master pages bound to particular pages (the last page, page N) with
+   * content: the model has one header for all pages, so they are dropped.
+   */
+  pageMasterPagesDropped = 0;
   /** Distribution (배포용) document whose body was decrypted (informational). */
   distributionDecrypted = 0;
 
