@@ -111,6 +111,7 @@ export {
   parseColumnWidthsAttr,
   normalizeColumnRatio,
   bandBlockNumerics,
+  parseSpacingAttrs,
 } from './model/numeric-attrs.js';
 export { Doc } from './model/document.js';
 export type { EditContext } from './model/document.js';
@@ -181,6 +182,7 @@ export type {
 export { Theme, buildFont, ptToPx, setThemeMode, getTheme, getThemeMode } from './view/theme.js';
 export type { ThemeMode, DocTheme } from './view/theme.js';
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
+export { spacingWidth } from './view/measurer.js';
 export { CanvasTextMeasurer } from './view/canvas-measurer.js';
 export { DocCanvas } from './view/doc-canvas.js';
 export { Cursor } from './view/cursor.js';

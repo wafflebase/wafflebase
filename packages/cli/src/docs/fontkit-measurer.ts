@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import * as fontkit from 'fontkit';
 import type { Font, FontCollection } from 'fontkit';
-import type { TextMeasurer, ResolvedFont } from '@wafflebase/docs';
+import { spacingWidth, type TextMeasurer, type ResolvedFont } from '@wafflebase/docs';
 
 /**
  * Variant key for the in-memory font cache. Lowercased family name plus
@@ -84,7 +84,7 @@ export class FontkitMeasurer implements TextMeasurer {
 
   measureWidth(text: string, font: ResolvedFont): number {
     if (text.length === 0) return 0;
-    const spacing = font.letterSpacing ? font.letterSpacing * text.length : 0;
+    const spacing = spacingWidth(text, font);
     const f = this.fonts.get(variantKey(font.family, font.weight, font.style));
     if (!f) return text.length * this.fallbackEmWidth * font.size + spacing;
     const run = f.layout(text);

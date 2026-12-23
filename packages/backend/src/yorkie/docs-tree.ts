@@ -84,6 +84,8 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'superscript', style.superscript);
   setIfDefined(attrs, 'subscript', style.subscript);
   setIfDefined(attrs, 'fontSize', style.fontSize);
+  setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
+  setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound
   // StoredColor objects (slides) live on the slide-element layer and

@@ -27,7 +27,7 @@ import type { SingleLineMetricsFn } from '../model/line-metrics.js';
  * keys remain readable when debugging.
  */
 function fontKey(font: ResolvedFont): string {
-  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}`;
+  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}`;
 }
 
 /**
@@ -142,6 +142,9 @@ export function resolveInlineFont(style: InlineStyle): ResolvedFont {
   // Sup/sub runs scale their spacing with the 60% font size too.
   if (style.letterSpacing) {
     resolved.letterSpacing = ptToPx(isSuperOrSub ? style.letterSpacing * 0.6 : style.letterSpacing);
+  }
+  if (style.wordSpacing) {
+    resolved.wordSpacing = ptToPx(isSuperOrSub ? style.wordSpacing * 0.6 : style.wordSpacing);
   }
   return resolved;
 }

@@ -45,6 +45,7 @@ import {
   normalizeFontSize,
   normalizeTableSpan,
   parseColumnWidthsAttr,
+  parseSpacingAttrs,
 } from './numeric-attrs.js';
 import { sanitizeDocStyles } from './named-styles.js';
 import { MAX_TABLE_NESTING_DEPTH } from './table-nesting.js';
@@ -87,6 +88,7 @@ function parseInlineStyle(
     const fontSize = normalizeFontSize(Number(attrs.fontSize));
     if (fontSize !== undefined) style.fontSize = fontSize;
   }
+  Object.assign(style, parseSpacingAttrs(attrs));
   if ('fontFamily' in attrs) style.fontFamily = attrs.fontFamily;
   if ('color' in attrs) style.color = attrs.color;
   if ('backgroundColor' in attrs) style.backgroundColor = attrs.backgroundColor;

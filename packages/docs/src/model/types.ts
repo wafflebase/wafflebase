@@ -206,6 +206,13 @@ export interface InlineStyle {
    * measure and paint time; `undefined` = normal spacing.
    */
   letterSpacing?: number;
+  /**
+   * Extra width added to every space (U+0020, U+00A0), in points, on top of
+   * `letterSpacing` — CSS `word-spacing`. No editor control sets it; the
+   * Hangul importer does, because Hangul lays spaces out half an em wide
+   * while web faces draw them about a quarter em. `undefined` = normal.
+   */
+  wordSpacing?: number;
   fontSize?: number;
   fontFamily?: string;
   /**
@@ -306,6 +313,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   strikethrough: undefined,
   strikeStyle: undefined,
   letterSpacing: undefined,
+  wordSpacing: undefined,
   fontSize: undefined,
   fontFamily: undefined,
   color: undefined,
@@ -544,6 +552,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.strikethrough === b.strikethrough &&
     a.strikeStyle === b.strikeStyle &&
     a.letterSpacing === b.letterSpacing &&
+    a.wordSpacing === b.wordSpacing &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     storedColorsEqual(a.color, b.color) &&
