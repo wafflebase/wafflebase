@@ -142,9 +142,9 @@ export interface TableBand {
  * of them count, not just the nearest: a line can fit whole below an unsplit
  * row and still hang past the split fragment that follows on the same page.
  *
- * A split fragment is clipped to its own height. Any other pass is clipped
- * where the page's content ends, `marginBottom` above the page edge, or not
- * at all when `marginBottom` is `null` (a PDF page).
+ * A split fragment is clipped to its own height. Any other pass shows
+ * content down to `marginBottom` above the page edge: the page's margin on
+ * canvas, 0 for a PDF page, which only the paper's edge cuts.
  */
 export function tableBandsBefore(
   pages: LayoutPage[],
@@ -152,7 +152,7 @@ export function tableBandsBefore(
   plIndex: number,
   rowYOffsets: number[],
   renderStartRow: number,
-  marginBottom: number | null,
+  marginBottom: number,
 ): TableBand[] {
   const bands: TableBand[] = [];
   const blockIndex = pages[pageIndex].lines[plIndex].blockIndex;
@@ -171,9 +171,7 @@ export function tableBandsBefore(
       }
       bands.push({
         rowEnd,
-        reach: marginBottom === null
-          ? Infinity
-          : rowTop + (page.height - marginBottom - pl.y),
+        reach: rowTop + (page.height - marginBottom - pl.y),
       });
       // The unsplit rows above it on this page belong to the same pass.
       while (

@@ -355,8 +355,8 @@ hit-tested is what is painted, under both cell layouts.
   spanned row its top falls in. A painter skips lines whose owner row is
   not on the page it is drawing, so a split span paints each line once.
   The exception is a line that hangs into the next band when the pass that
-  owns it had no room to show the rest (the content area ended, or a split
-  fragment clipped it): the next pass paints it too, so each shows its
+  owns it had no room to show the rest (a split fragment clipped it, or the
+  content area ended; in the PDF, which has no content clip, the paper): the next pass paints it too, so each shows its
   slice. `isLineInBand` decides this for every layer of the line, from how
   far every earlier pass could show it (`tableBandsBefore`).
 

@@ -69,6 +69,8 @@ export interface PaintTableRowsOptions {
   pageStartRow: number;
   endRowIndex: number;
   clip?: { x: number; y: number; width: number; height: number };
+  /** Paint one layer only; absent = both. */
+  layer?: 'backgrounds' | 'content';
 }
 
 /**
@@ -85,7 +87,8 @@ export function paintTablePageRange(
   plIndex: number,
   layoutBlock: LayoutBlock,
   pageHeightPt: number,
-  paintCellContent: PaintCellContent,
+  /** Content and borders, or only the backgrounds that go under them. */
+  paint: PaintCellContent | 'backgrounds',
 ): void {
   const tableData = layoutBlock.block.tableData;
   const layoutTable = layoutBlock.layoutTable;
@@ -138,8 +141,9 @@ export function paintTablePageRange(
             },
           }
         : {}),
+      layer: paint === 'backgrounds' ? 'backgrounds' : 'content',
     },
-    paintCellContent,
+    paint === 'backgrounds' ? () => {} : paint,
   );
 }
 
@@ -153,6 +157,18 @@ export function paintTableRows(
   options: PaintTableRowsOptions,
   paintCellContent: PaintCellContent,
 ): void {
+  // The band of rows this pass shows. A merged cell reaching out of it is cut
+  // to it, so its box is closed on each page and stays out of the margins.
+  const lastRow = options.endRowIndex - 1;
+  const bandTop = options.clip?.y ?? tableY + layoutTable.rowYOffsets[options.pageStartRow];
+  const bandBottom = options.clip
+    ? options.clip.y + options.clip.height
+    : tableY + layoutTable.rowYOffsets[lastRow] + layoutTable.rowHeights[lastRow];
+  const visible = (y: number, h: number) => {
+    const top = Math.max(y, bandTop);
+    return { top, height: Math.max(0, Math.min(y + h, bandBottom) - top) };
+  };
+
   if (options.clip) {
     const clipXpt = px2pt(options.clip.x);
     const clipYpt = pageHeightPt - px2pt(options.clip.y + options.clip.height);
@@ -167,7 +183,7 @@ export function paintTableRows(
   }
 
   // 1. Backgrounds first so cell text and borders draw over them.
-  for (let r = options.renderStartRow; r < options.endRowIndex; r++) {
+  for (let r = options.renderStartRow; options.layer !== 'content' && r < options.endRowIndex; r++) {
     const cells = tableData.rows[r]?.cells ?? [];
     for (let c = 0; c < cells.length; c++) {
       if (isCellCovered(layoutTable, r, c)) continue;
@@ -176,16 +192,22 @@ export function paintTableRows(
 
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
       const px = tableX + x;
-      const py = tableY + y;
+      const { top, height } = visible(tableY + y, h);
+      if (height === 0) continue;
       const bg = styleColor(cell.style.backgroundColor);
       page.drawRectangle({
         x: px2pt(px),
-        y: pageHeightPt - px2pt(py + h),
+        y: pageHeightPt - px2pt(top + height),
         width: px2pt(w),
-        height: px2pt(h),
+        height: px2pt(height),
         color: rgb(bg.r, bg.g, bg.b),
       });
     }
+  }
+
+  if (options.layer === 'backgrounds') {
+    if (options.clip) page.pushOperators(popGraphicsState());
+    return;
   }
 
   // 2. Cell content (delegated). Painting content before borders means a
@@ -238,22 +260,15 @@ export function paintTableRows(
       if (isCellCovered(layoutTable, r, c)) continue;
       const cell = cells[c];
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
-      let by = tableY + y;
-      let bh = h;
-      if (
-        options.clip &&
-        r === options.pageStartRow
-      ) {
-        by = options.clip.y;
-        bh = options.clip.height;
-      }
+      const { top, height } = visible(tableY + y, h);
+      if (height === 0) continue;
       drawCellBorders(
         page,
         cell.style,
         tableX + x,
-        by,
+        top,
         w,
-        bh,
+        height,
         pageHeightPt,
       );
     }

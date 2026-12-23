@@ -165,7 +165,9 @@ export function paintLine(
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
   const y = baselineY(line, lineY, maxPx || DEFAULT_FONT_PT * PX_PER_PT);
-  const single = segments.filter((seg) => seg.length > 0).length === 1;
+  // A blank segment paints nothing, so it does not cost the line its anchor.
+  const single =
+    segments.filter((seg) => seg.some((r) => r.text.trim())).length === 1;
   for (const seg of segments) {
     // Trailing spaces carry no ink but would shift centred/right text.
     const texts = seg.map((r) => r.text);

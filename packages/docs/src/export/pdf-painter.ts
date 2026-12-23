@@ -271,6 +271,16 @@ export class PdfPainter {
     // of rows is painted from the first PageLine only, but split-row
     // fragments each need their own pass because their clip rectangles
     // differ. This mirrors the Canvas table renderer's start predicate.
+    // Table backgrounds first, for the whole page: a later pass of a table
+    // repaints the background of a cell merged into it, which would cover a
+    // line an earlier pass drew across the row boundary.
+    layoutPage.lines.forEach((pl, li) => {
+      const lb = ctx.layoutBlocks?.[pl.blockIndex];
+      if (lb?.block.type === 'table' && shouldStartTableRender(layoutPage, li)) {
+        paintTablePageRange(page, layoutPage, pl, li, lb, pageHeightPt, 'backgrounds');
+      }
+    });
+
     let i = 0;
     while (i < layoutPage.lines.length) {
       const pl = layoutPage.lines[i];
@@ -279,10 +289,10 @@ export class PdfPainter {
         if (shouldStartTableRender(layoutPage, i)) {
           const range = computeTableRangeForPageLine(layoutPage, lb, pl, i);
           const pages = ctx.pages ?? [layoutPage];
-          // Only a split fragment is clipped here; a PDF page is not.
+          // No content clip here: an unsplit pass shows down to the paper's edge.
           const earlier = tableBandsBefore(
             pages, pages.indexOf(layoutPage), i, lb.layoutTable.rowYOffsets,
-            range.renderStartRow, null,
+            range.renderStartRow, 0,
           );
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,

@@ -307,4 +307,36 @@ describe('paintLine charScale', () => {
       /<text transform="translate\(120 65\) scale\(0\.8 1\)"[^>]*><tspan[^>]*>slim/,
     );
   });
+
+  it('keeps a centred line anchored when only a blank run differs', () => {
+    const line = {
+      height: 20,
+      baseline: 15,
+      runs: [
+        {
+          text: 'Title',
+          x: 0,
+          width: 50,
+          inlineIndex: 0,
+          inline: { text: 'Title', style: { charScale: 0.9 } },
+        },
+        {
+          text: ' ',
+          x: 50,
+          width: 5,
+          inlineIndex: 1,
+          inline: { text: ' ', style: {} },
+        },
+      ],
+    } as unknown as Parameters<typeof paintLine>[0];
+    const svg = paintLine(
+      line,
+      100,
+      0,
+      { color: () => undefined, defaultColor: '#000000', image: () => '' },
+      'center',
+    );
+    expect(svg).toContain('translate(125 15) scale(0.9 1)');
+    expect(svg).toContain('text-anchor="middle"');
+  });
 });

@@ -1,3 +1,4 @@
+import type { TableCell } from '../../src/model/types.js';
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
@@ -563,7 +564,11 @@ describe('PdfPainter letter and word spacing', () => {
 
 describe('PdfPainter merged-cell line over a row break', () => {
   /** How many passes draw the centred merged line, over all pages. */
-  async function timesPainted(filler: number): Promise<number> {
+  async function timesPainted(
+    filler: number,
+    opts: { rowLines?: number; cantSplit?: boolean; log?: string[]; boxTops?: number[]; setup?: (merged: TableCell) => void } = {},
+  ): Promise<number> {
+    const log = opts.log ?? [];
     const flat = (text: string): Document['blocks'][number] => ({
       id: generateBlockId(), type: 'paragraph',
       inlines: [{ text, style: { fontSize: 12 } }],
@@ -576,8 +581,12 @@ describe('PdfPainter merged-cell line over a row break', () => {
     merged.rowSpan = 2;
     merged.style = { ...merged.style, verticalAlign: 'middle' };
     merged.blocks = [flat('MERGED')];
+    opts.setup?.(merged);
     td.rows[1].cells[0].colSpan = 0;
-    for (const row of td.rows) row.cells[1].blocks = [flat('a'), flat('a'), flat('a')];
+    for (const row of td.rows) {
+      if (opts.cantSplit) row.cantSplit = true;
+      row.cells[1].blocks = Array.from({ length: opts.rowLines ?? 3 }, () => flat('a'));
+    }
     const doc: Document = {
       blocks: [...Array.from({ length: filler }, () => flat('x')), table],
       pageSetup: { ...DEFAULT_PAGE_SETUP },
@@ -598,7 +607,18 @@ describe('PdfPainter merged-cell line over a row break', () => {
     let count = 0;
     pages.forEach((lp) => {
       const page = pdfDoc.addPage([600, 800]);
-      vi.spyOn(page, 'drawText').mockImplementation((t) => { if (t === 'MERGED') count++; });
+      log.push('page');
+      vi.spyOn(page, 'drawText').mockImplementation((t) => {
+        if (t === 'MERGED') { count++; log.push('text'); }
+      });
+      vi.spyOn(page, 'drawRectangle').mockImplementation((o) => {
+        log.push('background');
+        // Page-local px of the box's top, on pages after the first.
+        if (lp !== pages[0]) opts.boxTops?.push(((800 - o!.y! - o!.height!) * 96) / 72);
+      });
+      vi.spyOn(page, 'pushOperators').mockImplementation((...ops) => {
+        for (const op of ops) if (/^[qQ]$/.test(String(op))) log.push(String(op));
+      });
       PdfPainter.paintPage(page, lp, DEFAULT_PAGE_SETUP, fonts, {
         doc, imageMap: new Map(), layoutBlocks: layout.blocks, pages,
       });
@@ -619,6 +639,56 @@ describe('PdfPainter merged-cell line over a row break', () => {
     expect(clipAbove).toHaveBeenCalledWith(
       expect.anything(), DEFAULT_PAGE_SETUP.margins.top, expect.any(Number),
     );
+    clipAbove.mockRestore();
+  });
+
+  it('paints no background over a line that crosses into a split row', async () => {
+    const log: string[] = [];
+    await timesPainted(35, {
+      log, setup: (m) => { m.style = { ...m.style, backgroundColor: '#ffeeaa' }; },
+    });
+    const page = log.slice(0, log.indexOf('page', 1));
+    expect(page.filter((e) => e === 'background').length).toBeGreaterThan(1);
+    expect(page.lastIndexOf('background')).toBeLessThan(page.indexOf('text'));
+  });
+
+  it('keeps a merged cell carried to the next page out of the top margin', async () => {
+    const boxTops: number[] = [];
+    await timesPainted(38, {
+      boxTops, setup: (m) => { m.style = { ...m.style, backgroundColor: '#ffeeaa' }; },
+    });
+    expect(boxTops.length).toBeGreaterThan(0);
+    for (const top of boxTops) {
+      expect(top).toBeGreaterThanOrEqual(DEFAULT_PAGE_SETUP.margins.top - 1e-6);
+    }
+  });
+
+  it('repeats a line the edge of the paper cut', async () => {
+    const tall = (m: TableCell) => {
+      m.blocks[0].inlines[0].style = { fontSize: 300 };
+    };
+    expect(await timesPainted(28, { rowLines: 12, cantSplit: true, setup: tall })).toBe(2);
+  });
+
+  it('closes every graphics state it opens, for text, marker and nested table', async () => {
+    const clipAbove = vi.spyOn(
+      PdfPainter as unknown as { clipAbove: (...args: unknown[]) => void }, 'clipAbove',
+    );
+    const balanced = (log: string[]) =>
+      expect(log.filter((e) => e === 'q').length).toBe(log.filter((e) => e === 'Q').length);
+    let log: string[] = [];
+    await timesPainted(38, {
+      log, setup: (m) => { Object.assign(m.blocks[0], { type: 'list-item', listKind: 'unordered', listLevel: 0 }); },
+    });
+    balanced(log);
+    // One pass carries the line; its text and marker are each clipped.
+    expect(clipAbove).toHaveBeenCalledTimes(2);
+
+    clipAbove.mockClear();
+    log = [];
+    await timesPainted(38, { log, setup: (m) => { m.blocks = [createTableBlock(1, 1)]; } });
+    expect(clipAbove).toHaveBeenCalled();
+    balanced(log);
     clipAbove.mockRestore();
   });
 });

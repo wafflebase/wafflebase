@@ -1952,6 +1952,20 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     );
   });
 
+  it('refuses a charScale that is not a number', () => {
+    const deck = deckWith({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'paragraph',
+          style: {},
+          inlines: [{ text: 'x', style: { charScale: '0.9' } }],
+        },
+      ],
+    });
+    expect(() => assertValidSlidesBody(deck)).toThrow(/style\.charScale/);
+  });
+
   it('drops a non-finite fontSize rather than storing it', () => {
     const deck = deckWith({
       blocks: [

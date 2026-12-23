@@ -26,3 +26,10 @@
 - A new style field needs one test per consumer that measures, paints,
   compares or stores it. A test of the shared helper proves none of them
   call it.
+- Agent round 2, on the fixes: the PDF repainted a merged cell's
+  background over a line crossing into a split row, and lost content past
+  the paper's edge. Backgrounds now go first, and an unsplit pass reaches
+  the paper's edge at most. The preview kept no anchor for a line whose
+  only other run was blank. Nine mutations that had survived are caught.
+- Check that the baseline is green before trusting a mutation run: with a
+  test already failing, every mutation looks caught.

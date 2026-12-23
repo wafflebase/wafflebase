@@ -9,7 +9,7 @@ import {
 import { resolvePositionPixel } from '../../src/view/peer-cursor.js';
 import { renderTableContent } from '../../src/view/table-renderer.js';
 import { DocCanvas, collectTableRenderRanges } from '../../src/view/doc-canvas.js';
-import { tableBandsBefore } from '../../src/view/table-geometry.js';
+import { isLineInBand, tableBandsBefore } from '../../src/view/table-geometry.js';
 import {
   computeCellLineLayouts,
   computeMergedCellLineLayouts,
@@ -332,8 +332,8 @@ describe('tableBandsBefore', () => {
       { rowEnd: 3, reach: 140 },
       { rowEnd: 2, reach: 150 },
     ]);
-    // A PDF page does not clip an unsplit pass.
-    expect(tableBandsBefore(pages, 1, 0, rowYOffsets, 0, null)[1]).toEqual({ rowEnd: 2, reach: Infinity });
+    // A PDF page shows an unsplit pass down to the paper's edge.
+    expect(tableBandsBefore(pages, 1, 0, rowYOffsets, 0, 0)[1]).toEqual({ rowEnd: 2, reach: 200 });
   });
 
   it('stops where no shared cell can reach, and at another block', () => {
@@ -343,9 +343,24 @@ describe('tableBandsBefore', () => {
   });
 });
 
+describe('isLineInBand', () => {
+  const inBand = (bottom: number, earlier: Array<{ rowEnd: number; reach: number }>) =>
+    isLineInBand(
+      { ownerRow: 1, runLineY: 60 }, bottom - 60, { style: { verticalAlign: 'middle' } } as never,
+      [0, 40, 80], 2, 3, earlier,
+    );
+
+  it('ignores a cut under half a pixel, and passes that never held the line', () => {
+    expect(inBand(100.4, [{ rowEnd: 2, reach: 100 }])).toBe(false);
+    expect(inBand(100.6, [{ rowEnd: 2, reach: 100 }])).toBe(true);
+    // A pass that ended above the line's row did not paint it.
+    expect(inBand(100, [{ rowEnd: 1, reach: 500 }])).toBe(true);
+  });
+});
+
 /** The whole canvas: every layer of the line is painted equally often. */
 describe('DocCanvas paints a carried merged-cell line', () => {
-  function counts(filler: number) {
+  function counts(filler: number, rowLines = 3, cantSplit = false, shift = 0) {
     const flat = (id: string, text: string): Block => {
       const b = para(id, text);
       b.style = { ...b.style, marginTop: 0, marginBottom: 0 };
@@ -365,12 +380,15 @@ describe('DocCanvas paints a carried merged-cell line', () => {
     merged.blocks = [item];
     td.rows[1].cells[0].colSpan = 0;
     td.rows.forEach((row, r) => {
-      row.cells[1].blocks = [0, 1, 2].map((i) => flat(`r${r}-${i}`, 'a'));
+      if (cantSplit) row.cantSplit = true;
+      row.cells[1].blocks = Array.from({ length: rowLines }, (_, i) => flat(`r${r}-${i}`, 'a'));
     });
     const { width } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
     const { left, right } = DEFAULT_PAGE_SETUP.margins;
+    const fillers = Array.from({ length: filler }, (_, i) => flat(`f${i}`, 'x'));
+    fillers[0].style.marginBottom = shift;
     const { layout } = computeLayout(
-      [...Array.from({ length: filler }, (_, i) => flat(`f${i}`, 'x')), table],
+      [...fillers, table],
       stubMeasurer(7), width - left - right,
       undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
     );
@@ -395,5 +413,13 @@ describe('DocCanvas paints a carried merged-cell line', () => {
     const cut = counts(38);
     expect(cut.text).toBeGreaterThan(1);
     expect(cut).toEqual({ text: cut.text, marker: cut.text, background: cut.text });
+    // Whole rows, cut only by the end of the content area.
+    let cutByPage = 0;
+    for (let shift = 0; shift < 80; shift += 3) {
+      const n = counts(39, 1, true, shift);
+      expect(n, `shift ${shift}`).toEqual({ text: n.text, marker: n.text, background: n.text });
+      if (n.text > 1) cutByPage++;
+    }
+    expect(cutByPage).toBeGreaterThan(0);
   });
 });
