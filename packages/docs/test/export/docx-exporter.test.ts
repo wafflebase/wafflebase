@@ -257,6 +257,81 @@ describe('DocxExporter', () => {
     expect(reimported.blocks[0].tableData!.rows.map((r) => r.cantSplit)).toEqual([true, undefined]);
   });
 
+  it('should write keepTogether as cantSplit rows chained by keepNext and read it back', async () => {
+    const para = (text: string) => ({
+      id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE },
+    });
+    const cell = (...texts: string[]) => ({ blocks: texts.map(para), style: {} });
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(),
+        type: 'table',
+        inlines: [],
+        style: { ...DEFAULT_BLOCK_STYLE },
+        tableData: {
+          rows: [
+            // Row 0: a two-paragraph cell and a cell merged down into row 1.
+            { cells: [cell('A1', 'A1b'), { ...cell('B1'), rowSpan: 2 }] },
+            // Row 1: an empty cell (exported as a bare paragraph) and the
+            // vMerge continuation.
+            { cells: [{ blocks: [], style: {} }, { ...cell(''), colSpan: 0 }] },
+            { cells: [cell('A3'), cell('B3')] },
+          ],
+          columnWidths: [0.5, 0.5],
+          keepTogether: true,
+        },
+      }],
+    };
+
+    const blob = await DocxExporter.export(doc);
+    const docXml = await (await (await import('jszip')).default.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    const rowXml = docXml.match(/<w:tr>.*?<\/w:tr>/gs)!;
+    expect(rowXml).toHaveLength(3);
+    for (const tr of rowXml) expect(tr).toContain('<w:trPr><w:cantSplit/></w:trPr>');
+    // Every paragraph of rows 0 and 1 keeps with the next; row 2's do not.
+    const paras = (tr: string) => tr.match(/<w:p>.*?<\/w:p>|<w:p\/>/gs)!;
+    expect(paras(rowXml[0])).toHaveLength(3);
+    expect(paras(rowXml[1])).toHaveLength(2);
+    for (const tr of rowXml.slice(0, 2)) {
+      for (const p of paras(tr)) expect(p).toContain('<w:pPr><w:keepNext/>');
+    }
+    expect(rowXml[2]).not.toContain('keepNext');
+
+    const td = (await DocxImporter.import(await blob.arrayBuffer())).blocks[0].tableData!;
+    expect(td.keepTogether).toBe(true);
+    expect(td.rows.map((r) => r.cantSplit)).toEqual([undefined, undefined, undefined]);
+    // keepNext is pagination metadata here, not cell content.
+    expect(td.rows[0].cells[0].blocks.map((b) => b.inlines[0].text)).toEqual(['A1', 'A1b']);
+    expect(td.rows[0].cells[1].rowSpan).toBe(2);
+  });
+
+  it('should leave a table whose rows are all cantSplit as it was', async () => {
+    const cell = (text: string) => ({
+      blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
+      style: {},
+    });
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(),
+        type: 'table',
+        inlines: [],
+        style: { ...DEFAULT_BLOCK_STYLE },
+        tableData: {
+          rows: [{ cells: [cell('A')], cantSplit: true }, { cells: [cell('B')], cantSplit: true }],
+          columnWidths: [1],
+        },
+      }],
+    };
+
+    const blob = await DocxExporter.export(doc);
+    const docXml = await (await (await import('jszip')).default.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(docXml.match(/<w:cantSplit\/>/g)).toHaveLength(2);
+    expect(docXml).not.toContain('keepNext');
+    const td = (await DocxImporter.import(await blob.arrayBuffer())).blocks[0].tableData!;
+    expect(td.keepTogether).toBeUndefined();
+    expect(td.rows.map((r) => r.cantSplit)).toEqual([true, true]);
+  });
+
   it('should emit gridBefore for leading placeholders with no vMerge owner above', async () => {
     // Leading covered cell in the first row cannot be a vMerge continue
     // (no row above), so it must round-trip as <w:gridBefore w:val="1"/>

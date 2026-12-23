@@ -177,6 +177,13 @@ export function buildParagraphPropertiesXml(
      * Word rejects the file, which is a worse failure than a mis-spaced bullet.
      */
     listItem?: boolean;
+    /**
+     * Emit `<w:keepNext/>` (keep with next). The exporter sets it on the
+     * paragraphs of every row but the last of a `keepTogether` table — the
+     * half of Word's keep-the-table-on-one-page idiom that `w:cantSplit`
+     * on each row does not cover.
+     */
+    keepNext?: boolean;
   },
 ): string {
   const parts: string[] = [];
@@ -187,6 +194,9 @@ export function buildParagraphPropertiesXml(
   } else if (opts?.listItem) {
     parts.push(`<w:pStyle w:val="${LIST_PARAGRAPH_STYLE_ID}"/>`);
   }
+
+  // Right after `<w:pStyle>`: `CT_PPr`'s sequence is pStyle, keepNext, ….
+  if (opts?.keepNext) parts.push('<w:keepNext/>');
 
   // `BlockStyle.alignment` is typed, but the value reaching an exporter is
   // whatever string was persisted into the CRDT (DOCX/PPTX import, the

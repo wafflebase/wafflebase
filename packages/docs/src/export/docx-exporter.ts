@@ -197,21 +197,27 @@ ${bodyXml}
   private static blockToXml(
     block: Block,
     imageEntries: ImageEntry[],
+    keepNext = false,
   ): string {
     if (block.type === 'table' && block.tableData) {
       return DocxExporter.tableToXml(block.tableData, imageEntries);
     }
+    // `keepNext` reaches every paragraph a block writes, these two included:
+    // the importer reads a keep-together row as one whose paragraphs all
+    // keep with the next, so one bare paragraph would break the pattern.
+    const keep = keepNext ? '<w:keepNext/>' : '';
     if (block.type === 'page-break') {
-      return `    <w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+      const pPr = keep ? `<w:pPr>${keep}</w:pPr>` : '';
+      return `    <w:p>${pPr}<w:r><w:br w:type="page"/></w:r></w:p>`;
     }
     if (block.type === 'horizontal-rule') {
-      return `    <w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>`;
+      return `    <w:p><w:pPr>${keep}<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>`;
     }
 
     const pPr = buildParagraphPropertiesXml(
       block.style,
       block.type === 'heading' ? block.headingLevel : undefined,
-      { listItem: block.type === 'list-item' },
+      { listItem: block.type === 'list-item', keepNext },
     );
     const runs = block.inlines.map((inline) => DocxExporter.inlineToXml(inline, imageEntries)).join('');
     return `    <w:p>${pPr}${runs}</w:p>`;
@@ -265,8 +271,17 @@ ${bodyXml}
       .map((w) => `<w:gridCol w:w="${Math.round(w * totalTwips)}"/>`)
       .join('');
 
+    // Word has no table-level "keep together": it keeps a table on one page
+    // when no row may split (`w:cantSplit`) and every paragraph of every row
+    // but the last keeps with the next (`w:keepNext`), chaining the rows
+    // together. The importer recognises the same pattern and restores
+    // `keepTogether` (`DocxImporter.convertTable`).
+    const keepTogether = tableData.keepTogether === true;
+    const lastRow = tableData.rows.length - 1;
     const rows = tableData.rows.map((row, rowIdx) => {
       const nCols = row.cells.length;
+      const keepNext = keepTogether && rowIdx < lastRow;
+      const emptyPara = keepNext ? '<w:p><w:pPr><w:keepNext/></w:pPr></w:p>' : '<w:p/>';
 
       // Classify every covered (`colSpan === 0`) position so we can emit
       // the right OOXML for each one, instead of unconditionally writing
@@ -323,7 +338,7 @@ ${bodyXml}
         if (hAbsorbed[c]) continue;
         const cell = row.cells[c];
         if (cell.colSpan === 0) {
-          cells.push(`<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>`);
+          cells.push(`<w:tc><w:tcPr><w:vMerge/></w:tcPr>${emptyPara}</w:tc>`);
           continue;
         }
 
@@ -352,15 +367,15 @@ ${bodyXml}
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
         const cellContent = cell.blocks
-          .map((b) => DocxExporter.blockToXml(b, imageEntries))
+          .map((b) => DocxExporter.blockToXml(b, imageEntries, keepNext))
           .join('');
-        cells.push(`<w:tc>${tcPr}${cellContent || '<w:p/>'}</w:tc>`);
+        cells.push(`<w:tc>${tcPr}${cellContent || emptyPara}</w:tc>`);
       }
 
       const trPrParts: string[] = [];
       if (gridBefore > 0) trPrParts.push(`<w:gridBefore w:val="${gridBefore}"/>`);
       if (gridAfter > 0) trPrParts.push(`<w:gridAfter w:val="${gridAfter}"/>`);
-      if (row.cantSplit) trPrParts.push('<w:cantSplit/>');
+      if (row.cantSplit || keepTogether) trPrParts.push('<w:cantSplit/>');
       const trPr = trPrParts.length > 0 ? `<w:trPr>${trPrParts.join('')}</w:trPr>` : '';
 
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;

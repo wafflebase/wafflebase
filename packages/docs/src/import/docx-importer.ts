@@ -323,6 +323,10 @@ export class DocxImporter {
       }
     };
 
+    // Per row: does every paragraph of every cell keep with the next? Read
+    // alongside `cantSplit` to recognise Word's keep-together idiom below.
+    const rowKeepNext: boolean[] = [];
+
     for (const trEl of DocxImporter.blockChildElements(tblEl)) {
       if (trEl.localName !== 'tr') continue;
 
@@ -358,8 +362,12 @@ export class DocxImporter {
       const cells: TableCell[] = [];
       for (let s = 0; s < gridBefore; s++) cells.push(makeCoveredCell());
       let colIdx = gridBefore;
+      let keepNext = true;
       for (const tcEl of DocxImporter.blockChildElements(trEl)) {
         if (tcEl.localName !== 'tc') continue;
+        // Before the vMerge branch: a continuation cell's paragraph is part
+        // of the row too (the exporter writes `<w:keepNext/>` there as well).
+        if (keepNext && !DocxImporter.cellParagraphsKeepNext(tcEl)) keepNext = false;
 
         // Parse cell properties. Direct-child only: getElementsByTagNameNS
         // recurses, so an outer cell with no own <w:tcPr> would otherwise
@@ -489,6 +497,24 @@ export class DocxImporter {
         if (cells.length > numCols) cells.length = numCols;
       }
       rows.push(cantSplit ? { cells, cantSplit: true } : { cells });
+      rowKeepNext.push(keepNext);
+    }
+
+    // Word keeps a table on one page with `w:cantSplit` on every row and
+    // `w:keepNext` on every paragraph of every row but the last; that is what
+    // the exporter writes for `keepTogether`. Read back, the pattern means
+    // `keepTogether` and the per-row `cantSplit` it needed is dropped, so an
+    // export→import cycle returns the table it started from. Two rows at
+    // least: a single `cantSplit` row has no keepNext half and stays a
+    // `cantSplit` row (it paginates the same either way). A table that was
+    // both `keepTogether` and `cantSplit` on every row comes back as
+    // `keepTogether` alone, which differs only for a table taller than a page
+    // (its fallback row splitting may then split rows).
+    const keepTogether = rows.length >= 2
+      && rows.every((row) => row.cantSplit === true)
+      && rowKeepNext.slice(0, -1).every(Boolean);
+    if (keepTogether) {
+      for (const row of rows) delete row.cantSplit;
     }
 
     // Resolve any still-open vMerge groups at end of table.
@@ -514,6 +540,7 @@ export class DocxImporter {
 
     const tableData: TableData = { rows, columnWidths };
     if (hasRowHeight) tableData.rowHeights = rowHeights;
+    if (keepTogether) tableData.keepTogether = true;
 
     return {
       id: generateBlockId(),
@@ -620,6 +647,21 @@ export class DocxImporter {
     const twips = parseInt(val, 10);
     if (!Number.isFinite(twips) || twips <= 0) return null;
     return twipsToPx(twips);
+  }
+
+  /**
+   * True when every direct `<w:p>` of a `<w:tc>` carries a direct
+   * `<w:pPr><w:keepNext/>`. Only direct formatting counts: keepNext
+   * inherited from a paragraph style is not read anywhere else in the
+   * importer either. Paragraphs of a nested table belong to that table.
+   */
+  private static cellParagraphsKeepNext(tcEl: Element): boolean {
+    for (const child of DocxImporter.blockChildElements(tcEl)) {
+      if (child.localName !== 'p') continue;
+      const pPr = DocxImporter.findDirectChild(child, 'pPr');
+      if (!pPr || !DocxImporter.readOnOff(pPr, 'keepNext')) return false;
+    }
+    return true;
   }
 
   /**

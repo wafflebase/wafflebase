@@ -236,7 +236,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   tables set `TableData.cellLayout: 'hwp'` (see
   [docs-tables.md](docs-tables.md#computation)): no 20 px row floor, no
   line gap after a cell's last line (rhwp: "뒤에 줄이 없으면 줄간격은
-  제외한다"), and centred merged cells do not grow their rows. Empty
+  제외한다"; a cell with no blocks trims its placeholder line too), and
+  centred merged cells do not grow their rows. Empty
   paragraphs keep their own char shape (`HwpParagraph.charShapeId`):
   spacer cells hold 1 pt empty paragraphs whose style says 10 pt. On the
   sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
@@ -344,7 +345,8 @@ treat-as-char table that fits a page to the next one, falling back to
 splitting only when it is taller than a page — the same rule our
 paginator applies). The motivating sample's 12×9 table is treat-as-char
 with policy 2 (`attr=0x04000006`); Hangul keeps it whole on page 1.
-Pagination behaviour is in
+Pagination behaviour, and how `keepTogether` survives a DOCX export
+(`w:cantSplit` rows chained by `w:keepNext`), is in
 [`docs/design/docs/docs-tables.md`](docs-tables.md#pagination).
 
 ### Font substitution

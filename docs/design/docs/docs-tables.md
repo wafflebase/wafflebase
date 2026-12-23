@@ -313,7 +313,9 @@ Hangul's, whose stored row heights are its own layout results:
   ~188 % that box is the whole pitch, gap included. A baseline that fits
   stays put; a CJK `above` taller than the font size (Noto Sans KR at
   160 %: 1.17 em) is raised to the line's bottom so descenders stay in
-  the cell.
+  the cell. A cell with no blocks follows the same rule: its placeholder
+  line is the default font size tall, not `defaultLineHeight()` (1.5×),
+  exactly as a cell holding one empty default-size paragraph trims.
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 
@@ -352,7 +354,20 @@ the editor today:
   not at the top of a page, does not fit in what is left of it, but is no
   taller than an empty page, pagination starts a new page so the whole
   table lands there. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
-  tables set it.
+  tables set it. Word has no table-level flag; it keeps a table on one
+  page when every row is `w:cantSplit` and every paragraph of every row
+  but the last is `w:keepNext`. The DOCX exporter writes exactly that for
+  `keepTogether` (empty and vMerge-continuation cell paragraphs included),
+  and the importer reads the pattern back — two rows or more, all
+  `cantSplit`, direct `w:pPr/w:keepNext` on every paragraph of the rows
+  before the last — as `keepTogether` with the rows' `cantSplit` dropped,
+  so the round trip is lossless. A table that is merely `cantSplit` on
+  every row has no keepNext and stays as it was; a single-row
+  `keepTogether` table comes back as one `cantSplit` row (same
+  pagination). `keepTogether` plus `cantSplit` on every row comes back as
+  `keepTogether` alone, which differs only for a table taller than a page.
+  `keepNext` is read only for this pattern; it is not a paragraph
+  property in the model.
 - **`TableRow.cantSplit`** — a row that does not fit but is no taller than
   an empty page moves whole to the next page instead of splitting.
   DOCX `w:trPr/w:cantSplit` sets it (and the DOCX exporter writes it
