@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| mobile touch interactions (2026-12-23) | [20261223-mobile-touch-interactions-todo.md](./active/20261223-mobile-touch-interactions-todo.md) | [20261223-mobile-touch-interactions-lessons.md](./active/20261223-mobile-touch-interactions-lessons.md) |
 | release v0.7.2 (2026-12-23) | [20261223-release-v0.7.2-todo.md](./active/20261223-release-v0.7.2-todo.md) | [20261223-release-v0.7.2-lessons.md](./active/20261223-release-v0.7.2-lessons.md) |
 | mcp content quality (2026-12-22) | [20261222-mcp-content-quality-todo.md](./active/20261222-mcp-content-quality-todo.md) | [20261222-mcp-content-quality-lessons.md](./active/20261222-mcp-content-quality-lessons.md) |
 | release v0.7.1 (2026-12-21) | [20261221-release-v0.7.1-todo.md](./active/20261221-release-v0.7.1-todo.md) | [20261221-release-v0.7.1-lessons.md](./active/20261221-release-v0.7.1-lessons.md) |
@@ -48,7 +47,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 799
+- Archived task count: 800
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: mobile touch interactions (2026-12-23)
+Latest active task: release v0.7.2 (2026-12-23)

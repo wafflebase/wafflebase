@@ -48,7 +48,7 @@ callout, so selection/callout is asserted through computed `user-select`,
 - [x] Rows/cards not HTML5-draggable on coarse pointers
 - [x] Template gallery images `draggable={false}`; a stray selection
       elsewhere no longer eats a row tap
-- [ ] Recents strip long-press menu: deferred (cards carry no row actions)
+- Deferred (PR Known limitations): Recents strip long-press menu: deferred (cards carry no row actions)
 - [x] Recents strip no longer fades its start edge on load: mandatory snap
       scrolled 4px past the `px-1` inset (`scroll-px-1`); browser before
       `scrollLeft` 4 / `both`, after 0 / `end`, at the end `start`
@@ -62,7 +62,7 @@ callout, so selection/callout is asserted through computed `user-select`,
 - [x] Headers select on touch-up; a header-strip scroll selects nothing
 - [x] Android's native `contextmenu` swallowed during a hold: one open
 - [x] Tab strip: mouse-only drag; tab long-press via `useLongPress`
-- [ ] Long-press on a chart/shape opens no menu (none exists for objects)
+- Deferred (PR Known limitations): Long-press on a chart/shape opens no menu (none exists for objects)
 
 ## W3. Docs, Slides, Board
 
@@ -74,7 +74,7 @@ callout, so selection/callout is asserted through computed `user-select`,
 - [x] Mobile slides strip: long-press menu (duplicate, move, delete);
       suppression in view mode too
 - [x] Slides Android menu opens once per hold
-- [ ] Full docs touch selection model (drag handles): out of scope
+- Deferred (PR Known limitations): Full docs touch selection model (drag handles): out of scope
 
 ## W4. Forms, chat, comments, files, notes
 
