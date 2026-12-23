@@ -279,4 +279,29 @@ describe('captureDrop', () => {
     ]);
     expect(items.folders).toEqual([]);
   });
+
+  it('stops listing a huge folder once the budget is spent', async () => {
+    let listed = 0;
+    const huge = {
+      name: 'Huge',
+      isFile: false,
+      isDirectory: true,
+      createReader() {
+        return {
+          readEntries(ok: (e: FakeEntry[]) => void) {
+            const batch = Array.from({ length: 100 }, (_, i) =>
+              fileEntry(`f${listed + i}`),
+            );
+            listed += batch.length;
+            ok(batch); // never runs dry: an effectively endless folder
+          },
+        };
+      },
+    };
+    const items = await readDroppedItems(
+      captureDrop(fakeDataTransfer([huge as unknown as FakeEntry])),
+    );
+    expect(items.overLimit).toBe(true);
+    expect(listed).toBe(500);
+  });
 });

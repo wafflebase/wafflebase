@@ -30,3 +30,12 @@ Paired with [`20261223-folder-drop-upload-todo.md`](20261223-folder-drop-upload-
   Removed the heuristic: a stray pseudo-file now fails visibly in the queue.
 - Impeccable `clarify` on the new toasts: no edits needed; copy follows the
   list's "Couldn't …" voice, states what was left out, en/ko aligned.
+- Round 3 (last): blocked on correctness, one folder's listing was not
+  bounded by the budget (an endless folder would be enumerated in full).
+  Fixed: `readAllEntries` stops once the remaining budget is spent; test
+  with a never-ending reader asserts listing stops at 500. Loop ended at
+  the 3-round bound with this fix applied and verify:fast green; no fourth
+  round was run.
+- **Bound every loop the walk runs, not just the outer one.** Round 1 fixed
+  the per-entry budget but left directory listing open; the budget must
+  reach each place that pulls from the filesystem.

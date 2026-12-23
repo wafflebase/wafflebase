@@ -67,10 +67,15 @@ function readBatch(
  */
 async function readAllEntries(
   dir: FileSystemDirectoryEntry,
+  budget: number,
 ): Promise<{ children: FileSystemEntry[]; complete: boolean }> {
   const reader = dir.createReader();
   const children: FileSystemEntry[] = [];
+  let counted = 0;
   for (;;) {
+    // Past the budget the caller refuses the drop anyway, so stop listing:
+    // one folder with a million children must not be enumerated in full.
+    if (counted > budget) return { children, complete: true };
     let batch: FileSystemEntry[];
     try {
       batch = await readBatch(reader);
@@ -79,6 +84,7 @@ async function readAllEntries(
     }
     if (batch.length === 0) return { children, complete: true };
     children.push(...batch);
+    counted += batch.filter((e) => !isSkipped(e.name)).length;
   }
 }
 
@@ -118,6 +124,7 @@ async function readEntries(
     } else if (entry.isDirectory) {
       const { children, complete } = await readAllEntries(
         entry as FileSystemDirectoryEntry,
+        MAX_DROP_ENTRIES - state.entries,
       );
       if (!complete) state.unreadable++;
       folders.push({
