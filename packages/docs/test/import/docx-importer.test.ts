@@ -250,11 +250,15 @@ describe('DocxImporter', () => {
         <w:tr>
           <w:tc><w:p><w:r><w:t>default</w:t></w:r></w:p></w:tc>
         </w:tr>
+        <w:tr>
+          <w:trPr><x:cantSplit xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main" x:val="0"/></w:trPr>
+          <w:tc><w:p><w:r><w:t>off, other prefix</w:t></w:r></w:p></w:tc>
+        </w:tr>
       </w:tbl>
     `);
     const doc = await DocxImporter.import(buffer);
     const rows = doc.blocks[0].tableData!.rows;
-    expect(rows.map((r) => r.cantSplit)).toEqual([true, undefined, undefined]);
+    expect(rows.map((r) => r.cantSplit)).toEqual([true, undefined, undefined, undefined]);
   });
 
   it('should inherit w:tblBorders onto cell sides without explicit tcBorders', async () => {

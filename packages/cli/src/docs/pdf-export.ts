@@ -137,6 +137,9 @@ async function preloadKoreanFonts(
   measurer: FontkitMeasurer,
   usage: FontUsage,
 ): Promise<void> {
+  // The HWP importer maps Hancom sans faces to Gothic A1; the PDF draws
+  // its Hangul with Noto Sans KR, so measure those runs with the same face.
+  const KR_SANS_FAMILIES = ['Noto Sans KR', 'Gothic A1'];
   const variants: Array<{
     key: PdfFontKey;
     weight: ResolvedFont['weight'];
@@ -146,14 +149,14 @@ async function preloadKoreanFonts(
     variants.push({
       key: 'kr-sans-regular',
       weight: 'normal',
-      families: ['Noto Sans KR'],
+      families: KR_SANS_FAMILIES,
     });
   }
   if (usage.needsKR && usage.needsBold) {
     variants.push({
       key: 'kr-sans-bold',
       weight: 'bold',
-      families: ['Noto Sans KR'],
+      families: KR_SANS_FAMILIES,
     });
   }
   if (usage.needsKRSerif) {

@@ -190,7 +190,8 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * and encode each drawable shape. Drawings live in their own namespace
  * (never in the bin-id one, whose ids a hostile HWPX manifest chooses):
  * identical encodings share one id, and at most `maxDrawings` distinct
- * drawings, holding at most `maxDrawingBytes` of encoded EMF, are kept —
+ * drawings, holding at most `maxDrawingBytes` of encoded EMF and
+ * `maxDrawingPixels` of displayed area, are kept —
  * past either a new shape is walked like an undrawable one, so the mapper
  * reports it dropped (duplicates of kept drawings still share theirs).
  */
@@ -204,6 +205,7 @@ function collectImages(
   const byHash = new Map<number, ShapeDrawing[]>();
   /** The drawing for `emf`: an identical earlier one, a new one, or none past the cap. */
   let drawingBytes = 0;
+  let drawingPixels = 0;
   const register = (emf: DrawingEmf): ShapeDrawing | undefined => {
     const hash = bytesHash(emf.bytes);
     const bucket = byHash.get(hash) ?? [];
@@ -211,7 +213,11 @@ function collectImages(
     if (same) return same;
     if (uniqueDrawings.length >= limits.maxDrawings) return undefined;
     if (drawingBytes + emf.bytes.byteLength > limits.maxDrawingBytes) return undefined;
+    // Raster cost follows the declared box, not the (tiny) EMF: bound it too.
+    const pixels = hwpUnitToPx(Math.max(0, emf.width)) * hwpUnitToPx(Math.max(0, emf.height));
+    if (!Number.isFinite(pixels) || drawingPixels + pixels > limits.maxDrawingPixels) return undefined;
     drawingBytes += emf.bytes.byteLength;
+    drawingPixels += pixels;
     const drawing = { id: `shape-${uniqueDrawings.length + 1}`, emf };
     uniqueDrawings.push(drawing);
     bucket.push(drawing);

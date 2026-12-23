@@ -50,6 +50,12 @@ export interface HwpLimits {
    * caps the rasterize/upload work a small file can ask for.
    */
   maxDrawingBytes: number;
+  /**
+   * Max total displayed area (CSS px²) of drawings kept per import. A tiny
+   * record can declare a page-sized box, and raster + upload cost follows
+   * the box, not the record; 16 M px² is ~18 full A4 pages of shapes.
+   */
+  maxDrawingPixels: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -65,6 +71,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxMasterPages: 8,
   maxDrawings: 500,
   maxDrawingBytes: 16 * 1024 * 1024,
+  maxDrawingPixels: 16_000_000,
 };
 
 export type HwpImportErrorCode =

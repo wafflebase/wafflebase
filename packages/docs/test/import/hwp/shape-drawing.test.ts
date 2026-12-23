@@ -465,6 +465,17 @@ describe('mapper: drawing limits and accounting', () => {
     expect(report.shapes).toBe(2);
   });
 
+  it('keeps at most maxDrawingPixels of displayed drawing area', async () => {
+    const convertImage = converter();
+    const { report } = await run(docOf(shape(3344), shape(5000)), {
+      convertImage,
+      imageUploader: async () => 'u',
+      limits: { ...DEFAULT_HWP_LIMITS, maxDrawingPixels: 1 },
+    });
+    expect(convertImage).not.toHaveBeenCalled();
+    expect(report.shapes).toBe(2);
+  });
+
   it('skips drawings over maxDrawingPoints, drawing a too-large group member by member', async () => {
     const convertImage = converter();
     const limits = { ...DEFAULT_HWP_LIMITS, maxDrawingPoints: 10 };

@@ -305,7 +305,9 @@ and uploaded per import — a `gso` record is ~200 bytes, so without it a
 small file could demand hundreds of thousands of canvas renders; past it
 shapes are dropped and counted), `maxDrawingBytes` (16 MB of encoded EMF
 per import: synthetic EMF is built in memory and is not counted by
-`maxTotalBytes`) and the metafile rasterizer's caps (4 MP /
+`maxTotalBytes`), `maxDrawingPixels` (16 M px² of displayed drawing area:
+raster and upload cost follows a shape's declared box, which a ~200-byte
+record can make page-sized) and the metafile rasterizer's caps (4 MP /
 8192 px output). Identical encodings share one picture, so repeated
 shapes cost one render. Drawings are keyed in their own namespace and
 resolved in a second pass after the pictures (one progress run over
