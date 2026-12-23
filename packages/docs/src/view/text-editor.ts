@@ -4500,6 +4500,7 @@ export class TextEditor {
           columnWidths: [...block.tableData.columnWidths],
           ...(block.tableData.rowHeights ? { rowHeights: [...block.tableData.rowHeights] } : {}),
           ...(block.tableData.keepTogether ? { keepTogether: true } : {}),
+          ...(block.tableData.cellLayout ? { cellLayout: block.tableData.cellLayout } : {}),
           rows: block.tableData.rows.map(row => ({
             ...(row.cantSplit ? { cantSplit: true } : {}),
             cells: row.cells.map(cell => ({

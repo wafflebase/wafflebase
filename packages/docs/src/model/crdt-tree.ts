@@ -254,6 +254,7 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
         ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
+        ...(attrs.cellLayout === 'hwp' ? { cellLayout: 'hwp' as const } : {}),
       },
     };
   }

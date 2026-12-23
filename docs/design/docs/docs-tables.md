@@ -79,6 +79,7 @@ interface TableData {
   columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
+  cellLayout?: 'hwp';                  // Hangul cell metrics (HWP import only)
 }
 
 interface TableRow {
@@ -159,6 +160,7 @@ doc (root)
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
 - `rowHeights` — comma-separated pixel heights, empty for auto.
 - `keepTogether` — `"true"` when set; absent otherwise.
+- `cellLayout` — `"hwp"` when set; absent otherwise.
 
 **Row-level attributes** (on each `row` node):
 - `cantSplit` — `"true"` when set; absent otherwise.
@@ -297,6 +299,20 @@ interface LayoutTableCell {
 `computeTableLayout` runs `layoutBlock` on each block in each cell and
 stacks the resulting lines vertically. Row height is the max content
 height across cells in the row.
+
+`cellLayout: 'hwp'` (set only by the HWP importer) switches three rules to
+Hangul's, whose stored row heights are its own layout results:
+
+- A row with a stored height is not raised to `MIN_ROW_HEIGHT` (20 px);
+  Hangul forms use spacer rows of 8–10 px. Stored heights are applied
+  before merged cells spread their excess, as Hangul does.
+- A cell's last line keeps only its tallest font size (or inline image):
+  Hangul's line is font height plus the gap to the next line, and the
+  last line has none. The gap sits below the text, so no glyph moves.
+- A merged cell that is not top-aligned is painted centred across its
+  span, so step 5c no longer grows its spanned rows line by line.
+
+Editor-authored and DOCX tables keep the editor's rules.
 
 ```typescript
 const cellLines: LayoutLine[] = [];

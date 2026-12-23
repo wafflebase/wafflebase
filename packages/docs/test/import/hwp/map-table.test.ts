@@ -3,7 +3,18 @@ import type { HwpControl, HwpTable, HwpParagraph } from '../../../src/import/hwp
 import { deriveColumnWidths, mapBorder } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
-import { makeDoc, section, para, text, control, cell, run, blockText } from './map-fixtures.js';
+import {
+  makeDoc,
+  section,
+  para,
+  text,
+  control,
+  cell,
+  run,
+  blockText,
+  charShape,
+  paraShape,
+} from './map-fixtures.js';
 
 function table(cells: HwpTable['cells'], extra: Partial<HwpTable> = {}): HwpTable {
   return { kind: 'table', rowCount: 0, colCount: 0, cells, placement: 'inline', ...extra };
@@ -169,5 +180,29 @@ describe('table page breaks', () => {
       expect(block.tableData!.keepTogether).toBeUndefined();
       expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
     }
+  });
+});
+
+describe('cell metrics', () => {
+  it('marks every imported table for Hangul cell layout', async () => {
+    const { block } = await mapOne(table([cell(0, 0, 'a')], { rowCount: 1, colCount: 1 }));
+    expect(block.tableData!.cellLayout).toBe('hwp');
+  });
+
+  it("sizes an empty spacer cell's line with its own 1 pt char shape", async () => {
+    // A 665 HU spacer row whose empty paragraph carries a 1 pt char shape
+    // (charShape 1) while its style says 10 pt (charShape 0).
+    const spacer = cell(0, 0, '', {
+      height: 665,
+      paragraphs: [para([], { charShapeId: 1, paraShapeId: 1 })],
+    });
+    const { block } = await mapOne(table([spacer], { rowCount: 1, colCount: 1 }), {
+      charShapes: [charShape({ height: 1000 }), charShape({ height: 100 })],
+      paraShapes: [paraShape({}), paraShape({ lineSpacingType: 'percent', lineSpacing: 160 })],
+    });
+    const p = block.tableData!.rows[0].cells[0].blocks[0];
+    expect(p.inlines).toEqual([{ text: '', style: expect.objectContaining({ fontSize: 1 }) }]);
+    expect(p.style.marginBottom).toBe(0);
+    expect(block.tableData!.rowHeights).toEqual([8.87]);
   });
 });

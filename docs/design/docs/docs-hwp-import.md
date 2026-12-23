@@ -228,6 +228,17 @@ Checked by rendering samples side by side with rhwp's SVG export:
   pictures at the very end of the body, so before this fix every HWP 3.x
   image was lost in the browser while the Node corpus run looked clean.
 
+- **Table heights.** Hangul's stored cell heights are exact results, so
+  tables set `TableData.cellLayout: 'hwp'` (see
+  [docs-tables.md](docs-tables.md#computation)): no 20 px row floor, no
+  line gap after a cell's last line (rhwp: "뒤에 줄이 없으면 줄간격은
+  제외한다"), and centred merged cells do not grow their rows. Empty
+  paragraphs keep their own char shape (`HwpParagraph.charShapeId`):
+  spacer cells hold 1 pt empty paragraphs whose style says 10 pt. On the
+  sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
+  and the 1×1 title from 80.2 px to 70.4 px (Hangul 70.4), and the table
+  is back on page 1.
+
 - **Header/footer replacement.** A later header/footer control of the
   same apply kind replaces the earlier one, even when it is empty (rhwp
   `ActiveHeaderFooter::accumulate`). The mapper keeps the last `both`,
@@ -309,7 +320,8 @@ Width is not why this sample's page 1 overflowed. With either mapping the
 docs layout (real Chromium widths) gives every paragraph Hangul's line
 count, e.g. `* 약 25만개 …` is 518 px (Noto Sans KR) / 549 px (Gothic A1)
 against Hangul's 627 px on a 642.5 px line. The overflow came from height:
-the 12×9 table lays out 346 px tall against Hangul's 226.5 px.
+the 12×9 table laid out 346 px tall against Hangul's 226.5 px (fixed; see
+"Table heights" above).
 
 ### Equations
 

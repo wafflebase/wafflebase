@@ -182,7 +182,14 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
 
   const rawWidths = deriveColumnWidths(table, colCount);
   const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
-  const tableData: TableData = { rows, columnWidths: rawWidths.map((w) => w / total) };
+  // Hangul's cell metrics: its stored row heights are exact results, not
+  // the editor's 20 px-floored minimums, and a cell ends at its last
+  // line's text (see TableData.cellLayout).
+  const tableData: TableData = {
+    rows,
+    columnWidths: rawWidths.map((w) => w / total),
+    cellLayout: 'hwp',
+  };
   if (hasRowHeight) tableData.rowHeights = rowHeights;
   // Hangul never splits a treat-as-char table (it is one character on one
   // line) nor a "나누지 않음" one: it moves the whole table to the next page,

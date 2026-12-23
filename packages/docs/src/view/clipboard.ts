@@ -337,6 +337,7 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   for (let c = 0; c < cols; c++) columnWidths.push(asNumber(rawWidths[c]) ?? 1 / cols);
   const table: TableData = { rows, columnWidths };
   if (value.keepTogether === true) table.keepTogether = true;
+  if (value.cellLayout === 'hwp') table.cellLayout = 'hwp';
   if (Array.isArray(value.rowHeights)) {
     const rawHeights = value.rowHeights as unknown[];
     // Banded, not merely finite: a stored row height is the one the paginator

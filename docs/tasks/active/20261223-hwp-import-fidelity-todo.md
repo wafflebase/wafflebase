@@ -32,6 +32,11 @@ and the importer IR dump.
       inline image instead of dropped.
 - [ ] D. Font mapping: measure Hancom face widths vs available web faces
       and map to the closest-width face the editor ships.
+- [x] E. Table heights: empty paragraphs keep their 1 pt char shape;
+      `TableData.cellLayout: 'hwp'` drops the 20 px row floor for stored
+      heights, the gap after a cell's last line, and centred merged-cell
+      row growth. Sample 12×9 table 346 → 226.6 px (Hangul 226.5), title
+      80.2 → 70.4 px (70.4); the table fits page 1.
 - [ ] Merge, regression test with the sample's structure, verify:fast,
       self-review, PR.
 
