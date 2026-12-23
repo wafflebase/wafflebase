@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mapCharShape, mapParaShape, hwpLineHeight } from '../../../src/import/hwp/map-style.js';
 import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
+import { isKoreanCapableFamily } from '../../../src/view/fonts.js';
 import { perLang } from '../../../src/import/hwp/ir.js';
 import { makeDoc, charShape, paraShape, para, text, section, run, control, cell } from './map-fixtures.js';
 
@@ -12,13 +13,24 @@ describe('mapHwpFontName', () => {
     }
   });
 
-  it('maps Hancom serif/sans faces onto Noto KR', () => {
+  it('maps Hancom serif faces onto Noto Serif KR, sans faces onto Gothic A1', () => {
     expect(mapHwpFontName('함초롬바탕')).toBe('Noto Serif KR');
     expect(mapHwpFontName('한컴바탕')).toBe('Noto Serif KR');
     expect(mapHwpFontName('HY신명조')).toBe('Noto Serif KR');
-    expect(mapHwpFontName('함초롬돋움')).toBe('Noto Sans KR');
-    expect(mapHwpFontName('굴림')).toBe('Noto Sans KR');
-    expect(mapHwpFontName('HY견고딕')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('함초롬돋움')).toBe('Gothic A1');
+    expect(mapHwpFontName('굴림')).toBe('Gothic A1');
+    expect(mapHwpFontName('HY견고딕')).toBe('Gothic A1');
+    expect(mapHwpFontName('HY헤드라인M')).toBe('Gothic A1');
+    expect(mapHwpFontName('Dotum')).toBe('Gothic A1');
+  });
+
+  it('substitutes only faces whose chain carries Korean glyphs', () => {
+    const faces = ['함초롬바탕', '휴먼명조', '한양신명조', '함초롬돋움', '한양중고딕', '휴먼고딕', 'HY헤드라인M', 'Gulim'];
+    for (const face of faces) {
+      const family = mapHwpFontName(face);
+      expect(family).toBeDefined();
+      expect(isKoreanCapableFamily(family!)).toBe(true);
+    }
   });
 
   it('keeps faces the editor already resolves, and Latin faces', () => {
@@ -29,7 +41,10 @@ describe('mapHwpFontName', () => {
 
   it('classifies unknown Hangul names by their family hint', () => {
     expect(mapHwpFontName('양재 명조')).toBe('Noto Serif KR');
-    expect(mapHwpFontName('휴먼고딕')).toBe('Noto Sans KR');
+    expect(mapHwpFontName('휴먼명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('한양신명조')).toBe('Noto Serif KR');
+    expect(mapHwpFontName('휴먼고딕')).toBe('Gothic A1');
+    expect(mapHwpFontName('한양중고딕')).toBe('Gothic A1');
     expect(mapHwpFontName('')).toBeUndefined();
   });
 });
