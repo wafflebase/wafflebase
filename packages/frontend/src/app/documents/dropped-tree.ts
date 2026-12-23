@@ -6,6 +6,13 @@
 export interface DroppedItems {
   files: File[];
   folders: DroppedFolder[];
+  /** Files or folders the browser failed to read; they are not in the tree. */
+  unreadable: number;
+  /**
+   * The drop holds more than `MAX_DROP_ENTRIES` files and folders. The walk
+   * stopped there, so the tree is partial and must not be uploaded.
+   */
+  overLimit: boolean;
 }
 
 export interface DroppedFolder {
@@ -14,12 +21,9 @@ export interface DroppedFolder {
   folders: DroppedFolder[];
 }
 
-/** The most files one drop may bring in; a larger drop is refused whole. */
-export const MAX_FOLDER_DROP_FILES = 500;
-
-/** Every file in the drop, loose and nested. */
-export function countDroppedFiles(items: DroppedItems): number {
-  const inFolder = (f: DroppedFolder): number =>
-    f.files.length + f.folders.reduce((n, c) => n + inFolder(c), 0);
-  return items.files.length + items.folders.reduce((n, f) => n + inFolder(f), 0);
-}
+/**
+ * The most files and folders one drop may bring in; a larger drop is refused
+ * whole. Folders count too: each one is a request of its own, and the walk
+ * stops at this budget, which is also what bounds a symlink cycle.
+ */
+export const MAX_DROP_ENTRIES = 500;

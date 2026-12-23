@@ -24,7 +24,7 @@ import { captureDrop, readDroppedItems } from "./read-dropped-items";
  * an unstable identity re-binds the listeners on every render.
  */
 export function useWindowFileDrop(
-  onDropped: (items: DroppedItems) => void,
+  onDropped: (items: DroppedItems) => void | Promise<void>,
 ): boolean {
   const [dragging, setDragging] = useState(false);
 
@@ -55,7 +55,11 @@ export function useWindowFileDrop(
       e.preventDefault();
       reset();
       const captured = captureDrop(e.dataTransfer);
-      void readDroppedItems(captured).then(onDropped);
+      // A failure here has no row in the upload panel to land on; log it so
+      // the drop does not vanish without a trace.
+      readDroppedItems(captured)
+        .then(onDropped)
+        .catch((err: unknown) => console.error("File drop failed", err));
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") reset();

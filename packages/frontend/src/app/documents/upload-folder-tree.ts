@@ -11,6 +11,8 @@ export interface UploadFolderTreeDeps {
     workspaceId: string,
     folderId: string | null,
   ) => void;
+  /** Waits out a 429 backoff; injectable so tests need not wait. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface UploadFolderTreeResult {
@@ -26,10 +28,29 @@ export interface UploadFolderTreeResult {
 }
 
 /**
- * Caps in-flight folder creations across the whole tree, so a wide drop
- * does not fire hundreds of POSTs at once.
+ * Caps in-flight folder creations, so a wide drop does not fire hundreds of
+ * POSTs at once. Shared by every drop in the tab (see `createLimit`).
  */
 const MAX_CONCURRENT_CREATES = 4;
+
+/**
+ * Folder creates share the API's global rate-limit bucket with the uploads
+ * the same drop starts, so a 429 is expected on a big drop. It is retried
+ * like the upload queue does (Retry-After, else 1s doubling to 15s) rather
+ * than abandoning the folder's whole subtree.
+ */
+const MAX_RATE_RETRIES = 6;
+
+function rateLimitBackoffMs(err: unknown, attempt: number): number | null {
+  const status = (err as { status?: number } | null | undefined)?.status;
+  if (status !== 429) return null;
+  const retryAfter = (err as { retryAfterMs?: number }).retryAfterMs;
+  if (typeof retryAfter === "number" && retryAfter >= 0) return retryAfter;
+  return Math.min(1000 * 2 ** attempt, 15000);
+}
+
+const defaultSleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function countFiles(folder: DroppedFolder): number {
   return folder.folders.reduce((n, c) => n + countFiles(c), folder.files.length);
@@ -56,6 +77,9 @@ function createLimiter(limit: number) {
   };
 }
 
+/** One limiter for the tab, so overlapping drops still share the cap. */
+const createLimit = createLimiter(MAX_CONCURRENT_CREATES);
+
 /**
  * Recreates dropped folders under `parentId` and queues each folder's
  * files as soon as that folder exists, so uploads start while deeper
@@ -76,7 +100,21 @@ export async function uploadFolderTree(
     failedFolders: [],
     skippedFiles: 0,
   };
-  const limit = createLimiter(MAX_CONCURRENT_CREATES);
+  const sleep = deps.sleep ?? defaultSleep;
+  const create = async (name: string, parent: string | null) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        // Only the request holds a slot: a backoff must not starve others.
+        return await createLimit(() =>
+          deps.createFolder(workspaceId, { name, parentId: parent }),
+        );
+      } catch (err) {
+        const wait = rateLimitBackoffMs(err, attempt);
+        if (wait === null || attempt >= MAX_RATE_RETRIES) throw err;
+        await sleep(wait);
+      }
+    }
+  };
 
   const visit = async (
     folder: DroppedFolder,
@@ -85,9 +123,7 @@ export async function uploadFolderTree(
   ): Promise<void> => {
     let id: string;
     try {
-      ({ id } = await limit(() =>
-        deps.createFolder(workspaceId, { name: folder.name, parentId: parent }),
-      ));
+      ({ id } = await create(folder.name, parent));
     } catch {
       result.failedFolders.push(path);
       result.skippedFiles += countFiles(folder);

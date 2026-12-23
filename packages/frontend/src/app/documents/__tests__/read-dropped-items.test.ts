@@ -1,11 +1,11 @@
 // @vitest-environment dom-free
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
 import {
   captureDrop,
   readDroppedItems,
-} from "@/app/documents/read-dropped-items";
-import type { DroppedItems } from "@/app/documents/dropped-tree";
+} from '@/app/documents/read-dropped-items';
+import type { DroppedItems } from '@/app/documents/dropped-tree';
 
 type FakeEntry = FileSystemEntry;
 
@@ -15,8 +15,8 @@ function fileEntry(name: string, opts: { fail?: boolean } = {}): FakeEntry {
     isFile: true,
     isDirectory: false,
     file(success: (f: File) => void, error?: (e: Error) => void) {
-      if (opts.fail) error?.(new Error("unreadable"));
-      else success(new File([name], name, { type: "text/plain" }));
+      if (opts.fail) error?.(new Error('unreadable'));
+      else success(new File([name], name, { type: 'text/plain' }));
     },
   } as unknown as FakeEntry;
 }
@@ -41,7 +41,7 @@ function dirEntry(
           error?: (e: Error) => void,
         ) {
           if (opts.failAfter !== undefined && calls >= opts.failAfter) {
-            error?.(new Error("read failed"));
+            error?.(new Error('read failed'));
             return;
           }
           calls += 1;
@@ -56,7 +56,7 @@ function dirEntry(
 
 function fakeDataTransfer(entries: FakeEntry[]): DataTransfer {
   const items = entries.map((e) => ({
-    kind: "file",
+    kind: 'file',
     webkitGetAsEntry: () => e,
   }));
   return { items, files: [] } as unknown as DataTransfer;
@@ -68,137 +68,210 @@ async function readTree(entries: FakeEntry[]): Promise<DroppedItems> {
 
 /** Names-only view of a tree, for readable assertions. */
 type Shape = { files: string[]; folders: Record<string, Shape> };
-function shape(items: DroppedItems): Shape {
+function shape(items: Pick<DroppedItems, 'files' | 'folders'>): Shape {
   return {
     files: items.files.map((f) => f.name),
     folders: Object.fromEntries(items.folders.map((f) => [f.name, shape(f)])),
   };
 }
 
-describe("readDroppedItems", () => {
-  it("walks a nested tree, sorted by name", async () => {
+describe('readDroppedItems', () => {
+  it('walks a nested tree, sorted by name', async () => {
     const tree = await readTree([
-      dirEntry("Project", [
-        fileEntry("b.txt"),
-        dirEntry("sub", [fileEntry("deep.md"), dirEntry("empty", [])]),
-        fileEntry("a.txt"),
+      dirEntry('Project', [
+        fileEntry('b.txt'),
+        dirEntry('sub', [fileEntry('deep.md'), dirEntry('empty', [])]),
+        fileEntry('a.txt'),
       ]),
     ]);
     expect(shape(tree)).toEqual({
       files: [],
       folders: {
         Project: {
-          files: ["a.txt", "b.txt"],
+          files: ['a.txt', 'b.txt'],
           folders: {
             sub: {
-              files: ["deep.md"],
+              files: ['deep.md'],
               folders: { empty: { files: [], folders: {} } },
             },
           },
         },
       },
     });
-    expect(tree.folders[0].folders.map((f) => f.name)).toEqual(["sub"]);
+    expect(tree.folders[0].folders.map((f) => f.name)).toEqual(['sub']);
   });
 
-  it("keeps calling readEntries past the 100-entry batch limit", async () => {
+  it('keeps calling readEntries past the 100-entry batch limit', async () => {
     const children = Array.from({ length: 250 }, (_, i) =>
-      fileEntry(`f${String(i).padStart(3, "0")}.txt`),
+      fileEntry(`f${String(i).padStart(3, '0')}.txt`),
     );
-    const tree = await readTree([dirEntry("Big", children)]);
+    const tree = await readTree([dirEntry('Big', children)]);
     const files = tree.folders[0].files.map((f) => f.name);
     expect(files).toHaveLength(250);
-    expect(files[0]).toBe("f000.txt");
-    expect(files[249]).toBe("f249.txt");
+    expect(files[0]).toBe('f000.txt');
+    expect(files[249]).toBe('f249.txt');
   });
 
-  it("skips hidden and OS junk entries at every level", async () => {
+  it('skips hidden and OS junk entries inside folders', async () => {
     const tree = await readTree([
-      fileEntry(".DS_Store"),
-      dirEntry(".git", [fileEntry("HEAD")]),
-      fileEntry("keep.txt"),
-      dirEntry("Photos", [
-        fileEntry("Thumbs.db"),
-        fileEntry("desktop.ini"),
-        fileEntry(".hidden"),
-        dirEntry(".cache", [fileEntry("x")]),
-        fileEntry("cat.png"),
+      dirEntry('Photos', [
+        fileEntry('Thumbs.db'),
+        fileEntry('desktop.ini'),
+        fileEntry('.hidden'),
+        dirEntry('.cache', [fileEntry('x')]),
+        fileEntry('cat.png'),
       ]),
     ]);
     expect(shape(tree)).toEqual({
-      files: ["keep.txt"],
-      folders: { Photos: { files: ["cat.png"], folders: {} } },
+      files: [],
+      folders: { Photos: { files: ['cat.png'], folders: {} } },
     });
   });
 
-  it("skips a file that fails to read", async () => {
+  it('keeps a hidden entry the user dropped by name', async () => {
     const tree = await readTree([
-      dirEntry("Docs", [fileEntry("ok.txt"), fileEntry("bad.txt", { fail: true })]),
-    ]);
-    expect(shape(tree).folders.Docs.files).toEqual(["ok.txt"]);
-  });
-
-  it("keeps what was read when a directory read fails midway", async () => {
-    const children = Array.from({ length: 150 }, (_, i) =>
-      fileEntry(`f${String(i).padStart(3, "0")}.txt`),
-    );
-    const tree = await readTree([
-      dirEntry("Partial", children, { failAfter: 1 }),
-    ]);
-    expect(tree.folders[0].files).toHaveLength(100);
-  });
-
-  it("separates loose files from folders", async () => {
-    const tree = await readTree([
-      fileEntry("z.txt"),
-      dirEntry("B", [fileEntry("b1.txt")]),
-      fileEntry("a.txt"),
-      dirEntry("A", [fileEntry("a1.txt")]),
+      fileEntry('.env.example'),
+      dirEntry('.config', [fileEntry('app.json')]),
     ]);
     expect(shape(tree)).toEqual({
-      files: ["a.txt", "z.txt"],
+      files: ['.env.example'],
+      folders: { '.config': { files: ['app.json'], folders: {} } },
+    });
+  });
+
+  it('refuses a drop over the entry budget without reading the rest', async () => {
+    let reads = 0;
+    const counted = (name: string) => {
+      const e = fileEntry(name) as unknown as {
+        file: (ok: (f: File) => void) => void;
+      };
+      const read = e.file.bind(e);
+      e.file = (ok) => {
+        reads++;
+        read(ok);
+      };
+      return e as unknown as FakeEntry;
+    };
+    // 499 files + the folder itself = 500 entries: at the budget, accepted.
+    const atBudget = await readTree([
+      dirEntry(
+        'Big',
+        Array.from({ length: 499 }, (_, i) => counted(`f${i}`)),
+      ),
+    ]);
+    expect(atBudget.overLimit).toBe(false);
+    expect(atBudget.folders[0].files).toHaveLength(499);
+
+    reads = 0;
+    const over = await readTree([
+      dirEntry(
+        'Huge',
+        Array.from({ length: 2000 }, (_, i) => counted(`f${i}`)),
+      ),
+    ]);
+    expect(over).toEqual({
+      files: [],
+      folders: [],
+      unreadable: 0,
+      overLimit: true,
+    });
+    expect(reads).toBe(499);
+  });
+
+  it('stops a folder that contains itself (a symlink cycle)', async () => {
+    const loop = {
+      name: 'loop',
+      isFile: false,
+      isDirectory: true,
+      createReader() {
+        let served = false;
+        return {
+          readEntries(ok: (e: FakeEntry[]) => void) {
+            ok(served ? [] : [loop as unknown as FakeEntry]);
+            served = true;
+          },
+        };
+      },
+    };
+    const tree = await readTree([loop as unknown as FakeEntry]);
+    expect(tree.overLimit).toBe(true);
+  });
+
+  it('skips a file that fails to read', async () => {
+    const tree = await readTree([
+      dirEntry('Docs', [
+        fileEntry('ok.txt'),
+        fileEntry('bad.txt', { fail: true }),
+      ]),
+    ]);
+    expect(shape(tree).folders.Docs.files).toEqual(['ok.txt']);
+    expect(tree.unreadable).toBe(1);
+  });
+
+  it('keeps what was read when a directory read fails midway', async () => {
+    const children = Array.from({ length: 150 }, (_, i) =>
+      fileEntry(`f${String(i).padStart(3, '0')}.txt`),
+    );
+    const tree = await readTree([
+      dirEntry('Partial', children, { failAfter: 1 }),
+    ]);
+    expect(tree.folders[0].files).toHaveLength(100);
+    expect(tree.unreadable).toBe(1);
+  });
+
+  it('separates loose files from folders', async () => {
+    const tree = await readTree([
+      fileEntry('z.txt'),
+      dirEntry('B', [fileEntry('b1.txt')]),
+      fileEntry('a.txt'),
+      dirEntry('A', [fileEntry('a1.txt')]),
+    ]);
+    expect(shape(tree)).toEqual({
+      files: ['a.txt', 'z.txt'],
       folders: {
-        A: { files: ["a1.txt"], folders: {} },
-        B: { files: ["b1.txt"], folders: {} },
+        A: { files: ['a1.txt'], folders: {} },
+        B: { files: ['b1.txt'], folders: {} },
       },
     });
-    expect(tree.folders.map((f) => f.name)).toEqual(["A", "B"]);
+    expect(tree.folders.map((f) => f.name)).toEqual(['A', 'B']);
   });
 });
 
-describe("captureDrop", () => {
-  it("ignores non-file items and null entries", () => {
-    const entry = fileEntry("a.txt");
+describe('captureDrop', () => {
+  it('ignores non-file items and null entries', () => {
+    const entry = fileEntry('a.txt');
     const dt = {
       items: [
-        { kind: "string", webkitGetAsEntry: () => entry },
-        { kind: "file", webkitGetAsEntry: () => null },
-        { kind: "file", webkitGetAsEntry: () => entry },
+        { kind: 'string', webkitGetAsEntry: () => entry },
+        { kind: 'file', webkitGetAsEntry: () => null },
+        { kind: 'file', webkitGetAsEntry: () => entry },
       ],
       files: [],
     } as unknown as DataTransfer;
     expect(captureDrop(dt)).toEqual({ entries: [entry] });
   });
 
-  it("returns an empty drop for a missing DataTransfer", async () => {
+  it('returns an empty drop for a missing DataTransfer', async () => {
     expect(await readDroppedItems(captureDrop(null))).toEqual({
       files: [],
       folders: [],
+      unreadable: 0,
+      overLimit: false,
     });
   });
 
-  it("falls back to dt.files, dropping directory pseudo-files", async () => {
-    const dirPseudo = new File([new Uint8Array(4096)], "MyFolder");
-    const emptyDirPseudo = new File([], "Other");
-    const real = new File(["hi"], "notes.txt", { type: "text/plain" });
-    const noTypeWithExt = new File([new Uint8Array(4096)], "data.bin");
+  it('falls back to dt.files, dropping directory pseudo-files', async () => {
+    const dirPseudo = new File([new Uint8Array(4096)], 'MyFolder');
+    const emptyDirPseudo = new File([], 'Other');
+    const real = new File(['hi'], 'notes.txt', { type: 'text/plain' });
+    const noTypeWithExt = new File([new Uint8Array(4096)], 'data.bin');
     const dt = {
       files: [dirPseudo, emptyDirPseudo, real, noTypeWithExt],
     } as unknown as DataTransfer;
 
     const captured = captureDrop(dt);
     const items = await readDroppedItems(captured);
-    expect(items.files.map((f) => f.name)).toEqual(["notes.txt", "data.bin"]);
+    expect(items.files.map((f) => f.name)).toEqual(['notes.txt', 'data.bin']);
     expect(items.folders).toEqual([]);
   });
 });

@@ -156,8 +156,7 @@ import {
 import { downloadDocuments } from "./download-queue";
 import { useWindowFileDrop } from "./use-window-file-drop";
 import {
-  countDroppedFiles,
-  MAX_FOLDER_DROP_FILES,
+  MAX_DROP_ENTRIES,
   type DroppedFolder,
   type DroppedItems,
 } from "./dropped-tree";
@@ -965,10 +964,11 @@ export function DocumentList({
   const handleDrop = useCallback(
     async (items: DroppedItems) => {
       const t = documentListMessages().toast;
-      if (countDroppedFiles(items) > MAX_FOLDER_DROP_FILES) {
-        toast.error(t.dropTooMany(MAX_FOLDER_DROP_FILES));
+      if (items.overLimit) {
+        toast.error(t.dropTooMany(MAX_DROP_ENTRIES));
         return;
       }
+      if (items.unreadable > 0) toast.error(t.dropUnreadable(items.unreadable));
       if (!workspaceId) {
         startBatch([...items.files, ...items.folders.flatMap(allFolderFiles)]);
         return;
@@ -992,10 +992,11 @@ export function DocumentList({
           queryKey: ["workspaces", workspaceId, "folders"],
         });
       }
-      if (result.failedFolders.length > 0) {
-        toast.error(
-          t.dropFolderFailed(result.failedFolders[0], result.skippedFiles),
-        );
+      const failed = result.failedFolders;
+      if (failed.length === 1) {
+        toast.error(t.dropFolderFailed(failed[0], result.skippedFiles));
+      } else if (failed.length > 1) {
+        toast.error(t.dropFoldersFailed(failed.length, result.skippedFiles));
       }
     },
     [workspaceId, folderId, startBatch, onItemSettled, queryClient],

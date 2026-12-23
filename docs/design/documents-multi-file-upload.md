@@ -179,9 +179,18 @@ Mounted once near the documents list root so it persists across in-list state.
 ### Drop zone & multi-select (`packages/frontend/src/app/documents/document-list.tsx`)
 
 - Full-page `dragenter`/`dragover`/`drop` handlers gated to file drags; on
-  `dragover` show a translucent overlay ("Drop files to upload"). On `drop`,
-  collect `dataTransfer.files`, capture the active `workspaceId` prop, call
-  `enqueue`. The window listener/overlay lifecycle is extracted into the
+  `dragover` show a translucent overlay ("Drop files or folders to upload").
+  On `drop`, capture `webkitGetAsEntry()` for every item synchronously (the
+  item list is emptied once the handler returns), then walk the entries
+  (`read-dropped-items.ts`) into loose files plus a folder tree
+  (`dropped-tree.ts`). Loose files are enqueued into the folder being viewed;
+  each dropped folder is recreated there by `upload-folder-tree.ts` (parents
+  before children, at most 4 creates in flight, 429s retried with the queue's
+  backoff) and its files enqueued into the new folder. Hidden and OS junk
+  entries inside a folder are skipped. A drop over 500 files and folders is
+  refused whole; the walk stops at that budget, which also bounds a symlink
+  cycle. Browsers without entries fall back to `dataTransfer.files`. The
+  cross-workspace list has no folders, so there a folder's files land loose. The window listener/overlay lifecycle is extracted into the
   `useWindowFileDrop` hook (`packages/frontend/src/app/documents/use-window-file-drop.ts`),
   which `packages/frontend/src/app/documents/document-list.tsx` consumes.
 - The "New" menu import items gain multi-select: a hidden `<input multiple>`
