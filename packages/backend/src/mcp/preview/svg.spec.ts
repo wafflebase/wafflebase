@@ -4,6 +4,7 @@ import type { SlidesDocument } from '@wafflebase/slides';
 import { defaultLight } from '@wafflebase/slides';
 import { renderPreviewSvg } from './render-preview';
 import { attrs, esc, FALLBACK_FONTS, fontStack } from './svg';
+import { paintLine } from './text';
 
 /**
  * Every preview pipes untrusted document text (run text, font families,
@@ -273,5 +274,37 @@ describe('rendered preview with hostile content', () => {
     expect(parsed).toBe(true);
     // The parse is strict: the same markup with one bare `&` is refused.
     expect(resvgParses(svg.replace('&amp;', '&'))).toBe(false);
+  });
+});
+
+describe('paintLine charScale', () => {
+  it('narrows a scaled run with a transform at its laid-out x', () => {
+    const run = (
+      text: string,
+      x: number,
+      inlineIndex: number,
+      charScale?: number,
+    ) => ({
+      text,
+      x,
+      width: 20,
+      inlineIndex,
+      inline: { text, style: charScale ? { charScale } : {} },
+    });
+    const line = {
+      height: 20,
+      baseline: 15,
+      runs: [run('wide', 0, 0), run('slim', 20, 1, 0.8)],
+    } as unknown as Parameters<typeof paintLine>[0];
+    const svg = paintLine(line, 100, 50, {
+      color: () => undefined,
+      defaultColor: '#000000',
+      image: () => '',
+    });
+    expect(svg.match(/<text /g)).toHaveLength(2);
+    expect(svg).toMatch(/<text x="100" y="65"[^>]*><tspan[^>]*>wide/);
+    expect(svg).toMatch(
+      /<text transform="translate\(120 65\) scale\(0\.8 1\)"[^>]*><tspan[^>]*>slim/,
+    );
   });
 });

@@ -491,8 +491,9 @@ The model's `letterSpacing` is one constant per character, so the mapper
 solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
 in `map-style.ts`):
 
-- `letterSpacing = size × 자간` — exact for a 1 em syllable (unchanged).
-- `wordSpacing = size × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
+- `charScale = 장평` — every glyph, spaces included.
+- `letterSpacing = size × 장평 × 자간` — exact for a 1 em syllable.
+- `wordSpacing = size × 장평 × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
   added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
   space lands on Hangul's width. `spaceEm` is the mapped web face's space
   (Noto Serif KR 0.256, Gothic A1 0.244, Noto Sans KR 0.224, Nanum

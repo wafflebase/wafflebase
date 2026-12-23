@@ -587,3 +587,16 @@ describe('bandBlockNumerics — the codec-free bodies', () => {
     expect(bandBlockNumerics(structuredClone(blocks))).toEqual(blocks);
   });
 });
+
+describe('bandBlockNumerics — charScale', () => {
+  test('drops what is not a scale and clamps the rest', () => {
+    const band = (charScale: unknown) => {
+      const blocks = [{ id: 'b', type: 'paragraph', style: {}, inlines: [{ text: 'x', style: { charScale } }] }];
+      const out = bandBlockNumerics(blocks as unknown as Block[]);
+      return out[0].inlines[0].style;
+    };
+    expect(band(0.9).charScale).toBe(0.9);
+    expect(band(1e9).charScale).toBe(6);
+    for (const bad of [0, -1, NaN, '0.9', null]) expect('charScale' in band(bad)).toBe(false);
+  });
+});

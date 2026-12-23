@@ -127,36 +127,72 @@ export function computeCellLineLayouts(
 }
 
 /**
- * How far below the top of row `page.lines[plIndex].lineIndex` the table
- * passes before this one could already show a line hanging into that row. A
- * split fragment is clipped to its own height, so it reaches only as far as
- * the next fragment starts; `Infinity` when no earlier pass of this table
- * exists. `contentBottom` is where the painter clips the page's content
- * (page-local px), or `Infinity` for a painter that does not.
+ * What one table pass could show: it paints rows up to `rowEnd` (exclusive),
+ * and nothing below `reach` (table-logical px), where its clip ends.
  */
-export function roomBelowPreviousBand(
-  page: LayoutPage,
+export interface TableBand {
+  rowEnd: number;
+  reach: number;
+}
+
+/**
+ * The passes of this table painted before the one that starts at
+ * `pages[pageIndex].lines[plIndex]`, on this page and earlier ones, back to
+ * the last that could hold a cell this pass paints (`renderStartRow`). All
+ * of them count, not just the nearest: a line can fit whole below an unsplit
+ * row and still hang past the split fragment that follows on the same page.
+ *
+ * A split fragment is clipped to its own height. Any other pass is clipped
+ * where the page's content ends, `marginBottom` above the page edge, or not
+ * at all when `marginBottom` is `null` (a PDF page).
+ */
+export function tableBandsBefore(
+  pages: LayoutPage[],
+  pageIndex: number,
   plIndex: number,
-  prevPage: LayoutPage | undefined,
-  rowHeights: number[],
-  contentBottom: number,
-): number {
-  const prev = plIndex > 0
-    ? page.lines[plIndex - 1]
-    : prevPage?.lines[prevPage.lines.length - 1];
-  const pl = page.lines[plIndex];
-  if (!prev || prev.blockIndex !== pl.blockIndex) return Infinity;
-  if (prev.rowSplitOffset !== undefined) return pl.rowSplitOffset ?? 0;
-  return contentBottom - (prev.y + rowHeights[prev.lineIndex]);
+  rowYOffsets: number[],
+  renderStartRow: number,
+  marginBottom: number | null,
+): TableBand[] {
+  const bands: TableBand[] = [];
+  const blockIndex = pages[pageIndex].lines[plIndex].blockIndex;
+  for (let p = pageIndex; p >= 0; p--) {
+    const page = pages[p];
+    let i = p === pageIndex ? plIndex - 1 : page.lines.length - 1;
+    while (i >= 0) {
+      const pl = page.lines[i];
+      const rowEnd = pl.lineIndex + 1;
+      if (pl.blockIndex !== blockIndex || rowEnd <= renderStartRow) return bands;
+      const rowTop = rowYOffsets[pl.lineIndex];
+      i--;
+      if (pl.rowSplitOffset !== undefined) {
+        bands.push({ rowEnd, reach: rowTop + pl.rowSplitOffset + (pl.rowSplitHeight ?? 0) });
+        continue;
+      }
+      bands.push({
+        rowEnd,
+        reach: marginBottom === null
+          ? Infinity
+          : rowTop + (page.height - marginBottom - pl.y),
+      });
+      // The unsplit rows above it on this page belong to the same pass.
+      while (
+        i >= 0
+        && page.lines[i].blockIndex === blockIndex
+        && page.lines[i].rowSplitOffset === undefined
+      ) i--;
+    }
+  }
+  return bands;
 }
 
 /**
  * Whether a table pass over rows `[pageStart, rowEnd)` paints this line: the
- * rows own it, or it straddles into them from a row above and the pass that
- * owns it had no room (`roomAbove`) to show the part hanging below. Only a
- * middle/bottom-aligned merged cell can straddle; a top-aligned one flows
- * its lines row by row. Every layer of a line (run background, text, nested
- * table, list marker) must ask this, so a slice is never half painted.
+ * rows own it, or it straddles into them from a row above and no `earlier`
+ * pass had room to show it to its end. Only a middle/bottom-aligned merged
+ * cell can straddle; a top-aligned one flows its lines row by row. Every
+ * layer of a line (run background, text, nested table, list marker) must ask
+ * this, so a slice is never half painted.
  */
 export function isLineInBand(
   placed: MergedCellLineLayout,
@@ -165,13 +201,15 @@ export function isLineInBand(
   rowYOffsets: number[],
   pageStart: number,
   rowEnd: number,
-  roomAbove: number,
+  earlier: TableBand[],
 ): boolean {
   if (placed.ownerRow >= rowEnd) return false;
   if (placed.ownerRow >= pageStart) return true;
   if ((cell?.style?.verticalAlign ?? 'top') === 'top') return false;
-  const overhang = placed.runLineY + lineHeight - rowYOffsets[pageStart];
-  return overhang > 0 && overhang > roomAbove;
+  const bottom = placed.runLineY + lineHeight;
+  if (bottom <= rowYOffsets[pageStart]) return false;
+  // Under half a pixel is not a visible cut, but repeating it would be.
+  return !earlier.some((b) => b.rowEnd > placed.ownerRow && bottom <= b.reach + 0.5);
 }
 
 /**

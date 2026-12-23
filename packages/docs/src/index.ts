@@ -103,6 +103,7 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
   normalizeCellPadding,

@@ -8,7 +8,8 @@ import {
 } from '../../src/view/pagination.js';
 import { resolvePositionPixel } from '../../src/view/peer-cursor.js';
 import { renderTableContent } from '../../src/view/table-renderer.js';
-import { collectTableRenderRanges } from '../../src/view/doc-canvas.js';
+import { DocCanvas, collectTableRenderRanges } from '../../src/view/doc-canvas.js';
+import { tableBandsBefore } from '../../src/view/table-geometry.js';
 import {
   computeCellLineLayouts,
   computeMergedCellLineLayouts,
@@ -202,9 +203,13 @@ describe('merged cell line placement (cellLayout hwp)', () => {
  * column 0 is one centred cell with one line, over the row boundary.
  */
 describe('a merged-cell line over a page break', () => {
-  function passes(filler: number, rowLines: number, cantSplit: boolean) {
-    const flat = (id: string, text: string): Block => {
+  function passes(
+    filler: number, rows: [number, number], cantSplit: boolean,
+    rowPt = FONT_PT, mergedPt = FONT_PT, mergedLines = 1,
+  ) {
+    const flat = (id: string, text: string, pt = FONT_PT): Block => {
       const b = para(id, text);
+      b.inlines[0].style = { ...b.inlines[0].style, fontSize: pt };
       b.style = { ...b.style, marginTop: 0, marginBottom: 0 };
       return b;
     };
@@ -214,11 +219,12 @@ describe('a merged-cell line over a page break', () => {
     const merged = td.rows[0].cells[0];
     merged.rowSpan = 2;
     merged.style = { ...merged.style, verticalAlign: 'middle' };
-    merged.blocks = [flat('m', 'MERGED')];
+    merged.blocks = Array.from({ length: mergedLines }, (_, i) =>
+      flat(`m${i}`, i === mergedLines - 1 ? 'MERGED' : 'above', mergedPt));
     td.rows[1].cells[0].colSpan = 0;
     td.rows.forEach((row, r) => {
       if (cantSplit) row.cantSplit = true;
-      row.cells[1].blocks = Array.from({ length: rowLines }, (_, i) => flat(`r${r}-${i}`, 'a'));
+      row.cells[1].blocks = Array.from({ length: rows[r] }, (_, i) => flat(`r${r}-${i}`, 'a', rowPt));
     });
     const setup = DEFAULT_PAGE_SETUP;
     const { width, height } = getEffectiveDimensions(setup);
@@ -229,18 +235,18 @@ describe('a merged-cell line over a page break', () => {
     );
     const { pages } = paginateLayout(layout, setup);
     const tl = layout.blocks[filler].layoutTable!;
-    const line = tl.cells[0][0].lines[0];
+    const line = tl.cells[0][0].lines[mergedLines - 1];
     const placed = computeCellLineLayouts(
       tl.cells[0][0].lines, merged, 0, tl.rowYOffsets, tl.rowHeights,
-    )[0];
+    )[mergedLines - 1];
     const top = setup.margins.top;
     const bottom = height - setup.margins.bottom;
     // [from, to) of the line, in px from its own top, each pass shows.
     const slices: Array<[number, number]> = [];
     let pageCount = 0;
-    pages.forEach((page, pi) => {
+    pages.forEach((page) => {
       if (page.lines.some((l) => l.blockIndex === filler)) pageCount++;
-      collectTableRenderRanges(page, layout, 0, 0, setup.margins, pages[pi - 1]).forEach((r) => {
+      collectTableRenderRanges(page, layout, 0, 0, setup.margins, pages).forEach((r) => {
         let hit = false;
         const ctx = {
           save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
@@ -252,7 +258,7 @@ describe('a merged-cell line over a page break', () => {
         renderTableContent(
           ctx, td, tl, 0, r.tableOriginY, r.renderStartRow, r.endRowIndex, r.pageStartRow,
           undefined, undefined, undefined, undefined,
-          r.rowSplitOffset, r.rowSplitHeight, undefined, r.roomAbove,
+          r.rowSplitOffset, r.rowSplitHeight, undefined, r.earlier,
         );
         if (!hit) return;
         const y = r.tableOriginY + placed.runLineY;
@@ -272,7 +278,7 @@ describe('a merged-cell line over a page break', () => {
     let broken = 0;
     for (let filler = 20; filler < 48; filler++) {
       for (const [rowLines, cantSplit] of [[1, true], [1, false], [2, false], [3, false]] as const) {
-        const { slices, height, pageCount } = passes(filler, rowLines, cantSplit);
+        const { slices, height, pageCount } = passes(filler, [rowLines, rowLines], cantSplit);
         const at = `filler ${filler}, ${rowLines} line(s), cantSplit ${cantSplit}`;
         if (pageCount > 1) broken++;
         // Covered from top to bottom...
@@ -288,5 +294,106 @@ describe('a merged-cell line over a page break', () => {
       }
     }
     expect(broken).toBeGreaterThan(3);
+  });
+
+  it('counts every earlier pass, not only the split fragment before it', () => {
+    // Row 0 is whole with room below it; row 1 then splits, and a tall last
+    // line reaches past that fragment although page 1 already showed it.
+    let seen = 0;
+    for (let filler = 30; filler < 42; filler++) {
+      const { slices, height } = passes(filler, [3, 2], false, 8, 24, 3);
+      const whole = slices.findIndex(([f, t]) => f === 0 && t >= height - 0.02);
+      if (whole < 0) continue;
+      seen++;
+      expect(slices.length, `filler ${filler}`).toBe(whole + 1);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * The bands themselves, on hand-made page lines: the wiring above is only as
+ * good as what each kind of pass is said to have shown.
+ */
+describe('tableBandsBefore', () => {
+  const rowYOffsets = [0, 40, 80, 200];
+  const pl = (lineIndex: number, y: number, split?: [number, number]) => ({
+    blockIndex: 1, lineIndex, y, x: 0, pageIndex: 1, line: {} as never,
+    ...(split ? { rowSplitOffset: split[0], rowSplitHeight: split[1] } : {}),
+  });
+  const pages = [
+    { pageIndex: 0, width: 100, height: 300, lines: [pl(0, 100), pl(1, 140), pl(2, 180, [0, 60])] },
+    { pageIndex: 1, width: 100, height: 300, lines: [pl(2, 50, [60, 60]), pl(3, 110)] },
+  ];
+
+  it('groups unsplit rows, and clips each fragment to its height', () => {
+    expect(tableBandsBefore(pages, 1, 1, rowYOffsets, 0, 50)).toEqual([
+      { rowEnd: 3, reach: 200 },
+      { rowEnd: 3, reach: 140 },
+      { rowEnd: 2, reach: 150 },
+    ]);
+    // A PDF page does not clip an unsplit pass.
+    expect(tableBandsBefore(pages, 1, 0, rowYOffsets, 0, null)[1]).toEqual({ rowEnd: 2, reach: Infinity });
+  });
+
+  it('stops where no shared cell can reach, and at another block', () => {
+    expect(tableBandsBefore(pages, 1, 1, rowYOffsets, 3, 50)).toEqual([]);
+    const other = [{ ...pages[0], lines: [{ ...pl(0, 100), blockIndex: 0 }] }, pages[1]];
+    expect(tableBandsBefore(other, 1, 0, rowYOffsets, 0, 50)).toEqual([]);
+  });
+});
+
+/** The whole canvas: every layer of the line is painted equally often. */
+describe('DocCanvas paints a carried merged-cell line', () => {
+  function counts(filler: number) {
+    const flat = (id: string, text: string): Block => {
+      const b = para(id, text);
+      b.style = { ...b.style, marginTop: 0, marginBottom: 0 };
+      return b;
+    };
+    const table = createTableBlock(2, 2);
+    const td = table.tableData!;
+    td.cellLayout = 'hwp';
+    const merged = td.rows[0].cells[0];
+    merged.rowSpan = 2;
+    merged.style = { ...merged.style, verticalAlign: 'middle' };
+    const item = flat('m', 'MERGED');
+    item.type = 'list-item';
+    item.listKind = 'unordered';
+    item.listLevel = 0;
+    item.inlines[0].style = { ...item.inlines[0].style, backgroundColor: '#12ab34' };
+    merged.blocks = [item];
+    td.rows[1].cells[0].colSpan = 0;
+    td.rows.forEach((row, r) => {
+      row.cells[1].blocks = [0, 1, 2].map((i) => flat(`r${r}-${i}`, 'a'));
+    });
+    const { width } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    const { left, right } = DEFAULT_PAGE_SETUP.margins;
+    const { layout } = computeLayout(
+      [...Array.from({ length: filler }, (_, i) => flat(`f${i}`, 'x')), table],
+      stubMeasurer(7), width - left - right,
+      undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    const n = { text: 0, marker: 0, background: 0 };
+    const target: Record<string, unknown> = {
+      measureText: () => ({ width: 7 }),
+      fillText: (t: string) => { if (t === 'MERGED') n.text++; if (t === '●') n.marker++; },
+      fillRect: () => { if (target.fillStyle === '#12ab34') n.background++; },
+    };
+    const ctx = new Proxy(target, { get: (o, k: string) => (k in o ? o[k] : () => {}) });
+    const canvas = document.createElement('canvas');
+    (canvas as unknown as { getContext: () => unknown }).getContext = () => ctx;
+    new DocCanvas(canvas).render(
+      paginateLayout(layout, DEFAULT_PAGE_SETUP), 0, 1000, 5000,
+      undefined, undefined, true, undefined, undefined, layout,
+    );
+    return n;
+  }
+
+  it('once when it fits, and in every layer again when it was cut', () => {
+    expect(counts(35)).toEqual({ text: 1, marker: 1, background: 1 });
+    const cut = counts(38);
+    expect(cut.text).toBeGreaterThan(1);
+    expect(cut).toEqual({ text: cut.text, marker: cut.text, background: cut.text });
   });
 });

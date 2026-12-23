@@ -77,6 +77,10 @@ export function lineRuns(line: LayoutLine): LayoutRun[] {
   return out;
 }
 
+function charScaleOf(run: LayoutRun): number {
+  return run.inline.style?.charScale ?? 1;
+}
+
 export type LineAlign = 'left' | 'center' | 'right' | 'justify';
 
 function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
@@ -113,7 +117,8 @@ function tspan(run: LayoutRun, text: string, paint: TextPaint): string {
  * Only the segment start is positioned: the first run's x for left-aligned
  * text, the estimated centre or right edge (with a matching `text-anchor`)
  * for centred or right-aligned text. Inline images split a line into
- * segments and keep their laid-out boxes.
+ * segments and keep their laid-out boxes. So does a change of `charScale`:
+ * only a whole `<text>` can be narrowed, by a transform.
  */
 export function paintLine(
   line: LayoutLine,
@@ -150,7 +155,12 @@ export function paintLine(
       );
       segments.push([]);
     } else if (run.text && run.text !== '\n') {
-      segments[segments.length - 1].push(run);
+      const seg = segments[segments.length - 1];
+      if (seg.length > 0 && charScaleOf(seg[0]) !== charScaleOf(run)) {
+        segments.push([run]);
+      } else {
+        seg.push(run);
+      }
     }
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
@@ -168,6 +178,7 @@ export function paintLine(
     const last = seg[seg.length - 1];
     const left = lineX + first.x;
     const right = lineX + last.x + last.width;
+    const scale = charScaleOf(first);
     let x = left;
     let anchor: string | undefined;
     if (single && align === 'center') {
@@ -178,7 +189,12 @@ export function paintLine(
       anchor = 'end';
     }
     out.push(
-      `<text ${attrs({ x, y, 'text-anchor': anchor })} xml:space="preserve">` +
+      `<text ${attrs({
+        ...(scale === 1
+          ? { x, y }
+          : { transform: `translate(${x} ${y}) scale(${scale} 1)` }),
+        'text-anchor': anchor,
+      })} xml:space="preserve">` +
         seg
           .map((run, i) => (texts[i] ? tspan(run, texts[i], paint) : ''))
           .join('') +

@@ -11,3 +11,18 @@
   fit. Its test called the painter with a no-op clip and hand-made rows.
   Test page breaks through real layout and pagination, and assert what is
   visible, not which draw calls ran.
+
+## Review rounds
+
+- `/self-review` panel: not run. The session's permission mode never
+  decided on the command, so two independent review agents read one
+  commit each instead.
+- Agent round 1 found that the page-break rule looked only at the
+  previous fragment, so a line already shown whole could repeat (172 of
+  12,116 fuzzed lines in the PDF). It now looks at every earlier pass:
+  none in the PDF, none lost. Also fixed: the preview renderer and the
+  slide text bodies ignored or did not normalize `charScale`, and several
+  consumers had no test.
+- A new style field needs one test per consumer that measures, paints,
+  compares or stores it. A test of the shared helper proves none of them
+  call it.

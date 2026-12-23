@@ -1938,13 +1938,14 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
           id: 'b1',
           type: 'paragraph',
           style: { lineHeight: 1e9 },
-          inlines: [{ text: 'x', style: { fontSize: 1e9 } }],
+          inlines: [{ text: 'x', style: { fontSize: 1e9, charScale: 1e9 } }],
         },
       ],
     });
     assertValidSlidesBody(deck);
     const block = firstBlock(deck);
     const inline = (block.inlines as Array<Record<string, unknown>>)[0];
+    expect((inline.style as Record<string, unknown>).charScale).toBe(6);
     expect((inline.style as Record<string, unknown>).fontSize).toBe(MAX_FONT_SIZE);
     expect((block.style as Record<string, unknown>).lineHeight).toBe(
       MAX_LINE_HEIGHT,

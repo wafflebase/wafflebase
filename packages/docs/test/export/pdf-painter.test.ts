@@ -596,20 +596,29 @@ describe('PdfPainter merged-cell line over a row break', () => {
     );
     const { pages } = paginateLayout(layout, DEFAULT_PAGE_SETUP);
     let count = 0;
-    pages.forEach((lp, i) => {
+    pages.forEach((lp) => {
       const page = pdfDoc.addPage([600, 800]);
       vi.spyOn(page, 'drawText').mockImplementation((t) => { if (t === 'MERGED') count++; });
       PdfPainter.paintPage(page, lp, DEFAULT_PAGE_SETUP, fonts, {
-        doc, imageMap: new Map(), layoutBlocks: layout.blocks, previousPage: pages[i - 1],
+        doc, imageMap: new Map(), layoutBlocks: layout.blocks, pages,
       });
     });
     return count;
   }
 
   it('repaints it only after a split fragment clipped it', async () => {
+    const clipAbove = vi.spyOn(
+      PdfPainter as unknown as { clipAbove: (...args: unknown[]) => void }, 'clipAbove',
+    );
     // Whole rows: a PDF page does not clip, so the owning pass shows it all.
     expect(await timesPainted(35)).toBe(1);
+    expect(clipAbove).not.toHaveBeenCalled();
     // Row 0 splits; its last fragment cuts the line at the row boundary.
     expect(await timesPainted(38)).toBeGreaterThan(1);
+    // The repeat stays out of the top margin.
+    expect(clipAbove).toHaveBeenCalledWith(
+      expect.anything(), DEFAULT_PAGE_SETUP.margins.top, expect.any(Number),
+    );
+    clipAbove.mockRestore();
   });
 });

@@ -210,6 +210,13 @@ describe('resolveImages crops', () => {
     };
     expect(await run(bmp(100, -50))).toEqual([1, 0]);
     expect(await run(tiff(100, 50))).toEqual([1, 0]);
+    // Big-endian, with SHORT values: they sit in the high half of the slot.
+    const be = new Uint8Array([
+      0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 2,
+      1, 0, 0, 3, 0, 0, 0, 1, 0, 100, 0, 0,
+      1, 1, 0, 3, 0, 0, 0, 1, 0, 50, 0, 0,
+    ]);
+    expect(imagePixelSize(be, 'tiff')).toEqual({ width: 100, height: 50 });
     expect(await run(bmp(50_000, 50_000))).toEqual([0, 1]);
     expect(await run(tiff(50_000, 50_000))).toEqual([0, 1]);
     expect(await run(bmp(0, 0))).toEqual([0, 1]);

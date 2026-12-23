@@ -179,7 +179,7 @@ export class PdfExporter {
         listCounters,
         layoutBlocks: layout.blocks,
         embeddableFamilies,
-        previousPage: pagination.pages[i - 1],
+        pages: pagination.pages,
       });
 
       for (const pl of lp.lines) {

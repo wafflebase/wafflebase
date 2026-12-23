@@ -1,6 +1,7 @@
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
+  rectangle, clip, endPath,
   setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
@@ -14,7 +15,9 @@ import {
   computeCellLineLayouts,
   getBlockIndexForLine,
   isLineInBand,
-  roomBelowPreviousBand,
+  computeTableRangeForPageLine,
+  tableBandsBefore,
+  type TableBand,
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
@@ -128,8 +131,8 @@ export interface PaintContext {
    * family here and the run falls back to the standard faces.
    */
   embeddableFamilies?: ReadonlySet<string>;
-  /** The page before this one, to tell what its last table row cut off. */
-  previousPage?: LayoutPage;
+  /** Every page, to tell which table lines earlier pages cut off. */
+  pages?: LayoutPage[];
 }
 
 export class PdfPainter {
@@ -274,17 +277,20 @@ export class PdfPainter {
       const lb = ctx.layoutBlocks?.[pl.blockIndex];
       if (lb && lb.block.type === 'table' && lb.layoutTable) {
         if (shouldStartTableRender(layoutPage, i)) {
-          const plIndex = i;
+          const range = computeTableRangeForPageLine(layoutPage, lb, pl, i);
+          const pages = ctx.pages ?? [layoutPage];
+          // Only a split fragment is clipped here; a PDF page is not.
+          const earlier = tableBandsBefore(
+            pages, pages.indexOf(layoutPage), i, lb.layoutTable.rowYOffsets,
+            range.renderStartRow, null,
+          );
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,
             (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex) => {
-              // Only a split fragment is clipped here; a PDF page is not.
-              const roomAbove = roomBelowPreviousBand(
-                layoutPage, plIndex, ctx.previousPage, layoutTable.rowHeights, Infinity,
-              );
               PdfPainter.paintCellContent(
                 page, cell, layoutCell, layoutTable, r, rect,
-                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx, roomAbove,
+                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx, earlier,
+                pageSetup.margins.top,
               );
             },
           );
@@ -516,8 +522,10 @@ export class PdfPainter {
     pageHeightPt: number,
     fonts: EmbeddedFonts,
     ctx: PaintContext,
-    /** See `roomBelowPreviousBand`. */
-    roomAbove = Infinity,
+    /** The table's earlier passes, from `tableBandsBefore`. */
+    earlier: TableBand[] = [],
+    /** Page-local px; a line carried over from an earlier pass starts here. */
+    contentTopPx = 0,
   ): void {
     const padding = cell.style?.padding ?? 4;
     const cellX = rect.x;
@@ -544,11 +552,13 @@ export class PdfPainter {
       const lineLayout = lineLayouts[li];
       if (!isLineInBand(
         lineLayout, line.height, cell, layoutTable.rowYOffsets,
-        pageStartRow, endRowIndex, roomAbove,
+        pageStartRow, endRowIndex, earlier,
       )) {
         continue;
       }
       const lineYpx = tableY + lineLayout.runLineY;
+      const carried = lineLayout.ownerRow < pageStartRow;
+      if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
       if (line.nestedTable) {
         const nestedTable = line.nestedTable;
         const blockIndex = getBlockIndexForLine(layoutCell.blockBoundaries, li);
@@ -590,6 +600,7 @@ export class PdfPainter {
             },
           );
         }
+        if (carried) page.pushOperators(popGraphicsState());
         continue;
       }
 
@@ -604,6 +615,7 @@ export class PdfPainter {
         pageIndex: NaN,
       };
       PdfPainter.paintLine(page, pseudoPl, pageHeightPt, fonts, ctx);
+      if (carried) page.pushOperators(popGraphicsState());
     }
 
     // 2. List markers for list-item blocks inside the cell. Tracks an
@@ -639,7 +651,7 @@ export class PdfPainter {
         const markerLayout = lineLayouts[firstLineIdx];
         if (!isLineInBand(
           markerLayout, firstLine.height, cell, layoutTable.rowYOffsets,
-          pageStartRow, endRowIndex, roomAbove,
+          pageStartRow, endRowIndex, earlier,
         )) {
           continue;
         }
@@ -667,6 +679,8 @@ export class PdfPainter {
         const font = cellBlock.listKind === 'unordered'
           ? fonts['kr-sans-regular']
           : fonts['sans-regular'];
+        const carried = markerLayout.ownerRow < pageStartRow;
+        if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
         page.drawText(marker, {
           x: px2pt(markerXpx),
           y: pageHeightPt - px2pt(baselineYpx),
@@ -674,8 +688,22 @@ export class PdfPainter {
           font,
           color: rgb(c.r, c.g, c.b),
         });
+        if (carried) page.pushOperators(popGraphicsState());
       }
     }
+  }
+
+  /**
+   * Open a graphics state that hides everything above `topPx`, so the part of
+   * a carried line the page before already showed stays out of the margin.
+   */
+  private static clipAbove(page: PDFPage, topPx: number, pageHeightPt: number): void {
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(0, 0, page.getWidth(), pageHeightPt - px2pt(topPx)),
+      clip(),
+      endPath(),
+    );
   }
 
   /**

@@ -396,6 +396,9 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       const fontSize = normalizeFontSize(asFiniteNumber(inlineStyle.fontSize));
       if (fontSize === undefined) delete inlineStyle.fontSize;
       else inlineStyle.fontSize = fontSize;
+      const charScale = normalizeCharScale(asFiniteNumber(inlineStyle.charScale));
+      if (charScale === undefined) delete inlineStyle.charScale;
+      else inlineStyle.charScale = charScale;
       const image = asRecord(inlineStyle.image);
       if (
         image

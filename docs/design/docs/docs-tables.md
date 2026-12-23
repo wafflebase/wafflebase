@@ -357,8 +357,8 @@ hit-tested is what is painted, under both cell layouts.
   The exception is a line that hangs into the next band when the pass that
   owns it had no room to show the rest (the content area ended, or a split
   fragment clipped it): the next pass paints it too, so each shows its
-  slice. `isLineInBand` decides this for every layer of the line, from
-  `roomBelowPreviousBand`.
+  slice. `isLineInBand` decides this for every layer of the line, from how
+  far every earlier pass could show it (`tableBandsBefore`).
 
 ```typescript
 const cellLines: LayoutLine[] = [];

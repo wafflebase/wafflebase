@@ -425,6 +425,9 @@ describe('clipboard payload validation', () => {
       expect(styleOf({ fontSize: -11 }).fontSize).toBeUndefined();
       // `letterSpacing` shares the loop but not the sink; it stays finite-only.
       expect(styleOf({ letterSpacing: -2 }).letterSpacing).toBe(-2);
+      expect(styleOf({ charScale: 0.9 }).charScale).toBe(0.9);
+      expect(styleOf({ charScale: 1e9 }).charScale).toBe(6);
+      expect('charScale' in styleOf({ charScale: -1 })).toBe(false);
     });
 
     // The *other* paste path into the same field. `text/html` off the system

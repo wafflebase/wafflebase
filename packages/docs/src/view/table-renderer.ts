@@ -30,6 +30,7 @@ export {
   isLineInBand,
 } from './table-geometry.js';
 export type { MergedCellLineLayout } from './table-geometry.js';
+import type { TableBand } from './table-geometry.js';
 
 /**
  * Compute the absolute Y coordinate of every line in a cell so the
@@ -52,12 +53,12 @@ function computeCellLineAbsoluteYs(
   tableY: number,
   rowYOffsets: number[],
   rowHeights: number[],
-  roomAbove: number,
+  earlier: TableBand[],
 ): Array<number | null> {
   return computeCellLineLayouts(
     layoutCell.lines, cell, r, rowYOffsets, rowHeights,
   ).map((ll, li) =>
-    isLineInBand(ll, layoutCell.lines[li].height, cell, rowYOffsets, pageStart, rowEnd, roomAbove)
+    isLineInBand(ll, layoutCell.lines[li].height, cell, rowYOffsets, pageStart, rowEnd, earlier)
       ? tableY + ll.runLineY
       : null,
   );
@@ -103,8 +104,8 @@ export function renderTableBackgrounds(
   pageStartRow?: number,
   rowSplitOffset?: number,
   rowSplitHeight?: number,
-  /** See `roomBelowPreviousBand`; `Infinity` = nothing above was cut. */
-  roomAbove = Infinity,
+  /** The table's earlier passes, from `tableBandsBefore`. */
+  earlier: TableBand[] = [],
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -178,7 +179,7 @@ export function renderTableBackgrounds(
       const cellX = tableX + columnXOffsets[c];
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
         layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
-        roomAbove,
+        earlier,
       );
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
@@ -259,8 +260,8 @@ export function renderTableContent(
    * fields are not supported.
    */
   pageNumber?: number,
-  /** See `roomBelowPreviousBand`; `Infinity` = nothing above was cut. */
-  roomAbove = Infinity,
+  /** The table's earlier passes, from `tableBandsBefore`. */
+  earlier: TableBand[] = [],
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -316,7 +317,7 @@ export function renderTableContent(
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
         const ll = lineLayouts[li];
-        if (!isLineInBand(ll, line.height, cell, rowYOffsets, pageStart, rowEnd, roomAbove)) continue;
+        if (!isLineInBand(ll, line.height, cell, rowYOffsets, pageStart, rowEnd, earlier)) continue;
         const lineAbsoluteY = tableY + ll.runLineY;
         // Render nested table if this line contains one.
         // Backgrounds were already drawn in the first pass
@@ -500,7 +501,7 @@ export function renderTableContent(
           // same Y used by the text run above.
           const markerLayout = lineLayouts[firstLineIdx];
           if (!isLineInBand(
-            markerLayout, firstLine.height, cell, rowYOffsets, pageStart, rowEnd, roomAbove,
+            markerLayout, firstLine.height, cell, rowYOffsets, pageStart, rowEnd, earlier,
           )) continue;
           const markerLineY = tableY + markerLayout.runLineY;
 

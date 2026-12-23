@@ -9,7 +9,7 @@ import { Theme, lineContentBottom } from './theme.js';
 import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
 import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
-import { computeTableRangeForPageLine, roomBelowPreviousBand } from './table-geometry.js';
+import { computeTableRangeForPageLine, tableBandsBefore, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
 import { getOrLoadImage } from './image-cache.js';
 import {
@@ -43,8 +43,8 @@ export interface TableRenderRange {
   endRowIndex: number;
   rowSplitOffset?: number;
   rowSplitHeight?: number;
-  /** See `roomBelowPreviousBand`. */
-  roomAbove?: number;
+  /** See `tableBandsBefore`. */
+  earlier: TableBand[];
 }
 
 /**
@@ -85,7 +85,7 @@ export function collectTableRenderRanges(
   pageX: number,
   pageY: number,
   margins: { left: number; right: number; top: number; bottom: number },
-  prevPage?: LayoutPage,
+  pages: LayoutPage[] = [page],
 ): TableRenderRange[] {
   const ranges: TableRenderRange[] = [];
   for (let plIndex = 0; plIndex < page.lines.length; plIndex++) {
@@ -106,8 +106,9 @@ export function collectTableRenderRanges(
       endRowIndex: range.endRowIndex,
       rowSplitOffset: pl.rowSplitOffset,
       rowSplitHeight: pl.rowSplitHeight,
-      roomAbove: roomBelowPreviousBand(
-        page, plIndex, prevPage, lb.layoutTable.rowHeights, page.height - margins.bottom,
+      earlier: tableBandsBefore(
+        pages, pages.indexOf(page), plIndex, lb.layoutTable.rowYOffsets,
+        range.renderStartRow, margins.bottom,
       ),
     });
   }
@@ -270,7 +271,6 @@ export class DocCanvas {
     this.ctx.translate(0, -scrollY);
 
     for (const page of paginatedLayout.pages) {
-      const prevPage = paginatedLayout.pages[page.pageIndex - 1];
       const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
 
       // Viewport culling
@@ -402,7 +402,7 @@ export class DocCanvas {
       // plus a content pass in the text loop below keeps the selection
       // overlay visible.
       if (layout) {
-        const tableRanges = collectTableRenderRanges(page, layout, pageX, pageY, margins, prevPage);
+        const tableRanges = collectTableRenderRanges(page, layout, pageX, pageY, margins, paginatedLayout.pages);
         for (const tr of tableRanges) {
           renderTableBackgrounds(
             this.ctx,
@@ -415,7 +415,7 @@ export class DocCanvas {
             tr.pageStartRow,
             tr.rowSplitOffset,
             tr.rowSplitHeight,
-            tr.roomAbove,
+            tr.earlier,
           );
         }
       }
@@ -568,9 +568,9 @@ export class DocCanvas {
                 pl.rowSplitOffset,
                 pl.rowSplitHeight,
                 undefined,
-                roomBelowPreviousBand(
-                  page, plIndex, prevPage, lb.layoutTable.rowHeights,
-                  page.height - margins.bottom,
+                tableBandsBefore(
+                  paginatedLayout.pages, page.pageIndex, plIndex,
+                  lb.layoutTable.rowYOffsets, range.renderStartRow, margins.bottom,
                 ),
               );
             }
