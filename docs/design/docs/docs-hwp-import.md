@@ -179,7 +179,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) once the DOCX list work lands; until then paragraph + report entry |
 | charShape height (1/100 pt) | `fontSize` pt |
-| fontRef (Hangul slot first, then Latin) | `fontFamily` (map 함초롬바탕/함초롬돋움/한컴바탕 to bundled Korean faces via the `view/fonts.ts` fallback chain) |
+| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/돋움/굴림 faces → Gothic A1; see [Font substitution](#font-substitution)) |
 | bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields |
 | char spacing (%) | `letterSpacing` (px from font size) |
 | char ratio (장평) | dropped, reported once |
@@ -229,6 +229,47 @@ Checked by rendering samples side by side with rhwp's SVG export:
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
 objects and text boxes are flattened into the flow (each reported).
+
+### Font substitution
+
+`import/hwp/fonts.ts` maps each Hancom face to one face the editor loads
+eagerly (Noto Sans/Serif KR, Nanum Gothic/Myeongjo, Gothic A1, Gowun
+Dodum/Batang). Hangul lays Hancom faces out with **1 em syllables and a
+half-em space** (rhwp's metric DB and `measure-width`; Hangul's re-layout
+uses a half-width space unless `useFontSpace`), while every web face has
+narrower syllables (0.91–0.97 em) and spaces (0.22–0.31 em). Substituted
+text therefore always runs narrower than in Hangul, and the closest match
+is the widest face of the same class.
+
+Measured on the 1,444 characters of a government-form sample (Hancom
+widths from rhwp, web widths from Chromium canvas with the Google Fonts
+files; delta = substituted total width vs Hangul):
+
+| Hancom face | Before | Δ | After | Δ |
+|---|---|---|---|---|
+| 휴먼명조 | Noto Serif KR | −9.1 % | Noto Serif KR (kept) | −9.1 % |
+| 한양신명조 / 신명조 | Noto Serif KR | −9.8 % | Noto Serif KR (kept) | −9.8 % |
+| 함초롬바탕 | Noto Serif KR | −7.9 % | Noto Serif KR (kept) | −7.9 % |
+| 한컴바탕 / HY신명조 | Noto Serif KR | −10.9 / −11.3 % | Noto Serif KR (kept) | same |
+| 한양중고딕 | Noto Sans KR | −13.7 % | Gothic A1 | −9.3 % |
+| 휴먼고딕 | Noto Sans KR | −13.7 % | Gothic A1 | −9.3 % |
+| 함초롬돋움 | Noto Sans KR | −12.3 % | Gothic A1 | −7.8 % |
+| HY헤드라인M / 한컴돋움 | Noto Sans KR | −14.1 / −15.0 % | Gothic A1 | −9.7 / −10.7 % |
+| 굴림 / 돋움 / HY중고딕 | Noto Sans KR | −15.0 … −15.6 % | Gothic A1 | −10.6 … −11.2 % |
+
+Syllable advance per web face: Noto Serif KR 0.966, Gothic A1 0.961,
+Nanum Myeongjo 0.950, Nanum Gothic 0.940, Noto Sans KR 0.920, Gowun
+0.896–0.908 em. No serif face beats Noto Serif KR; Gothic A1 is the
+widest sans (Nanum Gothic is within one percentage point, but its digits are wider and its
+syllables narrower). Gothic A1 covers the full Hangul syllable block and
+its chain still ends in Noto Sans KR. Line height is unaffected: the
+importer solves the multiplier against the mapped face's single line.
+
+Width is not why this sample's page 1 overflowed. With either mapping the
+docs layout (real Chromium widths) gives every paragraph Hangul's line
+count, e.g. `* 약 25만개 …` is 518 px (Noto Sans KR) / 549 px (Gothic A1)
+against Hangul's 627 px on a 642.5 px line. The overflow came from height:
+the 12×9 table lays out 346 px tall against Hangul's 226.5 px.
 
 ### Equations
 

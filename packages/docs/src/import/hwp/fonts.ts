@@ -8,15 +8,23 @@
  * - a face the editor already knows with Korean coverage (맑은 고딕, 바탕,
  *   Nanum Gothic…) or any Latin face (Arial, Times New Roman…) is kept
  *   verbatim — the renderer's fallback chain handles it;
- * - a known Hancom/Windows Korean face maps to Noto Serif KR (명조/바탕
- *   family) or Noto Sans KR (돋움/고딕/굴림 family);
+ * - a known Hancom/Windows Korean face maps to the closest-width face the
+ *   editor loads eagerly: Noto Serif KR (명조/바탕 family) or Gothic A1
+ *   (돋움/고딕/굴림 family);
  * - an unknown Hangul-named face is classified by its name (명조/바탕/궁서
  *   → serif, anything else → sans).
+ *
+ * Why these two: Hangul lays Hancom faces out with 1 em syllables and a
+ * half-em space, so every web substitute runs narrower and lines wrap later
+ * than in Hangul. Among the eagerly loaded faces, Noto Serif KR (0.966 em
+ * syllables) is the widest serif and Gothic A1 (0.961 em) the widest sans,
+ * which keeps substituted lines closest to Hangul's. Measurements:
+ * `docs/design/docs/docs-hwp-import.md`, "Font substitution".
  */
 import { isKoreanCapableFamily } from '../../view/fonts.js';
 
 export const KOREAN_SERIF_FAMILY = 'Noto Serif KR';
-export const KOREAN_SANS_FAMILY = 'Noto Sans KR';
+export const KOREAN_SANS_FAMILY = 'Gothic A1';
 
 /** Explicit table for the faces HWP files name most often. */
 const HANGUL_FONT_MAP: Record<string, string> = {
