@@ -13,6 +13,7 @@ const POS_INLINE = '<hp:pos treatAsChar="1" vertRelTo="PARA" horzRelTo="PARA"/>'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const BMP = new Uint8Array(26).fill(0, 2);
 BMP.set([0x42, 0x4d]);
+BMP.set([12, 0, 0, 0, 2, 0, 1, 0], 14); // BITMAPCOREHEADER, 2 × 1 px
 
 function run(inner: string): string {
   return `<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0">${inner}</hp:run></hp:p>`;

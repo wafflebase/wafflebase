@@ -13,6 +13,8 @@ import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
   computeCellLineLayouts,
   getBlockIndexForLine,
+  isLineInBand,
+  roomBelowPreviousBand,
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
@@ -126,6 +128,8 @@ export interface PaintContext {
    * family here and the run falls back to the standard faces.
    */
   embeddableFamilies?: ReadonlySet<string>;
+  /** The page before this one, to tell what its last table row cut off. */
+  previousPage?: LayoutPage;
 }
 
 export class PdfPainter {
@@ -270,12 +274,17 @@ export class PdfPainter {
       const lb = ctx.layoutBlocks?.[pl.blockIndex];
       if (lb && lb.block.type === 'table' && lb.layoutTable) {
         if (shouldStartTableRender(layoutPage, i)) {
+          const plIndex = i;
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,
             (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex) => {
+              // Only a split fragment is clipped here; a PDF page is not.
+              const roomAbove = roomBelowPreviousBand(
+                layoutPage, plIndex, ctx.previousPage, layoutTable.rowHeights, Infinity,
+              );
               PdfPainter.paintCellContent(
                 page, cell, layoutCell, layoutTable, r, rect,
-                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx,
+                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx, roomAbove,
               );
             },
           );
@@ -507,6 +516,8 @@ export class PdfPainter {
     pageHeightPt: number,
     fonts: EmbeddedFonts,
     ctx: PaintContext,
+    /** See `roomBelowPreviousBand`. */
+    roomAbove = Infinity,
   ): void {
     const padding = cell.style?.padding ?? 4;
     const cellX = rect.x;
@@ -531,10 +542,10 @@ export class PdfPainter {
     for (let li = 0; li < layoutCell.lines.length; li++) {
       const line = layoutCell.lines[li];
       const lineLayout = lineLayouts[li];
-      if (
-        lineLayout.ownerRow < pageStartRow ||
-        lineLayout.ownerRow >= endRowIndex
-      ) {
+      if (!isLineInBand(
+        lineLayout, line.height, cell, layoutTable.rowYOffsets,
+        pageStartRow, endRowIndex, roomAbove,
+      )) {
         continue;
       }
       const lineYpx = tableY + lineLayout.runLineY;
@@ -626,10 +637,10 @@ export class PdfPainter {
         const firstLine = layoutCell.lines[firstLineIdx];
 
         const markerLayout = lineLayouts[firstLineIdx];
-        if (
-          markerLayout.ownerRow < pageStartRow ||
-          markerLayout.ownerRow >= endRowIndex
-        ) {
+        if (!isLineInBand(
+          markerLayout, firstLine.height, cell, layoutTable.rowYOffsets,
+          pageStartRow, endRowIndex, roomAbove,
+        )) {
           continue;
         }
         const markerLineY = tableY + markerLayout.runLineY;

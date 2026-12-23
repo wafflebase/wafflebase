@@ -109,8 +109,14 @@ function pngOfSize(w: number, h: number): Uint8Array {
 describe('imagePixelSize', () => {
   it('reads PNG, GIF and JPEG headers', () => {
     expect(imagePixelSize(pngOfSize(868, 349), 'png')).toEqual({ width: 868, height: 349 });
-    const gif = new Uint8Array([...ascii('GIF89a'), 0x10, 0x00, 0x20, 0x00]);
-    expect(imagePixelSize(gif, 'gif')).toEqual({ width: 16, height: 32 });
+    // Screen 16 × 32, a graphic-control extension, then a 300 × 8 frame: the
+    // browser's canvas is the larger of the two on each side.
+    const gif = new Uint8Array([
+      ...ascii('GIF89a'), 0x10, 0, 0x20, 0, 0, 0, 0,
+      0x21, 0xf9, 4, 0, 0, 0, 0, 0,
+      0x2c, 0, 0, 0, 0, 0x2c, 1, 8, 0, 0,
+    ]);
+    expect(imagePixelSize(gif, 'gif')).toEqual({ width: 300, height: 32 });
     // SOI, an APP0 segment, then SOF0: precision, height 0x0102, width 0x0304.
     const jpeg = new Uint8Array([
       0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0,
@@ -168,6 +174,45 @@ describe('resolveImages crops', () => {
     // Only cropped pictures use it, so the uncropped image is not uploaded.
     expect(urls.has('1')).toBe(false);
     expect(uploader).toHaveBeenCalledOnce();
+  });
+
+  it('never converts a bitmap of unknown or unaffordable size', async () => {
+    const convert = vi.fn(async () => ({ bytes: pngOfSize(1, 1), mime: 'image/png' }));
+    const bmp = (w: number, h: number) => {
+      const b = new Uint8Array(54);
+      b.set(ascii('BM'));
+      const v = new DataView(b.buffer);
+      v.setUint32(14, 40, true);
+      v.setInt32(18, w, true);
+      v.setInt32(22, h, true);
+      return b;
+    };
+    const tiff = (w: number, h: number) => {
+      const b = new Uint8Array(38);
+      b.set([0x49, 0x49, 0x2a, 0]);
+      const v = new DataView(b.buffer);
+      v.setUint32(4, 8, true);
+      v.setUint16(8, 2, true);
+      [[256, w], [257, h]].forEach(([tag, value], n) => {
+        v.setUint16(10 + n * 12, tag, true);
+        v.setUint16(12 + n * 12, 4, true);
+        v.setUint32(18 + n * 12, value, true);
+      });
+      return b;
+    };
+    const run = async (bytes: Uint8Array) => {
+      convert.mockClear();
+      const report = new HwpImportReport();
+      await resolveImages(['1'], new Map([['1', bin(bytes)]]), {
+        report, imageUploader: async (_b, name) => name, convertImage: convert,
+      });
+      return [convert.mock.calls.length, report.unsupportedImages];
+    };
+    expect(await run(bmp(100, -50))).toEqual([1, 0]);
+    expect(await run(tiff(100, 50))).toEqual([1, 0]);
+    expect(await run(bmp(50_000, 50_000))).toEqual([0, 1]);
+    expect(await run(tiff(50_000, 50_000))).toEqual([0, 1]);
+    expect(await run(bmp(0, 0))).toEqual([0, 1]);
   });
 
   it('never decodes a crop over the pixel limits', async () => {

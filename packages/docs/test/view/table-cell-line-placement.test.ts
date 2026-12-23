@@ -8,6 +8,7 @@ import {
 } from '../../src/view/pagination.js';
 import { resolvePositionPixel } from '../../src/view/peer-cursor.js';
 import { renderTableContent } from '../../src/view/table-renderer.js';
+import { collectTableRenderRanges } from '../../src/view/doc-canvas.js';
 import {
   computeCellLineLayouts,
   computeMergedCellLineLayouts,
@@ -164,37 +165,6 @@ describe('merged cell line placement (cellLayout hwp)', () => {
     },
   );
 
-  it('paints a line straddling the page break on both pages', () => {
-    const b = build('middle');
-    const tl = b.layout.blocks[0].layoutTable!;
-    const td = b.tableBlock.tableData!;
-    const line = tl.cells[0][0].lines[0];
-    // Move the row 0/1 boundary into the middle of the first line.
-    const top = computeCellLineLayouts(
-      tl.cells[0][0].lines, td.rows[0].cells[0], 0, tl.rowYOffsets, tl.rowHeights,
-    )[0].runLineY;
-    const boundary = top + line.height / 2;
-    const end = tl.rowYOffsets[2];
-    tl.rowYOffsets[1] = boundary;
-    tl.rowHeights[0] = boundary;
-    tl.rowHeights[1] = end - boundary;
-    const paint = (start: number, rowEnd: number) => {
-      const texts: string[] = [];
-      const ctx = {
-        save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
-        lineTo: vi.fn(), setLineDash: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
-        drawImage: vi.fn(), rect: vi.fn(), clip: vi.fn(),
-        measureText: vi.fn(() => ({ width: 7 })),
-        fillText: vi.fn((t: string) => { texts.push(t); }),
-      } as unknown as CanvasRenderingContext2D;
-      renderTableContent(ctx, td, tl, 0, 0, 0, rowEnd, start);
-      return texts.filter((t) => t === 'one' || t === 'two');
-    };
-    // The canvas clips at the break, so each page shows its slice of 'one'.
-    expect(paint(0, 1)).toEqual(['one']);
-    expect(paint(1, 3)).toEqual(['one', 'two']);
-  });
-
   it('keeps a top-aligned merged cell on the row-by-row flow', () => {
     const b = build('top');
     const tl = b.layout.blocks[0].layoutTable!;
@@ -224,5 +194,99 @@ describe('merged cell line placement (cellLayout hwp)', () => {
       lines, { style: { padding: 3, verticalAlign: 'middle' } }, 1, [0, 30], [30, 40],
     );
     expect(mid[0].runLineY).toBeCloseTo(30 + 3 + (40 - 6 - 22) / 2, 5);
+  });
+});
+
+/**
+ * Real layout and pagination: filler paragraphs, then a 2-row table whose
+ * column 0 is one centred cell with one line, over the row boundary.
+ */
+describe('a merged-cell line over a page break', () => {
+  function passes(filler: number, rowLines: number, cantSplit: boolean) {
+    const flat = (id: string, text: string): Block => {
+      const b = para(id, text);
+      b.style = { ...b.style, marginTop: 0, marginBottom: 0 };
+      return b;
+    };
+    const table = createTableBlock(2, 2);
+    const td = table.tableData!;
+    td.cellLayout = 'hwp';
+    const merged = td.rows[0].cells[0];
+    merged.rowSpan = 2;
+    merged.style = { ...merged.style, verticalAlign: 'middle' };
+    merged.blocks = [flat('m', 'MERGED')];
+    td.rows[1].cells[0].colSpan = 0;
+    td.rows.forEach((row, r) => {
+      if (cantSplit) row.cantSplit = true;
+      row.cells[1].blocks = Array.from({ length: rowLines }, (_, i) => flat(`r${r}-${i}`, 'a'));
+    });
+    const setup = DEFAULT_PAGE_SETUP;
+    const { width, height } = getEffectiveDimensions(setup);
+    const { layout } = computeLayout(
+      [...Array.from({ length: filler }, (_, i) => flat(`f${i}`, 'x')), table],
+      stubMeasurer(7), width - setup.margins.left - setup.margins.right,
+      undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    const { pages } = paginateLayout(layout, setup);
+    const tl = layout.blocks[filler].layoutTable!;
+    const line = tl.cells[0][0].lines[0];
+    const placed = computeCellLineLayouts(
+      tl.cells[0][0].lines, merged, 0, tl.rowYOffsets, tl.rowHeights,
+    )[0];
+    const top = setup.margins.top;
+    const bottom = height - setup.margins.bottom;
+    // [from, to) of the line, in px from its own top, each pass shows.
+    const slices: Array<[number, number]> = [];
+    let pageCount = 0;
+    pages.forEach((page, pi) => {
+      if (page.lines.some((l) => l.blockIndex === filler)) pageCount++;
+      collectTableRenderRanges(page, layout, 0, 0, setup.margins, pages[pi - 1]).forEach((r) => {
+        let hit = false;
+        const ctx = {
+          save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
+          lineTo: vi.fn(), setLineDash: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
+          drawImage: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+          measureText: vi.fn(() => ({ width: 7 })),
+          fillText: vi.fn((t: string) => { if (t === 'MERGED') hit = true; }),
+        } as unknown as CanvasRenderingContext2D;
+        renderTableContent(
+          ctx, td, tl, 0, r.tableOriginY, r.renderStartRow, r.endRowIndex, r.pageStartRow,
+          undefined, undefined, undefined, undefined,
+          r.rowSplitOffset, r.rowSplitHeight, undefined, r.roomAbove,
+        );
+        if (!hit) return;
+        const y = r.tableOriginY + placed.runLineY;
+        const clipTop = r.rowSplitOffset === undefined
+          ? top
+          : r.tableOriginY + tl.rowYOffsets[r.pageStartRow] + r.rowSplitOffset;
+        const clipBottom = r.rowSplitOffset === undefined ? bottom : clipTop + r.rowSplitHeight!;
+        const from = Math.max(0, clipTop - y);
+        const to = Math.min(line.height, clipBottom - y);
+        if (to > from + 1e-6) slices.push([from, to]);
+      });
+    });
+    return { slices, height: line.height, pageCount };
+  }
+
+  it('shows every pixel, and repeats none that already fit', () => {
+    let broken = 0;
+    for (let filler = 20; filler < 48; filler++) {
+      for (const [rowLines, cantSplit] of [[1, true], [1, false], [2, false], [3, false]] as const) {
+        const { slices, height, pageCount } = passes(filler, rowLines, cantSplit);
+        const at = `filler ${filler}, ${rowLines} line(s), cantSplit ${cantSplit}`;
+        if (pageCount > 1) broken++;
+        // Covered from top to bottom...
+        let reached = 0;
+        for (const [from, to] of slices) {
+          expect(from, at).toBeLessThanOrEqual(reached + 1e-6);
+          reached = Math.max(reached, to);
+        }
+        expect(reached, at).toBeCloseTo(height, 5);
+        // ...and once a pass showed it whole, no later pass repeats it.
+        const whole = slices.findIndex(([f, t]) => f === 0 && t >= height - 1e-6);
+        if (whole >= 0) expect(slices.length, at).toBe(whole + 1);
+      }
+    }
+    expect(broken).toBeGreaterThan(3);
   });
 });

@@ -532,8 +532,9 @@ embedded two-byte Korean fonts).
 
 The half-em space is Hangul's layout rule for every face, Arial included,
 unless the run turns on 글꼴에 어울리는 빈칸 (HWP5 char-shape bit 25, HWPX
-`useFontSpace`). Such a run keeps the face's own space and gets just the
-자간 correction.
+`useFontSpace`). Such a run takes the space of its
+**Latin-slot** face, as Hangul does: a few known faces have their width in
+`SOURCE_SPACE_EM`, and any other keeps the web face's own space.
 
 장평 is `InlineStyle.charScale`, a horizontal glyph scale. `advanceWidth`
 in `view/measurer.ts` multiplies the face's advance by it and then adds the
@@ -583,7 +584,7 @@ count converted to text.
   afford: `ImageData.crop*` is not persisted to Yorkie, painted or
   exported, so a model crop would show the whole image. A crop that cannot
   be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
-  whose header size is unreadable or over `maxCropPixels` /
+  whose header size is unreadable or over `maxDecodePixels` /
   `maxTotalCropPixels`)
   falls back to the uncropped upload with the model fields set.
   HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible

@@ -217,6 +217,15 @@ async function loadDisplayable(
       skip('unsupportedImages');
       return undefined;
     }
+    // Metafiles have their own raster cap; a bitmap is decoded at whatever
+    // size its header claims, so it must be known and affordable first.
+    if (kind === 'bmp' || kind === 'tiff') {
+      const size = imagePixelSize(bytes, kind);
+      if (!size || size.width * size.height > DEFAULT_HWP_LIMITS.maxDecodePixels) {
+        skip('unsupportedImages');
+        return undefined;
+      }
+    }
     const converted = await options.convertImage(bytes, sourceMime);
     // Re-sniff the converter's output rather than trusting its `mime`.
     const convertedKind = converted ? sniffImage(converted.bytes) : 'unknown';
@@ -254,12 +263,13 @@ async function uploadCropped(
 ): Promise<string | undefined> {
   if (!options.convertImage) return undefined;
   if (image.sourceKind === 'wmf' || image.sourceKind === 'emf') return undefined;
-  // Uncropped pictures are never decoded here, so this is where a small file
-  // claiming a huge bitmap would be: no known, affordable size, no decode.
+  // Uncropped PNG/JPEG/GIF/WEBP are uploaded undecoded, so a crop is what
+  // would decode a small file claiming a huge bitmap: no known, affordable
+  // size, no decode.
   const size = imagePixelSize(image.bytes, image.kind);
   if (!size) return undefined;
   const pixels = size.width * size.height;
-  if (pixels > DEFAULT_HWP_LIMITS.maxCropPixels || pixels > budget.pixels) return undefined;
+  if (pixels > DEFAULT_HWP_LIMITS.maxDecodePixels || pixels > budget.pixels) return undefined;
   const insets = crop.fractions
     ?? (crop.rect && cropRectToInsets(crop.rect, size.width, size.height));
   if (!insets) return undefined;
@@ -274,7 +284,49 @@ async function uploadCropped(
   }
 }
 
-/** Pixel size from a displayable image's header, or `undefined`. */
+/**
+ * A browser grows a GIF's canvas to its first frame, so the logical screen
+ * alone understates it. Walks the extension blocks to that frame.
+ */
+function gifPixelSize(bytes: Uint8Array): { width: number; height: number } | undefined {
+  if (bytes.byteLength < 13) return undefined;
+  const le16 = (i: number) => bytes[i] | (bytes[i + 1] << 8);
+  let i = 13 + (bytes[10] & 0x80 ? 3 * (2 << (bytes[10] & 7)) : 0);
+  while (i < bytes.byteLength && bytes[i] === 0x21) {
+    i += 2;
+    while (i < bytes.byteLength && bytes[i] !== 0) i += bytes[i] + 1;
+    i++;
+  }
+  if (bytes[i] !== 0x2c || i + 9 >= bytes.byteLength) return undefined;
+  const width = Math.max(le16(6), le16(i + 1) + le16(i + 5));
+  const height = Math.max(le16(8), le16(i + 3) + le16(i + 7));
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+/** ImageWidth (256) and ImageLength (257) of a TIFF's first directory. */
+function tiffPixelSize(bytes: Uint8Array): { width: number; height: number } | undefined {
+  if (bytes.byteLength < 8) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const le = bytes[0] === 0x49;
+  const ifd = view.getUint32(4, le);
+  if (ifd + 2 > bytes.byteLength) return undefined;
+  let width = 0;
+  let height = 0;
+  const count = view.getUint16(ifd, le);
+  for (let n = 0, at = ifd + 2; n < count && at + 12 <= bytes.byteLength; n++, at += 12) {
+    const tag = view.getUint16(at, le);
+    if (tag !== 256 && tag !== 257) continue;
+    // SHORT (3) or LONG (4), stored inline.
+    const value = view.getUint16(at + 2, le) === 3
+      ? view.getUint16(at + 8, le)
+      : view.getUint32(at + 8, le);
+    if (tag === 256) width = value;
+    else height = value;
+  }
+  return width > 0 && height > 0 ? { width, height } : undefined;
+}
+
+/** Pixel size a decoder would allocate for the image, or `undefined`. */
 export function imagePixelSize(
   bytes: Uint8Array,
   kind: SniffedImageKind,
@@ -288,7 +340,18 @@ export function imagePixelSize(
     case 'png':
       return bytes.byteLength >= 24 ? ok(be32(16), be32(20)) : undefined;
     case 'gif':
-      return bytes.byteLength >= 10 ? ok(le16(6), le16(8)) : undefined;
+      return gifPixelSize(bytes);
+    case 'bmp': {
+      // BITMAPCOREHEADER (12 bytes) has 16-bit sizes; every later header has
+      // int32, where a negative height means top-down.
+      if (bytes.byteLength < 26) return undefined;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return view.getUint32(14, true) === 12
+        ? ok(le16(18), le16(20))
+        : ok(view.getInt32(18, true), Math.abs(view.getInt32(22, true)));
+    }
+    case 'tiff':
+      return tiffPixelSize(bytes);
     case 'jpeg': {
       // Walk the markers to the first start-of-frame (SOF0–SOF15 bar
       // DHT/JPG/DAC); its height and width follow the precision byte.

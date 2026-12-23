@@ -106,7 +106,7 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   if (cs.shadeColor && cs.shadeColor !== '#ffffff') style.backgroundColor = cs.shadeColor;
 
   if (fontSize !== undefined) {
-    Object.assign(style, hangulAdvanceSpacing(cs, fontSize, family, !!style.bold));
+    Object.assign(style, hangulAdvanceSpacing(ir, cs, fontSize, family, !!style.bold));
   }
 
   return { style };
@@ -134,6 +134,17 @@ const DEFAULT_SPACE_EM = 0.25;
 const HALF_EM_SPACE = 0.5;
 
 /**
+ * Own space, in em, of source faces a `useFontSpace` run names in its Latin
+ * slot (rhwp, measured on Hangul's output). A web substitute's space is
+ * about half as wide, so falling back to it runs lines short.
+ */
+const SOURCE_SPACE_EM = new Map<string, number>([
+  ['휴먼명조', 0.5],
+  ['바탕', 0.333],
+  ['Batang', 0.333],
+]);
+
+/**
  * `letterSpacing` / `wordSpacing` (points) and `charScale` that advance the substituted face
  * the way Hangul lays the Hancom face out.
  *
@@ -153,10 +164,11 @@ const HALF_EM_SPACE = 0.5;
  * pushed mixed lines past Hangul's breaks.
  *
  * The half em is Hangul's layout rule, not a metric of Hancom faces: it
- * holds for Arial too. Only a run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
- * uses the face's own space, and then only the 자간 correction applies.
+ * holds for Arial too. A run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
+ * takes its Latin-slot face's own space instead (`SOURCE_SPACE_EM`).
  */
 function hangulAdvanceSpacing(
+  ir: HwpDocument,
   cs: HwpCharShape,
   fontSizePt: number,
   family: string | undefined,
@@ -166,7 +178,9 @@ function hangulAdvanceSpacing(
   const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
   const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
   const spaceEm = known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
-  const targetEm = cs.useFontSpace ? spaceEm : HALF_EM_SPACE;
+  const targetEm = cs.useFontSpace
+    ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
+    : HALF_EM_SPACE;
   // 장평 scales every advance, 자간 and spaces included.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
   const letter = round2(fontSizePt * ratio * (scale - 1));

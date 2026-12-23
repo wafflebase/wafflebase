@@ -127,6 +127,54 @@ export function computeCellLineLayouts(
 }
 
 /**
+ * How far below the top of row `page.lines[plIndex].lineIndex` the table
+ * passes before this one could already show a line hanging into that row. A
+ * split fragment is clipped to its own height, so it reaches only as far as
+ * the next fragment starts; `Infinity` when no earlier pass of this table
+ * exists. `contentBottom` is where the painter clips the page's content
+ * (page-local px), or `Infinity` for a painter that does not.
+ */
+export function roomBelowPreviousBand(
+  page: LayoutPage,
+  plIndex: number,
+  prevPage: LayoutPage | undefined,
+  rowHeights: number[],
+  contentBottom: number,
+): number {
+  const prev = plIndex > 0
+    ? page.lines[plIndex - 1]
+    : prevPage?.lines[prevPage.lines.length - 1];
+  const pl = page.lines[plIndex];
+  if (!prev || prev.blockIndex !== pl.blockIndex) return Infinity;
+  if (prev.rowSplitOffset !== undefined) return pl.rowSplitOffset ?? 0;
+  return contentBottom - (prev.y + rowHeights[prev.lineIndex]);
+}
+
+/**
+ * Whether a table pass over rows `[pageStart, rowEnd)` paints this line: the
+ * rows own it, or it straddles into them from a row above and the pass that
+ * owns it had no room (`roomAbove`) to show the part hanging below. Only a
+ * middle/bottom-aligned merged cell can straddle; a top-aligned one flows
+ * its lines row by row. Every layer of a line (run background, text, nested
+ * table, list marker) must ask this, so a slice is never half painted.
+ */
+export function isLineInBand(
+  placed: MergedCellLineLayout,
+  lineHeight: number,
+  cell: Pick<TableCell, 'style'> | undefined,
+  rowYOffsets: number[],
+  pageStart: number,
+  rowEnd: number,
+  roomAbove: number,
+): boolean {
+  if (placed.ownerRow >= rowEnd) return false;
+  if (placed.ownerRow >= pageStart) return true;
+  if ((cell?.style?.verticalAlign ?? 'top') === 'top') return false;
+  const overhang = placed.runLineY + lineHeight - rowYOffsets[pageStart];
+  return overhang > 0 && overhang > roomAbove;
+}
+
+/**
  * Return the block index that owns the given line index, using the
  * pre-computed `blockBoundaries` array (each entry is the first line
  * index of the corresponding block).

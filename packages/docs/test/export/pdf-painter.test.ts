@@ -560,3 +560,56 @@ describe('PdfPainter letter and word spacing', () => {
     expect(operators.some((o) => o.endsWith('Tc'))).toBe(false);
   });
 });
+
+describe('PdfPainter merged-cell line over a row break', () => {
+  /** How many passes draw the centred merged line, over all pages. */
+  async function timesPainted(filler: number): Promise<number> {
+    const flat = (text: string): Document['blocks'][number] => ({
+      id: generateBlockId(), type: 'paragraph',
+      inlines: [{ text, style: { fontSize: 12 } }],
+      style: { ...DEFAULT_BLOCK_STYLE, marginTop: 0, marginBottom: 0 },
+    });
+    const table = createTableBlock(2, 2);
+    const td = table.tableData!;
+    td.cellLayout = 'hwp';
+    const merged = td.rows[0].cells[0];
+    merged.rowSpan = 2;
+    merged.style = { ...merged.style, verticalAlign: 'middle' };
+    merged.blocks = [flat('MERGED')];
+    td.rows[1].cells[0].colSpan = 0;
+    for (const row of td.rows) row.cells[1].blocks = [flat('a'), flat('a'), flat('a')];
+    const doc: Document = {
+      blocks: [...Array.from({ length: filler }, () => flat('x')), table],
+      pageSetup: { ...DEFAULT_PAGE_SETUP },
+    };
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.registerFontkit(fontkit);
+    const fonts = await PdfPainter.embedAllFonts(pdfDoc, fontsForTest(), {
+      needsKR: false, needsKRSerif: false, needsLatinSerif: false,
+      needsBold: false, needsItalic: false, customFamilies: new Map(),
+    });
+    const { width } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    const { left, right } = DEFAULT_PAGE_SETUP.margins;
+    const { layout } = computeLayout(
+      doc.blocks, stubMeasurer(7), width - left - right,
+      undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    const { pages } = paginateLayout(layout, DEFAULT_PAGE_SETUP);
+    let count = 0;
+    pages.forEach((lp, i) => {
+      const page = pdfDoc.addPage([600, 800]);
+      vi.spyOn(page, 'drawText').mockImplementation((t) => { if (t === 'MERGED') count++; });
+      PdfPainter.paintPage(page, lp, DEFAULT_PAGE_SETUP, fonts, {
+        doc, imageMap: new Map(), layoutBlocks: layout.blocks, previousPage: pages[i - 1],
+      });
+    });
+    return count;
+  }
+
+  it('repaints it only after a split fragment clipped it', async () => {
+    // Whole rows: a PDF page does not clip, so the owning pass shows it all.
+    expect(await timesPainted(35)).toBe(1);
+    // Row 0 splits; its last fragment cuts the line at the row boundary.
+    expect(await timesPainted(38)).toBeGreaterThan(1);
+  });
+});

@@ -12,6 +12,7 @@ import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
   computeCellLineLayouts,
   getBlockIndexForLine,
+  isLineInBand,
 } from './table-geometry.js';
 import { drawInlineRunBackgroundsForLine, fillSpacedText } from './paint-layout.js';
 
@@ -26,6 +27,7 @@ export {
   cellOriginPx,
   computeTableRangeForPageLine,
   isCellCovered,
+  isLineInBand,
 } from './table-geometry.js';
 export type { MergedCellLineLayout } from './table-geometry.js';
 
@@ -50,11 +52,14 @@ function computeCellLineAbsoluteYs(
   tableY: number,
   rowYOffsets: number[],
   rowHeights: number[],
+  roomAbove: number,
 ): Array<number | null> {
   return computeCellLineLayouts(
     layoutCell.lines, cell, r, rowYOffsets, rowHeights,
-  ).map((ll) =>
-    ll.ownerRow < pageStart || ll.ownerRow >= rowEnd ? null : tableY + ll.runLineY,
+  ).map((ll, li) =>
+    isLineInBand(ll, layoutCell.lines[li].height, cell, rowYOffsets, pageStart, rowEnd, roomAbove)
+      ? tableY + ll.runLineY
+      : null,
   );
 }
 
@@ -98,6 +103,8 @@ export function renderTableBackgrounds(
   pageStartRow?: number,
   rowSplitOffset?: number,
   rowSplitHeight?: number,
+  /** See `roomBelowPreviousBand`; `Infinity` = nothing above was cut. */
+  roomAbove = Infinity,
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -171,6 +178,7 @@ export function renderTableBackgrounds(
       const cellX = tableX + columnXOffsets[c];
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
         layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
+        roomAbove,
       );
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
@@ -251,6 +259,8 @@ export function renderTableContent(
    * fields are not supported.
    */
   pageNumber?: number,
+  /** See `roomBelowPreviousBand`; `Infinity` = nothing above was cut. */
+  roomAbove = Infinity,
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -306,14 +316,7 @@ export function renderTableContent(
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
         const ll = lineLayouts[li];
-        // A middle/bottom-aligned merged cell ignores row boundaries, so a
-        // line can straddle the page break. The canvas clips to the page's
-        // content area: paint it on both pages so each shows its slice.
-        const straddles =
-          (cell.style?.verticalAlign ?? 'top') !== 'top' &&
-          ll.runLineY < (rowYOffsets[rowEnd] ?? Infinity) &&
-          ll.runLineY + line.height > rowYOffsets[pageStart];
-        if ((ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) && !straddles) continue;
+        if (!isLineInBand(ll, line.height, cell, rowYOffsets, pageStart, rowEnd, roomAbove)) continue;
         const lineAbsoluteY = tableY + ll.runLineY;
         // Render nested table if this line contains one.
         // Backgrounds were already drawn in the first pass
@@ -496,7 +499,9 @@ export function renderTableContent(
           // first line of this list-item block, and anchor it to the
           // same Y used by the text run above.
           const markerLayout = lineLayouts[firstLineIdx];
-          if (markerLayout.ownerRow < pageStart || markerLayout.ownerRow >= rowEnd) continue;
+          if (!isLineInBand(
+            markerLayout, firstLine.height, cell, rowYOffsets, pageStart, rowEnd, roomAbove,
+          )) continue;
           const markerLineY = tableY + markerLayout.runLineY;
 
           const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;

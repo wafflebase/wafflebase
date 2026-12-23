@@ -57,11 +57,11 @@ export interface HwpLimits {
    */
   maxDrawingPixels: number;
   /**
-   * Max pixels of a picture decoded to bake its crop. The decoder allocates
+   * Max pixels of a bitmap decoded to convert it or bake its crop. The decoder allocates
    * 4 bytes a pixel from a header a few hundred bytes can claim; 64 M px
    * (256 MB) is above any camera photo.
    */
-  maxCropPixels: number;
+  maxDecodePixels: number;
   /** Max pixels decoded for crops per import (one picture, many crops). */
   maxTotalCropPixels: number;
 }
@@ -80,7 +80,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxDrawings: 500,
   maxDrawingBytes: 16 * 1024 * 1024,
   maxDrawingPixels: 16_000_000,
-  maxCropPixels: 64_000_000,
+  maxDecodePixels: 64_000_000,
   maxTotalCropPixels: 1_000_000_000,
 };
 

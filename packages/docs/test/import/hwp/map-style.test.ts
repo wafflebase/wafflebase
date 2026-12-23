@@ -131,6 +131,10 @@ describe('mapCharShape', () => {
     const plain = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true })).style;
     expect(plain.fontFamily).toBe('Arial');
     expect(plain.wordSpacing).toBeUndefined();
+    // The Latin slot decides, by its source width when it is a known one.
+    doc.fontFaces[1] = [{ name: '휴먼명조' }];
+    expect(mapCharShape(doc, charShape({ height: 1000, useFontSpace: true })).style.wordSpacing).toBe(2.5);
+    doc.fontFaces[1] = [{ name: 'Arial' }];
     // −10 %: the 0.25 em space loses 10 % of itself, not of the font size.
     const tight = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true, spacings: perLang(-10) })).style;
     expect(tight.letterSpacing).toBe(-1);
