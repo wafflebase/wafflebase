@@ -12,6 +12,7 @@ import {
   downloadBlob,
   safeFilename,
 } from "../docs/export-utils";
+import { rasterizeSvg } from "./svg-rasterizer";
 
 const PPTX_MIME =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -63,6 +64,7 @@ export async function importPptxFile(
   const { document, report } = await importPptx(buffer, {
     uploadImage: slidesImageUploader,
     uploadFont: postFont,
+    rasterizeSvg,
     onProgress: onProgress
       ? (done, total) => onProgress({ done, total, fileName: file.name })
       : undefined,

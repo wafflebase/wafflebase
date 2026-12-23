@@ -203,7 +203,7 @@ from `shape-controls.tsx`) → `updateSlideBackground(slideId, { fill })`;
 
 ### 6. PPTX import / export — gradient helpers reused
 
-`packages/slides/src/import/pptx/slide.ts` — `parseSlideBackground` handles
+`packages/slides/src/import/pptx/background.ts` — `readBackground` handles
 `blipFill` (image), `gradFill` (L193-197, calling `parseGradientFill(grad,
 clrMap)` from `shape.ts`), and `solidFill` (color).
 

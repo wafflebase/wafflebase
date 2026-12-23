@@ -1,6 +1,6 @@
 import type { FreeformPath, ImageClip } from '../../model/element';
 import { parseCustGeomPath } from './freeform';
-import { prstToShapeKind } from './geometry';
+import { prstAliasAdjustments, prstToShapeKind } from './geometry';
 import { attr, child, children } from './xml';
 
 export function parseAdjustments(prstGeom: Element): number[] | undefined {
@@ -34,7 +34,8 @@ export function parseImageClip(spPr: Element | undefined): ImageClip | undefined
   const prstGeom = child(spPr, 'prstGeom');
   const kind = prstGeom ? prstToShapeKind(attr(prstGeom, 'prst') ?? '') : undefined;
   if (!prstGeom || !kind || kind === 'rect') return undefined;
-  const adjustments = parseAdjustments(prstGeom);
+  const adjustments =
+    parseAdjustments(prstGeom) ?? prstAliasAdjustments(attr(prstGeom, 'prst') ?? '');
   return { kind, ...(adjustments ? { adjustments } : {}) };
 }
 

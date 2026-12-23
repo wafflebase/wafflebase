@@ -99,10 +99,10 @@ export async function parseXlsxDrawingObject(
     report: new ImportReport(),
     idMap: new Map(),
     shapeKindByPptxId: new Map(),
-    placeholderSizes: new Map(),
     // A spreadsheet drawing has no `<p:clrMap>`: identity.
     clrMap: new Map(),
     lineStyleWidths,
+    themeColors: theme.colors,
   };
 
   const [parsed] = await parseSpTree(tree, ctx);

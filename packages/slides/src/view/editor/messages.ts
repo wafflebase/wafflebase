@@ -89,6 +89,8 @@ export const slidesEditorMessages = defineMessages({
       title
         ? `Slide ${position} of ${total}: ${title}`
         : `Slide ${position} of ${total}`,
+    /** Wraps {@link slideOption} for a slide the slideshow skips. */
+    hiddenSlideOption: (label: string) => `${label} (hidden)`,
 
     // Layout picker / list, menus, notes
     chooseLayout: 'Choose a layout',
@@ -212,6 +214,7 @@ export const slidesEditorMessages = defineMessages({
       title
         ? `슬라이드 ${position}/${total}: ${title}`
         : `슬라이드 ${position}/${total}`,
+    hiddenSlideOption: (label: string) => `${label} (숨김)`,
 
     chooseLayout: '레이아웃 선택',
     layoutsPanel: '레이아웃',

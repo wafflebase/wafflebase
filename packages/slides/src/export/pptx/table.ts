@@ -19,7 +19,7 @@
 import type { CellBorder, TableCell, TableElement } from '../../model/element.js';
 import { attr, escapeXmlText } from './xml.js';
 import { pxToEmuX, pxToEmuY, pxToEmu } from './units.js';
-import { textBodyToXml, type HyperlinkRIdResolver } from './text.js';
+import { textBodyToXml, textDirectionAttr, type HyperlinkRIdResolver } from './text.js';
 import { solidFillXml, colorFromStringOrTheme } from './color.js';
 
 export function tableToXml(
@@ -101,7 +101,8 @@ function cellToXml(
       : '';
 
   // Table cells always use the default <a:txBody> tag (not <p:txBody>).
-  const txBody = textBodyToXml(cell.body, 'a:txBody', resolveHyperlinkRId);
+  // A cell's direction lives on `<a:tcPr>`, not on its `<a:bodyPr>`.
+  const txBody = textBodyToXml({ ...cell.body, direction: undefined }, 'a:txBody', resolveHyperlinkRId);
 
   return `<a:tc${spanAttr}${rspanAttr}>${txBody}${tcPrXml(cell)}</a:tc>`;
 }
@@ -128,5 +129,5 @@ function tcPrXml(cell: TableCell): string {
     ? solidFillXml(colorFromStringOrTheme(cell.style.fill))
     : '';
 
-  return `<a:tcPr>${borders}${fill}</a:tcPr>`;
+  return `<a:tcPr${textDirectionAttr(cell.body.direction)}>${borders}${fill}</a:tcPr>`;
 }

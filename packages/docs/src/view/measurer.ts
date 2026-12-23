@@ -77,4 +77,9 @@ export function advanceWidth(
  */
 export interface TextMeasurer {
   measureWidth(text: string, font: ResolvedFont): number;
+  /**
+   * The font's descent as a fraction of its ascent + descent. Only exact line
+   * spacing needs it; without it a line falls back to an ordinary font's.
+   */
+  descentShare?(font: ResolvedFont): number | undefined;
 }

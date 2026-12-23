@@ -21,7 +21,7 @@
 
 import type { Block } from '@wafflebase/docs';
 import type { Background, Slide } from '../../model/presentation.js';
-import type { TextBody } from '../../model/element.js';
+import type { Element, TextBody } from '../../model/element.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
 import { animationsToTimingXml, transitionToXml } from './animation.js';
@@ -66,7 +66,7 @@ const SPTREE_ROOT =
 /**
  * Serialize a `Background` to a `<p:bg>` element.
  *
- * The importer reads background via `parseSlideBackground`, which looks for
+ * The importer reads background via `readBackground`, which looks for
  * `<p:bg><p:bgPr>` containing `<a:blipFill>` (image), `<a:gradFill>`
  * (gradient), or `<a:solidFill>` (color). `fillXml` already dispatches on
  * the fill kind — a gradient with ≥2 stops emits `<a:gradFill>`, everything
@@ -145,6 +145,24 @@ function renumberCTnIds(timingXml: string): string {
 // Main slide serializer
 // ---------------------------------------------------------------------------
 
+/** A `<p:spTree>` with no shapes. */
+export const EMPTY_SP_TREE = `<p:spTree>${SPTREE_ROOT}</p:spTree>`;
+
+/**
+ * A `<p:spTree>` holding `elements`, with the element id → shape id map
+ * animations target. Shared by slides and layouts.
+ */
+export function spTreeXml(
+  elements: readonly Element[],
+  ctx: ElementXmlCtx,
+): { xml: string; spidMap: Map<string, number> } {
+  // Every serializer writes `cNvPr id="0"`; number them here.
+  const { renumbered, spidMap } = renumberCNvPrIds(
+    elements.map((el) => elementToXml(el, ctx)).join(''),
+  );
+  return { xml: `<p:spTree>${SPTREE_ROOT}${renumbered}</p:spTree>`, spidMap };
+}
+
 /**
  * Serialize a `Slide` to a complete OOXML `<p:sld>` XML string.
  *
@@ -153,35 +171,29 @@ function renumberCTnIds(timingXml: string): string {
  * appropriate `<Relationship>` entries in the slide's `.rels` file.
  */
 export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
-  // 1. Serialize all elements (cNvPr ids are all "0" at this point).
-  const rawBody = slide.elements.map((el) => elementToXml(el, ctx)).join('');
+  // 1. Serialize all elements.
+  const { xml: spTree, spidMap } = spTreeXml(slide.elements, ctx);
 
-  // 2. Renumber cNvPr ids and build the spidMap for animation targeting.
-  const { renumbered: bodyWithIds, spidMap } = renumberCNvPrIds(rawBody);
-
-  // 3. Serialize timing; renumber the cTn ids inside it.
+  // 2. Serialize timing; renumber the cTn ids inside it.
   const rawTiming = animationsToTimingXml(slide.animations ?? [], spidMap);
   const timing = rawTiming ? renumberCTnIds(rawTiming) : '';
 
-  // 4. Transition.
+  // 3. Transition.
   const transition = slide.transition ? transitionToXml(slide.transition) : '';
 
-  // 5. Background.
+  // 4. Background.
   const bg = backgroundToXml(slide.background);
 
-  // 6. Assemble.
+  // 5. Assemble.
   const cSld =
     `<p:cSld>` +
     bg +
-    `<p:spTree>` +
-    SPTREE_ROOT +
-    bodyWithIds +
-    `</p:spTree>` +
+    spTree +
     `</p:cSld>`;
 
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<p:sld ${SLIDE_XMLNS}>` +
+    `<p:sld ${SLIDE_XMLNS}${slide.hidden ? ' show="0"' : ''}>` +
     cSld +
     transition +
     timing +

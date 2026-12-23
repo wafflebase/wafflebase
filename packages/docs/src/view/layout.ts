@@ -48,6 +48,35 @@ const perMeasurerOffsetCache = new WeakMap<TextMeasurer, Map<string, number[]>>(
 // char-offset cache register here.
 const knownCaches = new Set<{ clear(): void }>();
 
+const perMeasurerDescentCache = new WeakMap<TextMeasurer, Map<string, number | undefined>>();
+
+/** Memoized `TextMeasurer.descentShare`, keyed by the inline's font. */
+function descentShareFor(
+  measurer: TextMeasurer,
+): BlockSpacingContext['descentShare'] {
+  if (!measurer.descentShare) return undefined;
+  let cache = perMeasurerDescentCache.get(measurer);
+  if (!cache) {
+    cache = new Map();
+    perMeasurerDescentCache.set(measurer, cache);
+    knownCaches.add(cache);
+  }
+  const known = cache;
+  return ({ fontFamily, bold, italic }) => {
+    const family = fontFamily ?? Theme.defaultFontFamily;
+    const key = `${bold ? 'b' : ''}${italic ? 'i' : ''}|${family}`;
+    if (!known.has(key)) {
+      known.set(key, measurer.descentShare!({
+        family,
+        size: 100,
+        weight: bold ? 'bold' : 'normal',
+        style: italic ? 'italic' : 'normal',
+      }));
+    }
+    return known.get(key);
+  };
+}
+
 function cacheFor(measurer: TextMeasurer): Map<string, number> {
   let cache = perMeasurerCache.get(measurer);
   if (!cache) {
@@ -449,7 +478,16 @@ export interface LayoutOptions {
    * autofit scale and the painted text disagree about the lines.
    */
   breakCjkBySyllable?: boolean;
+  /**
+   * `'none'` breaks lines only at soft breaks. Alignment still works against
+   * `contentWidth`, so a longer line runs out on the side(s) it is not aligned
+   * to. Slides text boxes only (OOXML `<a:bodyPr wrap="none">`).
+   */
+  wrap?: 'none';
 }
+
+/** Line width under `wrap: 'none'`: finite, so indents still subtract from it. */
+const NO_WRAP_WIDTH = 1e6;
 
 /**
  * The options every *docs* host lays out with. A single frozen constant rather
@@ -522,12 +560,13 @@ export function computeLayout(
   // another on the same cache (a deck converted mid-session).
   const leadingKey = leadingCacheKey(opts?.singleLineMetrics);
   const breakKey = opts?.breakCjkBySyllable ? 'cjk' : 'word';
-  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${JSON.stringify(docStyles ?? {})}`;
+  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
     && cache.contentWidth === contentWidth
     && cache.docStylesKey === docStylesKey;
 
+  const descentShare = descentShareFor(measurer);
   const newCacheBlocks = new Map<string, LayoutBlock>();
   const layoutBlocks: LayoutBlock[] = [];
   const blockParentMap = new Map<string, BlockCellInfo>();
@@ -556,6 +595,7 @@ export function computeLayout(
       namedStyleSpacing: opts?.namedStyleSpacing,
       singleLineMetrics: opts?.singleLineMetrics,
       breakCjkBySyllable: opts?.breakCjkBySyllable,
+      descentShare,
     };
     const spacing = effectiveBlockSpacing(block, docStyles, ctx);
     y += spacing.marginTop;
@@ -572,6 +612,7 @@ export function computeLayout(
           namedStyleSpacing: opts?.namedStyleSpacing,
           singleLineMetrics: opts?.singleLineMetrics,
           breakCjkBySyllable: opts?.breakCjkBySyllable,
+          descentShare,
         },
       );
       // Merge per-table blockParentMap into document-level map
@@ -601,8 +642,9 @@ export function computeLayout(
     } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {
+      const wrapWidth = opts?.wrap === 'none' ? NO_WRAP_WIDTH : availableWidth;
       lines = layoutBlock(
-        effectiveBlock, measurer, availableWidth, composingContext, docStyles, surface,
+        effectiveBlock, measurer, wrapWidth, composingContext, docStyles, surface,
         opts?.breakCjkBySyllable,
       );
       // Hand over the already-resolved spacing so the leading is not resolved
@@ -948,7 +990,7 @@ export function assignLineHeights(
   // w:lineRule="exact|atLeast"/> is read as a 240ths-of-a-line multiplier.
   const exactPt = block.style.lineHeightPt;
   if (exactPt !== undefined && Number.isFinite(exactPt) && exactPt > 0) {
-    assignExactLineHeights(lines, block, docStyles, ptToPx(exactPt));
+    assignExactLineHeights(lines, block, docStyles, ptToPx(exactPt), spacingCtx?.descentShare);
     return;
   }
   const resolved = spacing ?? effectiveBlockSpacing(block, docStyles, spacingCtx);
@@ -978,9 +1020,19 @@ export function assignLineHeights(
 const EXACT_BASELINE_RATIO = 0.75;
 
 /**
+ * How far PowerPoint lifts that baseline for a font whose descent takes more
+ * than a quarter of its height, in em of the 1.2 em single line. Measured in
+ * PowerPoint over 50 embedded fonts: ordinary ones do not move, a
+ * deep-descent display face (46 % descent) rises a quarter em.
+ */
+function deepDescentLift(share: number | undefined): number {
+  return share === undefined ? 0 : 1.2 * Math.max(0, share - (1 - EXACT_BASELINE_RATIO));
+}
+
+/**
  * Exact line spacing (`BlockStyle.lineHeightPt`) as PowerPoint draws it: every
  * line is `pitch` tall and its baseline is 3/4 of the way down, whatever the
- * font or size — so a pitch smaller than the text overlaps lines on purpose.
+ * size (see {@link deepDescentLift} for the fonts that differ) — so a pitch smaller than the text overlaps lines on purpose.
  * Only an inline image taller than the pitch grows its line; it stands on the
  * line's bottom and the baseline moves down with it.
  */
@@ -989,17 +1041,23 @@ function assignExactLineHeights(
   block: Block,
   docStyles: DocStyles | undefined,
   pitch: number,
+  descentShare: BlockSpacingContext['descentShare'],
 ): void {
   let blockY = 0;
   for (const line of lines) {
     let height = pitch;
+    let lift = 0;
     for (const run of line.runs) {
+      if (descentShare && run.imageHeight === undefined) {
+        const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
+        lift = Math.max(lift, size * deepDescentLift(descentShare(run.inline.style)));
+      }
       if (run.imageHeight !== undefined && run.imageHeight > height) height = run.imageHeight;
     }
     line.y = blockY;
     line.height = height;
     line.maxFontSizePx = getLineMaxFontSizePx(line, block, docStyles);
-    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO);
+    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
     blockY += height;
   }
 }

@@ -1,4 +1,5 @@
 import type { Stroke } from '../../model/element';
+import { presetDashPattern } from '../../model/stroke-dash';
 import type { SlidesDocument } from '../../model/presentation';
 import {
   representativeColor,
@@ -79,10 +80,14 @@ export function resolveStrokeColor(color: Stroke['color'], theme: Theme): string
  * weight to hide exactly this, and deleted itself when the model was
  * fixed.
  *
- * The base ratios stay `[6, 4]` / `[2, 2]` rather than OOXML's literal
- * `dash` 4:3 and `sysDot` 1:1, so that `width: 1` — every stroke the app
- * has shipped, and the toolbar's default — renders byte-identically to
- * before. The change is visible only where it was already wrong.
+ * The base ratios of the toolbar's own styles stay `[6, 4]` / `[2, 2]`
+ * rather than OOXML's literal `dash` 4:3 and `sysDot` 1:1, so that
+ * `width: 1` — every stroke the app has shipped, and the toolbar's
+ * default — renders byte-identically to before. Strokes read from a PPTX
+ * carry the OOXML preset name instead and get its literal pattern.
+ *
+ * `cap` matters to the presets only: PowerPoint fits a round or square cap
+ * *inside* the dash, while canvas adds it on the outside.
  *
  * Not divided by the canvas transform: `slide-renderer` sets the ctm to
  * `hostWidth / 1920`, so a dash shrinks with the zoom and turns
@@ -90,7 +95,11 @@ export function resolveStrokeColor(color: Stroke['color'], theme: Theme): string
  * the zoom too, so that is fidelity rather than a defect, and undoing it
  * is a separate decision from this one.
  */
-export function dashArray(dash: Stroke['dash'], width = 1): number[] {
+export function dashArray(
+  dash: Stroke['dash'],
+  width = 1,
+  cap?: Stroke['cap'],
+): number[] {
   // Floor at 1 rather than `Math.max`, which answers `NaN` for `NaN`:
   // `width` reaches here from persisted JSON the content API lets a
   // caller set to anything. A `[0, 0]` or `[NaN, NaN]` pattern is "no
@@ -99,7 +108,34 @@ export function dashArray(dash: Stroke['dash'], width = 1): number[] {
   const w = width > 1 ? width : 1;
   if (dash === 'dashed') return [6 * w, 4 * w];
   if (dash === 'dotted') return [2 * w, 2 * w];
-  return [];
+  const capped = cap === 'round' || cap === 'square' ? 1 : 0;
+  return (presetDashPattern(dash) ?? []).map((n, i) => (i % 2 ? n + capped : n - capped) * w);
+}
+
+/**
+ * Point `ctx` at a stroke: color, width, cap, join and dash. `join` is the
+ * painter's corner style for a stroke that names none. Pair with
+ * {@link resetStroke}, or the pattern reaches whatever is stroked next under
+ * the same `save()`.
+ */
+export function applyStroke(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  theme: Theme,
+  join: CanvasLineJoin = 'miter',
+): void {
+  ctx.strokeStyle = resolveStrokeColor(stroke.color, theme);
+  ctx.lineWidth = stroke.width;
+  ctx.lineJoin = stroke.join ?? join;
+  ctx.lineCap = stroke.cap ?? 'butt';
+  ctx.setLineDash(dashArray(stroke.dash, stroke.width, stroke.cap));
+}
+
+/** Back to a continuous, butt-capped, mitered line. */
+export function resetStroke(ctx: CanvasRenderingContext2D): void {
+  ctx.setLineDash([]);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
 }
 
 /**

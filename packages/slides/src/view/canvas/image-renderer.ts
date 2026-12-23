@@ -1,10 +1,11 @@
 // Image placeholder colors are intentionally hard-coded; they represent a
 // system fallback UI (broken/loading image) and don't follow the deck theme.
 import type { ImageClip, ImageElement } from '../../model/element';
+import type { Theme } from '../../model/theme';
 import { containRect, coverCrop } from '../../model/image-fit';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { slidesCanvasMessages } from './messages';
-import { EVENODD_KINDS, type FrameSize } from './shape-renderer';
+import { EVENODD_KINDS, strokeShapePath, type FrameSize } from './shape-renderer';
 import { PATH_BUILDERS } from './shapes';
 import { buildFreeformPath } from './shapes/freeform';
 
@@ -71,6 +72,30 @@ export function drawImage(
     return true;
   }
   return false;
+}
+
+/**
+ * Draw an image element with its outline, which follows `clip` when there is
+ * one and the frame otherwise. Like PowerPoint, the outline keeps its own
+ * opacity when the picture is faded. Same return value as {@link drawImage}.
+ */
+export function drawImageElement(
+  ctx: CanvasRenderingContext2D,
+  size: FrameSize,
+  data: ImageElement['data'],
+  theme: Theme,
+  onLoad: () => void,
+): boolean {
+  const painted = drawImage(ctx, size, data, onLoad);
+  if (painted && data.stroke && data.stroke.width > 0) {
+    let path = data.clip && clipOutline(size, data.clip)?.path;
+    if (!path) {
+      path = new Path2D();
+      path.rect(0, 0, size.w, size.h);
+    }
+    strokeShapePath(ctx, data.stroke, path, theme);
+  }
+  return painted;
 }
 
 /** The outline of an image clip, or `undefined` for one we cannot draw. */

@@ -4,7 +4,7 @@ import { fillXml, solidFillXml, colorFromStringOrTheme } from './color.js';
 import { textBodyToXml, type HyperlinkRIdResolver } from './text.js';
 import { effectsToXml } from './effects.js';
 import { freeformToCustGeom } from './freeform.js';
-import { arrowXml, dashXml } from './connector.js';
+import { arrowXml, capAttr, dashXml, joinXml } from './connector.js';
 import { attr, escapeXmlAttr } from './xml.js';
 
 /**
@@ -136,8 +136,7 @@ export function lineXml(
   const dash = dashXml(stroke.dash);
   const head = arrowXml('headEnd', arrowheads?.start);
   const tail = arrowXml('tailEnd', arrowheads?.end);
-  const cap = stroke.cap === 'round' ? ' cap="rnd"' : '';
-  return `<a:ln w="${w}"${cap}>${fill}${dash}${head}${tail}</a:ln>`;
+  return `<a:ln w="${w}"${capAttr(stroke)}>${fill}${dash}${joinXml(stroke)}${head}${tail}</a:ln>`;
 }
 
 /**
@@ -183,7 +182,13 @@ export function shapeToXml(
     `</p:spPr>`;
 
   const txBody = data.text
-    ? textBodyToXml(data.text, 'p:txBody', resolveHyperlinkRId)
+    ? textBodyToXml(
+        // The renderer centers shape text that sets no anchor; OOXML's
+        // default is the top.
+        { ...data.text, verticalAnchor: data.text.verticalAnchor ?? 'middle' },
+        'p:txBody',
+        resolveHyperlinkRId,
+      )
     : `<p:txBody><a:bodyPr/><a:p/></p:txBody>`;
 
   const descrAttr = attr('descr', data.alt);

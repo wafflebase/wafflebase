@@ -4,6 +4,7 @@ import yorkie from '@yorkie-js/sdk';
 import {
   MAX_DECK_SLIDE_HEIGHT,
   MemSlidesStore,
+  slideStaticElements,
   type SlidesDocument,
   type SlidesStore,
 } from '@wafflebase/slides';
@@ -108,6 +109,29 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
     check(yo, 'yorkie');
   });
 
+  it('keeps every text body property of an added text box', () => {
+    const data = {
+      blocks: [],
+      autofit: 'none' as const,
+      verticalAnchor: 'middle' as const,
+      inset: { left: 1, top: 2, right: 3, bottom: 4 },
+      direction: 'vert270' as const,
+      wrap: 'none' as const,
+    };
+    const { mem, yo } = runBoth((store) => {
+      store.batch(() => {
+        store.addElement(store.addSlide('blank'), {
+          type: 'text',
+          frame: { x: 10, y: 10, w: 100, h: 40, rotation: 0 },
+          data,
+        });
+      });
+    });
+    for (const doc of [mem, yo]) {
+      expect((doc.slides[0].elements[0] as { data: unknown }).data).toEqual(data);
+    }
+  });
+
   it('setSlideHeight scales content + meta equivalently across stores', () => {
     const { mem, yo } = runBoth((store) => {
       let sid = '';
@@ -164,6 +188,40 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
         .placeholders.find((p) => p.placeholder.type === 'subtitle')!.frame.y;
     expect(subY(mem)).toBeCloseTo(800, 3); // 600 * 4/3
     expect(subY(yo)).toBeCloseTo(subY(mem), 3);
+  });
+
+  it('keeps an imported layout with decoration and rescales it, in both stores', () => {
+    const bar = {
+      id: 'bar',
+      type: 'shape' as const,
+      frame: { x: 0, y: 900, w: 1920, h: 90, rotation: 0 },
+      data: { kind: 'rect' as const },
+    };
+    const layout = {
+      ...new MemSlidesStore().read().layouts.find((l) => l.id === 'blank')!,
+      id: 'blank:ppt/slideLayouts/slideLayout1.xml',
+      staticElements: [bar],
+    };
+    const doc = new (yorkie as unknown as {
+      Document: new (key: string) => yorkie.Document<YorkieSlidesRoot>;
+    }).Document(`equiv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    ensureSlidesRoot(doc);
+    doc.update((r) => {
+      (r.layouts as unknown as unknown[]).push(structuredClone(layout));
+    });
+    const seed = new MemSlidesStore().read();
+    const mem = new MemSlidesStore({ ...seed, layouts: [...seed.layouts, layout] });
+    for (const store of [mem, new YorkieSlidesStore(doc)] as SlidesStore[]) {
+      store.batch(() => store.addSlide(layout.id));
+      store.batch(() => store.setSlideHeight(1440));
+      const read = store.read();
+      const [painted] = slideStaticElements(read.slides.at(-1)!, read);
+      expect(painted).toMatchObject({ id: 'bar', type: 'shape' });
+      expect(painted.frame.y).toBeCloseTo(1200, 3);
+      expect(painted.frame.h).toBeCloseTo(120, 3);
+      // Decoration is not slide content.
+      expect(read.slides.at(-1)!.elements).toEqual([]);
+    }
   });
 
   it('materializes a built-in layout the deck lacks at the deck height, in both stores', () => {

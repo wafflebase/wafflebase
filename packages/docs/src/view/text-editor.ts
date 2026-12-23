@@ -270,6 +270,8 @@ export class TextEditor {
   private getMeasurer: () => TextMeasurer;
   private getCanvasWidth: () => number;
   private getScaleFactor: () => number;
+  /** See {@link setContainerRotation}. */
+  private containerRotation = 0;
   private getCanvasOffsetTop: () => number;
   private requestRender: () => void;
   /**
@@ -729,6 +731,11 @@ export class TextEditor {
    */
   setCursorTarget(el: HTMLElement | null): void {
     this.cursorTarget = el;
+  }
+
+  /** CSS rotation (radians) of the container, taken out of pointer positions. */
+  setContainerRotation(rotation: number): void {
+    this.containerRotation = rotation;
   }
 
   /**
@@ -1821,10 +1828,10 @@ export class TextEditor {
     pageFirstRow: number;
     pageLastRow: number;
   } | null {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const mouseX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const mouseY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const mouseX = (at.x + this.container.scrollLeft) / s;
+    const mouseY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const layout = this.getLayout();
     const paginatedLayout = this.getPaginatedLayout();
@@ -2068,12 +2075,32 @@ export class TextEditor {
     this.isMouseDown = false;
   }
 
+  /**
+   * A client-space point relative to the container's top-left corner, in
+   * container CSS pixels, with the container's rotation taken out.
+   */
+  private containerPoint(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.container.getBoundingClientRect();
+    if (this.containerRotation === 0) {
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+    // The bounds of a rotated box share its centre, but not its size.
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const cos = Math.cos(this.containerRotation);
+    const sin = Math.sin(this.containerRotation);
+    return {
+      x: dx * cos + dy * sin + this.container.offsetWidth / 2,
+      y: dy * cos - dx * sin + this.container.offsetHeight / 2,
+    };
+  }
+
   private isPointInSelection(clientX: number, clientY: number): boolean {
     if (!this.selection.hasSelection()) return false;
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(clientX, clientY);
     const s = this.getScaleFactor();
-    const x = (clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
     const rects = this.editContext === 'body'
       ? this.selection.getSelectionRects(
         this.getPaginatedLayout(), this.getLayout(), this.getMeasurer(), this.getCanvasWidth(),
@@ -2204,10 +2231,10 @@ export class TextEditor {
     // the region via ensureHeader/ensureFooter), so it is view-only-gated;
     // in read-only the body stays the sole selectable/copyable context.
     if (!this.readOnly) {
-      const rect = this.container.getBoundingClientRect();
+      const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
-      const canvasX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-      const canvasY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+      const canvasX = (at.x + this.container.scrollLeft) / s;
+      const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
       const paginatedLayout = this.getPaginatedLayout();
       // Always detect margin areas so double-click can create header/footer
       const target = resolveClickTarget(
@@ -2278,10 +2305,10 @@ export class TextEditor {
       const layout = this.getLayout();
       const lb = layout.blocks.find((b) => b.block.id === pos.blockId);
       if (lb?.layoutTable) {
-        const rect = this.container.getBoundingClientRect();
+        const at = this.containerPoint(e.clientX, e.clientY);
         const s = this.getScaleFactor();
-        const mouseX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-        const mouseY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+        const mouseX = (at.x + this.container.scrollLeft) / s;
+        const mouseY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
         const cellAddr = this.resolveTableCellClick(pos.blockId, mouseX, mouseY);
         if (cellAddr) {
@@ -2426,11 +2453,11 @@ export class TextEditor {
 
     // During border drag: update drag position and guideline
     if (this.borderDragState) {
-      const rect = this.container.getBoundingClientRect();
+      const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
       const pixel = this.borderDragState.type === 'column'
-        ? (e.clientX - rect.left + this.container.scrollLeft) / s
-        : (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+        ? (at.x + this.container.scrollLeft) / s
+        : (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
       this.borderDragState.currentPixel = Math.max(
         this.borderDragState.minPixel,
         Math.min(this.borderDragState.maxPixel, pixel),
@@ -2577,10 +2604,10 @@ export class TextEditor {
       return;
     }
 
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(clientX, clientY);
     const s = this.getScaleFactor();
-    const x = (clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     const result = paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),
@@ -2700,11 +2727,15 @@ export class TextEditor {
       }
 
       if (scrollDelta !== 0) {
+        const before = this.container.scrollTop;
         this.container.scrollTop += scrollDelta;
-        this.updateDragSelection(
-          this.container.getBoundingClientRect().left + 1,
-          this.lastMouseClientY,
-        );
+        // A text box does not scroll; there the pointer still names the focus.
+        if (this.container.scrollTop !== before) {
+          this.updateDragSelection(
+            this.container.getBoundingClientRect().left + 1,
+            this.lastMouseClientY,
+          );
+        }
       }
 
       this.dragScrollRAF = requestAnimationFrame(scrollStep);
@@ -5554,10 +5585,10 @@ export class TextEditor {
     if (this.editContext !== 'body') {
       return this.getHFPositionFromMouse(e);
     }
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const x = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     return paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),
@@ -5579,10 +5610,10 @@ export class TextEditor {
     const hf = this.editContext === 'header' ? this.doc.document.header : this.doc.document.footer;
     if (!hf) return undefined;
 
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const canvasX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const canvasY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const canvasX = (at.x + this.container.scrollLeft) / s;
+    const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const paginatedLayout = this.getPaginatedLayout();
     const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
@@ -5869,10 +5900,10 @@ export class TextEditor {
    * Resolve a mouse event to a cell block ID and character offset within a table cell.
    */
   private resolveOffsetInCell(blockId: string, cellAddr: CellAddress, e: MouseEvent): CellHitTest {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const logicalX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const logicalY = (e.clientY - rect.top - this.getCanvasOffsetTop() + this.container.scrollTop) / s;
+    const logicalX = (at.x + this.container.scrollLeft) / s;
+    const logicalY = (at.y - this.getCanvasOffsetTop() + this.container.scrollTop) / s;
     return this.resolveOffsetInCellAtXY(blockId, cellAddr, logicalX, logicalY);
   }
 
@@ -6488,10 +6519,10 @@ export class TextEditor {
    * Used for Ctrl+Click to open links.
    */
   private getLinkHrefAtMouse(e: MouseEvent): string | undefined {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const x = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     const result = paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),

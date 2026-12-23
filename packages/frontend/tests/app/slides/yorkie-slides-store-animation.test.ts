@@ -340,3 +340,32 @@ describe('YorkieSlidesStore — full animation sequence', () => {
     ).toBeUndefined();
   });
 });
+
+describe('YorkieSlidesStore — imported slide and picture fields', () => {
+  it('keeps hidden and an image outline, also on a duplicate', () => {
+    const doc = makeDoc();
+    const store = new YorkieSlidesStore(doc);
+    let slideId = '';
+    const stroke = { color: '#ff0000', width: 4, dash: 'lgDashDot', cap: 'square', join: 'miter' } as const;
+    store.batch(() => {
+      slideId = store.addSlide('blank');
+      store.addElement(slideId, {
+        type: 'image',
+        frame: { x: 0, y: 0, w: 10, h: 10, rotation: 0 },
+        data: { src: 'a.png', stroke },
+      });
+    });
+    doc.update((root) => {
+      root.slides[0].hidden = true;
+    });
+    store.batch(() => {
+      store.duplicateSlide(slideId);
+    });
+    const { slides } = store.read();
+    expect(slides).toHaveLength(2);
+    for (const slide of slides) {
+      expect(slide.hidden).toBe(true);
+      expect(slide.elements[0].data).toMatchObject({ stroke });
+    }
+  });
+});

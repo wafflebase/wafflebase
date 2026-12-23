@@ -600,6 +600,11 @@ export interface BlockSpacingContext {
    * context already reaches every place a line is sized, table cells included.
    */
   singleLineMetrics?: SingleLineMetricsFn;
+  /**
+   * `TextMeasurer.descentShare` for an inline style, memoized by the layout.
+   * Only exact line spacing (`BlockStyle.lineHeightPt`) reads it.
+   */
+  descentShare?: (style: InlineStyle) => number | undefined;
   /** See `LayoutOptions.breakCjkBySyllable`; here so table cells get it too. */
   breakCjkBySyllable?: boolean;
 }

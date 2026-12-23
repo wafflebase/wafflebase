@@ -1,3 +1,4 @@
+import type { FontScheme } from '../../model/theme';
 import { attr, child } from './xml';
 
 /**
@@ -22,3 +23,19 @@ export function parsePrimaryTypeface(container: Element): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+
+/**
+ * Resolve a theme font reference to its family: `+mj-lt` is the heading font
+ * and `+mn-lt` the body font. The `-ea` / `-cs` variants share the same slot,
+ * since a `FontScheme` keeps one family per role. Other names pass through; a
+ * reference with no theme to resolve it is dropped, as it names no real font.
+ */
+export function resolveTypeface(
+  face: string | undefined,
+  fonts: FontScheme | undefined,
+): string | undefined {
+  if (!face?.startsWith('+')) return face || undefined;
+  if (face.startsWith('+mj')) return fonts?.heading;
+  if (face.startsWith('+mn')) return fonts?.body;
+  return undefined;
+}

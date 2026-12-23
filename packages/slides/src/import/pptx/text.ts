@@ -1,12 +1,13 @@
 import type { Block, BlockMarker, BlockStyle, Inline, InlineStyle } from '@wafflebase/docs';
 import { DEFAULT_BLOCK_STYLE, generateBlockId, normalizeLineHeightPt } from '@wafflebase/docs';
 import { parseColorFromContainer, type ClrMap } from './color';
-import { parsePrimaryTypeface } from './font';
+import { parsePrimaryTypeface, resolveTypeface } from './font';
+import { levelProps, mergeProps } from './inherit';
 import { ImportReport } from './report';
 import type { PptxRel } from './rels';
 import { attr, attrBool, attrInt, child, children, NS, textOf } from './xml';
 import type { AutofitMode, VerticalAnchorMode } from '../../model/element';
-import type { ThemeColor } from '../../model/theme';
+import type { FontScheme, ThemeColor } from '../../model/theme';
 
 /**
  * Per-slide context the text parser needs to resolve hyperlink relationships
@@ -17,41 +18,29 @@ export interface TextParseContext {
   rels?: Map<string, PptxRel>;
   report: ImportReport;
   /**
-   * Fallback `fontSize` (in points) applied to any `<a:r>` whose `<a:rPr>`
-   * lacks an `sz` attribute. OOXML inherits these from the master/layout
-   * placeholder style chain; for the v1 importer we use a single hint
-   * derived from the parent shape's `<p:ph type>` so title runs don't
-   * collapse to the docs default of 11 pt.
+   * Size (points) of a run when nothing in its cascade sets `sz`. The PPTX
+   * importer passes OOXML's default of 18pt; absent ⇒ left unset.
    */
   defaultFontSize?: number;
   /** Master-level `<p:clrMap>` translation table for `<a:schemeClr>` lookups. */
   clrMap?: ClrMap;
   /**
-   * Default `BlockMarker` per outline level (0–8), derived from the
-   * master's `<p:txStyles>` slot that matches the host shape's
-   * placeholder type. PowerPoint authors marker typeface (e.g. `Arial`)
-   * exclusively here for many decks — the paragraph only inlines
-   * per-slide overrides like `<a:buSzPts>` / `<a:buClr>`. When a
-   * paragraph leaves a marker axis blank, the parser fills it from
-   * this map before attaching the marker to the block.
+   * Containers of `<a:lvl1pPr>`…`<a:lvl9pPr>` this body inherits from after
+   * its own `<a:lstStyle>`, nearest first (see `inheritedListStyles`).
    */
-  markerDefaults?: Map<number, BlockMarker>;
+  listStyles?: readonly Element[];
+  /** Theme fonts behind `+mj-lt` / `+mn-lt` references. */
+  themeFonts?: FontScheme;
   /**
-   * Default paragraph alignment inherited from the placeholder style chain
-   * (layout placeholder `<a:lstStyle><a:lvl1pPr algn>`, else the master's
-   * `<p:txStyles>` slot `<a:lvl1pPr algn>`). Applied to any paragraph whose
-   * own `<a:pPr>` omits `algn` — including an `<a:p>` with no `<a:pPr>` at
-   * all, the common title shape. PowerPoint centers many titles only via
-   * this chain; without it imported titles collapse to the docs renderer's
-   * left default.
-   */
-  defaultAlignment?: BlockStyle['alignment'];
-  /**
-   * Run color for any `<a:rPr>` with no `<a:solidFill>` — the host shape's
-   * `<p:style><a:fontRef>` color. PowerPoint / Excel default shapes carry
-   * their (usually white) text color only there.
+   * Run color when nothing in the cascade sets one. Needed only where the
+   * color map sends `tx1` to something other than the theme's text color.
    */
   defaultColor?: ThemeColor;
+  /**
+   * A table style's text formatting for this cell. It outranks everything the
+   * cell inherits and yields only to what the run says itself.
+   */
+  tableText?: { color?: ThemeColor; bold?: boolean; italic?: boolean };
 }
 
 /** Map an OOXML `<a:pPr algn>` token to a docs `BlockStyle['alignment']`. */
@@ -134,20 +123,26 @@ const PX_PER_PT = 96 / 72;
  * tight and the docs 1.5 word-processor default spreads it too far. Explicit
  * `<a:lnSpc>` percentages still override this per paragraph.
  */
-const PPTX_SINGLE_LINE_HEIGHT = 1.2;
+export const PPTX_SINGLE_LINE_HEIGHT = 1.2;
 
 /**
- * Convert an `<a:spcBef>` / `<a:spcAft>` container to a px margin. Reads
- * absolute `<a:spcPts>` (hundredths of a point) only; returns `undefined`
- * when the element is absent or uses the rare percent-of-line form so the
- * caller can leave the axis at its default.
+ * Convert an `<a:spcBef>` / `<a:spcAft>` container to a px margin:
+ * `<a:spcPts>` is hundredths of a point, `<a:spcPct>` a share of the
+ * single-spaced line of `fontSize` points. `undefined` when the element is
+ * absent or unreadable, so the caller leaves the axis at its default.
  */
-function parseSpacingPx(spc: Element | undefined): number | undefined {
+function parseSpacingPx(spc: Element | undefined, fontSize: number): number | undefined {
   if (!spc) return undefined;
   const pts = child(spc, 'spcPts');
-  if (!pts) return undefined;
-  const v = attrInt(pts, 'val');
-  return v != null ? (v / 100) * PX_PER_PT : undefined;
+  if (pts) {
+    const v = attrInt(pts, 'val');
+    return v != null ? (v / 100) * PX_PER_PT : undefined;
+  }
+  const pct = child(spc, 'spcPct');
+  const v = pct ? attrInt(pct, 'val') : undefined;
+  return v != null
+    ? (v / 100_000) * fontSize * PPTX_SINGLE_LINE_HEIGHT * PX_PER_PT
+    : undefined;
 }
 
 /**
@@ -177,6 +172,21 @@ export function detectBodyInset(
   };
 }
 
+/** The OOXML insets of a body that declares none, in deck-canvas px. */
+export function defaultBodyInset(scale: { sx: number; sy: number }): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+} {
+  return {
+    left: DEFAULT_INS.l * scale.sx,
+    top: DEFAULT_INS.t * scale.sy,
+    right: DEFAULT_INS.r * scale.sx,
+    bottom: DEFAULT_INS.b * scale.sy,
+  };
+}
+
 /**
  * Parse `<p:txBody>` into a docs `Block[]`.
  *
@@ -203,16 +213,37 @@ export function parseTextBody(txBody: Element, ctx: TextParseContext): Block[] {
   const paragraphs = children(txBody, 'p');
   if (paragraphs.length === 0) return [emptyBlock()];
 
-  return paragraphs.map((p) => parseParagraph(p, fontScale, ctx));
+  const listStyles = [child(txBody, 'lstStyle'), ...(ctx.listStyles ?? [])];
+  const byLevel = new Map<number, Element | undefined>();
+  const levelDefaults = (level: number): Element | undefined => {
+    if (!byLevel.has(level)) byLevel.set(level, levelProps(listStyles, level));
+    return byLevel.get(level);
+  };
+  return paragraphs.map((p) => parseParagraph(p, fontScale, ctx, levelDefaults));
 }
 
 function parseParagraph(
   p: Element,
   fontScale: number,
   ctx: TextParseContext,
+  levelDefaults: (level: number) => Element | undefined,
 ): Block {
-  const pPr = child(p, 'pPr');
-  const { style, list, marker } = parseParagraphProperties(pPr, ctx);
+  // The paragraph's own properties over the ones its level inherits. Both go
+  // through the same parser, as one merged element.
+  const ownPPr = child(p, 'pPr');
+  const level = Math.min(8, Math.max(0, (ownPPr && attrInt(ownPPr, 'lvl')) ?? 0));
+  const inherited = levelDefaults(level);
+  const pPr = mergeProps([ownPPr, inherited]);
+  const runDefaults = inherited && child(inherited, 'defRPr');
+  const defaultSize = runDefaults && attrInt(runDefaults, 'sz');
+  const { style, list, marker } = parseParagraphProperties(
+    pPr,
+    level,
+    (defaultSize != null ? defaultSize / 100 : (ctx.defaultFontSize ?? 18)) * fontScale,
+    ctx,
+  );
+  const runStyle = (rPr: Element | undefined): InlineStyle =>
+    parseRunStyle(rPr, runDefaults, fontScale, ctx);
 
   const inlines: Inline[] = [];
   // Font size of the most recent real run — a bare `<a:br/>` inherits it so
@@ -224,7 +255,7 @@ function parseParagraph(
     if (n.nodeType !== 1) continue;
     const el = n as Element;
     if (el.localName === 'r') {
-      const inline = parseRun(el, fontScale, ctx);
+      const inline = parseRun(el, runStyle);
       inlines.push(inline);
       if (inline.style.fontSize != null) lastRunFontSize = inline.style.fontSize;
     } else if (el.localName === 'br') {
@@ -233,14 +264,17 @@ function parseParagraph(
       // surrounding text — a bare `{}` style would fall back to the docs
       // default (11 pt) and drop the newline visibly too far below small text.
       // When the break has no explicit size, inherit the preceding run's.
-      const style = parseRunStyle(child(el, 'rPr'), fontScale, ctx);
-      if (style.fontSize == null && lastRunFontSize != null) style.fontSize = lastRunFontSize;
+      const rPr = child(el, 'rPr');
+      const style = runStyle(rPr);
+      if ((!rPr || attrInt(rPr, 'sz') == null) && lastRunFontSize != null) {
+        style.fontSize = lastRunFontSize;
+      }
       inlines.push({ text: '\n', style });
     } else if (el.localName === 'fld') {
       // `<a:fld>` is a field (slide number, date, …). v1 dumps the
       // pre-rendered text and ignores the field semantics.
       const t = child(el, 't');
-      if (t) inlines.push(parseRun(el, fontScale, ctx, textOf(t)));
+      if (t) inlines.push(parseRun(el, runStyle, textOf(t)));
     }
   }
 
@@ -256,10 +290,10 @@ function parseParagraph(
   // uses to size a blank line. Paragraphs holding a `<a:br>` newline keep
   // their own already-sized inlines and are untouched here.
   if (!inlines.some((i) => i.text !== '')) {
-    const sized = inlines.find((i) => i.style.fontSize != null);
-    const style = sized
-      ? sized.style
-      : parseRunStyle(child(p, 'endParaRPr'), fontScale, ctx);
+    const sized = children(p, 'r')
+      .map((r) => child(r, 'rPr'))
+      .find((rPr) => rPr && attrInt(rPr, 'sz') != null);
+    const style = runStyle(sized ?? child(p, 'endParaRPr'));
     inlines.length = 0;
     inlines.push({ text: '', style });
   }
@@ -291,6 +325,8 @@ interface ListInfo {
 
 function parseParagraphProperties(
   pPr: Element | undefined,
+  level: number,
+  fontSize: number,
   ctx: TextParseContext,
 ): {
   style: BlockStyle;
@@ -312,14 +348,6 @@ function parseParagraphProperties(
     marginTop: 0,
     marginBottom: 0,
   };
-  // Alignment inherits through the placeholder style chain: a paragraph
-  // (or an `<a:p>` with no `<a:pPr>` at all) that omits `algn` falls back to
-  // the layout/master default the caller resolved. That default comes from
-  // the placeholder's level-1 properties, so it applies only to level-0
-  // paragraphs; deeper bullets (lvl 1+) keep their own left default rather
-  // than inheriting the level-1 alignment.
-  const level = pPr ? (attrInt(pPr, 'lvl') ?? 0) : 0;
-  if (level === 0 && ctx.defaultAlignment) style.alignment = ctx.defaultAlignment;
   if (!pPr) return { style, list: undefined, marker: undefined };
 
   const algn = mapAlgn(attr(pPr, 'algn'));
@@ -331,7 +359,7 @@ function parseParagraphProperties(
     const pct = child(lnSpc, 'spcPct');
     if (pct) {
       const v = attrInt(pct, 'val');
-      if (v != null) style.lineHeight = v / 100_000;
+      if (v != null) style.lineHeight = (v / 100_000) * PPTX_SINGLE_LINE_HEIGHT;
     }
     // Hundredths of a point. `lineHeight` keeps the single-spacing default,
     // which is what the paragraph falls back to if the pitch is cleared.
@@ -343,11 +371,10 @@ function parseParagraphProperties(
   // Paragraph spacing — `<a:spcBef>`/`<a:spcAft>` map to the block's top /
   // bottom margins. Reading these is also what stops a source `spcAft="0"`
   // from silently keeping the docs 8 px default. Absolute `<a:spcPts>` is the
-  // common form and the only one docs px margins can represent faithfully;
-  // `<a:spcPct>` (percent of a line) is rare and skipped.
-  const before = parseSpacingPx(child(pPr, 'spcBef'));
+  // common form; `<a:spcPct>` (older Office masters) is a share of the line.
+  const before = parseSpacingPx(child(pPr, 'spcBef'), fontSize);
   if (before != null) style.marginTop = before;
-  const after = parseSpacingPx(child(pPr, 'spcAft'));
+  const after = parseSpacingPx(child(pPr, 'spcAft'), fontSize);
   if (after != null) style.marginBottom = after;
 
   // Indent / left margin — PPTX values are in EMU; docs values are px.
@@ -372,48 +399,12 @@ function parseParagraphProperties(
   // run font size) is not yet supported — none of the benchmark decks
   // emit it. The marker only matters for list items, so callers gate
   // attaching it to the block on `list !== undefined`.
-  //
-  // Inheritance: PPTX paragraphs commonly omit one or more bullet axes
-  // (e.g. `<a:buFont>` lives only in the master's `<p:txStyles>` while
-  // the paragraph inlines just `<a:buSzPts>`/`<a:buClr>` overrides).
-  // Merge the master defaults for this level *under* the paragraph's
-  // own values so the paragraph wins per-axis when it sets one.
-  const paragraphMarker = parseBulletStyle(pPr, ctx);
-  const levelDefault = ctx.markerDefaults?.get(level);
-  let marker = mergeMarkers(levelDefault, paragraphMarker);
+  let marker = parseBulletStyle(pPr, ctx);
   // Authored margins place the whole list, so the built-in indent must not be
   // added on top of them (`BlockMarker.marginLevel`).
   if (list && (marL != null || indent != null)) marker = { ...marker, marginLevel: level };
 
   return { style, list, marker };
-}
-
-function mergeMarkers(
-  base: BlockMarker | undefined,
-  overrides: BlockMarker | undefined,
-): BlockMarker | undefined {
-  // Always return a fresh shallow-cloned object even in the single-input
-  // path. `base` is the master-level `markerDefaults` map entry shared
-  // across every paragraph that resolves to the same slot × level, so
-  // handing the reference back to the caller would let a downstream
-  // mutation on `block.marker` (clearFormatting, theme remap, …) leak
-  // back into the master and silently corrupt every other list-item
-  // that uses that default. The alloc cost is one small object per
-  // list paragraph — negligible against the layout / paint work that
-  // follows.
-  if (!base && !overrides) return undefined;
-  if (!base) return { ...overrides! };
-  if (!overrides) return { ...base };
-  const out: BlockMarker = {};
-  const fontFamily = overrides.fontFamily ?? base.fontFamily;
-  const fontSize = overrides.fontSize ?? base.fontSize;
-  const color = overrides.color ?? base.color;
-  if (fontFamily !== undefined) out.fontFamily = fontFamily;
-  if (fontSize !== undefined) out.fontSize = fontSize;
-  if (color !== undefined) out.color = color;
-  const char = overrides.char ?? base.char;
-  if (char !== undefined) out.char = char;
-  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function parseBulletStyle(
@@ -424,7 +415,7 @@ function parseBulletStyle(
 
   const buFont = child(pPr, 'buFont');
   if (buFont) {
-    const typeface = attr(buFont, 'typeface');
+    const typeface = resolveTypeface(attr(buFont, 'typeface'), ctx.themeFonts);
     if (typeface) marker = { ...(marker ?? {}), fontFamily: typeface };
   }
 
@@ -450,11 +441,10 @@ function parseBulletStyle(
 
 function parseRun(
   r: Element,
-  fontScale: number,
-  ctx: TextParseContext,
+  runStyle: (rPr: Element | undefined) => InlineStyle,
   textOverride?: string,
 ): Inline {
-  const style = parseRunStyle(child(r, 'rPr'), fontScale, ctx);
+  const style = runStyle(child(r, 'rPr'));
   const text = textOverride ?? textOf(child(r, 't') ?? r);
 
   // No script-specific fontFamily override here. The renderer
@@ -495,23 +485,26 @@ function mapUnderlineStyle(u: string): InlineStyle['underlineStyle'] {
 }
 
 function parseRunStyle(
-  rPr: Element | undefined,
+  own: Element | undefined,
+  inherited: Element | undefined,
   fontScale: number,
   ctx: TextParseContext,
 ): InlineStyle {
   const style: InlineStyle = {};
+  const rPr = mergeProps([own, inherited]);
 
-  // Apply placeholder-derived default first so an explicit `sz` below
-  // can override it.
+  // Apply the defaults first so an explicit `sz` / fill below overrides them.
   if (ctx.defaultFontSize != null) {
     style.fontSize = ctx.defaultFontSize * fontScale;
   }
-  // Same for the `<a:fontRef>` color: an explicit `<a:solidFill>` wins.
-  if (ctx.defaultColor) style.color = ctx.defaultColor;
+  const baseColor = ctx.tableText?.color ?? ctx.defaultColor;
+  if (baseColor) style.color = baseColor;
+  const flag = (name: 'b' | 'i', fromTable: boolean | undefined) =>
+    (own && attrBool(own, name)) ?? fromTable ?? (rPr && attrBool(rPr, name));
+  if (flag('b', ctx.tableText?.bold)) style.bold = true;
+  if (flag('i', ctx.tableText?.italic)) style.italic = true;
 
   if (rPr) {
-    if (attrBool(rPr, 'b') === true) style.bold = true;
-    if (attrBool(rPr, 'i') === true) style.italic = true;
     const u = attr(rPr, 'u');
     if (u && u !== 'none') {
       style.underline = true;
@@ -546,13 +539,19 @@ function parseRunStyle(
 
     // Font family — Latin face wins. East Asian fallback kicks in at
     // run text inspection time below.
-    const face = parsePrimaryTypeface(rPr);
+    const face = resolveTypeface(parsePrimaryTypeface(rPr), ctx.themeFonts);
     if (face) style.fontFamily = face;
 
     const solidFill = child(rPr, 'solidFill');
     if (solidFill) {
       const color = parseColorFromContainer(solidFill, ctx.clrMap);
-      if (color) style.color = color;
+      // An inherited plain text color is what an uncolored run paints in
+      // anyway; leave it implicit so the run keeps following the theme.
+      if (color && (own && child(own, 'solidFill') || !isThemeText(color))) style.color = color;
+      else delete style.color;
+    }
+    if (ctx.tableText?.color && !(own && child(own, 'solidFill'))) {
+      style.color = ctx.tableText.color;
     }
 
     // Text highlight (`<a:highlight>` — a:solidFill-like container).
@@ -576,11 +575,20 @@ function parseRunStyle(
       // can embed `javascript:` / `data:` schemes as an XSS vector.
       if (rel?.external && rel.target && isSafeHref(rel.target)) {
         style.href = rel.target;
+        // A link shows the theme's link color, not the inherited text color.
+        if (!(own && child(own, 'solidFill'))) {
+          style.color = { kind: 'role', role: 'hyperlink' };
+        }
       }
     }
   }
 
   return style;
+}
+
+/** The bare theme text color, with no tint, luminance or alpha change. */
+function isThemeText(color: ThemeColor): boolean {
+  return color.kind === 'role' && color.role === 'text' && Object.keys(color).length === 2;
 }
 
 /**

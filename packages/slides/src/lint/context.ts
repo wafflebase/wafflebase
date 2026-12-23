@@ -19,6 +19,7 @@ import {
   type TextInset,
 } from '../model/element';
 import { boundingBox } from '../model/frame';
+import { flowRectToBox, textFlowFrame, textLayoutOptions } from '../model/text-flow';
 import { buildElementWorldLookup } from '../model/group';
 import { GENERATED_SHAPE_TEXT_RECTS } from '../view/canvas/shapes/shape-text-rects.generated';
 import {
@@ -206,7 +207,7 @@ export function hasText(el: Element): boolean {
  */
 export type TextLayout = {
   layout: DocumentLayout;
-  /** Inner content box (frame minus inset). */
+  /** Inner content box (frame minus inset), sides swapped for turned text. */
   innerW: number;
   innerH: number;
   inset: TextInset;
@@ -239,8 +240,16 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   const target = textTarget(el);
   if (!target || isBlocksEmpty(target.body.blocks)) return undefined;
   const { body, inset } = target;
-  const innerW = Math.max(0, el.frame.w - inset.left - inset.right);
-  const innerH = Math.max(0, el.frame.h - inset.top - inset.bottom);
+  const box: Frame = {
+    x: inset.left,
+    y: inset.top,
+    w: Math.max(0, el.frame.w - inset.left - inset.right),
+    h: Math.max(0, el.frame.h - inset.top - inset.bottom),
+    rotation: 0,
+  };
+  // Turned text is measured along its own lines, like the renderer does.
+  const { w: innerW, h: innerH } = textFlowFrame(box, body.direction);
+  const layoutOptions = textLayoutOptions(body);
 
   let blocks: Block[] = body.blocks.map((b) => ({
     ...b,
@@ -249,10 +258,10 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   if (ctx.fontScale !== 1) blocks = scaleBlocks(blocks, ctx.fontScale);
   let shrinkScale = 1;
   if (body.autofit === 'shrink') {
-    shrinkScale = computeAutofitScale(blocks, ctx.measurer, innerW, innerH, 0);
+    shrinkScale = computeAutofitScale(blocks, ctx.measurer, innerW, innerH, 0, layoutOptions);
     if (shrinkScale !== 1) blocks = scaleBlocks(blocks, shrinkScale);
   }
-  const layout = layoutSlideText(blocks, ctx.measurer, innerW);
+  const layout = layoutSlideText(blocks, ctx.measurer, innerW, layoutOptions);
   const textHeight = layout.totalHeight;
 
   // Mirrors the canvas `computeVerticalOriginY`: a body taller than its box
@@ -260,8 +269,7 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   // upward when bottom-anchored.
   const anchor = body.verticalAnchor ?? (el.type === 'shape' ? 'middle' : 'top');
   const slack = innerH - textHeight;
-  const originY =
-    inset.top + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
+  const originY = anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0;
 
   let lineCount = 0;
   let linesOutside = 0;
@@ -280,7 +288,7 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
         maxX = Math.max(maxX, lb.x + run.x + run.width);
       }
       const top = originY + lb.y + line.y;
-      if (top >= inset.top + innerH || top + line.height <= inset.top) linesOutside++;
+      if (top >= innerH || top + line.height <= 0) linesOutside++;
       // Vertical ink is the glyphs' em box, not the line box: the leading a
       // line-height multiplier adds above and below is empty space, and
       // counting it makes closely stacked labels "collide".
@@ -292,7 +300,11 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   }
   const ink =
     lineCount > 0
-      ? { x: inset.left + minX, y: originY + minY, w: maxX - minX, h: maxY - minY }
+      ? flowRectToBox(
+          { x: minX, y: originY + minY, w: maxX - minX, h: maxY - minY },
+          box,
+          body.direction,
+        )
       : undefined;
   return {
     layout,

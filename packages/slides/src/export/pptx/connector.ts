@@ -3,6 +3,8 @@ import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../m
 import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
 import { solidFillXml, colorFromStringOrTheme } from './color.js';
 import { escapeXmlAttr } from './xml.js';
+import type { Stroke } from '../../model/element.js';
+import { isPresetDash } from '../../model/stroke-dash.js';
 
 /**
  * `ConnectorElement.routing` → OOXML `<a:prstGeom prst>`.
@@ -86,8 +88,8 @@ export function arrowXml(tag: 'headEnd' | 'tailEnd', a: ArrowheadStyle | undefin
  * It lives here rather than beside `lineXml` in `shape.ts` because both the
  * shape and the connector exporter need it and `shape.ts` already imports
  * from this module — the other direction would close a cycle. Absent and
- * `'solid'` emit nothing, which re-imports as no `dash`: the symmetry the
- * importer's `DASH_BY_PRST` keeps.
+ * `'solid'` emit nothing, which re-imports as no `dash`. An OOXML preset
+ * name is written as is; the toolbar's two styles take the closest preset.
  */
 const DASH_VAL = new Map<string, string>([
   ['dashed', 'dash'],
@@ -97,7 +99,20 @@ const DASH_VAL = new Map<string, string>([
 /** `<a:prstDash>` for a stroke's dash, or `''` for solid/absent. */
 export function dashXml(dash: string | undefined): string {
   if (!dash || dash === 'solid') return '';
-  return `<a:prstDash val="${DASH_VAL.get(dash) ?? 'dash'}"/>`;
+  const val = isPresetDash(dash) ? dash : (DASH_VAL.get(dash) ?? 'dash');
+  return `<a:prstDash val="${val}"/>`;
+}
+
+/** ` cap="…"` for `<a:ln>`, or `''` for the flat default. */
+export function capAttr(stroke: Stroke | undefined): string {
+  if (stroke?.cap === 'round') return ' cap="rnd"';
+  return stroke?.cap === 'square' ? ' cap="sq"' : '';
+}
+
+/** `<a:miter>` / `<a:bevel>`, or `''` for the default join. Follows the dash. */
+export function joinXml(stroke: Stroke | undefined): string {
+  if (stroke?.join === 'miter') return '<a:miter lim="800000"/>';
+  return stroke?.join === 'bevel' ? '<a:bevel/>' : '';
 }
 
 /**
@@ -145,7 +160,7 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   const dash = dashXml(stroke?.dash);
   const headXml = arrowXml('headEnd', el.arrowheads.start);
   const tailXml = arrowXml('tailEnd', el.arrowheads.end);
-  const ln = `<a:ln w="${lnW}">${fillXml}${dash}${headXml}${tailXml}</a:ln>`;
+  const ln = `<a:ln w="${lnW}"${capAttr(stroke)}>${fillXml}${dash}${joinXml(stroke)}${headXml}${tailXml}</a:ln>`;
 
   const nv =
     `<p:nvCxnSpPr>` +

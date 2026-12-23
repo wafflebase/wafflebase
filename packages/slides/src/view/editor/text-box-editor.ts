@@ -39,6 +39,7 @@ import {
 } from '@wafflebase/docs';
 import type { AutofitMode, Element, Frame, VerticalAnchorMode } from '../../model/element';
 import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
+import { textLayoutOptions } from '../../model/text-flow';
 import { resizeFrameToSize } from './interactions/resize';
 
 /** Docs chords swallowed and prevented inside a slides text box. */
@@ -169,6 +170,8 @@ export interface MountSlidesTextBoxOptions {
    * top, matching pre-feature behaviour.
    */
   verticalAnchor?: VerticalAnchorMode;
+  /** `'none'` lets lines run past the box, as `TextBody.wrap` paints them. */
+  wrap?: 'none';
   /**
    * Theme-aware color resolver built from the deck's active theme (see
    * `makeColorResolver` in the canvas text-renderer). Forwarded to the
@@ -313,7 +316,7 @@ export interface SlidesTextBoxEditor {
 }
 
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
-  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
+  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, wrap, growMode, initialText, overflowBounds } = opts;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
   // Absent for plain slides, where the overlay itself isn't panned.
   const panX = opts.panX ?? 0;
@@ -548,6 +551,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
                 frame.w,
                 frame.h,
                 0,
+                textLayoutOptions({ wrap }),
               );
               return s === 1 ? deckScaled : scaleBlocks(deckScaled, s);
             } catch {
@@ -559,6 +563,8 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
         : undefined,
     colorResolver,
     verticalAnchor,
+    rotation: frame.rotation,
+    wrap,
   });
 
   // Docs chords the slides text box must not run. Read from docs' own

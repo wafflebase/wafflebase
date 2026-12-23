@@ -2,6 +2,7 @@
 import { importPptx, type SlidesDocument } from "@wafflebase/slides";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
 import { loadDeckFonts } from "../src/app/slides/deck-fonts";
+import { rasterizeSvg } from "../src/app/slides/svg-rasterizer";
 
 declare global {
   interface Window {
@@ -35,6 +36,7 @@ window.__openPptx = async (url) => {
   const { document: doc, report } = await importPptx(buffer, {
     uploadImage: blobUrl,
     uploadFont: blobUrl,
+    rasterizeSvg,
   });
   current = doc;
   releaseFonts();

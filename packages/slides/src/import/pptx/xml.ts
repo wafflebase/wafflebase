@@ -46,13 +46,13 @@ export function child(parent: Element | Document, localName: string): Element | 
   return undefined;
 }
 
-/** Every direct child element with matching `localName`. */
-export function children(parent: Element | Document, localName: string): Element[] {
+/** Every direct child element, or only those with a matching `localName`. */
+export function children(parent: Element | Document, localName?: string): Element[] {
   const out: Element[] = [];
   const nodes = parent.childNodes;
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (n.nodeType === 1 && (n as Element).localName === localName) {
+    if (n.nodeType === 1 && (localName === undefined || (n as Element).localName === localName)) {
       out.push(n as Element);
     }
   }

@@ -120,7 +120,7 @@ describe('parseSpTree — <p:style> references', () => {
     expect(el.data.stroke).toEqual({
       color: { kind: 'role', role: 'accent1', shade: 0.5 },
       width: 3,
-      dash: 'dashed',
+      dash: 'dash',
     });
   });
 

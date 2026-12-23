@@ -79,6 +79,17 @@ export class CanvasTextMeasurer implements TextMeasurer {
     return advanceWidth(base, text, font);
   }
 
+  descentShare(font: ResolvedFont): number | undefined {
+    const ctx = this.getCtx();
+    const fontStr = fontToCss(font);
+    if (this.lastFont !== fontStr) {
+      ctx.font = fontStr;
+      this.lastFont = fontStr;
+    }
+    const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } = ctx.measureText('x');
+    return above + below > 0 ? below / (above + below) : undefined;
+  }
+
   private getCtx(): CanvasRenderingContext2D {
     if (this.ctx) return this.ctx;
     // Prefer OffscreenCanvas — it doesn't attach to the DOM and works

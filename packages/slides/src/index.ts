@@ -10,6 +10,8 @@ export type {
   ImportPptxOptions,
   ImportPptxResult,
   UploadFont,
+  RasterizeSvg,
+  RasterizeSvgRequest,
   UploadImage,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
@@ -39,6 +41,7 @@ export {
   pushRecent,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideStaticElements,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from './model/presentation';
@@ -79,6 +82,7 @@ export type {
   AnimEffect,
   AnimStart,
   AutofitMode,
+  TextDirection,
   CellBorder,
   CellStyle,
   ChartKind,
@@ -183,6 +187,7 @@ export {
 export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
 
 export type { Point } from './model/frame';
+export { textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -256,6 +261,7 @@ export { GHOST_ALPHA, SlideRenderer, type SlideRendererOptions } from './view/ca
 // picker draws the same pattern the canvas strokes, so the preview can
 // never drift from what the user gets (see `shape-picker`'s use of
 // `renderShapeIcon` for the same reasoning).
+export { dashFamily, type StrokeDash } from './model/stroke-dash';
 export { dashArray, getActiveTheme, type RenderContext } from './view/canvas/render-context';
 export { drawElement } from './view/canvas/element-renderer';
 export { drawShape } from './view/canvas/shape-renderer';

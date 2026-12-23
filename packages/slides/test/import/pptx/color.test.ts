@@ -34,17 +34,15 @@ describe('parseColorElement', () => {
     });
   });
 
-  it('normalizes tint and shade modifiers to 0..1 on role colors', () => {
-    // OOXML stores `<a:tint val="50000"/>` (50% in thousandths); we
-    // normalize at the import boundary so `resolveColor` / `tintColor`
-    // can apply the value directly as a 0..1 ratio. Without this
-    // normalization, `tintColor(hex, 50000)` saturates to white.
+  it('turns the kept share of tint and shade into a 0..1 blend ratio', () => {
+    // `<a:shade val="25000"/>` keeps 25% of the color; the model stores how
+    // much black is blended in, 75%.
     expect(
       parseColorElement(colorEl(`<a:schemeClr val="accent2"><a:tint val="50000"/></a:schemeClr>`)),
     ).toEqual({ kind: 'role', role: 'accent2', tint: 0.5 });
     expect(
       parseColorElement(colorEl(`<a:schemeClr val="accent2"><a:shade val="25000"/></a:schemeClr>`)),
-    ).toEqual({ kind: 'role', role: 'accent2', shade: 0.25 });
+    ).toEqual({ kind: 'role', role: 'accent2', shade: 0.75 });
   });
 
   it('captures lumMod and lumOff modifiers on role colors as 0..1 ratios', () => {

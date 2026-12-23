@@ -74,6 +74,9 @@ export interface TableLayout {
  *    its last row down" behavior; the alternative (clip overflow to
  *    declared span) would truncate visible text.
  *
+ * Turned text (`body.direction`) runs along the row height, so it wraps to
+ * the row instead of growing it.
+ *
  * Pure: depends only on the table data + the docs `measureTextBodyHeight`
  * helper, no canvas / DOM / theme access. Safe to call from the editor
  * (cell hit-test, cell text-edit mount frame) and from future PDF
@@ -100,7 +103,7 @@ export function computeTableLayout(
       const cell = row.cells[c];
       if (!cell || isCovered(cell)) continue;
       const rspan = Math.max(cell.rowSpan ?? 1, 1);
-      if (rspan !== 1) continue;
+      if (rspan !== 1 || cell.body.direction) continue;
       const gspan = Math.min(Math.max(cell.gridSpan ?? 1, 1), nCols - c);
       const cellW = colX[c + gspan] - colX[c];
       const pad = paddingOf(cell);
@@ -118,7 +121,7 @@ export function computeTableLayout(
       const cell = row.cells[c];
       if (!cell || isCovered(cell)) continue;
       const rspan = Math.min(Math.max(cell.rowSpan ?? 1, 1), nRows - r);
-      if (rspan === 1) continue;
+      if (rspan === 1 || cell.body.direction) continue;
       const gspan = Math.min(Math.max(cell.gridSpan ?? 1, 1), nCols - c);
       const cellW = colX[c + gspan] - colX[c];
       const pad = paddingOf(cell);

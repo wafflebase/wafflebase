@@ -38,6 +38,28 @@ describe('YorkieBoardStore sticky defaults', () => {
     expect(data.text.inset).toEqual(STICKY_TEXT_INSET);
   });
 
+  it('keeps every text body property of an added text box', () => {
+    const data = {
+      blocks: [],
+      autofit: 'none',
+      verticalAnchor: 'middle',
+      inset: { left: 1, top: 2, right: 3, bottom: 4 },
+      direction: 'vert270',
+      wrap: 'none',
+    };
+    const store = new YorkieBoardStore(makeYorkieBoardDoc());
+    let id = '';
+    store.batch(() => {
+      id = store.addElement(SYNTHETIC_SLIDE_ID, {
+        type: 'text',
+        frame: { x: 0, y: 0, w: 100, h: 40, rotation: 0 },
+        data,
+      } as ElementInit);
+    });
+    const el = store.read().slides[0].elements.find((e) => e.id === id)!;
+    expect((el as { data: unknown }).data).toEqual(data);
+  });
+
   it('keeps a radius somebody set on the sticky', () => {
     const store = new YorkieBoardStore(makeYorkieBoardDoc());
     const init = legacySticky();

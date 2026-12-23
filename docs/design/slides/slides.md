@@ -476,11 +476,9 @@ Slides text lays out through the docs engine, whose line box is `lineHeight ×
 fontSize`. Google Slides and PowerPoint multiply a single line of
 **1.2 × font size, whatever the font** (measured in Google Slides: Arial and
 Roboto, Single and Double, both exactly 1.2). So our picker's "1.0" is about
-17% tighter than theirs. The PPTX importer patched only the default case
-(`PPTX_SINGLE_LINE_HEIGHT = 1.2` when `<a:lnSpc>` is absent): an explicit
-`spcPct 90%` imports as 0.9 em instead of 1.08 em, and export writes the em
-value back as a percentage of a single line, so each round trip grows lines
-1.2×.
+17% tighter than theirs. The PPTX importer and
+exporter convert at the boundary (`PPTX_SINGLE_LINE_HEIGHT = 1.2`): `spcPct 90%`
+is stored as 1.08 em and written back as 90%.
 
 The fix uses the engine seam the docs fix adds (`singleLineMetrics`), with a
 constant 1.2 em single line for slides. Stored values in existing decks mean em, so the switch
@@ -499,7 +497,9 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
   in points. Every line is that tall with its baseline at 3/4 of it, whatever
   the font or size, so a pitch below the font size overlaps lines as it does in
   PowerPoint. The ratio is the median over the measured boxes; some fall at
-  0.80 with no rule found in font, size or pitch. Picking a line-spacing
+  0.80 with no rule found in font, size or pitch. A font whose descent takes
+  more than a quarter of its height sits higher, by that excess × 1.2 em
+  (`TextMeasurer.descentShare`). Picking a line-spacing
   multiple writes `lineHeightPt: 0`, which every reader treats as absent.
 - **Line breaks.** `SLIDES_LAYOUT_OPTIONS` (`breakCjkBySyllable`) breaks
   between CJK characters, Hangul syllables included, and lets an ASCII period

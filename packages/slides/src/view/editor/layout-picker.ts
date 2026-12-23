@@ -36,7 +36,7 @@ export interface LayoutPickerOptions {
 /**
  * Mount a vanilla-DOM layout picker popover into `host`. The popover
  * shows a 4-column grid of canvas previews (one per BUILT_IN_LAYOUTS
- * entry) and resolves through `onPick` on cell click. Outside-click
+ * entry, then the deck's own decorated layouts) and resolves through `onPick` on cell click. Outside-click
  * and Escape both call `onClose` only.
  *
  * Returns a `close` function so callers can dismiss the popover
@@ -75,9 +75,11 @@ export function showLayoutPicker(
     doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
 
   // The picker lists the shared built-ins, not the deck's own copies, so
-  // their names are UI here: show them in the UI language.
+  // their names are UI here: show them in the UI language. Layouts an import
+  // added for their decoration follow, under their own names.
   const layoutNames = slidesModelMessages().layoutNames;
-  for (const layout of BUILT_IN_LAYOUTS) {
+  const imported = doc.layouts.filter((l) => (l.staticElements?.length ?? 0) > 0);
+  for (const layout of [...BUILT_IN_LAYOUTS, ...imported]) {
     const name = layoutNames[layout.id] ?? layout.name;
     const cell = document.createElement('div');
     cell.dataset.layoutId = layout.id;

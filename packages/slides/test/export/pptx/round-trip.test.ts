@@ -277,7 +277,8 @@ describe('PPTX round-trip (model equivalence)', () => {
     // `'solid'` comes back absent by design: the exporter writes no
     // `<a:prstDash>` for it, so recording one on import would be a key the
     // XML never carried. Absent renders continuous either way.
-    expect(dashes).toEqual(['dashed', 'dotted', undefined]);
+    // The toolbar's styles come back as the presets they were written as.
+    expect(dashes).toEqual(['dash', 'sysDot', undefined]);
   });
 
   it('marker ink (smoothed path, round cap, translucent colour) survives', async () => {
@@ -357,6 +358,16 @@ describe('PPTX round-trip (model equivalence)', () => {
       el.type === 'connector' ? el.stroke?.dash : 'not-a-connector',
     );
     // `'solid'` comes back absent for the same reason as the shape case.
-    expect(dashes).toEqual(['dashed', 'dotted', undefined]);
+    // The toolbar's styles come back as the presets they were written as.
+    expect(dashes).toEqual(['dash', 'sysDot', undefined]);
+  });
+
+  it('hidden slides stay hidden', async () => {
+    const base = (await importPptx(await buildMinimalPptx())).document;
+    expect(base.slides[0].hidden).toBeUndefined();
+    const deck: SlidesDocument = { ...base, slides: [{ ...base.slides[0], hidden: true }] };
+    const bytes = await exportPptx(deck, { fetchImage: fromDataUrl });
+    const back = (await importPptx(toArrayBuffer(bytes))).document;
+    expect(back.slides[0].hidden).toBe(true);
   });
 });

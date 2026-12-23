@@ -2,7 +2,7 @@ import type { FreeformPath, ShapeElement, ShapeKind, Stroke, TextInset } from '.
 import { applyShade, representativeColor, resolveColor, type Theme } from '../../model/theme';
 import { drawActionButton } from './shape-special';
 import { drawArrowhead } from './arrowhead-renderer';
-import { dashArray, resolveFillStyle, resolveStrokeColor } from './render-context';
+import { applyStroke, resetStroke, resolveFillStyle, resolveStrokeColor } from './render-context';
 import {
   FACE_BUILDERS,
   LEADER_BUILDERS,
@@ -239,29 +239,24 @@ export function drawShape(
 }
 
 /**
- * Stroke `path` with a shape's {@link Stroke}: color, width, round joins
- * (they keep concave corners — plus / mathPlus inner notches — from
- * sprouting miter spikes) and the dash pattern.
+ * Stroke `path` with a shape's {@link Stroke}. Joins default to round (they
+ * keep concave corners — plus / mathPlus inner notches — from sprouting
+ * miter spikes).
  *
- * The dash is reset to continuous afterward. That reset is load-bearing,
+ * The line state is reset afterward. That reset is load-bearing,
  * not hygiene: `element-renderer` paints a shape's inline text inside the
  * same `save()` scope as its geometry, so a leaked pattern would dash the
  * text's underline and strikethrough.
  */
-function strokeShapePath(
+export function strokeShapePath(
   ctx: CanvasRenderingContext2D,
   stroke: Stroke,
   path: Path2D,
   theme: Theme,
 ): void {
-  ctx.strokeStyle = resolveStrokeColor(stroke.color, theme);
-  ctx.lineWidth = stroke.width;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = stroke.cap === 'round' ? 'round' : 'butt';
-  ctx.setLineDash(dashArray(stroke.dash, stroke.width));
+  applyStroke(ctx, stroke, theme, 'round');
   ctx.stroke(path);
-  ctx.setLineDash([]);
-  ctx.lineCap = 'butt';
+  resetStroke(ctx);
 }
 
 type Pt = { x: number; y: number };
@@ -434,11 +429,9 @@ function drawPlaceholderRect(
     ctx.fillRect(0, 0, w, h);
   }
   if (data.stroke) {
-    ctx.strokeStyle = resolveStrokeColor(data.stroke.color, theme);
-    ctx.lineWidth = data.stroke.width;
-    ctx.setLineDash(dashArray(data.stroke.dash, data.stroke.width));
+    applyStroke(ctx, data.stroke, theme);
     ctx.strokeRect(0, 0, w, h);
-    ctx.setLineDash([]);
+    resetStroke(ctx);
   }
 }
 

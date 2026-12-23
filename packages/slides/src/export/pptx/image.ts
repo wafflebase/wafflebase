@@ -1,7 +1,7 @@
 import type { Crop, Frame, ImageClip, ImageElement } from '../../model/element.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
 import { freeformToCustGeom } from './freeform.js';
-import { avLstXml, kindToPrst, xfrmXml } from './shape.js';
+import { avLstXml, kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
 import { attr, escapeXmlAttr } from './xml.js';
 
@@ -103,11 +103,12 @@ export function imageToXml(
     `<p:nvPr/>` +
     `</p:nvPicPr>`;
 
-  // Shape properties: transform + clip geometry + optional effects
+  // Shape properties: transform + clip geometry + outline + effects
   const spPr =
     `<p:spPr>` +
     xfrmXml(frame) +
     clipGeomXml(data.clip, frame) +
+    lineXml(data.stroke) +
     effectsToXml(data.effects) +
     `</p:spPr>`;
 

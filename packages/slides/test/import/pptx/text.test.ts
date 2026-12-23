@@ -8,6 +8,13 @@ import { parseSpTree } from '../../../src/import/pptx/shape';
 import type { SlideParseContext } from '../../../src/import/pptx/shape';
 import type { TextElement } from '../../../src/model/element';
 
+/** An inherited `<a:lstStyle>` / `<p:bodyStyle>` holding `levels`. */
+function lstStyle(levels: string): Element {
+  return parseXml(
+    `<a:lstStyle xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${levels}</a:lstStyle>`,
+  ).documentElement;
+}
+
 function txBody(xml: string): Element {
   return parseXml(
     `<root xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${xml}</root>`,
@@ -120,39 +127,37 @@ describe('parseTextBody — paragraphs', () => {
     const block = parseTextBody(t, { report: new ImportReport() })[0];
     expect(block.type).toBe('paragraph');
     expect(block.style.alignment).toBe('center');
-    expect(block.style.lineHeight).toBeCloseTo(1.2, 6);
+    expect(block.style.lineHeight).toBeCloseTo(1.44, 6);
     expect(block.style.marginLeft).toBe(48); // 457200 / 9525
     expect(block.style.textIndent).toBe(-48);
   });
 
-  it('inherits ctx.defaultAlignment when the paragraph omits algn', () => {
+  it('inherits the list style alignment when the paragraph omits algn', () => {
     // PPTX centers many placeholder titles only via the layout/master
-    // style chain — the slide paragraph itself carries no `algn`. The
-    // caller resolves that inherited default and passes it as
-    // `defaultAlignment`; a paragraph with no `<a:pPr>` at all must still
-    // pick it up (the title case: `<a:p><a:r>…`).
+    // style chain — the slide paragraph itself carries no `algn`. A
+    // paragraph with no `<a:pPr>` at all must still pick it up (the title
+    // case: `<a:p><a:r>…`).
     const t = txBody(`<a:txBody><a:bodyPr/><a:p><a:r><a:t>title</a:t></a:r></a:p></a:txBody>`);
     const block = parseTextBody(t, {
       report: new ImportReport(),
-      defaultAlignment: 'center',
+      listStyles: [lstStyle('<a:lvl1pPr algn="ctr"/>')],
     })[0];
     expect(block.style.alignment).toBe('center');
   });
 
-  it('inherits defaultAlignment even when <a:pPr> exists without algn', () => {
+  it('inherits the alignment even when <a:pPr> exists without algn', () => {
     const t = txBody(
       `<a:txBody><a:bodyPr/><a:p><a:pPr marL="0"/><a:r><a:t>x</a:t></a:r></a:p></a:txBody>`,
     );
     const block = parseTextBody(t, {
       report: new ImportReport(),
-      defaultAlignment: 'center',
+      listStyles: [lstStyle('<a:lvl1pPr algn="ctr"/>')],
     })[0];
     expect(block.style.alignment).toBe('center');
   });
 
-  it('applies defaultAlignment only to level-0 paragraphs, not deeper bullets', () => {
-    // The inherited default is resolved from the placeholder's level-1
-    // properties, so it must not center sub-bullets (lvl 1+) that carry no
+  it('applies a level alignment only to paragraphs of that level', () => {
+    // Centering level 1 must not center sub-bullets (lvl 1+) that carry no
     // algn of their own — those keep the docs left default.
     const t = txBody(`<a:txBody><a:bodyPr/>
       <a:p><a:r><a:t>lvl0</a:t></a:r></a:p>
@@ -160,19 +165,19 @@ describe('parseTextBody — paragraphs', () => {
     </a:txBody>`);
     const blocks = parseTextBody(t, {
       report: new ImportReport(),
-      defaultAlignment: 'center',
+      listStyles: [lstStyle('<a:lvl1pPr algn="ctr"/>')],
     });
     expect(blocks[0].style.alignment).toBe('center');
     expect(blocks[1].style.alignment).toBe('left');
   });
 
-  it("paragraph's own algn overrides the inherited defaultAlignment", () => {
+  it("paragraph's own algn overrides the inherited alignment", () => {
     const t = txBody(
       `<a:txBody><a:bodyPr/><a:p><a:pPr algn="r"/><a:r><a:t>x</a:t></a:r></a:p></a:txBody>`,
     );
     const block = parseTextBody(t, {
       report: new ImportReport(),
-      defaultAlignment: 'center',
+      listStyles: [lstStyle('<a:lvl1pPr algn="ctr"/>')],
     })[0];
     expect(block.style.alignment).toBe('right');
   });
@@ -305,12 +310,14 @@ describe('parseTextBody — paragraphs', () => {
         <a:r><a:t>April, 2019: </a:t></a:r>
       </a:p>
     </a:txBody>`);
-    const markerDefaults = new Map([
-      [0, { fontFamily: 'Arial', color: { kind: 'srgb' as const, value: '#000000' } }],
-    ]);
+    const listStyles = [
+      lstStyle(
+        '<a:lvl1pPr><a:buClr><a:srgbClr val="000000"/></a:buClr><a:buFont typeface="Arial"/></a:lvl1pPr>',
+      ),
+    ];
     const blocks = parseTextBody(t, {
       report: new ImportReport(),
-      markerDefaults,
+      listStyles,
     });
     expect(blocks[0].marker).toEqual({
       fontFamily: 'Arial',
@@ -320,13 +327,10 @@ describe('parseTextBody — paragraphs', () => {
     });
   });
 
-  it('does not return the shared markerDefaults reference (no mutation leak)', () => {
-    // Regression: `mergeMarkers` previously returned its `base` argument
-    // unchanged when no paragraph overrides existed, so two paragraphs
-    // resolving to the same master default would share the same
-    // `Block.marker` object. A downstream mutation (e.g. clearFormatting
-    // or theme remap) on one paragraph would silently corrupt every
-    // other list item that inherits the same level default.
+  it('gives each paragraph its own marker (no mutation leak)', () => {
+    // Two paragraphs resolving to the same inherited default must not share
+    // one `Block.marker`: a mutation of one (e.g. clearFormatting or theme
+    // remap) would silently corrupt every other item at that level.
     const t = txBody(`<a:txBody>
       <a:bodyPr/>
       <a:p>
@@ -344,18 +348,14 @@ describe('parseTextBody — paragraphs', () => {
         <a:r><a:t>May</a:t></a:r>
       </a:p>
     </a:txBody>`);
-    const sharedDefault = { fontFamily: 'Arial' };
-    const markerDefaults = new Map([[0, sharedDefault]]);
+    const listStyles = [lstStyle('<a:lvl1pPr><a:buFont typeface="Arial"/></a:lvl1pPr>')];
     const blocks = parseTextBody(t, {
       report: new ImportReport(),
-      markerDefaults,
+      listStyles,
     });
-    expect(blocks[0].marker).not.toBe(sharedDefault);
-    expect(blocks[1].marker).not.toBe(sharedDefault);
     expect(blocks[0].marker).not.toBe(blocks[1].marker);
-    // Mutating block 0's marker must not bleed into the default or block 1.
+    // Mutating block 0's marker must not bleed into block 1.
     blocks[0].marker!.fontFamily = 'Mutated';
-    expect(sharedDefault.fontFamily).toBe('Arial');
     expect(blocks[1].marker?.fontFamily).toBe('Arial');
   });
 
@@ -371,12 +371,14 @@ describe('parseTextBody — paragraphs', () => {
         <a:r><a:t>Oct, 2022: Yorkie, 캐즘 뛰어넘기</a:t></a:r>
       </a:p>
     </a:txBody>`);
-    const markerDefaults = new Map([
-      [0, { fontFamily: 'Arial', color: { kind: 'srgb' as const, value: '#000000' } }],
-    ]);
+    const listStyles = [
+      lstStyle(
+        '<a:lvl1pPr><a:buClr><a:srgbClr val="000000"/></a:buClr><a:buFont typeface="Arial"/></a:lvl1pPr>',
+      ),
+    ];
     const blocks = parseTextBody(t, {
       report: new ImportReport(),
-      markerDefaults,
+      listStyles,
     });
     expect(blocks[0].marker).toEqual({
       fontFamily: 'Arial',
@@ -557,8 +559,7 @@ describe('PPTX import — verticalAnchor wiring', () => {
       report: new ImportReport(),
       idMap: new Map(),
       shapeKindByPptxId: new Map(),
-      placeholderSizes: new Map(),
-      clrMap: {},
+      clrMap: new Map(),
     } as unknown as SlideParseContext;
   }
 

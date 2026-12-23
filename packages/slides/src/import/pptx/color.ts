@@ -154,6 +154,15 @@ export function parseHexInContainer(container: Element): string | undefined {
   return undefined;
 }
 
+/**
+ * OOXML `tint` / `shade` say how much of the color is *kept* (`shade` 75% is
+ * a slightly darker color); the model's ratios say how much white or black
+ * is blended *in*.
+ */
+function keptToBlend(thousandths: number): number {
+  return (100_000 - thousandths) / 100_000;
+}
+
 function applyModifiers(base: ThemeColor, el: Element): ThemeColor {
   // Alpha applies to every color kind (an OOXML producer can attach
   // `<a:alpha>` to srgb / scheme / sys / prst alike). Tint, shade,
@@ -165,8 +174,7 @@ function applyModifiers(base: ThemeColor, el: Element): ThemeColor {
   }
   // tint / shade / lumMod / lumOff are OOXML thousandths (lumOff allows
   // negatives, the others are 0..100000); normalize to 0..1 at the
-  // import boundary so `resolveColor` / `tintColor` / `shadeColor` can
-  // apply them directly as ratios without re-scaling at every paint.
+  // import boundary so `resolveColor` can apply them as ratios.
   let tint: number | undefined;
   let shade: number | undefined;
   let lumMod: number | undefined;
@@ -174,12 +182,12 @@ function applyModifiers(base: ThemeColor, el: Element): ThemeColor {
   const tEl = children(el, 'tint')[0];
   if (tEl) {
     const v = attrInt(tEl, 'val');
-    if (v != null) tint = v / 100000;
+    if (v != null) tint = keptToBlend(v);
   }
   const sEl = children(el, 'shade')[0];
   if (sEl) {
     const v = attrInt(sEl, 'val');
-    if (v != null) shade = v / 100000;
+    if (v != null) shade = keptToBlend(v);
   }
   const lmEl = children(el, 'lumMod')[0];
   if (lmEl) {

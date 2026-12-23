@@ -24,7 +24,6 @@ function ctx(report = new ImportReport()): SlideParseContext {
     report,
     idMap: new Map(),
     shapeKindByPptxId: new Map(),
-    placeholderSizes: new Map(),
     clrMap: new Map(),
   };
 }
@@ -72,6 +71,16 @@ describe('parseTable — structured TableElement', () => {
     expect(t.frame.w).toBeCloseTo(3_000_000 * SCALE.sx, 6);
     expect(t.frame.h).toBeCloseTo(2_000_000 * SCALE.sy, 6);
     expect(t.frame.rotation).toBe(0);
+  });
+
+  it('fills absent margins with the OOXML defaults at the deck scale', () => {
+    const cell = (tcPr: string) =>
+      only(parseTable(frame(SMALL_TABLE.replace('</a:tc>', `${tcPr}</a:tc>`)), ctx()))
+        .data.rows[0].cells[0].style.padding;
+    const lr = 91_440 * SCALE.sx;
+    const tb = 45_720 * SCALE.sy;
+    expect(cell('')).toEqual({ left: lr, right: lr, top: tb, bottom: tb });
+    expect(cell('<a:tcPr marL="0"/>')).toEqual({ left: 0, right: lr, top: tb, bottom: tb });
   });
 
   it('honors explicit <a:tcPr marL marR marT marB> as cell padding in px', () => {

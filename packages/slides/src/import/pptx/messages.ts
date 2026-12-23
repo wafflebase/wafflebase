@@ -7,10 +7,12 @@ import { defineMessages } from '@wafflebase/core/i18n';
 export type ImportNoticeKind =
   | 'groupsFlattened'
   | 'textBoxesPreScaled'
+  | 'uprightTextRotated'
   | 'unknownShapes'
   | 'unknownLayoutTypes'
   | 'skippedImages'
   | 'skippedFonts'
+  | 'paintsApproximated'
   | 'transitionsApproximated'
   | 'importedCharts'
   | 'unsupportedCharts'
@@ -32,10 +34,12 @@ export const pptxImportMessages = defineMessages<{
     notices: {
       groupsFlattened: (n) => `${n} group(s) expanded`,
       textBoxesPreScaled: (n) => `${n} text box(es) pre-scaled`,
+      uprightTextRotated: (n) => `${n} vertical text box(es) → rotated text`,
       unknownShapes: (n) => `${n} unknown shape(s) → rect`,
       unknownLayoutTypes: (n) => `${n} unknown layout type(s)`,
       skippedImages: (n) => `${n} image(s) skipped`,
       skippedFonts: (n) => `${n} embedded font(s) skipped`,
+      paintsApproximated: (n) => `${n} pattern(s)/gradient outline(s) → solid color`,
       transitionsApproximated: (n) => `${n} transition(s) approximated`,
       importedCharts: (n) => `${n} chart(s) imported`,
       unsupportedCharts: (n) =>
@@ -52,10 +56,12 @@ export const pptxImportMessages = defineMessages<{
     notices: {
       groupsFlattened: (n) => `그룹 ${n}개 펼침`,
       textBoxesPreScaled: (n) => `텍스트 상자 ${n}개 크기 미리 조정`,
+      uprightTextRotated: (n) => `세로쓰기 텍스트 ${n}개 → 회전한 텍스트`,
       unknownShapes: (n) => `알 수 없는 도형 ${n}개 → 사각형`,
       unknownLayoutTypes: (n) => `알 수 없는 레이아웃 유형 ${n}개`,
       skippedImages: (n) => `이미지 ${n}개 건너뜀`,
       skippedFonts: (n) => `포함된 글꼴 ${n}개 건너뜀`,
+      paintsApproximated: (n) => `패턴/그라데이션 윤곽선 ${n}개 → 단색`,
       transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
       importedCharts: (n) => `차트 ${n}개 가져옴`,
       unsupportedCharts: (n) =>

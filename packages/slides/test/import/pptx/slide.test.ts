@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { parseSlide, parseSlideBackground } from '../../../src/import/pptx/slide';
+import { parseSlide } from '../../../src/import/pptx/slide';
+import { readBackground } from '../../../src/import/pptx/background';
+import type { PlaceholderDef } from '../../../src/import/pptx/inherit';
 import { ImportReport } from '../../../src/import/pptx/report';
 import type { PptxArchive } from '../../../src/import/pptx/unzip';
 import type { ImageParseContext } from '../../../src/import/pptx/image';
@@ -25,6 +27,21 @@ function makeArchive(files: Record<string, string | Uint8Array>): PptxArchive {
     },
     list: () => [],
   };
+}
+
+/** A layout placeholder with nothing but a frame. */
+function placeholder(
+  type: string,
+  idx: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): PlaceholderDef {
+  const spPr = parseXml(
+    `<p:spPr xmlns:p="p" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm></p:spPr>`,
+  ).documentElement;
+  return { type, idx, spPr };
 }
 
 const SLIDE_WITH_BLIPFILL = `<?xml version="1.0"?>
@@ -92,7 +109,6 @@ describe('parseSlide — inherited layout background', () => {
         'ppt/slideLayouts/slideLayout1.xml',
         {
           builtInId: 'title-body',
-          placeholderSizes: new Map<string, number>(),
           background: {
             fill: { kind: 'role', role: 'background' } as const,
             image: { src: 'cdn://layout-gradient.png' },
@@ -143,10 +159,7 @@ describe('parseSlide — inherited layout background', () => {
         'ppt/slideLayouts/slideLayout1.xml',
         {
           builtInId: 'title-body',
-          placeholderSizes: new Map<string, number>(),
-          placeholderFrames: new Map([
-            ['body:10', { x: 68, y: 982, w: 430, h: 49, rotation: 0 }],
-          ]),
+          placeholders: [placeholder('obj', '10', 68, 982, 430, 49)],
         },
       ],
     ]);
@@ -165,8 +178,7 @@ describe('parseSlide — inherited layout background', () => {
   });
 
   it('inherits a title frame across the ctrTitle→title alias', async () => {
-    // Layout stores its center title under `ctrTitle` → normalized key
-    // `title:0`; a slide `<p:ph type="title"/>` must still find it.
+    // A slide `<p:ph type="title"/>` must find a layout's `ctrTitle`.
     const slideXml = `<?xml version="1.0"?>
 <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -189,11 +201,7 @@ describe('parseSlide — inherited layout background', () => {
         'ppt/slideLayouts/slideLayout1.xml',
         {
           builtInId: 'title-slide',
-          placeholderSizes: new Map<string, number>(),
-          // Stored under the normalized key, as parseLayout would from ctrTitle.
-          placeholderFrames: new Map([
-            ['title:0', { x: 100, y: 200, w: 800, h: 300, rotation: 0 }],
-          ]),
+          placeholders: [placeholder('ctrTitle', '0', 100, 200, 800, 300)],
         },
       ],
     ]);
@@ -235,10 +243,7 @@ describe('parseSlide — inherited layout background', () => {
         'ppt/slideLayouts/slideLayout1.xml',
         {
           builtInId: 'title-body',
-          placeholderSizes: new Map<string, number>(),
-          placeholderFrames: new Map([
-            ['body:10', { x: 68, y: 982, w: 430, h: 49, rotation: 0 }],
-          ]),
+          placeholders: [placeholder('obj', '10', 68, 982, 430, 49)],
         },
       ],
     ]);
@@ -264,7 +269,7 @@ describe('parseSlide — inherited layout background', () => {
     const layoutMap = new Map([
       [
         'ppt/slideLayouts/slideLayout1.xml',
-        { builtInId: 'title-body', placeholderSizes: new Map<string, number>() },
+        { builtInId: 'title-body' },
       ],
     ]);
 
@@ -450,7 +455,7 @@ describe('parseSlide — ellipse connector site remap (slide-21 regression)', ()
   });
 });
 
-describe('parseSlideBackground — gradient fill', () => {
+describe('readBackground — gradient fill', () => {
   const imageCtx: ImageParseContext = {
     archive: makeArchive({}),
     slidePartPath: 'ppt/slides/slide1.xml',
@@ -476,13 +481,13 @@ describe('parseSlideBackground — gradient fill', () => {
     const bgEl = descendant(parseXml(xml), 'bg');
     expect(bgEl).toBeDefined();
 
-    const bg = await parseSlideBackground(bgEl!, new Map(), imageCtx);
+    const bg = await readBackground(bgEl!, new Map(), imageCtx);
 
-    expect(bg.fill?.kind).toBe('gradient');
-    if (bg.fill?.kind !== 'gradient') return;
-    expect(bg.fill.type).toBe('linear');
-    expect(bg.fill.stops).toHaveLength(2);
-    expect(bg.fill.stops[0]).toEqual({ pos: 0, color: { kind: 'srgb', value: '#FFFFFF' } });
-    expect(bg.fill.stops[1]).toEqual({ pos: 1, color: { kind: 'srgb', value: '#000000' } });
+    expect(bg!.fill?.kind).toBe('gradient');
+    if (bg!.fill?.kind !== 'gradient') return;
+    expect(bg!.fill.type).toBe('linear');
+    expect(bg!.fill.stops).toHaveLength(2);
+    expect(bg!.fill.stops[0]).toEqual({ pos: 0, color: { kind: 'srgb', value: '#FFFFFF' } });
+    expect(bg!.fill.stops[1]).toEqual({ pos: 1, color: { kind: 'srgb', value: '#000000' } });
   });
 });

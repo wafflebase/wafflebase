@@ -162,7 +162,7 @@ describe('parseXlsxDrawingObject', () => {
     expect(el.data.kind).toBe('roundRect');
     expect(el.data.adjustments).toEqual([30000]);
     expect(el.data.fill).toEqual(srgb('#FFC000'));
-    expect(el.data.stroke).toEqual({ color: srgb('#7F6000'), width: 3, dash: 'dashed' });
+    expect(el.data.stroke).toEqual({ color: srgb('#7F6000'), width: 3, dash: 'dash' });
     expect(runs(el)[0].style).toMatchObject({ bold: true, fontSize: 14, color: srgb('#C00000') });
   });
 

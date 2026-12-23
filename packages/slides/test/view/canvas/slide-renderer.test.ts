@@ -306,6 +306,29 @@ describe('SlideRenderer.render', () => {
     expect(typeof ctx.fillStyle).toBe('object'); // CanvasGradient stub
   });
 
+  it.each([
+    ['without a pasteboard', 0],
+    ['with a pasteboard', 100],
+  ])('puts white paper under a translucent background %s', (_, slideOffsetLogicalX) => {
+    const half = { kind: 'srgb' as const, value: '#ff0000', alpha: 0.5 };
+    const gradient = {
+      kind: 'gradient' as const, type: 'linear' as const, angle: 0,
+      stops: [{ pos: 0, color: half }, { pos: 1, color: { kind: 'srgb' as const, value: '#000000' } }],
+    };
+    for (const fill of [half, gradient]) {
+      const ctx = createCtxSpy();
+      const fills: Array<[unknown, number[]]> = [];
+      ctx.fillRect.mockImplementation((...r: number[]) => { fills.push([ctx.fillStyle, r]); });
+      const renderer = new SlideRenderer(asCtx(ctx), {
+        hostWidth: 960, hostHeight: 540, dpr: 1, slideOffsetLogicalX,
+      });
+      renderer.render({ ...blankSlide(), background: { fill } }, DOC);
+      expect(fills).toHaveLength(2);
+      expect(fills[0][0]).toBe('#ffffff');
+      expect(fills[1][1]).toEqual(fills[0][1]);
+    }
+  });
+
   it('paints a solid slide background as a CSS string, no gradient call', () => {
     const { renderer, ctx } = makeRenderer();
     const slide: Slide = {

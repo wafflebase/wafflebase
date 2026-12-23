@@ -40,10 +40,10 @@
  *   - slides/notesN.xml:   presentationml.notesSlide+xml
  */
 
-import type { SlidesDocument } from '../../model/presentation.js';
+import type { Layout, SlidesDocument } from '../../model/presentation.js';
 import { resolveBackgroundFill } from '../../model/presentation.js';
 import { yieldToPaint } from '../yield.js';
-import type { ImageElement } from '../../model/element.js';
+import type { Element, ImageElement } from '../../model/element.js';
 import { flattenElements, buildElementWorldLookup } from '../../model/group.js';
 import { connectorExportFrame } from './connector-frame.js';
 import { connectorLabelTextBox } from './connector-label.js';
@@ -64,7 +64,7 @@ import { toExportScale, withPaintedDefaults } from './physical-scale.js';
 
 export interface ExportPptxOptions {
   /**
-   * Called once per unique image `src` across all slides. Must return the
+   * Called once per unique image `src` across all slides and layouts. Must return the
    * raw image bytes and MIME type so the exporter can embed the file in the
    * `ppt/media/` directory.
    *
@@ -151,11 +151,16 @@ export async function exportPptx(
   const writer = new PptxWriter();
 
   // -------------------------------------------------------------------------
-  // Step 1: Pre-scan all image elements across all slides (dedup by src).
+  // Step 1: Pre-scan all image elements across all slides and the layouts to
+  // emit (dedup by src).
   // -------------------------------------------------------------------------
+  const layoutsToEmit = selectLayouts(deck);
   const allImageSrcs = new Set<string>();
-  for (const slide of deck.slides) {
-    for (const el of flattenElements(slide.elements)) {
+  for (const elements of [
+    ...layoutsToEmit.map((l) => l.staticElements ?? []),
+    ...deck.slides.map((s) => s.elements),
+  ]) {
+    for (const el of flattenElements(elements)) {
       if (el.type === 'image') {
         allImageSrcs.add(el.data.src);
       }
@@ -196,6 +201,38 @@ export async function exportPptx(
     }
   }
 
+  // Builds the serializer context of one slide or layout part. Image and
+  // hyperlink rels are part-local (each part has its own .rels file), so they
+  // are deduped per part.
+  const elementContext = (partPath: string, elements: readonly Element[]): ElementXmlCtx => {
+    const worldLookup = buildElementWorldLookup(elements);
+    const rIds = new Map<string, string>();
+    const once = (key: string, add: () => string): string => {
+      const rId = rIds.get(key) ?? add();
+      rIds.set(key, rId);
+      return rId;
+    };
+    return {
+      resolveImageRId: (el: ImageElement) => {
+        const mediaPath = srcToMediaPath.get(el.data.src);
+        // Every src was pre-scanned, so the only way one is missing is a fetch
+        // the caller chose to survive via `onImageError`. `null` drops the
+        // element rather than writing an invalid `r:embed=""`; with no
+        // reporter the fetch loop above already threw.
+        if (!mediaPath) return null;
+        return once(`image:${el.data.src}`, () =>
+          writer.addRel(partPath, REL_TYPES.image, `../${mediaPath}`),
+        );
+      },
+      resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
+      connectorFrame: (el) => connectorExportFrame(el, worldLookup),
+      connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
+      // The target is an external URL (`TargetMode="External"`).
+      resolveHyperlinkRId: (href) =>
+        once(`link:${href}`, () => writer.addRel(partPath, REL_TYPES.hyperlink, href, true)),
+    };
+  };
+
   // -------------------------------------------------------------------------
   // Step 3: Theme parts.
   //
@@ -221,8 +258,8 @@ export async function exportPptx(
   // -------------------------------------------------------------------------
   // Step 4: Master + layout parts.
   //
-  // We emit one master (the deck's first master or DEFAULT_MASTER) and all
-  // layouts whose masterId matches. The rel chain expected by the importer:
+  // We emit one master (the deck's first master or DEFAULT_MASTER) and the
+  // layouts `selectLayouts` picked. The rel chain expected by the importer:
   //   presentation → master (slideMaster)
   //   master → theme (theme)
   //   master → each layout (slideLayout)
@@ -230,13 +267,6 @@ export async function exportPptx(
   //   slide → one layout (slideLayout)
   // -------------------------------------------------------------------------
   const masterObj = deck.masters.length > 0 ? deck.masters[0] : null;
-
-  // Collect layouts for the single emitted master.
-  const masterId = masterObj?.id ?? 'default';
-  const masterLayouts = deck.layouts.filter((l) => l.masterId === masterId);
-  // If there are no layouts for this master, emit at least one (blank)
-  // so the archive is always valid.
-  let layoutsToEmit = masterLayouts.length > 0 ? masterLayouts : deck.layouts.slice(0, 1);
 
   // Final guard: if the deck has no layouts at all, synthesise a minimal blank
   // layout so every slide's layout rel resolves to a valid part.
@@ -259,7 +289,11 @@ export async function exportPptx(
     for (let i = 0; i < layoutsToEmit.length; i++) {
       const layout = layoutsToEmit[i];
       const layoutPath = `ppt/slideLayouts/slideLayout${i + 1}.xml`;
-      writer.addPart(layoutPath, layoutToXml(layout, i + 1), CT_SLIDE_LAYOUT);
+      writer.addPart(
+        layoutPath,
+        layoutToXml(layout, i + 1, elementContext(layoutPath, layout.staticElements ?? [])),
+        CT_SLIDE_LAYOUT,
+      );
       layoutIdToPath.set(layout.id, layoutPath);
 
       // layout → master rel
@@ -310,49 +344,7 @@ export async function exportPptx(
     const slide = deck.slides[i];
     const slidePath = `ppt/slides/slide${i + 1}.xml`;
 
-    // Build the world-element lookup for connector geometry.
-    const worldLookup = buildElementWorldLookup(slide.elements);
-
-    // Build per-slide image rId resolver.
-    // src → rId is slide-local (each slide has its own .rels file).
-    const slideImageRIdCache = new Map<string, string>();
-    function resolveImageRId(el: ImageElement): string | null {
-      const src = el.data.src;
-      const cached = slideImageRIdCache.get(src);
-      if (cached) return cached;
-      const mediaPath = srcToMediaPath.get(src);
-      if (!mediaPath) {
-        // Every src was pre-scanned, so the only way one is missing is a fetch
-        // the caller chose to survive via `onImageError`. `null` drops the
-        // element rather than writing an invalid `r:embed=""`; with no
-        // reporter the fetch loop above already threw.
-        return null;
-      }
-      // Add an image rel for this slide (target is relative to slide's dir).
-      const rId = writer.addRel(slidePath, REL_TYPES.image, `../${mediaPath}`);
-      slideImageRIdCache.set(src, rId);
-      return rId;
-    }
-
-    // Build per-slide hyperlink rId resolver. Like images, hyperlink rels
-    // are slide-local; de-dupe by target so repeated links share one rel.
-    // The target is an external URL (`TargetMode="External"`).
-    const slideHyperlinkRIdCache = new Map<string, string>();
-    function resolveHyperlinkRId(href: string): string {
-      const cached = slideHyperlinkRIdCache.get(href);
-      if (cached) return cached;
-      const rId = writer.addRel(slidePath, REL_TYPES.hyperlink, href, true);
-      slideHyperlinkRIdCache.set(href, rId);
-      return rId;
-    }
-
-    const ctx: ElementXmlCtx = {
-      resolveImageRId,
-      resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
-      connectorFrame: (el) => connectorExportFrame(el, worldLookup),
-      connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
-      resolveHyperlinkRId,
-    };
+    const ctx = elementContext(slidePath, slide.elements);
 
     // Always serialize the *resolved* effective fill (slide → layout →
     // master → role) so master/layout background edits round-trip. A real
@@ -426,6 +418,22 @@ export async function exportPptx(
   // Step 8: Build and return the zip.
   // -------------------------------------------------------------------------
   return writer.build();
+}
+
+/**
+ * The layouts to write: the exported master's, plus any decorated one a slide
+ * uses. The first is where a slide with an unknown layout lands, so it must
+ * not decorate the slide.
+ */
+function selectLayouts(deck: SlidesDocument): Layout[] {
+  const masterId = deck.masters[0]?.id ?? 'default';
+  const used = new Set(deck.slides.map((s) => s.layoutId));
+  const isPlain = (l: Layout): boolean => !l.staticElements?.length;
+  const picked = deck.layouts.filter(
+    (l) => l.masterId === masterId || (!isPlain(l) && used.has(l.id)),
+  );
+  const plain = picked.find(isPlain) ?? deck.layouts.find(isPlain);
+  return plain ? [plain, ...picked.filter((l) => l !== plain)] : picked;
 }
 
 // ---------------------------------------------------------------------------

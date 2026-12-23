@@ -1,4 +1,4 @@
-import type { Crop, Effects, ImageElement, ImageRecolor } from '../../model/element';
+import type { Crop, Effects, Frame, ImageElement, ImageRecolor } from '../../model/element';
 import { generateId } from '../../model/element';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
@@ -10,16 +10,8 @@ import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
 import { ImportReport } from './report';
 import type { UploadImage } from './index';
-import { attrInt, child, NS } from './xml';
-
-export const EXT_TO_MIME: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  bmp: 'image/bmp',
-};
+import { extensionOf, uploadPart, uploadSvgRaster, type RasterizeSvg } from './media';
+import { attrInt, child, descendant, NS } from './xml';
 
 export interface ImageParseContext {
   archive: PptxArchive;
@@ -27,6 +19,10 @@ export interface ImageParseContext {
   slidePartPath: string;
   rels: Map<string, PptxRel>;
   uploadImage?: UploadImage;
+  /** Rasterizer for `<asvg:svgBlip>`; absent => the PNG fallback is used. */
+  rasterizeSvg?: RasterizeSvg;
+  /** Slide px per px of the picture's own frame (its groups' scale). */
+  worldScale?: { x: number; y: number };
   scale: EmuScale;
   report: ImportReport;
   /**
@@ -60,48 +56,22 @@ export type ParsedBlip = {
 export async function parseBlipFill(
   blipFill: Element | undefined,
   ctx: ImageParseContext,
+  /** Frame the picture is drawn in; sizes the raster of an SVG blip. */
+  frame?: { w: number; h: number },
 ): Promise<ParsedBlip | undefined> {
   const blip = blipFill ? child(blipFill, 'blip') : undefined;
-  const rid = blip
-    ? blip.getAttributeNS(NS.R, 'embed') || blip.getAttribute('r:embed') || undefined
-    : undefined;
-
-  if (!rid || !ctx.uploadImage) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-  const rel = ctx.rels.get(rid);
-  if (!rel) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-
-  const mediaPath = resolveRelsTarget(ctx.slidePartPath, rel.target);
-  const bytes = await ctx.archive.readBytes(mediaPath);
-  if (!bytes) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-
-  const ext = mediaPath.split('.').pop()?.toLowerCase() ?? '';
-  const mime = EXT_TO_MIME[ext] ?? 'application/octet-stream';
-
-  let src: string;
-  try {
-    src = await ctx.uploadImage(bytes, mime);
-  } catch (err) {
-    ctx.report.skippedImages += 1;
-    if (typeof console !== 'undefined') {
-      console.warn(`pptx import: image upload failed for ${mediaPath}:`, err);
-    }
-    return undefined;
-  }
-
   // Prefer `<a:srcRect>` (source crop); fall back to `<a:stretch><a:fillRect>`
   // (destination cover crop). PowerPoint expresses "Fill" cropping either way.
   const crop = blipFill
     ? parseSrcRect(child(blipFill, 'srcRect')) ?? parseStretchFillRect(blipFill)
     : undefined;
+
+  const src = blip ? await resolveBlipSrc(blip, ctx, frame, crop) : undefined;
+  if (!src) {
+    ctx.report.skippedImages += 1;
+    return undefined;
+  }
+
   const opacity = blip ? parseAlphaModFix(child(blip, 'alphaModFix')) : undefined;
   // Recolor / brightness / contrast live on `<a:blip>` itself, so both
   // `<p:pic>` and shape-`blipFill` images inherit them through here.
@@ -112,6 +82,53 @@ export async function parseBlipFill(
     ...(opacity !== undefined ? { opacity } : {}),
     ...(adjustments ?? {}),
   };
+}
+
+/**
+ * URL of a blip's picture. `<a:blip r:embed>` names a bitmap that newer
+ * exporters pair with `<asvg:svgBlip>`, the picture they really mean; Canva's
+ * bitmap can be a 9 px stand-in for a 150 px frame.
+ */
+async function resolveBlipSrc(
+  blip: Element,
+  ctx: ImageParseContext,
+  frame: { w: number; h: number } | undefined,
+  crop: Crop | undefined,
+): Promise<string | undefined> {
+  const upload = ctx.uploadImage;
+  if (!upload) return undefined;
+  let path = embedPath(blip, ctx);
+  let svgPath = embedPath(descendant(blip, 'svgBlip'), ctx);
+  if (path && extensionOf(path) === 'svg') {
+    svgPath ??= path;
+    path = undefined;
+  }
+  if (svgPath && ctx.rasterizeSvg && frame) {
+    const { x, y } = ctx.worldScale ?? { x: 1, y: 1 };
+    // Only `crop` of the picture spans the frame, so the whole is larger.
+    const drawn = {
+      width: (frame.w * x) / (crop?.w || 1),
+      height: (frame.h * y) / (crop?.h || 1),
+    };
+    const raster = await uploadSvgRaster(
+      ctx.archive, svgPath, path, drawn, upload, ctx.rasterizeSvg,
+    );
+    if (raster) return raster;
+  }
+  if (!path) return undefined;
+  try {
+    return await uploadPart(ctx.archive, path, upload);
+  } catch (err) {
+    console.warn(`pptx import: image upload failed for ${path}:`, err);
+    return undefined;
+  }
+}
+
+/** Archive path behind an element's `r:embed`. */
+function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
+  const rid = el ? el.getAttributeNS(NS.R, 'embed') || el.getAttribute('r:embed') : null;
+  const rel = rid ? ctx.rels.get(rid) : undefined;
+  return rel ? resolveRelsTarget(ctx.slidePartPath, rel.target) : undefined;
 }
 
 /**
@@ -134,18 +151,20 @@ export function toBackgroundImage(
 /**
  * Parse `<p:pic>` into an `ImageElement`. Returns `undefined` and bumps
  * `report.skippedImages` when the blip is missing, the rel doesn't
- * resolve, or no `uploadImage` callback is configured.
+ * resolve, or no `uploadImage` callback is configured. `inheritedFrame` is
+ * the resolved frame of a picture placeholder.
  */
 export async function parsePic(
   pic: Element,
   ctx: ImageParseContext,
+  inheritedFrame?: Frame,
 ): Promise<ImageElement | undefined> {
   const spPr = child(pic, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
-  const frame = parseXfrm(xfrm, ctx.scale);
+  const frame = inheritedFrame ?? parseXfrm(xfrm, ctx.scale);
 
   const blipFill = child(pic, 'blipFill');
-  const blip = await parseBlipFill(blipFill, ctx);
+  const blip = await parseBlipFill(blipFill, ctx, frame);
   if (!blip) return undefined;
 
   // Drop shadow / reflection live on the host `<p:spPr>`, alt text on the

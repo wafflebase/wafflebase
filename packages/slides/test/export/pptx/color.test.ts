@@ -152,3 +152,10 @@ describe('color', () => {
       .toBe('<a:srgbClr val="FF8800"/>');
   });
 });
+
+describe('tint / shade', () => {
+  it('writes the share of color kept, the complement of the model ratio', () => {
+    expect(colorChildXml({ kind: 'role', role: 'accent1', shade: 0.25 })).toContain('<a:shade val="75000"/>');
+    expect(colorChildXml({ kind: 'role', role: 'accent1', tint: 0.4 })).toContain('<a:tint val="60000"/>');
+  });
+});

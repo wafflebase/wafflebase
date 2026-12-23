@@ -47,7 +47,6 @@ function ctx(opts: {
     report: new ImportReport(),
     idMap: new Map(),
     shapeKindByPptxId: new Map(),
-    placeholderSizes: new Map(),
     clrMap: new Map(),
   };
 }

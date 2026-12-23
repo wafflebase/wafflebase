@@ -18,6 +18,7 @@ import {
   estimateMeasurer,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideStaticElements,
   SLIDE_WIDTH,
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
@@ -152,6 +153,8 @@ export function slideScene(
   } catch {
     // A deck missing layouts/masters has no inherited background image.
   }
+  const statics = slideStaticElements(current, deck);
+  if (statics.length > 0) parts.push(renderElements([...statics], ctx));
   parts.push(renderElements(current.elements ?? [], ctx));
   // Anything painted outside the slide is clipped, as in presentation mode.
   const body =

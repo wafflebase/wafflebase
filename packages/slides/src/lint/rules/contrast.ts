@@ -5,7 +5,7 @@
  * bold, measured in slide points). The backdrop is resolved at three
  * points across the middle of the painted text: the element's own fill,
  * then whatever paints beneath it (filled shapes and filled text boxes,
- * alpha-composited), then the slide background (slide → layout → master).
+ * alpha-composited, the layout's decoration last), then the slide background (slide → layout → master).
  * A gradient counts as its worst stop. An image, table or chart under the
  * text, or a background image, makes the backdrop unknown and the point is
  * skipped rather than guessed.
@@ -13,7 +13,11 @@
  * Group children are covered (their backdrop includes what their group
  * painted before them). Not yet covered: text in table cells.
  */
-import { resolveBackgroundFill, resolveBackgroundImage } from '../../model/presentation';
+import {
+  resolveBackgroundFill,
+  resolveBackgroundImage,
+  slideStaticElements,
+} from '../../model/presentation';
 import type { Slide, SlidesDocument } from '../../model/presentation';
 import { resolveColor, type Fill, type Theme, type ThemeColor } from '../../model/theme';
 import { contrastRatio, over, parseCssColor, toHex, type Rgba } from '../color';
@@ -23,6 +27,7 @@ import {
   hasText,
   inkBox,
   layoutText,
+  placeElements,
   textRuns,
   type DeckContext,
   type PlacedElement,
@@ -138,7 +143,11 @@ function backdropAt(
         (q.z < target.z || (target.nested && q.nested && q.z === target.z && i < at)),
     )
     .reverse();
-  const layers: PlacedElement[] = [target, ...below];
+  // Under every element comes the layout's decoration.
+  const statics = slideStaticElements(slide, { layouts: ctx.doc.layouts ?? [] });
+  const decoration =
+    statics.length > 0 ? placeElements({ ...slide, elements: [...statics] }, ctx).reverse() : [];
+  const layers: PlacedElement[] = [target, ...below, ...decoration];
   return resolveLayers(layers, 0, x, y, slide, ctx, theme);
 }
 

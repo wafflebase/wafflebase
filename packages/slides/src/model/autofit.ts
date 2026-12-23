@@ -4,6 +4,7 @@ import {
   SLIDES_LAYOUT_OPTIONS,
   type Block,
   type DocumentLayout,
+  type LayoutOptions,
   type TextMeasurer,
 } from '@wafflebase/docs';
 
@@ -16,11 +17,12 @@ export function layoutSlideText(
   blocks: Block[],
   measurer: TextMeasurer,
   width: number,
+  options: LayoutOptions = SLIDES_LAYOUT_OPTIONS,
 ): DocumentLayout {
   return computeLayout(
     blocks, measurer, width,
     undefined, undefined, undefined, undefined,
-    SLIDES_LAYOUT_OPTIONS,
+    options,
   ).layout;
 }
 
@@ -98,22 +100,28 @@ export function computeAutofitScale(
   frameW: number,
   frameH: number,
   padding: number,
+  layoutOptions?: LayoutOptions,
 ): number {
   const avail = frameH - 2 * padding;
   if (avail <= 0) return SHRINK_FLOOR;
-  if (layoutHeight(blocks, measurer, frameW) <= avail) return 1;
+  if (layoutHeight(blocks, measurer, frameW, layoutOptions) <= avail) return 1;
 
   let lo = SHRINK_FLOOR;
   let hi = 1;
   for (let i = 0; i < SEARCH_STEPS; i++) {
     const mid = (lo + hi) / 2;
-    const h = layoutHeight(scaleBlocks(blocks, mid), measurer, frameW);
+    const h = layoutHeight(scaleBlocks(blocks, mid), measurer, frameW, layoutOptions);
     if (h <= avail) lo = mid;
     else hi = mid;
   }
   return lo;
 }
 
-function layoutHeight(blocks: Block[], measurer: TextMeasurer, width: number): number {
-  return layoutSlideText(blocks, measurer, width).totalHeight;
+function layoutHeight(
+  blocks: Block[],
+  measurer: TextMeasurer,
+  width: number,
+  options?: LayoutOptions,
+): number {
+  return layoutSlideText(blocks, measurer, width, options).totalHeight;
 }

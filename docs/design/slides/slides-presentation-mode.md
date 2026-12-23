@@ -160,6 +160,12 @@ Before entering present mode the host calls
 `document.activeElement?.blur()` so a focused contenteditable text
 box does not steal keystrokes inside the fullscreen element.
 
+### Hidden slides
+
+`Slide.hidden` (imported from PPTX; there is no toggle yet) keeps a slide out
+of next / previous / Home / End. One can still be shown on purpose, by
+starting on it or typing its number.
+
 ### Click-to-advance
 
 A `click` listener on the canvas advances to the next slide (or

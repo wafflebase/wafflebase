@@ -2,15 +2,18 @@ import type { Block } from '@wafflebase/docs';
 import type {
   ArrowheadStyle,
   AutofitMode,
+  TextDirection,
   Background,
   ConnectorRouting,
   DeckFont,
   Endpoint,
+  ImageClip,
   Master,
   PlaceholderRef,
   ShapeKind,
   SlideAnimation,
   SlideTransition,
+  Stroke,
   Theme,
   ThemeColor,
 } from '@wafflebase/slides';
@@ -105,6 +108,8 @@ export interface YorkieSlide {
   transition?: SlideTransition;
   /** Object animation sequence for this slide. Absent ⇒ no animations. */
   animations?: SlideAnimation[];
+  /** Left out of the slideshow. Absent ⇒ shown. */
+  hidden?: true;
 }
 
 export type YorkieElement =
@@ -127,7 +132,12 @@ export interface YorkieTextElement {
   type: 'text';
   frame: YorkieFrame;
   placeholderRef?: PlaceholderRef;
-  data: { blocks: Block[]; autofit?: AutofitMode };
+  data: {
+    blocks: Block[];
+    autofit?: AutofitMode;
+    direction?: TextDirection;
+    wrap?: 'none';
+  };
 }
 
 export interface YorkieImageElement {
@@ -138,6 +148,8 @@ export interface YorkieImageElement {
   data: {
     src: string;
     crop?: { x: number; y: number; w: number; h: number };
+    clip?: ImageClip;
+    stroke?: Stroke;
     alt?: string;
     opacity?: number;
     fit?: 'fill' | 'contain' | 'cover';

@@ -1,6 +1,7 @@
 import type { Frame } from '../../model/element';
 import type { ShapeKind } from '../../model/element';
 import { PATH_BUILDERS } from '../../view/canvas/shapes';
+import { isActionButton } from '../../view/canvas/shapes/action-buttons';
 import { MAX_DECK_SLIDE_HEIGHT } from '../../model/presentation';
 import { attrBool, attrInt, child } from './xml';
 
@@ -109,11 +110,17 @@ export function parseXfrm(xfrm: Element | undefined, scale: EmuScale): Frame {
  * the renderer. Keep this list small; if a preset has meaningfully
  * different geometry it should get its own `ShapeKind`.
  */
-const PRST_ALIASES: Record<string, ShapeKind> = {
+const PRST_ALIASES = new Map<string, { kind: ShapeKind; adjustments?: number[] }>([
   // `homePlate` and `pentagonArrow` are the same baseball-home-plate
   // pentagon pointing right. PPTX exports use `homePlate`.
-  homePlate: 'pentagonArrow',
-};
+  ['homePlate', { kind: 'pentagonArrow' }],
+  // Flowchart nodes drawn exactly like a basic shape.
+  ['flowChartProcess', { kind: 'rect' }],
+  ['flowChartDecision', { kind: 'diamond' }],
+  ['flowChartAlternateProcess', { kind: 'roundRect' }],
+  // Slanted by a fifth of the width, against the parallelogram's quarter.
+  ['flowChartInputOutput', { kind: 'parallelogram', adjustments: [20_000] }],
+]);
 
 /**
  * Look up an OOXML preset-geometry name in the registered `ShapeKind`
@@ -125,9 +132,15 @@ const PRST_ALIASES: Record<string, ShapeKind> = {
  * to `rect` and bump `report.unknownShapes`.
  */
 export function prstToShapeKind(prst: string): ShapeKind | undefined {
-  const aliased = PRST_ALIASES[prst];
-  if (aliased && PATH_BUILDERS.has(aliased)) return aliased;
+  const alias = PRST_ALIASES.get(prst);
+  if (alias) return alias.kind;
   const candidate = prst as ShapeKind;
-  if (PATH_BUILDERS.has(candidate)) return candidate;
+  // Action buttons have their own painter, so no path builder lists them.
+  if (PATH_BUILDERS.has(candidate) || isActionButton(candidate)) return candidate;
   return undefined;
+}
+
+/** Adjustments that make an aliased preset match its {@link ShapeKind}. */
+export function prstAliasAdjustments(prst: string): number[] | undefined {
+  return PRST_ALIASES.get(prst)?.adjustments;
 }

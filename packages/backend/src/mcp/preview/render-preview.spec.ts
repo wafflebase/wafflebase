@@ -98,6 +98,33 @@ describe('render_preview SVG renderer', () => {
   describe('slides', () => {
     const doc = deck([[title, card, picture, grid], []]);
 
+    it("draws the layout's decoration behind the slide's elements", () => {
+      const decorated = deck([[title]]);
+      decorated.layouts = [
+        {
+          id: 'none',
+          masterId: 'm',
+          name: 'Branded',
+          placeholders: [],
+          staticElements: [
+            {
+              ...card,
+              data: { kind: 'rect', fill: { kind: 'srgb', value: '#C0FFEE' } },
+            } as Element,
+          ],
+        },
+      ];
+      const svg = renderPreviewSvg(
+        'slides',
+        decorated,
+        { format: 'svg' },
+        svgOnly,
+      ).svg!;
+      const bar = svg.toUpperCase().indexOf('#C0FFEE');
+      expect(bar).toBeGreaterThan(-1);
+      expect(svg.indexOf('results')).toBeGreaterThan(bar);
+    });
+
     it('renders a slide at the requested width with real geometry and text', () => {
       const out = renderPreviewSvg(
         'slides',
@@ -159,6 +186,27 @@ describe('render_preview SVG renderer', () => {
         svgOnly,
       ).svg!;
       expect((svg.match(/<text /g) ?? []).length).toBeGreaterThan(1);
+    });
+
+    it('turns vertical text and keeps non-wrapping text on one line', () => {
+      const side: Element = {
+        ...title,
+        frame: frame(100, 100, 60, 800),
+        data: { blocks: [para('one two three four')], direction: 'vert270' },
+      } as Element;
+      const nowrap: Element = {
+        ...title,
+        frame: frame(300, 100, 60, 100),
+        data: { blocks: [para('one two three four')], wrap: 'none' },
+      } as Element;
+      const svg = renderPreviewSvg(
+        'slides',
+        deck([[side, nowrap]]),
+        { format: 'svg' },
+        svgOnly,
+      ).svg!;
+      expect(svg).toContain('rotate(-90 30 400)');
+      expect((svg.match(/<text /g) ?? []).length).toBe(2);
     });
 
     it('embeds fetched images and lists the sources it needs', () => {

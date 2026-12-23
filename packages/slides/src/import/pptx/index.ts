@@ -4,28 +4,24 @@ import type { Master } from '../../model/master';
 import { BUILT_IN_LAYOUTS, scaleLayoutsToHeight } from '../../model/layout';
 import { BUILT_IN_THEMES } from '../../themes';
 import type { Theme } from '../../model/theme';
-import type { ClrMap } from './color';
 import { emuScale, deckLogicalHeight, DEFAULT_WIDESCREEN_EMU, EMU_PER_INCH } from './geometry';
 import { parseSlide, type LayoutPathToInfo } from './slide';
+import { parseTableStyleList } from './table-style';
 import { unzipPptx, type PptxArchive } from './unzip';
 import { ImportReport } from './report';
 import { parseRels, resolveRelsTarget } from './rels';
 import { parseLineStyleWidths, parseTheme } from './theme';
-import {
-  parseMaster,
-  pptxFallbackMaster,
-  type TxStylesAlignments,
-  type TxStylesMarkers,
-} from './master';
-import { parseLayout } from './layout';
+import { pptxFallbackMaster } from './master';
+import { loadMasterAndLayouts, type LoadedMaster } from './master-layouts';
 import { attrInt, children, descendant, parseXml, NS } from './xml';
+import { importEmbeddedFonts, type UploadFont } from './embedded-fonts';
+import { collectFontFamilies } from '../../model/font-usage';
+import { EXT_TO_MIME, type RasterizeSvg } from './media';
 
 /** Points per inch — the typographic constant `pt = 1/72 in`. */
 const POINTS_PER_INCH = 72;
-import { importEmbeddedFonts, type UploadFont } from './embedded-fonts';
-import { collectFontFamilies } from '../../model/font-usage';
-import type { ImageParseContext } from './image';
-import { EXT_TO_MIME } from './image';
+
+export type { RasterizeSvg, RasterizeSvgRequest } from './media';
 
 export type UploadImage = (bytes: Uint8Array, mime: string) => Promise<string>;
 
@@ -33,8 +29,8 @@ export type { UploadFont } from './embedded-fonts';
 
 export interface ImportPptxOptions {
   /**
-   * Called once per `<p:pic>` embedded blob. Returns the URL to store
-   * on the resulting `ImageElement`. The caller is responsible for
+   * Called once per media part the deck shows, however many pictures use
+   * it. Returns the URL to store on the resulting `ImageElement`s. The caller is responsible for
    * routing to the workspace's `/images` endpoint.
    *
    * Required for decks with images. Omitted for fixtures / dry runs.
@@ -46,6 +42,12 @@ export interface ImportPptxOptions {
    * reported as skipped and the import carries on.
    */
   uploadFont?: UploadFont;
+  /**
+   * Turns an SVG picture into a bitmap to upload in place of the deck's own
+   * PNG fallback, which can be far too small. Needs a browser; without it
+   * the fallback is used.
+   */
+  rasterizeSvg?: RasterizeSvg;
   /**
    * Called once with `(0, total)` right after the archive is unzipped,
    * then once after every image upload attempt with the running
@@ -104,7 +106,8 @@ export async function importPptx(
           return await inner(bytes, mime);
         } finally {
           done += 1;
-          emit(done, total);
+          // Two rasters of one SVG can outnumber the parts counted above.
+          emit(Math.min(done, total), total);
         }
       };
     }
@@ -136,99 +139,77 @@ export async function importPptx(
   // A deck can carry several slide masters, each owning its own set of
   // layouts (e.g. this deck's slide 1 layout — with its gradient background
   // image — lives under master 1, while another master owns the rest). Load
-  // every master in `<p:sldMasterIdLst>` order and merge their layouts /
-  // layoutMaps so every slide can resolve its real layout. The first master
-  // is the primary: its color map, txStyles, and background drive the deck
-  // (our model still stores a single `masterId`).
+  // every master in `<p:sldMasterIdLst>` order and merge their layoutMaps so
+  // every slide resolves its real layout, and through it its own master. The
+  // first master is the primary, the one the document stores.
   const masterTargets = orderedMasterTargets(presentation, presRels);
-  let masterAndLayouts: {
-    master: Master | undefined;
-    layouts: Layout[];
-    layoutMap: LayoutPathToInfo;
-    clrMap: ClrMap;
-    txStylesMarkers: TxStylesMarkers;
-    txStylesAlignments: TxStylesAlignments;
-  } = {
-    master: undefined,
-    layouts: [],
-    layoutMap: new Map(),
-    clrMap: new Map(),
-    txStylesMarkers: new Map(),
-    txStylesAlignments: new Map(),
-  };
+  const defaultTextStyle = descendant(presentation, 'defaultTextStyle');
+  let primary: LoadedMaster | undefined;
+  const layoutMap: LayoutPathToInfo = new Map();
+  // Layouts with decoration, added as slides ask for them.
+  const decoratedLayouts: Layout[] = [];
   for (const masterTarget of masterTargets) {
-    const loaded = await loadMasterAndLayouts(
+    const loaded = await loadMasterAndLayouts({
       archive,
-      'ppt/presentation.xml',
-      masterTarget,
-      importedTheme?.id ?? 'default-light',
+      masterPath: resolveRelsTarget('ppt/presentation.xml', masterTarget),
+      primaryMaster: primary?.master,
+      theme: importedTheme,
+      lineStyleWidths: loadedTheme?.lineStyleWidths,
+      defaultTextStyle,
       report,
-      upload,
+      uploadImage: upload,
+      rasterizeSvg: opts.rasterizeSvg,
       scale,
-    );
-    if (!masterAndLayouts.master) {
-      // Primary master: keep its master/clrMap/txStyles; seed the merged
-      // layouts + layoutMap.
-      masterAndLayouts = {
-        master: loaded.master,
-        layouts: [...loaded.layouts],
-        layoutMap: new Map(loaded.layoutMap),
-        clrMap: loaded.clrMap,
-        txStylesMarkers: loaded.txStylesMarkers,
-        txStylesAlignments: loaded.txStylesAlignments,
-      };
-    } else {
-      // Secondary masters contribute only their layouts (paths are unique,
-      // so no layoutMap collision); slides under them still resolve.
-      masterAndLayouts.layouts.push(...loaded.layouts);
-      for (const [path, info] of loaded.layoutMap) {
-        masterAndLayouts.layoutMap.set(path, info);
-      }
-    }
+      logicalHeight,
+      decoratedLayouts,
+    });
+    if (!loaded) continue;
+    primary ??= loaded;
+    for (const [path, info] of loaded.layoutMap) layoutMap.set(path, info);
   }
 
   const themes: Theme[] = importedTheme
     ? [importedTheme, ...BUILT_IN_THEMES.filter((t) => t.id !== importedTheme.id)]
     : [...BUILT_IN_THEMES];
-  const masters: Master[] = masterAndLayouts.master
-    ? [masterAndLayouts.master]
-    : [pptxFallbackMaster()];
-  // Built-in layouts are always available; imported layouts ride on top
-  // (deduped by id — multiple OOXML layouts can collapse onto the same
-  // built-in, and storing duplicates would break BUILT_IN_LAYOUTS' usage
-  // as the picker's source of truth). Built-ins are rescaled to the deck's
-  // logical height so their placeholders stay centred on a non-16:9 deck;
-  // imported layouts already carry deck-space frames and are left as-is.
+  const masters: Master[] = [primary?.master ?? pptxFallbackMaster()];
+  // An OOXML layout collapses onto a built-in one, rescaled to the deck's
+  // logical height so its placeholders stay centred on a non-16:9 deck. A
+  // layout that decorates its slides is stored as well, after the slides
+  // below have said which ones they use.
   //
   // Layout-level `<p:bg>` (e.g. slide 1's gradient background image) is NOT
   // carried on these collapsed layouts: several OOXML layouts map to one
   // built-in id, so a per-id background would be ambiguous. Instead each
   // slide bakes its own layout's background at parse time (see `parseSlide`),
   // keyed on the exact layout part path via `layoutMap`.
-  const layouts = dedupeLayouts([
-    ...scaleLayoutsToHeight(BUILT_IN_LAYOUTS, logicalHeight),
-    ...masterAndLayouts.layouts,
-  ]);
-
   // Slides — resolve in source order from `<p:sldIdLst>`. Each entry's
   // `r:id` points into `presRels` at the slide part path.
   const slidePartPaths = orderedSlidePaths(presentation, presRels);
   const slides: Slide[] = [];
+  const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
+  const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
   for (const path of slidePartPaths) {
     const slide = await parseSlide({
       archive,
       partPath: path,
-      layoutMap: masterAndLayouts.layoutMap,
+      layoutMap,
       uploadImage: upload,
       scale,
       report,
-      clrMap: masterAndLayouts.clrMap,
-      txStylesMarkers: masterAndLayouts.txStylesMarkers,
-      txStylesAlignments: masterAndLayouts.txStylesAlignments,
+      clrMap: primary?.clrMap ?? new Map(),
+      defaultTextStyle,
+      themeFonts: importedTheme?.fonts,
       lineStyleWidths: loadedTheme?.lineStyleWidths,
+      themeColors: loadedTheme?.theme.colors,
+      rasterizeSvg: opts.rasterizeSvg,
+      tableStyles,
     });
     if (slide) slides.push(slide);
   }
+  const layouts = [
+    ...scaleLayoutsToHeight(BUILT_IN_LAYOUTS, logicalHeight),
+    ...decoratedLayouts,
+  ];
 
   // px-per-pt for the deck's physical size. The 1920-px canvas
   // represents the source deck's full width; convert that width into
@@ -247,7 +228,7 @@ export async function importPptx(
     meta: {
       title: 'Imported deck',
       themeId: importedTheme?.id ?? 'default-light',
-      masterId: masterAndLayouts.master?.id ?? 'default',
+      masterId: primary?.master.id ?? 'default',
       ...(pxPerPt != null ? { pxPerPt } : {}),
       ...(logicalHeight !== SLIDE_HEIGHT ? { slideHeight: logicalHeight } : {}),
     },
@@ -359,114 +340,4 @@ async function loadTheme(
     theme: parseTheme(xml, `imported-${path}`),
     lineStyleWidths: parseLineStyleWidths(xml),
   };
-}
-
-async function loadMasterAndLayouts(
-  archive: PptxArchive,
-  ownerPart: string,
-  masterTarget: string,
-  themeId: string,
-  report: ImportReport,
-  uploadImage: UploadImage | undefined,
-  scale: ReturnType<typeof emuScale>,
-): Promise<{
-  master: Master | undefined;
-  layouts: Layout[];
-  layoutMap: LayoutPathToInfo;
-  clrMap: ClrMap;
-  txStylesMarkers: TxStylesMarkers;
-  txStylesAlignments: TxStylesAlignments;
-}> {
-  const masterPath = resolveRelsTarget(ownerPart, masterTarget);
-  const masterXml = await archive.readText(masterPath);
-  if (!masterXml) {
-    return {
-      master: undefined,
-      layouts: [],
-      layoutMap: new Map(),
-      clrMap: new Map(),
-      txStylesMarkers: new Map(),
-      txStylesAlignments: new Map(),
-    };
-  }
-
-  // Each master's rels file lists the slideLayouts it owns. We import
-  // them all; slides resolve to one via their own rels file. Loaded
-  // before `parseMaster` so the same `rels` map can resolve any
-  // master-level blipFill background.
-  const relsPath = relsSiblingFor(masterPath);
-  const relsXml = await archive.readText(relsPath);
-  const rels = relsXml ? parseRels(relsXml) : new Map();
-
-  const masterImageCtx: ImageParseContext = {
-    archive,
-    slidePartPath: masterPath,
-    rels,
-    uploadImage,
-    scale,
-    report,
-  };
-  const { master, clrMap, txStylesMarkers, txStylesAlignments } = await parseMaster(
-    masterXml,
-    `imported-${masterPath}`,
-    themeId,
-    masterImageCtx,
-  );
-
-  const layouts: Layout[] = [];
-  const layoutMap: LayoutPathToInfo = new Map();
-  for (const rel of rels.values()) {
-    if (rel.type !== 'slideLayout') continue;
-    const layoutPath = resolveRelsTarget(masterPath, rel.target);
-    const layoutXml = await archive.readText(layoutPath);
-    if (!layoutXml) continue;
-    // A layout's own rels resolve its `<p:bg>` blipFill image (distinct
-    // from the master rels used to find the layout part itself).
-    const layoutRelsXml = await archive.readText(relsSiblingFor(layoutPath));
-    const layoutRels = layoutRelsXml ? parseRels(layoutRelsXml) : new Map();
-    const layoutImageCtx: ImageParseContext = {
-      archive,
-      slidePartPath: layoutPath,
-      rels: layoutRels,
-      uploadImage,
-      scale,
-      report,
-    };
-    const imported = await parseLayout(layoutXml, layoutPath, report, {
-      imageCtx: layoutImageCtx,
-      clrMap,
-    });
-    layouts.push(imported.layout);
-    // Key the layout's background on its exact part path so the slide that
-    // references it can bake the right background (the collapsed built-in id
-    // is shared by several layouts and would be ambiguous).
-    layoutMap.set(layoutPath, {
-      builtInId: imported.layout.id,
-      placeholderSizes: imported.placeholderSizes,
-      placeholderAlignments: imported.placeholderAlignments,
-      placeholderFrames: imported.placeholderFrames,
-      ...(imported.background && { background: imported.background }),
-    });
-  }
-
-  return { master, layouts, layoutMap, clrMap, txStylesMarkers, txStylesAlignments };
-}
-
-/** `ppt/slideMasters/slideMaster1.xml` → `ppt/slideMasters/_rels/slideMaster1.xml.rels`. */
-function relsSiblingFor(partPath: string): string {
-  const slash = partPath.lastIndexOf('/');
-  const dir = slash >= 0 ? partPath.slice(0, slash) : '';
-  const file = slash >= 0 ? partPath.slice(slash + 1) : partPath;
-  return (dir ? dir + '/' : '') + '_rels/' + file + '.rels';
-}
-
-function dedupeLayouts(layouts: Layout[]): Layout[] {
-  const seen = new Set<string>();
-  const out: Layout[] = [];
-  for (const layout of layouts) {
-    if (seen.has(layout.id)) continue;
-    seen.add(layout.id);
-    out.push(layout);
-  }
-  return out;
 }

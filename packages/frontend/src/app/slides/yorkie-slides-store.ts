@@ -700,6 +700,7 @@ export class YorkieSlidesStore implements SlidesStore {
         notes,
         ...(transition !== undefined && transition !== null ? { transition } : {}),
         ...(animations !== undefined && animations !== null ? { animations } : {}),
+        ...((s as { hidden?: unknown }).hidden === true ? { hidden: true } : {}),
       };
     });
     // Banded like the slide elements above: a layout's placeholder specs are
@@ -1113,6 +1114,7 @@ export class YorkieSlidesStore implements SlidesStore {
         background: sourceBackground,
         elements: sourceElements,
         notes: clone(sourceNotes),
+        ...((src as YorkieSlide).hidden === true ? { hidden: true as const } : {}),
       };
       r.slides.splice(idx + 1, 0, newSlide);
     });
@@ -1526,9 +1528,14 @@ export class YorkieSlidesStore implements SlidesStore {
         }
       }
       // Rescale the deck's layout placeholders in place so a later
-      // addSlide / layout-change seeds geometry in the new height space
-      // (mirrors MemSlidesStore's scaleLayoutsByFactor).
+      // addSlide / layout-change seeds geometry in the new height space, and
+      // its decoration so it stays put behind the slides (mirrors
+      // MemSlidesStore's scaleLayoutsByFactor).
       for (const layout of r.layouts ?? []) {
+        for (const el of (layout as { staticElements?: ModelElement[] })
+          .staticElements ?? []) {
+          scaleElementHeight(el, factor);
+        }
         for (const p of (layout as { placeholders?: { frame: Frame }[] })
           .placeholders ?? []) {
           writeFrame(p, { y: p.frame.y * factor, h: p.frame.h * factor });
@@ -1662,17 +1669,14 @@ export class YorkieSlidesStore implements SlidesStore {
       }
 
       if (init.type === 'text') {
-        const textData = init.data as { blocks?: Block[]; autofit?: AutofitMode };
+        const { blocks, ...body } = init.data;
         (targetArray as unknown as YorkieElement[]).push({
           id,
           type: 'text',
           frame: { ...init.frame },
-          // Preserve the seeded autofit mode (e.g. inserted text boxes
-          // default to 'grow'); a bare `{ blocks }` would drop it.
-          data: {
-            blocks: clone(textData.blocks ?? []),
-            ...(textData.autofit ? { autofit: textData.autofit } : {}),
-          },
+          // Keep everything beside the blocks (autofit, anchor, inset,
+          // direction, …): a pasted text box must look like its source.
+          data: { ...clone(body), blocks: clone(blocks ?? []) },
         } as YorkieElement);
         return;
       }

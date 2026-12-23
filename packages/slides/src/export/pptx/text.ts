@@ -6,9 +6,10 @@ import {
   normalizeListLevel,
   toRgbHexColor,
 } from '@wafflebase/docs';
-import type { AutofitMode, TextBody, VerticalAnchorMode } from '../../model/element.js';
+import type { TextBody } from '../../model/element.js';
 import type { ColorRole, ThemeColor } from '../../model/theme.js';
 import { escapeXmlText, escapeXmlAttr } from './xml.js';
+import { PPTX_SINGLE_LINE_HEIGHT } from '../../import/pptx/text.js';
 import { pxToEmu, ptToHundredths } from './units.js';
 import { ROLE_TO_SCHEME, colorChildXml, colorFromStringOrTheme } from './color.js';
 
@@ -39,7 +40,7 @@ export function textBodyToXml(
   const paras = body.blocks
     .map((block) => blockToXml(block, resolveHyperlinkRId))
     .join('');
-  return `<${tag}>${bodyPrXml(body.autofit, body.verticalAnchor, body.inset)}${paras || '<a:p/>'}</${tag}>`;
+  return `<${tag}>${bodyPrXml(body)}${paras || '<a:p/>'}</${tag}>`;
 }
 
 /**
@@ -53,11 +54,7 @@ function insetEmu(px: number): number {
   return Math.max(-2_147_483_648, Math.min(pxToEmu(px), 2_147_483_647));
 }
 
-function bodyPrXml(
-  autofit: AutofitMode | undefined,
-  anchor: VerticalAnchorMode | undefined,
-  inset?: TextBody['inset'],
-): string {
+function bodyPrXml({ autofit, verticalAnchor: anchor, inset, direction, wrap }: TextBody): string {
   // An explicit inset is written on all four sides — the importer reads
   // `lIns/tIns/rIns/bIns` back into `body.inset`. Without it the box keeps the
   // receiving app's default insets (OOXML: 0.1in / 0.05in), and the text
@@ -79,7 +76,17 @@ function bodyPrXml(
       : autofit === 'shrink'
         ? '<a:normAutofit/>'
         : '<a:spAutoFit/>';
-  return `<a:bodyPr${insetAttrs}${anchorAttr}>${fit}</a:bodyPr>`;
+  const vertAttr = textDirectionAttr(direction);
+  const wrapAttr = wrap === 'none' ? ' wrap="none"' : '';
+  return `<a:bodyPr${vertAttr}${wrapAttr}${insetAttrs}${anchorAttr}>${fit}</a:bodyPr>`;
+}
+
+/**
+ * ` vert="…"` for a `<a:bodyPr>` or `<a:tcPr>`, or nothing. Compared, not
+ * interpolated: a text body is stored verbatim from the content PUT API.
+ */
+export function textDirectionAttr(direction: TextBody['direction']): string {
+  return direction === 'vert' || direction === 'vert270' ? ` vert="${direction}"` : '';
 }
 
 /**
@@ -152,13 +159,13 @@ function blockToXml(
   const indentAttr =
     block.style.textIndent ? ` indent="${Math.round(block.style.textIndent * EMU_PER_PX)}"` : '';
 
-  // lineHeight — importer reads <a:lnSpc><a:spcPct val> and divides by 100_000.
-  // Invert: multiply by 100_000. An exact pitch replaces it as <a:spcPts>.
+  // lineHeight — em of the font size here, a multiple of the 1.2 em single line
+  // in OOXML. An exact pitch replaces it as <a:spcPts>.
   const exactPt = normalizeLineHeightPt(block.style.lineHeightPt);
   const lnSpc = exactPt !== undefined
     ? `<a:lnSpc><a:spcPts val="${Math.round(exactPt * 100)}"/></a:lnSpc>`
     : block.style.lineHeight != null
-      ? `<a:lnSpc><a:spcPct val="${Math.round(block.style.lineHeight * 100_000)}"/></a:lnSpc>`
+      ? `<a:lnSpc><a:spcPct val="${Math.round((block.style.lineHeight / PPTX_SINGLE_LINE_HEIGHT) * 100_000)}"/></a:lnSpc>`
       : '';
 
   // spcBef / spcAft — importer reads <a:spcPts val> (hundredths of a point)

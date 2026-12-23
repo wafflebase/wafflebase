@@ -30,13 +30,19 @@ import { child } from './xml';
  *   1. translate by `-chOff`
  *   2. scale by `ext / chExt`
  *   3. translate by `off`
- *   4. rotate by `rot` around the group's center `off + ext / 2`
+ *   4. mirror by `flipH` / `flipV` around the group's center `off + ext / 2`
+ *   5. rotate by `rot` around the same center
+ *
+ * `rotation` / `flipH` / `flipV` restate the matrix's orientation as "mirror,
+ * then rotate", the form an element frame stores.
  */
 export interface GroupTransform {
   a: number; b: number;
   c: number; d: number;
   tx: number; ty: number;
   rotation: number;
+  flipH?: boolean;
+  flipV?: boolean;
 }
 
 export const IDENTITY_TRANSFORM: GroupTransform = {
@@ -83,24 +89,42 @@ export function composeGroupTransform(
     rotation: 0,
   };
 
-  // Rotate around the group's own center (parent-relative coords).
+  // Mirror, then rotate, around the group's own center (parent-relative).
+  const pivotX = off.x + off.w / 2;
+  const pivotY = off.y + off.h / 2;
+  if (off.flipH || off.flipV) {
+    m = composeMatrix(mirrorAround(!!off.flipH, !!off.flipV, pivotX, pivotY), m);
+  }
   if (off.rotation) {
-    const pivotX = off.x + off.w / 2;
-    const pivotY = off.y + off.h / 2;
     m = composeMatrix(rotationAround(off.rotation, pivotX, pivotY), m);
-    m.rotation = off.rotation;
   }
 
   // Final composition: parent · group.
-  const composed = composeMatrix(parent, m);
-  composed.rotation = parent.rotation + m.rotation;
-  return composed;
+  return { ...composeMatrix(parent, m), ...composeOrientation(parent, off) };
+}
+
+type Orientation = Pick<Frame, 'rotation' | 'flipH' | 'flipV'>;
+
+/**
+ * Orientation of `inner` seen through `outer`. Both read "mirror, then
+ * rotate", and a mirror on one axis reverses the rotations beneath it:
+ * `R(a)·F · R(b)·G = R(a ± b) · (F·G)`.
+ */
+function composeOrientation(outer: Orientation, inner: Orientation): Orientation {
+  const reversed = !!outer.flipH !== !!outer.flipV;
+  const flipH = !!outer.flipH !== !!inner.flipH;
+  const flipV = !!outer.flipV !== !!inner.flipV;
+  return {
+    rotation: outer.rotation + (reversed ? -inner.rotation : inner.rotation),
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
+  };
 }
 
 /**
  * Apply a group transform to a child's local frame, returning the
- * world frame. The element's own rotation is preserved; the group's
- * accumulated rotation is added on top so the renderer's "rotate
+ * world frame. The group's accumulated rotation and mirroring are
+ * composed onto the element's own so the renderer's "mirror and rotate
  * around own center" maps to the correct visual orientation.
  *
  * When the child carries its own rotation θ and the group applies a
@@ -129,8 +153,7 @@ export function applyGroupTransform(frame: Frame, t: GroupTransform): Frame {
   // Extract scale along each axis. For pure rotation / translation /
   // scale (no shear) this is exact; shear cases (rare in OOXML) will
   // still produce a reasonable approximation.
-  const scaleX = Math.sqrt(t.a * t.a + t.b * t.b);
-  const scaleY = Math.sqrt(t.c * t.c + t.d * t.d);
+  const { x: scaleX, y: scaleY } = groupScale(t);
 
   const { w, h } = scaleRotatedFrame(frame.w, frame.h, frame.rotation, scaleX, scaleY);
 
@@ -139,7 +162,7 @@ export function applyGroupTransform(frame: Frame, t: GroupTransform): Frame {
     y: cyWorld - h / 2,
     w,
     h,
-    rotation: frame.rotation + t.rotation,
+    ...composeOrientation(t, frame),
   };
 }
 
@@ -183,6 +206,11 @@ function scaleRotatedFrame(
   return { w: wNew, h: hNew };
 }
 
+/** Size multiplier along each local axis, ignoring rotation and mirroring. */
+export function groupScale(t: GroupTransform): { x: number; y: number } {
+  return { x: Math.hypot(t.a, t.b), y: Math.hypot(t.c, t.d) };
+}
+
 /**
  * Apply a group transform to a single point (used for connector
  * free endpoints, which are bare `(x, y)` rather than a full frame).
@@ -208,6 +236,17 @@ function composeMatrix(outer: GroupTransform, inner: GroupTransform): GroupTrans
     tx: outer.a * inner.tx + outer.c * inner.ty + outer.tx,
     ty: outer.b * inner.tx + outer.d * inner.ty + outer.ty,
     rotation: outer.rotation,
+  };
+}
+
+/** Mirror across the vertical (`h`) and / or horizontal (`v`) line through the pivot. */
+function mirrorAround(h: boolean, v: boolean, pivotX: number, pivotY: number): GroupTransform {
+  return {
+    a: h ? -1 : 1, b: 0,
+    c: 0, d: v ? -1 : 1,
+    tx: h ? 2 * pivotX : 0,
+    ty: v ? 2 * pivotY : 0,
+    rotation: 0,
   };
 }
 

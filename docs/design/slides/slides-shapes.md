@@ -506,7 +506,7 @@ their own entry:
 | `flowChartProcess` | `rect` | identical geometry |
 | `flowChartAlternateProcess` | `roundRect` | identical geometry |
 | `flowChartDecision` | `diamond` | identical geometry |
-| `flowChartData` | `parallelogram` | identical geometry |
+| `flowChartInputOutput` | `parallelogram` | identical geometry at `adj` 20000 |
 | `homePlate` | `pentagonArrow` | historical synonym — same baseball-home-plate pentagon |
 
 The importer (when shipped — tracked under

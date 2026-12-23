@@ -63,9 +63,9 @@ structured `TableElement`, and the PPTX exporter emits a real `<a:tbl>`.
   not embedded `@wafflebase/sheets` ranges. The latter is tracked under
   the existing "Embedded sheets" v2 item in `slides.md`.
 - **Per-cell theming bound to `tableStyleId`.** PPTX `<a:tableStyleId>`
-  references a master style in `ppt/tableStyles.xml` describing banded
-  rows / header fills / etc. v1 imports the resolved per-cell style
-  (fill, border, font) and drops the style ID. A future theme-aware
+  references a table style describing banded rows / header fills / etc.
+  Import bakes the resolved per-cell style (fill, border, font) and drops
+  the style ID (see [Table styles](#table-styles)). A future theme-aware
   table style system can re-introduce the binding.
 - **Cell-internal paragraph types beyond what `TextBody` already
   carries.** Lists and inline formatting are in scope (they come for
@@ -130,7 +130,7 @@ export type TableElement = ElementBase & {
      * row height; content grows it.
      */
     rows: TableRow[];
-    /** Optional table-wide style id; preserved for PPTX round-trip. */
+    /** PPTX table style the importer had no definition for. */
     tableStyleId?: string;
   };
 };
@@ -428,17 +428,46 @@ Rewrite `packages/slides/src/import/pptx/table.ts` to return a
 | OOXML | Slides table |
 |---|---|
 | `<p:graphicFrame>/<p:xfrm>` | `frame` (x, y, w, h, rotation) via `parseXfrm` (unchanged) |
-| `<a:tbl>/<a:tblPr>/<a:tableStyleId>` | `data.tableStyleId` (preserved verbatim) |
+| `<a:tbl>/<a:tblPr>` (flags + `<a:tableStyleId>`) | baked into the cells; an unknown id is kept as `data.tableStyleId` |
 | `<a:tblGrid>/<a:gridCol w>` (EMU) | `data.columnWidths[]` (px via `ctx.scale.sx`) |
 | `<a:tr h>` (EMU) | `row.height` (px via `ctx.scale.sy`) |
 | `<a:tc>` | `TableCell` |
 | `<a:tc gridSpan>` / `<a:tc rowSpan>` | `gridSpan` / `rowSpan` on anchor |
 | `<a:tc hMerge>` / `<a:tc vMerge>` | covered cells, `gridSpan: 0` / `rowSpan: 0` |
-| `<a:tc>/<a:tcPr marL/R/T/B>` | `style.padding` (EMU → px) |
+| `<a:tc>/<a:tcPr marL/R/T/B>` | `style.padding` (EMU → px); an absent side gets the OOXML default (91440 / 45720 EMU), so imported cells never fall back to `DEFAULT_CELL_PADDING` |
 | `<a:tc>/<a:tcPr>/<a:fill>` | `style.fill` via `parseColorFromContainer` |
 | `<a:tc>/<a:tcPr>/<a:lnL/R/T/B>` | `style.border.left/right/top/bottom` (each independent `Stroke`) |
 | `<a:tc>/<a:tcPr anchor>` | `style.verticalAlign` (`t`/`ctr`/`b`) |
+| `<a:tc>/<a:tcPr vert>` | `body.direction`; a turned cell wraps to its row and never grows it |
 | `<a:tc>/<a:txBody>` | `body: TextBody` via existing `parseTextBody` |
+
+#### Table styles
+
+`import/pptx/table-style.ts` resolves the style per cell and `table.ts`
+bakes it in. Theme colours stay role references, so a theme switch still
+recolours the table.
+
+- **Definitions** come from `ppt/tableStyles.xml`. PowerPoint does not write
+  its built-in styles there, so No Style (with and without grid), Light
+  Style 1 and 2 and Medium Style 1 and 2 are generated in code for the
+  neutral and all six accent variants. An id found in neither place styles
+  nothing and is kept for export.
+- **Layering**, weakest first: whole table, column bands, row bands, first /
+  last column, first / last row, corner cells. The `tblPr` flags switch the
+  parts on. Bands start after a first row or column.
+- **Borders** are resolved per edge. A part's `insideH` / `insideV` apply
+  within the range it covers and its outer sides at that range's border.
+  Where two cells meet, the stronger part decides for both, because the
+  renderer would otherwise paint the heavier line.
+- **Explicit formatting wins**: any fill child of `tcPr` (`noFill`
+  included), an `lnX` with a fill on either side of an edge, and a run's own
+  colour, `b` and `i`.
+- The id is dropped once baked. Exporting it would make PowerPoint restyle
+  cells the user has edited since.
+
+**Known limitations:** diagonal borders (`tl2br`, `tr2bl`) and gradient,
+pattern or picture fills inside a style are dropped; double rules are drawn
+single.
 
 The `ctx.report.tablesFlattened`, `ctx.report.tableMergesIgnored`, and
 `ctx.report.tableBordersApproximated` counters were retired (see the
@@ -499,6 +528,6 @@ model added here made it a mechanical inverse of the importer.
 | Per-cell layout cost on big tables | Slow re-render during structural edits | Cache `LayoutTableCell.contentHeight` per cell-body; invalidate only when the cell's Tree or width changes (same dirty-block pattern docs already uses) |
 | Border-collapse rules are subtly different in PowerPoint vs CSS | Visible regression on imported decks | Use the OOXML rule (thicker wins; tie → darker; tie → adjacent-cell's right/bottom over the next cell's left/top), not the CSS rule; encode in `table-renderer.ts` with a focused unit test |
 | Cell text edit overlay placement drifts when rows auto-grow during typing | Cursor jumps mid-IME composition | Run the cell-content layout against the *committed* row height during composition; reflow on composition-end only (matches the docs IME path) |
-| PPTX `tableStyleId` carries banded-row / header-shading rules we don't preserve | Imported tables look "flatter" than the source | Resolve and bake the per-cell fill at import time (since `ppt/tableStyles.xml` is available); drop the binding. PPTX export later emits a no-style table to preserve fidelity |
+| PPTX `tableStyleId` carries banded-row / header-shading rules we don't preserve | Imported tables look "flatter" than the source | Resolve and bake the per-cell style at import time, from `ppt/tableStyles.xml` or the generated built-ins; drop the binding. PPTX export emits a no-style table to preserve fidelity |
 | Outer-frame resize that scales widths/heights conflicts with auto-grow | Resize feels rubber-bandy near the content-floor | Outer-frame resize only scales row *declared* height, never below `contentHeight`. Below-floor drags clamp visually but the declared height clamps to `contentHeight`, matching PowerPoint |
 | Adding `TableElement` to `Element` union touches every element switch in slides | Many small edits; merge conflicts likely | Land P1 as a single PR that updates all switches at once (renderer, hit-test, clone, group operations, frame ops, PPTX import shape switch) |

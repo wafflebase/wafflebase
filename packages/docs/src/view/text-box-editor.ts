@@ -135,6 +135,16 @@ export interface TextBoxEditorOptions {
   scale?: number;
 
   /**
+   * CSS rotation of `container` about its own centre, in radians. The browser
+   * reports pointer positions and the container's bounds in unrotated screen
+   * space, so clicks are turned back by this angle. Defaults to 0.
+   */
+  rotation?: number;
+
+  /** `'none'` lets lines run past `contentWidth`; see `LayoutOptions.wrap`. */
+  wrap?: 'none';
+
+  /**
    * Called when the user presses Cmd/Ctrl+K inside the text-box. The
    * host typically opens a link popover anchored near the caret. The
    * shim wires this through to the underlying `TextEditor`'s
@@ -489,7 +499,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       layoutCache,
       composingContext ?? undefined,
       undefined,
-      opts.layoutOptions,
+      opts.wrap ? { ...opts.layoutOptions, wrap: opts.wrap } : opts.layoutOptions,
     );
     layout = result.layout;
     layoutCache = result.cache;
@@ -727,6 +737,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
     },
   );
   textEditor.setCursorTarget(canvas);
+  textEditor.setContainerRotation(opts.rotation ?? 0);
   textEditor.setPendingStyle(pending);
   if (opts.onLinkRequest) {
     textEditor.onLinkRequest = opts.onLinkRequest;

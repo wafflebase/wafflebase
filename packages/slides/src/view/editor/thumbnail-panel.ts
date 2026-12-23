@@ -132,7 +132,15 @@ function slideTitleText(slide: Slide): string {
 
 /** "Slide n of N", plus ": <title>" when the slide has one. */
 function slideOptionLabel(slide: Slide, position: number, total: number): string {
-  return slidesEditorMessages().slideOption(position, total, slideTitleText(slide));
+  const t = slidesEditorMessages();
+  const label = t.slideOption(position, total, slideTitleText(slide));
+  return slide.hidden ? t.hiddenSlideOption(label) : label;
+}
+
+/** A slide the slideshow skips is dimmed, number included, as in PowerPoint. */
+function applyHiddenState(canvas: HTMLElement, number: HTMLElement, slide: Slide): void {
+  canvas.style.opacity = slide.hidden ? '0.4' : '';
+  number.style.textDecoration = slide.hidden ? 'line-through' : '';
 }
 
 const CURRENT_FRAME_COLOR = `var(--primary, ${SELECTION_COLOR})`;
@@ -671,6 +679,7 @@ export function mountThumbnailPanel(
       canvas.style.width = `${dims.innerW}px`;
       canvas.style.height = `${dims.innerH}px`;
       canvas.style.display = 'block';
+      applyHiddenState(canvas, number, slide);
       // Stash state but DON'T paint yet — the IntersectionObserver
       // decides which thumbs warrant a paint right now. Off-screen
       // thumbs paint lazily as the user scrolls. The fallback (jsdom
@@ -1103,6 +1112,7 @@ export function mountThumbnailPanel(
       if (s.item.getAttribute('aria-label') !== label) {
         s.item.setAttribute('aria-label', label);
       }
+      applyHiddenState(s.canvas, s.number, slide);
       if (s.painted) scheduler.schedule(id);
     }
   };

@@ -175,7 +175,8 @@ expects to resolve them.
     sink a fully transparent color drops the whole color instead).
 - **Text (`text.ts`)**: `TextBody.blocks` → `<a:txBody>` with
   `<a:bodyPr>` (autofit: none→`noAutofit`, shrink→`normAutofit`,
-  grow→`spAutoFit`; `verticalAnchor`→`anchor`). Each `Block` → `<a:p>`
+  grow→`spAutoFit`; `verticalAnchor`→`anchor`; `direction`→`vert`,
+  on `<a:tcPr>` for a table cell; `wrap`→`wrap`). Each `Block` → `<a:p>`
   with `<a:pPr>` (alignment, list level/bullet, indent); each `Inline`
   → `<a:r>` with `<a:rPr>` (bold/italic/underline/strike, size in
   hundredths of a point, color, font family via `<a:latin typeface>`),
@@ -207,13 +208,17 @@ expects to resolve them.
 | Text        | `<p:sp>` + `<a:txBody>` | `<a:prstGeom prst="rect">`; placeholder via `<p:ph>` when `placeholderRef` set |
 | Shape       | `<p:sp>`                | `kind`→`prstGeom prst` (inverse of importer's `prst`→`kind`); `adjustments`→`<a:avLst><a:gd>`; fill/stroke; optional `text` body |
 | Freeform    | `<p:sp>` + `<a:custGeom>` | normalized path → `<a:pathLst>` with moveTo/lnTo/cubicBezTo/close      |
-| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>` |
+| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>` |
 | Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>` |
 | Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; `<a:ext>` is the path's unpadded bounds and `flipH`/`flipV` carry the drawing direction (`connectorExportFrame`). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners, and an elbow's routed bends collapse to `bentConnector3`'s default |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
 
 Effects (`effects.ts`) attach an `<a:effectLst>` (`<a:outerShdw>`,
 `<a:reflection>`) to any element's `spPr`.
+
+Strokes write their `cap`, `join` and dash. A dash imported from a PPTX is
+written back under its own preset name; the toolbar's `dashed` / `dotted`
+become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
 
 ### 5. Theme / Master / Layout / Animation
 

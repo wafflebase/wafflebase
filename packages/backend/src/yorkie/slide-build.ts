@@ -197,6 +197,7 @@ export function buildSlide(
     slide.background = existing.background ?? {};
     slide.notes = existing.notes ?? [];
     if (existing.transition) slide.transition = existing.transition;
+    if (existing.hidden) slide.hidden = true;
     // Animations follow their element; drop those whose target is gone.
     const ids = new Set(slide.elements.map((e) => e.id));
     const kept = existing.animations?.filter((a) => ids.has(a.elementId));

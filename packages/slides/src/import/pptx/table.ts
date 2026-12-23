@@ -5,6 +5,7 @@ import type {
   TableCell,
   TableElement,
   TableRow,
+  TextBody,
   VerticalAnchorMode,
 } from '../../model/element';
 import { generateId } from '../../model/element';
@@ -12,8 +13,16 @@ import type { ThemeColor } from '../../model/theme';
 import { parseColorFromContainer } from './color';
 import { readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
-import type { SlideParseContext } from './shape';
+import { hasFillElement, type SlideParseContext } from './shape';
+import {
+  resolveTableStyle,
+  type CellSide,
+  type TableStyleCell,
+  type TableStyleSlot,
+} from './table-style';
+import { textInheritance } from './inherit';
 import { detectVerticalAnchor, parseTextBody } from './text';
+import { mapTextDirection } from './text-flow';
 import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
 /**
@@ -31,9 +40,10 @@ import { attr, attrBool, attrInt, child, children, descendant } from './xml';
  *  - PPTX covered cells encoded as `<a:tc hMerge="1">` / `<a:tc vMerge="1">`
  *    map to `gridSpan: 0` / `rowSpan: 0` on the covered cell so renderer
  *    and store ops can short-circuit via `isCovered`.
- *  - `<a:tableStyleId>` is preserved verbatim for PPTX round-trip; v1
- *    bakes per-cell fills / borders from `tcPr` and does NOT consult
- *    `ppt/tableStyles.xml`.
+ *  - The table style is baked into cell fills, borders and runs under
+ *    whatever `tcPr` / `rPr` say (see `table-style.ts`). `tableStyleId` is
+ *    then dropped: on export it would restyle cells edited since. An id we
+ *    have no definition for is kept verbatim.
  */
 export function parseTable(
   graphicFrame: Element,
@@ -56,10 +66,15 @@ export function parseTable(
   );
 
   const trs = children(tbl, 'tr');
-  const rows: TableRow[] = trs.map((tr) => {
+  const grid = trs.map((tr) => children(tr, 'tc'));
+  const styled = resolveTableStyle(
+    tblPr,
+    grid.map((tcs) => tcs.map(styleSlot)),
+    ctx,
+  );
+  const rows: TableRow[] = trs.map((tr, r) => {
     const height = (attrInt(tr, 'h') ?? 0) * ctx.scale.sy;
-    const tcs = children(tr, 'tc');
-    const cells = tcs.map((tc) => parseCell(tc, ctx));
+    const cells = grid[r].map((tc, c) => parseCell(tc, ctx, styled?.[r][c]));
     return { height, cells };
   });
 
@@ -86,7 +101,7 @@ export function parseTable(
     data: {
       columnWidths,
       rows,
-      ...(tableStyleId ? { tableStyleId } : {}),
+      ...(tableStyleId && !styled ? { tableStyleId } : {}),
       ...(alt ? { alt } : {}),
     },
   };
@@ -94,7 +109,34 @@ export function parseTable(
   return [table];
 }
 
-function parseCell(tc: Element, ctx: SlideParseContext): TableCell {
+/** What `resolveTableStyle` needs to know about a cell. */
+function styleSlot(tc: Element): TableStyleSlot {
+  const tcPr = child(tc, 'tcPr');
+  const explicitSides = new Set<CellSide>();
+  for (const [side, name] of BORDER_ELEMENTS) {
+    const ln = tcPr && child(tcPr, name);
+    if (ln && hasFillElement(ln)) explicitSides.add(side);
+  }
+  return {
+    gridSpan: Math.max(attrInt(tc, 'gridSpan') ?? 1, 1),
+    rowSpan: Math.max(attrInt(tc, 'rowSpan') ?? 1, 1),
+    covered: attrBool(tc, 'hMerge') === true || attrBool(tc, 'vMerge') === true,
+    explicitSides,
+  };
+}
+
+const BORDER_ELEMENTS: ReadonlyArray<readonly [CellSide, string]> = [
+  ['left', 'lnL'],
+  ['right', 'lnR'],
+  ['top', 'lnT'],
+  ['bottom', 'lnB'],
+];
+
+function parseCell(
+  tc: Element,
+  ctx: SlideParseContext,
+  tableStyle: TableStyleCell | undefined,
+): TableCell {
   const tcPr = child(tc, 'tcPr');
   const txBody = child(tc, 'txBody');
 
@@ -114,12 +156,16 @@ function parseCell(tc: Element, ctx: SlideParseContext): TableCell {
   if (vMerge) rowSpan = 0;
   else if (rowSpanAttr !== undefined && rowSpanAttr !== 1) rowSpan = rowSpanAttr;
 
-  const body = txBody
+  const direction = tcPr && mapTextDirection(attr(tcPr, 'vert'), txBody, ctx.report);
+  const body: TextBody = txBody
     ? {
+        ...(direction ? { direction } : {}),
         blocks: parseTextBody(txBody, {
           rels: ctx.rels,
           report: ctx.report,
           clrMap: ctx.clrMap,
+          ...textInheritance(ctx),
+          tableText: tableStyle,
         }),
       }
     : { blocks: [] };
@@ -131,7 +177,7 @@ function parseCell(tc: Element, ctx: SlideParseContext): TableCell {
   // a body-set anchor would silently override the toolbar's edit. PPTX
   // gives no semantic to having both, so picking one (style) keeps the
   // toolbar authoritative.
-  const style = parseCellStyle(tcPr, ctx);
+  const style = parseCellStyle(tcPr, ctx, tableStyle);
   if (style.verticalAlign === undefined && txBody) {
     const bodyAnchor = detectVerticalAnchor(txBody);
     if (bodyAnchor !== undefined) {
@@ -147,31 +193,30 @@ function parseCell(tc: Element, ctx: SlideParseContext): TableCell {
   };
 }
 
+const DEFAULT_MARGIN_EMU = { marL: 91_440, marR: 91_440, marT: 45_720, marB: 45_720 } as const;
+
 function parseCellStyle(
   tcPr: Element | undefined,
   ctx: SlideParseContext,
+  tableStyle: TableStyleCell | undefined,
 ): CellStyle {
-  if (!tcPr) return {};
   const style: CellStyle = {};
+  if (tableStyle?.fill && !(tcPr && hasFillElement(tcPr))) style.fill = tableStyle.fill;
+  const border: NonNullable<CellStyle['border']> = { ...tableStyle?.border };
 
-  // Padding: tcPr marL/R/T/B (EMU → px). PowerPoint omits these when
-  // the cell uses the ECMA-376 defaults (8 px LR, 4 px TB); the
-  // renderer applies `DEFAULT_CELL_PADDING` for absent keys.
-  const marL = attrInt(tcPr, 'marL');
-  const marR = attrInt(tcPr, 'marR');
-  const marT = attrInt(tcPr, 'marT');
-  const marB = attrInt(tcPr, 'marB');
-  if (
-    marL !== undefined
-    || marR !== undefined
-    || marT !== undefined
-    || marB !== undefined
-  ) {
-    style.padding = {};
-    if (marL !== undefined) style.padding.left = marL * ctx.scale.sx;
-    if (marR !== undefined) style.padding.right = marR * ctx.scale.sx;
-    if (marT !== undefined) style.padding.top = marT * ctx.scale.sy;
-    if (marB !== undefined) style.padding.bottom = marB * ctx.scale.sy;
+  // Absent margins get the OOXML defaults here, at the deck's scale; the
+  // renderer's `DEFAULT_CELL_PADDING` is for tables made in the app.
+  const margin = (name: keyof typeof DEFAULT_MARGIN_EMU): number =>
+    (tcPr && attrInt(tcPr, name)) ?? DEFAULT_MARGIN_EMU[name];
+  style.padding = {
+    left: margin('marL') * ctx.scale.sx,
+    right: margin('marR') * ctx.scale.sx,
+    top: margin('marT') * ctx.scale.sy,
+    bottom: margin('marB') * ctx.scale.sy,
+  };
+  if (!tcPr) {
+    if (Object.keys(border).length > 0) style.border = border;
+    return style;
   }
 
   // Fill: <a:solidFill> only in v1; gradient / pattern / blip fills
@@ -189,16 +234,12 @@ function parseCellStyle(
   const vAlign = mapAnchor(anchorAttr);
   if (vAlign) style.verticalAlign = vAlign;
 
-  // Per-side borders: lnL/lnR/lnT/lnB.
-  const border: NonNullable<CellStyle['border']> = {};
-  const left = parseCellBorder(child(tcPr, 'lnL'), ctx);
-  if (left) border.left = left;
-  const right = parseCellBorder(child(tcPr, 'lnR'), ctx);
-  if (right) border.right = right;
-  const top = parseCellBorder(child(tcPr, 'lnT'), ctx);
-  if (top) border.top = top;
-  const bottom = parseCellBorder(child(tcPr, 'lnB'), ctx);
-  if (bottom) border.bottom = bottom;
+  // Per-side borders: lnL/lnR/lnT/lnB. The table style leaves out every
+  // side these decide, so the two never compete.
+  for (const [side, name] of BORDER_ELEMENTS) {
+    const line = parseCellBorder(child(tcPr, name), ctx);
+    if (line) border[side] = line;
+  }
   if (Object.keys(border).length > 0) style.border = border;
 
   return style;

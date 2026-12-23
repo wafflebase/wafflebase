@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Stroke, Theme, ThemeColor } from '@wafflebase/slides';
-import { resolveColor } from '@wafflebase/slides';
+import { dashFamily, resolveColor } from '@wafflebase/slides';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -210,7 +210,7 @@ export function BorderPicker({
               // the default for every `filled` insert kind — has no dash
               // to report, and checking Solid would assert a border the
               // shape does not have.
-              checked={value !== undefined && (value.dash ?? 'solid') === d}
+              checked={value !== undefined && dashFamily(value.dash) === d}
               onClick={() => onDashChange(d)}
               aria-label={t.dashes[d]}
             >

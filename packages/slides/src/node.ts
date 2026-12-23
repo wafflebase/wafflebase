@@ -44,6 +44,7 @@ export {
   pushRecent,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideStaticElements,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from './model/presentation';
@@ -105,6 +106,7 @@ export {
 } from './view/editor/default-text';
 
 export type { Point } from './model/frame';
+export { textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -251,8 +253,11 @@ export type {
   ImportPptxOptions,
   ImportPptxResult,
   UploadFont,
+  RasterizeSvg,
+  RasterizeSvgRequest,
   UploadImage,
 } from './import/pptx';
+export { dashArray } from './view/canvas/render-context';
 export { ImportReport } from './import/pptx/report';
 export type { ImportNotice, ImportNoticeKind } from './import/pptx/report';
 

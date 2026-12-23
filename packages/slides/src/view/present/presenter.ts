@@ -474,6 +474,17 @@ export function startPresenter(options: PresenterOptions): Presenter {
     return state.slides.findIndex((s) => s.id === state.currentSlideId);
   }
 
+  /**
+   * Nearest slide from `from` in direction `step` that is not hidden, or -1.
+   * Hidden slides are only reached on purpose: started on, or by number.
+   */
+  function visibleIndex(from: number, step: 1 | -1): number {
+    for (let i = from; i >= 0 && i < state.slides.length; i += step) {
+      if (!state.slides[i].hidden) return i;
+    }
+    return -1;
+  }
+
   function next(): void {
     if (disposed) return;
     if (state.atEndScreen) return;
@@ -493,9 +504,10 @@ export function startPresenter(options: PresenterOptions): Presenter {
     }
 
     // No more animation steps — advance to the next slide.
-    if (idx < state.slides.length - 1) {
+    const nextIdx = visibleIndex(idx + 1, 1);
+    if (nextIdx !== -1) {
       const fromSlide = state.slides[idx];
-      const nextSlide = state.slides[idx + 1];
+      const nextSlide = state.slides[nextIdx];
       state.currentSlideId = nextSlide.id;
       cancelRaf();
       cancelTransitionRaf();
@@ -535,7 +547,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
     cancelTransitionRaf();
     if (state.atEndScreen) {
       state.atEndScreen = false;
-      const targetSlide = state.slides[state.slides.length - 1];
+      const last = state.slides.length - 1;
+      const targetSlide = state.slides[Math.max(visibleIndex(last, -1), 0)];
       state.currentSlideId = targetSlide.id;
       // Going backward: build the player but don't auto-play animations.
       // The slide is painted in its static final state. The player is
@@ -547,8 +560,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
     }
     const idx = indexOfCurrent();
     if (idx < 0) return;
-    const targetIdx = Math.max(0, idx - 1);
-    const targetSlide = state.slides[targetIdx];
+    const prevIdx = visibleIndex(idx - 1, -1);
+    const targetSlide = state.slides[prevIdx === -1 ? idx : prevIdx];
     state.currentSlideId = targetSlide.id;
     // Build player for the target slide in its initial state (not yet
     // played). Going backward does NOT replay forward animations — we
@@ -563,7 +576,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     if (state.slides.length === 0) return;
     cancelRaf();
     cancelTransitionRaf();
-    const targetSlide = state.slides[0];
+    const targetSlide = state.slides[Math.max(visibleIndex(0, 1), 0)];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
     animPlayer = buildPlayerFor(targetSlide);
@@ -575,7 +588,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
     if (state.slides.length === 0) return;
     cancelRaf();
     cancelTransitionRaf();
-    const targetSlide = state.slides[state.slides.length - 1];
+    const last = state.slides.length - 1;
+    const targetSlide = state.slides[Math.max(visibleIndex(last, -1), 0)];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
     animPlayer = buildPlayerFor(targetSlide);

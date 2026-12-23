@@ -8,6 +8,7 @@ import type { Master } from './master';
 import { seedPlaceholderBlocks } from './placeholder-blocks';
 import type { Layout, PlaceholderSpec, Slide } from './presentation';
 import { SLIDE_WIDTH, SLIDE_HEIGHT } from './presentation';
+import { scaleElementHeight } from './slide-size';
 import type { Theme } from './theme';
 
 const PADDING = 80;
@@ -58,9 +59,8 @@ export function slotRefsForLayout(layout: Layout): PlaceholderRef[] {
 
 /** Built-in layouts — order is the order they appear in the toolbar.
  *
- * v1 layouts always carry `masterId: 'default'` and an empty
- * `staticElements` array (v1.5 populates static elements such as
- * decorative dividers, page numbers, and footer text). Geometry
+ * These carry `masterId: 'default'` and an empty `staticElements` array;
+ * only layouts imported from a PPTX decorate their slides. Geometry
  * mirrors Google Slides' eleven-layout default deck.
  */
 export const BUILT_IN_LAYOUTS: Layout[] = [
@@ -240,6 +240,21 @@ export function layoutImageArea(
   return undefined;
 }
 
+/**
+ * Id of the deck layout an importer adds for a source layout that decorates
+ * its slides. Several source layouts map to one built-in, so the id carries
+ * both: `{built-in}:{source part}`.
+ */
+export function importedLayoutId(builtInId: string, partPath: string): string {
+  return `${builtInId}:${partPath}`;
+}
+
+/** The built-in layout id behind `layoutId` (see {@link importedLayoutId}). */
+export function builtInLayoutId(layoutId: string): string {
+  const colon = layoutId.indexOf(':');
+  return colon < 0 ? layoutId : layoutId.slice(0, colon);
+}
+
 /** Look up a built-in layout by id, defaulting to 'blank'. */
 export function getLayout(layoutId: string): Layout {
   return BUILT_IN_LAYOUTS.find((l) => l.id === layoutId) ?? BUILT_IN_LAYOUTS[0];
@@ -297,7 +312,7 @@ export function scaleLayoutsToHeight(
 }
 
 /**
- * Scale layout placeholders' y/h by `factor` (x/w untouched). The
+ * Scale layout placeholders' and static elements' y/h by `factor` (x/w untouched). The
  * factor-based core of {@link scaleLayoutsToHeight}; `setSlideHeight` uses
  * it with `newHeight / oldHeight` to keep `doc.layouts` in the deck's
  * current height space (so slides added after a resize seed correctly).
@@ -314,6 +329,11 @@ export function scaleLayoutsByFactor(
       ...p,
       frame: { ...p.frame, y: p.frame.y * factor, h: p.frame.h * factor },
     })),
+    staticElements: l.staticElements.map((e) => {
+      const scaled = clone(e);
+      scaleElementHeight(scaled, factor);
+      return scaled;
+    }),
   }));
 }
 

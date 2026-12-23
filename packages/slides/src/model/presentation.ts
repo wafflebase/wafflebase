@@ -48,6 +48,8 @@ export type Slide = {
   transition?: SlideTransition;
   /** Playback order = array order. Absent ⇒ no object animations. */
   animations?: SlideAnimation[];
+  /** Left out of the slideshow ↔ `<p:sld show="0">`. Absent ⇒ shown. */
+  hidden?: true;
 };
 
 export type PlaceholderSpec = ElementInit & {
@@ -60,7 +62,13 @@ export type Layout = {
   name: string;
   background?: Background;
   placeholders: PlaceholderSpec[];
-  staticElements: Element[]; // v1.0: always empty; v1.5 populates
+  /**
+   * Decoration (logos, bars, panels) painted behind the content of every
+   * slide on this layout. Not slide content: it is never hit-tested or
+   * selected. Empty on built-in layouts; the PPTX importer fills it from the
+   * source layout and master.
+   */
+  staticElements: Element[];
 };
 
 export type Meta = {
@@ -266,6 +274,14 @@ export function resolveBackgroundImage(
   if (layout?.background?.image) return layout.background.image;
   const master = doc.masters.find((m) => m.id === doc.meta.masterId);
   return master?.background.image;
+}
+
+/** The decoration `slide` shows from its layout, painted behind its elements. */
+export function slideStaticElements(
+  slide: Pick<Slide, 'layoutId'>,
+  doc: Pick<SlidesDocument, 'layouts'>,
+): readonly Element[] {
+  return doc.layouts?.find((l) => l.id === slide.layoutId)?.staticElements ?? [];
 }
 
 /** Canonical logical slide width in px. Fixed across all decks. */

@@ -54,10 +54,7 @@ function syntheticSlide(layout: Layout): Slide {
     id: 'preview',
     layoutId: layout.id,
     background: layout.background ?? { fill: { kind: 'role', role: 'background' } },
-    elements: [
-      ...placeholderElements,
-      ...layout.staticElements,
-    ],
+    elements: placeholderElements,
     notes: [],
   };
 }
@@ -111,14 +108,23 @@ export function renderLayoutPreview(
     slides: [slide],
     guides: [],
   };
-  renderThumbnail(ctx, slide, doc, {
-    hostWidth: size.w,
-    hostHeight: size.h,
-    dpr,
-    // The picker previews a layout's slots, so it shows their hints the
-    // way Google Slides' layout menu does (the renderer defaults them off).
-    showPlaceholderHints: true,
-  });
+  const paint = (): void =>
+    renderThumbnail(
+      ctx,
+      slide,
+      doc,
+      {
+        hostWidth: size.w,
+        hostHeight: size.h,
+        dpr,
+        // The picker previews a layout's slots, so it shows their hints the
+        // way Google Slides' layout menu does (the renderer defaults them off).
+        showPlaceholderHints: true,
+      },
+      // An imported layout's logo may still be loading.
+      paint,
+    );
+  paint();
   cache.set(key, canvas);
   // Evict the oldest entry once past the cap (Map preserves insertion
   // order). Built-in previews stay hot; stale edited-layout bitmaps fall

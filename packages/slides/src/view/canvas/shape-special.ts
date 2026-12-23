@@ -1,7 +1,7 @@
 // packages/slides/src/view/canvas/shape-special.ts
 import type { ShapeElement } from '../../model/element';
 import { representativeColor, resolveColor, type Theme, type ThemeColor } from '../../model/theme';
-import { dashArray, resolveFillStyle, resolveStrokeColor } from './render-context';
+import { applyStroke, resetStroke, resolveFillStyle, resolveStrokeColor } from './render-context';
 import type { FrameSize } from './shapes/builder';
 import { ACTION_BUTTON_GLYPHS } from './shapes/action-buttons';
 
@@ -32,9 +32,7 @@ export function drawActionButton(
   }
   // Outer + inner bevel outline.
   if (data.stroke) {
-    ctx.strokeStyle = resolveStrokeColor(data.stroke.color, theme);
-    ctx.lineWidth = data.stroke.width;
-    ctx.setLineDash(dashArray(data.stroke.dash, data.stroke.width));
+    applyStroke(ctx, data.stroke, theme);
     ctx.strokeRect(0, 0, w, h);
     const inset = ACTION_BUTTON_BEVEL_INSET;
     if (w > 2 * inset && h > 2 * inset) {
@@ -42,7 +40,7 @@ export function drawActionButton(
     }
     // Reset before the glyph below, which fills rather than strokes but
     // shares this ctx with the caller's text pass.
-    ctx.setLineDash([]);
+    resetStroke(ctx);
   }
   // Glyph. Inherits the stroke colour so the bevel outline + inner
   // glyph form a coherent two-tone visual. If the resolved glyph

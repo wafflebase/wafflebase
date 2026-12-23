@@ -13,10 +13,12 @@ export interface ImportNotice {
 const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'groupsFlattened',
   'textBoxesPreScaled',
+  'uprightTextRotated',
   'unknownShapes',
   'unknownLayoutTypes',
   'skippedImages',
   'skippedFonts',
+  'paintsApproximated',
   'transitionsApproximated',
   'importedCharts',
   'unsupportedCharts',
@@ -38,11 +40,15 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
 export class ImportReport {
   groupsFlattened = 0;
   textBoxesPreScaled = 0;
+  /** East-Asian or stacked vertical text, whose upright glyphs we paint rotated. */
+  uprightTextRotated = 0;
   unknownShapes = 0;
   unknownLayoutTypes = 0;
   skippedImages = 0;
   /** Embedded fonts the deck uses that were unusable, not permitted, or not stored. */
   skippedFonts = 0;
+  /** Pattern fills and gradient / pattern outlines drawn as one color. */
+  paintsApproximated = 0;
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */

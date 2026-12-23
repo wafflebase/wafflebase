@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseLayout } from '../../../src/import/pptx/layout';
 import { ImportReport } from '../../../src/import/pptx/report';
+import { blocksOf, parseShapes, slidePlaceholder } from './inherit-helpers';
 
 function layoutXml(type: string): string {
   return `<?xml version="1.0"?>
@@ -33,8 +34,25 @@ describe('parseLayout', () => {
     const out = await parseLayout(layoutXml('blank'), 'ppt/slideLayouts/slideLayout11.xml', r);
     expect(out.ooxmlPartName).toBe('ppt/slideLayouts/slideLayout11.xml');
     expect(out.layout.id).toBe('blank');
-    expect(out.placeholderSizes.size).toBe(0);
+    expect(out.placeholders).toEqual([]);
     expect(out.background).toBeUndefined();
+  });
+
+  it('collects placeholders by type and idx, an untyped one as obj', async () => {
+    const xml = `<?xml version="1.0"?>
+<p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" type="obj">
+  <p:cSld><p:spTree>
+    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="3" name="Content"/><p:cNvSpPr/><p:nvPr><p:ph sz="quarter" idx="10"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+    <p:sp><p:nvSpPr><p:cNvPr id="4" name="Bar"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>
+  </p:spTree></p:cSld>
+</p:sldLayout>`;
+    const out = await parseLayout(xml, 'l', new ImportReport());
+    expect(out.placeholders.map((p) => [p.type, p.idx])).toEqual([
+      ['ctrTitle', '0'],
+      ['obj', '10'],
+    ]);
   });
 
   it('extracts placeholder default font sizes from <a:lstStyle><a:lvl1pPr><a:defRPr sz>', async () => {
@@ -69,10 +87,14 @@ describe('parseLayout', () => {
   </p:cSld>
 </p:sldLayout>`;
     const out = await parseLayout(xml, 'ppt/slideLayouts/slideLayout1.xml', new ImportReport());
-    // `ctrTitle` is normalized to `title` so a slide-level `<p:ph type="title"/>`
+    // `ctrTitle` stands for `title`, so a slide-level `<p:ph type="title"/>`
     // (the common Google-Slides export) inherits this layout default.
-    expect(out.placeholderSizes.get('title:0')).toBe(52);
-    expect(out.placeholderSizes.get('subTitle:1')).toBe(24);
+    const [title, subtitle] = await parseShapes(
+      slidePlaceholder('type="title"') + slidePlaceholder('type="subTitle" idx="1"'),
+      { layout: out.placeholders },
+    );
+    expect(blocksOf(title)[0].inlines[0].style.fontSize).toBe(52);
+    expect(blocksOf(subtitle)[0].inlines[0].style.fontSize).toBe(24);
   });
 
   it('extracts placeholder default alignment from <a:lstStyle><a:lvl1pPr algn>', async () => {
@@ -106,9 +128,13 @@ describe('parseLayout', () => {
   </p:cSld>
 </p:sldLayout>`;
     const out = await parseLayout(xml, 'ppt/slideLayouts/slideLayout4.xml', new ImportReport());
-    expect(out.placeholderAlignments.get('title:0')).toBe('center');
+    const [title, body] = await parseShapes(
+      slidePlaceholder('type="title"') + slidePlaceholder('type="body" idx="1"'),
+      { layout: out.placeholders },
+    );
+    expect(blocksOf(title)[0].style.alignment).toBe('center');
     // A placeholder whose lvl1pPr has no algn contributes no default.
-    expect(out.placeholderAlignments.has('body:1')).toBe(false);
+    expect(blocksOf(body)[0].style.alignment).toBe('left');
   });
 
   it('parses a layout <p:bg> blipFill into layout.background.image', async () => {
@@ -156,7 +182,7 @@ describe('parseLayout', () => {
     expect(uploaded).toEqual(['image/png']);
   });
 
-  it('extracts placeholder frames (scaled) when a bgCtx with scale is provided', async () => {
+  it('gives a frameless slide placeholder the layout frame, scaled', async () => {
     const xml = `<?xml version="1.0"?>
 <p:sldLayout xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
              xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" type="title">
@@ -169,22 +195,18 @@ describe('parseLayout', () => {
     </p:sp>
   </p:spTree></p:cSld>
 </p:sldLayout>`;
-    const out = await parseLayout(xml, 'l', new ImportReport(), {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      imageCtx: { scale: { sx: 2, sy: 3 } } as any,
-      clrMap: new Map(),
-    });
-    expect(out.placeholderFrames.get('body:10')).toMatchObject({
+    const out = await parseLayout(xml, 'l', new ImportReport());
+    const [content] = await parseShapes(
+      slidePlaceholder('sz="quarter" idx="10"'),
+      { layout: out.placeholders },
+      { sx: 2, sy: 3 },
+    );
+    expect(content.frame).toMatchObject({
       x: 2000,
       y: 6000,
       w: 8000,
       h: 1500,
     });
-  });
-
-  it('yields empty placeholderFrames when no bgCtx (no scale) is provided', async () => {
-    const out = await parseLayout(layoutXml('title'), 'l', new ImportReport());
-    expect(out.placeholderFrames.size).toBe(0);
   });
 
   it('leaves layout.background undefined for a <p:bgRef> style-matrix reference', async () => {

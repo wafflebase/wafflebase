@@ -59,8 +59,9 @@ export function colorChildXml(c: ThemeColor): string {
   const mods: string[] = [];
   if ('lumMod' in c) mods.push(modifierXml('lumMod', c.lumMod));
   if ('lumOff' in c) mods.push(modifierXml('lumOff', c.lumOff));
-  if ('tint' in c) mods.push(modifierXml('tint', c.tint));
-  if ('shade' in c) mods.push(modifierXml('shade', c.shade));
+  // The model blends white / black in; OOXML states how much color is kept.
+  if ('tint' in c && c.tint !== undefined) mods.push(modifierXml('tint', 1 - c.tint));
+  if ('shade' in c && c.shade !== undefined) mods.push(modifierXml('shade', 1 - c.shade));
   mods.push(modifierXml('alpha', c.alpha));
   const inner = mods.join('');
   if (c.kind === 'role') {

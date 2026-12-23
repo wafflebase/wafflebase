@@ -11,6 +11,7 @@ import type {
   TableCell,
   TableElement,
   TextElement,
+  TextDirection,
   VerticalAnchorMode,
 } from '../../model/element';
 import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING } from '../../model/element';
@@ -31,6 +32,7 @@ import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
 import { clearMeasureCache } from '@wafflebase/docs';
 import { shapeTextFrame, type TextInset } from '../canvas/shape-renderer';
+import { textFlowFrame } from '../../model/text-flow';
 import {
   computeTableLayout,
   nextCellInDirection,
@@ -4726,7 +4728,9 @@ class SlidesEditorImpl implements SlidesEditor {
     // ancestor — the same gate the commit path uses before writing the
     // grown height back. Drives the live underlay re-render so the box
     // fill/border tracks the growing editor.
-    this.editingGrowApplicable = target.kind === 'text' && !ancestorHasTransform;
+    const autoGrows =
+      (target.kind === 'text' || target.kind === 'connector-label') && !target.direction;
+    this.editingGrowApplicable = target.kind === 'text' && autoGrows && !ancestorHasTransform;
 
     // Make sure the selection is on the editing element so the rest of
     // the editor (toolbar etc.) reflects the active target. Drop any
@@ -4781,13 +4785,12 @@ class SlidesEditorImpl implements SlidesEditor {
       // height on entry. Cell rows auto-grow only on commit via the
       // renderer, so the box must stay fixed while editing, just like a
       // shape. Only text elements keep the default auto-grow behavior.
-      growMode:
-        target.kind === 'text' || target.kind === 'connector-label'
-          ? 'auto'
-          : 'never',
+      // Turned text keeps its box too: its lines grow across the width.
+      growMode: autoGrows ? 'auto' : 'never',
       // Mirror the slide canvas offset so in-place editing keeps the
       // caret and text glyphs aligned with the committed render.
       verticalAnchor: target.verticalAnchor,
+      wrap: target.wrap,
       colorResolver: makeColorResolver(getActiveTheme(doc)),
       // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
       // into the in-place editor's `transformLayoutBlocks` so the
@@ -4807,15 +4810,20 @@ class SlidesEditorImpl implements SlidesEditor {
       // direction exactly where the committed render puts it. Text elements
       // auto-grow instead, so they never overflow and keep the frame-sized
       // canvas.
+      //
+      // Turned and non-wrapping text needs the room measured in the box's own
+      // axes; a growing box only sideways, since its height follows the text.
       overflowBounds:
-        target.kind === 'text' || target.kind === 'connector-label'
-          ? undefined
-          : {
-              left: target.editFrame.x,
-              top: target.editFrame.y,
-              width: SLIDE_WIDTH,
-              height: this.slideHeight(),
-            },
+        target.direction || target.wrap
+          ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
+          : autoGrows
+            ? undefined
+            : {
+                left: target.editFrame.x,
+                top: target.editFrame.y,
+                width: SLIDE_WIDTH,
+                height: this.slideHeight(),
+              },
       onContentHeightChange: (h: number): void => {
         const changed = this.lastEditingContentHeight !== h;
         this.lastEditingContentHeight = h;
@@ -8193,6 +8201,9 @@ type EditTarget = {
   blocks: Block[];
   autofit?: AutofitMode;
   verticalAnchor?: VerticalAnchorMode;
+  /** Set for turned text; `editFrame` is then already the turned flow box. */
+  direction?: TextDirection;
+  wrap?: 'none';
   editFrame: Frame;
   /** Set when `kind === 'cell'` so `onCommit` can route to withTableCellBody. */
   cell?: { row: number; col: number };
@@ -8214,6 +8225,39 @@ function insetFrame(frame: Frame, inset?: TextInset): Frame {
   };
 }
 
+/**
+ * Paint room around a text box that may be turned, in the box's own axes:
+ * what it takes to reach every slide edge, so overflow shows while editing.
+ */
+export function textOverflowBounds(
+  frame: Frame,
+  slideHeight: number,
+  sidewaysOnly: boolean,
+): { left: number; top: number; width: number; height: number } {
+  const cx = frame.x + frame.w / 2;
+  const cy = frame.y + frame.h / 2;
+  const cos = Math.cos(frame.rotation);
+  const sin = Math.sin(frame.rotation);
+  let left = 0;
+  let top = 0;
+  let right = frame.w;
+  let bottom = frame.h;
+  for (const [x, y] of [[0, 0], [SLIDE_WIDTH, 0], [0, slideHeight], [SLIDE_WIDTH, slideHeight]]) {
+    const u = (x - cx) * cos + (y - cy) * sin + frame.w / 2;
+    const v = (y - cy) * cos - (x - cx) * sin + frame.h / 2;
+    left = Math.min(left, u);
+    right = Math.max(right, u);
+    top = Math.min(top, v);
+    bottom = Math.max(bottom, v);
+  }
+  if (sidewaysOnly) {
+    top = 0;
+    bottom = frame.h;
+  }
+  // `0 - v`, not `-v`: an untouched side must stay 0, not become -0.
+  return { left: 0 - left, top: 0 - top, width: right - left, height: bottom - top };
+}
+
 function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
   if (element.type === 'text') {
     // A text element paints at `body.inset` when the source `<a:bodyPr>`
@@ -8224,7 +8268,12 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
       blocks: element.data.blocks,
       autofit: element.data.autofit,
       verticalAnchor: element.data.verticalAnchor,
-      editFrame: insetFrame(element.frame, element.data.inset),
+      direction: element.data.direction,
+      wrap: element.data.wrap,
+      editFrame: textFlowFrame(
+        insetFrame(element.frame, element.data.inset),
+        element.data.direction,
+      ),
     };
   }
   const body = element.data.text;
@@ -8241,7 +8290,9 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     blocks: body?.blocks ?? [makeDefaultSlidesTextBlock()],
     autofit: body?.autofit ?? 'none',
     verticalAnchor: body?.verticalAnchor ?? 'middle',
-    editFrame: innerFrame,
+    direction: body?.direction,
+    wrap: body?.wrap,
+    editFrame: textFlowFrame(innerFrame, body?.direction),
   };
 }
 
@@ -8309,7 +8360,8 @@ function buildCellEditTarget(
     autofit: 'none',
     verticalAnchor:
       cell.body.verticalAnchor ?? cell.style.verticalAlign ?? 'top',
-    editFrame: innerFrame,
+    direction: cell.body.direction,
+    editFrame: textFlowFrame(innerFrame, cell.body.direction),
     cell: { row, col },
   };
 }

@@ -53,7 +53,9 @@ export type ThemeColor =
       role: ColorRole;
       lumMod?: number;
       lumOff?: number;
+      /** Share of white blended in: the complement of OOXML `<a:tint>`. */
       tint?: number;
+      /** Share of black blended in: the complement of OOXML `<a:shade>`. */
       shade?: number;
       alpha?: number;
     }

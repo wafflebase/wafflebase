@@ -7,6 +7,16 @@ import {
 } from '../../src/model/presentation';
 
 describe('migrateDocument', () => {
+  it('keeps the hidden flag of a slide, and only a true one', () => {
+    const slide = (id: string, hidden?: unknown) => ({
+      id, layoutId: 'blank', background: { fill: '#fff' }, elements: [], notes: [], hidden,
+    });
+    const out = migrateDocument({
+      meta: { title: 'T' }, layouts: [], slides: [slide('a', true), slide('b', 'x'), slide('c')],
+    } as any);
+    expect(out.slides.map((s) => s.hidden)).toEqual([true, undefined, undefined]);
+  });
+
   it('adds default themeId/masterId/themes/masters/layouts to legacy doc', () => {
     const legacy = {
       meta: { title: 'Old' },

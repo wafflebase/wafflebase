@@ -1481,3 +1481,51 @@ describe('startPresenter — late web fonts', () => {
     }
   });
 });
+
+describe('startPresenter — hidden slides', () => {
+  /** Runs `body` on a 3-slide deck whose slides at `hidden` are hidden. */
+  const present = (
+    hidden: number[],
+    start: number,
+    body: (api: TestHandle, at: () => number, presenter: Presenter) => void,
+  ) => {
+    const { doc, ids } = makeDoc();
+    for (const i of hidden) doc.slides[i].hidden = true;
+    const presenter = startPresenter({
+      container: makeContainer(), doc, startSlideId: ids[start], onExit: vi.fn(),
+    });
+    try {
+      body(testApi(presenter), () => ids.indexOf(presenter.getCurrentSlideId() ?? ''), presenter);
+    } finally {
+      presenter.dispose();
+    }
+  };
+
+  it('skips them in both directions', () => {
+    present([1], 0, (api, at) => {
+      api.next();
+      expect(at()).toBe(2);
+      api.prev();
+      expect(at()).toBe(0);
+    });
+  });
+
+  it('ignores them at either end of the deck', () => {
+    present([0, 2], 1, (api, at, presenter) => {
+      api.prev();
+      expect(at()).toBe(1);
+      api.goToFirst();
+      expect(at()).toBe(1);
+      api.goToLast();
+      expect(at()).toBe(1);
+      api.next();
+      expect(presenter.isAtEndScreen()).toBe(true);
+      api.prev();
+      expect(at()).toBe(1);
+    });
+  });
+
+  it('still shows one the show was started on', () => {
+    present([1], 1, (_api, at) => expect(at()).toBe(1));
+  });
+});

@@ -1,5 +1,6 @@
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
+import type { StrokeDash } from './stroke-dash';
 import type { Fill, ThemeColor } from './theme';
 
 export type Frame = {
@@ -160,13 +161,18 @@ export type FreeformPath = {
 export type Stroke = {
   color: ThemeColor | string;
   width: number;
-  dash?: 'solid' | 'dashed' | 'dotted';
+  dash?: StrokeDash;
   /**
-   * Line cap and join. Absent ⇒ the renderer's historical default (butt
-   * caps, round joins). `'round'` rounds both ends, which is what makes
-   * marker ink look drawn rather than cut ↔ OOXML `<a:ln cap="rnd">`.
+   * Line cap. Absent ⇒ butt. `'round'` rounds both ends, which is what makes
+   * marker ink look drawn rather than cut ↔ OOXML `<a:ln cap="rnd">`;
+   * `'square'` ↔ `cap="sq"`.
    */
-  cap?: 'round';
+  cap?: 'round' | 'square';
+  /**
+   * Corner style ↔ `<a:miter>` / `<a:bevel>`. Absent ⇒ the painter's default
+   * (round for shapes), which is also PowerPoint's.
+   */
+  join?: 'miter' | 'bevel';
 };
 
 /** @deprecated Use {@link Stroke} instead. Kept for type-level compatibility with ConnectorElement. */
@@ -254,6 +260,12 @@ export type TextInset = {
  */
 export type AutofitMode = 'none' | 'shrink' | 'grow';
 
+/**
+ * Direction of a text body, in OOXML's `<a:bodyPr vert>` names: `'vert'` turns
+ * the text 90° clockwise, `'vert270'` 90° counter-clockwise.
+ */
+export type TextDirection = 'vert' | 'vert270';
+
 export type ElementBase = {
   id: string;
   frame: Frame;
@@ -298,6 +310,20 @@ export type TextBody = {
    * elements, `SHAPE_TEXT_PADDING` for shapes), preserving prior behavior.
    */
   inset?: TextInset;
+  /**
+   * Turned text (`<a:bodyPr vert>`, a cell's `<a:tcPr vert>`). Lines run along
+   * the box's height, and `verticalAnchor` acts across its width: `'top'` is
+   * the right edge for `'vert'`, the left one for `'vert270'`. `inset` stays
+   * tied to the box's own sides. **Absent ⇒ horizontal.** Turned text never
+   * auto-grows its box.
+   */
+  direction?: TextDirection;
+  /**
+   * `'none'` ↔ `<a:bodyPr wrap="none">`: lines break only where the author
+   * broke them and run past the box, away from the side they are aligned to.
+   * **Absent ⇒ wrap at the box.**
+   */
+  wrap?: 'none';
 };
 
 export type TextElement = ElementBase & {
@@ -366,6 +392,8 @@ export type ImageElement = ElementBase & {
     crop?: Crop;
     /** Outline the picture is cut to. Absent ⇒ the frame rectangle. */
     clip?: ImageClip;
+    /** Outline along `clip`, or along the frame ↔ `<a:ln>`. Absent ⇒ none. */
+    stroke?: Stroke;
     alt?: string;
     /**
      * How the bitmap is sized into the frame. See {@link ImageFit}.
@@ -603,10 +631,9 @@ export type TableElement = ElementBase & {
     columnWidths: number[];
     rows: TableRow[];
     /**
-     * Optional table-wide style identifier. PPTX-only field; preserved
-     * verbatim on import for future PPTX round-trip. v1 does not
-     * resolve banded-row / header style rules from this id — per-cell
-     * fills/borders are baked at import time.
+     * PPTX table style the importer had no definition for, kept verbatim
+     * for export. A style it knows is baked into the cells instead, and
+     * leaves no id behind. Nothing in the app resolves this field.
      */
     tableStyleId?: string;
     /** Paint-time effects (drop shadow). See {@link Effects}. */

@@ -1,4 +1,7 @@
+import { builtInLayoutId } from '../../model/layout.js';
 import type { Layout } from '../../model/presentation.js';
+import type { ElementXmlCtx } from './group.js';
+import { EMPTY_SP_TREE, spTreeXml } from './slide.js';
 import { escapeXmlAttr } from './xml.js';
 
 /**
@@ -55,12 +58,13 @@ const BUILT_IN_TO_TYPE = new Map<string, string>([
  * Emits the OOXML `type` attribute so that `import/pptx/layout.ts`
  * `parseLayout` can re-derive the same built-in layout id on round-trip.
  *
- * v1 scope: only the layout shell is emitted — no placeholder shapes in
- * `<p:spTree>`. Placeholder geometry is derived from BUILT_IN_LAYOUTS at
- * import time, not from the XML.
+ * The decoration (`staticElements`) becomes the layout's shapes; it needs
+ * `ctx` to wire its images and links, and is left out without one. Placeholders
+ * are not written: their geometry is derived from BUILT_IN_LAYOUTS at import
+ * time, not from the XML.
  */
-export function layoutToXml(layout: Layout, index: number): string {
-  const ooxmlType = BUILT_IN_TO_TYPE.get(layout.id) ?? 'blank';
+export function layoutToXml(layout: Layout, index: number, ctx?: ElementXmlCtx): string {
+  const ooxmlType = BUILT_IN_TO_TYPE.get(builtInLayoutId(layout.id)) ?? 'blank';
   const nameAttr = escapeXmlAttr(layout.name ?? `Layout${index}`);
 
   return (
@@ -72,10 +76,7 @@ export function layoutToXml(layout: Layout, index: number): string {
     ` type="${ooxmlType}"` +
     `>` +
     `<p:cSld name="${nameAttr}">` +
-    `<p:spTree>` +
-    `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
-    `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
-    `</p:spTree>` +
+    (ctx ? spTreeXml(layout.staticElements ?? [], ctx).xml : EMPTY_SP_TREE) +
     `</p:cSld>` +
     `</p:sldLayout>`
   );

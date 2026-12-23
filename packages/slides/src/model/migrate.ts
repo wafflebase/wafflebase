@@ -182,9 +182,10 @@ function migrateSlide(slide: any): any {
     elements: Array.isArray(slide?.elements) ? slide.elements.map(migrateElement) : [],
     notes: slide?.notes ?? [],
   };
-  // Preserve optional transition and animations fields.
+  // Preserve optional transition, animations and hidden fields.
   if (slide?.transition != null) migrated.transition = slide.transition;
   if (slide?.animations != null) migrated.animations = slide.animations;
+  if (slide?.hidden === true) migrated.hidden = true;
   return migrated;
 }
 

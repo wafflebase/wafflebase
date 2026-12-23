@@ -5,6 +5,7 @@ import {
   resolveFontFamily,
   type Block,
   type ColorResolver,
+  type DocumentLayout,
   type StoredColor,
 } from '@wafflebase/docs';
 import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
@@ -18,7 +19,8 @@ import type { PlaceholderStyle } from '../../model/master';
 import type { Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { dashArray, resolveStrokeColor } from './render-context';
+import { applyStroke, resetStroke } from './render-context';
+import { textFlowFrame, textLayoutOptions } from '../../model/text-flow';
 
 /**
  * Module-scope measurer reused across every text-element render. Owning
@@ -147,13 +149,11 @@ function paintTextBoxDecorations(
     ctx.fillRect(0, 0, w, h);
   }
   if (data.stroke) {
-    ctx.strokeStyle = resolveStrokeColor(data.stroke.color, theme);
-    ctx.lineWidth = data.stroke.width;
-    ctx.setLineDash(dashArray(data.stroke.dash, data.stroke.width));
+    applyStroke(ctx, data.stroke, theme);
     ctx.strokeRect(0, 0, w, h);
     // Reset so the dash pattern does not leak into anything painted
     // afterward under the same ctx save scope.
-    ctx.setLineDash([]);
+    resetStroke(ctx);
   }
 }
 
@@ -219,8 +219,18 @@ export function paintTextBody(
       top: opts.padding?.y ?? 0,
       bottom: opts.padding?.y ?? 0,
     };
-  const innerW = Math.max(0, size.w - inset.left - inset.right);
-  const innerH = Math.max(0, size.h - inset.top - inset.bottom);
+  // Turned text lays out in a box with the sides swapped, painted rotated.
+  const textBox = textFlowFrame(
+    {
+      x: inset.left,
+      y: inset.top,
+      w: Math.max(0, size.w - inset.left - inset.right),
+      h: Math.max(0, size.h - inset.top - inset.bottom),
+      rotation: 0,
+    },
+    body.direction,
+  );
+  const { w: innerW, h: innerH } = textBox;
 
   // Apply the deck-level pre-scale first so all downstream measurements
   // (wrap width fit, shrink-autofit, vertical-anchor offset) operate on
@@ -231,16 +241,28 @@ export function paintTextBody(
   let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1);
   if (toLayout === null) return;
   if (body.autofit === 'shrink') {
-    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0);
+    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body));
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
-  const layout = layoutSlideText(toLayout, measurer, innerW);
+  const layout = layoutBody(toLayout, innerW, body);
   const colorResolver = makeColorResolver(theme);
   const anchor = body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top';
-  const originY =
-    inset.top + computeVerticalOriginY(anchor, innerH, layout.totalHeight);
-  paintLayout(ctx, layout, inset.left, originY, { colorResolver });
+  const originY = computeVerticalOriginY(anchor, innerH, layout.totalHeight);
+  if (!body.direction) {
+    paintLayout(ctx, layout, inset.left, inset.top + originY, { colorResolver });
+    return;
+  }
+  ctx.save();
+  ctx.translate(textBox.x + textBox.w / 2, textBox.y + textBox.h / 2);
+  ctx.rotate(textBox.rotation);
+  ctx.translate(-textBox.w / 2, -textBox.h / 2);
+  paintLayout(ctx, layout, 0, originY, { colorResolver });
+  ctx.restore();
+}
+
+function layoutBody(blocks: Block[], width: number, body: TextBody): DocumentLayout {
+  return layoutSlideText(blocks, measurer, width, textLayoutOptions(body));
 }
 
 /**
@@ -295,8 +317,7 @@ export function measureTextBodyHeight(
   if (toLayout === null) return 0;
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
-  const layout = layoutSlideText(toLayout, measurer, innerW);
-  return layout.totalHeight;
+  return layoutBody(toLayout, innerW, body).totalHeight;
 }
 
 /**

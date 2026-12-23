@@ -35,6 +35,7 @@ import {
   SLIDE_WIDTH,
   deckSlideHeight,
   resolveBackgroundImage,
+  slideStaticElements,
 } from '../model/presentation';
 import { drawSlide } from '../view/canvas/slide-renderer';
 import {
@@ -141,12 +142,13 @@ export async function exportSlidesPdf(
     // revokes the temp object URLs allocated by resolveDeckImages() above.
     let done = 0;
     onProgress?.(0, total, 'slides');
+    const exportDoc = prepareExportLayouts(doc, map);
     for (const slide of doc.slides) {
       const cloned = prepareExportSlide(slide, doc, map);
 
       // Preload this slide's (now taint-free) image srcs so the single
       // paint below draws them instead of skipping still-loading ones.
-      const srcs = imageSrcsToPreload(cloned);
+      const srcs = imageSrcsToPreload(cloned, exportDoc);
       await Promise.all(srcs.map((s) => awaitImageLoaded(s, assetTimeoutMs)));
 
       const canvas = createExportCanvas(
@@ -157,7 +159,7 @@ export async function exportSlidesPdf(
       if (!ctx) {
         throw new Error('Failed to acquire a 2D context for PDF export.');
       }
-      drawSlide(ctx as unknown as CanvasRenderingContext2D, cloned, doc, {
+      drawSlide(ctx as unknown as CanvasRenderingContext2D, cloned, exportDoc, {
         hostWidth: SLIDE_WIDTH,
         hostHeight: slideH,
         dpr: scale,
@@ -216,7 +218,7 @@ export async function resolveDeckImages(
 ): Promise<{ map: Map<string, string>; temp: string[] }> {
   const originals = new Set<string>();
   for (const slide of doc.slides) {
-    for (const el of flattenElements(slide.elements)) {
+    for (const el of flattenElements([...slideStaticElements(slide, doc), ...slide.elements])) {
       if (el.type === 'image' && el.data.src) originals.add(el.data.src);
     }
     const bg = resolveBackgroundImage(slide, doc)?.src;
@@ -271,11 +273,7 @@ export function prepareExportSlide(
   map: Map<string, string>,
 ): Slide {
   const cloned = structuredClone(slide) as Slide;
-  for (const el of flattenElements(cloned.elements)) {
-    if (el.type === 'image' && el.data.src) {
-      el.data.src = map.get(el.data.src) ?? el.data.src;
-    }
-  }
+  rewriteImageSrcs(cloned.elements, map);
   if (cloned.background.image) {
     cloned.background.image.src =
       map.get(cloned.background.image.src) ?? cloned.background.image.src;
@@ -292,10 +290,36 @@ export function prepareExportSlide(
   return cloned;
 }
 
-/** Image srcs to preload before painting a (cleaned) slide. */
-export function imageSrcsToPreload(slide: Slide): string[] {
+function rewriteImageSrcs(elements: readonly Element[], map: Map<string, string>): void {
+  for (const el of flattenElements(elements)) {
+    if (el.type === 'image' && el.data.src) {
+      el.data.src = map.get(el.data.src) ?? el.data.src;
+    }
+  }
+}
+
+/**
+ * The document to rasterise {@link prepareExportSlide} clones against: the
+ * same one, with the image srcs of its layouts' decoration rewritten too.
+ */
+export function prepareExportLayouts(
+  doc: SlidesDocument,
+  map: Map<string, string>,
+): SlidesDocument {
+  if (!doc.layouts?.some((l) => l.staticElements?.length)) return doc;
+  const layouts = structuredClone(doc.layouts);
+  for (const l of layouts) rewriteImageSrcs(l.staticElements ?? [], map);
+  return { ...doc, layouts };
+}
+
+/** Image srcs to preload before painting a (cleaned) slide of `doc`. */
+export function imageSrcsToPreload(
+  slide: Slide,
+  doc?: Pick<SlidesDocument, 'layouts'>,
+): string[] {
   const srcs: string[] = [];
-  for (const el of flattenElements(slide.elements)) {
+  const statics = doc ? slideStaticElements(slide, doc) : [];
+  for (const el of flattenElements([...statics, ...slide.elements])) {
     if (el.type === 'image' && el.data.src) srcs.push(el.data.src);
   }
   if (slide.background.image?.src) srcs.push(slide.background.image.src);

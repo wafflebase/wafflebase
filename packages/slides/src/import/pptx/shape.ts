@@ -1,11 +1,9 @@
-import type { BlockStyle } from '@wafflebase/docs';
 import type {
   Effects,
   Element as SlideElement,
   Frame,
   FreeformPath,
   GroupElement,
-  ImageClip,
   ImageElement,
   PlaceholderRef,
   PlaceholderType,
@@ -17,6 +15,7 @@ import type {
 } from '../../model/element';
 import { generateId } from '../../model/element';
 import { combinedBoundingBox } from '../../model/frame';
+import { isPresetDash } from '../../model/stroke-dash';
 import type {
   ArrowheadKind,
   ArrowheadStyle,
@@ -26,34 +25,52 @@ import type {
 } from '../../model/connector';
 import {
   representativeColor,
+  type ColorScheme,
+  type Fill,
+  type FontScheme,
   type GradientFill,
   type GradientStop,
   type ThemeColor,
 } from '../../model/theme';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parseEffects, readAltText } from './effects';
-import type { TxStylesAlignments, TxStylesMarkers, TxStylesSlot } from './master';
 import type { EmuScale } from './geometry';
-import { emuToStrokePx, parseXfrm, prstToShapeKind } from './geometry';
+import { emuToStrokePx, parseXfrm, prstAliasAdjustments, prstToShapeKind } from './geometry';
 import {
   applyGroupTransform,
   applyGroupTransformToPoint,
   composeGroupTransform,
+  groupScale,
   IDENTITY_TRANSFORM,
   type GroupTransform,
 } from './group';
 import { parseCustGeomPath } from './freeform';
 import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
+import type { RasterizeSvg } from './media';
+import { averageColor, parsePatternFill } from './paint-blend';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
-import { phKey } from './placeholder';
+import {
+  effectiveBody,
+  fontRefListStyle,
+  mergeProps,
+  placeholderOf,
+  resolveFrame,
+  resolvePlaceholder,
+  textInheritance,
+  type Inheritance,
+  type ResolvedPlaceholder,
+} from './inherit';
 import { ImportReport } from './report';
 import { parseTable } from './table';
+import type { TableStyleMap } from './table-style';
+import { detectTextDirection, detectTextWrap } from './text-flow';
 import {
   parseTextBody,
   detectAutofitMode,
   detectVerticalAnchor,
   detectBodyInset,
+  defaultBodyInset,
 } from './text';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
@@ -68,6 +85,8 @@ export interface SlideParseContext {
   slidePartPath: string;
   rels: Map<string, PptxRel>;
   uploadImage?: UploadImage;
+  /** Rasterizer for SVG pictures; see {@link ImageParseContext.rasterizeSvg}. */
+  rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
   /**
@@ -90,26 +109,19 @@ export interface SlideParseContext {
    */
   shapeKindByPptxId: Map<number, ShapeKind>;
   /**
-   * Default font sizes per layout placeholder, keyed by `"{ooxmlType}:{idx}"`.
-   * Slide-level runs whose `<a:rPr>` lacks an explicit `sz` inherit from
-   * here when the parent shape has a matching `<p:ph>` reference.
+   * What this part's shapes inherit from: the layout's and master's
+   * placeholders and the default text styles. Every PPTX slide has it; it is
+   * absent for a spreadsheet drawing, which inherits nothing and keeps its
+   * own text defaults.
    */
-  placeholderSizes: Map<string, number>;
+  inherit?: Inheritance;
+  /** Theme fonts behind `+mj-lt` / `+mn-lt` references. */
+  themeFonts?: FontScheme;
   /**
-   * Default paragraph alignment per layout placeholder, keyed by
-   * `"{ooxmlType}:{idx}"`. A placeholder paragraph whose `<a:pPr>` omits
-   * `algn` inherits from here; `buildTextBody` falls through to
-   * {@link txStylesAlignments} when the layout sets none. Optional so bare
-   * fixtures can omit it.
+   * Leave placeholders out: set while reading a layout's or master's
+   * decoration, whose placeholders only hold prompt text.
    */
-  placeholderAlignments?: Map<string, BlockStyle['alignment']>;
-  /**
-   * Frame (position + size, px) per layout placeholder, keyed by
-   * `"{ooxmlType}:{idx}"`. A placeholder `<p:sp>` whose own `<p:spPr>` omits
-   * `<a:xfrm>` inherits this frame instead of collapsing to `(0,0,0,0)`.
-   * Optional so bare test fixtures can omit it; absent ⇒ no layout frames.
-   */
-  placeholderFrames?: Map<string, Frame>;
+  skipPlaceholders?: boolean;
   /**
    * Master-level `<p:clrMap>` — applied when resolving slide-level
    * `<a:schemeClr>` lookups so logical names like `bg2` route through
@@ -117,42 +129,30 @@ export interface SlideParseContext {
    */
   clrMap: ClrMap;
   /**
-   * Master-level `<p:txStyles>` bullet defaults per slot × level.
-   * `buildTextElement` looks up the slot from the host shape's
-   * `<p:ph type>` and forwards the level→marker map to the text parser
-   * so paragraphs can inherit `buFont`/`buSzPts`/`buClr` that aren't
-   * inlined on the slide itself. Optional so existing test harnesses
-   * that exercise `parseSpTree` directly can omit it without rewriting
-   * every fixture; missing entry is equivalent to "no master defaults".
-   */
-  txStylesMarkers?: TxStylesMarkers;
-  /**
-   * Master-level `<p:txStyles>` default alignment per slot. The deeper
-   * fallback under {@link placeholderAlignments} for placeholder paragraphs
-   * that omit `algn`. Optional; absent ⇒ no master default.
-   */
-  txStylesAlignments?: TxStylesAlignments;
-  /**
    * Theme `<a:lnStyleLst>` widths (EMU), indexed by `<a:lnRef idx> - 1`.
    * Optional; absent entries fall back to {@link styleLineWidthEmu}.
    */
   lineStyleWidths?: ReadonlyArray<number | undefined>;
+  /** Deck palette, for paints that must be computed at parse time. Optional. */
+  themeColors?: ColorScheme;
+  /** Fill of the enclosing `<p:grpSp>`, which `<a:grpFill/>` refers to. */
+  groupFill?: Fill;
+  /** Definitions in `ppt/tableStyles.xml`. Optional; absent ⇒ built-ins only. */
+  tableStyles?: TableStyleMap;
 }
 
 /**
  * A shape's `<p:style>` (`<xdr:style>` in a spreadsheet drawing) resolved
  * to the colors it contributes. PowerPoint and Excel write default-styled
- * shapes with a bare `<p:spPr>`: their fill, outline and text color live
- * only here, as references into the theme's format scheme tinted with the
- * reference's own color.
+ * shapes with a bare `<p:spPr>`: their fill and outline (and text color, see
+ * `fontRefListStyle`) live only here, as references into the theme's format
+ * scheme tinted with the reference's own color.
  */
 interface StyleRefs {
   /** `<a:fillRef idx ≥ 1>` color; `undefined` for idx 0 (no fill). */
   fill?: ThemeColor;
   /** `<a:lnRef idx ≥ 1>` color + width; `undefined` for idx 0 (no line). */
   line?: { color: ThemeColor; widthEmu: number };
-  /** `<a:fontRef>` color — default for runs with no explicit color. */
-  fontColor?: ThemeColor;
 }
 
 /**
@@ -162,7 +162,7 @@ interface StyleRefs {
  * outline, is 1 pt). The Office 2007 theme used wider lines (0.75 / 2 /
  * 3 pt), which only matters for decks whose theme part we can't read.
  */
-function styleLineWidthEmu(idx: number, ctx: SlideParseContext): number {
+export function styleLineWidthEmu(idx: number, ctx: SlideParseContext): number {
   return ctx.lineStyleWidths?.[idx - 1] ?? 6350 * idx;
 }
 
@@ -182,15 +182,13 @@ function parseStyleRefs(host: Element, ctx: SlideParseContext): StyleRefs | unde
   const lnIdx = lnRef ? (attrInt(lnRef, 'idx') ?? 0) : 0;
   const lnColor = lnRef && lnIdx >= 1 ? parseColorFromContainer(lnRef, ctx.clrMap) : undefined;
   if (lnColor) refs.line = { color: lnColor, widthEmu: styleLineWidthEmu(lnIdx, ctx) };
-  const fontRef = child(style, 'fontRef');
-  if (fontRef) refs.fontColor = parseColorFromContainer(fontRef, ctx.clrMap);
   return refs;
 }
 
 /** `<a:spPr>` / `<a:ln>` fill children — any of them overrides a style ref. */
 const FILL_ELEMENTS = ['noFill', 'solidFill', 'gradFill', 'pattFill', 'blipFill', 'grpFill'];
 
-function hasFillElement(parent: Element): boolean {
+export function hasFillElement(parent: Element): boolean {
   return FILL_ELEMENTS.some((name) => child(parent, name) !== undefined);
 }
 
@@ -223,25 +221,71 @@ export async function parseSpTree(
   preassignIds(spTree, ctx.idMap, ctx.shapeKindByPptxId);
 
   // Pass 2: parse each child element, preserving groups as GroupElement.
-  const out: SlideElement[] = [];
-  for (let i = 0; i < spTree.childNodes.length; i++) {
-    const n = spTree.childNodes[i];
+  return parseSpTreeChildren(spTree, ctx, transform);
+}
+
+/** `cNvPr` of a shape-tree node (`<p:nvSpPr>`, `<p:nvPicPr>`, …). */
+function cNvPrOf(el: Element): Element | undefined {
+  for (let i = 0; i < el.childNodes.length; i++) {
+    const n = el.childNodes[i];
+    if (n.nodeType !== 1) continue;
+    const c = n as Element;
+    const cNvPr = c.localName.startsWith('nv') ? child(c, 'cNvPr') : undefined;
+    if (cNvPr) return cNvPr;
+  }
+  return undefined;
+}
+
+/**
+ * The shape nodes to draw under `parent`, in z-order: `hidden="1"` ones left
+ * out and each `<mc:AlternateContent>` replaced by the branch we can draw.
+ * Every walk of the tree goes through here, so a connector never attaches to
+ * a shape that was not imported.
+ */
+function shapeNodes(parent: Element): Element[] {
+  const out: Element[] = [];
+  for (let i = 0; i < parent.childNodes.length; i++) {
+    const n = parent.childNodes[i];
     if (n.nodeType !== 1) continue;
     const el = n as Element;
-
-    if (el.localName === 'grpSp') {
-      const group = await parseGrpSp(el, ctx, transform);
-      if (group) out.push(group);
+    if (el.localName === 'AlternateContent') {
+      const branch = pickAlternate(el);
+      if (branch) out.push(...shapeNodes(branch));
       continue;
     }
-
-    const parsed = await parseChild(el, ctx);
-    if (!parsed) continue;
-    for (const elem of parsed) {
-      out.push(applyTransformToElement(elem, transform));
-    }
+    const cNvPr = cNvPrOf(el);
+    if (cNvPr && attrBool(cNvPr, 'hidden') === true) continue;
+    out.push(el);
   }
   return out;
+}
+
+const SHAPE_NODES = new Set(['sp', 'pic', 'cxnSp', 'grpSp', 'graphicFrame', 'AlternateContent']);
+
+/**
+ * The first `<mc:Choice>` we can draw, else `<mc:Fallback>`. Judged by the
+ * content rather than by `Requires`: a namespace there usually covers only an
+ * attribute we ignore, while what we cannot draw (ink, equations, SmartArt
+ * and 2014 charts) always comes with a drawable fallback.
+ */
+function pickAlternate(alt: Element): Element | undefined {
+  const drawable = (branch: Element): boolean => {
+    let shapes = 0;
+    for (const el of children(branch)) {
+      if (!SHAPE_NODES.has(el.localName)) return false;
+      if (descendant(el, 'oMath') || descendant(el, 'contentPart')) return false;
+      const uri = descendant(el, 'graphicData')?.getAttribute('uri');
+      if (uri && uri !== CHART_URI && !descendant(el, 'tbl')) return false;
+      shapes++;
+    }
+    return shapes > 0;
+  };
+  const choices = children(alt, 'Choice');
+  const fallback = child(alt, 'Fallback');
+  return (
+    choices.find(drawable) ??
+    (fallback && children(fallback).length > 0 ? fallback : choices[0])
+  );
 }
 
 /**
@@ -273,7 +317,12 @@ async function parseGrpSp(
   const childWorldTransform = composeGroupTransform(parentTransform, grpSp, ctx.scale);
 
   // Recurse into children; they come back in world coordinates.
-  const worldChildren = await parseSpTreeChildren(grpSp, ctx, childWorldTransform);
+  const groupFill = grpSpPr ? parseShapeFill(grpSpPr, ctx) : undefined;
+  const worldChildren = await parseSpTreeChildren(
+    grpSp,
+    { ...ctx, groupFill },
+    childWorldTransform,
+  );
 
   // Compute the rotation-aware AABB of all children's world frames.
   // This is the canonical group frame: tightly bounds visible content.
@@ -349,8 +398,8 @@ function worldToGroupLocal(
 
 /**
  * Walk the immediate children of `spTree` (or a `<p:grpSp>`) without the
- * pre-assignment pass — used when recursing from `parseGrpSp` where ids
- * have already been pre-assigned at the top-level `parseSpTree` call.
+ * pre-assignment pass, which covers nested groups from the top-level
+ * `parseSpTree` call.
  */
 async function parseSpTreeChildren(
   spTree: Element,
@@ -358,18 +407,14 @@ async function parseSpTreeChildren(
   transform: GroupTransform,
 ): Promise<SlideElement[]> {
   const out: SlideElement[] = [];
-  for (let i = 0; i < spTree.childNodes.length; i++) {
-    const n = spTree.childNodes[i];
-    if (n.nodeType !== 1) continue;
-    const el = n as Element;
-
+  for (const el of shapeNodes(spTree)) {
     if (el.localName === 'grpSp') {
       const group = await parseGrpSp(el, ctx, transform);
       if (group) out.push(group);
       continue;
     }
 
-    const parsed = await parseChild(el, ctx);
+    const parsed = await parseChild(el, ctx, transform);
     if (!parsed) continue;
     for (const elem of parsed) {
       out.push(applyTransformToElement(elem, transform));
@@ -416,10 +461,7 @@ function preassignIds(
   idMap: Map<number, string>,
   shapeKindMap: Map<number, ShapeKind>,
 ): void {
-  for (let i = 0; i < parent.childNodes.length; i++) {
-    const n = parent.childNodes[i];
-    if (n.nodeType !== 1) continue;
-    const el = n as Element;
+  for (const el of shapeNodes(parent)) {
     switch (el.localName) {
       case 'sp':
       case 'pic':
@@ -445,10 +487,12 @@ function preassignIds(
 async function parseChild(
   el: Element,
   ctx: SlideParseContext,
+  transform: GroupTransform,
 ): Promise<SlideElement[] | undefined> {
+  if (ctx.skipPlaceholders && placeholderOf(el)) return undefined;
   switch (el.localName) {
     case 'sp': {
-      const sps = await parseSp(el, ctx);
+      const sps = await parseSp(el, ctx, transform);
       if (sps.length === 0) return undefined;
       const spPr = child(el, 'spPr');
       const effects = parseEffects(spPr, ctx.scale, ctx.clrMap);
@@ -457,17 +501,18 @@ async function parseChild(
       return sps;
     }
     case 'pic': {
-      const picCtx: ImageParseContext = {
-        archive: ctx.archive,
-        slidePartPath: ctx.slidePartPath,
-        rels: ctx.rels,
-        uploadImage: ctx.uploadImage,
-        scale: ctx.scale,
-        report: ctx.report,
-        clrMap: ctx.clrMap,
-      };
-      const img = await parsePic(el, picCtx);
-      return img ? [withId(img, ctx, el)] : undefined;
+      const spPr = child(el, 'spPr');
+      const ph = placeholderOf(el);
+      const frame = resolveFrame(
+        spPr ? child(spPr, 'xfrm') : undefined,
+        ph ? resolvePlaceholder(ph, ctx.inherit) : undefined,
+        ctx.scale,
+      );
+      const img = await parsePic(el, imageContext(ctx, transform), frame);
+      if (!img) return undefined;
+      const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(el, ctx));
+      if (stroke) img.data.stroke = stroke;
+      return [withId(img, ctx, el)];
     }
     case 'cxnSp': {
       const cxn = parseCxnSp(el, ctx);
@@ -497,17 +542,8 @@ async function parseChild(
 }
 
 function pptxIdOf(el: Element): number | undefined {
-  // `<p:nvSpPr><p:cNvPr id="N">` / `<p:nvPicPr><p:cNvPr id>` / etc.
-  // Walk the `nv*Pr` container to find the `cNvPr`.
-  for (let i = 0; i < el.childNodes.length; i++) {
-    const n = el.childNodes[i];
-    if (n.nodeType !== 1) continue;
-    const c = n as Element;
-    if (!c.localName.startsWith('nv')) continue;
-    const cNvPr = child(c, 'cNvPr');
-    if (cNvPr) return attrInt(cNvPr, 'id');
-  }
-  return undefined;
+  const cNvPr = cNvPrOf(el);
+  return cNvPr ? attrInt(cNvPr, 'id') : undefined;
 }
 
 /**
@@ -540,35 +576,11 @@ function withId(elem: SlideElement, ctx: SlideParseContext, sourceEl: Element): 
   return elem;
 }
 
-/**
- * Resolve a placeholder `<p:sp>`'s frame, honoring PPTX slide → layout
- * geometry inheritance. The slide's own `<a:off>` / `<a:ext>` win where
- * present; each axis the slide omits falls back to the layout placeholder
- * frame (whole frame when the slide has no `<a:xfrm>` at all). Returns a
- * fresh object (never the shared `layoutFrame`) so callers can mutate it.
- */
-function resolvePlaceholderFrame(
-  xfrm: Element | undefined,
-  layoutFrame: Frame | undefined,
-  scale: EmuScale,
-): Frame {
-  if (!xfrm) {
-    return layoutFrame ? { ...layoutFrame } : parseXfrm(undefined, scale);
-  }
-  const frame = parseXfrm(xfrm, scale);
-  if (!layoutFrame) return frame;
-  if (!child(xfrm, 'off')) {
-    frame.x = layoutFrame.x;
-    frame.y = layoutFrame.y;
-  }
-  if (!child(xfrm, 'ext')) {
-    frame.w = layoutFrame.w;
-    frame.h = layoutFrame.h;
-  }
-  return frame;
-}
-
-async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElement[]> {
+async function parseSp(
+  sp: Element,
+  ctx: SlideParseContext,
+  transform: GroupTransform,
+): Promise<SlideElement[]> {
   const nvSpPr = child(sp, 'nvSpPr');
   const cNvSpPr = nvSpPr ? child(nvSpPr, 'cNvSpPr') : undefined;
   const isTextBox = cNvSpPr ? attrBool(cNvSpPr, 'txBox') === true : false;
@@ -576,23 +588,16 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   const txBody = child(sp, 'txBody');
   const hasText = !!txBody && hasVisibleText(txBody);
   const elementId = idForSp(sp, ctx);
-  const placeholderInfo = readPlaceholderInfo(nvSpPr);
-  const placeholderRef = placeholderInfo?.ref;
-  const layoutSizeKey = placeholderInfo?.ooxmlKey;
+  const ph = placeholderOf(sp);
+  const placeholder = ph ? resolvePlaceholder(ph, ctx.inherit) : undefined;
+  const placeholderRef = placeholder ? placeholderRefOf(placeholder) : undefined;
 
   const spPr = child(sp, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
-  // A placeholder `<p:sp>` may omit its `<a:xfrm>` entirely, or override only
-  // its offset or only its extent, inheriting the rest from the matching
-  // layout placeholder (PPTX slide → layout geometry). Resolve the layout
-  // frame first, then let the slide's own `<a:off>` / `<a:ext>` win where
-  // present — otherwise `parseXfrm` collapses the missing axis to 0 (a
-  // top-left `(0,0,0,0)` box, or a zero-size invisible one).
-  const layoutFrame = layoutSizeKey ? ctx.placeholderFrames?.get(layoutSizeKey) : undefined;
-  const frame = resolvePlaceholderFrame(xfrm, layoutFrame, ctx.scale);
+  const frame = resolveFrame(xfrm, placeholder, ctx.scale);
   const refs = parseStyleRefs(sp, ctx);
-  const textBody = (body: Element): TextBody =>
-    buildTextBody(body, ctx, placeholderRef, layoutSizeKey, refs?.fontColor);
+  const textBody = (body: Element, inShape = false): TextBody =>
+    buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape);
 
   // Drop shadow / reflection (effects) and alt text are attached to every
   // element this `<p:sp>` emits by `parseChild`, which has the source
@@ -624,8 +629,16 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // the visible result; a non-rectangular outline becomes its `clip`.
   const blipFill = spPr ? child(spPr, 'blipFill') : undefined;
   if (blipFill) {
-    const image = await buildImageFromBlip(elementId, frame, blipFill, parseImageClip(spPr), ctx);
-    if (image) {
+    const blip = await parseBlipFill(blipFill, imageContext(ctx, transform), frame);
+    if (blip) {
+      const clip = parseImageClip(spPr);
+      const stroke = parseShapeStroke(spPr, ctx, refs);
+      const image: ImageElement = {
+        id: elementId,
+        type: 'image',
+        frame,
+        data: { ...blip, ...(clip ? { clip } : {}), ...(stroke ? { stroke } : {}) },
+      };
       if (!hasText) return [image];
       const text = buildTextElement(generateId(), frame, textBody(txBody!), placeholderRef);
       return [image, text];
@@ -654,7 +667,7 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   }
   if (prstGeom) {
     const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx, refs);
-    if (hasText) shape.data.text = textBody(txBody!);
+    if (hasText) shape.data.text = textBody(txBody!, true);
     if (placeholderRef) shape.placeholderRef = placeholderRef;
     return [shape];
   }
@@ -675,39 +688,45 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
     const path = parseCustGeomPath(custGeom);
     if (path) {
       const shape = buildFreeformElement(elementId, frame, sp, path, ctx, refs);
-      if (hasText) shape.data.text = textBody(txBody!);
+      if (hasText) shape.data.text = textBody(txBody!, true);
       if (placeholderRef) shape.placeholderRef = placeholderRef;
       return [shape];
     }
   }
 
-  // No prstGeom but has text — treat as plain text box.
+  // No prstGeom but has text — treat as plain text box. A placeholder also
+  // takes the fill and outline its layout or master gives it.
   if (txBody) {
-    return [buildTextElement(elementId, frame, textBody(txBody), placeholderRef)];
+    const props = mergeProps([spPr, ...(placeholder?.sources ?? []).map((d) => d.spPr)]);
+    const fill = placeholder ? parseShapeFill(props, ctx, refs) : undefined;
+    const stroke = placeholder ? parseShapeStroke(props, ctx, refs) : undefined;
+    return [
+      buildTextElement(
+        elementId,
+        frame,
+        textBody(txBody),
+        placeholderRef,
+        fill ? representativeColor(fill) : undefined,
+        stroke,
+      ),
+    ];
   }
 
   return [];
 }
 
-async function buildImageFromBlip(
-  id: string,
-  frame: SlideElement['frame'],
-  blipFill: Element,
-  clip: ImageClip | undefined,
-  ctx: SlideParseContext,
-): Promise<ImageElement | undefined> {
-  const imageCtx: ImageParseContext = {
+function imageContext(ctx: SlideParseContext, transform: GroupTransform): ImageParseContext {
+  return {
     archive: ctx.archive,
     slidePartPath: ctx.slidePartPath,
     rels: ctx.rels,
     uploadImage: ctx.uploadImage,
+    rasterizeSvg: ctx.rasterizeSvg,
+    worldScale: groupScale(transform),
     scale: ctx.scale,
     report: ctx.report,
     clrMap: ctx.clrMap,
   };
-  const blip = await parseBlipFill(blipFill, imageCtx);
-  if (!blip) return undefined;
-  return { id, type: 'image', frame, data: { ...blip, ...(clip ? { clip } : {}) } };
 }
 
 /**
@@ -736,14 +755,12 @@ const OOXML_PH_TO_TYPE: Record<string, PlaceholderType> = {
   ctrTitle: 'title',
   subTitle: 'subtitle',
   body: 'body',
+  obj: 'body',
 };
 
 /**
- * Heuristic default font sizes by placeholder role, in points. OOXML
- * lets the master/layout placeholder style chain set these per-deck —
- * faithful inheritance is v1.5 work. Until then, these defaults match
- * Google Slides' built-in template sizes for the common roles so title
- * runs don't render at the docs renderer's 11 pt fallback.
+ * Sizes for a placeholder whose whole cascade never says `sz` (a producer
+ * that writes no `<p:txStyles>`), in points.
  */
 const PLACEHOLDER_DEFAULT_FONT_SIZE: Record<PlaceholderType, number> = {
   title: 36,
@@ -753,24 +770,11 @@ const PLACEHOLDER_DEFAULT_FONT_SIZE: Record<PlaceholderType, number> = {
   'big-number': 96,
 };
 
-function readPlaceholderInfo(
-  nvSpPr: Element | undefined,
-): { ref: PlaceholderRef | undefined; ooxmlKey: string } | undefined {
-  if (!nvSpPr) return undefined;
-  const nvPr = child(nvSpPr, 'nvPr');
-  if (!nvPr) return undefined;
-  const ph = child(nvPr, 'ph');
-  if (!ph) return undefined;
-  const rawType = attr(ph, 'type') ?? 'body';
-  const idxStr = attr(ph, 'idx') ?? '0';
-  const ooxmlKey = phKey(rawType, idxStr);
-  const type = OOXML_PH_TO_TYPE[rawType];
-  let ref: PlaceholderRef | undefined;
-  if (type) {
-    const index = Number(idxStr);
-    ref = { type, index: Number.isFinite(index) ? index : 0 };
-  }
-  return { ref, ooxmlKey };
+function placeholderRefOf(p: ResolvedPlaceholder): PlaceholderRef | undefined {
+  const type = OOXML_PH_TO_TYPE[p.type];
+  if (!type) return undefined;
+  const index = Number(p.idx);
+  return { type, index: Number.isFinite(index) ? index : 0 };
 }
 
 function idForSp(sp: Element, ctx: SlideParseContext): string {
@@ -813,68 +817,43 @@ function buildTextElement(
 function buildTextBody(
   txBody: Element,
   ctx: SlideParseContext,
-  placeholderRef: PlaceholderRef | undefined,
-  layoutSizeKey: string | undefined,
-  defaultColor?: ThemeColor,
+  placeholder: ResolvedPlaceholder | undefined,
+  fontRef: Element | undefined,
+  inShape: boolean,
 ): TextBody {
-  // Inheritance order: layout placeholder default (parsed from the
-  // imported deck) → hardcoded per-type fallback for placeholders we
-  // recognise → leave undefined (docs renderer default).
-  const layoutSize = layoutSizeKey ? ctx.placeholderSizes.get(layoutSizeKey) : undefined;
-  const fallbackSize = placeholderRef
-    ? PLACEHOLDER_DEFAULT_FONT_SIZE[placeholderRef.type]
-    : undefined;
-  const defaultFontSize = layoutSize ?? fallbackSize;
-  const txStylesSlot = placeholderTypeToTxStylesSlot(placeholderRef?.type);
-  const markerDefaults = ctx.txStylesMarkers?.get(txStylesSlot);
-  // Alignment inheritance (placeholders only): the layout placeholder's
-  // `<a:lstStyle>` wins, then the master's `<p:txStyles>` slot. Plain text
-  // boxes (no `placeholderRef`) don't inherit txStyles alignment — only
-  // placeholders do — so they keep the docs left default unless the run
-  // sets `algn` itself.
-  const layoutAlignment = layoutSizeKey
-    ? ctx.placeholderAlignments?.get(layoutSizeKey)
-    : undefined;
-  const masterAlignment = placeholderRef ? ctx.txStylesAlignments?.get(txStylesSlot) : undefined;
-  const defaultAlignment = layoutAlignment ?? masterAlignment;
-  const verticalAnchor = detectVerticalAnchor(txBody);
-  const inset = detectBodyInset(txBody, ctx.scale);
+  const props = effectiveBody(txBody, placeholder);
+  // OOXML's defaults differ from the renderer's (no inset on a text box, a
+  // centered anchor in a shape), so an imported body spells them out.
+  const verticalAnchor =
+    detectVerticalAnchor(props) ?? (inShape && ctx.inherit ? 'top' : undefined);
+  const inset =
+    detectBodyInset(props, ctx.scale) ?? (ctx.inherit ? defaultBodyInset(ctx.scale) : undefined);
+  const type = placeholder && OOXML_PH_TO_TYPE[placeholder.type];
+  const inherited = textInheritance(ctx, placeholder);
+  const blocks = parseTextBody(txBody, {
+    rels: ctx.rels,
+    report: ctx.report,
+    clrMap: ctx.clrMap,
+    ...inherited,
+    ...(type ? { defaultFontSize: PLACEHOLDER_DEFAULT_FONT_SIZE[type] } : {}),
+    listStyles: [...(fontRef ? [fontRef] : []), ...inherited.listStyles],
+  });
+  // PowerPoint paints no space above a body's first paragraph. Only an
+  // inherited one is dropped: one the paragraph sets may come from our own
+  // export of a deck where it does show.
+  const firstP = child(txBody, 'p');
+  const firstPPr = firstP && child(firstP, 'pPr');
+  if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
+  const direction = detectTextDirection(props, ctx.report);
+  const wrap = detectTextWrap(props);
   return {
-    autofit: detectAutofitMode(txBody),
+    ...(direction ? { direction } : {}),
+    ...(wrap ? { wrap } : {}),
+    autofit: detectAutofitMode(props),
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),
     ...(inset !== undefined ? { inset } : {}),
-    blocks: parseTextBody(txBody, {
-      rels: ctx.rels,
-      report: ctx.report,
-      defaultFontSize,
-      clrMap: ctx.clrMap,
-      markerDefaults,
-      ...(defaultAlignment ? { defaultAlignment } : {}),
-      ...(defaultColor ? { defaultColor } : {}),
-    }),
+    blocks,
   };
-}
-
-/**
- * Map a Waffle `PlaceholderType` to the OOXML `<p:txStyles>` slot whose
- * level table holds its bullet defaults. PowerPoint uses three buckets
- * — title-style for titles, body-style for the outline/body group, and
- * other-style as the catch-all — so non-placeholder text boxes inherit
- * via the body bucket (matches PowerPoint's "default text" behaviour).
- *
- * Note: `OOXML_PH_TO_TYPE` (above) only emits `title` / `subtitle` /
- * `body` from PPTX import today. The `big-number` / `caption` branch is
- * Waffle-only placeholder kinds the importer never produces — kept here
- * so future placeholder additions route deterministically rather than
- * silently falling through to the body bucket.
- */
-function placeholderTypeToTxStylesSlot(
-  type: PlaceholderType | undefined,
-): TxStylesSlot {
-  if (type === 'title') return 'title';
-  if (type === 'big-number' || type === 'caption') return 'other';
-  // body, subtitle, and plain text boxes (no placeholder) → body slot.
-  return 'body';
 }
 
 function buildShapeElement(
@@ -886,10 +865,11 @@ function buildShapeElement(
   refs: StyleRefs | undefined,
 ): ShapeElement {
   const prst = attr(prstGeom, 'prst') ?? 'rect';
-  let kind = prstToShapeKind(prst) ?? 'rect';
-  if (kind === 'rect' && prst !== 'rect') ctx.report.unknownShapes += 1;
+  const known = prstToShapeKind(prst);
+  if (!known) ctx.report.unknownShapes += 1;
+  const kind = known ?? 'rect';
 
-  const adjustments = parseAdjustments(prstGeom);
+  const adjustments = parseAdjustments(prstGeom) ?? prstAliasAdjustments(prst);
 
   const spPr = child(sp, 'spPr');
   const fill = parseShapeFill(spPr, ctx, refs);
@@ -964,9 +944,14 @@ function parseShapeFill(
   if (solid) return parseColorFromContainer(solid, ctx.clrMap);
   const grad = child(spPr, 'gradFill');
   if (grad) return parseGradientFill(grad, ctx.clrMap);
-  // Pattern fills on shapes are out of scope. Blip fills *are* handled —
-  // see the `<a:blipFill>` branch in `parseSp`, which short-circuits to
-  // an `ImageElement` before we get here.
+  const patt = child(spPr, 'pattFill');
+  if (patt) {
+    ctx.report.paintsApproximated += 1;
+    return parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
+  }
+  if (child(spPr, 'grpFill')) return ctx.groupFill;
+  // Blip fills are handled by the `<a:blipFill>` branch in `parseSp`, which
+  // short-circuits to an `ImageElement` before we get here.
   return undefined;
 }
 
@@ -1010,39 +995,9 @@ export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill |
 }
 
 /**
- * `<a:prstDash val>` (`ST_PresetLineDashVal`) → {@link ShapeStroke.dash},
- * the inverse of the exporter's `DASH_VAL` table.
- *
- * OOXML defines ten preset values against our three, so the mapping is
- * many-to-one: everything built from dot runs collapses onto `'dotted'`
- * and everything built from dash runs onto `'dashed'`. The mixed
- * dash-dot presets read as dashed, since the dashes are what dominates
- * them visually at the widths a slide uses.
- *
- * `val="solid"` is deliberately **absent**: it is the one preset the
- * exporter writes nothing for, so recording it would make the round trip
- * lossy in the other direction — import `dash: 'solid'`, export no
- * `<a:prstDash>`, re-import no `dash`. Absent already renders continuous.
- *
- * A `Map` rather than an object literal, for the same reason `DASH_VAL`
- * is one: `val` comes straight out of the deck's XML, and an object
- * lookup consults the prototype chain — a `val="constructor"` would
- * resolve to an inherited `Object.prototype` member and be written into
- * the model as a dash style no renderer understands.
+ * `<a:ln>` → {@link ShapeStroke}. The model paints one color per stroke, so a
+ * gradient or pattern outline collapses to its average one.
  */
-const DASH_BY_PRST = new Map<string, ShapeStroke['dash']>([
-  ['dot', 'dotted'],
-  ['sysDot', 'dotted'],
-  ['dash', 'dashed'],
-  ['sysDash', 'dashed'],
-  ['lgDash', 'dashed'],
-  ['dashDot', 'dashed'],
-  ['sysDashDot', 'dashed'],
-  ['lgDashDot', 'dashed'],
-  ['sysDashDotDot', 'dashed'],
-  ['lgDashDotDot', 'dashed'],
-]);
-
 function parseShapeStroke(
   spPr: Element | undefined,
   ctx: SlideParseContext,
@@ -1058,22 +1013,35 @@ function parseShapeStroke(
   // for both standard 16:9 (10″×5.625″) and widescreen decks.
   const w = (ln ? attrInt(ln, 'w') : undefined) ?? styleLine?.widthEmu;
   const width = w != null ? emuToStrokePx(w, ctx.scale) : 1;
-  const solid = ln ? child(ln, 'solidFill') : undefined;
-  const color = solid ? parseColorFromContainer(solid, ctx.clrMap) : styleLine?.color;
+  const color = ln && !styleLine ? parseStrokeColor(ln, ctx) : styleLine?.color;
   if (!color) return undefined;
   if (!ln) return { color, width };
-  // Absent `<a:prstDash>`, `val="solid"`, or a value outside the
-  // vocabulary above all leave the key off entirely. The renderer reads
-  // absent as continuous, so nothing is lost; writing `dash: 'solid'`
-  // instead would be a key the source deck's XML did not have.
+  const stroke: ShapeStroke = { color, width };
+  // Absent `<a:prstDash>`, `val="solid"` or an unknown value leave the key
+  // off: the exporter writes nothing for a continuous line, so recording
+  // `'solid'` would not survive a round trip.
   const prstDash = child(ln, 'prstDash');
-  const dash = prstDash ? DASH_BY_PRST.get(attr(prstDash, 'val') ?? '') : undefined;
-  const stroke: ShapeStroke = dash ? { color, width, dash } : { color, width };
-  // Round caps are what marker ink exports (`export/pptx/shape.ts`
-  // `lineXml`); reading them back keeps the round trip. Other cap values
-  // keep the key off, as the renderer's default is flat.
-  if (attr(ln, 'cap') === 'rnd') stroke.cap = 'round';
+  const dash = prstDash ? attr(prstDash, 'val') : undefined;
+  if (isPresetDash(dash)) stroke.dash = dash;
+  const cap = attr(ln, 'cap');
+  if (cap === 'rnd') stroke.cap = 'round';
+  else if (cap === 'sq') stroke.cap = 'square';
+  if (child(ln, 'miter')) stroke.join = 'miter';
+  else if (child(ln, 'bevel')) stroke.join = 'bevel';
   return stroke;
+}
+
+function parseStrokeColor(ln: Element, ctx: SlideParseContext): ThemeColor | undefined {
+  const solid = child(ln, 'solidFill');
+  if (solid) return parseColorFromContainer(solid, ctx.clrMap);
+  const grad = child(ln, 'gradFill');
+  const patt = child(ln, 'pattFill');
+  const gradient = grad && parseGradientFill(grad, ctx.clrMap);
+  const color = gradient
+    ? averageColor(gradient, ctx.themeColors)
+    : patt && parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
+  if (color) ctx.report.paintsApproximated += 1;
+  return color;
 }
 
 /** Presets that draw an open line: `line` and the connector family. */

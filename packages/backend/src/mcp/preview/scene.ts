@@ -1,18 +1,23 @@
-import {
-  computeLayout,
-  normalizeBlockStyle,
-  SLIDES_LAYOUT_OPTIONS,
+import { computeLayout, normalizeBlockStyle } from '@wafflebase/docs';
+import type {
+  Block,
+  DocumentLayout,
+  LayoutOptions,
+  TextMeasurer,
 } from '@wafflebase/docs';
-import type { Block, DocumentLayout, TextMeasurer } from '@wafflebase/docs';
 import {
   SHAPE_TEXT_RECT_FRACTIONS,
   buildConnectorPath,
   buildElementWorldLookup,
+  dashArray,
+  textFlowFrame,
+  textLayoutOptions,
 } from '@wafflebase/slides';
 import type {
   ConnectorElement,
   Element,
   Frame,
+  Stroke,
   TextBody,
   Theme,
 } from '@wafflebase/slides';
@@ -30,7 +35,7 @@ import { paintLayout, type TextPaint } from './text';
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders; charts are placeholders. Effects (shadows,
- * reflections), image crop/clip/recolor and gradients beyond their first stop
+ * reflections), image crop/clip/outline/recolor and gradients beyond their first stop
  * are not drawn.
  */
 
@@ -181,7 +186,8 @@ function strokeAttrs(
       ? `${n(stroke.width * 4)} ${n(stroke.width * 3)}`
       : stroke.dash === 'dotted'
         ? `${n(stroke.width)} ${n(stroke.width * 2)}`
-        : undefined;
+        : // The OOXML presets a PPTX import keeps.
+          dashArray(stroke.dash as Stroke['dash'], stroke.width).map(n).join(' ') || undefined;
   return {
     stroke: paint.color,
     'stroke-opacity': paint.opacity < 1 ? paint.opacity : undefined,
@@ -300,32 +306,33 @@ export function layoutBlocks(
   width: number,
   ctx: Pick<SceneContext, 'fontScale' | 'measurer'>,
   shrinkToHeight?: number,
+  options?: LayoutOptions,
 ): DocumentLayout {
+  const lay = (bs: Block[]) =>
+    computeLayout(
+      bs,
+      ctx.measurer,
+      Math.max(1, width),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      options,
+    );
   let prepared: Block[] = blocks.map((b) => ({
     ...b,
     inlines: b.inlines ?? [],
     style: normalizeBlockStyle(b.style ?? {}),
   }));
   prepared = scaleBlocks(prepared, ctx.fontScale);
-  const lay = (bs: Block[], w: number) =>
-    computeLayout(
-      bs,
-      ctx.measurer,
-      w,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      SLIDES_LAYOUT_OPTIONS,
-    );
-  let { layout } = lay(prepared, Math.max(1, width));
+  let { layout } = lay(prepared);
   if (shrinkToHeight !== undefined && layout.totalHeight > shrinkToHeight) {
     let lo = 0.25;
     let hi = 1;
-    let best = lay(scaleBlocks(prepared, lo), width);
+    let best = lay(scaleBlocks(prepared, lo));
     for (let i = 0; i < 6; i++) {
       const mid = (lo + hi) / 2;
-      const attempt = lay(scaleBlocks(prepared, mid), width);
+      const attempt = lay(scaleBlocks(prepared, mid));
       if (attempt.layout.totalHeight <= shrinkToHeight) {
         lo = mid;
         best = attempt;
@@ -370,20 +377,31 @@ function textBody(
   backdrop?: string,
 ): string {
   if (!body || !hasText(body.blocks)) return '';
-  const innerW = Math.max(0, w - inset.left - inset.right);
-  const innerH = Math.max(0, h - inset.top - inset.bottom);
+  const box = textFlowFrame(
+    {
+      x: inset.left,
+      y: inset.top,
+      w: Math.max(0, w - inset.left - inset.right),
+      h: Math.max(0, h - inset.top - inset.bottom),
+      rotation: 0,
+    },
+    body.direction,
+  );
   const layout = layoutBlocks(
     body.blocks,
-    innerW,
+    box.w,
     ctx,
-    body.autofit === 'shrink' ? innerH : undefined,
+    body.autofit === 'shrink' ? box.h : undefined,
+    textLayoutOptions(body),
   );
   const anchor = body.verticalAnchor ?? defaultAnchor;
-  const slack = innerH - layout.totalHeight;
+  const slack = box.h - layout.totalHeight;
   const originY =
-    inset.top +
-    (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
-  return paintLayout(layout, inset.left, originY, textPaint(ctx, backdrop));
+    box.y + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
+  const text = paintLayout(layout, box.x, originY, textPaint(ctx, backdrop));
+  if (!body.direction) return text;
+  const angle = (box.rotation * 180) / Math.PI;
+  return `<g transform="rotate(${n(angle)} ${n(box.x + box.w / 2)} ${n(box.y + box.h / 2)})">${text}</g>`;
 }
 
 // ------------------------------------------------------------------ media

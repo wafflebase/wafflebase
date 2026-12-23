@@ -44,6 +44,18 @@ describe('mountThumbnailPanel', () => {
     expect(editor.getCurrentSlideId()).toBe(slideIds[1]);
   });
 
+  it('dims a slide the slideshow skips and says so', () => {
+    const { panel, store, editor } = makeFixture();
+    const doc = store.read();
+    doc.slides[1].hidden = true;
+    vi.spyOn(store, 'read').mockReturnValue(doc);
+    mountThumbnailPanel(panel, store, editor);
+    const [shown, hidden] = [...panel.querySelectorAll<HTMLElement>('[data-slide-id]')];
+    expect(shown.querySelector('canvas')!.style.opacity).toBe('');
+    expect(hidden.querySelector('canvas')!.style.opacity).toBe('0.4');
+    expect(hidden.outerHTML).toContain('(hidden)');
+  });
+
   it('highlights the current slide', () => {
     const { panel, store, editor } = makeFixture();
     mountThumbnailPanel(panel, store, editor);

@@ -30,7 +30,7 @@ describe('exact line spacing', () => {
   it('exports the multiple once the exact value was cleared', () => {
     const block = importPara('<a:pPr><a:lnSpc><a:spcPts val="3520"/></a:lnSpc></a:pPr>');
     block.style = { ...block.style, lineHeight: 2, lineHeightPt: 0 };
-    expect(toXml(block)).toContain('<a:lnSpc><a:spcPct val="200000"/></a:lnSpc>');
+    expect(toXml(block)).toContain('<a:lnSpc><a:spcPct val="166667"/></a:lnSpc>');
   });
 });
 

@@ -689,15 +689,13 @@ export class YorkieBoardStore implements SlidesStore {
       }
 
       if (init.type === 'text') {
-        const textData = init.data as { blocks?: Block[]; autofit?: unknown };
+        const { blocks, ...body } = init.data;
         (targetArray as unknown as YorkieElement[]).push({
           id,
           type: 'text',
           frame: { ...init.frame },
-          data: {
-            blocks: clone(textData.blocks ?? []),
-            ...(textData.autofit ? { autofit: textData.autofit } : {}),
-          },
+          // Keep everything beside the blocks (anchor, inset, direction, …).
+          data: { ...clone(body), blocks: clone(blocks ?? []) },
         } as YorkieElement);
         return;
       }

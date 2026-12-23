@@ -92,22 +92,28 @@ const OFFSCREEN_SHIFT = 20_000;
  * content drawn through a clip, which would cut its own shadow away. The body
  * goes to an offscreen bitmap that is blitted beyond the left edge, with the
  * shadow offset bringing only its shadow back (shadow offsets ignore the
- * canvas transform). No-op without an offscreen canvas (Node / jsdom).
+ * canvas transform). `overhang` is how far the body paints beyond its frame.
+ * No-op without an offscreen canvas (Node / jsdom).
  */
 export function paintShadowOnly(
   ctx: CanvasRenderingContext2D,
   size: { w: number; h: number },
   paintBody: (target: CanvasRenderingContext2D) => void,
+  overhang = 0,
 ): void {
   if (size.w <= 0 || size.h <= 0) return;
-  const off = createOffscreen(size.w, size.h);
+  const pad = Math.ceil(overhang);
+  const w = size.w + 2 * pad;
+  const h = size.h + 2 * pad;
+  const off = createOffscreen(w, h);
   if (!off) return;
+  if (pad > 0) off.ctx.translate(pad, pad);
   paintBody(off.ctx);
   ctx.save();
   const m = ctx.getTransform();
   ctx.setTransform(m.a, m.b, m.c, m.d, m.e - OFFSCREEN_SHIFT, m.f);
   ctx.shadowOffsetX += OFFSCREEN_SHIFT;
-  ctx.drawImage(off.canvas, 0, 0, size.w, size.h);
+  ctx.drawImage(off.canvas, -pad, -pad, w, h);
   ctx.restore();
 }
 
