@@ -6,6 +6,7 @@ import type {
   Background,
   ConnectorRouting,
   DeckFont,
+  Element as SlideElement,
   Endpoint,
   ImageClip,
   Master,
@@ -14,6 +15,7 @@ import type {
   SlideAnimation,
   SlideTransition,
   Stroke,
+  TextBody,
   Theme,
   ThemeColor,
 } from '@wafflebase/slides';
@@ -137,6 +139,8 @@ export interface YorkieTextElement {
     autofit?: AutofitMode;
     direction?: TextDirection;
     wrap?: 'none';
+    verticalAnchor?: TextBody['verticalAnchor'];
+    inset?: TextBody['inset'];
   };
 }
 
@@ -220,4 +224,6 @@ export interface YorkieLayout {
   placeholders: YorkiePlaceholder[];
   /** Optional layout background override edited via the theme builder (PR3). */
   background?: Background;
+  /** Logos and bars an imported layout paints behind its slides. */
+  staticElements?: SlideElement[];
 }

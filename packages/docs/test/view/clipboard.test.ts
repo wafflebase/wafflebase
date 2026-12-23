@@ -1,7 +1,8 @@
+import { normalizeListLevel } from '../../src/model/list-level.js';
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import type { TableCell } from '../../src/model/types.js';
-import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../../src/model/types.js';
+import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, type Block } from '../../src/model/types.js';
 import { MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
 import { MAX_ROW_HEIGHT } from '../../src/model/row-height.js';
 import { serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
@@ -196,6 +197,17 @@ describe('clipboard JSON serialization', () => {
     expect(style.authoredMarginTop).toBe(true);
     // `false` is a value, not an absence — it says the style supplies this one.
     expect(style.authoredMarginBottom).toBe(false);
+  });
+
+  it('keeps an exact pitch and list marker, and bands what a page could forge', () => {
+    const item = (style: object, marker: object) =>
+      serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
+    const [good] = deserializeBlocks(item({ lineHeightPt: 18 }, { char: '→', marginLevel: 1 }));
+    expect(good.style.lineHeightPt).toBe(18);
+    expect(good.marker).toEqual({ char: '→', marginLevel: 1 });
+    const [bad] = deserializeBlocks(item({ lineHeightPt: 'x' }, { char: 7, marginLevel: 1e9 }));
+    expect(bad.style.lineHeightPt).toBeUndefined();
+    expect(bad.marker).toEqual({ marginLevel: normalizeListLevel(1e9) });
   });
 
   it('leaves a marker-free payload marker-free, and rejects a non-boolean', () => {

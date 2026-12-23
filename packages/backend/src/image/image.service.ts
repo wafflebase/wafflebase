@@ -33,6 +33,8 @@ const MIME_TO_EXT: Record<string, string> = {
  */
 const SERVABLE_EXTS = new Set([...Object.values(MIME_TO_EXT), 'jpeg']);
 
+const FONT_KEY_PREFIX = 'fonts';
+
 @Injectable()
 export class ImageService implements OnModuleInit {
   private s3: S3Client;
@@ -133,14 +135,22 @@ export class ImageService implements OnModuleInit {
     return { id, url: `/images/${key}` };
   }
 
-  /** Store an already validated font at the bucket root (`FontController`). */
+  /**
+   * Store an already validated font (`FontController`). Under its own prefix,
+   * because the bucket also holds uploaded documents: `GET /fonts/:id` is
+   * public and must reach nothing that was not stored through here.
+   */
   async putFont(
     file: Buffer,
     mimeType: 'font/ttf' | 'font/otf',
   ): Promise<{ id: string; url: string }> {
     const ext = mimeType === 'font/otf' ? 'otf' : 'ttf';
-    const { id } = await this.put(file, mimeType, ext);
+    const { id } = await this.put(file, mimeType, ext, FONT_KEY_PREFIX);
     return { id, url: `/fonts/${id}` };
+  }
+
+  getFont(id: string): Promise<{ body: Uint8Array; contentType: string }> {
+    return this.getObject(`${FONT_KEY_PREFIX}/${id}`);
   }
 
   /** Write `file` under a fresh random id. */

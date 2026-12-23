@@ -23,7 +23,7 @@ function sfnt(fsType = 0, magic = 0x00010000): Buffer {
 const ID = '0b9f3f0e-1111-4222-8333-444455556666';
 
 describe('FontController', () => {
-  const service = { putFont: jest.fn(), getObject: jest.fn() };
+  const service = { putFont: jest.fn(), getFont: jest.fn() };
   let signedIn = true;
   let app: INestApplication;
   const server = () => app.getHttpServer() as App;
@@ -55,7 +55,7 @@ describe('FontController', () => {
       id: `${ID}.ttf`,
       url: `/fonts/${ID}.ttf`,
     });
-    service.getObject.mockReset();
+    service.getFont.mockReset();
   });
 
   it('stores an embeddable font, typed by its bytes and not by the client', async () => {
@@ -95,7 +95,7 @@ describe('FontController', () => {
 
   it('serves a font with a fixed type and nosniff, without a session', async () => {
     signedIn = false;
-    service.getObject.mockResolvedValue({
+    service.getFont.mockResolvedValue({
       body: sfnt(),
       contentType: 'text/html',
     });
@@ -110,11 +110,11 @@ describe('FontController', () => {
     for (const id of [`${ID}.png`, 'x.ttf', `ws%2F${ID}.ttf`]) {
       expect((await request(server()).get(`/fonts/${id}`)).status).toBe(400);
     }
-    expect(service.getObject).not.toHaveBeenCalled();
+    expect(service.getFont).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a missing font', async () => {
-    service.getObject.mockRejectedValue(
+    service.getFont.mockRejectedValue(
       Object.assign(new Error('gone'), { name: 'NoSuchKey' }),
     );
     expect((await request(server()).get(`/fonts/${ID}.ttf`)).status).toBe(404);

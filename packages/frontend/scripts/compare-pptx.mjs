@@ -48,7 +48,9 @@ async function main() {
     const worker = async (page) => {
       await page.route("**/__corpus/**", async (route) => {
         const rel = decodeURIComponent(new URL(route.request().url()).pathname);
-        const file = path.join(corpus, "decks", rel.slice("/__corpus/".length));
+        const root = path.join(corpus, "decks") + path.sep;
+        const file = path.join(root, rel.slice("/__corpus/".length));
+        if (!file.startsWith(root)) return route.abort();
         await route.fulfill({ body: await readFile(file) });
       });
       for (let id = queue.shift(); id; id = queue.shift()) {

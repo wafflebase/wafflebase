@@ -199,3 +199,19 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
     expect(cells[1][0].style.border?.top).toBeUndefined();
   });
 });
+
+describe('inner edges', () => {
+  it('gives both cells the border of the stronger part', () => {
+    // The first-column cell has as many parts as its neighbour has, so a
+    // per-cell position could not tell the two apart.
+    const styles = `<a:tblStyle styleId="${CUSTOM}" styleName="c">
+      <a:wholeTbl><a:tcStyle><a:tcBdr/></a:tcStyle></a:wholeTbl>
+      <a:band1H><a:tcStyle><a:tcBdr>${ln('left', '00FF00')}${ln('insideV', '00FF00')}</a:tcBdr></a:tcStyle></a:band1H>
+      <a:band1V><a:tcStyle><a:tcBdr/></a:tcStyle></a:band1V>
+      <a:firstCol><a:tcStyle><a:tcBdr>${ln('right', 'FF0000')}</a:tcBdr></a:tcStyle></a:firstCol>
+    </a:tblStyle>`;
+    const cells = table(tblPr(CUSTOM, 'firstCol="1" bandRow="1" bandCol="1"'), grid(2, 3), styles);
+    expect(cells[0][0].style.border?.right?.color).toEqual(srgb('FF0000'));
+    expect(cells[0][1].style.border?.left).toEqual(cells[0][0].style.border?.right);
+  });
+});

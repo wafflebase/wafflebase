@@ -42,7 +42,7 @@ export function blockTextIndents(block: Block): { marginLeft: number; textIndent
       textIndent,
     };
   }
-  const em = (block.marker?.fontSize ?? block.inlines[0]?.style.fontSize ?? DEFAULT_FONT_PT) * PX_PER_PT;
+  const em = (block.marker?.fontSize ?? block.inlines?.[0]?.style.fontSize ?? DEFAULT_FONT_PT) * PX_PER_PT;
   return {
     marginLeft: Math.max(0, marginLeft + shift),
     textIndent: textIndent < 0 ? 0 : textIndent + em,

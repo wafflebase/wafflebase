@@ -29,6 +29,7 @@ describe('malformed layout decoration', () => {
       { id: 'b', type: 'text', frame, data: {} },
       { id: 'c', type: 'shape', data: { kind: 'rect' } },
       { id: 'd', type: 'connector', frame },
+      { id: 'i', type: 'image', frame, data: {} },
       { id: 'e', type: 'table', frame, data: { columnWidths: [1], rows: [{}] } },
       { id: 'g', type: 'group', frame, data: { children: [shape, { type: 'group', frame }] } },
       shape,

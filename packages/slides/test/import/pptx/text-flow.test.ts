@@ -10,7 +10,11 @@ import type { ShapeElement, TableElement, TextElement } from '../../../src/model
 
 const NS = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 
-async function parse(xml: string, report = new ImportReport()) {
+async function parse(
+  xml: string,
+  report = new ImportReport(),
+  over: Partial<SlideParseContext> = {},
+) {
   const ctx: SlideParseContext = {
     archive: { readText: async () => undefined, readBytes: async () => undefined, list: () => [] },
     slidePartPath: 'ppt/slides/slide1.xml',
@@ -20,9 +24,15 @@ async function parse(xml: string, report = new ImportReport()) {
     idMap: new Map(),
     shapeKindByPptxId: new Map(),
     clrMap: new Map(),
+    ...over,
   };
   return (await parseSpTree(parseXml(`<p:spTree ${NS}>${xml}</p:spTree>`).documentElement, ctx))[0];
 }
+
+/** The same, for a placeholder whose layout sets the direction. */
+const INHERITED_VERT = {
+  layout: [{ type: 'body', idx: '1', txBody: parseXml(`<p:txBody ${NS}><a:bodyPr vert="eaVert"/></p:txBody>`).documentElement }],
+};
 
 const XFRM = '<a:xfrm><a:off x="0" y="0"/><a:ext cx="100000" cy="900000"/></a:xfrm>';
 const sp = (bodyPr: string, text = 'Side', shape = false) => `<p:sp>
@@ -45,6 +55,14 @@ describe('bodyPr vert and wrap', () => {
     await parse(sp('vert="wordArtVert"', 'Latin'), report);
     expect(report.uprightTextRotated).toBe(2);
     expect(report.notices()).toEqual([{ kind: 'uprightTextRotated', count: 2 }]);
+  });
+
+  it('reports it when the direction comes from the layout', async () => {
+    const report = new ImportReport();
+    const xml = sp('', '세로').replace('<p:nvPr/>', '<p:nvPr><p:ph type="body" idx="1"/></p:nvPr>');
+    const el = (await parse(xml, report, { inherit: INHERITED_VERT })) as TextElement;
+    expect(el.data.direction).toBe('vert');
+    expect(report.uprightTextRotated).toBe(1);
   });
 
   it('writes both back', async () => {

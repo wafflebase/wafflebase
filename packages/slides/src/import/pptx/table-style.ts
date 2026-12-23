@@ -53,6 +53,7 @@ interface StylePart {
 /** A part that applies to a cell, with the grid range it covers. */
 interface Layer {
   part: StylePart;
+  rank: number;
   r0: number;
   r1: number;
   c0: number;
@@ -106,7 +107,7 @@ export function resolveTableStyle(
     const out: Layer[] = [];
     const add = (name: string, r0: number, r1: number, c0: number, c1: number): void => {
       const part = partOf(name);
-      if (part) out.push({ part, r0, r1, c0, c1 });
+      if (part) out.push({ part, rank: PART_ORDER.indexOf(name), r0, r1, c0, c1 });
     };
     const inFirstRow = firstRow && r === 0;
     const inLastRow = lastRow && r === lastR;
@@ -136,8 +137,7 @@ export function resolveTableStyle(
   /** The strongest border the style puts on one side of a cell. */
   const sideOf = (r: number, c: number, side: CellSide) => {
     const slot = slots[r][c];
-    for (let rank = layers[r][c].length - 1; rank >= 0; rank--) {
-      const l = layers[r][c][rank];
+    for (const l of [...layers[r][c]].reverse()) {
       const outer =
         side === 'top' ? r <= l.r0
         : side === 'bottom' ? r + slot.rowSpan - 1 >= l.r1
@@ -145,7 +145,7 @@ export function resolveTableStyle(
         : c + slot.gridSpan - 1 >= l.c1;
       const key = outer ? side : side === 'top' || side === 'bottom' ? 'insideH' : 'insideV';
       const line = l.part.borders[key];
-      if (line !== undefined) return { line, rank };
+      if (line !== undefined) return { line, rank: l.rank };
     }
     return undefined;
   };
@@ -188,6 +188,12 @@ export function resolveTableStyle(
     }),
   );
 }
+
+/** Style parts, weakest first: one scale, so two cells can compare theirs. */
+const PART_ORDER = [
+  'wholeTbl', 'band1V', 'band2V', 'band1H', 'band2H', 'firstCol', 'lastCol',
+  'firstRow', 'lastRow', 'nwCell', 'neCell', 'swCell', 'seCell',
+];
 
 const OPPOSITE: Record<CellSide, CellSide> = {
   left: 'right',

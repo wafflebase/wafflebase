@@ -1,4 +1,8 @@
-import { computeLayout, normalizeBlockStyle } from '@wafflebase/docs';
+import {
+  computeLayout,
+  normalizeBlockStyle,
+  SLIDES_LAYOUT_OPTIONS,
+} from '@wafflebase/docs';
 import type {
   Block,
   DocumentLayout,
@@ -306,7 +310,7 @@ export function layoutBlocks(
   width: number,
   ctx: Pick<SceneContext, 'fontScale' | 'measurer'>,
   shrinkToHeight?: number,
-  options?: LayoutOptions,
+  options: LayoutOptions = SLIDES_LAYOUT_OPTIONS,
 ): DocumentLayout {
   const lay = (bs: Block[]) =>
     computeLayout(

@@ -137,6 +137,11 @@ export function disposeMeasureCache(measurer: TextMeasurer): void {
     knownCaches.delete(offsets);
     perMeasurerOffsetCache.delete(measurer);
   }
+  const descents = perMeasurerDescentCache.get(measurer);
+  if (descents) {
+    knownCaches.delete(descents);
+    perMeasurerDescentCache.delete(measurer);
+  }
 }
 
 /**
@@ -920,7 +925,7 @@ export function layoutBlock(
     // hangs past the edge instead of pushing the word down.
     let end = si;
     let unitWidth = seg.width;
-    while (!segments[end].breakAfter) {
+    while (!segments[end].breakAfter && isTextSegment(segments[end + 1])) {
       end++;
       unitWidth += segments[end].width;
     }
@@ -1308,6 +1313,11 @@ function joinSplitWords(
   }
   runs.splice(0, runs.length, ...joined);
   return x - startX;
+}
+
+/** A segment that can continue a word: not past the end, an image or a break. */
+function isTextSegment(seg: { image?: unknown; softBreak?: boolean } | undefined): boolean {
+  return seg !== undefined && !seg.image && !seg.softBreak;
 }
 
 /** Width of the whitespace a line ends with, which alignment ignores. */

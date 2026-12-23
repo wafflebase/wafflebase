@@ -67,7 +67,7 @@ export class FontController {
     if (!VALID_FONT_ID_PATTERN.test(id)) {
       throw new BadRequestException('Invalid font id');
     }
-    const { body } = await this.imageService.getObject(id).catch((err) => {
+    const { body } = await this.imageService.getFont(id).catch((err) => {
       if (isMissingObject(err)) throw new NotFoundException('Font not found');
       throw err;
     });

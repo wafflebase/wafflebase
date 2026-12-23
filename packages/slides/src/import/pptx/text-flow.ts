@@ -5,15 +5,6 @@ import { attr, child, textOf } from './xml';
 /** Scripts whose glyphs stay upright in East-Asian vertical text. */
 const EAST_ASIAN = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFF00-\uFFEF]/;
 
-/** Direction of a `<p:txBody>`, from its `<a:bodyPr vert>`. */
-export function detectTextDirection(
-  txBody: Element,
-  report: ImportReport,
-): TextDirection | undefined {
-  const bodyPr = child(txBody, 'bodyPr');
-  return bodyPr && mapTextDirection(attr(bodyPr, 'vert'), txBody, report);
-}
-
 /**
  * Map an `ST_TextVerticalType`. The kinds that keep glyphs upright are painted
  * turned like `vert`, and reported when that shows: always for stacked

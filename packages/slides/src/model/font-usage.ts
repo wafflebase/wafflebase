@@ -28,11 +28,11 @@ export function collectFontFamilies(doc: SlidesDocument): string[] {
     if (theme.fonts?.body) families.add(theme.fonts.body);
   }
   for (const body of textBodies(doc)) {
-    for (const block of body.blocks) {
+    for (const block of body.blocks ?? []) {
       // List-item bullets can carry their own font (PPTX `<a:buFont>`),
       // painted by the docs marker path independent of the inlines.
       if (block.marker?.fontFamily) families.add(block.marker.fontFamily);
-      for (const inline of block.inlines) {
+      for (const inline of block.inlines ?? []) {
         if (inline.style.fontFamily) families.add(inline.style.fontFamily);
       }
     }
@@ -57,13 +57,13 @@ export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
     for (const ch of text) group.chars.add(ch);
   };
   for (const body of textBodies(doc)) {
-    for (const block of body.blocks) {
-      for (const inline of block.inlines) {
+    for (const block of body.blocks ?? []) {
+      for (const inline of block.inlines ?? []) {
         const { fontFamily, bold, italic } = inline.style;
         add(fontFamily, !!bold, !!italic, inline.text);
       }
       if (block.type === 'list-item') {
-        const first = block.inlines[0]?.style;
+        const first = block.inlines?.[0]?.style;
         add(block.marker?.fontFamily ?? first?.fontFamily, !!first?.bold, !!first?.italic, MARKER_TEXT);
       }
     }

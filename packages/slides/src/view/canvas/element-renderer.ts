@@ -376,10 +376,10 @@ function drawElementBody(
           if (shadow) applyShadow(ctx, shadow, theme);
           if (shadow && (element.data.clip || element.data.stroke)) {
             // One silhouette: the outline must not shade the picture.
-            paintShadowOnly(ctx, size, (t) => {
+            const cast = paintShadowOnly(ctx, size, (t) => {
               drawImageElement(t, size, element.data, theme, onAssetLoad);
             }, (element.data.stroke?.width ?? 0) / 2);
-            clearShadow(ctx);
+            if (cast) clearShadow(ctx);
           }
           drawImageElement(ctx, size, element.data, theme, onAssetLoad);
           if (reflection) {

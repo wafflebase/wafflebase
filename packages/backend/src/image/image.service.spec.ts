@@ -145,13 +145,15 @@ describe('ImageService.putFont', () => {
   it.each([
     ['font/ttf', 'ttf'],
     ['font/otf', 'otf'],
-  ] as const)('stores %s at the bucket root and returns its route', async (mime, ext) => {
+  ] as const)('keeps %s apart from other objects and returns its route', async (mime, ext) => {
     const svc = makeService('wafflebase');
     const { id, url } = await svc.putFont(Buffer.from('x'), mime);
     // The shape `isStoredFontSrc` accepts; anything else is never loaded.
     expect(url).toMatch(new RegExp(`^/fonts/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.${ext}$`));
     expect(url).toBe(`/fonts/${id}`);
-    expect(lastKey(PutObjectCommand)).toBe(`wafflebase/${id}`);
+    expect(lastKey(PutObjectCommand)).toBe(`wafflebase/fonts/${id}`);
+    await svc.getFont(id);
+    expect(lastKey(GetObjectCommand)).toBe(`wafflebase/fonts/${id}`);
     const [[input]] = (PutObjectCommand as unknown as jest.Mock).mock.calls as [[{ ContentType: string }]];
     expect(input.ContentType).toBe(mime);
   });

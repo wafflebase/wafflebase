@@ -34,3 +34,8 @@
   "Inter" would have redrawn the app's own menus, because script-registered
   faces are page-wide: the UI families are now refused. Layout decoration, which
   this branch is the first to paint, had no guard for malformed stored entries.
+- Round 2 blocked on one: the high-volume log filter matched the query string,
+  so `?x=/fonts` hid a mutation from the audit log. It now reads the path only.
+  Its non-blocking list held real defects too, so read it: fonts now live under
+  their own storage prefix (the public route could reach uploaded documents),
+  table edges agree on one border, and a word next to an empty image is safe.

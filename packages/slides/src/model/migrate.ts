@@ -201,6 +201,8 @@ function paintableElements(raw: any, depth = 0): any[] {
           )
           ? [el]
           : [];
+      case 'image':
+        return typeof data?.src === 'string' ? [el] : [];
       default:
         return data ? [el] : [];
     }

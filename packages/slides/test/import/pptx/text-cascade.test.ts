@@ -51,3 +51,11 @@ describe('percentage line spacing', () => {
     expect(textBodyToXml({ blocks: [block] }, 'p:txBody')).toContain('<a:spcPct val="90000"/>');
   });
 });
+
+describe('a run color that cannot be read', () => {
+  it('leaves the inherited one alone', () => {
+    const run = '<a:r><a:rPr><a:solidFill><a:mystery/></a:solidFill></a:rPr><a:t>x</a:t></a:r>';
+    const defaultColor = { kind: 'role', role: 'background' } as const;
+    expect(parse(run, { defaultColor }).inlines[0].style.color).toEqual(defaultColor);
+  });
+});

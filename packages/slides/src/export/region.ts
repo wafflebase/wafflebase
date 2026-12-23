@@ -22,6 +22,7 @@ import {
   canvasToBytes,
   createExportCanvas,
   imageSrcsToPreload,
+  prepareExportLayouts,
   prepareExportSlide,
   resolveDeckImages,
   type SlidesImageFetcher,
@@ -158,16 +159,17 @@ export async function rasterizeSlideRegion(
 
   const { map, temp } = await resolveDeckImages(scopedDoc, opts.imageFetcher);
   try {
-    const cloned = prepareExportSlide(scoped, scopedDoc, map);
+    const exportDoc = prepareExportLayouts(scopedDoc, map);
+    const cloned = prepareExportSlide(scoped, exportDoc, map);
     const timeout = opts.assetTimeoutMs ?? 15000;
     await Promise.all(
-      imageSrcsToPreload(cloned).map((s) => awaitImageLoaded(s, timeout)),
+      imageSrcsToPreload(cloned, exportDoc).map((s) => awaitImageLoaded(s, timeout)),
     );
 
     const canvas = createExportCanvas(size.width, size.height);
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
     if (!ctx) throw new Error('Failed to acquire a 2D context for export.');
-    drawSlide(ctx, cloned, scopedDoc, {
+    drawSlide(ctx, cloned, exportDoc, {
       hostWidth: size.width,
       hostHeight: size.height,
       dpr: 1,

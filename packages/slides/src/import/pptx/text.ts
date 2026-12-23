@@ -548,7 +548,7 @@ function parseRunStyle(
       // An inherited plain text color is what an uncolored run paints in
       // anyway; leave it implicit so the run keeps following the theme.
       if (color && (own && child(own, 'solidFill') || !isThemeText(color))) style.color = color;
-      else delete style.color;
+      else if (color) delete style.color;
     }
     if (ctx.tableText?.color && !(own && child(own, 'solidFill'))) {
       style.color = ctx.tableText.color;

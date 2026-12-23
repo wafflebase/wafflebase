@@ -22,6 +22,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { FolderModule } from './folder/folder.module';
 import { MiroModule } from './miro/miro.module';
 import { NotificationModule } from './notification/notification.module';
+import { isHighVolumePath } from './logging/high-volume-path';
 import { logSafeUrl } from './logging/log-safe-url';
 import { LakehouseModule } from './lakehouse/lakehouse.module';
 import { TemplateModule } from './template/template.module';
@@ -65,11 +66,7 @@ import { FormModule } from './form/form.module';
         customLogLevel: (req, res, err) => {
           if (err || res.statusCode >= 500) return 'error';
           if (res.statusCode >= 400) return 'warn';
-          const isHighVolumePath =
-            /\/(?:images|fonts)(?:\/|$)/.test(req.url ?? '') ||
-            /\/thumbnail(?:\?|$)/.test(req.url ?? '') ||
-            /\/cells(?:\/|$)/.test(req.url ?? '');
-          if (isHighVolumePath) return 'debug';
+          if (isHighVolumePath(req.url)) return 'debug';
           const isMutation =
             req.method !== 'GET' &&
             req.method !== 'HEAD' &&

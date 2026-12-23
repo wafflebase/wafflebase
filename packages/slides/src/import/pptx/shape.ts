@@ -64,7 +64,7 @@ import {
 import { ImportReport } from './report';
 import { parseTable } from './table';
 import type { TableStyleMap } from './table-style';
-import { detectTextDirection, detectTextWrap } from './text-flow';
+import { detectTextWrap, mapTextDirection } from './text-flow';
 import {
   parseTextBody,
   detectAutofitMode,
@@ -844,7 +844,8 @@ function buildTextBody(
   const firstP = child(txBody, 'p');
   const firstPPr = firstP && child(firstP, 'pPr');
   if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
-  const direction = detectTextDirection(props, ctx.report);
+  const bodyPr = child(props, 'bodyPr');
+  const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'), txBody, ctx.report);
   const wrap = detectTextWrap(props);
   return {
     ...(direction ? { direction } : {}),
