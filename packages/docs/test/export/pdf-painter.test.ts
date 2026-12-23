@@ -1,3 +1,4 @@
+import { paintTableRows } from '../../src/export/pdf-table-painter.js';
 import type { TableCell } from '../../src/model/types.js';
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
@@ -566,7 +567,8 @@ describe('PdfPainter merged-cell line over a row break', () => {
   /** How many passes draw the centred merged line, over all pages. */
   async function timesPainted(
     filler: number,
-    opts: { rowLines?: number; cantSplit?: boolean; log?: string[]; boxTops?: number[]; setup?: (merged: TableCell) => void } = {},
+    opts: { rowLines?: number; cantSplit?: boolean; log?: string[]; boxTops?: number[];
+      rules?: Array<{ page: number; y: number; x: number }>; setup?: (merged: TableCell) => void } = {},
   ): Promise<number> {
     const log = opts.log ?? [];
     const flat = (text: string): Document['blocks'][number] => ({
@@ -616,6 +618,12 @@ describe('PdfPainter merged-cell line over a row break', () => {
         // Page-local px of the box's top, on pages after the first.
         if (lp !== pages[0]) opts.boxTops?.push(((800 - o!.y! - o!.height!) * 96) / 72);
       });
+      vi.spyOn(page, 'drawLine').mockImplementation((o) => {
+        if (o.start.y !== o.end.y) return;
+        opts.rules?.push({
+          page: pages.indexOf(lp), y: ((800 - o.start.y) * 96) / 72, x: (o.start.x * 96) / 72,
+        });
+      });
       vi.spyOn(page, 'pushOperators').mockImplementation((...ops) => {
         for (const op of ops) if (/^[qQ]$/.test(String(op))) log.push(String(op));
       });
@@ -661,6 +669,40 @@ describe('PdfPainter merged-cell line over a row break', () => {
     for (const top of boxTops) {
       expect(top).toBeGreaterThanOrEqual(DEFAULT_PAGE_SETUP.margins.top - 1e-6);
     }
+  });
+
+  it('closes a merged cell at the page break only, not where a row splits', async () => {
+    const rules: Array<{ page: number; y: number; x: number }> = [];
+    await timesPainted(35, { rules });
+    const { left, top } = DEFAULT_PAGE_SETUP.margins;
+    // Rules of the merged column: the box's top and bottom on each page.
+    const ys = (page: number) => [...new Set(
+      rules.filter((l) => l.page === page && Math.abs(l.x - left) < 1).map((l) => Math.round(l.y)),
+    )];
+    expect(ys(0)).toHaveLength(2);
+    expect(ys(1)).toHaveLength(2);
+    expect(Math.min(...ys(1))).toBe(Math.round(top));
+    const { height } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    expect(Math.max(...ys(0))).toBeLessThanOrEqual(height - DEFAULT_PAGE_SETUP.margins.bottom);
+  });
+
+  it('leaves out cells that end above the pass, met on the way to a merged one', async () => {
+    const table = createTableBlock(3, 2);
+    const td = table.tableData!;
+    td.rows[0].cells[0].rowSpan = 3;
+    td.rows[1].cells[0].colSpan = 0;
+    td.rows[2].cells[0].colSpan = 0;
+    const { layout } = computeLayout(
+      [table], stubMeasurer(7), 400,
+      undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    const page = (await PDFDocument.create()).addPage([600, 800]);
+    const drawLine = vi.spyOn(page, 'drawLine').mockImplementation(() => {});
+    paintTableRows(page, td, layout.blocks[0].layoutTable!, 0, 0, 800, {
+      renderStartRow: 0, pageStartRow: 2, endRowIndex: 3,
+    }, () => {});
+    // The merged cell and row 2's own cell, four edges each.
+    expect(drawLine).toHaveBeenCalledTimes(8);
   });
 
   it('repeats a line the edge of the paper cut', async () => {

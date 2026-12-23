@@ -9,7 +9,7 @@ import { Theme, lineContentBottom } from './theme.js';
 import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
 import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
-import { computeTableRangeForPageLine, tableBandsBefore, type TableBand } from './table-geometry.js';
+import { computeTableRangeForPageLine, tableBandsBefore, tableExtentOnPage, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
 import { getOrLoadImage } from './image-cache.js';
 import {
@@ -572,6 +572,7 @@ export class DocCanvas {
                   paginatedLayout.pages, page.pageIndex, plIndex,
                   lb.layoutTable.rowYOffsets, range.renderStartRow, margins.bottom,
                 ),
+                tableExtentOnPage(page, plIndex, lb.layoutTable),
               );
             }
             continue;

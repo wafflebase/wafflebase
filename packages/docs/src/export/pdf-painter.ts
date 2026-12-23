@@ -267,10 +267,6 @@ export class PdfPainter {
   ): void {
     const pageHeightPt = page.getHeight();
 
-    // Body lines. Table blocks can span multiple PageLines. A plain run
-    // of rows is painted from the first PageLine only, but split-row
-    // fragments each need their own pass because their clip rectangles
-    // differ. This mirrors the Canvas table renderer's start predicate.
     // Table backgrounds first, for the whole page: a later pass of a table
     // repaints the background of a cell merged into it, which would cover a
     // line an earlier pass drew across the row boundary.
@@ -281,6 +277,10 @@ export class PdfPainter {
       }
     });
 
+    // Body lines. Table blocks can span multiple PageLines. A plain run
+    // of rows is painted from the first PageLine only, but split-row
+    // fragments each need their own pass because their clip rectangles
+    // differ. This mirrors the Canvas table renderer's start predicate.
     let i = 0;
     while (i < layoutPage.lines.length) {
       const pl = layoutPage.lines[i];

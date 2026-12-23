@@ -127,6 +127,30 @@ export function computeCellLineLayouts(
 }
 
 /**
+ * The part of a table that sits on a page, from the first of its lines there
+ * to the last, in table-logical px. A merged cell's box is cut to this, not
+ * to one pass: it closes at the page break, but no rule crosses the cell
+ * where a split row starts a new pass in the middle of the page.
+ */
+export function tableExtentOnPage(
+  page: LayoutPage,
+  plIndex: number,
+  layoutTable: Pick<LayoutTable, 'rowYOffsets' | 'rowHeights'>,
+): { top: number; bottom: number } {
+  const { blockIndex } = page.lines[plIndex];
+  let first = plIndex;
+  let last = plIndex;
+  while (page.lines[first - 1]?.blockIndex === blockIndex) first--;
+  while (page.lines[last + 1]?.blockIndex === blockIndex) last++;
+  const topOf = (pl: PageLine) => layoutTable.rowYOffsets[pl.lineIndex] + (pl.rowSplitOffset ?? 0);
+  const end = page.lines[last];
+  return {
+    top: topOf(page.lines[first]),
+    bottom: topOf(end) + (end.rowSplitHeight ?? layoutTable.rowHeights[end.lineIndex]),
+  };
+}
+
+/**
  * What one table pass could show: it paints rows up to `rowEnd` (exclusive),
  * and nothing below `reach` (table-logical px), where its clip ends.
  */

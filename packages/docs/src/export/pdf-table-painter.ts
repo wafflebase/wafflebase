@@ -27,6 +27,7 @@ import {
   computeTableRangeForPageLine,
   cellOriginPx,
   isCellCovered,
+  tableExtentOnPage,
 } from '../view/table-geometry.js';
 import { styleColor } from './pdf-style-map.js';
 
@@ -69,6 +70,8 @@ export interface PaintTableRowsOptions {
   pageStartRow: number;
   endRowIndex: number;
   clip?: { x: number; y: number; width: number; height: number };
+  /** From `tableExtentOnPage`; absent = the whole table. */
+  extent?: { top: number; bottom: number };
   /** Paint one layer only; absent = both. */
   layer?: 'backgrounds' | 'content';
 }
@@ -141,6 +144,7 @@ export function paintTablePageRange(
             },
           }
         : {}),
+      extent: tableExtentOnPage(layoutPage, plIndex, layoutTable),
       layer: paint === 'backgrounds' ? 'backgrounds' : 'content',
     },
     paint === 'backgrounds' ? () => {} : paint,
@@ -157,17 +161,16 @@ export function paintTableRows(
   options: PaintTableRowsOptions,
   paintCellContent: PaintCellContent,
 ): void {
-  // The band of rows this pass shows. A merged cell reaching out of it is cut
-  // to it, so its box is closed on each page and stays out of the margins.
-  const lastRow = options.endRowIndex - 1;
-  const bandTop = options.clip?.y ?? tableY + layoutTable.rowYOffsets[options.pageStartRow];
-  const bandBottom = options.clip
-    ? options.clip.y + options.clip.height
-    : tableY + layoutTable.rowYOffsets[lastRow] + layoutTable.rowHeights[lastRow];
+  // A cell's box is cut to the table's part on this page, so one continued
+  // from or onto another page is closed here and stays out of the margins.
+  const { extent } = options;
   const visible = (y: number, h: number) => {
-    const top = Math.max(y, bandTop);
-    return { top, height: Math.max(0, Math.min(y + h, bandBottom) - top) };
+    const top = Math.max(y, extent?.top ?? y);
+    return { top: tableY + top, height: Math.min(y + h, extent?.bottom ?? y + h) - top };
   };
+  // Swept back to for a cell merged into this pass, but this one ends above.
+  const endsAbove = (r: number, cell: TableCell) =>
+    r + (cell.rowSpan ?? 1) <= options.pageStartRow;
 
   if (options.clip) {
     const clipXpt = px2pt(options.clip.x);
@@ -188,12 +191,11 @@ export function paintTableRows(
     for (let c = 0; c < cells.length; c++) {
       if (isCellCovered(layoutTable, r, c)) continue;
       const cell = cells[c];
-      if (!cell.style?.backgroundColor) continue;
+      if (!cell.style?.backgroundColor || endsAbove(r, cell)) continue;
 
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
       const px = tableX + x;
-      const { top, height } = visible(tableY + y, h);
-      if (height === 0) continue;
+      const { top, height } = visible(y, h);
       const bg = styleColor(cell.style.backgroundColor);
       page.drawRectangle({
         x: px2pt(px),
@@ -246,22 +248,17 @@ export function paintTableRows(
 
   // 3. Borders last so they sit on top of fills and content.
   //
-  // For a split row, the cell's natural top/bottom extend past the
-  // fragment band installed above and would be clipped away by the
-  // PDF clip path — leaving the row's top border missing on the
-  // continuation page and the bottom border missing on the previous
-  // page. Recompute the rect to the fragment-visible bounds (top =
-  // `pl.y`, height = `splitHeight`) so all four borders sit inside
-  // the clip and render. Mirrors `view/table-renderer.ts`'s
-  // `visibleStart`/`visibleEnd` logic.
+  // A split row's natural top/bottom extend past the fragment clip installed
+  // above, which would hide its borders at the page break. `visible` moves
+  // them inside it: a fragment always starts or ends the table's part here.
   for (let r = options.renderStartRow; r < options.endRowIndex; r++) {
     const cells = tableData.rows[r]?.cells ?? [];
     for (let c = 0; c < cells.length; c++) {
       if (isCellCovered(layoutTable, r, c)) continue;
       const cell = cells[c];
+      if (endsAbove(r, cell)) continue;
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
-      const { top, height } = visible(tableY + y, h);
-      if (height === 0) continue;
+      const { top, height } = visible(y, h);
       drawCellBorders(
         page,
         cell.style,

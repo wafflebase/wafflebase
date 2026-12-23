@@ -9,7 +9,7 @@ import {
 import { resolvePositionPixel } from '../../src/view/peer-cursor.js';
 import { renderTableContent } from '../../src/view/table-renderer.js';
 import { DocCanvas, collectTableRenderRanges } from '../../src/view/doc-canvas.js';
-import { isLineInBand, tableBandsBefore } from '../../src/view/table-geometry.js';
+import { isLineInBand, tableBandsBefore, tableExtentOnPage } from '../../src/view/table-geometry.js';
 import {
   computeCellLineLayouts,
   computeMergedCellLineLayouts,
@@ -343,6 +343,23 @@ describe('tableBandsBefore', () => {
   });
 });
 
+describe('tableExtentOnPage', () => {
+  it('spans every pass of the table on the page, and no other block', () => {
+    const line = (blockIndex: number, lineIndex: number, split?: [number, number]) => ({
+      blockIndex, lineIndex, x: 0, y: 0, pageIndex: 1, line: {} as never,
+      ...(split ? { rowSplitOffset: split[0], rowSplitHeight: split[1] } : {}),
+    });
+    const page = {
+      pageIndex: 0, width: 100, height: 300,
+      lines: [line(0, 5), line(1, 0, [10, 30]), line(1, 1), line(1, 2, [0, 25]), line(2, 0)],
+    };
+    const table = { rowYOffsets: [0, 40, 80], rowHeights: [40, 40, 90] };
+    for (const i of [1, 2, 3]) {
+      expect(tableExtentOnPage(page, i, table)).toEqual({ top: 10, bottom: 105 });
+    }
+  });
+});
+
 describe('isLineInBand', () => {
   const inBand = (bottom: number, earlier: Array<{ rowEnd: number; reach: number }>) =>
     isLineInBand(
@@ -360,7 +377,10 @@ describe('isLineInBand', () => {
 
 /** The whole canvas: every layer of the line is painted equally often. */
 describe('DocCanvas paints a carried merged-cell line', () => {
-  function counts(filler: number, rowLines = 3, cantSplit = false, shift = 0) {
+  function counts(
+    filler: number, rowLines = 3, cantSplit = false, shift = 0,
+    ruled: Array<[number, number]> = [],
+  ) {
     const flat = (id: string, text: string): Block => {
       const b = para(id, text);
       b.style = { ...b.style, marginTop: 0, marginBottom: 0 };
@@ -393,10 +413,15 @@ describe('DocCanvas paints a carried merged-cell line', () => {
       undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
     );
     const n = { text: 0, marker: 0, background: 0 };
+    let moved = [0, 0];
     const target: Record<string, unknown> = {
       measureText: () => ({ width: 7 }),
       fillText: (t: string) => { if (t === 'MERGED') n.text++; if (t === '●') n.marker++; },
       fillRect: () => { if (target.fillStyle === '#12ab34') n.background++; },
+      moveTo: (x: number, y: number) => { moved = [x, y]; },
+      lineTo: (x: number, y: number) => {
+        if (y === moved[1] && x > moved[0]) ruled.push([Math.round(moved[0]), Math.round(y)]);
+      },
     };
     const ctx = new Proxy(target, { get: (o, k: string) => (k in o ? o[k] : () => {}) });
     const canvas = document.createElement('canvas');
@@ -421,5 +446,13 @@ describe('DocCanvas paints a carried merged-cell line', () => {
       if (n.text > 1) cutByPage++;
     }
     expect(cutByPage).toBeGreaterThan(0);
+  });
+
+  it('rules the merged cell off at the page break only', () => {
+    const ruled: Array<[number, number]> = [];
+    counts(35, 3, false, 0, ruled);
+    const x = Math.min(...ruled.map(([left]) => left));
+    // Two pages, a top and a bottom on each; none where row 1 splits.
+    expect(new Set(ruled.filter(([left]) => left === x).map(([, y]) => y)).size).toBe(4);
   });
 });

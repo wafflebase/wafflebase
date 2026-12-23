@@ -33,3 +33,9 @@
   only other run was blank. Nine mutations that had survived are caught.
 - Check that the baseline is green before trusting a mutation run: with a
   test already failing, every mutation looks caught.
+- Agent round 3, the last: cutting a merged cell's PDF box to each pass
+  drew a rule through its text wherever a row split mid-page. Canvas had
+  drawn that rule all along. Both now cut the box to the table's part on
+  the page (`tableExtentOnPage`).
+- Copying the canvas's behaviour is not proof it is right. Look at what the
+  copied behaviour draws first.

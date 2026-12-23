@@ -262,6 +262,8 @@ export function renderTableContent(
   pageNumber?: number,
   /** The table's earlier passes, from `tableBandsBefore`. */
   earlier: TableBand[] = [],
+  /** From `tableExtentOnPage`: where a merged cell's box closes. */
+  extent?: { top: number; bottom: number },
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -529,8 +531,9 @@ export function renderTableContent(
   }
 
   // 3. Borders. Clip each cell to the rows physically rendered on this
-  // page so a merged cell split by a page break draws a full 4-sided
-  // rectangle on each page instead of one half-open shape per page.
+  // page (`extent`, which can take several passes) so a merged cell split
+  // by a page break draws a full 4-sided rectangle on each page instead of
+  // one half-open shape per page.
   for (let r = startRow; r < rowEnd; r++) {
     for (let c = 0; c < numCols; c++) {
       const layoutCell = cells[r][c];
@@ -551,13 +554,20 @@ export function renderTableContent(
         cellWidth += columnPixelWidths[c + s];
       }
 
+      let top = rowYOffsets[visibleStart];
       let visibleHeight = 0;
-      for (let rr = visibleStart; rr < visibleEnd; rr++) {
-        visibleHeight += rowHeights[rr];
+      if (rowSpan > 1 && extent) {
+        const last = Math.min(r + rowSpan, numRows) - 1;
+        top = Math.max(rowYOffsets[r], extent.top);
+        visibleHeight = Math.min(rowYOffsets[last] + rowHeights[last], extent.bottom) - top;
+      } else {
+        for (let rr = visibleStart; rr < visibleEnd; rr++) {
+          visibleHeight += rowHeights[rr];
+        }
       }
 
       const x = tableX + columnXOffsets[c];
-      const y = tableY + rowYOffsets[visibleStart];
+      const y = tableY + top;
 
       // Use theme-aware default border color so borders adapt to dark mode
       const themeBorder: BorderStyle = { ...DEFAULT_BORDER_STYLE, color: Theme.defaultColor };
