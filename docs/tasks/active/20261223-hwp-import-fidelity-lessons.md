@@ -12,3 +12,12 @@
   compare against `dump-pages` or the SVG, not `dump`.
 - Parallel worktree agents start from `main`, not the current branch;
   tell them to fast-forward to the feature branch first.
+
+## Self-review log
+
+- Round 1: blocked on correctness (cell last-line trim cut to font size
+  and moved the baseline), test-adequacy (ellipse/arc/curve paths
+  untested), security (master-page refs unbounded; per-shape rasterize
+  fan-out uncapped). Dispatched three parallel fixers (table layout,
+  shapes, master pages) incl. non-blocking master-page order and group
+  scaling findings.
