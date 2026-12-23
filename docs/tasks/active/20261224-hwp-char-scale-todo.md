@@ -8,7 +8,10 @@ Follow-up to `20261223-hwp-import-fidelity` (PR #1357), which still dropped
 - [x] HWP import maps 장평, with 자간 and spaces scaled by it; notice removed
 - [x] Render the sample on canvas and as PDF, compare with rhwp
 - [x] PDF: draw U+223C as `~` (it was a box)
-- [x] Re-review the round 4 fixes of #1357, then self-review this branch
+- [x] Re-review the round 4 fixes of #1357 and fix what it found
+- [x] Independent agent review of the first two commits, findings fixed
+- [ ] `/self-review` panel (not run; see the lessons file)
+- [ ] Signed-in import, save and reload
 
 ## Review
 
