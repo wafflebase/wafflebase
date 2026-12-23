@@ -104,6 +104,21 @@ describe("ensureDeckFonts", () => {
     a.release();
   });
 
+  it("skips a family the browser refuses and keeps the rest", () => {
+    vi.stubGlobal("FontFace", class extends FakeFace {
+      constructor(family: string, source: string, descriptors: object) {
+        if (family.includes(";")) throw new SyntaxError("bad family");
+        super(family, source, descriptors);
+      }
+    });
+    const hold = ensureDeckFonts({
+      fonts: [{ family: "a;b}", src: ID(1) }, { family: "Brand", src: ID(2) }],
+    });
+    expect(families()).toEqual(["Brand"]);
+    hold.release();
+    expect(fonts.faces.size).toBe(0);
+  });
+
   it("never fetches a src a collaborator pointed elsewhere", () => {
     const hold = ensureDeckFonts({ fonts: [{ family: "X", src: "https://evil.example/x.ttf" }] });
     expect(fonts.faces.size).toBe(0);

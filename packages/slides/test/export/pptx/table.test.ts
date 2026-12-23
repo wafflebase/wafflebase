@@ -123,4 +123,16 @@ describe('tableToXml', () => {
     const xml = tableToXml(bothCovered);
     expect(xml).toContain('hMerge="1" vMerge="1"');
   });
+
+  it('writes cell margins and the vertical anchor on tcPr', () => {
+    const styled = structuredClone(el);
+    styled.data.rows[0].cells[0].style = {
+      padding: { left: 20, right: 0, top: 10, bottom: 2 },
+      verticalAlign: 'middle',
+    };
+    const xml = tableToXml(styled);
+    expect(xml).toContain('<a:tcPr marL="127000" marR="0" marT="63500" marB="12700" anchor="ctr">');
+    // A cell without padding keeps the size it has on our canvas.
+    expect(tableToXml(el)).toContain('<a:tcPr marL="50800" marR="50800" marT="25400" marB="25400">');
+  });
 });

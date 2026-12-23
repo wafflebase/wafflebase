@@ -62,7 +62,7 @@ describe('bodyPr vert and wrap', () => {
       </a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`)) as TableElement;
     expect(el.data.rows[0].cells[0].body.direction).toBe('vert270');
     const xml = tableToXml(el);
-    expect(xml).toContain('<a:tcPr vert="vert270">');
+    expect(xml).toMatch(/<a:tcPr[^>]* vert="vert270"/);
     expect(xml).not.toMatch(/<a:bodyPr[^>]*vert=/);
   });
 });

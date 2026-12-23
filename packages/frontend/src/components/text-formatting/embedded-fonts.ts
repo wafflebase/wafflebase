@@ -47,7 +47,9 @@ export function holdEmbeddedFonts(
     if (held.has(key)) continue;
     let entry = entries.get(key);
     if (!entry) {
-      entry = register(font, url);
+      const registered = register(font, url);
+      if (!registered) continue;
+      entry = registered;
       entries.set(key, entry);
     } else {
       // Re-adding moves the face last, so the newest holder's deck wins.
@@ -73,11 +75,21 @@ export function holdEmbeddedFonts(
   };
 }
 
-function register(font: DeckFont, url: string): Entry {
-  const face = new FontFace(font.family, `url(${JSON.stringify(url)})`, {
-    ...(font.weight && { weight: font.weight }),
-    ...(font.style && { style: font.style }),
-  });
+/**
+ * `undefined` when the browser refuses the descriptors. They come from the
+ * shared document, so a collaborator can write a family no CSS parser takes;
+ * that must cost the deck one font, not the whole editor.
+ */
+function register(font: DeckFont, url: string): Entry | undefined {
+  let face: FontFace;
+  try {
+    face = new FontFace(font.family, `url(${JSON.stringify(url)})`, {
+      ...(font.weight && { weight: font.weight }),
+      ...(font.style && { style: font.style }),
+    });
+  } catch {
+    return undefined;
+  }
   // Added before it loads: only a face already in the set makes it fire
   // `loadingdone`, which is what repaints mounted editors.
   document.fonts.add(face);

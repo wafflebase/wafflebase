@@ -16,7 +16,12 @@
  * This matches OOXML schema ordering (lnL, lnR, lnT, lnB precede fill
  * children in tcPr CT_TableCellProperties).
  */
-import type { CellBorder, TableCell, TableElement } from '../../model/element.js';
+import {
+  DEFAULT_CELL_PADDING,
+  type CellBorder,
+  type TableCell,
+  type TableElement,
+} from '../../model/element.js';
 import { attr, escapeXmlText } from './xml.js';
 import { pxToEmuX, pxToEmuY, pxToEmu } from './units.js';
 import { textBodyToXml, textDirectionAttr, type HyperlinkRIdResolver } from './text.js';
@@ -129,5 +134,26 @@ function tcPrXml(cell: TableCell): string {
     ? solidFillXml(colorFromStringOrTheme(cell.style.fill))
     : '';
 
-  return `<a:tcPr${textDirectionAttr(cell.body.direction)}>${borders}${fill}</a:tcPr>`;
+  return `<a:tcPr${marginAttrs(cell)}${textDirectionAttr(cell.body.direction)}${anchorAttr(cell)}>${borders}${fill}</a:tcPr>`;
+}
+
+/** Always written: our default padding is not the one OOXML assumes. */
+function marginAttrs(cell: TableCell): string {
+  const { left, right, top, bottom } = { ...DEFAULT_CELL_PADDING, ...cell.style.padding };
+  return (
+    ` marL="${pxToEmuX(left)}" marR="${pxToEmuX(right)}"` +
+    ` marT="${pxToEmuY(top)}" marB="${pxToEmuY(bottom)}"`
+  );
+}
+
+/** PowerPoint reads a cell's anchor here, not on the cell's `<a:bodyPr>`. */
+function anchorAttr(cell: TableCell): string {
+  switch (cell.body.verticalAnchor ?? cell.style.verticalAlign) {
+    case 'middle':
+      return ' anchor="ctr"';
+    case 'bottom':
+      return ' anchor="b"';
+    default:
+      return '';
+  }
 }

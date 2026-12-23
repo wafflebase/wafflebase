@@ -6,3 +6,27 @@
 - PowerPoint for the web's *PDF export* honours embedded fonts; its editing
   canvas does not. The PDF names the face "Calibri" but draws the embedded one:
   judge by the pixels, not by `pdffonts`.
+- Score every slide against the reference and rank by it. The worst slides each
+  named one root cause (a dropped font, an SVG fill, a clip); reading decks one
+  by one did not.
+- Canva decks put everything on the slide, so a perfect score on them says
+  nothing about master/layout inheritance or table styles. Those needed
+  synthetic Office-style decks and a look at the pixels.
+- `spcPct` counts single lines (1.2 em), not ems. Only the absent case had been
+  converted, so explicit 90% came in 17% tight.
+- Fonts with a deep descent sit higher under exact spacing: the baseline rises by
+  the descent share beyond 25% of the font height. Found by plotting the offset
+  per font, after one constant fitted most decks but not two of them.
+- PowerPoint for the web's PDF ignores GPOS kerning although the decks ask for
+  it. We kern, as the files say; a few titles differ in width for that reason.
+- When two branches both supply defaults to one parser, write down the order.
+  Merging table styles with master inheritance silently put the presentation
+  defaults above the table style until a test pinned it.
+- A piped or backgrounded `git commit` reports the last command's status. Check
+  `git log`, not the exit code, before saying a commit passed its hook.
+
+## Self-review rounds
+
+- Round 1 blocked on two: `ImageService.putFont` had no test (added), and a
+  peer-written font family the browser refuses threw out of the editor mount
+  (that font is now skipped).
