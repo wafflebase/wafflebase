@@ -115,9 +115,11 @@ function RecentsStrip({ children }: { children: ReactNode }) {
         className={[
           "peer/recents -mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 scroll-px-1 pb-1",
           "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          "data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]",
-          "data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]",
-          "data-[overflow=both]:[mask-image:linear-gradient(to_right,transparent,#000_2.5rem,#000_calc(100%-2.5rem),transparent)]",
+          // Each edge fades over as much as is hidden past it, up to
+          // 2.5rem: the start fade grows in with the first scroll and the
+          // end fade shrinks away as the last card arrives, instead of
+          // either popping in at full width.
+          "[mask-image:linear-gradient(to_right,transparent,#000_min(var(--overflow-start,0px),2.5rem),#000_calc(100%-min(var(--overflow-end,0px),2.5rem)),transparent)]",
         ].join(" ")}
       >
         {children}
