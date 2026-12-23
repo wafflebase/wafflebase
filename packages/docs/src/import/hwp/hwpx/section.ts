@@ -13,6 +13,7 @@ import {
   type HwpHeaderFooter,
   type HwpInline,
   type HwpMasterPage,
+  type HwpObjectPosition,
   type HwpPageApply,
   type HwpPageDef,
   type HwpParagraph,
@@ -22,9 +23,10 @@ import {
   type HwpTable,
   type HwpTableCell,
   type HwpTablePageBreak,
+  type HwpTextBoxFrame,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
-import { shapeDrawing } from './drawing.js';
+import { shapeDrawing, shapeOutline } from './drawing.js';
 import { resolveId, type HwpxHeader } from './header.js';
 import {
   attr,
@@ -597,10 +599,15 @@ export class SectionReader {
       height: size.height,
       placement: placementOf(el),
     };
+    const position = positionOf(el);
+    if (position) shape.position = position;
     const drawText = child(el, 'drawText');
     if (drawText) {
       const paras = this.subListParagraphs(drawText, depth);
-      if (paras.length > 0) shape.textParagraphs = paras;
+      if (paras.length > 0) {
+        shape.textParagraphs = paras;
+        shape.textBox = textBoxFrameOf(el, drawText);
+      }
     } else if (name === 'textart') {
       const text = attr(el, 'text');
       if (text) {
@@ -656,6 +663,52 @@ function pageBreakOf(value: string | undefined): HwpTablePageBreak | undefined {
 function placementOf(el: Element): HwpPlacement {
   const pos = child(el, 'pos');
   return pos && boolAttr(pos, 'treatAsChar') ? 'inline' : 'floating';
+}
+
+const POS_VERT_REL: Record<string, HwpObjectPosition['vertRelTo']> = { PAPER: 'paper', PAGE: 'page', PARA: 'para' };
+const POS_HORZ_REL: Record<string, HwpObjectPosition['horzRelTo']> = {
+  PAPER: 'paper',
+  PAGE: 'page',
+  COLUMN: 'column',
+  PARA: 'para',
+};
+const POS_ALIGN = new Set(['TOP', 'CENTER', 'BOTTOM', 'LEFT', 'RIGHT', 'INSIDE', 'OUTSIDE']);
+
+/**
+ * `hp:pos` of a floating object → its placement; undefined when inline or
+ * absent (a group member carries `hp:offset` instead). Missing relative-to
+ * values default to `PARA`, as Hangul writes them.
+ */
+function positionOf(el: Element): HwpObjectPosition | undefined {
+  const pos = child(el, 'pos');
+  if (!pos || boolAttr(pos, 'treatAsChar')) return undefined;
+  const up = (name: string) => (attr(pos, name) ?? '').toUpperCase();
+  const vAlign = POS_ALIGN.has(up('vertAlign')) ? up('vertAlign') : 'TOP';
+  const hAlign = POS_ALIGN.has(up('horzAlign')) ? up('horzAlign') : 'LEFT';
+  return {
+    horzRelTo: POS_HORZ_REL[up('horzRelTo')] ?? 'para',
+    horzAlign: (hAlign === 'TOP' || hAlign === 'BOTTOM' ? 'left' : hAlign.toLowerCase()) as HwpObjectPosition['horzAlign'],
+    horzOffset: signedAttr(pos, 'horzOffset', 0),
+    vertRelTo: POS_VERT_REL[up('vertRelTo')] ?? 'para',
+    vertAlign: (vAlign === 'LEFT' || vAlign === 'RIGHT' ? 'top' : vAlign.toLowerCase()) as HwpObjectPosition['vertAlign'],
+    vertOffset: signedAttr(pos, 'vertOffset', 0),
+  };
+}
+
+/** `hp:drawText` → the box's inner margins (`hp:textMargin`), alignment and outline. */
+function textBoxFrameOf(el: Element, drawText: Element): HwpTextBoxFrame {
+  const margin = child(drawText, 'textMargin');
+  const frame: HwpTextBoxFrame = {
+    marginLeft: signedAttr(margin, 'left', 0),
+    marginRight: signedAttr(margin, 'right', 0),
+    marginTop: signedAttr(margin, 'top', 0),
+    marginBottom: signedAttr(margin, 'bottom', 0),
+    verticalAlign: verticalAlignOf(attr(child(drawText, 'subList') ?? drawText, 'vertAlign')),
+  };
+  const { stroke, fill } = shapeOutline(el);
+  if (stroke) frame.stroke = stroke;
+  if (fill) frame.fill = fill;
+  return frame;
 }
 
 /** Displayed size: `hp:sz`, else a non-zero `hp:curSz`, else `hp:orgSz`. */

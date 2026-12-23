@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { HwpMasterPage, HwpPageDef } from '../../../src/import/hwp/ir.js';
+import type { HwpMasterPage, HwpPageDef, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
+import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
 import {
   makeDoc,
   section,
@@ -236,7 +237,96 @@ describe('sections and page setup', () => {
       const { doc, report } = await run(ir);
       expect(doc.header!.blocks.map(blockText)).toEqual(['Notice', '#']);
       expect(doc.header!.blocks[1].style.alignment).toBe('right');
-      expect(report.masterPagesDropped).toBe(1);
+      expect(report.masterPagesDropped).toBe(0);
+      expect(report.pageMasterPagesDropped).toBe(1);
+      expect(report.summary('en')).toBe(
+        'Imported with 1 master page(s) for the last page or a given page dropped (one header applies to every page).',
+      );
+    });
+
+    // A4 here: body box x 113.39–680.32 px, body top 132.27 px.
+    const placedBox = (t: string, patch: Partial<HwpShape> = {}) =>
+      control({
+        kind: 'shape',
+        shapeType: 'rect',
+        width: 20160,
+        height: 3166,
+        placement: 'floating',
+        textParagraphs: [para([text(t)], { paraShapeId: 1 })],
+        position: {
+          horzRelTo: 'paper',
+          horzAlign: 'left',
+          horzOffset: 19729,
+          vertRelTo: 'paper',
+          vertAlign: 'top',
+          vertOffset: 2477,
+        },
+        textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle' },
+        ...patch,
+      });
+    const placed = (box: ReturnType<typeof control>, align: 'center' | 'left' | 'right' = 'center') =>
+      makeDoc({
+        paraShapes: [paraShape({}), paraShape({ align })],
+        sections: [section([para([text('body')])], { pageDef: A4, masterPages: [{ apply: 'both', paragraphs: [para([box])] }] })],
+      });
+
+    it('places master text where Hangul draws its text box', async () => {
+      // The sample notice: a 268.8 × 42.2 px box at (263.05, 33.03) on the
+      // paper, its 10 pt line centred both ways. rhwp draws the baseline at
+      // y 58.8 and centres the text on x 397.45.
+      const { doc, report } = await run(placed(placedBox('공공서식 한글에서 작성된 문서입니다.')));
+      const [block] = doc.header!.blocks;
+      expect(block.style.alignment).toBe('center');
+      // Centred in [113.39 + indent, 680.32] → centre 397.45.
+      expect(block.style.marginLeft).toBeCloseTo(1.2, 1);
+      const hangulBaseline = 2477 / 75 + (3166 / 75 - 1000 / 75) / 2 + 0.85 * (1000 / 75);
+      expect(doc.header!.marginFromEdge + docsFirstBaseline(block)).toBeCloseTo(hangulBaseline, 1);
+      expect(report.notices()).toEqual([]);
+    });
+
+    it('indents left-aligned master text to the box and keeps right-aligned text flush', async () => {
+      const left = await run(placed(placedBox('L', {
+        textBox: { marginLeft: 1500, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'top' },
+      }), 'left'));
+      // 19729 + 1500 HU = 283.05 px; less the band's 113.39.
+      expect(left.doc.header!.blocks[0].style).toMatchObject({ alignment: 'left' });
+      expect(left.doc.header!.blocks[0].style.marginLeft).toBeCloseTo(169.66, 1);
+
+      const flush: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'right', horzOffset: 0, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 2477 },
+      };
+      const right = await run(placed(placedBox('R', flush), 'right'));
+      expect(right.doc.header!.blocks[0].style.alignment).toBe('right');
+    });
+
+    it('falls back to left alignment where no indent can reach the box', async () => {
+      // A centred box left of the band's centre, and right-aligned text whose
+      // box ends short of the band's right edge: the model has no right indent.
+      const offLeft: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'left', horzOffset: 0, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 0 },
+      };
+      for (const align of ['center', 'right'] as const) {
+        const { doc } = await run(placed(placedBox('X', offLeft), align));
+        expect(doc.header!.blocks[0].style).toMatchObject({ alignment: 'left', marginLeft: 0 });
+      }
+    });
+
+    it('keeps the header edge for a box below the header band, and reports a visible frame', async () => {
+      const low: Partial<HwpShape> = {
+        position: { horzRelTo: 'page', horzAlign: 'center', horzOffset: 0, vertRelTo: 'page', vertAlign: 'bottom', vertOffset: 0 },
+        textBox: {
+          marginLeft: 0,
+          marginRight: 0,
+          marginTop: 0,
+          marginBottom: 0,
+          verticalAlign: 'top',
+          stroke: { color: '#000000', width: 12, lineType: 'solid' },
+          fill: '#ffffff',
+        },
+      };
+      const { doc, report } = await run(placed(placedBox('Footer-ish', low)));
+      expect(doc.header!.marginFromEdge).toBeCloseTo(5668 / 75, 1);
+      expect(report.textBoxesFlattened).toBe(1);
     });
 
     it('reports the master page as dropped when a header exists', async () => {

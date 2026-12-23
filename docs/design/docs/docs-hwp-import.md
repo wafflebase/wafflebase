@@ -195,7 +195,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
 | Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
 | Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below) |
-| Master page (바탕쪽) text boxes | header, when the section has no header with content; otherwise reported |
+| Master page (바탕쪽) text boxes | header, when the section has no header with content, placed where the box sits (see below); otherwise reported |
 | Column/page break | `page-break` block |
 | Multiple sections with different page setups | first section wins; report |
 
@@ -257,7 +257,39 @@ Checked by rendering samples side by side with rhwp's SVG export:
   `maxMasterPages` (8) master pages; the rest are reported without being
   read. The model has no page layer, so the text of the chosen master
   page's text boxes stands in for an empty header (the same text near the
-  top of every page). Other master pages with content are reported.
+  top of every page). Other master pages with content are reported;
+  master pages bound to the last page or page N get their own notice
+  (`pageMasterPagesDropped`), since the model has one header for every
+  page.
+- **Master text placement** (`master-page.ts`). Readers keep a floating
+  object's position (HWP5 common attr bits 3–12 and the signed offsets,
+  HWPX `hp:pos`) and a text box's frame (inner margins, vertical
+  alignment, outline, fill: the HWP5 text-box LIST_HEADER and shape
+  component, HWPX `hp:drawText`/`hp:textMargin`/`hp:lineShape`/
+  `hc:fillBrush`). The mapper resolves the box on the first page as rhwp
+  does for master pages (paper = the sheet, page = the body box, column/
+  paragraph = the body horizontally and the paper vertically; the first
+  page is odd, so inside/outside read as left/right), then:
+  - *x*: the header band spans the body width with only a left indent,
+    so left/justified text gets `marginLeft` = the box's text edge less
+    the band's left; centred text gets the indent that centres
+    `[band left + indent, band right]` on the box's text centre; right
+    text stays right when the box reaches the band's right edge. A centred
+    box left of the band's centre, or a right-aligned box short of the
+    band's right edge, falls back to left alignment at the box's text
+    edge (there is no right indent).
+  - *y*: Hangul's first baseline (box top/middle/bottom of the inner area
+    by the box's vertical alignment, the text block's height from each
+    paragraph's line pitch, the baseline at 85 % of the first line's
+    height) minus the docs layout's first baseline (block top margin plus
+    the font's `above` share of a single line) becomes `marginFromEdge`.
+    Only a box whose text starts above the body top moves the edge; one
+    lower on the page keeps the default edge.
+  - The box's outline or a non-white fill has no `BlockStyle` equivalent
+    (no paragraph border or shading): counted as `textBoxesFlattened`.
+  On the reference sample (a 268.8 × 42.2 px notice box at (263.05,
+  33.03) px) the header line lands at baseline y 58.80 px against rhwp's
+  58.80 px, with its centre ~0.2 px from rhwp's.
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating

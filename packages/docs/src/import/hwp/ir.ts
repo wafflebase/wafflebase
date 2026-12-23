@@ -410,6 +410,41 @@ export interface HwpShape {
    * rasterizes it to an inline image; without it the shape is dropped.
    */
   drawing?: HwpDrawItem[];
+  /**
+   * Where a floating object sits (top-level objects only; a group member's
+   * place is its group's). Undefined for inline objects and old writers.
+   */
+  position?: HwpObjectPosition;
+  /** Frame of a text box: inner margins, vertical alignment, outline/fill. */
+  textBox?: HwpTextBoxFrame;
+}
+
+/**
+ * Floating object placement (spec 표 70 attr bits 3–12, HWPX `hp:pos`):
+ * an offset from a reference box edge chosen by `*RelTo` and `*Align`.
+ * `inside`/`outside` resolve like left/right on odd pages.
+ */
+export interface HwpObjectPosition {
+  horzRelTo: 'paper' | 'page' | 'column' | 'para';
+  horzAlign: 'left' | 'center' | 'right' | 'inside' | 'outside';
+  /** HWPUNIT, signed; measured from the aligned edge toward the inside. */
+  horzOffset: number;
+  vertRelTo: 'paper' | 'page' | 'para';
+  vertAlign: 'top' | 'center' | 'bottom' | 'inside' | 'outside';
+  vertOffset: number;
+}
+
+export interface HwpTextBoxFrame {
+  /** Inner margins between the box and its text (HWPUNIT). */
+  marginLeft: number;
+  marginRight: number;
+  marginTop: number;
+  marginBottom: number;
+  verticalAlign: 'top' | 'middle' | 'bottom';
+  /** Visible outline of the box; undefined = none. */
+  stroke?: HwpShapeStroke;
+  /** Solid fill colour of the box; undefined = not filled. */
+  fill?: string;
 }
 
 export interface HwpUnsupported {

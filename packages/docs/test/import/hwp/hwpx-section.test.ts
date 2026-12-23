@@ -330,6 +330,30 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
     expect(text((en as { paragraphs: HwpParagraph[] }).paragraphs)).toBe(' end');
   });
 
+  it('reads a floating text box position, margins and outline', async () => {
+    const rect = `<hp:rect id="1"><hp:sz width="20160" height="3166"/>
+      <hp:pos treatAsChar="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="CENTER" vertOffset="2477" horzOffset="4294967196"/>
+      <hp:lineShape color="#FF0000" width="33" style="SOLID"/>
+      <hc:fillBrush><hc:winBrush faceColor="#FFFF00"/></hc:fillBrush>
+      <hp:drawText lastWidth="20160"><hp:subList vertAlign="BOTTOM">${para('notice')}</hp:subList>
+      <hp:textMargin left="283" right="283" top="141" bottom="141"/></hp:drawText></hp:rect>`;
+    const art = `<hp:textart text="Word Art"><hp:sz width="3600" height="2400"/>${POS_INLINE}</hp:textart>`;
+    const { doc } = await readSections([run(rect + art)]);
+    const [r, a] = controls(doc.sections[0].paragraphs[0]) as HwpShape[];
+    expect(r.position).toEqual({
+      horzRelTo: 'paper',
+      horzAlign: 'center',
+      horzOffset: -100,
+      vertRelTo: 'paper',
+      vertAlign: 'top',
+      vertOffset: 2477,
+    });
+    expect(r.textBox).toMatchObject({ marginLeft: 283, marginRight: 283, marginTop: 141, marginBottom: 141, verticalAlign: 'bottom' });
+    expect(r.textBox!.stroke).toMatchObject({ color: '#ff0000', width: 33 });
+    expect(r.textBox!.fill).toMatch(/^#ffff00$/i);
+    expect(a.position).toBeUndefined();
+  });
+
   it('reads drawing objects, text boxes, containers and text art', async () => {
     const rect = `<hp:rect id="1"><hp:orgSz width="1000" height="500"/><hp:curSz width="2000" height="800"/>
       <hp:drawText lastWidth="2000">${subList(para('in box'))}</hp:drawText>
