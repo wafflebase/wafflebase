@@ -23,7 +23,7 @@ import {
 import {
   DndContext,
   closestCenter,
-  PointerSensor,
+  MouseSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 import { SHEET_TAB_PANEL_ID, sheetTabElementId } from "./tab-bar-ids";
 import type { TabMeta, TabType } from "@/types/worksheet";
 import { toolbarMessages } from "@/components/toolbar.messages";
+import { useLongPress, type LongPressPoint } from "@/hooks/use-long-press";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 
 type TabBarProps = {
   tabs: TabMeta[];
@@ -63,6 +65,7 @@ function SortableTab({
   onCommitRename,
   onCancelRename,
   onKeyDown,
+  onLongPress,
   tabRef,
   inputRef,
 }: {
@@ -76,6 +79,7 @@ function SortableTab({
   onCommitRename: () => void;
   onCancelRename: () => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onLongPress: (point?: LongPressPoint) => void;
   tabRef: (el: HTMLButtonElement | null) => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
 }) {
@@ -87,6 +91,10 @@ function SortableTab({
     transition,
     isDragging,
   } = useSortable({ id: tab.id, disabled: isEditing });
+  // Radix's own touch hold on the menu trigger gives up on any finger
+  // jitter; this one tolerates 10px and also dedupes Android's native one.
+  const coarse = useCoarsePointer();
+  const longPress = useLongPress(onLongPress, coarse && !isEditing);
 
   const style = {
     transform: CSS.Translate.toString(transform),
@@ -115,6 +123,7 @@ function SortableTab({
       onDoubleClick={onStartRename}
       {...attributes}
       {...listeners}
+      {...longPress}
       // After the dnd-kit spread, which would otherwise make this a
       // `role="button"` announced as "sortable" with every tab in the Tab
       // order. Reordering is pointer-only (no keyboard sensor) and the tab
@@ -180,13 +189,34 @@ export function TabBar({
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const t = toolbarMessages().tabs;
 
+  // Drag-to-reorder is for a mouse only. On a touch screen a finger drag
+  // across the strip is its horizontal scroll and a hold opens the tab menu
+  // (whose Move left / Move right reorder), so no touch sensor competes.
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: {
         distance: 5,
       },
     }),
   );
+
+  // Opens a tab's context menu at the hold point: Radix opens it only from a
+  // `contextmenu` on its trigger, the wrapper around the tab button.
+  const openTabMenu = useCallback((tabId: string, point?: LongPressPoint) => {
+    const trigger = tabRefs.current
+      .get(tabId)
+      ?.closest("[data-tab-menu-trigger]");
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    trigger.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: point?.x ?? rect.left,
+        clientY: point?.y ?? rect.bottom,
+      }),
+    );
+  }, []);
 
   // Focus the rename input — use a small delay to ensure the dropdown
   // has fully closed and won't steal focus back.
@@ -294,7 +324,11 @@ export function TabBar({
               {tabs.map((tab, index) => (
                 <ContextMenu key={tab.id}>
                   <ContextMenuTrigger asChild>
-                    <div role="presentation" className="flex h-full items-center">
+                    <div
+                      role="presentation"
+                      data-tab-menu-trigger
+                      className="flex h-full items-center"
+                    >
                       <SortableTab
                         tab={tab}
                         isActive={tab.id === activeTabId}
@@ -306,6 +340,7 @@ export function TabBar({
                         onCommitRename={commitRename}
                         onCancelRename={cancelRename}
                         onKeyDown={(e) => handleTabKeyDown(index, e)}
+                        onLongPress={(point) => openTabMenu(tab.id, point)}
                         tabRef={(el) => {
                           if (el) tabRefs.current.set(tab.id, el);
                           else tabRefs.current.delete(tab.id);

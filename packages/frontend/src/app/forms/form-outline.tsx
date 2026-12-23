@@ -10,7 +10,8 @@ import {
 } from "react";
 import {
   DndContext,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -56,6 +57,21 @@ import {
 import { formsMessages } from "./messages";
 
 /** The outline row that selects the form's own title and description. */
+/**
+ * dnd-kit's MouseSensor rejects only the right button; a middle-button
+ * press must not lift a row either, so only the primary button drags.
+ */
+class PrimaryMouseSensor extends MouseSensor {
+  static activators: typeof MouseSensor.activators = [
+    {
+      eventName: "onMouseDown",
+      handler: (event, options) =>
+        event.nativeEvent.button === 0 &&
+        MouseSensor.activators[0].handler(event, options),
+    },
+  ];
+}
+
 export const FORM_ROW_ID = "__form__";
 
 export type OutlinePeer = { clientID: string; name: string; color: string };
@@ -261,8 +277,13 @@ export function FormOutline({
   // otherwise need a hover.
   const [keyboardFocusId, setKeyboardFocusId] = useState<string | null>(null);
 
+  // The whole row is the handle, so on touch a swipe across it must stay a
+  // scroll: a PointerSensor would also claim the finger and lift the row on
+  // its first 4px. Touch lifts on a press-and-hold instead; the row lifts
+  // before the system's own long-press (500ms) would.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(PrimaryMouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
   );
 
   // Keyboard selection moves focus with it, but only while focus is already

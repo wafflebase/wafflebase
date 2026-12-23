@@ -98,6 +98,7 @@ import {
 import { labelKnockoutColor } from '../canvas/connector-label';
 import {
   allowsSlowDoubleClick,
+  isTouchSecondTap,
   commitsAsDrag,
   commitTranslate,
   dragThresholdFor,
@@ -1026,6 +1027,14 @@ class SlidesEditorImpl implements SlidesEditor {
    */
   private lastClickElementId: string | null = null;
   private lastClickAt: number = 0;
+  /**
+   * The last finger tap that completed on an element, the first half of
+   * a touch double-tap. `lastClickElementId` records a pointer-down,
+   * which a drag, a hold or a cancelled press also leave behind; a
+   * double-tap needs the first press to have ended as a tap. Every
+   * `startDrag` consumes it and only a tap's pointerup re-arms it.
+   */
+  private lastTouchTap: { id: string; at: number } | null = null;
   /** rAF handle so rapid mousemoves coalesce into one paint per frame. */
   private hoverRenderRaf: number | null = null;
   /** rAF handle for the in-editor animation preview. Null when idle. */
@@ -1190,6 +1199,11 @@ class SlidesEditorImpl implements SlidesEditor {
    * teardown mid-gesture never sees its own pointerup.
    */
   private longPressCleanup: (() => void) | null = null;
+  /**
+   * Whether the current touch press has already opened its menu, by the
+   * timer or by Android's own `contextmenu`. Reset by the next press.
+   */
+  private longPressFired = false;
   /**
    * Teardown for the in-flight move-drag or lasso, discarding its work.
    * See `abortCanvasGesture`.
@@ -3395,8 +3409,22 @@ class SlidesEditorImpl implements SlidesEditor {
     };
   }
 
+  /**
+   * Android fires its own `contextmenu` for a held finger, at about the
+   * moment `armLongPress`'s timer does, so a hold would open the menu
+   * twice. Whichever arrives first wins: a native one while the timer is
+   * still armed takes the press over (and aborts its drag, as the timer
+   * would); one after the timer fired is the same hold's second opening.
+   */
   private onContextMenu(e: MouseEvent): void {
     e.preventDefault();
+    if (this.longPressTimer !== null) {
+      this.longPressCleanup?.();
+      this.abortCanvasGesture();
+      this.longPressFired = true;
+    } else if (this.longPressFired) {
+      return;
+    }
     this.openContextMenuAt(e.clientX, e.clientY);
   }
 
@@ -3468,6 +3496,7 @@ class SlidesEditorImpl implements SlidesEditor {
     this.longPressTimer = setTimeout(() => {
       clear();
       this.abortCanvasGesture();
+      this.longPressFired = true;
       this.openContextMenuAt(startX, startY);
     }, LONG_PRESS_DELAY_MS);
   }
@@ -4177,6 +4206,9 @@ class SlidesEditorImpl implements SlidesEditor {
     if (pe.pointerType === 'touch' && pe.isPrimary === false) return;
     this.activePointerType = pe.pointerType;
     this.activePointerId = pe.pointerId ?? null;
+    // Every press, not only touch: a mouse right-click after a hold on a
+    // hybrid device must not read as that hold's second opening.
+    this.longPressFired = false;
     if (pe.pointerType === 'touch') this.armLongPress(pe);
 
     // Clear any pending hover highlight when the user starts interacting.
@@ -6116,6 +6148,10 @@ class SlidesEditorImpl implements SlidesEditor {
     downTimeMs: number,
     slowDoubleClickEligible: boolean,
   ): void {
+    // Any press ends a pending double-tap; only a completed tap re-arms it.
+    const priorTouchTap = this.lastTouchTap;
+    this.lastTouchTap = null;
+    const pressedId = this.lastClickElementId;
     const startSlide = this.currentSlide();
     if (!startSlide) return;
     const scope = this.selection.getScope();
@@ -6335,6 +6371,29 @@ class SlidesEditorImpl implements SlidesEditor {
       // human finger move?" rather than "did the slide-space delta
       // exceed N world px"); a 2 px twitch at 25 % zoom is the same
       // human gesture as a 2 px twitch at 400 %.
+      // A finger's double-tap: the same eligible second press, released
+      // as a tap. Same entry as the slow double-click, so it lands only
+      // inside the element's text region.
+      const isTouchTap = isTouchSecondTap(pointerTypeOf(ev), peakRawClientDist, ev.timeStamp - downTimeMs);
+      const firstTapCompleted =
+        priorTouchTap !== null &&
+        priorTouchTap.id === pressedId &&
+        downTimeMs - priorTouchTap.at < SLOW_DOUBLE_CLICK_SEQUENCE_WINDOW_MS;
+      if (isTouchTap && pressedId !== null) {
+        this.lastTouchTap = { id: pressedId, at: ev.timeStamp };
+      }
+      if (
+        slowDoubleClickEligible &&
+        isTouchTap &&
+        firstTapCompleted &&
+        this.tryEnterEditFromSlowDoubleClick(ev.clientX, ev.clientY)
+      ) {
+        this.lastTouchTap = null;
+        this.renderer.markDirty();
+        this.render();
+        this.repaintOverlay();
+        return;
+      }
       if (
         slowDoubleClickEligible &&
         allowsSlowDoubleClick(pointerTypeOf(ev)) &&

@@ -399,4 +399,102 @@ describe('empty-placeholder 1-click entry', () => {
     click(canvas, cx, cy);
     expect(editor.getEditingElementId()).toBe(shapeId);
   });
+
+  it('a touch double-tap enters edit on a shape (a board sticky)', () => {
+    // iOS sends the canvas no `dblclick` for a double-tap, and a finger
+    // cannot use the slow double-click's 3px window, so before this a
+    // double-tap on a sticky only selected it.
+    const { canvas, overlay, store } = setup();
+    let sid = '';
+    let shapeId = '';
+    store.batch(() => {
+      sid = store.addSlide('blank');
+      shapeId = store.addElement(sid, {
+        type: 'shape',
+        frame: { x: 100, y: 100, w: 300, h: 200, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#abc' } },
+      });
+    });
+    editor = initialize({
+      canvas, overlay, store,
+      hostWidth: 1920, hostHeight: 1080, dpr: 1,
+      mountTextBox: makeMockMount(),
+    });
+
+    tap(canvas, 250, 200);
+    expect(editor.getEditingElementId()).toBeNull();
+    expect(editor.getSelection()).toEqual([shapeId]);
+    // The second tap lands a fingertip's width away, as real ones do.
+    tap(canvas, 256, 205);
+    expect(editor.getEditingElementId()).toBe(shapeId);
+  });
+
+  it('a second touch press that drags is a move, not a double-tap', () => {
+    const { canvas, overlay, store } = setup();
+    let sid = '';
+    store.batch(() => {
+      sid = store.addSlide('blank');
+      store.addElement(sid, {
+        type: 'shape',
+        frame: { x: 100, y: 100, w: 300, h: 200, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#abc' } },
+      });
+    });
+    editor = initialize({
+      canvas, overlay, store,
+      hostWidth: 1920, hostHeight: 1080, dpr: 1,
+      mountTextBox: makeMockMount(),
+    });
+
+    tap(canvas, 250, 200);
+    tap(canvas, 250, 200, { moveTo: [290, 200] });
+    expect(editor.getEditingElementId()).toBeNull();
+  });
+
+  it('a tap after a drag or a cancelled press is not a double-tap', () => {
+    // The first half must have ended as a tap: a press that dragged the
+    // sticky, or one the browser cancelled, leaves no double-tap behind.
+    const { canvas, overlay, store } = setup();
+    store.batch(() => {
+      const sid = store.addSlide('blank');
+      store.addElement(sid, {
+        type: 'shape',
+        frame: { x: 100, y: 100, w: 300, h: 200, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#abc' } },
+      });
+    });
+    editor = initialize({
+      canvas, overlay, store,
+      hostWidth: 1920, hostHeight: 1080, dpr: 1,
+      mountTextBox: makeMockMount(),
+    });
+
+    tap(canvas, 250, 200);
+    tap(canvas, 250, 200, { moveTo: [290, 200] });
+    tap(canvas, 290, 200);
+    expect(editor.getEditingElementId()).toBeNull();
+
+    const init = { pointerType: 'touch', pointerId: 7, isPrimary: true, button: 0, bubbles: true };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: 290, clientY: 200 }));
+    document.dispatchEvent(new PointerEvent('pointercancel', { ...init, clientX: 290, clientY: 200 }));
+    tap(canvas, 290, 200);
+    expect(editor.getEditingElementId()).toBeNull();
+  });
 });
+
+/** A finger tap: down, an optional move, and up where it ended. */
+function tap(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+  opts: { moveTo?: [number, number] } = {},
+) {
+  const init = { pointerType: 'touch', pointerId: 7, isPrimary: true, button: 0, bubbles: true };
+  canvas.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: x, clientY: y }));
+  const [ux, uy] = opts.moveTo ?? [x, y];
+  if (opts.moveTo) {
+    document.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: ux, clientY: uy }));
+  }
+  const up = new PointerEvent('pointerup', { ...init, clientX: ux, clientY: uy });
+  canvas.dispatchEvent(up);
+}

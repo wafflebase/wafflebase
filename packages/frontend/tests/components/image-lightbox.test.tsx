@@ -58,6 +58,13 @@ describe("ImageLightbox", () => {
     expect(screen.queryByRole("button", { name: "Next image" })).toBeNull();
   });
 
+  it("keeps the image out of HTML5 drag and offers its touch callout", () => {
+    renderLightbox([item("a")], 0);
+    const img = screen.getByRole("img", { name: "Title a" }) as HTMLImageElement;
+    expect(img.draggable).toBe(false);
+    expect(img.className).toContain("[-webkit-touch-callout:default]");
+  });
+
   it("closes on Escape and on the close button", () => {
     const { onIndexChange } = renderLightbox([item("a")], 0);
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });

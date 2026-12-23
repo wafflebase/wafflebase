@@ -16,12 +16,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Document, Folder } from "@/types/documents";
-import type { RowActions } from "./document-row-model";
+import { rowKey, type RowActions } from "./document-row-model";
 import { getDocumentPath, isBlobBacked } from "./document-list-utils";
 import { OpenInNewWindowItem } from "./open-in-new-window-item";
 import { documentListMessages } from "./document-list.messages";
 
 const stop = (e: MouseEvent<HTMLElement>) => e.stopPropagation();
+
+/**
+ * A row menu's open state, kept in the list so a hold on the row can open
+ * it. Closing only clears its own row: another row's menu may have opened
+ * in the same gesture.
+ */
+const menuState = (actions: RowActions, key: string) => ({
+  open: actions.menuRowId === key,
+  onOpenChange: (open: boolean) =>
+    actions.setMenuRowId((cur) => (open ? key : cur === key ? null : cur)),
+});
 
 /** The "…" menu of a folder row or card. */
 export function FolderRowMenu({
@@ -33,7 +44,9 @@ export function FolderRowMenu({
 }) {
   const t = documentListMessages().actions;
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      {...menuState(actions, rowKey({ kind: "folder", item: folder }))}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -88,7 +101,7 @@ export function DocRowMenu({
 }) {
   const t = documentListMessages().actions;
   return (
-    <DropdownMenu>
+    <DropdownMenu {...menuState(actions, rowKey({ kind: "doc", item: doc }))}>
       <DropdownMenuTrigger asChild>
         {/* `icon`, not a bare `h-8 w-8`: the icon size is what takes
             the 44px width floor on a coarse pointer. */}

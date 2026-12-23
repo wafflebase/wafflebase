@@ -480,6 +480,9 @@ function MarketingGalleryCard({
             src={imageUrl(thumbnail)}
             alt=""
             loading="lazy"
+            // A held finger would lift the picture as a drag (iOS) instead
+            // of resting on the card.
+            draggable={false}
             // An id outlives the object it names — the bucket can be swept, or
             // a listing can carry an id from before capture worked. Falling
             // back to the icon beats a broken-image glyph on the card.
@@ -573,6 +576,9 @@ function TemplateGalleryCard({
           src={imageUrl(card.thumbnailId)}
           alt=""
           loading="lazy"
+          // A held finger would lift the picture as a drag (iOS) instead of
+          // resting on the card.
+          draggable={false}
           // An id outlives the object it names — the bucket can be swept, or a
           // listing can carry an id from before capture worked. Falling back
           // to the icon beats a broken-image glyph on the card.

@@ -2,6 +2,7 @@ import type { Spreadsheet } from "@wafflebase/sheets";
 import { inRange } from "@wafflebase/sheets";
 import { useEffect, type RefObject } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { pinchSheet } from "@/app/spreadsheet/sheet-zoom";
 
@@ -10,13 +11,33 @@ const DoubleTapDelayMs = 280;
 const DoubleTapDistancePx = 24;
 const LongPressDelayMs = 500;
 const LongPressTolerancePx = 10;
+/**
+ * How long after a hold's lift its native `contextmenu` may still arrive.
+ * Android sends it while the finger rests; desktop Chrome on a touch screen
+ * sends it on the lift.
+ */
+const NativeMenuGraceMs = 600;
 const InertiaFriction = 0.95;
 const InertiaMinVelocity = 0.5;
 const InertiaMaxVelocity = 60;
 const VelocitySampleCount = 4;
 
+/**
+ * Marks a floating object (chart, image, shape) that a swipe pans the grid
+ * through rather than moving (and, on a phone, a pinch zooms it). Set on
+ * every object except the selected, movable one, which a drag moves instead.
+ */
+export const SHEET_PAN_THROUGH_ATTR = "data-sheet-pan-through";
+
 interface UseMobileSheetGesturesOptions {
   containerRef: RefObject<HTMLDivElement | null>;
+  /**
+   * The element that holds both the grid and its object layers. The layers
+   * are siblings of the grid container, so a touch that starts on a chart
+   * never reaches the container; listening here lets it pan the grid.
+   * Defaults to the container.
+   */
+  surfaceRef?: RefObject<HTMLElement | null>;
   sheetRef: RefObject<Spreadsheet | undefined>;
   /**
    * The document's zoom controller. A pinch reports through it (source
@@ -31,22 +52,54 @@ interface UseMobileSheetGesturesOptions {
  * Adds touch gestures for mobile spreadsheets:
  * - one-finger drag to pan the grid
  * - two-finger pinch to zoom about the pinch midpoint, panning with it
+ * - tap on a row/column header to select it
  * - double-tap to enter cell edit mode
- * - long-press to trigger a context action (e.g. clipboard menu)
+ * - long-press to select what is under the finger and open the context menu
+ *
+ * On a tablet (coarse pointer, wide viewport) the grid scrolls natively, so
+ * only the long-press runs: it is the one path that opens the menu on any
+ * touch screen, with a 10px slop and the hit-test of the point. A swipe that
+ * starts on an object is still panned here: the object layers are siblings
+ * of the grid's scroller, so a native scroll begun on one never reaches it.
  */
 export function useMobileSheetGestures({
   containerRef,
+  surfaceRef,
   sheetRef,
   zoomController,
   enabled = true,
 }: UseMobileSheetGesturesOptions): void {
   const isMobile = useIsMobile();
+  const coarse = useCoarsePointer();
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!enabled || !isMobile || !container) {
+    if (!enabled || !container || (!isMobile && !coarse)) {
       return;
     }
+    // Phone: this hook owns every touch. Tablet: long-press, and the pan of
+    // a swipe that starts on an object.
+    const phone = isMobile;
+    const surface = surfaceRef?.current ?? container;
+
+    // What the current touch sequence started on: the grid, a pan-through
+    // object (pan and pinch only), or something else on the surface (a
+    // panel, the find bar) that this hook leaves alone.
+    let gesture: "none" | "grid" | "object" = "none";
+    const classify = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return "none";
+      // The open cell editor (and any field over the grid) owns its own
+      // touches: a hold there places the caret or selects text natively,
+      // never moves the cell selection or opens the cell menu.
+      if (target.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
+        return "none";
+      }
+      if (container.contains(target)) return "grid";
+      if (target.closest(`[${SHEET_PAN_THROUGH_ATTR}]`)) {
+        return "object";
+      }
+      return "none";
+    };
 
     let startX = 0;
     let startY = 0;
@@ -61,6 +114,7 @@ export function useMobileSheetGestures({
 
     let longPressTimer: ReturnType<typeof setTimeout> | null = null;
     let longPressFired = false;
+    let nativeMenuGraceUntil = 0;
 
     const velocitySamples: Array<{ vx: number; vy: number; t: number }> = [];
     let inertiaFrame: number | null = null;
@@ -89,11 +143,64 @@ export function useMobileSheetGestures({
       }
     };
 
+    const clearLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
+    // Select what the finger rests on, then open the menu through the one
+    // `contextmenu` the trigger hears. The menu's own hit-test runs on it
+    // too; selecting here first keeps grids without that menu consistent.
+    const fireLongPress = () => {
+      longPressTimer = null;
+      longPressFired = true;
+      const sheet = sheetRef.current;
+      if (sheet) {
+        const headerHit = sheet.headerHitTest(startX, startY);
+        if (headerHit) {
+          const sel = sheet.getSelectedIndices();
+          const within =
+            sel &&
+            sel.axis === headerHit.axis &&
+            headerHit.index >= sel.from &&
+            headerHit.index <= sel.to;
+          if (!within) {
+            if (headerHit.axis === "row") sheet.selectRow(headerHit.index);
+            else sheet.selectColumn(headerHit.index);
+          }
+        } else {
+          const ref = sheet.cellRefFromPoint(startX, startY);
+          const currentRange = sheet.getSelectionRangeOrActiveCell();
+          // The selection border reaches into the neighbouring cell, so a
+          // hold on it keeps the selection rather than moving to `ref`.
+          if (
+            !currentRange ||
+            (!inRange(ref, currentRange) &&
+              !sheet.isOnSelectionEdge(startX, startY))
+          ) {
+            sheet.selectStart(ref);
+          }
+        }
+      }
+      container.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          clientX: startX,
+          clientY: startY,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+
     const onTouchStart = (e: TouchEvent) => {
+      if (gesture === "none") gesture = classify(e.target);
+      if (gesture === "none") return;
       cancelInertia();
       velocitySamples.length = 0;
 
-      if (e.touches.length === 2) {
+      if (e.touches.length === 2 && phone) {
         hadMultiTouch = true;
         panning = false;
         pinching = true;
@@ -109,19 +216,23 @@ export function useMobileSheetGestures({
         hadMultiTouch = e.touches.length > 1;
         panning = false;
         pinching = false;
-        if (longPressTimer) {
-          clearTimeout(longPressTimer);
-          longPressTimer = null;
-        }
+        clearLongPress();
         return;
       }
 
+      // A new gesture starts clean: a hold that opened the menu returns
+      // early on lift, so a pan it turned into could otherwise leave
+      // `panning` set and swallow the next header tap.
+      panning = false;
       const touch = e.touches[0];
       startX = touch.clientX;
       startY = touch.clientY;
       lastX = touch.clientX;
       lastY = touch.clientY;
       longPressFired = false;
+
+      // An object only pans and pinches the grid: no menu, no edit.
+      if (gesture === "object") return;
 
       // Detect tap on mobile selection handle — start drag and skip other gestures
       const handleHit = sheetRef.current?.detectMobileSelectionHandle(startX, startY);
@@ -131,43 +242,13 @@ export function useMobileSheetGestures({
         return;
       }
 
-      // Detect tap on row/column header and select immediately
-      const headerHit = sheetRef.current?.headerHitTest(startX, startY);
-      if (headerHit) {
-        if (headerHit.axis === 'row') {
-          sheetRef.current?.selectRow(headerHit.index);
-        } else {
-          sheetRef.current?.selectColumn(headerHit.index);
-        }
-      }
-
-      longPressTimer = setTimeout(() => {
-        longPressTimer = null;
-        longPressFired = true;
-
-        // If long-press is on a cell (not a header), select it if outside
-        // the current selection so the context menu acts on the right cell.
-        if (!headerHit && sheetRef.current) {
-          const ref = sheetRef.current.cellRefFromPoint(startX, startY);
-          const currentRange = sheetRef.current.getSelectionRangeOrActiveCell();
-          if (!currentRange || !inRange(ref, currentRange)) {
-            sheetRef.current.selectStart(ref);
-          }
-        }
-
-        container.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            clientX: startX,
-            clientY: startY,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      }, LongPressDelayMs);
+      // A header is selected on lift (`onTouchEnd`), not here, so a thumb
+      // scrolling down the row-number strip does not select rows.
+      longPressTimer = setTimeout(fireLongPress, LongPressDelayMs);
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (handleDragging) return;
+      if (gesture === "none" || handleDragging) return;
 
       if (e.touches.length === 2 && pinching) {
         e.preventDefault();
@@ -192,6 +273,17 @@ export function useMobileSheetGestures({
       }
 
       const touch = e.touches[0];
+      const movedDistance = Math.hypot(
+        touch.clientX - startX,
+        touch.clientY - startY,
+      );
+      if (longPressTimer && movedDistance >= LongPressTolerancePx) {
+        clearLongPress();
+      }
+      // A tablet scrolls the grid natively; only the hold and an object's
+      // pan-through are this hook's.
+      if (!phone && gesture !== "object") return;
+
       const deltaX = touch.clientX - lastX;
       const deltaY = touch.clientY - lastY;
 
@@ -199,16 +291,6 @@ export function useMobileSheetGestures({
       velocitySamples.push({ vx: deltaX, vy: deltaY, t: now });
       if (velocitySamples.length > VelocitySampleCount) {
         velocitySamples.shift();
-      }
-
-      const movedDistance = Math.hypot(
-        touch.clientX - startX,
-        touch.clientY - startY,
-      );
-
-      if (longPressTimer && movedDistance >= LongPressTolerancePx) {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
       }
 
       if (!panning && movedDistance >= PanThresholdPx) {
@@ -226,27 +308,31 @@ export function useMobileSheetGestures({
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      if (gesture === "none") return;
       if (handleDragging) {
         handleDragging = false;
+        if (e.touches.length === 0) gesture = "none";
         return;
       }
 
-      if (longPressTimer) {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-      }
+      clearLongPress();
 
       if (e.touches.length > 0) {
         return;
       }
+      const startedOn = gesture;
+      gesture = "none";
 
       // Prevent synthesized mousedown after long-press so it doesn't
       // change the selection and dismiss the context menu.
       if (longPressFired) {
         longPressFired = false;
+        nativeMenuGraceUntil = Date.now() + NativeMenuGraceMs;
         e.preventDefault();
         return;
       }
+
+      if (!phone && startedOn !== "object") return;
 
       if (hadMultiTouch) {
         hadMultiTouch = false;
@@ -255,10 +341,18 @@ export function useMobileSheetGestures({
         return;
       }
 
-      // Prevent synthesized mousedown when a header was tapped — the
-      // gesture hook already called selectRow/selectColumn directly.
-      const headerHit = sheetRef.current?.headerHitTest(startX, startY);
-      if (headerHit && !panning) {
+      // A header tap selects on lift; the synthesized mousedown is
+      // suppressed so the worksheet does not handle it a second time.
+      const headerHit =
+        startedOn === "grid" && !panning
+          ? sheetRef.current?.headerHitTest(startX, startY)
+          : null;
+      if (headerHit) {
+        if (headerHit.axis === "row") {
+          sheetRef.current?.selectRow(headerHit.index);
+        } else {
+          sheetRef.current?.selectColumn(headerHit.index);
+        }
         e.preventDefault();
         lastTapAt = 0;
         return;
@@ -311,6 +405,9 @@ export function useMobileSheetGestures({
         return;
       }
 
+      // A tap on an object is the object's own click (it selects it).
+      if (startedOn === "object") return;
+
       const now = Date.now();
       const tapDistance = Math.hypot(lastX - lastTapX, lastY - lastTapY);
       if (
@@ -355,10 +452,8 @@ export function useMobileSheetGestures({
 
     const onTouchCancel = () => {
       cancelInertia();
-      if (longPressTimer) {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-      }
+      clearLongPress();
+      gesture = "none";
       panning = false;
       hadMultiTouch = false;
       pinching = false;
@@ -371,25 +466,53 @@ export function useMobileSheetGestures({
     // `user-scalable=no` (WCAG 1.4.4), which used to be what stopped a pinch
     // on the grid from zooming the whole page underneath the sheet's own
     // zoom; `touch-action: none` declares that ownership up front instead of
-    // relying on every `touchmove` arriving cancelable. Scoped to the mobile
-    // mount — on a tablet the hook is off and the grid's native touch scroll
-    // (and `manipulation` from the host) is the only way to move it.
+    // relying on every `touchmove` arriving cancelable. Scoped to the phone
+    // mount — on a tablet the grid's native touch scroll (and
+    // `manipulation` from the host) is the only way to move it.
     const previousTouchAction = container.style.touchAction;
-    container.style.touchAction = "none";
+    if (phone) container.style.touchAction = "none";
 
-    container.addEventListener("touchstart", onTouchStart, { passive: true });
-    container.addEventListener("touchmove", onTouchMove, { passive: false });
-    container.addEventListener("touchend", onTouchEnd, { passive: false });
-    container.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    // The browser fires its own trusted `contextmenu` for a held finger,
+    // near the timer's moment or on the lift, and the menu trigger would
+    // open on both. The timer owns the menu: the native one is swallowed
+    // before it bubbles to the trigger, and fires the hold now if the timer
+    // has not. It is caught on the document, because once the menu opens
+    // under the finger the native event lands on the menu, not the grid. A
+    // mouse right-click (no touch around it) passes untouched.
+    const onNativeContextMenu = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
+      if (gesture !== "grid" && Date.now() >= nativeMenuGraceUntil) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (longPressTimer && !longPressFired) {
+        clearTimeout(longPressTimer);
+        fireLongPress();
+      }
+    };
+
+    surface.addEventListener("touchstart", onTouchStart, { passive: true });
+    surface.addEventListener("touchmove", onTouchMove, { passive: false });
+    surface.addEventListener("touchend", onTouchEnd, { passive: false });
+    surface.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    document.addEventListener("contextmenu", onNativeContextMenu, true);
 
     return () => {
       cancelInertia();
       if (longPressTimer) clearTimeout(longPressTimer);
-      container.removeEventListener("touchstart", onTouchStart);
-      container.removeEventListener("touchmove", onTouchMove);
-      container.removeEventListener("touchend", onTouchEnd);
-      container.removeEventListener("touchcancel", onTouchCancel);
+      surface.removeEventListener("touchstart", onTouchStart);
+      surface.removeEventListener("touchmove", onTouchMove);
+      surface.removeEventListener("touchend", onTouchEnd);
+      surface.removeEventListener("touchcancel", onTouchCancel);
+      document.removeEventListener("contextmenu", onNativeContextMenu, true);
       container.style.touchAction = previousTouchAction;
     };
-  }, [containerRef, enabled, isMobile, sheetRef, zoomController]);
+  }, [
+    containerRef,
+    surfaceRef,
+    enabled,
+    isMobile,
+    coarse,
+    sheetRef,
+    zoomController,
+  ]);
 }

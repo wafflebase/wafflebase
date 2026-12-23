@@ -582,9 +582,10 @@ export function SlidesView({
     canvasWrap.style.background = "transparent";
     // iOS's long-press callout is not a `contextmenu` event, so
     // `preventDefault` cannot reach it; suppressing it is CSS-only.
-    // Unlike the mobile shell we do NOT also set `user-select: none`
-    // here — the docs text-box editor mounts inside this subtree on the
-    // desktop path and needs its selection.
+    // `user-select` needs nothing here: on a coarse pointer the body is
+    // already `none` (index.css), and the text-box editor's hidden
+    // textarea opts back in there, so a held finger on the slide starts
+    // no system selection while typing into a text box still works.
     if (coarsePointer) {
       canvasWrap.style.setProperty("-webkit-touch-callout", "none");
     }

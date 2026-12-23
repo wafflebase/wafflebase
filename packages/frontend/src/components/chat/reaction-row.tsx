@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { EmojiGlyph } from './emoji-glyph';
 import { reactionLabel, reactionTooltip } from './reaction-cache';
 import { resolveCustomKey, type CustomEmojiSet } from './use-custom-emoji';
-import { useLongPress } from './use-long-press';
+import { useLongPress } from '@/hooks/use-long-press';
 import { useReactors } from './use-reactions';
 import { messageMessages } from './message.messages';
 import { chatMessages } from './messages';
@@ -52,7 +52,6 @@ interface ChipRowProps {
   me: number;
   /** Archived: chips stay as read-only text, still naming who. */
   readOnly: boolean;
-  coarse: boolean;
   /** -1 off the roving tab stop. */
   tabIndex?: number;
   onToggle: (emoji: string, add: boolean) => void;
@@ -70,7 +69,6 @@ export function ReactionChips({
   custom,
   me,
   readOnly,
-  coarse,
   tabIndex,
   onToggle,
   onAdd,
@@ -96,7 +94,6 @@ export function ReactionChips({
             custom={custom}
             me={me}
             readOnly={readOnly}
-            coarse={coarse}
             tabIndex={tabIndex}
             fresh={fresh?.(r.emoji) ?? false}
             onToggle={() => onToggle(r.emoji, !r.me)}
@@ -137,7 +134,6 @@ function ReactionChip({
   custom,
   me,
   readOnly,
-  coarse,
   tabIndex,
   fresh,
   onToggle,
@@ -147,7 +143,6 @@ function ReactionChip({
   custom: CustomEmojiSet;
   me: number;
   readOnly: boolean;
-  coarse: boolean;
   tabIndex?: number;
   fresh: boolean;
   onToggle: () => void;
@@ -155,9 +150,10 @@ function ReactionChip({
 }) {
   const describedBy = useId();
   const tooltip = reactionTooltip(reaction, me, custom);
-  // A hold on a chip names who reacted, the touch twin of the tooltip. Its
+  // A hold on a chip (or a right-click) names who reacted, the touch twin of
+  // the tooltip. The hook stops its contextmenu (Android's own hold) and the
   // touches stop here, so the row's own hold (the action sheet) stays out.
-  const hold = useLongPress(onShowReactors, coarse);
+  const hold = useLongPress(onShowReactors, true);
   const stop = (fn?: (e: TouchEvent) => void) => (e: TouchEvent) => {
     e.stopPropagation();
     fn?.(e);
@@ -174,10 +170,6 @@ function ReactionChip({
           aria-describedby={describedBy}
           data-reaction={reaction.emoji}
           onClick={readOnly ? undefined : onToggle}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            onShowReactors();
-          }}
           {...hold}
           onTouchStart={stop(hold.onTouchStart)}
           onTouchMove={stop(hold.onTouchMove)}

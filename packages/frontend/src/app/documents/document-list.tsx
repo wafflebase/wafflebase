@@ -1,5 +1,6 @@
 import { avatarInitials } from "@/components/avatar-size";
 import {
+  ComponentProps,
   FormEvent,
   ReactNode,
   useCallback,
@@ -158,11 +159,11 @@ import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
 import { DocThumbnail } from "./doc-thumbnail";
 import { DocRowMenu, FolderRowMenu } from "./document-row";
+import { DocumentGrid, ViewControls } from "./document-grid";
 import {
-  DocumentGrid,
-  ViewControls,
+  useRowInteractionProps,
   type RowInteractions,
-} from "./document-grid";
+} from "./use-row-interactions";
 import { useDocumentsView } from "./use-documents-view";
 import { QuickLook } from "./quick-look";
 import { WorkspaceRecents } from "./workspace-recents";
@@ -334,6 +335,14 @@ function dateColumn(
       compareDates(a.getValue<string>(colId), b.getValue<string>(colId)),
     cell: ({ row }) => <DateCell value={row.getValue<string>(id)} />,
   };
+}
+
+/** A table row carrying a row's interactions (a component, for the hook). */
+function InteractiveTableRow({
+  interactions,
+  ...props
+}: ComponentProps<typeof TableRow> & { interactions: RowInteractions }) {
+  return <TableRow {...props} {...useRowInteractionProps(interactions)} />;
 }
 
 /** The list's `RowActions`, which `DocumentList` hands the table as `meta`. */
@@ -788,6 +797,7 @@ export function DocumentList({
   // The document quick look shows, by id rather than position, so a poll
   // that reorders the list keeps it on the same document.
   const [quickLookId, setQuickLookId] = useState<string | null>(null);
+  const [menuRowId, setMenuRowId] = useState<string | null>(null);
 
   // Where each document is being discussed (docs/design/chat-first-workspace.md).
   // Empty on the cross-workspace list, which has no chat to point at.
@@ -1439,6 +1449,8 @@ export function DocumentList({
     searchActive: search.active,
     folders,
     discussed,
+    menuRowId,
+    setMenuRowId,
   };
 
   const table = useReactTable({
@@ -1673,13 +1685,23 @@ export function DocumentList({
             dropDocsIntoFolder(e.dataTransfer, r.item.id);
           }
         : undefined,
+      // A press-and-hold (or a right-click) opens the row's own "…" menu,
+      // the touch screen's way to its actions and to "Move to".
+      onLongPress: () => setMenuRowId(row.id),
       // Pointer-only enhancement: the whole row is a target for the title's
       // action. Keyboard and assistive tech reach the title link/button
       // itself, so the row is not a button.
       onClick: (e) => {
         if ((e.target as HTMLElement).closest("input, button, a")) return;
-        // A click that ends a text selection is not an open.
-        if (window.getSelection()?.toString()) return;
+        // A click that ends a text selection in this row is not an open. A
+        // selection left elsewhere on the page must not eat the tap.
+        const selection = window.getSelection();
+        if (
+          selection?.toString() &&
+          selection.getRangeAt(0).intersectsNode(e.currentTarget)
+        ) {
+          return;
+        }
         if (isFolder) onNavigateFolder?.(r.item.id);
         else navigate(getDocumentPath(r.item));
       },
@@ -1716,11 +1738,21 @@ export function DocumentList({
     'input[type="search"]',
   );
 
+  // A menu whose row left the page (someone trashed or moved it, or a
+  // filter hid it) closes with it: unmounting sends no `onOpenChange`, so
+  // a later refresh bringing the row back would reopen it untouched. A
+  // reorder keeps the row, and the menu.
+  const renderedRowIds = table.getRowModel().rows.map((r) => r.id);
+  const menuRowGone = menuRowId !== null && !renderedRowIds.includes(menuRowId);
+  useEffect(() => {
+    if (menuRowGone) setMenuRowId(null);
+  }, [menuRowGone]);
+
   // Arrow keys, Space, Delete and F2 on the rows, `/` for search. Each key
   // reuses the path its mouse twin takes (checkbox, bulk bar, row menu), so
   // documents still get the Undo toast and folders the confirm dialog.
   const onListKeyDown = useListKeyboard(listRef, {
-    rowIds: table.getRowModel().rows.map((r) => r.id),
+    rowIds: renderedRowIds,
     toggle: (id) => {
       table.getRow(id).toggleSelected();
       lastSelectedId.current = id;
@@ -1975,6 +2007,11 @@ export function DocumentList({
           </>
         ) : (
           <>
+        {/* Search and New share the first row on a phone, so this state is
+            two rows like the selection bar above: the list no longer jumps
+            when a checkbox is ticked. On sm+ the row dissolves (`contents`)
+            and New goes back to the end of the one-line toolbar. */}
+        <div className="flex items-center gap-2 sm:contents">
         <DocumentSearchBox
           value={titleQuery}
           onChange={setTitleQuery}
@@ -1982,8 +2019,44 @@ export function DocumentList({
             searchState ? t.search.placeholderAll : t.search.placeholderTitle
           }
         />
-        {/* Wraps on a phone: Type, Remove samples, the view switch and New
-            together outgrow a 393px row. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button className="flex shrink-0 items-center gap-2 sm:order-last sm:ml-auto">
+              <Plus className="w-4 h-4" />
+              {t.actions.new}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <CreateMenuItems
+              onCreate={(payload) => createDocumentMutation.mutate(payload)}
+            />
+            {workspaceId && (
+              <>
+                <DropdownMenuSeparator />
+                {/* Workspace-only: a template use needs a destination
+                    workspace, and the all-workspaces list has no single one
+                    to offer (docs/design/template-gallery.md). */}
+                <DropdownMenuItem onClick={() => setTemplatePickerOpen(true)}>
+                  <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t.actions.newFromTemplate}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setCreatingFolder(true)}>
+                  <FolderIcon className="mr-2 h-4 w-4 text-muted-foreground" />
+                  {t.actions.newFolder}
+                </DropdownMenuItem>
+              </>
+            )}
+            <DropdownMenuSeparator />
+            <ImportMenuItems
+              onImport={handleImportPick}
+              onImportMiro={() => setMiroImportOpen(true)}
+              workspaceId={workspaceId}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+        </div>
+        {/* Type, Remove samples and the view switch fit one 393px row once
+            New sits beside the search. */}
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1 sm:flex-nowrap">
         {/*
           One menu rather than a toggle button per type. Icon-only chips grew
@@ -2073,41 +2146,6 @@ export function DocumentList({
           sort={userSorting[0] ?? null}
           onSortChange={(next) => setUserSorting([next])}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button className="ml-auto flex items-center gap-2">
-              <Plus className="w-4 h-4" />
-              {t.actions.new}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <CreateMenuItems
-              onCreate={(payload) => createDocumentMutation.mutate(payload)}
-            />
-            {workspaceId && (
-              <>
-                <DropdownMenuSeparator />
-                {/* Workspace-only: a template use needs a destination
-                    workspace, and the all-workspaces list has no single one
-                    to offer (docs/design/template-gallery.md). */}
-                <DropdownMenuItem onClick={() => setTemplatePickerOpen(true)}>
-                  <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
-                  {t.actions.newFromTemplate}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setCreatingFolder(true)}>
-                  <FolderIcon className="mr-2 h-4 w-4 text-muted-foreground" />
-                  {t.actions.newFolder}
-                </DropdownMenuItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <ImportMenuItems
-              onImport={handleImportPick}
-              onImportMiro={() => setMiroImportOpen(true)}
-              workspaceId={workspaceId}
-            />
-          </DropdownMenuContent>
-        </DropdownMenu>
         </div>
           </>
         )}
@@ -2207,7 +2245,7 @@ export function DocumentList({
                 const r = row.original;
                 const isFolder = r.kind === "folder";
                 return (
-                  <TableRow
+                  <InteractiveTableRow
                     key={row.id}
                     data-state={row.getIsSelected() && "selected"}
                     className={`cursor-pointer hover:bg-muted ${
@@ -2215,7 +2253,7 @@ export function DocumentList({
                         ? "ring-2 ring-primary ring-inset"
                         : ""
                     }`}
-                    {...rowInteractions(row)}
+                    interactions={rowInteractions(row)}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
@@ -2228,7 +2266,7 @@ export function DocumentList({
                         )}
                       </TableCell>
                     ))}
-                  </TableRow>
+                  </InteractiveTableRow>
                 );
               })
             ) : (

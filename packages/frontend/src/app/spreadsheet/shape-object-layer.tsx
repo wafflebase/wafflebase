@@ -13,7 +13,12 @@ import {
   drawElement,
   type SlidesDocument,
 } from "@wafflebase/slides";
-import { type DraftLayout, type HandlePosition } from "./object-layer-utils";
+import {
+  type DraftLayout,
+  type HandlePosition,
+  handleObjectTouchDown,
+  objectTouchProps,
+} from "./object-layer-utils";
 import { SelectionOverlay } from "./selection-overlay";
 import { ObjectLayerViewport } from "./object-layer-viewport";
 import { useObjectKeyboardShortcuts, useObjectDragResize } from "./use-object-layer";
@@ -147,6 +152,7 @@ export function ShapeObjectLayer({
             selected={selectedShapeId === shape.id}
             readOnly={readOnly}
             layout={layout}
+            onSelect={() => onSelectShape(shape.id)}
             onMoveStart={(event) => startDrag(event, "move")}
             onResizeStart={(event, handle) =>
               startDrag(event, "resize", handle)
@@ -169,6 +175,7 @@ function ShapeObject({
   selected,
   readOnly,
   layout,
+  onSelect,
   onMoveStart,
   onResizeStart,
 }: {
@@ -178,6 +185,7 @@ function ShapeObject({
   selected: boolean;
   readOnly: boolean;
   layout: DraftLayout;
+  onSelect: () => void;
   onMoveStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onResizeStart: (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -209,8 +217,16 @@ function ShapeObject({
         width: scaledWidth,
         height: scaledHeight,
         cursor: readOnly ? "default" : "move",
+        touchAction: "none",
       }}
+      {...objectTouchProps(selected, readOnly)}
+      // A tap selects (touch); a mouse already did on pointerdown.
+      onClick={onSelect}
+      // A touch hold selects nothing on press, so select before the cell
+      // menu around the layer reads the selection (Android's hold menu).
+      onContextMenu={onSelect}
       onPointerDown={(event) => {
+        if (handleObjectTouchDown(event, { selected, readOnly, onMoveStart })) return;
         if (readOnly) return;
         event.preventDefault();
         event.stopPropagation();

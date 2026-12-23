@@ -35,6 +35,10 @@ vi.mock("@/api/documents", () => ({
   fetchDocuments: vi.fn(),
 }));
 vi.mock("@/api/files", () => ({ fileUrl: () => "/documents/d1/file" }));
+const pointer = vi.hoisted(() => ({ coarse: false }));
+vi.mock("@/hooks/use-coarse-pointer", () => ({
+  useCoarsePointer: () => pointer.coarse,
+}));
 
 // jsdom has no object-URL implementation; the viewer only needs a string.
 URL.createObjectURL = vi.fn(() => "blob:image");
@@ -318,6 +322,26 @@ describe("ImageViewer zoom", () => {
     const img = await loadImage({ width: 200, height: 100 });
     expect(img.style.width).toBe("200px");
     expect(pill().textContent).toBe("Fit · 100%");
+  });
+
+  it("is not a drag source on touch, and keeps the touch Save Image callout", async () => {
+    pointer.coarse = true;
+    try {
+      const img = await loadImage({ width: 2000, height: 1000 });
+      // A held finger would otherwise lift the image as an HTML5 drag, which
+      // fights the one-finger pan the scroller owns.
+      expect(img.draggable).toBe(false);
+      // The app turns the touch callout off app-wide; on the viewer's own
+      // image, saving it is exactly what a hold should offer.
+      expect(img.className).toContain("[-webkit-touch-callout:default]");
+    } finally {
+      pointer.coarse = false;
+    }
+  });
+
+  it("stays a drag source for a mouse, to drag out to another app", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    expect(img.draggable).toBe(true);
   });
 
   // `safe` centring: an image larger than the viewport overflows to the

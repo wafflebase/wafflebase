@@ -54,7 +54,9 @@ function LightboxImage({ item }: { item: LightboxItem }) {
       decoding="async"
       draggable={false}
       onError={() => setFailed((n) => n + 1)}
-      className="h-full w-full object-contain"
+      // The app turns the touch callout off app-wide; a hold on the image
+      // itself should still offer Save Image.
+      className="h-full w-full object-contain [-webkit-touch-callout:default]"
     />
   );
 }

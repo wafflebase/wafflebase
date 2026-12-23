@@ -1,4 +1,6 @@
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { parseRef, toSref, type Ref, type Sref, Spreadsheet } from "@wafflebase/sheets";
+import { SHEET_PAN_THROUGH_ATTR } from "@/hooks/use-mobile-sheet-gestures";
 
 // ---------------------------------------------------------------------------
 // Shared types
@@ -174,4 +176,45 @@ export function reanchorAfterMove(opts: {
     width: draft.width,
     height: draft.height,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Touch: tap selects, only a selected object drags
+// ---------------------------------------------------------------------------
+
+/**
+ * Props for an object's root element so a finger can get past it. Every
+ * object except the selected, movable one lets a swipe pan the grid
+ * underneath, on a phone and a tablet alike, and a phone pinch zoom it (see
+ * `useMobileSheetGestures`). The layers sit beside the grid's scroller, not
+ * in it, so a native scroll begun on an object could never reach the grid;
+ * the root keeps `touch-action: none` and the hook pans instead.
+ */
+export function objectTouchProps(selected: boolean, readOnly: boolean) {
+  return selected && !readOnly ? {} : { [SHEET_PAN_THROUGH_ATTR]: "" };
+}
+
+/**
+ * A finger or pen pointerdown on an object. Returns false for a mouse,
+ * whose press moves the object at once as before. On touch a press moves
+ * only an object that is already selected; selecting is the tap's click,
+ * so a swipe that merely starts on an object does not grab it.
+ */
+export function handleObjectTouchDown(
+  event: ReactPointerEvent<HTMLElement>,
+  opts: {
+    selected: boolean;
+    readOnly: boolean;
+    onMoveStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  },
+): boolean {
+  if (event.pointerType === "mouse") return false;
+  // The cell menu's trigger wraps image and shape layers; its own touch
+  // hold must not arm on an object.
+  event.stopPropagation();
+  if (opts.selected && !opts.readOnly) {
+    event.preventDefault();
+    opts.onMoveStart(event as ReactPointerEvent<HTMLDivElement>);
+  }
+  return true;
 }

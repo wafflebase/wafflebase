@@ -71,6 +71,11 @@ describe("FormRenderer", () => {
     expect(screen.getByText("Page 2")).toBeInTheDocument();
   });
 
+  it("keeps the form's instructions selectable on a touch screen", () => {
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
+    expect(screen.getByText("Ask for equipment.")).toHaveAttribute("data-selectable");
+  });
+
   it("fills the progress bar by pages completed, so page 1 starts empty", async () => {
     const user = userEvent.setup();
     render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);

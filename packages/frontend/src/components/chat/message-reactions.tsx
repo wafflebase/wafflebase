@@ -109,7 +109,6 @@ export function LineReactionChips({
           custom={r.custom}
           me={me}
           readOnly={readOnly}
-          coarse={coarse}
           tabIndex={tabIndex}
           onToggle={r.canReact ? r.react : () => {}}
           onAdd={r.canReact ? () => r.setPickerOpen(true) : undefined}

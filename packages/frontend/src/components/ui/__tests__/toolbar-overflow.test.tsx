@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { Toolbar } from "../toolbar";
-import { overflowEdges } from "../use-overflow-edges";
+import { overflowEdges, scrollDistances } from "../use-overflow-edges";
 
 describe("overflowEdges", () => {
   it("reports no edge when the content fits", () => {
@@ -21,7 +21,20 @@ describe("overflowEdges", () => {
   });
 
   it("measures an RTL scroller by distance", () => {
-    expect(overflowEdges({ scrollLeft: -100, scrollWidth: 500, clientWidth: 300 })).toBe("both");
+    expect(overflowEdges({ scrollLeft: -100, scrollWidth: 500, clientWidth: 300 }, true)).toBe("both");
+    expect(overflowEdges({ scrollLeft: -200, scrollWidth: 500, clientWidth: 300 }, true)).toBe("start");
+  });
+
+  it("reads a pull past the start as the start, not as scrolled", () => {
+    // iOS rubber-band: an LTR strip pulled right reports a negative
+    // scrollLeft until it springs back. Nothing is hidden at the start.
+    expect(overflowEdges({ scrollLeft: -30, scrollWidth: 500, clientWidth: 300 })).toBe("end");
+    expect(scrollDistances({ scrollLeft: -30, scrollWidth: 500, clientWidth: 300 })).toEqual({ start: 0, end: 200 });
+  });
+
+  it("reads a pull past the end as the end", () => {
+    expect(overflowEdges({ scrollLeft: 230, scrollWidth: 500, clientWidth: 300 })).toBe("start");
+    expect(scrollDistances({ scrollLeft: 230, scrollWidth: 500, clientWidth: 300 })).toEqual({ start: 200, end: 0 });
   });
 });
 

@@ -476,7 +476,9 @@ export function FormRenderer({
           {isFirst && (definition.description.trim() || hasRequired) && (
             <div className={FORM_CARD}>
               {definition.description.trim() && (
-                <p className="whitespace-pre-line text-pretty">
+                // Instructions often carry a contact or a code to copy, so
+                // they stay selectable on a touch screen.
+                <p data-selectable className="whitespace-pre-line text-pretty">
                   {definition.description}
                 </p>
               )}
@@ -496,7 +498,7 @@ export function FormRenderer({
                 <h2 className={FORM_TYPE.sectionTitle}>{page.section.title}</h2>
               )}
               {page.section.description && (
-                <p className={`mt-1 whitespace-pre-line ${FORM_TYPE.help}`}>
+                <p data-selectable className={`mt-1 whitespace-pre-line ${FORM_TYPE.help}`}>
                   {page.section.description}
                 </p>
               )}

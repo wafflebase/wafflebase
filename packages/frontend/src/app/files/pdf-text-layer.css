@@ -51,7 +51,13 @@
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+  /* The app turns selection off on a touch screen (index.css) and opts real
+     text back in. Only the spans opt in, not the layer: a hold in the gaps
+     between runs (or between pages) stays inert instead of grabbing the
+     nearest text. iOS Safari still reads the prefixed forms. */
+  -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .wb-pdf-text-layer > :not(.markedContent),
