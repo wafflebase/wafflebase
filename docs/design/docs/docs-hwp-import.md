@@ -183,7 +183,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | charShape height (1/100 pt) | `fontSize` pt |
 | fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/돋움/굴림 faces → Gothic A1; see [Font substitution](#font-substitution)) |
 | bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields |
-| char spacing (%) | `letterSpacing` (px from font size) |
+| char spacing (%) | `letterSpacing` (pt, percent × size) + `wordSpacing` (pt) for Hangul's half-em space (see [Character and space advance](#character-and-space-advance)) |
 | char ratio (장평) | dropped, reported once |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
@@ -445,6 +445,63 @@ count, e.g. `* 약 25만개 …` is 518 px (Noto Sans KR) / 549 px (Gothic A1)
 against Hangul's 627 px on a 642.5 px line. The overflow came from height:
 the 12×9 table laid out 346 px tall against Hangul's 226.5 px (fixed; see
 "Table heights" above).
+
+### Character and space advance
+
+How Hangul spaces glyphs, read off rhwp's SVG export glyph by glyph and
+its `text_measurement.rs` (`glyph_letter_spacing`): a glyph advances
+`base × 장평 × (1 + 자간)`. 자간 is a percent of **each glyph's own
+advance**, not of the font size, and it applies to spaces and to the last
+glyph too. In the sample's `* 약 25만개 …` line (13 pt 한양중고딕,
+자간 −14 %): syllable 17.33 → 14.88 px, digit 8.69 → 7.47 px, space
+8.64 → 7.41 px, `:` 4.32 → 3.68 px. Hancom faces have 1 em syllables and
+a half-em space.
+
+The model's `letterSpacing` is one constant per character, so the mapper
+solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
+in `map-style.ts`):
+
+- `letterSpacing = size × 자간` — exact for a 1 em syllable (unchanged).
+- `wordSpacing = size × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
+  added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
+  space lands on Hangul's width. `spaceEm` is the mapped web face's space
+  (Noto Serif KR 0.256, Gothic A1 0.244, Noto Sans KR 0.224, Nanum
+  0.27–0.28, Gowun 0.31; 0.25 for a face outside the table).
+
+Before, a web space (~0.25 em) also took the full syllable spacing:
+4.2 px − 2.4 px left 1.8 px per space at −14 %, and even at 0 % a space
+was half Hangul's. Visible line widths in the sample (real Chromium,
+docs layout) against rhwp:
+
+| Line | Before | After | rhwp |
+|---|---|---|---|
+| `* 약 25만개 : 법령·행정규칙서식 …` (−14 %) | 527.9 | 588.9 | 591.8 |
+| `※ 국내 워드 프로그램 시장점유율 …` | 452.3 | 496.7 | 496.7 |
+| `개인이나 기업의 ｢한글｣ 사용률이 …` | 485.6 | 527.1 | 543.1 |
+| `- ‘한글뷰어(무료)’로 hwp파일 …` | 557.1 | 592.5 | 606.2 |
+| `* 한글 유료 소프트웨어 : …` | 514.3 | 545.4 | 558.4 |
+
+Lines went from ~10 % short to ~0–3 % short, and every paragraph of the
+sample now wraps at the same word as Hangul (before, e.g. `민원` and
+`불가능` sat on the wrong line). The remaining gap is the web face's
+narrower syllable (0.92–0.97 em). Padding every glyph to 1 em was tried
+and rejected: web digits, Latin and brackets already run wider than
+Hancom's, so mixed lines overshot and wrapped early (the sample's table
+fell to page 2).
+
+`wordSpacing` is a plain `InlineStyle` field (CSS `word-spacing`, pt).
+`spacingWidth` in `view/measurer.ts` adds both spacings in every measurer
+(Canvas, the CLI's fontkit), and `fillSpacedText` sets `ctx.letterSpacing`
+/ `ctx.wordSpacing` around `fillText`. Both fields persist as Yorkie Tree
+attributes (`letterSpacing` was not persisted before, so imported 자간
+was lost on the first save); `parseSpacingAttrs` reads them back
+finite-only. No editor control sets `wordSpacing`. The PDF exporter
+ignores both, as it did `letterSpacing`.
+
+장평 stays dropped: the only way to approximate it is a negative
+`letterSpacing`, which narrows the pitch without narrowing the glyph, so
+a 90 % 장평 at −11 % 자간 would overlap syllables. The sample's only
+장평 run (`또는`, 90 %) fits without it.
 
 ### Equations
 

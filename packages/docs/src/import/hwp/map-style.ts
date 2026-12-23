@@ -105,15 +105,67 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   // HWP5 writers often store "no shade" as white rather than a none flag.
   if (cs.shadeColor && cs.shadeColor !== '#ffffff') style.backgroundColor = cs.shadeColor;
 
-  // 자간 is a percent of the font size; the model's letterSpacing is points.
-  const spacing = cs.spacings[HANGUL] ?? 0;
-  if (spacing && Number.isFinite(spacing) && fontSize !== undefined) {
-    const pt = round2(spacing * fontSize / 100);
-    if (pt !== 0) style.letterSpacing = pt;
+  if (fontSize !== undefined) {
+    Object.assign(style, hangulAdvanceSpacing(cs, fontSize, family, !!cs.bold));
   }
 
   const ratio = cs.ratios[HANGUL] ?? 100;
   return { style, ratioDropped: Number.isFinite(ratio) && ratio !== 100 };
+}
+
+/**
+ * Space advance in em of the faces the importer maps Hancom faces to
+ * (Chromium canvas with the Google Fonts files; see the design doc's Font
+ * substitution section). `[regular, bold]`.
+ */
+const WEB_FACE_SPACE_EM: Record<string, [number, number]> = {
+  'Noto Serif KR': [0.256, 0.25],
+  'Gothic A1': [0.244, 0.244],
+  'Noto Sans KR': [0.224, 0.227],
+  'Nanum Gothic': [0.28, 0.28],
+  'Nanum Myeongjo': [0.273, 0.273],
+  'Gowun Dodum': [0.31, 0.31],
+  'Gowun Batang': [0.31, 0.31],
+};
+
+/** Space advance assumed for a face outside the table (web faces: 0.22–0.31). */
+const DEFAULT_SPACE_EM = 0.25;
+
+/**
+ * `letterSpacing` / `wordSpacing` (points) that advance the substituted face
+ * the way Hangul lays the Hancom face out.
+ *
+ * Hangul sets a syllable 1 em wide and a space half an em, and applies 자간
+ * as a percent of *each glyph's own advance* (rhwp `glyph_letter_spacing`,
+ * matched against its SVG export glyph by glyph): at −14 % a 1 em syllable
+ * advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
+ * constant per character, so it is solved for the two glyphs that carry a
+ * Hangul line: syllables get `letterSpacing` (percent × size, exact for a
+ * 1 em syllable), and spaces get `wordSpacing` on top so a space lands on
+ * Hangul's width as well. Without the second term every web space (~0.25
+ * em) also lost the full syllable spacing and a −14 % line rendered 11 %
+ * short; with it, the sample's lines wrap where Hangul wraps them.
+ *
+ * The web face's narrower syllable (0.92–0.97 em) is deliberately not made
+ * up: its digits and Latin run wider than Hancom's, and padding every glyph
+ * pushed mixed lines past Hangul's breaks.
+ */
+function hangulAdvanceSpacing(
+  cs: HwpCharShape,
+  fontSizePt: number,
+  family: string | undefined,
+  bold: boolean,
+): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing'> {
+  const spacing = cs.spacings[HANGUL] ?? 0;
+  const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
+  const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
+  const spaceEm = known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
+  const letter = round2(fontSizePt * (scale - 1));
+  const word = round2(fontSizePt * (0.5 * scale - spaceEm) - letter);
+  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing'> = {};
+  if (letter !== 0) out.letterSpacing = letter;
+  if (word !== 0) out.wordSpacing = word;
+  return out;
 }
 
 function mapAlign(align: HwpParaShape['align']): BlockStyle['alignment'] {
