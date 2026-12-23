@@ -135,8 +135,11 @@ export function decodeControl(
  * 바탕쪽 lists stored as LIST_HEADER children of `secd` (spec 표 139: the
  * LIST_HEADER carries text width/height, refs and extension flags after
  * the common 8-byte list prefix). Section-def bits 29/30/31 say which of
- * both/even/odd exist, in that stored order; when they disagree with the
- * list count, Hangul's default order both, odd, even applies.
+ * both/even/odd exist, and the lists are stored in that bit order — so an
+ * even+odd section (0xc0000000) stores the even list first (verified
+ * against Hangul 12.30 saves; rhwp `master_page_apply_to` tests). Only when
+ * the bit count disagrees with the list count does the fallback order
+ * both, odd, even apply. Lists past `maxMasterPages` are counted as dropped.
  *
  * Ported from rhwp (MIT) `src/parser/body_text.rs`
  * (`parse_master_pages_from_raw`, `master_page_apply_to`).
@@ -153,7 +156,9 @@ function readMasterPages(node: HwpRecordNode, flags: number, env: BodyEnv, depth
     .filter(([bit]) => (flags >>> bit) & 1)
     .map(([, apply]) => apply);
   const order: HwpPageApply[] = flagged.length === lists.length ? [...flagged] : ['both', 'odd', 'even'];
-  return lists.map((list, i) => {
+  const max = env.read.limits.maxMasterPages;
+  if (lists.length > max) env.read.report.masterPagesDropped += lists.length - max;
+  return lists.slice(0, max).map((list, i) => {
     const r = new ByteReader(list.header.data);
     r.skip(18);
     // 0 = regular; 3 = the section's last page; n + 3 = page n. Bit 1

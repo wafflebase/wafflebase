@@ -193,14 +193,30 @@ function sectionPaths(pkg: Package, items: ManifestItem[], spine: string[]): str
 
 /**
  * Master page parts a section references by manifest id. A dangling or
- * unreadable reference is skipped; only a tripped limit is fatal. Each part
- * is read once per reference, bounded by the zip's entry count.
+ * unreadable reference is skipped; only a tripped limit is fatal. A part
+ * referenced twice (same id, or ids sharing a file) is read once, and a
+ * section reads at most `maxMasterPages` parts; further ones are counted
+ * as dropped without being read. Each read counts against the byte budget,
+ * so sections sharing a part cannot re-read it for free.
  */
-async function readMasterPages(pkg: Package, items: ManifestItem[], reader: SectionReader): Promise<void> {
+async function readMasterPages(
+  pkg: Package,
+  ctx: HwpReadContext,
+  byId: Map<string, ManifestItem>,
+  reader: SectionReader,
+): Promise<void> {
+  const seen = new Set<string>();
+  let read = 0;
   for (const id of reader.masterPageRefs) {
-    const item = items.find((it) => it.id === id);
+    const item = byId.get(id);
     const file = item ? pkg.entry(item.href) : undefined;
-    if (!file) continue;
+    if (!file || seen.has(file.name)) continue;
+    seen.add(file.name);
+    if (read >= ctx.limits.maxMasterPages) {
+      ctx.report.masterPagesDropped++;
+      continue;
+    }
+    read++;
     let root: Element;
     try {
       root = await pkg.xml(file);
@@ -330,13 +346,15 @@ export async function readHwpx(buffer: ArrayBuffer, ctx: HwpReadContext): Promis
   const { items, spine } = await readManifest(pkg);
   const sections: HwpSection[] = [];
   let outlineRef: string | undefined;
+  const byId = new Map<string, ManifestItem>();
+  for (const it of items) if (!byId.has(it.id)) byId.set(it.id, it);
   for (const path of sectionPaths(pkg, items, spine)) {
     const file = pkg.entry(path);
     if (!file) continue;
     const reader = new SectionReader(ctx, header);
     sections.push(reader.read(await pkg.xml(file)));
     if (outlineRef === undefined) outlineRef = reader.outlineShapeIdRef;
-    await readMasterPages(pkg, items, reader);
+    await readMasterPages(pkg, ctx, byId, reader);
   }
   if (sections.length === 0) sections.push({ headers: [], footers: [], paragraphs: [] });
   applyOutlineNumbering(header, outlineRef);

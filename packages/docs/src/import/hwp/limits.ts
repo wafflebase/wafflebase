@@ -30,6 +30,12 @@ export interface HwpLimits {
    * as dropped rather than failing the import.
    */
   maxDrawingPoints: number;
+  /**
+   * Max master pages (바탕쪽) read per section. Hangul makes at most one
+   * each for both/even/odd pages plus a few page-bound ones; extras are
+   * ignored and counted as dropped rather than failing the import.
+   */
+  maxMasterPages: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -42,6 +48,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxTableCells: 100_000,
   maxXmlBytes: 64 * 1024 * 1024,
   maxDrawingPoints: 20_000,
+  maxMasterPages: 8,
 };
 
 export type HwpImportErrorCode =

@@ -249,11 +249,15 @@ Checked by rendering samples side by side with rhwp's SVG export:
   else the last `odd`; replaced controls are not reported, and the
   even/odd notice counts one per other page kind that still has content.
 - **Master pages.** HWP5 stores 바탕쪽 as LIST_HEADERs under `secd`
-  (section-def bits 29/30/31 name both/even/odd; 0×0 lists are not master
-  pages); HWPX references `masterpageN.xml` parts from `hp:secPr`. The
-  model has no page layer, so the text of the chosen master page's text
-  boxes stands in for an empty header (the same text near the top of
-  every page). Other master pages with content are reported.
+  (section-def bits 29/30/31 name both/even/odd and the lists are stored
+  in that bit order, so even precedes odd; a bit/list count mismatch falls
+  back to both, odd, even; 0×0 lists are not master pages); HWPX
+  references `masterpageN.xml` parts from `hp:secPr`. A part referenced
+  more than once in a section is read once, and a section keeps at most
+  `maxMasterPages` (8) master pages; the rest are reported without being
+  read. The model has no page layer, so the text of the chosen master
+  page's text boxes stands in for an empty header (the same text near the
+  top of every page). Other master pages with content are reported.
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
