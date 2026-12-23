@@ -83,12 +83,26 @@ export const documentListMessages = defineMessages({
       `${start}–${end} of ${total}`,
     previous: "Previous",
     next: "Next",
-    dropToUpload: "Drop files to upload",
+    dropToUpload: "Drop files or folders to upload",
     toast: {
       createFailed: "Couldn't create the document. Try again.",
       imported: (name: string, warning: string) =>
         `Imported "${name}". ${warning}`,
       uploadFailed: (name: string) => `Couldn't upload ${name}`,
+      dropTooMany: (max: number) =>
+        `That's too many files and folders to drop at once. Drop up to ${max} at a time.`,
+      dropUnreadable: (n: number) =>
+        n === 1
+          ? "1 item couldn't be read, so it wasn't uploaded."
+          : `${n} items couldn't be read, so they weren't uploaded.`,
+      dropFolderFailed: (path: string, skipped: number) =>
+        skipped === 1
+          ? `Couldn't create the folder "${path}", so 1 file wasn't uploaded.`
+          : `Couldn't create the folder "${path}", so ${skipped} files weren't uploaded.`,
+      dropFoldersFailed: (folders: number, skipped: number) =>
+        skipped === 1
+          ? `Couldn't create ${folders} folders, so 1 file wasn't uploaded.`
+          : `Couldn't create ${folders} folders, so ${skipped} files weren't uploaded.`,
       importFailed: (name: string) => `Couldn't import ${name}`,
       uploadFailedReason: (name: string, reason: string) =>
         `Couldn't upload ${name}. ${reason}`,
@@ -260,12 +274,20 @@ export const documentListMessages = defineMessages({
       `${total}개 중 ${start}–${end}`,
     previous: "이전",
     next: "다음",
-    dropToUpload: "업로드할 파일을 놓으세요",
+    dropToUpload: "업로드할 파일이나 폴더를 놓으세요",
     toast: {
       createFailed: "문서를 만들지 못했습니다. 다시 시도하세요.",
       imported: (name: string, warning: string) =>
         `"${name}"을(를) 가져왔습니다. ${warning}`,
       uploadFailed: (name: string) => `${name}을(를) 업로드하지 못했습니다`,
+      dropTooMany: (max: number) =>
+        `한 번에 놓을 수 있는 파일과 폴더가 너무 많습니다. 최대 ${max}개까지 놓으세요.`,
+      dropUnreadable: (n: number) =>
+        `항목 ${n}개를 읽지 못해 업로드하지 않았습니다.`,
+      dropFolderFailed: (path: string, skipped: number) =>
+        `"${path}" 폴더를 만들지 못해 파일 ${skipped}개를 업로드하지 않았습니다.`,
+      dropFoldersFailed: (folders: number, skipped: number) =>
+        `폴더 ${folders}개를 만들지 못해 파일 ${skipped}개를 업로드하지 않았습니다.`,
       importFailed: (name: string) => `${name}을(를) 가져오지 못했습니다`,
       uploadFailedReason: (name: string, reason: string) =>
         `${name}을(를) 업로드하지 못했습니다. ${reason}`,
