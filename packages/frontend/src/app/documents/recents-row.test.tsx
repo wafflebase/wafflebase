@@ -85,6 +85,19 @@ describe("RecentsRow", () => {
     expect(onOpen).toHaveBeenCalledWith(docs[0]);
   });
 
+  it("snaps its first card to scroll 0, so the start edge is not faded on load", () => {
+    const docs = Array.from({ length: 6 }, (_, i) => doc(`d${i}`, day(i + 1)));
+    const { container } = render(<RecentsRow docs={docs} onOpen={vi.fn()} />);
+    const list = container.querySelector("ul")!;
+    // jsdom lays nothing out, so pin the CSS contract: the snap padding has
+    // to match the inline padding. Without it mandatory snap pulled the
+    // first card to the edge (scrollLeft 4), which read as "scrolled" and
+    // faded the start edge beside a first card with nothing before it.
+    const inline = [...list.classList].find((c) => /^px-/.test(c));
+    expect(inline).toBeDefined();
+    expect(list.classList).toContain(`scroll-${inline}`);
+  });
+
   it("marks overflowing edges and pages both ways with hidden arrows", () => {
     const docs = Array.from({ length: 6 }, (_, i) => doc(`d${i}`, day(i + 1)));
     const { container } = render(<RecentsRow docs={docs} onOpen={vi.fn()} />);

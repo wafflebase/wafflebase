@@ -208,6 +208,10 @@ export function useMobileSheetGestures({
         return;
       }
 
+      // A new gesture starts clean: a hold that opened the menu returns
+      // early on lift, so a pan it turned into could otherwise leave
+      // `panning` set and swallow the next header tap.
+      panning = false;
       const touch = e.touches[0];
       startX = touch.clientX;
       startY = touch.clientY;

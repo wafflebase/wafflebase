@@ -48,6 +48,9 @@ callout, so selection/callout is asserted through computed `user-select`,
 - [x] Template gallery images `draggable={false}`; a stray selection
       elsewhere no longer eats a row tap
 - [ ] Recents strip long-press menu: deferred (cards carry no row actions)
+- [x] Recents strip no longer fades its start edge on load: mandatory snap
+      scrolled 4px past the `px-1` inset (`scroll-px-1`); browser before
+      `scrollLeft` 4 / `both`, after 0 / `end`, at the end `start`
 
 ## W2. Sheets
 

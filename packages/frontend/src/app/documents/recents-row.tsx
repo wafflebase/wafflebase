@@ -106,10 +106,14 @@ function RecentsStrip({ children }: { children: ReactNode }) {
 
   return (
     <div className="group/recents relative">
+      {/* `scroll-px-1` matches the `px-1` inset: without it, mandatory snap
+          aligns the first card to the scrollport's edge, scrolling 4px in
+          on load, so the strip read as scrolled and faded its start edge
+          beside a first card with nothing before it. */}
       <ul
         ref={ref}
         className={[
-          "peer/recents -mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1",
+          "peer/recents -mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 scroll-px-1 pb-1",
           "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           "data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]",
           "data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]",

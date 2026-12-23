@@ -172,6 +172,23 @@ describe("useMobileSheetGestures long-press", () => {
     expect(sheet.selectRow).toHaveBeenCalledTimes(1);
   });
 
+  it("does not let a hold that then drags swallow the next header tap", () => {
+    vi.useFakeTimers();
+    const { container, sheet } = mount();
+
+    // Hold a cell until the menu opens, then drag before lifting: the pan
+    // that starts after the hold must not outlive this gesture.
+    touch(container, "touchstart", [[250, 300]]);
+    vi.advanceTimersByTime(500);
+    touch(container, "touchmove", [[250, 360]]);
+    touch(container, "touchend", []);
+    vi.advanceTimersByTime(1000);
+
+    touch(container, "touchstart", [[20, 200]]);
+    touch(container, "touchend", []);
+    expect(sheet.selectRow).toHaveBeenCalledWith(10);
+  });
+
   it("runs on a tablet too, and tolerates finger jitter", () => {
     vi.useFakeTimers();
     device.mobile = false;

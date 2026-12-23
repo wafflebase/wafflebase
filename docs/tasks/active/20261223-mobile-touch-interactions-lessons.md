@@ -40,3 +40,22 @@ Paired with [`20261223-mobile-touch-interactions-todo.md`](20261223-mobile-touch
   the channel hold not navigating. Disputed "chat text uncopyable": chat
   rows were already `select-none` on touch on main (`message-item.tsx:434`)
   with a Copy text action.
+- UI check (`/impeccable audit`, shared component): the detector ran on the
+  25 changed frontend files with no findings; its 34 advisories are the
+  pre-existing syntax-highlight literals in `notes-preview.css`. Keyboard
+  pass on the documents list at 1280px: Tab reaches the row "⋯" with a
+  visible ring, Enter/Space open with the first item focused, Esc closes
+  and returns focus; a mouse press still opens on press. Touch at 412px
+  (Pixel 7) and iPad Pro 11 emulation via CDP gestures per workstream.
+- Round 2: 3 blocking (correctness, test-adequacy); the round-1 chat
+  rebuttal held. Fixed a stale `panning` flag (a hold that turned into a
+  drag returned early on lift and swallowed the next header tap; reset on
+  every single-finger start, with a red-then-green test). Added a CSS
+  contract test for the coarse-pointer selection policy. Disputed "touch
+  `pointerdown` preventDefault suppresses click on iOS" with the Pointer
+  Events spec (click is not a compatibility mouse event) and CDP tap runs.
+- **Mandatory snap ignores the scroller's own padding.** With `px-1` and
+  `snap-mandatory`, the browser snapped the recents strip's first card to
+  the scrollport edge (`scrollLeft` 4 on load), so the overflow check read
+  "both" and faded the start edge next to the first card. Give the strip a
+  `scroll-padding` equal to its inline padding (`scroll-px-1`).
