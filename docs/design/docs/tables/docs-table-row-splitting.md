@@ -40,6 +40,7 @@ space.
 | Image block | No |
 | Table row | Yes — between text lines / blocks inside cells |
 | Nested-table row | Yes — recursively |
+| Row with `cantSplit`, or any row of a `keepTogether` table | No, unless taller than an empty page — see [`docs/design/docs/docs-tables.md`](../docs-tables.md#pagination) |
 
 A split point is always *between* two atomic units inside a cell, never
 in the middle of one — with one deliberate exception, the last fragment a

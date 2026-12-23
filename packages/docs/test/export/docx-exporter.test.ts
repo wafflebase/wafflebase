@@ -232,6 +232,31 @@ describe('DocxExporter', () => {
     expect(rows[1].cells[1].blocks[0].inlines[0].text).toBe('B2');
   });
 
+  it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
+    const cell = (text: string) => ({
+      blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
+      style: {},
+    });
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(),
+        type: 'table',
+        inlines: [],
+        style: { ...DEFAULT_BLOCK_STYLE },
+        tableData: {
+          rows: [{ cells: [cell('A')], cantSplit: true }, { cells: [cell('B')] }],
+          columnWidths: [1],
+        },
+      }],
+    };
+
+    const blob = await DocxExporter.export(doc);
+    const docXml = await (await (await import('jszip')).default.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(docXml.match(/<w:cantSplit\/>/g)).toHaveLength(1);
+    const reimported = await DocxImporter.import(await blob.arrayBuffer());
+    expect(reimported.blocks[0].tableData!.rows.map((r) => r.cantSplit)).toEqual([true, undefined]);
+  });
+
   it('should emit gridBefore for leading placeholders with no vMerge owner above', async () => {
     // Leading covered cell in the first row cannot be a vMerge continue
     // (no row above), so it must round-trip as <w:gridBefore w:val="1"/>

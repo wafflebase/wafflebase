@@ -78,10 +78,12 @@ interface TableData {
   rows: TableRow[];
   columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
+  keepTogether?: boolean;              // Never split across pages when it fits one
 }
 
 interface TableRow {
   cells: TableCell[];
+  cantSplit?: boolean;                 // Never split this row when it fits one page
 }
 
 interface TableCell {
@@ -155,6 +157,11 @@ doc (root)
 
 **Table-level attributes** (on the `block` node):
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
+- `rowHeights` — comma-separated pixel heights, empty for auto.
+- `keepTogether` — `"true"` when set; absent otherwise.
+
+**Row-level attributes** (on each `row` node):
+- `cantSplit` — `"true"` when set; absent otherwise.
 
 **Cell-level attributes** (on each `cell` node, individually for LWW):
 - `backgroundColor` — CSS color string.
@@ -311,13 +318,31 @@ for (const block of cell.blocks) {
 
 ### Pagination
 
-Tables split at **row boundaries** only — a row is never split across
-pages by the default pagination pass. Cell content with multiple blocks
-makes rows taller but they remain atomic for page splitting.
+`paginateLayout` (`packages/docs/src/view/pagination.ts`) places a table
+row by row. A row that fits goes whole; a row that does not is split
+mid-row at a safe line boundary (tall rows, recursive nested-table
+support) — see
+[`docs/design/docs/tables/docs-table-row-splitting.md`](tables/docs-table-row-splitting.md).
 
-The optional row-splitting extension (tall rows broken across pages,
-recursive nested-table support) lives in
-[`tables/docs-table-row-splitting.md`](tables/docs-table-row-splitting.md).
+Two optional flags restrain that, both imported rather than authored in
+the editor today:
+
+- **`TableData.keepTogether`** — before the first row, if the table is
+  not at the top of a page, does not fit in what is left of it, but is no
+  taller than an empty page, pagination starts a new page so the whole
+  table lands there. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
+  tables set it.
+- **`TableRow.cantSplit`** — a row that does not fit but is no taller than
+  an empty page moves whole to the next page instead of splitting.
+  DOCX `w:trPr/w:cantSplit` sets it (and the DOCX exporter writes it
+  back); HWP "셀 단위로 나눔" tables set it on every row.
+
+Anything taller than an empty page falls back to ordinary splitting —
+moving it could not make it fit. The flags are per table and per row
+because that is where the source formats keep them: HWP's page-break
+policy is a table property, Word's `cantSplit` a row property. A
+per-table flag alone could not carry Word's rows; per-row flags alone
+could not stop a table splitting *between* rows.
 
 ### Dirty Block Cache
 

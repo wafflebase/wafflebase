@@ -119,6 +119,18 @@ export function paginateLayout(
 
     if (lb.block.type === 'table' && lb.layoutTable) {
       const tl = lb.layoutTable;
+      const td = lb.block.tableData;
+      // Keep-together: a table that does not fit in what is left of this page
+      // but fits on an empty one starts on the next page, so the row loop
+      // below then places every row whole. A table taller than a page falls
+      // through to ordinary row splitting.
+      if (td?.keepTogether && !isPageTop) {
+        let tableHeight = 0;
+        for (const h of tl.rowHeights) tableHeight += h;
+        if (currentY + tableHeight > contentHeight && tableHeight <= contentHeight) {
+          startNewPage();
+        }
+      }
       for (let ri = 0; ri < tl.rowHeights.length; ri++) {
         const rowHeight = tl.rowHeights[ri];
         const rowLine = { runs: [] as LayoutRun[], y: tl.rowYOffsets[ri], height: rowHeight, width: availableWidth };
@@ -135,9 +147,21 @@ export function paginateLayout(
           continue;
         }
 
+        // Can't-split row that fits on an empty page — move it there whole.
+        if (td?.rows[ri]?.cantSplit && !isPageTop && rowHeight <= contentHeight) {
+          startNewPage();
+          currentLines.push({
+            blockIndex: bi, lineIndex: ri, line: rowLine,
+            x: margins.left, y: margins.top + currentY,
+            pageIndex: pages.length + 1,
+          });
+          currentY += rowHeight;
+          isPageTop = false;
+          continue;
+        }
+
         // Row doesn't fit — try to split
         const availableForRow = contentHeight - currentY;
-        const td = lb.block.tableData;
         const splitHeight = availableForRow > 0
           ? findRowSplitHeight(tl, ri, availableForRow, td ?? undefined)
           : 0;

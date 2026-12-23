@@ -235,6 +235,28 @@ describe('DocxImporter', () => {
     expect(td.rowHeights![1]).toBeUndefined();
   });
 
+  it('should import w:cantSplit onto the row', async () => {
+    const buffer = await createMinimalDocx(`
+      <w:tbl>
+        <w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+        <w:tr>
+          <w:trPr><w:cantSplit/></w:trPr>
+          <w:tc><w:p><w:r><w:t>kept</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:trPr><w:cantSplit w:val="0"/></w:trPr>
+          <w:tc><w:p><w:r><w:t>off</w:t></w:r></w:p></w:tc>
+        </w:tr>
+        <w:tr>
+          <w:tc><w:p><w:r><w:t>default</w:t></w:r></w:p></w:tc>
+        </w:tr>
+      </w:tbl>
+    `);
+    const doc = await DocxImporter.import(buffer);
+    const rows = doc.blocks[0].tableData!.rows;
+    expect(rows.map((r) => r.cantSplit)).toEqual([true, undefined, undefined]);
+  });
+
   it('should inherit w:tblBorders onto cell sides without explicit tcBorders', async () => {
     // Outer 4 sides red; insideH/insideV green. A 2×2 grid lets us assert
     // outer cells get red on their grid-edge sides and green on the

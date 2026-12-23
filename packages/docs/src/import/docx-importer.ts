@@ -345,12 +345,14 @@ export class DocxImporter {
       const gridAfter =
         numCols > 0 && trPr ? DocxImporter.readGridSkip(trPr, 'gridAfter') : 0;
       const rowIdx = rows.length;
+      let cantSplit = false;
       if (trPr) {
         const heightPx = DocxImporter.readTrHeight(trPr);
         if (heightPx !== null) {
           rowHeights[rowIdx] = heightPx;
           hasRowHeight = true;
         }
+        cantSplit = DocxImporter.readOnOff(trPr, 'cantSplit');
       }
 
       const cells: TableCell[] = [];
@@ -486,7 +488,7 @@ export class DocxImporter {
         while (cells.length < numCols) cells.push(makeCoveredCell());
         if (cells.length > numCols) cells.length = numCols;
       }
-      rows.push({ cells });
+      rows.push(cantSplit ? { cells, cantSplit: true } : { cells });
     }
 
     // Resolve any still-open vMerge groups at end of table.
@@ -618,6 +620,17 @@ export class DocxImporter {
     const twips = parseInt(val, 10);
     if (!Number.isFinite(twips) || twips <= 0) return null;
     return twipsToPx(twips);
+  }
+
+  /**
+   * Read an OOXML on/off child such as <w:cantSplit/>: present with no
+   * w:val (or any value but "0"/"false"/"off") means on.
+   */
+  private static readOnOff(parent: Element, localName: string): boolean {
+    const el = DocxImporter.findDirectChild(parent, localName);
+    if (!el) return false;
+    const val = el.getAttributeNS(W, 'val') || el.getAttribute('w:val');
+    return val !== '0' && val !== 'false' && val !== 'off';
   }
 
   /**

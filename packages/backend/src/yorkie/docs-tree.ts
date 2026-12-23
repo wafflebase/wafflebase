@@ -172,6 +172,7 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .map((h) => h ?? '')
         .join(',');
     }
+    if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
     return {
       type: 'block',
       attributes: tableAttrs,
@@ -211,7 +212,7 @@ function buildCellNode(cell: DocsTableCell, depth: number): ElementNode {
 function buildRowNode(row: DocsTableRow, depth: number): ElementNode {
   return {
     type: 'row',
-    attributes: {},
+    attributes: row.cantSplit ? { cantSplit: 'true' } : {},
     children: row.cells.map((c) => buildCellNode(c, depth)),
   };
 }

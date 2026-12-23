@@ -186,6 +186,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background |
+| Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
@@ -225,6 +226,32 @@ Checked by rendering samples side by side with rhwp's SVG export:
   failing chunk byte by byte, which loses nothing. HWP 3.x keeps its
   pictures at the very end of the body, so before this fix every HWP 3.x
   image was lost in the browser while the Node corpus run looked clean.
+
+### Table page breaks
+
+Hangul's table property "쪽 경계에서" is HWP5 `HWPTAG_TABLE` attribute
+bits 0–1 and HWPX `hp:tbl/@pageBreak`. The readers decode it into
+`HwpTable.pageBreak` (HWP 3.x has no equivalent and leaves it
+undefined). The HWPX names read opposite to their meaning, as rhwp's
+`renderer/typeset.rs` (`none_table_is_atomic_here`) and
+`serializer/hwpx/table.rs` document from Hangul-saved twin files:
+
+| HWP5 bits | HWPX | Hangul label | IR | Docs model |
+|---|---|---|---|---|
+| 0 | `NONE` | 나누지 않음 | `none` | `keepTogether` |
+| 1 | `TABLE` | 셀 단위로 나눔 (rows never split) | `cell` | `cantSplit` on every row |
+| 2 | `CELL` | 나눔 (split mid-row) | `split` | — |
+
+Treat-as-char tables (`placement: 'inline'`) also get `keepTogether`,
+whatever their policy: the table is one character on one line and a line
+never splits. rhwp learned this against Hancom's PDFs (its task #991:
+"한컴 2022 PDF는 이 표를 분할하지 않고 통째로 배치", fixed by moving any
+treat-as-char table that fits a page to the next one, falling back to
+splitting only when it is taller than a page — the same rule our
+paginator applies). The motivating sample's 12×9 table is treat-as-char
+with policy 2 (`attr=0x04000006`); Hangul keeps it whole on page 1.
+Pagination behaviour is in
+[`docs/design/docs/docs-tables.md`](docs-tables.md#pagination).
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating

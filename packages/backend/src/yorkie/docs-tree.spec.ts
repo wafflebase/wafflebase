@@ -563,6 +563,7 @@ describe('docs-tree', () => {
           tableData: {
             columnWidths: [0.5, 0.5],
             rowHeights: [40, undefined],
+            keepTogether: true,
             rows: [
               {
                 cells: [
@@ -608,6 +609,7 @@ describe('docs-tree', () => {
                 ],
               },
               {
+                cantSplit: true,
                 cells: [
                   {
                     blocks: [

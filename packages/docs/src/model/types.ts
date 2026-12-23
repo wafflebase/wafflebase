@@ -609,12 +609,26 @@ export interface TableCell {
 
 export interface TableRow {
   cells: TableCell[];
+  /**
+   * The row must not be split across pages: when it does not fit in the
+   * space left on a page but fits on an empty one, pagination moves it whole
+   * to the next page. Rows taller than a page still split. DOCX
+   * `w:trPr/w:cantSplit`; HWP "셀 단위로 나눔" sets it on every row.
+   */
+  cantSplit?: boolean;
 }
 
 export interface TableData {
   rows: TableRow[];
   columnWidths: number[];
   rowHeights?: (number | undefined)[];
+  /**
+   * The whole table must not be split across pages: when it does not fit in
+   * the space left on a page but fits on an empty one, pagination moves it
+   * whole to the next page. A table taller than a page falls back to row
+   * splitting. HWP treat-as-char tables and "나누지 않음" tables set it.
+   */
+  keepTogether?: boolean;
 }
 
 export interface CellAddress {

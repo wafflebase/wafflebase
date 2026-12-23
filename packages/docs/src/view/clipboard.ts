@@ -316,7 +316,10 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   for (let i = 0; i < rawRows.length; i++) {
     const rawRow: unknown = rawRows[i];
     if (!isRecord(rawRow) || !Array.isArray(rawRow.cells)) continue;
-    rows.push({ cells: rawRow.cells.map((cell) => sanitizeCell(cell, depth + 1)) });
+    rows.push({
+      cells: rawRow.cells.map((cell) => sanitizeCell(cell, depth + 1)),
+      ...(rawRow.cantSplit === true ? { cantSplit: true } : {}),
+    });
     sourceIndices.push(i);
   }
   if (rows.length === 0) return undefined;
@@ -333,6 +336,7 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   // entry defaults to an even share, not to 100 content-widths.
   for (let c = 0; c < cols; c++) columnWidths.push(asNumber(rawWidths[c]) ?? 1 / cols);
   const table: TableData = { rows, columnWidths };
+  if (value.keepTogether === true) table.keepTogether = true;
   if (Array.isArray(value.rowHeights)) {
     const rawHeights = value.rowHeights as unknown[];
     // Banded, not merely finite: a stored row height is the one the paginator

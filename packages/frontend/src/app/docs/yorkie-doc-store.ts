@@ -392,6 +392,7 @@ function buildBlockNode(block: Block, depth: number): ElementNode {
         id: block.id,
         type: 'table',
         ...serializeTableAttrs(block.tableData.columnWidths, block.tableData.rowHeights),
+        ...(block.tableData.keepTogether ? { keepTogether: 'true' } : {}),
         ...serializeBlockStyle(block.style),
       },
       children:
@@ -433,7 +434,7 @@ function buildCellNode(cell: TableCell, depth: number): ElementNode {
 function buildRowNode(row: TableRow, depth: number): ElementNode {
   return {
     type: 'row' as const,
-    attributes: {},
+    attributes: row.cantSplit ? { cantSplit: 'true' } : {},
     children: row.cells.map((c) => buildCellNode(c, depth)),
   };
 }
@@ -559,11 +560,14 @@ function treeNodeToInline(node: TreeNode): Inline {
 
 function treeNodeToRow(node: TreeNode, depth: number): TableRow {
   const el = node as ElementNode;
-  return {
+  const row: TableRow = {
     cells: (el.children ?? [])
       .filter((c) => c.type === 'cell')
       .map((c) => treeNodeToCell(c, depth)),
   };
+  const attrs = (el.attributes ?? {}) as Record<string, string>;
+  if (attrs.cantSplit === 'true') row.cantSplit = true;
+  return row;
 }
 
 function treeNodeToCell(node: TreeNode, depth: number): TableCell {
@@ -629,6 +633,7 @@ function treeNodeToBlock(node: TreeNode, depth = 0): Block {
         rows,
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
+        ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
       },
     };
   }
