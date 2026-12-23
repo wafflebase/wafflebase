@@ -56,5 +56,16 @@ and the importer IR dump.
 - Self-review: 3 rounds (bound). Round fixes: cell last-line trim kept
   (disputed with measurements), master-page read bounds, drawing caps
   (count, bytes, pixels), shape decode tests, CLI PDF Gothic A1 alias.
-- Not done: HWP 3.x shapes, master page position/frame, flags not
-  editable in the UI, browser eyeball of the 22 pt title last line.
+- Second wave (after the PR opened): merged-cell caret/selection placed
+  where painted; empty-cell trim and DOCX keepTogether round trip; HWP 3.x
+  shapes; master-page text placed where Hangul draws its box; first-line
+  alignment width; symbol PUA chars, heavy faces bold, "- N -" page
+  numbers; dotted/dashed/double borders; Hangul 0.85 em cell baseline;
+  baked picture crops; Hangul 자간 + half-em spaces via `wordSpacing`, and
+  letter/word spacing now persisted in Yorkie (letterSpacing was lost on
+  save — the likely cause of the extra wraps in the user's screenshot).
+- Real-browser render (Playwright + editor, MemDocStore) matches rhwp's
+  pages line for line.
+- Still not done: 장평 (approximating it overlaps glyphs), PDF export
+  ignores letter/word spacing (pre-existing), number formats other than
+  decimal for page numbers, shadows/gradients drawn flat.

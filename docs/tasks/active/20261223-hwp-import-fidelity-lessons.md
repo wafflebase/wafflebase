@@ -37,3 +37,9 @@
   string "0" is truthy, test pins it. Deferred to the PR body: caret
   geometry in centred merged cells, empty-cell trim, DOCX export of
   `keepTogether`.
+- A render harness on MemDocStore hides persistence gaps: letterSpacing
+  was never written to the Yorkie tree, so the live app lost it on save.
+  Check the store round trip, not only the in-memory model.
+- Measure against the reference renderer at glyph level before mapping a
+  unit: 자간 is a percent of each glyph's advance, and Hangul's space is
+  half an em, which a font-size-relative letterSpacing cannot express.
