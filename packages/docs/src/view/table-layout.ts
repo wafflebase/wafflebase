@@ -138,11 +138,15 @@ function layoutCellBlocks(
   trimLastLineGap = false,
 ): { lines: LayoutLine[]; blockBoundaries: number[] } {
   if (blocks.length === 0) {
-    const defaultHeight = defaultLineHeight();
-    return {
-      lines: [{ runs: [], y: 0, height: defaultHeight, width: 0 }],
-      blockBoundaries: [0],
-    };
+    const line: LayoutLine = { runs: [], y: 0, height: defaultLineHeight(), width: 0 };
+    // The placeholder is the cell's last line too, so Hangul's rule applies
+    // to it as it does to an empty paragraph: it keeps its (default) font
+    // height and drops the spacing gap below it.
+    if (trimLastLineGap) {
+      line.maxFontSizePx = ptToPx(Theme.defaultFontSize);
+      trimTrailingLineGap(line);
+    }
+    return { lines: [line], blockBoundaries: [0] };
   }
 
   const allLines: LayoutLine[] = [];

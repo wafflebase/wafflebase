@@ -4,7 +4,7 @@ import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import type { Block, TableData } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
-import { ptToPx } from '../../src/view/theme.js';
+import { ptToPx, Theme } from '../../src/view/theme.js';
 
 /**
  * `TableData.cellLayout: 'hwp'` — Hangul's cell metrics, set by the HWP
@@ -131,5 +131,33 @@ describe("cellLayout 'hwp'", () => {
     expect(layout(withFlag(build('top'), true)).rowHeights[1]).toBeGreaterThan(8);
     // And without the flag the editor's rules apply unchanged.
     expect(layout(withFlag(build('middle'), false)).rowHeights[1]).toBeGreaterThan(8);
+  });
+
+  it('trims an empty cell the way it trims an empty paragraph', () => {
+    // A cell with no blocks lays out one placeholder line. Under the flag it
+    // is the cell's last line like any other: it keeps the default font
+    // height and drops the gap below, matching a cell holding one empty
+    // default-size paragraph.
+    const block = createTableBlock(1, 2);
+    const td = block.tableData!;
+    td.rows[0].cells[0].blocks = [];
+    td.rows[0].cells[1].blocks = [para('', Theme.defaultFontSize, 1.5)];
+    for (const cell of td.rows[0].cells) cell.style.padding = PAD;
+
+    const size = ptToPx(Theme.defaultFontSize);
+    const hwp = layout(withFlag(td, true));
+    const [empty, paragraph] = hwp.cells[0];
+    expect(empty.lines).toHaveLength(1);
+    expect(empty.lines[0].height).toBeCloseTo(size, 5);
+    expect(empty.lines[0].maxFontSizePx).toBeCloseTo(size, 5);
+    expect(empty.height).toBeCloseTo(size + PAD * 2, 5);
+    expect(empty.height).toBeCloseTo(paragraph.height, 5);
+    expect(empty.blockBoundaries).toEqual([0]);
+
+    // Without the flag the placeholder keeps its full default line.
+    const plain = layout(withFlag(td, false)).cells[0][0];
+    expect(plain.lines[0].height).toBeCloseTo(size * 1.5, 5);
+    expect(plain.lines[0].maxFontSizePx).toBeUndefined();
+    expect(plain.height).toBeCloseTo(size * 1.5 + PAD * 2, 5);
   });
 });
