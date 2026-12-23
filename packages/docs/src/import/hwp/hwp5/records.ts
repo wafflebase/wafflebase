@@ -189,6 +189,13 @@ export class ByteReader {
     return v;
   }
 
+  f64(): number {
+    if (this.pos + 8 > this.bytes.byteLength) { this.pos += 8; return 0; }
+    const v = this.view.getFloat64(this.pos, true);
+    this.pos += 8;
+    return v;
+  }
+
   /** Raw bytes (clamped to what remains). */
   bytesN(n: number): Uint8Array {
     const end = Math.min(this.bytes.byteLength, this.pos + n);

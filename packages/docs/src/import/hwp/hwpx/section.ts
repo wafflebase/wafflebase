@@ -22,6 +22,7 @@ import {
   type HwpTableCell,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
+import { shapeDrawing } from './drawing.js';
 import { resolveId, type HwpxHeader } from './header.js';
 import {
   attr,
@@ -576,6 +577,10 @@ export class SectionReader {
           { paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: text.replace(CONTROL_CHARS, '') }] },
         ];
       }
+    }
+    if (!shape.textParagraphs) {
+      const drawing = shapeDrawing(el, size.width, size.height, this.ctx.limits.maxDrawingPoints);
+      if (drawing) shape.drawing = drawing;
     }
     if (name === 'container') {
       const kids: HwpControl[] = [];

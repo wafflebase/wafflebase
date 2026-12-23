@@ -24,6 +24,12 @@ export interface HwpLimits {
   maxTableCells: number;
   /** Max XML nodes parsed from one HWPX part (rough, by tag count). */
   maxXmlBytes: number;
+  /**
+   * Max path points kept for one drawing object (a group counts all its
+   * members). Past it the geometry is discarded and the shape is reported
+   * as dropped rather than failing the import.
+   */
+  maxDrawingPoints: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -35,6 +41,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxNestingDepth: 16,
   maxTableCells: 100_000,
   maxXmlBytes: 64 * 1024 * 1024,
+  maxDrawingPoints: 20_000,
 };
 
 export type HwpImportErrorCode =

@@ -315,6 +315,44 @@ export interface HwpNote {
   paragraphs: HwpParagraph[];
 }
 
+/**
+ * One drawing-path segment. Coordinates are HWPUNIT in the space of the
+ * top-level object's displayed box: `(0, 0)`–`(width, height)` of the
+ * outermost `HwpShape` (group children use their group's box), with the
+ * source's rendering matrix (scale, rotation, flip) already applied.
+ */
+export type HwpPathOp =
+  | readonly ['M', number, number]
+  | readonly ['L', number, number]
+  | readonly ['C', number, number, number, number, number, number]
+  | readonly ['Z'];
+
+/** Arrowhead at a line end (HWP 화살표 모양; size code 0..8 = length × 3 + width). */
+export interface HwpArrowHead {
+  style: 'arrow' | 'spear' | 'concave' | 'diamond' | 'circle' | 'square';
+  filled: boolean;
+  size: number;
+}
+
+export interface HwpShapeStroke {
+  color: string;
+  /** Pen width (HWPUNIT); 0 = the thinnest visible line. */
+  width: number;
+  lineType: HwpLineType;
+  /** Arrowhead at the path's first / last point (open paths only). */
+  startArrow?: HwpArrowHead;
+  endArrow?: HwpArrowHead;
+}
+
+/** One painted path of a drawing object. */
+export interface HwpDrawItem {
+  path: HwpPathOp[];
+  /** Solid fill colour; undefined = not filled. */
+  fill?: string;
+  /** Outline; undefined = no line. */
+  stroke?: HwpShapeStroke;
+}
+
 /** Drawing objects (rect, ellipse, line, polygon, container, text art…). */
 export interface HwpShape {
   kind: 'shape';
@@ -326,6 +364,12 @@ export interface HwpShape {
   textParagraphs?: HwpParagraph[];
   /** Pictures/shapes grouped inside a container object. */
   children?: HwpControl[];
+  /**
+   * Decoded geometry of a simple drawing object (line, rect, ellipse, arc,
+   * polygon, curve), when the reader could recover it. The mapper
+   * rasterizes it to an inline image; without it the shape is dropped.
+   */
+  drawing?: HwpDrawItem[];
 }
 
 export interface HwpUnsupported {

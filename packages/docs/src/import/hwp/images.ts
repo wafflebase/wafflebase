@@ -93,6 +93,12 @@ export interface ResolveImagesOptions {
     bytes: Uint8Array,
     mime: string,
   ) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
+  /**
+   * Called instead of bumping `report[reason]` when an id resolves to
+   * nothing, for callers that account for some ids themselves (drawing
+   * objects count as dropped shapes, not images).
+   */
+  onSkip?: (id: string, reason: 'imagesSkipped' | 'unsupportedImages') => void;
 }
 
 /** Copy into a fresh ArrayBuffer-backed view so `Blob` accepts it everywhere. */
@@ -119,17 +125,18 @@ export async function resolveImages(
   const urls = new Map<string, string>();
   const unique = [...new Set(ids)];
   const total = unique.length;
-  const { onProgress, imageUploader, report } = options;
+  const { onProgress, imageUploader } = options;
+  const skip = options.onSkip ?? ((_id: string, reason: 'imagesSkipped' | 'unsupportedImages') => options.report[reason]++);
   onProgress?.(0, total);
   if (!imageUploader) return urls;
 
   let done = 0;
   for (const id of unique) {
     try {
-      const url = await resolveOne(id, binData.get(id), imageUploader, options, report);
+      const url = await resolveOne(id, binData.get(id), imageUploader, options, (reason) => skip(id, reason));
       if (url) urls.set(id, url);
     } catch {
-      report.imagesSkipped++;
+      skip(id, 'imagesSkipped');
     } finally {
       done++;
       onProgress?.(done, total);
@@ -143,10 +150,10 @@ async function resolveOne(
   entry: HwpBinData | undefined,
   uploader: ImageUploader,
   options: ResolveImagesOptions,
-  report: HwpImportReport,
+  skip: (reason: 'imagesSkipped' | 'unsupportedImages') => void,
 ): Promise<string | undefined> {
   if (!entry || entry.kind === 'link') {
-    report.imagesSkipped++;
+    skip('imagesSkipped');
     return undefined;
   }
   let bytes = await entry.load();
@@ -154,14 +161,14 @@ async function resolveOne(
   if (!DISPLAYABLE_MIME[kind]) {
     const sourceMime = CONVERTIBLE_MIME[kind];
     if (!sourceMime || !options.convertImage) {
-      report.unsupportedImages++;
+      skip('unsupportedImages');
       return undefined;
     }
     const converted = await options.convertImage(bytes, sourceMime);
     // Re-sniff the converter's output rather than trusting its `mime`.
     const convertedKind = converted ? sniffImage(converted.bytes) : 'unknown';
     if (!converted || !DISPLAYABLE_MIME[convertedKind]) {
-      report.unsupportedImages++;
+      skip('unsupportedImages');
       return undefined;
     }
     bytes = converted.bytes;
