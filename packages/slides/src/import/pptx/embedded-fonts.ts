@@ -6,7 +6,7 @@
  * refer to the declared typeface, which need not equal the sfnt's own family
  * name, so faces are registered under the declared one.
  */
-import { MAX_DECK_FONTS, type DeckFont } from '../../model/deck-fonts';
+import { isDeckFontFamily, MAX_DECK_FONTS, type DeckFont } from '../../model/deck-fonts';
 import { inspectSfnt, isEmbeddableFsType, type SfntInfo } from '../../model/sfnt';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
@@ -90,6 +90,8 @@ export async function importEmbeddedFonts(opts: {
     const font = child(entry, 'font');
     const family = (font && attr(font, 'typeface'))?.trim();
     if (!family || !used.has(family.toLowerCase())) continue;
+    // The app already loads the families this refuses; the deck uses those.
+    if (!isDeckFontFamily(family)) continue;
     const parts = SLOTS.flatMap((slot) => {
       const ref = child(entry, slot);
       return ref ? [{ slot, ref }] : [];

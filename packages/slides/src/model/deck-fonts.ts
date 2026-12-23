@@ -1,3 +1,5 @@
+import { typography } from '@wafflebase/core/tokens';
+
 /**
  * A font file that travels with the deck (PPTX `<p:embeddedFont>`), registered
  * under the family name its text runs use.
@@ -18,6 +20,33 @@ const MAX_FAMILY_LENGTH = 200;
 const STORED_FONT_SRC =
   /^\/fonts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:ttf|otf)$/i;
 
+const foldName = (name: string) =>
+  name.trim().replace(/\s+/g, ' ').toUpperCase().toLowerCase();
+
+/** Families the app's own menus and dialogs are drawn in. */
+const UI_FAMILIES = new Set(
+  Object.values(typography).flatMap((stack) =>
+    stack.split(',').map((name) => foldName(name.replace(/"/g, ''))),
+  ),
+);
+
+/**
+ * Whether a deck may register a font under `family`. Registered faces are
+ * page-wide and beat stylesheet ones, so a deck that brought its own "Inter"
+ * would redraw the app's menus and dialogs, with any glyphs it liked. CSS
+ * syntax characters are refused too: escapes and quotes spell the same name
+ * another way.
+ */
+export function isDeckFontFamily(family: string): boolean {
+  return (
+    family.trim() !== '' &&
+    family.length <= MAX_FAMILY_LENGTH &&
+    // eslint-disable-next-line no-control-regex
+    !/["'\\/*;{}\u0000-\u001f]/.test(family) &&
+    !UI_FAMILIES.has(foldName(family))
+  );
+}
+
 /** True for the only `src` a stored deck may name: our own font route. */
 export function isStoredFontSrc(src: string): boolean {
   return STORED_FONT_SRC.test(src);
@@ -37,7 +66,7 @@ export function normalizeDeckFonts(
   for (const entry of raw) {
     if (out.length >= MAX_DECK_FONTS) break;
     const { family, src, weight, style } = (entry ?? {}) as Record<string, unknown>;
-    if (typeof family !== 'string' || !family || family.length > MAX_FAMILY_LENGTH) continue;
+    if (typeof family !== 'string' || !isDeckFontFamily(family)) continue;
     if (typeof src !== 'string' || !acceptSrc(src)) continue;
     out.push({
       family,

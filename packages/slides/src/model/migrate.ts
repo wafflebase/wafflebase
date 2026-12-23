@@ -163,10 +163,48 @@ function migrateLayout(layout: any): any {
     masterId: layout?.masterId ?? 'default',
     name: layout?.name ?? layout?.id ?? 'Layout',
     placeholders: layout?.placeholders ?? [],
-    staticElements: layout?.staticElements ?? [],
+    staticElements: paintableElements(layout?.staticElements),
   };
   if (layout?.background != null) out.background = migrateBackground(layout.background);
   return out;
+}
+
+/** Deeper nesting than any real decoration; stops a hostile one early. */
+const MAX_DECORATION_DEPTH = 32;
+
+/**
+ * The entries of a stored element list that every reader can walk. Layout
+ * decoration paints on each slide using the layout and has no codec, so an
+ * entry a peer wrote without its required parts is dropped here rather than
+ * throwing in the renderer.
+ */
+function paintableElements(raw: any, depth = 0): any[] {
+  if (!Array.isArray(raw) || depth > MAX_DECORATION_DEPTH) return [];
+  return raw.flatMap((el) => {
+    const f = el?.frame;
+    if (![f?.x, f?.y, f?.w, f?.h, f?.rotation].every(Number.isFinite)) return [];
+    const { data } = el;
+    switch (el.type) {
+      case 'connector':
+        return el.start && el.end && el.arrowheads ? [el] : [];
+      case 'group':
+        return data ? [{ ...el, data: { ...data, children: paintableElements(data.children, depth + 1) } }] : [];
+      case 'text':
+        return Array.isArray(data?.blocks) ? [el] : [];
+      case 'shape':
+        return data && (data.text == null || Array.isArray(data.text.blocks)) ? [migrateElement(el)] : [];
+      case 'table':
+        return Array.isArray(data?.columnWidths) &&
+          Array.isArray(data.rows) &&
+          data.rows.every(
+            (r: any) => Array.isArray(r?.cells) && r.cells.every((c: any) => c?.style && Array.isArray(c.body?.blocks)),
+          )
+          ? [el]
+          : [];
+      default:
+        return data ? [el] : [];
+    }
+  });
 }
 
 function migrateSlide(slide: any): any {

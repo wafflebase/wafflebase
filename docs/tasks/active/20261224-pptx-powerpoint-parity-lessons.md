@@ -30,3 +30,7 @@
 - Round 1 blocked on two: `ImageService.putFont` had no test (added), and a
   peer-written font family the browser refuses threw out of the editor mount
   (that font is now skipped).
+- An independent read of fonts and persistence found two more. A deck font named
+  "Inter" would have redrawn the app's own menus, because script-registered
+  faces are page-wide: the UI families are now refused. Layout decoration, which
+  this branch is the first to paint, had no guard for malformed stored entries.
