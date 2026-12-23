@@ -84,3 +84,16 @@ Paired with [`20261223-mobile-touch-interactions-todo.md`](20261223-mobile-touch
   replacement.** Each disable (`draggable`, a sensor swap, a suppression
   window) needs a test that the desktop path still works and that touch
   users still have a way to do the thing.
+- iOS simulator pass (Xcode 27 ships it as `DeviceHub.app`, not
+  Simulator.app — that is why "no simulator" was concluded earlier). Two
+  pre-existing board problems found there and fixed: the phone pen tray
+  wrapped to four rows (285x200 of a 545px canvas; now one 58px row with a
+  pen-style popover), and a double-tap on a sticky only selected it (iOS
+  gives the canvas no `dblclick`; touch was also kept off the slow
+  double-click). A short, still second tap on the selected element now
+  enters edit through the slow double-click's entry.
+- **Look for a simulator under its new name before declaring none.**
+  `xcrun simctl list` showing runtimes means a GUI exists somewhere.
+- **Touch editors cannot lean on `dblclick`.** Detect the second tap from
+  the pointer stream (time window + fingertip travel), as the long-press
+  is timed rather than taken from `contextmenu`.

@@ -99,6 +99,28 @@ export function allowsSlowDoubleClick(pointerType?: string): boolean {
 }
 
 /**
+ * Touch double-tap → text edit. A finger cannot use the slow
+ * double-click's 3px window (`allowsSlowDoubleClick`), and the browser
+ * `dblclick` it was left to does not reach the board or slides canvas on
+ * iOS, so a double-tap on a sticky only selected it. The press that the
+ * editor already marks as a second press on the same selected element
+ * within `SLOW_DOUBLE_CLICK_SEQUENCE_WINDOW_MS` counts as the second tap
+ * when it was itself a tap: shorter than a hold, and within a fingertip's
+ * own travel (`TOUCH_DRAG_THRESHOLD_PX`) rather than a drag.
+ */
+export function isTouchSecondTap(
+  pointerType: string | undefined,
+  peakClientDist: number,
+  pressMs: number,
+): boolean {
+  return (
+    pointerType === 'touch' &&
+    peakClientDist < TOUCH_DRAG_THRESHOLD_PX &&
+    pressMs < SLOW_DOUBLE_CLICK_MAX_DURATION_MS
+  );
+}
+
+/**
  * Touch long-press → context menu. A finger has no second button, and
  * the browser event that would stand in for one is not dependable: iOS
  * withholds `contextmenu` wherever `-webkit-touch-callout: none` is set

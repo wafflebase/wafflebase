@@ -98,6 +98,7 @@ import {
 import { labelKnockoutColor } from '../canvas/connector-label';
 import {
   allowsSlowDoubleClick,
+  isTouchSecondTap,
   commitsAsDrag,
   commitTranslate,
   dragThresholdFor,
@@ -6358,6 +6359,19 @@ class SlidesEditorImpl implements SlidesEditor {
       // human finger move?" rather than "did the slide-space delta
       // exceed N world px"); a 2 px twitch at 25 % zoom is the same
       // human gesture as a 2 px twitch at 400 %.
+      // A finger's double-tap: the same eligible second press, released
+      // as a tap. Same entry as the slow double-click, so it lands only
+      // inside the element's text region.
+      if (
+        slowDoubleClickEligible &&
+        isTouchSecondTap(pointerTypeOf(ev), peakRawClientDist, ev.timeStamp - downTimeMs) &&
+        this.tryEnterEditFromSlowDoubleClick(ev.clientX, ev.clientY)
+      ) {
+        this.renderer.markDirty();
+        this.render();
+        this.repaintOverlay();
+        return;
+      }
       if (
         slowDoubleClickEligible &&
         allowsSlowDoubleClick(pointerTypeOf(ev)) &&
