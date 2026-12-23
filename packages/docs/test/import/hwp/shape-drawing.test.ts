@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseSection } from '../../../src/import/hwp/hwp5/bodytext.js';
 import { readHwpx } from '../../../src/import/hwp/hwpx/index.js';
 import { createHwpReadContext } from '../../../src/import/hwp/index.js';
-import type { HwpDrawItem, HwpInline, HwpShape } from '../../../src/import/hwp/ir.js';
+import type { HwpDrawItem, HwpInline, HwpPathOp, HwpShape } from '../../../src/import/hwp/ir.js';
 import { parseEmf } from '../../../src/import/hwp/metafile/emf.js';
 import { drawingToEmf } from '../../../src/import/hwp/shape-emf.js';
 import { TAG, W, commonAttr, ctrl, makeCtx, para as hwp5Para, rec, toTree } from './helpers/hwp5-body-builder.js';
@@ -521,5 +521,149 @@ describe('mapper: drawing limits and accounting', () => {
     const srcs = doc.blocks[0].inlines.filter((i) => i.style.image).map((i) => i.style.image!.src);
     expect(srcs).toEqual(['https://img/1', 'https://img/3', 'https://img/2']);
     expect(progress.mock.calls).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
+  });
+});
+
+/**
+ * Line, ellipse, arc and curve primitives, decoded from real records and
+ * elements. Every shape is stored in source space and placed by the same
+ * matrix — scale (2, 1) then translate (100, 50) — so the expected paths
+ * are the source points pushed through `place`.
+ */
+describe('drawing primitives: line, ellipse, arc, curve', () => {
+  const place = ([x, y]: [number, number]): [number, number] => [2 * x + 100, y + 50];
+  const M = (p: [number, number]): HwpPathOp => ['M', ...place(p)];
+  const L = (p: [number, number]): HwpPathOp => ['L', ...place(p)];
+  const C = (a: [number, number], b: [number, number], c: [number, number]): HwpPathOp => [
+    'C', ...place(a), ...place(b), ...place(c),
+  ];
+  const STROKE = { color: '#000000', width: 20, lineType: 'solid' };
+
+  function expectPath(actual: HwpPathOp[] | undefined, expected: HwpPathOp[]): void {
+    expect(actual?.map((op) => op[0])).toEqual(expected.map((op) => op[0]));
+    actual!.forEach((op, i) => {
+      for (let j = 1; j < op.length; j++) expect(op[j] as number).toBeCloseTo(expected[i][j] as number, 6);
+    });
+  }
+
+  // A 1000×600 box: centre mid, axis1 right, axis2 top.
+  const CENTER: [number, number] = [500, 300];
+  const AX1: [number, number] = [1000, 300];
+  const AX2: [number, number] = [500, 0];
+  const K = 0.5522847498307936;
+  // Quarter from axis1 to axis2.
+  const QUARTER = C([1000, 300 - 300 * K], [500 + 500 * K, 0], [500, 0]);
+  const ELLIPSE: HwpPathOp[] = [
+    M(AX1),
+    QUARTER,
+    C([500 - 500 * K, 0], [0, 300 - 300 * K], [0, 300]),
+    C([0, 300 + 300 * K], [500 - 500 * K, 600], [500, 600]),
+    C([500 + 500 * K, 600], [1000, 300 + 300 * K], AX1),
+    ['Z'],
+  ];
+  const ARCS: [number, string, HwpPathOp[]][] = [
+    [0, 'NORMAL', [M(AX1), QUARTER]],
+    [1, 'PIE', [M(AX1), QUARTER, L(CENTER), ['Z']]],
+    [2, 'CHORD', [M(AX1), QUARTER, ['Z']]],
+  ];
+  // Curved, straight, curved: smoothing restarts after the straight piece.
+  const CURVE_POINTS: [number, number][] = [[0, 0], [600, 0], [600, 600], [0, 600]];
+  const CURVE_TYPES = [1, 0, 1];
+  const CURVE: HwpPathOp[] = [
+    M([0, 0]),
+    // b = end − (p2 − start)/6; a = mid(start, b)
+    C([250, -50], [500, -100], [600, 0]),
+    L([600, 600]),
+    // Last, no previous end: a = start + (end − p1)/6; b = mid(a, end)
+    C([500, 700], [250, 650], [0, 600]),
+  ];
+
+  describe('HWP 5.0 records', () => {
+    const component = (id: string, ow: number, oh: number, fill?: number) =>
+      fullComponent(id, { ow, oh, cw: 2 * ow, ch: oh, tx: 100, ty: 50, line: [0, 20, 1], fill });
+    const pts = (w: W, ...points: [number, number][]) => {
+      for (const [x, y] of points) w.i32(x).i32(y);
+      return w;
+    };
+
+    it('decodes a line (start, end, attribute) and never fills it', () => {
+      // 표 92: start x/y, end x/y, then the u16 "started right or bottom" flag.
+      const shape = decodeGso(
+        component('$lin', 1000, 600, 0x00ff00),
+        TAG.SHAPE_COMPONENT_LINE,
+        pts(new W(), [0, 600], [1000, 0]).u16(0).done(),
+      );
+      expect(shape.shapeType).toBe('line');
+      expect(shape.drawing).toEqual([{ path: [M([0, 600]), L([1000, 0])], stroke: STROKE }]);
+    });
+
+    it('decodes an ellipse (attribute, centre, two axes, arc points) with its fill', () => {
+      // 표 96: attr, centre, axis1, axis2, then start1/end1/start2/end2.
+      const data = pts(new W().u32(0), CENTER, AX1, AX2, [0, 0], [0, 0], [0, 0], [0, 0]).done();
+      const shape = decodeGso(component('$ell', 1000, 600, 0x00ff00), TAG.SHAPE_COMPONENT_ELLIPSE, data);
+      expect(shape.shapeType).toBe('ellipse');
+      const [item] = shape.drawing!;
+      expectPath(item.path, ELLIPSE);
+      expect(item).toMatchObject({ fill: '#00ff00', stroke: STROKE });
+    });
+
+    it.each(ARCS)('decodes an arc of type %i (%s)', (type, _name, expected) => {
+      // 표 98: u8 arc type, centre, axis1, axis2.
+      const data = pts(new W().u8(type), CENTER, AX1, AX2).done();
+      const shape = decodeGso(component('$arc', 1000, 600), TAG.SHAPE_COMPONENT_ARC, data);
+      expect(shape.shapeType).toBe('arc');
+      expectPath(shape.drawing![0].path, expected);
+    });
+
+    it('decodes a curve (count, points, segment types) with mixed segments', () => {
+      // 표 100: i32 count, the points, count − 1 u8 segment types, 4 trailing bytes.
+      const w = pts(new W().i32(CURVE_POINTS.length), ...CURVE_POINTS);
+      for (const t of CURVE_TYPES) w.u8(t);
+      const shape = decodeGso(component('$cur', 600, 600), TAG.SHAPE_COMPONENT_CURVE, w.u32(0).done());
+      expect(shape.shapeType).toBe('curve');
+      expectPath(shape.drawing![0].path, CURVE);
+    });
+  });
+
+  describe('HWPX elements', () => {
+    const read = async (el: string, ow: number, oh: number, body: string, attrs = '') => {
+      const xml = `<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:${el} id="9"${attrs}>
+        <hp:orgSz width="${ow}" height="${oh}"/><hp:curSz width="${2 * ow}" height="${oh}"/>
+        <hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="100" e4="0" e5="1" e6="50"/>
+          <hc:scaMatrix e1="2" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>
+        <hp:lineShape color="#000000" width="20" style="SOLID"/>
+        <hc:fillBrush><hc:winBrush faceColor="#00FF00" hatchColor="#000000" alpha="0"/></hc:fillBrush>
+        ${body}<hp:sz width="${2 * ow}" height="${oh}"/><hp:pos treatAsChar="1"/></hp:${el}></hp:run></hp:p>`;
+      const doc = await readHwpx(await createHwpx({ sections: [xml] }), createHwpReadContext());
+      return onlyShape(doc.sections[0].paragraphs[0].inlines);
+    };
+    const xy = (name: string, [x, y]: [number, number]) => `<hc:${name} x="${x}" y="${y}"/>`;
+    const axes = xy('center', CENTER) + xy('ax1', AX1) + xy('ax2', AX2);
+
+    it('decodes hp:line from startPt / endPt and never fills it', async () => {
+      const shape = await read('line', 1000, 600, xy('startPt', [0, 600]) + xy('endPt', [1000, 0]));
+      expect(shape.drawing).toEqual([{ path: [M([0, 600]), L([1000, 0])], stroke: STROKE }]);
+    });
+
+    it('decodes hp:ellipse from center / ax1 / ax2 with its fill', async () => {
+      const shape = await read('ellipse', 1000, 600, axes + xy('start1', [0, 0]) + xy('end1', [0, 0]));
+      const [item] = shape.drawing!;
+      expectPath(item.path, ELLIPSE);
+      expect(item).toMatchObject({ fill: '#00ff00', stroke: STROKE });
+    });
+
+    it.each(ARCS)('decodes hp:arc of type %i (type="%s")', async (_type, name, expected) => {
+      const shape = await read('arc', 1000, 600, axes, ` type="${name}"`);
+      expectPath(shape.drawing![0].path, expected);
+    });
+
+    it('decodes hp:curve from its seg chain with mixed segment types', async () => {
+      const segs = CURVE_TYPES.map((t, i) => {
+        const [[x1, y1], [x2, y2]] = [CURVE_POINTS[i], CURVE_POINTS[i + 1]];
+        return `<hp:seg type="${t === 1 ? 'CURVE' : 'LINE'}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+      }).join('');
+      const shape = await read('curve', 600, 600, segs);
+      expectPath(shape.drawing![0].path, CURVE);
+    });
   });
 });
