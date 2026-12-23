@@ -41,7 +41,7 @@ import { SpellSession, type SpellError } from '../spell/session.js';
 import { SpellRouter } from '../spell/router.js';
 import { LocalSpellProvider } from '../spell/local-provider.js';
 import { resolveNestedTableLayout } from './table-layout.js';
-import { computeMergedCellLineLayouts, cellOriginPx } from './table-geometry.js';
+import { computeCellLineLayouts, cellOriginPx } from './table-geometry.js';
 import type { BlockCellInfo } from '../model/types.js';
 import { planListLevelChanges } from '../model/list-level.js';
 import {
@@ -515,7 +515,6 @@ function computeHFTableCellCaretPixel(
   if (blockIdx === -1) return undefined;
 
   const padding = dataCell.style.padding ?? 4;
-  const rowSpan = dataCell.rowSpan ?? 1;
   const blockStartLine = cell.blockBoundaries[blockIdx] ?? 0;
   const blockEndLine = cell.blockBoundaries[blockIdx + 1] ?? cell.lines.length;
 
@@ -560,8 +559,8 @@ function computeHFTableCellCaretPixel(
     remaining -= lineChars;
   }
 
-  const lineLayouts = computeMergedCellLineLayouts(
-    cell.lines, row, rowSpan, padding, tl.rowYOffsets, tl.rowHeights,
+  const lineLayouts = computeCellLineLayouts(
+    cell.lines, dataCell, row, tl.rowYOffsets, tl.rowHeights,
   );
   const runLineY = lineLayouts[lineIdx]?.runLineY ?? (tl.rowYOffsets[row] + padding);
 
@@ -720,11 +719,10 @@ function computeHFTableCellSelectionRects(
     const blockIdx = dataCell.blocks.findIndex((b) => b.id === selectionRange.anchor.blockId);
     if (blockIdx === -1) return rects;
     const padding = dataCell.style.padding ?? 4;
-    const rowSpan = dataCell.rowSpan ?? 1;
     const selStart = Math.min(selectionRange.anchor.offset, selectionRange.focus.offset);
     const selEnd = Math.max(selectionRange.anchor.offset, selectionRange.focus.offset);
-    const lineLayouts = computeMergedCellLineLayouts(
-      cell.lines, row, rowSpan, padding, tl.rowYOffsets, tl.rowHeights,
+    const lineLayouts = computeCellLineLayouts(
+      cell.lines, dataCell, row, tl.rowYOffsets, tl.rowHeights,
     );
     const blockStartLine = cell.blockBoundaries[blockIdx] ?? 0;
     const blockEndLine = cell.blockBoundaries[blockIdx + 1] ?? cell.lines.length;

@@ -319,6 +319,24 @@ Hangul's, whose stored row heights are its own layout results:
 
 Editor-authored and DOCX tables keep the editor's rules.
 
+### Line placement
+
+`computeCellLineLayouts` (`view/table-geometry.ts`) is the one answer to
+where a cell's lines sit: each line's table-logical `runLineY` and the
+spanned row that owns it. The Canvas and PDF painters and every geometry
+consumer — caret (`resolvePositionPixel`, header/footer caret), selection
+rects, click hit-testing, nested-table offsets — call it, so what is
+hit-tested is what is painted, under both cell layouts.
+
+- **Top-aligned** cells flow their lines row by row
+  (`computeMergedCellLineLayouts`): a line that no longer fits the
+  current spanned row starts at the next row's top padding. For a
+  single-row cell that is `padding + line.y`.
+- **Middle- and bottom-aligned** cells are aligned once across the whole
+  span (the sum of the spanned row heights); each line is owned by the
+  spanned row its top falls in. A painter skips lines whose owner row is
+  not on the page it is drawing, so a split span paints each line once.
+
 ```typescript
 const cellLines: LayoutLine[] = [];
 for (const block of cell.blocks) {

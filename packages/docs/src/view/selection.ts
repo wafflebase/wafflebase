@@ -5,7 +5,7 @@ import { caretOffsetX } from './layout.js';
 import type { PaginatedLayout } from './pagination.js';
 import { findPageForPosition, findPageLine, getPageYOffset, getPageXOffset, getBlockIndex } from './pagination.js';
 import { resolvePositionPixel } from './peer-cursor.js';
-import { computeMergedCellLineLayouts } from './table-renderer.js';
+import { computeCellLineLayouts } from './table-renderer.js';
 import { resolveNestedTableLayout } from './table-layout.js';
 import type { TextMeasurer } from './measurer.js';
 
@@ -464,7 +464,7 @@ function buildRects(
 
     // Multi-line cell selection: walk the cell's lines from start to end
     // and emit one rect per line. Each line's absolute Y is derived from
-    // computeMergedCellLineLayouts so per-row distribution (merged cells
+    // computeCellLineLayouts so per-row distribution (merged cells
     // split across pages) stays consistent with the renderer. The old
     // "advance midY by line height" path stepped linearly through the
     // cell's Y axis and painted into the empty space below row 0 when a
@@ -493,7 +493,6 @@ function buildRects(
       }];
     }
     const cellPadding = cellData.style?.padding ?? 4;
-    const rowSpan = cellData.rowSpan ?? 1;
 
     const pageXOffset = getPageXOffset(paginatedLayout, canvasWidth);
     const { margins } = paginatedLayout.pageSetup;
@@ -547,13 +546,8 @@ function buildRects(
     const startLineIdx = lineIdxForOffset(startCbiEff, start.offset, startAffinity);
     const endLineIdx = lineIdxForOffset(endCbiEff, end.offset, endAffinity);
 
-    const lineLayouts = computeMergedCellLineLayouts(
-      layoutCell.lines,
-      rowIndex,
-      rowSpan,
-      cellPadding,
-      tl.rowYOffsets,
-      tl.rowHeights,
+    const lineLayouts = computeCellLineLayouts(
+      layoutCell.lines, cellData, rowIndex, tl.rowYOffsets, tl.rowHeights,
     );
 
     const blockIndex = resolved.lb.blockIndex;

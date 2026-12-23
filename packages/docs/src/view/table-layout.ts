@@ -9,7 +9,7 @@ import type { ComposingContext, LayoutLine } from './layout.js';
 import { applyAlignment, assignLineHeights, layoutBlock } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
-import { computeMergedCellLineLayouts } from './table-geometry.js';
+import { computeCellLineLayouts } from './table-geometry.js';
 
 export interface LayoutTableCell {
   lines: LayoutLine[];
@@ -424,8 +424,9 @@ export function computeTableLayout(
       if (cell.merged) continue;
       const rowSpan = rows[r].cells[c]?.rowSpan ?? 1;
       if (rowSpan <= 1) continue;
-      // Painters flow only top-aligned merged cells row by row; a centred
-      // one is painted across its span, which step 4 already made fit.
+      // computeCellLineLayouts flows only top-aligned merged cells row by
+      // row; a centred or bottom-aligned one is placed across its span
+      // (painted and hit-tested alike), which step 4 already made fit.
       if (hwpCells && (rows[r].cells[c]?.style?.verticalAlign ?? 'top') !== 'top') continue;
 
       const padding = rows[r].cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING;
@@ -644,12 +645,10 @@ export function resolveNestedTableLayout(
     }
     if (!nestedLine?.nestedTable || nestedLineIdx < 0) return undefined;
 
-    // Use computeMergedCellLineLayouts for accurate Y positioning that
+    // Use computeCellLineLayouts for accurate Y positioning that
     // accounts for merged-row redistribution and vertical alignment.
-    const rowSpan = cellData?.rowSpan ?? 1;
-    const lineLayouts = computeMergedCellLineLayouts(
-      cell.lines, rowIndex, rowSpan, cellPadding,
-      tl.rowYOffsets, tl.rowHeights,
+    const lineLayouts = computeCellLineLayouts(
+      cell.lines, cellData, rowIndex, tl.rowYOffsets, tl.rowHeights,
     );
     const ll = lineLayouts[nestedLineIdx];
 

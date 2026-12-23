@@ -8,7 +8,7 @@
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutBlock } from './layout.js';
 import type { LayoutPage, PageLine } from './pagination.js';
-import type { TableData } from '../model/types.js';
+import type { TableCell, TableData } from '../model/types.js';
 
 /**
  * Per-line placement for a merged cell: which spanned row the line
@@ -33,6 +33,9 @@ export interface MergedCellLineLayout {
  * top-left). Callers add their page origin to draw or to anchor a cursor.
  * For `rowSpan <= 1` the result matches the old `cellY + padding + line.y`
  * formula so non-merged cells render unchanged.
+ *
+ * This is the top-aligned case only: placement consumers call
+ * `computeCellLineLayouts`, which also honors vertical alignment.
  */
 export function computeMergedCellLineLayouts(
   cellLines: LayoutTableCell['lines'],
@@ -64,6 +67,63 @@ export function computeMergedCellLineLayouts(
     yInRow += line.height;
   }
   return result;
+}
+
+/**
+ * Where every line of a cell is placed — the one answer the painters
+ * (Canvas and PDF) and every geometry consumer (caret, selection, peer
+ * cursor, click hit-testing, nested-table offsets) share, so what is
+ * hit-tested is what is painted.
+ *
+ * - A top-aligned cell flows its lines row by row
+ *   (`computeMergedCellLineLayouts`); for `rowSpan <= 1` that is plain
+ *   `padding + line.y`.
+ * - A middle- or bottom-aligned cell is aligned once across its whole span
+ *   (`cellHeight` is the sum of the spanned rows), and each line is owned by
+ *   the spanned row its top falls in. Under `cellLayout: 'hwp'` such a merged
+ *   cell's rows are not grown to fit a row-by-row flow (table-layout step
+ *   5c), so flowing it would put lines below the span.
+ *
+ * `cell` may be undefined (missing data): the cell is then a top-aligned,
+ * single-row cell with the default padding.
+ */
+export function computeCellLineLayouts(
+  cellLines: LayoutTableCell['lines'],
+  cell: Pick<TableCell, 'rowSpan' | 'style'> | undefined,
+  cellTopRow: number,
+  rowYOffsets: number[],
+  rowHeights: number[],
+): MergedCellLineLayout[] {
+  const padding = cell?.style?.padding ?? 4;
+  const rowSpan = cell?.rowSpan ?? 1;
+  const verticalAlign = cell?.style?.verticalAlign ?? 'top';
+  if (verticalAlign === 'top') {
+    return computeMergedCellLineLayouts(
+      cellLines, cellTopRow, rowSpan, padding, rowYOffsets, rowHeights,
+    );
+  }
+
+  const spanEnd = Math.max(
+    cellTopRow + 1,
+    Math.min(cellTopRow + Math.max(rowSpan, 1), rowYOffsets.length),
+  );
+  let cellHeight = 0;
+  for (let r = cellTopRow; r < spanEnd; r++) cellHeight += rowHeights[r] ?? 0;
+  const totalTextHeight = cellLines.reduce((sum, l) => sum + l.height, 0);
+  const textYOffset = verticalAlign === 'middle'
+    ? padding + (cellHeight - padding * 2 - totalTextHeight) / 2
+    : cellHeight - padding - totalTextHeight;
+  const cellY = rowYOffsets[cellTopRow] ?? 0;
+
+  return cellLines.map((line) => {
+    const runLineY = cellY + textYOffset + line.y;
+    let ownerRow = cellTopRow;
+    for (let r = cellTopRow + 1; r < spanEnd; r++) {
+      if (runLineY >= rowYOffsets[r]) ownerRow = r;
+      else break;
+    }
+    return { ownerRow, runLineY };
+  });
 }
 
 /**

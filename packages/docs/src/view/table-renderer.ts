@@ -8,7 +8,7 @@ import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './th
 import { getOrLoadImage } from './image-cache.js';
 import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
-  computeMergedCellLineLayouts,
+  computeCellLineLayouts,
   getBlockIndexForLine,
 } from './table-geometry.js';
 import { drawInlineRunBackgroundsForLine } from './paint-layout.js';
@@ -18,6 +18,7 @@ import { drawInlineRunBackgroundsForLine } from './paint-layout.js';
 // touching every consumer. New code (notably the PDF table painter)
 // should import directly from `./table-geometry`.
 export {
+  computeCellLineLayouts,
   computeMergedCellLineLayouts,
   getBlockIndexForLine,
   cellOriginPx,
@@ -30,58 +31,29 @@ export type { MergedCellLineLayout } from './table-geometry.js';
  * Compute the absolute Y coordinate of every line in a cell so the
  * background pre-pass and the text content pass place inline run
  * backgrounds and the runs they belong to at the same vertical
- * position. Returns `null` for lines that physically belong to a
- * different page (only possible with merged cells split across a page
- * break).
+ * position. Returns `null` for lines owned by a row outside the band
+ * physically rendered on this page (only possible with merged cells
+ * split across a page break).
  *
- * `cellY` / `cellHeight` are the unclipped origin and total height of
- * the cell (spanning `rowSpan` rows). `pageStart` / `rowEnd` define
- * the row band physically rendered on this page.
+ * Placement comes from `computeCellLineLayouts`, the same helper the
+ * caret, selection and hit-testing use, so all of them agree for every
+ * vertical alignment.
  */
 function computeCellLineAbsoluteYs(
   layoutCell: LayoutTableCell,
   cell: TableCell,
   r: number,
-  rowSpan: number,
-  cellY: number,
-  cellHeight: number,
-  padding: number,
   pageStart: number,
   rowEnd: number,
   tableY: number,
   rowYOffsets: number[],
   rowHeights: number[],
 ): Array<number | null> {
-  const verticalAlign = cell.style?.verticalAlign ?? 'top';
-  const totalTextHeight = layoutCell.lines.reduce((sum, l) => sum + l.height, 0);
-  let textYOffset: number;
-  if (verticalAlign === 'middle') {
-    textYOffset = padding + (cellHeight - padding * 2 - totalTextHeight) / 2;
-  } else if (verticalAlign === 'bottom') {
-    textYOffset = cellHeight - padding - totalTextHeight;
-  } else {
-    textYOffset = padding;
-  }
-  const mergedLineLayouts =
-    rowSpan > 1 && verticalAlign === 'top'
-      ? computeMergedCellLineLayouts(
-          layoutCell.lines,
-          r,
-          rowSpan,
-          padding,
-          rowYOffsets,
-          rowHeights,
-        )
-      : undefined;
-
-  return layoutCell.lines.map((line, li) => {
-    if (mergedLineLayouts) {
-      const ll = mergedLineLayouts[li];
-      if (ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) return null;
-      return tableY + ll.runLineY;
-    }
-    return cellY + textYOffset + line.y;
-  });
+  return computeCellLineLayouts(
+    layoutCell.lines, cell, r, rowYOffsets, rowHeights,
+  ).map((ll) =>
+    ll.ownerRow < pageStart || ll.ownerRow >= rowEnd ? null : tableY + ll.runLineY,
+  );
 }
 
 /**
@@ -195,14 +167,8 @@ export function renderTableBackgrounds(
       //       cover the translucent selection / search / peer
       //       highlights drawn between the two passes.
       const cellX = tableX + columnXOffsets[c];
-      const cellY = tableY + rowYOffsets[r];
-      let cellHeight = 0;
-      for (let s = 0; s < rowSpan && r + s < numRows; s++) {
-        cellHeight += rowHeights[r + s];
-      }
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
-        layoutCell, cell, r, rowSpan, cellY, cellHeight, padding,
-        pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
+        layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
       );
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
@@ -324,59 +290,22 @@ export function renderTableContent(
         cellWidth += columnPixelWidths[c + s];
       }
 
-      let cellHeight = 0;
-      for (let s = 0; s < rowSpan && r + s < numRows; s++) {
-        cellHeight += rowHeights[r + s];
-      }
-
       const cellX = tableX + columnXOffsets[c];
-      const cellY = tableY + rowYOffsets[r];
 
-      // Compute total text content height for vertical alignment
-      const totalTextHeight = layoutCell.lines.reduce((sum, l) => sum + l.height, 0);
-      const verticalAlign = cell.style?.verticalAlign ?? 'top';
-
-      let textYOffset: number;
-      if (verticalAlign === 'middle') {
-        textYOffset = padding + (cellHeight - padding * 2 - totalTextHeight) / 2;
-      } else if (verticalAlign === 'bottom') {
-        textYOffset = cellHeight - padding - totalTextHeight;
-      } else {
-        // top
-        textYOffset = padding;
-      }
-
-      // For top-aligned merged cells, distribute lines across the
-      // spanned rows so each row gets its own top padding and content
-      // flows into the next row when one fills up. Non-merged cells, or
-      // merged cells with middle/bottom alignment, stay on the
-      // `textYOffset + line.y` path so the vertical alignment math in
-      // renderTableContent keeps working. (Pagination of middle/
-      // bottom-aligned merged cells is a pre-existing limitation — the
-      // semantics of "align-middle across two pages" is undefined.)
-      const mergedLineLayouts =
-        rowSpan > 1 && verticalAlign === 'top'
-          ? computeMergedCellLineLayouts(
-              layoutCell.lines,
-              r,
-              rowSpan,
-              padding,
-              rowYOffsets,
-              rowHeights,
-            )
-          : undefined;
+      // Line placement (vertical alignment, and the row-by-row flow of a
+      // top-aligned merged cell) comes from the helper the caret,
+      // selection and hit-testing share. A line owned by a row outside
+      // this page's band is painted on the page that holds that row.
+      const lineLayouts = computeCellLineLayouts(
+        layoutCell.lines, cell, r, rowYOffsets, rowHeights,
+      );
 
       // Render each line's runs
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
-        let lineAbsoluteY: number;
-        if (mergedLineLayouts) {
-          const ll = mergedLineLayouts[li];
-          if (ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) continue;
-          lineAbsoluteY = tableY + ll.runLineY;
-        } else {
-          lineAbsoluteY = cellY + textYOffset + line.y;
-        }
+        const ll = lineLayouts[li];
+        if (ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) continue;
+        const lineAbsoluteY = tableY + ll.runLineY;
         // Render nested table if this line contains one.
         // Backgrounds were already drawn in the first pass
         // (renderTableBackgrounds recurses into nested tables)
@@ -563,14 +492,9 @@ export function renderTableContent(
           // Keep the marker on whichever page actually renders the
           // first line of this list-item block, and anchor it to the
           // same Y used by the text run above.
-          let markerLineY: number;
-          if (mergedLineLayouts) {
-            const ll = mergedLineLayouts[firstLineIdx];
-            if (ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) continue;
-            markerLineY = tableY + ll.runLineY;
-          } else {
-            markerLineY = cellY + textYOffset + firstLine.y;
-          }
+          const markerLayout = lineLayouts[firstLineIdx];
+          if (markerLayout.ownerRow < pageStart || markerLayout.ownerRow >= rowEnd) continue;
+          const markerLineY = tableY + markerLayout.runLineY;
 
           const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
           const markerX = cellX + padding + markerIndent;
