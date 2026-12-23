@@ -306,7 +306,14 @@ export function renderTableContent(
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
         const ll = lineLayouts[li];
-        if (ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) continue;
+        // A middle/bottom-aligned merged cell ignores row boundaries, so a
+        // line can straddle the page break. The canvas clips to the page's
+        // content area: paint it on both pages so each shows its slice.
+        const straddles =
+          (cell.style?.verticalAlign ?? 'top') !== 'top' &&
+          ll.runLineY < (rowYOffsets[rowEnd] ?? Infinity) &&
+          ll.runLineY + line.height > rowYOffsets[pageStart];
+        if ((ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) && !straddles) continue;
         const lineAbsoluteY = tableY + ll.runLineY;
         // Render nested table if this line contains one.
         // Backgrounds were already drawn in the first pass

@@ -164,6 +164,37 @@ describe('merged cell line placement (cellLayout hwp)', () => {
     },
   );
 
+  it('paints a line straddling the page break on both pages', () => {
+    const b = build('middle');
+    const tl = b.layout.blocks[0].layoutTable!;
+    const td = b.tableBlock.tableData!;
+    const line = tl.cells[0][0].lines[0];
+    // Move the row 0/1 boundary into the middle of the first line.
+    const top = computeCellLineLayouts(
+      tl.cells[0][0].lines, td.rows[0].cells[0], 0, tl.rowYOffsets, tl.rowHeights,
+    )[0].runLineY;
+    const boundary = top + line.height / 2;
+    const end = tl.rowYOffsets[2];
+    tl.rowYOffsets[1] = boundary;
+    tl.rowHeights[0] = boundary;
+    tl.rowHeights[1] = end - boundary;
+    const paint = (start: number, rowEnd: number) => {
+      const texts: string[] = [];
+      const ctx = {
+        save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
+        lineTo: vi.fn(), setLineDash: vi.fn(), stroke: vi.fn(), fillRect: vi.fn(),
+        drawImage: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+        measureText: vi.fn(() => ({ width: 7 })),
+        fillText: vi.fn((t: string) => { texts.push(t); }),
+      } as unknown as CanvasRenderingContext2D;
+      renderTableContent(ctx, td, tl, 0, 0, 0, rowEnd, start);
+      return texts.filter((t) => t === 'one' || t === 'two');
+    };
+    // The canvas clips at the break, so each page shows its slice of 'one'.
+    expect(paint(0, 1)).toEqual(['one']);
+    expect(paint(1, 3)).toEqual(['one', 'two']);
+  });
+
   it('keeps a top-aligned merged cell on the row-by-row flow', () => {
     const b = build('top');
     const tl = b.layout.blocks[0].layoutTable!;

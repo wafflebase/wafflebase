@@ -90,6 +90,7 @@ describe('HWP5 DocInfo decoding', () => {
       (1 << 8) | // outline
       (1 << 11) | // shadow
       (1 << 13) | // emboss
+      (1 << 25) | // useFontSpace
       (1 << 15) | // superscript
       (1 << 18) | // strike
       (0 << 26); // strike shape solid
@@ -107,6 +108,7 @@ describe('HWP5 DocInfo decoding', () => {
       outline: true,
       shadow: true,
       emboss: true,
+      useFontSpace: true,
       engrave: false,
       superscript: true,
       subscript: false,

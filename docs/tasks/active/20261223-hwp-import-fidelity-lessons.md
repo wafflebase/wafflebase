@@ -43,3 +43,14 @@
 - Measure against the reference renderer at glyph level before mapping a
   unit: 자간 is a percent of each glyph's advance, and Hangul's space is
   half an em, which a font-size-relative letterSpacing cannot express.
+- Round 4 (`--force`, branch reworked by the second wave): five distinct
+  blockers, all fixed. Half-em spaces ignored 글꼴에 어울리는
+  빈칸 (the finding blamed Latin faces; the flag is the real rule); PDF painted no letter/word spacing though it measured both; a
+  centred merged-cell line straddling a page break lost its lower slice;
+  crop baking decoded pictures of any size; the CLI Gothic A1 alias had no
+  test. Not re-reviewed: past the bound, so a person takes it from here.
+- When a measurer learns a new advance, grep every painter for it. The
+  Canvas and the PDF share measurement but not drawing.
+- A review finding names a symptom, and its premise can be wrong. Gating
+  half-em spaces by face name, as the finding suggested, re-wrapped a cell
+  of the sample. The re-render caught it; unit tests had not.

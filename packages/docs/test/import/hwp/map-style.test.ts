@@ -114,10 +114,24 @@ describe('mapCharShape', () => {
     const plain = mapCharShape(ir, charShape({ height: 1000 })).style;
     expect(plain.letterSpacing).toBeUndefined();
     expect(plain.wordSpacing).toBe(2.44);
-    // A face outside the table assumes a 0.25 em space.
+    // No face at all: Hangul's default face, over a 0.25 em web space.
     const doc = makeDoc();
-    doc.fontFaces[0] = [];
+    doc.fontFaces.forEach((_, slot) => { doc.fontFaces[slot] = []; });
     expect(mapCharShape(doc, charShape({ height: 1000 })).style.wordSpacing).toBe(2.5);
+  });
+
+  it('uses the own space of a face only with 글꼴에 어울리는 빈칸 on', () => {
+    const doc = makeDoc();
+    doc.fontFaces[0] = [{ name: 'Arial' }];
+    // Off by default: Hangul sets half-em spaces even in Arial.
+    expect(mapCharShape(doc, charShape({ height: 1000 })).style.wordSpacing).toBe(2.5);
+    const plain = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true })).style;
+    expect(plain.fontFamily).toBe('Arial');
+    expect(plain.wordSpacing).toBeUndefined();
+    // −10 %: the 0.25 em space loses 10 % of itself, not of the font size.
+    const tight = mapCharShape(doc, charShape({ height: 1000, useFontSpace: true, spacings: perLang(-10) })).style;
+    expect(tight.letterSpacing).toBe(-1);
+    expect(tight.wordSpacing).toBe(0.75);
   });
 
   it('ignores a white shade (HWP5 "no shade")', () => {

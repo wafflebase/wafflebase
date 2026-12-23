@@ -108,7 +108,7 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   if (cs.shadeColor && cs.shadeColor !== '#ffffff') style.backgroundColor = cs.shadeColor;
 
   if (fontSize !== undefined) {
-    Object.assign(style, hangulAdvanceSpacing(cs, fontSize, family, !!cs.bold));
+    Object.assign(style, hangulAdvanceSpacing(cs, fontSize, family, !!style.bold));
   }
 
   const ratio = cs.ratios[HANGUL] ?? 100;
@@ -133,6 +133,9 @@ const WEB_FACE_SPACE_EM: Record<string, [number, number]> = {
 /** Space advance assumed for a face outside the table (web faces: 0.22–0.31). */
 const DEFAULT_SPACE_EM = 0.25;
 
+/** Space advance Hangul uses for every face unless 글꼴에 어울리는 빈칸 is on. */
+const HALF_EM_SPACE = 0.5;
+
 /**
  * `letterSpacing` / `wordSpacing` (points) that advance the substituted face
  * the way Hangul lays the Hancom face out.
@@ -151,6 +154,10 @@ const DEFAULT_SPACE_EM = 0.25;
  * The web face's narrower syllable (0.92–0.97 em) is deliberately not made
  * up: its digits and Latin run wider than Hancom's, and padding every glyph
  * pushed mixed lines past Hangul's breaks.
+ *
+ * The half em is Hangul's layout rule, not a metric of Hancom faces: it
+ * holds for Arial too. Only a run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
+ * uses the face's own space, and then only the 자간 correction applies.
  */
 function hangulAdvanceSpacing(
   cs: HwpCharShape,
@@ -162,8 +169,9 @@ function hangulAdvanceSpacing(
   const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
   const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
   const spaceEm = known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
+  const targetEm = cs.useFontSpace ? spaceEm : HALF_EM_SPACE;
   const letter = round2(fontSizePt * (scale - 1));
-  const word = round2(fontSizePt * (0.5 * scale - spaceEm) - letter);
+  const word = round2(fontSizePt * (targetEm * scale - spaceEm) - letter);
   const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing'> = {};
   if (letter !== 0) out.letterSpacing = letter;
   if (word !== 0) out.wordSpacing = word;

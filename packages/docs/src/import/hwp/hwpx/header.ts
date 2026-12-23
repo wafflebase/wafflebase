@@ -379,6 +379,7 @@ function parseCharShape(el: Element, fontMaps: IdMap[], borderFillMap: IdMap): H
   cs.height = intAttr(el, 'height', 1000);
   const color = parseColor(attr(el, 'textColor'));
   if (color) cs.color = color;
+  if (boolAttr(el, 'useFontSpace')) cs.useFontSpace = true;
   const shade = parseColor(attr(el, 'shadeColor'));
   if (shade) cs.shadeColor = shade;
   const bf = resolveId(borderFillMap, attr(el, 'borderFillIDRef'));

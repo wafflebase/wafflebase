@@ -354,6 +354,8 @@ hit-tested is what is painted, under both cell layouts.
   span (the sum of the spanned row heights); each line is owned by the
   spanned row its top falls in. A painter skips lines whose owner row is
   not on the page it is drawing, so a split span paints each line once.
+  The exception is Canvas, which clips to the content area: a line that
+  straddles the page break is painted on both pages, a slice on each.
 
 ```typescript
 const cellLines: LayoutLine[] = [];

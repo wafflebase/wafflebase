@@ -13,6 +13,7 @@
  */
 import type { ImageUploader } from '../docx-importer.js';
 import type { HwpBinData } from './ir.js';
+import { DEFAULT_HWP_LIMITS } from './limits.js';
 import type { HwpImportReport } from './report.js';
 
 export type SniffedImageKind =
@@ -168,13 +169,14 @@ export async function resolveImages(
   if (!imageUploader) return urls;
 
   let done = 0;
+  const cropBudget = { pixels: DEFAULT_HWP_LIMITS.maxTotalCropPixels };
   for (const id of unique) {
     try {
       const image = await loadDisplayable(binData.get(id), options, (reason) => skip(id, reason));
       if (image) {
         let needPlain = plain.has(id);
         for (const crop of crops.get(id) ?? []) {
-          const url = await uploadCropped(id, image, crop, imageUploader, options);
+          const url = await uploadCropped(id, image, crop, imageUploader, options, cropBudget);
           if (url) urls.set(cropKey(id, crop), url);
           else needPlain = true;
         }
@@ -236,8 +238,9 @@ function upload(id: string, image: DisplayableImage, uploader: ImageUploader, su
 
 /**
  * Bake `crop` into a fresh upload of `image`, or `undefined` when it cannot
- * be: no converter, a metafile (its crop space is not its raster's), an
- * unplaceable rectangle, or a converter that fails. Cropping at import
+ * be: no converter, a metafile (its crop space is not its raster's), a
+ * bitmap of unknown or over-budget size, an unplaceable rectangle, or a
+ * converter that fails. Cropping at import
  * drops the hidden part, which an import can afford: the Docs image has no
  * crop of its own that survives storage, painting and export.
  */
@@ -247,15 +250,20 @@ async function uploadCropped(
   crop: PictureCrop,
   uploader: ImageUploader,
   options: ResolveImagesOptions,
+  budget: { pixels: number },
 ): Promise<string | undefined> {
   if (!options.convertImage) return undefined;
   if (image.sourceKind === 'wmf' || image.sourceKind === 'emf') return undefined;
-  let insets = crop.fractions;
-  if (!insets && crop.rect) {
-    const size = imagePixelSize(image.bytes, image.kind);
-    if (size) insets = cropRectToInsets(crop.rect, size.width, size.height);
-  }
+  // Uncropped pictures are never decoded here, so this is where a small file
+  // claiming a huge bitmap would be: no known, affordable size, no decode.
+  const size = imagePixelSize(image.bytes, image.kind);
+  if (!size) return undefined;
+  const pixels = size.width * size.height;
+  if (pixels > DEFAULT_HWP_LIMITS.maxCropPixels || pixels > budget.pixels) return undefined;
+  const insets = crop.fractions
+    ?? (crop.rect && cropRectToInsets(crop.rect, size.width, size.height));
   if (!insets) return undefined;
+  budget.pixels -= pixels;
   try {
     const converted = await options.convertImage(image.bytes, DISPLAYABLE_MIME[image.kind]!, insets);
     const kind = converted ? sniffImage(converted.bytes) : 'unknown';

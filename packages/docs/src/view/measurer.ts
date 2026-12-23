@@ -35,7 +35,10 @@ export interface ResolvedFont {
  * stay slice-additive and match what Canvas paints with `ctx.letterSpacing`
  * and `ctx.wordSpacing`.
  */
-export function spacingWidth(text: string, font: ResolvedFont): number {
+export function spacingWidth(
+  text: string,
+  font: Pick<ResolvedFont, 'letterSpacing' | 'wordSpacing'>,
+): number {
   let extra = font.letterSpacing ? font.letterSpacing * text.length : 0;
   if (font.wordSpacing) {
     let spaces = 0;

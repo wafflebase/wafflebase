@@ -170,6 +170,26 @@ describe('resolveImages crops', () => {
     expect(uploader).toHaveBeenCalledOnce();
   });
 
+  it('never decodes a crop over the pixel limits', async () => {
+    const convert = vi.fn(async () => ({ bytes: pngOfSize(1, 1), mime: 'image/png' }));
+    const cropOf = (left: number) => ({ fractions: { left, top: 0, right: 0, bottom: 0 } });
+    const run = (png: Uint8Array, crops: ReturnType<typeof cropOf>[]) =>
+      resolveImages([], new Map([['1', bin(png)]]), {
+        report: new HwpImportReport(),
+        imageUploader: async (_b, name) => name,
+        convertImage: convert,
+        crops: new Map([['1', crops]]),
+      });
+    // A few header bytes claiming a 10 GB bitmap: kept uncropped.
+    const bomb = await run(pngOfSize(50_000, 50_000), [cropOf(0.1)]);
+    expect(convert).not.toHaveBeenCalled();
+    expect(bomb.get('1')).toBe('1.png');
+    // One affordable picture cropped many ways stops at the import's total.
+    const many = Array.from({ length: 30 }, (_, i) => cropOf((i + 1) / 100));
+    await run(pngOfSize(8_000, 8_000), many);
+    expect(convert).toHaveBeenCalledTimes(15);
+  });
+
   it('falls back to the uncropped upload when it cannot crop', async () => {
     const report = new HwpImportReport();
     const crop = { fractions: { left: 0.1, top: 0, right: 0, bottom: 0 } };

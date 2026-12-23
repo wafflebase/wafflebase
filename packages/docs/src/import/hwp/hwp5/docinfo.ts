@@ -196,6 +196,7 @@ export function parseCharShape(data: Uint8Array, versionNumber = 0): HwpCharShap
     shadow: ((attr >>> 11) & 0x03) !== 0,
     emboss: (attr & (1 << 13)) !== 0,
     engrave: (attr & (1 << 14)) !== 0,
+    useFontSpace: (attr & (1 << 25)) !== 0,
     color: hwpColor(textColor),
     // White shade is Hangul's "no shade" in practice.
     shadeColor: shade === '#ffffff' ? undefined : shade,

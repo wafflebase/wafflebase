@@ -21,7 +21,7 @@ describe('readHwpx header: fonts and char shapes', () => {
 
   it('reads char shape attributes and child flags', async () => {
     const charPrs = `${DEFAULT_CHAR_PR}
-      <hh:charPr id="1" height="1400" textColor="#FF0000" shadeColor="#00FF00" borderFillIDRef="2">
+      <hh:charPr id="1" height="1400" textColor="#FF0000" shadeColor="#00FF00" useFontSpace="1" borderFillIDRef="2">
         <hh:fontRef hangul="1" latin="0" hanja="1" japanese="0" other="1" symbol="0" user="1"/>
         <hh:ratio hangul="90" latin="80" hanja="100" japanese="100" other="100" symbol="100" user="100"/>
         <hh:spacing hangul="-5" latin="3" hanja="0" japanese="0" other="0" symbol="0" user="0"/>
@@ -57,6 +57,7 @@ describe('readHwpx header: fonts and char shapes', () => {
       outline: true,
       shadow: true,
       emboss: true,
+      useFontSpace: true,
       engrave: true,
       superscript: true,
       subscript: false,

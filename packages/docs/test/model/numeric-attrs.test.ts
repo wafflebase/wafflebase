@@ -112,6 +112,9 @@ describe('the CRDT read boundary bands them', () => {
     expect(style.letterSpacing).toBe(-1.82);
     expect(style.wordSpacing).toBe(4.03);
     // Only finiteness is checked; non-finite or zero reads as normal spacing.
+    const huge = inlineStyle({ letterSpacing: '-1e308', wordSpacing: '1e308' });
+    expect(huge.letterSpacing).toBe(-MAX_FONT_SIZE);
+    expect(huge.wordSpacing).toBe(MAX_FONT_SIZE);
     const bad = inlineStyle({ letterSpacing: 'Infinity', wordSpacing: 'x' });
     expect(bad.letterSpacing).toBeUndefined();
     expect(bad.wordSpacing).toBeUndefined();

@@ -481,3 +481,72 @@ describe('PdfPainter font-relative baseline', () => {
     expect(ys[0]).toBeCloseTo(pageHeightPt - ((pl.y + pl.line.baseline!) / 96) * 72, 3);
   });
 });
+
+describe('PdfPainter letter and word spacing', () => {
+  async function paint(style: InlineStyle, text: string) {
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.registerFontkit(fontkit);
+    const fonts = await PdfPainter.embedAllFonts(pdfDoc, fontsForTest(), {
+      needsKR: true, needsKRSerif: false, needsLatinSerif: false,
+      needsBold: false, needsItalic: true, customFamilies: new Map(),
+    });
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(), type: 'paragraph',
+        inlines: [{ text, style }], style: { ...DEFAULT_BLOCK_STYLE },
+      }],
+      pageSetup: { ...DEFAULT_PAGE_SETUP },
+    };
+    const { layout } = computeLayout(doc.blocks, mockCtx(), 600);
+    // One run for the whole text, so spacing inside it is what is tested.
+    const line = layout.blocks[0].lines[0];
+    line.runs = [{ ...line.runs[0], text }];
+    const lp = paginateLayout(layout, DEFAULT_PAGE_SETUP).pages[0];
+    const page = pdfDoc.addPage([600, 800]);
+    const drawn: Array<{ text: string; x: number; width: number }> = [];
+    vi.spyOn(page, 'drawText').mockImplementation((t, o) => {
+      drawn.push({ text: t, x: o!.x!, width: o!.font!.widthOfTextAtSize(t, o!.size!) });
+    });
+    const operators: string[] = [];
+    vi.spyOn(page, 'pushOperators').mockImplementation((...ops) => {
+      operators.push(...ops.map(String));
+    });
+    PdfPainter.paintPage(page, lp, DEFAULT_PAGE_SETUP, fonts, {
+      doc, imageMap: new Map(), layoutBlocks: layout.blocks,
+    });
+    return { drawn, operators };
+  }
+
+  it('advances each word by the spacing the layout measured', async () => {
+    const { drawn, operators } = await paint(
+      { fontSize: 10, letterSpacing: -1, wordSpacing: 4 }, 'ab cd',
+    );
+    expect(drawn.map((d) => d.text)).toEqual(['ab ', 'cd']);
+    expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width - 3 + 4, 5);
+    expect(operators).toContain('-1 Tc');
+  });
+
+  it('carries the spacing across the Korean/Latin font segments', async () => {
+    const { drawn } = await paint(
+      { fontSize: 10, letterSpacing: -1, wordSpacing: 4 }, '가나 다라',
+    );
+    // The space is its own segment: Korean text and ASCII use two fonts.
+    expect(drawn.map((d) => d.text)).toEqual(['가나', ' ', '다라']);
+    expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width - 2, 5);
+    expect(drawn[2].x - drawn[1].x).toBeCloseTo(drawn[1].width - 1 + 4, 5);
+  });
+
+  it('scales the spacing of superscripts like the layout does', async () => {
+    const { drawn, operators } = await paint(
+      { fontSize: 10, letterSpacing: -1, wordSpacing: 5, superscript: true }, 'a b',
+    );
+    expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width - 1.2 + 3, 5);
+    expect(operators).toContain('-0.6 Tc');
+  });
+
+  it('draws an unspaced run whole', async () => {
+    const { drawn, operators } = await paint({ fontSize: 10 }, 'ab cd');
+    expect(drawn.map((d) => d.text)).toEqual(['ab cd']);
+    expect(operators.some((o) => o.endsWith('Tc'))).toBe(false);
+  });
+});

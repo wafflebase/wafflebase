@@ -66,6 +66,5 @@ and the importer IR dump.
   save — the likely cause of the extra wraps in the user's screenshot).
 - Real-browser render (Playwright + editor, MemDocStore) matches rhwp's
   pages line for line.
-- Still not done: 장평 (approximating it overlaps glyphs), PDF export
-  ignores letter/word spacing (pre-existing), number formats other than
+- Still not done: 장평 (approximating it overlaps glyphs), number formats other than
   decimal for page numbers, shadows/gradients drawn flat.

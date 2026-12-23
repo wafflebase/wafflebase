@@ -525,8 +525,15 @@ fell to page 2).
 / `ctx.wordSpacing` around `fillText`. Both fields persist as Yorkie Tree
 attributes (`letterSpacing` was not persisted before, so imported 자간
 was lost on the first save); `parseSpacingAttrs` reads them back
-finite-only. No editor control sets `wordSpacing`. The PDF exporter
-ignores both, as it did `letterSpacing`.
+finite-only, clamped to ±`MAX_FONT_SIZE`. No editor control sets
+`wordSpacing`. The PDF painter draws both: `letterSpacing` as the `Tc`
+operator, `wordSpacing` by placing each word (`Tw` does not apply to the
+embedded two-byte Korean fonts).
+
+The half-em space is Hangul's layout rule for every face, Arial included,
+unless the run turns on 글꼴에 어울리는 빈칸 (HWP5 char-shape bit 25, HWPX
+`useFontSpace`). Such a run keeps the face's own space and gets just the
+자간 correction.
 
 장평 stays dropped: the only way to approximate it is a negative
 `letterSpacing`, which narrows the pitch without narrowing the glyph, so
@@ -572,7 +579,9 @@ count converted to text.
   `cropKey(id, crop)`. The hidden part is lost, which an import can
   afford: `ImageData.crop*` is not persisted to Yorkie, painted or
   exported, so a model crop would show the whole image. A crop that cannot
-  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode)
+  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
+  whose header size is unreadable or over `maxCropPixels` /
+  `maxTotalCropPixels`)
   falls back to the uncropped upload with the model fields set.
   HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible
   rectangle in HWPUNIT against the *image's* extent, which the component's

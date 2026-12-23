@@ -59,7 +59,9 @@ const DOCX_BORDER_VAL: Record<BorderStyle['style'], string> = {
 };
 
 function borderEdgeXml(tag: string, border: BorderStyle): string {
-  const val = DOCX_BORDER_VAL[border.style] ?? 'single';
+  const val = Object.prototype.hasOwnProperty.call(DOCX_BORDER_VAL, border.style)
+    ? DOCX_BORDER_VAL[border.style]
+    : 'single';
   if (val === 'nil') return `<w:${tag} w:val="nil"/>`;
   // The importer reads `w:sz` (eighths of a point) as `sz / 8` px, so the
   // inverse keeps a round trip stable. ST_EighthPointMeasure for line

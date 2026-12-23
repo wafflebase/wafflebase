@@ -77,6 +77,11 @@ export interface HwpCharShape {
   shadow: boolean;
   emboss: boolean;
   engrave: boolean;
+  /**
+   * 글꼴에 어울리는 빈칸: spaces take the face's own width. Off (the
+   * default), Hangul sets every space half an em, whatever the face.
+   */
+  useFontSpace?: boolean;
   /** Text color (`#rrggbb`); undefined = default black. */
   color?: string;
   /** Shade (highlight) color; undefined = none. */

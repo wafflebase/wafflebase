@@ -539,8 +539,11 @@ describe('pictures', () => {
     const uploader = vi.fn(async (_b: Blob, name: string) => `https://img/${name}`);
     const convertImage = vi.fn(async () => ({ bytes: PNG_BYTES, mime: 'image/png' }));
     const crop = { left: 0.1, top: 0, right: 0.2, bottom: 0 };
+    // Cropping needs a readable size, so give the PNG an IHDR (100 × 50).
+    const png = new Uint8Array(33);
+    png.set([...PNG_BYTES.subarray(0, 8), 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 100, 0, 0, 0, 50]);
     const ir = makeDoc({
-      binData: new Map([['1', bin(PNG_BYTES)]]),
+      binData: new Map([['1', bin(png)]]),
       sections: [section([para([pic('1'), pic('1', { crop })])])],
     });
     const { doc } = await run(ir, { imageUploader: uploader, convertImage });
