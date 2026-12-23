@@ -15,13 +15,13 @@ export type RowInteractions = Pick<
 
 /**
  * The controls inside a row that keep a hold to themselves: the "…"
- * trigger, the checkbox, a discussion chip. The title is the exception,
- * a folder's title being a button that spans most of its card.
+ * trigger, the checkbox, a discussion chip (a link). The title is the
+ * exception, a folder's title being a button that spans most of its card.
  */
 const ownsHold = (e: SyntheticEvent) => {
   const el = e.target as Element;
   return (
-    !!el.closest?.("button, input, [role=checkbox]") &&
+    !!el.closest?.("a, button, input, [role=checkbox]") &&
     !el.closest(`[${ROW_FOCUS_ATTR}]`)
   );
 };
@@ -52,6 +52,9 @@ export function useRowInteractionProps({
     onTouchStart: (e) => {
       onControl.current = ownsHold(e);
       if (!onControl.current) hold.onTouchStart?.(e);
+      // A second finger on a control: the first one's hold is a two-finger
+      // gesture now, not a press-and-hold of the row.
+      else if (e.touches.length > 1) hold.onTouchCancel?.();
     },
     onTouchEnd: (e) => {
       if (!onControl.current) hold.onTouchEnd?.(e);

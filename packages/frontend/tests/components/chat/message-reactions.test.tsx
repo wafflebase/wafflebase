@@ -347,7 +347,7 @@ describe("holding a reaction chip on a touch screen", () => {
     expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
   });
 
-  it("opens only the reactors list when the hold is timed (iOS)", () => {
+  it("opens only the reactors list when the hold is timed (iOS)", async () => {
     vi.useFakeTimers();
     renderLine(msg());
     const chip = chipOf();
@@ -356,13 +356,19 @@ describe("holding a reaction chip on a touch screen", () => {
       vi.advanceTimersByTime(600);
     });
     fireEvent.touchEnd(chip, { changedTouches: [touch] });
+    // The lifted finger's click, right after the lift, is swallowed: it
+    // does not also toggle my reaction off.
+    expect(fireEvent.click(chip)).toBe(false);
     vi.useRealTimers();
     expect(
       screen.getByRole("dialog", { name: "Reactions" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Message actions" })).toBeNull();
-    // The lifted finger's click does not also toggle my reaction off.
-    fireEvent.click(chip);
+    // Reaction writes are queued (`queue.tail.then(send)`): drain them
+    // before asserting none was sent.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
     expect(removeReaction).not.toHaveBeenCalled();
   });
 });

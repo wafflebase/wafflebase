@@ -37,6 +37,7 @@ import {
   type ScrollZoomAnchor,
 } from "@/app/shared/zoom/zoom-anchor";
 import { cn } from "@/lib/utils";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 
 /** Float noise allowed when comparing a level with a range end. */
 const EPS = 1e-6;
@@ -75,6 +76,7 @@ export function ImageViewer({
   onClose?: () => void;
 }) {
   const navigate = useNavigate();
+  const coarse = useCoarsePointer();
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const downloadName = useRef<string>("image");
@@ -326,10 +328,11 @@ export function ImageViewer({
               })
             }
             style={sized}
-            // Not an HTML5 drag source: a held finger would lift the image
-            // and fight the one-finger pan. The app turns the touch callout
-            // off app-wide; here Save Image is what a hold should offer.
-            draggable={false}
+            // Not an HTML5 drag source on touch: a held finger would lift
+            // the image and fight the one-finger pan. A mouse still drags it
+            // out to another app. The app turns the touch callout off
+            // app-wide; here Save Image is what a hold should offer.
+            draggable={!coarse}
             className={cn(
               "[-webkit-touch-callout:default]",
               sized

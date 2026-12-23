@@ -363,6 +363,19 @@ describe("DocumentList", () => {
       expect(chip.querySelector("[data-unread-dot]")).toBeNull();
     });
 
+    it("leaves a right-click on the chip to the link, not the row menu", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      // `fireEvent` returns false when a handler called preventDefault.
+      expect(fireEvent.contextMenu(chip)).toBe(true);
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
     it("shows no chip where the workspace has chat off", async () => {
       renderList(
         { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },

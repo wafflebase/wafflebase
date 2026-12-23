@@ -414,6 +414,19 @@ export function mountThumbnailPanel(
     render();
   };
 
+  // Whether `ids` can step one slot `direction`: not when the block
+  // already touches that end of the deck.
+  const canMoveSlides = (ids: readonly string[], direction: 'up' | 'down'): boolean => {
+    const slides = store.read().slides;
+    const indices = ids
+      .map((id) => slides.findIndex((s) => s.id === id))
+      .filter((i) => i !== -1);
+    if (indices.length === 0) return false;
+    return direction === 'up'
+      ? Math.min(...indices) > 0
+      : Math.max(...indices) < slides.length - 1;
+  };
+
   // Build the right-click menu for the given selection. `anchorSlideId`
   // is the slide the user actually right-clicked — used as the
   // single-target for `Change layout…` and as the insertion anchor for
@@ -459,6 +472,13 @@ export function mountThumbnailPanel(
           render();
         },
       },
+      // A finger has no native drag here (see the pointerdown handler),
+      // so the menu is its reorder path; the shortcuts are Mod+↑/↓.
+      ...(['up', 'down'] as const).map((direction): ContextMenuItem => ({
+        label: direction === 'up' ? t.moveSlidesUp : t.moveSlidesDown,
+        disabled: !canMoveSlides(targetIds, direction),
+        run: () => moveSlides(targetIds, direction, false),
+      })),
       {
         label: t.deleteSlides(targetIds.length),
         shortcut: 'Delete',
@@ -706,7 +726,8 @@ export function mountThumbnailPanel(
         cancelHold();
         hold = null;
         // A native drag on a held finger (iOS lift, Chrome's touch drag)
-        // would race the hold; a finger reorders through the menu instead.
+        // would race the hold; a finger reorders through the menu's
+        // Move up / Move down instead.
         item.draggable = !readOnly && e.pointerType !== 'touch';
         if (e.pointerType === 'touch' && !e.shiftKey) {
           const h = { x: e.clientX, y: e.clientY, timer: null as ReturnType<typeof setTimeout> | null, fired: false };

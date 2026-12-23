@@ -1738,11 +1738,21 @@ export function DocumentList({
     'input[type="search"]',
   );
 
+  // A menu whose row left the page (someone trashed or moved it, or a
+  // filter hid it) closes with it: unmounting sends no `onOpenChange`, so
+  // a later refresh bringing the row back would reopen it untouched. A
+  // reorder keeps the row, and the menu.
+  const renderedRowIds = table.getRowModel().rows.map((r) => r.id);
+  const menuRowGone = menuRowId !== null && !renderedRowIds.includes(menuRowId);
+  useEffect(() => {
+    if (menuRowGone) setMenuRowId(null);
+  }, [menuRowGone]);
+
   // Arrow keys, Space, Delete and F2 on the rows, `/` for search. Each key
   // reuses the path its mouse twin takes (checkbox, bulk bar, row menu), so
   // documents still get the Undo toast and folders the confirm dialog.
   const onListKeyDown = useListKeyboard(listRef, {
-    rowIds: table.getRowModel().rows.map((r) => r.id),
+    rowIds: renderedRowIds,
     toggle: (id) => {
       table.getRow(id).toggleSelected();
       lastSelectedId.current = id;

@@ -71,3 +71,16 @@ Paired with [`20261223-mobile-touch-interactions-todo.md`](20261223-mobile-touch
 - **Don't let a menu trigger hinge on one engine's click semantics.** Opening
   on `pointerup` with `pointercancel` as the "it was a scroll" signal is
   the same everywhere Pointer Events exist and needs no spec argument.
+- PR review (CodeRabbit, 15 inline): all real, all fixed with red-then-green
+  tests, triaged in four file-owned parallel agents. Themes: menus mounted in
+  `document.body` outlive the React state they captured (slides strip: read
+  the live deck per action, close on store change; documents: drop
+  `menuRowId` when its row leaves); a touch fix that disables a native
+  affordance needs a replacement path (tablet thumbnails got Move up/down)
+  and must not disable it for the mouse (image viewer drag, forms middle
+  button); "swallow for N ms after a hold" windows must end on a real
+  mouse/keyboard activation (docs right-click, `useLongPress` click).
+- **When a touch fix turns something off, check the mouse and the
+  replacement.** Each disable (`draggable`, a sensor swap, a suppression
+  window) needs a test that the desktop path still works and that touch
+  users still have a way to do the thing.

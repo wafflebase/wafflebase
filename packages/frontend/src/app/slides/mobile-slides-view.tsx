@@ -17,6 +17,7 @@ import {
   initializeEditor,
   renderThumbnail,
   showContextMenu,
+  dismissContextMenu,
   type ContextMenuItem,
   type SlidesDocument,
   type SlidesEditor,
@@ -319,9 +320,16 @@ export function MobileSlidesView({
     if (newId) setCurrentSlideId(newId);
   }, [store]);
 
+  // The slide on screen, for the strip menu's Delete, which runs after
+  // the render that built it.
+  const currentSlideIdRef = useRef(currentSlideId);
+  currentSlideIdRef.current = currentSlideId;
+
   // A held thumbnail's menu: the slide actions the desktop filmstrip menu
   // offers that make sense on a phone (no layout picker; the strip has no
-  // multi-select, so each acts on the held slide alone).
+  // multi-select, so each acts on the held slide alone). The menu lives in
+  // document.body outside React, so a peer can change the deck while it is
+  // open: each action re-reads the live slide list when it runs.
   const openSlideMenu = useCallback(
     (id: string, point: LongPressPoint) => {
       if (!store) return;
@@ -329,7 +337,12 @@ export function MobileSlidesView({
       const index = ids.indexOf(id);
       if (index === -1) return;
       const msg = slidesMessages();
-      const move = (to: number) => {
+      const liveIds = () => store.read().slides.map((s) => s.id);
+      const move = (step: -1 | 1) => {
+        const live = liveIds();
+        const from = live.indexOf(id);
+        const to = from + step;
+        if (from === -1 || to < 0 || to >= live.length) return;
         store.batch(() => store.moveSlide(id, to));
         setCurrentSlideId(id);
       };
@@ -337,6 +350,7 @@ export function MobileSlidesView({
         {
           label: msg.duplicateSlide,
           run: () => {
+            if (!liveIds().includes(id)) return;
             let newId = "";
             store.batch(() => {
               newId = store.duplicateSlide(id);
@@ -347,12 +361,12 @@ export function MobileSlidesView({
         {
           label: msg.moveSlideLeft,
           disabled: index === 0,
-          run: () => move(index - 1),
+          run: () => move(-1),
         },
         {
           label: msg.moveSlideRight,
           disabled: index === ids.length - 1,
-          run: () => move(index + 1),
+          run: () => move(1),
         },
         { label: "---", run: () => undefined },
         {
@@ -360,10 +374,13 @@ export function MobileSlidesView({
           // A deck keeps at least one slide, as on desktop.
           disabled: ids.length <= 1,
           run: () => {
+            const live = liveIds();
+            const at = live.indexOf(id);
+            if (at === -1 || live.length <= 1) return;
             // Deleting the slide on screen lands on its neighbour rather
             // than jumping back to the first.
-            if (id === currentSlideId) {
-              setCurrentSlideId(ids[index + 1] ?? ids[index - 1]);
+            if (id === currentSlideIdRef.current) {
+              setCurrentSlideId(live[at + 1] ?? live[at - 1]);
             }
             store.batch(() => store.removeSlide(id));
           },
@@ -371,8 +388,15 @@ export function MobileSlidesView({
       ];
       showContextMenu(document.body, items, point.x, point.y);
     },
-    [store, snapshot.slideIds, currentSlideId],
+    [store, snapshot.slideIds],
   );
+
+  // The menu's actions hold this store: close it when the store goes —
+  // unmount, or a share link dropping edit → view rebuilds the store.
+  useEffect(() => {
+    if (!store) return;
+    return () => dismissContextMenu();
+  }, [store]);
 
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);

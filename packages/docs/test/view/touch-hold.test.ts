@@ -202,6 +202,91 @@ describe('touch press-and-hold in the docs editor', () => {
     expect(menus).toHaveLength(1);
   });
 
+  it('a mouse right-click just after a hold lifts still opens the menu', () => {
+    const { x, y } = points[BRAVO];
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+    touch('touchend', x, y);
+    expect(menus).toHaveLength(1);
+
+    // A hybrid device: the mouse is pressed well inside the late-menu
+    // window. Its mousedown marks the contextmenu as the mouse's own.
+    vi.advanceTimersByTime(100);
+    container.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousedown', {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2,
+    }));
+    nativeContextMenu(x, y);
+
+    expect(menus).toHaveLength(2);
+  });
+
+  it('a keyboard menu key just after a hold lifts still opens the menu', () => {
+    const { x, y } = points[BRAVO];
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+    touch('touchend', x, y);
+
+    const ta = container.querySelector('textarea') as HTMLTextAreaElement;
+    ta.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ContextMenu' }));
+    nativeContextMenu(x, y);
+
+    expect(menus).toHaveLength(2);
+  });
+
+  it('a hold that selects a word drops a click-selected image', async () => {
+    await editor.insertImage('https://example.test/cat.png', 8, 8, {
+      position: { blockId, offset: TEXT.length },
+    });
+    editor.selectImageAt(blockId, TEXT.length);
+    expect(editor.getSelectedImage()).not.toBeNull();
+
+    editor._setSelectionForTest({ anchor: { blockId, offset: BRAVO }, focus: { blockId, offset: BRAVO } });
+    const rect = editor.getCursorScreenRect()!;
+    editor._setSelectionForTest(null);
+    const x = rect.x;
+    const y = rect.y + rect.height / 2;
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+
+    expect(span()).toEqual({ anchor: 6, focus: 11 });
+    expect(editor.getSelectedImage()).toBeNull();
+  });
+
+  it('a hold inside a header selection keeps it', () => {
+    editor.dispose();
+    document.body.removeChild(container);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    const store = new MemDocStore();
+    const header = createEmptyBlock();
+    header.inlines = [{ text: TEXT, style: {} }];
+    store.setDocument({
+      blocks: [createEmptyBlock()],
+      header: { blocks: [header], marginFromEdge: 48 },
+    });
+    editor = initialize(container, store);
+    menus = [];
+    container.addEventListener('contextmenu', (e) => menus.push(e));
+    editor._setEditContextForTest('header', 0);
+    editor._setSelectionForTest({
+      anchor: { blockId: header.id, offset: BRAVO },
+      focus: { blockId: header.id, offset: BRAVO },
+    });
+    const rect = editor.getCursorScreenRect()!;
+    const x = rect.x;
+    const y = rect.y + rect.height / 2;
+
+    editor._setSelectionForTest({
+      anchor: { blockId: header.id, offset: 0 },
+      focus: { blockId: header.id, offset: 11 },
+    });
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+
+    expect(span()).toEqual({ anchor: 0, focus: 11 });
+    expect(menus).toHaveLength(1);
+  });
+
   it('a mouse right-click is left alone', () => {
     const { x, y } = points[BRAVO];
     nativeContextMenu(x, y);

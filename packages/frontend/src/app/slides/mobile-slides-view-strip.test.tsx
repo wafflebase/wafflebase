@@ -76,16 +76,17 @@ const menu = () => document.body.querySelector('.wfb-slides-context-menu');
 const thumb = (n: number) => screen.getByRole('button', { name: `Slide ${n}` });
 
 function mountWithSlides(mode: 'edit' | 'view', count: number) {
-  render(<MobileSlidesView mode="edit" />, { wrapper: MemoryRouter });
+  let view = render(<MobileSlidesView mode="edit" />, { wrapper: MemoryRouter });
   for (let i = 1; i < count; i++) {
     fireEvent.click(screen.getByRole('button', { name: 'Add slide' }));
   }
   if (mode === 'view') {
     // Same document, remounted as the viewer.
     document.body.innerHTML = '';
-    render(<MobileSlidesView mode="view" />, { wrapper: MemoryRouter });
+    view = render(<MobileSlidesView mode="view" />, { wrapper: MemoryRouter });
   }
   vi.useFakeTimers();
+  return view;
 }
 
 function hold(el: HTMLElement, moveTo?: { x: number; y: number }) {
@@ -117,6 +118,52 @@ describe('MobileSlidesView thumbnail strip long-press', () => {
       fireEvent.click(item);
     });
     expect(slideIds()).toEqual([before[1], before[0], before[2]]);
+  });
+
+  it('Delete rechecks the live deck: a peer emptying it leaves the last slide', () => {
+    mountWithSlides('edit', 2);
+    const [first] = slideIds();
+    hold(thumb(1));
+    // A peer deletes slide 2 while slide 1's menu is open: the menu was
+    // built with Delete enabled, but the deck now has one slide.
+    act(() => {
+      mockDoc!.update((r) => {
+        r.slides.splice(1, 1);
+      });
+    });
+    const item = [...menu()!.querySelectorAll('li')].find((li) => li.textContent === 'Delete slide')!;
+    act(() => {
+      fireEvent.click(item);
+    });
+    expect(slideIds()).toEqual([first]);
+  });
+
+  it('Move left recomputes its target from the live deck', () => {
+    mountWithSlides('edit', 3);
+    const [, b, c] = slideIds();
+    hold(thumb(3));
+    // A peer deletes slide 1 while slide 3's menu is open: C is now at
+    // index 1, so "Move left" must land it at 0, not at the stale 1.
+    act(() => {
+      mockDoc!.update((r) => {
+        r.slides.splice(0, 1);
+      });
+    });
+    const item = [...menu()!.querySelectorAll('li')].find((li) => li.textContent === 'Move left')!;
+    act(() => {
+      fireEvent.click(item);
+    });
+    expect(slideIds()).toEqual([c, b]);
+  });
+
+  it('the menu closes when the mount drops to view mode', () => {
+    const { rerender } = mountWithSlides('edit', 2);
+    hold(thumb(1));
+    expect(menu()).not.toBeNull();
+    act(() => {
+      rerender(<MobileSlidesView mode="view" />);
+    });
+    expect(menu()).toBeNull();
   });
 
   it('a swipe along the strip is a scroll, not a hold', () => {

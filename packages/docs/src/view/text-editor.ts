@@ -402,6 +402,14 @@ export class TextEditor {
   imageSelectionClearer: (() => void) | null = null;
 
   /**
+   * The header/footer selection's rects, in the same document space the
+   * body's `getSelectionRects` returns. The host paints them (it owns the
+   * header/footer geometry), so the hit test asks it rather than redoing
+   * the math. Null hosts have no header/footer editing.
+   */
+  hfSelectionRectsProvider: (() => Array<{ x: number; y: number; width: number; height: number }>) | null = null;
+
+  /**
    * Optional handler for image files pasted from the clipboard. When
    * set and the paste carries at least one `kind === 'file'` item
    * with an image MIME type, the handler is invoked with the first
@@ -1915,6 +1923,8 @@ export class TextEditor {
     this.container.addEventListener('touchend', this.handleTouchEnd, { passive: false });
     this.container.addEventListener('touchcancel', this.cancelTouchHold, { passive: true });
     this.container.addEventListener('contextmenu', this.handleTouchContextMenu, true);
+    this.container.addEventListener('mousedown', this.endLateMenuWindow, true);
+    this.container.addEventListener('keydown', this.endLateMenuWindow, true);
   }
 
   private touchHoldEnabled = false;
@@ -1936,6 +1946,16 @@ export class TextEditor {
    */
   private touchHoldLiftedAt = -Infinity;
   private static readonly TOUCH_HOLD_LATE_MENU_MS = 800;
+
+  /**
+   * A mouse press or a key after the lift means the next `contextmenu` is
+   * that input's own (a right-click or the menu key on a hybrid device),
+   * not the hold's late duplicate. The fired hold cancelled its touchend,
+   * so no compatibility mousedown of the hold itself reaches here.
+   */
+  private endLateMenuWindow = (): void => {
+    this.touchHoldLiftedAt = -Infinity;
+  };
 
   private handleTouchStart = (e: TouchEvent): void => {
     this.cancelTouchHold();
@@ -2025,6 +2045,9 @@ export class TextEditor {
   private fireTouchHold(hold: NonNullable<TextEditor['touchHold']>): void {
     hold.fired = true;
     if (this.pasting || this.isPointInSelection(hold.x, hold.y)) return;
+    // A real mousedown would have cleared it in the host's capture-phase
+    // image handler; this synthetic one never reaches the DOM.
+    this.imageSelectionClearer?.();
     const e = new MouseEvent('mousedown', { clientX: hold.x, clientY: hold.y });
     this.pending?.clear();
     this.flushHangul();
@@ -2041,9 +2064,12 @@ export class TextEditor {
     const s = this.getScaleFactor();
     const x = (clientX - rect.left + this.container.scrollLeft) / s;
     const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
-    return this.selection
-      .getSelectionRects(this.getPaginatedLayout(), this.getLayout(), this.getMeasurer(), this.getCanvasWidth())
-      .some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
+    const rects = this.editContext === 'body'
+      ? this.selection.getSelectionRects(
+        this.getPaginatedLayout(), this.getLayout(), this.getMeasurer(), this.getCanvasWidth(),
+      )
+      : this.hfSelectionRectsProvider?.() ?? [];
+    return rects.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
   }
 
   /**
@@ -6573,6 +6599,8 @@ export class TextEditor {
     this.container.removeEventListener('touchend', this.handleTouchEnd);
     this.container.removeEventListener('touchcancel', this.cancelTouchHold);
     this.container.removeEventListener('contextmenu', this.handleTouchContextMenu, true);
+    this.container.removeEventListener('mousedown', this.endLateMenuWindow, true);
+    this.container.removeEventListener('keydown', this.endLateMenuWindow, true);
     this.stopDragScroll();
     this.textarea.remove();
   }

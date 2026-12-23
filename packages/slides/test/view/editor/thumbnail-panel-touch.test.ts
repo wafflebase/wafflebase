@@ -27,7 +27,7 @@ function makeFixture() {
   const ids = store.read().slides.map((s) => s.id);
   const thumb = (i: number) =>
     panel.querySelector<HTMLDivElement>(`[data-slide-id="${ids[i]}"]`)!;
-  return { editor, ids, thumb };
+  return { editor, ids, thumb, store };
 }
 
 const touch = (type: string, x = 10, y = 10) =>
@@ -96,6 +96,23 @@ describe('thumbnail panel on touch', () => {
     expect(first).toBeTruthy();
     vi.advanceTimersByTime(1000);
     expect(menu()).toBe(first);
+  });
+
+  it('a held thumbnail reorders through Move up / Move down', () => {
+    const { ids, thumb, store } = makeFixture();
+    const item = (label: string) =>
+      [...menu()!.querySelectorAll('li')].find((li) => li.textContent?.startsWith(label))!;
+    thumb(0).dispatchEvent(touch('pointerdown'));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    // The first slide has nowhere to go up.
+    expect(item('Move up').getAttribute('aria-disabled')).toBe('true');
+    item('Move down').click();
+    expect(store.read().slides.map((s) => s.id)).toEqual([ids[1], ids[0]]);
+    // The row moved, so hold it where it now sits and move it back.
+    thumb(0).dispatchEvent(touch('pointerdown'));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    item('Move up').click();
+    expect(store.read().slides.map((s) => s.id)).toEqual(ids);
   });
 
   it('a touch press turns native drag off; a mouse press turns it back on', () => {

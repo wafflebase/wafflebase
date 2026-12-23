@@ -2859,6 +2859,19 @@ export function initialize(
     // field's doc comment. The editor owns `selectedImage`, so the clear has
     // to come back here rather than being done inside TextEditor.
     textEditor.imageSelectionClearer = clearImageSelectionForMutation;
+    // The touch hold's "inside the selection?" test; the same rects the
+    // render path paints for a header/footer selection.
+    textEditor.hfSelectionRectsProvider = () => {
+      const ctx = textEditor.getEditContext();
+      if (ctx === 'body' || !selection.hasSelection() || !selection.range) return [];
+      const hfLayout = ctx === 'header' ? headerLayout : footerLayout;
+      const hf = ctx === 'header' ? doc.document.header : doc.document.footer;
+      if (!hfLayout || !hf) return [];
+      return computeHFSelectionRects(
+        selection.range, hfLayout, hf, ctx, paginatedLayout, measurer,
+        measureCanvasWidths().logical, textEditor.getHFActivePageIndex(),
+      );
+    };
 
     // Image selection key routing. Copy/cut are absorbed here so the image
     // selection survives into the browser's own clipboard event;

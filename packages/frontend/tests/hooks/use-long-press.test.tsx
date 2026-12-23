@@ -81,6 +81,19 @@ describe('useLongPress', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('lets a later click through when the lift produced none', () => {
+    const onClick = vi.fn();
+    render(<Target onLongPress={vi.fn()} onClick={onClick} />);
+    const row = screen.getByText('Row');
+    fireEvent.touchStart(row, touch());
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    fireEvent.touchEnd(row);
+    // The menu is dismissed; a mouse or keyboard click is a new activation.
+    vi.advanceTimersByTime(1000);
+    fireEvent.click(row);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it("swallows Android's contextmenu that lands just after the lift", () => {
     const onLongPress = vi.fn();
     render(<Target onLongPress={onLongPress} />);

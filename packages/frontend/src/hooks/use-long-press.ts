@@ -119,6 +119,9 @@ export function useLongPress(
     onClickCapture: (e: MouseEvent) => {
       if (!fired.current || !own(e)) return;
       fired.current = false;
+      // Only the lifted finger's own click; a later one (after the menu is
+      // dismissed, or when the lift produced none) is a new activation.
+      if (performance.now() - liftedAt.current >= LATE_MENU_MS) return;
       e.preventDefault();
       e.stopPropagation();
     },

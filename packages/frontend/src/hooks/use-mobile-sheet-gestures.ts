@@ -173,7 +173,13 @@ export function useMobileSheetGestures({
         } else {
           const ref = sheet.cellRefFromPoint(startX, startY);
           const currentRange = sheet.getSelectionRangeOrActiveCell();
-          if (!currentRange || !inRange(ref, currentRange)) {
+          // The selection border reaches into the neighbouring cell, so a
+          // hold on it keeps the selection rather than moving to `ref`.
+          if (
+            !currentRange ||
+            (!inRange(ref, currentRange) &&
+              !sheet.isOnSelectionEdge(startX, startY))
+          ) {
             sheet.selectStart(ref);
           }
         }

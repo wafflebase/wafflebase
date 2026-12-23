@@ -50,6 +50,7 @@ function fakeSheet() {
       { r: 1, c: 1 },
     ]),
     selectStart: vi.fn(),
+    isOnSelectionEdge: vi.fn(() => false),
   };
   return sheet;
 }
@@ -156,6 +157,21 @@ describe("useMobileSheetGestures long-press", () => {
     expect(sheet.selectStart).toHaveBeenCalledWith({ r: 15, c: 2 });
     expect(menus).toHaveLength(1);
     expect([menus[0].clientX, menus[0].clientY]).toEqual([250, 300]);
+  });
+
+  it("keeps the selection when the hold lands on its border", () => {
+    vi.useFakeTimers();
+    device.mobile = false;
+    const { container, sheet, menus } = mount();
+    // The border of the selected B2 reaches into C2, under the finger.
+    sheet.isOnSelectionEdge.mockReturnValue(true);
+
+    touch(container, "touchstart", [[201, 30]]);
+    vi.advanceTimersByTime(500);
+
+    expect(sheet.isOnSelectionEdge).toHaveBeenCalledWith(201, 30);
+    expect(sheet.selectStart).not.toHaveBeenCalled();
+    expect(menus).toHaveLength(1);
   });
 
   it("selects the held header before the menu opens", () => {

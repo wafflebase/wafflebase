@@ -41,17 +41,24 @@ function Path() {
   return <output data-testid="path">{useLocation().pathname}</output>;
 }
 
-function renderList(props: Parameters<typeof DocumentList>[0]) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
+function listTree(
+  props: Parameters<typeof DocumentList>[0],
+  client = new QueryClient(),
+) {
+  return (
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <TooltipProvider>
           <DocumentList {...props} />
           <Path />
         </TooltipProvider>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderList(props: Parameters<typeof DocumentList>[0]) {
+  return render(listTree(props));
 }
 
 function mockCoarse(coarse: boolean) {
@@ -124,6 +131,40 @@ describe("DocumentList on a touch screen", () => {
     act(() => vi.advanceTimersByTime(LONG_PRESS_MS + 10));
     fireEvent.touchEnd(trigger, { touches: [] });
     expect(menu()).toBeNull();
+  });
+
+  it("does not open the menu when a second finger lands on the checkbox", () => {
+    renderList({ data: DOCS });
+    const row = rowOf("Alpha");
+    const body = row.querySelector("td:last-child")!;
+    const checkbox = within(row).getByRole("checkbox", { name: "Select Alpha" });
+    fireEvent.touchStart(body, point);
+    fireEvent.touchStart(checkbox, {
+      touches: [point.touches[0], { clientX: 40, clientY: 10 }],
+    });
+    act(() => vi.advanceTimersByTime(LONG_PRESS_MS + 10));
+    expect(menu()).toBeNull();
+  });
+
+  it("does not reopen a menu whose row left and came back", () => {
+    const client = new QueryClient();
+    const { rerender } = render(listTree({ data: DOCS }, client));
+    hold(screen.getByRole("link", { name: "Beta" }));
+    expect(menu()).toBeTruthy();
+    // Another member trashes Beta while its menu is open...
+    rerender(listTree({ data: [DOCS[0]] }, client));
+    expect(menu()).toBeNull();
+    // ...and restores it: no gesture, so no menu.
+    rerender(listTree({ data: DOCS }, client));
+    expect(menu()).toBeNull();
+  });
+
+  it("keeps a row's menu open across a refresh that reorders rows", () => {
+    const client = new QueryClient();
+    const { rerender } = render(listTree({ data: DOCS }, client));
+    hold(screen.getByRole("link", { name: "Beta" }));
+    rerender(listTree({ data: [...DOCS].reverse() }, client));
+    expect(menu()).toBeTruthy();
   });
 
   it("still lets the trigger's tap through after a hold on the row", () => {

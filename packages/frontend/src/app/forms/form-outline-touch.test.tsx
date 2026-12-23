@@ -101,6 +101,14 @@ describe("FormOutline on touch", () => {
     expect(lifted()).toBe(true);
     fireEvent.mouseUp(document, { clientX: 50, clientY: 60 });
   });
+
+  it("does not lift a row on a middle-button drag", () => {
+    const { row, lifted } = renderOutline();
+    fireEvent.mouseDown(row, { button: 1, clientX: 50, clientY: 50 });
+    fireEvent.mouseMove(document, { clientX: 50, clientY: 60 });
+    expect(lifted()).toBe(false);
+    fireEvent.mouseUp(document, { button: 1, clientX: 50, clientY: 60 });
+  });
 });
 
 describe("FormInspector option grip on touch", () => {

@@ -218,6 +218,9 @@ function ImageObject({
       }}
       // A tap selects (touch); a mouse already did on pointerdown.
       onClick={onSelect}
+      // A touch hold selects nothing on press, so select before the cell
+      // menu around the layer reads the selection (Android's hold menu).
+      onContextMenu={onSelect}
     >
       {/* Image content or placeholder */}
       {loadedImg ? (

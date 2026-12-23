@@ -222,6 +222,9 @@ function ShapeObject({
       {...objectTouchProps(selected, readOnly)}
       // A tap selects (touch); a mouse already did on pointerdown.
       onClick={onSelect}
+      // A touch hold selects nothing on press, so select before the cell
+      // menu around the layer reads the selection (Android's hold menu).
+      onContextMenu={onSelect}
       onPointerDown={(event) => {
         if (handleObjectTouchDown(event, { selected, readOnly, onMoveStart })) return;
         if (readOnly) return;
