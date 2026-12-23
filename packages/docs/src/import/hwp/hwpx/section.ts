@@ -199,6 +199,11 @@ export class SectionReader {
     };
     visit(p);
     para.inlines = b.inlines;
+    const firstRun = child(p, 'run');
+    if (firstRun && !para.inlines.some((i) => i.kind === 'text')) {
+      const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
+      if (runShape !== undefined) para.charShapeId = runShape;
+    }
     return para;
   }
 

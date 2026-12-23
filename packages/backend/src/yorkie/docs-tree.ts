@@ -173,6 +173,7 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .join(',');
     }
     if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
+    if (block.tableData.cellLayout === 'hwp') tableAttrs.cellLayout = 'hwp';
     return {
       type: 'block',
       attributes: tableAttrs,

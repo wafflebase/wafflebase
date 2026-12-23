@@ -135,6 +135,7 @@ function layoutCellBlocks(
   surface?: StyleSurface,
   spacingCtx?: BlockSpacingContext,
   nestingDepth = 0,
+  trimLastLineGap = false,
 ): { lines: LayoutLine[]; blockBoundaries: number[] } {
   if (blocks.length === 0) {
     const defaultHeight = defaultLineHeight();
@@ -231,6 +232,8 @@ function layoutCellBlocks(
     allLines.push(...blockLines);
   }
 
+  if (trimLastLineGap) trimTrailingLineGap(allLines[allLines.length - 1]);
+
   let y = 0;
   for (const line of allLines) {
     line.y = y;
@@ -238,6 +241,35 @@ function layoutCellBlocks(
   }
 
   return { lines: allLines, blockBoundaries };
+}
+
+/**
+ * Hangul ends a cell at its last line's text: a line is its font height
+ * plus the line-spacing gap to the next line, and the last line has no next
+ * line (rhwp: "셀 마지막 줄의 높이는 유지하고, 뒤에 줄이 없으면 줄간격은
+ * 제외한다"). The imported multiplier folds that gap into the line, so the
+ * line keeps its tallest font size (or inline image) and loses the rest.
+ * The baseline is untouched, so no glyph moves.
+ */
+function trimTrailingLineGap(line: LayoutLine | undefined): void {
+  if (!line || line.nestedTable) return;
+  let content = line.maxFontSizePx ?? 0;
+  for (const run of line.runs) {
+    if (run.imageHeight !== undefined) content = Math.max(content, run.imageHeight);
+  }
+  if (!(Number.isFinite(content) && content > 0 && content < line.height)) return;
+  line.height = content;
+  if (line.textHeight !== undefined && line.textHeight > content) line.textHeight = content;
+  if (line.baseline !== undefined && line.baseline > content) line.baseline = content;
+}
+
+/** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */
+function applyStoredRowHeights(tableData: TableData, rowHeights: number[]): void {
+  if (!tableData.rowHeights) return;
+  for (let r = 0; r < rowHeights.length; r++) {
+    const stored = normalizeRowHeight(tableData.rowHeights[r]);
+    if (stored !== undefined && stored > rowHeights[r]) rowHeights[r] = stored;
+  }
 }
 
 /**
@@ -262,6 +294,7 @@ export function computeTableLayout(
   const { rows, columnWidths } = tableData;
   const numCols = columnWidths.length;
   const numRows = rows.length;
+  const hwpCells = tableData.cellLayout === 'hwp';
 
   // 1. Convert column width ratios to pixel widths
   const columnPixelWidths = columnWidths.map((ratio) => ratio * contentWidth);
@@ -301,7 +334,7 @@ export function computeTableLayout(
 
       const { lines, blockBoundaries } = layoutCellBlocks(
         cell?.blocks ?? [], measurer, innerWidth, blockParentMap, composingContext, docStyles, surface,
-        spacingCtx, nestingDepth,
+        spacingCtx, nestingDepth, hwpCells,
       );
       const cellHeight = lines.reduce((sum, l) => sum + l.height, 0) + padding * 2;
 
@@ -312,6 +345,9 @@ export function computeTableLayout(
 
   // 4. Compute row heights: max cell height per row
   const rowHeights: number[] = new Array(numRows).fill(0);
+  // Hangul's stored heights are its own floors: merged cells spread only
+  // what exceeds them, so apply them before step 4 distributes the excess.
+  if (hwpCells) applyStoredRowHeights(tableData, rowHeights);
 
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
@@ -345,8 +381,10 @@ export function computeTableLayout(
     }
   }
 
-  // 5. Ensure MIN_ROW_HEIGHT for each row
+  // 5. Ensure MIN_ROW_HEIGHT for each row (a Hangul table's stored height
+  // replaces the floor: spacer rows a few pixels tall are common there).
   for (let r = 0; r < numRows; r++) {
+    if (hwpCells && normalizeRowHeight(tableData.rowHeights?.[r]) !== undefined) continue;
     if (rowHeights[r] < MIN_ROW_HEIGHT) {
       rowHeights[r] = MIN_ROW_HEIGHT;
     }
@@ -361,14 +399,7 @@ export function computeTableLayout(
   // passes a read boundary before layout runs. Everything downstream — the
   // paginator's per-page row-split loop above all — reads
   // `LayoutTable.rowHeights`, so bounding it here bounds all of them.
-  if (tableData.rowHeights) {
-    for (let r = 0; r < numRows; r++) {
-      const userHeight = normalizeRowHeight(tableData.rowHeights[r]);
-      if (userHeight !== undefined && userHeight > rowHeights[r]) {
-        rowHeights[r] = userHeight;
-      }
-    }
-  }
+  applyStoredRowHeights(tableData, rowHeights);
 
   // 5c. Grow rows that overflow due to merged-cell content redistribution.
   // computeMergedCellLineLayouts (used at render time) pushes lines from
@@ -382,6 +413,9 @@ export function computeTableLayout(
       if (cell.merged) continue;
       const rowSpan = rows[r].cells[c]?.rowSpan ?? 1;
       if (rowSpan <= 1) continue;
+      // Painters flow only top-aligned merged cells row by row; a centred
+      // one is painted across its span, which step 4 already made fit.
+      if (hwpCells && (rows[r].cells[c]?.style?.verticalAlign ?? 'top') !== 'top') continue;
 
       const padding = rows[r].cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING;
       const spanEnd = Math.min(r + rowSpan, numRows);

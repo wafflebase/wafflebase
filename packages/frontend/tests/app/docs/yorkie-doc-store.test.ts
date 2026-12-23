@@ -3611,6 +3611,14 @@ describe('YorkieDocStore', () => {
       expect(plain.tableData!.rows[0].cantSplit).toBeUndefined();
     });
 
+    it('round-trips the Hangul cellLayout flag', () => {
+      const flagged = writeTable((table) => {
+        table.tableData!.cellLayout = 'hwp';
+      });
+      expect(flagged.tableData!.cellLayout).toBe('hwp');
+      expect(writeTable(() => {}).tableData!.cellLayout).toBeUndefined();
+    });
+
     it('bands a peer-written rowHeights entry, keeping its position', () => {
       // The read is cloned through JSON on the way out, so an entry the band
       // dropped comes back as `null` rather than `undefined`. Both mean

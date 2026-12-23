@@ -75,6 +75,19 @@ describe('readHwpx section: paragraphs and text', () => {
     expect(text(doc.sections[0].paragraphs)).toBe('prefixed');
   });
 
+  it("keeps an empty paragraph's char shape (spacer lines are sized by it)", async () => {
+    const charPrs = `${DEFAULT_CHAR_PR}<hh:charPr id="1" height="100"/>`;
+    const { doc } = await readSections(
+      [`<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="1"/></hp:p>` + run('<hp:t>x</hp:t>', 1)],
+      { header: { charPrs } },
+    );
+    const [empty, full] = doc.sections[0].paragraphs;
+    expect(empty.inlines).toEqual([]);
+    expect(empty.charShapeId).toBe(1);
+    // A paragraph with text carries its shape on the runs only.
+    expect(full.charShapeId).toBeUndefined();
+  });
+
   it('reads compose and dutmal text', async () => {
     const { doc } = await readSections([
       run('<hp:compose composeText="㉠"/><hp:dutmal posType="TOP"><hp:mainText>漢字</hp:mainText><hp:subText>한자</hp:subText></hp:dutmal>'),

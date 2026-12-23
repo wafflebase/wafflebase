@@ -564,6 +564,7 @@ describe('docs-tree', () => {
             columnWidths: [0.5, 0.5],
             rowHeights: [40, undefined],
             keepTogether: true,
+            cellLayout: 'hwp',
             rows: [
               {
                 cells: [

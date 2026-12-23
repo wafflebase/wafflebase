@@ -158,6 +158,9 @@ function parseParagraph(
   }
 
   const para: HwpParagraph = { paraShapeId, styleId, inlines: mergeRuns(inlines) };
+  if (shapes.length > 0 && !para.inlines.some((i) => i.kind === 'text')) {
+    para.charShapeId = shapes[0][1];
+  }
   // 표 61 break type: 0x01 section, 0x02 multi-column, 0x04 page, 0x08 column.
   // A section break (0x01) is implied by the section boundary itself.
   if (breakType & 0x04) para.breakBefore = 'page';

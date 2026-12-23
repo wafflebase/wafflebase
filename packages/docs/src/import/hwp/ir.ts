@@ -266,6 +266,12 @@ export interface HwpParagraph {
   paraShapeId: number;
   styleId: number;
   inlines: HwpInline[];
+  /**
+   * Char shape of a paragraph with no text run (readers set it only then).
+   * Hangul still sizes the empty line with it: spacer rows in tables are
+   * often 1 pt empty paragraphs.
+   */
+  charShapeId?: number;
   /** Page/column break recorded on the paragraph itself. */
   breakBefore?: 'page' | 'column';
 }
