@@ -184,7 +184,7 @@ describe('parseSection section controls', () => {
         controls: [
           ctrl('secd', new W().zeros(24).done(), [rec(TAG.PAGE_DEF, pageDef)]),
           ctrl('cold', new W().u16(2 << 2).done()),
-          ctrl('pgnp', new W().u32(5 << 8).done()),
+          ctrl('pgnp', new W().u32(5 << 8).u16(0).u16(0).u16(0).u16(0x2d).done()),
           header,
           footer,
         ],
@@ -205,6 +205,7 @@ describe('parseSection section controls', () => {
     expect(section.columnCount).toBe(2);
     expect(section.pageNumberPosition).toBe('bottom');
     expect(section.pageNumberAlign).toBe('center');
+    expect(section.pageNumberDecoration).toEqual({ dash: '-' });
     expect(section.headers).toEqual([
       { kind: 'header', apply: 'both', paragraphs: [{ paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'Head' }] }] },
     ]);

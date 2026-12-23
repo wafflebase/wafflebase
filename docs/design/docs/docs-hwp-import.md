@@ -182,7 +182,9 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) once the DOCX list work lands; until then paragraph + report entry |
 | charShape height (1/100 pt) | `fontSize` pt |
 | fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/돋움/굴림 faces → Gothic A1; see [Font substitution](#font-substitution)) |
-| bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields |
+| bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields (heavy display faces also set `bold`; see [Font substitution](#font-substitution)) |
+| Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
+| Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
 | char spacing (%) | `letterSpacing` (px from font size) |
 | char ratio (장평) | dropped, reported once |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
@@ -291,6 +293,27 @@ Checked by rendering samples side by side with rhwp's SVG export:
   On the reference sample (a 268.8 × 42.2 px notice box at (263.05,
   33.03) px) the header line lands at baseline y 58.80 px against rhwp's
   58.80 px, with its centre ~0.2 px from rhwp's.
+
+- **Symbol characters** (`symbol-chars.ts`). Hangul stores a character
+  picked from a symbol font as `U+F000 + code` (the Windows symbol-font
+  convention), often under an ordinary Korean face: the sample's
+  "신고·신청서" stores U+F09E under 한양중고딕. Web fonts have no glyph
+  there, so the mapper decodes each run's text: a run whose face (symbol
+  slot first, then Latin, Hangul, user) is `Symbol` uses the Adobe Symbol
+  table; `Wingdings 2/3` and `Webdings` keep the codes; every other face
+  uses the Wingdings table (rhwp `map_pua_bullet_char`, checked against
+  Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
+  (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
+  table are kept as stored, not guessed, and not reported.
+- **Page-number decoration.** The 쪽 번호 매기기 control carries the number
+  format and decoration characters: HWP5 `pgnp` (표 149: WCHAR user
+  symbol, prefix, suffix, dash after the attribute word), HWPX
+  `hp:pageNum sideChar`, HWP 3.x position-control formats 3–5 (dashed
+  arabic/roman). The synthesized page-number paragraph draws the prefix
+  and suffix against the field and the dash one space out, as rhwp and
+  Hangul do: `- 1 -`. NUL or blank characters mean none. The number
+  format (roman, circled, Hangul) is dropped: the model's page-number
+  field paints decimal only.
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
@@ -438,6 +461,13 @@ widest sans (Nanum Gothic is within one percentage point, but its digits are wid
 syllables narrower). Gothic A1 covers the full Hangul syllable block and
 its chain still ends in Noto Sans KR. Line height is unaffected: the
 importer solves the multiplier against the mapped face's single line.
+
+**Heavy faces.** HY헤드라인M, (HY)견고딕, (HY)견명조 and (HY)태고딕 are
+black-weight display faces that Hangul draws heavy even when the char
+shape is not bold, but they map to regular-weight families. `fonts.ts`
+marks them (`isHeavyHwpFont`, a name pattern so unlisted 견고딕-style
+faces match too) and the style mapper sets `bold` on their runs; titles
+and □ headings in government forms otherwise rendered regular.
 
 Width is not why this sample's page 1 overflowed. With either mapping the
 docs layout (real Chromium widths) gives every paragraph Hangul's line

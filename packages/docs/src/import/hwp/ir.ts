@@ -228,6 +228,12 @@ export interface HwpMasterPage {
   paragraphs: HwpParagraph[];
 }
 
+export interface HwpPageNumberDecoration {
+  prefix?: string;
+  suffix?: string;
+  dash?: string;
+}
+
 export interface HwpSection {
   pageDef?: HwpPageDef;
   /** Column count of the section's first column definition (1 = single). */
@@ -242,6 +248,13 @@ export interface HwpSection {
    */
   pageNumberPosition?: 'top' | 'bottom';
   pageNumberAlign?: 'left' | 'center' | 'right';
+  /**
+   * Decoration Hangul draws around that page number: prefix/suffix
+   * characters hug the number, a dash (줄표, "- 1 -") sits one space out.
+   * The number format (roman, circled…) is not kept: the model's page
+   * number field is decimal only.
+   */
+  pageNumberDecoration?: HwpPageNumberDecoration;
   paragraphs: HwpParagraph[];
 }
 

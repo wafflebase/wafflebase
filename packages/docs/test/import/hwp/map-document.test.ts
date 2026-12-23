@@ -9,6 +9,7 @@ import {
   text,
   control,
   paraShape,
+  charShape,
   bin,
   run,
   blockText,
@@ -357,6 +358,49 @@ describe('sections and page setup', () => {
     const block = doc.footer!.blocks[0];
     expect(block.style.alignment).toBe('right');
     expect(block.inlines[0]).toMatchObject({ text: '#', style: { pageNumber: true } });
+  });
+
+  it('draws the page-number dash and prefix/suffix around the field', async () => {
+    const footer = async (decoration: { prefix?: string; suffix?: string; dash?: string }) => {
+      const ir = makeDoc({
+        sections: [section([para([text('x')])], { pageDef: A4, pageNumberPosition: 'bottom', pageNumberDecoration: decoration })],
+      });
+      return (await run(ir)).doc.footer!.blocks[0].inlines;
+    };
+    const dashed = await footer({ dash: '-' });
+    expect(dashed.map((i) => i.text)).toEqual(['- ', '#', ' -']);
+    expect(dashed[1].style.pageNumber).toBe(true);
+    expect((await footer({ prefix: '(', suffix: ')' })).map((i) => i.text)).toEqual(['(', '#', ')']);
+    expect((await footer({ prefix: '<', suffix: '>', dash: '-' })).map((i) => i.text)).toEqual(['- <', '#', '> -']);
+  });
+});
+
+describe('symbol characters', () => {
+  it('decodes Wingdings private-use characters under a Korean face', async () => {
+    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855}')])])] });
+    const { doc } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』');
+  });
+
+  it('decodes with the Symbol table when the run names the Symbol face', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({}), charShape({ fontIds: [0, 1, 0, 0, 0, 0, 0] })],
+      sections: [section([para([text('\uf061\uf0b9\uf062', 1), text('\uf061')])])],
+    });
+    ir.fontFaces[1] = [{ name: 'Arial' }, { name: 'Symbol' }];
+    const { doc } = await run(ir);
+    // The second run names no symbol face: Wingdings has no 0x61, so it stays.
+    expect(blockText(doc.blocks[0])).toBe('α≠β\uf061');
+  });
+
+  it('keeps Wingdings 2 and unmapped codes as stored', async () => {
+    const ir = makeDoc({
+      charShapes: [charShape({}), charShape({ fontIds: [0, 1, 0, 0, 0, 0, 0] })],
+      sections: [section([para([text('\uf09e', 1), text('\uf021')])])],
+    });
+    ir.fontFaces[1] = [{ name: 'Arial' }, { name: 'Wingdings 2' }];
+    const { doc } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('\uf09e\uf021');
   });
 });
 

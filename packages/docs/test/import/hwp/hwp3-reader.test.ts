@@ -241,6 +241,16 @@ describe('readHwp3', () => {
     expect(ctx.report.fieldsDropped).toBe(2);
   });
 
+  it('reads the page-number position and its dashed formats', async () => {
+    const pos = (format: number) =>
+      read({ paragraphs: [{ items: ['a', { rawCode: 20, data: [5, 0, format, 0, 0, 0], slots: 4 }] }] });
+    const dashed = (await pos(3)).sections[0];
+    expect(dashed.pageNumberPosition).toBe('bottom');
+    expect(dashed.pageNumberAlign).toBe('center');
+    expect(dashed.pageNumberDecoration).toEqual({ dash: '-' });
+    expect((await pos(0)).sections[0].pageNumberDecoration).toBeUndefined();
+  });
+
   it('decodes Hanja and symbols stored as private KS X 1001 codes', async () => {
     const doc = await read({
       paragraphs: [

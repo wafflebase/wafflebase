@@ -396,6 +396,10 @@ export class SectionReader {
       : pos.endsWith('RIGHT') || pos.startsWith('OUTSIDE')
         ? 'right'
         : 'center';
+    // `sideChar` is the dash ("- 1 -"); empty or blank means none.
+    const side = (attr(el, 'sideChar') ?? '').trim().charAt(0);
+    if (side) this.section.pageNumberDecoration = { dash: side };
+    else delete this.section.pageNumberDecoration;
   }
 
   private autoNum(el: Element, cs: number, b: InlineBuilder): void {

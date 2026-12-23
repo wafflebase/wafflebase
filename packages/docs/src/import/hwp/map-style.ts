@@ -12,7 +12,7 @@ import { DEFAULT_BLOCK_STYLE } from '../../model/types.js';
 import { normalizeFontSize, normalizeLineHeight } from '../../model/numeric-attrs.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { hwpHeightToPt, hwpUnitToPx } from '../units.js';
-import { mapHwpFontName } from './fonts.js';
+import { isHeavyHwpFont, mapHwpFontName } from './fonts.js';
 import type { HwpCharShape, HwpDocument, HwpLineType, HwpParaShape } from './ir.js';
 
 const HANGUL = 0;
@@ -83,10 +83,12 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   const fontSize = normalizeFontSize(round2(sizePt));
   if (fontSize !== undefined) style.fontSize = fontSize;
 
-  const family = mapHwpFontName(charShapeFontName(ir, cs));
+  const faceName = charShapeFontName(ir, cs);
+  const family = mapHwpFontName(faceName);
   if (family) style.fontFamily = family;
 
-  if (cs.bold) style.bold = true;
+  // A heavy display face maps to a regular family; keep its weight as bold.
+  if (cs.bold || isHeavyHwpFont(faceName)) style.bold = true;
   if (cs.italic) style.italic = true;
   // Only a bottom underline has a model equivalent; HWP's "top" is an overline.
   if (cs.underline === 'bottom' && cs.underlineShape !== 'none') {

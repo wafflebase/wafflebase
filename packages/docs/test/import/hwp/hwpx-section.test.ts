@@ -157,6 +157,13 @@ describe('readHwpx section: page setup, headers, footers, page numbers', () => {
     }
   });
 
+  it('reads hp:pageNum sideChar as the page-number dash', async () => {
+    const pageNum = (side: string) => run(`<hp:ctrl><hp:pageNum pos="BOTTOM_CENTER" formatType="DIGIT" sideChar="${side}"/></hp:ctrl>`);
+    expect((await readSections([pageNum('-')])).doc.sections[0].pageNumberDecoration).toEqual({ dash: '-' });
+    expect((await readSections([pageNum('')])).doc.sections[0].pageNumberDecoration).toBeUndefined();
+    expect((await readSections([pageNum(' ')])).doc.sections[0].pageNumberDecoration).toBeUndefined();
+  });
+
   it('reads multiple sections in spine order', async () => {
     const { doc } = await readSections([para('first'), para('second')], { spine: ['section1', 'section0'] });
     expect(doc.sections.map((s) => text(s.paragraphs))).toEqual(['second', 'first']);

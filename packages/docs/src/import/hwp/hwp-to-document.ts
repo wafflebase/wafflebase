@@ -49,6 +49,7 @@ import type {
   HwpMasterPage,
   HwpPageApply,
   HwpPageDef,
+  HwpPageNumberDecoration,
   HwpParagraph,
   HwpParaShape,
   HwpSection,
@@ -60,6 +61,7 @@ import type { HwpImportReport } from './report.js';
 import { resolveImages } from './images.js';
 import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
+import { mapSymbolChars, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
 import { countPoints } from './drawing.js';
 import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
@@ -395,11 +397,10 @@ class HwpMapper {
     // A header/footer of the file's own wins over the page-number setting.
     if (!own && section.pageNumberPosition === wanted && !blocks.some(hasPageNumber)) {
       blocks.push(
-        textBlock(
-          'paragraph',
-          [{ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } }],
-          { ...DEFAULT_BLOCK_STYLE, alignment: section.pageNumberAlign ?? 'center' },
-        ),
+        textBlock('paragraph', pageNumberInlines(section.pageNumberDecoration), {
+          ...DEFAULT_BLOCK_STYLE,
+          alignment: section.pageNumberAlign ?? 'center',
+        }),
       );
     }
     return blocks.length > 0 ? { blocks, marginFromEdge: edge } : undefined;
@@ -486,6 +487,11 @@ class HwpMapper {
 
   private charShape(id: number | undefined): HwpCharShape {
     return (id !== undefined ? this.ir.charShapes[id] : undefined) ?? defaultCharShape();
+  }
+
+  /** Run text with symbol-font private-use characters decoded. */
+  private inlineText(text: string, charShapeId: number): string {
+    return mapSymbolChars(text, symbolTableFor(this.ir, this.charShape(charShapeId)));
   }
 
   private inlineStyle(id: number | undefined): InlineStyle {
@@ -665,7 +671,7 @@ class HwpMapper {
           const href = safeHref(inline.href);
           if (href) style.href = href;
           lastStyle = style;
-          if (inline.text) current.push({ text: inline.text, style });
+          if (inline.text) current.push({ text: this.inlineText(inline.text, inline.charShapeId), style });
           break;
         }
         case 'tab':
@@ -802,6 +808,22 @@ function hasContent(paras: HwpParagraph[]): boolean {
   return paras.some((p) =>
     p.inlines.some((i) => (i.kind === 'text' ? i.text.trim().length > 0 : i.kind !== 'tab' && i.kind !== 'lineBreak')),
   );
+}
+
+/**
+ * The page-number paragraph for a "쪽 번호 매기기" setting: the field with
+ * its prefix/suffix attached and the dash one space out, as Hangul draws
+ * it ("- 1 -", "(1)").
+ */
+function pageNumberInlines(decoration: HwpPageNumberDecoration | undefined): Inline[] {
+  const dash = decoration?.dash;
+  const before = (dash ? `${dash} ` : '') + (decoration?.prefix ?? '');
+  const after = (decoration?.suffix ?? '') + (dash ? ` ${dash}` : '');
+  const inlines: Inline[] = [];
+  if (before) inlines.push({ text: before, style: {} });
+  inlines.push({ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } });
+  if (after) inlines.push({ text: after, style: {} });
+  return inlines;
 }
 
 function hasPageNumber(block: Block): boolean {

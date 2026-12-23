@@ -93,6 +93,18 @@ describe('mapCharShape', () => {
     expect(r.ratioDropped).toBe(true);
   });
 
+  it('marks heavy display faces bold', () => {
+    for (const face of ['HY헤드라인M', 'HY견고딕', '견고딕', 'HY견명조', '견명조', 'HY태고딕']) {
+      const doc = makeDoc();
+      doc.fontFaces[0] = [{ name: face }];
+      expect(mapCharShape(doc, charShape({})).style.bold, face).toBe(true);
+    }
+    expect(mapCharShape(ir, charShape({})).style.bold).toBeUndefined();
+    const doc = makeDoc();
+    doc.fontFaces[0] = [{ name: '견명조' }];
+    expect(mapCharShape(doc, charShape({})).style.fontFamily).toBe('Noto Serif KR');
+  });
+
   it('ignores a white shade (HWP5 "no shade")', () => {
     expect(mapCharShape(ir, charShape({ shadeColor: '#ffffff' })).style.backgroundColor).toBeUndefined();
   });

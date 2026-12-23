@@ -35,6 +35,7 @@ const HANGUL_FONT_MAP: Record<string, string> = {
   신명조: KOREAN_SERIF_FAMILY,
   HY신명조: KOREAN_SERIF_FAMILY,
   'HY견명조': KOREAN_SERIF_FAMILY,
+  견명조: KOREAN_SERIF_FAMILY,
   'HY중명조': KOREAN_SERIF_FAMILY,
   'HY그래픽': KOREAN_SANS_FAMILY,
   명조: KOREAN_SERIF_FAMILY,
@@ -56,6 +57,8 @@ const HANGUL_FONT_MAP: Record<string, string> = {
   HY견고딕: KOREAN_SANS_FAMILY,
   HY중고딕: KOREAN_SANS_FAMILY,
   HY헤드라인M: KOREAN_SANS_FAMILY,
+  HY태고딕: KOREAN_SANS_FAMILY,
+  태고딕: KOREAN_SANS_FAMILY,
   'HCR Dotum': KOREAN_SANS_FAMILY,
   'Hamchorom Dotum': KOREAN_SANS_FAMILY,
   Dotum: KOREAN_SANS_FAMILY,
@@ -80,4 +83,17 @@ export function mapHwpFontName(name: string | undefined): string | undefined {
     return trimmed;
   }
   return SERIF_HINT_RE.test(trimmed) ? KOREAN_SERIF_FAMILY : KOREAN_SANS_FAMILY;
+}
+
+/**
+ * Heavy display faces (헤드라인, 견고딕, 견명조, 태고딕): Hangul draws them
+ * black-weight even when the char shape is not bold, but they map onto a
+ * regular-weight web family. The style mapper marks their runs bold so the
+ * weight survives the substitution.
+ */
+const HEAVY_FACE_RE = /헤드라인|견고딕|견명조|태고딕/;
+
+/** Whether `name` is a heavy Hancom display face. */
+export function isHeavyHwpFont(name: string | undefined): boolean {
+  return !!name && HEAVY_FACE_RE.test(name);
 }

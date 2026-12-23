@@ -10,7 +10,14 @@
  * `src/parser/body_text.rs` (`parse_section_def`, `parse_page_def`,
  * `parse_column_def_ctrl`).
  */
-import type { HwpInline, HwpMasterPage, HwpPageApply, HwpPageDef, HwpSection } from '../ir.js';
+import type {
+  HwpInline,
+  HwpMasterPage,
+  HwpPageApply,
+  HwpPageDef,
+  HwpPageNumberDecoration,
+  HwpSection,
+} from '../ir.js';
 import { readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 import { parseGso } from './shape.js';
@@ -49,9 +56,16 @@ export function decodeControl(
       if (section.columnCount === undefined) section.columnCount = Math.max(1, count);
       return [];
     }
-    case 'pgnp':
-      applyPageNumberPos(section, (r.u32() >>> 8) & 0x0f);
+    case 'pgnp': {
+      const attr = r.remaining >= 4 ? r.u32() : 0;
+      if (applyPageNumberPos(section, (attr >>> 8) & 0x0f)) {
+        // 표 149: user symbol, prefix, suffix, dash — one WCHAR each.
+        const chars = [0, 0, 0, 0].map(() => (r.remaining >= 2 ? r.u16() : 0));
+        const decoration = pageNumberDecoration(chars[1], chars[2], chars[3]);
+        if (decoration) section.pageNumberDecoration = decoration;
+      }
       return [];
+    }
     case 'head':
     case 'foot': {
       const a = r.u32() & 3;
@@ -203,12 +217,29 @@ function readPageDef(data: Uint8Array): HwpPageDef {
  * 표 150: 0 none, 1–3 top left/center/right, 4–6 bottom left/center/right,
  * 7 outer top, 8 outer bottom, 9 inner top, 10 inner bottom.
  */
-function applyPageNumberPos(section: HwpSection, pos: number): void {
-  if (pos === 0 || pos > 10 || section.pageNumberPosition) return;
+function applyPageNumberPos(section: HwpSection, pos: number): boolean {
+  if (pos === 0 || pos > 10 || section.pageNumberPosition) return false;
   const top = pos <= 3 || pos === 7 || pos === 9;
   let align: 'left' | 'center' | 'right';
   if (pos <= 6) align = (['left', 'center', 'right'] as const)[(pos - 1) % 3];
   else align = pos === 7 || pos === 8 ? 'right' : 'left';
   section.pageNumberPosition = top ? 'top' : 'bottom';
   section.pageNumberAlign = align;
+  return true;
+}
+
+/** Visible decoration characters (NUL and whitespace mean none). */
+function pageNumberDecoration(prefix: number, suffix: number, dash: number): HwpPageNumberDecoration | undefined {
+  const decoration: HwpPageNumberDecoration = {};
+  const visible = (code: number) => {
+    const ch = code ? String.fromCharCode(code) : '';
+    return ch.trim() ? ch : undefined;
+  };
+  const p = visible(prefix);
+  const s = visible(suffix);
+  const d = visible(dash);
+  if (p) decoration.prefix = p;
+  if (s) decoration.suffix = s;
+  if (d) decoration.dash = d;
+  return p || s || d ? decoration : undefined;
 }

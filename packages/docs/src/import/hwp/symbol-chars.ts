@@ -1,0 +1,170 @@
+/**
+ * Private-use symbol characters → Unicode.
+ *
+ * Hangul stores characters picked from a symbol font (Symbol, Wingdings)
+ * as `U+F000 + code`, the private-use convention Windows uses for symbol
+ * fonts, and a few of its own symbols in plane 15 (`U+F0000…`). No web
+ * font has glyphs there, so the editor would paint tofu. The char shape
+ * often names an ordinary Korean face for these (a "·" in "신고·신청서"
+ * stored as U+F09E under 한양중고딕), so the face only picks the table
+ * when it names a symbol font:
+ * - `Symbol` → the Adobe Symbol table (Greek, math operators);
+ * - `Wingdings 2/3`, `Webdings` → no table; characters are kept as-is;
+ * - anything else (Wingdings, Korean faces) → the Wingdings table.
+ *
+ * The Wingdings and plane-15 entries are ported from rhwp (MIT)
+ * `src/renderer/layout/paragraph_layout.rs` (`map_pua_bullet_char`),
+ * whose mappings were checked against Hancom's own PDF output. Unknown
+ * codes are kept as-is rather than guessed.
+ */
+import type { HwpCharShape, HwpDocument } from './ir.js';
+
+/** Wingdings code (0x20–0xFF) → Unicode. rhwp's verified subset. */
+const WINGDINGS: Record<number, string> = {
+  0x22: '\u2702', // ✂
+  0x36: '\u231B', // ⌛
+  0x45: '\u261C', // ☜
+  0x46: '\u261E', // ☞
+  0x47: '\u261D', // ☝
+  0x48: '\u261F', // ☟
+  0x4a: '\u263A', // ☺
+  0x4e: '\u2620', // ☠
+  0x52: '\u263C', // ☼
+  0x54: '\u2744', // ❄
+  0x58: '\u2720', // ✠
+  0x59: '\u2721', // ✡
+  0x6c: '\u25CF', // ●
+  0x6d: '\u{1F53E}', // white circle with lower-right shadow
+  0x6e: '\u25A0', // ■
+  0x6f: '\u25A1', // □
+  0x70: '\u25A1', // bold white square (approximation)
+  0x71: '\u25A1', // lower-right shadowed square (approximation)
+  0x72: '\u25A1', // upper-right shadowed square (approximation)
+  0x73: '\u2B27', // ⬧
+  0x74: '\u29EB', // ⧫
+  0x75: '\u25C6', // ◆
+  0x76: '\u2756', // ❖
+  0x77: '\u2B25', // ⬥
+  0x80: '\u24EA', // ⓪
+  0x8b: '\u24FF', // ⓿
+  0x9e: '\u00B7', // ·
+  0x9f: '\u2022', // •
+  0xa0: '\u00B7', // · (Hancom draws a middle dot, not ▪)
+  0xa1: '\u25CB', // ○
+  0xa2: '\u25CB', // heavy large circle (approximation)
+  0xa3: '\u25CB', // very heavy white circle (approximation)
+  0xa4: '\u25C9', // ◉
+  0xa5: '\u25CE', // ◎
+  0xa7: '\u25AA', // ▪
+  0xa8: '\u25FB', // ◻
+  0xaa: '\u2726', // ✦
+  0xab: '\u2605', // ★
+  0xac: '\u2736', // ✶
+  0xad: '\u2734', // ✴
+  0xae: '\u2739', // ✹
+  0xe7: '\u{1F878}', // wide-headed leftwards arrow
+  0xe8: '\u2794', // ➔
+  0xef: '\u21E6', // ⇦
+  0xf0: '\u21E8', // ⇨
+  0xf1: '\u21E7', // ⇧
+  0xf2: '\u21E9', // ⇩
+  0xfa: '\u{1F8AD}', // white arrow shaft
+  0xfb: '\u2717', // ✗
+  0xfc: '\u2714', // ✔
+  0xfd: '\u2612', // ☒
+  0xfe: '\u2611', // ☑
+};
+// ①–⑩ and ❶–❿.
+for (let i = 0; i < 10; i++) {
+  WINGDINGS[0x81 + i] = String.fromCodePoint(0x2460 + i);
+  WINGDINGS[0x8c + i] = String.fromCodePoint(0x2776 + i);
+}
+
+/** Adobe Symbol code → Unicode (Unicode's SYMBOL.TXT, text-safe subset). */
+const SYMBOL: Record<number, string> = {
+  0x22: '\u2200', 0x24: '\u2203', 0x27: '\u220B', 0x2a: '\u2217', 0x2d: '\u2212',
+  0x40: '\u2245', 0x5c: '\u2234', 0x5e: '\u22A5', 0x7e: '\u223C',
+  0xa1: '\u03D2', 0xa2: '\u2032', 0xa3: '\u2264', 0xa4: '\u2044', 0xa5: '\u221E',
+  0xa6: '\u0192', 0xa7: '\u2663', 0xa8: '\u2666', 0xa9: '\u2665', 0xaa: '\u2660',
+  0xab: '\u2194', 0xac: '\u2190', 0xad: '\u2191', 0xae: '\u2192', 0xaf: '\u2193',
+  0xb0: '\u00B0', 0xb1: '\u00B1', 0xb2: '\u2033', 0xb3: '\u2265', 0xb4: '\u00D7',
+  0xb5: '\u221D', 0xb6: '\u2202', 0xb7: '\u2022', 0xb8: '\u00F7', 0xb9: '\u2260',
+  0xba: '\u2261', 0xbb: '\u2248', 0xbc: '\u2026', 0xbf: '\u21B5',
+  0xc0: '\u2135', 0xc1: '\u2111', 0xc2: '\u211C', 0xc3: '\u2118', 0xc4: '\u2297',
+  0xc5: '\u2295', 0xc6: '\u2205', 0xc7: '\u2229', 0xc8: '\u222A', 0xc9: '\u2283',
+  0xca: '\u2287', 0xcb: '\u2284', 0xcc: '\u2282', 0xcd: '\u2286', 0xce: '\u2208',
+  0xcf: '\u2209', 0xd0: '\u2220', 0xd1: '\u2207', 0xd2: '\u00AE', 0xd3: '\u00A9',
+  0xd4: '\u2122', 0xd5: '\u220F', 0xd6: '\u221A', 0xd7: '\u22C5', 0xd8: '\u00AC',
+  0xd9: '\u2227', 0xda: '\u2228', 0xdb: '\u21D4', 0xdc: '\u21D0', 0xdd: '\u21D1',
+  0xde: '\u21D2', 0xdf: '\u21D3', 0xe0: '\u25CA', 0xe1: '\u2329', 0xe2: '\u00AE',
+  0xe3: '\u00A9', 0xe4: '\u2122', 0xe5: '\u2211', 0xf1: '\u232A', 0xf2: '\u222B',
+};
+// Printable ASCII that Symbol keeps (digits, brackets, punctuation).
+for (const ch of ' !#%&()+,./0123456789:;<=>?[]_{|}') SYMBOL[ch.charCodeAt(0)] = ch;
+// Greek: Symbol's A–Z / a–z order.
+const GREEK_UPPER = 'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ';
+const GREEK_LOWER = 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ';
+for (let i = 0; i < 26; i++) {
+  SYMBOL[0x41 + i] = GREEK_UPPER[i];
+  SYMBOL[0x61 + i] = GREEK_LOWER[i];
+}
+
+/** Hancom's own plane-15 symbols (face-independent). */
+const HANCOM_PLANE15: Record<number, string> = {
+  0xf003b: '\u2193', // ↓
+  0xf00da: '\u25B8', // ▸
+  0xf02ef: '\u00B7', // ·
+  0xf080f: '\u2500', // ─
+  0xf0811: '\u250C', // ┌
+  0xf0812: '\u252C', // ┬
+  0xf0813: '\u2510', // ┐
+  0xf0814: '\u251C', // ├
+  0xf0815: '\u253C', // ┼
+  0xf0816: '\u2524', // ┤
+  0xf0817: '\u2514', // └
+  0xf0818: '\u2534', // ┴
+  0xf0819: '\u2518', // ┘
+  0xf081a: '\u2500', // ─
+  0xf081b: '\u2502', // │
+  0xf0827: '\u2550', // ═
+  0xf0854: '\u300E', // 『
+  0xf0855: '\u300F', // 』
+};
+
+export type SymbolTable = 'wingdings' | 'symbol' | 'none';
+
+const SYMBOL_FACES: Record<string, SymbolTable> = {
+  symbol: 'symbol',
+  wingdings: 'wingdings',
+  'wingdings 2': 'none',
+  'wingdings 3': 'none',
+  webdings: 'none',
+};
+
+/** Language slots in the order a symbol face is looked for: symbol, Latin, Hangul, user. */
+const FACE_SLOTS = [5, 1, 0, 6, 2, 3, 4];
+
+/** The symbol table a char shape's private-use characters decode with. */
+export function symbolTableFor(ir: HwpDocument, cs: HwpCharShape): SymbolTable {
+  for (const slot of FACE_SLOTS) {
+    const name = ir.fontFaces[slot]?.[cs.fontIds[slot]]?.name?.trim().toLowerCase();
+    if (name && Object.prototype.hasOwnProperty.call(SYMBOL_FACES, name)) return SYMBOL_FACES[name];
+  }
+  return 'wingdings';
+}
+
+// U+F020–U+F0FF and plane 15.
+const PUA_RE = /[\uf020-\uf0ff\u{f0000}-\u{fffff}]/u;
+const PUA_GLOBAL_RE = /[\uf020-\uf0ff\u{f0000}-\u{fffff}]/gu;
+
+/** Replace symbol-font private-use characters in `text` with Unicode. */
+export function mapSymbolChars(text: string, table: SymbolTable): string {
+  if (!PUA_RE.test(text)) return text;
+  return text.replace(PUA_GLOBAL_RE, (ch) => {
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0xf0000) return HANCOM_PLANE15[cp] ?? ch;
+    const code = cp - 0xf000;
+    const mapped = table === 'symbol' ? SYMBOL[code] : table === 'wingdings' ? WINGDINGS[code] : undefined;
+    return mapped ?? ch;
+  });
+}
