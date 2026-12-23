@@ -1,4 +1,4 @@
-import type { InlineStyle, BlockStyle } from '../model/types.js';
+import type { InlineStyle, BlockStyle, BorderStyle } from '../model/types.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import { twipsToPx, halfPointsToPoints } from './units.js';
 // The bands every reader of a stored docs document applies to these two
@@ -211,10 +211,10 @@ export function mapParagraphProperties(pPr: Element): {
  */
 export function mapTableCellProperties(tcPr: Element): {
   backgroundColor?: string;
-  borderTop?: { width: number; color: string; style: 'solid' | 'none' };
-  borderBottom?: { width: number; color: string; style: 'solid' | 'none' };
-  borderLeft?: { width: number; color: string; style: 'solid' | 'none' };
-  borderRight?: { width: number; color: string; style: 'solid' | 'none' };
+  borderTop?: BorderStyle;
+  borderBottom?: BorderStyle;
+  borderLeft?: BorderStyle;
+  borderRight?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   padding?: number;
   colSpan?: number;
@@ -307,28 +307,60 @@ export function mapTableCellProperties(tcPr: Element): {
  * Parse a single <w:top>/<w:bottom>/.../<w:insideH>/<w:insideV> border
  * descriptor shared by <w:tcBorders> and <w:tblBorders>.
  */
-function parseBorderElement(borderEl: Element): {
-  width: number;
-  color: string;
-  style: 'solid' | 'none';
-} {
+function parseBorderElement(borderEl: Element): BorderStyle {
   const sz = getWAttr(borderEl, 'sz');
   const color = getWAttr(borderEl, 'color');
   const val = getWAttr(borderEl, 'val');
   return {
     width: sz ? parseInt(sz, 10) / 8 : 1, // eighths of a point → px approximation
     color: color && color !== 'auto' ? `#${color}` : '#000000',
-    style: val === 'none' || val === 'nil' ? 'none' : 'solid',
+    style: docxBorderKind(val),
   };
 }
 
+/**
+ * `ST_Border` (`w:val`) → the closest model border kind. Dot-dash and the
+ * other dash variants read as dashed, the thin/thick and triple stacks as
+ * double; art borders and anything unknown stay solid.
+ */
+export function docxBorderKind(val: string | null | undefined): BorderStyle['style'] {
+  switch (val) {
+    case 'none':
+    case 'nil':
+      return 'none';
+    case 'dotted':
+      return 'dotted';
+    case 'dashed':
+    case 'dashSmallGap':
+    case 'dotDash':
+    case 'dotDotDash':
+    case 'dashDotStroked':
+      return 'dashed';
+    case 'double':
+    case 'triple':
+    case 'thinThickSmallGap':
+    case 'thickThinSmallGap':
+    case 'thinThickThinSmallGap':
+    case 'thinThickMediumGap':
+    case 'thickThinMediumGap':
+    case 'thinThickThinMediumGap':
+    case 'thinThickLargeGap':
+    case 'thickThinLargeGap':
+    case 'thinThickThinLargeGap':
+    case 'doubleWave':
+      return 'double';
+    default:
+      return 'solid';
+  }
+}
+
 export interface TableLevelBorders {
-  top?: { width: number; color: string; style: 'solid' | 'none' };
-  bottom?: { width: number; color: string; style: 'solid' | 'none' };
-  left?: { width: number; color: string; style: 'solid' | 'none' };
-  right?: { width: number; color: string; style: 'solid' | 'none' };
-  insideH?: { width: number; color: string; style: 'solid' | 'none' };
-  insideV?: { width: number; color: string; style: 'solid' | 'none' };
+  top?: BorderStyle;
+  bottom?: BorderStyle;
+  left?: BorderStyle;
+  right?: BorderStyle;
+  insideH?: BorderStyle;
+  insideV?: BorderStyle;
 }
 
 /**

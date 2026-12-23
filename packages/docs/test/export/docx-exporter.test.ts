@@ -155,6 +155,51 @@ describe('DocxExporter', () => {
     expect(docXml.match(/<w:shd /g)!.length).toBe(2);
   });
 
+  it('exports cell border kinds as w:tcBorders and re-imports them', async () => {
+    const edge = (style: 'solid' | 'dotted' | 'dashed' | 'double' | 'none') =>
+      ({ width: 1, color: '#808080', style });
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(),
+        type: 'table',
+        inlines: [],
+        style: { ...DEFAULT_BLOCK_STYLE },
+        tableData: {
+          rows: [{
+            cells: [{
+              blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text: 'A', style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
+              style: {
+                borderTop: edge('dotted'),
+                borderBottom: edge('dashed'),
+                borderLeft: edge('double'),
+                borderRight: edge('none'),
+              },
+            }],
+          }],
+          columnWidths: [1],
+        },
+      }],
+    };
+
+    const blob = await DocxExporter.export(doc);
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const docXml = await zip.file('word/document.xml')!.async('string');
+    expect(docXml).toContain(
+      '<w:tcBorders><w:top w:val="dotted" w:sz="8" w:space="0" w:color="808080"/>' +
+      '<w:left w:val="double" w:sz="8" w:space="0" w:color="808080"/>' +
+      '<w:bottom w:val="dashed" w:sz="8" w:space="0" w:color="808080"/>' +
+      '<w:right w:val="nil"/></w:tcBorders>',
+    );
+
+    const reimported = await DocxImporter.import(await blob.arrayBuffer());
+    const style = reimported.blocks[0].tableData!.rows[0].cells[0].style;
+    expect(style.borderTop).toEqual({ width: 1, color: '#808080', style: 'dotted' });
+    expect(style.borderBottom?.style).toBe('dashed');
+    expect(style.borderLeft?.style).toBe('double');
+    expect(style.borderRight?.style).toBe('none');
+  });
+
   it('should skip horizontal merge placeholder cells (no extra w:tc with w:vMerge)', async () => {
     // Owner with colSpan=2 covers the next grid column; the placeholder
     // at cell index 1 must NOT round-trip as a stray vMerge continuation,

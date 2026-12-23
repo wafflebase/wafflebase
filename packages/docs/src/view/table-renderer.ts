@@ -1,7 +1,9 @@
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
-import { DEFAULT_BORDER_STYLE, LIST_INDENT_PX, UNORDERED_MARKERS } from '../model/types.js';
+import {
+  DEFAULT_BORDER_STYLE, LIST_INDENT_PX, UNORDERED_MARKERS, borderDashPattern, borderStrokeOffsets,
+} from '../model/types.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { defaultColorResolver, resolveStoredColor } from '../model/color.js';
 import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
@@ -565,9 +567,10 @@ export function renderTableContent(
 }
 
 /**
- * Draw a single border line if its style is not 'none'.
+ * Draw one border edge unless its style is 'none': a dash pattern for
+ * dotted/dashed, two parallel strokes for double.
  */
-function drawBorder(
+export function drawBorder(
   ctx: CanvasRenderingContext2D,
   border: BorderStyle,
   x1: number,
@@ -577,10 +580,19 @@ function drawBorder(
 ): void {
   if (border.style === 'none') return;
 
-  ctx.beginPath();
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const nx = -(y2 - y1) / len;
+  const ny = (x2 - x1) / len;
+  const dash = borderDashPattern(border);
+  ctx.save();
   ctx.strokeStyle = border.color;
   ctx.lineWidth = border.width;
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
+  ctx.setLineDash(dash);
+  ctx.beginPath();
+  for (const o of borderStrokeOffsets(border)) {
+    ctx.moveTo(x1 + nx * o, y1 + ny * o);
+    ctx.lineTo(x2 + nx * o, y2 + ny * o);
+  }
   ctx.stroke();
+  ctx.restore();
 }

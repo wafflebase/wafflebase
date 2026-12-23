@@ -589,19 +589,21 @@ describe('docs-tree', () => {
                       verticalAlign: 'middle',
                       padding: 6,
                       borderTop: { width: 1, style: 'solid', color: '#000000' },
+                      // Non-solid kinds must survive the
+                      // `width,style,color` attribute round trip.
                       borderBottom: {
                         width: 1,
-                        style: 'solid',
+                        style: 'dotted',
                         color: '#000000',
                       },
                       borderLeft: {
                         width: 1,
-                        style: 'solid',
+                        style: 'dashed',
                         color: '#000000',
                       },
                       borderRight: {
                         width: 1,
-                        style: 'solid',
+                        style: 'double',
                         color: '#000000',
                       },
                     },

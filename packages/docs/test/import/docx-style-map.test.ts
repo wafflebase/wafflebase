@@ -227,6 +227,20 @@ describe('mapTableCellProperties', () => {
     expect(result.borderBottom?.style).toBe('none');
   });
 
+  it('maps dotted, dashed and double w:val to the closest border kind', () => {
+    const xml =
+      '<w:tcPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:tcBorders>' +
+      '<w:top w:val="dotted"/><w:bottom w:val="dashSmallGap"/>' +
+      '<w:left w:val="thinThickSmallGap"/><w:right w:val="wave"/>' +
+      '</w:tcBorders></w:tcPr>';
+    const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+    const result = mapTableCellProperties(el);
+    expect(result.borderTop?.style).toBe('dotted');
+    expect(result.borderBottom?.style).toBe('dashed');
+    expect(result.borderLeft?.style).toBe('double');
+    expect(result.borderRight?.style).toBe('solid');
+  });
+
   // Single-number CellStyle.padding can only carry one value, so the loss
   // direction matters: use the max of specified sides so text never collides
   // with the cell border, even when the source asymmetrically padded one side.
