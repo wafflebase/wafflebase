@@ -217,7 +217,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
 - **Paragraph units.** HWP5 ParaShape margins, indent and spacing (and
   non-percent line spacing) are stored at 2× HWPUNIT; an odd value
   counts characters of the base style's size (rhwp
-  `para_margin_hwpunit`).
+  `para_margin_hwpunit`). `rhwp dump` prints the stored 2× values;
+  its layout (`dump-pages`, SVG) halves them as the importer does.
 - **Justify.** HWP runs split wherever the char shape changes, often
   mid-word. The editor's justify now stretches only word gaps
   (whitespace on either side of a run boundary), falling back to every
