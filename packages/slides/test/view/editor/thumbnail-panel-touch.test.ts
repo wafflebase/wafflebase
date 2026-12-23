@@ -14,14 +14,17 @@ import { LONG_PRESS_DELAY_MS } from '../../../src/view/editor/interactions/drag'
  * press selects on the tap's click (a scroll ends in none), a hold opens
  * the thumbnail menu, and no native drag races the hold.
  */
-function makeFixture() {
+function makeFixture(extraSlides = 0) {
   const canvas = document.createElement('canvas');
   canvas.width = 960; canvas.height = 540;
   const overlay = document.createElement('div');
   const panel = document.createElement('div');
   document.body.append(canvas, overlay, panel);
   const store = new MemSlidesStore();
-  store.batch(() => { store.addSlide('blank'); store.addSlide('title'); });
+  store.batch(() => {
+    store.addSlide('blank'); store.addSlide('title');
+    for (let i = 0; i < extraSlides; i++) store.addSlide('blank');
+  });
   const editor = initialize({ canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1 });
   mountThumbnailPanel(panel, store, editor);
   const ids = store.read().slides.map((s) => s.id);
@@ -113,6 +116,25 @@ describe('thumbnail panel on touch', () => {
     vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
     item('Move up').click();
     expect(store.read().slides.map((s) => s.id)).toEqual(ids);
+  });
+
+  it('Move down rechecks the deck when it runs, not when the menu opened', () => {
+    const { store } = makeFixture(3);
+    const [a, b, c, d, e] = store.read().slides.map((s) => s.id);
+    const at = (id: string) =>
+      document.querySelector<HTMLDivElement>(`[data-slide-id="${id}"]`)!;
+    for (const id of [b, c]) {
+      at(id).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, shiftKey: true }));
+    }
+    at(b).dispatchEvent(touch('pointerdown'));
+    vi.advanceTimersByTime(LONG_PRESS_DELAY_MS);
+    const down = [...menu()!.querySelectorAll('li')].find((li) => li.textContent?.startsWith('Move down'))!;
+    expect(down.getAttribute('aria-disabled')).not.toBe('true');
+    // A collaborator puts C at the end while the menu is open: the block
+    // now touches the bottom, so Move down must not pull C back up.
+    store.batch(() => store.moveSlides([c], 4));
+    down.click();
+    expect(store.read().slides.map((s) => s.id)).toEqual([a, b, d, e, c]);
   });
 
   it('a touch press turns native drag off; a mouse press turns it back on', () => {

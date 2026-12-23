@@ -1027,6 +1027,14 @@ class SlidesEditorImpl implements SlidesEditor {
    */
   private lastClickElementId: string | null = null;
   private lastClickAt: number = 0;
+  /**
+   * The last finger tap that completed on an element, the first half of
+   * a touch double-tap. `lastClickElementId` records a pointer-down,
+   * which a drag, a hold or a cancelled press also leave behind; a
+   * double-tap needs the first press to have ended as a tap. Every
+   * `startDrag` consumes it and only a tap's pointerup re-arms it.
+   */
+  private lastTouchTap: { id: string; at: number } | null = null;
   /** rAF handle so rapid mousemoves coalesce into one paint per frame. */
   private hoverRenderRaf: number | null = null;
   /** rAF handle for the in-editor animation preview. Null when idle. */
@@ -6140,6 +6148,10 @@ class SlidesEditorImpl implements SlidesEditor {
     downTimeMs: number,
     slowDoubleClickEligible: boolean,
   ): void {
+    // Any press ends a pending double-tap; only a completed tap re-arms it.
+    const priorTouchTap = this.lastTouchTap;
+    this.lastTouchTap = null;
+    const pressedId = this.lastClickElementId;
     const startSlide = this.currentSlide();
     if (!startSlide) return;
     const scope = this.selection.getScope();
@@ -6362,11 +6374,21 @@ class SlidesEditorImpl implements SlidesEditor {
       // A finger's double-tap: the same eligible second press, released
       // as a tap. Same entry as the slow double-click, so it lands only
       // inside the element's text region.
+      const isTouchTap = isTouchSecondTap(pointerTypeOf(ev), peakRawClientDist, ev.timeStamp - downTimeMs);
+      const firstTapCompleted =
+        priorTouchTap !== null &&
+        priorTouchTap.id === pressedId &&
+        downTimeMs - priorTouchTap.at < SLOW_DOUBLE_CLICK_SEQUENCE_WINDOW_MS;
+      if (isTouchTap && pressedId !== null) {
+        this.lastTouchTap = { id: pressedId, at: ev.timeStamp };
+      }
       if (
         slowDoubleClickEligible &&
-        isTouchSecondTap(pointerTypeOf(ev), peakRawClientDist, ev.timeStamp - downTimeMs) &&
+        isTouchTap &&
+        firstTapCompleted &&
         this.tryEnterEditFromSlowDoubleClick(ev.clientX, ev.clientY)
       ) {
+        this.lastTouchTap = null;
         this.renderer.markDirty();
         this.render();
         this.repaintOverlay();

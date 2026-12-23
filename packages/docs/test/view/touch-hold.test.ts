@@ -220,6 +220,24 @@ describe('touch press-and-hold in the docs editor', () => {
     expect(menus).toHaveLength(2);
   });
 
+  it('a mouse right-click while the held finger stays down opens its menu', () => {
+    const { x, y } = points[BRAVO];
+    touch('touchstart', x, y);
+    vi.advanceTimersByTime(500);
+    expect(menus).toHaveLength(1);
+
+    // The finger has not lifted; the mouse's own press makes the next
+    // contextmenu the mouse's, not a second opening of the hold.
+    container.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousedown', {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2,
+    }));
+    nativeContextMenu(x, y);
+
+    expect(menus).toHaveLength(2);
+    // Lifting the finger still ends the hold as a hold (no compat click).
+    expect(touch('touchend', x, y).defaultPrevented).toBe(true);
+  });
+
   it('a keyboard menu key just after a hold lifts still opens the menu', () => {
     const { x, y } = points[BRAVO];
     touch('touchstart', x, y);

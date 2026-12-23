@@ -6,8 +6,9 @@ function Target(props: {
   onLongPress: () => void;
   onClick?: () => void;
   onOuterContextMenu?: () => void;
+  enabled?: boolean;
 }) {
-  const hold = useLongPress(props.onLongPress, true);
+  const hold = useLongPress(props.onLongPress, props.enabled ?? true);
   return (
     <div onContextMenu={props.onOuterContextMenu}>
       <button type="button" onClick={props.onClick} {...hold}>
@@ -29,6 +30,18 @@ describe('useLongPress', () => {
     fireEvent.touchStart(screen.getByText('Row'), touch());
     vi.advanceTimersByTime(LONG_PRESS_MS);
     expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a pending hold when it is disabled mid-press', () => {
+    // A chat message's keyboard Delete disables the hook while a finger
+    // may still be resting on it; the old timer must not fire into the
+    // sheet afterwards.
+    const onLongPress = vi.fn();
+    const { rerender } = render(<Target onLongPress={onLongPress} />);
+    fireEvent.touchStart(screen.getByText('Row'), touch());
+    rerender(<Target onLongPress={onLongPress} enabled={false} />);
+    vi.advanceTimersByTime(LONG_PRESS_MS);
+    expect(onLongPress).not.toHaveBeenCalled();
   });
 
   it('cancels when the finger travels (a scroll)', () => {

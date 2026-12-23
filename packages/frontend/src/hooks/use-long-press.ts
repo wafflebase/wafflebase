@@ -55,7 +55,13 @@ export function useLongPress(
     timer.current = null;
     start.current = null;
   }, []);
-  useEffect(() => cancel, [cancel]);
+  // Disabling drops a pending hold too, not only unmounting: a timer
+  // armed while enabled would otherwise open its menu after the owner
+  // has turned it off (a chat message's delete confirmation).
+  useEffect(() => {
+    if (!enabled) cancel();
+    return cancel;
+  }, [cancel, enabled]);
 
   if (!enabled) return {};
   // React bubbles events out of portals along the component tree, so a tap

@@ -450,6 +450,36 @@ describe('empty-placeholder 1-click entry', () => {
     tap(canvas, 250, 200, { moveTo: [290, 200] });
     expect(editor.getEditingElementId()).toBeNull();
   });
+
+  it('a tap after a drag or a cancelled press is not a double-tap', () => {
+    // The first half must have ended as a tap: a press that dragged the
+    // sticky, or one the browser cancelled, leaves no double-tap behind.
+    const { canvas, overlay, store } = setup();
+    store.batch(() => {
+      const sid = store.addSlide('blank');
+      store.addElement(sid, {
+        type: 'shape',
+        frame: { x: 100, y: 100, w: 300, h: 200, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#abc' } },
+      });
+    });
+    editor = initialize({
+      canvas, overlay, store,
+      hostWidth: 1920, hostHeight: 1080, dpr: 1,
+      mountTextBox: makeMockMount(),
+    });
+
+    tap(canvas, 250, 200);
+    tap(canvas, 250, 200, { moveTo: [290, 200] });
+    tap(canvas, 290, 200);
+    expect(editor.getEditingElementId()).toBeNull();
+
+    const init = { pointerType: 'touch', pointerId: 7, isPrimary: true, button: 0, bubbles: true };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: 290, clientY: 200 }));
+    document.dispatchEvent(new PointerEvent('pointercancel', { ...init, clientX: 290, clientY: 200 }));
+    tap(canvas, 290, 200);
+    expect(editor.getEditingElementId()).toBeNull();
+  });
 });
 
 /** A finger tap: down, an optional move, and up where it ended. */

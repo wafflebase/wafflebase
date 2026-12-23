@@ -932,6 +932,12 @@ export function mountThumbnailPanel(
     if (indices.length === 0) return;
     const first = indices[0];
     const last = indices[indices.length - 1];
+    // A one-step move needs room past the block, read from the live deck:
+    // the menu that offered it may predate a collaborator's reorder, and a
+    // block already touching that end would otherwise pull its far slides
+    // back toward the middle (canMoveSlides, at menu-open time, is only
+    // the label's state).
+    if (!toEnd && (direction === 'up' ? first === 0 : last === slides.length - 1)) return;
     const start =
       direction === 'up'
         ? (toEnd ? 0 : Math.max(0, first - 1))

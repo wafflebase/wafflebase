@@ -1955,10 +1955,19 @@ export class TextEditor {
    */
   private endLateMenuWindow = (): void => {
     this.touchHoldLiftedAt = -Infinity;
+    this.otherInputSinceTouch = true;
   };
+  /**
+   * A mouse press or key since the current touch began: while the finger
+   * is still down, a `contextmenu` after it is that input's own, so the
+   * active hold neither swallows it nor takes it over. The hold itself
+   * stays, so its lift is still suppressed.
+   */
+  private otherInputSinceTouch = false;
 
   private handleTouchStart = (e: TouchEvent): void => {
     this.cancelTouchHold();
+    this.otherInputSinceTouch = false;
     const t = e.touches[0];
     if (e.touches.length !== 1 || !t || this.isChromeTarget(e.target)) return;
     const hold = { x: t.clientX, y: t.clientY, timer: null as ReturnType<typeof setTimeout> | null, fired: false };
@@ -2026,6 +2035,7 @@ export class TextEditor {
       }
       return;
     }
+    if (this.otherInputSinceTouch) return;
     if (hold.fired) {
       e.preventDefault();
       e.stopImmediatePropagation();
