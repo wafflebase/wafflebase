@@ -18,14 +18,17 @@ it and recreates its folder tree under the folder being viewed
   (`dropped-tree.ts`): loose files plus `DroppedFolder { name, files,
   folders }`. `readEntries` is called until it returns an empty batch
   (Chrome caps a batch at 100). Hidden entries (`.DS_Store`, `.git/`, any
-  name starting with `.`) are skipped. Browsers without entries fall back to
-  `dataTransfer.files`, dropping directory pseudo-files.
+  name starting with `.`) inside a folder are skipped; anything dropped by
+  name is kept. Browsers without entries fall back to `dataTransfer.files`
+  as is.
 - `upload-folder-tree.ts` creates folders top-down (parent before child,
   siblings in parallel), then enqueues each folder's files with that
   folder's id. A folder whose create fails skips its subtree and is
   reported; the rest continues.
-- Over `MAX_FOLDER_DROP_FILES` (500) files in one drop: refuse the whole
-  drop with a toast before creating anything.
+- Over `MAX_DROP_ENTRIES` (500) files and folders in one drop: refuse the
+  whole drop with a toast before creating anything. The walk spends this
+  budget as it reads, so it also bounds huge folders and symlink cycles.
+- Folder creates retry 429s with the upload queue's backoff.
 - Same-named folder at the target: create a new one alongside (no merge),
   as Drive does.
 
@@ -34,14 +37,25 @@ folder uploads, merging into existing folders.
 
 ## Items
 
-- [ ] Shared types `dropped-tree.ts`
-- [ ] `read-dropped-items.ts` + tests (agent A)
-- [ ] `upload-folder-tree.ts` + tests (agent B)
-- [ ] Wire hook + `document-list.tsx`, messages (en/ko), hook tests
-- [ ] `pnpm verify:fast`
-- [ ] Browser smoke: drop a nested folder in Chrome
-- [ ] `/self-review`, PR
+- [x] Shared types `dropped-tree.ts`
+- [x] `read-dropped-items.ts` + tests (agent A)
+- [x] `upload-folder-tree.ts` + tests (agent B)
+- [x] Wire hook + `document-list.tsx`, messages (en/ko), hook tests
+- [x] `pnpm verify:fast`
+- [x] Browser smoke: drop a nested folder in Chrome
+- [x] `/self-review`, PR
 
 ## Review
 
-_(filled in at the end)_
+- Built with two parallel agents (`read-dropped-items`, `upload-folder-tree`)
+  against a shared `dropped-tree.ts` contract; wiring done in the main
+  session. One integration bug surfaced on join: the hook's local `onDrop`
+  listener shadowed its callback parameter (caught by tsc).
+- Browser smoke (side ports :3001/:5180, synthetic drop with fake entries):
+  nested tree recreated, CSV imported into the right folder, `.DS_Store`
+  skipped, loose file at root, empty folder created, 501-file drop refused
+  with the toast. Test data cleaned up afterwards.
+- Self-review: 3 rounds (bound). R1 3 blockers, R2 1, R3 1, all fixed; one
+  rebuttal (symlink reach) accepted. Impeccable `clarify`: no edits.
+- verify:fast green; `docs` and `notes` suites each flaked once under the
+  parallel gate (pass alone, untouched by this branch).
