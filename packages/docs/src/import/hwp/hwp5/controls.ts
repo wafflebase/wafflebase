@@ -10,7 +10,7 @@
  * `src/parser/body_text.rs` (`parse_section_def`, `parse_page_def`,
  * `parse_column_def_ctrl`).
  */
-import type { HwpInline, HwpPageApply, HwpPageDef, HwpSection } from '../ir.js';
+import type { HwpInline, HwpMasterPage, HwpPageApply, HwpPageDef, HwpSection } from '../ir.js';
 import { readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 import { parseGso } from './shape.js';
@@ -37,8 +37,11 @@ export function decodeControl(
     case 'secd':
       if (!env.sectionDefSeen) {
         env.sectionDefSeen = true;
+        const flags = r.remaining >= 4 ? r.u32() : 0;
         const pageDef = node.children.find((c) => c.tag === TAG.PAGE_DEF);
         if (pageDef) section.pageDef = readPageDef(pageDef.data);
+        const masterPages = readMasterPages(node, flags, env, depth);
+        if (masterPages.length > 0) section.masterPages = masterPages;
       }
       return [];
     case 'cold': {
@@ -126,6 +129,43 @@ export function decodeControl(
       if (splitLists(node.children).length > 0) env.read.report.unknownControls += 1;
       return [{ kind: 'control', control: { kind: 'unsupported', name: id.trim() || 'unknown' } }];
   }
+}
+
+/**
+ * 바탕쪽 lists stored as LIST_HEADER children of `secd` (spec 표 139: the
+ * LIST_HEADER carries text width/height, refs and extension flags after
+ * the common 8-byte list prefix). Section-def bits 29/30/31 say which of
+ * both/even/odd exist, in that stored order; when they disagree with the
+ * list count, Hangul's default order both, odd, even applies.
+ *
+ * Ported from rhwp (MIT) `src/parser/body_text.rs`
+ * (`parse_master_pages_from_raw`, `master_page_apply_to`).
+ */
+function readMasterPages(node: HwpRecordNode, flags: number, env: BodyEnv, depth: number): HwpMasterPage[] {
+  const lists = splitLists(node.children).filter((list) => {
+    // A 0×0 area is not a master page (a misfiled memo/note text box).
+    const r = new ByteReader(list.header.data);
+    if (r.remaining < 16) return false;
+    r.skip(8);
+    return r.u32() > 0 || r.u32() > 0;
+  });
+  const flagged = ([[29, 'both'], [30, 'even'], [31, 'odd']] as const)
+    .filter(([bit]) => (flags >>> bit) & 1)
+    .map(([, apply]) => apply);
+  const order: HwpPageApply[] = flagged.length === lists.length ? [...flagged] : ['both', 'odd', 'even'];
+  return lists.map((list, i) => {
+    const r = new ByteReader(list.header.data);
+    r.skip(18);
+    // 0 = regular; 3 = the section's last page; n + 3 = page n. Bit 1
+    // marks an extension master page.
+    const ext = r.remaining >= 2 ? r.u16() : 0;
+    const page: HwpMasterPage = {
+      apply: order[i] ?? 'both',
+      paragraphs: env.parseParagraphs(list.paragraphs, depth + 1),
+    };
+    if (ext >= 3 || ext & 0x02) page.pageSpecific = true;
+    return page;
+  });
 }
 
 function readPageDef(data: Uint8Array): HwpPageDef {

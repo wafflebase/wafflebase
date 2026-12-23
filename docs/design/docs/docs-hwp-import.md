@@ -190,7 +190,8 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
 | Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
-| Header/footer (both/odd page) | `Document.header`/`footer` |
+| Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below) |
+| Master page (바탕쪽) text boxes | header, when the section has no header with content; otherwise reported |
 | Column/page break | `page-break` block |
 | Multiple sections with different page setups | first section wins; report |
 
@@ -225,6 +226,18 @@ Checked by rendering samples side by side with rhwp's SVG export:
   failing chunk byte by byte, which loses nothing. HWP 3.x keeps its
   pictures at the very end of the body, so before this fix every HWP 3.x
   image was lost in the browser while the Node corpus run looked clean.
+
+- **Header/footer replacement.** A later header/footer control of the
+  same apply kind replaces the earlier one, even when it is empty (rhwp
+  `ActiveHeaderFooter::accumulate`). The mapper keeps the last `both`,
+  else the last `odd`; replaced controls are not reported, and the
+  even/odd notice counts one per other page kind that still has content.
+- **Master pages.** HWP5 stores 바탕쪽 as LIST_HEADERs under `secd`
+  (section-def bits 29/30/31 name both/even/odd; 0×0 lists are not master
+  pages); HWPX references `masterpageN.xml` parts from `hp:secPr`. The
+  model has no page layer, so the text of the chosen master page's text
+  boxes stands in for an empty header (the same text near the top of
+  every page). Other master pages with content are reported.
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating

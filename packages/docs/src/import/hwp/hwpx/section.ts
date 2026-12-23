@@ -12,6 +12,7 @@ import {
   type HwpControl,
   type HwpHeaderFooter,
   type HwpInline,
+  type HwpMasterPage,
   type HwpPageApply,
   type HwpPageDef,
   type HwpParagraph,
@@ -115,6 +116,8 @@ export class SectionReader {
   readonly section: HwpSection = { headers: [], footers: [], paragraphs: [] };
   /** `outlineShapeIDRef` of the section's `hp:secPr`, if declared. */
   outlineShapeIdRef?: string;
+  /** Manifest ids of the section's master pages (`hp:secPr > hp:masterPage@idRef`). */
+  readonly masterPageRefs: string[] = [];
   private sawSecPr = false;
   private sawColPr = false;
 
@@ -126,6 +129,22 @@ export class SectionReader {
   read(root: Element): HwpSection {
     this.section.paragraphs = this.paragraphList(root, 0);
     return this.section;
+  }
+
+  /**
+   * A `Contents/masterpageN.xml` part (root `masterPage`, content in its
+   * `hp:subList`) → appended to the section's master pages. `type` is
+   * BOTH/EVEN/ODD, or LAST_PAGE/OPTIONAL_PAGE for page-bound ones.
+   */
+  readMasterPage(root: Element): void {
+    if (localName(root) !== 'masterPage') return;
+    const type = (attr(root, 'type') ?? 'BOTH').toUpperCase().replace(/[^A-Z]/g, '');
+    const page: HwpMasterPage = {
+      apply: type === 'EVEN' ? 'even' : type === 'ODD' ? 'odd' : 'both',
+      paragraphs: this.subListParagraphs(root, 0),
+    };
+    if (type === 'LASTPAGE' || type === 'OPTIONALPAGE') page.pageSpecific = true;
+    (this.section.masterPages ??= []).push(page);
   }
 
   // -------------------------------------------------------------------------
@@ -322,6 +341,10 @@ export class SectionReader {
     this.sawSecPr = true;
     const outline = attr(el, 'outlineShapeIDRef');
     if (outline !== undefined) this.outlineShapeIdRef = outline;
+    for (const ref of children(el, 'masterPage')) {
+      const id = attr(ref, 'idRef');
+      if (id) this.masterPageRefs.push(id);
+    }
     const pagePr = child(el, 'pagePr');
     if (pagePr) {
       const margin = child(pagePr, 'margin');

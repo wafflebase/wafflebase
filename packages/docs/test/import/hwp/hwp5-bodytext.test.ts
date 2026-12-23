@@ -209,6 +209,51 @@ describe('parseSection section controls', () => {
     expect(section.paragraphs[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Body' }]);
   });
 
+  describe('master pages', () => {
+    /** 바탕쪽 LIST_HEADER: common prefix + text width/height, refs, ext flags (표 139). */
+    const masterList = (width: number, height: number, ext = 0) =>
+      listHeader(1, 0, new W().u32(width).u32(height).u8(0).u8(0).u16(ext).done());
+    const secd = (flags: number, lists: RecSpec[]) =>
+      para([EXT(2, 'secd'), 'Body'], {
+        controls: [ctrl('secd', new W().u32(flags).zeros(20).done(), [rec(TAG.PAGE_DEF, pageDef), ...lists])],
+      });
+    const textOf = (inlines: HwpInline[]) => inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('');
+
+    it('reads master pages under secd, kinds from section-def bits 29–31', () => {
+      const flags = ((1 << 29) | (1 << 31)) >>> 0; // both + odd
+      const { section } = decode([
+        secd(flags, [masterList(48190, 70018), para(['All pages']), masterList(48190, 70018), para(['Odd pages'])]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines), m.pageSpecific])).toEqual([
+        ['both', 'All pages', undefined],
+        ['odd', 'Odd pages', undefined],
+      ]);
+      expect(section.paragraphs[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Body' }]);
+    });
+
+    it('skips 0×0 lists, falls back to stored order and marks page-bound ones', () => {
+      const { section } = decode([
+        secd(0, [
+          masterList(0, 0),
+          para(['not a master page']),
+          masterList(100, 100),
+          para(['Base']),
+          masterList(100, 100, 3),
+          para(['Last page']),
+        ]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines), m.pageSpecific])).toEqual([
+        ['both', 'Base', undefined],
+        ['odd', 'Last page', true],
+      ]);
+    });
+
+    it('leaves masterPages unset when the section has none', () => {
+      const { section } = decode([secd(0, [])]);
+      expect(section.masterPages).toBeUndefined();
+    });
+  });
+
   it('decodes footnotes and equations', () => {
     const { section } = decode([
       para(['a', EXT(17, 'fn  '), EXT(11, 'eqed')], {

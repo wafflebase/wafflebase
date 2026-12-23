@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import { readEntryCapped, readHwpx } from '../../../src/import/hwp/hwpx/index.js';
 import { createHwpReadContext, readHwpDocument } from '../../../src/import/hwp/index.js';
 import { HwpImportError } from '../../../src/import/hwp/limits.js';
-import { createHwpx, para } from './helpers/hwpx-builder.js';
+import { createHwpx, masterPageXml, para } from './helpers/hwpx-builder.js';
 
 function texts(doc: Awaited<ReturnType<typeof readHwpx>>): string[] {
   return doc.sections.map((s) =>
@@ -96,6 +96,30 @@ describe('readHwpx package', () => {
     const manifestXml = `<?xml version="1.0"?><odf:manifest xmlns:odf="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><odf:file-entry full-path="Contents/section0.xml" media-type="application/xml"><odf:encryption-data checksum-type="sha256" checksum="x"><odf:algorithm algorithm-name="aes256-cbc"/></odf:encryption-data></odf:file-entry></odf:manifest>`;
     const buf = await createHwpx({ manifestXml, headerXml: 'binary garbage \u0001\u0002' });
     await expect(readHwpx(buf, createHwpReadContext())).rejects.toMatchObject({ code: 'encrypted' });
+  });
+
+  it('reads master pages a section references, skipping dangling refs', async () => {
+    const secPr =
+      '<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:secPr>' +
+      '<hp:masterPage idRef="masterpage0"/><hp:masterPage idRef="missing"/><hp:masterPage idRef="masterpage1"/>' +
+      '</hp:secPr><hp:t>Body</hp:t></hp:run></hp:p>';
+    const doc = await readHwpx(
+      await createHwpx({
+        sections: [secPr],
+        masterPages: {
+          masterpage0: masterPageXml('masterpage0', 'BOTH', para('Notice')),
+          masterpage1: masterPageXml('masterpage1', 'LAST_PAGE', para('End')),
+        },
+      }),
+      createHwpReadContext(),
+    );
+    const pages = doc.sections[0].masterPages ?? [];
+    expect(pages.map((m) => [m.apply, m.pageSpecific])).toEqual([
+      ['both', undefined],
+      ['both', true],
+    ]);
+    const first = pages[0].paragraphs[0].inlines[0];
+    expect(first.kind === 'text' && first.text).toBe('Notice');
   });
 
   it('enforces the zip entry count limit', async () => {

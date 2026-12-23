@@ -29,6 +29,7 @@ export type HwpNoticeKind =
   | 'charRatioDropped'
   | 'evenOddHeaderFooterDropped'
   | 'sectionHeaderFooterDropped'
+  | 'masterPagesDropped'
   | 'distributionDecrypted';
 
 export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
@@ -50,6 +51,7 @@ export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
   'charRatioDropped',
   'evenOddHeaderFooterDropped',
   'sectionHeaderFooterDropped',
+  'masterPagesDropped',
   'distributionDecrypted',
 ];
 
@@ -90,13 +92,21 @@ export class HwpImportReport {
   unknownControls = 0;
   /** Paragraph runs whose 장평 (width ratio ≠ 100 %) could not be kept. */
   charRatioDropped = 0;
-  /** Even/odd-only headers/footers dropped in favour of the both-pages one. */
+  /**
+   * Even/odd-page headers/footers dropped in favour of the kept one (one per
+   * page kind; a control replaced by a later one of its kind is not lost).
+   */
   evenOddHeaderFooterDropped = 0;
   /**
    * Headers/footers of later sections that differ from the first section's
    * (the document has one header and one footer; the first section's win).
    */
   sectionHeaderFooterDropped = 0;
+  /**
+   * Master pages (바탕쪽) with content that were dropped. One whose text
+   * stands in for an empty header is not counted.
+   */
+  masterPagesDropped = 0;
   /** Distribution (배포용) document whose body was decrypted (informational). */
   distributionDecrypted = 0;
 

@@ -201,9 +201,30 @@ export interface HwpPageDef {
 
 export type HwpPageApply = 'both' | 'even' | 'odd';
 
+/**
+ * A header/footer control. Several may share an `apply` kind: as in Hangul,
+ * the later one replaces the earlier (an empty one blanks it).
+ */
 export interface HwpHeaderFooter {
   kind: 'header' | 'footer';
   apply: HwpPageApply;
+  paragraphs: HwpParagraph[];
+}
+
+/**
+ * 바탕쪽 (master page): content Hangul paints behind the body of every page
+ * it applies to — typically a text box with a notice, a logo or page
+ * numbers. The model has no such layer; the mapper may stand its text in
+ * for an empty header.
+ */
+export interface HwpMasterPage {
+  apply: HwpPageApply;
+  /**
+   * True for a master page bound to particular pages (the section's last
+   * page, or page N) rather than to all/odd/even pages.
+   */
+  pageSpecific?: boolean;
+  /** Paragraphs of the master page as stored (text boxes are shape controls). */
   paragraphs: HwpParagraph[];
 }
 
@@ -213,6 +234,8 @@ export interface HwpSection {
   columnCount?: number;
   headers: HwpHeaderFooter[];
   footers: HwpHeaderFooter[];
+  /** Master pages in stored order (later ones of a kind replace earlier). */
+  masterPages?: HwpMasterPage[];
   /**
    * Page-number position declared by the section (HWP "쪽 번호 매기기"),
    * when the file shows page numbers without a header/footer control.

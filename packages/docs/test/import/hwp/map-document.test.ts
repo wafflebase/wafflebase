@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { HwpPageDef } from '../../../src/import/hwp/ir.js';
+import type { HwpMasterPage, HwpPageDef } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import {
   makeDoc,
@@ -11,6 +11,7 @@ import {
   bin,
   run,
   blockText,
+  cell,
   PNG_BYTES,
   BMP_BYTES,
   WMF_BYTES,
@@ -120,6 +121,58 @@ describe('sections and page setup', () => {
     expect(report.evenOddHeaderFooterDropped).toBe(1);
   });
 
+  it('lets the last header of a kind replace earlier ones, even when empty', async () => {
+    const floatingTable = control({
+      kind: 'table',
+      rowCount: 1,
+      colCount: 1,
+      cells: [cell(0, 0, 'old header')],
+      placement: 'floating',
+    });
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          pageDef: A4,
+          headers: [
+            { kind: 'header', apply: 'both', paragraphs: [para([floatingTable])] },
+            { kind: 'header', apply: 'both', paragraphs: [para([])] },
+          ],
+          footers: [
+            { kind: 'footer', apply: 'odd', paragraphs: [para([text('first')])] },
+            { kind: 'footer', apply: 'odd', paragraphs: [para([text('second')])] },
+          ],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(doc.header).toBeUndefined();
+    expect(doc.footer!.blocks.map(blockText)).toEqual(['second']);
+    // Replaced controls are not lost content: Hangul never shows them.
+    expect(report.evenOddHeaderFooterDropped).toBe(0);
+    expect(report.floatingObjectsInlined).toBe(0);
+    expect(report.notices()).toEqual([]);
+  });
+
+  it('counts one dropped header per other page kind that has content', async () => {
+    const hf = (apply: 'both' | 'even' | 'odd', t: string) => ({
+      kind: 'header' as const,
+      apply,
+      paragraphs: [para(t ? [text(t)] : [])],
+    });
+    const ir = makeDoc({
+      sections: [
+        section([para([text('body')])], {
+          pageDef: A4,
+          headers: [hf('even', 'even 1'), hf('even', 'even 2'), hf('odd', ''), hf('both', 'all')],
+        }),
+      ],
+    });
+    const { doc, report } = await run(ir);
+    expect(blockText(doc.header!.blocks[0])).toBe('all');
+    // The two evens are one page kind; the empty odd hides nothing.
+    expect(report.evenOddHeaderFooterDropped).toBe(1);
+  });
+
   it('reports later-section headers/footers that differ from the first section', async () => {
     const hf = (kind: 'header' | 'footer', t: string) => ({ kind, apply: 'both' as const, paragraphs: [para([text(t)])] });
     const ir = makeDoc({
@@ -135,6 +188,74 @@ describe('sections and page setup', () => {
     expect(blockText(doc.header!.blocks[0])).toBe('Title');
     expect(report.sectionHeaderFooterDropped).toBe(2);
     expect(report.notices().map((n) => n.kind)).toContain('sectionHeaderFooterDropped');
+  });
+
+  describe('master pages', () => {
+    const textBox = (t: string) =>
+      control({ kind: 'shape', shapeType: 'rect', width: 20000, height: 3000, placement: 'floating', textParagraphs: [para([text(t)])] });
+    const master = (t: string, extra: Partial<HwpMasterPage> = {}): HwpMasterPage => ({
+      apply: 'both',
+      paragraphs: [para([textBox(t)])],
+      ...extra,
+    });
+
+    it('puts the master page text box in the header when the header is empty', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            headers: [
+              { kind: 'header', apply: 'both', paragraphs: [para([text('replaced')])] },
+              { kind: 'header', apply: 'both', paragraphs: [para([])] },
+            ],
+            masterPages: [master('공공서식 한글에서 작성된 문서입니다.')],
+          }),
+          // A later section repeating the same master page loses nothing.
+          section([para([text('two')])], { pageDef: A4, masterPages: [master('공공서식 한글에서 작성된 문서입니다.')] }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['공공서식 한글에서 작성된 문서입니다.']);
+      expect(doc.header!.marginFromEdge).toBeCloseTo(5668 / 75, 1);
+      expect(report.masterPagesDropped).toBe(0);
+      expect(report.textBoxesFlattened).toBe(0);
+      expect(report.notices()).toEqual([]);
+    });
+
+    it('keeps a page-number position alongside master page text, and skips page-bound pages', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            pageNumberPosition: 'top',
+            pageNumberAlign: 'right',
+            masterPages: [master('Notice'), master('Last page only', { pageSpecific: true })],
+          }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['Notice', '#']);
+      expect(doc.header!.blocks[1].style.alignment).toBe('right');
+      expect(report.masterPagesDropped).toBe(1);
+    });
+
+    it('reports the master page as dropped when a header exists', async () => {
+      const ir = makeDoc({
+        sections: [
+          section([para([text('body')])], {
+            pageDef: A4,
+            headers: [{ kind: 'header', apply: 'both', paragraphs: [para([text('Title')])] }],
+            masterPages: [master('Notice'), { apply: 'even', paragraphs: [para([])] }],
+          }),
+        ],
+      });
+      const { doc, report } = await run(ir);
+      expect(doc.header!.blocks.map(blockText)).toEqual(['Title']);
+      // The empty even master page carried nothing.
+      expect(report.masterPagesDropped).toBe(1);
+      expect(report.summary('en')).toBe('Imported with 1 master page(s) dropped.');
+      expect(report.summary('ko')).toBe('가져오기 완료: 바탕쪽 1개 제외.');
+    });
   });
 
   it('synthesizes a page-number footer from pageNumberPosition', async () => {

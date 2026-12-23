@@ -44,6 +44,8 @@ import type {
   HwpControl,
   HwpDocument,
   HwpHeaderFooter,
+  HwpMasterPage,
+  HwpPageApply,
   HwpPageDef,
   HwpParagraph,
   HwpParaShape,
@@ -168,7 +170,11 @@ function collectPictureIds(ir: HwpDocument): string[] {
   // Header/footer of the first section are the only ones mapped.
   const first = ir.sections[0];
   if (first) {
-    for (const list of [first.headers, first.footers]) visitParas(chooseHeaderFooter(list)?.paragraphs);
+    const header = chooseHeaderFooter(first.headers);
+    visitParas(header?.paragraphs);
+    visitParas(chooseHeaderFooter(first.footers)?.paragraphs);
+    // The master page stands in for a header without content.
+    if (!header || !hasContent(header.paragraphs)) visitParas(masterPageText(first));
   }
   return ids;
 }
@@ -178,6 +184,8 @@ class HwpMapper {
   private ratioDropped = false;
   private readonly notes: Block[] = [];
   private noteNumber = 0;
+  /** The master page whose text became the header, if any. */
+  private masterPageUsed: HwpMasterPage | undefined;
   /** Page content width (px) images are clamped to. */
   contentWidth = DEFAULT_PAGE_SETUP.paperSize.width - 192;
 
@@ -218,6 +226,7 @@ class HwpMapper {
       const footer = this.mapHeaderFooter(first, 'footer');
       if (header) doc.header = header;
       if (footer) doc.footer = footer;
+      this.countDroppedMasterPages();
       // The model has one header and one footer: a later section that
       // redefines them with different content loses it — say so.
       const firstText = {
@@ -249,26 +258,52 @@ class HwpMapper {
   private mapHeaderFooter(section: HwpSection, kind: 'header' | 'footer'): HeaderFooter | undefined {
     const list: HwpHeaderFooter[] = kind === 'header' ? section.headers : section.footers;
     const chosen = chooseHeaderFooter(list);
-    this.report.evenOddHeaderFooterDropped += list.filter((h) => h !== chosen).length;
+    this.report.evenOddHeaderFooterDropped += countOtherPageKinds(list, chosen?.apply);
     const pd = section.pageDef;
     const edge = pd
       ? round2(hwpUnitToPx(kind === 'header' ? pd.marginTop : pd.marginBottom))
       : DEFAULT_HEADER_MARGIN_FROM_EDGE;
+    const hfCtx: ParaContext = { tableDepth: 0, body: false, headerFooter: true };
 
-    if (chosen) {
-      const blocks = this.mapParagraphs(chosen.paragraphs, { tableDepth: 0, body: false, headerFooter: true });
-      if (blocks.length > 0) return { blocks, marginFromEdge: edge };
+    let blocks = chosen && hasContent(chosen.paragraphs) ? this.mapParagraphs(chosen.paragraphs, hfCtx) : [];
+    const own = blocks.length > 0;
+    if (!own && kind === 'header') {
+      // Hangul paints the master page's text on every page; with no
+      // header of its own, the header is the nearest place for it.
+      const masterText = masterPageText(section);
+      if (masterText.length > 0) {
+        blocks = this.mapParagraphs(masterText, hfCtx);
+        if (blocks.length > 0) this.masterPageUsed = chooseMasterPage(section.masterPages);
+      }
     }
     const wanted = kind === 'header' ? 'top' : 'bottom';
-    if (section.pageNumberPosition === wanted) {
-      const block = textBlock(
-        'paragraph',
-        [{ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } }],
-        { ...DEFAULT_BLOCK_STYLE, alignment: section.pageNumberAlign ?? 'center' },
+    // A header/footer of the file's own wins over the page-number setting.
+    if (!own && section.pageNumberPosition === wanted && !blocks.some(hasPageNumber)) {
+      blocks.push(
+        textBlock(
+          'paragraph',
+          [{ text: PAGE_NUMBER_TEXT, style: { pageNumber: true } }],
+          { ...DEFAULT_BLOCK_STYLE, alignment: section.pageNumberAlign ?? 'center' },
+        ),
       );
-      return { blocks: [block], marginFromEdge: edge };
     }
-    return undefined;
+    return blocks.length > 0 ? { blocks, marginFromEdge: edge } : undefined;
+  }
+
+  /**
+   * Every master page with content is lost except the one standing in for
+   * the header (and later sections' copies of its text).
+   */
+  private countDroppedMasterPages(): void {
+    const used = this.masterPageUsed;
+    const usedText = used ? paragraphsText(textBoxParagraphs(used.paragraphs)) : undefined;
+    for (const section of this.ir.sections) {
+      for (const page of section.masterPages ?? []) {
+        if (page === used || !hasContent(page.paragraphs)) continue;
+        if (usedText !== undefined && paragraphsText(textBoxParagraphs(page.paragraphs)) === usedText) continue;
+        this.report.masterPagesDropped++;
+      }
+    }
   }
 
   // ── Paragraphs ──────────────────────────────────────────────────────
@@ -541,17 +576,86 @@ class HwpMapper {
   }
 }
 
-/** The header/footer the model keeps: both-pages first, else odd pages. */
+/** Last item of `list` with apply kind `apply`. */
+function lastOfKind<T extends { apply: HwpPageApply }>(list: readonly T[], apply: HwpPageApply): T | undefined {
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].apply === apply) return list[i];
+  return undefined;
+}
+
+/**
+ * The header/footer the model keeps: both-pages first, else odd pages.
+ * Within a kind the last control wins — Hangul lets a later control
+ * replace an earlier one of the same kind, even with an empty one.
+ */
 function chooseHeaderFooter(list: HwpHeaderFooter[]): HwpHeaderFooter | undefined {
-  return list.find((h) => h.apply === 'both') ?? list.find((h) => h.apply === 'odd');
+  return lastOfKind(list, 'both') ?? lastOfKind(list, 'odd');
+}
+
+/** The master page that applies to every (else odd) page, by the same rule. */
+function chooseMasterPage(list: HwpMasterPage[] | undefined): HwpMasterPage | undefined {
+  const pages = (list ?? []).filter((m) => !m.pageSpecific);
+  return lastOfKind(pages, 'both') ?? lastOfKind(pages, 'odd');
+}
+
+/**
+ * Page kinds other than the kept one whose (last) control has content:
+ * the even/odd-page headers the single-header model loses. A control
+ * replaced by a later one of its own kind is not counted — Hangul never
+ * shows it either.
+ */
+function countOtherPageKinds(list: HwpHeaderFooter[], kept: HwpPageApply | undefined): number {
+  return (['both', 'even', 'odd'] as const).filter((apply) => {
+    if (apply === kept) return false;
+    const last = lastOfKind(list, apply);
+    return last !== undefined && hasContent(last.paragraphs);
+  }).length;
+}
+
+/** True when the paragraphs hold any text or object (not just empty lines). */
+function hasContent(paras: HwpParagraph[]): boolean {
+  return paras.some((p) =>
+    p.inlines.some((i) => (i.kind === 'text' ? i.text.trim().length > 0 : i.kind !== 'tab' && i.kind !== 'lineBreak')),
+  );
+}
+
+function hasPageNumber(block: Block): boolean {
+  return block.inlines.some((i) => i.style.pageNumber);
+}
+
+/**
+ * The text a master page shows: its own non-empty paragraphs (objects
+ * stripped) and the paragraphs of its text boxes, in reading order.
+ * Pictures, tables and bare shapes have no header equivalent.
+ */
+function textBoxParagraphs(paras: HwpParagraph[] | undefined): HwpParagraph[] {
+  const out: HwpParagraph[] = [];
+  const visitControl = (c: HwpControl): void => {
+    if (c.kind !== 'shape') return;
+    out.push(...textBoxParagraphs(c.textParagraphs));
+    for (const child of c.children ?? []) visitControl(child);
+  };
+  for (const p of paras ?? []) {
+    const own = p.inlines.filter((i) => i.kind !== 'control');
+    if (own.some((i) => (i.kind === 'text' ? i.text.trim().length > 0 : i.kind === 'pageNumber'))) {
+      out.push({ ...p, inlines: own });
+    }
+    for (const inline of p.inlines) if (inline.kind === 'control') visitControl(inline.control);
+  }
+  return out;
+}
+
+/** Text paragraphs of the section's master page (empty when it has none). */
+function masterPageText(section: HwpSection): HwpParagraph[] {
+  return textBoxParagraphs(chooseMasterPage(section.masterPages)?.paragraphs);
+}
+
+function paragraphsText(paras: HwpParagraph[]): string {
+  return paras.map((p) => p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('')).join('\n');
 }
 
 /** Plain text of a header/footer, to tell a repeated one from a new one. */
 function headerFooterText(hf: HwpHeaderFooter | undefined): string | undefined {
-  if (!hf) return undefined;
-  return hf.paragraphs
-    .map((p) => p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join(''))
-    .join('\n');
+  return hf ? paragraphsText(hf.paragraphs) : undefined;
 }
 
 function nested(ctx: ParaContext): ParaContext {

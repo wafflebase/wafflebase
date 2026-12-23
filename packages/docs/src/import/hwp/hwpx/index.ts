@@ -191,6 +191,27 @@ function sectionPaths(pkg: Package, items: ManifestItem[], spine: string[]): str
     .sort((a, b) => sectionNumber(a) - sectionNumber(b));
 }
 
+/**
+ * Master page parts a section references by manifest id. A dangling or
+ * unreadable reference is skipped; only a tripped limit is fatal. Each part
+ * is read once per reference, bounded by the zip's entry count.
+ */
+async function readMasterPages(pkg: Package, items: ManifestItem[], reader: SectionReader): Promise<void> {
+  for (const id of reader.masterPageRefs) {
+    const item = items.find((it) => it.id === id);
+    const file = item ? pkg.entry(item.href) : undefined;
+    if (!file) continue;
+    let root: Element;
+    try {
+      root = await pkg.xml(file);
+    } catch (e) {
+      if (e instanceof HwpImportError && e.code === 'limit') throw e;
+      continue;
+    }
+    reader.readMasterPage(root);
+  }
+}
+
 function extOf(path: string): string {
   const base = path.slice(path.lastIndexOf('/') + 1);
   const dot = base.lastIndexOf('.');
@@ -315,6 +336,7 @@ export async function readHwpx(buffer: ArrayBuffer, ctx: HwpReadContext): Promis
     const reader = new SectionReader(ctx, header);
     sections.push(reader.read(await pkg.xml(file)));
     if (outlineRef === undefined) outlineRef = reader.outlineShapeIdRef;
+    await readMasterPages(pkg, items, reader);
   }
   if (sections.length === 0) sections.push({ headers: [], footers: [], paragraphs: [] });
   applyOutlineNumbering(header, outlineRef);
