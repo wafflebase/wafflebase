@@ -26,7 +26,7 @@ import { paintLayout, type TextPaint } from './text';
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders; charts are placeholders. Effects (shadows,
- * reflections), image crop/recolor and gradients beyond their first stop
+ * reflections), image crop/clip/recolor and gradients beyond their first stop
  * are not drawn.
  */
 

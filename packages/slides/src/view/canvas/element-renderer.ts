@@ -18,7 +18,7 @@ import { drawShape, paintShapeText } from './shape-renderer';
 import { drawTable } from './table-renderer';
 import { drawText } from './text-renderer';
 import { drawImage } from './image-renderer';
-import { applyShadow, clearShadow, paintReflection } from './effects-renderer';
+import { applyShadow, clearShadow, paintReflection, paintShadowOnly } from './effects-renderer';
 
 const EMPTY_LOOKUP: ReadonlyMap<string, Element> = new Map();
 
@@ -374,6 +374,12 @@ function drawElementBody(
           // Images intentionally mirror with flipH/flipV — the user is
           // flipping a picture, so no counter-flip is applied.
           if (shadow) applyShadow(ctx, shadow, theme);
+          if (shadow && element.data.clip) {
+            paintShadowOnly(ctx, size, (t) => {
+              drawImage(t, size, element.data, onAssetLoad);
+            });
+            clearShadow(ctx);
+          }
           drawImage(ctx, size, element.data, onAssetLoad);
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {

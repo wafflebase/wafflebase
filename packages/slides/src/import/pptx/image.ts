@@ -3,6 +3,7 @@ import { generateId } from '../../model/element';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { parseXfrm } from './geometry';
+import { parseImageClip } from './image-clip';
 import { parseEffects, parseImageAdjustments, readAltText } from './effects';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
@@ -151,6 +152,7 @@ export async function parsePic(
   // `<p:nvPicPr><p:cNvPr descr>` — not on the blip itself.
   const effects: Effects | undefined = parseEffects(spPr, ctx.scale, ctx.clrMap);
   const alt = readAltText(pic);
+  const clip = parseImageClip(spPr);
 
   return {
     id: generateId(),
@@ -158,6 +160,7 @@ export async function parsePic(
     frame,
     data: {
       ...blip,
+      ...(clip ? { clip } : {}),
       ...(effects ? { effects } : {}),
       ...(alt ? { alt } : {}),
     },
@@ -209,10 +212,9 @@ function parseSrcRect(srcRect: Element | undefined): Crop | undefined {
  *
  * The fill region maps image fraction `u` to shape fraction `x` via
  * `x = l + u·(1-l-r)`, so the shape window `x∈[0,1]` corresponds to source
- * `u∈[-l/fw, (1-l)/fw]` (with `fw = 1-l-r`). Only the cover case (resulting
- * crop within `[0,1]`) is representable: the default all-zero fillRect is a
- * no-op, and positive insets (image inset / letterbox) would sample outside
- * the image, so we skip them and fall back to a full stretch.
+ * `u∈[-l/fw, (1-l)/fw]` (with `fw = 1-l-r`). Positive insets put the image
+ * inside the shape; the crop then reaches outside `[0,1]` and the uncovered
+ * band stays transparent. The default all-zero fillRect is a no-op.
  */
 function parseStretchFillRect(blipFill: Element): Crop | undefined {
   const stretch = child(blipFill, 'stretch');
@@ -227,17 +229,6 @@ function parseStretchFillRect(blipFill: Element): Crop | undefined {
   const fw = 1 - l - r;
   const fh = 1 - t - b;
   if (fw <= 0 || fh <= 0) return undefined;
-  const crop: Crop = { x: -l / fw, y: -t / fh, w: 1 / fw, h: 1 / fh };
-  // Only the cover case maps cleanly to a source sub-rectangle.
-  const EPS = 1e-9;
-  if (
-    crop.x < -EPS ||
-    crop.y < -EPS ||
-    crop.x + crop.w > 1 + EPS ||
-    crop.y + crop.h > 1 + EPS
-  ) {
-    return undefined;
-  }
-  return crop;
+  return { x: -l / fw, y: -t / fh, w: 1 / fw, h: 1 / fh };
 }
 

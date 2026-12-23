@@ -5,6 +5,7 @@ import type {
   Frame,
   FreeformPath,
   GroupElement,
+  ImageClip,
   ImageElement,
   PlaceholderRef,
   PlaceholderType,
@@ -42,6 +43,7 @@ import {
   type GroupTransform,
 } from './group';
 import { parseCustGeomPath } from './freeform';
+import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
 import { phKey } from './placeholder';
@@ -619,11 +621,10 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // template backgrounds) as `<p:sp>` wrapping `<a:custGeom>` (or
   // `<a:prstGeom prst="rect">`) + `<a:blipFill>`, which is semantically
   // equivalent to a `<p:pic>`. Treating it as an `ImageElement` preserves
-  // the visible result; the clip path of a genuinely non-rect freeform
-  // is lost, which we accept for v1 (covers >99% of real-world decks).
+  // the visible result; a non-rectangular outline becomes its `clip`.
   const blipFill = spPr ? child(spPr, 'blipFill') : undefined;
   if (blipFill) {
-    const image = await buildImageFromBlip(elementId, frame, blipFill, ctx);
+    const image = await buildImageFromBlip(elementId, frame, blipFill, parseImageClip(spPr), ctx);
     if (image) {
       if (!hasText) return [image];
       const text = buildTextElement(generateId(), frame, textBody(txBody!), placeholderRef);
@@ -692,6 +693,7 @@ async function buildImageFromBlip(
   id: string,
   frame: SlideElement['frame'],
   blipFill: Element,
+  clip: ImageClip | undefined,
   ctx: SlideParseContext,
 ): Promise<ImageElement | undefined> {
   const imageCtx: ImageParseContext = {
@@ -705,7 +707,7 @@ async function buildImageFromBlip(
   };
   const blip = await parseBlipFill(blipFill, imageCtx);
   if (!blip) return undefined;
-  return { id, type: 'image', frame, data: blip };
+  return { id, type: 'image', frame, data: { ...blip, ...(clip ? { clip } : {}) } };
 }
 
 /**
@@ -948,22 +950,6 @@ function buildFreeformElement(
       ...(arrowheads ? { arrowheads } : {}),
     },
   };
-}
-
-function parseAdjustments(prstGeom: Element): number[] | undefined {
-  const avLst = child(prstGeom, 'avLst');
-  if (!avLst) return undefined;
-  const gds = children(avLst, 'gd');
-  if (gds.length === 0) return undefined;
-  const out: number[] = [];
-  for (const gd of gds) {
-    const fmla = attr(gd, 'fmla') ?? '';
-    // PPTX adjustment formulas are `val NNN` for direct values; we
-    // surface NNN and let the path builder interpret it.
-    const m = /^val\s+(-?\d+(?:\.\d+)?)/.exec(fmla);
-    if (m) out.push(Number(m[1]));
-  }
-  return out.length ? out : undefined;
 }
 
 function parseShapeFill(

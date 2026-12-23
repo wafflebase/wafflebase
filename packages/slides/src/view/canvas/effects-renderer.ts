@@ -84,6 +84,33 @@ function createOffscreen(
   return { canvas, ctx };
 }
 
+/** Far enough to push the caster of {@link paintShadowOnly} off any canvas. */
+const OFFSCREEN_SHIFT = 20_000;
+
+/**
+ * Cast the active `ctx` shadow of `paintBody` without painting the body. For
+ * content drawn through a clip, which would cut its own shadow away. The body
+ * goes to an offscreen bitmap that is blitted beyond the left edge, with the
+ * shadow offset bringing only its shadow back (shadow offsets ignore the
+ * canvas transform). No-op without an offscreen canvas (Node / jsdom).
+ */
+export function paintShadowOnly(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  paintBody: (target: CanvasRenderingContext2D) => void,
+): void {
+  if (size.w <= 0 || size.h <= 0) return;
+  const off = createOffscreen(size.w, size.h);
+  if (!off) return;
+  paintBody(off.ctx);
+  ctx.save();
+  const m = ctx.getTransform();
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - OFFSCREEN_SHIFT, m.f);
+  ctx.shadowOffsetX += OFFSCREEN_SHIFT;
+  ctx.drawImage(off.canvas, 0, 0, size.w, size.h);
+  ctx.restore();
+}
+
 /**
  * Paint a fading mirror of the element below it. Mirrors OOXML
  * `<a:reflection>`: the copy is most opaque at the element's bottom

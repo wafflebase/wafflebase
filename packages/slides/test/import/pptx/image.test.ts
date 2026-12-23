@@ -139,10 +139,9 @@ describe('parsePic', () => {
     expect(result?.data.crop).toBeUndefined();
   });
 
-  it('skips a positive-inset (letterbox) <a:fillRect> — no crop', async () => {
-    // Positive insets draw the image *inside* the shape (margins). Our Crop
-    // model is source-only, so we leave it as a full stretch rather than
-    // sampling outside the image bounds.
+  it('keeps a positive-inset <a:fillRect> as a crop reaching past the image', async () => {
+    // Positive insets draw the image *inside* the shape (margins). The crop
+    // reaches past the bitmap, and canvas leaves the uncovered band empty.
     const pic = picEl(`<p:pic>
       <p:blipFill>
         <a:blip r:embed="rId3"/>
@@ -160,7 +159,7 @@ describe('parsePic', () => {
       scale: emuScale(DEFAULT_WIDESCREEN_EMU),
       report: new ImportReport(),
     });
-    expect(result?.data.crop).toBeUndefined();
+    expect(result?.data.crop).toEqual({ x: -0.125, y: -0.125, w: 1.25, h: 1.25 });
   });
 
   it('skips a degenerate <a:fillRect> whose insets collapse the fill region', async () => {

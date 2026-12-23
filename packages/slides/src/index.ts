@@ -91,6 +91,7 @@ export type {
   FreeformCommand,
   Frame,
   GroupElement,
+  ImageClip,
   ImageRecolor,
   Reflection,
   ImageElement,

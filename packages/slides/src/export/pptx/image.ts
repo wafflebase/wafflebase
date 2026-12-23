@@ -1,6 +1,7 @@
-import type { Crop, ImageElement } from '../../model/element.js';
+import type { Crop, Frame, ImageClip, ImageElement } from '../../model/element.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
-import { xfrmXml } from './shape.js';
+import { freeformToCustGeom } from './freeform.js';
+import { avLstXml, kindToPrst, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
 import { attr, escapeXmlAttr } from './xml.js';
 
@@ -102,11 +103,11 @@ export function imageToXml(
     `<p:nvPr/>` +
     `</p:nvPicPr>`;
 
-  // Shape properties: transform + rect geometry + optional effects
+  // Shape properties: transform + clip geometry + optional effects
   const spPr =
     `<p:spPr>` +
     xfrmXml(frame) +
-    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    clipGeomXml(data.clip, frame) +
     effectsToXml(data.effects) +
     `</p:spPr>`;
 
@@ -121,6 +122,16 @@ export function imageToXml(
     spPr +
     `</p:pic>`
   );
+}
+
+/** Picture outline: the inverse of `parseImageClip` in the importer. */
+function clipGeomXml(clip: ImageClip | undefined, frame: Frame): string {
+  if (clip?.kind === 'freeform') {
+    if (clip.path) return freeformToCustGeom(clip.path, frame);
+    clip = undefined;
+  }
+  const prst = escapeXmlAttr(kindToPrst(clip?.kind ?? 'rect'));
+  return `<a:prstGeom prst="${prst}">${avLstXml(clip?.adjustments)}</a:prstGeom>`;
 }
 
 /**

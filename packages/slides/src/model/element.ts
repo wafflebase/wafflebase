@@ -341,11 +341,31 @@ export type ImageRecolor = 'none' | 'grayscale' | 'sepia';
  */
 export type ImageFit = 'fill' | 'contain' | 'cover';
 
+/**
+ * Outline an image is cut to, in the frame's own space: a picture placed in a
+ * circle, a rounded card or a freeform blob. Same geometry vocabulary as
+ * `ShapeElement.data`; `path` is set exactly when `kind` is `'freeform'`.
+ * Mirrors the `<a:prstGeom>` / `<a:custGeom>` of an OOXML picture. It is
+ * independent of `crop`, which selects the part of the bitmap shown.
+ */
+export type ImageClip = {
+  kind: ShapeKind;
+  adjustments?: number[];
+  path?: FreeformPath;
+};
+
 export type ImageElement = ElementBase & {
   type: 'image';
   data: {
     src: string;
+    /**
+     * Part of the bitmap stretched over the frame, normalized to the bitmap.
+     * May reach outside `[0, 1]`: the uncovered part of the frame then stays
+     * transparent (OOXML's positive `<a:fillRect>` insets).
+     */
     crop?: Crop;
+    /** Outline the picture is cut to. Absent ⇒ the frame rectangle. */
+    clip?: ImageClip;
     alt?: string;
     /**
      * How the bitmap is sized into the frame. See {@link ImageFit}.

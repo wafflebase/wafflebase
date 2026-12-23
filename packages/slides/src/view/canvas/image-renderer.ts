@@ -1,10 +1,12 @@
 // Image placeholder colors are intentionally hard-coded; they represent a
 // system fallback UI (broken/loading image) and don't follow the deck theme.
-import type { ImageElement } from '../../model/element';
+import type { ImageClip, ImageElement } from '../../model/element';
 import { containRect, coverCrop } from '../../model/image-fit';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { slidesCanvasMessages } from './messages';
-import type { FrameSize } from './shape-renderer';
+import { EVENODD_KINDS, type FrameSize } from './shape-renderer';
+import { PATH_BUILDERS } from './shapes';
+import { buildFreeformPath } from './shapes/freeform';
 
 /**
  * Draw an image element into element-local coordinates (top-left at
@@ -22,6 +24,16 @@ export function drawImage(
   onLoad: () => void,
 ): boolean {
   const img = getOrLoadImage(data.src, onLoad);
+  const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
+  if (outline) {
+    ctx.save();
+    ctx.clip(outline.path, outline.rule);
+    try {
+      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad);
+    } finally {
+      ctx.restore();
+    }
+  }
   if (img) {
     // `opacity < 1` comes from PPTX `<a:alphaModFix>`. Multiplying
     // into the existing `globalAlpha` (instead of replacing it) keeps
@@ -59,6 +71,18 @@ export function drawImage(
     return true;
   }
   return false;
+}
+
+/** The outline of an image clip, or `undefined` for one we cannot draw. */
+function clipOutline(
+  size: FrameSize,
+  clip: ImageClip,
+): { path: Path2D; rule: CanvasFillRule } | undefined {
+  if (clip.kind === 'freeform') {
+    return clip.path && { path: buildFreeformPath(size, clip.path), rule: 'nonzero' };
+  }
+  const path = PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
+  return path && { path, rule: EVENODD_KINDS.has(clip.kind) ? 'evenodd' : 'nonzero' };
 }
 
 /**
