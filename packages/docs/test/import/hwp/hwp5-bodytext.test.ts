@@ -238,6 +238,28 @@ describe('parseSection section controls', () => {
       expect(section.paragraphs[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Body' }]);
     });
 
+    it('labels an even+odd section in bit order: the even list is stored first', () => {
+      // Hangul 12.30 saves even+odd as 0xc0000000 with the even list first
+      // (rhwp `master_page_apply_to` tests); the fallback order differs.
+      const flags = ((1 << 30) | (1 << 31)) >>> 0;
+      const { section } = decode([
+        secd(flags, [masterList(100, 100), para(['Even pages']), masterList(100, 100), para(['Odd pages'])]),
+      ]);
+      expect(section.masterPages?.map((m) => [m.apply, textOf(m.paragraphs[0].inlines)])).toEqual([
+        ['even', 'Even pages'],
+        ['odd', 'Odd pages'],
+      ]);
+    });
+
+    it('keeps at most maxMasterPages lists and counts the rest as dropped', () => {
+      const ctx = makeCtx();
+      ctx.limits.maxMasterPages = 2;
+      const lists = ['A', 'B', 'C', 'D'].flatMap((t) => [masterList(100, 100), para([t])]);
+      const { section } = decode([secd(0, lists)], ctx);
+      expect(section.masterPages?.map((m) => textOf(m.paragraphs[0].inlines))).toEqual(['A', 'B']);
+      expect(ctx.report.masterPagesDropped).toBe(2);
+    });
+
     it('skips 0×0 lists, falls back to stored order and marks page-bound ones', () => {
       const { section } = decode([
         secd(0, [

@@ -122,6 +122,75 @@ describe('readHwpx package', () => {
     expect(first.kind === 'text' && first.text).toBe('Notice');
   });
 
+  describe('master page references', () => {
+    const secPrWith = (ids: string[]) =>
+      '<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:secPr>' +
+      ids.map((id) => `<hp:masterPage idRef="${id}"/>`).join('') +
+      '</hp:secPr><hp:t>Body</hp:t></hp:run></hp:p>';
+
+    it('reads a part referenced many times once', async () => {
+      // A 20 KB part read per reference would cost ~10 MB for 500 refs.
+      const part = masterPageXml('m0', 'BOTH', para('x'.repeat(20_000)));
+      const read = async (refs: string[]) => {
+        const ctx = createHwpReadContext();
+        const doc = await readHwpx(
+          await createHwpx({ sections: [secPrWith(refs)], masterPages: { m0: part } }),
+          ctx,
+        );
+        return { doc, ctx };
+      };
+      const many = await read(Array(500).fill('m0'));
+      const once = await read(['m0']);
+      expect(many.doc.sections[0].masterPages).toHaveLength(1);
+      expect(many.ctx.report.masterPagesDropped).toBe(0);
+      // Only the longer section part accounts for the difference.
+      expect(many.ctx.totalBytes - once.ctx.totalBytes).toBeLessThan(part.length);
+    });
+
+    it('reads at most maxMasterPages parts per section and counts the rest', async () => {
+      const ids = ['m0', 'm1', 'm2', 'm3'];
+      const ctx = createHwpReadContext({ maxMasterPages: 2 });
+      const doc = await readHwpx(
+        await createHwpx({
+          sections: [secPrWith(ids)],
+          masterPages: Object.fromEntries(ids.map((id) => [id, masterPageXml(id, 'BOTH', para(id))])),
+        }),
+        ctx,
+      );
+      const pages = doc.sections[0].masterPages ?? [];
+      expect(pages.map((m) => m.paragraphs[0].inlines[0])).toMatchObject([{ text: 'm0' }, { text: 'm1' }]);
+      expect(ctx.report.masterPagesDropped).toBe(2);
+    });
+
+    it('propagates a tripped limit from a master page part', async () => {
+      const big = masterPageXml('m0', 'BOTH', para('x'.repeat(4096)));
+      const buf = await createHwpx({ sections: [secPrWith(['m0'])], masterPages: { m0: big } });
+      const small = masterPageXml('m0', 'BOTH', para('x'));
+      const ok = await createHwpx({ sections: [secPrWith(['m0'])], masterPages: { m0: small } });
+      // Section and header parts fit; only the master page exceeds the cap.
+      await expect(readHwpx(ok, createHwpReadContext({ maxXmlBytes: 4000 }))).resolves.toBeDefined();
+      await expect(readHwpx(buf, createHwpReadContext({ maxXmlBytes: 4000 }))).rejects.toMatchObject({
+        code: 'limit',
+      });
+    });
+
+    it('skips a malformed master page part', async () => {
+      const doc = await readHwpx(
+        await createHwpx({
+          sections: [secPrWith(['bad', 'm0'])],
+          masterPages: {
+            bad: '<?xml version="1.0"?><masterPage><unclosed',
+            m0: masterPageXml('m0', 'BOTH', para('Notice')),
+          },
+        }),
+        createHwpReadContext(),
+      );
+      const pages = doc.sections[0].masterPages ?? [];
+      expect(pages.map((m) => m.paragraphs[0].inlines[0])).toMatchObject([{ text: 'Notice' }]);
+      expect(doc.sections[0].paragraphs.length).toBeGreaterThan(0);
+    });
+  });
+
   it('enforces the zip entry count limit', async () => {
     const extraFiles: Record<string, string> = {};
     for (let i = 0; i < 20; i++) extraFiles[`junk/${i}.txt`] = 'x';
