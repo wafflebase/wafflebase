@@ -496,7 +496,7 @@ describe('parseSection drawing objects', () => {
     expect(pic.caption?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Figure' }]);
   });
 
-  it('leaves crop unset when the crop space does not match the original size', () => {
+  it('keeps the raw crop rect when its space does not match the original size', () => {
     const gso = ctrl('gso ', commonAttr({ width: 10, height: 10 }).done(), [
       rec(TAG.SHAPE_COMPONENT, shapeComponent('$pic', { ow: 11400, oh: 7620 }), [
         rec(TAG.SHAPE_COMPONENT_PICTURE, pictureRecord(1, [0, 0, 8580, 5700])),
@@ -505,6 +505,8 @@ describe('parseSection drawing objects', () => {
     const { section } = decode([para([EXT(11, 'gso ')], { controls: [gso] })]);
     const pic = onlyControl(section.paragraphs[0].inlines) as HwpPicture;
     expect(pic.crop).toBeUndefined();
+    // Placed against the decoded image's pixels at import instead.
+    expect(pic.cropRect).toEqual({ left: 0, top: 0, right: 8580, bottom: 5700 });
     expect(pic.placement).toBe('floating');
   });
 

@@ -535,6 +535,24 @@ describe('pictures', () => {
     expect(imgs[1].cropTop).toBeUndefined();
   });
 
+  it('bakes a crop into the uploaded image instead of the model', async () => {
+    const uploader = vi.fn(async (_b: Blob, name: string) => `https://img/${name}`);
+    const convertImage = vi.fn(async () => ({ bytes: PNG_BYTES, mime: 'image/png' }));
+    const crop = { left: 0.1, top: 0, right: 0.2, bottom: 0 };
+    const ir = makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      sections: [section([para([pic('1'), pic('1', { crop })])])],
+    });
+    const { doc } = await run(ir, { imageUploader: uploader, convertImage });
+    expect(convertImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/png', crop);
+    const imgs = doc.blocks[0].inlines.map((i) => i.style.image!);
+    expect(imgs[0].src).toBe('https://img/1.png');
+    expect(imgs[1].src).toBe('https://img/1-crop.png');
+    // The hidden part is gone from the bytes, so the model carries no crop.
+    expect(imgs[1].cropLeft).toBeUndefined();
+    expect(imgs[1].cropRight).toBeUndefined();
+  });
+
   it('clamps wide pictures to the content width preserving aspect', async () => {
     const ir = makeDoc({
       binData: new Map([['1', bin(PNG_BYTES)]]),

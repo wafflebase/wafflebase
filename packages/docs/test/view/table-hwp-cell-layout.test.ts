@@ -64,13 +64,10 @@ describe("cellLayout 'hwp'", () => {
     const [first, last] = hwp.lines;
 
     // The first line keeps its full pitch; the last keeps only its font
-    // height (12 pt = 16 px), with its baseline untouched.
+    // height (12 pt = 16 px).
     expect(first.height).toBeCloseTo(plain.lines[0].height, 5);
     expect(last.height).toBeCloseTo(ptToPx(12), 5);
     expect(last.height).toBeLessThan(plain.lines[1].height);
-    // Arial's baseline fits inside 16 px, so it does not move.
-    expect(plain.lines[1].baseline!).toBeLessThan(ptToPx(12));
-    expect(last.baseline).toBeCloseTo(plain.lines[1].baseline!, 5);
     expect(hwp.height).toBeCloseTo(first.height + ptToPx(12) + PAD * 2, 5);
     expect(plain.height).toBeCloseTo(plain.lines[0].height + plain.lines[1].height + PAD * 2, 5);
   });
@@ -95,11 +92,37 @@ describe("cellLayout 'hwp'", () => {
     expect(plain.textHeight).toBeCloseTo(plain.height, 5);
     expect(plain.height).toBeCloseTo(size * 1.6, 1);
     expect(hwp.height).toBeCloseTo(size, 5);
-    // `above` (1.3772 × 0.85 = 1.17 em) does not fit 1 em: the baseline is
-    // raised to the line bottom so the descent stays inside the cell.
+    // The font-relative baseline (`above` 1.3772 × 0.85 = 1.17 em) would
+    // not even fit the trimmed line; Hangul's sits at 0.85 em.
     expect(plain.baseline!).toBeGreaterThan(size);
-    expect(hwp.baseline).toBeCloseTo(size, 5);
+    expect(hwp.baseline).toBeCloseTo(size * 0.85, 5);
     expect(hwp.textHeight).toBeCloseTo(size, 5);
+  });
+
+  it("hangs every line's glyphs at Hangul's 0.85 em baseline", () => {
+    // The sample's title cell: 16 pt then 22 pt Hangul lines at 140 %
+    // (stored 1.4 / 1.8824). rhwp's SVG puts their baselines 18.13 px and
+    // 24.93 px below each line top (0.85 × the font size), not where the
+    // font-relative rule hangs them (`above` × squeeze ≈ 1.02 em).
+    const hangul = (text: string, pt: number): Block => ({
+      ...para(text, pt, 1.4 / 1.8824),
+      inlines: [{ text, style: { fontSize: pt, fontFamily: '맑은 고딕' } }],
+    });
+    const block = createTableBlock(1, 1);
+    const td = block.tableData!;
+    td.rows[0].cells[0].style.padding = PAD;
+    td.rows[0].cells[0].blocks = [hangul('국민의', 16), hangul('계획', 22)];
+
+    const plain = layout(withFlag(td, false)).cells[0][0];
+    const hwp = layout(withFlag(td, true)).cells[0][0];
+    const [first, last] = hwp.lines;
+    expect(first.baseline).toBeCloseTo(ptToPx(16) * 0.85, 5);
+    expect(last.baseline).toBeCloseTo(ptToPx(22) * 0.85, 5);
+    // Line heights are untouched: the first keeps its 140 % pitch.
+    expect(first.height).toBeCloseTo(plain.lines[0].height, 5);
+    expect(first.height).toBeCloseTo(ptToPx(16) * 1.4, 1);
+    // Tables without the flag keep the font's own baseline.
+    expect(plain.lines[0].baseline!).toBeGreaterThan(ptToPx(16));
   });
 
   it('lets a centred merged cell span short rows without growing them', () => {

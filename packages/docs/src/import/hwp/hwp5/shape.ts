@@ -343,6 +343,9 @@ function decodePicture(data: Uint8Array, info: ComponentInfo, frame: Frame): Hwp
   };
   const crop = cropInsets(left, top, right, bottom, info);
   if (crop) picture.crop = crop;
+  // The record's original size is the object's, not the image's: when the
+  // rect does not line up with it, keep the rect for the image's pixels.
+  else if (right > left && bottom > top) picture.cropRect = { left, top, right, bottom };
   return picture;
 }
 

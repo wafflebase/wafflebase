@@ -311,7 +311,7 @@ interface LayoutTableCell {
 stacks the resulting lines vertically. Row height is the max content
 height across cells in the row.
 
-`cellLayout: 'hwp'` (set only by the HWP importer) switches three rules to
+`cellLayout: 'hwp'` (set only by the HWP importer) switches four rules to
 Hangul's, whose stored row heights are its own layout results:
 
 - A row with a stored height is not raised to `MIN_ROW_HEIGHT` (20 px);
@@ -321,12 +321,17 @@ Hangul's, whose stored row heights are its own layout results:
   Hangul's line is font height plus the gap to the next line, and the
   last line has none. Not the font-relative glyph box: the imported
   multiplier is Hangul's pitch over the font's single line, so below
-  ~188 % that box is the whole pitch, gap included. A baseline that fits
-  stays put; a CJK `above` taller than the font size (Noto Sans KR at
-  160 %: 1.17 em) is raised to the line's bottom so descenders stay in
-  the cell. A cell with no blocks follows the same rule: its placeholder
-  line is the default font size tall, not `defaultLineHeight()` (1.5×),
-  exactly as a cell holding one empty default-size paragraph trims.
+  ~188 % that box is the whole pitch, gap included. A cell with no blocks
+  follows the same rule: its placeholder line is the default font size
+  tall, not `defaultLineHeight()` (1.5×), exactly as a cell holding one
+  empty default-size paragraph trims.
+- Every text line's baseline sits 0.85 × its tallest font size below the
+  line top, Hangul's rule (rhwp `baseline_distance_hwp`), whatever the
+  face; line heights are unchanged. The font-relative baseline (`above`
+  scaled into the squeezed glyph box) put Noto Sans KR at 140 % ~1.02 em
+  down and the trimmed last line at 1.0 em, 3–4 px below Hangul in the
+  sample's title cell. A line whose inline image is taller than its text
+  keeps the image rule.
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 

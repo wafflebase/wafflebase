@@ -350,6 +350,12 @@ export interface HwpPicture {
   placement: HwpPlacement;
   /** Crop insets as fraction 0..1 of the original image, when known. */
   crop?: { left: number; top: number; right: number; bottom: number };
+  /**
+   * HWP 5 only, when `crop` is unknown: the visible rectangle's edges in
+   * HWPUNIT, placed against the decoded image's pixel size at import
+   * (`cropRectToInsets`).
+   */
+  cropRect?: { left: number; top: number; right: number; bottom: number };
   alt?: string;
   caption?: HwpParagraph[];
 }

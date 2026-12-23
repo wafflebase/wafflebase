@@ -235,7 +235,10 @@ function layoutCellBlocks(
     allLines.push(...blockLines);
   }
 
-  if (trimLastLineGap) trimTrailingLineGap(allLines[allLines.length - 1]);
+  if (trimLastLineGap) {
+    trimTrailingLineGap(allLines[allLines.length - 1]);
+    for (const line of allLines) placeHangulBaseline(line);
+  }
 
   let y = 0;
   for (const line of allLines) {
@@ -259,22 +262,51 @@ function layoutCellBlocks(
  * pitch and holds Hangul's gap — trimming to it would trim nothing (the
  * sample's 12×9 table measured 256.9 px against Hangul's 226.5).
  *
- * A baseline that fits the trimmed line stays put. A CJK face's `above`
- * can exceed its size (Noto Sans KR at 160 %: 1.17 em); that baseline is
- * raised to the line's bottom so the descent stays in the cell instead of
- * spilling across its bottom border. The ink top still lands below the
- * line top, so nothing reaches the line above.
+ * The baseline is placed afterwards by `placeHangulBaseline`, which keeps
+ * it inside the trimmed line.
  */
 function trimTrailingLineGap(line: LayoutLine | undefined): void {
   if (!line || line.nestedTable) return;
-  let content = line.maxFontSizePx ?? 0;
-  for (const run of line.runs) {
-    if (run.imageHeight !== undefined) content = Math.max(content, run.imageHeight);
-  }
+  const content = lineContentHeight(line);
   if (!(Number.isFinite(content) && content > 0 && content < line.height)) return;
   line.height = content;
   if (line.textHeight !== undefined && line.textHeight > content) line.textHeight = content;
   if (line.baseline !== undefined && line.baseline > content) line.baseline = content;
+}
+
+/** A line's tallest font size or inline image, in px. */
+function lineContentHeight(line: LayoutLine): number {
+  let content = line.maxFontSizePx ?? 0;
+  for (const run of line.runs) {
+    if (run.imageHeight !== undefined) content = Math.max(content, run.imageHeight);
+  }
+  return content;
+}
+
+/**
+ * Hangul's share of a line's text height that lies above the baseline
+ * (rhwp `baseline_distance_hwp`: `round(line_height × 0.85)`, the line
+ * height being the tallest font size, gap excluded).
+ */
+const HANGUL_BASELINE_RATIO = 0.85;
+
+/**
+ * Hangul puts a line's baseline 0.85 × its tallest font size below the
+ * line top, whatever the face. The font-relative rule (`above` scaled into
+ * the squeezed glyph box) puts a CJK face's baseline ~1.02 em down at
+ * 140 % and the trimmed last line's at 1.0 em, so imported cell text sat
+ * 3–4 px low against Hangul. Line heights stay as they are; only where the
+ * glyphs hang in them moves. A line whose inline image is taller than its
+ * text keeps the image rule (glyphs and image share the content bottom).
+ */
+function placeHangulBaseline(line: LayoutLine): void {
+  if (line.nestedTable) return;
+  const size = line.maxFontSizePx;
+  if (size === undefined || !(Number.isFinite(size) && size > 0)) return;
+  if (lineContentHeight(line) > size) return;
+  const baseline = size * HANGUL_BASELINE_RATIO;
+  if (baseline > line.height) return;
+  line.baseline = baseline;
 }
 
 /** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */

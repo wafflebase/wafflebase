@@ -17,8 +17,16 @@ import { docsImageUploader } from "./export-utils";
  * `createImageBitmap`, so it handles whatever the browser can decode.
  * Anything else resolves to `undefined` and the importer counts the image
  * as unsupported instead of failing the whole import.
+ *
+ * With `crop` (insets as fractions of the bitmap; the importer asks for it
+ * with PNG/JPEG/GIF/WEBP too) only the visible window is encoded: Hangul's
+ * picture crop is baked into the imported image.
  */
-export const browserImageConverter: HwpImageConverter = async (bytes, mime) => {
+export const browserImageConverter: HwpImageConverter = async (
+  bytes,
+  mime,
+  crop,
+) => {
   try {
     if (mime === "image/wmf" || mime === "image/emf") {
       const png = await rasterizeMetafile(
@@ -32,7 +40,7 @@ export const browserImageConverter: HwpImageConverter = async (bytes, mime) => {
       new Blob([bytes as BlobPart], { type: mime }),
     );
     try {
-      const blob = await bitmapToPng(bitmap);
+      const blob = await bitmapToPng(bitmap, crop && cropWindow(bitmap, crop));
       if (!blob) return undefined;
       return {
         bytes: new Uint8Array(await blob.arrayBuffer()),
@@ -46,20 +54,57 @@ export const browserImageConverter: HwpImageConverter = async (bytes, mime) => {
   }
 };
 
-async function bitmapToPng(bitmap: ImageBitmap): Promise<Blob | null> {
+interface PixelWindow {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+type CropInsets = NonNullable<Parameters<HwpImageConverter>[2]>;
+
+/** The visible window of `bitmap` under `crop`, at least one pixel. */
+function cropWindow(bitmap: ImageBitmap, crop: CropInsets): PixelWindow {
+  const x = Math.round(bitmap.width * crop.left);
+  const y = Math.round(bitmap.height * crop.top);
+  const right = Math.round(bitmap.width * (1 - crop.right));
+  const bottom = Math.round(bitmap.height * (1 - crop.bottom));
+  return {
+    x,
+    y,
+    width: Math.max(1, right - x),
+    height: Math.max(1, bottom - y),
+  };
+}
+
+async function bitmapToPng(
+  bitmap: ImageBitmap,
+  window?: PixelWindow,
+): Promise<Blob | null> {
+  const width = window?.width ?? bitmap.width;
+  const height = window?.height ?? bitmap.height;
+  const draw = (ctx: {
+    drawImage: CanvasRenderingContext2D["drawImage"];
+  }) => {
+    if (window) {
+      ctx.drawImage(bitmap, window.x, window.y, width, height, 0, 0, width, height);
+    } else {
+      ctx.drawImage(bitmap, 0, 0);
+    }
+  };
   if (typeof OffscreenCanvas !== "undefined") {
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(bitmap, 0, 0);
+    draw(ctx);
     return canvas.convertToBlob({ type: "image/png" });
   }
   const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  ctx.drawImage(bitmap, 0, 0);
+  draw(ctx);
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
