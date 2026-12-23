@@ -23,3 +23,10 @@ Paired with [`20261223-folder-drop-upload-todo.md`](20261223-folder-drop-upload-
   that counts folders and stops the walk, 429 retry with Retry-After. Also
   fixed minors: `.catch` on the drop chain, a multi-folder failure toast,
   hidden files dropped by name now kept, design doc updated.
+- Round 2: correctness, security (rebuttal on symlink reach accepted: the
+  walk is budget-bounded and a user's own drop crosses no trust boundary)
+  and the rest cleared; blast-radius blocked on the fallback's
+  directory-pseudo-file heuristic discarding real extensionless files.
+  Removed the heuristic: a stray pseudo-file now fails visibly in the queue.
+- Impeccable `clarify` on the new toasts: no edits needed; copy follows the
+  list's "Couldn't …" voice, states what was left out, en/ko aligned.

@@ -260,7 +260,7 @@ describe('captureDrop', () => {
     });
   });
 
-  it('falls back to dt.files, dropping directory pseudo-files', async () => {
+  it('falls back to dt.files, keeping extensionless files', async () => {
     const dirPseudo = new File([new Uint8Array(4096)], 'MyFolder');
     const emptyDirPseudo = new File([], 'Other');
     const real = new File(['hi'], 'notes.txt', { type: 'text/plain' });
@@ -271,7 +271,12 @@ describe('captureDrop', () => {
 
     const captured = captureDrop(dt);
     const items = await readDroppedItems(captured);
-    expect(items.files.map((f) => f.name)).toEqual(['notes.txt', 'data.bin']);
+    expect(items.files.map((f) => f.name)).toEqual([
+      'MyFolder',
+      'Other',
+      'notes.txt',
+      'data.bin',
+    ]);
     expect(items.folders).toEqual([]);
   });
 });

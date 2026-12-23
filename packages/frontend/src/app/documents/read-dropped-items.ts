@@ -23,18 +23,6 @@ function isSkipped(name: string): boolean {
 }
 
 /**
- * Without entries a dropped folder still shows up in `dt.files` as a
- * zero-type pseudo-file whose size is a block multiple. Only names without an
- * extension are dropped, so a real extensionless empty file is the worst case
- * of a false positive.
- */
-function isDirectoryPseudoFile(file: File): boolean {
-  return (
-    file.type === '' && file.size % 4096 === 0 && !/\.[^.]+$/.test(file.name)
-  );
-}
-
-/**
  * Sync part: MUST be called inside the drop handler before any await (the
  * DataTransferItemList empties after the event). Returns a thunk-free
  * snapshot; then call readDroppedItems on it.
@@ -51,10 +39,10 @@ export function captureDrop(dt: DataTransfer | null | undefined): CapturedDrop {
     }
     if (entries.length > 0) return { entries };
   }
-  const files = Array.from(dt.files ?? []).filter(
-    (f) => !isDirectoryPseudoFile(f),
-  );
-  return { files };
+  // No entries API: a dropped folder still appears here as a pseudo-file.
+  // It is kept rather than guessed at (any size/type test also matches real
+  // extensionless files); the queue then fails it visibly, never silently.
+  return { files: Array.from(dt.files ?? []) };
 }
 
 /** Resolves to null on a read error, including one thrown synchronously. */

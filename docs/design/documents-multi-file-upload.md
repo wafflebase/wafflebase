@@ -189,7 +189,7 @@ Mounted once near the documents list root so it persists across in-list state.
   backoff) and its files enqueued into the new folder. Hidden and OS junk
   entries inside a folder are skipped. A drop over 500 files and folders is
   refused whole; the walk stops at that budget, which also bounds a symlink
-  cycle. Browsers without entries fall back to `dataTransfer.files`. The
+  cycle. Browsers without entries fall back to `dataTransfer.files` as is. The
   cross-workspace list has no folders, so there a folder's files land loose. The window listener/overlay lifecycle is extracted into the
   `useWindowFileDrop` hook (`packages/frontend/src/app/documents/use-window-file-drop.ts`),
   which `packages/frontend/src/app/documents/document-list.tsx` consumes.
