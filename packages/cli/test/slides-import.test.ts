@@ -152,7 +152,7 @@ describe('runSlidesImport (new deck)', () => {
     const out = JSON.parse(cap.stdoutLines.join(''));
     expect(out.id).toBe('slides-new-id');
     expect(out.title).toBe('sample');
-    expect(out.report).toMatchObject({ skippedImages: 0 });
+    expect(out.report).toMatchObject({ skippedImages: 0, skippedFonts: 0 });
   });
 
   it('honors --title over the file basename', async () => {

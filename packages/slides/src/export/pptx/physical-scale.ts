@@ -15,9 +15,9 @@ import {
  * the docs canvas's 96 DPI. The exporter writes those points verbatim onto
  * a page that runs at {@link SLIDE_PX_PER_PT}, so a deck authored in
  * wafflebase (no `pxPerPt`) opened in PowerPoint with every run 1.5× too
- * large. This applies the renderer's own `scaleBlocks` — font sizes,
- * paragraph margins, indents and list markers — plus letter spacing, which
- * is point-valued too, to every text body by the ratio of the two scales, so
+ * large. This applies the renderer's own `scaleBlocks` — font sizes, letter
+ * spacing, exact line pitches, paragraph margins, indents and list markers —
+ * to every text body by the ratio of the two scales, so
  * the file shows what wafflebase painted. A deck imported from PPTX already
  * runs at 2 and is returned unchanged.
  *
@@ -34,14 +34,7 @@ export function toExportScale(deck: SlidesDocument): SlidesDocument {
     // Normalize first, as the renderer does (`prepareBlocksForLayout`):
     // `scaleBlocks` multiplies every margin, so a sparse style would
     // otherwise come out as NaN.
-    body.blocks = scaleBlocks(body.blocks.map(normalizeBlock), factor).map((b) => ({
-      ...b,
-      inlines: b.inlines.map((inl) =>
-        inl.style.letterSpacing
-          ? { ...inl, style: { ...inl.style, letterSpacing: inl.style.letterSpacing * factor } }
-          : inl,
-      ),
-    }));
+    body.blocks = scaleBlocks(body.blocks.map(normalizeBlock), factor);
   });
   scaled.meta = { ...scaled.meta, pxPerPt: SLIDE_PX_PER_PT };
   return scaled;

@@ -176,7 +176,7 @@ afterEach(() => {
 
 describe('collectFontFamilies', () => {
   it('returns theme heading/body fonts plus explicit inline families', async () => {
-    const { collectFontFamilies } = await import('../../src/export/pdf');
+    const { collectFontFamilies } = await import('../../src/model/font-usage');
     const doc = baseDoc([
       { ...blankSlide('s1'), elements: [textElement('t1', 'Roboto')] },
     ]);
@@ -187,7 +187,7 @@ describe('collectFontFamilies', () => {
   });
 
   it('deduplicates families', async () => {
-    const { collectFontFamilies } = await import('../../src/export/pdf');
+    const { collectFontFamilies } = await import('../../src/model/font-usage');
     const doc = baseDoc([
       { ...blankSlide('s1'), elements: [textElement('t1', 'Inter')] },
     ]);

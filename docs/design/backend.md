@@ -90,7 +90,7 @@ imports the full module set listed below.
 | **ApiKeyModule** | Workspace-scoped API keys (`wfb_…`) for external/CLI access; generation, hashing, validation. |
 | **YorkieModule** | Global Yorkie client (`withDocument(id, cb)`), the auth/event webhook surface, and server-side document reads. |
 | **ApiV1Module** | REST API v1 (`/api/v1/…`) documents/tabs/cells over Yorkie, accepting JWT or API-key auth. |
-| **ImageModule** / **FileModule** | Blob storage for embedded images and static file document types (pdf/image). |
+| **ImageModule** / **FileModule** | Blob storage for embedded images, fonts embedded in imported decks (`/fonts`, same bucket) and static file document types (pdf/image). |
 | **HealthModule** | Liveness/readiness probes (`/health`, `/health/ready`). |
 | **UserDocStylesModule** | Per-user default docs named styles. |
 | **AnalyticsModule** | View-event Kafka producer + StarRocks reader (share-link analytics). |
@@ -748,7 +748,7 @@ registered as an `APP_GUARD` in `packages/backend/src/app.module.ts`:
 |-------------|-------|--------|
 | All routes (implicit) | 120 req / 60s / IP | `default` bucket |
 | `/auth/github/callback`, `/auth/refresh`, `/auth/cli/exchange`, `/auth/desktop/session` | 10 req / 60s / IP | `@Throttle({ default: { limit: 10, ttl: 60_000 } })` |
-| `/images/**`, `/api/v1/workspaces/:id/images/**` | 600 req / 60s / IP | controller-level `@Throttle` — opening a doc with many embedded images bursts past the global cap |
+| `/images/**`, `/fonts/**`, `/api/v1/workspaces/:id/images/**` | 600 req / 60s / IP | controller-level `@Throttle` — opening a doc with many embedded images bursts past the global cap |
 | `/health`, `/health/ready` | exempt | `@SkipThrottle()` |
 
 A single named bucket on purpose — adding a second strict bucket stacks

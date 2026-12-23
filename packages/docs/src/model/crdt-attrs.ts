@@ -18,7 +18,7 @@ import {
   normalizeBlockStyle,
   type BlockStyle,
 } from './types.js';
-import { normalizeLineHeight } from './numeric-attrs.js';
+import { normalizeLineHeight, normalizeLineHeightPt } from './numeric-attrs.js';
 
 /** The alignments a block style may carry. Mirrors `BlockStyle['alignment']`. */
 export const BLOCK_ALIGNMENTS: ReadonlyArray<NonNullable<BlockStyle['alignment']>> =
@@ -41,6 +41,7 @@ export function isBlockAlignment(
 /** The numeric block-style fields persisted as Tree attributes. */
 export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'lineHeight',
+  'lineHeightPt',
   'marginTop',
   'marginBottom',
   'textIndent',
@@ -169,6 +170,12 @@ export function parseBlockStyleAttrs(
     const banded = normalizeLineHeight(partial.lineHeight);
     if (banded === undefined) delete partial.lineHeight;
     else partial.lineHeight = banded;
+  }
+  // A stored `0` is a cleared exact pitch and reads as absent.
+  if (partial.lineHeightPt !== undefined) {
+    const banded = normalizeLineHeightPt(partial.lineHeightPt);
+    if (banded === undefined) delete partial.lineHeightPt;
+    else partial.lineHeightPt = banded;
   }
   // An absent marker attribute stays `undefined` on the model (the legacy "no
   // information" state); anything present is read as a boolean, so a

@@ -1,5 +1,5 @@
 import type { Block, BlockMarker, BlockStyle, Inline, InlineStyle } from '@wafflebase/docs';
-import { DEFAULT_BLOCK_STYLE, generateBlockId } from '@wafflebase/docs';
+import { DEFAULT_BLOCK_STYLE, generateBlockId, normalizeLineHeightPt } from '@wafflebase/docs';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parsePrimaryTypeface } from './font';
 import { ImportReport } from './report';
@@ -333,9 +333,11 @@ function parseParagraphProperties(
       const v = attrInt(pct, 'val');
       if (v != null) style.lineHeight = v / 100_000;
     }
-    // spcPts (absolute points) is rare; ignore for v1 — docs's lineHeight is
-    // a ratio, not an absolute, so the closest faithful translation is
-    // keeping the single-spacing default.
+    // Hundredths of a point. `lineHeight` keeps the single-spacing default,
+    // which is what the paragraph falls back to if the pitch is cleared.
+    const pts = child(lnSpc, 'spcPts');
+    const exact = normalizeLineHeightPt((pts && attrInt(pts, 'val') || 0) / 100);
+    if (exact !== undefined) style.lineHeightPt = exact;
   }
 
   // Paragraph spacing — `<a:spcBef>`/`<a:spcAft>` map to the block's top /
@@ -378,7 +380,10 @@ function parseParagraphProperties(
   // own values so the paragraph wins per-axis when it sets one.
   const paragraphMarker = parseBulletStyle(pPr, ctx);
   const levelDefault = ctx.markerDefaults?.get(level);
-  const marker = mergeMarkers(levelDefault, paragraphMarker);
+  let marker = mergeMarkers(levelDefault, paragraphMarker);
+  // Authored margins place the whole list, so the built-in indent must not be
+  // added on top of them (`BlockMarker.marginLevel`).
+  if (list && (marL != null || indent != null)) marker = { ...marker, marginLevel: level };
 
   return { style, list, marker };
 }
@@ -406,6 +411,8 @@ function mergeMarkers(
   if (fontFamily !== undefined) out.fontFamily = fontFamily;
   if (fontSize !== undefined) out.fontSize = fontSize;
   if (color !== undefined) out.color = color;
+  const char = overrides.char ?? base.char;
+  if (char !== undefined) out.char = char;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -420,6 +427,10 @@ function parseBulletStyle(
     const typeface = attr(buFont, 'typeface');
     if (typeface) marker = { ...(marker ?? {}), fontFamily: typeface };
   }
+
+  const buChar = child(pPr, 'buChar');
+  const char = buChar && attr(buChar, 'char');
+  if (char) marker = { ...(marker ?? {}), char };
 
   const buSzPts = child(pPr, 'buSzPts');
   if (buSzPts) {

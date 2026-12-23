@@ -491,6 +491,29 @@ exactly as before until a one-batch conversion divides every stored
 the marker. That conversion is pixel-identical by construction. Board keeps
 the em behaviour.
 
+### Text parity with PowerPoint
+
+Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
+
+- **Exact line spacing.** `<a:lnSpc><a:spcPts>` is `BlockStyle.lineHeightPt`,
+  in points. Every line is that tall with its baseline at 3/4 of it, whatever
+  the font or size, so a pitch below the font size overlaps lines as it does in
+  PowerPoint. The ratio is the median over the measured boxes; some fall at
+  0.80 with no rule found in font, size or pitch. Picking a line-spacing
+  multiple writes `lineHeightPt: 0`, which every reader treats as absent.
+- **Line breaks.** `SLIDES_LAYOUT_OPTIONS` (`breakCjkBySyllable`) breaks
+  between CJK characters, Hangul syllables included, and lets an ASCII period
+  start a line. Docs does not pass it. Every slides / board measurer and
+  painter goes through `layoutSlideText` (`model/autofit.ts`), the in-place
+  editor passes the same constant to docs' text-box editor, and the MCP preview
+  passes it too; one that forgot would re-wrap text when editing starts.
+- **Bullets.** `BlockMarker.char` is `<a:buChar>`. `BlockMarker.marginLevel`
+  says the block's own margins place the list (marker at `marL + indent`, text
+  at `marL`) and which list level they were authored for, so a later indent
+  still moves the item one step. Without it a list keeps the built-in indent,
+  which is why existing decks do not move. The rule lives in docs'
+  `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+
 ### Editor UI
 
 Default layout is two panes (thumbnails left, canvas center) plus a

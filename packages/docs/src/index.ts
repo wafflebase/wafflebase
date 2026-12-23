@@ -106,6 +106,7 @@ export {
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,
@@ -156,7 +157,7 @@ export {
 export { paintLayout, type PaintLayoutOpts } from './view/paint-layout.js';
 export { findPositionAtPixel, type PixelPosition } from './view/find-position-at-pixel.js';
 export type { TableMergeContext } from './view/table-merge-context.js';
-export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS } from './view/layout.js';
+export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from './view/layout.js';
 export type {
   DocumentLayout,
   LayoutBlock,
@@ -275,3 +276,4 @@ export { PdfExporter } from './export/pdf-exporter.js';
 export type { PdfExportOptions } from './export/pdf-exporter.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
+export { authoredMarginLeft, listMarkerText, listMarkerX } from './model/list-geometry.js';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { migrateDocument, migrateGradientFill } from '../../src/model/migrate';
+import { migrateDocument, migrateGradientFill, migrateMeta } from '../../src/model/migrate';
 import {
   DOCS_PX_PER_PT,
   MAX_DECK_FONT_SCALE,
@@ -335,5 +335,36 @@ describe('migrateGradientFill', () => {
   it('preserves an explicit type', () => {
     const g = { kind: 'gradient', type: 'radial', angle: 0, stops: [] };
     expect(migrateGradientFill(g).type).toBe('radial');
+  });
+});
+
+describe('migrateMeta fonts', () => {
+  const src = '/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf';
+
+  it('keeps valid embedded fonts and only their known fields', () => {
+    const fonts = [
+      { family: 'Brand', src, weight: '1 1000', style: 'italic', extra: 1 },
+      { family: 'Plain', src },
+    ];
+    expect(migrateMeta({ fonts }).fonts).toEqual([
+      { family: 'Brand', src, weight: '1 1000', style: 'italic' },
+      { family: 'Plain', src },
+    ]);
+  });
+
+  it('drops entries whose src is not a stored font, or that are malformed', () => {
+    const bad = [
+      'https://evil.example/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf',
+      '//evil.example/x.ttf', `/x/..${src}`, `${src}?a`, 'data:font/ttf;base64,AA', 3,
+    ].map((s) => ({ family: 'X', src: s }));
+    expect(migrateMeta({ fonts: [...bad, null, { family: '', src }, { src }] }).fonts).toBeUndefined();
+    expect(migrateMeta({ fonts: [{ family: 'X', src, weight: '4;}', style: 'x' }] }).fonts).toEqual([
+      { family: 'X', src },
+    ]);
+  });
+
+  it('caps the list', () => {
+    const fonts = Array.from({ length: 500 }, () => ({ family: 'X', src }));
+    expect(migrateMeta({ fonts }).fonts).toHaveLength(64);
   });
 });

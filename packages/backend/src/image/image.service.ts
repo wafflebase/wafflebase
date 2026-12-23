@@ -129,9 +129,29 @@ export class ImageService implements OnModuleInit {
       // thing.
       throw new BadRequestException(unsupportedFileTypeMessage(mimeType));
     }
+    const { id, key } = await this.put(file, mimeType, ext, keyPrefix);
+    return { id, url: `/images/${key}` };
+  }
+
+  /** Store an already validated font at the bucket root (`FontController`). */
+  async putFont(
+    file: Buffer,
+    mimeType: 'font/ttf' | 'font/otf',
+  ): Promise<{ id: string; url: string }> {
+    const ext = mimeType === 'font/otf' ? 'otf' : 'ttf';
+    const { id } = await this.put(file, mimeType, ext);
+    return { id, url: `/fonts/${id}` };
+  }
+
+  /** Write `file` under a fresh random id. */
+  private async put(
+    file: Buffer,
+    mimeType: string,
+    ext: string,
+    keyPrefix?: string,
+  ): Promise<{ id: string; key: string }> {
     const id = `${randomUUID()}.${ext}`;
     const key = keyPrefix ? `${keyPrefix}/${id}` : id;
-
     await this.s3.send(
       new PutObjectCommand({
         Bucket: this.bucket,
@@ -140,8 +160,7 @@ export class ImageService implements OnModuleInit {
         ContentType: mimeType,
       }),
     );
-
-    return { id, url: `/images/${key}` };
+    return { id, key };
   }
 
   /**

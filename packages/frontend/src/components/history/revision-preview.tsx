@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/components/theme-provider';
+import { ensureDeckFonts } from '@/app/slides/deck-fonts';
 
 import {
   parseBoardSnapshot,
@@ -663,6 +664,7 @@ function SlidesPreview({
     setMountError(null);
 
     let editor: SlidesEditor | undefined;
+    let fonts: ReturnType<typeof ensureDeckFonts> | undefined;
     let resizeObserver: ResizeObserver | undefined;
     const slideWrap = document.createElement('div');
     slideWrap.style.position = 'relative';
@@ -686,6 +688,7 @@ function SlidesPreview({
       container.appendChild(slideWrap);
 
       const store = new MemSlidesStore(doc);
+      fonts = ensureDeckFonts(doc.meta);
 
       const sizeTo = (w: number, h: number) => {
         canvas.width = Math.max(1, Math.round(w * dpr));
@@ -811,6 +814,7 @@ function SlidesPreview({
       // keeps firing `render()` against a canvas already removed from the
       // DOM by `slideWrap.remove()` below.
       editor?.detach();
+      fonts?.release();
       slideWrap.remove();
     };
   }, [doc, board]);

@@ -22,10 +22,14 @@ import { attrInt, children, descendant, parseXml, NS } from './xml';
 
 /** Points per inch — the typographic constant `pt = 1/72 in`. */
 const POINTS_PER_INCH = 72;
+import { importEmbeddedFonts, type UploadFont } from './embedded-fonts';
+import { collectFontFamilies } from '../../model/font-usage';
 import type { ImageParseContext } from './image';
 import { EXT_TO_MIME } from './image';
 
 export type UploadImage = (bytes: Uint8Array, mime: string) => Promise<string>;
+
+export type { UploadFont } from './embedded-fonts';
 
 export interface ImportPptxOptions {
   /**
@@ -36,6 +40,12 @@ export interface ImportPptxOptions {
    * Required for decks with images. Omitted for fixtures / dry runs.
    */
   uploadImage?: UploadImage;
+  /**
+   * Called once per embedded font file the deck uses. Returns the URL to
+   * store on `meta.fonts`. Without it, or when it fails, the font is
+   * reported as skipped and the import carries on.
+   */
+  uploadFont?: UploadFont;
   /**
    * Called once with `(0, total)` right after the archive is unzipped,
    * then once after every image upload attempt with the running
@@ -247,6 +257,16 @@ export async function importPptx(
     slides,
     guides: [],
   };
+
+  const fonts = await importEmbeddedFonts({
+    archive,
+    presentation,
+    presRels,
+    used: collectFontFamilies(document),
+    uploadFont: opts.uploadFont,
+    report,
+  });
+  if (fonts.length > 0) document.meta.fonts = fonts;
 
   return { document, report };
 }

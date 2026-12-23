@@ -19,6 +19,7 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   IMAGE_UPLOAD_MULTER_LIMIT_BYTES,
   VALID_IMAGE_ID_PATTERN,
+  isMissingObject,
   unsupportedFileTypeMessage,
 } from './image.constants';
 import type { Response } from 'express';
@@ -167,14 +168,4 @@ export class ImageController {
     await this.imageService.delete(id);
     return { deleted: true };
   }
-}
-
-/**
- * Whether `err` is S3 saying the key does not exist, as opposed to saying
- * anything else. Both spellings are checked because the SDK reports a missing
- * key as `NoSuchKey` on `GetObject` and as a bare 404 on some other paths.
- */
-function isMissingObject(err: unknown): boolean {
-  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
 }

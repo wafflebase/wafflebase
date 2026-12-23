@@ -25,7 +25,7 @@
  * Browser-only: depends on DOM `Image`, `OffscreenCanvas`/`<canvas>` and
  * `document.fonts`. Node consumers cannot use this entry.
  */
-import type { Element, TextBody } from '../model/element';
+import type { Element } from '../model/element';
 import type {
   BackgroundImage,
   Slide,
@@ -93,7 +93,7 @@ export type ExportCanvas = OffscreenCanvas | HTMLCanvasElement;
  *
  * The caller is responsible for ensuring every font the deck uses is
  * loaded into `document.fonts` before calling (see
- * {@link collectFontFamilies}); the exporter awaits `document.fonts.ready`
+ * `collectFontFamilies`); the exporter awaits `document.fonts.ready`
  * defensively but cannot initiate lazy font CSS itself.
  */
 export async function exportSlidesPdf(
@@ -186,36 +186,6 @@ export async function exportSlidesPdf(
   return pdf.save();
 }
 
-/**
- * Every distinct font family the deck references — the two theme fonts
- * (heading/body) per theme plus every explicit inline `fontFamily`.
- * The frontend loads each into `document.fonts` before export so
- * un-viewed slides (whose lazy Google Fonts never loaded) still render
- * with the right glyphs.
- */
-export function collectFontFamilies(doc: SlidesDocument): string[] {
-  const families = new Set<string>();
-  for (const theme of doc.themes) {
-    if (theme.fonts?.heading) families.add(theme.fonts.heading);
-    if (theme.fonts?.body) families.add(theme.fonts.body);
-  }
-  for (const slide of doc.slides) {
-    for (const el of flattenElements(slide.elements)) {
-      for (const body of textBodiesOf(el)) {
-        for (const block of body.blocks) {
-          // List-item bullets can carry their own font (PPTX `<a:buFont>`),
-          // painted by the docs marker path independent of the inlines.
-          if (block.marker?.fontFamily) families.add(block.marker.fontFamily);
-          for (const inline of block.inlines) {
-            if (inline.style.fontFamily) families.add(inline.style.fontFamily);
-          }
-        }
-      }
-    }
-  }
-  return Array.from(families);
-}
-
 // --- internals ------------------------------------------------------
 //
 // Exported for `./region` (the board's PNG / PDF export), not from the
@@ -233,21 +203,6 @@ function flattenElements(elements: readonly Element[]): Element[] {
   walk(elements);
   return out;
 }
-
-/** Every text body carried by an element (text box, shape text, table cells). */
-function textBodiesOf(el: Element): TextBody[] {
-  if (el.type === 'text') return [el.data];
-  if (el.type === 'shape') return el.data.text ? [el.data.text] : [];
-  if (el.type === 'table') {
-    const bodies: TextBody[] = [];
-    for (const row of el.data.rows) {
-      for (const cell of row.cells) bodies.push(cell.body);
-    }
-    return bodies;
-  }
-  return [];
-}
-
 
 /**
  * Pull every cross-origin image in the deck into a taint-free object

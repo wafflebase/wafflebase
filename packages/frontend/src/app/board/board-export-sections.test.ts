@@ -20,7 +20,7 @@ vi.mock("../docs/export-utils", () => ({
   downloadBlob: vi.fn(),
   safeFilename: (t: string, ext: string) => `${t}.${ext}`,
 }));
-vi.mock("../slides/pdf-actions", () => ({ loadDeckFonts: vi.fn(async () => undefined) }));
+vi.mock("../slides/deck-fonts", () => ({ loadDeckFonts: vi.fn(async () => undefined) }));
 
 import { boardExportPlan, exportBoard } from "./board-export";
 

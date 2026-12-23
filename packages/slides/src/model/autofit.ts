@@ -1,9 +1,28 @@
 import {
   computeLayout,
   DEFAULT_INLINE_STYLE,
+  SLIDES_LAYOUT_OPTIONS,
   type Block,
+  type DocumentLayout,
   type TextMeasurer,
 } from '@wafflebase/docs';
+
+/**
+ * Lay out a slide text body. Every slides path that measures or paints text
+ * goes through here, so all of them agree on where lines break; the in-place
+ * editor passes the same `SLIDES_LAYOUT_OPTIONS` to docs' text-box editor.
+ */
+export function layoutSlideText(
+  blocks: Block[],
+  measurer: TextMeasurer,
+  width: number,
+): DocumentLayout {
+  return computeLayout(
+    blocks, measurer, width,
+    undefined, undefined, undefined, undefined,
+    SLIDES_LAYOUT_OPTIONS,
+  ).layout;
+}
 
 /** Lowest font scale shrink will ever apply (matches the box-protect intent). */
 const SHRINK_FLOOR = 0.1;
@@ -11,8 +30,8 @@ const SHRINK_FLOOR = 0.1;
 const SEARCH_STEPS = 8;
 
 /**
- * Multiply every inline font size, block vertical margin, AND horizontal
- * indent by `scale`. Pure: returns new objects but preserves block/inline
+ * Multiply every inline font size and letter spacing, block vertical margin,
+ * exact line pitch (`lineHeightPt`) AND horizontal indent by `scale`. Pure: returns new objects but preserves block/inline
  * identity (id, type, text, ordering, counts) so a `Cursor`/`Selection`
  * keyed by (blockId, offset) stays valid against the scaled layout.
  * `lineHeight` is a ratio and is intentionally left unscaled.
@@ -39,6 +58,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
     ...b,
     style: {
       ...b.style,
+      ...(b.style.lineHeightPt ? { lineHeightPt: b.style.lineHeightPt * scale } : {}),
       marginTop: b.style.marginTop * scale,
       marginBottom: b.style.marginBottom * scale,
       marginLeft: b.style.marginLeft * scale,
@@ -49,6 +69,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
       style: {
         ...inl.style,
         fontSize: (inl.style.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
+        ...(inl.style.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
       },
     })),
     // Scale the marker font size in lockstep with inline runs so the
@@ -80,15 +101,19 @@ export function computeAutofitScale(
 ): number {
   const avail = frameH - 2 * padding;
   if (avail <= 0) return SHRINK_FLOOR;
-  if (computeLayout(blocks, measurer, frameW).layout.totalHeight <= avail) return 1;
+  if (layoutHeight(blocks, measurer, frameW) <= avail) return 1;
 
   let lo = SHRINK_FLOOR;
   let hi = 1;
   for (let i = 0; i < SEARCH_STEPS; i++) {
     const mid = (lo + hi) / 2;
-    const h = computeLayout(scaleBlocks(blocks, mid), measurer, frameW).layout.totalHeight;
+    const h = layoutHeight(scaleBlocks(blocks, mid), measurer, frameW);
     if (h <= avail) lo = mid;
     else hi = mid;
   }
   return lo;
+}
+
+function layoutHeight(blocks: Block[], measurer: TextMeasurer, width: number): number {
+  return layoutSlideText(blocks, measurer, width).totalHeight;
 }

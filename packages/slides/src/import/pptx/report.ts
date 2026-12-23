@@ -16,6 +16,7 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'unknownShapes',
   'unknownLayoutTypes',
   'skippedImages',
+  'skippedFonts',
   'transitionsApproximated',
   'importedCharts',
   'unsupportedCharts',
@@ -40,6 +41,8 @@ export class ImportReport {
   unknownShapes = 0;
   unknownLayoutTypes = 0;
   skippedImages = 0;
+  /** Embedded fonts the deck uses that were unusable, not permitted, or not stored. */
+  skippedFonts = 0;
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */

@@ -4,6 +4,7 @@ import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
 import { AnimationPlayer, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
 import { flattenElements } from '../../model/group';
+import { clearMeasureCache } from '@wafflebase/docs';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 /**
@@ -256,6 +257,15 @@ export function startPresenter(options: PresenterOptions): Presenter {
       paint();
     });
   }
+
+  // Same contract as the editor: a face that arrives after the first paint
+  // invalidates the cached widths and repaints a static slide.
+  const fontSet = document.fonts as FontFaceSet | undefined;
+  function onFontsLoaded(): void {
+    clearMeasureCache();
+    scheduleRepaint();
+  }
+  fontSet?.addEventListener('loadingdone', onFontsLoaded);
 
   // observe documentElement as a viewport proxy — it works pre-fullscreen and post-overlay-fallback alike
   let resizeObserver: ResizeObserver | null = null;
@@ -959,6 +969,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       repaintRafHandle = null;
     }
     animPlayer = null;
+    fontSet?.removeEventListener('loadingdone', onFontsLoaded);
 
     // Detach the fullscreenchange listener FIRST so the
     // exitFullscreen() call below can't loop back into our handler

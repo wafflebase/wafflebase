@@ -10,6 +10,7 @@ export type ImportNoticeKind =
   | 'unknownShapes'
   | 'unknownLayoutTypes'
   | 'skippedImages'
+  | 'skippedFonts'
   | 'transitionsApproximated'
   | 'importedCharts'
   | 'unsupportedCharts'
@@ -34,6 +35,7 @@ export const pptxImportMessages = defineMessages<{
       unknownShapes: (n) => `${n} unknown shape(s) → rect`,
       unknownLayoutTypes: (n) => `${n} unknown layout type(s)`,
       skippedImages: (n) => `${n} image(s) skipped`,
+      skippedFonts: (n) => `${n} embedded font(s) skipped`,
       transitionsApproximated: (n) => `${n} transition(s) approximated`,
       importedCharts: (n) => `${n} chart(s) imported`,
       unsupportedCharts: (n) =>
@@ -53,6 +55,7 @@ export const pptxImportMessages = defineMessages<{
       unknownShapes: (n) => `알 수 없는 도형 ${n}개 → 사각형`,
       unknownLayoutTypes: (n) => `알 수 없는 레이아웃 유형 ${n}개`,
       skippedImages: (n) => `이미지 ${n}개 건너뜀`,
+      skippedFonts: (n) => `포함된 글꼴 ${n}개 건너뜀`,
       transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
       importedCharts: (n) => `차트 ${n}개 가져옴`,
       unsupportedCharts: (n) =>

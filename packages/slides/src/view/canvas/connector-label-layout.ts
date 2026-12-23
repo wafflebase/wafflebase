@@ -1,5 +1,4 @@
 import {
-  computeLayout,
   normalizeBlockStyle,
   type Block,
   type DocumentLayout,
@@ -7,7 +6,7 @@ import {
 } from '@wafflebase/docs';
 import type { ConnectorElement } from '../../model/connector';
 import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../model/element';
-import { scaleBlocks } from '../../model/autofit';
+import { layoutSlideText, scaleBlocks } from '../../model/autofit';
 import { buildConnectorPath } from './connector-frame';
 import { type ConnectorPath, type Point, isBezierPath } from './routing';
 
@@ -111,12 +110,12 @@ export function placeConnectorLabel(
 ): ConnectorLabelLayout | null {
   if (isLabelEmpty(connector.label)) return null;
   const blocks = prepareLabelBlocks(connector.label!.blocks, fontScale);
-  const wrapped = computeLayout(blocks, measurer, LABEL_MAX_WIDTH).layout;
+  const wrapped = layoutSlideText(blocks, measurer, LABEL_MAX_WIDTH);
   const contentW = Math.min(LABEL_MAX_WIDTH, Math.ceil(widestLine(wrapped)));
   const layout =
     contentW === LABEL_MAX_WIDTH
       ? wrapped
-      : computeLayout(blocks, measurer, contentW).layout;
+      : layoutSlideText(blocks, measurer, contentW);
   const w = contentW + LABEL_PADDING.x * 2;
   const h = layout.totalHeight + LABEL_PADDING.y * 2;
   const center = pathMidpoint(buildConnectorPath(connector, elements));

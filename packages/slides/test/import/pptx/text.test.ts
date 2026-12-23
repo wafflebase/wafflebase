@@ -248,6 +248,7 @@ describe('parseTextBody — paragraphs', () => {
       fontFamily: 'Arial',
       fontSize: 18,
       color: { kind: 'srgb', value: '#FF9900' },
+      char: '●',
     });
   });
 
@@ -315,6 +316,7 @@ describe('parseTextBody — paragraphs', () => {
       fontFamily: 'Arial',
       fontSize: 18,
       color: { kind: 'srgb', value: '#000000' },
+      char: '●',
     });
   });
 
@@ -380,6 +382,7 @@ describe('parseTextBody — paragraphs', () => {
       fontFamily: 'Arial',
       fontSize: 18,
       color: { kind: 'srgb', value: '#FF9900' },
+      char: '●',
     });
   });
 

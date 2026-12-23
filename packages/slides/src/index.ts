@@ -9,6 +9,7 @@ export {
 export type {
   ImportPptxOptions,
   ImportPptxResult,
+  UploadFont,
   UploadImage,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
@@ -224,6 +225,8 @@ export type {
 } from './model/table-build';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
+export { collectFontFamilies, collectFontUsage, type FontUsage } from './model/font-usage';
+export { isStoredFontSrc, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
 export { defaultPresentationTitle } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)
@@ -331,7 +334,6 @@ export * from './anim';
 // Export — PDF (browser-only raster pipeline)
 export {
   exportSlidesPdf,
-  collectFontFamilies,
   type ExportSlidesPdfOptions,
   type SlidesImageFetcher,
 } from './export/pdf';

@@ -5,13 +5,12 @@
  * injected.
  */
 import {
-  computeLayout,
   normalizeBlockStyle,
   type Block,
   type DocumentLayout,
   type TextMeasurer,
 } from '@wafflebase/docs';
-import { computeAutofitScale, scaleBlocks } from '../model/autofit';
+import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../model/autofit';
 import {
   isBlocksEmpty,
   type Element,
@@ -253,7 +252,7 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
     shrinkScale = computeAutofitScale(blocks, ctx.measurer, innerW, innerH, 0);
     if (shrinkScale !== 1) blocks = scaleBlocks(blocks, shrinkScale);
   }
-  const { layout } = computeLayout(blocks, ctx.measurer, innerW);
+  const layout = layoutSlideText(blocks, ctx.measurer, innerW);
   const textHeight = layout.totalHeight;
 
   // Mirrors the canvas `computeVerticalOriginY`: a body taller than its box

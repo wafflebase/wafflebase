@@ -5,6 +5,7 @@ import {
   type SlidesDocument,
   type UploadImage,
 } from "@wafflebase/slides";
+import { postFont } from "@/api/fonts";
 import {
   docsImageFetcher,
   docsImageUploader,
@@ -61,6 +62,7 @@ export async function importPptxFile(
   const buffer = await file.arrayBuffer();
   const { document, report } = await importPptx(buffer, {
     uploadImage: slidesImageUploader,
+    uploadFont: postFont,
     onProgress: onProgress
       ? (done, total) => onProgress({ done, total, fileName: file.name })
       : undefined,

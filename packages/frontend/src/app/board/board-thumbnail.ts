@@ -52,7 +52,7 @@ export async function renderBoardThumbnail(
   const [{ boardExportPlan }, { loadDeckFonts }, { docsImageFetcher }] =
     await Promise.all([
       import("./board-export"),
-      import("../slides/pdf-actions"),
+      import("../slides/deck-fonts"),
       import("../docs/export-utils"),
     ]);
   const plan = boardExportPlan(slide.elements);

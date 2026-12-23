@@ -32,7 +32,7 @@ import { unwrapJson } from './yorkie-json';
 export interface SlidesYorkieRoot extends Record<string, unknown> {
   meta?: { title: string; themeId?: string; masterId?: string } & Pick<
     Meta,
-    'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors'
+    'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors' | 'fonts'
   >;
   themes?: Theme[];
   masters?: Master[];
@@ -110,23 +110,25 @@ export function writeSlidesRoot(
 /**
  * The optional `meta` fields that change how a deck renders or edits:
  * `pxPerPt` (font scale) and `slideHeight` (4:3 and other non-16:9
- * aspect ratios) — both set by the PPTX importer — plus `unit` and
- * `recentColors`. Dropping them on a read/write round trip renders a
+ * aspect ratios) — both set by the PPTX importer, as is `fonts` — plus
+ * `unit` and `recentColors`. Dropping them on a read/write round trip renders a
  * PPTX-imported deck with the wrong font size and stretched into a
  * 16:9 canvas. Validated by the same `migrateMeta` the frontend reads
  * through, and returned only when present: Yorkie stores no `undefined`.
  * `migrateMeta` also clamps `pxPerPt` and `slideHeight` to the ceilings
  * every reader honours, so an untrusted `PUT .../content` cannot store a
- * value larger than what renders.
+ * value larger than what renders, and drops any `fonts` entry whose `src`
+ * is not our own font route.
  */
 function optionalMeta(
   src: unknown,
-): Pick<Meta, 'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors'> {
-  const { unit, pxPerPt, slideHeight, recentColors } = migrateMeta(src);
+): Pick<Meta, 'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors' | 'fonts'> {
+  const { unit, pxPerPt, slideHeight, recentColors, fonts } = migrateMeta(src);
   return {
     ...(unit !== undefined && { unit }),
     ...(pxPerPt !== undefined && { pxPerPt }),
     ...(slideHeight !== undefined && { slideHeight }),
     ...(recentColors !== undefined && { recentColors }),
+    ...(fonts !== undefined && { fonts }),
   };
 }

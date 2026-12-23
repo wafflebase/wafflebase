@@ -181,6 +181,8 @@ export {
 } from './view/canvas/routing';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
+export { isStoredFontSrc, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
+export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
 export { defaultPresentationTitle } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the
 // MCP render_preview.
@@ -248,6 +250,7 @@ export { importPptx } from './import/pptx';
 export type {
   ImportPptxOptions,
   ImportPptxResult,
+  UploadFont,
   UploadImage,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';

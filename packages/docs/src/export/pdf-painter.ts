@@ -6,7 +6,7 @@ import {
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Document, PageSetup, TableCell } from '../model/types.js';
-import { LIST_INDENT_PX, UNORDERED_MARKERS } from '../model/types.js';
+import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
@@ -427,21 +427,11 @@ export class PdfPainter {
     const block = ctx.doc.blocks[pl.blockIndex];
     if (!block || block.type !== 'list-item') return;
 
-    // Normalized rather than read raw — the level is multiplied into the
-    // marker's x below, and a poisoned one from a peer would put NaN
-    // coordinates into pdf-lib. See `normalizeListLevel`.
-    const level = normalizeListLevel(block.listLevel);
-    const marker = block.listKind === 'unordered'
-      ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-      : (ctx.listCounters?.get(block.id) ?? '1.');
-    if (!marker) return;
+    const marker = listMarkerText(block, ctx.listCounters?.get(block.id));
 
-    // Match canvas: markerX = pageX + margins.left + LIST_INDENT_PX *
-    // level + LIST_INDENT_PX / 2 - 4. In PDF land each page is its own
-    // coord space (no `pageX`), and `pl.x === margins.left` for body
-    // lines — so the equivalent is `pl.x + LIST_INDENT_PX * level +
-    // LIST_INDENT_PX / 2 - 4`.
-    const markerXpx = pl.x + LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
+    // Same position as canvas. In PDF land each page is its own coord space
+    // (no `pageX`), and `pl.x === margins.left` for body lines.
+    const markerXpx = pl.x + listMarkerX(block, pl.line.runs[0]?.x);
 
     const firstRun = pl.line.runs[0];
     const sizePt = firstRun?.inline.style.fontSize ?? Theme.defaultFontSize;
@@ -673,12 +663,8 @@ export class PdfPainter {
         }
         const markerLineY = tableY + markerLayout.runLineY;
 
-        const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
-        const markerXpx = cellX + padding + markerIndent;
-
-        const marker = cellBlock.listKind === 'unordered'
-          ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-          : `${count}.`;
+        const markerXpx = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
+        const marker = listMarkerText(cellBlock, `${count}.`);
 
         const sizePt = cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize;
         const fontSizePx = ptToPx(sizePt);

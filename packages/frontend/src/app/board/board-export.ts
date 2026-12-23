@@ -6,7 +6,7 @@ import {
   type WorldRegion,
 } from "@wafflebase/slides";
 import { docsImageFetcher, downloadBlob, safeFilename } from "../docs/export-utils";
-import { loadDeckFonts } from "../slides/pdf-actions";
+import { loadDeckFonts } from "../slides/deck-fonts";
 import { BOARD_PLANE_BACKGROUND } from "./board-plane";
 import { paintSections } from "./board-section-paint";
 import { sceneBounds } from "./minimap-geometry";

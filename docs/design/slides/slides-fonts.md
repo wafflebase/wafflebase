@@ -1,6 +1,6 @@
 ---
 title: slides-fonts
-target-version: 0.4.6
+target-version: 0.7.3
 ---
 
 <!-- Make sure to append document link in design README.md after creating the document. -->
@@ -53,7 +53,9 @@ editors; Slides is the driving surface.
 - **User-uploaded brand fonts** (Canva Brand Kit style). Deferred — it
   introduces a license-attestation flow we do not need while we stay
   inside Google Fonts. Noted as a future phase only.
-- **Self-hosting the font files.** We keep using the Google Fonts CSS
+- **Self-hosting the font files.** Deck-embedded fonts are the exception
+  (see [Embedded fonts in imported decks](#embedded-fonts-in-imported-decks)).
+  For the catalog we keep using the Google Fonts CSS
   API for on-screen serving. Self-hosting is revisited only if CSP /
   offline requirements force it.
 - **Variable-font axis UI** (weight/optical-size sliders). Out of scope;
@@ -274,6 +276,76 @@ it on the in-app **open-source notices** page (P3-b), and — for PPTX
 (P3-c) — embed per OOXML font-embedding rules. Without the embed path a
 deck using a fancy font would export with a fallback face, so P0–P2
 (on-screen) and this embed path were designed together.
+
+### Embedded fonts in imported decks
+
+A `.pptx` can carry its fonts (`<p:embeddedFontLst>` in
+`ppt/presentation.xml`). Without them, text falls back to another face with
+other widths, so lines wrap differently than in PowerPoint.
+
+**Import** (`packages/slides/src/import/pptx/embedded-fonts.ts`). Each
+`<p:embeddedFont>` names a typeface and up to four parts (`regular`, `bold`,
+`italic`, `boldItalic`). A part is an EOT container whose last `FontDataSize`
+bytes are the font; a bare TrueType/OpenType file is accepted too. The bytes
+are untrusted, so every offset is checked. MTX-compressed and XOR-encrypted
+EOTs are skipped. Only typefaces the deck uses are uploaded, once per part. A
+face that is skipped, or whose upload fails, counts as `skippedFonts` in the
+`ImportReport` and never aborts the import.
+
+**Model.** `meta.fonts?: { family, src, weight?, style? }[]`, capped at 64.
+`family` is the declared typeface, which is what text runs reference; the
+file's internal name may differ. PowerPoint does not embolden a face that is
+itself a weight ("X Bold", or an OS/2 weight other than 400), but a browser
+would, so such a face is registered for `1 1000`. A plain regular face stays
+normal, so the Bold button still shows bold.
+
+**Storage.** `POST /fonts` (session required) and `GET /fonts/:id` (public)
+sit in the image module and share its bucket. The server decides from the
+bytes: sfnt magic, table bounds, `fsType`, and a 10 MB cap. It serves only
+`font/ttf` or `font/otf`, with `nosniff`. `src` is stored as the relative path
+`/fonts/<uuid>.<ext>`.
+
+**Loading** (`packages/frontend/src/app/slides/deck-fonts.ts`). `src` is
+peer-writable, so `migrateMeta` drops, and `fontUrl` refuses, anything but that
+exact path. Otherwise a collaborator could make every viewer request a URL of
+their choice. The editor, mobile view, shared view, revision preview, PDF
+export, thumbnail and `slides render` hook all use it. Presentation mode runs
+over a mounted view and repaints on `loadingdone`.
+
+`document.fonts` is one global set while family names are unique only per
+deck. A face is therefore held: it stays while a surface shows its deck and
+goes with the last holder, so one deck's "Inter" does not restyle the next
+document. If two decks are held at once, the latest wins for both. An embedded
+family takes precedence over the web catalog, and `ensureFontLink` requests no
+stylesheet for it.
+
+**Rasters measure once.** `loadDeckFonts` loads the *resolved* stack
+(including the injected Noto KR) with the deck's own characters, weights and
+styles, then clears the width cache. Loading only the declared family, without
+sample text, let `unicode-range` subsets arrive after the first measurement.
+
+#### Licensing policy
+
+- `fsType` decides. Restricted (`0x0002`), preview & print (`0x0004`, because
+  our documents are editable) and bitmap-only (`0x0200`) fonts are refused, by
+  the importer and again by the server. Installable (0), editable (`0x0008`)
+  and no-subsetting (`0x0100`; we keep the whole file) are accepted.
+- `fsType` is the font's own declaration, **not proof of a licence**. The
+  importing user remains responsible for having the right to use the font.
+- The file is served by unguessable URL, like images: anyone who can open the
+  deck, or who has the URL, can download it. Fonts are never listed, offered
+  to other documents, or added to the picker catalog.
+
+#### Limits
+
+- PPTX export does not re-embed the fonts. The family names survive, so a
+  machine with the fonts installed shows them.
+- The CLI import has no font uploader and reports used fonts as skipped.
+- Copying a document keeps its `/fonts/` URLs, as it does `/images/` ones.
+  Nothing deletes a font when its deck is deleted, also as for `/images/`.
+- Slides pasted into another deck do not bring their fonts along.
+- An embedded font may be a subset: characters typed later that it lacks fall
+  back.
 
 ### Phased rollout
 

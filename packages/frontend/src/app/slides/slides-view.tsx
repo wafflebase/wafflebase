@@ -36,6 +36,7 @@ import {
   seedEmptyDeck,
 } from "./yorkie-slides-store";
 import { setupSlidesImagePaths } from "./slides-image-input";
+import { trackDeckFonts } from "./deck-fonts";
 import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
@@ -187,6 +188,9 @@ function computeFitSize(
  * cancels the RAF tick, disposes the thumbnail panel, detaches the
  * editor, unsubscribes presence callbacks, and removes the injected
  * style tag.
+ *
+ * Fonts embedded in an imported deck are registered while this view is
+ * mounted (`trackDeckFonts`); the editor repaints as they arrive.
  *
  * CJK fonts: the slides text renderer routes inline `fontFamily`
  * values through the docs font registry (see
@@ -780,6 +784,7 @@ export function SlidesView({
 
     const store = new YorkieSlidesStore(doc);
     storeRef.current = store;
+    const untrackFonts = trackDeckFonts(store);
     // Brand-new presentations land here with `slides: []`; seed the
     // Title slide Google Slides opens a new deck with (see
     // `seedEmptyDeck`). Skipped when this mount is read-only —
@@ -1351,6 +1356,7 @@ export function SlidesView({
       layoutListHostRef.current = null;
       storeRef.current = null;
       editor.detach();
+      untrackFonts();
       store.dispose();
       editorRef.current = null;
       setLiveEditor(null);

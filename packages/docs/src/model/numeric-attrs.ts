@@ -199,6 +199,22 @@ export function normalizeLineHeight(
   return Math.min(MAX_LINE_HEIGHT, raw);
 }
 
+/** Largest exact line pitch, in points: OOXML's `ST_TextSpacingPoint` limit. */
+export const MAX_LINE_HEIGHT_PT = 1584;
+
+/**
+ * One `lineHeightPt` attribute as a pitch every reader can trust: a finite
+ * number inside `(0, MAX_LINE_HEIGHT_PT]`, or `undefined` for "no exact
+ * pitch". Above the ceiling clamps, like {@link normalizeLineHeight}.
+ */
+export function normalizeLineHeightPt(
+  raw: number | undefined,
+): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!Number.isFinite(raw) || raw <= 0) return undefined;
+  return Math.min(MAX_LINE_HEIGHT_PT, raw);
+}
+
 /**
  * One cell `padding` attribute as a number every reader can trust: a finite
  * padding inside `[0, MAX_CELL_PADDING]`, or `undefined` for the default.
@@ -382,6 +398,11 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
     const lineHeight = normalizeLineHeight(asFiniteNumber(style.lineHeight));
     if (lineHeight === undefined) delete style.lineHeight;
     else style.lineHeight = lineHeight;
+    if (style.lineHeightPt !== undefined) {
+      const exact = normalizeLineHeightPt(asFiniteNumber(style.lineHeightPt));
+      if (exact === undefined) delete style.lineHeightPt;
+      else style.lineHeightPt = exact;
+    }
   }
   if (block.listLevel !== undefined && block.listLevel !== null) {
     block.listLevel = normalizeListLevel(asFiniteNumber(block.listLevel));

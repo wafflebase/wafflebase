@@ -495,6 +495,16 @@ interface LayoutBlock {
 }
 ```
 
+### Line breaking
+
+`view/line-break.ts` finds breaks in the block's whole text, not per inline: a
+word whose formatting changes half way moves as one unit. Lines break after
+whitespace and after a hyphen between letters. Whitespace at the end of a line
+hangs: it counts neither for wrapping nor for centre / right / justify
+alignment. Pieces of a word that stay on one line are rejoined into one run.
+Breaking between CJK characters is a slides-only option
+(`LayoutOptions.breakCjkBySyllable`).
+
 ### Coordinate mapping
 
 - **Document position** `{ blockId, offset }` → locate block in layout,

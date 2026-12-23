@@ -44,6 +44,7 @@ import {
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
+import { onFontsLoaded, trackDeckFonts } from "./deck-fonts";
 import { slidesHostSize } from "./slides-zoom";
 import {
   attachDoubleTap,
@@ -424,6 +425,9 @@ export function MobileSlidesView({
   );
   usePointerSwipe(canvasHostRef, swipeOptions);
 
+  // Fonts embedded in an imported deck, for the canvas and the strip.
+  useEffect(() => (store ? trackDeckFonts(store) : undefined), [store]);
+
   // View mode — read-only SlideRenderer (Phase A). A single
   // SlideRenderer is bound to the current host size; on resize it's
   // rebuilt (cheap constructor) inside a RAF-coalesced ResizeObserver
@@ -512,11 +516,13 @@ export function MobileSlidesView({
       lastDoc = store.read();
       paint();
     });
+    const offFonts = onFontsLoaded(scheduleRepaint);
 
     return () => {
       ro.disconnect();
       offZoom();
       unsubscribe();
+      offFonts();
       cancelled = true;
       // Cancel both pending RAFs so neither an asset-load repaint nor a
       // resize-driven applyFit() (which would recreate the renderer) fires
@@ -906,11 +912,13 @@ function ThumbnailStrip({
     // have attached the canvases.
     const raf = requestAnimationFrame(paint);
     const off = store.onChange(schedulePaint);
+    const offFonts = onFontsLoaded(schedulePaint);
 
     return () => {
       if (timer) clearTimeout(timer);
       cancelAnimationFrame(raf);
       off();
+      offFonts();
     };
     // `slideIds` is intentionally NOT a dep — `paint` reads
     // `store.read()` so it always sees the latest slide list. If we

@@ -142,7 +142,7 @@ describe('exportSlidesPdf — chart', () => {
     // therefore has nothing chart-specific to collect; this asserts the
     // deck's chart-only slide still returns exactly the theme's two
     // fonts (no crash, no phantom entries from walking chart data).
-    const { collectFontFamilies } = await import('../../src/export/pdf');
+    const { collectFontFamilies } = await import('../../src/model/font-usage');
     const doc = baseDoc([
       { ...blankSlide('s1'), elements: [chartElement('c1')] },
     ]);

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { SLIDES_LAYOUT_OPTIONS } from '@wafflebase/docs';
 import type { AutofitMode, Frame } from '../../src/model/element';
 
 // Capture the options the wrapper passes to docs `initializeTextBox` so we
@@ -26,6 +27,7 @@ import { mountSlidesTextBox } from '../../src/view/editor/text-box-editor';
 type InitOpts = {
   transformLayoutBlocks?: unknown;
   onContentHeightChange?: unknown;
+  layoutOptions?: unknown;
 };
 
 function mountWith(
@@ -51,6 +53,10 @@ function mountWith(
 
 describe('mountSlidesTextBox autofit hook gating', () => {
   beforeEach(() => initSpy.mockClear());
+
+  it('lays out with the options the committed canvas uses', () => {
+    expect(mountWith('grow').layoutOptions).toBe(SLIDES_LAYOUT_OPTIONS);
+  });
 
   it("'shrink' wires transformLayoutBlocks and NOT onContentHeightChange", () => {
     const opts = mountWith('shrink');

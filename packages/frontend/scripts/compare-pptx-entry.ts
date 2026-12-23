@@ -1,7 +1,7 @@
 /** Browser half of `compare-pptx.mjs`: import a deck, paint it, diff it. */
 import { importPptx, type SlidesDocument } from "@wafflebase/slides";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
-import { loadDeckFonts } from "../src/app/slides/pdf-actions";
+import { loadDeckFonts } from "../src/app/slides/deck-fonts";
 
 declare global {
   interface Window {
@@ -20,20 +20,26 @@ const TOLERANCE = 40;
 
 let current: SlidesDocument | null = null;
 let blobUrls: string[] = [];
+let releaseFonts = () => {};
+
+async function blobUrl(bytes: Uint8Array, mime: string): Promise<string> {
+  const u = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+  blobUrls.push(u);
+  return u;
+}
 
 window.__openPptx = async (url) => {
   blobUrls.forEach((u) => URL.revokeObjectURL(u));
   blobUrls = [];
   const buffer = await (await fetch(url)).arrayBuffer();
   const { document: doc, report } = await importPptx(buffer, {
-    uploadImage: async (bytes, mime) => {
-      const u = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
-      blobUrls.push(u);
-      return u;
-    },
+    uploadImage: blobUrl,
+    uploadFont: blobUrl,
   });
   current = doc;
-  await loadDeckFonts(doc);
+  releaseFonts();
+  // The product accepts only backend font URLs; here they are our own blobs.
+  releaseFonts = await loadDeckFonts(doc, (src) => (blobUrls.includes(src) ? src : null));
   await document.fonts.ready;
   return {
     slides: doc.slides.length,

@@ -1,4 +1,8 @@
-import { computeLayout, normalizeBlockStyle } from '@wafflebase/docs';
+import {
+  computeLayout,
+  normalizeBlockStyle,
+  SLIDES_LAYOUT_OPTIONS,
+} from '@wafflebase/docs';
 import type { Block, DocumentLayout, TextMeasurer } from '@wafflebase/docs';
 import {
   SHAPE_TEXT_RECT_FRACTIONS,
@@ -256,6 +260,9 @@ function scaleBlocks(blocks: Block[], scale: number): Block[] {
     ...b,
     style: {
       ...b.style,
+      ...(b.style.lineHeightPt
+        ? { lineHeightPt: b.style.lineHeightPt * scale }
+        : {}),
       marginTop: b.style.marginTop * scale,
       marginBottom: b.style.marginBottom * scale,
       marginLeft: b.style.marginLeft * scale,
@@ -263,7 +270,13 @@ function scaleBlocks(blocks: Block[], scale: number): Block[] {
     },
     inlines: (b.inlines ?? []).map((inl) => ({
       ...inl,
-      style: { ...inl.style, fontSize: (inl.style?.fontSize ?? 11) * scale },
+      style: {
+        ...inl.style,
+        fontSize: (inl.style?.fontSize ?? 11) * scale,
+        ...(inl.style?.letterSpacing
+          ? { letterSpacing: inl.style.letterSpacing * scale }
+          : {}),
+      },
     })),
     ...(b.marker?.fontSize != null
       ? { marker: { ...b.marker, fontSize: b.marker.fontSize * scale } }
@@ -294,18 +307,25 @@ export function layoutBlocks(
     style: normalizeBlockStyle(b.style ?? {}),
   }));
   prepared = scaleBlocks(prepared, ctx.fontScale);
-  let { layout } = computeLayout(prepared, ctx.measurer, Math.max(1, width));
+  const lay = (bs: Block[], w: number) =>
+    computeLayout(
+      bs,
+      ctx.measurer,
+      w,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      SLIDES_LAYOUT_OPTIONS,
+    );
+  let { layout } = lay(prepared, Math.max(1, width));
   if (shrinkToHeight !== undefined && layout.totalHeight > shrinkToHeight) {
     let lo = 0.25;
     let hi = 1;
-    let best = computeLayout(scaleBlocks(prepared, lo), ctx.measurer, width);
+    let best = lay(scaleBlocks(prepared, lo), width);
     for (let i = 0; i < 6; i++) {
       const mid = (lo + hi) / 2;
-      const attempt = computeLayout(
-        scaleBlocks(prepared, mid),
-        ctx.measurer,
-        width,
-      );
+      const attempt = lay(scaleBlocks(prepared, mid), width);
       if (attempt.layout.totalHeight <= shrinkToHeight) {
         lo = mid;
         best = attempt;

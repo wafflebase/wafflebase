@@ -153,6 +153,26 @@ describe('slides-tree', () => {
     expect(result.meta).toEqual(original.meta);
   });
 
+  it('stores embedded fonts, but only from our own font route', () => {
+    const font = {
+      family: 'Brand Bold',
+      src: '/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf',
+      weight: '1 1000',
+    };
+    const original = makeDeck();
+    doc.update((root) =>
+      writeSlidesRoot(root, {
+        ...original,
+        meta: {
+          ...original.meta,
+          fonts: [font, { family: 'X', src: 'https://evil.example/x.ttf' }],
+        },
+      }),
+    );
+    expect(doc.getRoot().toJS().meta?.fonts).toEqual([font]);
+    expect(readSlidesRoot(doc.getRoot()).meta.fonts).toEqual([font]);
+  });
+
   it('drops invalid optional meta values instead of storing them', () => {
     const original = makeDeck();
     doc.update((root) =>

@@ -99,7 +99,7 @@ New pure module `packages/slides/src/model/autofit.ts`, built on docs
 ```ts
 /** Largest font scale in [FLOOR, 1] whose laid-out height fits the box. */
 export function computeAutofitScale(blocks, measurer, frameW, frameH, padding): number;
-/** Multiply every inline fontSize + block vertical margin by `scale`. */
+/** Multiply every inline fontSize + letterSpacing, block margin, indent and exact line pitch by `scale`. */
 export function scaleBlocks(blocks, scale): Block[];
 ```
 
@@ -248,9 +248,9 @@ gating matrix.
   baked sizes; the engine only recomputes after a user edit.
 - **Determinism.** Shrink scale is a pure function of `(blocks, frame,
   font metrics)`, so all clients agree with nothing persisted.
-- **Indents not scaled.** `scaleBlocks` scales font size + vertical
-  margins only; `marginLeft` / `textIndent` / list indent stay full-size.
-  Applied identically in renderer and editor (no commit jump) — an
+- **Built-in list indent not scaled.** `scaleBlocks` scales what is stored on
+  the block (font size, letter spacing, margins, indents, `lineHeightPt`); the
+  built-in 36 px list step stays full-size. Applied identically in renderer and editor (no commit jump) — an
   aesthetic v1 limitation, not a correctness bug.
 - **Absent ⇒ grow.** Existing decks created under the auto-grow feature
   (no `autofit` field) keep growing; `none` must be set explicitly. This

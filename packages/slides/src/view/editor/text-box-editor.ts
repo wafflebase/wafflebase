@@ -25,6 +25,7 @@ import { SELECTION_COLOR } from './chrome-colors';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 import {
   initializeTextBox,
+  SLIDES_LAYOUT_OPTIONS,
   CanvasTextMeasurer,
   docsKeyCombos,
   type Block,
@@ -527,6 +528,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
           if (isGrow) onContentHeightChange?.(targetH);
         }
       : undefined,
+    layoutOptions: SLIDES_LAYOUT_OPTIONS,
     // Layout-block transform chain:
     //   1. Pre-scale by the deck's `fontScale` so 52 pt occupies the
     //      same px proportion as the committed canvas (PPTX decks at

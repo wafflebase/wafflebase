@@ -4,6 +4,7 @@ import {
   renderThumbnail,
   type SlidesDocument,
 } from "@wafflebase/slides";
+import { loadDeckFonts } from "./deck-fonts";
 
 /**
  * How long to wait for images referenced by the slide to arrive before
@@ -21,17 +22,19 @@ const ASSET_SETTLE_MS = 300;
  * a template is recognised by. `renderThumbnail` is the same call the left-rail
  * thumbnail panel makes, so the pixels match what the editor shows.
  */
-export function renderDeckThumbnail(
+export async function renderDeckThumbnail(
   doc: SlidesDocument,
 ): Promise<HTMLCanvasElement | null> {
-  return renderSlideCanvas(doc, 0);
+  const releaseFonts = await loadDeckFonts(doc);
+  return renderSlideCanvas(doc, 0).finally(releaseFonts);
 }
 
 /**
  * Paint slide `index` offscreen at the deck's logical size
  * (`SLIDE_WIDTH` x `deckSlideHeight`, 1:1 pixels) with the same
  * `renderThumbnail` call the left rail uses. `null` when there is no such
- * slide or no 2D context. Shared by the template thumbnail (slide 0) and the
+ * slide or no 2D context. Fonts are the caller's job (`loadDeckFonts`): this
+ * may repaint many times. Shared by the template thumbnail (slide 0) and the
  * `slides render` CLI hook (every slide).
  */
 export function renderSlideCanvas(

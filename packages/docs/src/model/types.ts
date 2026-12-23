@@ -93,6 +93,19 @@ export interface BlockMarker {
   /** Marker glyph size in points (not pixels). */
   fontSize?: number;
   color?: StoredColor;
+  /**
+   * The bullet character of an unordered item (PPTX `<a:buChar>`). Absent
+   * means the built-in glyph for the item's level.
+   */
+  char?: string;
+  /**
+   * Set when the block's `marginLeft` / `textIndent` already place the list:
+   * the marker sits at `marginLeft + textIndent` and the text at `marginLeft`,
+   * with no built-in list indent on top (PPTX `marL` / `indent`). The value is
+   * the `listLevel` those margins were authored for, so indenting the item
+   * later still moves it one step per level. See `model/list-geometry.ts`.
+   */
+  marginLevel?: number;
 }
 
 /**
@@ -110,6 +123,13 @@ export interface Inline {
 export interface BlockStyle {
   alignment: 'left' | 'center' | 'right' | 'justify';
   lineHeight: number;
+  /**
+   * Exact line pitch in points (PPTX `<a:lnSpc><a:spcPts>`). While it is
+   * positive it replaces `lineHeight`: every line is this tall whatever its
+   * fonts, with the baseline 3/4 of the way down. `0` means none, as absence
+   * does; patches use it to clear the field because CRDT attributes merge.
+   */
+  lineHeightPt?: number;
   marginTop: number;
   marginBottom: number;
   textIndent: number;

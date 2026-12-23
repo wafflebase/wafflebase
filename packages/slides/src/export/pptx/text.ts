@@ -1,6 +1,11 @@
 import type { Block, BlockMarker, Inline } from '@wafflebase/docs';
 import type { StoredColor } from '@wafflebase/docs';
-import { toRgbHexColor, normalizeListLevel } from '@wafflebase/docs';
+import {
+  authoredMarginLeft,
+  normalizeLineHeightPt,
+  normalizeListLevel,
+  toRgbHexColor,
+} from '@wafflebase/docs';
 import type { AutofitMode, TextBody, VerticalAnchorMode } from '../../model/element.js';
 import type { ColorRole, ThemeColor } from '../../model/theme.js';
 import { escapeXmlText, escapeXmlAttr } from './xml.js';
@@ -138,15 +143,21 @@ function blockToXml(
 
   // marL / indent — importer reads attrInt(pPr,'marL') / 'indent' then
   // divides by 9525 (EMU→px). Invert: multiply by 9525 and emit only when non-zero.
+  // A list whose margins were authored keeps `marL` even at 0: the importer
+  // reads its presence as "no built-in list indent".
+  const authored = block.type === 'list-item' && block.marker?.marginLevel !== undefined;
+  const marginLeft = authoredMarginLeft(block);
   const marLAttr =
-    block.style.marginLeft ? ` marL="${Math.round(block.style.marginLeft * EMU_PER_PX)}"` : '';
+    marginLeft || authored ? ` marL="${Math.round(marginLeft * EMU_PER_PX)}"` : '';
   const indentAttr =
     block.style.textIndent ? ` indent="${Math.round(block.style.textIndent * EMU_PER_PX)}"` : '';
 
   // lineHeight — importer reads <a:lnSpc><a:spcPct val> and divides by 100_000.
-  // Invert: multiply by 100_000.
-  const lnSpc =
-    block.style.lineHeight != null
+  // Invert: multiply by 100_000. An exact pitch replaces it as <a:spcPts>.
+  const exactPt = normalizeLineHeightPt(block.style.lineHeightPt);
+  const lnSpc = exactPt !== undefined
+    ? `<a:lnSpc><a:spcPts val="${Math.round(exactPt * 100)}"/></a:lnSpc>`
+    : block.style.lineHeight != null
       ? `<a:lnSpc><a:spcPct val="${Math.round(block.style.lineHeight * 100_000)}"/></a:lnSpc>`
       : '';
 
@@ -166,7 +177,10 @@ function blockToXml(
 
   let buType = '';
   if (block.listKind === 'ordered') buType = '<a:buAutoNum type="arabicPeriod"/>';
-  else if (block.listKind === 'unordered') buType = '<a:buChar char="•"/>';
+  else if (block.listKind === 'unordered') {
+    const char = typeof block.marker?.char === 'string' ? block.marker.char : '';
+    buType = `<a:buChar char="${escapeXmlAttr(char || '•')}"/>`;
+  }
 
   const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}</a:pPr>`;
   const runs = block.inlines

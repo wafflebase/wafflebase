@@ -43,6 +43,7 @@ import {
   type ComposingContext,
   type DocumentLayout,
   type LayoutCache,
+  type LayoutOptions,
 } from './layout.js';
 import type { LayoutPage, PaginatedLayout, PageLine } from './pagination.js';
 import { Cursor } from './cursor.js';
@@ -160,6 +161,12 @@ export interface TextBoxEditorOptions {
    * Absent ⇒ identity (docs/sheets callers unaffected).
    */
   transformLayoutBlocks?: (blocks: Block[]) => Block[];
+
+  /**
+   * Layout behaviour of the surface this box edits. Must be what that surface
+   * lays its committed text out with, or lines re-wrap when editing starts.
+   */
+  layoutOptions?: LayoutOptions;
 
   /**
    * Resolves a stored `Inline.style.color` / `backgroundColor` to a hex
@@ -481,6 +488,8 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       undefined,
       layoutCache,
       composingContext ?? undefined,
+      undefined,
+      opts.layoutOptions,
     );
     layout = result.layout;
     layoutCache = result.cache;

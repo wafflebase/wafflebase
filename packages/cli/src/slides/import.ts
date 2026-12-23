@@ -294,6 +294,7 @@ function summariseReport(report: ImportReport): Record<string, number> {
     unknownShapes: report.unknownShapes,
     unknownLayoutTypes: report.unknownLayoutTypes,
     skippedImages: report.skippedImages,
+    skippedFonts: report.skippedFonts,
   };
 }
 

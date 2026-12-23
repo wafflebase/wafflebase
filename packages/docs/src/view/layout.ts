@@ -1,5 +1,4 @@
 import {
-  LIST_INDENT_PX,
   type Block,
   type BlockCellInfo,
   type Inline,
@@ -14,12 +13,14 @@ import {
   type DocStyles,
   type StyleSurface,
 } from '../model/named-styles.js';
+import { withTextIndents } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { Theme, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
 import { computeTableLayout, type LayoutTable } from './table-layout.js';
 import { docsSingleLineMetrics } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
+import { canBreakBefore } from './line-break.js';
 
 /**
  * Stable string key for a `ResolvedFont`. Used as the prefix of the
@@ -230,7 +231,8 @@ export interface LayoutLine {
   /**
    * The line top to its shared baseline, in px. Set by `assignLineHeights`
    * only when the host sizes lines from font metrics
-   * (`BlockSpacingContext.singleLineMetrics`); painters then put the baseline
+   * (`BlockSpacingContext.singleLineMetrics`) or the block has an exact pitch
+   * (`BlockStyle.lineHeightPt`); painters then put the baseline
    * here instead of centring the glyphs (`lineBaselineY`).
    */
   baseline?: number;
@@ -385,6 +387,14 @@ interface MeasuredSegment {
   charStart: number;
   charEnd: number;
   font: ResolvedFont;
+  /** Width of the whitespace the segment ends with; it may hang past the edge. */
+  trailingWidth: number;
+  /**
+   * Whether a line may break after this segment. False where only the
+   * formatting changes, inside a word: segments up to the next `true` move to
+   * the next line together.
+   */
+  breakAfter: boolean;
   /**
    * Intrinsic image dimensions for image inlines. When present, this segment
    * is treated as unbreakable and rendered as an image run. Width is the
@@ -432,6 +442,13 @@ export interface LayoutOptions {
   surface?: StyleSurface;
   /** See `BlockSpacingContext.singleLineMetrics`. Absent keeps CSS leading. */
   singleLineMetrics?: SingleLineMetricsFn;
+  /**
+   * Break lines between CJK characters — Hangul syllables included — as
+   * PowerPoint does, instead of only at spaces. Slides-only: every slides
+   * layout must pass it ({@link SLIDES_LAYOUT_OPTIONS}) or the caret, the
+   * autofit scale and the painted text disagree about the lines.
+   */
+  breakCjkBySyllable?: boolean;
 }
 
 /**
@@ -440,7 +457,7 @@ export interface LayoutOptions {
  * exporter and the CLI paginator paginate the same document independently, so
  * one of them missing a flag would show up as a page break that moves when you
  * export — the hardest kind of discrepancy to notice. Slides/board pass
- * nothing and keep today's behaviour exactly.
+ * {@link SLIDES_LAYOUT_OPTIONS} instead.
  *
  * **Never add `surface` here.** It is the one option that must differ between
  * the screen and the exporters; the editor spreads this constant and adds its
@@ -451,6 +468,14 @@ export const DOCS_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
   contextualListSpacing: true,
   namedStyleSpacing: true,
   singleLineMetrics: docsSingleLineMetrics,
+});
+
+/**
+ * The options every slides / board text body lays out with — painter, text-box
+ * editor, autofit, lint and preview alike.
+ */
+export const SLIDES_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
+  breakCjkBySyllable: true,
 });
 
 const leadingKeys = new WeakMap<SingleLineMetricsFn, number>();
@@ -496,7 +521,8 @@ export function computeLayout(
   // its presence, because a slides host may swap one metrics function for
   // another on the same cache (a deck converted mid-session).
   const leadingKey = leadingCacheKey(opts?.singleLineMetrics);
-  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${JSON.stringify(docStyles ?? {})}`;
+  const breakKey = opts?.breakCjkBySyllable ? 'cjk' : 'word';
+  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
     && cache.contentWidth === contentWidth
@@ -529,31 +555,24 @@ export function computeLayout(
       contextualListSpacing: opts?.contextualListSpacing,
       namedStyleSpacing: opts?.namedStyleSpacing,
       singleLineMetrics: opts?.singleLineMetrics,
+      breakCjkBySyllable: opts?.breakCjkBySyllable,
     };
     const spacing = effectiveBlockSpacing(block, docStyles, ctx);
     y += spacing.marginTop;
 
     // Apply list indent for list items
-    let effectiveBlock = block;
-    if (block.type === 'list-item') {
-      // Normalized rather than read raw: a poisoned level multiplied into
-      // the indent is a NaN/Infinity `marginLeft` that blanks the block.
-      const listIndent = LIST_INDENT_PX * (normalizeListLevel(block.listLevel) + 1);
-      effectiveBlock = {
-        ...block,
-        style: {
-          ...block.style,
-          marginLeft: (block.style.marginLeft ?? 0) + listIndent,
-        },
-      };
-    }
+    const effectiveBlock = withTextIndents(block);
 
     let lines: LayoutLine[];
 
     if (block.type === 'table' && block.tableData) {
       const tableLayout = computeTableLayout(
         block.tableData, block.id, measurer, availableWidth, composingContext, docStyles, surface,
-        { namedStyleSpacing: opts?.namedStyleSpacing, singleLineMetrics: opts?.singleLineMetrics },
+        {
+          namedStyleSpacing: opts?.namedStyleSpacing,
+          singleLineMetrics: opts?.singleLineMetrics,
+          breakCjkBySyllable: opts?.breakCjkBySyllable,
+        },
       );
       // Merge per-table blockParentMap into document-level map
       for (const [k, v] of tableLayout.blockParentMap) {
@@ -582,7 +601,10 @@ export function computeLayout(
     } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {
-      lines = layoutBlock(effectiveBlock, measurer, availableWidth, composingContext, docStyles, surface);
+      lines = layoutBlock(
+        effectiveBlock, measurer, availableWidth, composingContext, docStyles, surface,
+        opts?.breakCjkBySyllable,
+      );
       // Hand over the already-resolved spacing so the leading is not resolved
       // a second time (and cannot drift from the one this loop accumulated).
       assignLineHeights(lines, effectiveBlock, docStyles, spacing, ctx);
@@ -690,6 +712,7 @@ export function layoutBlock(
   composingContext?: ComposingContext,
   docStyles?: DocStyles,
   surface?: StyleSurface,
+  breakCjkBySyllable = false,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
   const resolved = resolveBlockInlines(block, docStyles, surface);
@@ -707,7 +730,7 @@ export function layoutBlock(
     composingIndex = injected.composingIndex;
   }
   // Measure all segments (word-level)
-  const segments = measureSegments(inlines, measurer);
+  const segments = measureSegments(inlines, measurer, breakCjkBySyllable);
 
   if (segments.length === 0) {
     // Empty block — one empty line
@@ -724,17 +747,67 @@ export function layoutBlock(
   let lineStartX = marginLeft + textIndent;
   let effectiveWidth = maxWidth - marginLeft - textIndent;
 
+  const pushLine = () => {
+    const width = joinSplitWords(currentRuns, lineStartX, measurer) ?? lineWidth;
+    lines.push({ runs: currentRuns, y: 0, height: 0, width });
+  };
+
   const flushLine = () => {
-    lines.push({
-      runs: currentRuns,
-      y: 0,
-      height: 0,
-      width: lineWidth,
-    });
+    pushLine();
     currentRuns = [];
     lineWidth = 0;
     lineStartX = marginLeft;
     effectiveWidth = maxWidth - marginLeft;
+  };
+
+  const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
+    const pushSlice = (from: number, to: number, width: number) => {
+      const text = seg.text.slice(from, to);
+      currentRuns.push({
+        inline: inlines[seg.inlineIndex],
+        text,
+        x: lineStartX + lineWidth,
+        width,
+        inlineIndex: seg.inlineIndex,
+        charStart: seg.charStart + from,
+        charEnd: seg.charStart + to,
+        charOffsets: computeCharOffsets(measurer, text, seg.font),
+      });
+      lineWidth += width;
+    };
+    const length = seg.text.length;
+    if (!breakAnywhere || (length === 1 && currentRuns.length === 0)) {
+      pushSlice(0, length, seg.width);
+      return;
+    }
+
+    // `seg.font` was resolved with the same sup/sub adjustment as the
+    // word-level measurement, so re-using it here keeps character widths
+    // consistent with the segment's nominal width.
+    const measure = (from: number, to: number) =>
+      to > from ? measurer.measureWidth(seg.text.slice(from, to), seg.font) : 0;
+    // Trailing whitespace hangs: it neither ends a slice nor starts a line.
+    const inkEnd = trimmedLength(seg.text);
+    let charIdx = 0;
+    while (charIdx < length) {
+      let endIdx = charIdx + 1;
+      let inkWidth = charIdx < inkEnd ? measure(charIdx, endIdx) : 0;
+      while (endIdx < inkEnd) {
+        const nextWidth = measure(charIdx, endIdx + 1);
+        if (lineWidth + nextWidth > effectiveWidth && endIdx > charIdx + 1) break;
+        inkWidth = nextWidth;
+        endIdx++;
+      }
+      // If even a single char exceeds effectiveWidth and line is not empty, flush first
+      if (inkWidth > 0 && lineWidth + inkWidth > effectiveWidth && currentRuns.length > 0) {
+        flushLine();
+        continue; // Re-measure from charIdx on fresh line
+      }
+      if (endIdx >= inkEnd) endIdx = length;
+      pushSlice(charIdx, endIdx, endIdx > inkEnd ? measure(charIdx, endIdx) : inkWidth);
+      charIdx = endIdx;
+      if (lineWidth >= effectiveWidth && charIdx < length) flushLine();
+    }
   };
 
   // Tracks whether the most recent segment was a soft line break. A
@@ -744,7 +817,8 @@ export function layoutBlock(
   // as one line and lose the empty trailing line.
   let lastWasSoftBreak = false;
 
-  for (const seg of segments) {
+  for (let si = 0; si < segments.length; si++) {
+    const seg = segments[si];
     // Soft line break (`\n`): append a zero-width run for the `\n` so
     // cursor / selection offsets remain valid (a click at end-of-line
     // hits the `\n` run instead of falling off the end), then flush the
@@ -799,64 +873,23 @@ export function layoutBlock(
       continue;
     }
 
-    // If adding this segment exceeds effective width and line is not empty,
-    // wrap to next line
-    if (lineWidth + seg.width > effectiveWidth && currentRuns.length > 0) {
+    // Segments with no break between them — one word whose formatting changes
+    // half way — wrap as a unit. The whitespace it ends with never counts: it
+    // hangs past the edge instead of pushing the word down.
+    let end = si;
+    let unitWidth = seg.width;
+    while (!segments[end].breakAfter) {
+      end++;
+      unitWidth += segments[end].width;
+    }
+    const visibleWidth = unitWidth - segments[end].trailingWidth;
+    if (lineWidth + visibleWidth > effectiveWidth && currentRuns.length > 0) {
       flushLine();
     }
-
-    // Character-level fallback for segments wider than effectiveWidth
-    if (seg.width > effectiveWidth && seg.text.length > 1) {
-      // `seg.font` was resolved with the same sup/sub adjustment as the
-      // word-level measurement, so re-using it here keeps character
-      // widths consistent with the segment's nominal width.
-      const charFont = seg.font;
-      let charIdx = 0;
-      while (charIdx < seg.text.length) {
-        let endIdx = charIdx + 1;
-        let runWidth = measurer.measureWidth(seg.text.slice(charIdx, endIdx), charFont);
-        while (endIdx < seg.text.length) {
-          const nextWidth = measurer.measureWidth(seg.text.slice(charIdx, endIdx + 1), charFont);
-          if (lineWidth + nextWidth > effectiveWidth && endIdx > charIdx + 1) break;
-          runWidth = nextWidth;
-          endIdx++;
-        }
-        // If even a single char exceeds effectiveWidth and line is not empty, flush first
-        if (lineWidth + runWidth > effectiveWidth && currentRuns.length > 0) {
-          flushLine();
-          continue; // Re-measure from charIdx on fresh line
-        }
-        const sliceText = seg.text.slice(charIdx, endIdx);
-        currentRuns.push({
-          inline: inlines[seg.inlineIndex],
-          text: sliceText,
-          x: lineStartX + lineWidth,
-          width: runWidth,
-          inlineIndex: seg.inlineIndex,
-          charStart: seg.charStart + charIdx,
-          charEnd: seg.charStart + endIdx,
-          charOffsets: computeCharOffsets(measurer, sliceText, charFont),
-        });
-        lineWidth += runWidth;
-        charIdx = endIdx;
-        if (lineWidth >= effectiveWidth && charIdx < seg.text.length) {
-          flushLine();
-        }
-      }
-      continue;
-    }
-
-    currentRuns.push({
-      inline: inlines[seg.inlineIndex],
-      text: seg.text,
-      x: lineStartX + lineWidth,
-      width: seg.width,
-      inlineIndex: seg.inlineIndex,
-      charStart: seg.charStart,
-      charEnd: seg.charEnd,
-      charOffsets: computeCharOffsets(measurer, seg.text, seg.font),
-    });
-    lineWidth += seg.width;
+    // A unit wider than a whole line falls back to breaking anywhere.
+    const breakAnywhere = visibleWidth > effectiveWidth;
+    for (; si < end; si++) pushText(segments[si], breakAnywhere);
+    pushText(segments[end], breakAnywhere);
   }
 
   // Flush remaining runs, OR an empty trailing line when the block
@@ -864,12 +897,7 @@ export function layoutBlock(
   // cursor / selection position users expect after pressing
   // Shift+Enter at the end of a block.
   if (currentRuns.length > 0) {
-    lines.push({
-      runs: currentRuns,
-      y: 0,
-      height: 0,
-      width: lineWidth,
-    });
+    pushLine();
   } else if (lastWasSoftBreak) {
     lines.push({ runs: [], y: 0, height: 0, width: 0 });
   }
@@ -918,6 +946,11 @@ export function assignLineHeights(
   // own pixel height, so characters from adjacent lines overlap. The DOCX
   // import path can plant such values when <w:spacing w:line="N"
   // w:lineRule="exact|atLeast"/> is read as a 240ths-of-a-line multiplier.
+  const exactPt = block.style.lineHeightPt;
+  if (exactPt !== undefined && Number.isFinite(exactPt) && exactPt > 0) {
+    assignExactLineHeights(lines, block, docStyles, ptToPx(exactPt));
+    return;
+  }
   const resolved = spacing ?? effectiveBlockSpacing(block, docStyles, spacingCtx);
   const metricsFor = spacingCtx?.singleLineMetrics;
   if (metricsFor) {
@@ -938,6 +971,36 @@ export function assignLineHeights(
     line.height = lineHeight;
     line.maxFontSizePx = maxFontSize;
     blockY += lineHeight;
+  }
+}
+
+/** Where the baseline sits in a line of exact pitch, as a fraction of it. */
+const EXACT_BASELINE_RATIO = 0.75;
+
+/**
+ * Exact line spacing (`BlockStyle.lineHeightPt`) as PowerPoint draws it: every
+ * line is `pitch` tall and its baseline is 3/4 of the way down, whatever the
+ * font or size — so a pitch smaller than the text overlaps lines on purpose.
+ * Only an inline image taller than the pitch grows its line; it stands on the
+ * line's bottom and the baseline moves down with it.
+ */
+function assignExactLineHeights(
+  lines: LayoutLine[],
+  block: Block,
+  docStyles: DocStyles | undefined,
+  pitch: number,
+): void {
+  let blockY = 0;
+  for (const line of lines) {
+    let height = pitch;
+    for (const run of line.runs) {
+      if (run.imageHeight !== undefined && run.imageHeight > height) height = run.imageHeight;
+    }
+    line.y = blockY;
+    line.height = height;
+    line.maxFontSizePx = getLineMaxFontSizePx(line, block, docStyles);
+    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO);
+    blockY += height;
   }
 }
 
@@ -1017,8 +1080,15 @@ function assignFontRelativeLineHeights(
 function measureSegments(
   inlines: Inline[],
   measurer: TextMeasurer,
+  breakCjk: boolean,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
+  // Breaks are found in the block's whole text, so a run boundary inside a
+  // word is not one. An image stands alone, as `\n` does.
+  const text = inlines
+    .map((i) => (i.style.image ? '\n'.repeat(i.text.length) : i.text))
+    .join('');
+  let inlineStart = 0;
 
   for (let i = 0; i < inlines.length; i++) {
     const inline = inlines[i];
@@ -1040,14 +1110,17 @@ function measureSegments(
         charStart: 0,
         charEnd: inline.text.length,
         font,
+        trailingWidth: 0,
+        breakAfter: true,
         image: { width: image.width, height: image.height },
       });
+      inlineStart += inline.text.length;
       continue;
     }
 
-    // Split on word boundaries (keep spaces attached to preceding word)
-    // and on `\n` (each newline becomes its own zero-width word).
-    const words = splitWords(inline.text);
+    // Split where the text may break (spaces stay attached to the preceding
+    // word) and around `\n` (each newline becomes its own zero-width word).
+    const words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk);
     let charPos = 0;
 
     for (const word of words) {
@@ -1064,6 +1137,8 @@ function measureSegments(
           charStart: charPos,
           charEnd: charPos + 1,
           font,
+          trailingWidth: 0,
+          breakAfter: true,
           softBreak: true,
         });
       } else {
@@ -1076,64 +1151,39 @@ function measureSegments(
           charStart: charPos,
           charEnd: charPos + word.length,
           font,
+          trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), font),
+          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk),
         });
       }
       charPos += word.length;
     }
+    inlineStart += inline.text.length;
   }
 
   return segments;
 }
 
+/** Length of `text` without the spaces and tabs it ends with. */
+function trimmedLength(text: string): number {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end--;
+  return end;
+}
+
 /**
- * Split text into words, keeping trailing spaces with the word.
- *
- * `\n` is also a split boundary AND is emitted as its own one-character
- * "word" so `measureSegments` can tag it as a soft line break. Anything
- * accumulated before the `\n` flushes first; anything after starts a new
- * word. Multiple consecutive `\n` therefore produce one `\n` word each,
- * which `layoutBlock` translates into one flushed line per break.
+ * Split `text[from, to)` into the pieces a line may break between
+ * (`canBreakBefore`). Trailing spaces stay with their word, and each `\n` is
+ * its own piece so `measureSegments` can tag it as a soft line break.
  */
-function splitWords(text: string): string[] {
-  if (text.length === 0) return [];
-
+function splitWords(text: string, from: number, to: number, breakCjk: boolean): string[] {
   const words: string[] = [];
-  let current = '';
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '\n') {
-      // Flush whatever we accumulated before the break, then emit the
-      // `\n` as its own word. Doing this first ensures a leading or
-      // mid-line `\n` is always a distinct word even when the prior
-      // characters didn't trigger the space-split rule below.
-      if (current.length > 0) {
-        words.push(current);
-        current = '';
-      }
-      words.push('\n');
-      continue;
-    }
-    current += ch;
-    // Break after space if the next char is neither space nor newline.
-    // (Treating `\n` here would attach the trailing space to the prior
-    // word AND a `\n` word — we want the space to stick to the word and
-    // the `\n` to remain a standalone segment.)
-    if (
-      ch === ' '
-      && i + 1 < text.length
-      && text[i + 1] !== ' '
-      && text[i + 1] !== '\n'
-    ) {
-      words.push(current);
-      current = '';
+  let start = from;
+  for (let i = from + 1; i <= to; i++) {
+    if (i === to || canBreakBefore(text, i, breakCjk)) {
+      if (i > start) words.push(text.slice(start, i));
+      start = i;
     }
   }
-
-  if (current.length > 0) {
-    words.push(current);
-  }
-
   return words;
 }
 
@@ -1156,7 +1206,69 @@ export function lineAlignWidth(
 }
 
 /**
- * Apply horizontal alignment to a line's runs.
+ * Rejoin the pieces of one word that landed on the same line — `top-` and
+ * `performing`, or each syllable of a Hangul word — so a word stays one run
+ * wherever it did not actually break: one `fillText`, one rounding, one kerning
+ * context. Edits `runs` in place and returns the line's new width, or
+ * `undefined` when nothing was joined.
+ */
+function joinSplitWords(
+  runs: LayoutRun[],
+  startX: number,
+  measurer: TextMeasurer,
+): number | undefined {
+  const isText = (run: LayoutRun) => run.imageHeight === undefined && run.text !== '\n';
+  const joined: LayoutRun[] = [];
+  const grown = new Set<LayoutRun>();
+  for (const run of runs) {
+    const prev = joined[joined.length - 1];
+    if (
+      prev
+      && prev.inlineIndex === run.inlineIndex
+      && prev.charEnd === run.charStart
+      && isText(prev)
+      && isText(run)
+      && trimmedLength(prev.text) === prev.text.length
+    ) {
+      prev.text += run.text;
+      prev.charEnd = run.charEnd;
+      grown.add(prev);
+    } else {
+      joined.push(run);
+    }
+  }
+  if (grown.size === 0) return undefined;
+  let x = startX;
+  for (const run of joined) {
+    if (grown.has(run)) {
+      const font = resolveInlineFont(run.inline.style);
+      run.width = cachedMeasureText(measurer, run.text, font);
+      run.charOffsets = computeCharOffsets(measurer, run.text, font);
+    }
+    run.x = x;
+    x += run.width;
+  }
+  runs.splice(0, runs.length, ...joined);
+  return x - startX;
+}
+
+/** Width of the whitespace a line ends with, which alignment ignores. */
+function trailingSpaceWidth(line: LayoutLine): number {
+  let width = 0;
+  for (let i = line.runs.length - 1; i >= 0; i--) {
+    const run = line.runs[i];
+    if (run.imageHeight !== undefined) break;
+    if (run.text === '\n') continue;
+    const ink = trimmedLength(run.text);
+    width += run.width - (ink > 0 ? run.charOffsets[ink - 1] ?? run.width : 0);
+    if (ink > 0) break;
+  }
+  return width;
+}
+
+/**
+ * Apply horizontal alignment to a line's runs. Whitespace at the end of the
+ * line hangs outside the aligned text.
  */
 export function applyAlignment(
   line: LayoutLine,
@@ -1166,10 +1278,11 @@ export function applyAlignment(
 ): void {
   if (alignment === 'left' || line.runs.length === 0) return;
 
+  const textWidth = line.width - trailingSpaceWidth(line);
   if (alignment === 'justify') {
     // Don't justify the last line of a block
     if (isLastLine || line.runs.length <= 1) return;
-    const extraSpace = maxWidth - line.width;
+    const extraSpace = maxWidth - textWidth;
     if (extraSpace <= 0) return;
     // Stretch only at word boundaries (whitespace on either side). Runs
     // also split where the style changes mid-word — e.g. "달러" + "로" —
@@ -1193,8 +1306,8 @@ export function applyAlignment(
 
   const offset =
     alignment === 'center'
-      ? (maxWidth - line.width) / 2
-      : maxWidth - line.width; // right
+      ? (maxWidth - textWidth) / 2
+      : maxWidth - textWidth; // right
 
   for (const run of line.runs) {
     run.x += offset;

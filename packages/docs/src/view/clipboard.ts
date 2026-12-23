@@ -17,6 +17,7 @@ import {
   clampSpacing,
   normalizeCharScale,
   normalizeLineHeight,
+  normalizeLineHeightPt,
 } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
@@ -228,6 +229,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   // reach no such sink and stay finite-only.
   const lineHeight = normalizeLineHeight(asNumber(value.lineHeight));
   if (lineHeight !== undefined) style.lineHeight = lineHeight;
+  const lineHeightPt = normalizeLineHeightPt(asNumber(value.lineHeightPt));
+  if (lineHeightPt !== undefined) style.lineHeightPt = lineHeightPt;
   // Authored-spacing markers ride the internal docs→docs payload too. Without
   // them, copying a paragraph whose leading was deliberately set to 1.5 (or a
   // Word-imported heading with `w:before="0"`) and pasting it elsewhere would
@@ -253,6 +256,10 @@ function sanitizeMarker(value: unknown): BlockMarker | undefined {
   if (fontSize !== undefined) marker.fontSize = fontSize;
   const color = asStoredColor(value.color);
   if (color !== undefined) marker.color = color;
+  const char = asString(value.char);
+  if (char) marker.char = char;
+  const marginLevel = asNumber(value.marginLevel);
+  if (marginLevel !== undefined) marker.marginLevel = normalizeListLevel(marginLevel);
   return Object.keys(marker).length > 0 ? marker : undefined;
 }
 

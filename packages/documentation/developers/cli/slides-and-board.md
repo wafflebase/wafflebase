@@ -61,7 +61,7 @@ wafflebase slides import kickoff-v2.pptx --replace <doc-id> --yes
 | `--replace <doc-id>` | Replace the content of an existing deck | |
 | `--yes` | Skip the confirmation prompt for `--replace` | off |
 
-A new deck prints `{ "id", "title", "report" }`; a replace prints `{ "id", "replaced": true, "report" }`. `report` counts what the import couldn't carry over exactly: `groupsFlattened`, `textBoxesPreScaled`, `unknownShapes`, `unknownLayoutTypes`, and `skippedImages`. `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites; in a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`.
+A new deck prints `{ "id", "title", "report" }`; a replace prints `{ "id", "replaced": true, "report" }`. `report` counts what the import couldn't carry over exactly: `groupsFlattened`, `textBoxesPreScaled`, `unknownShapes`, `unknownLayoutTypes`, `skippedImages`, and `skippedFonts` (the CLI doesn't store fonts embedded in the file). `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites; in a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`.
 
 ## Replace a deck from JSON
 

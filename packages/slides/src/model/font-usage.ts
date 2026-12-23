@@ -1,0 +1,90 @@
+import type { Element, TextBody } from './element';
+import { flattenElements } from './group';
+import type { SlidesDocument } from './presentation';
+
+/** The characters a deck draws in one family at one weight and style. */
+export interface FontUsage {
+  /** Absent for runs without a family, which paint in the docs default. */
+  family?: string;
+  bold: boolean;
+  italic: boolean;
+  text: string;
+}
+
+/** Glyphs list markers paint that no inline carries. */
+const MARKER_TEXT = '•◦▪●○■-–0123456789.()abcdefghijklmnopqrstuvwxyz';
+
+/**
+ * Every distinct font family the deck references — the two theme fonts
+ * (heading/body) per theme plus every explicit inline `fontFamily`.
+ * The frontend loads each into `document.fonts` before export so
+ * un-viewed slides (whose lazy Google Fonts never loaded) still render
+ * with the right glyphs.
+ */
+export function collectFontFamilies(doc: SlidesDocument): string[] {
+  const families = new Set<string>();
+  for (const theme of doc.themes) {
+    if (theme.fonts?.heading) families.add(theme.fonts.heading);
+    if (theme.fonts?.body) families.add(theme.fonts.body);
+  }
+  for (const body of textBodies(doc)) {
+    for (const block of body.blocks) {
+      // List-item bullets can carry their own font (PPTX `<a:buFont>`),
+      // painted by the docs marker path independent of the inlines.
+      if (block.marker?.fontFamily) families.add(block.marker.fontFamily);
+      for (const inline of block.inlines) {
+        if (inline.style.fontFamily) families.add(inline.style.fontFamily);
+      }
+    }
+  }
+  return Array.from(families);
+}
+
+/**
+ * The deck's text grouped by (family, bold, italic), each group with its
+ * unique characters. Web fonts are split into `unicode-range` subsets, so
+ * loading a family completely enough to measure needs the real characters.
+ */
+export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
+  const groups = new Map<string, { usage: FontUsage; chars: Set<string> }>();
+  const add = (family: string | undefined, bold: boolean, italic: boolean, text: string) => {
+    const key = JSON.stringify([family ?? null, bold, italic]);
+    let group = groups.get(key);
+    if (!group) {
+      group = { usage: { ...(family && { family }), bold, italic, text: '' }, chars: new Set() };
+      groups.set(key, group);
+    }
+    for (const ch of text) group.chars.add(ch);
+  };
+  for (const body of textBodies(doc)) {
+    for (const block of body.blocks) {
+      for (const inline of block.inlines) {
+        const { fontFamily, bold, italic } = inline.style;
+        add(fontFamily, !!bold, !!italic, inline.text);
+      }
+      if (block.type === 'list-item') {
+        const first = block.inlines[0]?.style;
+        add(block.marker?.fontFamily ?? first?.fontFamily, !!first?.bold, !!first?.italic, MARKER_TEXT);
+      }
+    }
+  }
+  return [...groups.values()].map(({ usage, chars }) => ({ ...usage, text: [...chars].join('') }));
+}
+
+/** Every text body the deck can paint: slides, then layout decoration. */
+function* textBodies(doc: SlidesDocument): Generator<TextBody> {
+  for (const { elements } of doc.slides) yield* bodiesIn(elements);
+  for (const layout of doc.layouts ?? []) yield* bodiesIn(layout.staticElements ?? []);
+}
+
+/** Every text body carried by `elements`: text box, shape, table cell, label. */
+function* bodiesIn(elements: Element[]): Generator<TextBody> {
+  for (const el of flattenElements(elements)) {
+    if (el.type === 'text') yield el.data;
+    else if (el.type === 'shape' && el.data.text) yield el.data.text;
+    else if (el.type === 'connector' && el.label) yield el.label;
+    else if (el.type === 'table') {
+      for (const row of el.data.rows) for (const cell of row.cells) yield cell.body;
+    }
+  }
+}

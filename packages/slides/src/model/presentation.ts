@@ -2,6 +2,7 @@ import type { Block } from '@wafflebase/docs';
 import type { AnimDirection, Crop, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
 import type { Fill, Theme } from './theme';
 import type { Master } from './master';
+import type { DeckFont } from './deck-fonts';
 
 /**
  * Image fill behind a slide. Painted inside the logical 1920×1080
@@ -106,6 +107,8 @@ export type Meta = {
    * a "recent color" would lose its meaning when the theme changes.
    */
   recentColors?: string[];
+  /** Font files embedded in the imported deck. Absent ⇒ none. */
+  fonts?: DeckFont[];
 };
 
 /** Maximum number of {@link Meta.recentColors} entries kept. */

@@ -158,6 +158,7 @@ export {
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,
@@ -234,6 +235,7 @@ export {
   computeLayout,
   computeListCounters,
   DOCS_LAYOUT_OPTIONS,
+  SLIDES_LAYOUT_OPTIONS,
 } from './view/layout.js';
 export type {
   DocumentLayout,
@@ -314,3 +316,4 @@ export type {
   MarkdownImportOptions,
   MarkdownImageOptions,
 } from './import/markdown-importer.js';
+export { authoredMarginLeft, listMarkerText, listMarkerX } from './model/list-geometry.js';

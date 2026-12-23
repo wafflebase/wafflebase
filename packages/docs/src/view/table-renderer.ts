@@ -1,9 +1,8 @@
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
-import {
-  DEFAULT_BORDER_STYLE, LIST_INDENT_PX, UNORDERED_MARKERS, borderDashPattern, borderStrokeOffsets,
-} from '../model/types.js';
+import { DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets } from '../model/types.js';
+import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { defaultColorResolver, resolveStoredColor } from '../model/color.js';
 import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
@@ -507,12 +506,8 @@ export function renderTableContent(
           )) continue;
           const markerLineY = tableY + markerLayout.runLineY;
 
-          const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
-          const markerX = cellX + padding + markerIndent;
-
-          const marker = cellBlock.listKind === 'unordered'
-            ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-            : `${count}.`;
+          const markerX = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
+          const marker = listMarkerText(cellBlock, `${count}.`);
 
           const fontSize = cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize;
           const fontSizePx = ptToPx(fontSize);

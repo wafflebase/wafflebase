@@ -1,6 +1,5 @@
 import {
   CanvasTextMeasurer,
-  computeLayout,
   normalizeBlockStyle,
   paintLayout,
   resolveFontFamily,
@@ -8,7 +7,7 @@ import {
   type ColorResolver,
   type StoredColor,
 } from '@wafflebase/docs';
-import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
+import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
 import {
   isBlocksEmpty,
   type TextBody,
@@ -236,7 +235,7 @@ export function paintTextBody(
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
-  const { layout } = computeLayout(toLayout, measurer, innerW);
+  const layout = layoutSlideText(toLayout, measurer, innerW);
   const colorResolver = makeColorResolver(theme);
   const anchor = body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top';
   const originY =
@@ -296,7 +295,7 @@ export function measureTextBodyHeight(
   if (toLayout === null) return 0;
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
-  const { layout } = computeLayout(toLayout, measurer, innerW);
+  const layout = layoutSlideText(toLayout, measurer, innerW);
   return layout.totalHeight;
 }
 

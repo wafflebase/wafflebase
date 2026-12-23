@@ -1,6 +1,13 @@
 export const VALID_IMAGE_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpe?g|gif|webp)$/i;
 
+/** Ids of embedded fonts (`GET /fonts/:id`); disjoint from the image ids. */
+export const VALID_FONT_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(ttf|otf)$/i;
+
+/** The font upload cap, in bytes. */
+export const MAX_FONT_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
 /**
  * The one image upload cap, in bytes.
  *
@@ -69,4 +76,14 @@ export const ALLOWED_IMAGE_MIME_TYPES: readonly string[] = [
  */
 export function unsupportedFileTypeMessage(mimeType: string): string {
   return `Unsupported file type: ${mimeType}`;
+}
+
+/**
+ * Whether `err` is S3 saying the key does not exist, as opposed to saying
+ * anything else. Both spellings are checked because the SDK reports a missing
+ * key as `NoSuchKey` on `GetObject` and as a bare 404 on some other paths.
+ */
+export function isMissingObject(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
 }

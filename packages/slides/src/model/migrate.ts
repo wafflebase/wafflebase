@@ -7,6 +7,7 @@ import {
 } from './presentation';
 import type { Fill, GradientFill, ThemeColor } from './theme';
 import { DEFAULT_MASTER } from './master';
+import { normalizeDeckFonts } from './deck-fonts';
 import { generateId } from './element';
 import { defaultLight } from '../themes/default-light';
 
@@ -25,7 +26,7 @@ const LAYOUT_ID_MIGRATIONS = new Map<string, string>([
 
 /**
  * Migrate just the document metadata: fill defaults and preserve the
- * optional fields (`unit`, `pxPerPt`, `slideHeight`, `recentColors`) that
+ * optional fields (`unit`, `pxPerPt`, `slideHeight`, `recentColors`, `fonts`) that
  * would otherwise be dropped on every read. Split out of
  * {@link migrateDocument} so `SlidesStore.readMeta()` can migrate meta
  * without scaffolding a whole default document (themes / masters / …).
@@ -80,6 +81,8 @@ export function migrateMeta(rawMeta: unknown): import('./presentation').Meta {
     }
     if (colors.length > 0) meta.recentColors = colors;
   }
+  const fonts = normalizeDeckFonts(m?.fonts);
+  if (fonts.length > 0) meta.fonts = fonts;
   return meta;
 }
 

@@ -1,4 +1,8 @@
-import { computeListCounters, normalizeListLevel } from '@wafflebase/docs';
+import {
+  computeListCounters,
+  listMarkerText,
+  listMarkerX,
+} from '@wafflebase/docs';
 import type {
   Block,
   DocumentLayout,
@@ -18,8 +22,6 @@ import { attrs, esc, fontStack } from './svg';
 /** Pixels per point (docs font sizes are stored in points at 96 DPI). */
 export const PX_PER_PT = 96 / 72;
 const DEFAULT_FONT_PT = 11;
-const LIST_INDENT_PX = 36;
-const UNORDERED_MARKERS = ['●', '○', '■'];
 
 export interface TextPaint {
   /** Resolve a stored colour (hex string or `{kind}` object) to `#rrggbb`. */
@@ -230,16 +232,12 @@ export function paintListMarker(
   label: string | undefined,
   paint: TextPaint,
 ): string {
-  const level = normalizeListLevel(block.listLevel);
   const first = block.inlines?.[0]?.style ?? {};
   const pt = block.marker?.fontSize ?? first.fontSize ?? DEFAULT_FONT_PT;
   const fontPx = pt * PX_PER_PT;
-  const marker =
-    block.listKind === 'unordered'
-      ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-      : (label ?? '1.');
+  const marker = listMarkerText(block, label);
   return `<text ${attrs({
-    x: blockX + LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4,
+    x: blockX + listMarkerX(block, line.runs[0]?.x),
     y: baselineY(line, lineY, fontPx),
     'font-size': fontPx,
     'font-family': fontStack(paint.defaultFont),

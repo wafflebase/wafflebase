@@ -1,0 +1,110 @@
+/**
+ * Where a list item's marker and text sit, and what its marker says.
+ *
+ * Shared by every layout, painter, caret and exporter so the gutter the text
+ * is laid out with is the gutter the marker is drawn in.
+ */
+import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block } from './types.js';
+import { normalizeListLevel } from './list-level.js';
+
+const PX_PER_PT = 96 / 72;
+const DEFAULT_FONT_PT = 11;
+
+/**
+ * How far a block whose margins were authored (`BlockMarker.marginLevel`) has
+ * been moved since by indent / outdent, in px. `undefined` when the block
+ * takes the built-in list indent instead.
+ */
+function authoredShift(block: Block): number | undefined {
+  const authored = block.marker?.marginLevel;
+  if (block.type !== 'list-item' || typeof authored !== 'number') return undefined;
+  return LIST_INDENT_PX * (normalizeListLevel(block.listLevel) - normalizeListLevel(authored));
+}
+
+/**
+ * The left margin and first-line indent a block's *text* is laid out with.
+ *
+ * - Not a list item: its own style.
+ * - List item: its own margin plus one `LIST_INDENT_PX` step per level.
+ * - List item with authored margins (`BlockMarker.marginLevel`): the margin
+ *   alone. The negative indent places the marker, so the first line starts at
+ *   the margin like every other line. An indent that leaves no gutter puts the
+ *   text one em after the marker.
+ */
+export function blockTextIndents(block: Block): { marginLeft: number; textIndent: number } {
+  const marginLeft = block.style.marginLeft ?? 0;
+  const textIndent = block.style.textIndent ?? 0;
+  if (block.type !== 'list-item') return { marginLeft, textIndent };
+  const shift = authoredShift(block);
+  if (shift === undefined) {
+    return {
+      marginLeft: marginLeft + LIST_INDENT_PX * (normalizeListLevel(block.listLevel) + 1),
+      textIndent,
+    };
+  }
+  const em = (block.marker?.fontSize ?? block.inlines[0]?.style.fontSize ?? DEFAULT_FONT_PT) * PX_PER_PT;
+  return {
+    marginLeft: Math.max(0, marginLeft + shift),
+    textIndent: textIndent < 0 ? 0 : textIndent + em,
+  };
+}
+
+/** `block` with {@link blockTextIndents} written into its style. */
+export function withTextIndents(block: Block): Block {
+  if (block.type !== 'list-item') return block;
+  return { ...block, style: { ...block.style, ...blockTextIndents(block) } };
+}
+
+/**
+ * The left margin a list item's own style would need to look the same at its
+ * current level — what an exporter writes for a block that was indented after
+ * its margins were authored.
+ */
+export function authoredMarginLeft(block: Block): number {
+  const shift = authoredShift(block) ?? 0;
+  return Math.max(0, (block.style.marginLeft ?? 0) + shift);
+}
+
+/**
+ * X of a list item's marker, relative to the block's left edge. `firstRunX` is
+ * where alignment put the first line's text: an authored marker keeps its
+ * distance to it, so it follows centred and right-aligned text.
+ */
+export function listMarkerX(block: Block, firstRunX?: number): number {
+  if (authoredShift(block) === undefined) {
+    return LIST_INDENT_PX * normalizeListLevel(block.listLevel) + LIST_INDENT_PX / 2 - 4;
+  }
+  const text = blockTextIndents(block);
+  const markerFromText = (block.style.textIndent ?? 0) - text.textIndent;
+  return (firstRunX ?? text.marginLeft + text.textIndent) + markerFromText;
+}
+
+/**
+ * Bullets authored in a symbol font are code points of that font, not of
+ * Unicode: `§` in Wingdings is a small square. The common ones, mapped to the
+ * characters they look like so they survive a fallback face.
+ */
+const SYMBOL_BULLETS = new Map<string, Map<string, string>>([
+  ['wingdings', new Map([
+    ['§', '▪'], ['l', '●'], ['n', '■'], ['q', '❑'], ['u', '◆'], ['v', '❖'],
+    ['w', '⬥'], ['Ø', '➢'], ['à', '→'], ['ü', '✓'], ['o', '□'], ['\u00A8', '◻'],
+  ])],
+  ['symbol', new Map([['·', '•']])],
+]);
+
+/**
+ * The text of a list item's marker. `orderedLabel` is the number
+ * `computeListCounters` gave it.
+ */
+export function listMarkerText(block: Block, orderedLabel?: string): string {
+  if (block.listKind !== 'unordered') return orderedLabel ?? '1.';
+  const char = block.marker?.char;
+  if (typeof char === 'string' && char !== '') {
+    const font = block.marker?.fontFamily?.toLowerCase() ?? '';
+    // Office also stores symbol-font characters at U+F000 + code.
+    const code = char.charCodeAt(0);
+    const plain = code >= 0xf000 && code <= 0xf0ff ? String.fromCharCode(code - 0xf000) : char;
+    return SYMBOL_BULLETS.get(font)?.get(plain) ?? char;
+  }
+  return UNORDERED_MARKERS[normalizeListLevel(block.listLevel) % UNORDERED_MARKERS.length];
+}

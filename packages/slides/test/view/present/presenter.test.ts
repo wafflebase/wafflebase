@@ -1456,3 +1456,28 @@ describe('startPresenter — placeholder hints', () => {
     }
   });
 });
+
+describe('startPresenter — late web fonts', () => {
+  it('repaints when a font finishes loading, until disposed', async () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    const { doc, ids } = makeDoc();
+    const presenter = startPresenter({
+      container: makeContainer(), doc, startSlideId: ids[0], onExit: vi.fn(),
+    });
+    const render = vi.spyOn(SlideRenderer.prototype, 'render');
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    try {
+      fonts.dispatchEvent(new Event('loadingdone'));
+      await frame();
+      expect(render).toHaveBeenCalledTimes(1);
+      presenter.dispose();
+      fonts.dispatchEvent(new Event('loadingdone'));
+      await frame();
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      render.mockRestore();
+      delete (document as unknown as { fonts?: unknown }).fonts;
+    }
+  });
+});

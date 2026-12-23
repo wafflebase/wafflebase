@@ -1,4 +1,5 @@
 import { hasPendingImageLoads, type SlidesDocument } from "@wafflebase/slides";
+import { loadDeckFonts } from "./deck-fonts";
 import { renderSlideCanvas } from "./slides-thumbnail";
 
 /**
@@ -33,6 +34,8 @@ export interface SlideRenderHookDeps {
     index: number,
   ) => Promise<{ toDataURL(type: string): string } | null>;
   pendingImages?: () => boolean;
+  /** Load the deck's fonts; resolves to their release. */
+  loadFonts?: (doc: SlidesDocument) => Promise<() => void>;
   /** Longest a slide may wait for its images before the capture gives up. */
   settleTimeoutMs?: number;
   pollMs?: number;
@@ -66,6 +69,7 @@ export function createSlideRenderHook(
   const resolved: Required<SlideRenderHookDeps> = {
     render: renderSlideCanvas,
     pendingImages: hasPendingImageLoads,
+    loadFonts: loadDeckFonts,
     settleTimeoutMs: 20_000,
     pollMs: 200,
     ...deps,
@@ -75,7 +79,8 @@ export function createSlideRenderHook(
     async render(index) {
       const doc = read();
       if (!doc) return null;
-      const canvas = await renderSettled(doc, index, resolved);
+      const releaseFonts = await resolved.loadFonts(doc);
+      const canvas = await renderSettled(doc, index, resolved).finally(releaseFonts);
       if (!canvas) return null;
       try {
         return canvas.toDataURL("image/png");

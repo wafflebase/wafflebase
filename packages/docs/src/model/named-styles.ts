@@ -600,6 +600,8 @@ export interface BlockSpacingContext {
    * context already reaches every place a line is sized, table cells included.
    */
   singleLineMetrics?: SingleLineMetricsFn;
+  /** See `LayoutOptions.breakCjkBySyllable`; here so table cells get it too. */
+  breakCjkBySyllable?: boolean;
 }
 
 /**
@@ -859,6 +861,8 @@ export function materializeBlockSpacing(
     ...block.style,
     ...styleMargins,
     ...clearAuthoredSpacing(opts),
+    // An exact pitch is direct leading, so it goes when authored leading does.
+    ...(block.style.lineHeightPt && !opts?.keepAuthoredLeading ? { lineHeightPt: 0 } : {}),
   };
 }
 

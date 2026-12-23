@@ -4,6 +4,7 @@ import type {
   AutofitMode,
   Background,
   ConnectorRouting,
+  DeckFont,
   Endpoint,
   Master,
   PlaceholderRef,
@@ -58,6 +59,8 @@ export interface YorkieSlidesRoot {
      * the same recents. Absent on documents authored before this landed.
      */
     recentColors?: string[];
+    /** Fonts embedded in the imported deck; matches `Meta.fonts`. */
+    fonts?: DeckFont[];
   };
   slides: YorkieSlide[];
   layouts: YorkieLayout[];
