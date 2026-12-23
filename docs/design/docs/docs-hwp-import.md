@@ -303,11 +303,15 @@ record size (point counts are clamped to the bytes present),
 geometry is discarded), `maxDrawings` (500 distinct drawings rasterized
 and uploaded per import — a `gso` record is ~200 bytes, so without it a
 small file could demand hundreds of thousands of canvas renders; past it
-shapes are dropped and counted) and the metafile rasterizer's caps (4 MP /
+shapes are dropped and counted), `maxDrawingBytes` (16 MB of encoded EMF
+per import: synthetic EMF is built in memory and is not counted by
+`maxTotalBytes`) and the metafile rasterizer's caps (4 MP /
 8192 px output). Identical encodings share one picture, so repeated
 shapes cost one render. Drawings are keyed in their own namespace and
 resolved in a second pass after the pictures (one progress run over
 both), never mixed with bin ids, which a hostile HWPX manifest chooses.
+A master-page reference is read only when its manifest item is an `.xml`
+part, so a section cannot make a BinData blob inflate as XML.
 A group picture that fails to render counts each member it stands for.
 
 Group members are not scaled again by the container's own matrix: when

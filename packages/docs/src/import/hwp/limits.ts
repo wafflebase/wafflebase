@@ -43,6 +43,13 @@ export interface HwpLimits {
    * reported as dropped rather than failing the import.
    */
   maxDrawings: number;
+  /**
+   * Max total bytes of encoded drawing EMF kept per import. Synthetic EMF is
+   * built in memory, not read from the file, so it is not counted by
+   * `maxTotalBytes`; this bounds it the same way, and with `maxDrawings`
+   * caps the rasterize/upload work a small file can ask for.
+   */
+  maxDrawingBytes: number;
 }
 
 export const DEFAULT_HWP_LIMITS: HwpLimits = {
@@ -57,6 +64,7 @@ export const DEFAULT_HWP_LIMITS: HwpLimits = {
   maxDrawingPoints: 20_000,
   maxMasterPages: 8,
   maxDrawings: 500,
+  maxDrawingBytes: 16 * 1024 * 1024,
 };
 
 export type HwpImportErrorCode =

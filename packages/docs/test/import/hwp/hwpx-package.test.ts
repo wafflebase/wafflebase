@@ -122,6 +122,26 @@ describe('readHwpx package', () => {
     expect(first.kind === 'text' && first.text).toBe('Notice');
   });
 
+  it('never reads a non-XML part as a master page', async () => {
+    const secPr =
+      '<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:secPr>' +
+      '<hp:masterPage idRef="img"/></hp:secPr><hp:t>Body</hp:t></hp:run></hp:p>';
+    // A large blob: inflating it as XML would show in the byte budget.
+    const blob = new Uint8Array(200_000).fill(65);
+    const read = async (body: string) => {
+      const ctx = createHwpReadContext();
+      const doc = await readHwpx(
+        await createHwpx({ sections: [body], binData: { img: { path: 'BinData/image1.png', bytes: blob } } }),
+        ctx,
+      );
+      return { doc, bytes: ctx.totalBytes };
+    };
+    const withRef = await read(secPr);
+    const without = await read(para('Body'));
+    expect(withRef.doc.sections[0].masterPages ?? []).toEqual([]);
+    expect(withRef.bytes - without.bytes).toBeLessThan(1_000);
+  });
+
   describe('master page references', () => {
     const secPrWith = (ids: string[]) =>
       '<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:secPr>' +

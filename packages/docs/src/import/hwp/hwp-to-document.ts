@@ -190,8 +190,9 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * and encode each drawable shape. Drawings live in their own namespace
  * (never in the bin-id one, whose ids a hostile HWPX manifest chooses):
  * identical encodings share one id, and at most `maxDrawings` distinct
- * drawings are kept — past it a shape is walked like an undrawable one, so
- * the mapper reports it dropped.
+ * drawings, holding at most `maxDrawingBytes` of encoded EMF, are kept —
+ * past either a new shape is walked like an undrawable one, so the mapper
+ * reports it dropped (duplicates of kept drawings still share theirs).
  */
 function collectImages(
   ir: HwpDocument,
@@ -202,12 +203,15 @@ function collectImages(
   const uniqueDrawings: ShapeDrawing[] = [];
   const byHash = new Map<number, ShapeDrawing[]>();
   /** The drawing for `emf`: an identical earlier one, a new one, or none past the cap. */
+  let drawingBytes = 0;
   const register = (emf: DrawingEmf): ShapeDrawing | undefined => {
     const hash = bytesHash(emf.bytes);
     const bucket = byHash.get(hash) ?? [];
     const same = bucket.find((d) => bytesEqual(d.emf.bytes, emf.bytes));
     if (same) return same;
     if (uniqueDrawings.length >= limits.maxDrawings) return undefined;
+    if (drawingBytes + emf.bytes.byteLength > limits.maxDrawingBytes) return undefined;
+    drawingBytes += emf.bytes.byteLength;
     const drawing = { id: `shape-${uniqueDrawings.length + 1}`, emf };
     uniqueDrawings.push(drawing);
     bucket.push(drawing);
@@ -739,7 +743,7 @@ function textBoxParagraphs(paras: HwpParagraph[] | undefined): HwpParagraph[] {
   const out: HwpParagraph[] = [];
   const visitControl = (c: HwpControl): void => {
     if (c.kind !== 'shape') return;
-    out.push(...textBoxParagraphs(c.textParagraphs));
+    for (const p of textBoxParagraphs(c.textParagraphs)) out.push(p);
     for (const child of c.children ?? []) visitControl(child);
   };
   for (const p of paras ?? []) {

@@ -209,7 +209,8 @@ async function readMasterPages(
   let read = 0;
   for (const id of reader.masterPageRefs) {
     const item = byId.get(id);
-    const file = item ? pkg.entry(item.href) : undefined;
+    // Master pages are XML parts; never inflate a BinData blob as XML.
+    const file = item && /\.xml$/i.test(item.href) ? pkg.entry(item.href) : undefined;
     if (!file || seen.has(file.name)) continue;
     seen.add(file.name);
     if (read >= ctx.limits.maxMasterPages) {
