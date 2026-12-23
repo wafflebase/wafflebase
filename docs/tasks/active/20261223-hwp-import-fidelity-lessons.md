@@ -29,3 +29,11 @@
 - A test that passes with the fix reverted proves nothing: the first
   non-XML master-page test passed either way (parse failure skipped it);
   asserting the byte budget made it discriminate.
+- Round 3 (bound reached; 3 lenses still blocking): fixed the CLI PDF
+  measurer missing a Gothic A1 alias (a real blast-radius regression from
+  the font change), added `maxDrawingPixels`, added HWP5/HWPX line,
+  ellipse, arc and curve decode tests, and dropped the duplicated
+  polygon closing vertex. Disputed: DOCX `readOnOff` "0 is falsy" — the
+  string "0" is truthy, test pins it. Deferred to the PR body: caret
+  geometry in centred merged cells, empty-cell trim, DOCX export of
+  `keepTogether`.

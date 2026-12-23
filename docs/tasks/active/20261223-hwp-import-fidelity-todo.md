@@ -53,5 +53,8 @@ and the importer IR dump.
   226.6 px (Hangul 226.5); the arrow becomes an inline image.
 - D's mapping change (Hancom sans → Gothic A1) is a measured width
   improvement, not what fixed this sample.
+- Self-review: 3 rounds (bound). Round fixes: cell last-line trim kept
+  (disputed with measurements), master-page read bounds, drawing caps
+  (count, bytes, pixels), shape decode tests, CLI PDF Gothic A1 alias.
 - Not done: HWP 3.x shapes, master page position/frame, flags not
   editable in the UI, browser eyeball of the 22 pt title last line.
