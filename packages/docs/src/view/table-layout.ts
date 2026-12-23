@@ -6,7 +6,7 @@ import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, layoutBlock } from './layout.js';
+import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { computeMergedCellLineLayouts } from './table-geometry.js';
@@ -218,12 +218,11 @@ function layoutCellBlocks(
     // and lay out at 1.5 while the body around the table ran at 1.15.
     assignLineHeights(blockLines, effectiveBlock, docStyles, undefined, spacingCtx);
 
-    const alignWidth = maxWidth - (effectiveBlock.style.marginLeft ?? 0);
     const alignment = effectiveBlock.style.alignment ?? 'left';
     for (let li = 0; li < blockLines.length; li++) {
       applyAlignment(
         blockLines[li],
-        alignWidth,
+        lineAlignWidth(maxWidth, effectiveBlock.style, li),
         alignment,
         li === blockLines.length - 1,
       );
