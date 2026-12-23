@@ -300,8 +300,20 @@ neither a line nor a fill. Only these, and shapes whose conversion
 fails, count toward the `shapes` notice. Hostile input is bounded by the
 record size (point counts are clamped to the bytes present),
 `maxDrawingPoints` (20k points per drawing, groups included; past it the
-geometry is discarded) and the metafile rasterizer's caps (4 MP /
-8192 px output).
+geometry is discarded), `maxDrawings` (500 distinct drawings rasterized
+and uploaded per import — a `gso` record is ~200 bytes, so without it a
+small file could demand hundreds of thousands of canvas renders; past it
+shapes are dropped and counted) and the metafile rasterizer's caps (4 MP /
+8192 px output). Identical encodings share one picture, so repeated
+shapes cost one render. Drawings are keyed in their own namespace and
+resolved in a second pass after the pictures (one progress run over
+both), never mixed with bin ids, which a hostile HWPX manifest chooses.
+A group picture that fails to render counts each member it stands for.
+
+Group members are not scaled again by the container's own matrix: when
+a group is resized, Hangul rewrites every member's matrix to the group's
+displayed box, and rhwp likewise draws members with only their own
+matrix offset by the group origin.
 
 ### Table page breaks
 

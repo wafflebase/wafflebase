@@ -8,7 +8,8 @@ import { parseEmf } from '../../../src/import/hwp/metafile/emf.js';
 import { drawingToEmf } from '../../../src/import/hwp/shape-emf.js';
 import { TAG, W, commonAttr, ctrl, makeCtx, para as hwp5Para, rec, toTree } from './helpers/hwp5-body-builder.js';
 import { createHwpx } from './helpers/hwpx-builder.js';
-import { PNG_BYTES, blockText, control, makeDoc, para, run, section, text } from './map-fixtures.js';
+import { DEFAULT_HWP_LIMITS } from '../../../src/import/hwp/limits.js';
+import { PNG_BYTES, bin, blockText, control, makeDoc, para, run, section, text } from './map-fixtures.js';
 
 /** The block arrow (⇨) of the reference document, in its original 3344×2925 space. */
 const ARROW: [number, number][] = [
@@ -38,11 +39,24 @@ function concat(...parts: Uint8Array[]): Uint8Array {
  */
 function fullComponent(
   id: string,
-  o: { ow: number; oh: number; cw: number; ch: number; line?: [number, number, number]; fill?: number },
+  o: {
+    ow: number;
+    oh: number;
+    cw: number;
+    ch: number;
+    line?: [number, number, number];
+    fill?: number;
+    /** Raw fill block (표 30) in place of `fill`; may be truncated. */
+    fillBytes?: Uint8Array;
+    /** A grouped child stores its control id once. */
+    child?: boolean;
+    tx?: number;
+    ty?: number;
+  },
 ): Uint8Array {
-  const head = new W()
-    .id(id)
-    .id(id)
+  const w = new W().id(id);
+  if (!o.child) w.id(id);
+  const head = w
     .i32(0)
     .i32(0)
     .u16(0)
@@ -58,14 +72,15 @@ function fullComponent(
     .u16(1) // one scale/rotation pair
     .done();
   const matrices = f64s([
-    1, 0, 0, 0, 1, 0, // translation
+    1, 0, o.tx ?? 0, 0, 1, o.ty ?? 0, // translation
     o.cw / o.ow, 0, 0, 0, o.ch / o.oh, 0, // scale
     1, 0, 0, 0, 1, 0, // rotation
   ]);
   const [color, width, attr] = o.line ?? [0, 0, 0];
   const line = new W().u32(color).i32(width).u32(attr).u8(0).done();
   const fill =
-    o.fill === undefined ? new W().u32(0).u32(0).done() : new W().u32(1).u32(o.fill).u32(0).i32(-1).u32(0).done();
+    o.fillBytes ??
+    (o.fill === undefined ? new W().u32(0).u32(0).done() : new W().u32(1).u32(o.fill).u32(0).i32(-1).u32(0).done());
   return concat(head, matrices, line, fill);
 }
 
@@ -235,7 +250,7 @@ describe('mapper: drawing objects', () => {
       },
     });
     expect(convertImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/emf');
-    expect(uploads).toEqual(['_shape-1.png']);
+    expect(uploads).toEqual(['shape-1.png']);
     expect(blockText(doc.blocks[0])).toBe('as-is\uFFFCto-be');
     const image = doc.blocks[0].inlines.find((i) => i.style.image)!.style.image!;
     expect(image).toMatchObject({ src: 'https://img/arrow', width: 46, height: 40 });
@@ -268,5 +283,231 @@ describe('mapper: drawing objects', () => {
     expect(blockText(cli.doc.blocks[0])).toBe('as-isto-be');
     expect(cli.report.shapes).toBe(1);
     expect(cli.report.unsupportedImages).toBe(0);
+  });
+});
+
+function rectRecord(w: number, h: number): Uint8Array {
+  return new W().u8(0).i32(0).i32(0).i32(w).i32(0).i32(w).i32(h).i32(0).i32(h).done();
+}
+
+function gsoShape(component: Uint8Array, children: ReturnType<typeof rec>[], width: number, height: number): HwpShape {
+  const ctx = makeCtx();
+  const gso = ctrl('gso ', commonAttr({ treatAsChar: true, width, height }).done(), [
+    rec(TAG.SHAPE_COMPONENT, component, children),
+  ]);
+  const sec = parseSection(toTree([hwp5Para([{ ctrl: 11, id: 'gso ' }], { controls: [gso] })], ctx), ctx);
+  return onlyShape(sec.paragraphs[0].inlines);
+}
+
+describe('HWP 5.0 fill and group details', () => {
+  const rect = (fillBytes: Uint8Array) =>
+    decodeGso(
+      fullComponent('$rec', { ow: 1000, oh: 500, cw: 1000, ch: 500, line: [0, 10, 1], fillBytes }),
+      TAG.SHAPE_COMPONENT_RECTANGLE,
+      rectRecord(1000, 500),
+    ).drawing![0];
+
+  it('reads no fill from a truncated fill block instead of opaque black', () => {
+    // Solid flag, then the record ends before the colour.
+    expect(rect(new W().u32(1).done()).fill).toBeUndefined();
+    // Solid colour present but the pattern fields cut short.
+    expect(rect(new W().u32(1).u32(0x0000ff).done()).fill).toBeUndefined();
+    // Gradient flag with its header cut short.
+    expect(rect(new W().u32(4).u8(0).u32(0).done()).fill).toBeUndefined();
+    // Gradient that claims colours it does not carry.
+    expect(rect(new W().u32(4).u8(1).zeros(16).u32(2).done()).fill).toBeUndefined();
+    // The outline is unaffected.
+    expect(rect(new W().u32(1).done()).stroke).toMatchObject({ color: '#000000', width: 10 });
+  });
+
+  it("takes a gradient's first colour, skipping positions past two stops", () => {
+    const twoStops = new W().u32(4).u8(1).zeros(16).u32(2).u32(0x0000ff).u32(0xff0000).done();
+    expect(rect(twoStops).fill).toBe('#ff0000');
+    const threeStops = new W().u32(4).u8(1).zeros(16).u32(3).i32(0).i32(50).i32(100).u32(0x00ff00).u32(0).u32(0).done();
+    expect(rect(threeStops).fill).toBe('#00ff00');
+    // A solid colour wins over the gradient.
+    const both = new W().u32(5).u32(0x123456).u32(0).i32(-1).u8(1).zeros(16).u32(2).u32(0x0000ff).u32(0).done();
+    expect(rect(both).fill).toBe('#563412');
+  });
+
+  it("draws a resized group's members with their own matrices (no second container scale)", () => {
+    // The group was drawn at 2000×1000 and resized to 4000×2000. Hangul
+    // folds that resize into each member's matrix (rhwp shape_layout.rs:
+    // members use only their own render matrix, offset by the group
+    // origin), so the container's matrix must not be applied again.
+    const member = (tx: number) =>
+      rec(TAG.SHAPE_COMPONENT, fullComponent('$rec', { ow: 1000, oh: 1000, cw: 2000, ch: 2000, child: true, tx, line: [0, 10, 1] }), [
+        rec(TAG.SHAPE_COMPONENT_RECTANGLE, rectRecord(1000, 1000)),
+      ]);
+    const group = gsoShape(fullComponent('$con', { ow: 2000, oh: 1000, cw: 4000, ch: 2000 }), [member(0), member(2000)], 4000, 2000);
+    expect(group).toMatchObject({ shapeType: 'container', width: 4000, height: 2000 });
+    const paths = group.children!.map((c) => (c.kind === 'shape' ? c.drawing![0].path : []));
+    expect(paths).toEqual([
+      [['M', 0, 0], ['L', 2000, 0], ['L', 2000, 2000], ['L', 0, 2000], ['Z']],
+      [['M', 2000, 0], ['L', 4000, 0], ['L', 4000, 2000], ['L', 2000, 2000], ['Z']],
+    ]);
+  });
+});
+
+describe('HWPX fill and group details', () => {
+  const read = async (xml: string) => {
+    const doc = await readHwpx(await createHwpx({ sections: [xml] }), createHwpReadContext());
+    return onlyShape(doc.sections[0].paragraphs[0].inlines);
+  };
+  const rectXml = (inner: string, tx = 0) => `<hp:rect id="2" ratio="0">
+      <hp:orgSz width="1000" height="1000"/><hp:curSz width="2000" height="2000"/>
+      <hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="${tx}" e4="0" e5="1" e6="0"/>
+        <hc:scaMatrix e1="2" e2="0" e3="0" e4="0" e5="2" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>
+      <hp:lineShape color="#000000" width="10" style="SOLID"/>${inner}
+      <hc:pt0 x="0" y="0"/><hc:pt1 x="1000" y="0"/><hc:pt2 x="1000" y="1000"/><hc:pt3 x="0" y="1000"/>
+      <hp:sz width="2000" height="2000"/><hp:pos treatAsChar="1"/></hp:rect>`;
+  const wrap = (body: string) => `<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0">${body}</hp:run></hp:p>`;
+
+  it("fills with a gradation's first colour when there is no face colour", async () => {
+    const shape = await read(
+      wrap(rectXml('<hc:fillBrush><hc:gradation type="LINEAR" angle="0"><hc:color value="#3366FF"/><hc:color value="#FFFFFF"/></hc:gradation></hc:fillBrush>')),
+    );
+    expect(shape.drawing![0].fill).toBe('#3366ff');
+  });
+
+  it("draws a resized container's members with their own matrices", async () => {
+    const shape = await read(
+      wrap(`<hp:container id="1"><hp:sz width="4000" height="2000"/><hp:pos treatAsChar="1"/>
+        <hp:orgSz width="2000" height="1000"/><hp:curSz width="4000" height="2000"/>
+        <hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/>
+          <hc:scaMatrix e1="2" e2="0" e3="0" e4="0" e5="2" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>
+        ${rectXml('')}${rectXml('', 2000)}</hp:container>`),
+    );
+    expect(shape).toMatchObject({ shapeType: 'container', width: 4000, height: 2000 });
+    const paths = shape.children!.map((c) => (c.kind === 'shape' ? c.drawing![0].path : []));
+    expect(paths).toEqual([
+      [['M', 0, 0], ['L', 2000, 0], ['L', 2000, 2000], ['L', 0, 2000], ['Z']],
+      [['M', 2000, 0], ['L', 4000, 0], ['L', 4000, 2000], ['L', 2000, 2000], ['Z']],
+    ]);
+  });
+});
+
+describe('drawingToEmf arrowheads', () => {
+  const line = (stroke: Partial<HwpDrawItem['stroke']>, path: HwpDrawItem['path'] = [['M', 0, 500], ['L', 7500, 500]]): HwpDrawItem => ({
+    path,
+    stroke: { color: '#ff0000', width: 75, lineType: 'solid', ...stroke },
+  });
+  const commands = (item: HwpDrawItem) => parseEmf(drawingToEmf([item])!.bytes)!.commands;
+
+  it('draws spear heads open, filled heads filled and unfilled heads stroked only', () => {
+    const cmds = commands(
+      line({ startArrow: { style: 'spear', filled: true, size: 4 }, endArrow: { style: 'diamond', filled: true, size: 4 } }),
+    );
+    expect(cmds).toHaveLength(3);
+    expect(cmds[1].kind === 'path' && cmds[1].fill).toBeFalsy();
+    expect(cmds[2]).toMatchObject({ fill: { color: '#ff0000' } });
+    for (const style of ['concave', 'square', 'circle', 'diamond'] as const) {
+      const [, head] = commands(line({ endArrow: { style, filled: false, size: 4 } }));
+      expect(head).toMatchObject({ kind: 'path', stroke: { color: '#ff0000' } });
+      expect(head.kind === 'path' && head.fill).toBeFalsy();
+    }
+  });
+
+  it('sizes heads from max(line width, 3.84 px): length by size ÷ 3, width by size mod 3', () => {
+    // unit = max(75, 3.84 × 75) = 288 HWPUNIT; pad = 37.5 (thinnest half line).
+    // Size 4: half-width = 288 × (2 + 2·1) / 2 = 576 → height 2 × (576 + 37.5).
+    expect(drawingToEmf([line({ endArrow: { style: 'arrow', filled: true, size: 4 } })])!.height).toBe(1228);
+    // Size 0: half-width 288.
+    expect(drawingToEmf([line({ endArrow: { style: 'arrow', filled: true, size: 0 } })])!.height).toBe(652);
+    // Size 6 on a 100-long line: length 288 × (2 + 2·2) = 1728 overhangs the
+    // start by 1628, half-width stays 288.
+    const short = drawingToEmf([line({ endArrow: { style: 'square', filled: true, size: 6 } }, [['M', 0, 500], ['L', 100, 500]])])!;
+    expect(short.width).toBe(1666 + 138);
+    expect(short.height).toBe(652);
+  });
+
+  it('adds start heads, and none on closed paths', () => {
+    expect(commands(line({ startArrow: { style: 'circle', filled: true, size: 4 } }))).toHaveLength(2);
+    const closed = line({ endArrow: { style: 'arrow', filled: true, size: 4 } }, [['M', 0, 0], ['L', 100, 0], ['L', 100, 100], ['Z']]);
+    expect(commands(closed)).toHaveLength(1);
+  });
+});
+
+describe('mapper: drawing limits and accounting', () => {
+  const shape = (width: number, drawing: HwpDrawItem[] = [ARROW_ITEM]): HwpShape => ({
+    kind: 'shape', shapeType: 'polygon', width, height: 2925, placement: 'inline', drawing,
+  });
+  const group = (children: HwpShape[]): HwpShape => ({
+    kind: 'shape', shapeType: 'container', width: 8000, height: 3000, placement: 'inline', children,
+  });
+  const docOf = (...shapes: HwpShape[]) => makeDoc({ sections: [section([para(shapes.map((s) => control(s)))])] });
+  const converter = () => vi.fn(async () => ({ bytes: PNG_BYTES, mime: 'image/png' }));
+
+  it('rasterizes at most maxDrawings distinct drawings and shares identical ones', async () => {
+    const convertImage = converter();
+    let n = 0;
+    const { doc, report } = await run(docOf(shape(3344), shape(5000), shape(3344), shape(6000)), {
+      convertImage,
+      imageUploader: async () => `https://img/${++n}`,
+      limits: { ...DEFAULT_HWP_LIMITS, maxDrawings: 2 },
+    });
+    // The duplicate reuses the first picture; the third distinct one is dropped.
+    expect(convertImage).toHaveBeenCalledTimes(2);
+    const srcs = doc.blocks[0].inlines.filter((i) => i.style.image).map((i) => i.style.image!.src);
+    expect(srcs).toEqual(['https://img/1', 'https://img/2', 'https://img/1']);
+    expect(report.shapes).toBe(1);
+  });
+
+  it('skips drawings over maxDrawingPoints, drawing a too-large group member by member', async () => {
+    const convertImage = converter();
+    const limits = { ...DEFAULT_HWP_LIMITS, maxDrawingPoints: 10 };
+    // The arrow has 8 points: two exceed the cap together but not alone.
+    const grouped = await run(docOf(group([shape(1), shape(2, [{ ...ARROW_ITEM, fill: '#00ff00' }])])), {
+      convertImage, imageUploader: async () => 'u', limits,
+    });
+    expect(convertImage).toHaveBeenCalledTimes(2);
+    expect(grouped.report.shapes).toBe(0);
+    const single = await run(docOf(shape(3344)), {
+      convertImage, imageUploader: async () => 'u', limits: { ...limits, maxDrawingPoints: 7 },
+    });
+    expect(convertImage).toHaveBeenCalledTimes(2);
+    expect(single.report.shapes).toBe(1);
+  });
+
+  it('counts every member of a group picture that fails to render', async () => {
+    const { report } = await run(docOf(group([group([shape(1), shape(2)]), shape(3)])), {
+      convertImage: async () => undefined,
+      imageUploader: async () => 'u',
+    });
+    expect(report.shapes).toBe(3);
+    expect(report.unsupportedImages).toBe(0);
+  });
+
+  it('keeps drawings out of the bin-id namespace and reports one progress run', async () => {
+    // A hostile manifest may name a bin item like a synthetic drawing id.
+    const convertImage = converter();
+    const uploads: string[] = [];
+    const progress = vi.fn();
+    const ir = makeDoc({
+      binData: new Map([['shape-1', bin(PNG_BYTES)], ['#shape-1', bin(PNG_BYTES)]]),
+      sections: [
+        section([
+          para([
+            control({ kind: 'picture', binDataId: 'shape-1', width: 7500, height: 7500, placement: 'inline' }),
+            control(shape(3344)),
+            control({ kind: 'picture', binDataId: '#shape-1', width: 7500, height: 7500, placement: 'inline' }),
+          ]),
+        ]),
+      ],
+    });
+    const { doc } = await run(ir, {
+      convertImage,
+      onProgress: progress,
+      imageUploader: async (blob, name) => {
+        uploads.push(`${name}:${blob.type}`);
+        return `https://img/${uploads.length}`;
+      },
+    });
+    // Both pictures upload their own PNG; the shape goes through the converter.
+    expect(convertImage).toHaveBeenCalledTimes(1);
+    expect(convertImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/emf');
+    const srcs = doc.blocks[0].inlines.filter((i) => i.style.image).map((i) => i.style.image!.src);
+    expect(srcs).toEqual(['https://img/1', 'https://img/3', 'https://img/2']);
+    expect(progress.mock.calls).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
   });
 });

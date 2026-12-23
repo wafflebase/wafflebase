@@ -164,13 +164,56 @@ function shapeItems(shape: HwpShape): HwpDrawItem[] | undefined {
   return shape.drawing?.length ? shape.drawing : undefined;
 }
 
+/** Shapes a drawn shape stands for in the `shapes` notice: one per group member. */
+function shapeCount(shape: HwpShape): number {
+  if (!shape.children?.length) return 1;
+  let n = 0;
+  for (const child of shape.children) n += child.kind === 'shape' ? shapeCount(child) : 1;
+  return n;
+}
+
+/** FNV-1a over the bytes: buckets identical EMF encodings for dedup. */
+function bytesHash(bytes: Uint8Array): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+  return h >>> 0;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /**
  * Collect every picture binDataId referenced anywhere, in reading order,
- * and encode each drawable shape (an id per shape, sharing the order).
+ * and encode each drawable shape. Drawings live in their own namespace
+ * (never in the bin-id one, whose ids a hostile HWPX manifest chooses):
+ * identical encodings share one id, and at most `maxDrawings` distinct
+ * drawings are kept — past it a shape is walked like an undrawable one, so
+ * the mapper reports it dropped.
  */
-function collectImages(ir: HwpDocument, limits: HwpLimits): { ids: string[]; drawings: Map<HwpShape, ShapeDrawing> } {
+function collectImages(
+  ir: HwpDocument,
+  limits: HwpLimits,
+): { ids: string[]; drawings: Map<HwpShape, ShapeDrawing>; uniqueDrawings: ShapeDrawing[] } {
   const ids: string[] = [];
   const drawings = new Map<HwpShape, ShapeDrawing>();
+  const uniqueDrawings: ShapeDrawing[] = [];
+  const byHash = new Map<number, ShapeDrawing[]>();
+  /** The drawing for `emf`: an identical earlier one, a new one, or none past the cap. */
+  const register = (emf: DrawingEmf): ShapeDrawing | undefined => {
+    const hash = bytesHash(emf.bytes);
+    const bucket = byHash.get(hash) ?? [];
+    const same = bucket.find((d) => bytesEqual(d.emf.bytes, emf.bytes));
+    if (same) return same;
+    if (uniqueDrawings.length >= limits.maxDrawings) return undefined;
+    const drawing = { id: `shape-${uniqueDrawings.length + 1}`, emf };
+    uniqueDrawings.push(drawing);
+    bucket.push(drawing);
+    byHash.set(hash, bucket);
+    return drawing;
+  };
   const visitParas = (paras: HwpParagraph[] | undefined): void => {
     for (const p of paras ?? []) {
       for (const inline of p.inlines) {
@@ -197,10 +240,9 @@ function collectImages(ir: HwpDocument, limits: HwpLimits): { ids: string[]; dra
         if (items && countPoints(items) <= limits.maxDrawingPoints) {
           // A group member's coordinates are its group's: crop to its own bounds.
           const emf = drawingToEmf(items, inGroup ? undefined : c);
-          if (emf) {
-            const id = `#shape-${drawings.size + 1}`; // `#` never occurs in a bin id
-            drawings.set(c, { id, emf });
-            ids.push(id);
+          const drawing = emf && register(emf);
+          if (drawing) {
+            drawings.set(c, drawing);
             break;
           }
         }
@@ -224,7 +266,7 @@ function collectImages(ir: HwpDocument, limits: HwpLimits): { ids: string[]; dra
     // The master page stands in for a header without content.
     if (!header || !hasContent(header.paragraphs)) visitParas(masterPageText(first));
   }
-  return { ids, drawings };
+  return { ids, drawings, uniqueDrawings };
 }
 
 class HwpMapper {
@@ -242,6 +284,7 @@ class HwpMapper {
     options: MapOptions,
     private readonly images: Map<string, string>,
     private readonly drawings: Map<HwpShape, ShapeDrawing> = new Map(),
+    private readonly drawingImages: Map<string, string> = new Map(),
   ) {
     this.report = options.report;
   }
@@ -511,9 +554,9 @@ class HwpMapper {
         case 'shape': {
           const drawn = this.drawings.get(control);
           if (drawn) {
-            const src = this.images.get(drawn.id);
+            const src = this.drawingImages.get(drawn.id);
             if (!src) {
-              this.report.shapes++;
+              this.report.shapes += shapeCount(control);
               break;
             }
             if (control.placement === 'floating') this.report.floatingObjectsInlined++;
@@ -782,26 +825,37 @@ function matchPaper(width: number, height: number): PaperSize {
 
 /** Map the format-neutral IR onto a Docs `Document`. */
 export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Promise<Document> {
-  const { ids, drawings } = collectImages(ir, options.limits);
-  // Drawing objects travel as EMF "bin items" so they share the picture
-  // pipeline (convertImage → upload, progress) without touching the IR.
-  const binData = new Map<string, HwpBinData>(ir.binData);
-  const shapeIds = new Set<string>();
-  for (const { id, emf } of drawings.values()) {
-    shapeIds.add(id);
-    binData.set(id, { ext: 'emf', kind: 'embedding', load: async () => emf.bytes });
-  }
-  const images = await resolveImages(ids, binData, {
+  const { ids, drawings, uniqueDrawings } = collectImages(ir, options.limits);
+  // Pictures and drawings resolve separately (their ids are separate
+  // namespaces) but report one progress run over both.
+  const pictureCount = new Set(ids).size;
+  const total = pictureCount + uniqueDrawings.length;
+  const { onProgress } = options;
+  const images = await resolveImages(ids, ir.binData, {
     report: options.report,
     imageUploader: options.imageUploader,
-    onProgress: options.onProgress,
+    onProgress: onProgress && ((done) => onProgress(done, total)),
     convertImage: options.convertImage,
-    // A shape that does not render is a dropped shape; the mapper counts it.
-    onSkip: (id, reason) => {
-      if (!shapeIds.has(id)) options.report[reason]++;
-    },
   });
-  return new HwpMapper(ir, options, images, drawings).map();
+  // Drawing objects travel as EMF so they share the picture pipeline
+  // (convertImage → upload) without touching the IR.
+  const shapeBin = new Map<string, HwpBinData>();
+  for (const { id, emf } of uniqueDrawings) {
+    shapeBin.set(id, { ext: 'emf', kind: 'embedding', load: async () => emf.bytes });
+  }
+  const drawingImages = await resolveImages(
+    uniqueDrawings.map((d) => d.id),
+    shapeBin,
+    {
+      report: options.report,
+      imageUploader: options.imageUploader,
+      onProgress: onProgress && ((done) => done > 0 && onProgress(pictureCount + done, total)),
+      convertImage: options.convertImage,
+      // A shape that does not render is a dropped shape; the mapper counts it.
+      onSkip: () => {},
+    },
+  );
+  return new HwpMapper(ir, options, images, drawings, drawingImages).map();
 }
 
 /**
