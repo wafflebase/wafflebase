@@ -5,6 +5,7 @@ import {
   countPoints,
   curvePath,
   ellipsePath,
+  polygonPath,
   rectPath,
   renderingMatrix,
   strokeFromAttr,
@@ -27,6 +28,21 @@ function bezierMid(from: [number, number], c: HwpPathOp): [number, number] {
   const [, x1, y1, x2, y2, x3, y3] = c as [string, number, number, number, number, number, number];
   return [(from[0] + 3 * x1 + 3 * x2 + x3) / 8, (from[1] + 3 * y1 + 3 * y2 + y3) / 8];
 }
+
+describe('polygonPath', () => {
+  it('closes with Z instead of repeating the first point as a vertex', () => {
+    const closed = polygonPath([[0, 0], [10, 0], [10, 10], [0, 0]]);
+    expect(closed).toEqual([['M', 0, 0], ['L', 10, 0], ['L', 10, 10], ['Z']]);
+    // Three points against the cap, not four.
+    expect(countPoints([{ path: closed }])).toBe(3);
+  });
+
+  it('leaves an open polyline open and draws two points as a line', () => {
+    expect(polygonPath([[0, 0], [10, 0], [10, 10]])).toEqual([['M', 0, 0], ['L', 10, 0], ['L', 10, 10]]);
+    expect(polygonPath([[0, 0], [0, 0]])).toEqual([['M', 0, 0], ['L', 0, 0]]);
+    expect(polygonPath([[0, 0]])).toEqual([]);
+  });
+});
 
 describe('rectPath', () => {
   const corners: [number, number][] = [[0, 0], [1000, 0], [1000, 500], [0, 500]];

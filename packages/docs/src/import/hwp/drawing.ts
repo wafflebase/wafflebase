@@ -100,14 +100,19 @@ export function linePath(start: Point, end: Point): HwpPathOp[] {
   return [['M', start[0], start[1]], ['L', end[0], end[1]]];
 }
 
-/** Closed polygon through the points; HWP closes it only when the last point repeats the first. */
+/**
+ * Polygon through the points; HWP closes it only when the last point
+ * repeats the first. That repeat becomes the `Z`, not another vertex, so
+ * it does not count against the point cap.
+ */
 export function polygonPath(points: readonly Point[]): HwpPathOp[] {
   if (points.length < 2) return [];
-  const path: HwpPathOp[] = [['M', points[0][0], points[0][1]]];
-  for (const p of points.slice(1)) path.push(['L', p[0], p[1]]);
   const first = points[0];
   const last = points[points.length - 1];
-  if (points.length >= 3 && first[0] === last[0] && first[1] === last[1]) path.push(['Z']);
+  const closed = points.length >= 3 && first[0] === last[0] && first[1] === last[1];
+  const path: HwpPathOp[] = [['M', first[0], first[1]]];
+  for (const p of points.slice(1, closed ? -1 : undefined)) path.push(['L', p[0], p[1]]);
+  if (closed) path.push(['Z']);
   return path;
 }
 
