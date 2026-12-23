@@ -55,8 +55,10 @@ for record layouts alongside Hancom's published specifications.
   embedded in the file by design).
 - Equations as editable math (they import as linear Unicode text; see
   [Equations](#equations)).
-- Floating / anchored objects, text boxes, shapes (`gso`) beyond inline
-  pictures — reported as dropped, or flattened inline where safe.
+- Floating / anchored positioning, editable shapes and text-box frames.
+  Simple drawing objects become inline pictures (see
+  [Drawing objects](#drawing-objects)); text boxes are flattened to
+  paragraphs; anything else is reported as dropped.
 - Footnotes/endnotes, comments, track changes, fields other than page number
   (same non-goals as DOCX import).
 - Pixel-exact layout parity with Hancom Office.
@@ -189,6 +191,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
+| Line / rect / ellipse / arc / polygon / curve, or a group of only these | `'\uFFFC'` inline image rasterized from the shape (see [Drawing objects](#drawing-objects)) |
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
 | Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
 | Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below) |
@@ -242,7 +245,47 @@ Checked by rendering samples side by side with rhwp's SVG export:
 
 Known gaps: per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
-objects and text boxes are flattened into the flow (each reported).
+objects and text boxes are flattened into the flow (each reported);
+floating drawing objects become inline pictures at their anchor.
+
+### Drawing objects
+
+Simple drawing objects (그리기 개체) are drawn, not dropped. The readers
+decode each primitive into format-neutral paths on `HwpShape.drawing`
+(`HwpDrawItem[]`, HWPUNIT, in the displayed box with the rendering
+matrix — scale, rotation, flip — already applied); `drawing.ts` holds the
+shared geometry (matrix composition, rectangle with rounded corners,
+ellipse and quarter arc as béziers, polygon, rhwp's curve smoothing) and
+HWP's packed line attribute (line type, arrowheads).
+
+| Source | Decoded |
+|---|---|
+| HWP 5.0 `gso ` | `SHAPE_COMPONENT` rendering matrices, line info (colour, width, type, arrows) and fill (solid colour; a gradient's first colour), plus the LINE / RECTANGLE / ELLIPSE / ARC / POLYGON / CURVE record |
+| HWPX | `hp:renderingInfo`, `hp:lineShape`, `hc:fillBrush` and the primitive points (`hc:pt0..3`, `center`/`ax1`/`ax2`, `startPt`/`endPt`, `hc:pt`, `hp:seg`) of `rect`, `ellipse`, `arc`, `line`, `connectLine`, `polygon`, `curve` |
+| HWP 3.x | not decoded yet (its sentinel colours and fill rules need their own port); still reported as dropped |
+
+Group members keep the coordinates of the top-level group (as Hangul
+and rhwp do), so a group made only of drawable shapes becomes one
+picture. The mapper encodes the paths as a small EMF (`shape-emf.ts`;
+logical unit = HWPUNIT, frame = displayed size plus stroke and arrowhead
+overhang, arrowheads added as paths) and sends it through the same
+`convertImage` → upload pipeline as embedded metafile charts, so the
+browser rasterizes it with the metafile player into a PNG and no second
+canvas path or converter contract exists. The CLI passes no converter
+(Node has no canvas), so there, as for charts, the shape is dropped and
+counted.
+
+Not drawn: a shape holding text keeps today's behaviour (its paragraphs
+are flattened after the anchor, the frame is lost); a group that mixes
+text boxes or pictures with shapes is walked member by member (pictures
+and drawable members become separate inline images, cropped to their own
+bounds); text art, OLE, image or pattern fills, shadows, and shapes with
+neither a line nor a fill. Only these, and shapes whose conversion
+fails, count toward the `shapes` notice. Hostile input is bounded by the
+record size (point counts are clamped to the bytes present),
+`maxDrawingPoints` (20k points per drawing, groups included; past it the
+geometry is discarded) and the metafile rasterizer's caps (4 MP /
+8192 px output).
 
 ### Table page breaks
 

@@ -10,9 +10,34 @@
  *
  * Ported from rhwp (MIT) `src/parser/control/shape.rs` `parse_gso_control`.
  */
-import type { HwpControl, HwpPicture, HwpPlacement, HwpShape } from '../ir.js';
+import {
+  IDENTITY,
+  arcPath,
+  curvePath,
+  ellipsePath,
+  hasExtent,
+  linePath,
+  polygonPath,
+  rectPath,
+  renderingMatrix,
+  sizeMatrix,
+  strokeFromAttr,
+  transformPath,
+  type Matrix,
+  type Point,
+} from '../drawing.js';
+import type {
+  HwpControl,
+  HwpDrawItem,
+  HwpPathOp,
+  HwpPicture,
+  HwpPlacement,
+  HwpShape,
+  HwpShapeStroke,
+} from '../ir.js';
 import { checkDepth } from '../limits.js';
 import { containsTag, readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
+import { hwpColor } from './docinfo.js';
 import { parseCaption } from './table.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 
@@ -37,8 +62,17 @@ interface ComponentInfo {
   originalHeight: number;
   currentWidth: number;
   currentHeight: number;
+  /** Original → displayed (top level) or → group (child) coordinates. */
+  matrix: Matrix;
+  stroke?: HwpShapeStroke;
+  fill?: string;
 }
 
+/**
+ * SHAPE_COMPONENT (표 83–87): object attributes, rendering matrices, then
+ * the outline (표 87 line info) and fill (표 30) every drawing object has.
+ * Ported from rhwp (MIT) `parse_shape_component_full`.
+ */
 function readComponent(data: Uint8Array): ComponentInfo {
   const r = new ByteReader(data);
   const id = r.u32();
@@ -49,13 +83,106 @@ function readComponent(data: Uint8Array): ComponentInfo {
   r.i32(); // y offset in group
   r.u16(); // group level
   r.u16(); // local file version
-  return {
+  const info: ComponentInfo = {
     ctrlId: ctrlIdToString(id),
     originalWidth: r.u32(),
     originalHeight: r.u32(),
     currentWidth: r.u32(),
     currentHeight: r.u32(),
+    matrix: IDENTITY,
   };
+  const fallback = sizeMatrix(info.originalWidth, info.originalHeight, info.currentWidth, info.currentHeight);
+  info.matrix = fallback;
+  r.u32(); // flip (already folded into the matrices)
+  r.skip(2 + 8); // rotation angle, rotation centre (likewise)
+  if (r.remaining < 2 + 48) return info;
+  const pairCount = r.u16();
+  const matrix = () => [r.f64(), r.f64(), r.f64(), r.f64(), r.f64(), r.f64()] as const;
+  const translation = matrix();
+  if (r.remaining < pairCount * 96) return info;
+  const pairs: (readonly [Matrix, Matrix])[] = [];
+  for (let i = 0; i < pairCount; i++) {
+    const scale = matrix();
+    pairs.push([scale, matrix()]);
+  }
+  info.matrix = renderingMatrix(translation, pairs) ?? fallback;
+  if (r.remaining < 13) return info;
+  const lineColor = hwpColor(r.u32());
+  const lineWidth = r.i32();
+  const lineAttr = r.u32();
+  r.u8(); // outline style
+  info.stroke = strokeFromAttr(lineAttr, lineColor, lineWidth);
+  if (r.remaining >= 4) info.fill = readFill(r);
+  return info;
+}
+
+/** Fill info (표 30): a solid face colour, or a gradient's first colour; images are not filled. */
+function readFill(r: ByteReader): string | undefined {
+  const type = r.u32();
+  let fill: string | undefined;
+  if (type & 0x01) {
+    fill = hwpColor(r.u32());
+    r.u32(); // pattern colour
+    r.i32(); // pattern type
+  }
+  if (type & 0x04) {
+    r.u8(); // gradient type
+    r.skip(16); // angle, centre x/y, blur
+    const count = Math.min(r.u32(), 64);
+    if (count > 2) r.skip(count * 4);
+    const first = count > 0 ? hwpColor(r.u32()) : undefined;
+    fill = fill ?? first;
+  }
+  return fill;
+}
+
+/** Primitive record → source-local path, or `undefined` when degenerate / over the point cap. */
+function primitivePath(node: HwpRecordNode, maxPoints: number): HwpPathOp[] | undefined {
+  const r = new ByteReader(node.data);
+  const pt = (): Point => [r.i32(), r.i32()];
+  switch (node.tag) {
+    case TAG.SHAPE_COMPONENT_LINE:
+      return linePath(pt(), pt());
+    case TAG.SHAPE_COMPONENT_RECTANGLE: {
+      const round = r.u8();
+      return rectPath([pt(), pt(), pt(), pt()], round);
+    }
+    case TAG.SHAPE_COMPONENT_ELLIPSE: {
+      r.u32(); // attributes (arc flags)
+      return ellipsePath(pt(), pt(), pt());
+    }
+    case TAG.SHAPE_COMPONENT_ARC: {
+      const type = r.u8();
+      return arcPath(pt(), pt(), pt(), type);
+    }
+    case TAG.SHAPE_COMPONENT_POLYGON:
+    case TAG.SHAPE_COMPONENT_CURVE: {
+      // The count is untrusted: bound it by the bytes actually present.
+      const count = Math.min(Math.max(0, r.i32()), Math.floor(r.remaining / 8));
+      if (count > maxPoints) return undefined;
+      const points: Point[] = [];
+      for (let i = 0; i < count; i++) points.push(pt());
+      if (node.tag === TAG.SHAPE_COMPONENT_POLYGON) return polygonPath(points);
+      const segments: number[] = [];
+      for (let i = 0; i + 1 < count; i++) segments.push(r.u8());
+      return curvePath(points, segments);
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Geometry of a primitive in its parent's space, with the component's outline and fill. */
+function decodeDrawing(typeNode: HwpRecordNode, info: ComponentInfo, env: BodyEnv): HwpDrawItem[] | undefined {
+  if (!info.stroke && !info.fill) return undefined;
+  const local = primitivePath(typeNode, env.read.limits.maxDrawingPoints);
+  if (!local || !hasExtent(local)) return undefined;
+  const item: HwpDrawItem = { path: transformPath(local, info.matrix) };
+  if (info.stroke) item.stroke = info.stroke;
+  // An open line has nothing to fill.
+  if (info.fill && typeNode.tag !== TAG.SHAPE_COMPONENT_LINE) item.fill = info.fill;
+  if (!item.stroke && !item.fill) return undefined;
+  return [item];
 }
 
 export function parseGso(node: HwpRecordNode, env: BodyEnv, depth: number): HwpControl {
@@ -146,6 +273,10 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
   if (textBox) {
     const paragraphs = env.parseParagraphs(textBox.paragraphs, depth + 1);
     if (paragraphs.length > 0) shape.textParagraphs = paragraphs;
+  }
+  if (typeNode && !shape.textParagraphs) {
+    const drawing = decodeDrawing(typeNode, info, env);
+    if (drawing) shape.drawing = drawing;
   }
   return shape;
 }

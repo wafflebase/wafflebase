@@ -26,7 +26,8 @@ export interface CliHwpImportResult {
  * Parse a Hangul `.hwp` / `.hwpx` byte buffer into a `Document` using the
  * editor's `HwpImporter`. Images become inline `data:` URLs exactly like the
  * DOCX path. No `convertImage` is passed: Node has no canvas, so BMP/TIFF
- * images are skipped and counted in the notices instead.
+ * and metafile images, and drawing objects (which travel as EMF), are
+ * skipped and counted in the notices instead.
  *
  * Every importer failure is wrapped in `InvalidHwpError` so the command
  * prints the documented `INVALID_HWP` / `ENCRYPTED_HWP` envelope instead of

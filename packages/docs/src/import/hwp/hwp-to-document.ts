@@ -40,9 +40,11 @@ import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
 import type { ImageUploader } from '../docx-importer.js';
 import { hwpUnitToPx } from '../units.js';
 import type {
+  HwpBinData,
   HwpCharShape,
   HwpControl,
   HwpDocument,
+  HwpDrawItem,
   HwpHeaderFooter,
   HwpMasterPage,
   HwpPageApply,
@@ -50,6 +52,7 @@ import type {
   HwpParagraph,
   HwpParaShape,
   HwpSection,
+  HwpShape,
 } from './ir.js';
 import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
@@ -58,12 +61,16 @@ import { resolveImages } from './images.js';
 import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
 import { equationToRuns } from './equation.js';
+import { countPoints } from './drawing.js';
+import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
 
 /**
  * Re-encode an image the editor cannot display into PNG/JPEG. Receives
  * `image/bmp`, `image/tiff`, `image/wmf` or `image/emf` (WMF/EMF are Windows
  * metafiles: rasterize them, e.g. with `rasterizeMetafile` from
- * `@wafflebase/docs/hwp`). Resolve `undefined` to skip the image.
+ * `@wafflebase/docs/hwp`). Simple drawing objects (lines, rectangles,
+ * ellipses, polygons…) arrive here too, encoded as `image/emf`. Resolve
+ * `undefined` to skip the image.
  */
 export type ImageConverter = (
   bytes: Uint8Array,
@@ -132,17 +139,46 @@ interface ParaContext {
   headerFooter?: boolean;
 }
 
-/** Collect every picture binDataId referenced anywhere, in reading order. */
-function collectPictureIds(ir: HwpDocument): string[] {
+/** A drawing object rendered as one picture: its image id and EMF encoding. */
+interface ShapeDrawing {
+  id: string;
+  emf: DrawingEmf;
+}
+
+/**
+ * The geometry a shape is drawn with as a single picture: its own items, or
+ * every member's for a group made only of such shapes. A shape that holds
+ * text keeps flattening its text instead (no picture).
+ */
+function shapeItems(shape: HwpShape): HwpDrawItem[] | undefined {
+  if (shape.textParagraphs?.length) return undefined;
+  if (shape.children?.length) {
+    const items: HwpDrawItem[] = [];
+    for (const child of shape.children) {
+      const childItems = child.kind === 'shape' ? shapeItems(child) : undefined;
+      if (!childItems) return undefined;
+      items.push(...childItems);
+    }
+    return items;
+  }
+  return shape.drawing?.length ? shape.drawing : undefined;
+}
+
+/**
+ * Collect every picture binDataId referenced anywhere, in reading order,
+ * and encode each drawable shape (an id per shape, sharing the order).
+ */
+function collectImages(ir: HwpDocument, limits: HwpLimits): { ids: string[]; drawings: Map<HwpShape, ShapeDrawing> } {
   const ids: string[] = [];
+  const drawings = new Map<HwpShape, ShapeDrawing>();
   const visitParas = (paras: HwpParagraph[] | undefined): void => {
     for (const p of paras ?? []) {
       for (const inline of p.inlines) {
-        if (inline.kind === 'control') visitControl(inline.control);
+        if (inline.kind === 'control') visitControl(inline.control, false);
       }
     }
   };
-  const visitControl = (c: HwpControl): void => {
+  const visitControl = (c: HwpControl, inGroup: boolean): void => {
     switch (c.kind) {
       case 'picture':
         ids.push(c.binDataId);
@@ -156,10 +192,22 @@ function collectPictureIds(ir: HwpDocument): string[] {
       case 'endnote':
         visitParas(c.paragraphs);
         break;
-      case 'shape':
+      case 'shape': {
+        const items = shapeItems(c);
+        if (items && countPoints(items) <= limits.maxDrawingPoints) {
+          // A group member's coordinates are its group's: crop to its own bounds.
+          const emf = drawingToEmf(items, inGroup ? undefined : c);
+          if (emf) {
+            const id = `#shape-${drawings.size + 1}`; // `#` never occurs in a bin id
+            drawings.set(c, { id, emf });
+            ids.push(id);
+            break;
+          }
+        }
         visitParas(c.textParagraphs);
-        for (const child of c.children ?? []) visitControl(child);
+        for (const child of c.children ?? []) visitControl(child, true);
         break;
+      }
       default:
         break;
     }
@@ -176,7 +224,7 @@ function collectPictureIds(ir: HwpDocument): string[] {
     // The master page stands in for a header without content.
     if (!header || !hasContent(header.paragraphs)) visitParas(masterPageText(first));
   }
-  return ids;
+  return { ids, drawings };
 }
 
 class HwpMapper {
@@ -193,6 +241,7 @@ class HwpMapper {
     private readonly ir: HwpDocument,
     options: MapOptions,
     private readonly images: Map<string, string>,
+    private readonly drawings: Map<HwpShape, ShapeDrawing> = new Map(),
   ) {
     this.report = options.report;
   }
@@ -456,6 +505,18 @@ class HwpMapper {
           break;
         }
         case 'shape': {
+          const drawn = this.drawings.get(control);
+          if (drawn) {
+            const src = this.images.get(drawn.id);
+            if (!src) {
+              this.report.shapes++;
+              break;
+            }
+            if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+            const box = { kind: 'picture' as const, binDataId: drawn.id, width: drawn.emf.width, height: drawn.emf.height, placement: control.placement };
+            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(box, src) } });
+            break;
+          }
           const hasText = (control.textParagraphs?.length ?? 0) > 0;
           const hasChildren = (control.children?.length ?? 0) > 0;
           if (hasText) {
@@ -717,13 +778,26 @@ function matchPaper(width: number, height: number): PaperSize {
 
 /** Map the format-neutral IR onto a Docs `Document`. */
 export async function mapHwpToDocument(ir: HwpDocument, options: MapOptions): Promise<Document> {
-  const images = await resolveImages(collectPictureIds(ir), ir.binData, {
+  const { ids, drawings } = collectImages(ir, options.limits);
+  // Drawing objects travel as EMF "bin items" so they share the picture
+  // pipeline (convertImage → upload, progress) without touching the IR.
+  const binData = new Map<string, HwpBinData>(ir.binData);
+  const shapeIds = new Set<string>();
+  for (const { id, emf } of drawings.values()) {
+    shapeIds.add(id);
+    binData.set(id, { ext: 'emf', kind: 'embedding', load: async () => emf.bytes });
+  }
+  const images = await resolveImages(ids, binData, {
     report: options.report,
     imageUploader: options.imageUploader,
     onProgress: options.onProgress,
     convertImage: options.convertImage,
+    // A shape that does not render is a dropped shape; the mapper counts it.
+    onSkip: (id, reason) => {
+      if (!shapeIds.has(id)) options.report[reason]++;
+    },
   });
-  return new HwpMapper(ir, options, images).map();
+  return new HwpMapper(ir, options, images, drawings).map();
 }
 
 /**
