@@ -189,7 +189,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | char ratio (장평) | dropped, reported once |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
-| Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background |
+| Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |

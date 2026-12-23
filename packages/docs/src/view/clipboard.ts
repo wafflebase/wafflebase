@@ -20,6 +20,7 @@ import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import {
   generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE,
+  BORDER_LINE_STYLES,
   inlineStylesEqual, createEmptyBlock, createTableBlock, normalizeTableMerges,
 } from '../model/types.js';
 
@@ -66,7 +67,6 @@ const LIST_KINDS = ['ordered', 'unordered'] as const;
 const UNDERLINE_STYLES = ['single', 'double', 'heavy', 'dotted', 'dashed', 'wavy'] as const;
 const STRIKE_STYLES = ['single', 'double'] as const;
 const VERTICAL_ALIGNS = ['top', 'middle', 'bottom'] as const;
-const BORDER_KINDS = ['solid', 'none'] as const;
 
 /** Nested tables are legal but a payload could nest them without bound. */
 const MAX_TABLE_DEPTH = 8;
@@ -255,7 +255,7 @@ function sanitizeBorder(value: unknown): BorderStyle | undefined {
   return {
     width: asNumber(value.width) ?? DEFAULT_BORDER_STYLE.width,
     color: asString(value.color) ?? DEFAULT_BORDER_STYLE.color,
-    style: asOneOf(value.style, BORDER_KINDS) ?? DEFAULT_BORDER_STYLE.style,
+    style: asOneOf(value.style, BORDER_LINE_STYLES) ?? DEFAULT_BORDER_STYLE.style,
   };
 }
 

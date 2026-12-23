@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { HwpControl, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
-import { deriveColumnWidths, mapBorder } from '../../../src/import/hwp/map-table.js';
+import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
 import {
@@ -97,7 +97,8 @@ describe('table grid', () => {
     expect(style.backgroundColor).toBe('#eeeeee');
     expect(style.borderLeft).toEqual({ width: 0.45, color: '#000000', style: 'solid' });
     expect(style.borderRight?.style).toBe('none');
-    expect(style.borderTop).toEqual({ width: 1.89, color: '#ff0000', style: 'solid' });
+    // 0.5 mm double ≈ 1.89 px stack → 0.63 px per line.
+    expect(style.borderTop).toEqual({ width: 0.63, color: '#ff0000', style: 'double' });
     expect(style.verticalAlign).toBe('middle');
     // Vertical margin (141 HU), not the 510 HU side margin: rows keep
     // Hangul's height.
@@ -113,6 +114,35 @@ describe('table grid', () => {
 
   it('mapBorder treats zero width as 1px', () => {
     expect(mapBorder({ type: 'solid', widthMm: 0 })?.width).toBe(1);
+  });
+
+  it('maps HWP line types to the closest border kind', () => {
+    expect(mapBorderKind('dot')).toBe('dotted');
+    expect(mapBorderKind('circle')).toBe('dotted');
+    expect(mapBorderKind('dash')).toBe('dashed');
+    expect(mapBorderKind('longDash')).toBe('dashed');
+    expect(mapBorderKind('dashDot')).toBe('dashed');
+    expect(mapBorderKind('dashDotDot')).toBe('dashed');
+    expect(mapBorderKind('double')).toBe('double');
+    expect(mapBorderKind('thinThickThin')).toBe('double');
+    expect(mapBorderKind('wave')).toBe('solid');
+    expect(mapBorderKind('none')).toBe('none');
+  });
+
+  it('keeps the colour and kind of a dotted hairline', () => {
+    expect(mapBorder({ type: 'dot', widthMm: 0.12, color: '#808080' })).toEqual({
+      width: 0.45,
+      color: '#808080',
+      style: 'dotted',
+    });
+  });
+
+  it('splits a double border width across its two lines', () => {
+    // 1.5 mm ≈ 5.67 px total → ~1.89 px per line.
+    expect(mapBorder({ type: 'double', widthMm: 1.5 })).toMatchObject({
+      style: 'double',
+      width: 1.89,
+    });
   });
 });
 

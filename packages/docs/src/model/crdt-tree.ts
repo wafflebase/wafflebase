@@ -31,11 +31,13 @@
  */
 import type {
   Block,
+  BorderLineStyle,
   Document,
   Inline,
   TableCell,
   TableRow,
 } from './types.js';
+import { BORDER_LINE_STYLES } from './types.js';
 import { parseBlockStyleAttrs, parseMarginFromEdgeAttr } from './crdt-attrs.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
@@ -133,9 +135,19 @@ export function parseBorderStyle(
   if (secondComma === -1) return undefined;
   return {
     width: Number(value.slice(0, firstComma)),
-    style: value.slice(firstComma + 1, secondComma) as 'solid' | 'none',
+    style: asBorderLineStyle(value.slice(firstComma + 1, secondComma)),
     color: value.slice(secondComma + 1),
   };
+}
+
+/**
+ * A stored border kind; anything unrecognised (a value written by a newer
+ * client, or junk) degrades to `solid` so the edge still renders.
+ */
+function asBorderLineStyle(value: string): BorderLineStyle {
+  return (BORDER_LINE_STYLES as readonly string[]).includes(value)
+    ? (value as BorderLineStyle)
+    : 'solid';
 }
 
 function parseCellStyle(attrs: Record<string, string>): TableCell['style'] {

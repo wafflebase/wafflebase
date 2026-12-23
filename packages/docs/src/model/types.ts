@@ -574,10 +574,51 @@ export function isStructuralInline(inline: Inline): boolean {
 
 // --- Table types ---
 
+/**
+ * Line kind of a table-cell border edge. `double` draws two parallel lines
+ * of `width` each, separated by a gap; the others draw one line of `width`.
+ */
+export type BorderLineStyle = 'solid' | 'dotted' | 'dashed' | 'double' | 'none';
+
+/** Every `BorderLineStyle`, for validating persisted or pasted values. */
+export const BORDER_LINE_STYLES: readonly BorderLineStyle[] = [
+  'solid', 'dotted', 'dashed', 'double', 'none',
+];
+
 export interface BorderStyle {
   width: number;
   color: string;
-  style: 'solid' | 'none';
+  style: BorderLineStyle;
+}
+
+/**
+ * Dash pattern (in the border's own units) for a dotted or dashed edge;
+ * an empty array means a continuous line. Shared by the canvas renderer
+ * and the PDF painter so both draw the same rhythm. Segments scale with
+ * the line width but never shrink below one unit, so a hairline dotted
+ * border still reads as dots instead of a grey smear.
+ */
+export function borderDashPattern(border: BorderStyle): number[] {
+  const unit = Math.max(border.width, 1);
+  switch (border.style) {
+    case 'dotted':
+      return [unit, unit * 1.5];
+    case 'dashed':
+      return [unit * 4, unit * 2];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Perpendicular offsets of the strokes that make up one edge: `[0]` for a
+ * single line, two offsets (each line `width` thick, gap `max(width, 1)`)
+ * for `double`.
+ */
+export function borderStrokeOffsets(border: BorderStyle): number[] {
+  if (border.style !== 'double') return [0];
+  const offset = (border.width + Math.max(border.width, 1)) / 2;
+  return [-offset, offset];
 }
 
 export const DEFAULT_BORDER_STYLE: BorderStyle = {

@@ -5,6 +5,7 @@ import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
   toDocxHexColor,
+  buildCellBordersXml,
 } from './docx-style-map.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
 import { CONTENT_TYPES, ROOT_RELS, STYLES, DOC_RELS } from './docx-templates.js';
@@ -354,6 +355,9 @@ ${bodyXml}
         if (cellTwips > 0) tcPrParts.push(`<w:tcW w:w="${cellTwips}" w:type="dxa"/>`);
         if (cell.colSpan && cell.colSpan > 1) tcPrParts.push(`<w:gridSpan w:val="${cell.colSpan}"/>`);
         if (cell.rowSpan && cell.rowSpan > 1) tcPrParts.push(`<w:vMerge w:val="restart"/>`);
+        // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd.
+        const tcBorders = buildCellBordersXml(cell.style);
+        if (tcBorders) tcPrParts.push(tcBorders);
         // Same sink as the run-level `<w:shd w:fill>` — a cell background
         // is an untrusted string (DOCX import copies `w:shd/@w:fill`
         // verbatim, HTML paste copies CSS), so it goes through the shared

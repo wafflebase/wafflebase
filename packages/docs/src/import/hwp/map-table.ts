@@ -17,7 +17,7 @@ import {
 import { MAX_TABLE_COLUMNS, normalizeCellPadding } from '../../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { hwpUnitToPx } from '../units.js';
-import type { HwpBorder, HwpBorderFill, HwpParagraph, HwpTable } from './ir.js';
+import type { HwpBorder, HwpBorderFill, HwpLineType, HwpParagraph, HwpTable } from './ir.js';
 
 /** Largest row count materialized for one table (columns use MAX_TABLE_COLUMNS). */
 const MAX_TABLE_ROWS = 10_000;
@@ -39,15 +39,47 @@ function makeCoveredCell(): TableCell {
   return { blocks: [emptyParagraph()], style: { ...DEFAULT_CELL_STYLE }, colSpan: 0 };
 }
 
+/**
+ * HWP line type → the closest model border kind. Dot and circle chains read
+ * as dotted, every dash variant as dashed, the two-line stacks as double;
+ * wave lines have no model counterpart and stay solid.
+ */
+export function mapBorderKind(type: HwpLineType): BorderStyle['style'] {
+  switch (type) {
+    case 'none':
+      return 'none';
+    case 'dot':
+    case 'circle':
+      return 'dotted';
+    case 'dash':
+    case 'longDash':
+    case 'dashDot':
+    case 'dashDotDot':
+      return 'dashed';
+    case 'double':
+    case 'thinThick':
+    case 'thickThin':
+    case 'thinThickThin':
+      return 'double';
+    default:
+      return 'solid';
+  }
+}
+
 /** HWP border (mm) → model border (px). */
 export function mapBorder(border: HwpBorder | undefined): BorderStyle | undefined {
   if (!border) return undefined;
   if (border.type === 'none') return { width: 0, color: border.color ?? '#000000', style: 'none' };
   const px = (border.widthMm * 96) / 25.4;
+  const style = mapBorderKind(border.type);
+  // HWP's width is the whole double stack (rhwp splits it into two lines
+  // and a gap); the model's double draws two lines of `width` each, so
+  // take a third, floored so a hairline double stays visible.
+  const width = style === 'double' ? Math.max(px / 3, 0.5) : px;
   return {
-    width: Number.isFinite(px) && px > 0 ? round2(px) : 1,
+    width: Number.isFinite(width) && width > 0 ? round2(width) : 1,
     color: border.color ?? '#000000',
-    style: 'solid',
+    style,
   };
 }
 

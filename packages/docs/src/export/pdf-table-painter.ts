@@ -20,7 +20,9 @@ import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { LayoutBlock } from '../view/layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import type { BorderStyle, TableCell, TableData } from '../model/types.js';
-import { DEFAULT_BORDER_STYLE } from '../model/types.js';
+import {
+  DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets,
+} from '../model/types.js';
 import {
   computeTableRangeForPageLine,
   cellOriginPx,
@@ -289,7 +291,8 @@ function drawCellBorders(
   drawEdge(page, cellStyle?.borderRight ?? fb,  x + w, y,     x + w, y + h, pageHeightPt);
 }
 
-function drawEdge(
+/** One border edge; exported for tests. */
+export function drawEdge(
   page: PDFPage,
   border: BorderStyle | undefined,
   x1: number,
@@ -303,10 +306,19 @@ function drawEdge(
   // Border widths in the model are in CSS pixels; convert to points and
   // floor at a hairline so a `width: 1` doesn't visually disappear.
   const thicknessPt = Math.max(0.25, border.width / PX_PER_PT);
-  page.drawLine({
-    start: { x: px2pt(x1), y: pageHeightPt - px2pt(y1) },
-    end: { x: px2pt(x2), y: pageHeightPt - px2pt(y2) },
-    thickness: thicknessPt,
-    color: rgb(c.r, c.g, c.b),
-  });
+  // Same rhythm and double-line spacing as the canvas `drawBorder`,
+  // converted from model px to PDF points.
+  const dash = borderDashPattern(border).map(px2pt);
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const nx = -(y2 - y1) / len;
+  const ny = (x2 - x1) / len;
+  for (const o of borderStrokeOffsets(border)) {
+    page.drawLine({
+      start: { x: px2pt(x1 + nx * o), y: pageHeightPt - px2pt(y1 + ny * o) },
+      end: { x: px2pt(x2 + nx * o), y: pageHeightPt - px2pt(y2 + ny * o) },
+      thickness: thicknessPt,
+      color: rgb(c.r, c.g, c.b),
+      ...(dash.length > 0 ? { dashArray: dash } : {}),
+    });
+  }
 }

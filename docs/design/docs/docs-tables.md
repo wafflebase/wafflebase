@@ -107,9 +107,20 @@ interface CellStyle {
 interface BorderStyle {
   width: number;               // px, default 1
   color: string;               // Default '#000000'
-  style: 'solid' | 'none';     // Default 'solid'
+  style: 'solid' | 'dotted' | 'dashed' | 'double' | 'none'; // Default 'solid'
 }
 ```
+
+**Border kinds.** `dotted` and `dashed` draw one line with a dash pattern
+from `borderDashPattern` (segments scale with `width`, floored at 1 px so a
+hairline still reads as dots); `double` draws two parallel lines of `width`
+each with a `max(width, 1)` gap (`borderStrokeOffsets`). The canvas
+`drawBorder` and the PDF `drawEdge` share both helpers. Borders never
+affect layout. Readers that meet an unknown kind (`parseBorderStyle`, the
+clipboard sanitizer) degrade it to `solid`, so a value from a newer client
+still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
+`double`/`nil`; dash variants import as `dashed`, thin-thick stacks as
+`double`) and the exporter writes explicit edges as `<w:tcBorders>`.
 
 ### Key Decisions
 
