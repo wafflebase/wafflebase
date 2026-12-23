@@ -16,6 +16,9 @@ import {
 import { BoardDrawTool, BoardDrawTray } from "./board-ink-controls";
 import { boardToolForKey, handleBoardToolKey, boardShortcuts } from "./board-shortcuts";
 
+const viewport = vi.hoisted(() => ({ phone: false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.phone }));
+
 const key = (k: string, shiftKey = false) => ({
   key: k,
   shiftKey,
@@ -149,6 +152,28 @@ describe("BoardDrawTool and BoardDrawTray", () => {
     await userEvent.click(screen.getByRole("button", { name: "Thick" }));
     expect(ink.get().marker.width).toBe("thick");
     expect(editor.setInsertMode).toHaveBeenCalledWith("freeform");
+  });
+
+  it("folds colours and widths into one style picker on a phone", async () => {
+    viewport.phone = true;
+    try {
+      const { editor, ink } = setup();
+      // No row of swatches or widths: one button, naming the choice.
+      expect(screen.queryByRole("button", { name: "Blue" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Thick" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Pen: Black, Medium" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Blue" }));
+      expect(ink.get().marker.color).toBe("#0090FF");
+      // The pick closes the picker and the button shows it.
+      expect(screen.queryByRole("button", { name: "Blue" })).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Pen: Blue, Medium" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Thick" }));
+      expect(ink.get().marker.width).toBe("thick");
+      expect(screen.getByRole("button", { name: "Pen: Blue, Thick" })).toBeTruthy();
+      expect(editor.setInsertMode).toHaveBeenCalledWith("freeform");
+    } finally {
+      viewport.phone = false;
+    }
   });
 
   it("presses the highlighter once it is the pen", () => {
