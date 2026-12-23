@@ -155,6 +155,13 @@ import {
 } from "@/api/workspaces";
 import { downloadDocuments } from "./download-queue";
 import { useWindowFileDrop } from "./use-window-file-drop";
+import {
+  countDroppedFiles,
+  MAX_FOLDER_DROP_FILES,
+  type DroppedFolder,
+  type DroppedItems,
+} from "./dropped-tree";
+import { uploadFolderTree } from "./upload-folder-tree";
 import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
 import { DocThumbnail } from "./doc-thumbnail";
@@ -737,6 +744,11 @@ function ImportMenuItems({
 /**
  * Renders the DocumentList component.
  */
+/** Every file in a dropped folder, nested ones included. */
+function allFolderFiles(folder: DroppedFolder): File[] {
+  return [...folder.files, ...folder.folders.flatMap(allFolderFiles)];
+}
+
 export function DocumentList({
   data,
   workspaceId,
@@ -947,10 +959,52 @@ export function DocumentList({
     [workspaceId, folderId, onItemSettled],
   );
 
-  // Google-Drive-style whole-window drop: a file dropped anywhere (not just on
-  // the list) enqueues, and a stray drop never navigates the tab. See
-  // useWindowFileDrop for the listener/overlay lifecycle.
-  const dragging = useWindowFileDrop(startBatch);
+  // A dropped folder is recreated under the folder being viewed, its files
+  // enqueued into the matching new folders. The cross-workspace list has no
+  // folders to create, so there the folder's files land loose instead.
+  const handleDrop = useCallback(
+    async (items: DroppedItems) => {
+      const t = documentListMessages().toast;
+      if (countDroppedFiles(items) > MAX_FOLDER_DROP_FILES) {
+        toast.error(t.dropTooMany(MAX_FOLDER_DROP_FILES));
+        return;
+      }
+      if (!workspaceId) {
+        startBatch([...items.files, ...items.folders.flatMap(allFolderFiles)]);
+        return;
+      }
+      startBatch(items.files);
+      if (items.folders.length === 0) return;
+      const result = await uploadFolderTree(
+        items.folders,
+        workspaceId,
+        folderId ?? null,
+        {
+          createFolder,
+          enqueue: (files, wsId, targetId) => {
+            enqueue(files, wsId, targetId);
+            startUploads(onItemSettled);
+          },
+        },
+      );
+      if (result.foldersCreated > 0) {
+        queryClient.invalidateQueries({
+          queryKey: ["workspaces", workspaceId, "folders"],
+        });
+      }
+      if (result.failedFolders.length > 0) {
+        toast.error(
+          t.dropFolderFailed(result.failedFolders[0], result.skippedFiles),
+        );
+      }
+    },
+    [workspaceId, folderId, startBatch, onItemSettled, queryClient],
+  );
+
+  // Google-Drive-style whole-window drop: a file or folder dropped anywhere
+  // (not just on the list) enqueues, and a stray drop never navigates the
+  // tab. See useWindowFileDrop for the listener/overlay lifecycle.
+  const dragging = useWindowFileDrop(handleDrop);
 
   const handleImportPick = async (accept: string) => {
     startBatch(await pickFiles(accept));

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { DroppedItems } from "./dropped-tree";
+import { captureDrop, readDroppedItems } from "./read-dropped-items";
 
 /**
  * Whole-window file drag-and-drop (Google-Drive-style).
@@ -7,7 +9,10 @@ import { useEffect, useState } from "react";
  * overlay with it) and installs window-level listeners that:
  * - `preventDefault` file drags anywhere so a stray drop never navigates the
  *   tab to the raw file (which would destroy SPA state + in-flight uploads);
- * - deliver a dropped batch to `onFiles`.
+ * - deliver a dropped batch to `onDropped`, with any dropped folders walked
+ *   into a tree (`readDroppedItems`). The entries are captured synchronously
+ *   in the `drop` handler: the browser empties the item list once the event
+ *   returns, so only the walk itself may be asynchronous.
  *
  * A depth counter tracks dragenter/dragleave across nested children so the
  * overlay doesn't flicker as the pointer crosses element boundaries. Because
@@ -15,10 +20,12 @@ import { useEffect, useState } from "react";
  * leaves the window), the overlay is also force-reset on `dragend`, window
  * `blur`, and the Escape key.
  *
- * `onFiles` should be stable (wrap in `useCallback`) — it is an effect dep, so
+ * `onDropped` should be stable (wrap in `useCallback`) — it is an effect dep, so
  * an unstable identity re-binds the listeners on every render.
  */
-export function useWindowFileDrop(onFiles: (files: File[]) => void): boolean {
+export function useWindowFileDrop(
+  onDropped: (items: DroppedItems) => void,
+): boolean {
   const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
@@ -47,7 +54,8 @@ export function useWindowFileDrop(onFiles: (files: File[]) => void): boolean {
       if (!isFileDrag(e)) return;
       e.preventDefault();
       reset();
-      onFiles(Array.from(e.dataTransfer?.files ?? []));
+      const captured = captureDrop(e.dataTransfer);
+      void readDroppedItems(captured).then(onDropped);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") reset();
@@ -68,7 +76,7 @@ export function useWindowFileDrop(onFiles: (files: File[]) => void): boolean {
       window.removeEventListener("blur", reset);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [onFiles]);
+  }, [onDropped]);
 
   return dragging;
 }
