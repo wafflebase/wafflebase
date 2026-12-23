@@ -71,6 +71,16 @@ describe('CanvasTextMeasurer', () => {
     expect(fonts).toEqual(["16px 'Arial', 'Noto Sans KR', sans-serif"]);
   });
 
+  it('adds letterSpacing per character and wordSpacing per space', () => {
+    const { measurer } = injectedCtxMeasurer();
+    const font: ResolvedFont = {
+      family: 'Arial', size: 16, weight: 'normal', style: 'normal',
+      letterSpacing: 1, wordSpacing: 2,
+    };
+    // 'a b\u00a0c' = 5 chars × 8 px, + 5 × 1 letter, + 2 spaces × 2 word.
+    expect(measurer.measureWidth('a b\u00a0c', font)).toBe(49);
+  });
+
   it('lazily creates an offscreen canvas when no ctx is supplied', () => {
     // jsdom lacks Canvas 2D; the lazy branch should still construct
     // without throwing — it only fails when measureWidth is called.

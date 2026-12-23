@@ -92,6 +92,21 @@ describe('YorkieDocStore', () => {
       expect(result.blocks[0].inlines[0].style.bold).toBe(true);
       expect(result.blocks[0].inlines[0].style.fontSize).toBe(14);
     });
+
+    it('should preserve letter and word spacing', () => {
+      // Hangul imports carry 자간 and space widths; both must survive the
+      // Yorkie Tree round trip or the text reflows after a reload.
+      const block: Block = {
+        id: generateBlockId(),
+        type: 'paragraph',
+        inlines: [{ text: '약 25만', style: { letterSpacing: -1.82, wordSpacing: 4.03 } }],
+        style: { ...DEFAULT_BLOCK_STYLE },
+      };
+      store.setDocument({ blocks: [block] });
+      const style = store.getDocument().blocks[0].inlines[0].style;
+      expect(style.letterSpacing).toBe(-1.82);
+      expect(style.wordSpacing).toBe(4.03);
+    });
   });
 
   describe('getBlock', () => {

@@ -107,6 +107,17 @@ describe('the CRDT read boundary bands them', () => {
     expect(inlineStyle({ fontSize: '1e9' }).fontSize).toBe(MAX_FONT_SIZE);
   });
 
+  test('letterSpacing and wordSpacing', () => {
+    const style = inlineStyle({ letterSpacing: '-1.82', wordSpacing: '4.03' });
+    expect(style.letterSpacing).toBe(-1.82);
+    expect(style.wordSpacing).toBe(4.03);
+    // Only finiteness is checked; non-finite or zero reads as normal spacing.
+    const bad = inlineStyle({ letterSpacing: 'Infinity', wordSpacing: 'x' });
+    expect(bad.letterSpacing).toBeUndefined();
+    expect(bad.wordSpacing).toBeUndefined();
+    expect('letterSpacing' in inlineStyle({ letterSpacing: '0' })).toBe(false);
+  });
+
   test('the inline image size', () => {
     const image = (width: string, height: string) =>
       inlineStyle({ 'image.src': 'x.png', 'image.width': width, 'image.height': height }).image;

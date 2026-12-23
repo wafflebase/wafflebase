@@ -13,7 +13,7 @@ import {
   computeCellLineLayouts,
   getBlockIndexForLine,
 } from './table-geometry.js';
-import { drawInlineRunBackgroundsForLine } from './paint-layout.js';
+import { drawInlineRunBackgroundsForLine, fillSpacedText } from './paint-layout.js';
 
 // Re-export the shared geometry helpers and types so existing call
 // sites that import them from `./table-renderer` keep working without
@@ -425,13 +425,7 @@ export function renderTableContent(
             pageNumber !== undefined && style.pageNumber
               ? String(pageNumber)
               : run.text;
-          const letterSpacingPx = style.letterSpacing
-            ? ptToPx(isSuperOrSub ? style.letterSpacing * 0.6 : style.letterSpacing)
-            : 0;
-          const spacingCtx = ctx as CanvasRenderingContext2D & { letterSpacing: string };
-          if (letterSpacingPx) spacingCtx.letterSpacing = `${letterSpacingPx}px`;
-          ctx.fillText(drawText, runX, baselineY);
-          if (letterSpacingPx) spacingCtx.letterSpacing = '0px';
+          fillSpacedText(ctx, drawText, runX, baselineY, style);
 
           // Underline
           if (style.underline) {

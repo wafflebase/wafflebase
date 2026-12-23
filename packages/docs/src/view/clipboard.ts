@@ -158,12 +158,14 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   }
   const letterSpacing = asNumber(value.letterSpacing);
   if (letterSpacing !== undefined) style.letterSpacing = letterSpacing;
+  const wordSpacing = asNumber(value.wordSpacing);
+  if (wordSpacing !== undefined) style.wordSpacing = wordSpacing;
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
   // paginator splits an oversized row one page per iteration. Banded exactly
   // as `crdt-tree.ts` and `yorkie-doc-store.ts` band it, so the pasting
-  // client and every other reader agree. `letterSpacing` reaches no such
-  // sink and stays finite-only.
+  // client and every other reader agree. `letterSpacing` / `wordSpacing`
+  // reach no such sink and stay finite-only.
   const fontSize = normalizeFontSize(asNumber(value.fontSize));
   if (fontSize !== undefined) style.fontSize = fontSize;
   const fontFamily = asString(value.fontFamily);

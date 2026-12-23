@@ -394,6 +394,30 @@ export interface RenderRunOpts {
  * underline, strikethrough, and per-run background fill (when
  * `skipBackground` is unset).
  */
+/**
+ * `fillText` with the run's letter and word spacing — the same additive px
+ * the measurer folded into run.width (`spacingWidth`, super/sub-scaled).
+ * Set on the ctx around fillText only, then reset so it never leaks to the
+ * next run (underline/strike are strokes and already span run.width).
+ */
+export function fillSpacedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  style: Block['inlines'][number]['style'],
+): void {
+  const scale = style.superscript || style.subscript ? 0.6 : 1;
+  const letterPx = style.letterSpacing ? ptToPx(style.letterSpacing * scale) : 0;
+  const wordPx = style.wordSpacing ? ptToPx(style.wordSpacing * scale) : 0;
+  const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
+  if (letterPx) spaced.letterSpacing = `${letterPx}px`;
+  if (wordPx) spaced.wordSpacing = `${wordPx}px`;
+  ctx.fillText(text, x, y);
+  if (letterPx) spaced.letterSpacing = '0px';
+  if (wordPx) spaced.wordSpacing = '0px';
+}
+
 export function renderRun(
   ctx: CanvasRenderingContext2D,
   run: LayoutRun,
@@ -504,21 +528,7 @@ export function renderRun(
     }
   }
 
-  // Letter spacing — matches the additive px the measurer folded into
-  // run.width (super/sub-scaled). Set on the paint ctx around fillText only,
-  // then reset so it never leaks to the next run (underline/strike are
-  // strokes and already span run.width, so they need no spacing).
-  const letterSpacingPx = style.letterSpacing
-    ? ptToPx((isSuperscript || isSubscript) ? style.letterSpacing * 0.6 : style.letterSpacing)
-    : 0;
-  if (letterSpacingPx) {
-    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
-      `${letterSpacingPx}px`;
-  }
-  ctx.fillText(run.text, x, baselineY);
-  if (letterSpacingPx) {
-    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
-  }
+  fillSpacedText(ctx, run.text, x, baselineY, style);
 
   if (showUnderline) {
     const underlineY = baselineY + 2;

@@ -491,6 +491,8 @@ describe('docs-tree', () => {
                 superscript: false,
                 subscript: false,
                 fontSize: 14,
+                letterSpacing: -1.5,
+                wordSpacing: 2.25,
                 fontFamily: 'Inter',
                 color: '#222222',
                 backgroundColor: '#ffff00',

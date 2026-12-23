@@ -105,6 +105,21 @@ describe('mapCharShape', () => {
     expect(mapCharShape(doc, charShape({})).style.fontFamily).toBe('Noto Serif KR');
   });
 
+  it('widens spaces to Hangul\'s half em, after 자간, with wordSpacing', () => {
+    // Noto Serif KR's space is 0.256 em. At −10 % Hangul advances a space
+    // 0.45 em; the space already carries letterSpacing (−1 pt), so
+    // wordSpacing = 10 × (0.45 − 0.256) + 1.
+    const tight = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10) })).style;
+    expect(tight.wordSpacing).toBe(2.94);
+    const plain = mapCharShape(ir, charShape({ height: 1000 })).style;
+    expect(plain.letterSpacing).toBeUndefined();
+    expect(plain.wordSpacing).toBe(2.44);
+    // A face outside the table assumes a 0.25 em space.
+    const doc = makeDoc();
+    doc.fontFaces[0] = [];
+    expect(mapCharShape(doc, charShape({ height: 1000 })).style.wordSpacing).toBe(2.5);
+  });
+
   it('ignores a white shade (HWP5 "no shade")', () => {
     expect(mapCharShape(ir, charShape({ shadeColor: '#ffffff' })).style.backgroundColor).toBeUndefined();
   });

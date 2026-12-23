@@ -135,6 +135,28 @@ export function normalizeFontSize(raw: number | undefined): number | undefined {
 }
 
 /**
+ * The `letterSpacing` / `wordSpacing` run attributes (points), each kept only
+ * when finite. Neither feeds a line's height or a loop bound — a huge value
+ * only spreads the run's own glyphs — so finiteness is the whole check, as in
+ * the clipboard reader. Shared by the editor's Yorkie reader and the
+ * snapshot reader so both decode a run the same way.
+ */
+export function parseSpacingAttrs(
+  attrs: Record<string, string>,
+): { letterSpacing?: number; wordSpacing?: number } {
+  const out: { letterSpacing?: number; wordSpacing?: number } = {};
+  if ('letterSpacing' in attrs) {
+    const v = Number(attrs.letterSpacing);
+    if (Number.isFinite(v) && v !== 0) out.letterSpacing = v;
+  }
+  if ('wordSpacing' in attrs) {
+    const v = Number(attrs.wordSpacing);
+    if (Number.isFinite(v) && v !== 0) out.wordSpacing = v;
+  }
+  return out;
+}
+
+/**
  * One `lineHeight` block attribute as a multiple every reader can trust: a
  * finite multiple inside `(0, MAX_LINE_HEIGHT]`, or `undefined` so the
  * block's resolved default spacing supplies it.

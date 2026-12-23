@@ -50,6 +50,7 @@ import {
   normalizeListLevel,
   normalizeRowHeight,
   normalizeFontSize,
+  parseSpacingAttrs,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,
@@ -137,6 +138,8 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
   setIfDefined(attrs, 'superscript', style.superscript);
   setIfDefined(attrs, 'subscript', style.subscript);
   setIfDefined(attrs, 'fontSize', style.fontSize);
+  setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
+  setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Yorkie attribute payload is a flat string map. Docs / sheets only
   // ever store hex strings, so we serialize plain strings verbatim and
@@ -178,6 +181,8 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('superscript', 'superscript');
   clear('subscript', 'subscript');
   clear('fontSize', 'fontSize');
+  clear('letterSpacing', 'letterSpacing');
+  clear('wordSpacing', 'wordSpacing');
   clear('fontFamily', 'fontFamily');
   clear('color', 'color');
   clear('backgroundColor', 'backgroundColor');
@@ -204,6 +209,7 @@ function parseInlineStyle(attrs: Record<string, string> | undefined): InlineStyl
     const fontSize = normalizeFontSize(Number(attrs.fontSize));
     if (fontSize !== undefined) style.fontSize = fontSize;
   }
+  Object.assign(style, parseSpacingAttrs(attrs));
   if ('fontFamily' in attrs) style.fontFamily = attrs.fontFamily;
   if ('color' in attrs) style.color = attrs.color;
   if ('backgroundColor' in attrs) style.backgroundColor = attrs.backgroundColor;
