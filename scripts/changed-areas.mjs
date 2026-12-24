@@ -570,6 +570,18 @@ export function resolve(env = process.env, repoRoot = REPO_ROOT) {
 }
 
 /**
+ * Did `packages/desktop` itself change? Asked apart from `resolve()` because a
+ * full run names no packages, and `ci.yml` must not wait for a scarce macOS
+ * runner on every push to main. No other workspace package reaches the crate.
+ *
+ * `true` whenever the diff cannot be read: unknown is not unchanged.
+ */
+export function desktopChanged(env = process.env, repoRoot = REPO_ROOT) {
+  const files = changedPaths(resolveRefs(env, repoRoot), repoRoot);
+  return !files?.length || files.some((f) => f.startsWith("packages/desktop/"));
+}
+
+/**
  * True when `lane` is selected on its own merits. Prerequisites are NOT
  * considered here — `selectLaneNames` closes over those.
  *
@@ -665,9 +677,11 @@ export function laneOrderViolations(lanes) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const resolved = resolve();
+  const desktop = desktopChanged();
   const lines = [
     `full=${resolved.full}`,
     `heavy=${resolved.heavy}`,
+    `desktop=${desktop}`,
     `ci_config=${resolved.ciConfig}`,
     // The blob the verify-self job reads back as WAFFLEBASE_CHANGED_AREAS. One
     // resolution per run, so no two jobs can disagree about what changed.
@@ -677,7 +691,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { appendFileSync } = await import("node:fs");
     appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
   }
-  console.log(`full=${resolved.full}  heavy=${resolved.heavy}  ciConfig=${resolved.ciConfig}`);
+  console.log(`full=${resolved.full}  heavy=${resolved.heavy}  desktop=${desktop}  ciConfig=${resolved.ciConfig}`);
   if (resolved.packages.length > 0) console.log(`packages: ${resolved.packages.join(", ")}`);
   if (resolved.tags.length > 0) console.log(`tags: ${resolved.tags.join(", ")}`);
   for (const r of resolved.reasons) console.log(`- ${r}`);

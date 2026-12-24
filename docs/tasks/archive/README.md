@@ -6,17 +6,20 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 803
+Total archived tasks: 806
 
-## 2026/12 (92 tasks)
+## 2026/12 (95 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| desktop ci runner (2026-12-24) | [20261224-desktop-ci-runner-todo.md](./2026/12/20261224-desktop-ci-runner-todo.md) | [20261224-desktop-ci-runner-lessons.md](./2026/12/20261224-desktop-ci-runner-lessons.md) |
 | hwp char scale (2026-12-24) | [20261224-hwp-char-scale-todo.md](./2026/12/20261224-hwp-char-scale-todo.md) | [20261224-hwp-char-scale-lessons.md](./2026/12/20261224-hwp-char-scale-lessons.md) |
 | folder drop upload (2026-12-23) | [20261223-folder-drop-upload-todo.md](./2026/12/20261223-folder-drop-upload-todo.md) | [20261223-folder-drop-upload-lessons.md](./2026/12/20261223-folder-drop-upload-lessons.md) |
 | hwp import fidelity (2026-12-23) | [20261223-hwp-import-fidelity-todo.md](./2026/12/20261223-hwp-import-fidelity-todo.md) | [20261223-hwp-import-fidelity-lessons.md](./2026/12/20261223-hwp-import-fidelity-lessons.md) |
 | mobile touch interactions (2026-12-23) | [20261223-mobile-touch-interactions-todo.md](./2026/12/20261223-mobile-touch-interactions-todo.md) | [20261223-mobile-touch-interactions-lessons.md](./2026/12/20261223-mobile-touch-interactions-lessons.md) |
+| release v0.7.2 (2026-12-23) | [20261223-release-v0.7.2-todo.md](./2026/12/20261223-release-v0.7.2-todo.md) | [20261223-release-v0.7.2-lessons.md](./2026/12/20261223-release-v0.7.2-lessons.md) |
 | docs hwp import (2026-12-22) | [20261222-docs-hwp-import-todo.md](./2026/12/20261222-docs-hwp-import-todo.md) | [20261222-docs-hwp-import-lessons.md](./2026/12/20261222-docs-hwp-import-lessons.md) |
+| mcp content quality (2026-12-22) | [20261222-mcp-content-quality-todo.md](./2026/12/20261222-mcp-content-quality-todo.md) | [20261222-mcp-content-quality-lessons.md](./2026/12/20261222-mcp-content-quality-lessons.md) |
 | admin role entry point (2026-12-21) | [20261221-admin-role-entry-point-todo.md](./2026/12/20261221-admin-role-entry-point-todo.md) | [20261221-admin-role-entry-point-lessons.md](./2026/12/20261221-admin-role-entry-point-lessons.md) |
 | chat opt in (2026-12-21) | [20261221-chat-opt-in-todo.md](./2026/12/20261221-chat-opt-in-todo.md) | [20261221-chat-opt-in-lessons.md](./2026/12/20261221-chat-opt-in-lessons.md) |
 | editor shortcut improvements (2026-12-21) | [20261221-editor-shortcut-improvements-todo.md](./2026/12/20261221-editor-shortcut-improvements-todo.md) | [20261221-editor-shortcut-improvements-lessons.md](./2026/12/20261221-editor-shortcut-improvements-lessons.md) |

@@ -757,3 +757,39 @@ test("verify-browser aggregates its shards under the required name", async (t) =
     }
   });
 });
+
+test("verify-desktop asks for a real runner exactly when it has work", () => {
+  // `runs-on` cannot read `env`, so it repeats RUN_DESKTOP. If the two drift,
+  // the cargo steps run on Ubuntu, or a no-op waits for a Mac and fails the run.
+  const job = readJobs().find((j) => j.name === "verify-desktop");
+  assert.ok(job, "ci.yml has no verify-desktop job");
+  const flat = job.lines.join(" ").replace(/\s+/g, " ");
+  const runsOn = flat.match(/runs-on: >- \$\{\{ \((.+?)\) && matrix\.runner \|\| 'ubuntu-latest' \}\}/);
+  const gate = flat.match(/RUN_DESKTOP: >- \$\{\{ (.+?) \}\}/);
+  assert.ok(runsOn && gate, "verify-desktop's runs-on or RUN_DESKTOP changed shape");
+  assert.equal(runsOn[1], gate[1]);
+  // Spelled out whole: a bare `full == 'true'` beside these terms would claim a
+  // Mac on every main push again, and no check for a single term would see it.
+  assert.equal(
+    gate[1],
+    [
+      "needs.changes.result != 'success'",
+      "needs.changes.outputs.desktop == 'true'",
+      "(matrix.label == 'Windows' && needs.changes.outputs.full == 'true')",
+      "contains(github.event.pull_request.labels.*.name, 'full-ci')",
+    ].join(" || "),
+  );
+
+  // A missing output reads as an empty string, which turns the macOS leg off
+  // without failing anything.
+  const changes = readJobs().find((j) => j.name === "changes").lines.join("\n");
+  assert.ok(
+    changes.includes(
+      "\n      desktop: ${{ steps.resolve.outputs.desktop || steps.unresolved.outputs.desktop }}\n",
+    ),
+    "the changes job no longer publishes the resolver's `desktop` output",
+  );
+
+  // No checkout means no diff, which must claim the Mac.
+  assert.match(changes, /echo "desktop=true"/);
+});

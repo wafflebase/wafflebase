@@ -108,6 +108,7 @@ jobs:
       # resolver still wins over the fallback. See `Fall back to the unscoped suite`.
       full: ${{ steps.resolve.outputs.full || steps.unresolved.outputs.full }}
       heavy: ${{ steps.resolve.outputs.heavy || steps.unresolved.outputs.heavy }}
+      desktop: ${{ steps.resolve.outputs.desktop || steps.unresolved.outputs.desktop }}
       ci_config: ${{ steps.resolve.outputs.ci_config }}
       areas: ${{ steps.resolve.outputs.areas }}
     steps:
@@ -169,6 +170,7 @@ jobs:
           {
             echo "full=true"
             echo "heavy=true"
+            echo "desktop=true"
           } >> "$GITHUB_OUTPUT"
           {
             echo "## What changed"
@@ -555,6 +557,13 @@ jobs:
   # branch protection: a desktop regression fails the run, which is what the
   # agent pipeline's promotion gate reads.
   #
+  # The macOS leg asks for a Mac only when `packages/desktop` itself changed, not
+  # on every full run (main pushes, CI edits), and otherwise no-ops on Ubuntu.
+  # GitHub cancels a job it finds no Mac for within 15 minutes, which fails the
+  # whole run, and `continue-on-error` does not cover that (#1359). Of 19 runs
+  # that failed that way in December 2026, one had changed the package. The
+  # `full-ci` label still forces the Mac.
+  #
   # Windows too, because its `cfg(windows)` / `cfg(not(target_os = "macos"))`
   # code compiles nowhere else. The release is macOS-only for now (the Windows
   # build is not Authenticode-signed, docs/design/desktop-app.md §7), so this
@@ -563,7 +572,14 @@ jobs:
   # beyond the runner's MSVC toolchain.
   verify-desktop:
     name: verify-desktop (${{ matrix.label }})
-    runs-on: ${{ matrix.runner }}
+    # RUN_DESKTOP's condition again, because `runs-on` cannot read `env`.
+    # scripts/test/ci-workflow.test.mjs holds the two equal.
+    runs-on: >-
+      ${{ (needs.changes.result != 'success' ||
+           needs.changes.outputs.desktop == 'true' ||
+           (matrix.label == 'Windows' && needs.changes.outputs.full == 'true') ||
+           contains(github.event.pull_request.labels.*.name, 'full-ci'))
+          && matrix.runner || 'ubuntu-latest' }}
     needs: changes
     if: ${{ !cancelled() }}
     strategy:
@@ -581,8 +597,8 @@ jobs:
     env:
       RUN_DESKTOP: >-
         ${{ needs.changes.result != 'success' ||
-            needs.changes.outputs.full == 'true' ||
-            contains(fromJSON(needs.changes.outputs.areas || '{"packages":[]}').packages, 'desktop') ||
+            needs.changes.outputs.desktop == 'true' ||
+            (matrix.label == 'Windows' && needs.changes.outputs.full == 'true') ||
             contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       RUST_TOOLCHAIN: "1.90"
     timeout-minutes: 30
