@@ -163,7 +163,8 @@ export function textTarget(el: Element): TextTarget | undefined {
     return { body: el.data, inset: el.data.inset ?? ZERO_INSET };
   }
   if (el.type === 'shape' && el.data.text) {
-    return { body: el.data.text, inset: presetTextInset(el.data.kind, el.frame, el.data.text.inset ?? SHAPE_PAD, el.data.adjustments, el.frame) };
+    const { kind, text, adjustments, path } = el.data;
+    return { body: text, inset: presetTextInset(kind, el.frame, text.inset ?? SHAPE_PAD, adjustments, el.frame, path) };
   }
   return undefined;
 }

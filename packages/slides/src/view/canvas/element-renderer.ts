@@ -1,4 +1,5 @@
-import type { Element } from '../../model/element';
+import type { Effects, Element } from '../../model/element';
+import { paintOverhang, readEffects, TEXT_OVERHANG } from '../../model/effects';
 import type { AnimState } from '../../anim/state';
 import type { Master, PlaceholderStyle } from '../../model/master';
 import { placeholderHintFor } from '../../model/placeholder-hints';
@@ -18,11 +19,13 @@ import { withAnimState } from './anim-paint';
 import { drawChart } from './chart-renderer';
 import { drawConnector } from './connector-renderer';
 import { drawConnectorLabel } from './connector-label';
-import { drawShape, paintShapeText } from './shape-renderer';
+import { drawShape, isSingleDraw, paintShapeText } from './shape-renderer';
+import { createLayer, drawLayer, isLayerContext } from './paint-layer';
+import { paintWithEffects } from './silhouette-effects';
 import { drawTable } from './table-renderer';
-import { drawText } from './text-renderer';
+import { drawText, paintTextBoxDecorations } from './text-renderer';
 import { getOrLoadImage } from './image-cache';
-import { noteElementLink } from './link-recorder';
+import { noteElementLink, recordsLinks } from './link-recorder';
 import { drawImageElement } from './image-renderer';
 import { applyShadow, clearShadow, paintReflection, paintShadowOnly } from './effects-renderer';
 
@@ -259,13 +262,16 @@ function drawElementBody(
         parentTransform,
         groupToTransform(element),
       );
-      noteElementLink(ctx, element, size, () => {
+      const paintChildren = (target: CanvasRenderingContext2D) => {
         for (const child of element.data.children) {
           drawElement(
-            ctx, child, doc, theme, onAssetLoad,
+            target, child, doc, theme, onAssetLoad,
             elementsLookup, totalFlip, childTransform, undefined, paintOpts,
           );
         }
+      };
+      noteElementLink(ctx, element, size, () => {
+        paintGroup(ctx, size, element.data.effects, theme, totalFlip, paintChildren);
       });
     } else {
       // Resolved per-deck so PPTX decks authored at a non-default
@@ -274,11 +280,13 @@ function drawElementBody(
       // authored before this change) keep `1` here — no regression.
       const fontScale = deckFontScale(doc.meta);
       const fonts = deckFontAliases(doc.meta.fonts);
-      // Drop shadow is applied to single-silhouette leaves only
-      // (shape / image / text). Multi-draw elements (table, group) would
-      // cast a separate shadow per cell / child with `ctx.shadow*`, so
-      // they are excluded here and in the panel's section routing.
-      const shadow = element.data.effects?.shadow;
+      // Imported effects go through `paintWithEffects`, on shapes, pictures
+      // and text. What it leaves alone, a shadow made in the app, is the
+      // canvas's own. That one is for single-silhouette leaves only
+      // (shape / image / text): a table would cast one per cell, so it is
+      // excluded here and in the panel's section routing.
+      const { effects } = element.data;
+      const shadow = effects?.shadow;
       // Reflection is a separate faded mirror painted below the element
       // (single-silhouette leaves only — shape / image / text).
       const reflection = element.data.effects?.reflection;
@@ -295,24 +303,37 @@ function drawElementBody(
           // strokes, and path outlines are supposed to mirror. Text inside
           // the shape is then painted under a centred counter-flip so
           // glyphs stay readable (PowerPoint / Google Slides behavior).
-          if (shadow) applyShadow(ctx, shadow, theme);
-          drawShape(ctx, size, element.data, theme);
-          // Clear before the text pass so glyphs aren't double-shadowed
-          // on top of the already-shadowed fill.
-          if (shadow) clearShadow(ctx);
-          withCounterFlip(ctx, size, totalFlip, () => {
-            paintShapeText(ctx, size, element.data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
-          });
+          const { data } = element;
+          const paintGeometry = (t: CanvasRenderingContext2D) => drawShape(t, size, data, theme);
+          const paintText = (t: CanvasRenderingContext2D) =>
+            withCounterFlip(t, size, totalFlip, () => {
+              paintShapeText(t, size, data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
+            });
+          // The effects of a shape that shows nothing else are its text's.
+          const hollow = !data.fill && !data.stroke && !!data.text;
+          const options = {
+            overhang: hollow ? TEXT_OVERHANG : paintOverhang(size, data),
+            mirror: totalFlip,
+            single: !hollow && isSingleDraw(data),
+          };
+          const paintBody = hollow ? paintText : paintGeometry;
+          const painted = paintWithEffects(ctx, size, effects, theme, paintBody, options);
+          if (!painted) {
+            if (shadow) applyShadow(ctx, shadow, theme);
+            paintGeometry(ctx);
+            // Clear before the text pass so glyphs aren't double-shadowed
+            // on top of the already-shadowed fill.
+            if (shadow) clearShadow(ctx);
+          }
+          if (!painted || !hollow) paintText(ctx);
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
-              drawShape(t, size, element.data, theme);
               // Match the main pass: geometry mirrors with the element's
               // flip (applied when the mirror is blitted), text stays
               // readable via counter-flip. No-op when the element isn't
               // flipped.
-              withCounterFlip(t, size, totalFlip, () => {
-                paintShapeText(t, size, element.data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
-              });
+              if (!paintWithEffects(t, size, innerEffects(effects), theme, paintGeometry, options)) paintGeometry(t);
+              paintText(t);
             });
           }
           break;
@@ -342,51 +363,63 @@ function drawElementBody(
           // Text glyphs are never mirrored; counter-flip the accumulated
           // flip so the box position still mirrors (via the surrounding
           // transform) but the text inside reads left-to-right.
-          if (shadow) applyShadow(ctx, shadow, theme);
-          withCounterFlip(ctx, size, totalFlip, () => {
-            drawText(ctx, size, element.data, theme, {
-              placeholderHint,
-              fontScale,
-              fonts,
-              rotation: frame.rotation,
-              paragraphs,
+          const { data } = element;
+          const paintText = (t: CanvasRenderingContext2D, what = data) =>
+            withCounterFlip(t, size, totalFlip, () => {
+              const rotation = frame.rotation;
+              drawText(t, size, what, theme, { placeholderHint, fontScale, fonts, rotation, paragraphs });
             });
-          });
+          // A box casts the effects itself, and its text stands on it.
+          const boxed = !!data.fill || !!data.stroke;
+          const paintBox = (t: CanvasRenderingContext2D) => paintTextBoxDecorations(t, size, data, theme);
+          const options = { mirror: totalFlip, overhang: boxed ? paintOverhang(size, data) : TEXT_OVERHANG };
+          const paintAll = (t: CanvasRenderingContext2D, applied: typeof effects): boolean => {
+            if (!boxed) return paintWithEffects(t, size, applied, theme, (to) => paintText(to), options);
+            if (!paintWithEffects(t, size, applied, theme, paintBox, options)) return false;
+            paintText(t, { ...data, fill: undefined, stroke: undefined });
+            return true;
+          };
+          const hint = placeholderHint !== undefined && !boxed;
+          if (hint || !paintAll(ctx, effects)) {
+            if (shadow) applyShadow(ctx, shadow, theme);
+            paintText(ctx);
+          }
           if (reflection) {
+            // Mirror the main pass's counter-flip so reflected text keeps
+            // the same orientation as the element under flipH / flipV.
             paintReflection(ctx, size, reflection, (t) => {
-              // Mirror the main pass's counter-flip so reflected text keeps
-              // the same orientation as the element under flipH / flipV.
-              withCounterFlip(t, size, totalFlip, () => {
-                drawText(t, size, element.data, theme, {
-                  placeholderHint,
-                  fontScale,
-                  fonts,
-                  rotation: frame.rotation,
-                  paragraphs,
-                });
-              });
+              if (!paintAll(t, innerEffects(effects))) paintText(t);
             });
           }
           break;
         }
-        case 'image':
+        case 'image': {
           // Images intentionally mirror with flipH/flipV — the user is
           // flipping a picture, so no counter-flip is applied.
-          if (shadow) applyShadow(ctx, shadow, theme);
-          if (shadow && (element.data.clip || element.data.stroke)) {
-            // One silhouette: the outline must not shade the picture.
-            const cast = paintShadowOnly(ctx, size, (t) => {
-              drawImageElement(t, size, element.data, theme, onAssetLoad);
-            }, (element.data.stroke?.width ?? 0) / 2);
-            if (cast) clearShadow(ctx);
+          const { data } = element;
+          const paintImage = (t: CanvasRenderingContext2D) => {
+            drawImageElement(t, size, data, theme, onAssetLoad);
+          };
+          const options = {
+            overhang: paintOverhang(size, data),
+            mirror: totalFlip,
+            single: !data.clip && !data.stroke,
+          };
+          if (!paintWithEffects(ctx, size, effects, theme, paintImage, options)) {
+            if (shadow) applyShadow(ctx, shadow, theme);
+            if (shadow && (data.clip || data.stroke)) {
+              // One silhouette: the outline must not shade the picture.
+              if (paintShadowOnly(ctx, size, paintImage, (data.stroke?.width ?? 0) / 2)) clearShadow(ctx);
+            }
+            paintImage(ctx);
           }
-          drawImageElement(ctx, size, element.data, theme, onAssetLoad);
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
-              drawImageElement(t, size, element.data, theme, onAssetLoad);
+              if (!paintWithEffects(t, size, innerEffects(effects), theme, paintImage, options)) paintImage(t);
             });
           }
           break;
+        }
         case 'table':
           // P1 paints the whole table (fills, borders, AND cell text)
           // under counter-flip, so `frame.flipH` / `frame.flipV` on a
@@ -418,6 +451,40 @@ function drawElementBody(
   // text renderer to a colorResolver that closes over the deck's
   // resolved palette.
   void doc;
+}
+
+/** The effects a reflection shows too; the others lie outside what it mirrors. */
+function innerEffects(effects: Effects | undefined): Effects {
+  return { softEdge: effects?.softEdge, innerShadow: effects?.innerShadow };
+}
+
+/**
+ * Paint a group with the effects of the whole: its members cast one shadow.
+ * They are painted into a layer for that, once, however deep groups nest.
+ */
+function paintGroup(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  effects: Effects | undefined,
+  theme: Theme,
+  mirror: FlipState,
+  paintChildren: (target: CanvasRenderingContext2D) => void,
+): void {
+  const reflection = effects?.reflection;
+  const wanted = !recordsLinks(ctx) && (readEffects(effects) || reflection);
+  const layer = wanted ? createLayer(ctx, size, TEXT_OVERHANG) : undefined;
+  if (!layer) {
+    paintChildren(ctx);
+    return;
+  }
+  paintChildren(layer.ctx);
+  const paint = (target: CanvasRenderingContext2D): void => {
+    // Straight onto the slide, where members larger than the layer show whole.
+    if (target === ctx && !isLayerContext(ctx)) paintChildren(ctx);
+    else drawLayer(target, layer);
+  };
+  if (!paintWithEffects(ctx, size, effects, theme, paint, { overhang: TEXT_OVERHANG, mirror })) paint(ctx);
+  if (reflection) paintReflection(ctx, size, reflection, (t) => drawLayer(t, layer));
 }
 
 /**

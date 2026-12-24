@@ -1,4 +1,5 @@
 import type { Frame, ShapeElement, ShapeKind, Stroke, TextElement } from '../../model/element.js';
+import { OPEN_KIND_ENDS } from '../../model/arrowhead.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { fillXml } from './color.js';
 import { areaFillXml, type PictureResolver } from './picture.js';
@@ -63,7 +64,7 @@ export function lineXml(
   if (!stroke) return '';
   const w = pxToEmuX(stroke.width);
   const fill = fillXml(stroke.color);
-  const dash = dashXml(stroke.dash);
+  const dash = dashXml(stroke.dash, stroke.dashes);
   const head = arrowXml('headEnd', arrowheads?.start);
   const tail = arrowXml('tailEnd', arrowheads?.end);
   return `<a:ln w="${w}"${capAttr(stroke)}>${fill}${dash}${joinXml(stroke)}${head}${tail}</a:ln>`;
@@ -105,10 +106,12 @@ export function shapeToXml(
     xfrmXml(frame) +
     geom +
     fill +
-    // Arrowheads are a freeform-only concept (only freeform import populates
-    // them and only freeform rendering draws them); don't emit head/tailEnd
-    // onto a parametric shape's line even if the field were somehow set.
-    lineXml(data.stroke, data.kind === 'freeform' ? data.arrowheads : undefined) +
+    // Only freeforms and the presets with loose ends draw arrowheads; don't
+    // emit head/tailEnd onto another shape's line even if the field were set.
+    lineXml(
+      data.stroke,
+      data.kind === 'freeform' || OPEN_KIND_ENDS.has(data.kind) ? data.arrowheads : undefined,
+    ) +
     effectsToXml(data.effects) +
     `</p:spPr>`;
 

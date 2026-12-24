@@ -133,7 +133,7 @@ function tcPrXml(cell: TableCell, resolvePicture?: PictureResolver): string {
   const ln = (side: 'L' | 'R' | 'T' | 'B' | 'TlToBr' | 'BlToTr', border: CellBorder | undefined): string => {
     if (!border) return '';
     const w = pxToEmu(border.width);
-    return `<a:ln${side} w="${w}">${fillXml(border.color)}${dashXml(border.dash)}</a:ln${side}>`;
+    return `<a:ln${side} w="${w}">${fillXml(border.color)}${dashXml(border.dash, border.dashes)}</a:ln${side}>`;
   };
 
   const borders = b

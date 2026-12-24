@@ -755,6 +755,103 @@ describe('paints, clips and outlines', () => {
     expect(svg).toContain('clip-rule="evenodd"');
   });
 
+  const black = { color: solid('#000000'), opacity: 0.5, angle: 0 };
+  const imported = { ...black, distance: 10, blur: 8, rotWithShape: true };
+
+  it('draws imported effects as filters and leaves the others out', () => {
+    const fill = solid('#ff0000');
+    const app = { shadow: { ...black, distance: 10, blur: 8 } };
+    expect(draw(shape({ kind: 'rect', fill, effects: app }))).not.toContain(
+      '<filter',
+    );
+    const effects = {
+      shadow: { ...imported, scaleY: -0.5, skewX: 0.3 },
+      glow: { ...black, radius: 6 },
+      innerShadow: { ...black, distance: 3, blur: 3 },
+      softEdge: { radius: 5 },
+    };
+    const svg = draw(shape({ kind: 'rect', fill, effects }));
+    assertWellFormed(svg);
+    expect(resvgParses(svg)).not.toBe(false);
+    expect(svg.match(/<filter /g)).toHaveLength(3);
+    // Painted once, referred to by each effect.
+    expect(svg.match(/fill="#ff0000"/g)).toHaveLength(1);
+  });
+
+  it('survives junk effects, lines and freeform parts', () => {
+    const junk = { shadow: 1, glow: { color: 'x"><script>', radius: '9' } };
+    const effects = { ...junk, softEdge: { radius: 1e99 }, innerShadow: [] };
+    const stroke = {
+      width: 4,
+      color: solid('#00ff00'),
+      dash: 'custom',
+      dashes: 'x',
+      compound: '"/>',
+      align: 7,
+    };
+    const path = { commands: [], parts: [{ count: 1e9 }], textRect: 'x' };
+    const svg = draw(shape({ kind: 'freeform', path, stroke, effects }));
+    assertWellFormed(svg);
+    expect(svg).not.toContain('script');
+  });
+
+  it('draws the effects of the outermost of nested groups', () => {
+    let el: Record<string, unknown> = shape({
+      kind: 'rect',
+      fill: solid('#ff0000'),
+    });
+    for (let i = 0; i < 30; i++) {
+      el = {
+        id: `g${i}`,
+        type: 'group',
+        frame,
+        data: { children: [el], refSize: frame, effects: { shadow: imported } },
+      };
+    }
+    const svg = draw(el);
+    expect(svg.length).toBeLessThan(10_000);
+    expect(svg.match(/<filter /g)).toHaveLength(1);
+  });
+
+  it('cuts the gaps of a compound line with a mask', () => {
+    const stroke = { width: 9, color: solid('#00ff00'), compound: 'double' };
+    const svg = draw(shape({ kind: 'rect', stroke }));
+    expect(svg).toMatch(/<mask [^>]*maskUnits="userSpaceOnUse"/);
+    expect(svg).toMatch(/stroke="#000000" stroke-width="3"/);
+    expect(resvgParses(svg)).not.toBe(false);
+  });
+
+  it('dashes a line by its custom lengths', () => {
+    const line = { width: 2, color: solid('#00ff00') };
+    const stroke = { ...line, dash: 'custom', dashes: [8, 3] };
+    expect(draw(shape({ kind: 'rect', stroke }))).toContain(
+      'stroke-dasharray="16 6"',
+    );
+  });
+
+  it('draws the parts of a freeform, and the ends of an arc', () => {
+    const line = [
+      { c: 'M', x: 0, y: 0 },
+      { c: 'L', x: 1, y: 1 },
+    ];
+    const stroke = { width: 4, color: solid('#00ff00') };
+    const path = {
+      commands: [...line, ...line],
+      rule: 'evenodd',
+      parts: [
+        { count: 2, stroke: false },
+        { count: 2, fill: 'none' },
+      ],
+    };
+    const fill = solid('#ff0000');
+    const svg = draw(shape({ kind: 'freeform', path, fill, stroke }));
+    expect(svg).toMatch(/fill="#ff0000" fill-rule="evenodd" stroke="none"/);
+    expect(svg).toMatch(/fill="none" stroke="#00ff00"/);
+    const arrowheads = { end: { kind: 'triangle', size: 'md' } };
+    const arc = draw(shape({ kind: 'arc', stroke, arrowheads }));
+    expect(arc).toMatch(/Z" fill="#00ff00"/);
+  });
+
   it('draws the line ends of a freeform', () => {
     const svg = draw(
       shape({

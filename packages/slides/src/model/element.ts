@@ -172,6 +172,28 @@ export type FreeformCommand =
 /** Normalized vector geometry backing a `'freeform'` ShapeElement. */
 export type FreeformPath = {
   commands: FreeformCommand[];
+  /**
+   * How a path that crosses or contains itself fills. PPTX import sets
+   * `'evenodd'`, which is what PowerPoint does. Absent ⇒ nonzero, as every
+   * freeform was painted before the field existed.
+   */
+  rule?: 'evenodd';
+  /**
+   * The `<a:path>`s `commands` were joined from, in order, when they do not
+   * all just fill and stroke. Read through `freeformParts`.
+   */
+  parts?: FreeformPart[];
+  /** Box of the shape's text in fractions of the frame ↔ `<a:rect>`. Absent ⇒ all of it. */
+  textRect?: { l: number; t: number; r: number; b: number };
+};
+
+/** One `<a:path>` of a freeform: its next `count` commands. */
+export type FreeformPart = {
+  count: number;
+  /** Absent ⇒ the shape's own fill. */
+  fill?: 'none' | 'darken' | 'darkenLess' | 'lighten' | 'lightenLess';
+  /** `false` ⇒ not outlined. */
+  stroke?: false;
 };
 
 /**
@@ -199,6 +221,12 @@ export type Stroke = {
    * (round for shapes), which is also PowerPoint's.
    */
   join?: 'miter' | 'bevel';
+  /** Dash and gap lengths in line widths ↔ `<a:custDash>`. Read only when `dash` is `'custom'`. */
+  dashes?: number[];
+  /** Parallel lines sharing `width` ↔ `<a:ln cmpd>`. Absent ⇒ one line. */
+  compound?: 'double' | 'thickThin' | 'thinThick' | 'triple';
+  /** Drawn within a closed outline instead of centered on it ↔ `<a:ln algn="in">`. */
+  align?: 'inside';
 };
 
 /** @deprecated Use {@link Stroke} instead. Kept for type-level compatibility with ConnectorElement. */
@@ -206,8 +234,7 @@ export type ShapeStroke = Stroke;
 
 /**
  * Outer drop shadow. Mirrors OOXML `<a:effectLst><a:outerShdw>`. Absent
- * ⇒ no shadow. Applied at paint time via `ctx.shadow*` around the
- * element's geometry pass.
+ * ⇒ no shadow.
  */
 export type DropShadow = {
   /** Shadow color; resolved against the theme like fills/strokes. */
@@ -220,7 +247,30 @@ export type DropShadow = {
   distance: number;
   /** Gaussian blur radius in px ↔ `<a:outerShdw blurRad>` (EMU). */
   blur: number;
+  /**
+   * Whether the shadow turns with the shape ↔ `rotWithShape`. PPTX import
+   * always sets it. Absent (a shadow made in the app) ⇒ the canvas's own
+   * shadow, whose size is in device px and does not follow the zoom.
+   */
+  rotWithShape?: boolean;
+  /** Size of the shadow relative to its shape, negative to mirror it ↔ `sx` / `sy`. */
+  scaleX?: number;
+  scaleY?: number;
+  /** Slant in radians ↔ `kx` / `ky`. */
+  skewX?: number;
+  skewY?: number;
+  /** Point of the shape scale and slant leave in place ↔ `algn`. Absent ⇒ `b`. */
+  align?: BoxAnchor;
 };
+
+/** A corner, side middle or the center of a box ↔ `ST_RectAlignment`. */
+export type BoxAnchor = 'tl' | 't' | 'tr' | 'l' | 'ctr' | 'r' | 'bl' | 'b' | 'br';
+
+/** Shade the outline casts into the shape ↔ `<a:innerShdw>`. Units as in {@link DropShadow}. */
+export type InnerShadow = Pick<DropShadow, 'color' | 'opacity' | 'angle' | 'distance' | 'blur'>;
+
+/** A colored halo that fades out `radius` px from the outline ↔ `<a:glow>`. */
+export type Glow = { color: ThemeColor | string; opacity: number; radius: number };
 
 /**
  * Mirror reflection below the element. Mirrors OOXML `<a:reflection>`.
@@ -246,6 +296,10 @@ export type Reflection = {
 export type Effects = {
   shadow?: DropShadow;
   reflection?: Reflection;
+  innerShadow?: InnerShadow;
+  glow?: Glow;
+  /** The outline fades to nothing over `radius` px ↔ `<a:softEdge>`. */
+  softEdge?: { radius: number };
 };
 
 export type PlaceholderType =
@@ -578,6 +632,7 @@ export type CellBorder = {
   /** Pixels. */
   width: number;
   dash?: Stroke['dash'];
+  dashes?: Stroke['dashes'];
 };
 
 /** Whether a stored border can be drawn; diagonals are read through this. */

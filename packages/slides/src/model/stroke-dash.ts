@@ -21,7 +21,18 @@ export type PresetDash = keyof typeof PRESETS;
  * How a stroke is broken up. `'dashed'` / `'dotted'` are what the toolbar
  * writes; the preset names come from PPTX and keep PowerPoint's own pattern.
  */
-export type StrokeDash = 'solid' | 'dashed' | 'dotted' | PresetDash;
+export type StrokeDash = 'solid' | 'dashed' | 'dotted' | 'custom' | PresetDash;
+
+/** Lengths past these are junk; PowerPoint itself writes at most eight. */
+const MAX_DASHES = 64;
+const MAX_DASH = 1000;
+
+/** The stored lengths of a `'custom'` dash, checked. `undefined` ⇒ a continuous line. */
+export function readDashes(value: unknown): number[] | undefined {
+  if (!Array.isArray(value) || value.length < 2 || value.length > MAX_DASHES || value.length % 2) return undefined;
+  const valid = value.every((v) => typeof v === 'number' && v >= 0 && v <= MAX_DASH);
+  return valid && value.some((v) => v > 0) ? value : undefined;
+}
 
 // A `Map`, as the key is persisted JSON: an object lookup would resolve
 // `"constructor"` through the prototype chain.
@@ -39,5 +50,5 @@ export function isPresetDash(dash: string | undefined): dash is PresetDash {
 /** The toolbar style a dash belongs to: the presets fold onto the three it offers. */
 export function dashFamily(dash: string | undefined): 'solid' | 'dashed' | 'dotted' {
   if (dash === 'dotted' || dash === 'dot' || dash === 'sysDot') return 'dotted';
-  return dash === 'dashed' || isPresetDash(dash) ? 'dashed' : 'solid';
+  return dash === 'dashed' || dash === 'custom' || isPresetDash(dash) ? 'dashed' : 'solid';
 }

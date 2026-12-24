@@ -79,6 +79,14 @@ export function noteTextLinks(
   }
 }
 
+/**
+ * Whether `ctx` is only painted on for the links. Effects are left out then:
+ * they paint into layers, which report nothing.
+ */
+export function recordsLinks(ctx: CanvasRenderingContext2D): boolean {
+  return recorders.has(ctx);
+}
+
 /** Have `ctx` report the links of whatever is painted on it into the result. */
 export function recordLinks(ctx: CanvasRenderingContext2D): LinkArea[] {
   const areas: LinkArea[] = [];

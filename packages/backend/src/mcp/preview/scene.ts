@@ -11,6 +11,8 @@ import type {
   TextMeasurer,
 } from '@wafflebase/docs';
 import {
+  OPEN_KIND_ENDS,
+  TEXT_OVERHANG,
   arrowheadGeometry,
   buildConnectorPath,
   connectorEnds,
@@ -20,28 +22,34 @@ import {
   dashArray,
   flowAnchor,
   freeformEnds,
+  freeformParts,
+  freeformSubpaths,
   layoutChart,
+  paintOverhang,
   presetTextInset,
   readChartData,
   chartLook,
+  readEffects,
   readPicture,
   readTile,
   shadeFill,
+  strokePasses,
   textBodyFrame,
   textLayoutOptions,
 } from '@wafflebase/slides';
 import type {
-  ArrowheadEndpoint,
   ArrowheadPair,
   ChartMark,
   ConnectorElement,
   Element,
   Frame,
   ImageClip,
+  LineEnds,
   Stroke,
   TextBody,
   Theme,
 } from '@wafflebase/slides';
+import { withEffects } from './effects';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
 import {
   addDef,
@@ -65,8 +73,9 @@ import { paintLayout, PX_PER_PT, type TextPaint } from './text';
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders, and so are charts that do not say how they look
- * (`data.format`, which a PPTX import writes). Effects (shadows,
- * reflections) and image brightness and contrast are not drawn.
+ * (`data.format`, which a PPTX import writes). Of the effects, those a PPTX
+ * import brings are drawn (`effects.ts`); shadows made in the app,
+ * reflections and image brightness and contrast are not.
  */
 
 export interface SceneImages {
@@ -98,6 +107,11 @@ export interface SceneContext {
   stats: SceneStats;
   /** Gradients, patterns and clips the markup refers to; see {@link defsMarkup}. */
   defs: Defs;
+  /**
+   * Set within a group with effects. Those of a group in it are left out: each
+   * level would multiply what the rasterizer has to paint.
+   */
+  grouped?: boolean;
 }
 
 export function newStats(): SceneStats {
@@ -170,22 +184,49 @@ function renderElement(
   ctx.stats.elements += 1;
   try {
     switch (el.type) {
-      case 'group':
-        return (el.data?.children ?? [])
+      case 'group': {
+        const effects = ctx.grouped ? undefined : el.data?.effects;
+        const inner = readEffects(effects) ? { ...ctx, grouped: true } : ctx;
+        const body = (el.data?.children ?? [])
           .filter(isElement)
           .map((child) =>
-            renderElement(world.get(child.id) ?? child, world, ctx),
+            renderElement(world.get(child.id) ?? child, world, inner),
           )
           .join('');
+        const frame = world.get(el.id)?.frame ?? el.frame;
+        return withEffects(body, effects, frame, TEXT_OVERHANG, ctx);
+      }
       case 'connector':
         return renderConnector(el, world, ctx);
       default:
-        return framed(el.frame, renderLocal(el, ctx));
+        return renderFramed(el, ctx);
     }
   } catch {
     // A malformed element must not sink the whole preview.
     return '';
   }
+}
+
+/** An element with its effects, which its text only has when it is all there is. */
+function renderFramed(
+  el: Exclude<Element, { type: 'connector' }>,
+  ctx: SceneContext,
+): string {
+  const { body, text } = renderLocal(el, ctx);
+  const data = el.data as {
+    effects?: unknown;
+    fill?: unknown;
+    stroke?: Stroke;
+  };
+  const bare = !body && (el.type === 'shape' || el.type === 'text');
+  const overhang = bare
+    ? TEXT_OVERHANG
+    : paintOverhang(el.frame, data as Parameters<typeof paintOverhang>[1]);
+  const affected = framed(el.frame, bare ? text : body);
+  return (
+    withEffects(affected, data?.effects, el.frame, overhang, ctx) +
+    (bare ? '' : framed(el.frame, text))
+  );
 }
 
 /** Wrap element-local markup in the frame's translate + rotation. */
@@ -198,40 +239,46 @@ function framed(frame: Frame, body: string): string {
   return `<g transform="translate(${n(frame.x)} ${n(frame.y)})${rotate}">${body}</g>`;
 }
 
-function renderLocal(el: Element, ctx: SceneContext): string {
+type Local = { body: string; text: string };
+
+/** What an element paints in its own coordinates, its text apart. */
+function renderLocal(el: Element, ctx: SceneContext): Local {
   const { w, h } = el.frame;
   switch (el.type) {
     case 'text': {
       const box = boxMarkup(w, h, el.data.fill, el.data.stroke, ctx);
-      return (
-        box +
-        textBody(
-          el.data,
-          w,
-          h,
-          el.data.inset ?? ZERO_INSET,
-          'top',
-          ctx,
-          undefined,
-          el.frame.rotation,
-        )
-      );
+      const { rotation } = el.frame;
+      const inset = el.data.inset ?? ZERO_INSET;
+      return {
+        body: box,
+        text: textBody(el.data, w, h, inset, 'top', ctx, undefined, rotation),
+      };
     }
     case 'shape':
       return shape(el, ctx);
     case 'image':
-      return image(el, ctx);
+      return { body: image(el, ctx), text: '' };
     case 'table':
-      return table(el, ctx);
+      return { body: table(el, ctx), text: '' };
     case 'chart':
-      return chart(el, ctx);
+      return { body: chart(el, ctx), text: '' };
     default:
-      return '';
+      return { body: '', text: '' };
   }
 }
 
+/** A stored stroke or cell border, unchecked. */
+type StoredLine = {
+  color: unknown;
+  width: number;
+  dash?: string;
+  dashes?: number[];
+  compound?: Stroke['compound'];
+  align?: Stroke['align'];
+};
+
 function strokeAttrs(
-  stroke: { color: unknown; width: number; dash?: string } | undefined,
+  stroke: StoredLine | undefined,
   ctx: SceneContext,
   box: Box,
 ): Record<string, string | number | undefined> {
@@ -243,8 +290,13 @@ function strokeAttrs(
       ? `${n(stroke.width * 4)} ${n(stroke.width * 3)}`
       : stroke.dash === 'dotted'
         ? `${n(stroke.width)} ${n(stroke.width * 2)}`
-        : // The OOXML presets a PPTX import keeps.
-          dashArray(stroke.dash as Stroke['dash'], stroke.width)
+        : // The OOXML presets and custom dashes a PPTX import keeps.
+          dashArray(
+            stroke.dash as Stroke['dash'],
+            stroke.width,
+            undefined,
+            stroke.dashes,
+          )
             .map(n)
             .join(' ') || undefined;
   const server = paintServer(stroke.color, box, ctx.theme, ctx.defs);
@@ -255,6 +307,73 @@ function strokeAttrs(
     'stroke-dasharray': dash,
   };
 }
+
+type StrokeStyle = ReturnType<typeof strokeAttrs>;
+
+/** Beyond any slide or board coordinate. */
+const EVERYWHERE = 'M-1000000 -1000000H1000000V1000000H-1000000Z';
+
+function clipTo(d: string, evenodd: boolean, ctx: SceneContext): string {
+  const rule = evenodd ? 'evenodd' : undefined;
+  return addDef(
+    ctx.defs,
+    (id) =>
+      `<clipPath ${attrs({ id })}><path ${attrs({ d, 'clip-rule': rule })}/></clipPath>`,
+  );
+}
+
+/**
+ * The outline `d` filled and stroked. A line of several, or one kept inside
+ * its outline, is a mask of {@link strokePasses} over a plain stroke.
+ */
+function outlineMarkup(
+  d: string,
+  stored: StoredLine | undefined,
+  style: StrokeStyle,
+  own: Record<string, string | number | undefined>,
+  ctx: SceneContext,
+  { open = false, evenodd = false }: { open?: boolean; evenodd?: boolean } = {},
+): string {
+  const passes =
+    stored && style.stroke !== 'none'
+      ? strokePasses(stored as Stroke, !open)
+      : undefined;
+  if (!passes) return `<path ${attrs({ d, ...own, ...style })}/>`;
+  const side = (at: 'in' | 'out' | 'both') =>
+    at === 'in'
+      ? clipTo(d, evenodd, ctx)
+      : at === 'out'
+        ? // Turned inside out, which even-odd filling makes exact.
+          clipTo(EVERYWHERE + d, true, ctx)
+        : undefined;
+  const join = { fill: 'none', 'stroke-linejoin': 'round' };
+  const lines = passes.map((p) => {
+    const line = {
+      d,
+      ...join,
+      stroke: p.erase ? '#000000' : '#ffffff',
+      'stroke-width': p.width * stored!.width,
+      'clip-path': side(p.side),
+    };
+    return `<path ${attrs(line)}/>`;
+  });
+  const area = { maskUnits: 'userSpaceOnUse', ...bigBox };
+  const mask = addDef(
+    ctx.defs,
+    (id) => `<mask ${attrs({ id, ...area })}>${lines.join('')}</mask>`,
+  );
+  const line = {
+    d,
+    ...style,
+    ...join,
+    'stroke-width': passes[0].width * stored!.width,
+    mask,
+  };
+  const filled = own.fill !== 'none' ? `<path ${attrs({ d, ...own })}/>` : '';
+  return `${filled}<path ${attrs(line)}/>`;
+}
+
+const bigBox = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
 
 /** The picture a fill carries, or undefined to paint its base colour. */
 function pictureFill(
@@ -290,37 +409,61 @@ function fillAttrs(
     : { fill: 'none' };
 }
 
+const rectPath = (w: number, h: number) => `M0 0H${n(w)}V${n(h)}H0Z`;
+
 function boxMarkup(
   w: number,
   h: number,
   fill: unknown,
-  stroke: { color: unknown; width: number; dash?: string } | undefined,
+  stroke: StoredLine | undefined,
   ctx: SceneContext,
 ): string {
   const paint = resolveFill(fill as never, ctx.theme);
   if (!paint && !(stroke && stroke.width > 0)) return '';
   const box = { x: 0, y: 0, w, h };
-  return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint, fill, ctx, box), ...strokeAttrs(stroke, ctx, box) })}/>`;
+  const style = strokeAttrs(stroke, ctx, box);
+  if (stroke?.compound || stroke?.align) {
+    const own = fillAttrs(paint, fill, ctx, box);
+    return outlineMarkup(rectPath(w, h), stroke, style, own, ctx);
+  }
+  return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint, fill, ctx, box), ...style })}/>`;
 }
+
+/** One path of a shape, with the ends of its lines where a freeform has them. */
+type Layer = ShapeLayer & { ends?: LineEnds[] };
 
 /** The paths of a preset or freeform, or undefined for neither. */
 function outlineLayers(
   geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>,
   w: number,
   h: number,
-): ShapeLayer[] | undefined {
+): Layer[] | undefined {
   if (geom.kind !== 'freeform') {
     return shapeLayers(geom.kind, w, h, geom.adjustments);
   }
   if (!geom.path?.commands) return undefined;
-  const d = freeformPathData(geom.path.commands, w, h);
-  return [{ d, fill: true, stroke: true, shade: 0 }];
+  return freeformParts(geom.path).map(({ fill, stroke, shade, ...part }) => {
+    const commands = [...part.commands];
+    return {
+      d: freeformPathData(commands, w, h),
+      fill,
+      stroke,
+      shade,
+      open: freeformSubpaths(commands).some((sub) => !sub.closed),
+      ends: freeformEnds({ commands }, { w, h }),
+    };
+  });
 }
 
 /** The area of a preset or freeform: all that it fills. */
-function areaPath(layers: ShapeLayer[] | undefined): string | undefined {
-  const filled = layers?.filter((l) => l.fill).map((l) => l.d);
-  return filled?.join('') || undefined;
+function areaPath(
+  geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>,
+  w: number,
+  h: number,
+): string | undefined {
+  if (geom.path?.commands) return freeformPathData(geom.path.commands, w, h);
+  const filled = outlineLayers(geom, w, h)?.filter((l) => l.fill);
+  return filled?.map((l) => l.d).join('') || undefined;
 }
 
 /** The box of a preset or freeform, with the outline its gradients follow. */
@@ -342,46 +485,61 @@ function flipTransform({ w, h, flipH, flipV }: Frame): string | undefined {
 
 /** One path of a shape. A picture fill is shaded by black or white over it. */
 function layerMarkup(
-  { d, fill, stroke, shade }: ShapeLayer,
+  { d, fill, stroke, shade, open, ends }: Layer,
   data: Extract<Element, { type: 'shape' }>['data'],
   ctx: SceneContext,
   box: Box,
-  strokeStyle: ReturnType<typeof strokeAttrs>,
+  strokeStyle: StrokeStyle,
 ): string {
   const color = fill && data.fill ? data.fill : undefined;
-  const line = stroke ? strokeStyle : { stroke: 'none' };
-  if (!color) return `<path ${attrs({ d, fill: 'none', ...line })}/>`;
-  const picture = readPicture(color);
-  const shown = picture ? color : shadeFill(color, shade, ctx.theme);
-  const paint = resolveFill(shown as never, ctx.theme);
-  const body = { d, ...fillAttrs(paint, shown, ctx, box) };
-  if (!picture || !shade) return `<path ${attrs({ ...body, ...line })}/>`;
-  const veil = {
-    d,
-    fill: shade > 0 ? '#ffffff' : '#000000',
-    'fill-opacity': Math.abs(shade) * (picture.opacity ?? 1),
-  };
-  return `<path ${attrs(body)}/><path ${attrs({ ...veil, ...line })}/>`;
+  const style = stroke ? strokeStyle : { stroke: 'none' };
+  const evenodd = data.path?.rule === 'evenodd';
+  const rule = { 'fill-rule': evenodd ? 'evenodd' : undefined };
+  let under = '';
+  let own: Record<string, string | number | undefined> = { fill: 'none' };
+  if (color) {
+    const picture = readPicture(color);
+    const shown = picture ? color : shadeFill(color, shade, ctx.theme);
+    const paint = resolveFill(shown as never, ctx.theme);
+    own = { ...fillAttrs(paint, shown, ctx, box), ...rule };
+    if (picture && shade) {
+      under = `<path ${attrs({ d, ...own })}/>`;
+      own = {
+        fill: shade > 0 ? '#ffffff' : '#000000',
+        'fill-opacity': Math.abs(shade) * (picture.opacity ?? 1),
+        ...rule,
+      };
+    }
+  }
+  const line = { open, evenodd };
+  const drawn = under + outlineMarkup(d, data.stroke, style, own, ctx, line);
+  if (!ends || !data.arrowheads || style.stroke === 'none') return drawn;
+  return lineWithHeads(drawn, ends, data.arrowheads, strokeStyle, ctx);
 }
 
 function shape(
   el: Extract<Element, { type: 'shape' }>,
   ctx: SceneContext,
-): string {
+): Local {
   const { w, h } = el.frame;
   const data = el.data;
   const layers = outlineLayers(data, w, h);
   const paint = resolveFill(data.fill, ctx.theme);
-  const box = outlinedBox(data.kind, areaPath(layers), w, h);
+  const box = outlinedBox(data.kind, areaPath(data, w, h), w, h);
   const stroke = strokeAttrs(data.stroke, ctx, box);
-  let outline = layers
-    ? layers.map((l) => layerMarkup(l, data, ctx, box, stroke)).join('')
-    : boxMarkup(w, h, data.fill, data.stroke, ctx);
-  if (data.path && data.arrowheads && stroke.stroke !== 'none') {
-    const ends = freeformEnds(data.path, box);
-    outline = lineWithHeads(outline, ends, data.arrowheads, stroke, ctx);
+  // Nothing to paint is no markup, which leaves the effects to the text.
+  const visible = paint || stroke.stroke !== 'none';
+  let outline = !visible
+    ? ''
+    : layers
+      ? layers.map((l) => layerMarkup(l, data, ctx, box, stroke)).join('')
+      : boxMarkup(w, h, data.fill, data.stroke, ctx);
+  const ends = OPEN_KIND_ENDS.get(data.kind);
+  if (ends && data.arrowheads && stroke.stroke !== 'none') {
+    const at = ends({ w, h }, data.adjustments);
+    outline = lineWithHeads(outline, at, data.arrowheads, stroke, ctx);
   }
-  const transform = flipTransform(el.frame);
+  const transform = outline && flipTransform(el.frame);
   if (transform) outline = `<g ${attrs({ transform })}>${outline}</g>`;
   const inset: Inset = presetTextInset(
     data.kind,
@@ -389,6 +547,7 @@ function shape(
     data.text?.inset ?? SHAPE_PAD,
     data.adjustments,
     el.frame,
+    data.path,
   );
   const text = data.text
     ? textBody(
@@ -402,7 +561,7 @@ function shape(
         el.frame.rotation,
       )
     : '';
-  return outline + text;
+  return { body: outline, text };
 }
 
 // ------------------------------------------------------------------- text
@@ -615,14 +774,16 @@ function image(
   const frame = { x: 0, y: 0, w, h };
   const transform = flipTransform(el.frame);
   const src = data.src ?? '';
-  const outline = data.clip && areaPath(outlineLayers(data.clip, w, h));
+  const outline = data.clip && areaPath(data.clip, w, h);
+  const evenodd = data.clip?.path?.rule === 'evenodd';
   let picture: string;
   const href = src ? ctx.images.href(src) : undefined;
   if (href && readTile(data.tile)) {
     ctx.stats.imagesEmbedded += 1;
     const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
     const fill = pictureServer(data, href, frame, ctx.theme, ctx.defs);
-    picture = `<path ${attrs({ transform, d, fill })}/>`;
+    const rule = evenodd ? 'evenodd' : undefined;
+    picture = `<path ${attrs({ transform, d, fill, 'fill-rule': rule })}/>`;
   } else if (href) {
     const c = readCrop(data.crop);
     const cropped = c === data.crop;
@@ -640,7 +801,7 @@ function image(
     );
     if (outline || cropped) {
       const shape = outline
-        ? `<path ${attrs({ d: outline })}/>`
+        ? `<path ${attrs({ d: outline, 'clip-rule': evenodd ? 'evenodd' : undefined })}/>`
         : `<rect ${attrs({ width: w, height: h })}/>`;
       const clip = addDef(
         ctx.defs,
@@ -660,7 +821,14 @@ function image(
   );
   if (stroke.stroke === 'none') return picture;
   const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
-  return `${picture}<path ${attrs({ transform, d, fill: 'none', ...stroke, 'stroke-linejoin': 'round' })}/>`;
+  const joined = { ...stroke, 'stroke-linejoin': 'round' };
+  if (!data.stroke?.compound && !data.stroke?.align) {
+    return `${picture}<path ${attrs({ transform, d, fill: 'none', ...joined })}/>`;
+  }
+  const line = outlineMarkup(d, data.stroke, stroke, { fill: 'none' }, ctx, {
+    evenodd,
+  });
+  return `${picture}<g ${attrs({ transform })}>${line}</g>`;
 }
 
 function chart(
@@ -755,7 +923,7 @@ function chartMark(mark: ChartMark, ctx: SceneContext): string {
 // ------------------------------------------------------------------ table
 
 type Edge = {
-  border: { color: unknown; width: number; dash?: string } | undefined;
+  border: StoredLine | undefined;
   x1: number;
   y1: number;
   x2: number;
@@ -922,7 +1090,7 @@ function renderConnector(
   const out = [
     lineWithHeads(
       `<path ${attrs({ d, fill: 'none', ...s })}/>`,
-      connectorEnds(path),
+      [connectorEnds(path)],
       el.arrowheads,
       s,
       ctx,
@@ -953,9 +1121,9 @@ function renderConnector(
  */
 function lineWithHeads(
   line: string,
-  ends: { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint },
+  ends: LineEnds[],
   styles: ArrowheadPair | undefined,
-  stroke: ReturnType<typeof strokeAttrs>,
+  stroke: StrokeStyle,
   ctx: SceneContext,
 ): string {
   const width = Number(stroke['stroke-width']);
@@ -963,17 +1131,16 @@ function lineWithHeads(
     `M${pts.map((p) => `${n(p.x)} ${n(p.y)}`).join('L')}${closed ? 'Z' : ''}`;
   let out = line;
   let heads = '';
-  for (const side of ['start', 'end'] as const) {
-    const at = ends[side];
-    const head = at && arrowheadGeometry(at, styles?.[side], width);
+  const found = ends.flatMap((line) =>
+    (['start', 'end'] as const).map(
+      (side) =>
+        line[side] && arrowheadGeometry(line[side], styles?.[side], width),
+    ),
+  );
+  for (const head of found) {
     if (!head) continue;
     if (head.cut) {
-      const d = `M-1000000 -1000000H1000000V1000000H-1000000Z${poly(head.cut, true)}`;
-      const clip = addDef(
-        ctx.defs,
-        (id) =>
-          `<clipPath ${attrs({ id })}><path ${attrs({ d, 'clip-rule': 'evenodd' })}/></clipPath>`,
-      );
+      const clip = clipTo(EVERYWHERE + poly(head.cut, true), true, ctx);
       out = `<g ${attrs({ 'clip-path': clip })}>${out}</g>`;
     }
     const d = poly(head.points, head.closed);

@@ -326,7 +326,7 @@ function paintCellBorders(
       Math.min(from[0], to[0]), Math.min(from[1], to[1]),
     );
     ctx.lineWidth = stroke.width;
-    ctx.setLineDash(dashArray(stroke.dash, stroke.width));
+    ctx.setLineDash(dashArray(stroke.dash, stroke.width, undefined, stroke.dashes));
     ctx.beginPath();
     ctx.moveTo(...from);
     ctx.lineTo(...to);

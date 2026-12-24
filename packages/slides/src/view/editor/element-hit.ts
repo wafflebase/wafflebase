@@ -183,7 +183,7 @@ function hitFreeform(
     const lx = frame.flipH ? frame.w - local.x : local.x;
     const ly = frame.flipV ? frame.h - local.y : local.y;
     const path = buildFreeformPath({ w: frame.w, h: frame.h }, el.data.path);
-    if (ctx.isPointInPath(path, lx, ly, 'nonzero')) return true;
+    if (ctx.isPointInPath(path, lx, ly, el.data.path.rule === 'evenodd' ? 'evenodd' : 'nonzero')) return true;
   }
   if (el.data.stroke === undefined && !hasFill && !hasText) return false;
   return freeformDistance(el, px, py) <= half + tol;

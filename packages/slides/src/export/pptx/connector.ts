@@ -6,7 +6,7 @@ import { fillXml } from './color.js';
 import { orientPaint } from '../../model/paint.js';
 import { avLstXml, escapeXmlAttr } from './xml.js';
 import type { Stroke } from '../../model/element.js';
-import { isPresetDash } from '../../model/stroke-dash.js';
+import { isPresetDash, readDashes } from '../../model/stroke-dash.js';
 
 /**
  * `ConnectorElement.routing` → OOXML `<a:prstGeom prst>`.
@@ -105,17 +105,30 @@ const DASH_VAL = new Map<string, string>([
   ['dotted', 'sysDot'],
 ]);
 
-/** `<a:prstDash>` for a stroke's dash, or `''` for solid/absent. */
-export function dashXml(dash: string | undefined): string {
+/** `<a:prstDash>` or `<a:custDash>` for a stroke's dash, or `''` for solid/absent. */
+export function dashXml(dash: string | undefined, dashes?: Stroke['dashes']): string {
   if (!dash || dash === 'solid') return '';
+  if (dash === 'custom') {
+    const lengths = readDashes(dashes)?.map((v) => Math.round(v * 100_000)) ?? [];
+    const pairs = lengths.flatMap((d, i) => (i % 2 ? [] : `<a:ds d="${d}" sp="${lengths[i + 1]}"/>`));
+    return pairs.length > 0 ? `<a:custDash>${pairs.join('')}</a:custDash>` : '';
+  }
   const val = isPresetDash(dash) ? dash : (DASH_VAL.get(dash) ?? 'dash');
   return `<a:prstDash val="${val}"/>`;
 }
 
-/** ` cap="…"` for `<a:ln>`, or `''` for the flat default. */
+const COMPOUND_VAL = new Map<string | undefined, string>([
+  ['double', 'dbl'],
+  ['thickThin', 'thickThin'],
+  ['thinThick', 'thinThick'],
+  ['triple', 'tri'],
+]);
+
+/** The ` cap`, ` cmpd` and ` algn` of `<a:ln>`, each left out for its default. */
 export function capAttr(stroke: Stroke | undefined): string {
-  if (stroke?.cap === 'round') return ' cap="rnd"';
-  return stroke?.cap === 'square' ? ' cap="sq"' : '';
+  const cap = stroke?.cap === 'round' ? ' cap="rnd"' : stroke?.cap === 'square' ? ' cap="sq"' : '';
+  const compound = COMPOUND_VAL.get(stroke?.compound);
+  return `${cap}${compound ? ` cmpd="${compound}"` : ''}${stroke?.align === 'inside' ? ' algn="in"' : ''}`;
 }
 
 /** `<a:miter>` / `<a:bevel>`, or `''` for the default join. Follows the dash. */
@@ -168,7 +181,7 @@ export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): strin
   const lnW = stroke ? pxToEmu(stroke.width) : pxToEmu(1);
   // The importer mirrors a gradient and then turns it with the box: undo both.
   const color = stroke ? fillXml(orientPaint(orientPaint(stroke.color, { rotation: -frame.rotation }), { flipH: frame.flipH, flipV: frame.flipV })) : '';
-  const dash = dashXml(stroke?.dash);
+  const dash = dashXml(stroke?.dash, stroke?.dashes);
   const headXml = arrowXml('headEnd', el.arrowheads.start);
   const tailXml = arrowXml('tailEnd', el.arrowheads.end);
   const ln = `<a:ln w="${lnW}"${capAttr(stroke)}>${color}${dash}${joinXml(stroke)}${headXml}${tailXml}</a:ln>`;

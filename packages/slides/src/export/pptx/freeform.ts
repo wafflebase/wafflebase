@@ -1,4 +1,6 @@
 import type { FreeformPath, Frame } from '../../model/element.js';
+import { freeformParts, freeformTextRect } from '../../model/freeform-parts.js';
+import { pxToEmuX, pxToEmuY } from './units.js';
 
 /**
  * The custGeom path coordinate space uses a fixed 100 000-unit guide so
@@ -18,6 +20,26 @@ const g = (v: number): number => Math.round(v * GUIDE);
 const radTo60k = (rad: number): number => Math.round(rad * (180 / Math.PI) * 60_000);
 
 /**
+ * The angle of the ray from the center of an ellipse to its point at parameter
+ * `t`, which is what OOXML counts in. Inverse of `ellipseParameter` there.
+ */
+function rayAngle(t: number, rx: number, ry: number): number {
+  const angle = Math.atan2(ry * Math.sin(t), rx * Math.cos(t));
+  return angle + 2 * Math.PI * Math.round((t - angle) / (2 * Math.PI));
+}
+
+const FILL_MODES = ['none', 'darken', 'darkenLess', 'lighten', 'lightenLess'] as const;
+
+/** `<a:rect>`, in EMU of the shape. */
+function textRectXml(path: FreeformPath, { w, h }: Frame): string {
+  const rect = freeformTextRect(path);
+  if (!rect) return '<a:rect l="0" t="0" r="r" b="b"/>';
+  const [l, r] = [rect.l, rect.r].map((v) => pxToEmuX(v * w));
+  const [t, b] = [rect.t, rect.b].map((v) => pxToEmuY(v * h));
+  return `<a:rect l="${l}" t="${t}" r="${r}" b="${b}"/>`;
+}
+
+/**
  * Serialize a normalized {@link FreeformPath} to an OOXML `<a:custGeom>`.
  *
  * Coordinate space: the importer stores commands normalized to `[0, 1]`
@@ -35,8 +57,8 @@ const radTo60k = (rad: number): number => Math.round(rad * (180 / Math.PI) * 60_
  * angle + radii, exactly as the importer reverses it).  Re-emitting it
  * with `wR/hR/stAng/swAng` is therefore the correct inverse.
  */
-export function freeformToCustGeom(path: FreeformPath, _frame: Frame): string {
-  const cmds = path.commands
+export function freeformToCustGeom(path: FreeformPath, frame: Frame): string {
+  const segments = path.commands
     .map((c) => {
       switch (c.c) {
         case 'M':
@@ -58,28 +80,38 @@ export function freeformToCustGeom(path: FreeformPath, _frame: Frame): string {
             `<a:pt x="${g(c.x)}" y="${g(c.y)}"/>` +
             `</a:cubicBezTo>`
           );
-        case 'A':
+        case 'A': {
           // rx/ry are normalized to [0,1]; scale to GUIDE for OOXML wR/hR.
           // start/sweep are in radians; convert to OOXML 60000ths of a degree.
+          const stAng = radTo60k(rayAngle(c.start, c.rx, c.ry));
           return (
             `<a:arcTo` +
             ` wR="${g(c.rx)}"` +
             ` hR="${g(c.ry)}"` +
-            ` stAng="${radTo60k(c.start)}"` +
-            ` swAng="${radTo60k(c.sweep)}"/>`
+            ` stAng="${stAng}"` +
+            ` swAng="${radTo60k(rayAngle(c.start + c.sweep, c.rx, c.ry)) - stAng}"/>`
           );
+        }
         case 'Z':
           return `<a:close/>`;
       }
-    })
-    .join('');
+    });
+  // One `<a:path>` per part, so that each keeps its fill mode and outline.
+  let at = 0;
+  const paths = freeformParts(path).map((part, i) => {
+    const mode = FILL_MODES.find((m) => m === path.parts?.[i]?.fill);
+    const own = segments.slice(at, (at += part.commands.length)).join('');
+    const fill = mode ? ` fill="${mode}"` : '';
+    const stroke = part.stroke ? '' : ' stroke="0"';
+    return `<a:path w="${GUIDE}" h="${GUIDE}"${fill}${stroke}>${own}</a:path>`;
+  });
   return (
     `<a:custGeom>` +
     `<a:avLst/>` +
     `<a:gdLst/>` +
-    `<a:rect l="0" t="0" r="${GUIDE}" b="${GUIDE}"/>` +
+    textRectXml(path, frame) +
     `<a:pathLst>` +
-    `<a:path w="${GUIDE}" h="${GUIDE}">${cmds}</a:path>` +
+    paths.join('') +
     `</a:pathLst>` +
     `</a:custGeom>`
   );

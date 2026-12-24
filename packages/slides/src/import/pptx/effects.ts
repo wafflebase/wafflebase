@@ -2,8 +2,10 @@ import type {
   DropShadow,
   Effects,
   ImageRecolor,
+  InnerShadow,
   Reflection,
 } from '../../model/element';
+import { isBoxAnchor } from '../../model/effects';
 import { SEPIA_TONES } from '../../model/image-tones';
 import type { ColorChange } from '../../model/picture';
 import type { ThemeColor } from '../../model/theme';
@@ -14,53 +16,144 @@ import { elementChildren } from './style-matrix';
 import type { ImportReport } from './report';
 import { attr, attrBool, attrInt, child } from './xml';
 
+/** What {@link parseEffects} needs beside the properties themselves. */
+export interface EffectContext {
+  clrMap?: ClrMap;
+  /** Counts what is drawn as something simpler, or not at all. */
+  report?: { effectsApproximated: number };
+  /** The theme's effect style the element refers to, for an element without effects. */
+  style?: Element;
+}
+
 /**
- * Parse OOXML `<a:effectLst>` on a `<p:spPr>` / `<p:grpSpPr>` /
- * graphic-frame `<p:spPr>` into our paint-time {@link Effects} bag.
+ * Parse the `<a:effectLst>` (or `<a:effectDag>`) of a `<p:spPr>` /
+ * `<p:grpSpPr>` into our paint-time {@link Effects} bag, or that of the theme
+ * style when the element has none of its own; an empty list overrides the
+ * style. Returns `undefined` when nothing is left to paint, so callers keep
+ * `data.effects` absent (no schema noise).
  *
- * Only the two effects our renderer paints are imported — `<a:outerShdw>`
- * and `<a:reflection>`. Other effect kinds (`<a:glow>`, `<a:softEdge>`,
- * `<a:innerShdw>`, …) are left out; the model has no slot for them and a
- * partial import would mislead. Returns `undefined` when neither is
- * present so callers keep `data.effects` absent (no schema noise).
+ * 3-D (`<a:scene3d>`, `<a:sp3d>`) is not drawn. It is counted, like the effects
+ * and settings we have no counterpart for.
  */
 export function parseEffects(
   spPr: Element | undefined,
   scale: EmuScale,
-  clrMap?: ClrMap,
+  { clrMap, report, style }: EffectContext = {},
 ): Effects | undefined {
-  const effectLst = spPr ? child(spPr, 'effectLst') : undefined;
-  if (!effectLst) return undefined;
-  const shadow = parseOuterShadow(child(effectLst, 'outerShdw'), scale, clrMap);
-  const reflection = parseReflection(child(effectLst, 'reflection'), scale);
-  if (!shadow && !reflection) return undefined;
-  return {
-    ...(shadow ? { shadow } : {}),
-    ...(reflection ? { reflection } : {}),
-  };
+  const own = spPr && (child(spPr, 'effectLst') ?? child(spPr, 'effectDag'));
+  const list = own ?? (style && (child(style, 'effectLst') ?? child(style, 'effectDag')));
+  let lossy = is3d(spPr) || (!own && is3d(style));
+  const effects: Effects = {};
+  for (const el of list ? effectElements(list) : []) {
+    switch (el.localName) {
+      case 'outerShdw':
+        effects.shadow = parseShadow(el, scale, clrMap);
+        break;
+      case 'prstShdw':
+        effects.shadow ??= parseShadow(el, scale, clrMap);
+        if (!PLAIN_PRESET_SHADOWS.has(attr(el, 'prst') ?? '')) lossy = true;
+        break;
+      case 'innerShdw':
+        effects.innerShadow = parseShade(el, scale, clrMap);
+        break;
+      case 'glow': {
+        const shade = parseShade(el, scale, clrMap);
+        const radius = emuToStrokePx(attrInt(el, 'rad') ?? 0, scale);
+        if (shade && radius > 0) effects.glow = { color: shade.color, opacity: shade.opacity, radius };
+        break;
+      }
+      case 'softEdge': {
+        const radius = emuToStrokePx(attrInt(el, 'rad') ?? 0, scale);
+        if (radius > 0) effects.softEdge = { radius };
+        break;
+      }
+      case 'reflection':
+        effects.reflection = parseReflection(el, scale);
+        if (!isPlainReflection(el)) lossy = true;
+        break;
+      default:
+        lossy = true;
+    }
+  }
+  if (lossy && report) report.effectsApproximated += 1;
+  const entries = Object.entries(effects).filter(([, v]) => v !== undefined);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** The effects in a list, or in a graph and the containers it may nest them in. */
+function effectElements(list: Element, depth = 0): Element[] {
+  return elementChildren(list).flatMap((el) =>
+    el.localName === 'cont' && depth < 8 ? effectElements(el, depth + 1) : [el],
+  );
 }
 
 /**
- * `<a:outerShdw dir dist blurRad>` + a color child → {@link DropShadow}.
+ * The preset shadows ECMA-376 describes as a drop shadow. The others are
+ * perspective, double or box shadows, given without their geometry.
+ */
+const PLAIN_PRESET_SHADOWS = new Set(['shdw1', 'shdw2', 'shdw5', 'shdw6', 'shdw9', 'shdw10', 'shdw14']);
+
+/** A reflection straight down and full size, the only one we draw. */
+function isPlainReflection(el: Element): boolean {
+  const is = (name: string, ...values: number[]) => values.includes(attrInt(el, name) ?? values[0]);
+  return (
+    is('sx', 100_000) && is('sy', -100_000) && is('kx', 0) && is('ky', 0) &&
+    ((attrInt(el, 'dist') ?? 0) === 0 || is('dir', 5_400_000))
+  );
+}
+
+/** Whether 3-D settings show: a turned camera, a bevel, depth or a contour. */
+function is3d(host: Element | undefined): boolean {
+  const scene = host && child(host, 'scene3d');
+  const camera = scene && child(scene, 'camera');
+  if (camera && ((attr(camera, 'prst') ?? 'orthographicFront') !== 'orthographicFront' || child(camera, 'rot'))) {
+    return true;
+  }
+  const shape = host && child(host, 'sp3d');
+  if (!shape) return false;
+  const bevel = child(shape, 'bevelT');
+  return (
+    (!!bevel && attrInt(bevel, 'w') !== 0 && attrInt(bevel, 'h') !== 0) ||
+    (attrInt(shape, 'extrusionH') ?? 0) > 0 ||
+    (attrInt(shape, 'contourW') ?? 0) > 0
+  );
+}
+
+/**
+ * The part every shadow has: a color child, `dir`, `dist` and `blurRad`.
  * `dir` is OOXML 60000ths/deg, `dist`/`blurRad` are EMU. The color's
  * `<a:alpha>` becomes `opacity` (and is stripped from `color`) so the
  * renderer's single opacity path applies — see the note in
  * `parseShadowColor`.
  */
-function parseOuterShadow(
-  outerShdw: Element | undefined,
-  scale: EmuScale,
-  clrMap?: ClrMap,
-): DropShadow | undefined {
-  if (!outerShdw) return undefined;
-  const resolved = parseShadowColor(outerShdw, clrMap);
+function parseShade(el: Element, scale: EmuScale, clrMap?: ClrMap): InnerShadow | undefined {
+  const resolved = parseShadowColor(el, clrMap);
   if (!resolved) return undefined;
   return {
     color: resolved.color,
     opacity: resolved.opacity,
-    angle: rotEmuToRad(attrInt(outerShdw, 'dir') ?? 0),
-    distance: emuToStrokePx(attrInt(outerShdw, 'dist') ?? 0, scale),
-    blur: emuToStrokePx(attrInt(outerShdw, 'blurRad') ?? 0, scale),
+    angle: rotEmuToRad(attrInt(el, 'dir') ?? 0),
+    distance: emuToStrokePx(attrInt(el, 'dist') ?? 0, scale),
+    blur: emuToStrokePx(attrInt(el, 'blurRad') ?? 0, scale),
+  };
+}
+
+/** `<a:outerShdw>` → {@link DropShadow}. The anchor only matters to a shadow it does not just move. */
+function parseShadow(el: Element, scale: EmuScale, clrMap?: ClrMap): DropShadow | undefined {
+  const shade = parseShade(el, scale, clrMap);
+  if (!shade) return undefined;
+  const [sx, sy] = ['sx', 'sy'].map((name) => (attrInt(el, name) ?? 100_000) / 100_000);
+  const [kx, ky] = ['kx', 'ky'].map((name) => rotEmuToRad(attrInt(el, name) ?? 0));
+  const align = attr(el, 'algn');
+  const plain = sx === 1 && sy === 1 && kx === 0 && ky === 0;
+  return {
+    ...shade,
+    rotWithShape: attrBool(el, 'rotWithShape') !== false,
+    ...(sx !== 1 ? { scaleX: sx } : {}),
+    ...(sy !== 1 ? { scaleY: sy } : {}),
+    ...(kx !== 0 ? { skewX: kx } : {}),
+    ...(ky !== 0 ? { skewY: ky } : {}),
+    ...(!plain && isBoxAnchor(align) ? { align } : {}),
   };
 }
 
@@ -73,10 +166,10 @@ function parseOuterShadow(
  * silently drops. Absent `<a:alpha>` ⇒ opaque (`1`).
  */
 function parseShadowColor(
-  outerShdw: Element,
+  el: Element,
   clrMap?: ClrMap,
 ): { color: ThemeColor; opacity: number } | undefined {
-  const resolved = parseColorFromContainer(outerShdw, clrMap);
+  const resolved = parseColorFromContainer(el, clrMap);
   if (!resolved) return undefined;
   const opacity = 'alpha' in resolved && resolved.alpha != null ? resolved.alpha : 1;
   const color = { ...resolved } as ThemeColor & { alpha?: number };
@@ -91,10 +184,9 @@ function parseShadowColor(
  * defaults (`stA`/`endPos` = 100000 ⇒ `1`, `dist` = 0).
  */
 function parseReflection(
-  reflection: Element | undefined,
+  reflection: Element,
   scale: EmuScale,
-): Reflection | undefined {
-  if (!reflection) return undefined;
+): Reflection {
   const stA = attrInt(reflection, 'stA');
   const endPos = attrInt(reflection, 'endPos');
   return {

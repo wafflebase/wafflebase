@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { freeformEnds } from '../../../src/model/arrowhead';
 import { describe, expect, it } from 'vitest';
 import { parseCustGeomPath } from '../../../src/import/pptx/freeform';
 import { parseSlide } from '../../../src/import/pptx/slide';
@@ -235,7 +236,7 @@ describe('parseSlide — freeform line-end arrowheads', () => {
     expect(el.data.arrowheads).toBeUndefined();
   });
 
-  it('drops arrowheads on a compound (multi-subpath) freeform — ambiguous ends', async () => {
+  it('puts arrowheads on the open subpaths of a freeform with several', async () => {
     // Two subpaths (closed triangle, then an open line). "The start"/"the end"
     // is ambiguous, so arrowheads are not anchored to a guessed subpath.
     const compound = `<?xml version="1.0"?>
@@ -277,7 +278,9 @@ describe('parseSlide — freeform line-end arrowheads', () => {
     if (el.type !== 'shape') return;
     const ms = (el.data.path?.commands ?? []).filter((c) => c.c === 'M');
     expect(ms.length).toBe(2);
-    expect(el.data.arrowheads).toBeUndefined();
+    expect(el.data.arrowheads?.end?.kind).toBe('triangle');
+    // Only the open one carries it.
+    expect(freeformEnds(el.data.path!, el.frame)).toHaveLength(1);
   });
 
   it('drops arrowheads when the line has no stroke (noFill) — nothing to decorate', async () => {

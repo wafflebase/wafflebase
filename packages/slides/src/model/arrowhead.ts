@@ -1,5 +1,6 @@
 import type { ArrowheadStyle } from './connector';
-import type { FreeformPath } from './element';
+import type { FreeformCommand, FreeformPath, ShapeKind } from './element';
+import { freeformSubpaths } from './freeform-parts';
 
 /**
  * Where line ends sit and what they look like, shared by the canvas and the
@@ -128,22 +129,30 @@ export function arrowheadGeometry(
   }
 }
 
+export type LineEnds = { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint };
+
+/** Subpaths past this many keep their ends bare: every head costs a clip. */
+const MAX_ENDS = 64;
+
 /**
- * Both ends of an open freeform path. Coordinates are
+ * Both ends of every open subpath of a freeform. Coordinates are
  * the path's normalized `[0,1]` commands scaled anisotropically by the
  * frame (`x*w`, `y*h`) — the same space `buildFreeformPath` strokes into —
  * so the tip lands exactly on the stroked endpoint and the tangent matches
  * the drawn curve. The start tangent is reversed to point out of the body,
  * mirroring `connector-renderer`'s `endpointPose`.
- *
- * Assumes a single open subpath: the importer only sets `arrowheads` for a
- * one-`M`, non-`Z` path (see `buildFreeformElement`), so `first` is the
- * subpath's start and `endTip` its end with no interior `M` to straddle.
  */
 export function freeformEnds(
-  path: FreeformPath,
-  { w, h }: { w: number; h: number },
-): { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint } {
+  path: Pick<FreeformPath, 'commands'>,
+  size: { w: number; h: number },
+): LineEnds[] {
+  return freeformSubpaths(path.commands)
+    .filter((s) => !s.closed)
+    .slice(0, MAX_ENDS)
+    .map((s) => subpathEnds(s.commands, size));
+}
+
+function subpathEnds(commands: readonly FreeformCommand[], { w, h }: { w: number; h: number }): LineEnds {
   let first: Pt | undefined; // path's very first anchor (M)
   let startCtrl: Pt | undefined; // outgoing tangent handle of the first segment
   let endTip: Pt | undefined; // last segment's endpoint
@@ -151,7 +160,7 @@ export function freeformEnds(
   let cur: Pt | undefined; // running current point
   const s = (x: number, y: number): Pt => ({ x: x * w, y: y * h });
 
-  for (const cmd of path.commands) {
+  for (const cmd of commands) {
     switch (cmd.c) {
       case 'M':
         cur = s(cmd.x, cmd.y);
@@ -223,3 +232,50 @@ function arrowPose(p: Pt, ctrl: Pt, fallback: Pt): ArrowheadEndpoint {
   }
   return { x: p.x, y: p.y, angle: Math.atan2(dy, dx) };
 }
+
+type KindEnds = (size: { w: number; h: number }, adjustments?: number[]) => LineEnds[];
+
+const RIGHT = 0;
+const LEFT = Math.PI;
+/** Adjustment of a bracket or brace pair, its default and limit in `presetShapeDefinitions.xml`. */
+const pairInset = ({ w, h }: { w: number; h: number }, value: unknown, absent: number, max: number): number => {
+  const a = typeof value === 'number' && Number.isFinite(value) ? value : absent;
+  return (Math.min(w, h) * Math.max(0, Math.min(max, a))) / 100_000;
+};
+/** The left half runs up from the bottom, the right half down from the top. */
+const pairEnds = ({ w, h }: { w: number; h: number }, x: number): LineEnds[] => [
+  { start: { x, y: h, angle: RIGHT }, end: { x, y: 0, angle: RIGHT } },
+  { start: { x: w - x, y: 0, angle: LEFT }, end: { x: w - x, y: h, angle: LEFT } },
+];
+
+/**
+ * Where the lines of the presets with loose ends start and stop, from their
+ * `<a:pathLst>`. Brackets and braces all end in a quarter turn, so level.
+ */
+export const OPEN_KIND_ENDS: ReadonlyMap<ShapeKind, KindEnds> = new Map<ShapeKind, KindEnds>([
+  ['arc', (size, adj) => {
+    const FULL = 21_600_000;
+    const angle = (v: unknown, absent: number) =>
+      ((typeof v === 'number' && Number.isFinite(v) ? v : absent) / FULL) * 2 * Math.PI;
+    const [start, end] = [angle(adj?.[0], 16_200_000), angle(adj?.[1], 0)];
+    const sweep = end < start ? end - start + 2 * Math.PI : end - start;
+    if (sweep === 0) return [];
+    return freeformEnds(
+      {
+        commands: [
+          { c: 'M', x: 0.5 + Math.cos(start) / 2, y: 0.5 + Math.sin(start) / 2 },
+          { c: 'A', cx: 0.5, cy: 0.5, rx: 0.5, ry: 0.5, start, sweep },
+        ],
+      },
+      size,
+    );
+  }],
+  ...(['leftBracket', 'leftBrace'] as const).map((kind): [ShapeKind, KindEnds] => [kind, ({ w, h }) => [
+    { start: { x: w, y: h, angle: RIGHT }, end: { x: w, y: 0, angle: RIGHT } },
+  ]]),
+  ...(['rightBracket', 'rightBrace'] as const).map((kind): [ShapeKind, KindEnds] => [kind, ({ h }) => [
+    { start: { x: 0, y: 0, angle: LEFT }, end: { x: 0, y: h, angle: LEFT } },
+  ]]),
+  ['bracketPair', (size, adj) => pairEnds(size, pairInset(size, adj?.[0], 16667, 50_000))],
+  ['bracePair', (size, adj) => pairEnds(size, 2 * pairInset(size, adj?.[0], 8333, 25_000))],
+]);

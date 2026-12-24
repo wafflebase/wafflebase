@@ -96,6 +96,10 @@ export interface ThemePart {
   theme: Theme;
   /** Sizes `<p:style><a:lnRef>` outlines. */
   lineStyleWidths: Array<number | undefined>;
+  /** `<a:lnStyleLst>`, for the color, dash and corners of those outlines. */
+  lineStyles?: Element[];
+  /** `<a:effectStyleLst>`, for `<a:effectRef>`. */
+  effectStyles?: Element[];
   fillStyles: FillStyles;
   /** The theme fonts' East-Asian and complex-script faces. */
   scriptFonts?: ThemeScriptFonts;
@@ -118,6 +122,8 @@ export function parseThemePart(xml: string, imageCtx: ImageParseContext): ThemeP
       major: parseScriptFaces(descendant(doc, 'majorFont')),
       minor: parseScriptFaces(descendant(doc, 'minorFont')),
     },
+    lineStyles: entries('lnStyleLst'),
+    effectStyles: entries('effectStyleLst'),
     fillStyles: {
       fills: entries('fillStyleLst'),
       backgrounds: entries('bgFillStyleLst'),

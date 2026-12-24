@@ -1,4 +1,5 @@
-import type { Frame, ShapeKind, TextInset } from '../../../model/element';
+import type { FreeformPath, Frame, ShapeKind, TextInset } from '../../../model/element';
+import { freeformTextRect } from '../../../model/freeform-parts';
 import type { FrameSize, Point } from './builder';
 import { PRESET_SHAPES } from './preset-shapes.generated';
 
@@ -41,6 +42,8 @@ export type PresetLayer = {
   stroke: boolean;
   /** Lightens (> 0) or darkens the fill, see `applyShade`. */
   shade: number;
+  /** All loose ends, so that it has no inside. */
+  open: boolean;
 };
 
 /**
@@ -109,7 +112,8 @@ export function presetAdjustmentNames(kind: string): string[] {
 
 const DIVISORS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 32];
 
-function builtins({ w, h }: FrameSize): Env {
+/** The guides every shape has, by name, for its size. */
+export function builtinGuides({ w, h }: FrameSize): Env {
   const ss = Math.min(w, h);
   const env: Env = new Map(
     Object.entries({
@@ -143,6 +147,25 @@ const OPERATORS: Record<string, (x: number, y: number, z: number) => number> = {
   sat2: (x, y, z) => x * Math.sin(Math.atan2(z, y)),
 };
 
+/**
+ * A formula as a file has it (`*\/ w 1 2`), with `resolve` for its operands.
+ * `undefined` for an unknown operator, or when an operand it needs is.
+ */
+export function evaluateFormula(
+  formula: string,
+  resolve: (operand: string) => number | undefined,
+): number | undefined {
+  const [op, ...operands] = formula.trim().split(/\s+/);
+  const operator = Object.hasOwn(OPERATORS, op) ? OPERATORS[op] : undefined;
+  if (!operator) return undefined;
+  const values = Array.from({ length: operator.length }, (_, i) =>
+    operands[i] === undefined ? undefined : resolve(operands[i]),
+  );
+  if (values.includes(undefined)) return undefined;
+  const [x = 0, y = 0, z = 0] = values;
+  return operator(x, y, z);
+}
+
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
 const read = (env: Env, t: Token): number => (typeof t === 'number' ? t : (env.get(t) ?? 0));
 
@@ -153,7 +176,7 @@ export function presetAdjustments(def: Definition, adjustments: unknown): number
 }
 
 function evaluate(def: Definition, size: FrameSize, adjustments: unknown): Env {
-  const env = builtins({ w: finite(size.w), h: finite(size.h) });
+  const env = builtinGuides({ w: finite(size.w), h: finite(size.h) });
   const values = presetAdjustments(def, adjustments);
   def.adjustments.forEach(({ name }, i) => env.set(name, values[i]));
   for (const { name, op, args } of def.guides) {
@@ -222,7 +245,8 @@ export function presetLayers(kind: string, size: FrameSize, adjustments?: number
   return def.paths.map((p) => {
     const path = new Path2D();
     drawPath(path, p, env, size);
-    return { path, fill: p.fill !== 'none', stroke: p.stroke, shade: SHADE[p.fill] };
+    const open = !p.commands.some(([op]) => op === 'Z');
+    return { path, fill: p.fill !== 'none', stroke: p.stroke, shade: SHADE[p.fill], open };
   });
 }
 
@@ -251,7 +275,10 @@ export function presetTextRect(
   kind: string,
   size: FrameSize,
   adjustments?: number[],
+  path?: FreeformPath,
 ): { l: number; t: number; r: number; b: number } {
+  const own = kind === 'freeform' ? freeformTextRect(path) : undefined;
+  if (own) return { l: own.l * size.w, t: own.t * size.h, r: own.r * size.w, b: own.b * size.h };
   const def = presetDefinition(kind);
   if (def) {
     const env = evaluate(def, size, adjustments);
@@ -271,8 +298,9 @@ export function presetTextInset(
   pad: TextInset,
   adjustments?: number[],
   { flipH, flipV }: Pick<Frame, 'flipH' | 'flipV'> = {},
+  path?: FreeformPath,
 ): TextInset {
-  const { l, t, r, b } = presetTextRect(kind, size, adjustments);
+  const { l, t, r, b } = presetTextRect(kind, size, adjustments, path);
   const [left, right] = flipH ? [size.w - r, l] : [l, size.w - r];
   const [top, bottom] = flipV ? [size.h - b, t] : [t, size.h - b];
   return {

@@ -84,7 +84,7 @@ image.ts        ImageElement → <p:pic> + media part (crop / opacity / recolor)
 table.ts        TableElement → <p:graphicFrame><a:tbl> (merges / borders)
 connector.ts    ConnectorElement → <p:cxnSp>
 group.ts        GroupElement → <p:grpSp> (recursive, group-local child coords)
-effects.ts      Effects → <a:effectLst> (outerShdw / reflection)
+effects.ts      Effects → <a:effectLst>, groups included
 animation.ts    SlideAnimation / SlideTransition → <p:timing>/<p:transition>
 slide.ts        Slide → ppt/slides/slideN.xml (+ notes slide)
 theme.ts        Theme → ppt/theme/themeN.xml (clrScheme / fontScheme)
@@ -214,8 +214,9 @@ expects to resolve them.
 | Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; the frame spans the two ends, and `rot` / `flipH` / `flipV` carry the drawing direction (`connectorExportFrame`). An imported preset is written back with its `prst`, `avLst`, `rot` and flips; an app-made elbow or curve as the `bentConnectorN` / `curvedConnectorN` that looks like its route (exact for elbows, close for curves). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
 
-Effects (`effects.ts`) attach an `<a:effectLst>` (`<a:outerShdw>`,
-`<a:reflection>`) to any element's `spPr`.
+Effects (`effects.ts`) attach an `<a:effectLst>` to any element's `spPr`, and
+to a group's `grpSpPr`. A freeform writes one `<a:path>` per part. Its arcs are
+stored by ellipse parameter and written by ray angle, which is what OOXML has.
 
 Strokes write their `cap`, `join` and dash. A dash imported from a PPTX is
 written back under its own preset name; the toolbar's `dashed` / `dotted`

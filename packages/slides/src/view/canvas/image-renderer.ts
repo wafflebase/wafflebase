@@ -5,7 +5,8 @@ import type { Theme } from '../../model/theme';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
-import { shapeOutline, strokeShapePath, type FrameSize } from './shape-renderer';
+import { shapeOutline, type FrameSize } from './shape-renderer';
+import { strokeShapePath } from './stroke-renderer';
 import { PATH_BUILDERS } from './shapes';
 import { buildFreeformPath } from './shapes/freeform';
 
@@ -31,7 +32,7 @@ export function drawImage(
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
   if (outline) {
     ctx.save();
-    ctx.clip(outline);
+    ctx.clip(outline.path, outline.rule);
     try {
       return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme);
     } finally {
@@ -67,10 +68,10 @@ export function drawImageElement(
   const painted = drawImage(ctx, size, data, onLoad, theme);
   if (painted && data.stroke && data.stroke.width > 0) {
     const clip = data.clip && clipOutline(size, data.clip);
-    const path = clip ?? new Path2D();
+    const path = clip?.path ?? new Path2D();
     if (!clip) path.rect(0, 0, size.w, size.h);
-    const outline = clip && shapeOutline(data.clip!, clip);
-    strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline });
+    const outline = clip && shapeOutline(data.clip!, clip.path);
+    strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline }, { rule: clip?.rule });
   }
   return painted;
 }
@@ -79,11 +80,12 @@ export function drawImageElement(
 function clipOutline(
   size: FrameSize,
   clip: ImageClip,
-): Path2D | undefined {
+): { path: Path2D; rule: CanvasFillRule } | undefined {
   if (clip.kind === 'freeform') {
-    return clip.path && buildFreeformPath(size, clip.path);
+    return clip.path && { path: buildFreeformPath(size, clip.path), rule: clip.path.rule === 'evenodd' ? 'evenodd' : 'nonzero' };
   }
-  return PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
+  const path = PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
+  return path && { path, rule: 'nonzero' };
 }
 
 /**

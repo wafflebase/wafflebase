@@ -1,0 +1,197 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../src/view/canvas/test-canvas-env';
+import { multiply, type Affine } from '../../../src/model/effects';
+import type { Effects, GroupElement, ShapeElement, Stroke } from '../../../src/model/element';
+import { MemSlidesStore } from '../../../src/store/memory';
+import { defaultLight } from '../../../src/themes/default-light';
+import { drawElement } from '../../../src/view/canvas/element-renderer';
+import { drawShape } from '../../../src/view/canvas/shape-renderer';
+import { paintWithEffects } from '../../../src/view/canvas/silhouette-effects';
+import { strokeShapePath } from '../../../src/view/canvas/stroke-renderer';
+
+/** One drawing call, with what the state of its canvas was. */
+type Op = { op: string; canvas: string; m: Affine; state: Record<string, unknown>; args: unknown[] };
+
+let ops: Op[];
+let made: number;
+
+/** A canvas that keeps its transform and state, and records what is drawn. */
+function fakeCanvas(name: string, width = 0, height = 0): HTMLCanvasElement {
+  type S = { m: Affine } & Record<string, unknown>;
+  let s: S = { m: { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 } };
+  const stack: S[] = [];
+  const move = (n: Partial<Affine>) => {
+    s.m = multiply(s.m, { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, ...n });
+  };
+  const methods: Record<string, (...args: never[]) => unknown> = {
+    save: () => void stack.push({ ...s }),
+    restore: () => void (s = stack.pop() ?? s),
+    getTransform: () => ({ ...s.m }),
+    setTransform: (a: number, b: number, c: number, d: number, e: number, f: number) => {
+      s.m = { a, b, c, d, e, f };
+    },
+    translate: (e: number, f: number) => move({ e, f }),
+    scale: (a: number, d: number) => move({ a, d }),
+    rotate: (r: number) => move({ a: Math.cos(r), b: Math.sin(r), c: -Math.sin(r), d: Math.cos(r) }),
+    setLineDash: (dash: number[]) => void (s.dash = dash),
+    measureText: () => ({ width: 0 }),
+  };
+  const canvas = { name, width, height } as unknown as HTMLCanvasElement;
+  const ctx = new Proxy({}, {
+    get: (_, prop: string) => {
+      if (prop in methods) return methods[prop];
+      if (prop === 'canvas') return canvas;
+      if (['fill', 'stroke', 'fillRect', 'drawImage', 'clip'].includes(prop)) {
+        return (...args: unknown[]) => {
+          const { m, ...state } = s;
+          ops.push({ op: prop, canvas: name, m, state, args });
+        };
+      }
+      return prop in s ? s[prop] : () => undefined;
+    },
+    set: (_, prop: string, value) => ((s[prop] = value), true),
+  });
+  canvas.getContext = (() => ctx) as never;
+  return canvas;
+}
+
+beforeEach(() => {
+  ops = [];
+  made = 0;
+  vi.stubGlobal('document', { createElement: () => fakeCanvas(`layer${made++}`) });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const BLACK = { kind: 'srgb', value: '#000000' } as const;
+const shadow = { color: BLACK, opacity: 0.5, angle: 0, distance: 10, blur: 4, rotWithShape: true };
+const screen = () => fakeCanvas('screen').getContext('2d')!;
+const SIZE = { w: 100, h: 50 };
+const paint = (ctx: CanvasRenderingContext2D, effects: Effects, options = {}) =>
+  paintWithEffects(ctx, SIZE, effects, defaultLight, (t) => t.fillRect(0, 0, 100, 50), options);
+
+describe('paintWithEffects', () => {
+  it('leaves a shadow made in the app alone', () => {
+    const { rotWithShape: _, ...own } = shadow;
+    expect(paint(screen(), { shadow: own })).toBe(false);
+    expect(ops).toEqual([]);
+  });
+
+  it('gives up without a canvas to work on', () => {
+    vi.stubGlobal('document', undefined);
+    expect(paint(screen(), { glow: { color: BLACK, opacity: 1, radius: 5 } })).toBe(false);
+  });
+
+  it('scales and turns a plain shadow with the canvas', () => {
+    const ctx = screen();
+    ctx.scale(2, 2);
+    ctx.rotate(Math.PI / 2);
+    expect(paint(ctx, { shadow }, { single: true })).toBe(true);
+    expect(ops).toHaveLength(1);
+    const { shadowBlur, shadowOffsetX, shadowOffsetY } = ops[0].state as Record<string, number>;
+    expect([shadowBlur, Math.round(shadowOffsetX), Math.round(shadowOffsetY)]).toEqual([8, 0, 20]);
+  });
+
+  it('casts one shadow for a body of several calls, then paints the body on it', () => {
+    expect(paint(screen(), { shadow })).toBe(true);
+    expect(ops.map((o) => `${o.canvas}.${o.op}`)).toEqual(['layer0.fillRect', 'screen.drawImage', 'screen.fillRect']);
+    expect(ops[2].state.shadowBlur).toBeUndefined();
+  });
+
+  it('cuts a soft edge into the layer, not into the slide', () => {
+    expect(paint(screen(), { softEdge: { radius: 6 } })).toBe(true);
+    const cut = ops.filter((o) => o.state.globalCompositeOperation === 'destination-out');
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.every((o) => o.canvas !== 'screen')).toBe(true);
+    expect(ops.filter((o) => o.canvas === 'screen').map((o) => o.op)).toEqual(['drawImage']);
+  });
+
+  it('keeps layers within bounds, whatever the size and zoom', () => {
+    const ctx = screen();
+    ctx.scale(1e4, 1e4);
+    const sizes: number[] = [];
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const c = fakeCanvas('layer');
+        let [w, h] = [0, 0];
+        Object.defineProperty(c, 'width', { get: () => w, set: (v) => (w = v) });
+        Object.defineProperty(c, 'height', { get: () => h, set: (v) => ((h = v), sizes.push(w * h)) });
+        return c;
+      },
+    });
+    paint(ctx, { glow: { color: BLACK, opacity: 1, radius: 1e9 }, softEdge: { radius: 5 } });
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(4096 * 4096 * 1.01);
+  });
+});
+
+const shape = (data: Partial<ShapeElement['data']>, id = 's'): ShapeElement => ({
+  id, type: 'shape', frame: { x: 0, y: 0, ...SIZE, rotation: 0 }, data: { kind: 'rect', fill: BLACK, ...data },
+});
+
+describe('effects on elements', () => {
+  const doc = new MemSlidesStore().read();
+  const draw = (el: ShapeElement | GroupElement) => drawElement(screen(), el, doc, defaultLight, () => {});
+
+  it('casts one shadow for a whole group', () => {
+    draw({
+      id: 'g', type: 'group', frame: { x: 0, y: 0, ...SIZE, rotation: 0 },
+      data: { children: [shape({}, 'a'), shape({}, 'b')], refSize: { ...SIZE }, effects: { shadow } },
+    });
+    const shaded = ops.filter((o) => o.canvas === 'screen' && o.state.shadowBlur);
+    expect(shaded.map((o) => o.op)).toEqual(['drawImage']);
+  });
+
+  it('paints nested groups a bounded number of times', () => {
+    let el: ShapeElement | GroupElement = shape({});
+    for (let i = 0; i < 12; i++) {
+      el = {
+        id: `g${i}`, type: 'group', frame: { x: 0, y: 0, ...SIZE, rotation: 0 },
+        data: { children: [el], refSize: { ...SIZE }, effects: { shadow } },
+      };
+    }
+    draw(el);
+    expect(ops.filter((o) => o.op === 'fill').length).toBeLessThan(40);
+  });
+});
+
+describe('lines and freeforms', () => {
+  const stroke: Stroke = { color: BLACK, width: 6 };
+  const box = SIZE;
+  const path = new Path2D();
+
+  it('strokes a plain line as before and a double one with a gap', () => {
+    strokeShapePath(screen(), stroke, path, defaultLight, box);
+    expect(ops.map((o) => `${o.canvas}.${o.op}`)).toEqual(['screen.stroke']);
+    ops = [];
+    strokeShapePath(screen(), { ...stroke, compound: 'double' }, path, defaultLight, box);
+    expect(ops.map((o) => [o.canvas, o.op, o.state.lineWidth, o.state.globalCompositeOperation])).toEqual([
+      ['layer0', 'stroke', 6, undefined],
+      ['layer0', 'stroke', expect.closeTo(2), 'destination-out'],
+      ['screen', 'drawImage', undefined, undefined],
+    ]);
+  });
+
+  it('clips a line inside a closed outline', () => {
+    strokeShapePath(screen(), { ...stroke, align: 'inside' }, path, defaultLight, box, { rule: 'evenodd' });
+    expect(ops[0]).toMatchObject({ op: 'clip', args: [path, 'evenodd'] });
+    expect(ops[1].state.lineWidth).toBe(12);
+  });
+
+  it('dashes in line widths', () => {
+    strokeShapePath(screen(), { ...stroke, dash: 'custom', dashes: [8, 3] }, path, defaultLight, box);
+    expect(ops[0].state.dash).toEqual([48, 18]);
+  });
+
+  it('fills and strokes each part of a freeform its own way', () => {
+    const line = [{ c: 'M', x: 0, y: 0 }, { c: 'L', x: 1, y: 1 }] as const;
+    drawShape(screen(), SIZE, {
+      kind: 'freeform', fill: { kind: 'srgb', value: '#808080' }, stroke,
+      path: {
+        commands: [...line, ...line, ...line], rule: 'evenodd',
+        parts: [{ count: 2, stroke: false }, { count: 2, fill: 'none' }, { count: 2, fill: 'darken', stroke: false }],
+      },
+    }, defaultLight);
+    expect(ops.map((o) => o.op)).toEqual(['fill', 'stroke', 'fill']);
+    expect(ops[0].args[1]).toBe('evenodd');
+    expect(ops[2].state.fillStyle).not.toBe(ops[0].state.fillStyle);
+  });
+});

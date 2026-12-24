@@ -65,7 +65,7 @@ export type {
   PaintedColor,
   PatternFill,
 } from './model/theme';
-export { resolveColor, resolveFont, representativeColor } from './model/theme';
+export { applyShade, resolveColor, resolveFont, representativeColor } from './model/theme';
 export {
   focusInsets,
   gradientAxis,
@@ -89,7 +89,24 @@ export {
   tileOrigin,
 } from './model/picture';
 export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile } from './model/picture';
-export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
+export {
+  arrowheadGeometry,
+  freeformEnds,
+  OPEN_KIND_ENDS,
+  type ArrowheadEndpoint,
+  type LineEnds,
+} from './model/arrowhead';
+export {
+  isPlainShadow,
+  multiply,
+  paintOverhang,
+  readEffects,
+  shadowMatrix,
+  TEXT_OVERHANG,
+  type Affine,
+} from './model/effects';
+export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
+export { strokePasses } from './model/stroke-compound';
 export type {
   Master,
   PlaceholderStyle,

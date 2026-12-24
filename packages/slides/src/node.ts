@@ -89,7 +89,24 @@ export {
   tileOrigin,
 } from './model/picture';
 export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile } from './model/picture';
-export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
+export {
+  arrowheadGeometry,
+  freeformEnds,
+  OPEN_KIND_ENDS,
+  type ArrowheadEndpoint,
+  type LineEnds,
+} from './model/arrowhead';
+export {
+  isPlainShadow,
+  multiply,
+  paintOverhang,
+  readEffects,
+  shadowMatrix,
+  TEXT_OVERHANG,
+  type Affine,
+} from './model/effects';
+export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
+export { strokePasses } from './model/stroke-compound';
 export type { Master, MasterBackground, MasterBackgroundImage } from './model/master';
 // Default master + placeholder-block seeding — pure data-model helpers
 // (sources import only model types). `YorkieSlidesStore` imports these from
@@ -240,7 +257,7 @@ export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
 export { defaultPresentationTitle } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the
 // MCP render_preview.
-export { resolveColor } from './model/theme';
+export { applyShade, resolveColor } from './model/theme';
 export { defaultLight } from './themes/default-light';
 export { defaultDark } from './themes/default-dark';
 // The full built-in theme registry, so Node consumers (e.g. the backend

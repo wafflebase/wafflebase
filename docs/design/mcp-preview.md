@@ -58,7 +58,9 @@ Some things are approximated:
 - Images that cannot be fetched, and charts that do not say how they look
   (no `data.format`, see [slides-charts.md](slides/slides-charts.md)), are drawn
   as labelled placeholders.
-- Effects, image brightness and contrast, and docs headers and footers are not drawn.
+- Imported effects are SVG filters, at most 100 per picture and only on the
+  outermost of nested groups. App-made shadows, reflections, image brightness
+  and contrast, and docs headers and footers are not drawn.
 - Gradients, patterns and picture clips are `<defs>` entries named by a hash of
   their content (`preview/paint.ts`), so repeats share one definition.
 

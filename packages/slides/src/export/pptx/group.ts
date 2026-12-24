@@ -14,11 +14,7 @@
  *     setting chExt = refSize and ext = frame.{w,h} reproduces the
  *     original scale factor on re-import.
  *
- * Group effects: the importer deliberately does NOT read `<p:grpSpPr>
- * <a:effectLst>` (see shape.ts:197-200 — "unrenderable, uneditable dead
- * data"), so `GroupElement.data.effects` is never populated from PPTX. We
- * therefore do not export it either; round-trip correctness requires
- * exporting only what the importer reads.
+ * Group effects follow the transform in `<p:grpSpPr>`.
  */
 import type {
   ChartElement,
@@ -30,6 +26,7 @@ import type {
 import type { ConnectorElement } from '../../model/connector.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
+import { effectsToXml } from './effects.js';
 import { imageToXml } from './image.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
@@ -160,5 +157,5 @@ export function groupToXml(el: GroupElement, ctx: ElementXmlCtx): string {
   // nothing renders nothing.
   if (!children) return '';
 
-  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}</p:grpSpPr>${children}</p:grpSp>`;
+  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}${effectsToXml(data.effects)}</p:grpSpPr>${children}</p:grpSp>`;
 }

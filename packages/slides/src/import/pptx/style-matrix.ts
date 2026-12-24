@@ -29,10 +29,24 @@ export function styledFill(ref: Element, styles: FillStyles | undefined): Elemen
   const entry = idx > 1000 ? styles?.backgrounds[idx - 1001] : styles?.fills[idx - 1];
   if (!entry) return undefined;
   const host = entry.ownerDocument.createElementNS(NS.A, 'a:spPr');
-  host.appendChild(entry.cloneNode(true));
-  const color = elementChildren(ref)[0];
-  if (color) replacePlaceholderColor(host, color);
+  host.appendChild(tinted(entry, ref));
   return host;
+}
+
+/**
+ * The entry of a line or effect style list `ref` (`<a:lnRef>`,
+ * `<a:effectRef>`) points at, with the reference's color filled in.
+ */
+export function styledEntry(ref: Element | undefined, entries: Element[] | undefined): Element | undefined {
+  const entry = ref && entries?.[(attrInt(ref, 'idx') ?? 0) - 1];
+  return entry && tinted(entry, ref);
+}
+
+function tinted(entry: Element, ref: Element): Element {
+  const own = entry.cloneNode(true) as Element;
+  const color = elementChildren(ref)[0];
+  if (color) replacePlaceholderColor(own, color);
+  return own;
 }
 
 function replacePlaceholderColor(el: Element, color: Element): void {

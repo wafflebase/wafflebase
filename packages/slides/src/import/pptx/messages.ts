@@ -16,6 +16,8 @@ export type ImportNoticeKind =
   | 'picturesApproximated'
   | 'textApproximated'
   | 'linksDropped'
+  | 'effectsApproximated'
+  | 'linesApproximated'
   | 'transitionsApproximated'
   | 'importedCharts'
   | 'chartsSimplified'
@@ -54,6 +56,8 @@ export const pptxImportMessages = defineMessages<{
       picturesApproximated: (n) => `${n} tiled picture(s) stretched`,
       textApproximated: (n) => `${n} text effect(s) simplified`,
       linksDropped: (n) => `${n} link(s) dropped`,
+      effectsApproximated: (n) => `${n} 3-D or other effect(s) simplified`,
+      linesApproximated: (n) => `${n} multiple line(s) drawn as one`,
       transitionsApproximated: (n) => `${n} transition(s) approximated`,
       importedCharts: (n) => `${n} chart(s) imported`,
       chartsSimplified: (n) => `${n} chart(s) drawn without some details`,
@@ -87,6 +91,8 @@ export const pptxImportMessages = defineMessages<{
       picturesApproximated: (n) => `바둑판식 그림 ${n}개를 늘여서 표시`,
       textApproximated: (n) => `텍스트 효과 ${n}개 단순화`,
       linksDropped: (n) => `링크 ${n}개 제외`,
+      effectsApproximated: (n) => `3차원 등 효과 ${n}개 단순화`,
+      linesApproximated: (n) => `겹선 ${n}개를 한 줄로 표시`,
       transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
       importedCharts: (n) => `차트 ${n}개 가져옴`,
       chartsSimplified: (n) => `차트 ${n}개의 일부 요소 생략`,

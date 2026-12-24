@@ -26,6 +26,7 @@ import type { FrameSize } from './shapes/builder';
 import { noteTextLinks } from './link-recorder';
 import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 import { paintFill } from './picture-renderer';
+import { strokeShapePath } from './stroke-renderer';
 import { flowAnchor, textBodyFrame, textLayoutOptions } from '../../model/text-flow';
 import { getOrLoadImage } from './image-cache';
 
@@ -157,7 +158,7 @@ export function drawText(
  * background / border pickers renders identically to a shape. No-op when
  * the box carries neither a fill nor a stroke.
  */
-function paintTextBoxDecorations(
+export function paintTextBoxDecorations(
   ctx: CanvasRenderingContext2D,
   { w, h }: FrameSize,
   data: TextElement['data'],
@@ -167,6 +168,12 @@ function paintTextBoxDecorations(
     paintFill(ctx, data.fill, theme, { w, h });
   }
   if (data.stroke) {
+    if (data.stroke.compound || data.stroke.align) {
+      const outline = new Path2D();
+      outline.rect(0, 0, w, h);
+      strokeShapePath(ctx, data.stroke, outline, theme, { w, h }, { join: 'miter' });
+      return;
+    }
     applyStroke(ctx, data.stroke, theme, { w, h });
     ctx.strokeRect(0, 0, w, h);
     // Reset so the dash pattern does not leak into anything painted

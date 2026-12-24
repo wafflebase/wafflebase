@@ -14,10 +14,12 @@ import type {
   TextElement,
 } from '../../model/element';
 import { generateId } from '../../model/element';
+import { OPEN_KIND_ENDS } from '../../model/arrowhead';
 import { combinedBoundingBox } from '../../model/frame';
+import { freeformParts, freeformSubpaths } from '../../model/freeform-parts';
 import { orientPaint } from '../../model/paint';
 import type { Picture } from '../../model/picture';
-import { isPresetDash, type PresetDash } from '../../model/stroke-dash';
+import { isPresetDash, readDashes, type StrokeDash } from '../../model/stroke-dash';
 import type {
   ArrowheadKind,
   ArrowheadStyle,
@@ -38,12 +40,12 @@ import {
   type PaintedColor,
   type ThemeColor,
 } from '../../model/theme';
-import { styledFill, type FillStyles } from './style-matrix';
+import { styledEntry, styledFill, type FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
 import type { ThemeScriptFonts } from './font';
 import { parseLink } from './link';
 import { parseColorFromContainer, type ClrMap } from './color';
-import { parseEffects, readAltText } from './effects';
+import { parseEffects, readAltText, type EffectContext } from './effects';
 import type { EmuScale } from './geometry';
 import { emuToStrokePx, parseXfrm, prstToShapeKind } from './geometry';
 import {
@@ -54,7 +56,7 @@ import {
   IDENTITY_TRANSFORM,
   type GroupTransform,
 } from './group';
-import { parseCustGeomPath } from './freeform';
+import { parseCustGeomPath, shapeExtent } from './freeform';
 import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
 import type { RasterizeSvg } from './media';
@@ -154,6 +156,9 @@ export interface SlideParseContext {
    * Optional; absent entries fall back to {@link styleLineWidthEmu}.
    */
   lineStyleWidths?: ReadonlyArray<number | undefined>;
+  /** Theme line and effect styles behind `<a:lnRef>` / `<a:effectRef>`. Optional. */
+  lineStyles?: Element[];
+  effectStyles?: Element[];
   /** Theme fills behind `<a:fillRef>`. Optional; absent ⇒ its color alone. */
   fillStyles?: FillStyles;
   /** Deck palette, for paints that must be computed at parse time. Optional. */
@@ -169,12 +174,17 @@ export interface SlideParseContext {
 /** The part of a {@link SlideParseContext} that comes from the theme. */
 export function themeContext(
   part: ThemePart | undefined,
-): Pick<SlideParseContext, 'themeFonts' | 'scriptFonts' | 'themeColors' | 'lineStyleWidths' | 'fillStyles'> {
+): Pick<
+  SlideParseContext,
+  'themeFonts' | 'scriptFonts' | 'themeColors' | 'lineStyleWidths' | 'lineStyles' | 'effectStyles' | 'fillStyles'
+> {
   return {
     themeFonts: part?.theme.fonts,
     scriptFonts: part?.scriptFonts,
     themeColors: part?.theme.colors,
     lineStyleWidths: part?.lineStyleWidths,
+    lineStyles: part?.lineStyles,
+    effectStyles: part?.effectStyles,
     fillStyles: part?.fillStyles,
   };
 }
@@ -193,8 +203,11 @@ interface StyleRefs {
   picture?: Element;
   /** The shape's picture fill, once it is uploaded; see `parseSp`. */
   pictureFill?: PaintedColor;
-  /** `<a:lnRef idx ≥ 1>` color + width; `undefined` for idx 0 (no line). */
-  line?: { color: ThemeColor; widthEmu: number };
+  /**
+   * `<a:lnRef idx ≥ 1>` color + width, and the theme's `<a:ln>` for the rest;
+   * `undefined` for idx 0 (no line).
+   */
+  line?: { color: PaintedColor; widthEmu: number; ln?: Element };
 }
 
 /**
@@ -229,7 +242,11 @@ function parseStyleRefs(host: Element, ctx: SlideParseContext): StyleRefs | unde
   const lnRef = child(style, 'lnRef');
   const lnIdx = lnRef ? (attrInt(lnRef, 'idx') ?? 0) : 0;
   const lnColor = lnRef && lnIdx >= 1 ? parseColorFromContainer(lnRef, ctx.clrMap) : undefined;
-  if (lnColor) refs.line = { color: lnColor, widthEmu: styleLineWidthEmu(lnIdx, ctx) };
+  const ln = lnColor && styledEntry(lnRef, ctx.lineStyles);
+  if (lnColor && !(ln && child(ln, 'noFill'))) {
+    const color = (ln && hasFillElement(ln) && parsePaintedColor(ln, ctx)) || lnColor;
+    refs.line = { color, widthEmu: styleLineWidthEmu(lnIdx, ctx), ln };
+  }
   return refs;
 }
 
@@ -391,6 +408,11 @@ async function parseGrpSp(
     childWorldTransform,
   );
 
+  const effects = parseEffects(grpSpPr, ctx.scale, { clrMap: ctx.clrMap, report: ctx.report });
+  // The group's rotation is in its members' frames, not in its own.
+  if (effects?.shadow?.rotWithShape) effects.shadow.angle += childWorldTransform.rotation;
+  if (effects?.innerShadow) effects.innerShadow.angle += childWorldTransform.rotation;
+
   // Fall back to <a:off>/<a:ext> for empty groups so they still have a position.
   const localFrame = parseXfrm(xfrm, ctx.scale);
   return buildGroup(
@@ -398,6 +420,7 @@ async function parseGrpSp(
     parentTransform === IDENTITY_TRANSFORM
       ? localFrame
       : applyGroupTransform(localFrame, parentTransform),
+    effects,
   );
 }
 
@@ -405,17 +428,13 @@ async function parseGrpSp(
  * A group of elements given in world coordinates; `emptyFrame` is where it
  * stands without any.
  */
-export function buildGroup(worldChildren: SlideElement[], emptyFrame: Frame): GroupElement {
+export function buildGroup(worldChildren: SlideElement[], emptyFrame: Frame, effects?: Effects): GroupElement {
   // Compute the rotation-aware AABB of all children's world frames.
   // This is the canonical group frame: tightly bounds visible content.
   const aabb = combinedBoundingBox(worldChildren.map((c) => c.frame));
   const groupWorldFrame: Frame = aabb ? { ...aabb, rotation: 0 } : emptyFrame;
 
   const groupId = generateId();
-  // No group-level effects import: the renderer paints drop shadow /
-  // reflection on single-silhouette leaves only (shape / image / text),
-  // and the Format panel doesn't expose group effects — importing
-  // `<p:grpSpPr><a:effectLst>` would be unrenderable, uneditable dead data.
   const groupElement: GroupElement = {
     id: groupId,
     type: 'group',
@@ -427,6 +446,7 @@ export function buildGroup(worldChildren: SlideElement[], emptyFrame: Frame): Gr
       refSize: aabb
         ? { w: aabb.w, h: aabb.h }
         : { w: groupWorldFrame.w, h: groupWorldFrame.h },
+      ...(effects ? { effects } : {}),
     },
   };
 
@@ -576,10 +596,11 @@ async function parseChild(
     case 'sp': {
       const sps = await parseSp(el, ctx, transform);
       if (sps.length === 0) return undefined;
-      const spPr = child(el, 'spPr');
-      const effects = parseEffects(spPr, ctx.scale, ctx.clrMap);
+      const ph = placeholderOf(el);
+      const inherited = ph ? resolvePlaceholder(ph, ctx.inherit).sources.map((d) => d.spPr) : [];
+      const effects = parseEffects(mergeProps([child(el, 'spPr'), ...inherited]), ctx.scale, effectContext(el, ctx));
       const alt = readAltText(el);
-      if (effects || alt) attachEffectsAndAlt(sps[0], effects, alt);
+      if (effects || alt) attachEffectsAndAlt(sps[0], effects, alt, ctx);
       return sps;
     }
     case 'pic': {
@@ -594,10 +615,16 @@ async function parseChild(
       if (!img) return undefined;
       const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(el, ctx));
       if (stroke) img.data.stroke = stroke;
+      const effects = parseEffects(spPr, ctx.scale, effectContext(el, ctx));
+      if (effects) img.data.effects = effects;
       return [withId(img, ctx, el)];
     }
     case 'cxnSp': {
       const cxn = parseCxnSp(el, ctx);
+      // A connector has no effects in the model.
+      const lost = { effectsApproximated: 0 };
+      const effects = parseEffects(child(el, 'spPr'), ctx.scale, { ...effectContext(el, ctx), report: lost });
+      if (effects || lost.effectsApproximated) ctx.report.effectsApproximated += 1;
       return cxn ? [cxn] : undefined;
     }
     case 'graphicFrame': {
@@ -650,6 +677,13 @@ function pptxIdOf(el: Element): number | undefined {
   return cNvPr ? attrInt(cNvPr, 'id') : undefined;
 }
 
+/** What {@link parseEffects} needs to know of the element `el`. */
+function effectContext(el: Element, ctx: SlideParseContext): EffectContext {
+  const style = child(el, 'style');
+  const ref = style && child(style, 'effectRef');
+  return { clrMap: ctx.clrMap, report: ctx.report, style: styledEntry(ref, ctx.effectStyles) };
+}
+
 /**
  * Attach the host `<p:sp>`'s parsed effects / alt text to the element it
  * produced. Connectors (no effects/alt in the model) and groups (no `alt`)
@@ -659,9 +693,11 @@ function attachEffectsAndAlt(
   el: SlideElement,
   effects: Effects | undefined,
   alt: string | undefined,
+  ctx: SlideParseContext,
 ): void {
-  if (effects && el.type !== 'connector') {
-    (el.data as { effects?: Effects }).effects = effects;
+  if (effects) {
+    if (el.type === 'connector') ctx.report.effectsApproximated += 1;
+    else (el.data as { effects?: Effects }).effects = effects;
   }
   if (alt && el.type !== 'connector' && el.type !== 'group') {
     (el.data as { alt?: string }).alt = alt;
@@ -795,7 +831,7 @@ async function parseSp(
     // freeform would resurrect the "phantom shape" the blipFill-fallback
     // path deliberately drops (see shape-blipfill.test.ts). Shapes with a
     // real path are kept — that is the silent-loss bug this branch fixes.
-    const path = parseCustGeomPath(custGeom);
+    const path = parseCustGeomPath(custGeom, shapeExtent(spPr));
     if (path) {
       const shape = buildFreeformElement(elementId, frame, sp, path, ctx, refs);
       if (hasText) shape.data.text = await textBody(txBody!, true);
@@ -1000,6 +1036,7 @@ function buildShapeElement(
   const spPr = child(sp, 'spPr');
   const fill = parseShapeFill(spPr, ctx, refs);
   const stroke = parseShapeStroke(spPr, ctx, refs);
+  const arrowheads = stroke && OPEN_KIND_ENDS.has(kind) ? parseLineEnds(spPr) : undefined;
 
   return {
     id,
@@ -1010,6 +1047,7 @@ function buildShapeElement(
       ...(adjustments ? { adjustments } : {}),
       ...(fill ? { fill } : {}),
       ...(stroke ? { stroke } : {}),
+      ...(arrowheads ? { arrowheads } : {}),
     },
   };
 }
@@ -1026,23 +1064,8 @@ function buildFreeformElement(
   const fill = parseShapeFill(spPr, ctx, refs);
   const stroke = parseShapeStroke(spPr, ctx, refs);
 
-  // Line-end arrowheads live on `<a:ln>` (`<a:headEnd>`/`<a:tailEnd>`),
-  // exactly like connectors. PowerPoint exports arrowed curves as freeform
-  // `<p:sp>` custGeom, so parse them here rather than dropping the tips.
-  // Only meaningful on a *stroked*, *single open subpath*:
-  //   - no stroke ⇒ no visible line to decorate;
-  //   - a closed outline (`<a:close/>` ⇒ trailing 'Z') has no open ends;
-  //   - a compound path (>1 `M` subpath) has an ambiguous "the start"/"the
-  //     end", so we drop rather than anchor a tip to the wrong subpath.
-  // Gating here keeps import, render, and export symmetric and matches how
-  // arrowed freeforms are actually authored (a single open path).
-  const cmds = path.commands;
-  const subpaths = cmds.reduce((n, c) => (c.c === 'M' ? n + 1 : n), 0);
-  const open = subpaths === 1 && cmds.length > 0 && cmds[cmds.length - 1].c !== 'Z';
-  const ln = stroke && open && spPr ? child(spPr, 'ln') : undefined;
-  const start = ln ? parseArrowhead(child(ln, 'headEnd')) : undefined;
-  const end = ln ? parseArrowhead(child(ln, 'tailEnd')) : undefined;
-  const arrowheads = start || end ? { ...(start ? { start } : {}), ...(end ? { end } : {}) } : undefined;
+  const loose = freeformParts(path).some((p) => p.stroke && freeformSubpaths(p.commands).some((sub) => !sub.closed));
+  const arrowheads = stroke && loose ? parseLineEnds(spPr) : undefined;
 
   return {
     id,
@@ -1056,6 +1079,19 @@ function buildFreeformElement(
       ...(arrowheads ? { arrowheads } : {}),
     },
   };
+}
+
+/**
+ * Line-end arrowheads live on `<a:ln>` (`<a:headEnd>`/`<a:tailEnd>`),
+ * exactly like connectors. PowerPoint exports arrowed curves as freeform
+ * `<p:sp>` custGeom and puts them on arcs and brackets too: on both ends of
+ * every subpath that is not closed.
+ */
+function parseLineEnds(spPr: Element | undefined): ShapeElement['data']['arrowheads'] {
+  const ln = spPr && child(spPr, 'ln');
+  const start = ln && parseArrowhead(child(ln, 'headEnd'));
+  const end = ln && parseArrowhead(child(ln, 'tailEnd'));
+  return start || end ? { ...(start ? { start } : {}), ...(end ? { end } : {}) } : undefined;
 }
 
 export function parseShapeFill(
@@ -1201,11 +1237,21 @@ export async function parseCellFill(
 }
 
 /**
- * `<a:prstDash>` of a line. Absent, `val="solid"` or an unknown value leave
+ * `<a:prstDash>` or `<a:custDash>` of a line. Absent, `val="solid"` or an unknown value leave
  * the key off: the exporter writes nothing for a continuous line, so
  * recording `'solid'` would not survive a round trip.
  */
-export function parseDash(ln: Element): { dash?: PresetDash } {
+export function parseDash(ln: Element): { dash?: StrokeDash; dashes?: number[] } {
+  const custDash = child(ln, 'custDash');
+  if (custDash) {
+    // Lengths are 1000ths of a percent of the line width, or `800%`.
+    const percent = (el: Element, name: string) => {
+      const v = attr(el, name);
+      return v?.endsWith('%') ? parseFloat(v) / 100 : Number(v) / 100_000;
+    };
+    const dashes = readDashes(children(custDash, 'ds').flatMap((ds) => [percent(ds, 'd'), percent(ds, 'sp')]));
+    return dashes ? { dash: 'custom', dashes } : {};
+  }
   const prstDash = child(ln, 'prstDash');
   const dash = prstDash ? attr(prstDash, 'val') : undefined;
   return isPresetDash(dash) ? { dash } : {};
@@ -1218,27 +1264,38 @@ export function parseShapeStroke(
   refs?: StyleRefs,
 ): ShapeStroke | undefined {
   const ln = spPr ? child(spPr, 'ln') : undefined;
-  // An `<a:ln>` with no fill child (or no `<a:ln>` at all) takes its color
-  // from `<p:style><a:lnRef>`; its own `w` / dash still apply on top.
-  const styleLine = !ln || !hasFillElement(ln) ? refs?.line : undefined;
-  if (!ln && !styleLine) return undefined;
+  // What an `<a:ln>` leaves out (or all of it) comes from `<p:style><a:lnRef>`.
+  const styleLine = refs?.line;
+  const ownFill = !!ln && hasFillElement(ln);
+  const color = ownFill ? parsePaintedColor(ln, ctx) : styleLine?.color;
+  if (!color) return undefined;
+  const levels = [ln, styleLine?.ln].filter((l): l is Element => !!l);
+  const get = (name: string) => levels.map((l) => attr(l, name)).find((v) => v !== undefined);
   // `<a:ln w>` is in EMU. Scale with the deck rather than a fixed
   // 96 dpi so strokes stay proportional to scaled frame coordinates
   // for both standard 16:9 (10″×5.625″) and widescreen decks.
   const w = (ln ? attrInt(ln, 'w') : undefined) ?? styleLine?.widthEmu;
-  const width = w != null ? emuToStrokePx(w, ctx.scale) : 1;
-  const color = ln && !styleLine ? parsePaintedColor(ln, ctx) : styleLine?.color;
-  if (!color) return undefined;
-  if (!ln) return { color, width };
-  const stroke: ShapeStroke = { color, width };
-  Object.assign(stroke, parseDash(ln));
-  const cap = attr(ln, 'cap');
+  const stroke: ShapeStroke = { color, width: w != null ? emuToStrokePx(w, ctx.scale) : 1 };
+  const dashed = levels.find((l) => child(l, 'prstDash') || child(l, 'custDash'));
+  if (dashed) Object.assign(stroke, parseDash(dashed));
+  const cap = get('cap');
   if (cap === 'rnd') stroke.cap = 'round';
   else if (cap === 'sq') stroke.cap = 'square';
-  if (child(ln, 'miter')) stroke.join = 'miter';
-  else if (child(ln, 'bevel')) stroke.join = 'bevel';
+  const joined = levels.find((l) => child(l, 'round') || child(l, 'miter') || child(l, 'bevel'));
+  if (joined && child(joined, 'miter')) stroke.join = 'miter';
+  else if (joined && child(joined, 'bevel')) stroke.join = 'bevel';
+  const compound = COMPOUND_LINES.get(get('cmpd') ?? '');
+  if (compound) stroke.compound = compound;
+  if (get('algn') === 'in') stroke.align = 'inside';
   return stroke;
 }
+
+const COMPOUND_LINES = new Map<string, ShapeStroke['compound']>([
+  ['dbl', 'double'],
+  ['thickThin', 'thickThin'],
+  ['thinThick', 'thinThick'],
+  ['tri', 'triple'],
+]);
 
 /** Presets that draw an open line: `line` and the connector family. */
 function isLinePreset(prst: string | undefined): boolean {
@@ -1273,6 +1330,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
 
   const ln = spPr ? child(spPr, 'ln') : undefined;
   const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(cxn, ctx));
+  if (stroke?.compound) ctx.report.linesApproximated += 1;
   if (stroke) stroke.color = orientPaint(stroke.color, { flipH, flipV, rotation: frame.rotation });
   const arrowheads = ln
     ? {

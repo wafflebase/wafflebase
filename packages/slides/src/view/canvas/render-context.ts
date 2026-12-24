@@ -1,6 +1,6 @@
 import type { Stroke } from '../../model/element';
 import { fillPaint, focusInsets, gradientAxis, gradientFocus, outlineLevels, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
-import { presetDashPattern } from '../../model/stroke-dash';
+import { presetDashPattern, readDashes } from '../../model/stroke-dash';
 import { slideTheme, type Slide, type SlidesDocument } from '../../model/presentation';
 import {
   representativeColor,
@@ -343,6 +343,7 @@ export function dashArray(
   dash: Stroke['dash'],
   width = 1,
   cap?: Stroke['cap'],
+  dashes?: Stroke['dashes'],
 ): number[] {
   // Floor at 1 rather than `Math.max`, which answers `NaN` for `NaN`:
   // `width` reaches here from persisted JSON the content API lets a
@@ -353,7 +354,8 @@ export function dashArray(
   if (dash === 'dashed') return [6 * w, 4 * w];
   if (dash === 'dotted') return [2 * w, 2 * w];
   const capped = cap === 'round' || cap === 'square' ? 1 : 0;
-  return (presetDashPattern(dash) ?? []).map((n, i) => (i % 2 ? n + capped : n - capped) * w);
+  const pattern = dash === 'custom' ? readDashes(dashes) : presetDashPattern(dash);
+  return (pattern ?? []).map((n, i) => (i % 2 ? n + capped : Math.max(0, n - capped)) * w);
 }
 
 /**
@@ -374,7 +376,7 @@ export function applyStroke(
   ctx.lineWidth = stroke.width;
   ctx.lineJoin = stroke.join ?? join;
   ctx.lineCap = stroke.cap ?? 'butt';
-  ctx.setLineDash(dashArray(stroke.dash, stroke.width, stroke.cap));
+  ctx.setLineDash(dashArray(stroke.dash, stroke.width, stroke.cap, stroke.dashes));
 }
 
 /** Back to a continuous, butt-capped, mitered line. */

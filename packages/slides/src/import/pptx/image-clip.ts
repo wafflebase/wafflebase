@@ -1,5 +1,5 @@
 import type { FreeformPath, ImageClip, ShapeKind } from '../../model/element';
-import { parseCustGeomPath } from './freeform';
+import { parseCustGeomPath, shapeExtent } from './freeform';
 import { presetDefinition } from '../../view/canvas/shapes/preset';
 import { prstToShapeKind } from './geometry';
 import { attr, child, children } from './xml';
@@ -30,7 +30,7 @@ export function parseImageClip(spPr: Element | undefined): ImageClip | undefined
   if (!spPr) return undefined;
   const custGeom = child(spPr, 'custGeom');
   if (custGeom) {
-    const path = parseCustGeomPath(custGeom);
+    const path = parseCustGeomPath(custGeom, shapeExtent(spPr));
     return path && !isFrameRect(path) ? { kind: 'freeform', path } : undefined;
   }
   const prstGeom = child(spPr, 'prstGeom');

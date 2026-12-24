@@ -7,6 +7,8 @@ import type { ArrowheadPair, ArrowheadStyle } from '../../model/connector';
 
 export type { ArrowheadEndpoint };
 
+type LineEnds = { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint };
+
 /** The line's own paint, a gradient included. */
 export type ArrowheadFill = CanvasRenderingContext2D['fillStyle'];
 
@@ -31,14 +33,19 @@ export function drawArrowhead(
  */
 export function drawLineWithHeads(
   ctx: CanvasRenderingContext2D,
-  ends: { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint },
+  ends: LineEnds | LineEnds[],
   styles: ArrowheadPair,
   lineWidth: number,
   paint: () => ArrowheadFill,
   drawLine: () => void,
 ): void {
-  const heads = (['start', 'end'] as const)
-    .map((side) => ends[side] && arrowheadGeometry(ends[side], styles[side], lineWidth))
+  const heads = [ends]
+    .flat()
+    .flatMap((line) =>
+      (['start', 'end'] as const).map(
+        (side) => line[side] && arrowheadGeometry(line[side], styles[side], lineWidth),
+      ),
+    )
     .filter((h): h is ArrowheadGeometry => !!h);
   const cuts = heads.filter((h) => h.cut);
   if (cuts.length > 0) ctx.save();

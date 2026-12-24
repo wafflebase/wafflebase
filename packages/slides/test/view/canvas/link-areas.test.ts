@@ -65,6 +65,15 @@ describe('slideLinkAreas', () => {
     expect(linkAt(areas, { x: 110, y: 150 })).toBeUndefined();
   });
 
+  it('finds the links of a group that paints through a layer', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => matrixCtx() as never);
+    const group = {
+      id: 'g', type: 'group', frame: frame(50, 50),
+      data: { children: [shape('a', frame(0, 0), 'https://a.b/')], effects: { softEdge: { radius: 8 } } },
+    } as unknown as Element;
+    expect(linkAt(areasOf([group]), { x: 100, y: 100 })).toEqual({ kind: 'url', url: 'https://a.b/' });
+  });
+
   it('follows text into its second column', () => {
     const paragraph = (id: string, href?: string) => ({
       id, type: 'paragraph', style: {}, inlines: [{ text: 'link', style: { fontSize: 24, href } }],

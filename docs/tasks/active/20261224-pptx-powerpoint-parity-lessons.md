@@ -137,3 +137,14 @@
   outline and symmetric twins (`upArrow` against `downArrow`) found four.
 - Inverting a handle by hand per shape is what drifted. Searching for the value
   that brings the handle to the pointer needs no inverse.
+
+## Effects, lines and custom geometry
+
+- To widen a silhouette, blur it and make it opaque again. Smearing it in steps
+  adds up partly covered pixels and grows by one pixel per step.
+- A blurred copy of what surrounds a shape needs the canvas to reach as far
+  beyond the shape as the blur does, or the edge of the canvas shows.
+- resvg refuses a drawing whose `<use>` references nest and double. Bound the
+  nesting, not only the count.
+- Even-odd filling was checked against PowerPoint's own pictures: five slides
+  of one deck came closer, none moved away.

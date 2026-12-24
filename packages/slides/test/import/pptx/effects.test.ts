@@ -50,6 +50,7 @@ describe('parseEffects', () => {
       angle: Math.PI / 4,
       distance: 50800,
       blur: 40000,
+      rotWithShape: true,
     });
   });
 
@@ -64,7 +65,7 @@ describe('parseEffects', () => {
     const spPr = frag(`<p:spPr>
       <a:effectLst><a:outerShdw><a:schemeClr val="accent1"/></a:outerShdw></a:effectLst>
     </p:spPr>`);
-    expect(parseEffects(spPr, UNIT, new Map())?.shadow?.color).toEqual({
+    expect(parseEffects(spPr, UNIT, { clrMap: new Map() })?.shadow?.color).toEqual({
       kind: 'role',
       role: 'accent1',
     });
@@ -166,7 +167,7 @@ describe('parsePic — effects, adjustments, alt', () => {
     </p:spPr>
   </p:pic>`;
 
-  it('attaches recolor/brightness from the blip and shadow+alt from the host', async () => {
+  it('attaches recolor/brightness from the blip and alt from the host', async () => {
     const result = await parsePic(frag(PIC), {
       archive: fakeArchive({ 'ppt/media/image1.png': new Uint8Array([1]) }),
       slidePartPath: 'ppt/slides/slide1.xml',
@@ -181,8 +182,6 @@ describe('parsePic — effects, adjustments, alt', () => {
     expect(result?.data.recolor).toBe('grayscale');
     expect(result?.data.brightness).toBe(0.2);
     expect(result?.data.alt).toBe('A cat');
-    expect(result?.data.effects?.shadow?.opacity).toBe(0.4);
-    expect(result?.data.effects?.shadow?.color).toEqual({ kind: 'srgb', value: '#000000' });
   });
 });
 

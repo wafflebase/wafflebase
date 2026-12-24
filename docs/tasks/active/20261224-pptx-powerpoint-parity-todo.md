@@ -146,3 +146,13 @@ J. Graphics, picture formats and motion
       and the MCP preview follow the same definitions at the real size
 - [x] Adjustments imported and exported by name
 - [x] A test evaluates the XML with a second evaluator and compares
+## Effects, lines and custom geometry
+
+- [x] Glow, soft edge, inner shadow, transformed and preset shadows, on shapes,
+      pictures, text and groups
+- [x] `effectRef` and the whole theme line behind `lnRef`
+- [x] Compound lines, custom dashes, `algn="in"`, arrowheads on open shapes
+- [x] `custGeom` guides, fill modes, `stroke="0"`, text box, even-odd holes
+- [x] Canvas, server preview and PPTX round trip
+- [ ] Bevels and 3-D rotation: counted in `effectsApproximated`, not drawn
+- [ ] Compound lines and effects of connectors: counted, not drawn

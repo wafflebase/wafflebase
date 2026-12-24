@@ -5668,7 +5668,8 @@ class SlidesEditorImpl implements SlidesEditor {
       // Mirror `buildEditTarget`: the editable area for shape inline text
       // is the world frame inset by the shape's text rectangle (preset
       // `<rect>` + default padding).
-      region = shapeTextFrame(el.data.kind, worldFrame, undefined, el.data.adjustments);
+      const { kind, adjustments, path } = el.data;
+      region = shapeTextFrame(kind, worldFrame, undefined, adjustments, path);
     }
     if (region === null) return false;
     if (region.w === 0 || region.h === 0) return false;
@@ -8406,6 +8407,7 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     element.frame,
     body?.inset,
     element.data.adjustments,
+    element.data.path,
   );
   return {
     kind: 'shape',

@@ -48,7 +48,10 @@ describe('parseImageClip', () => {
     { kind: 'roundRect', adjustments: [30000] },
     {
       kind: 'freeform',
-      path: { commands: [{ c: 'M', x: 0.5, y: 0 }, { c: 'L', x: 1, y: 1 }, { c: 'L', x: 0, y: 1 }, { c: 'Z' }] },
+      path: {
+        commands: [{ c: 'M', x: 0.5, y: 0 }, { c: 'L', x: 1, y: 1 }, { c: 'L', x: 0, y: 1 }, { c: 'Z' }],
+        rule: 'evenodd',
+      },
     },
   ] as ImageElement['data']['clip'][])('round-trips %j through export', (clip) => {
     const xml = imageToXml(

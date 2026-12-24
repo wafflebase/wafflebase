@@ -88,6 +88,39 @@ control, but picking a preset replaces it),
 - **Recolor / brightness / contrast**: `ctx.filter`, and a recolored copy of
   the bitmap for a duotone, in `picture-renderer.ts`.
 
+### Imported effects
+
+A PPTX import also brings `glow`, `innerShadow`, `softEdge`, and shadows with
+`scaleX/Y`, `skewX/Y`, `align` and `rotWithShape`. The panel has no controls for
+them; editing the shadow keeps the fields it does not show. `readEffects`
+(`model/effects.ts`) checks and bounds stored values for every renderer.
+
+`rotWithShape` is always written by the importer, and its presence selects the
+second way to paint. An app-made shadow keeps the canvas shadow above, whose
+offset and blur are device pixels and do not follow the zoom.
+
+`paintWithEffects` (`view/canvas/silhouette-effects.ts`) takes a callback that
+paints the body, so shapes, pictures, text boxes, bare text and whole groups
+share it:
+
+- The body goes into a layer at device resolution (`paint-layer.ts`, at most
+  4096² pixels). Shadow, glow and inner shadow are blurs of its silhouette,
+  made with the canvas's own shadow: `ctx.filter` is missing in Safari, and
+  reading pixels back fails for pictures from other origins.
+- A plain shadow under a body of one drawing call needs no layer.
+- Glow widens the silhouette by half its radius and blurs the rest; a soft edge
+  does the same to what surrounds the silhouette and cuts it out. ECMA-376
+  gives only the radius; the halves are LibreOffice's.
+- Text on a filled or outlined shape is left out. Without fill and line the
+  text itself has the effects.
+- A shadow turns with its shape (unless `rotWithShape` is false) but is not
+  mirrored by a flip. Scale and slant leave the `align` point in place.
+- Where no layer can be made (Node, jsdom) the older shadow is painted.
+
+Preset shadows (`prstShdw`) import as plain ones. Bevels and other 3-D, effects
+of connectors, and what is drawn in a simpler form are counted in
+`effectsApproximated`.
+
 ## Panel
 
 `pick-sections.ts` returns the section list per `selectionType`. New

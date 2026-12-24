@@ -1,5 +1,5 @@
 import { imageNaturalSize } from '@wafflebase/core/image-size';
-import type { Crop, Effects, Frame, ImageElement } from '../../model/element';
+import type { Crop, Frame, ImageElement } from '../../model/element';
 import { generateId } from '../../model/element';
 import { imageDpi } from '../../model/image-dpi';
 import { readTile, type Picture, type PictureTile } from '../../model/picture';
@@ -9,7 +9,7 @@ import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { EMU_PER_INCH, parseXfrm } from './geometry';
 import { parseImageClip } from './image-clip';
-import { parseEffects, parseImageAdjustments, readAltText } from './effects';
+import { parseImageAdjustments, readAltText } from './effects';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
@@ -207,9 +207,7 @@ export async function parsePic(
   const blip = await parseBlipFill(blipFill, ctx, frame);
   if (!blip) return undefined;
 
-  // Drop shadow / reflection live on the host `<p:spPr>`, alt text on the
-  // `<p:nvPicPr><p:cNvPr descr>` — not on the blip itself.
-  const effects: Effects | undefined = parseEffects(spPr, ctx.scale, ctx.clrMap);
+  // Alt text is on the `<p:nvPicPr><p:cNvPr descr>`, not on the blip itself.
   const alt = readAltText(pic);
   const clip = parseImageClip(spPr);
 
@@ -220,7 +218,6 @@ export async function parsePic(
     data: {
       ...blip,
       ...(clip ? { clip } : {}),
-      ...(effects ? { effects } : {}),
       ...(alt ? { alt } : {}),
     },
   };

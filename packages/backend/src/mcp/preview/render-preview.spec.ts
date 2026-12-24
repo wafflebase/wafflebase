@@ -815,7 +815,13 @@ describe('text painting', () => {
 describe('shapeLayers', () => {
   it('records preset shape geometry as SVG path data', () => {
     expect(shapeLayers('rect', 100, 50)).toEqual([
-      { d: 'M0 0L100 0L100 50L0 50Z', fill: true, stroke: true, shade: 0 },
+      {
+        d: 'M0 0L100 0L100 50L0 50Z',
+        fill: true,
+        stroke: true,
+        shade: 0,
+        open: false,
+      },
     ]);
     expect(shapeLayers('ellipse', 100, 50)![0].d).toMatch(/A50 25/);
     expect(shapeLayers('no-such-kind', 10, 10)).toBeUndefined();
