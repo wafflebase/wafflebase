@@ -136,6 +136,13 @@ describe('ApiV1CellsController initialRoot', () => {
 
   // #1030: parseRef throws a bare Error on a malformed ref, which used to
   // fall through Nest's default filter as a 500 instead of a 400.
+  it('setCell refuses a cell far below the data with 400', async () => {
+    await expect(
+      controller.setCell(WS, DOC, 'tab-1', 'A200000', { value: '5' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await controller.setCell(WS, DOC, 'tab-1', 'A10001', { value: '5' });
+  });
+
   it.each(['setCell', 'deleteCell', 'batchUpdate', 'getCell'] as const)(
     '%s rejects a malformed ref with 400 before opening the doc',
     async (op) => {
@@ -470,8 +477,9 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     );
     expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
 
-    // Neither deletes nor more cells in the same row buy extra rows.
-    const padded: Record<string, unknown> = { A10100: 'x' };
+    // Neither deletes, more cells in one row, nor writes to rows that already
+    // exist buy extra rows: 10,001 of the new ones here stay empty.
+    const padded: Record<string, unknown> = { A10005: 'x', A2: 'x', A3: 'x' };
     for (let r = 4; r < 204; r++) padded[`A${r}`] = null;
     for (let c = 0; c < 26; c++) {
       for (const p of 'ABCDEFGH') {

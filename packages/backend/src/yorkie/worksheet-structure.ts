@@ -214,7 +214,7 @@ export function assertAxisGrowth(
   axis: Axis,
   currentLength: number,
   requiredLength: number,
-  // Entries the request fills itself: a cell batch may add each row it writes.
+  // New entries the request also fills: a cell batch may add each row it writes.
   written = 0,
 ): void {
   const limit = axisLimit(axis);

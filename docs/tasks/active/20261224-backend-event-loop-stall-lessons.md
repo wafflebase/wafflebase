@@ -21,3 +21,9 @@
   free deletes could buy rows; it now counts the rows actually written. The
   other, a sparse `sheets import` now being refused, is intended: growing past
   10,000 empty rows is the stall. Documented with the way around it.
+- Round 3 (the last allowed): fixed two. Writes to rows that already exist also
+  bought empty rows, so only new rows are counted now; and the one-cell `PUT`
+  had no test for the limit. Left open: no absolute cap on a dense batch, which
+  is not new, and the sparse `sheets import` refusal, which is intended.
+- State a limit as the thing it protects ("at most 10,000 new empty rows").
+  Counting a proxy for it left a new hole in two rounds running.

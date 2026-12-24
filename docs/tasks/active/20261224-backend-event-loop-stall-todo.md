@@ -37,4 +37,5 @@ the request that caused the stall failed too.
 - Loading a large sheet still blocks, about 1.5 s for 40,000 cells on an M-series
   Mac. Moving document work off the event loop needs its own design.
 - A very large dense batch still blocks, now mostly in the SDK applying it.
+  There is no absolute cap on rows per request, as before.
 - Browsers opening the homepage demo still replay the restore history.

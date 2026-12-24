@@ -292,16 +292,26 @@ export class ApiV1CellsController {
  */
 function growToFit(worksheet: Worksheet, written: Ref[]): void {
   if (!written.length) return;
-  const rows = new Set(written.map(({ r }) => r));
-  const cols = new Set(written.map(({ c }) => c));
-  // Not `Math.max(...rows)`: an import can outgrow the argument limit.
-  const last = (indices: Set<number>) =>
-    [...indices].reduce((a, b) => Math.max(a, b), 0);
-  const extent: Ref = { r: last(rows), c: last(cols) };
+  const check = (axis: 'row' | 'column', length: number, at: number[]) => {
+    // Not `Math.max(...at)`: an import can outgrow the argument limit.
+    const last = at.reduce((a, b) => Math.max(a, b), 0);
+    const filled = new Set(at.filter((index) => index > length)).size;
+    assertAxisGrowth(axis, length, last, filled);
+    return last;
+  };
   const { rowOrder, colOrder } = worksheet;
-  assertAxisGrowth('row', rowOrder?.length ?? 0, extent.r, rows.size);
-  assertAxisGrowth('column', colOrder?.length ?? 0, extent.c, cols.size);
-  ensureWorksheetExtent(worksheet, extent);
+  ensureWorksheetExtent(worksheet, {
+    r: check(
+      'row',
+      rowOrder?.length ?? 0,
+      written.map(({ r }) => r),
+    ),
+    c: check(
+      'column',
+      colOrder?.length ?? 0,
+      written.map(({ c }) => c),
+    ),
+  });
 }
 
 /** One entry of a batch body, after the bare-value shorthand is resolved. */
