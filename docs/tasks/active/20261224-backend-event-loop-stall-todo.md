@@ -27,6 +27,7 @@ the request that caused the stall failed too.
 - [x] `YorkieService.withRevisions`: revision RPCs without loading the document;
       used by demo reset and the v1 revisions endpoints
 - [x] Grow the axes once in `batchUpdate` and `replaceWorksheetCells`
+- [x] Refuse one far-away cell (`assertAxisGrowth`), allowing one row per entry
 - [x] Keep idle connections open longer than any caller does
 - [x] Before/after run on Yorkie v0.7.34 with an auth webhook registered
 - [x] `pnpm verify:fast`, self review, PR
@@ -35,7 +36,5 @@ the request that caused the stall failed too.
 
 - Loading a large sheet still blocks, about 1.5 s for 40,000 cells on an M-series
   Mac. Moving document work off the event loop needs its own design.
-- One far-away cell (`A200000`) still creates every row up to it. The structure
-  endpoints refuse that with `assertAxisGrowth`; doing so here would also refuse
-  large imports that work today.
+- A very large dense batch still blocks, now mostly in the SDK applying it.
 - Browsers opening the homepage demo still replay the restore history.

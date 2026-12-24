@@ -9,3 +9,11 @@
 - When running a second Yorkie server locally, set `--backend-rpc-addr` and
   `--backend-gateway-addr` too. They default to `localhost:8080`, so its cluster
   calls went to the docker server and failed with `client not found`.
+
+## Self review
+
+- Round 1: 3 blocking findings, all fixed. Two were the same gap: one cell at
+  `A1000000` still created a million rows. The third asked for a test against a
+  real Yorkie server, since the unit fake accepts any request shape.
+- Not changed: `disableGc` was reported as holding garbage collection back. The
+  server skips a client that sets it (`server/packs/pushpull.go`).

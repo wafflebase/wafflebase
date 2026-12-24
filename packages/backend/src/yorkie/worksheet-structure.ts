@@ -214,6 +214,8 @@ export function assertAxisGrowth(
   axis: Axis,
   currentLength: number,
   requiredLength: number,
+  // Entries the request pays for itself: a cell batch may add a row per cell.
+  written = 0,
 ): void {
   const limit = axisLimit(axis);
   if (requiredLength > limit) {
@@ -223,10 +225,11 @@ export function assertAxisGrowth(
     );
   }
   const growth = requiredLength - currentLength;
-  if (growth > MaxAxisEntries) {
+  const allowed = MaxAxisEntries + written;
+  if (growth > allowed) {
     throw new BadRequestException(
       `the request would add ${growth} ${axis} entries, above the ` +
-        `${MaxAxisEntries} limit (the axis is ${currentLength} long)`,
+        `${allowed} limit (the axis is ${currentLength} long)`,
     );
   }
 }

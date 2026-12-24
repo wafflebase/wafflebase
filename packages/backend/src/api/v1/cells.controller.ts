@@ -29,6 +29,7 @@ import {
   type Ref,
 } from '@wafflebase/sheets';
 import { parseCellStyle } from '../../yorkie/cell-style';
+import { assertAxisGrowth } from '../../yorkie/worksheet-structure';
 import { assertSheetDocument, sheetRootForRead } from './sheet-document.util';
 import { parseCellRef } from './cell-ref.util';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
@@ -171,6 +172,7 @@ export class ApiV1CellsController {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
 
+          growToFit(worksheet, ref, 1);
           updateWorksheetCell(worksheet, ref, (existing) => ({
             ...(existing ?? {}),
             v: body.value ?? existing?.v ?? '',
@@ -258,10 +260,10 @@ export class ApiV1CellsController {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
 
-          // Grow the axes once. Left to each cell, every new row rescans the
-          // whole axis through the Yorkie proxy, and a large append holds the
-          // event loop long enough for Yorkie's auth webhook to time out.
-          if (extent.r > 0) ensureWorksheetExtent(worksheet, extent);
+          // Left to each cell, every new row rescans the whole axis through
+          // the Yorkie proxy, and a large append holds the event loop long
+          // enough for Yorkie's auth webhook to time out.
+          if (extent.r > 0) growToFit(worksheet, extent, entries.length);
 
           for (const [ref, cellData] of entries) {
             const parsedRef = parsedRefs[ref];
@@ -284,6 +286,19 @@ export class ApiV1CellsController {
       { initialRoot: initialSpreadsheetDocument() },
     );
   }
+}
+
+/**
+ * Grow the axes once to reach `extent`. Every row up to it is created, so one
+ * far-away cell costs as much as filling the sheet down to it: refuse that,
+ * but let a dense import add as many rows as it has cells.
+ */
+function growToFit(worksheet: Worksheet, extent: Ref, written: number): void {
+  const rows = worksheet.rowOrder?.length ?? 0;
+  const cols = worksheet.colOrder?.length ?? 0;
+  assertAxisGrowth('row', rows, extent.r, written);
+  assertAxisGrowth('column', cols, extent.c, written);
+  ensureWorksheetExtent(worksheet, extent);
 }
 
 /** One entry of a batch body, after the bare-value shorthand is resolved. */

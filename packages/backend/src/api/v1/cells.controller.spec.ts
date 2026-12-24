@@ -7,7 +7,7 @@ import {
   updateWorksheetCell,
   writeWorksheetCell,
 } from '@wafflebase/sheets';
-import type { Cell, SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
+import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
 import yorkie from '@yorkie-js/sdk';
 import { ApiV1CellsController } from './cells.controller';
 
@@ -441,9 +441,7 @@ describe('ApiV1CellsController batchUpdate growth', () => {
       scans: () => scans,
       doc: {
         update: (fn: (root: SpreadsheetDocument) => void) =>
-          doc.update((root) =>
-            fn(wrap(root, ['sheets', 'tab-1', 'rowOrder'])),
-          ),
+          doc.update((root) => fn(wrap(root, ['sheets', 'tab-1', 'rowOrder']))),
       },
     };
   };
@@ -460,6 +458,23 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     }
   });
 
+  it('refuses a far-away cell but takes a dense append of any size', async () => {
+    const far = newDoc((ws) =>
+      writeWorksheetCell(ws, { r: 3, c: 1 }, { v: 'x' }),
+    );
+    await expect(patch(far, { A200000: 'x' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(patch(far, { A1000001: 'x' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
+
+    const dense: Record<string, string> = {};
+    for (let r = 4; r < 10_504; r++) dense[`A${r}`] = 'v';
+    await expect(patch(far, dense)).resolves.toEqual({ updated: 10_500 });
+  });
+
   /** The write loop as it was: every cell grows the axes for itself. */
   const applyOneByOne = (doc: SheetDoc, cells: Record<string, unknown>) =>
     doc.update((root) => {
@@ -469,7 +484,11 @@ describe('ApiV1CellsController batchUpdate growth', () => {
           writeWorksheetCell(ws, parseRef(ref), undefined);
           continue;
         }
-        const data = raw as { value?: string; formula?: string; style?: object };
+        const data = raw as {
+          value?: string;
+          formula?: string;
+          style?: object;
+        };
         updateWorksheetCell(ws, parseRef(ref), (existing) => ({
           ...(existing ?? {}),
           v: data.value ?? existing?.v ?? '',
@@ -485,8 +504,7 @@ describe('ApiV1CellsController batchUpdate growth', () => {
   const snapshot = (doc: SheetDoc, before: string[]) => {
     const root = JSON.parse(doc.toJSON()) as SpreadsheetDocument;
     const { rowOrder, colOrder, cells, ...rest } = root.sheets['tab-1'];
-    const position = (order: string[]) =>
-      order.map((id) => before.indexOf(id));
+    const position = (order: string[]) => order.map((id) => before.indexOf(id));
     return {
       rest,
       rows: position(rowOrder),
@@ -494,7 +512,7 @@ describe('ApiV1CellsController batchUpdate growth', () => {
       uniqueIds: new Set([...rowOrder, ...colOrder]).size,
       storedCells: Object.keys(cells).length,
       cells: Object.fromEntries(
-        getWorksheetEntries({ rowOrder, colOrder, cells }) as [string, Cell][],
+        getWorksheetEntries({ rowOrder, colOrder, cells }),
       ),
     };
   };
