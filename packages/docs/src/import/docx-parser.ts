@@ -1,6 +1,10 @@
 import type { Inline, InlineStyle, BlockStyle, PageSetup, PageMargins, PaperSize } from '../model/types.js';
-import { DEFAULT_BLOCK_STYLE, resolvePageSetup } from '../model/types.js';
-import { mapRunProperties, mapParagraphProperties } from './docx-style-map.js';
+import { inlineStylesEqual, resolvePageSetup } from '../model/types.js';
+import { mapParagraphProperties } from './docx-style-map.js';
+import type { DocxNumbering } from './docx-numbering.js';
+import { DocxStyles, type NumberingRef } from './docx-styles.js';
+import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
+import { externalHref, hyperlinkFieldTarget } from './docx-links.js';
 import { twipsToPx, pointsToEmus, pxToEmus } from './units.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -178,28 +182,85 @@ function runBelongsToParagraph(r: Element, pEl: Element): boolean {
   return false;
 }
 
+/** Track complex-field boundaries carried by a run. */
+function readFieldMarks(r: Element, fields: { instr: string; result: boolean; href?: string }[]): void {
+  for (const el of childElements(r)) {
+    const open = fields[fields.length - 1];
+    if (el.localName === 'instrText' && open && !open.result) open.instr += el.textContent ?? '';
+    if (el.localName !== 'fldChar') continue;
+    const type = wAttr(el, 'fldCharType');
+    if (type === 'begin') fields.push({ instr: '', result: false });
+    else if (type === 'separate' && open) {
+      open.result = true;
+      open.href = hyperlinkFieldTarget(open.instr);
+    } else if (type === 'end') fields.pop();
+  }
+}
+
+/** Target of the `w:hyperlink` or simple field a run sits in, if any. */
+function linkAround(
+  r: Element,
+  pEl: Element,
+  rels: ReadonlyMap<string, RelEntry> | undefined,
+): string | undefined {
+  for (let node = r.parentElement; node && node !== pEl; node = node.parentElement) {
+    if (node.namespaceURI !== W) continue;
+    if (node.localName === 'fldSimple') {
+      const href = hyperlinkFieldTarget(wAttr(node, 'instr') ?? '');
+      if (href) return href;
+    }
+    if (node.localName !== 'hyperlink') continue;
+    const rel = rels?.get(node.getAttributeNS(R_NS, 'id') || node.getAttribute('r:id') || '');
+    return rel?.type === 'hyperlink' ? externalHref(rel.target, wAttr(node, 'anchor')) : undefined;
+  }
+  return undefined;
+}
+
+/** What a paragraph refers to outside its own XML. */
+export interface ParagraphContext {
+  styles: DocxStyles;
+  numbering?: DocxNumbering;
+  /** Relationships of the part the paragraph is in. */
+  rels?: ReadonlyMap<string, RelEntry>;
+  /** Style of the innermost table around the paragraph. */
+  tableStyleId?: string;
+}
+
 /**
  * Parse a <w:p> element into inlines and block metadata.
  */
-export function parseParagraph(pEl: Element): {
+export function parseParagraph(
+  pEl: Element,
+  ctx: ParagraphContext = { styles: new DocxStyles({}) },
+): {
   inlines: Inline[];
+  styleId?: string;
+  contextualSpacing: boolean;
+  numberingRef?: NumberingRef;
   blockStyle: BlockStyle;
   blockType: string;
   headingLevel?: number;
   imageRefs: ImageRef[];
 } {
-  let blockStyle: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
-  let blockType = 'paragraph';
-  let headingLevel: number | undefined;
   const imageRefs: ImageRef[] = [];
-
+  const { styles, numbering, rels } = ctx;
   const pPr = firstDirectChildNS(pEl, 'pPr');
-  if (pPr) {
-    const mapped = mapParagraphProperties(pPr);
-    blockStyle = mapped.blockStyle;
-    if (mapped.blockType) blockType = mapped.blockType;
-    if (mapped.headingLevel) headingLevel = mapped.headingLevel;
-  }
+  const resolved = styles.paragraph(pPr, ctx.tableStyleId, (ref) => numbering?.levelProperties(ref) ?? null);
+  const mapped = mapParagraphProperties(resolved.pPr);
+  const blockStyle: BlockStyle = mapped.blockStyle;
+  const blockType = resolved.kind?.type ?? mapped.blockType ?? 'paragraph';
+  const headingLevel = resolved.kind ? resolved.kind.headingLevel : mapped.headingLevel;
+  /** Named styles bring their own weight and slant; Word's answer replaces it. */
+  const runStyle = (rPr: Element | null, text: string): InlineStyle => {
+    const style = styles.run(resolved.runBase, rPr, text);
+    if (resolved.kind && blockType !== 'paragraph') {
+      style.bold ??= false;
+      style.italic ??= false;
+    }
+    return style;
+  };
+  /** Open complex fields, innermost last, and the link each one makes. */
+  const fields: { instr: string; result: boolean; href?: string }[] = [];
 
   const inlines: Inline[] = [];
   const runs = pEl.getElementsByTagNameNS(W, 'r');
@@ -216,11 +277,12 @@ export function parseParagraph(pEl: Element): {
       continue;
     }
 
-    let style: InlineStyle = {};
+    readFieldMarks(r, fields);
+
     const rPr = firstDirectChildNS(r, 'rPr');
-    if (rPr) {
-      style = mapRunProperties(rPr);
-    }
+    const style = runStyle(rPr, r.textContent ?? '');
+    const href = linkAround(r, pEl, rels) ?? fields.reduce<string | undefined>((h, f) => (f.result ? f.href ?? h : h), undefined);
+    if (href) style.href = href;
 
     // Check for DrawingML image (<w:drawing> → <wp:inline> → <a:blip>).
     const drawing = r.getElementsByTagNameNS(W, 'drawing')[0];
@@ -270,16 +332,29 @@ export function parseParagraph(pEl: Element): {
     }
 
     if (text) {
-      inlines.push({ text, style });
+      // Word splits runs at every edit; one style is one inline here.
+      const prev = inlines[inlines.length - 1];
+      if (prev && !prev.style.image && inlineStylesEqual(prev.style, style)) prev.text += text;
+      else inlines.push({ text, style });
     }
   }
 
   // Ensure at least one inline (empty paragraphs)
   if (inlines.length === 0) {
-    inlines.push({ text: '', style: {} });
+    // The paragraph mark sizes an empty line.
+    inlines.push({ text: '', style: runStyle(pPr && firstDirectChildNS(pPr, 'rPr'), '') });
   }
 
-  return { inlines, blockStyle, blockType, headingLevel, imageRefs };
+  return {
+    inlines,
+    blockStyle,
+    blockType,
+    headingLevel,
+    imageRefs,
+    styleId: resolved.styleId,
+    contextualSpacing: isOn(childNamed(resolved.pPr, 'contextualSpacing')),
+    numberingRef: resolved.numbering,
+  };
 }
 
 /**

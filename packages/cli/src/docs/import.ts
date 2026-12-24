@@ -264,7 +264,7 @@ interface HwpResultFields {
  * local to this file and matches every other failure path in
  * `runDocsImport`.
  *
- * A lossy Hangul import also lists its notices on stderr (unless `--quiet`)
+ * A lossy import also lists its notices on stderr (unless `--quiet`)
  * so a human sees what was left behind; agents read the same counters from
  * the stdout JSON.
  */
@@ -290,7 +290,12 @@ async function safeImport(
       }
       return { doc: document, hwp: { format, notices } };
     }
-    return { doc: await importDocx(buf, { imageUploader }) };
+    let skipped = 0;
+    const doc = await importDocx(buf, { imageUploader, onImageSkipped: () => skipped++ });
+    if (!quiet && skipped > 0) {
+      io.stderr(`Imported docx with notices: unsupportedImages=${skipped}`);
+    }
+    return { doc };
   } catch (e) {
     if (e instanceof InvalidDocxError || e instanceof InvalidHwpError) {
       io.stderr(errorEnvelope(e.code, e.message, command));

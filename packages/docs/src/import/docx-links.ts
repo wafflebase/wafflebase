@@ -1,0 +1,22 @@
+/** Hyperlink targets for the DOCX import. */
+import { hasUrlAlteringChars, isSafeUrl } from '@wafflebase/core/url';
+
+/**
+ * A target the editor may link to, or `undefined`. A `.docx` is untrusted, so
+ * only the shared protocol allowlist passes; relative and in-document targets
+ * have nothing to point at once imported.
+ */
+export function externalHref(target: string, anchor?: string | null): string | undefined {
+  const href = anchor && !target.includes('#') ? `${target}#${anchor}` : target;
+  if (!isSafeUrl(href)) return undefined;
+  // Store the string the URL parser judged, not one it would rewrite.
+  return hasUrlAlteringChars(href) ? new URL(href).href : href;
+}
+
+/** Target of a `HYPERLINK "url" \\l "anchor"` field instruction. */
+export function hyperlinkFieldTarget(instr: string): string | undefined {
+  const m = /^\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
+  const target = m?.[1] ?? m?.[2];
+  if (!target) return undefined;
+  return externalHref(target, /\\l\s+"([^"]*)"/i.exec(instr)?.[1]);
+}

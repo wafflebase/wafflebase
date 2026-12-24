@@ -5,7 +5,7 @@ import { twipsToPx, halfPointsToPoints } from './units.js';
 // fields. The importer is a *producer* of them, so it has to agree: a value it
 // writes but a reader bands renders one way on import and another on the next
 // read of the same document.
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from '../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -65,6 +65,13 @@ export function mapRunProperties(rPr: Element): InlineStyle {
       const fontSize = normalizeFontSize(halfPointsToPoints(parseInt(val, 10)));
       if (fontSize !== undefined) style.fontSize = fontSize;
     }
+  }
+
+  const spacing = getW(rPr, 'spacing');
+  if (spacing) {
+    // Character spacing, in twips.
+    const pt = parseInt(getWAttr(spacing, 'val') ?? '', 10) / 20;
+    if (Number.isFinite(pt) && pt !== 0) style.letterSpacing = pt;
   }
 
   const textScale = getW(rPr, 'w');
@@ -130,8 +137,8 @@ export function mapParagraphProperties(pPr: Element): {
   if (jc) {
     const val = getWAttr(jc, 'val');
     if (val === 'center') blockStyle.alignment = 'center';
-    else if (val === 'right') blockStyle.alignment = 'right';
-    else if (val === 'both') blockStyle.alignment = 'justify';
+    else if (val === 'right' || val === 'end') blockStyle.alignment = 'right';
+    else if (val === 'both' || val === 'distribute') blockStyle.alignment = 'justify';
     else blockStyle.alignment = 'left';
   }
 
@@ -186,14 +193,21 @@ export function mapParagraphProperties(pPr: Element): {
       // what makes a deliberate 1.5 survive.
       if (lineIsMultiplier) blockStyle.authoredLineHeight = true;
     }
+    // An exact pitch does have a field; it replaces the multiplier in layout.
+    const exactPt = lineRule === 'exact' ? normalizeLineHeightPt(lineVal / 20) : undefined;
+    if (exactPt !== undefined) blockStyle.lineHeightPt = exactPt;
   }
 
   const ind = getW(pPr, 'ind');
   if (ind) {
-    const firstLine = getWAttr(ind, 'firstLine');
-    if (firstLine) blockStyle.textIndent = twipsToPx(parseInt(firstLine, 10));
-    const left = getWAttr(ind, 'left');
-    if (left) blockStyle.marginLeft = twipsToPx(parseInt(left, 10));
+    const twips = (attr: string) => parseInt(getWAttr(ind, attr) ?? '', 10);
+    const firstLine = twips('firstLine');
+    if (Number.isFinite(firstLine)) blockStyle.textIndent = twipsToPx(firstLine);
+    // A hanging indent wins over a first-line one (ECMA-376 §17.3.1.12).
+    const hanging = twips('hanging');
+    if (Number.isFinite(hanging)) blockStyle.textIndent = 0 - twipsToPx(hanging);
+    const left = getWAttr(ind, 'left') ? twips('left') : twips('start');
+    if (Number.isFinite(left)) blockStyle.marginLeft = twipsToPx(left);
   }
 
   const pStyle = getW(pPr, 'pStyle');

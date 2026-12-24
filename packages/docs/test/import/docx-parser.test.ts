@@ -67,7 +67,7 @@ describe('parseParagraph', () => {
     </w:p>`;
     const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
     const result = parseParagraph(el);
-    expect(result.inlines.map((i) => i.text)).toEqual(['Outer', ' Nested']);
+    expect(result.inlines.map((i) => i.text).join('')).toBe('Outer Nested');
   });
 
   it('should include runs wrapped in a hyperlink nested inside a w:sdt', () => {
@@ -107,7 +107,7 @@ describe('parseParagraph', () => {
     </w:p>`;
     const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
     const result = parseParagraph(el);
-    expect(result.inlines.map((i) => i.text)).toEqual(['Kept', ' Added']);
+    expect(result.inlines.map((i) => i.text).join('')).toBe('Kept Added');
   });
 
   it('should drop the source runs of a tracked move (w:moveFrom)', () => {

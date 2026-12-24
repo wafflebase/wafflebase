@@ -8,6 +8,10 @@ import {
   type TableLevelBorders,
 } from './docx-style-map.js';
 import { emusToPx, twipsToPx } from './units.js';
+import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
+import { DocxStyles } from './docx-styles.js';
+import { CONVERTIBLE_MIME, DISPLAYABLE_MIME, imagePixelSize, sniffImage } from './hwp/images.js';
+import { DEFAULT_HWP_LIMITS } from './hwp/limits.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -28,7 +32,28 @@ const EXT_TO_IMAGE_MIME: Record<string, string> = {
 
 export type ImageUploader = (blob: Blob, filename: string) => Promise<string>;
 
+export interface DocxImportOptions {
+  /**
+   * Re-encode an image the editor cannot show (WMF, EMF, BMP, TIFF) as one it
+   * can. Without it, or when it returns nothing, the image is skipped.
+   */
+  convertImage?: (bytes: Uint8Array, mime: string) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
+  /** Called once per image left out because its format cannot be shown. */
+  onImageSkipped?: () => void;
+}
+
 type ResolvedImage = { src: string; width: number; height: number };
+
+/** What the blocks of one part (body, header, footer) are converted with. */
+interface PartContext {
+  images: Map<string, ResolvedImage>;
+  rels: Map<string, RelEntry>;
+  styles: DocxStyles;
+  numbering: DocxNumbering;
+  /** Per block: what only its neighbours can settle; see `finishBlocks`. */
+  labels: Map<Block, ListLabel>;
+  contextual: Map<Block, { styleId?: string; on: boolean }>;
+}
 
 /**
  * Directory for a .rels file. Relationship targets are resolved relative to
@@ -71,11 +96,13 @@ export class DocxImporter {
    * @param onProgress - Optional callback invoked as images upload.
    *   Called once with (0, total) before any uploads begin, then once more
    *   per image with (done, total) after each upload completes.
+   * @param options - Handling of images in formats the editor cannot show.
    */
   static async import(
     buffer: ArrayBuffer,
     imageUploader?: ImageUploader,
     onProgress?: (done: number, total: number) => void,
+    options: DocxImportOptions = {},
   ): Promise<Document> {
     const zip = await JSZip.loadAsync(buffer);
 
@@ -122,8 +149,22 @@ export class DocxImporter {
     // scoped per rels file, so header/footer parts keep their own maps.
     const imageUrls = new Map<string, ResolvedImage>();
     if (uploader) {
-      await DocxImporter.uploadImages(zip, rels, 'word/', uploader, imageUrls);
+      await DocxImporter.uploadImages(zip, rels, 'word/', uploader, imageUrls, options);
     }
+
+    const read = async (path: string) => zip.file(path)?.async('string');
+    const themePath = [...rels.values()].find((rel) => rel.type === 'theme')?.target ?? 'theme/theme1.xml';
+    const shared = {
+      styles: new DocxStyles({
+        styles: await read('word/styles.xml'),
+        theme: await read(themePath.startsWith('/') ? themePath.slice(1) : `word/${themePath}`),
+        settings: await read('word/settings.xml'),
+      }),
+      numbering: new DocxNumbering(await read('word/numbering.xml')),
+      labels: new Map(),
+      contextual: new Map(),
+    };
+    const part: PartContext = { ...shared, images: imageUrls, rels };
 
     // Walk body children
     const blocks: Block[] = [];
@@ -131,14 +172,15 @@ export class DocxImporter {
     let sectPrEl: Element | undefined;
     for (const el of DocxImporter.blockChildElements(body)) {
       if (el.localName === 'p') {
-        blocks.push(DocxImporter.convertParagraph(el, imageUrls));
+        blocks.push(DocxImporter.convertParagraph(el, part));
       } else if (el.localName === 'tbl') {
-        blocks.push(DocxImporter.convertTable(el, imageUrls));
+        blocks.push(DocxImporter.convertTable(el, part));
       } else if (el.localName === 'sectPr') {
         pageSetup = parsePageSetup(el);
         sectPrEl = el;
       }
     }
+    DocxImporter.finishBlocks(blocks, part, false);
 
     // Resolve the active header/footer parts via the sectPr references
     // rather than picking the first matching rel in iteration order.
@@ -150,10 +192,10 @@ export class DocxImporter {
       : undefined;
 
     const header = await DocxImporter.parseHeaderFooter(
-      zip, 'header', headerTarget, uploader,
+      zip, 'header', headerTarget, uploader, shared, options,
     );
     const footer = await DocxImporter.parseHeaderFooter(
-      zip, 'footer', footerTarget, uploader,
+      zip, 'footer', footerTarget, uploader, shared, options,
     );
 
     return { blocks, pageSetup, header, footer };
@@ -193,11 +235,39 @@ export class DocxImporter {
     return `word/${rel.target}`;
   }
 
+  /**
+   * Settle what depends on neighbouring paragraphs, once a container's blocks
+   * are all known: list labels, and `w:contextualSpacing`, which drops the
+   * gap between two paragraphs of the same style.
+   */
+  private static finishBlocks(blocks: Block[], part: PartContext, inCell: boolean): void {
+    blocks.forEach((block, i) => {
+      const own = part.contextual.get(block);
+      if (!own?.on) return;
+      const sameStyle = (other: Block | undefined) => {
+        const meta = other && part.contextual.get(other);
+        return !!meta && meta.styleId === own.styleId;
+      };
+      if (sameStyle(blocks[i - 1])) {
+        block.style.marginTop = 0;
+        block.style.authoredMarginTop = true;
+      }
+      if (sameStyle(blocks[i + 1])) {
+        block.style.marginBottom = 0;
+        block.style.authoredMarginBottom = true;
+      }
+    });
+    applyListLabels(blocks, part.labels, inCell);
+  }
+
   private static convertParagraph(
     pEl: Element,
-    imageUrls: Map<string, ResolvedImage>,
+    part: PartContext,
+    tableStyleId?: string,
   ): Block {
-    const { inlines, blockStyle, blockType, headingLevel, imageRefs } = parseParagraph(pEl);
+    const imageUrls = part.images;
+    const parsed = parseParagraph(pEl, { ...part, tableStyleId });
+    const { inlines, blockStyle, blockType, headingLevel, imageRefs } = parsed;
 
     // Resolve pending image references. Each pending placeholder inline is
     // matched in order against imageRefs from the same paragraph so that the
@@ -241,6 +311,9 @@ export class DocxImporter {
       style: blockStyle,
     };
     if (headingLevel) block.headingLevel = headingLevel as Block['headingLevel'];
+    part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing });
+    const label = parsed.numberingRef && part.numbering.next(parsed.numberingRef);
+    if (label) part.labels.set(block, label);
     return block;
   }
 
@@ -260,7 +333,7 @@ export class DocxImporter {
    */
   private static convertTable(
     tblEl: Element,
-    imageUrls: Map<string, ResolvedImage>,
+    part: PartContext,
     depth = 0,
   ): Block {
     // Parse grid columns for widths. The walk is direct-child only:
@@ -271,7 +344,11 @@ export class DocxImporter {
     // The row walk below is also direct-child only, so keeping the
     // grid lookup symmetric avoids that class of leak.
     const tblPr = DocxImporter.findDirectChild(tblEl, 'tblPr');
-    const tblBorders = tblPr ? mapTableLevelBorders(tblPr) : null;
+    const tableStyleId = part.styles.tableStyleId(tblPr);
+    const tblBorders: TableLevelBorders = {};
+    for (const props of [...part.styles.tableProperties(tableStyleId), tblPr]) {
+      if (props) Object.assign(tblBorders, mapTableLevelBorders(props));
+    }
 
     const colWidthsRaw: number[] = [];
     const tblGrid = DocxImporter.findDirectChild(tblEl, 'tblGrid');
@@ -436,7 +513,7 @@ export class DocxImporter {
         const cellBlocks: Block[] = [];
         for (const childEl of DocxImporter.blockChildElements(tcEl)) {
           if (childEl.localName === 'p') {
-            cellBlocks.push(DocxImporter.convertParagraph(childEl, imageUrls));
+            cellBlocks.push(DocxImporter.convertParagraph(childEl, part, tableStyleId));
           } else if (childEl.localName === 'tbl') {
             // Past the cap the nested table is dropped rather than imported
             // empty: an imported document must never *contain* a table at a
@@ -446,11 +523,12 @@ export class DocxImporter {
             // whole file.
             if (depth + 1 < MAX_TABLE_NESTING_DEPTH) {
               cellBlocks.push(
-                DocxImporter.convertTable(childEl, imageUrls, depth + 1),
+                DocxImporter.convertTable(childEl, part, depth + 1),
               );
             }
           }
         }
+        DocxImporter.finishBlocks(cellBlocks, part, true);
         if (cellBlocks.length === 0) {
           cellBlocks.push({
             id: generateBlockId(),
@@ -522,9 +600,7 @@ export class DocxImporter {
       resolveVMergeGroup(colIdx, tracker);
     }
 
-    if (tblBorders) {
-      DocxImporter.applyTblBordersInheritance(rows, tblBorders);
-    }
+    DocxImporter.applyTblBordersInheritance(rows, tblBorders);
 
     // No <w:tblGrid> (malformed or hand-authored docx): derive column widths
     // for rendering from per-cell <w:tcW> dxa values, falling back to an even
@@ -747,6 +823,7 @@ export class DocxImporter {
     baseDir: string,
     uploader: ImageUploader,
     imageUrls: Map<string, ResolvedImage>,
+    options: DocxImportOptions,
   ): Promise<void> {
     for (const [rId, rel] of rels) {
       if (rel.type !== 'image') continue;
@@ -754,22 +831,56 @@ export class DocxImporter {
       const file = zip.file(path);
       if (!file) continue;
 
-      // JSZip returns a Blob with an empty `type`. When posted via FormData
-      // the multipart Content-Type defaults to application/octet-stream,
-      // which the backend image endpoint rejects with 400. Repackage the
-      // bytes with a MIME derived from the .rels target extension so the
-      // upload carries a concrete image/* type.
-      const raw = await file.async('blob');
-      const ext = (rel.target.split('.').pop() || 'png').toLowerCase();
-      const mime = EXT_TO_IMAGE_MIME[ext];
-      const data = mime ? new Blob([raw], { type: mime }) : raw;
-      const filename = `${rId}.${ext}`;
+      const image = await DocxImporter.displayableImage(
+        await file.async('uint8array'), rel.target, options,
+      );
+      if (!image) {
+        options.onImageSkipped?.();
+        continue;
+      }
+      // The upload needs a concrete image/* type: the backend rejects
+      // application/octet-stream, which a bare JSZip blob is posted as.
+      const data = new Blob([image.bytes as BlobPart], { type: image.mime });
+      const filename = `${rId}.${image.ext}`;
       const url = await uploader(data, filename);
 
       // Dimensions are filled per-reference in convertParagraph using the
       // <wp:extent> cx/cy values returned by parseParagraph.
       imageUrls.set(rId, { src: url, width: 0, height: 0 });
     }
+  }
+
+  /**
+   * An embedded image in a format the editor shows, converted if need be, or
+   * `undefined` when there is none. One picture in an old format must not
+   * fail the document, which is what uploading it anyway did.
+   */
+  private static async displayableImage(
+    bytes: Uint8Array,
+    target: string,
+    options: DocxImportOptions,
+  ): Promise<{ bytes: Uint8Array; mime: string; ext: string } | undefined> {
+    const declared = (target.split('.').pop() || 'png').toLowerCase();
+    const kind = sniffImage(bytes);
+    if (DISPLAYABLE_MIME[kind]) {
+      const mime = DISPLAYABLE_MIME[kind]!;
+      return { bytes, mime, ext: EXT_TO_IMAGE_MIME[declared] === mime ? declared : kind };
+    }
+    const mime = CONVERTIBLE_MIME[kind];
+    if (!mime) {
+      // Unrecognised bytes: the extension is all there is to go by.
+      const byName = EXT_TO_IMAGE_MIME[declared];
+      return kind === 'unknown' && byName ? { bytes, mime: byName, ext: declared } : undefined;
+    }
+    if (kind === 'bmp' || kind === 'tiff') {
+      // Decoded at the size the header claims, so that has to be affordable.
+      const size = imagePixelSize(bytes, kind);
+      if (!size || size.width * size.height > DEFAULT_HWP_LIMITS.maxDecodePixels) return undefined;
+    }
+    const converted = await options.convertImage?.(bytes, mime).catch(() => undefined);
+    const shown = converted && sniffImage(converted.bytes);
+    if (!converted || !shown || !DISPLAYABLE_MIME[shown]) return undefined;
+    return { bytes: converted.bytes, mime: DISPLAYABLE_MIME[shown]!, ext: shown };
   }
 
   /**
@@ -788,6 +899,8 @@ export class DocxImporter {
     type: 'header' | 'footer',
     targetFile: string | undefined,
     imageUploader: ImageUploader | undefined,
+    shared: Omit<PartContext, 'images' | 'rels'>,
+    options: DocxImportOptions,
   ): Promise<HeaderFooter | undefined> {
     if (!targetFile) return undefined;
 
@@ -805,8 +918,9 @@ export class DocxImporter {
 
     const partImageUrls = new Map<string, ResolvedImage>();
     if (imageUploader) {
-      await DocxImporter.uploadImages(zip, partRels, baseDir, imageUploader, partImageUrls);
+      await DocxImporter.uploadImages(zip, partRels, baseDir, imageUploader, partImageUrls, options);
     }
+    const part: PartContext = { ...shared, images: partImageUrls, rels: partRels };
 
     const xmlDoc = new DOMParser().parseFromString(xml, 'text/xml');
     const rootTag = type === 'header' ? 'hdr' : 'ftr';
@@ -816,16 +930,17 @@ export class DocxImporter {
     const blocks: Block[] = [];
     for (const el of DocxImporter.blockChildElements(root)) {
       if (el.localName === 'p') {
-        blocks.push(DocxImporter.convertParagraph(el, partImageUrls));
+        blocks.push(DocxImporter.convertParagraph(el, part));
       } else if (el.localName === 'tbl') {
         // Headers and footers can contain tables (e.g. a logo/contact
         // layout grid). Reuse the body table converter with the part-scoped
         // image map so cell images resolve against the header/footer rels.
-        blocks.push(DocxImporter.convertTable(el, partImageUrls));
+        blocks.push(DocxImporter.convertTable(el, part));
       }
     }
 
     if (blocks.length === 0) return undefined;
+    DocxImporter.finishBlocks(blocks, part, false);
 
     return { blocks, marginFromEdge: DEFAULT_HEADER_MARGIN_FROM_EDGE };
   }

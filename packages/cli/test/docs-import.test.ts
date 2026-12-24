@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import JSZip from 'jszip';
 import {
   DEFAULT_BLOCK_STYLE,
   DocxExporter,
@@ -184,6 +185,25 @@ describe('runDocsImport (new doc)', () => {
     expect(client.putCalls[0].bodyHasBlocks).toBe(true);
     const out = JSON.parse(cap.stdoutLines.join(''));
     expect(out).toEqual({ id: 'doc-new-id', title: 'sample' });
+  });
+
+  it('imports without an image it cannot show, and says so on stderr', async () => {
+    const zip = await JSZip.loadAsync(bytes);
+    const rels = 'word/_rels/document.xml.rels';
+    const xml = await zip.file(rels)!.async('string');
+    zip.file(rels, xml.replace('</Relationships>',
+      '<Relationship Id="rIdWmf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.wmf"/></Relationships>'));
+    zip.file('word/media/a.wmf', new Uint8Array([0xd7, 0xcd, 0xc6, 0x9a, ...new Array(40).fill(0)]));
+    const withWmf = await zip.generateAsync({ type: 'uint8array' });
+
+    for (const quiet of [false, true]) {
+      const cap = captureIO({ bytes: withWmf, isTTY: true });
+      const client = makeClient({});
+      const result = await runDocsImport({ file: 'sample.docx', quiet }, client, cap.io);
+      expect(result.exitCode).toBe(0);
+      expect(client.putCalls).toHaveLength(1);
+      expect(cap.stderrLines).toEqual(quiet ? [] : ['Imported docx with notices: unsupportedImages=1']);
+    }
   });
 
   it('honors --title over the file basename', async () => {
