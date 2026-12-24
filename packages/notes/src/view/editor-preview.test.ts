@@ -159,6 +159,17 @@ describe('preview rendering', () => {
     expect(render).toHaveBeenCalledTimes(1);
   });
 
+  it('starts deferring when a note grows past the threshold', () => {
+    const m = mount('x'.repeat(PREVIEW_SYNC_MAX_CHARS - 1));
+    render.mockClear();
+    m.edit(0, 0, 'a'); // exactly at the threshold
+    expect(render).toHaveBeenCalledTimes(1);
+    m.edit(0, 0, 'b');
+    expect(render).toHaveBeenCalledTimes(1);
+    settle();
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+
   it('drops the pending render when a change makes the note small', () => {
     const m = mount(large('# Title'));
     render.mockClear();
@@ -317,6 +328,21 @@ describe('preview rendering', () => {
       expect(m.api.canFollowPeer('c1')).toBe(true);
       settle();
       expect(m.cursorLines()).toEqual(['6']);
+    });
+
+    it('maps both ends of a selection, made in either direction', () => {
+      const m = mount(DOC, 'both', [peer(0)]);
+      m.edit(0, 0, 'New\n\nNewer\n\n');
+      const tinted = () =>
+        Array.from(
+          m.preview.querySelectorAll<HTMLElement>('.note-preview-cursor-tint'),
+        ).map((el) => el.dataset.cursorLine);
+      m.setPeers([{ ...peer(0), from: 12 + 1, to: 12 + 8 }]);
+      expect(tinted()).toEqual(['0', '2']);
+      expect(m.cursorLines()).toEqual(['2']);
+      m.setPeers([{ ...peer(0), from: 12 + 8, to: 12 + 1 }]);
+      expect(tinted()).toEqual(['0', '2']);
+      expect(m.cursorLines()).toEqual(['0']);
     });
 
     it('marks the block a peer typing new text is next to', () => {

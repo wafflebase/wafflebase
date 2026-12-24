@@ -13,3 +13,7 @@
 - `pnpm typecheck` in `packages/notes` accepted `Array.prototype.at`, which the
   package's ES2020 build config rejects. No verify lane runs that build, so run
   it by hand after adding files there.
+- Self-review round 1: nothing blocking. Fixed from its minor findings: the
+  change mapping no longer grows while the preview is hidden, a render that
+  throws no longer marks the preview current, and tests now cover growth past
+  the threshold and peer selections on a stale preview.

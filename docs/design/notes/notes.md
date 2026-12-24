@@ -703,7 +703,7 @@ is the one users paste.
 #### Preview rendering cost
 
 Rendering the whole preview on every document change made typing in a long note
-slow: about 130 ms per keystroke at 8,000 lines, of which the editor and the
+slow: about 120 ms per keystroke at 8,000 lines, of which the editor and the
 store were 13 ms. Three rules keep the preview out of the way:
 
 - **Hidden means not rendered.** In `edit` mode a change renders nothing.
@@ -1059,12 +1059,13 @@ transaction, so sync, undo, and presence apply unchanged:
   its source line (`data-source-line`, from the markdown-it token map); a
   delegated click anywhere on the item flips that line. The preview never
   updates its own DOM: the source change re-renders it, so the box always
-  shows what the note says even when a peer ticks it concurrently. A read-only
-  mount passes no callback and its checkboxes are re-disabled after each
-  render. The `<label>` wrapper `markdown-it-task-lists` can add is
+  shows what the note says even when a peer ticks it concurrently (after a
+  short delay in a large note, see "Preview rendering cost"). A read-only
+  mount passes no callback and its checkboxes are disabled as their block is
+  built. The `<label>` wrapper `markdown-it-task-lists` can add is
   deliberately off — it would forward its click to the checkbox inside it and
   report the same tick twice. The accessible name it would have supplied comes
-  from an `aria-label` written onto each box after render, taken from the
+  from an `aria-label` written onto each box as its block is built, taken from the
   item's own text (stopping at any nested list, which is its children's text,
   not its own); an unnamed checkbox announces as bare "checkbox", and a
   read-only viewer who cannot tick anything has only that name to go on.

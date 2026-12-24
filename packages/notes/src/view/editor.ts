@@ -540,8 +540,9 @@ export function initialize(
   const renderPreview = () => {
     scheduler.cancel();
     const { doc } = view.state;
-    rendered = { doc, changes: ChangeSet.empty(doc.length) };
     preview.render(doc.toString());
+    // After the render: should it throw, the preview still shows the old text.
+    rendered = { doc, changes: ChangeSet.empty(doc.length) };
     // Blocks were replaced or moved, so the markers are placed again. A caret
     // move takes the other path — `setPeers` alone, no markdown re-render.
     cursors.setPeers(peerCursors());
@@ -550,9 +551,10 @@ export function initialize(
 
   /** Bring the preview up to date with a document change, now or shortly. */
   const updatePreview = (changes: ChangeDesc) => {
-    rendered.changes = rendered.changes.composeDesc(changes);
-    // Hidden: `applyViewMode` renders the current text when it is shown.
+    // Hidden: `applyViewMode` renders the current text when it is shown, so
+    // there is nothing to map to and no reason to collect a session's changes.
     if (currentViewMode === 'edit') return;
+    rendered.changes = rendered.changes.composeDesc(changes);
     if (view.state.doc.length <= PREVIEW_SYNC_MAX_CHARS) renderPreview();
     else scheduler.schedule();
   };
