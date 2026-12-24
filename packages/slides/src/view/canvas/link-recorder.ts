@@ -1,6 +1,7 @@
 import type { DocumentLayout } from '@wafflebase/docs';
 import type { Element } from '../../model/element';
 import { boundingBox } from '../../model/frame';
+import { readSound } from '../../model/media';
 import { readLink, type SlideLinkTarget } from '../../model/links';
 
 export type Point = { x: number; y: number };
@@ -10,7 +11,10 @@ export type Quad = [Point, Point, Point, Point];
 
 /** Where on a slide a click follows a link. */
 export interface LinkArea {
-  target: SlideLinkTarget;
+  /** Absent ⇒ there is only a sound. */
+  target?: SlideLinkTarget;
+  /** As stored; see `readSound`. */
+  sound?: string;
   quad: Quad;
 }
 
@@ -23,7 +27,14 @@ export interface PointerAreas {
   elements: Array<{ id: string; quad: Quad }>;
 }
 
-type Targets = { click?: SlideLinkTarget; hover?: SlideLinkTarget; id?: string };
+type Leads = Omit<LinkArea, 'quad'>;
+type Targets = { click?: Leads; hover?: Leads; id?: string };
+
+function leadsOf(link: unknown, sound: unknown): Leads | undefined {
+  const target = readLink(link);
+  const heard = readSound(sound) && (sound as string);
+  return target || heard ? { ...(target && { target }), ...(heard && { sound: heard }) } : undefined;
+}
 
 /**
  * Contexts whose painting reports the links it passes, so that an area is
@@ -48,18 +59,18 @@ function record(
   });
   const quad: Quad = [at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)];
   const { areas } = recorders.get(ctx)!;
-  if (click) areas.links.push({ target: click, quad });
-  if (hover) areas.hovers.push({ target: hover, quad });
+  if (click) areas.links.push({ ...click, quad });
+  if (hover) areas.hovers.push({ ...hover, quad });
   if (id !== undefined) areas.elements.push({ id, quad });
 }
 
 /** What the element itself leads to, or else the group it is in. */
 function targetsOf(ctx: CanvasRenderingContext2D, element: Element): Targets {
   const { group, wanted } = recorders.get(ctx)!;
-  const own = (element.type === 'connector' ? element : element.data) as { link?: unknown; hoverLink?: unknown };
+  const own = (element.type === 'connector' ? element : element.data) as Record<'link' | 'hoverLink' | 'linkSound' | 'hoverSound', unknown>;
   return {
-    click: readLink(own.link) ?? group.click,
-    hover: readLink(own.hoverLink) ?? group.hover,
+    click: leadsOf(own.link, own.linkSound) ?? group.click,
+    hover: leadsOf(own.hoverLink, own.hoverSound) ?? group.hover,
     id: wanted.has(element.id) ? element.id : group.id,
   };
 }
@@ -109,9 +120,9 @@ export function noteTextLinks(
     if (!notesBlock(index)) continue;
     for (const line of lb.lines) {
       for (const run of line.runs) {
-        const { href, hoverHref } = run.inline.style;
-        if (!href && !hoverHref) continue;
-        const targets = { click: readLink(href), hover: readLink(hoverHref) };
+        const { href, hoverHref, hrefSound, hoverSound } = run.inline.style;
+        if (!href && !hoverHref && !hrefSound && !hoverSound) continue;
+        const targets = { click: leadsOf(href, hrefSound), hover: leadsOf(hoverHref, hoverSound) };
         record(ctx, targets, x + lb.x + (line.x ?? 0) + run.x, y + lb.y + line.y, run.width, line.height);
       }
     }

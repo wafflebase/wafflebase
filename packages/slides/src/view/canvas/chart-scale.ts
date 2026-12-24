@@ -155,3 +155,31 @@ function dateSlots(axis: ChartAxis, count: number): number[] | undefined {
   if (!(last - first < MAX_DATE_SLOTS)) return undefined;
   return units.map((u) => u - first);
 }
+
+/**
+ * Places between the major ticks, as shares of the axis. Without a minor unit
+ * there are five steps to a major one, and on a logarithmic axis the whole
+ * multiples of each power; between two categories, their middles.
+ */
+export function minorTicks(scale: Scale, axis: ChartAxis): number[] {
+  const within = (at: number[]) => at.filter((t) => t >= -1e-6 && t <= 1 + 1e-6);
+  const { ticks, min, max } = scale;
+  if (scale.slot > 0) {
+    const n = Math.min(2_000, Math.round(1 / scale.slot));
+    return within(Array.from({ length: n }, (_, i) => (i + 0.5) * scale.slot));
+  }
+  if (axis.logBase) {
+    const base = Math.min(axis.logBase, 20);
+    return within(ticks.flatMap((v) => Array.from({ length: Math.max(0, Math.ceil(base) - 2) }, (_, i) => scale.at(v * (i + 2)))));
+  }
+  if (ticks.length < 2) return [];
+  const major = ticks[1] - ticks[0];
+  const step = axis.minorUnit !== undefined && axis.minorUnit < major ? axis.minorUnit : major / 5;
+  if ((max - min) / step > 4 * MAX_TICKS) return [];
+  const out: number[] = [];
+  for (let i = 1; min + i * step < max; i++) {
+    const share = (i * step) / major;
+    if (Math.abs(share - Math.round(share)) > 1e-6) out.push(scale.at(min + i * step));
+  }
+  return within(out);
+}

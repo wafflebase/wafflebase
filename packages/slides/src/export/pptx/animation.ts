@@ -21,6 +21,7 @@ import { timingXml } from './behaviors.js';
 import { autoAdvanceMs } from '../../anim/transition.js';
 import { transitionEffect, type TransitionEffect, type TransitionNamespace } from '../../anim/transition-effects.js';
 import { FULL_TURN, GROW_SCALE } from '../../import/pptx/timing.js';
+import { soundAttrs, type SoundRIdResolver } from './link.js';
 import { escapeXmlAttr } from './xml.js';
 
 // ---------------------------------------------------------------------------
@@ -81,7 +82,8 @@ const P14_NS = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
  * knows, a duration `spd` has no word for or a 3-D effect, comes in
  * `<mc:AlternateContent>` with the closest plain transition as its fallback.
  */
-export function transitionToXml(t: SlideTransition): string {
+export function transitionToXml(t: SlideTransition, soundRId?: SoundRIdResolver): string {
+  const sound = transitionSoundXml(t, soundRId);
   const spd = msToSpd(t.durationMs);
   const advance = autoAdvanceMs(t);
   const attrs =
@@ -90,7 +92,7 @@ export function transitionToXml(t: SlideTransition): string {
     (advance !== undefined ? ` advTm="${toXmlInt(advance, 0)}"` : '');
 
   const exact = transitionEffect(t);
-  if (exact) return exactTransitionXml(t, exact, attrs);
+  if (exact) return exactTransitionXml(t, exact, attrs, sound);
 
   const p14 = TYPE_TO_P14_TAG.get(t.type);
   const tag = p14 ? 'fade' : (TYPE_TO_TAG.get(t.type) ?? 'cut');
@@ -98,7 +100,7 @@ export function transitionToXml(t: SlideTransition): string {
   const direction = t.direction ?? (tag === 'wipe' ? 'left' : undefined);
   const dir = tag === 'push' || tag === 'wipe' ? DIR_TO_ATTR.get(direction as string) : undefined;
   const effect = `<p:${tag}${dir ? ` dir="${dir}"` : ''}/>`;
-  const plain = `<p:transition${attrs}>${effect}</p:transition>`;
+  const plain = `<p:transition${attrs}>${effect}${sound}</p:transition>`;
 
   const timed = tag !== 'cut' && t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
   if (!p14 && !timed) return plain;
@@ -106,9 +108,17 @@ export function transitionToXml(t: SlideTransition): string {
   return (
     `<mc:AlternateContent xmlns:mc="${MC_NS}">` +
     `<mc:Choice xmlns:p14="${P14_NS}" Requires="p14">` +
-    `<p:transition${attrs}${duration}>${p14 ? `<p14:${p14}/>` : effect}</p:transition>` +
+    `<p:transition${attrs}${duration}>${p14 ? `<p14:${p14}/>` : effect}${sound}</p:transition>` +
     `</mc:Choice><mc:Fallback>${plain}</mc:Fallback></mc:AlternateContent>`
   );
+}
+
+/** `<p:sndAc>`: a sound that plays as the slide comes, or an end to the one before. */
+function transitionSoundXml(t: SlideTransition, soundRId: SoundRIdResolver | undefined): string {
+  const sound = soundAttrs(t.sound, soundRId);
+  if (!sound) return '';
+  if (sound === 'stop') return '<p:sndAc><p:endSnd/></p:sndAc>';
+  return `<p:sndAc><p:stSnd${t.soundLoop === true ? ' loop="1"' : ''}><p:snd${sound}/></p:stSnd></p:sndAc>`;
 }
 
 const NAMESPACES: Readonly<Record<TransitionNamespace, string>> = {
@@ -119,19 +129,19 @@ const NAMESPACES: Readonly<Record<TransitionNamespace, string>> = {
 };
 
 /** One of PowerPoint's own effects, as it was read. A fade stands in for one it has since 2010. */
-function exactTransitionXml(t: SlideTransition, effect: TransitionEffect, attrs: string): string {
+function exactTransitionXml(t: SlideTransition, effect: TransitionEffect, attrs: string, sound: string): string {
   const { name, ns } = effect;
   const own = [...effect.attrs].map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`).join('');
   const tag = `<${ns}:${name}${own}/>`;
   const timed = t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
-  if (ns === 'p' && !timed) return `<p:transition${attrs}>${tag}</p:transition>`;
+  if (ns === 'p' && !timed) return `<p:transition${attrs}>${tag}${sound}</p:transition>`;
   const required = ns === 'p' || ns === 'p14' ? 'p14' : ns;
   const declared = [...new Set(['p14', required])] as Array<'p14' | 'p15' | 'p159'>;
   return (
     `<mc:AlternateContent xmlns:mc="${MC_NS}">` +
     `<mc:Choice${declared.map((n) => ` xmlns:${n}="${NAMESPACES[n]}"`).join('')} Requires="${required}">` +
-    `<p:transition${attrs} p14:dur="${toXmlInt(t.durationMs, 500)}">${tag}</p:transition></mc:Choice>` +
-    `<mc:Fallback><p:transition${attrs}>${ns === 'p' ? tag : '<p:fade/>'}</p:transition></mc:Fallback></mc:AlternateContent>`
+    `<p:transition${attrs} p14:dur="${toXmlInt(t.durationMs, 500)}">${tag}${sound}</p:transition></mc:Choice>` +
+    `<mc:Fallback><p:transition${attrs}>${ns === 'p' ? tag : '<p:fade/>'}${sound}</p:transition></mc:Fallback></mc:AlternateContent>`
   );
 }
 
@@ -263,6 +273,8 @@ interface Effect {
   paragraph?: number;
   spid: number;
   durationMs: number;
+  /** Of `effectSoundXml`. */
+  sound: string;
 }
 
 const delayOf = (anim: SlideAnimation): number =>
@@ -271,8 +283,29 @@ const delayOf = (anim: SlideAnimation): number =>
 /** `ST_TLTimeNodePresetClassType`; the stored class may be anything. */
 const PRESET_CLASSES: ReadonlySet<string> = new Set(['entr', 'exit', 'emph', 'path', 'verb', 'mediacall']);
 
+/** The `<p:tn>` of an effect's own time node; `renumberCTnIds` fills in its number. */
+export const EFFECT_NODE = '<p:tn val="0"/>';
+
+/** What is heard with an effect, or falls silent, for its `<p:subTnLst>`. */
+function effectSoundXml(anim: SlideAnimation, soundRId: SoundRIdResolver | undefined): string {
+  const sound = soundAttrs(anim.sound, soundRId);
+  if (!sound) return '';
+  const start =
+    `<p:cTn id="0" display="0" masterRel="sameClick"><p:stCondLst><p:cond evt="begin" delay="0">${EFFECT_NODE}</p:cond></p:stCondLst>`;
+  if (sound === 'stop') {
+    return `<p:cmd type="evt" cmd="onstopaudio"><p:cBhvr>${start}</p:cTn><p:tgtEl><p:sldTgt/></p:tgtEl></p:cBhvr></p:cmd>`;
+  }
+  const volume = Number(anim.soundVolume ?? 0.5);
+  const vol = Math.round(Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.5)) * 100_000);
+  return (
+    `<p:audio><p:cMediaNode vol="${vol}">${start}` +
+    `<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst></p:cTn>` +
+    `<p:tgtEl><p:sndTgt${sound}/></p:tgtEl></p:cMediaNode></p:audio>`
+  );
+}
+
 /** One effect, `<p:par>` and all. */
-function effectXml({ anim, paragraph, spid }: Effect): string {
+function effectXml({ anim, paragraph, spid, sound }: Effect): string {
   const stored = animationTiming(anim);
   const cls = CATEGORY_TO_CLASS.get(anim.category) ?? 'entr';
   const appear: PresetRef = { class: cls, id: 1 };
@@ -292,13 +325,13 @@ function effectXml({ anim, paragraph, spid }: Effect): string {
       : '/>') +
     `</p:tgtEl>`;
   // What the file it came from had the effect do, at the speed it has now.
-  const written = stored && timingXml(withEasing(stored, anim.easing), target, timingRate(anim, stored.of.durationMs));
+  const written = stored && timingXml(withEasing(stored, anim.easing), target, timingRate(anim, stored.of.durationMs), sound);
   return (
     `<p:par><p:cTn id="0" presetID="${toXmlInt(ref.id, 1)}" presetClass="${PRESET_CLASSES.has(ref.class) ? ref.class : cls}"` +
     ` presetSubtype="${toXmlInt(ref.subtype, 0)}"${written?.attrs ?? ''} fill="${written?.fill ?? 'hold'}"${byParagraph ? ' grpId="0"' : ''}` +
     ` nodeType="${START_TO_NODE_TYPE.get(anim.start) ?? 'clickEffect'}">` +
     `<p:stCondLst><p:cond delay="${delayOf(anim)}"/></p:stCondLst>${written?.ends ?? ''}` +
-    `${written?.children ?? `<p:childTnLst>${behaviorsXml(anim, preset, target)}</p:childTnLst>`}</p:cTn></p:par>`
+    `${written?.children ?? `<p:childTnLst>${behaviorsXml(anim, preset, target)}</p:childTnLst>${sound && `<p:subTnLst>${sound}</p:subTnLst>`}`}</p:cTn></p:par>`
   );
 }
 
@@ -352,6 +385,12 @@ export interface TimingExtras {
   triggers?: readonly SlideTrigger[];
   /** The videos and sounds written with the slide, by element. */
   media?: ReadonlyMap<string, SlideMedia>;
+  soundRId?: SoundRIdResolver;
+}
+
+function repeatAttrs({ loop, repeat, repeatMs }: SlideMedia): string {
+  const count = loop ? 'indefinite' : repeat && Math.round(repeat * 1000);
+  return (count ? ` repeatCount="${count}"` : '') + (repeatMs ? ` repeatDur="${Math.round(repeatMs)}"` : '');
 }
 
 /** How loud a medium plays, and whether over and over. */
@@ -364,7 +403,7 @@ function mediaNodeXml(media: SlideMedia, spid: number): string {
     `<p:${media.kind}${!audio && media.fullScreen ? ' fullScrn="1"' : ''}>` +
     `<p:cMediaNode vol="${Math.round((media.volume ?? 0.5) * 100_000)}"${media.muted ? ' mute="1"' : ''}` +
     `${media.slides ? ` numSld="${media.slides}"` : ''}` +
-    `${media.hideStopped ? ' showWhenStopped="0"' : ''}><p:cTn id="0"${media.loop ? ' repeatCount="indefinite"' : ''}` +
+    `${media.hideStopped ? ' showWhenStopped="0"' : ''}><p:cTn id="0"${repeatAttrs(media)}` +
     ` fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${end}</p:cTn>` +
     `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl></p:cMediaNode></p:${media.kind}>`
   );
@@ -382,13 +421,13 @@ export function animationsToTimingXml(
   anims: SlideAnimation[],
   elementIdToSpid: ReadonlyMap<string, number> = new Map(),
   paragraphCounts?: ReadonlyMap<string, number>,
-  { unitCounter, triggers = [], media = new Map() }: TimingExtras = {},
+  { unitCounter, triggers = [], media = new Map(), soundRId }: TimingExtras = {},
 ): string {
   const effectsOf = (list: readonly SlideAnimation[]): Effect[] =>
     expandParagraphs(list, paragraphCounts).flatMap(({ anim, paragraph }) => {
       const spid = elementIdToSpid.get(anim.elementId);
       if (spid === undefined) return [];
-      return [{ anim, paragraph, spid, durationMs: scheduled({ anim, paragraph }, unitCounter).dur }];
+      return [{ anim, paragraph, spid, durationMs: scheduled({ anim, paragraph }, unitCounter).dur, sound: effectSoundXml(anim, soundRId) }];
     });
   const clicksXml = (effects: Effect[], triggered = false): string => {
     const starts = (e: Effect): boolean => e.anim.start !== 'withPrev' && e.anim.start !== 'afterPrev';

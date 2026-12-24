@@ -3,7 +3,9 @@ import {
   autoChartColor,
   axisTitleText,
   CHART_TEXT_SIZE,
+  displayUnitName,
   inheritText,
+  isStacked,
   titleText,
   type ChartAxis,
   type ChartFormat,
@@ -16,8 +18,16 @@ import {
   type ChartText,
 } from '../../model/chart';
 import { formatNumber } from '../../model/chart-number-format';
-import { resolveFont, type Fill, type Theme, type ThemeColor } from '../../model/theme';
-import { categoryScale, valueScale, type Scale } from './chart-scale';
+import { shadeFill } from '../../model/paint';
+import { readPicture, type PictureTile } from '../../model/picture';
+import { representativeColor, resolveFont, type Fill, type Theme, type ThemeColor } from '../../model/theme';
+import { categoryScale, minorTicks, valueScale, type Scale } from './chart-scale';
+import { drawBoxes } from './chart-boxes';
+import { drawDeep, drawDeepPie, surfaceBands } from './chart-deep';
+import { drawOfPie } from './chart-of-pie';
+import { drawExtras, drawRanges, extraRange, trendEntries } from './chart-extras';
+import { branchEntries, drawSunburst, drawTreemap } from './chart-hierarchy';
+import { lowerChart } from './chart-lower';
 import { slidesCanvasMessages } from './messages';
 
 /**
@@ -37,6 +47,8 @@ export interface Rect {
   h: number;
 }
 
+export type Matrix = readonly [number, number, number, number, number, number];
+
 export interface TextStyle {
   px: number;
   bold: boolean;
@@ -46,7 +58,16 @@ export interface TextStyle {
 }
 
 export type ChartMark =
-  | { kind: 'path'; path: FreeformCommand[]; fill?: Fill; line?: Stroke; box: Rect; clip?: Rect }
+  | {
+      kind: 'path';
+      path: FreeformCommand[];
+      fill?: Fill;
+      line?: Stroke;
+      box: Rect;
+      clip?: Rect;
+      /** Where `path` and `box` are, as in CSS `matrix()`: the slanted face a picture lies on. */
+      matrix?: Matrix;
+    }
   | {
       kind: 'text';
       text: string;
@@ -66,45 +87,45 @@ export interface ChartEnv {
   measure: (text: string, style: TextStyle) => number;
 }
 
-const LINE_HEIGHT = 1.2;
+export const LINE_HEIGHT = 1.2;
 /** Room around titles, the legend and the plot, in ems of the chart's text. */
 const GAP = 0.6;
 /** Between an axis and its labels, and a point and its label, in ems. */
-const LABEL_GAP = 0.4;
+export const LABEL_GAP = 0.4;
 /** Length of a tick mark, in ems. */
 const TICK = 0.3;
 const MAX_LABEL_LINES = 3;
 /** Steps of an automatic value axis, however long it is. */
-const MAX_STEPS = 10;
+export const MAX_STEPS = 10;
 /** Most of the chart that axis labels or a legend may take. */
 const MAX_LABEL_SHARE = 0.4;
 /** More labels than this are never legible. */
-const MAX_LABELS = 2_000;
+export const MAX_LABELS = 2_000;
 
 /** Office's automatic axis lines and gridlines: 0.75 pt, text color at 75% tint. */
-const AXIS_COLOR: ThemeColor = { kind: 'role', role: 'text', mods: 'tint 75000' };
+export const AXIS_COLOR: ThemeColor = { kind: 'role', role: 'text', mods: 'tint 75000' };
 /** Office's automatic line series are 2.25 pt wide, with 7 pt markers. */
 const SERIES_LINE_PT = 2.25;
 const MARKER_PT = 7;
 const AUTO_SYMBOLS = ['diamond', 'square', 'triangle', 'x', 'star', 'circle', 'plus', 'dot', 'dash'] as const;
 
 const WHITE: ThemeColor = { kind: 'srgb', value: '#FFFFFF' };
-const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
-const largest = (v: readonly number[], floor = 0): number => v.reduce((a, b) => Math.max(a, b), floor);
+export const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
+export const largest = (v: readonly number[], floor = 0): number => v.reduce((a, b) => Math.max(a, b), floor);
 
 const rectPath = ({ x, y, w, h }: Rect): FreeformCommand[] => [
   { c: 'M', x, y }, { c: 'L', x: x + w, y }, { c: 'L', x: x + w, y: y + h }, { c: 'L', x, y: y + h }, { c: 'Z' },
 ];
-const linePath = (points: readonly Point[]): FreeformCommand[] =>
+export const linePath = (points: readonly Point[]): FreeformCommand[] =>
   points.map((p, i) => ({ c: i ? 'L' : 'M', x: p.x, y: p.y }));
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
 
 /** What one series paints with, defaults filled in. */
-interface SeriesLook {
+export interface SeriesLook {
   series: ChartSeriesFormat;
   name: string;
   values: (number | null)[];
@@ -112,7 +133,7 @@ interface SeriesLook {
 }
 
 /** One group of plots on its two axes. */
-interface Group {
+export interface Group {
   category: ChartAxis;
   value: ChartAxis;
   /** Bars lie down: the category axis is the vertical one. */
@@ -126,14 +147,33 @@ interface Group {
   numeric: boolean;
 }
 
-interface AxisLook {
+export interface PieParts {
+  slices: { s: ChartSeriesFormat; look: SeriesLook; own: Map<number, ChartPoint>; shares: number[] }[];
+  mx: number;
+  my: number;
+  /** The farthest a slice is pulled out, as a share of the radius. */
+  explosion: number;
+}
+
+export interface AxisLook {
   axis: ChartAxis;
   vertical: boolean;
   scale: Scale;
   style: TextStyle;
   labels: AxisLabel[];
   rotation: number;
-  /** Px from the axis line to the far side of its labels. */
+  /** Px from the axis line to the far side of its labels, and of the caption of its units. */
+  depth: number;
+  units?: TurnedText;
+  /** Px from the axis line to the outer levels of its categories. */
+  outer?: number;
+}
+
+/** A block of text that may be turned; `depth` is how far it reaches from the axis. */
+interface TurnedText {
+  lines: string[];
+  style: TextStyle;
+  rotation: number;
   depth: number;
 }
 
@@ -150,23 +190,26 @@ export function layoutChart(
   env: ChartEnv,
 ): ChartMark[] {
   if (!(size.w > 0) || !(size.h > 0)) return [];
-  return new ChartLayout(data, format, size, env).run();
+  const chart = lowerChart(data, format);
+  return new ChartLayout(chart.data, chart.format, size, env, chart.rows).run();
 }
 
-class ChartLayout {
-  private readonly marks: ChartMark[] = [];
+export class ChartLayout {
+  readonly marks: ChartMark[] = [];
   /** Labels stand above every series. */
-  private readonly labelMarks: ChartMark[] = [];
-  private readonly em: number;
+  readonly labelMarks: ChartMark[] = [];
+  readonly em: number;
   /** Room left for the plot. */
-  private free: Rect;
-  private readonly looks = new Map<ChartSeriesFormat, SeriesLook>();
+  free: Rect;
+  readonly looks = new Map<ChartSeriesFormat, SeriesLook>();
 
   constructor(
-    private readonly data: ChartElement['data'],
-    private readonly format: ChartFormat,
-    private readonly size: { w: number; h: number },
-    private readonly env: ChartEnv,
+    readonly data: ChartElement['data'],
+    readonly format: ChartFormat,
+    readonly size: { w: number; h: number },
+    readonly env: ChartEnv,
+    /** Box and whisker: the category of each row of values. */
+    readonly rows: number[] = [],
   ) {
     this.em = (format.text?.size ?? CHART_TEXT_SIZE) * env.pxPerPt;
     const gap = GAP * this.em;
@@ -191,15 +234,18 @@ class ChartLayout {
     this.legend();
     const round = format.plots.filter((p) => p.type === 'pie' || p.type === 'doughnut');
     const radar = format.plots.filter((p) => p.type === 'radar');
-    if (round.length > 0) for (const plot of round) this.pie(plot);
+    const [first] = format.plots;
+    if (first?.type === 'treemap') drawTreemap(this, first);
+    else if (first?.type === 'sunburst') drawSunburst(this, first);
+    else if (round.length > 0) for (const plot of round) plot.second ? drawOfPie(this, plot, plot.second) : plot.solid ? drawDeepPie(this, plot) : this.pie(plot);
     else if (radar.length > 0) for (const plot of radar) this.radar(plot);
-    else this.cartesian();
+    else if (!drawDeep(this)) this.cartesian();
     return [...this.marks, ...this.labelMarks];
   }
 
   // ------------------------------------------------------------------ helpers
 
-  private style(text: ChartText): TextStyle {
+  style(text: ChartText): TextStyle {
     return {
       px: (text.size ?? CHART_TEXT_SIZE) * this.env.pxPerPt,
       bold: text.bold ?? false,
@@ -209,15 +255,15 @@ class ChartLayout {
     };
   }
 
-  private inherited(text: ChartText | undefined): TextStyle {
+  inherited(text: ChartText | undefined): TextStyle {
     return this.style(inheritText(this.format.text, text));
   }
 
-  private width(lines: readonly string[], style: TextStyle): number {
+  width(lines: readonly string[], style: TextStyle): number {
     return largest(lines.map((l) => this.env.measure(l, style)));
   }
 
-  private path(path: FreeformCommand[], box: Rect, paint: ChartPaint, clip?: Rect, into = this.marks): void {
+  path(path: FreeformCommand[], box: Rect, paint: ChartPaint, clip?: Rect, into = this.marks): void {
     const fill = paint.fill ?? undefined;
     const line = paint.line && paint.line.width > 0 ? paint.line : undefined;
     if (path.length > 0 && (fill || line)) {
@@ -225,12 +271,12 @@ class ChartLayout {
     }
   }
 
-  private box(rect: Rect, paint: ChartPaint, into = this.marks): void {
+  box(rect: Rect, paint: ChartPaint, into = this.marks): void {
     this.path(rectPath(rect), rect, paint, undefined, into);
   }
 
   /** Lines of text whose block is centered on `y`. */
-  private text(
+  text(
     lines: readonly string[],
     x: number,
     y: number,
@@ -253,7 +299,7 @@ class ChartLayout {
   }
 
   /** `text` broken at spaces to `max` px; `undefined` when a word is wider, or it takes too many lines. */
-  private wrap(text: string, max: number, style: TextStyle, maxLines = 50): string[] | undefined {
+  wrap(text: string, max: number, style: TextStyle, maxLines = 50): string[] | undefined {
     const lines: string[] = [];
     for (const paragraph of text.split('\n')) {
       let line = '';
@@ -274,7 +320,7 @@ class ChartLayout {
     return lines;
   }
 
-  private ellipsis(text: string, max: number, style: TextStyle): string {
+  ellipsis(text: string, max: number, style: TextStyle): string {
     if (this.env.measure(text, style) <= max) return text;
     let [fits, over] = [0, text.length];
     while (over - fits > 1) {
@@ -285,7 +331,33 @@ class ChartLayout {
     return `${text.slice(0, fits)}…`;
   }
 
-  private line(line: Stroke | null | undefined, color: ThemeColor, widthPt = 0.75): Stroke | null {
+  /** `fill` lighter (`by` > 0) or darker, for the faces of solids. */
+  shade(fill: Fill, by: number): Fill {
+    return shadeFill(readPicture(fill) ? representativeColor(fill) : fill, by, this.env.theme) as Fill;
+  }
+
+  /**
+   * `paint` with its picture repeated as it asks for, from the foot of what
+   * fills `box` on. `value` is what the box is worth on its axis.
+   */
+  repeated(paint: ChartPaint, box: Rect, opts: { lying?: boolean; back?: boolean; value?: number; own?: boolean } = {}): ChartPaint {
+    const { fill, picture } = paint;
+    const shown = picture?.stack && picture.w && picture.h ? readPicture(fill) : undefined;
+    if (!shown || !fill || fill.kind === 'gradient') return paint;
+    const ratio = picture!.h! / picture!.w!;
+    const [long, wide] = opts.lying ? [box.w, box.h] : [box.h, box.w];
+    // As wide as a bar; anything else shows it at its own size.
+    const across = opts.own ? picture![opts.lying ? 'h' : 'w']! : wide;
+    const along = picture!.stack === 'scale' && opts.value
+      ? (long * (picture!.unit ?? 1)) / opts.value
+      : opts.lying ? across / ratio : across * ratio;
+    const tile: PictureTile = opts.lying
+      ? { w: along, h: across, x: 0, y: 0, align: opts.back ? 'tr' : 'tl' }
+      : { w: across, h: along, x: 0, y: 0, align: opts.back ? 'tl' : 'bl' };
+    return { ...paint, fill: { ...fill, paint: { ...shown, tile } } };
+  }
+
+  line(line: Stroke | null | undefined, color: ThemeColor, widthPt = 0.75): Stroke | null {
     return line === undefined ? { color, width: widthPt * this.env.pxPerPt } : line;
   }
 
@@ -321,6 +393,21 @@ class ChartLayout {
     const { format } = this;
     const out: { label: string; paint: (at: Rect) => void; wide: boolean }[] = [];
     for (const plot of format.plots) {
+      if (plot.type === 'surface') {
+        out.push(...surfaceBands(this, plot).map((b) => ({ label: b.label, wide: false, paint: (at: Rect) => this.box(at, b.paint) })));
+        continue;
+      }
+      if (plot.type === 'treemap' || plot.type === 'sunburst') {
+        out.push(...branchEntries(this, plot));
+        continue;
+      }
+      if (plot.type === 'waterfall') {
+        const { rise, fall, total } = slidesCanvasMessages();
+        out.push(...[rise, fall, total].map((label, i) => ({
+          label, wide: false, paint: (at: Rect) => this.box(at, { fill: plot.series[0]?.fill ?? autoChartColor(i) }),
+        })));
+        continue;
+      }
       if (this.varies(plot)) {
         const look = this.looks.get(plot.series[0])!;
         const count = Math.max(this.data.categories.length, look.values.length);
@@ -336,25 +423,23 @@ class ChartLayout {
       }
       const entries = plot.series.map((s) => {
         const look = this.looks.get(s)!;
-        const lined = plot.type === 'line' || plot.type === 'scatter' || (plot.type === 'radar' && !plot.filled);
-        return {
-          label: look.name,
-          wide: lined,
-          paint: (at: Rect) => {
-            if (!lined) return this.box(at, this.pointPaint(plot, look, -1));
-            const y = at.y + at.h / 2;
-            this.path(linePath([{ x: at.x, y }, { x: at.x + at.w, y }]), at, { line: this.seriesLine(look) });
-            this.marker(plot, look, undefined, { x: at.x + at.w / 2, y });
-          },
-        };
+        return { label: look.name, wide: isLined(plot), paint: (at: Rect) => this.legendKey(plot, look, at) };
       });
       // Listed from the top of the stack down, to match what is next to them.
       const beside = this.data.legend === 'left' || this.data.legend === 'right';
-      const stacked = plot.grouping === 'stacked' || plot.grouping === 'percentStacked';
+      const stacked = isStacked(plot);
       out.push(...(beside && stacked && !plot.horizontal ? entries.reverse() : entries));
     }
+    out.push(...trendEntries(this));
     const hidden = new Set(format.legend?.hidden);
     return out.filter((_, i) => !hidden.has(i));
+  }
+
+  private legendKey(plot: ChartPlot, look: SeriesLook, at: Rect): void {
+    if (!isLined(plot)) return this.box(at, this.pointPaint(plot, look, -1));
+    const y = at.y + at.h / 2;
+    this.path(linePath([{ x: at.x, y }, { x: at.x + at.w, y }]), at, { line: this.seriesLine(look) });
+    this.marker(plot, look, undefined, { x: at.x + at.w / 2, y }, at);
   }
 
   private legend(): void {
@@ -427,21 +512,24 @@ class ChartLayout {
   }
 
   /** Fill and outline of a bar, slice, area or bubble. `i` < 0 ⇒ of the series. */
-  private pointPaint(plot: ChartPlot, look: SeriesLook, i: number, points = pointsOf(look.series)): ChartPaint {
+  pointPaint(plot: ChartPlot, look: SeriesLook, i: number, points = pointsOf(look.series)): ChartPaint {
     const { series } = look;
     const point = points.get(i);
-    const auto = this.varies(plot) && i >= 0 ? autoChartColor(i) : look.color;
+    const auto =
+      plot.type === 'waterfall' && i >= 0 ? autoChartColor(plot.totals?.includes(i) ? 2 : (look.values[i] ?? 0) < 0 ? 1 : 0)
+      : this.varies(plot) && i >= 0 ? autoChartColor(i) : look.color;
     const fill = point?.fill !== undefined ? point.fill : series.fill !== undefined ? series.fill : auto;
     const line = point?.line !== undefined ? point.line : series.line;
+    const picture = point?.fill !== undefined ? point.picture : series.picture;
     if (series.invertNegative && (look.values[i] ?? 0) < 0 && point?.fill === undefined) return { fill: WHITE, line };
-    return { fill, line };
+    return { fill, line, ...(picture && { picture }) };
   }
 
-  private seriesLine({ series, color }: SeriesLook): Stroke | null {
+  seriesLine({ series, color }: SeriesLook): Stroke | null {
     return this.line(series.line, color, SERIES_LINE_PT);
   }
 
-  private marker(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, at: Point): void {
+  marker(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, at: Point, room: { w: number; h: number } = this.size): void {
     const own: ChartMarker | undefined = point?.marker ?? look.series.marker;
     const shown = own ? own.symbol !== 'none' : plot.markers;
     if (!shown) return;
@@ -449,6 +537,12 @@ class ChartLayout {
     const symbol = !own || own.symbol === 'auto' ? AUTO_SYMBOLS[auto % AUTO_SYMBOLS.length] : own.symbol;
     // `ST_MarkerSize` defaults to 5, which a stated marker without a size has.
     const r = ((own ? (own.size ?? 5) : MARKER_PT) * this.env.pxPerPt) / 2;
+    if (symbol === 'picture') {
+      // At its own size, unless one is stated.
+      const { w = 2 * r, h = 2 * r } = own?.picture ?? {};
+      const k = Math.min(own?.size ? (2 * r) / Math.max(w, h) : 1, room.w / w, room.h / h);
+      return this.box({ x: at.x - (w * k) / 2, y: at.y - (h * k) / 2, w: w * k, h: h * k }, own ?? {});
+    }
     const color = point?.fill ?? look.color;
     const fill = own?.fill !== undefined ? own.fill : color;
     const line = this.line(own?.line, representative(color, look.color));
@@ -461,7 +555,7 @@ class ChartLayout {
 
   // ------------------------------------------------------------- data labels
 
-  private labelOf(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined): ChartLabels | undefined {
+  labelOf(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined): ChartLabels | undefined {
     const { series } = look;
     if (!plot.labels && !series.labels && !point?.labels) return undefined;
     if ((point?.labels ?? series.labels ?? plot.labels)?.hidden) return undefined;
@@ -473,7 +567,7 @@ class ChartLayout {
     return merged;
   }
 
-  private labelText(
+  labelText(
     labels: ChartLabels,
     look: SeriesLook,
     i: number,
@@ -499,7 +593,7 @@ class ChartLayout {
   }
 
   /** A label whose block is centered on `(x, y)`. */
-  private label(labels: ChartLabels, lines: string[], style: TextStyle, x: number, y: number): void {
+  label(labels: ChartLabels, lines: string[], style: TextStyle, x: number, y: number): void {
     const cx = x + (labels.offset?.x ?? 0) * this.size.w;
     const cy = y + (labels.offset?.y ?? 0) * this.size.h;
     const w = this.width(lines, style) + LABEL_GAP * style.px;
@@ -508,7 +602,7 @@ class ChartLayout {
     this.text(lines, cx, cy, style, 'center', labels.text?.rotation, this.labelMarks);
   }
 
-  private labelBlock(labels: ChartLabels, text: string): { lines: string[]; style: TextStyle; w: number; h: number } | undefined {
+  labelBlock(labels: ChartLabels, text: string): { lines: string[]; style: TextStyle; w: number; h: number } | undefined {
     if (!text || this.labelMarks.length > MAX_LABELS) return undefined;
     const style = this.inherited(labels.text);
     const lines = text.split('\n');
@@ -516,15 +610,14 @@ class ChartLayout {
   }
 
   /** The label of a bar: in it, at one of its ends, or past the far one. */
-  private barLabel(
+  barLabel(
     plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, i: number,
     bar: Rect, forward: boolean, share: number | undefined, unit?: number,
   ): void {
     const labels = this.labelOf(plot, look, point);
     const block = labels && this.labelBlock(labels, this.labelText(labels, look, i, share, unit));
     if (!labels || !block) return;
-    const stacked = plot.grouping === 'stacked' || plot.grouping === 'percentStacked';
-    const position = labels.position ?? (stacked ? 'ctr' : 'outEnd');
+    const position = labels.position ?? (isStacked(plot) || plot.type === 'funnel' ? 'ctr' : 'outEnd');
     const lying = !!plot.horizontal;
     // Right for bars that lie down, up for the others.
     const dir = (forward ? 1 : -1) * (lying ? 1 : -1);
@@ -540,7 +633,7 @@ class ChartLayout {
   }
 
   /** The label of a point on a line, beside its marker. */
-  private pointLabel(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, i: number, at: Point, r: number, share?: number, unit?: number): void {
+  pointLabel(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, i: number, at: Point, r: number, share?: number, unit?: number): void {
     const labels = this.labelOf(plot, look, point);
     const block = labels && this.labelBlock(labels, this.labelText(labels, look, i, share, unit));
     if (!labels || !block) return;
@@ -582,6 +675,12 @@ class ChartLayout {
         this.insets(category, value, inner, inset);
         this.insets(value, category, inner, inset);
       }
+      const table = this.table(inner);
+      if (table) {
+        inset.left = Math.max(inset.left, table.names);
+        // Upright charts have it where the names of the categories were.
+        if (groups[0].flipped) inset.bottom += table.height;
+      }
       const limit = 1 - 2 * 0.05;
       const [sx, sy] = [
         Math.min(1, (outer.w * limit) / Math.max(1, inset.left + inset.right)),
@@ -597,11 +696,13 @@ class ChartLayout {
     if (!(inner.w > 0) || !(inner.h > 0)) return;
 
     this.box(inner, format.plotArea ?? {});
-    for (const { category, value } of axes) {
-      this.gridlines(value, inner);
-      this.gridlines(category, inner);
+    for (const minor of [true, false]) {
+      for (const { category, value } of axes) {
+        this.gridlines(value, inner, minor);
+        this.gridlines(category, inner, minor);
+      }
     }
-    const order: ChartPlot['type'][] = ['area', 'bar', 'line', 'scatter', 'bubble'];
+    const order: ChartPlot['type'][] = ['area', 'bar', 'waterfall', 'funnel', 'boxWhisker', 'line', 'scatter', 'bubble'];
     for (const type of order) {
       for (const { group, category, value } of axes) {
         for (const plot of group.plots) if (plot.type === type) this.plot(plot, category.scale, value.scale, group, inner);
@@ -611,9 +712,73 @@ class ChartLayout {
       this.axis(value, category, inner);
       this.axis(category, value, inner);
     }
+    this.drawTable(axes[0], inner);
   }
 
-  private groups(): Group[] {
+  // ------------------------------------------------------------- data table
+
+  /** Sizes of the table under a plot of categories. */
+  table(inner: Rect): { names: number; height: number; row: number; style: TextStyle } | undefined {
+    const { table, plots } = this.format;
+    if (!table || plots.some((p) => p.type === 'scatter' || p.type === 'bubble' || p.type === 'boxWhisker')) return undefined;
+    const style = this.inherited(table.text);
+    const row = style.px * LINE_HEIGHT * 1.1;
+    const count = sum(plots.map((p) => p.series.length));
+    if (count * this.data.categories.length > MAX_LABELS) return undefined;
+    const names = largest(plots.flatMap((p) => p.series.map((s) => this.env.measure(this.looks.get(s)!.name, style))));
+    const key = table.keys ? 2 * style.px : 0;
+    return {
+      style, row, height: (count + 1) * row,
+      names: Math.min(this.size.w * MAX_LABEL_SHARE, names + key + style.px, inner.w),
+    };
+  }
+
+  drawTable({ value, group }: { group: Group; category: AxisLook; value: AxisLook }, inner: Rect): void {
+    const table = this.table(inner);
+    const format = this.format.table;
+    const names = this.data.categories;
+    if (!table || !format || names.length === 0) return;
+    const { style, row } = table;
+    const top = inner.y + inner.h + (group.flipped ? value.depth : 0);
+    const series = this.format.plots.flatMap((plot) => plot.series.map((s) => ({ plot, look: this.looks.get(s)! })));
+    const left = inner.x - table.names;
+    const slot = inner.w / names.length;
+    const bottom = top + row * (series.length + 1);
+    this.box({ x: inner.x, y: top, w: inner.w, h: row }, { fill: format.fill });
+    const line = this.line(format.line, AXIS_COLOR);
+    const lines: Point[][] = [];
+    const across = (y: number, from = left) => lines.push([{ x: from, y }, { x: inner.x + inner.w, y }]);
+    const down = (x: number, from = top) => lines.push([{ x, y: from }, { x, y: bottom }]);
+    if (format.horizontal) for (let i = 1; i <= series.length; i++) across(top + i * row);
+    if (format.vertical) for (let i = 1; i < names.length; i++) down(inner.x + i * slot);
+    if (format.outline) {
+      across(top, inner.x);
+      if (!format.horizontal) across(top + row, left);
+      across(bottom);
+      down(left, top + row);
+      down(inner.x);
+      down(inner.x + inner.w);
+    }
+    this.path(lines.flatMap(linePath), { x: left, y: top, w: inner.x + inner.w - left, h: bottom - top }, { line });
+    const max = slot - 0.3 * style.px;
+    const cell = (text: string, i: number, r: number) => {
+      const at = group.category.reversed && !group.flipped ? names.length - 1 - i : i;
+      if (max > style.px) this.text([this.ellipsis(text, max, style)], inner.x + (at + 0.5) * slot, top + (r + 0.5) * row, style);
+    };
+    names.forEach((n, i) => cell(n.replace(/\n/g, ' '), i, 0));
+    const key = format.keys ? 2 * style.px : 0;
+    series.forEach(({ plot, look }, r) => {
+      const y = top + (r + 1.5) * row;
+      const text = this.ellipsis(look.name, table.names - key - 0.5 * style.px, style);
+      this.text([text], inner.x - 0.25 * style.px, y, style, 'right');
+      if (format.keys) this.legendKey(plot, look, { x: left + 0.25 * style.px, y: y - 0.275 * style.px, w: 1.5 * style.px, h: 0.55 * style.px });
+      look.values.forEach((v, i) => {
+        if (v !== null && i < names.length) cell(formatNumber(v, look.series.numberFormat), i, r + 1);
+      });
+    });
+  }
+
+  groups(): Group[] {
     return this.format.axes.flatMap(({ category, value }, i): Group[] => {
       const plots = this.format.plots.filter((p) => (p.axes ?? 0) === i && p.series.length > 0);
       if (plots.length === 0) return [];
@@ -624,30 +789,32 @@ class ChartLayout {
         r[1] = Math.max(r[1], v);
       };
       for (const plot of plots) {
-        if (stackedKind(plot)) {
-          for (const { spans } of this.stack(plot)) for (const s of spans) if (s) { cover(range, s[0]); cover(range, s[1]); }
+        const stacks = this.spansOf(plot);
+        if (stacks) {
+          for (const { spans } of stacks) for (const s of spans) if (s) { cover(range, s[0]); cover(range, s[1]); }
         } else {
           for (const s of plot.series) for (const v of this.looks.get(s)!.values) if (v !== null) cover(range, v);
         }
         for (const s of plot.series) for (const v of xValues(s, this.looks.get(s)!)) if (v !== null) cover(xRange, v);
+        extraRange(this, plot, (v) => cover(range, v), (x) => cover(xRange, x));
       }
       return [{
         category, value, plots, range, xRange,
-        flipped: plots.some((p) => p.type === 'bar' && p.horizontal),
+        flipped: plots.some((p) => isBar(p) && p.horizontal),
         percent: plots.every((p) => p.grouping === 'percentStacked'),
         numeric: plots.every((p) => p.type === 'scatter' || p.type === 'bubble'),
       }];
     });
   }
 
-  private categoryCount(plots: readonly ChartPlot[]): number {
+  categoryCount(plots: readonly ChartPlot[]): number {
     return largest([
       this.data.categories.length,
-      ...plots.flatMap((p) => p.series.map((s) => this.looks.get(s)!.values.length)),
+      ...plots.flatMap((p) => p.type === 'boxWhisker' ? [] : p.series.map((s) => this.looks.get(s)!.values.length)),
     ]);
   }
 
-  private axisLook(group: Group, axis: ChartAxis, inner: Rect): AxisLook {
+  axisLook(group: Group, axis: ChartAxis, inner: Rect): AxisLook {
     const isValue = axis === group.value || group.numeric;
     const vertical = (axis === group.value) !== group.flipped;
     const style = this.inherited(axis.text);
@@ -676,22 +843,71 @@ class ChartLayout {
         scale = make(steps);
         labels = toLabels(scale);
       }
-      const depth = none ? 0 : gap + (vertical ? largest(labels.map((l) => l.width)) : lh);
-      return { axis, vertical, scale, style, labels: none ? [] : labels, rotation: 0, depth };
+      const units = this.unitCaption(axis, vertical);
+      const depth = (none ? 0 : gap + (vertical ? largest(labels.map((l) => l.width)) : lh)) + (units?.depth ?? 0);
+      return { axis, vertical, scale, style, labels: none ? [] : labels, rotation: 0, depth, ...(units && { units }) };
     }
 
-    const between = group.value.between ?? !group.plots.every((p) => p.type === 'area');
+    // A surface has its points on the ticks, whatever the axis says.
+    const between = !group.plots.some((p) => p.type === 'surface') &&
+      (group.value.between ?? !group.plots.every((p) => p.type === 'area'));
+    const inSlots = between || group.plots.some((p) => isBar(p) || p.type === 'boxWhisker');
     const count = this.categoryCount(group.plots);
-    const scale = categoryScale(count, axis, between || group.plots.some((p) => p.type === 'bar'));
+    // Trend lines go on for a number of categories; half a one is there already.
+    const ahead = largest(group.plots.flatMap((p) => p.series.flatMap((s) => (s.trendlines ?? []).map((t) => t.forward ?? 0))));
+    const more = axis.type === 'category' ? Math.min(count, Math.ceil(ahead - (inSlots ? 0.5 : 0))) : 0;
+    const scale = categoryScale(count + more, axis, inSlots);
+    const table = group.category === this.format.axes[0]?.category && !group.flipped ? this.table(inner) : undefined;
+    if (table) return { axis, vertical, scale, style, labels: [], rotation: 0, depth: table.height };
     if (none) return { axis, vertical, scale, style, labels: [], rotation: 0, depth: 0 };
-    return { axis, vertical, scale, style, ...this.categoryLabels(axis, vertical, scale, style, length, gap) };
+    const own = this.categoryLabels(axis, vertical, scale, style, length, gap);
+    const outer = axis.flatLevels ? [] : (axis.levels ?? []);
+    if (outer.length === 0) return { axis, vertical, scale, style, ...own };
+    return { axis, vertical, scale, style, ...own, outer: own.depth, depth: own.depth + outer.length * lh };
+  }
+
+  /** The labels of a category axis, with those of the levels around it when they share a line. */
+  private categoryNames(axis: ChartAxis): string[] {
+    const { categories } = this.data;
+    if (!axis.flatLevels || !axis.levels) return categories;
+    const levels = axis.levels.map((level) => {
+      let [at, name] = [0, ''];
+      return categories.map((_, i) => {
+        while (level[at]?.index <= i) name = level[at++].label;
+        return name;
+      });
+    });
+    return categories.map((c, i) => [...levels.map((l) => l[i]).reverse(), c].filter(Boolean).join(' '));
+  }
+
+  /** The outer levels of the categories: a name in the middle of each group, and lines between them. */
+  outerLevels(look: AxisLook, side: { at: number; dir: 1 | -1 }, place: (t: number, across: number, off: number) => Point, line: Stroke | null, inner: Rect): void {
+    const { axis, scale, style, vertical, outer } = look;
+    if (outer === undefined || !axis.levels) return;
+    const lh = style.px * LINE_HEIGHT;
+    const count = this.data.categories.length;
+    const lines: FreeformCommand[] = [];
+    axis.levels.forEach((level, row) => {
+      const depth = outer + row * lh;
+      level.slice(0, MAX_LABELS).forEach((group, i) => {
+        if (group.index >= count) return;
+        const last = Math.min(count, level[i + 1]?.index ?? count) - 1;
+        const half = (axis.reversed ? -1 : 1) * (scale.slot / 2);
+        const [from, to] = [scale.at(group.index) - half, scale.at(last) + half];
+        for (const t of [from, to]) lines.push(...linePath([place(t, side.at, 0), place(t, side.at, side.dir * (depth + lh))]));
+        const p = place((from + to) / 2, side.at, side.dir * (depth + lh / 2));
+        const room = Math.abs(to - from) * (vertical ? inner.h : inner.w);
+        this.text([this.ellipsis(group.label, room, style)], p.x, p.y, style, 'center', vertical ? -90 : 0);
+      });
+    });
+    this.path(lines, inner, { line });
   }
 
   /** Labels that fit: whole, then wrapped, then slanted, then only some. */
   private categoryLabels(
     axis: ChartAxis, vertical: boolean, scale: Scale, style: TextStyle, length: number, gap: number,
   ): Pick<AxisLook, 'labels' | 'rotation' | 'depth'> {
-    const names = this.data.categories;
+    const names = this.categoryNames(axis);
     const lh = style.px * LINE_HEIGHT;
     const slot = scale.slot * length;
     const maxDepth = MAX_LABEL_SHARE * (vertical ? this.size.w : this.size.h);
@@ -766,16 +982,43 @@ class ChartLayout {
     return { at: crossing, dir: crossing > 0.999 ? 1 : -1 };
   }
 
-  private axisTitle(look: AxisLook): { lines: string[]; style: TextStyle; rotation: number; depth: number } | undefined {
-    const { title, hidden } = look.axis;
-    if (!title?.content || hidden) return undefined;
-    const style = this.style(axisTitleText(this.format.text, title.text));
-    const rotation = title.text?.rotation ?? (look.vertical ? -90 : 0);
-    const max = (look.vertical && rotation ? this.size.h : this.size.w) * 0.8;
-    const lines = title.content
+  axisTitle({ axis: { title, hidden }, vertical }: AxisLook): TurnedText | undefined {
+    return title?.content && !hidden ? this.turned(title.content, title.text, vertical) : undefined;
+  }
+
+  /** The caption of the units a value axis counts in. */
+  private unitCaption(axis: ChartAxis, vertical: boolean): TurnedText | undefined {
+    const { unitLabel, displayUnit, hidden } = axis;
+    if (!unitLabel || !displayUnit || hidden) return undefined;
+    const caption = this.turned(unitLabel.content || unitName(displayUnit), unitLabel.text, vertical);
+    return { ...caption, depth: unitLabel.at?.x === undefined ? caption.depth + 0.5 * GAP * this.em : 0 };
+  }
+
+  /** Draws it between the labels and the title, at the far end of the axis. */
+  drawUnits({ axis, units, depth, vertical }: AxisLook, dir: 1 | -1, place: (t: number, off: number) => Point): void {
+    if (!units) return;
+    const { lines, style, rotation } = units;
+    const turned = rotation !== 0;
+    const [long, high] = [this.width(lines, style), lines.length * style.px * LINE_HEIGHT];
+    const [w, h] = turned ? [high, long] : [long, high];
+    const [a, b] = [place(0, 0), place(1, 0)];
+    const t = 1 - Math.min(0.5, (vertical ? h : w) / 2 / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)));
+    const p = place(t, dir * (depth - (vertical ? w : h) / 2));
+    const { x, y } = axis.unitLabel?.at ?? {};
+    if (x !== undefined) p.x = x * this.size.w + w / 2;
+    if (y !== undefined) p.y = y * this.size.h + h / 2;
+    this.box({ x: p.x - w / 2, y: p.y - h / 2, w, h }, axis.unitLabel ?? {});
+    this.text(lines, p.x, p.y, style, 'center', rotation);
+  }
+
+  private turned(content: string, text: ChartText | undefined, vertical: boolean): TurnedText {
+    const style = this.style(axisTitleText(this.format.text, text));
+    const rotation = text?.rotation ?? (vertical ? -90 : 0);
+    const max = (vertical && rotation ? this.size.h : this.size.w) * 0.8;
+    const lines = content
       .split('\n')
       .flatMap((l) => this.wrap(l, max, style) ?? [this.ellipsis(l, max, style)]);
-    const across = look.vertical !== (rotation !== 0);
+    const across = vertical !== (rotation !== 0);
     const depth = across ? this.width(lines, style) : lines.length * style.px * LINE_HEIGHT;
     return { lines, style, rotation, depth };
   }
@@ -810,11 +1053,12 @@ class ChartLayout {
     }
   }
 
-  private gridlines(look: AxisLook, inner: Rect): void {
+  private gridlines(look: AxisLook, inner: Rect, minor: boolean): void {
     const { axis, scale, vertical } = look;
-    if (!axis.gridlines || axis.gridlines.width <= 0) return;
+    const line = minor ? axis.minorGridlines : axis.gridlines;
+    if (!line || line.width <= 0) return;
     const at =
-      scale.slot === 0
+      minor ? minorTicks(scale, axis) : scale.slot === 0
         ? scale.ticks.map(scale.at)
         : Array.from({ length: Math.min(MAX_LABELS, Math.round(1 / scale.slot)) + 1 }, (_, i) => i * scale.slot);
     const path = at.flatMap((t): FreeformCommand[] => {
@@ -823,7 +1067,7 @@ class ChartLayout {
         ? linePath([{ x: inner.x, y: up(inner, t) }, { x: inner.x + inner.w, y: up(inner, t) }])
         : linePath([{ x: along(inner, t), y: inner.y }, { x: along(inner, t), y: inner.y + inner.h }]);
     });
-    this.path(path, inner, { line: axis.gridlines });
+    this.path(path, inner, { line });
   }
 
   private axis(look: AxisLook, other: AxisLook, inner: Rect): void {
@@ -852,9 +1096,20 @@ class ChartLayout {
         ]));
       }
     }
+    const small = axis.minorTickMarks;
+    if (small && small !== 'none') {
+      const dir = crossing > 0.999 ? 1 : -1;
+      for (const t of minorTicks(scale, axis)) {
+        path.push(...linePath([
+          place(t, crossing, small === 'out' ? 0 : (-dir * tick) / 2),
+          place(t, crossing, small === 'in' ? 0 : (dir * tick) / 2),
+        ]));
+      }
+    }
     this.path(path, inner, { line });
 
     const side = this.labelSide(look, other);
+    this.outerLevels(look, side, place, line, inner);
     const gap = (LABEL_GAP + TICK) * style.px;
     const lh = style.px * LINE_HEIGHT;
     for (const l of look.labels) {
@@ -872,6 +1127,7 @@ class ChartLayout {
       }
     }
 
+    this.drawUnits(look, side.dir, (t, off) => place(t, side.at, off));
     const title = this.axisTitle(look);
     if (!title) return;
     const stated = axis.title?.at;
@@ -887,7 +1143,7 @@ class ChartLayout {
   }
 
   /** What each series of a stacked plot covers: `[from, to]` per category. */
-  private stack(plot: ChartPlot): { look: SeriesLook; spans: ([number, number] | undefined)[] }[] {
+  stack(plot: ChartPlot): { look: SeriesLook; spans: ([number, number] | undefined)[] }[] {
     const looks = plot.series.map((s) => this.looks.get(s)!);
     const count = largest(looks.map((l) => l.values.length));
     const percent = plot.grouping === 'percentStacked';
@@ -910,15 +1166,44 @@ class ChartLayout {
     }));
   }
 
+  /** What the bars of a plot cover, unless each stands on the axis. */
+  spansOf(plot: ChartPlot): { look: SeriesLook; spans: ([number, number] | undefined)[] }[] | undefined {
+    if (isStacked(plot)) return this.stack(plot);
+    if (plot.type === 'waterfall') {
+      const totals = new Set(plot.totals);
+      return plot.series.map((s) => {
+        const look = this.looks.get(s)!;
+        let sum = 0;
+        return {
+          look,
+          spans: look.values.map((v, i): [number, number] | undefined => {
+            if (v === null) return undefined;
+            // A total starts over from the axis.
+            const from = totals.has(i) ? 0 : sum;
+            sum = from + v;
+            return [from, sum];
+          }),
+        };
+      });
+    }
+    if (plot.type === 'funnel') {
+      return plot.series.map((s) => {
+        const look = this.looks.get(s)!;
+        return { look, spans: look.values.map((v) => (v === null ? undefined : [-Math.abs(v) / 2, Math.abs(v) / 2])) };
+      });
+    }
+    return undefined;
+  }
+
   private plot(plot: ChartPlot, category: Scale, value: Scale, group: Group, inner: Rect): void {
     const unit = group.value.displayUnit;
-    if (plot.type === 'bar') this.bars(plot, category, value, group, inner, unit);
+    if (plot.type === 'boxWhisker') drawBoxes(this, plot, category, value, inner);
+    else if (isBar(plot)) this.bars(plot, category, value, group, inner, unit);
     else if (plot.type === 'bubble') this.bubbles(plot, category, value, inner);
     else this.lines(plot, category, value, inner, unit);
   }
 
   private bars(plot: ChartPlot, category: Scale, value: Scale, group: Group, inner: Rect, unit?: number): void {
-    const stacked = stackedKind(plot);
     const n = plot.series.length;
     const overlap = (plot.overlap ?? 0) / 100;
     const gap = (plot.gapWidth ?? 150) / 100;
@@ -927,12 +1212,16 @@ class ChartLayout {
     const from = Math.max(value.min, Math.min(value.max, group.category.crosses === undefined ? 0
       : group.category.crosses === 'max' ? value.max : group.category.crosses === 'min' ? value.min : group.category.crosses));
     const logBase = group.value.logBase ? value.min : from;
-    const spans = stacked ? this.stack(plot) : undefined;
+    const spans = this.spansOf(plot);
+    // Where the end of each bar is, for what hangs on them.
+    const ends: { look: SeriesLook; at: (Rect | undefined)[]; far: (number | undefined)[] }[] = [];
     plot.series.forEach((s, si) => {
       const look = this.looks.get(s)!;
       const points = pointsOf(s);
       const direction = group.category.reversed ? -1 : 1;
       const offset = (si * (1 - overlap) - (n - (n - 1) * overlap) / 2) * width;
+      const end = { look, at: [] as (Rect | undefined)[], far: [] as (number | undefined)[] };
+      ends.push(end);
       look.values.forEach((v, i) => {
         if (v === null) return;
         const span: [number, number] = spans?.[si].spans[i] ?? [logBase, v];
@@ -945,15 +1234,39 @@ class ChartLayout {
         const bar: Rect = plot.horizontal
           ? { x: along(inner, lo), y: up(inner, start + width), w: (hi - lo) * inner.w, h: width * inner.h }
           : { x: along(inner, start), y: up(inner, hi), w: width * inner.w, h: (hi - lo) * inner.h };
-        if (bar.w > 0 && bar.h > 0) this.box(bar, this.pointPaint(plot, look, i, points));
-        this.barLabel(plot, look, points.get(i), i, bar, b === a ? !group.value.reversed : b > a, undefined, unit);
+        [end.at[i], end.far[i]] = [bar, span[1]];
+        const forward = b === a ? !group.value.reversed : b > a;
+        if (bar.w > 0 && bar.h > 0) {
+          const paint = this.pointPaint(plot, look, i, points);
+          this.box(bar, this.repeated(paint, bar, { lying: plot.horizontal, back: !forward, value: Math.abs(clamp(span[1]) - clamp(span[0])) }));
+        }
+        this.barLabel(plot, look, points.get(i), i, bar, forward, undefined, unit);
       });
+    });
+    const joined = plot.type === 'waterfall' ? (plot.connectors === false ? null : this.line(undefined, AXIS_COLOR)) : plot.seriesLines;
+    if (joined && spans) {
+      const path = ends.flatMap(({ at, far }) => at.flatMap((bar, i) => {
+        const next = at[i + 1];
+        const to = plot.type === 'waterfall' ? far[i] : far[i + 1];
+        if (!bar || !next || far[i] === undefined || to === undefined) return [];
+        const [a, b] = [value.at(far[i]!), value.at(to)];
+        return linePath(
+          plot.horizontal
+            ? [{ x: along(inner, a), y: bar.y }, { x: along(inner, b), y: next.y + next.h }]
+            : [{ x: bar.x + bar.w, y: up(inner, a) }, { x: next.x, y: up(inner, b) }],
+        );
+      }));
+      this.path(path, inner, { line: joined }, inner);
+    }
+    ends.forEach(({ look, at, far }) => {
+      const middle = (bar: Rect) => (plot.horizontal ? bar.y + bar.h / 2 : bar.x + bar.w / 2);
+      drawExtras(this, plot, look, category, value, inner, far, at.map((b) => b && middle(b)));
     });
   }
 
   /** Line, area and scatter series. */
   private lines(plot: ChartPlot, category: Scale, value: Scale, inner: Rect, unit?: number): void {
-    const stacks = stackedKind(plot) ? this.stack(plot) : undefined;
+    const stacks = isStacked(plot) ? this.stack(plot) : undefined;
     const place = (x: number, v: number): Point => ({ x: along(inner, x), y: up(inner, value.at(v)) });
     const zero = Math.max(value.min, Math.min(value.max, 0));
     const isArea = plot.type === 'area';
@@ -982,10 +1295,16 @@ class ChartLayout {
           .filter((p) => !!p)
           .reverse();
         const path = [...linePath([...top, ...base]), { c: 'Z' } as const];
-        this.path(path, inner, this.pointPaint(plot, look, -1), inner);
+        this.path(path, inner, this.repeated(this.pointPaint(plot, look, -1), inner, { own: true, value: value.max - value.min }), inner);
       }
     }
+    drawRanges(this, plot, work.map((w) => w.points), category, inner, up(inner, value.at(zero)));
     for (const { s, si, look, points } of work) {
+      drawExtras(
+        this, plot, look, category, value, inner,
+        look.values.map((v, i) => stacks?.[si].spans[i]?.[1] ?? v ?? undefined),
+        points.map((p) => p?.x),
+      );
       const own = pointsOf(s);
       if (!isArea) {
         const line = this.seriesLine(look);
@@ -1031,6 +1350,10 @@ class ChartLayout {
       const look = this.looks.get(s)!;
       const own = pointsOf(s);
       const xs = xValues(s, look);
+      drawExtras(
+        this, plot, look, category, value, inner, look.values.map((v) => v ?? undefined),
+        look.values.map((_, i) => (xs[i] == null ? undefined : along(inner, category.at(xs[i]!)))),
+      );
       look.values.forEach((v, i) => {
         const size = s.sizes?.[i] ?? 1;
         const x = xs[i];
@@ -1049,7 +1372,7 @@ class ChartLayout {
   // ------------------------------------------------------------------- round
 
   /** The square a pie or radar chart is drawn in. */
-  private roundArea(): Rect {
+  roundArea(): Rect {
     const at = this.format.plotArea?.at;
     if (at?.w !== undefined && at.h !== undefined && at.w > 0 && at.h > 0) {
       const { w, h } = this.size;
@@ -1058,13 +1381,11 @@ class ChartLayout {
     return this.free;
   }
 
-  private pie(plot: ChartPlot): void {
-    const area = this.roundArea();
-    this.box(area, this.format.plotArea ?? {});
+  /** The slices of each ring, and the room labels outside them need. */
+  pieParts(plot: ChartPlot, area: Rect): PieParts {
     const ring = plot.type === 'doughnut';
     // A pie shows its first series only.
     const series = ring ? plot.series : plot.series.slice(0, 1);
-    if (series.length === 0) return;
     const slices = series.map((s) => {
       const look = this.looks.get(s)!;
       const amounts = look.values.map((v) => Math.abs(v ?? 0));
@@ -1072,13 +1393,14 @@ class ChartLayout {
       const own = pointsOf(s);
       return { s, look, own, shares: amounts.map((v) => v / total) };
     });
-    // Labels outside the pie need room around it.
     let [mx, my] = [0, 0];
     if (!ring && !this.format.plotArea?.at) {
       for (const { look, own, shares } of slices) {
         shares.forEach((share, i) => {
           const labels = this.labelOf(plot, look, own.get(i));
-          if (!labels || !(labels.position === 'outEnd')) return;
+          // Beside a second pie there is no space to spare for a label that turns out not to fit.
+          const beside = labels?.position === 'outEnd' || (plot.second && (labels?.position ?? 'bestFit') === 'bestFit');
+          if (!labels || !beside) return;
           const block = this.labelBlock(labels, this.labelText(labels, look, i, share));
           if (!block) return;
           mx = Math.max(mx, block.w + block.style.px);
@@ -1088,8 +1410,17 @@ class ChartLayout {
       mx = Math.min(mx, area.w * 0.25);
       my = Math.min(my, area.h * 0.25);
     }
-    const reach = Math.max(1, Math.min(area.w / 2 - mx, area.h / 2 - my));
     const explosion = largest(slices.flatMap(({ s, own }) => [s.explosion ?? 0, ...[...own.values()].map((p) => p.explosion ?? 0)])) / 100;
+    return { slices, mx, my, explosion };
+  }
+
+  private pie(plot: ChartPlot): void {
+    const area = this.roundArea();
+    this.box(area, this.format.plotArea ?? {});
+    const ring = plot.type === 'doughnut';
+    const { slices, mx, my, explosion } = this.pieParts(plot, area);
+    if (slices.length === 0) return;
+    const reach = Math.max(1, Math.min(area.w / 2 - mx, area.h / 2 - my));
     const outer = reach / (1 + explosion);
     // `CT_HoleSize` defaults to 10%.
     const hole = ring ? (outer * (plot.holeSize ?? 10)) / 100 : 0;
@@ -1112,9 +1443,13 @@ class ChartLayout {
     });
   }
 
-  private sliceLabel(
+  sliceLabel(
     plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, i: number, share: number,
     c: Point, r0: number, r1: number, mid: number, ring: boolean,
+    /** A pie seen at a slant: how flat it is, and the height of its rim. */
+    tilt = { flat: 1, rim: 0 },
+    /** What it covers of its circle: another share in the second pie of a pie of pie. */
+    part = share,
   ): void {
     const labels = this.labelOf(plot, look, point);
     const block = labels && this.labelBlock(labels, this.labelText(labels, look, i, share));
@@ -1125,11 +1460,12 @@ class ChartLayout {
     let position = ring ? 'ctr' : (labels.position ?? 'bestFit');
     if (position === 'bestFit') {
       const r = r1 - reach;
-      const room = 2 * r * Math.sin(Math.min(Math.PI / 2, share * Math.PI));
-      position = r > 0 && (share >= 0.5 || room >= Math.hypot(block.w, block.h) * 0.9) ? 'inEnd' : 'outEnd';
+      const room = 2 * r * Math.sin(Math.min(Math.PI / 2, part * Math.PI));
+      position = r > 0 && (part >= 0.5 || room >= Math.hypot(block.w, block.h) * 0.9) ? 'inEnd' : 'outEnd';
     }
     const r = position === 'ctr' ? (r0 + r1) / 2 : position === 'inEnd' ? r1 - reach : r1 + reach;
-    this.label(labels, block.lines, block.style, c.x + cos * r, c.y + sin * r);
+    const rim = position === 'outEnd' && sin > 0 ? sin * tilt.rim : 0;
+    this.label(labels, block.lines, block.style, c.x + cos * r, c.y + sin * r * tilt.flat + rim);
   }
 
   private radar(plot: ChartPlot): void {
@@ -1204,23 +1540,32 @@ class ChartLayout {
   }
 }
 
-const along = (r: Rect, t: number): number => r.x + t * r.w;
-const up = (r: Rect, t: number): number => r.y + (1 - t) * r.h;
-const inside = (r: Rect, p: Point): boolean =>
+/** What the caption of display units says without words of its own. */
+function unitName(unit: number): string {
+  const names: Partial<Record<string, string>> = slidesCanvasMessages().units;
+  return names[displayUnitName(unit) ?? ''] ?? `x ${unit}`;
+}
+
+export const along = (r: Rect, t: number): number => r.x + t * r.w;
+export const up = (r: Rect, t: number): number => r.y + (1 - t) * r.h;
+export const inside = (r: Rect, p: Point): boolean =>
   p.x >= r.x - 0.5 && p.x <= r.x + r.w + 0.5 && p.y >= r.y - 0.5 && p.y <= r.y + r.h + 0.5;
 
-const stackedKind = (plot: ChartPlot): boolean => plot.grouping === 'stacked' || plot.grouping === 'percentStacked';
+/** Drawn as lines, so its legend key is one; ribbons of a 3-D chart are not. */
+const isLined = (plot: ChartPlot): boolean =>
+  !plot.solid && (plot.type === 'line' || plot.type === 'scatter' || (plot.type === 'radar' && !plot.filled));
+const isBar = (plot: ChartPlot): boolean => plot.type === 'bar' || plot.type === 'waterfall' || plot.type === 'funnel';
 
-const pointsOf = (s: ChartSeriesFormat): Map<number, ChartPoint> => new Map((s.points ?? []).map((p) => [p.index, p]));
+export const pointsOf = (s: ChartSeriesFormat): Map<number, ChartPoint> => new Map((s.points ?? []).map((p) => [p.index, p]));
 
 /** Horizontal values of a scatter series: 1, 2, 3, … when it has none. */
-const xValues = (s: ChartSeriesFormat, look: SeriesLook): (number | null)[] =>
+export const xValues = (s: ChartSeriesFormat, look: SeriesLook): (number | null)[] =>
   s.x?.some((v) => v !== null) ? s.x : look.values.map((_, i) => i + 1);
 
 const representative = (fill: Fill, fallback: ThemeColor): ThemeColor =>
   fill.kind === 'gradient' ? fallback : fill;
 
-function circlePath(c: Point, r: number): FreeformCommand[] {
+export function circlePath(c: Point, r: number): FreeformCommand[] {
   return [
     { c: 'M', x: c.x + r, y: c.y },
     { c: 'A', cx: c.x, cy: c.y, rx: r, ry: r, start: 0, sweep: Math.PI * 2 },
@@ -1228,7 +1573,7 @@ function circlePath(c: Point, r: number): FreeformCommand[] {
   ];
 }
 
-function slicePath(c: Point, r0: number, r1: number, start: number, sweep: number): FreeformCommand[] {
+export function slicePath(c: Point, r0: number, r1: number, start: number, sweep: number): FreeformCommand[] {
   const at = (r: number, a: number): Point => ({ x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r });
   const arc = (r: number, from: number, by: number): FreeformCommand => ({
     c: 'A', cx: c.x, cy: c.y, rx: r, ry: r, start: from, sweep: by,
@@ -1265,7 +1610,7 @@ function smoothPath(p: readonly Point[]): FreeformCommand[] {
   return out;
 }
 
-function markerPath(symbol: string, { x, y }: Point, r: number): FreeformCommand[] {
+export function markerPath(symbol: string, { x, y }: Point, r: number): FreeformCommand[] {
   const poly = (...points: [number, number][]): FreeformCommand[] => [
     ...linePath(points.map(([dx, dy]) => ({ x: x + dx * r, y: y + dy * r }))),
     { c: 'Z' },

@@ -8,6 +8,7 @@
  */
 import { isDeckFontFamily, MAX_DECK_FONTS, type DeckFont } from '../../model/deck-fonts';
 import { inspectSfnt, isEmbeddableFsType, type SfntInfo } from '../../model/sfnt';
+import { unpackMtx } from './mtx';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
 import type { ImportReport } from './report';
@@ -23,6 +24,8 @@ const EOT_MAGIC = 0x504c;
 const EOT_FIXED_HEADER = 82;
 const EOT_COMPRESSED = 0x4;
 const EOT_XOR_ENCRYPTED = 0x10000000;
+/** What every byte of the font is XORed with (`TTEMBED_XORENCRYPTDATA`). */
+const EOT_XOR_KEY = 0x50;
 
 const SLOTS = ['regular', 'bold', 'italic', 'boldItalic'] as const;
 type Slot = (typeof SLOTS)[number];
@@ -32,9 +35,8 @@ const WEIGHT_NAME =
   /(?:^|[\s_-]|semi|demi|extra|ultra)(?:thin|hairline|light|medium|bold|black|heavy)(?:[\s_-]*(?:italics?|oblique))?(?:\s*\(?\d+\)?)?$/i;
 
 /**
- * The sfnt inside a `.fntdata` part, or `null` when it is malformed, uses an
- * encoding we do not decode (MTX compression, XOR), or declares that it may
- * not be embedded in an editable document. `data` is untrusted.
+ * The sfnt inside a `.fntdata` part, or `null` when it is malformed or declares
+ * that it may not be embedded in an editable document. `data` is untrusted.
  */
 export function extractFont(
   data: Uint8Array,
@@ -58,12 +60,13 @@ function eotPayload(data: Uint8Array): Uint8Array | null {
   if (view.getUint16(34, true) !== EOT_MAGIC) return null;
   if (!EOT_VERSIONS.has(view.getUint32(8, true))) return null;
   const flags = view.getUint32(12, true);
-  if ((flags & (EOT_COMPRESSED | EOT_XOR_ENCRYPTED)) !== 0) return null;
   if (!isEmbeddableFsType(view.getUint16(32, true))) return null;
   if (eotSize > data.length || fontSize === 0) return null;
   if (fontSize > eotSize - EOT_FIXED_HEADER) return null;
   // Copied, so the upload never carries the container's buffer.
-  return data.slice(eotSize - fontSize, eotSize);
+  const font = data.slice(eotSize - fontSize, eotSize);
+  if (flags & EOT_XOR_ENCRYPTED) font.forEach((v, i) => (font[i] = v ^ EOT_XOR_KEY));
+  return flags & EOT_COMPRESSED ? unpackMtx(font) : font;
 }
 
 /**

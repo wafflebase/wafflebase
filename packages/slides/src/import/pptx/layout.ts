@@ -12,29 +12,51 @@ import type { FillStyles } from './style-matrix';
 import { attr, child, descendant, parseXml } from './xml';
 
 /**
- * OOXML `<p:sldLayout type>` value → one of our built-in layout ids.
- *
- * PPTX defines ~30 layout `type` tokens; we collapse them onto the 11
- * Google-Slides-parity layouts shipped in v0.4.0. Any unrecognised
- * token falls back to `title-body` (the most common one in real decks)
- * and bumps `report.unknownLayoutTypes`.
- *
- * The benchmark Yorkie 캐즘 deck uses only `tx`, `secHead`, `body`, and
- * `title` — all covered explicitly below.
+ * `ST_SlideLayoutType` (19.7.15) → the built-in layout with the same slots.
+ * Pictures, charts, tables, diagrams and media stand in for text here: our
+ * layouts reserve room for content, not for a kind of it. `cust` is not
+ * listed; {@link layoutIdOf} looks at what such a layout holds.
  */
-const TYPE_TO_BUILT_IN: Record<string, string> = {
-  title: 'title-slide',
-  ctrTitle: 'title-slide',
-  secHead: 'section-header',
-  obj: 'title-body',
-  tx: 'title-body',
-  body: 'one-column-text',
-  titleOnly: 'title-only',
-  twoColTx: 'title-two-columns',
-  twoObj: 'title-two-columns',
-  twoTxTwoObj: 'title-two-columns',
+const TYPE_TO_BUILT_IN: Readonly<Record<string, string>> = {
   blank: 'blank',
+  title: 'title-slide',
+  secHead: 'section-header',
+  titleOnly: 'title-only',
+  ...Object.fromEntries(
+    ['tx', 'obj', 'tbl', 'chart', 'dgm', 'vertTx', 'vertTitleAndTx', 'txOverObj', 'objOverTx', 'vertTitleAndTxOverChart']
+      .map((type) => [type, 'title-body']),
+  ),
+  ...Object.fromEntries(
+    [
+      'twoColTx', 'txAndChart', 'chartAndTx', 'txAndClipArt', 'clipArtAndTx', 'clipArtAndVertTx', 'txAndObj',
+      'objAndTx', 'txAndMedia', 'mediaAndTx', 'txAndTwoObj', 'twoObjAndTx', 'twoObjOverTx', 'fourObj', 'twoObj',
+      'twoTxTwoObj', 'objAndTwoObj', 'twoObjAndObj',
+    ].map((type) => [type, 'title-two-columns']),
+  ),
+  objOnly: 'one-column-text',
+  objTx: 'caption',
+  picTx: 'caption',
+  // Not in the schema. Our export wrote `body` once.
+  ctrTitle: 'title-slide',
+  body: 'one-column-text',
 };
+
+/** Before the id of a built-in layout in the `matchingName` our export writes. */
+export const LAYOUT_NAME_PREFIX = 'wafflebase:';
+
+/** Slots of the page itself, which say nothing about its layout. */
+const PAGE_SLOTS = new Set(['dt', 'ftr', 'hdr', 'sldNum', 'sldImg']);
+
+/** The built-in layout for a `type`; a custom layout goes by its placeholders. */
+function layoutIdOf(type: string | undefined, placeholders: readonly PlaceholderDef[]): string | undefined {
+  if (type && type !== 'cust') return TYPE_TO_BUILT_IN[type];
+  const types = placeholders.map((p) => p.type).filter((t) => !PAGE_SLOTS.has(t));
+  if (types.length === 0) return 'blank';
+  const rest = types.filter((t) => t !== 'title' && t !== 'ctrTitle');
+  if (rest.length === types.length) return 'one-column-text';
+  if (types.includes('ctrTitle') || (rest.length === 1 && rest[0] === 'subTitle')) return 'title-slide';
+  return rest.length === 0 ? 'title-only' : rest.length === 1 ? 'title-body' : 'title-two-columns';
+}
 
 export interface ImportedLayout {
   /** Stable id for this layout part — used by slide rels resolution. */
@@ -87,7 +109,10 @@ export async function parseLayout(
   const sldLayout = descendant(doc, 'sldLayout');
   if (sldLayout && bgCtx) tagTextPictures(sldLayout, bgCtx.imageCtx);
   const rawType = sldLayout ? attr(sldLayout, 'type') : undefined;
-  const builtInId = rawType ? TYPE_TO_BUILT_IN[rawType] : undefined;
+  const placeholders = sldLayout ? collectPlaceholders(sldLayout) : [];
+  const name = (sldLayout && attr(sldLayout, 'matchingName')) ?? '';
+  const own = name.startsWith(LAYOUT_NAME_PREFIX) ? name.slice(LAYOUT_NAME_PREFIX.length) : undefined;
+  const builtInId = BUILT_IN_LAYOUTS.some((l) => l.id === own) ? own : layoutIdOf(rawType, placeholders);
 
   if (rawType && !builtInId) report.unknownLayoutTypes += 1;
 
@@ -101,7 +126,7 @@ export async function parseLayout(
     ooxmlPartName,
     layout,
     ...(sldLayout ? { root: sldLayout } : {}),
-    placeholders: sldLayout ? collectPlaceholders(sldLayout) : [],
+    placeholders,
     ...(bg ? { bg } : {}),
     ...(background && { background }),
   };

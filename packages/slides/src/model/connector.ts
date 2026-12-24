@@ -70,6 +70,9 @@ export type ConnectorElement = ElementBase & {
   /** As the `data.link` of other elements. */
   link?: string;
   hoverLink?: string;
+  /** Sounds that go with either, or play alone. Read through `readSound`. */
+  linkSound?: string;
+  hoverSound?: string;
   /** Present only when the user manually dragged the elbow handle. */
   elbowBend?: number;
   /**

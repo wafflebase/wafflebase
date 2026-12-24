@@ -528,6 +528,73 @@ describe('render_preview SVG renderer', () => {
         expect(notes.join(' ')).toContain('2 chart(s) drawn as placeholders');
       });
 
+      it.each([
+        [{ type: 'line', stock: true, highLowLines: {}, upDownBars: {} }],
+        [{ type: 'bar', solid: true }],
+        [{ type: 'pie', solid: true }],
+        [{ type: 'surface', solid: true }],
+        [{ type: 'waterfall' }],
+        [{ type: 'treemap' }],
+        [{ type: 'boxWhisker' }],
+        [{ type: 'histogram', pareto: {} }],
+      ])('draws %j', (plot) => {
+        const own = JSON.stringify({
+          plots: [{ ...plot, series: [{ index: 0 }] }],
+          axes: [
+            { category: { type: 'category' }, value: { type: 'value' } },
+          ],
+        });
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({ format: own })]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(svg).toContain('<path');
+        expect(svg).not.toMatch(/NaN|Infinity|undefined/);
+        expect(notes.join(' ')).not.toContain('chart');
+      });
+
+      it.each([false, true])(
+        'shows the picture a chart is filled with, solid: %s',
+        (solid) => {
+          const own = JSON.stringify({
+            plots: [
+              {
+                type: 'bar',
+                solid,
+                series: [
+                  {
+                    index: 0,
+                    fill: {
+                      kind: 'srgb',
+                      value: '#336699',
+                      paint: { kind: 'picture', at: 0 },
+                    },
+                  },
+                ],
+              },
+            ],
+            axes: [
+              { category: { type: 'category' }, value: { type: 'value' } },
+            ],
+          });
+          const src = '/api/v1/workspaces/ws-1/images/x.png';
+          const draw = (href: () => string | undefined) =>
+            renderPreviewSvg(
+              'slides',
+              deck([[chart({ format: own, pictures: [{ src }] })]]),
+              { format: 'svg' },
+              { ...svgOnly, images: { href } },
+            ).svg!;
+          const svg = draw(() => 'data:image/png;base64,AAAA');
+          expect(svg).toContain('data:image/png;base64,AAAA');
+          expect(svg).not.toMatch(/NaN|undefined/);
+          expect(/matrix\(/.test(svg)).toBe(solid);
+          expect(draw(() => undefined)).toMatch(/#336699/i);
+        },
+      );
+
       it('stops drawing charts past a number of marks', () => {
         const values = new Array(15_000).fill(1);
         const big = (id: string) =>

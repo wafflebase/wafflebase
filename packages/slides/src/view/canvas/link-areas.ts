@@ -76,6 +76,6 @@ function hasLink(node: unknown, depth = 0): boolean {
   if (!node || typeof node !== 'object' || depth > 40) return false;
   if (Array.isArray(node)) return node.some((n) => hasLink(n, depth + 1));
   const o = node as Record<string, unknown>;
-  return ['href', 'link', 'hoverHref', 'hoverLink'].some((key) => typeof o[key] === 'string')
+  return ['href', 'link', 'hoverHref', 'hoverLink', 'hrefSound', 'linkSound', 'hoverSound'].some((key) => typeof o[key] === 'string')
     || Object.values(o).some((v) => hasLink(v, depth + 1));
 }

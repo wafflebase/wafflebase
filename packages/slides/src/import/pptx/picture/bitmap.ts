@@ -1,8 +1,30 @@
+import { imageNaturalSize } from '@wafflebase/core/image-size';
+import { sniffShown } from './sniff';
+
 /** Straight (not premultiplied) RGBA pixels, top row first. */
 export interface Bitmap {
   width: number;
   height: number;
   data: Uint8ClampedArray;
+}
+
+/** A picture kept as the file it is, for whoever draws it to decode. */
+export interface Encoded {
+  width: number;
+  height: number;
+  mime: string;
+  bytes: Uint8Array;
+  /** The part `width` and `height` are of, in a picture of this full size. */
+  part?: { x: number; y: number; fullWidth: number; fullHeight: number };
+}
+
+export type Picture = Bitmap | Encoded;
+
+/** `bytes` as a picture any browser decodes, or `undefined` when they are none. */
+export function encodedPicture(bytes: Uint8Array): Encoded | undefined {
+  const mime = sniffShown(bytes);
+  const size = mime && imageNaturalSize(bytes);
+  return size ? { width: size.w, height: size.h, mime, bytes } : undefined;
 }
 
 /** Pixels one picture may decode to: 128 MB. */

@@ -1,12 +1,14 @@
 import { resolveFontFamily } from '@wafflebase/docs';
-import type { ChartElement } from '../../model/element';
+import type { ChartElement, FreeformCommand } from '../../model/element';
 import { chartLook, readChartData } from '../../model/chart';
 import { aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
+import { readPicture } from '../../model/picture';
 import { DOCS_PX_PER_PT } from '../../model/presentation';
 import type { ColorRole, Theme } from '../../model/theme';
 import { resolveColor } from '../../model/theme';
 import { layoutChart, type ChartMark, type TextStyle } from './chart-layout';
 import { slidesCanvasMessages } from './messages';
+import { paintFill } from './picture-renderer';
 import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 
 export const ACCENT_ROLES: readonly ColorRole[] = [
@@ -118,24 +120,24 @@ export function drawChart(
 
 function drawPath(
   ctx: CanvasRenderingContext2D,
-  { path, fill, line, box, clip }: Extract<ChartMark, { kind: 'path' }>,
+  { path, fill, line, box, clip, matrix }: Extract<ChartMark, { kind: 'path' }>,
   theme: Theme,
 ): void {
+  if (clip || matrix) ctx.save();
   if (clip) {
-    ctx.save();
     ctx.beginPath();
     ctx.rect(clip.x, clip.y, clip.w, clip.h);
     ctx.clip();
   }
-  ctx.beginPath();
-  for (const c of path) {
-    if (c.c === 'M') ctx.moveTo(c.x, c.y);
-    else if (c.c === 'L') ctx.lineTo(c.x, c.y);
-    else if (c.c === 'C') ctx.bezierCurveTo(c.x1, c.y1, c.x2, c.y2, c.x, c.y);
-    else if (c.c === 'A') ctx.ellipse(c.cx, c.cy, c.rx, c.ry, 0, c.start, c.start + c.sweep, c.sweep < 0);
-    else if (c.c === 'Z') ctx.closePath();
+  if (matrix) ctx.transform(...matrix);
+  if (readPicture(fill)) {
+    const outline = new Path2D();
+    trace(outline, path);
+    paintFill(ctx, fill!, theme, box, outline);
   }
-  if (fill) {
+  ctx.beginPath();
+  trace(ctx, path);
+  if (fill && !readPicture(fill)) {
     ctx.fillStyle = resolveFillStyle(ctx, fill, theme, box.w, box.h, box.x, box.y);
     ctx.fill();
   }
@@ -144,7 +146,17 @@ function drawPath(
     ctx.stroke();
     resetStroke(ctx);
   }
-  if (clip) ctx.restore();
+  if (clip || matrix) ctx.restore();
+}
+
+function trace(to: CanvasRenderingContext2D | Path2D, path: readonly FreeformCommand[]): void {
+  for (const c of path) {
+    if (c.c === 'M') to.moveTo(c.x, c.y);
+    else if (c.c === 'L') to.lineTo(c.x, c.y);
+    else if (c.c === 'C') to.bezierCurveTo(c.x1, c.y1, c.x2, c.y2, c.x, c.y);
+    else if (c.c === 'A') to.ellipse(c.cx, c.cy, c.rx, c.ry, 0, c.start, c.start + c.sweep, c.sweep < 0);
+    else if (c.c === 'Z') to.closePath();
+  }
 }
 
 /** A chart without `data.format`: only its kind, values and plain colors are known. */

@@ -46,11 +46,16 @@ export function TransitionSection(props: {
     };
     // An imported transition is one of PowerPoint's until its type is picked here.
     if (patch.type !== undefined || patch.direction !== undefined) delete look.effect;
+    // And so is its sound, which there is no other way to take away here.
+    if (patch.type === 'none') {
+      delete look.sound;
+      delete look.soundLoop;
+    }
     const advance = {
       ...(advanceAfterMs !== undefined && { advanceAfterMs }),
       ...(advanceOnClick === false && { advanceOnClick }),
     };
-    const isEmpty = look.type === 'none' && Object.keys(advance).length === 0;
+    const isEmpty = look.type === 'none' && !look.sound && Object.keys(advance).length === 0;
     set(isEmpty ? undefined : { ...look, ...advance });
   };
 

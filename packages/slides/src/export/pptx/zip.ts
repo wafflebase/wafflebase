@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import type { EmbeddedObjectFile } from '../../model/embedded-object.js';
 import { contentTypesXml, REL_TYPES, rootRelsXml } from './templates.js';
 import { escapeXmlAttr } from './xml.js';
 
@@ -14,6 +15,7 @@ export class PptxWriter {
   private mediaSeq = 0;
   private fontSeq = 0;
   private chartSeq = 0;
+  private embeddingSeq = 0;
 
   addPart(path: string, xml: string, contentType?: string): void {
     this.parts.set(path, xml);
@@ -36,14 +38,24 @@ export class PptxWriter {
     return path;
   }
 
-  /** Add a chart part, which refers to its workbook as `rId1`; its path under `ppt/`. */
-  addChart(xml: string, workbook: () => Promise<Uint8Array>): string {
+  /** Add the file of an embedded object; its path under `ppt/`. */
+  addEmbedding({ bytes, ext, contentType }: EmbeddedObjectFile): string {
+    const path = `embeddings/oleObject${++this.embeddingSeq}.${ext}`;
+    this.media.set(`ppt/${path}`, bytes);
+    this.addOverride(`/ppt/${path}`, contentType);
+    return path;
+  }
+
+  /** Add a chart part, which refers to its workbook as `rId1` and to `media` as `rId2` and on; its path under `ppt/`. */
+  addChart(xml: string, workbook: () => Promise<Uint8Array>, ex = false, media: readonly string[] = []): string {
     const n = ++this.chartSeq;
-    const path = `charts/chart${n}.xml`;
-    this.addPart(`ppt/${path}`, xml, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
+    const path = `charts/chart${ex ? 'Ex' : ''}${n}.xml`;
+    const type = ex ? 'application/vnd.ms-office.chartex+xml' : 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
+    this.addPart(`ppt/${path}`, xml, type);
     const book = `embeddings/Microsoft_Excel_Sheet${n}.xlsx`;
     this.workbooks.set(`ppt/${book}`, workbook);
     this.addRel(`ppt/${path}`, REL_TYPES.package, `../${book}`);
+    for (const m of media) this.addRel(`ppt/${path}`, REL_TYPES.image, `../${m}`);
     return path;
   }
 

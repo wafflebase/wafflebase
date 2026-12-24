@@ -161,6 +161,7 @@ export {
 export { paintLayout, runInk, type PaintLayoutOpts, type SilhouettePainter, type TextPaintResolver } from './view/paint-layout.js';
 export { findPositionAtPixel, type PixelPosition } from './view/find-position-at-pixel.js';
 export type { TableMergeContext } from './view/table-merge-context.js';
+export { SYMBOL_FONT, SYMBOL_FONTS } from './model/symbol-font.js';
 export { mapSymbolChars } from './import/hwp/symbol-chars.js';
 export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
 export { bandRunExtras, readRunExtras } from './model/run-extras.js';
@@ -257,7 +258,7 @@ export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
 export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
-export { resolveFontFamily, isKoreanCapableFamily, FontRegistry } from './view/fonts.js';
+export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
 export { setImageUrlResolver } from './view/image-cache.js';
@@ -291,7 +292,13 @@ export type {
 export type { ImageErrorReporter } from './export/pdf-image-painter.js';
 
 // Export (PDF)
-export { PdfExporter } from './export/pdf-exporter.js';
+import type { PdfExporter as Exporter } from './export/pdf-exporter.js';
+// Loaded by the first export: pdf-lib and fontkit are larger than the editor,
+// and a static re-export puts them in every chunk that has it.
+export const PdfExporter = {
+  export: async (...args: Parameters<typeof Exporter.export>): Promise<Blob> =>
+    (await import('./export/pdf-exporter.js')).PdfExporter.export(...args),
+};
 export type { PdfExportOptions } from './export/pdf-exporter.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';

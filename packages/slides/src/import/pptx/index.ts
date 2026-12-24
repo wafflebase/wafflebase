@@ -161,6 +161,7 @@ export async function importPptx(
       slidePartPath: partPath,
       rels: relsXml ? parseRels(relsXml) : new Map(),
       uploadImage: upload,
+      uploadMedia: opts.uploadMedia,
       rasterizeSvg: opts.rasterizeSvg,
       scale,
       report,

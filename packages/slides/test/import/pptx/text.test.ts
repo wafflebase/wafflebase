@@ -257,6 +257,21 @@ describe('parseTextBody — paragraphs', () => {
     });
   });
 
+  it('reads a bullet of a symbol font that the docs engine does not know', () => {
+    const bullet = (face: string, char: string) => {
+      const report = new ImportReport();
+      const body = txBody(
+        `<a:txBody><a:bodyPr/><a:p><a:pPr><a:buFont typeface="${face}"/><a:buChar char="${char}"/></a:pPr><a:r><a:t>x</a:t></a:r></a:p></a:txBody>`,
+      );
+      const { fontFamily, char: shown } = parseTextBody(body, { report })[0].marker!;
+      return [fontFamily, shown, report.textApproximated];
+    };
+    expect(bullet('Wingdings', '§')).toEqual(['Wingdings', '§', 0]);
+    expect(bullet('Wingdings', 'J')).toEqual(['Noto Sans Symbols 2', '\u263A', 0]);
+    expect(bullet('Webdings', '4')).toEqual(['Noto Sans Symbols 2', '\u25B6', 0]);
+    expect(bullet('Wingdings', '\uF0FF')).toEqual(['Wingdings', '\uF0FF', 1]);
+  });
+
   it('does NOT attach marker to non-list paragraphs', () => {
     // PPTX paragraphs can carry bullet style attributes alongside `<a:buNone/>`
     // (e.g. layout-inherited defaults). The marker is meaningless for

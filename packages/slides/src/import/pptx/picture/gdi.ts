@@ -1,4 +1,6 @@
-import { encodePngWithin, MAX_PIXELS, type Bitmap } from './bitmap';
+import { isSymbolFont, readSymbolText } from '../symbol-fonts';
+import { createBitmap, encodePngWithin, MAX_PIXELS, type Bitmap, type Picture } from './bitmap';
+import { applyRop3, isExtreme, rop2OfRop3, rop2Passes } from './rop';
 
 /**
  * The drawing half of the EMF and WMF players: a GDI device context that writes
@@ -6,7 +8,9 @@ import { encodePngWithin, MAX_PIXELS, type Bitmap } from './bitmap';
  * cannot draw it counts in `unsupported`, so the import can say so.
  *
  * Coordinates arrive in logical units and are mapped to device pixels here, so
- * the SVG has no transforms but those of text, pictures and patterns.
+ * the SVG has no transforms but those of text, pictures and patterns. EMF+ has
+ * drawing state of its own and uses the parts below it: `write`, `define`,
+ * `image` and the clips.
  */
 
 /** A file is untrusted: what it may make us write. */
@@ -30,10 +34,27 @@ export interface Rect {
 }
 
 export type GdiObject =
-  | { type: 'pen'; color: string; width: number; style: number; dashes?: number[] }
-  | { type: 'brush'; color?: string; hatch?: number; bitmap?: Bitmap }
+  | { type: 'pen'; color: string; width: number; style: number; dashes?: number[]; brush?: Brush }
+  | Brush
   | { type: 'font'; font: Font }
+  | { type: 'region'; rects: Rect[] }
   | { type: 'other' };
+
+export interface Brush {
+  type: 'brush';
+  color?: string;
+  hatch?: number;
+  bitmap?: Bitmap;
+  /** Black and white of `bitmap` stand for the text and background colors. */
+  mono?: boolean;
+}
+
+/** The area drawing is limited to. A `simple` outline fills the same by either rule. */
+export interface Clip {
+  id: number;
+  depth: number;
+  simple?: string;
+}
 
 export interface Font {
   /** Logical units: negative is the em, positive the whole line. */
@@ -82,7 +103,7 @@ interface State {
   viewportExt: Point;
   world: Matrix;
   pen: GdiObject & { type: 'pen' };
-  brush: GdiObject & { type: 'brush' };
+  brush: Brush;
   font: Font;
   textColor: string;
   backColor: string;
@@ -92,10 +113,17 @@ interface State {
   rop: number;
   miter: number;
   at: Point;
-  clip?: { id: number; depth: number };
+  /** Space added after every character, and after every space. */
+  charExtra: number;
+  wordExtra: number;
+  /** Where patterns start, in device pixels. */
+  brushOrg: Point;
+  clip?: Clip;
+  /** What a reset of the clip goes back to. */
+  metaClip?: Clip;
 }
 
-const n = (v: number): string => {
+export const n = (v: number): string => {
   if (!Number.isFinite(v)) throw new RangeError('coordinate out of range');
   return String(Math.round(v * 1000) / 1000);
 };
@@ -105,20 +133,28 @@ export const colorOf = (ref: number): string =>
   `#${[ref, ref >> 8, ref >> 16].map((v) => (v & 0xff).toString(16).padStart(2, '0')).join('')}`;
 
 /** Text safe inside an attribute or an element, without what XML cannot hold. */
-const xml = (text: string): string =>
+export const xml = (text: string): string =>
   text
     .replace(/[^\t\n\r\x20-\ud7ff\ue000-\ufffd]|[\ud800-\udbff][\udc00-\udfff]/g, (c) => (c.length === 2 ? c : ''))
     .replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Ternary raster operations we can say in SVG. */
+/** Raster operations of a picture that SVG has a blend mode for, by their index. */
 const ROP_BLEND = new Map<number, string>([
-  [0xcc0020, ''], // SRCCOPY
-  [0x40cc0020, ''],
+  [0xcc, ''], // SRCCOPY
   // Exact where either side is black or white, as in the mask pairs they serve.
-  [0x8800c6, 'multiply'], // SRCAND
-  [0xee0086, 'screen'], // SRCPAINT
-  [0x660046, 'difference'], // SRCINVERT
+  [0x88, 'multiply'], // SRCAND
+  [0xee, 'screen'], // SRCPAINT
+  [0x66, 'difference'], // SRCINVERT
 ]);
+
+/** Far beyond any picture, for what is everywhere but in a clip. */
+const FAR = 1e6;
+export const EVERYWHERE = `M${-FAR} ${-FAR}H${FAR}V${FAR}H${-FAR}Z`;
+/** How clips combine: the modes of a region, numbered as RGN_AND and so on. */
+export const CLIP = { and: 1, or: 2, xor: 3, diff: 4, copy: 5 } as const;
+
+/** Side of the largest bitmap a mesh of colors is drawn into. */
+const MAX_MESH_SIDE = 512;
 
 /** Make the pixels whose channels all are `value` transparent. */
 function clearColor({ data }: Bitmap, value: number): void {
@@ -131,7 +167,7 @@ function clearColor({ data }: Bitmap, value: number): void {
 const EMPTY_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-function base64(bytes: Uint8Array): string {
+export function base64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(binary);
@@ -143,8 +179,8 @@ export class Gdi {
   private readonly saved: State[] = [];
   private readonly out: string[] = [];
   private readonly defs: string[] = [];
-  private readonly images: Bitmap[] = [];
-  private readonly patterns = new WeakMap<GdiObject, number>();
+  private readonly images: Picture[] = [];
+  private readonly patterns = new WeakMap<GdiObject, { key: string; id: number }>();
   private written = 0;
   private points = 0;
   private clips = 0;
@@ -153,6 +189,10 @@ export class Gdi {
   readonly budget = { pixels: MAX_PIXELS };
   /** The path between BEGINPATH and what uses it; `open` until ENDPATH. */
   private path: string[] = [];
+  /** Text in the path: an element that takes its paint. */
+  private pathText: Array<(paint: string) => string> = [];
+  /** WIDENPATH was called: the path is the outline of its own stroke. */
+  private widened = false;
   private open = false;
   private dc: State = {
     mapMode: 1,
@@ -172,6 +212,9 @@ export class Gdi {
     rop: 13,
     miter: 10,
     at: [0, 0],
+    charExtra: 0,
+    wordExtra: 0,
+    brushOrg: [0, 0],
   };
 
   /** `box` is the picture, in device pixels, of which `perMm` make a millimeter. */
@@ -203,10 +246,14 @@ export class Gdi {
     this.free = Math.min(this.free, index);
   }
   select(index: number): void {
-    const object = index >= 0x80000000 ? STOCK.get(index - 0x80000000) : this.objects.get(index);
+    const object = this.object(index);
     if (object?.type === 'pen') this.dc.pen = object;
     else if (object?.type === 'brush') this.dc.brush = object;
     else if (object?.type === 'font') this.dc.font = object.font;
+  }
+
+  object(index: number): GdiObject | undefined {
+    return index >= 0x80000000 ? STOCK.get(index - 0x80000000) : this.objects.get(index);
   }
 
   // --- state ---
@@ -262,14 +309,23 @@ export class Gdi {
 
   // --- painting ---
 
-  private write(markup: string): void {
-    this.written += markup.length + 40;
+  /** Add an element; `blend` mixes it with what is below. */
+  write(markup: string, blend = ''): void {
+    this.written += markup.length + 80;
     if (this.written > MAX_SVG_CHARS) throw new RangeError('drawing too large');
     const { clip } = this.dc;
-    this.out.push(clip ? `<g clip-path="url(#c${clip.id})">${markup}</g>` : markup);
+    // On one element: a clip around it would hide from it what it blends with.
+    const attrs =
+      (clip ? ` clip-path="url(#c${clip.id})"` : '') + (blend && ` style="mix-blend-mode:${blend}"`);
+    this.out.push(attrs ? `<g${attrs}>${markup}</g>` : markup);
   }
 
-  private define(kind: string, attrs: string, body: string): number {
+  /** A number no other name in the drawing has. */
+  name(): number {
+    return ++this.ids;
+  }
+
+  define(kind: string, attrs: string, body: string): number {
     const id = ++this.ids;
     const markup = `<${kind} id="${kind === 'clipPath' ? 'c' : 'p'}${id}" ${attrs}>${body}</${kind}>`;
     this.written += markup.length;
@@ -278,36 +334,36 @@ export class Gdi {
     return id;
   }
 
-  private fillAttrs(): string {
-    const { brush, evenOdd, backColor, opaque } = this.dc;
-    const rule = evenOdd ? ' fill-rule="evenodd"' : '';
+  /** The value of `fill` or `stroke` for a brush, or `undefined` when it is hollow. */
+  private paintOf(brush: Brush): string | undefined {
+    const { backColor, textColor, opaque, brushOrg } = this.dc;
+    if (!brush.bitmap && brush.hatch === undefined) return brush.color;
+    const key = [brushOrg, brush.mono && textColor, (brush.mono || opaque) && backColor].join();
+    const known = this.patterns.get(brush);
+    if (known?.key === key) return `url(#p${known.id})`;
+    const at = brushOrg[0] || brushOrg[1] ? `x="${n(brushOrg[0])}" y="${n(brushOrg[1])}" ` : '';
+    let id: number;
     if (brush.bitmap) {
-      const { width, height } = brush.bitmap;
-      let id = this.patterns.get(brush);
-      if (id === undefined) {
-        const size = `width="${width}" height="${height}"`;
-        id = this.define('pattern', `${size} patternUnits="userSpaceOnUse"`, this.image(brush.bitmap, size));
-        this.patterns.set(brush, id);
-      }
-      return ` fill="url(#p${id})"${rule}`;
+      const bitmap = brush.mono ? twoColors(brush.bitmap, textColor, backColor) : brush.bitmap;
+      const size = `width="${bitmap.width}" height="${bitmap.height}"`;
+      id = this.define('pattern', `${at}${size} patternUnits="userSpaceOnUse"`, this.image(bitmap, size));
+    } else {
+      // HS_HORIZONTAL, VERTICAL, FDIAGONAL, BDIAGONAL, CROSS and DIAGCROSS, 8 px apart.
+      const lines = ['M0 4H8', 'M4 0V8', 'M0 0L8 8', 'M8 0L0 8', 'M0 4H8M4 0V8', 'M0 0L8 8M8 0L0 8'][brush.hatch!];
+      const back = opaque ? `<path d="M0 0H8V8H0Z" fill="${backColor}"/>` : '';
+      id = this.define(
+        'pattern',
+        `${at}width="8" height="8" patternUnits="userSpaceOnUse"`,
+        `${back}<path d="${lines ?? ''}" stroke="${brush.color}" fill="none"/>`,
+      );
     }
-    if (!brush.color) return ' fill="none"';
-    if (brush.hatch === undefined) return ` fill="${brush.color}"${rule}`;
-    // HS_HORIZONTAL, VERTICAL, FDIAGONAL, BDIAGONAL, CROSS and DIAGCROSS, 8 px apart.
-    const lines = ['M0 4H8', 'M4 0V8', 'M0 0L8 8', 'M8 0L0 8', 'M0 4H8M4 0V8', 'M0 0L8 8M8 0L0 8'][brush.hatch];
-    const back = opaque ? `<path d="M0 0H8V8H0Z" fill="${backColor}"/>` : '';
-    const id = this.define(
-      'pattern',
-      'width="8" height="8" patternUnits="userSpaceOnUse"',
-      `${back}<path d="${lines ?? ''}" stroke="${brush.color}" fill="none"/>`,
-    );
-    return ` fill="url(#p${id})"${rule}`;
+    this.patterns.set(brush, { key, id });
+    return `url(#p${id})`;
   }
 
-  private strokeAttrs(): string {
+  private strokeAttrs(paint: string): string {
     const { pen, miter } = this.dc;
     const style = pen.style & 0xf;
-    if (style === 5) return '';
     const [sx, sy] = this.scale();
     // GDI draws no line thinner than a pixel.
     const width = Math.max(1, (pen.width * (sx + sy)) / 2);
@@ -319,7 +375,7 @@ export class Gdi {
     const cap = new Map([[0x100, 'square'], [0x200, 'butt']]).get(pen.style & 0xf00) ?? 'round';
     const join = new Map([[0x1000, 'bevel'], [0x2000, 'miter']]).get(pen.style & 0xf000) ?? 'round';
     return (
-      ` stroke="${pen.color}" stroke-width="${n(width)}" stroke-linecap="${dashes ? 'butt' : cap}"` +
+      ` stroke="${paint}" stroke-width="${n(width)}" stroke-linecap="${dashes ? 'butt' : cap}"` +
       ` stroke-linejoin="${join}"${join === 'miter' ? ` stroke-miterlimit="${n(Math.max(1, miter))}"` : ''}` +
       (dashes?.some((v) => v > 0) ? ` stroke-dasharray="${dashes.map(n).join(' ')}"` : '')
     );
@@ -327,17 +383,35 @@ export class Gdi {
 
   /** Paint `d`, or add it to the open path. */
   private draw(d: string, fill: boolean, stroke: boolean): void {
-    if (this.open) {
-      this.path.push(d);
+    if (this.open) this.path.push(d);
+    else this.paint((attrs) => `<path d="${d}"${attrs}/>`, fill, stroke);
+  }
+
+  /** Paint an element with the brush and the pen, mixed as the drawing mode says. */
+  private paint(element: (attrs: string) => string, fill: boolean, stroke: boolean): void {
+    const { rop, pen, brush, evenOdd } = this.dc;
+    if (rop === 11) return; // R2_NOP
+    const area = fill ? this.paintOf(brush) : undefined;
+    const line = stroke && (pen.style & 0xf) !== 5 ? (pen.brush ? this.paintOf(pen.brush) : pen.color) : undefined;
+    const filled = (paint: string): string => ` fill="${paint}"${evenOdd ? ' fill-rule="evenodd"' : ''}`;
+    const stroked = (paint: string): string => this.strokeAttrs(paint);
+    if (rop === 13) {
+      if (area || line) this.write(element((area ? filled(area) : ' fill="none"') + (line ? stroked(line) : '')));
       return;
     }
-    const { rop } = this.dc;
-    if (rop === 11) return; // R2_NOP
-    if (rop !== 13) this.unsupported++;
-    const strokes = stroke ? this.strokeAttrs() : '';
-    const fills = fill ? this.fillAttrs() : ' fill="none"';
-    if (fills === ' fill="none"' && !strokes) return;
-    this.write(`<path d="${d}"${fills}${strokes}/>`);
+    // Each on its own, since both mix with what is there.
+    if (area) this.paintMixed((paint) => element(filled(paint)), area, rop);
+    if (line) this.paintMixed((paint) => element(` fill="none"${stroked(paint)}`), line, rop);
+  }
+
+  private paintMixed(element: (paint: string) => string, paint: string, rop: number): void {
+    if (!paint.startsWith('#')) {
+      this.unsupported++; // a pattern has no one color to mix
+      this.write(element(paint));
+      return;
+    }
+    if (!isExtreme(paint)) this.unsupported++;
+    for (const { color, blend } of rop2Passes(rop, paint)) this.write(element(color), blend);
   }
 
   // --- figures ---
@@ -461,169 +535,376 @@ export class Gdi {
   // --- paths and clips ---
 
   beginPath(): void {
-    this.path = [];
+    this.abortPath();
     this.open = true;
   }
   endPath(): void {
     this.open = false;
   }
   abortPath(): void {
-    this.path = [];
-    this.open = false;
+    [this.path, this.pathText] = [[], []];
+    this.widened = this.open = false;
   }
   closeFigure(): void {
     if (this.open && this.path.length > 0) this.path.push('Z');
   }
-  paintPath(fill: boolean, stroke: boolean): void {
-    const d = this.path.join('');
-    this.abortPath();
-    if (d) this.draw(d.startsWith('M') ? d : `M${this.map(this.dc.at)}${d}`, fill, stroke);
+  widenPath(): void {
+    if (!this.open) this.widened = true;
   }
-  /** RGN_AND narrows the clip, RGN_COPY replaces it. */
-  clipToPath(mode: number): void {
+  /** Take the path as its outline and its text. */
+  private takePath(): { d: string; texts: Array<(paint: string) => string>; widened: boolean } {
     const d = this.path.join('');
+    const taken = { d: d && !d.startsWith('M') ? `M${this.map(this.dc.at)}${d}` : d, texts: this.pathText, widened: this.widened };
     this.abortPath();
-    if (d) this.clip(d, mode, this.dc.evenOdd);
+    return taken;
+  }
+  paintPath(fill: boolean, stroke: boolean): void {
+    const { d, texts, widened } = this.takePath();
+    const elements = [...(d ? [(paint: string) => `<path d="${d}"${paint}/>`] : []), ...texts];
+    if (!widened) {
+      for (const element of elements) this.paint(element, fill, stroke);
+      return;
+    }
+    // Filling the outline of a stroke is stroking with the brush.
+    if (stroke) this.unsupported++;
+    const { pen, brush } = this.dc;
+    this.dc.pen = { ...pen, brush };
+    for (const element of elements) this.paint(element, false, brush.color !== undefined || !!brush.bitmap);
+    this.dc.pen = pen;
+  }
+
+  /** Combine the clip with the path. */
+  clipToPath(mode: number): void {
+    const { d, texts, widened } = this.takePath();
+    if (widened) this.unsupported++;
+    if (!d && texts.length === 0) return;
+    const { evenOdd } = this.dc;
+    const body = (d && clipPathOf(d, evenOdd)) + texts.map((element) => element('')).join('');
+    this.clip(body, mode, texts.length === 0 && (evenOdd || isOneFigure(d)) ? d : undefined);
   }
   clipToRects(rects: readonly Rect[], mode: number, device = false): void {
-    const d = rects
+    this.clipToOutline(this.outlineOf(rects, device) || 'M0 0Z', mode);
+  }
+  private outlineOf(rects: readonly Rect[], device = false): string {
+    return rects
       .map(({ l, t, r, b }) =>
         device
           ? `M${n(l)} ${n(t)}H${n(r)}V${n(b)}H${n(l)}Z`
           : `${this.lines([[l, t], [r, t], [r, b], [l, b]])}Z`,
       )
       .join('');
-    this.clip(d || 'M0 0Z', mode, false);
   }
-  /** Clip away a rectangle: everything but it, by even-odd. */
-  excludeRect({ l, t, r, b }: Rect): void {
-    const far = 1e6;
-    this.clip(
-      `M${-far} ${-far}H${far}V${far}H${-far}Z${this.lines([[l, t], [r, t], [r, b], [l, b]])}Z`,
-      1,
-      true,
-    );
+  /** Clip to an outline in device pixels that fills the same by either rule. */
+  clipToOutline(d: string, mode: number): void {
+    this.clip(clipPathOf(d, true), mode, d);
+  }
+  excludeRect(rect: Rect): void {
+    this.clipToRects([rect], CLIP.diff);
   }
   offsetClip([x, y]: Point): void {
-    if (this.dc.clip && (x || y)) this.unsupported++;
+    const [a, b, c, d] = this.matrix();
+    this.moveClip(x * a + y * c, x * b + y * d);
+  }
+  /** Move the clip by device pixels. */
+  moveClip(x: number, y: number): void {
+    const own = this.dc.clip;
+    if (!own || own === this.dc.metaClip || (!x && !y)) return;
+    this.dc.clip = this.defineClip(this.inClip(own, ` transform="translate(${n(x)} ${n(y)})"`), own.depth + 1);
   }
   resetClip(): void {
-    this.dc.clip = undefined;
+    this.dc.clip = this.dc.metaClip;
   }
-  private clip(d: string, mode: number, evenOdd: boolean): void {
-    const outer = mode === 1 ? this.dc.clip : undefined;
-    const depth = (outer?.depth ?? 0) + 1;
-    if ((mode !== 1 && mode !== 5) || depth > MAX_CLIP_DEPTH || ++this.clips > MAX_CLIPS) {
-      this.unsupported++;
-      return;
+  /** What the clip is now, no later record gets out of. */
+  keepClip(): void {
+    this.dc.metaClip = this.dc.clip;
+  }
+
+  /** Everything inside `clip`, for use within another. */
+  private inClip(clip: Clip, attrs = ''): string {
+    return `<path d="${EVERYWHERE}" clip-path="url(#c${clip.id})"${attrs}/>`;
+  }
+  private defineClip(body: string, depth: number, outer?: Clip, simple?: string): Clip {
+    if (depth > MAX_CLIP_DEPTH || ++this.clips > MAX_CLIPS) throw new RangeError('too many clips');
+    const inside = outer ? ` clip-path="url(#c${outer.id})"` : '';
+    return { id: this.define('clipPath', `clipPathUnits="userSpaceOnUse"${inside}`, body), depth, simple };
+  }
+
+  /** Combine the clip with `body`, whose outline is `simple` if one path says it all. */
+  private clip(body: string, mode: number, simple?: string): void {
+    const own = this.dc.clip;
+    const kept = this.dc.metaClip;
+    const make = (content: string, outer?: Clip, outline?: string): Clip =>
+      this.defineClip(content, (outer?.depth ?? 0) + 1, outer, outer ? undefined : outline);
+    /** All but the shape. */
+    const without = (outer?: Clip): Clip => {
+      if (simple === undefined) throw new RangeError('no outline to clip away');
+      const d = EVERYWHERE + simple;
+      return make(clipPathOf(d, true), outer, d);
+    };
+    switch (mode) {
+      case CLIP.and: this.dc.clip = make(body, own, simple); return;
+      case CLIP.copy: this.dc.clip = make(body, kept, simple); return;
+      case CLIP.diff: this.dc.clip = without(own); return;
+      // Without a clip the region is everything.
+      case CLIP.or:
+        if (own) this.dc.clip = this.defineClip(this.inClip(own) + body, own.depth + 1, kept);
+        return;
+      case CLIP.xor: {
+        if (!own) this.dc.clip = without();
+        else if (own.simple !== undefined && simple !== undefined) {
+          const d = own.simple + simple;
+          this.dc.clip = make(clipPathOf(d, true), kept, d);
+        } else {
+          const outside = without(own);
+          const inside = make(body);
+          // The part of the shape outside the clip needs the clip's outline.
+          if (own.simple === undefined) throw new RangeError('no outline to clip away');
+          const rest = make(clipPathOf(EVERYWHERE + own.simple, true), inside);
+          this.dc.clip = this.defineClip(this.inClip(outside) + this.inClip(rest), Math.max(outside.depth, rest.depth) + 1, kept);
+        }
+        return;
+      }
+      default: this.unsupported++;
     }
-    const id = this.define(
-      'clipPath',
-      `clipPathUnits="userSpaceOnUse"${outer ? ` clip-path="url(#c${outer.id})"` : ''}`,
-      `<path d="${d}"${evenOdd ? ' clip-rule="evenodd"' : ''}/>`,
-    );
-    this.dc.clip = { id, depth };
   }
 
   fillRects(rects: readonly Rect[], color?: string): void {
-    const { brush, pen } = this.dc;
-    if (color) this.dc.brush = { type: 'brush', color };
-    this.dc.pen = STOCK.get(8) as State['pen'];
-    for (const rect of rects) this.rect(rect);
-    Object.assign(this.dc, { brush, pen });
+    this.withPaint(color ? { type: 'brush', color } : this.dc.brush, this.dc.rop, () => {
+      for (const rect of rects) this.rect(rect);
+    });
+  }
+  /** Run `paint` with a brush, no pen, and a drawing mode. */
+  private withPaint(brush: Brush, rop: number, paint: () => void): void {
+    const { brush: ownBrush, pen, rop: ownRop } = this.dc;
+    Object.assign(this.dc, { brush, rop, pen: STOCK.get(8) });
+    try {
+      paint();
+    } finally {
+      Object.assign(this.dc, { brush: ownBrush, pen, rop: ownRop });
+    }
   }
 
-  /** A raster operation without a source: the brush, black or white. */
+  /** A border inside a region, `w` and `h` thick. */
+  frameRects(rects: readonly Rect[], brush: Brush, w: number, h: number): void {
+    // Where rectangles meet the region has no border, which we do not work out.
+    if (rects.length > 1) this.unsupported++;
+    const inner = rects.map(({ l, t, r, b }) => ({ l: l + w, t: t + h, r: r - w, b: b - h }));
+    const d = this.outlineOf(rects) + this.outlineOf(inner.filter(({ l, t, r, b }) => l < r && t < b));
+    const { evenOdd } = this.dc;
+    this.dc.evenOdd = true;
+    this.withPaint(brush, this.dc.rop, () => this.draw(d, true, false));
+    this.dc.evenOdd = evenOdd;
+  }
+  invertRects(rects: readonly Rect[]): void {
+    this.withPaint(STOCK.get(0) as Brush, 6, () => rects.forEach((rect) => this.rect(rect)));
+  }
+
+  /** A raster operation without a picture: the brush and what is there. */
   pattern(rop: number, rect: Rect): void {
-    if (rop === 0xf00021) this.fillRects([rect]);
-    else if (rop === 0x42) this.fillRects([rect], '#000000');
-    else if (rop === 0xff0062) this.fillRects([rect], '#ffffff');
-    else if (rop !== 0xaa0029) this.unsupported++;
+    const code = (rop >>> 16) & 0xff;
+    // Black and white need no brush, not even a hollow one.
+    const brush = code >> 4 === (code & 15) ? (STOCK.get(4) as Brush) : this.dc.brush;
+    this.withPaint(brush, rop2OfRop3(code), () => this.rect(rect));
   }
 
   gradientRect({ l, t, r, b }: Rect, from: string, to: string, vertical: boolean): void {
+    const [x1, y1] = this.map([l, t]).split(' ');
+    const [x2, y2] = this.map(vertical ? [l, b] : [r, t]).split(' ');
     const id = this.define(
       'linearGradient',
-      vertical ? 'x1="0" y1="0" x2="0" y2="1"' : '',
+      `gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`,
       `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/>`,
     );
     this.write(`<path d="${this.lines([[l, t], [r, t], [r, b], [l, b]])}Z" fill="url(#p${id})"/>`);
   }
 
+  /** Triangles with a color at each corner, which SVG has no paint for, as a picture of them. */
+  gradientTriangles(triangles: ReadonlyArray<ReadonlyArray<{ at: Point; color: string }>>): void {
+    const corners = triangles.map((t) =>
+      t.map(({ at, color }) => {
+        const [x, y] = this.map(at).split(' ').map(Number);
+        return { x, y, color: [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) };
+      }),
+    );
+    const all = corners.flat();
+    if (all.length === 0) return;
+    const [l, t] = [Math.min(...all.map((p) => p.x)), Math.min(...all.map((p) => p.y))];
+    const [w, h] = [Math.max(...all.map((p) => p.x)) - l, Math.max(...all.map((p) => p.y)) - t];
+    if (!(w > 0 && h > 0)) return;
+    const density = Math.min(1, MAX_MESH_SIDE / Math.max(w, h));
+    const bitmap = createBitmap(Math.ceil(w * density), Math.ceil(h * density));
+    for (const [p, q, r] of corners) this.shade(bitmap, [p, q, r].map((c) => ({ ...c, x: (c.x - l) * density, y: (c.y - t) * density })));
+    const d = corners.map((c) => `M${c.map(({ x, y }) => `${n(x)} ${n(y)}`).join('L')}Z`).join('');
+    const clip = this.define('clipPath', 'clipPathUnits="userSpaceOnUse"', `<path d="${d}"/>`);
+    const box = `x="${n(l)}" y="${n(t)}" width="${n(bitmap.width / density)}" height="${n(bitmap.height / density)}"`;
+    this.write(`<g clip-path="url(#c${clip})">${this.image(bitmap, box)}</g>`);
+  }
+
+  private shade({ width, height, data }: Bitmap, [p, q, r]: Array<{ x: number; y: number; color: number[] }>): void {
+    const area = (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
+    if (!area) return;
+    // A pixel further out, so the clip along the edge cuts through color.
+    const from = (...v: number[]): number => Math.max(0, Math.floor(Math.min(...v)) - 1);
+    const to = (max: number, ...v: number[]): number => Math.min(max, Math.ceil(Math.max(...v)) + 1);
+    const [x0, x1] = [from(p.x, q.x, r.x), to(width, p.x, q.x, r.x)];
+    const [y0, y1] = [from(p.y, q.y, r.y), to(height, p.y, q.y, r.y)];
+    this.budget.pixels -= Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+    if (this.budget.pixels < 0) throw new RangeError('too many pixels');
+    const reach = 1.5 * Math.max(Math.hypot(q.x - p.x, q.y - p.y), Math.hypot(r.x - p.x, r.y - p.y), Math.hypot(q.x - r.x, q.y - r.y)) / Math.abs(area);
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const [dx, dy] = [x + 0.5 - p.x, y + 0.5 - p.y];
+        const v = (dx * (r.y - p.y) - dy * (r.x - p.x)) / area;
+        const w = (dy * (q.x - p.x) - dx * (q.y - p.y)) / area;
+        const u = 1 - v - w;
+        if (Math.min(u, v, w) < -reach) continue;
+        const i = (y * width + x) * 4;
+        const inside = Math.min(u, v, w) >= 0;
+        if (!inside && data[i + 3]) continue;
+        for (let c = 0; c < 3; c++) data[i + c] = u * p.color[c] + v * q.color[c] + w * r.color[c];
+        data[i + 3] = 255;
+      }
+    }
+  }
+
   // --- pictures ---
 
   /** An `<image>` whose bytes `finish` puts in place. */
-  private image(bitmap: Bitmap, attrs: string): string {
-    this.budget.pixels -= bitmap.width * bitmap.height;
+  image(picture: Picture, attrs: string): string {
+    const part = 'part' in picture ? picture.part : undefined;
+    this.budget.pixels -= part ? part.fullWidth * part.fullHeight : picture.width * picture.height;
     if (this.budget.pixels < 0) throw new RangeError('too many pixels');
-    const token = `\u0000${this.images.push(bitmap) - 1}\u0000`;
-    return `<image ${attrs} preserveAspectRatio="none" href="${token}"/>`;
+    const href = `preserveAspectRatio="none" href="\u0000${this.images.push(picture) - 1}\u0000"`;
+    if (!part) return `<image ${attrs} ${href}/>`;
+    return (
+      `<svg ${attrs} viewBox="${n(part.x)} ${n(part.y)} ${n(picture.width)} ${n(picture.height)}" preserveAspectRatio="none">` +
+      `<image width="${part.fullWidth}" height="${part.fullHeight}" ${href}/></svg>`
+    );
   }
 
-  /** Draw a bitmap into a logical rectangle; a negative side mirrors it. */
-  drawBitmap(bitmap: Bitmap, x: number, y: number, w: number, h: number, rop = 0xcc0020, opacity = 1): void {
-    const blend = ROP_BLEND.get(rop >>> 0);
-    if (blend === undefined) this.unsupported++;
-    // White changes nothing under AND, nor black under OR and XOR. Say so with
-    // alpha, since behind the drawing is no paper but the slide. A mask and its
-    // picture then leave an icon without a white box.
-    if (blend) clearColor(bitmap, blend === 'multiply' ? 255 : 0);
-    const [a, b, c, d, e, f] = multiply(
-      [w / bitmap.width, 0, 0, h / bitmap.height, x, y],
-      this.matrix(),
-    );
-    const style = blend ? ` style="mix-blend-mode:${blend}"` : '';
-    this.write(
-      this.image(
-        bitmap,
-        `width="${bitmap.width}" height="${bitmap.height}" transform="matrix(${[a, b, c, d].map((v) => String(+v.toPrecision(8))).join(' ')} ${n(e)} ${n(f)})"` +
-          `${opacity < 1 ? ` opacity="${n(opacity)}"` : ''}${style}`,
-      ),
-    );
+  /** Draw a picture into a logical rectangle; a negative side mirrors it. */
+  drawBitmap(picture: Picture, x: number, y: number, w: number, h: number, rop = 0xcc0020, opacity = 1): void {
+    this.drawBitmapIn(picture, [w / picture.width, 0, 0, h / picture.height, x, y], rop, opacity);
+  }
+
+  /** `place` takes pixels of the picture to logical units. */
+  drawBitmapIn(picture: Picture, place: Matrix, rop = 0xcc0020, opacity = 1): void {
+    const code = (rop >>> 16) & 0xff;
+    const blend = ROP_BLEND.get(code);
+    const [a, b, c, d, e, f] = multiply(place, this.matrix());
+    const attrs =
+      `width="${picture.width}" height="${picture.height}"${opacity < 1 ? ` opacity="${n(opacity)}"` : ''}`;
+    const transform = `matrix(${[a, b, c, d].map((v) => String(+v.toPrecision(8))).join(' ')} ${n(e)} ${n(f)})`;
+    const put = (layer: Picture, mode: string): void => {
+      const image = this.image(layer, attrs);
+      // `<svg>` takes no transform of its own everywhere.
+      this.write(
+        image.startsWith('<svg') ? `<g transform="${transform}">${image}</g>` : image.replace('<image', `<image transform="${transform}"`),
+        mode,
+      );
+    };
+    if ('bytes' in picture) {
+      if (blend === undefined) this.unsupported++;
+      put(picture, blend ?? '');
+      return;
+    }
+    if (blend !== undefined) {
+      // White changes nothing under AND, nor black under OR and XOR. Say so with
+      // alpha, since behind the drawing is no paper but the slide. A mask and its
+      // picture then leave an icon without a white box.
+      if (blend) clearColor(picture, blend === 'multiply' ? 255 : 0);
+      put(picture, blend);
+      return;
+    }
+    const { brush } = this.dc;
+    // Does it depend on the brush at all, and has that a single color?
+    if ((code >> 4) !== (code & 15) && (!brush.color || brush.hatch !== undefined || brush.bitmap)) {
+      this.unsupported++;
+      put(picture, '');
+      return;
+    }
+    if (picture.width * picture.height * 3 > this.budget.pixels) throw new RangeError('too many pixels');
+    for (const { bitmap, mode } of applyRop3(picture, code, brush.color ?? '#000000')) put(bitmap, mode);
   }
 
   // --- text ---
 
-  /** `advances` are the logical widths of the characters, when the file has them. */
-  text(content: string, at: Point, advances: readonly number[] | undefined): void {
-    if (this.open) {
-      this.unsupported++;
-      return;
-    }
-    const { font, textAlign, textColor, world, opaque, backColor } = this.dc;
-    // SYMBOL_CHARSET: the characters only mean something in that very font.
-    if (font.charset === 2) this.unsupported++;
+  /**
+   * `advances` are the logical widths of the characters, when the file has them,
+   * and `drops` how far down each moves the rest.
+   */
+  text(
+    raw: string,
+    at: Point,
+    advances: readonly number[] | undefined,
+    { drops, rtl = false, box }: { drops?: readonly number[]; rtl?: boolean; box?: Rect } = {},
+  ): void {
+    const { font, textAlign, textColor, world, opaque, backColor, charExtra, wordExtra } = this.dc;
+    let content = raw;
+    let face = font.face.replace(/^@/, '').replace(/['\\]/g, '');
+    if (isSymbolFont(face)) {
+      const symbols = readSymbolText(raw, face);
+      // The host draws this as a picture, where no web font reaches.
+      if (!symbols.complete || symbols.rare) this.unsupported++;
+      // One code each, so the widths still fit.
+      [content, face] = [symbols.text, ''];
+    } else if (font.charset === 2) this.unsupported++; // SYMBOL_CHARSET: only that very font has the pictures
     const update = (textAlign & 1) !== 0;
     const origin = update ? this.dc.at : at;
-    const [sx, sy] = this.scale();
+    // A world transform turns and slants text too. Without one it stays upright
+    // whatever the page does, only its size follows.
+    const turned = world.slice(0, 4).join() !== '1,0,0,1';
+    const [sx, sy] = turned ? [1, 1] : this.scale();
     const em = Math.abs(font.height || 12) * (font.height > 0 ? EM_OF_LINE : 1) * sy;
+    const extra = (c: string): number => charExtra + (c === ' ' ? wordExtra : 0);
     const widths = advances?.map((v) => v * sx);
     const total = widths?.reduce((sum, v) => sum + v, 0);
     const side = textAlign & 6;
     const shift = total === undefined ? 0 : side === 6 ? -total / 2 : side === 2 ? -total : 0;
     const vertical = textAlign & 24;
     const down = vertical === 24 ? 0 : vertical === 8 ? -DESCENT * em : ASCENT * em;
-    const angle = (Math.atan2(world[1], world[0]) * 180) / Math.PI - font.escapement / 10;
+    const [px, py] = this.map(origin).split(' ');
+    const [a, b, c, d] = this.matrix();
+    const linear = turned ? ` matrix(${[a, b, c, d].map((v) => String(+v.toPrecision(8))).join(' ')} 0 0)` : '';
+    const angle = -font.escapement / 10;
+    const transform = `transform="translate(${px} ${py})${linear}${angle ? ` rotate(${n(angle)})` : ''}"`;
 
-    let markup = '';
-    if (opaque && total !== undefined) {
-      const top = down - ASCENT * em;
-      markup += `<path d="M${n(shift)} ${n(top)}h${n(total)}v${n((ASCENT + DESCENT) * em)}h${n(-total)}Z" fill="${backColor}"/>`;
-    }
     const anchor = total === undefined && side ? ` text-anchor="${side === 6 ? 'middle' : 'end'}"` : '';
     let x = shift;
     const xs = widths?.map((v) => n((x += v) - v)).join(' ') ?? n(shift);
+    let y = down;
+    const ys = drops?.some(Boolean) ? drops.map((v) => n((y -= v * sy) + v * sy)).join(' ') : n(down);
     const decoration = [font.underline && 'underline', font.strikeOut && 'line-through'].filter(Boolean).join(' ');
-    // A face starting with @ is the same turned for vertical text.
-    const face = font.face.replace(/^@/, '').replace(/['\\]/g, '');
-    markup +=
-      `<text x="${xs}" y="${n(down)}" xml:space="preserve" fill="${textColor}" font-size="${n(em)}"` +
+    const spacing =
+      (!widths && charExtra ? ` letter-spacing="${n(charExtra * sx)}"` : '') +
+      (!widths && wordExtra ? ` word-spacing="${n(wordExtra * sx)}"` : '');
+    const element = (paint: string): string =>
+      `<text ${transform} x="${xs}" y="${ys}" xml:space="preserve"${paint} font-size="${n(em)}"` +
+      // A face starting with @ is the same turned for vertical text.
       ` font-family="${xml(face ? `'${face}', sans-serif` : 'sans-serif')}"` +
       `${font.weight >= 600 ? ' font-weight="bold"' : ''}${font.italic ? ' font-style="italic"' : ''}` +
+      `${rtl ? ' direction="rtl"' : ''}${spacing}` +
       `${decoration && ` text-decoration="${decoration}"`}${anchor}>${xml(content)}</text>`;
-    const [px, py] = this.map(origin).split(' ');
-    this.write(`<g transform="translate(${px} ${py})${angle ? ` rotate(${n(angle)})` : ''}">${markup}</g>`);
+
     if (update && total !== undefined) this.dc.at = [origin[0] + total / (sx || 1), origin[1]];
+    else if (update && Array.from(raw, extra).some(Boolean)) this.unsupported++;
+    if (this.open) {
+      this.pathText.push(element);
+      this.written += raw.length * 20;
+      return;
+    }
+    const markup = element(` fill="${textColor}"`);
+    const { clip } = this.dc;
+    // ETO_CLIPPED
+    if (box) this.clipToRects([box], CLIP.and);
+    if (opaque && total !== undefined) {
+      const top = down - ASCENT * em;
+      this.write(
+        `<path ${transform} d="M${n(shift)} ${n(top)}h${n(total)}v${n((ASCENT + DESCENT) * em)}h${n(-total)}Z" fill="${backColor}"/>`,
+      );
+    }
+    this.write(markup);
+    this.dc.clip = clip;
   }
 
   /** The drawing, or `undefined` when nothing was drawn. */
@@ -632,11 +913,12 @@ export class Gdi {
     const { l, t, r, b } = this.box;
     const hrefs: string[] = [];
     let room = MAX_IMAGE_BYTES;
-    for (const bitmap of this.images) {
-      const png = await encodePngWithin(bitmap, room);
-      if (!png) this.unsupported++;
-      room -= png?.length ?? 0;
-      hrefs.push(`data:image/png;base64,${png ? base64(png) : EMPTY_PNG}`);
+    for (const picture of this.images) {
+      const file = 'bytes' in picture;
+      const bytes = !file ? await encodePngWithin(picture, room) : picture.bytes.length <= room ? picture.bytes : undefined;
+      if (!bytes) this.unsupported++;
+      room -= bytes?.length ?? 0;
+      hrefs.push(`data:${bytes && file ? picture.mime : 'image/png'};base64,${bytes ? base64(bytes) : EMPTY_PNG}`);
     }
     const body = `<defs>${this.defs.join('')}</defs>${this.out.join('')}`;
     return (
@@ -648,12 +930,26 @@ export class Gdi {
   }
 }
 
+const clipPathOf = (d: string, evenOdd: boolean): string =>
+  `<path d="${d}"${evenOdd ? ' clip-rule="evenodd"' : ''}/>`;
+
+/** Whether an outline is one rectangle or triangle, which no rule fills differently. */
+const isOneFigure = (d: string): boolean => /^M[^MC]*$/.test(d) && (d.match(/L/g)?.length ?? 0) <= 3;
+
+/** A bitmap of black and white in two other colors. */
+export function twoColors({ width, height, data }: Bitmap, black: string, white: string): Bitmap {
+  const out = createBitmap(width, height);
+  const colors = [black, white].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  for (let i = 0; i < data.length; i += 4) out.data.set([...colors[data[i] > 127 ? 1 : 0], 255], i);
+  return out;
+}
+
 /**
  * Proportions of a common text face (Arial), for files that place text by the
  * top or bottom of a line whose real metrics only the renderer knows.
  */
-const ASCENT = 0.905;
-const DESCENT = 0.212;
+export const ASCENT = 0.905;
+export const DESCENT = 0.212;
 const EM_OF_LINE = 1 / (ASCENT + DESCENT);
 
 /** `lfCharSet` → the code page 8-bit text is in. */

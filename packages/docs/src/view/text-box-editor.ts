@@ -26,6 +26,7 @@
  * the spec.
  */
 import type { Block, PageSetup, InlineStyle, BlockStyle, BlockType, HeadingLevel } from '../model/types.js';
+import { NO_LINK } from '../model/run-extras.js';
 import type { ColorResolver } from '../model/color.js';
 import { defaultColorResolver, resolveColorAtPosition } from '../model/color.js';
 import { createEmptyBlock, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE } from '../model/types.js';
@@ -981,7 +982,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         isAtLinkTrailingEdge(doc, cursor.position) ||
         ('href' in staged && staged.href === undefined);
       pending.set(
-        exitsLink ? { ...seed, href: undefined } : seed,
+        exitsLink ? { ...seed, ...NO_LINK } : seed,
         cursor.position,
       );
       requestRender();
@@ -1350,7 +1351,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       // one (`TextEditor.setSnappedRange` expands a range out to whole
       // links), so it only arises from a deliberate keyboard selection.
       if (selection.hasSelection() && selection.range) {
-        applyStyleImpl({ href: undefined });
+        applyStyleImpl(NO_LINK);
         return;
       }
       const block = doc.findBlock(cursor.position.blockId);
@@ -1362,7 +1363,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         anchor: { blockId: block.id, offset: link.start },
         focus: { blockId: block.id, offset: link.end },
       };
-      doc.applyInlineStyle(range, { href: undefined });
+      doc.applyInlineStyle(range, NO_LINK);
       layoutCache = undefined;
       requestRender();
       notifyStyleApplied();

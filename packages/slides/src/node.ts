@@ -291,7 +291,7 @@ export {
 } from './model/deck-fonts';
 export { fieldContext, withLiveFields } from './model/fields';
 export { readLink, slideHref, type CustomShow } from './model/links';
-export { MEDIA_TYPES, mediaFileId, readMedia, type MediaPlayback, type SlideMedia } from './model/media';
+export { MEDIA_TYPES, mediaFileId, readMedia, readSound, type MediaPlayback, type SlideMedia, type SoundEffect } from './model/media';
 export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
 export { slideTriggers, type SlideTrigger } from './model/presentation';
 export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';

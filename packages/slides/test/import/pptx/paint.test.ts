@@ -281,7 +281,7 @@ describe('slide backgrounds', () => {
       const { bg, report } = await read(xml);
       expect(bg?.fill).toEqual(fill);
       expect(report.paintsApproximated).toBe(0);
-      const out = slideToXml({ id: 's', layoutId: 'blank', background: bg!, elements: [], notes: [] } as never, {} as never);
+      const out = slideToXml({ id: 's', layoutId: 'blank', background: bg!, elements: [], notes: [] } as never, { resolveHyperlinkRId: () => null } as never);
       const str = typeof out === 'string' ? out : JSON.stringify(out);
       expect(str).toContain(xml.includes('pattFill') ? 'pattFill' : 'fillToRect');
     },

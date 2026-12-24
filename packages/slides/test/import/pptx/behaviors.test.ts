@@ -172,6 +172,23 @@ describe('media', () => {
     expect(readTiming(again.animations[0].timing)!.behaviors).toEqual(readTiming(animations[0].timing)!.behaviors);
   });
 
+  it('keeps how often it plays, by number and by time', () => {
+    const { media, report } = read(tree(node(5, '', 'repeatCount="2500" repeatDur="9000"')));
+    expect(media.get('video')).toMatchObject({ repeat: 2.5, repeatMs: 9000 });
+    expect(report.animationMediaDropped).toBe(0);
+    const settings = { kind: 'video' as const, src: 'x', ...media.get('video') };
+    expect(animationsToTimingXml([], SPIDS, undefined, { media: new Map([['video', settings]]) }))
+      .toContain('repeatCount="2500" repeatDur="9000"');
+  });
+
+  it('reads an effect that ends the sounds, and writes it back', () => {
+    const stop = `<p:subTnLst><p:cmd type="evt" cmd="onstopaudio">${bhvr('dur="1"', '', '<p:tgtEl><p:sldTgt/></p:tgtEl>')}</p:cmd></p:subTnLst>`;
+    const first = read(tree(main(effect('presetID="1" presetClass="entr"', SHOW, stop))));
+    expect(first.animations[0].sound).toBe('stop');
+    expect(first.report.animationMediaDropped + first.report.animationsApproximated).toBe(0);
+    expect(read(animationsToTimingXml(first.animations, SPIDS)).animations[0].sound).toBe('stop');
+  });
+
   it('counts a medium that did not come along, and the sound of an effect', () => {
     const { report } = read(tree(node(3)));
     expect(report.animationMediaDropped).toBe(1);

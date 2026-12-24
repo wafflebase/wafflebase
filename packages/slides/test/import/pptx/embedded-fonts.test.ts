@@ -6,6 +6,7 @@ import { extractFont } from '../../../src/import/pptx/embedded-fonts';
 import { wrapEot } from '../../../src/export/pptx/embedded-fonts';
 import { inspectSfnt, isEmbeddableFsType } from '../../../src/model/sfnt';
 import { buildMinimalPptx } from './__fixtures__/build-minimal-pptx';
+import { buildCompactFont, packMtx } from './__fixtures__/build-mtx';
 import { buildEot, buildSfnt } from './__fixtures__/synthetic-font';
 
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -99,9 +100,19 @@ describe('extractFont', () => {
     expect(extractFont(sfnt)?.bytes).toEqual(sfnt);
   });
 
+  it('undoes the encryption', () => {
+    expect(extractFont(buildEot(sfnt.map((v) => v ^ 0x50), { flags: 0x10000000 }))?.bytes).toEqual(sfnt);
+  });
+
+  it('unpacks what PowerPoint writes: compressed, then encrypted', () => {
+    const packed = packMtx(buildCompactFont().tables, [1, 2], [0x2e]).map((v) => v ^ 0x50);
+    const font = extractFont(buildEot(packed, { flags: 0x10000004 }));
+    expect(font?.info).toMatchObject({ mime: 'font/ttf', fsType: 0 });
+  });
+
   it.each([
-    ['compressed', buildEot(sfnt, { flags: 0x4 })],
-    ['XOR-encrypted', buildEot(sfnt, { flags: 0x10000000 })],
+    ['marked compressed but is not', buildEot(sfnt, { flags: 0x4 })],
+    ['marked encrypted but is not', buildEot(sfnt, { flags: 0x10000000 })],
     ['bad magic', buildEot(sfnt, { magic: 0 })],
     ['unknown version', buildEot(sfnt, { version: 7 })],
     ['oversized payload', buildEot(sfnt, { fontDataSize: 0xfffffff0 })],

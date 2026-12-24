@@ -3,8 +3,10 @@
 import JSZip from 'jszip';
 import { describe, expect, it, vi } from 'vitest';
 import { importPptx, type ImportPptxOptions } from '../../../src/import/pptx';
+import { exportPptx } from '../../../src/export/pptx';
+import { MAX_EMBEDDED_OBJECT_BYTES } from '../../../src/model/embedded-object';
 import type { GroupElement, ImageElement, ShapeElement } from '../../../src/model/element';
-import { buildEmf, buildTiff, emr, i32 } from './__fixtures__/build-pictures';
+import { buildEmf, buildTiff, emr, i32, JPEGS } from './__fixtures__/build-pictures';
 import { buildOfficePptx, picture } from './__fixtures__/build-office-pptx';
 
 const PX = 6350;
@@ -40,7 +42,7 @@ async function load(
     uploadImage: async (bytes, mime) => `u${uploads.push({ bytes, mime })}`,
     ...opts,
   });
-  return { slide: document.slides[0], report, uploads };
+  return { slide: document.slides[0], report, uploads, document };
 }
 
 describe('SmartArt', () => {
@@ -153,6 +155,60 @@ describe('embedded objects', () => {
     expect(report.notices()).toEqual([{ kind: 'objectsAsPictures', count: 1 }]);
   });
 
+  const embedded = (data = '<p:embed/>', progId = 'Excel.Sheet.12') =>
+    frame(OLE, `<p:oleObj r:id="rO" progId="${progId}">${data}${picture('rI', 0, 0, 5, 5)}</p:oleObj>`);
+  const file = (...magic: number[]) => Uint8Array.from([...magic, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const xlsx = file(0x50, 0x4b, 3, 4);
+
+  it('keeps the object through an export', async () => {
+    const { slide, report, document } = await load(embedded(), [image, ['rO', `${OFFICE}/package`, '../embeddings/a.xlsx']], {
+      'ppt/embeddings/a.xlsx': xlsx,
+    });
+    const el = slide.elements[0] as ImageElement;
+    expect(el.data.object).toMatchObject({ progId: 'Excel.Sheet.12', ext: 'xlsx' });
+    expect(report.notices()).toEqual([]);
+
+    const fetchImage = async () => ({ bytes: xlsx, mime: 'image/png' });
+    const zip = await JSZip.loadAsync(await exportPptx(document, { fetchImage }));
+    expect(await zip.file('ppt/embeddings/oleObject1.xlsx')!.async('uint8array')).toEqual(xlsx);
+    expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('PartName="/ppt/embeddings/oleObject1.xlsx"');
+    const again = await importPptx(await zip.generateAsync({ type: 'arraybuffer' }), { uploadImage: async () => 'u' });
+    expect(again.document.slides[0].elements[0]).toMatchObject({ frame: el.frame, data: { alt: 'A chain', object: el.data.object } });
+
+    // A frame cannot turn, so the picture goes alone.
+    el.frame.rotation = 1;
+    const turned = await JSZip.loadAsync(await exportPptx(document, { fetchImage }));
+    expect(turned.file('ppt/embeddings/oleObject1.xlsx')).toBeNull();
+    // Nor does what a peer wrote go anywhere unless it is such a file.
+    el.frame.rotation = 0;
+    for (const object of [7, { ext: 'xlsx' }, { ...el.data.object!, ext: '../../x' }, { ...el.data.object!, data: '%' }, { ...el.data.object!, data: btoa('MZ') }]) {
+      el.data.object = object as ImageElement['data']['object'];
+      const out = await JSZip.loadAsync(await exportPptx(document, { fetchImage }));
+      expect(Object.keys(out.files).filter((name) => name.includes('embeddings'))).toEqual([]);
+    }
+  });
+
+  it('drops and counts what it does not pass on', async () => {
+    const ole = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+    const packaged = file(...ole, ...Array.from('\u0001Ole10Native', (c) => [c.charCodeAt(0), 0]).flat());
+    const cases: Array<[string, string, Uint8Array, number, string?]> = [
+      ['a.bin', '<p:embed/>', file(...ole), 0, 'Equation.DSMT4'],
+      ['a.bin', '<p:embed/>', packaged, 1, 'Equation.DSMT4'],
+      ['a.bin', '<p:embed/>', file(...ole), 1, 'Package'],
+      ['a.xlsm', '<p:embed/>', xlsx, 1],
+      ['a.xlsx', '<p:link/>', xlsx, 1],
+      ['a.xlsx', '<p:embed/>', file(0x4d, 0x5a), 1],
+      ['a.xlsx', '<p:embed/>', Uint8Array.from([...xlsx, ...new Uint8Array(MAX_EMBEDDED_OBJECT_BYTES)]), 1],
+    ];
+    for (const [name, how, bytes, dropped, progId] of cases) {
+      const { slide, report } = await load(embedded(how, progId), [image, ['rO', `${OFFICE}/package`, `../embeddings/${name}`]], {
+        [`ppt/embeddings/${name}`]: bytes,
+      });
+      expect([name, how, report.objectsAsPictures]).toEqual([name, how, dropped]);
+      expect((slide.elements[0] as ImageElement).data.object === undefined).toBe(dropped === 1);
+    }
+  });
+
   it('finds the preview of an older file in its VML', async () => {
     const vml: Rel = ['rV', `${OFFICE}/vmlDrawing`, '../drawings/vmlDrawing1.vml'];
     const { slide } = await load(frame(OLE, '<p:oleObj spid="_x0000_s1026" r:id="rO"/>'), [vml], {
@@ -183,6 +239,13 @@ describe('pictures browsers do not show', () => {
     expect(uploads.map((u) => u.mime)).toEqual(['image/png']);
     expect(slide.elements).toHaveLength(2);
     expect(report.notices()).toEqual([]);
+  });
+
+  it('goes by what a picture is, not by its name', async () => {
+    const parts = { 'ppt/media/a.jfif': JPEGS[0], 'ppt/media/b.png': JPEGS[0] };
+    for (const name of ['a.jfif', 'b.png']) {
+      expect((await load(pic, [at(name)], parts)).uploads.map((u) => u.mime)).toEqual(['image/jpeg']);
+    }
   });
 
   it('draws an EMF at the size it is shown and counts what is missing', async () => {

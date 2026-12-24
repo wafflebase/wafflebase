@@ -1,6 +1,6 @@
 import type { Step } from './timeline';
 import { timingRate } from './timeline';
-import { animationTiming, isEndless, type MediaCommand } from './behaviors';
+import { animationTiming, isEndless, runStarts, spanMs, type MediaCommand } from './behaviors';
 import { sampleSteps, stepDurationMs, type SampledStep } from './sample';
 import type { AnimState } from './state';
 
@@ -18,6 +18,8 @@ export interface AnimationPlayerOptions {
   triggers?: ReadonlyMap<string, Step[][]>;
   /** An effect tells the video or sound of an element what to do. */
   onMedia?: (elementId: string, command: MediaCommand, at?: number) => void;
+  /** The sound of an effect, as stored, that starts now. */
+  onSound?: (sound: string, volume: number | undefined) => void;
 }
 
 const isEndlessStep = (step: Step): boolean =>
@@ -113,8 +115,8 @@ class Sequence {
     });
   }
 
-  /** The media commands that are due by now. */
-  dueMedia(now: number): Array<{ elementId: string; command: MediaCommand; at?: number }> {
+  /** The media commands and sounds that are due by now. */
+  dueMedia(now: number): Cue[] {
     const run = this.current;
     if (!run) return [];
     const elapsed = run.settled ? Infinity : this.elapsed(this.index, now);
@@ -125,16 +127,28 @@ class Sequence {
   }
 }
 
-function mediaCues(step: Step): Array<{ ms: number; elementId: string; command: MediaCommand; at?: number }> {
+type Cue = { ms: number } & (
+  | { elementId: string; command: MediaCommand; at?: number }
+  | { sound: string; volume?: number }
+);
+
+function mediaCues(step: Step): Cue[] {
   return step.items
-    .flatMap(({ anim, startAtMs }) => {
+    .flatMap(({ anim, startAtMs }): Cue[] => {
       const timing = animationTiming(anim);
       const rate = timing ? timingRate(anim, timing.of.durationMs) : 1;
-      return (timing?.behaviors ?? []).flatMap((b) =>
+      const sound = typeof anim.sound === 'string' ? [{ ms: startAtMs, sound: anim.sound, volume: anim.soundVolume }] : [];
+      const commands = (timing?.behaviors ?? []).flatMap((b): Cue[] =>
         b.kind === 'media'
-          ? [{ ms: startAtMs + (b.delay ?? 0) * rate, elementId: anim.elementId, command: b.command, at: b.at }]
+          ? runStarts(timing!, spanMs(timing!)).flatMap((run) =>
+              runStarts(b, b.dur ?? 0).map((again) => ({
+                ms: startAtMs + (run + (b.delay ?? 0) + again) * rate,
+                elementId: anim.elementId, command: b.command, at: b.at,
+              })),
+            )
           : [],
       );
+      return [...sound, ...commands];
     })
     .sort((a, b) => a.ms - b.ms);
 }
@@ -192,7 +206,13 @@ export class AnimationPlayer {
   private emit(): void {
     this.changes += 1;
     for (const s of this.sequences()) {
-      for (const { elementId, command, at } of s.dueMedia(this.now)) this.options.onMedia?.(elementId, command, at);
+      const due = s.dueMedia(this.now);
+      // Of several at once, as when a step is cut short, the last is heard.
+      const heard = due.filter((cue) => 'sound' in cue).at(-1);
+      for (const cue of due) {
+        if (!('sound' in cue)) this.options.onMedia?.(cue.elementId, cue.command, cue.at);
+        else if (cue === heard) this.options.onSound?.(cue.sound, cue.volume);
+      }
     }
     this.onFrame(this.sample());
   }

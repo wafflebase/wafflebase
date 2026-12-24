@@ -1,25 +1,34 @@
-import { createBitmap, inflate, MAX_PIXELS, type Bitmap } from './bitmap';
+import { concat, createBitmap, encodedPicture, inflate, MAX_PIXELS, type Bitmap, type Encoded } from './bitmap';
+import { unpackFax } from './fax';
 
 /** Strips or tiles, in all planes: 64 thousand decode in moments. */
 const MAX_BOXES = 1 << 16;
 /** Values one tag may hold: a palette for 16 bits has the most. */
 const MAX_VALUES = 3 << 16;
-const TYPE_SIZES: Record<number, number> = { 1: 1, 3: 2, 4: 4, 6: 1, 8: 2, 9: 4 };
+const TYPE_SIZES: Record<number, number> = { 1: 1, 3: 2, 4: 4, 6: 1, 7: 1, 8: 2, 9: 4 };
 
 const TAG = {
   width: 256, height: 257, bits: 258, compression: 259, photometric: 262, fillOrder: 266,
-  stripOffsets: 273, samples: 277, rowsPerStrip: 278, stripSizes: 279, planar: 284, predictor: 317,
+  stripOffsets: 273, samples: 277, rowsPerStrip: 278, stripSizes: 279, planar: 284, faxOptions: 292, predictor: 317,
   colorMap: 320, tileWidth: 322, tileHeight: 323, tileOffsets: 324, tileSizes: 325,
-  extraSamples: 338, sampleFormat: 339,
+  extraSamples: 338, sampleFormat: 339, jpegTables: 347,
 } as const;
 const KNOWN: ReadonlySet<number> = new Set(Object.values(TAG));
 
+/** A picture in pieces that are pictures themselves, to be put side by side. */
+export interface Mosaic {
+  width: number;
+  height: number;
+  pieces: Array<{ x: number; y: number; picture: Encoded }>;
+}
+
 /**
  * Decode the first picture of a TIFF 6.0 file: gray, palette, RGB(A) and CMYK
- * in strips or tiles, stored plain or with PackBits, LZW or Deflate. Throws on
- * anything else, among it JPEG and fax compression, and on a broken file.
+ * in strips or tiles, stored plain or with PackBits, LZW, Deflate or fax
+ * compression. JPEG data stays as it is. Throws on anything else and on a
+ * broken file.
  */
-export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
+export async function decodeTiff(file: Uint8Array): Promise<Bitmap | Mosaic> {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const little = view.getUint16(0) === 0x4949;
   const u16 = (at: number): number => view.getUint16(at, little);
@@ -44,25 +53,29 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
   const one = (tag: number, absent: number): number => tags.get(tag)?.[0] ?? absent;
 
   const [width, height] = [one(TAG.width, 0), one(TAG.height, 0)];
-  const out = createBitmap(width, height);
   const samples = one(TAG.samples, 1);
   const bits = one(TAG.bits, 1);
   const photometric = one(TAG.photometric, 1);
   const planar = one(TAG.planar, 1) === 2;
   const colors = new Map([[0, 1], [1, 1], [2, 3], [3, 1], [5, 4]]).get(photometric);
+  const compression = one(TAG.compression, 1);
+  const fax = compression >= 2 && compression <= 4;
+  const reversed = one(TAG.fillOrder, 1) === 2;
   const supported =
-    colors !== undefined &&
+    compression === 7 ||
+    (colors !== undefined &&
     samples >= colors &&
     samples <= 8 &&
     [1, 2, 4, 8, 16].includes(bits) &&
     list(TAG.bits).every((b) => b === bits) &&
     one(TAG.sampleFormat, 1) === 1 &&
-    one(TAG.fillOrder, 1) === 1;
+    (!fax || (bits === 1 && samples === 1)));
   if (!supported) throw new Error('unsupported kind of TIFF');
 
   const tiled = tags.has(TAG.tileOffsets);
   const boxW = tiled ? one(TAG.tileWidth, 0) : width;
   const boxH = tiled ? one(TAG.tileHeight, 0) : Math.min(height, one(TAG.rowsPerStrip, height));
+  if (!(width > 0 && height > 0) || width * height > MAX_PIXELS) throw new RangeError('TIFF size');
   if (!(boxW > 0 && boxH > 0) || boxW * boxH > MAX_PIXELS) throw new RangeError('TIFF tile size');
   const offsets = list(tiled ? TAG.tileOffsets : TAG.stripOffsets);
   const sizes = list(tiled ? TAG.tileSizes : TAG.stripSizes);
@@ -73,6 +86,20 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
   // Tiles may reach over the edge, but not so far that they are the real cost.
   const work = across * boxW * down * boxH * samples;
   if (boxes * planes > MAX_BOXES || work > MAX_PIXELS * 8) throw new RangeError('TIFF too large');
+  if (compression === 7) {
+    if (planar) throw new Error('unsupported TIFF of JPEG planes');
+    const tables = Uint8Array.from(list(TAG.jpegTables));
+    const pieces = Array.from({ length: boxes }, (_, box) => {
+      const at = offsets[box] ?? 0;
+      const picture = encodedPicture(wholeJpeg(file.subarray(at, at + (sizes[box] ?? 0)), tables, photometric === 2));
+      // One larger than it should be costs what no limit has counted.
+      if (!picture || picture.width > boxW || picture.height > boxH) throw new Error('broken JPEG in TIFF');
+      return { x: (box % across) * boxW, y: Math.floor(box / across) * boxH, picture };
+    });
+    return { width, height, pieces };
+  }
+  if (colors === undefined) throw new Error('unsupported kind of TIFF');
+  const out = createBitmap(width, height);
   const perPixel = planar ? 1 : samples;
   const stride = Math.ceil((boxW * perPixel * bits) / 8);
 
@@ -89,9 +116,12 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
       const [x0, y0] = [(box % across) * boxW, Math.floor(box / across) * boxH];
       const rows = tiled ? boxH : Math.min(boxH, height - y0);
       const at = offsets[index] ?? 0;
-      const packed = file.subarray(at, at + (sizes[index] ?? file.length));
+      let packed = file.subarray(at, at + (sizes[index] ?? file.length));
+      if (reversed) packed = packed.map(reverseBits);
       if (at === 0 || packed.length === 0) continue; // a box left out is blank
-      const data = await unpack(packed, one(TAG.compression, 1), stride * rows);
+      const data = fax
+        ? unpackFax(packed, boxW, rows, { compression, twoDimensional: (one(TAG.faxOptions, 0) & 1) !== 0 })
+        : await unpack(packed, compression, stride * rows);
       if (one(TAG.predictor, 1) === 2) undoPredictor(data, stride, rows, perPixel, bits, little);
       for (let y = 0; y < Math.min(rows, height - y0); y++) {
         for (let x = 0; x < Math.min(boxW, width - x0); x++) {
@@ -130,6 +160,25 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
     out.data.set([r * undo, g * undo, b * undo, a], i);
   }
   return out;
+}
+
+const reverseBits = (v: number): number => {
+  let out = 0;
+  for (let i = 0; i < 8; i++) out |= ((v >> i) & 1) << (7 - i);
+  return out;
+};
+
+/**
+ * A strip as a JPEG file of its own: with the tables all strips share, and for
+ * RGB a note of Adobe's that says so, since a reader would expect YCbCr.
+ */
+function wholeJpeg(strip: Uint8Array, tables: Uint8Array, rgb: boolean): Uint8Array {
+  const isJpeg = (b: Uint8Array): boolean => b[0] === 0xff && b[1] === 0xd8;
+  if (!isJpeg(strip)) return strip;
+  // Between the marks of start and end.
+  const shared = isJpeg(tables) && tables.length > 4 ? tables.subarray(2, tables.length - 2) : tables.subarray(0, 0);
+  const adobe = rgb ? Uint8Array.of(0xff, 0xee, 0, 14, 0x41, 0x64, 0x6f, 0x62, 0x65, 0, 100, 0, 0, 0, 0, 0) : shared.subarray(0, 0);
+  return concat([strip.subarray(0, 2), adobe, shared, strip.subarray(2)]);
 }
 
 async function unpack(bytes: Uint8Array, compression: number, size: number): Promise<Uint8Array> {

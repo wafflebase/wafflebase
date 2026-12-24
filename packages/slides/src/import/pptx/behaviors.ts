@@ -50,6 +50,10 @@ export function startDelay(cTn: Element): number {
   return conditions(cTn, 'stCondLst').map((c) => ms(attr(c, 'delay'))).find((v) => v !== undefined) ?? 0;
 }
 
+/** `<p:cmd>` that ends the sounds that play. */
+export const isStopSound = (el: Element): boolean =>
+  el.localName === 'cmd' && attr(el, 'type') === 'evt' && attr(el, 'cmd')?.toLowerCase() === 'onstopaudio';
+
 /** What an effect and a behavior have in common. */
 function parseTimed(cTn: Element): Pick<Timed, 'dur' | 'accel' | 'decel' | 'autoRev' | 'repeat' | 'repeatMs'> {
   const dur = ms(attr(cTn, 'dur'));
@@ -231,9 +235,10 @@ export function parseBehaviors(cTn: Element, preset: PresetRef, clrMap: ClrMap |
     }
   };
 
-  const behaviorsIn = (list: Element | undefined, ignoreSound = false): Behavior[] =>
+  const behaviorsIn = (list: Element | undefined): Behavior[] =>
     (list ? children(list) : []).flatMap((el): Behavior[] => {
-      if (ignoreSound && (el.localName === 'audio' || el.localName === 'video')) return [];
+      // The sound of the effect is read, or counted, with it.
+      if (el.localName === 'audio' || el.localName === 'video' || isStopSound(el)) return [];
       const cBhvr = child(el, 'cBhvr');
       const node = cBhvr && child(cBhvr, 'cTn');
       if (!cBhvr || !node) return none();
@@ -251,7 +256,7 @@ export function parseBehaviors(cTn: Element, preset: PresetRef, clrMap: ClrMap |
     });
 
   const behaviors = behaviorsIn(child(cTn, 'childTnLst'));
-  const rest = behaviorsIn(child(cTn, 'subTnLst'), true);
+  const rest = behaviorsIn(child(cTn, 'subTnLst'));
   if (behaviors.length > MAX_BEHAVIORS || rest.length > MAX_BEHAVIORS) skip();
   const kept = behaviors.slice(0, MAX_BEHAVIORS);
   const sub = child(cTn, 'subTnLst');
@@ -267,6 +272,8 @@ export function parseBehaviors(cTn: Element, preset: PresetRef, clrMap: ClrMap |
   const step = abs ?? ((pct ?? 0) / WHOLE) * spanMs(whole);
   // The style of single letters is not animated, only their color.
   if (by && kept.some((b) => (b.kind === 'set' || b.kind === 'anim') && b.attr !== 'style.visibility' && KEYWORD_ATTRS.has(b.attr))) skip();
+  // A medium that starts over without an end says so itself.
+  if (kept.some((b) => b.kind === 'media' && [b, whole].some((t) => t.repeat === 'forever'))) skip();
   if (preset.class !== 'mediacall' && kept.some((b) => b.kind === 'media')) skip();
 
   return {

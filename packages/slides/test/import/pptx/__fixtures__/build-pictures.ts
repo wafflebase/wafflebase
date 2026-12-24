@@ -2,7 +2,7 @@
 
 const bytesOf = (view: DataView): Uint8Array => new Uint8Array(view.buffer);
 
-const join = (parts: Uint8Array[]): Uint8Array => {
+export const join = (parts: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   parts.reduce((at, p) => (out.set(p, at), at + p.length), 0);
   return out;
@@ -34,6 +34,48 @@ export const emr = (type: number, ...data: Uint8Array[]): Uint8Array => {
   const size = 8 + Math.ceil(body.length / 4) * 4;
   return join([i32(type, size), body, new Uint8Array(size - 8 - body.length)]);
 };
+
+/** An EMF+ record: its type and flags, then its data. */
+export const plus = (type: number, flags: number, ...data: Uint8Array[]): Uint8Array => {
+  const body = join(data);
+  const size = 12 + Math.ceil(body.length / 4) * 4;
+  return join([i16(type, flags), i32(size, size - 12), body, new Uint8Array(size - 12 - body.length)]);
+};
+/** Version 2 of GDI+, at the start of brushes, pens and the like. */
+export const V2 = i32(0xdbc01002);
+const PLUS = { brush: 1, pen: 2, path: 3, region: 4, image: 5, font: 6, format: 7 } as const;
+export const plusObject = (kind: keyof typeof PLUS, id: number, ...data: Uint8Array[]): Uint8Array =>
+  plus(0x4008, (PLUS[kind] << 8) | id, V2, ...data);
+
+/** An EMF whose only drawing is its EMF+ records, at 96 dpi. */
+export const buildEmfPlus = (w: number, h: number, records: Uint8Array[]): Uint8Array => {
+  const body = join([plus(0x4001, 0, V2, i32(0, 96, 96)), ...records, plus(0x4002, 0)]);
+  return buildEmf(w, h, [emr(70, i32(body.length + 4, 0x2b464d45), body)]);
+};
+
+/** Big-endian values for a PICT. */
+export const be16 = (...values: number[]): Uint8Array =>
+  Uint8Array.from(values.flatMap((v) => [(v >> 8) & 255, v & 255]));
+export const be32 = (...values: number[]): Uint8Array =>
+  be16(...values.flatMap((v) => [(v >>> 16) & 0xffff, v & 0xffff]));
+
+/** One operation of a version 2 PICT. */
+export const pictOp = (op: number, ...data: Uint8Array[]): Uint8Array => {
+  const body = join(data);
+  return join([be16(op), body, new Uint8Array(body.length % 2)]);
+};
+export function buildPict(w: number, h: number, ops: Uint8Array[], header = 512): Uint8Array {
+  return join([
+    new Uint8Array(header), be16(0, 0, 0, h, w, 0x11, 0x2ff),
+    pictOp(0xc00, be32(0xffffffff, 0, 0, 0, 0, 0)), ...ops, be16(0xff),
+  ]);
+}
+
+/** JPEG files of 16 x 8 pixels: all red, all blue. */
+export const JPEGS = [
+  '/9j/wAARCAAIABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwACAgICAgIDAgIDBAMDAwQFBAQEBAUHBQUFBQUHCAcHBwcHBwgICAgICAgICgoKCgoKCwsLCwsNDQ0NDQ0NDQ0N/9sAQwECAgIDAwMGAwMGDQkHCQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0N/90ABAAB/9oADAMBAAIRAxEAPwD4vooor+Uz/fw//9k=',
+  '/9j/wAARCAAIABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwACAgICAgIDAgIDBAMDAwQFBAQEBAUHBQUFBQUHCAcHBwcHBwgICAgICAgICgoKCgoKCwsLCwsNDQ0NDQ0NDQ0N/9sAQwECAgIDAwMGAwMGDQkHCQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0N/90ABAAB/9oADAMBAAIRAxEAPwD8c6KKK/38Pys//9k=',
+].map((data) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
 
 /** An EMF of `w` × `h` device px at 96 dpi. */
 export function buildEmf(w: number, h: number, records: Uint8Array[]): Uint8Array {

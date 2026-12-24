@@ -19,9 +19,13 @@ showed it without evaluating a formula.
 
 - Draw the chart kinds business decks use the way PowerPoint does: bars and
   columns, lines, areas, pies, doughnuts, scatter, bubble and radar, and
-  combinations of them on a primary and a secondary axis group.
+  combinations of them on a primary and a secondary axis group; stock and
+  surface charts; and the 2014 `chartex` kinds: waterfall, funnel, treemap,
+  sunburst, box and whisker, histogram and Pareto.
+- Draw 3-D charts in the view the file states.
 - Keep what the file says about their look: colors per series and per point,
-  data labels, titles, axis scale, number formats, legend, gridlines, text.
+  data labels, titles, axis scale, number formats, legend, gridlines, text,
+  trend lines, error bars, data tables and nested categories.
 - Write charts back to PPTX as real, editable charts.
 - Never drop a chart silently: what is not drawn, or drawn simpler than it is,
   is counted in the import report.
@@ -31,9 +35,11 @@ showed it without evaluating a formula.
 - **Creating or editing charts inside Wafflebase.** Charts come from an import,
   the content API or a template.
 - **Per-series concurrent editing.** A chart is a payload that changes as one.
-- **Stock and surface charts, and the 2014 `chartex` kinds** (waterfall,
-  treemap, …). The file's own picture of them is shown when it has one.
-- **Depth.** 3-D charts are drawn flat.
+- **Region maps.** They need the borders of the regions, which no file has. The
+  file's own picture of them is shown when it has one. They are the only charts
+  left in `unsupportedCharts` that Office writes.
+- **The lighting of 3-D charts.** `sp3d` and `scene3d` of a chart are not read;
+  faces are shaded as those of the `cube` preset shape.
 - **Reusing the sheets renderers.** They are React + Recharts (SVG) and cannot
   paint into the slides canvas or run on the server.
 
@@ -51,12 +57,26 @@ showed it without evaluating a formula.
 `format` is one string because a Yorkie document is limited by its node count,
 a chart has hundreds of formatting values, and nothing edits them one by one.
 It refers to series by index (`plots[].series[].index`) and holds no copy of
-the values or names. Its parts:
+the values or names. Pictures are beside it, in `pictures[]`, and a fill names
+one by index (`paint: { kind: 'picture', at }`): whatever finds, loads, copies
+or replaces the images of a deck (`picturesOf`, template copies, the exporters)
+only knows objects with a `src`. A fill that names none has its color.
+
+Parts of `format`:
 
 - `plots[]`: type, axis group, grouping, gap width, overlap, hole size, and per
   series and point the paint, marker, labels, x values and bubble sizes.
-- `axes[]`: at most two groups of a category (or x) and a value axis.
-- `text`, `title`, `legend`, `area`, `plotArea`, `blanks`.
+- `axes[]`: at most two groups of a category (or x) and a value axis, which is
+  all a chart can have ([MS-XLS] 2.2.3.5, "one or two axis groups"). The schema
+  allows more; plots of a third group go on the second, and are counted.
+- `text`, `title`, `legend`, `area`, `plotArea`, `blanks`, `table`, `view3d` and
+  the walls (`floor`, `sideWall`, `backWall`).
+
+A stock chart is a line plot with `stock`; a 3-D chart is its flat type with
+`solid`; a pie of pie, or bar of pie, is a pie with `second`; a Pareto chart is
+a histogram with `pareto`. A 2014 chart is the only
+plot of its chart. It keeps the values it was made from (a histogram its raw
+numbers, not its classes), as PowerPoint computes the rest too.
 
 A paint that is absent is automatic; `null` is none. Text sizes are points and
 follow the deck's `pxPerPt` like all other text.
@@ -74,7 +94,7 @@ through `readChartFormat` and `readChartData`. They check every field, clamp
 numbers to the ranges of the schema types, and bound series (255), points
 (32,000 per series and 60,000 per chart), text and the string itself. A series
 is drawn once, however often `format` names it. The content API rejects a
-`format` that is not a string.
+`format` that is not a string and `pictures` that are not an array.
 
 ### PPTX import
 
@@ -90,12 +110,25 @@ combination would be a wrong chart. It then becomes the picture in the enclosing
   the serial numbers, which place the points.
 - Fields of typed labels (`[VALUE]`, `[CATEGORY NAME]`, `[CELL RANGE]`, …) are
   resolved on import.
-- A `c:pt` index is bounded before it sizes an array.
+- A `c:pt` or `cx:pt` index is bounded before it sizes an array.
+- The pictures of fills and markers are uploaded before the part is read, like
+  those of shapes. Their own size is kept where it is needed: for markers, and
+  for `c:pictureOptions` that repeat them.
+- **Shapes drawn over a chart** (`c:userShapes`) become ordinary shapes in a
+  group with the chart, which then moves and scales as one. A round trip keeps
+  the group, not the drawing part. A frame inside the drawing is dropped, as it
+  could name the chart itself.
 
-`chartsSimplified` counts charts drawn without some detail: depth, `ofPie` as a
-plain pie, trend lines, error bars, drop and high-low lines, up/down bars, data
-tables, minor gridlines, display unit captions, outer category levels, picture
-fills and markers, and shapes drawn over the chart.
+`src/import/pptx/chart-ex.ts` reads the `chartExN.xml` parts of the 2014 kinds.
+Office stores them almost without a look, so what a file leaves out becomes the
+gray text and hairlines of the Office 2013 chart style, stated in `format`.
+`pickAlternate` takes the chart of an `mc:AlternateContent`; its fallback is used
+only when the chart cannot be drawn.
+
+`chartsSimplified` counts charts drawn without some detail: more than 5,000
+points in a chart with depth, a surface with only some of its points
+(`reducesDepth`), a third axis group, and a drawing over a chart that cannot be
+read. Text in a gradient, pattern or picture has one color (`textApproximated`).
 
 ### Layout and painting
 
@@ -111,6 +144,49 @@ labels, when category labels wrap or slant, the size of legend keys, and where
 "best fit" pie labels go. Expect differences of a few pixels from PowerPoint
 there; a chart whose file states a manual layout does not depend on them.
 
+`ChartLayout` in that file draws the flat kinds. Others are beside it:
+
+| File | Draws |
+|---|---|
+| `chart-lower.ts` | nothing: it turns a histogram, Pareto or funnel into bars and lines, groups the rows of a box and whisker chart, and chooses the points of a second pie |
+| `chart-of-pie.ts` | a pie of pie and a bar of pie |
+| `chart-trend.ts` | nothing: least squares, moving averages and error amounts |
+| `chart-extras.ts` | trend lines, error bars, drop and high-low lines, up/down bars |
+| `chart-boxes.ts`, `chart-hierarchy.ts` | box and whisker; treemap and sunburst |
+| `chart-deep.ts` | charts with depth, contours included |
+
+**Depth.** `chart-deep.ts` projects a box that `view3d` turns and tilts, then
+fits its corners into the plot area. With right-angle axes the front is not
+distorted and depth is a slant; otherwise `perspective` is twice the angle of
+view. It paints polygons from the back to the front, with no depth buffer:
+correct for the boxes, ribbons and prisms of a chart, which stand in a grid.
+Known differences from PowerPoint: the size of the box when the file states no
+`hPercent` (it fills the area), light and gradients on faces, bevels, the length
+of the slant of right-angle axes, and the height of a pie. A 3-D chart of more
+than 5,000 points is drawn flat and a surface of more than 10,000 cells is
+sampled. A picture lies on the four-sided faces of a solid through the `matrix`
+of its mark; a cone or cylinder has the color of the series.
+
+**Pies of pies.** Without `c:splitType` the second pie has the last third of the
+points, rounded up ([MS-OI29500] 21.2.2.196). The gap is a share of the mean
+width of the two ([MS-XLS] 2.4.25). No document says where the slices begin, how
+wide the bar is, or how the caption of display units looks.
+
+**Automatic classes** of a histogram follow "Create a histogram" at Microsoft
+Support: 3.5 standard deviations over the cube root of the count wide, with
+automatic limits three deviations from the mean.
+
+**Loading.** The painters are part of the editor's chunk. Painting is
+synchronous everywhere (canvas, thumbnails, slideshow, PDF, preview), so a lazy
+painter would have to be awaited before each of them or leave a chart blank, to
+save 25 kB for the rare kinds together. The chunk was made smaller where it is
+safe: `PdfExporter` of `@wafflebase/docs` loads pdf-lib and fontkit with the
+first export.
+
+**Trend lines** are fitted by least squares, on logarithms where Office does so.
+A curve the points do not define (too few, or not positive for a logarithm) is
+left out, as in PowerPoint.
+
 ### PPTX export
 
 `src/export/pptx/chart.ts` writes `ppt/charts/chartN.xml` with cached values, in
@@ -120,6 +196,12 @@ the result gives an equal chart. A chart without `format` is written with what
 is known, and PowerPoint picks its own defaults for the rest. Chart text is
 scaled like all text in a deck authored here (see
 [slides-pptx-export.md](slides-pptx-export.md)).
+
+`src/export/pptx/chart-ex.ts` writes the 2014 kinds to `chartExN.xml`. Their
+frame is the choice of an `mc:AlternateContent`; applications that do not know
+the part show a gray box that names the chart. [MS-ODRAWXML] gives `binSize`,
+`binCount` and `axisId` text content, while the exporters of LibreOffice and
+EPPlus write a `val` attribute. We write the attribute and read both.
 
 ### Fonts
 
@@ -133,6 +215,10 @@ so deck fonts load for charts and are kept on export.
   legend, and the bound on the worst stored chart.
 - `test/import/pptx/chart*.test.ts`, `test/export/pptx/chart.test.ts`: each
   property read, and import → export → import equality.
+- `test/view/canvas/chart-gaps.test.ts`, `test/import/pptx/chart-parts.test.ts`:
+  second pies, unit captions, automatic limits, pictures, shapes over a chart.
+- `test/view/canvas/chart-kinds.test.ts`, `chart-trend.test.ts`: the 2014 kinds,
+  depth, extras, the curves, and the bounds of every kind.
 - `packages/backend/src/mcp/preview/render-preview.spec.ts`: the preview.
 
 ### Risks and Mitigation

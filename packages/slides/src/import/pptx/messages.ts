@@ -23,6 +23,7 @@ export type ImportNoticeKind =
   | 'chartsSimplified'
   | 'unsupportedCharts'
   | 'smartArtPlaceholders'
+  | 'smartArtApproximated'
   | 'objectsAsPictures'
   | 'metafilesApproximated'
   | 'pictureEffectsDropped'
@@ -65,8 +66,9 @@ export const pptxImportMessages = defineMessages<{
       unsupportedCharts: (n) =>
         `${n} unsupported chart/graphic(s) → placeholder or picture`,
       smartArtPlaceholders: (n) => `${n} SmartArt graphic(s) → placeholder`,
+      smartArtApproximated: (n) => `${n} SmartArt graphic(s) laid out again, may differ slightly`,
       objectsAsPictures: (n) => `${n} embedded object(s) → picture`,
-      metafilesApproximated: (n) => `${n} EMF/WMF picture(s) drawn in part`,
+      metafilesApproximated: (n) => `${n} EMF/WMF/PICT picture(s) drawn in part`,
       pictureEffectsDropped: (n) => `${n} picture recoloring(s) dropped`,
       animationPresetsUnmapped: (n) => `${n} animation preset(s) unmapped`,
       animationsApproximated: (n) => `${n} animation(s) approximated`,
@@ -103,8 +105,9 @@ export const pptxImportMessages = defineMessages<{
       unsupportedCharts: (n) =>
         `지원되지 않는 차트/그래픽 ${n}개 → 자리표시자 또는 그림`,
       smartArtPlaceholders: (n) => `SmartArt ${n}개 → 자리표시자`,
+      smartArtApproximated: (n) => `SmartArt ${n}개 다시 배치됨(조금 다를 수 있음)`,
       objectsAsPictures: (n) => `포함된 개체 ${n}개 → 그림`,
-      metafilesApproximated: (n) => `EMF/WMF 그림 ${n}개 일부만 표시`,
+      metafilesApproximated: (n) => `EMF/WMF/PICT 그림 ${n}개 일부만 표시`,
       pictureEffectsDropped: (n) => `그림 색 변경 ${n}개 제외`,
       animationPresetsUnmapped: (n) => `매핑되지 않은 애니메이션 프리셋 ${n}개`,
       animationsApproximated: (n) => `애니메이션 ${n}개 근사 처리`,

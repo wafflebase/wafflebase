@@ -15,7 +15,9 @@ export const REL_TYPES = {
   media: 'http://schemas.microsoft.com/office/2007/relationships/media',
   comments: 'http://schemas.microsoft.com/office/2018/10/relationships/comments',
   commentAuthors: 'http://schemas.microsoft.com/office/2018/10/relationships/authors',
+  chartEx: 'http://schemas.microsoft.com/office/2014/relationships/chartEx',
   package: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/package',
+  oleObject: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject',
   font: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/font',
   notesMaster: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster',
 } as const;

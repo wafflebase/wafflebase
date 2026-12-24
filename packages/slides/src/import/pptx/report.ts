@@ -29,6 +29,7 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'chartsSimplified',
   'unsupportedCharts',
   'smartArtPlaceholders',
+  'smartArtApproximated',
   'objectsAsPictures',
   'metafilesApproximated',
   'pictureEffectsDropped',
@@ -83,21 +84,23 @@ export class ImportReport {
   /** Charts imported as native ChartElement. */
   importedCharts = 0;
   /**
-   * Those of them drawn without some detail: 3-D ones drawn flat, trend lines,
-   * error bars, drop lines, data tables, minor gridlines, outer category levels.
+   * Those of them drawn without some detail: so many points that depth or a
+   * surface is reduced, a third axis group, an unreadable drawing over it.
    */
   chartsSimplified = 0;
   /**
    * Graphic frames that became a grey placeholder box, or the picture the file
-   * has for them: an unsupported chart plot family (stock/surface), a chart
-   * part that failed to load/parse, or a frame of another kind (2014 `chartex`,
-   * an embedded object without a preview picture). Named `unsupportedCharts` for continuity — the
+   * has for them: a chart we do not draw (a region map), a chart part that
+   * failed to load/parse, or a frame of another kind (an embedded object
+   * without a preview picture). Named `unsupportedCharts` for continuity — the
    * user-facing summary says "unsupported chart/graphic".
    */
   unsupportedCharts = 0;
-  /** SmartArt saved without the shapes it was laid out as — a grey box. */
+  /** SmartArt with neither its saved shapes nor rules we can lay it out by — a grey box. */
   smartArtPlaceholders = 0;
-  /** Embedded objects (Excel, …) kept as their preview picture; the object is dropped. */
+  /** SmartArt we laid out by its rules, with text sizes that are estimates or a connector made simpler. */
+  smartArtApproximated = 0;
+  /** Objects (Excel, …) kept as their picture only: linked, too large, or of a kind we do not pass on. */
   objectsAsPictures = 0;
   /** EMF and WMF pictures with parts we could not draw. */
   metafilesApproximated = 0;
@@ -120,8 +123,8 @@ export class ImportReport {
   animationTriggersDropped = 0;
   /**
    * Videos and sounds that do not play: linked from outside the file, of a
-   * type browsers cannot play, not stored, or the sound of a transition, link
-   * or effect; and effects that run an embedded object.
+   * type browsers cannot play, or not stored, and so for the sounds of
+   * transitions, links and effects; and effects that run an embedded object.
    */
   animationMediaDropped = 0;
 

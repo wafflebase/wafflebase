@@ -84,7 +84,9 @@ order:
 
 1. Files in `PREVIEW_FONT_DIR`.
 2. Pretendard Regular/Bold from the `pretendard` package (Latin and Hangul).
-3. System fonts.
+3. Noto Sans Symbols 2, Symbols and Math from `@expo-google-fonts` (OFL), for
+   the pictographs and signs that imported symbol fonts become.
+4. System fonts.
 
 SVG text asks for the authored family first and falls back to Pretendard.
 

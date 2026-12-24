@@ -794,7 +794,7 @@ function assertValidSlide(slide: unknown, path: string): void {
 
 /**
  * The parts of a slide's motion that every reader checks the content of
- * (`readTiming`, `transitionEffect`, `slideTriggers`): only their types here.
+ * (`readTiming`, `transitionEffect`, `readSound`, `slideTriggers`): only their types here.
  */
 function assertValidMotion(slide: Record<string, unknown>, path: string): void {
   const mustBeString = (owner: unknown, key: string, at: string) => {
@@ -809,9 +809,13 @@ function assertValidMotion(slide: Record<string, unknown>, path: string): void {
   };
   const animations = (list: unknown, at: string) => {
     if (!Array.isArray(list)) return;
-    list.forEach((a, i) => mustBeString(a, 'timing', `${at}[${i}]`));
+    list.forEach((a, i) => {
+      mustBeString(a, 'timing', `${at}[${i}]`);
+      mustBeString(a, 'sound', `${at}[${i}]`);
+    });
   };
   mustBeString(slide.transition, 'effect', `${path}.transition`);
+  mustBeString(slide.transition, 'sound', `${path}.transition`);
   animations(slide.animations, `${path}.animations`);
   if (slide.triggers === null) delete slide.triggers;
   if (slide.triggers === undefined) return;
@@ -982,6 +986,12 @@ function assertValidElementData(
     else if (data.format !== undefined && typeof data.format !== 'string') {
       throw new BadRequestException(
         `Invalid element at ${path}.data: 'format' must be a string`,
+      );
+    }
+    if (data.pictures === null) delete data.pictures;
+    else if (data.pictures !== undefined && !Array.isArray(data.pictures)) {
+      throw new BadRequestException(
+        `Invalid element at ${path}.data: 'pictures' must be an array`,
       );
     }
   } else if (e.type === 'group') {

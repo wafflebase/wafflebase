@@ -116,6 +116,8 @@ export function timingXml(
   timing: Timing,
   target: string,
   rate: number,
+  /** More for `<p:subTnLst>`. */
+  sub = '',
 ): { attrs: string; fill: 'hold' | 'remove'; ends: string; children: string } {
   const { iterate, after } = timing;
   const next = after?.onNext ? 'nextClick' : 'sameClick';
@@ -131,10 +133,10 @@ export function timingXml(
           `<p:tmAbs val="${Math.round(iterate.step * rate)}"/></p:iterate>`
         : '') +
       `<p:childTnLst>${timing.behaviors.map((b) => behaviorXml(b, target, rate)).join('')}</p:childTnLst>` +
-      (after?.behaviors.length
-        ? `<p:subTnLst>${after.behaviors
+      (after?.behaviors.length || sub
+        ? `<p:subTnLst>${(after?.behaviors ?? [])
             .map((b) => behaviorXml(b, target, rate, ` display="0" masterRel="${next}" afterEffect="1"`))
-            .join('')}</p:subTnLst>`
+            .join('')}${sub}</p:subTnLst>`
         : ''),
   };
 }

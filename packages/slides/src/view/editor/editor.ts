@@ -3747,7 +3747,7 @@ class SlidesEditorImpl implements SlidesEditor {
       {
         label: t.removeLink,
         disabled: readOnly || isConnector,
-        run: () => store.batch(() => store.updateElementData(slideId, el.id, { link: undefined })),
+        run: () => store.batch(() => store.updateElementData(slideId, el.id, { link: undefined, linkSound: undefined })),
       },
     ];
   }

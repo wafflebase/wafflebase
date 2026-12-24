@@ -999,7 +999,7 @@ function chart(
 ): string {
   const marks = chartMarks(el, ctx);
   if (marks) {
-    ctx.stats.chartMarks += marks.length;
+    ctx.stats.chartMarks += costOf(marks);
     return marks.map((mark) => chartMark(mark, ctx)).join('');
   }
   ctx.stats.charts += 1;
@@ -1009,6 +1009,15 @@ function chart(
   return placeholder(
     { x: 0, y: 0, w: el.frame.w, h: el.frame.h },
     `${d?.kind ?? ''} chart${d?.title ? ` "${d.title}"` : ''} (${series}×${cats})`,
+  );
+}
+
+/** Marks, where a long path (the bands of a surface) counts as several. */
+function costOf(marks: ChartMark[]): number {
+  return marks.reduce(
+    (sum, m) =>
+      sum + 1 + (m.kind === 'path' ? Math.floor(m.path.length / 20) : 0),
+    0,
   );
 }
 
@@ -1035,7 +1044,7 @@ function chartMarks(
         }),
     },
   );
-  return ctx.stats.chartMarks + marks.length > MAX_CHART_MARKS
+  return ctx.stats.chartMarks + costOf(marks) > MAX_CHART_MARKS
     ? undefined
     : marks;
 }
@@ -1066,13 +1075,16 @@ function chartMark(mark: ChartMark, ctx: SceneContext): string {
       'fill-opacity': paint.opacity < 1 ? paint.opacity : undefined,
     })}>${esc(mark.text)}</text>`;
   }
-  const { path, fill, line, box, clip } = mark;
-  const markup = `<path ${attrs({
+  const { path, fill, line, box, clip, matrix } = mark;
+  const drawn = `<path ${attrs({
     d: freeformPathData(path, 1, 1),
     ...fillAttrs(resolveFill(fill, ctx.theme), fill, ctx, box),
     ...strokeAttrs(line, ctx, box),
     'stroke-linejoin': line ? 'round' : undefined,
   })}/>`;
+  const markup = matrix
+    ? `<g transform="matrix(${matrix.map((v) => +v.toFixed(5)).join(' ')})">${drawn}</g>`
+    : drawn;
   if (!clip) return markup;
   const rect = attrs({ x: clip.x, y: clip.y, width: clip.w, height: clip.h });
   const url = addDef(

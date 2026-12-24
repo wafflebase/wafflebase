@@ -2,6 +2,7 @@ import type { Element as SlideElement } from '../../model/element';
 import type { ClrMap } from './color';
 import type { ImageParseContext } from './image';
 import type { Inheritance } from './inherit';
+import { uploadSounds } from './sounds';
 import { parseSpTree, themeContext } from './shape';
 import type { ThemePart } from './theme';
 import { child } from './xml';
@@ -26,11 +27,13 @@ export async function parseDecoration(
   const cSld = child(root, 'cSld');
   const spTree = cSld ? child(cSld, 'spTree') : undefined;
   if (!spTree) return [];
+  await uploadSounds(spTree, ctx.imageCtx);
   return parseSpTree(spTree, {
     archive: ctx.imageCtx.archive,
     slidePartPath: ctx.imageCtx.slidePartPath,
     rels: ctx.imageCtx.rels,
     uploadImage: ctx.imageCtx.uploadImage,
+    uploadMedia: ctx.imageCtx.uploadMedia,
     scale: ctx.imageCtx.scale,
     report: ctx.imageCtx.report,
     clrMap: ctx.clrMap,

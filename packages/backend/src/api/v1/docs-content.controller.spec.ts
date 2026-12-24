@@ -1798,6 +1798,14 @@ describe('ApiV1DocsContentController', () => {
         );
       });
 
+      it("rejects chart 'pictures' that are not an array", async () => {
+        const data = { categories: [], series: [], pictures: 'nope' };
+        await expectReject(
+          withElements([{ id: 'e1', type: 'chart', frame: {}, data }]),
+          /'pictures'.*array/,
+        );
+      });
+
       it("rejects a chart 'format' that is not a string, and drops null", async () => {
         const chart = (format: unknown) => ({
           id: 'e1',

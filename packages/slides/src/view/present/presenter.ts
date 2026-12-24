@@ -14,6 +14,7 @@ import {
   morphFrame,
   morphShare,
   morphPairs,
+  morphText,
   transitionEffect,
   type AnimState,
   type Step,
@@ -21,8 +22,8 @@ import {
 import { flattenElements } from '../../model/group';
 import { clearMeasureCache } from '@wafflebase/docs';
 import { linkedSlideIndex, normalizeCustomShows, type SlideLinkTarget } from '../../model/links';
-import { areaAt, linkAt, slidePointerAreas } from '../canvas/link-areas';
-import type { PointerAreas } from '../canvas/link-recorder';
+import { areaAt, slidePointerAreas } from '../canvas/link-areas';
+import type { LinkArea, PointerAreas } from '../canvas/link-recorder';
 import { MediaPlayer } from './media-player';
 import { blend, movesContent, transitionPainter, type SlideLayers } from './transition-paint';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
@@ -113,6 +114,9 @@ const END_SCREEN_FONT_RATIO = 0.04;
 const AREAS_EVERY_MS = 200;
 /** Milliseconds of mousemove inactivity before the cursor is hidden. */
 const CURSOR_HIDE_DELAY_MS = 3_000;
+
+/** `<p:cMediaNode vol>` when it is not given. */
+const EFFECT_VOLUME = 0.5;
 
 /** Horizontal travel that turns a touch drag into a slide change. */
 const SWIPE_THRESHOLD_PX = 50;
@@ -431,10 +435,16 @@ export function startPresenter(options: PresenterOptions): Presenter {
     let paintFrame: (progress: number) => void;
     if (isMorph(transition)) {
       const pairs = morphPairs(fromSlide.elements, toSlide.elements);
+      const text = morphText(pairs, effect?.attrs.get('option'));
       const [prevPicture, nextPicture] = [picture(), picture()];
+      if (text) {
+        // Painted once to learn where each word or letter is.
+        prevPicture.paint(fromSlide, text.measured('prev', fromStates));
+        nextPicture.paint(toSlide, text.measured('next', toStates));
+      }
       paintFrame = (progress) => {
         const share = morphShare(progress);
-        const at = morphFrame(pairs, share, { slide: fromSlide, states: fromStates }, { slide: toSlide, states: toStates });
+        const at = morphFrame(pairs, share, { slide: fromSlide, states: fromStates }, { slide: toSlide, states: toStates }, text);
         prevPicture.paint(at.prev.slide, at.prev.states);
         nextPicture.paint(at.next.slide, at.next.states);
         blend(ctx, prevPicture.image, nextPicture.image, share);
@@ -500,6 +510,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       reducedMotion: prefersReducedMotion,
       triggers,
       onMedia: (id, command, at) => media?.command(id, command, at),
+      onSound: (sound, volume) => media?.playSound(sound, { volume: volume ?? EFFECT_VOLUME }),
     });
   }
 
@@ -589,6 +600,11 @@ export function startPresenter(options: PresenterOptions): Presenter {
     armAutoAdvance(slide);
   }
 
+  /** What is heard as `slide` comes: with a cut too, but not on the way back. */
+  function playEntrySound({ transition }: Slide): void {
+    media?.playSound(transition?.sound, { loop: transition?.soundLoop === true });
+  }
+
   /** The slide that is or was last on screen, and the one before it. */
   let shownId: string | null = null;
   let viewedId: string | null = null;
@@ -639,6 +655,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       state.currentSlideId = nextSlide.id;
       position = nextIdx;
       leaveSlide();
+      playEntrySound(nextSlide);
 
       const t = nextSlide.transition;
       // Reduced motion turns every transition into the cut below: a push
@@ -699,6 +716,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const targetSlide = state.slides[position];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
+    playEntrySound(targetSlide);
     enterSlide(targetSlide);
   }
 
@@ -710,6 +728,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const targetSlide = state.slides[position];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
+    playEntrySound(targetSlide);
     enterSlide(targetSlide);
   }
 
@@ -873,6 +892,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     leaveSlide();
     state.currentSlideId = target.id;
     state.atEndScreen = false;
+    playEntrySound(target);
     enterSlide(target);
   }
 
@@ -926,8 +946,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   /** What is under a pointer; nothing on the end screen or mid-transition. */
   function under(ev: { clientX: number; clientY: number }, roughly = false): {
-    link?: SlideLinkTarget;
-    hover?: SlideLinkTarget;
+    link?: LinkArea;
+    hover?: LinkArea;
     /** An element that plays something when it is clicked. */
     elementId?: string;
   } {
@@ -948,7 +968,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const { links, hovers, elements } = areaCache.areas;
     const scale = SLIDE_WIDTH / rect.width;
     const p = { x: (ev.clientX - rect.left) * scale, y: (ev.clientY - rect.top) * scale };
-    return { link: linkAt(links, p), hover: linkAt(hovers, p), elementId: areaAt(elements, p)?.id };
+    return { link: areaAt(links, p), hover: areaAt(hovers, p), elementId: areaAt(elements, p)?.id };
   }
   let areasDue = 0;
 
@@ -985,11 +1005,12 @@ export function startPresenter(options: PresenterOptions): Presenter {
   /** Follow the link or play the sequence or medium under the pointer. False when there is none. */
   function act(ev: { clientX: number; clientY: number }): boolean {
     const { link, elementId } = under(ev);
-    if (link) {
-      follow(link);
+    media?.playSound(link?.sound);
+    if (link?.target) {
+      follow(link.target);
       return true;
     }
-    if (elementId === undefined) return false;
+    if (elementId === undefined) return !!link;
     if (!animPlayer?.trigger(elementId)) media?.command(elementId, 'toggle');
     startRafLoop();
     return true;
@@ -1130,11 +1151,13 @@ export function startPresenter(options: PresenterOptions): Presenter {
     armCursorHide();
     // Once each time the pointer comes over it, and not for a slide that
     // appears under a resting pointer. A web page never opens without a click.
-    const key = hover && JSON.stringify(hover);
+    const key = hover && JSON.stringify([hover.target, hover.sound]);
     const entered = key !== undefined && hoverKey === '';
     hoverKey = key ?? '';
-    if (hover && entered && hover.kind !== 'url') {
-      follow(hover);
+    if (!hover || !entered) return;
+    media?.playSound(hover.sound);
+    if (hover.target && hover.target.kind !== 'url') {
+      follow(hover.target);
       hoverKey = null;
     }
   }
@@ -1263,7 +1286,10 @@ export function startPresenter(options: PresenterOptions): Presenter {
   const startSlide = state.slides.find((s) => s.id === state.currentSlideId);
   if (startSlide) animPlayer = buildPlayerFor(startSlide);
   applyFit();
-  if (startSlide) enterSlide(startSlide);
+  if (startSlide) {
+    playEntrySound(startSlide);
+    enterSlide(startSlide);
+  }
 
   const presenter: Presenter = {
     setDocument,

@@ -324,6 +324,8 @@ describe('the motion and media of a deck', () => {
 
   it.each([
     [{ transition: { effect: 1 } }],
+    [{ transition: { sound: {} } }],
+    [{ animations: [{ sound: 1 }] }],
     [{ triggers: {} }],
     [{ triggers: [null, { animations: [{ timing: {} }] }] }],
     [{ animations: [{ timing: [] }] }],

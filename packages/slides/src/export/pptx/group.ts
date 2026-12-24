@@ -28,11 +28,13 @@ import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
 import { effectsToXml } from './effects.js';
 import { imageToXml, type MediaRIds } from './image.js';
+import { canFrameObject, objectFrameXml } from './ole.js';
+import { readEmbeddedObject, type EmbeddedObjectFile } from '../../model/embedded-object.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
 import { connectorToXml, type ConnectorBox, type ConnectorGlueRefs } from './connector.js';
 import { chartFrameToXml } from './chart.js';
-import { withElementLink } from './link.js';
+import { withElementLink, type HyperlinkRIdResolver } from './link.js';
 import { escapeXmlAttr } from './xml.js';
 
 export interface ElementXmlCtx {
@@ -68,12 +70,14 @@ export interface ElementXmlCtx {
    * `null` when it has no series. Optional: absent ⇒ charts drop.
    */
   addChart?(el: ChartElement): string | null;
+  /** Write the file of an embedded object and return its relationship ID. */
+  addObject?(object: EmbeddedObjectFile): string;
   /**
    * Resolve the link of a text run or an element to a slide-local relationship
    * ID for `<a:hlinkClick>`. Threaded into every text-bearing serializer
    * (shape, text box, table cell).
    */
-  resolveHyperlinkRId(href: string): string | null;
+  resolveHyperlinkRId: HyperlinkRIdResolver;
 }
 
 /**
@@ -84,9 +88,8 @@ export interface ElementXmlCtx {
  * to reconstruct a `TextElement` (not a `ShapeElement`) on re-import.
  */
 export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
-  const { link, hoverLink } = el.type === 'connector' ? el : el.data;
   const playsMedia = el.type === 'image' && !!ctx.resolveMediaRIds?.(el);
-  return withElementLink(bareElementToXml(el, ctx), { link, hoverLink, playsMedia }, ctx.resolveHyperlinkRId);
+  return withElementLink(bareElementToXml(el, ctx), el.type === 'connector' ? el : el.data, ctx.resolveHyperlinkRId, playsMedia);
 }
 
 function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
@@ -99,7 +102,10 @@ function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
       // A dropped image is skipped the way a chart without data is: the
       // element disappears, the rest of the slide still exports.
       const rId = ctx.resolveImageRId(el);
-      return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el)) : '';
+      if (!rId) return '';
+      const pic = imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el));
+      const object = ctx.addObject && canFrameObject(el) ? readEmbeddedObject(el.data.object) : undefined;
+      return object ? objectFrameXml(el, pic, object, ctx.addObject!(object)) : pic;
     }
     case 'table':
       return tableToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);

@@ -1,4 +1,5 @@
 import { readLink, type SlideJump } from '../../model/links.js';
+import { readSound } from '../../model/media.js';
 import { escapeXmlAttr } from './xml.js';
 
 /**
@@ -6,7 +7,21 @@ import { escapeXmlAttr } from './xml.js';
  * slide, or an external URL. `null` when the slide is not in the deck. Notes
  * have no resolver, so they lose their links.
  */
-export type HyperlinkRIdResolver = (href: string) => string | null;
+export interface HyperlinkRIdResolver {
+  (href: string): string | null;
+  /** The same for the file of a sound. Absent ⇒ links are silent. */
+  sound?: SoundRIdResolver;
+}
+
+export type SoundRIdResolver = (src: string) => string | null;
+
+/** `r:embed` and `name` of a stored sound; `stop` as it is, nothing for one without a file. */
+export function soundAttrs(stored: unknown, resolve: SoundRIdResolver | undefined): string | undefined {
+  const sound = readSound(stored);
+  if (!sound || sound === 'stop') return sound;
+  const rId = resolve?.(sound.src);
+  return rId ? ` r:embed="${escapeXmlAttr(rId)}" name="${escapeXmlAttr(sound.name ?? '')}"` : undefined;
+}
 
 // Schemes that execute code or read local resources: never propagated into an
 // exported deck even if present in the model (defense-in-depth).
@@ -52,26 +67,33 @@ export function hlinkClickXml(
   href: unknown,
   resolve: HyperlinkRIdResolver | undefined,
   tag: 'hlinkClick' | 'hlinkHover' | 'hlinkMouseOver' = 'hlinkClick',
+  storedSound?: unknown,
 ): string {
+  const attrs = targetAttrs(href, resolve);
+  const sound = soundAttrs(storedSound, resolve?.sound);
+  if (!sound) return attrs && `<a:${tag}${attrs}/>`;
+  const open = `<a:${tag}${attrs || ' r:id="" action="ppaction://noaction"'}`;
+  return sound === 'stop' ? `${open} endSnd="1"/>` : `${open}><a:snd${sound}/></a:${tag}>`;
+}
+
+function targetAttrs(href: unknown, resolve: HyperlinkRIdResolver | undefined): string {
   if (typeof href !== 'string' || !href || !resolve) return '';
   const target = readLink(href);
   if (target?.kind === 'jump') {
     // `r:id` is required, and empty when the action needs no target.
-    return `<a:${tag} r:id="" action="ppaction://hlinkshowjump?jump=${JUMP_NAMES[target.jump]}"/>`;
+    return ` r:id="" action="ppaction://hlinkshowjump?jump=${JUMP_NAMES[target.jump]}"`;
   }
   if (target?.kind === 'show') {
     // The resolver knows the number a show gets in the file.
     const id = resolve(href);
-    return id
-      ? `<a:${tag} r:id="" action="ppaction://customshow?id=${escapeXmlAttr(id)}&amp;return=${!!target.returns}"/>`
-      : '';
+    return id ? ` r:id="" action="ppaction://customshow?id=${escapeXmlAttr(id)}&amp;return=${!!target.returns}"` : '';
   }
   const toSlide = target?.kind === 'slide';
   if (!toSlide && !isExportableHref(href)) return '';
   const rId = resolve(href);
   if (!rId) return '';
   const action = toSlide ? ' action="ppaction://hlinksldjump"' : '';
-  return `<a:${tag} r:id="${escapeXmlAttr(rId)}"${action}/>`;
+  return ` r:id="${escapeXmlAttr(rId)}"${action}`;
 }
 
 /** What a click on the poster of a medium is in a file. */
@@ -80,12 +102,14 @@ const PLAY_MEDIA = '<a:hlinkClick r:id="" action="ppaction://media"/>';
 /** `xml` of one element with its links on the shape itself, its first `<p:cNvPr>`. */
 export function withElementLink(
   xml: string,
-  { link, hoverLink, playsMedia }: { link?: unknown; hoverLink?: unknown; playsMedia?: boolean },
+  links: { link?: unknown; hoverLink?: unknown; linkSound?: unknown; hoverSound?: unknown },
   resolve: HyperlinkRIdResolver,
+  playsMedia = false,
 ): string {
   const hlink =
     xml &&
-    (hlinkClickXml(link, resolve) || (playsMedia ? PLAY_MEDIA : '')) + hlinkClickXml(hoverLink, resolve, 'hlinkHover');
+    (hlinkClickXml(links.link, resolve, 'hlinkClick', links.linkSound) || (playsMedia ? PLAY_MEDIA : '')) +
+    hlinkClickXml(links.hoverLink, resolve, 'hlinkHover', links.hoverSound);
   // `escapeXmlAttr` escapes `>`, so the tag ends at the first one.
   return hlink ? xml.replace(/<p:cNvPr ([^>]*)\/>/, (_, attrs) => `<p:cNvPr ${attrs}>${hlink}</p:cNvPr>`) : xml;
 }

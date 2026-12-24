@@ -28,7 +28,7 @@ import { buildParagraphCounts, buildUnitCounter } from '../../anim/paragraph-cou
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
 import { pictureFillXml } from './picture.js';
-import { animationsToTimingXml, transitionToXml } from './animation.js';
+import { EFFECT_NODE, animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
 import { escapeXmlAttr } from './xml.js';
 
@@ -134,12 +134,17 @@ function renumberCNvPrIds(body: string, names: ReadonlyMap<string, string>): { r
  *
  * These ids are in a separate id-space from cNvPr ids and only need to be
  * unique within the timing block (the importer does not join them to cNvPr).
+ * What names an effect's own node (`EFFECT_NODE`) stands below that effect, the
+ * last one before it that has a preset.
  */
 function renumberCTnIds(timingXml: string): string {
   let counter = 0;
-  return timingXml.replace(/<p:cTn id="0"/g, () => {
+  let effect = 0;
+  return timingXml.replace(/<p:cTn id="0"( presetID=)?|<p:tn val="0"\/>/g, (match, preset: string | undefined) => {
+    if (match === EFFECT_NODE) return `<p:tn val="${effect}"/>`;
     counter += 1;
-    return `<p:cTn id="${counter}"`;
+    if (preset) effect = counter;
+    return `<p:cTn id="${counter}"${preset ?? ''}`;
   });
 }
 
@@ -194,12 +199,12 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
     slide.animations ?? [],
     spidMap,
     buildParagraphCounts(slide),
-    { unitCounter: buildUnitCounter(slide), triggers: slideTriggers(slide), media: mediaOf(slide, ctx) },
+    { unitCounter: buildUnitCounter(slide), triggers: slideTriggers(slide), media: mediaOf(slide, ctx), soundRId: ctx.resolveHyperlinkRId.sound },
   );
   const timing = rawTiming ? renumberCTnIds(rawTiming) : '';
 
   // 3. Transition.
-  const transition = slide.transition ? transitionToXml(slide.transition) : '';
+  const transition = slide.transition ? transitionToXml(slide.transition, ctx.resolveHyperlinkRId.sound) : '';
 
   // 4. Background.
   const bg = backgroundToXml(slide.background, ctx);

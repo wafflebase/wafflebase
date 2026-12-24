@@ -6,22 +6,23 @@ import { IDENTITY_TRANSFORM } from './group';
 import { parseAdjustments } from './image-clip';
 import { parseRels, relsPathFor, resolveRelsTarget, type PptxRel } from './rels';
 import { buildGroup, hasFillElement, parseSpTree, type SlideParseContext } from './shape';
+import { uploadSounds } from './sounds';
 import { attr, attrInt, child, children, descendant, NS, parseXml } from './xml';
 
 export const DIAGRAM_URI = 'http://schemas.openxmlformats.org/drawingml/2006/diagram';
 
 /**
- * Parse a SmartArt `<p:graphicFrame>`. Its parts describe the content and the
- * rules that lay it out, which only PowerPoint has; since 2010 it also saves
- * the shapes it laid out as a drawing part ([MS-ODRAWXML] 2.4), and that is
- * what we import, as an ordinary group. A file without one keeps a box.
+ * Parse a SmartArt `<p:graphicFrame>` as an ordinary group. Since 2010
+ * PowerPoint saves the shapes it laid out as a drawing part ([MS-ODRAWXML]
+ * 2.4), which we prefer; without one we lay it out ourselves from the content
+ * and the rules in its other parts. A file we can do neither with keeps a box.
  */
 export async function parseDiagramFrame(
   graphicFrame: Element,
   ctx: SlideParseContext,
 ): Promise<SlideElement[]> {
   try {
-    const group = await drawingGroup(graphicFrame, ctx);
+    const group = (await drawingGroup(graphicFrame, ctx)) ?? (await laidOutGroup(graphicFrame, ctx));
     if (group) return [group];
   } catch (err) {
     console.warn('pptx import: could not read a SmartArt drawing:', err);
@@ -35,13 +36,32 @@ async function readXml(path: string, ctx: SlideParseContext): Promise<Element | 
   return text ? parseXml(text).documentElement : undefined;
 }
 
+/** The part `<dgm:relIds>` names: `dm`, `lo`, `qs` or `cs`. */
+function partPath(graphicFrame: Element, ctx: SlideParseContext, name: string): string | undefined {
+  const ids = descendant(graphicFrame, 'relIds');
+  const rel = ctx.rels.get(ids?.getAttributeNS(NS.R, name) || ids?.getAttribute(`r:${name}`) || '');
+  return rel && resolveRelsTarget(ctx.slidePartPath, rel.target);
+}
+
+async function laidOutGroup(graphicFrame: Element, ctx: SlideParseContext): Promise<SlideElement | undefined> {
+  const [path, ...others] = ['dm', 'lo', 'cs', 'qs'].map((name) => partPath(graphicFrame, ctx, name));
+  const [data, layout, colors, style] = await Promise.all([path, ...others].map((p) => (p ? readXml(p, ctx) : undefined)));
+  const ext = child(graphicFrame, 'xfrm') && child(child(graphicFrame, 'xfrm')!, 'ext');
+  if (!path || !data || !layout || !ext) return undefined;
+  // Loaded only by the decks that need it.
+  const { layOutSmartArt } = await import('./rare');
+  const { tree, approximate } = layOutSmartArt({ data, layout, colors, style }, attrInt(ext, 'cx') ?? 0, attrInt(ext, 'cy') ?? 0);
+  const group = await groupOf(tree, path, data, graphicFrame, ctx);
+  if (group && approximate) ctx.report.smartArtApproximated += 1;
+  return group;
+}
+
 async function drawingGroup(
   graphicFrame: Element,
   ctx: SlideParseContext,
 ): Promise<SlideElement | undefined> {
-  const ids = descendant(graphicFrame, 'relIds');
-  const dataRel = ctx.rels.get(ids?.getAttributeNS(NS.R, 'dm') || ids?.getAttribute('r:dm') || '');
-  const data = dataRel && (await readXml(resolveRelsTarget(ctx.slidePartPath, dataRel.target), ctx));
+  const dataPath = partPath(graphicFrame, ctx, 'dm');
+  const data = dataPath ? await readXml(dataPath, ctx) : undefined;
   // The data names its drawing by a relationship of the slide.
   const relId = data && descendant(data, 'dataModelExt')?.getAttribute('relId');
   // Without the name it is clear only when the slide has a single diagram.
@@ -55,17 +75,27 @@ async function drawingGroup(
   const path = resolveRelsTarget(ctx.slidePartPath, rel.target);
   const drawing = await readXml(path, ctx);
   const spTree = drawing && descendant(drawing, 'spTree');
-  if (!spTree) return undefined;
+  return spTree && groupOf(spTree, path, data, graphicFrame, ctx);
+}
+
+/** Import a tree of shapes that lives in the part `path`. */
+async function groupOf(
+  spTree: Element,
+  path: string,
+  data: Element | undefined,
+  graphicFrame: Element,
+  ctx: SlideParseContext,
+): Promise<SlideElement | undefined> {
   const frame = parseXfrm(child(graphicFrame, 'xfrm'), ctx.scale);
   prepare(spTree, data, graphicFrame);
 
   const relsXml = await ctx.archive.readText(relsPathFor(path));
+  const part = { ...ctx, slidePartPath: path, rels: relsXml ? parseRels(relsXml) : new Map<string, PptxRel>() };
+  await uploadSounds(spTree, part);
   const shapes = await parseSpTree(
     spTree,
     {
-      ...ctx,
-      slidePartPath: path,
-      rels: relsXml ? parseRels(relsXml) : new Map<string, PptxRel>(),
+      ...part,
       animTargets: undefined,
       groupFill: undefined,
     },

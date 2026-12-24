@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { deflateSync, inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { createBitmap, encodePng, encodePngWithin, MAX_PIXELS } from '../../../src/import/pptx/picture/bitmap';
+import { createBitmap, encodePng, encodePngWithin, MAX_PIXELS, type Bitmap } from '../../../src/import/pptx/picture/bitmap';
 import { decodeBmp } from '../../../src/import/pptx/picture/dib';
 import { playEmf } from '../../../src/import/pptx/picture/emf';
 import { convertPicture } from '../../../src/import/pptx/picture';
@@ -45,7 +45,7 @@ describe('PNG encoder', () => {
 describe('TIFF', () => {
   const rgb = Uint8Array.from([...RED, ...BLUE, 0, 255, 0, 9, 8, 7]);
   const want = [[...RED, 255], [...BLUE, 255], [0, 255, 0, 255], [9, 8, 7, 255]];
-  const read = async (o: Parameters<typeof buildTiff>[0]) => pixels((await decodeTiff(buildTiff(o))).data);
+  const read = async (o: Parameters<typeof buildTiff>[0]) => pixels(((await decodeTiff(buildTiff(o))) as Bitmap).data);
 
   it('reads plain, PackBits, LZW and Deflate strips', async () => {
     const base = { w: 2, h: 2, samples: 3, photometric: 2 };
@@ -120,7 +120,7 @@ describe('TIFF', () => {
 
 describe('BMP', () => {
   it('reads bottom-up rows', () => {
-    const { width, height, data } = decodeBmp(buildBmp([[RED, BLUE], [BLUE, RED], [RED, RED]]));
+    const { width, height, data } = decodeBmp(buildBmp([[RED, BLUE], [BLUE, RED], [RED, RED]])) as Bitmap;
     expect([width, height]).toEqual([2, 3]);
     expect(pixels(data).map((p) => p.slice(0, 3))).toEqual([RED, BLUE, BLUE, RED, RED, RED]);
   });
@@ -190,12 +190,12 @@ describe('EMF', () => {
       emfText('a<b', 10, 50, [8, 9, 10]),
     ]);
     expect(svg).toContain('translate(10 50)');
-    expect(svg).toContain('<text x="0 8 17" y="0" xml:space="preserve" fill="#0000ff" font-size="20" font-family="\'Arial\', sans-serif" font-weight="bold">a&#60;b</text>');
+    expect(svg).toContain(' x="0 8 17" y="0" xml:space="preserve" fill="#0000ff" font-size="20" font-family="\'Arial\', sans-serif" font-weight="bold">a&#60;b</text>');
   });
 
   it('keeps bitmaps as inline PNGs, upright', async () => {
     const { svg, unsupported } = await play([emfStretchDib([[RED, BLUE]], [10, 20, 40, 30])]);
-    expect(svg).toMatch(/<image width="2" height="1" transform="matrix\(20 0 0 30 10 20\)" [^>]*href="data:image\/png;base64,iVBOR/);
+    expect(svg).toMatch(/<image transform="matrix\(20 0 0 30 10 20\)" width="2" height="1" [^>]*href="data:image\/png;base64,iVBOR/);
     expect(unsupported).toBe(0);
   });
 
@@ -314,7 +314,7 @@ describe('convertPicture', () => {
     const { gzipSync } = await import('node:zlib');
     const packed = new Uint8Array(gzipSync(emf));
     expect(await convertPicture(packed, sniffForeign(packed)!)).toMatchObject({ kind: 'svg', partial: false });
-    expect(await convertPicture(buildBmp([[RED]]), 'bmp')).toMatchObject({ kind: 'png' });
+    expect(await convertPicture(buildBmp([[RED]]), 'bmp')).toMatchObject({ kind: 'bitmap', mime: 'image/png' });
     expect(MAX_PIXELS).toBeLessThanOrEqual(32_000_000);
   });
 });

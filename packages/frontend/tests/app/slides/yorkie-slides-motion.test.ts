@@ -20,12 +20,12 @@ function build() {
   const ids: string[] = [];
   store.batch(() => {
     slideId = store.addSlide('blank');
-    ids.push(store.addElement(slideId, { type: 'image', frame, morphKey: 'k', data: { src: 'a.png', media, hoverLink: '#slide:next' } } as never));
+    ids.push(store.addElement(slideId, { type: 'image', frame, morphKey: 'k', data: { src: 'a.png', media, hoverLink: '#slide:next', linkSound: 'stop' } } as never));
     ids.push(store.addElement(slideId, {
-      type: 'connector', routing: 'straight', frame, arrowheads: {}, morphKey: 'c', link: '#slide:end', hoverLink: '#slide:next',
+      type: 'connector', routing: 'straight', frame, arrowheads: {}, morphKey: 'c', link: '#slide:end', hoverLink: '#slide:next', hoverSound: 'stop',
       start: { kind: 'free', x: 0, y: 0 }, end: { kind: 'free', x: 9, y: 9 },
     } as never));
-    store.setSlideTransition(slideId, { type: 'fade', durationMs: 500, effect: 'wheel;spokes=8' });
+    store.setSlideTransition(slideId, { type: 'fade', durationMs: 500, effect: 'wheel;spokes=8', sound: 'stop' });
     store.addAnimation(slideId, anim('m', ids[1]));
   });
   doc.update((root) => {
@@ -40,12 +40,12 @@ describe('the motion of a slide in Yorkie', () => {
     const { store, slideId, ids } = build();
     const { meta, slides: [slide] } = store.read();
     expect(meta.customShows).toEqual([{ id: '1', name: 'Short', slideIds: [slideId] }]);
-    expect(slide.transition).toEqual({ type: 'fade', durationMs: 500, effect: 'wheel;spokes=8' });
+    expect(slide.transition).toEqual({ type: 'fade', durationMs: 500, effect: 'wheel;spokes=8', sound: 'stop' });
     expect(slide.animations).toEqual([anim('m', ids[1])]);
     expect(slide.triggers).toEqual([{ elementId: ids[0], animations: [anim('t', ids[1])] }]);
     expect(slide.elements).toMatchObject([
-      { morphKey: 'k', data: { media, hoverLink: '#slide:next' } },
-      { morphKey: 'c', link: '#slide:end', hoverLink: '#slide:next' },
+      { morphKey: 'k', data: { media, hoverLink: '#slide:next', linkSound: 'stop' } },
+      { morphKey: 'c', link: '#slide:end', hoverLink: '#slide:next', hoverSound: 'stop' },
     ]);
   });
 

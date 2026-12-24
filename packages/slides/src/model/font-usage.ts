@@ -1,4 +1,4 @@
-import { drawnPieces, type Inline } from '@wafflebase/docs';
+import { drawnPieces, listMarkerText, type Inline } from '@wafflebase/docs';
 import { chartTexts } from './chart';
 import type { ChartElement, Element, TextBody } from './element';
 import { flattenElements } from './group';
@@ -105,7 +105,7 @@ export function collectFontUsage(doc: SlidesDocument, slides?: readonly Slide[])
       }
       if (block.type === 'list-item') {
         const first = block.inlines?.[0]?.style;
-        add(block.marker?.fontFamily ?? first?.fontFamily, !!first?.bold, !!first?.italic, MARKER_TEXT);
+        add(block.marker?.fontFamily ?? first?.fontFamily, !!first?.bold, !!first?.italic, MARKER_TEXT + listMarkerText(block));
       }
     }
   }

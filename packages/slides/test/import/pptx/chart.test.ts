@@ -262,13 +262,20 @@ describe('parseChartXml — format', () => {
   it.each([
     ['doughnutChart', '<c:holeSize val="60"/>', 'pie', { type: 'doughnut', holeSize: 60 }],
     ['radarChart', '', 'line', { type: 'radar' }],
-    ['bar3DChart', '', 'column', { type: 'bar' }],
-    ['pie3DChart', '', 'pie', { type: 'pie', varyColors: true }],
+    ['bar3DChart', '<c:gapDepth val="80"/><c:shape val="cylinder"/>', 'column', { type: 'bar', solid: true, gapDepth: 80, shape: 'cylinder' }],
+    ['pie3DChart', '', 'pie', { type: 'pie', varyColors: true, solid: true }],
+    ['line3DChart', '<c:grouping val="standard"/>', 'line', { type: 'line', solid: true }],
+    ['area3DChart', '<c:grouping val="stacked"/>', 'area', { type: 'area', solid: true, grouping: 'stacked' }],
+    ['surfaceChart', '<c:wireframe val="1"/>', 'line', { type: 'surface', wireframe: true }],
+    ['surface3DChart', '<c:bandFmts><c:bandFmt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:bandFmt></c:bandFmts>', 'line',
+      { type: 'surface', solid: true, bands: [{ index: 1, fill: { kind: 'srgb', value: '#FF0000' } }] }],
+    ['stockChart', '<c:hiLowLines/><c:upDownBars><c:gapWidth val="120"/><c:upBars/><c:downBars/></c:upDownBars>', 'line',
+      { type: 'line', stock: true, highLowLines: {}, upDownBars: { gapWidth: 120 } }],
   ])('imports a %s', (tag, extra, kind, plot) => {
     const { data, format, report } = read(SPACE(`<c:${tag}>${SER(0, 'a')}${extra}</c:${tag}>${AXES()}`));
     expect(data.kind).toBe(kind);
     expect(format.plots[0]).toMatchObject(plot);
-    expect(report.chartsSimplified).toBe(tag.includes('3D') ? 1 : 0);
+    expect(report.chartsSimplified).toBe(0);
   });
 
   it('reads the x values and sizes of scatter and bubble charts', () => {
@@ -280,9 +287,54 @@ describe('parseChartXml — format', () => {
     expect(bubble.format.axes[0].value.min).toBe(2);
   });
 
+  it('reads trend lines and error bars', () => {
+    const { format, report } = read(SPACE(BAR(SER(0, 'a',
+      '<c:trendline><c:name>Fit</c:name><c:trendlineType val="poly"/><c:order val="3"/><c:forward val="1"/><c:backward val="0.5"/><c:intercept val="2"/><c:dispRSqr val="1"/><c:dispEq val="1"/></c:trendline>' +
+      '<c:trendline><c:trendlineType val="movingAvg"/><c:period val="4"/></c:trendline>' +
+      `<c:errBars><c:errBarType val="plus"/><c:errValType val="cust"/><c:noEndCap val="1"/><c:plus>${NUM([1, 2])}</c:plus><c:minus>${NUM([3])}</c:minus></c:errBars>` +
+      '<c:errBars><c:errDir val="x"/><c:errBarType val="both"/><c:errValType val="stdDev"/><c:val val="2"/></c:errBars>')) + AXES()));
+    const [s] = format.plots[0].series;
+    expect(s.trendlines).toMatchObject([
+      { type: 'poly', order: 3, forward: 1, backward: 0.5, intercept: 2, name: 'Fit', equation: true, rSquared: true }, { type: 'movingAvg', period: 4 },
+    ]);
+    expect(s.errorBars).toMatchObject([{ sides: 'plus', amount: 'cust', plus: [1, 2], minus: [3], noEndCap: true }, { direction: 'x', amount: 'stdDev', value: 2 }]);
+    expect(report.chartsSimplified).toBe(0);
+  });
+
+  it('reads the view, the walls, the data table and the levels of the categories', () => {
+    const levels = '<c:cat><c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="2"/>' +
+      '<c:lvl><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:lvl>' +
+      '<c:lvl><c:pt idx="0"><c:v>2026</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>';
+    const xml = SPACE(BAR(`<c:ser><c:idx val="0"/>${levels}<c:val>${NUM([1, 2])}</c:val></c:ser>`).replace(/barChart/g, 'bar3DChart') + AXES('', '<c:minorGridlines/><c:minorUnit val="0.5"/>') +
+      '<c:dTable><c:showHorzBorder val="1"/><c:showKeys val="1"/></c:dTable>').replace('<c:plotArea>',
+      '<c:view3D><c:rotX val="20"/><c:hPercent val="60"/><c:rotY val="30"/><c:depthPercent val="150"/><c:rAngAx val="0"/><c:perspective val="40"/></c:view3D>' +
+      '<c:floor><c:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c:spPr></c:floor><c:plotArea>');
+    const { data, format, report } = read(xml);
+    expect(data.categories).toEqual(['Q1', 'Q2']);
+    expect(format.axes[0].category.levels).toEqual([[{ index: 0, label: '2026' }]]);
+    expect(format.view3d).toMatchObject({ rotX: 20, rotY: 30, height: 60, depth: 150, perspective: 40 });
+    expect(format.floor!.fill).toEqual({ kind: 'srgb', value: '#00FF00' });
+    expect(format.table).toMatchObject({ keys: true });
+    expect(format.axes[0].value).toMatchObject({ minorUnit: 0.5 });
+    expect(format.axes[0].value.minorGridlines).toBeDefined();
+    expect(report.chartsSimplified).toBe(0);
+  });
+
   it('does not draw half of a chart it knows only in part, and counts lost details', () => {
-    expect(parseChartXml(parseXml(SPACE(BAR(SER(0, 'a')) + '<c:stockChart/>' + AXES())), ctx())).toBeUndefined();
-    expect(read(SPACE(BAR(SER(0, 'a', '<c:trendline/>')) + AXES())).report.chartsSimplified).toBe(1);
+    expect(parseChartXml(parseXml(SPACE(BAR(SER(0, 'a')) + '<c:futureChart/>' + AXES())), ctx())).toBeUndefined();
+    for (const [fill, color] of [
+      ['<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="00FF00"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>', '#FF0000'],
+      ['<a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="0000FF"/></a:fgClr></a:pattFill>', '#0000FF'],
+    ]) {
+      const { report, ...rest } = read(SPACE(BAR(SER(0, 'a')) + AXES('', `<c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr>${fill}</a:defRPr></a:pPr></a:p></c:txPr>`)));
+      expect(report.textApproximated).toBe(1);
+      expect(JSON.stringify(rest)).toContain(color);
+    }
+    // The points of a cache need not be there: `ptCount` says how many there are.
+    const empty = (n: number) => `<c:ser><c:val><c:numRef><c:numCache><c:ptCount val="${n}"/></c:numCache></c:numRef></c:val></c:ser>`;
+    const flat = (n: number) => read(SPACE(BAR(empty(2500) + empty(n - 2500)).replace(/barChart/g, 'bar3DChart') + AXES()));
+    expect(flat(5000).report.chartsSimplified).toBe(0);
+    expect(flat(5001).report.chartsSimplified).toBe(1);
     expect(read(SPACE(BAR(SER(0, 'a')) + AXES())).report.chartsSimplified).toBe(0);
   });
 });

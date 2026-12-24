@@ -285,6 +285,8 @@ become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
 - **Video and sound**: the poster as `<p:pic>` with `<a:videoFile>` or
   `<a:audioFile>` and `<p14:media>`, the file as a media part. `fetchMedia`
   gets its bytes; without them only the poster is written.
+- **Sounds** of transitions, links and effects: `<p:sndAc>`, `<a:snd>` and
+  `<p:sndTgt>`, one media part per file, from `fetchMedia` too.
 - **Custom shows**: `<p:custShowLst>`, without slides that are gone.
 
 ### 6. Round-Trip Verification & Normalization

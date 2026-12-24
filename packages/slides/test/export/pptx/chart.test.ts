@@ -91,6 +91,68 @@ describe('chart export', () => {
     expect(readChartFormat(chart.data.format)!.plots[0]).toMatchObject(JSON.parse(JSON.stringify(plot)));
   });
 
+  const thin = line('#808080', 1);
+  const axes = (value: object = {}, category: object = {}, depth?: object): ChartFormat['axes'] =>
+    [{ category: { type: 'category', ...category }, value: { type: 'value', ...value }, ...(depth && { depth: { type: 'series', ...depth } }) }];
+  const three = [{ index: 0 }, { index: 1 }, { index: 2 }];
+  it.each([
+    ['a stock chart', { plots: [{ type: 'line', stock: true, highLowLines: thin, upDownBars: { gapWidth: 120, up: { fill: srgb('#00FF00') }, down: { fill: srgb('#FF0000') } }, series: three }], axes: axes() }],
+    ['trend lines and error bars', { plots: [{ type: 'scatter', series: [{
+      index: 0, x: [1, 2],
+      trendlines: [
+        { type: 'poly', order: 4, forward: 1, backward: 0.5, intercept: 3, name: 'Fit', equation: true, rSquared: true, line: thin },
+        { type: 'movingAvg', period: 3 },
+      ],
+      errorBars: [{ direction: 'x', amount: 'cust', plus: [1, 2], minus: [3, 4], noEndCap: true }, { direction: 'y', sides: 'minus', amount: 'percentage', value: 5, line: thin }],
+    }] }], axes: [{ category: { type: 'value' }, value: { type: 'value' } }] }],
+    ['a table, minor lines and levels', {
+      plots: [{ type: 'line', dropLines: thin, series: [{ index: 0 }] }],
+      axes: axes({ minorUnit: 0.5, minorGridlines: thin, minorTickMarks: 'out' }, { levels: [[{ index: 0, label: '2026' }]], flatLevels: true }),
+      table: { horizontal: true, outline: true, keys: true, text: { size: 9 } },
+    }],
+    ['3-D columns', {
+      plots: [{ type: 'bar', solid: true, grouping: 'standard', gapWidth: 80, gapDepth: 60, shape: 'cylinder', series: [{ index: 0, shape: 'coneToMax' }, { index: 1 }] }],
+      axes: axes({}, {}, { tickMarks: 'out' }), view3d: { rotX: 20, rotY: 30, perspective: 40, depth: 150, height: 70 },
+      floor: { fill: srgb('#EEEEEE') }, sideWall: { fill: null }, backWall: { line: thin },
+    }],
+    ['a 3-D area', { plots: [{ type: 'area', solid: true, grouping: 'stacked', series: [{ index: 0 }] }], axes: axes(), view3d: { rotX: 15, rotY: 20, rightAngles: true } }],
+    ['a 3-D pie', { plots: [{ type: 'pie', solid: true, varyColors: true, series: [{ index: 0 }] }], axes: [], view3d: { rotX: 30, rotY: 90 } }],
+    ['a surface', { plots: [{ type: 'surface', solid: true, wireframe: true, bands: [{ index: 1, line: thin }], series: three }], axes: axes({}, {}, {}) }],
+    ['a contour', { plots: [{ type: 'surface', series: three }], axes: axes({}, {}, {}) }],
+    ['a waterfall', { plots: [{ type: 'waterfall', totals: [0, 1], connectors: false, gapWidth: 50, series: [{ index: 0, labels: { value: true, position: 'outEnd' }, points: [{ index: 1, fill: srgb('#FF0000') }] }] }], axes: axes({ gridlines: thin, min: 1, majorUnit: 2, displayUnit: 1000 }) }],
+    ['a funnel', { plots: [{ type: 'funnel', gapWidth: 6, series: [{ index: 0 }] }], axes: axes({ hidden: true }) }],
+    ['a treemap', { plots: [{ type: 'treemap', levels: [[{ index: 0, label: 'X' }, { index: 1, label: 'Y' }]], parentLabels: 'banner', series: [{ index: 0 }] }], axes: [] }],
+    ['a sunburst', { plots: [{ type: 'sunburst', levels: [[{ index: 0, label: 'X' }], [{ index: 0, label: 'Z' }]], series: [{ index: 0 }] }], axes: [] }],
+    ['box and whisker', { plots: [{ type: 'boxWhisker', inclusive: true, meanLine: true, meanMarker: false, outliers: true, innerPoints: false, gapWidth: 100, series: [{ index: 0 }, { index: 1 }] }], axes: axes() }],
+    ['a histogram', { plots: [{ type: 'histogram', bins: { size: 2.5, underflow: 1, overflow: 9, closedLeft: true }, series: [{ index: 0 }] }], axes: axes() }],
+    ['a Pareto chart', { plots: [{ type: 'histogram', byCategory: true, pareto: { line: thin }, series: [{ index: 0 }] }], axes: [...axes(), { category: { type: 'category', hidden: true }, value: { type: 'value', min: 0, max: 1, numberFormat: '0%' } }] }],
+  ] as [string, ChartFormat][])('keeps %s', async (_name, format) => {
+    const xy = format.plots[0].type === 'scatter';
+    const data: ChartElement['data'] = {
+      kind: 'column', title: 'T', categories: xy ? ['1', '2'] : ['a', 'b'], legend: 'right',
+      series: [{ name: 's', values: [1, 2] }, { name: 't', values: [2, 3] }, { name: 'u', values: [4, 1] }].slice(0, format.plots[0].series.length), format: writeChartFormat(format),
+    };
+    const { elements: [chart], report } = await exported([data]);
+    expect(report).toMatchObject({ importedCharts: 1, unsupportedCharts: 0, chartsSimplified: 0 });
+    expect(chart.data.categories).toEqual(data.categories);
+    expect(chart.data.series).toMatchObject(data.series);
+    expect(readChartFormat(chart.data.format)).toMatchObject(JSON.parse(JSON.stringify(format)));
+  });
+
+  it('puts a 2014 chart in a part of its own, with a shape for applications that do not know it', async () => {
+    const format: ChartFormat = { plots: [{ type: 'funnel', series: [{ index: 0 }] }], axes: axes() };
+    const { zip } = await exported([{ kind: 'bar', title: '<T>', categories: ['a'], series: [{ values: [1] }], format: writeChartFormat(format) }]);
+    const slide = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(slide).toMatch(/<mc:Choice [^>]*Requires="cx2"><p:graphicFrame>.*<\/mc:Choice><mc:Fallback><p:sp>/);
+    const ids = [...slide.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(await zip.file('ppt/slides/_rels/slide1.xml.rels')!.async('string')).toContain('office/2014/relationships/chartEx" Target="../charts/chartEx1.xml"');
+    expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('application/vnd.ms-office.chartex+xml');
+    const part = await zip.file('ppt/charts/chartEx1.xml')!.async('string');
+    expect(part).toContain('<cx:externalData r:id="rId1"/>');
+    expect(part).not.toContain('<c:');
+  });
+
   it('writes a workbook with the data beside each chart', async () => {
     const { zip } = await exported([CHART, CHART]);
     expect(await zip.file('ppt/charts/_rels/chart2.xml.rels')!.async('string')).toContain('../embeddings/Microsoft_Excel_Sheet2.xlsx');

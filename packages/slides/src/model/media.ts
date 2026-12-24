@@ -4,6 +4,9 @@ export interface MediaPlayback {
   volume?: number;
   muted?: true;
   loop?: true;
+  /** How many times it plays, and for how long at most, all runs together. Absent ⇒ once. */
+  repeat?: number;
+  repeatMs?: number;
   /** Only seen (or its icon only shown) while it plays. */
   hideStopped?: true;
   /** A video fills the screen while it plays. */
@@ -64,13 +67,45 @@ export function readMedia(
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? { [name]: v } : {};
   };
   const on = (name: string) => (m[name] === true ? { [name]: true } : {});
-  const { volume, slides } = m;
+  const { volume, slides, repeat } = m;
   return {
     kind: m.kind,
     src: m.src,
     ...(Number.isInteger(slides) && (slides as number) >= 2 && { slides: Math.min(slides as number, MAX_MEDIA_SLIDES) }),
+    ...(typeof repeat === 'number' && Number.isFinite(repeat) && repeat > 0 && { repeat }),
     ...(typeof volume === 'number' && volume >= 0 && volume <= 1 && { volume }),
     ...Object.assign({}, ...['muted', 'loop', 'hideStopped', 'fullScreen'].map(on)),
-    ...Object.assign({}, ...['trimStartMs', 'trimEndMs', 'fadeInMs', 'fadeOutMs'].map(ms)),
+    ...Object.assign({}, ...['trimStartMs', 'trimEndMs', 'fadeInMs', 'fadeOutMs', 'repeatMs'].map(ms)),
   };
+}
+
+/**
+ * A sound that plays with a transition, an animation or a link, or an end to
+ * those that play. It is stored as one string: `stop`, or the `src` of a file
+ * and after a `#` the name the file it came from gave it.
+ */
+export type SoundEffect = 'stop' | { src: string; name?: string };
+
+const MAX_SOUND_NAME = 200;
+
+export function soundText(sound: SoundEffect): string {
+  if (sound === 'stop') return sound;
+  const name = sound.name?.slice(0, MAX_SOUND_NAME);
+  return name ? `${sound.src}#${encodeURIComponent(name)}` : sound.src;
+}
+
+/** The stored sound, checked: only an audio file of the document is ever loaded. */
+export function readSound(raw: unknown): SoundEffect | undefined {
+  if (typeof raw !== 'string' || raw.length > 4 * MAX_SOUND_NAME * 9) return undefined;
+  if (raw === 'stop') return raw;
+  const cut = raw.indexOf('#');
+  const src = cut < 0 ? raw : raw.slice(0, cut);
+  const id = mediaFileId(src);
+  if (!id || !MEDIA_TYPES.get(id.slice(id.lastIndexOf('.') + 1).toLowerCase())!.startsWith('audio/')) return undefined;
+  try {
+    const name = cut < 0 ? '' : decodeURIComponent(raw.slice(cut + 1));
+    return { src, ...(name && { name }) };
+  } catch {
+    return { src };
+  }
 }

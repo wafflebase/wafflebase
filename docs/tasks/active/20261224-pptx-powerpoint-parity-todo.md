@@ -104,6 +104,15 @@ H. Charts
       legend position, text style
 - [x] H3 doughnut, scatter, bubble, radar; 3-D kinds drawn flat
 - [x] H4 PPTX export with an embedded workbook; the server preview draws charts
+- [x] H6 stock and surface charts, trend lines, error bars, drop and high-low
+      lines, data tables, minor gridlines, nested categories
+- [x] H7 3-D charts in the view of the file; the 2014 `chartex` kinds, but for
+      region maps
+- [x] H9 pies of pies, unit captions, automatic histogram limits, pictures in
+      fills and markers, shapes drawn over charts; pdf-lib and fontkit out of
+      the editor chunk (2,144 to 975 kB)
+- [ ] H8 compare `charts2.pptx` with real PowerPoint: size of the 3-D box, slant
+      of right-angle axes, automatic classes, `val` or text for `cx:binSize`
 - [ ] H5 compare `charts.pptx` with real PowerPoint and tune the automatic layout
 
 I. Runs and links
@@ -132,6 +141,9 @@ J. Graphics, picture formats and motion
 - [x] J9 effects play the behaviors of the timing tree, formulas included
 - [x] J10 embedded video and sound: import, slideshow, export, CLI
 - [x] J11 all `p14` and `p15` transitions and Morph
+- [x] J13 sounds of transitions, links and effects; media that repeat
+- [x] J14 Morph by word and by character
+- [x] J15 media routes on a real store (`document-media-store.e2e-spec.ts`)
 - [ ] J12 compare the look of the counted transitions with real PowerPoint
       (`interact.pptx`); no source gives their numbers
 
@@ -174,3 +186,14 @@ J. Graphics, picture formats and motion
 - [x] The text edit box follows the flips of its groups
 - [ ] Open a deck glued by PowerPoint itself, to confirm the site numbers and
       the side the thick line of a `thickThin` connector is on
+
+## Vector pictures, SmartArt and objects
+
+- [x] EMF regions, raster operations, patterns, gradients, text layout; EMF+; PICT
+- [x] TIFF with fax and JPEG compression
+- [x] SmartArt laid out from its definition when its shapes were not saved
+- [x] SmartArt `ruleLst` and curved connectors; the rest counted
+- [x] Every mapped symbol drawn on canvas and in the server preview
+- [x] Embedded objects kept through export, up to 256 KB each
+- [x] MTX and XOR embedded fonts, the rest of the symbol fonts, all layout types
+- [ ] Compare SmartArt laid out by us with the same file in PowerPoint

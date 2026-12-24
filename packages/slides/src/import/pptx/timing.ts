@@ -27,9 +27,10 @@ import { MAX_MEDIA_SLIDES, type MediaPlayback } from '../../model/media';
 import { spanMs } from '../../anim/behaviors';
 import { effectPreset, presetInfo, type PresetInfo, type PresetRef } from '../../anim/presets';
 import { motionPathPoint } from '../../anim/motion-path';
-import { isPlainTiming, parseBehaviors, startDelay } from './behaviors';
+import { isPlainTiming, isStopSound, parseBehaviors, startDelay } from './behaviors';
 import type { ClrMap } from './color';
 import type { ImportReport } from './report';
+import { soundOf } from './sounds';
 import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
 export interface TimingContext {
@@ -92,7 +93,7 @@ function triggerElement(cTn: Element, ctx: TimingContext): string | undefined {
 
 /**
  * `<p:video>` and `<p:audio>`: how loud a medium is and whether it starts over.
- * The sound of an effect hangs below that effect and is left out.
+ * The sound of an effect hangs below that effect, which reads it.
  */
 function parseMediaNodes(
   timingEl: Element,
@@ -101,6 +102,7 @@ function parseMediaNodes(
   out: Map<string, MediaPlayback>,
 ): void {
   for (const node of descendants(timingEl, 'audio', 'video')) {
+    if (descendant(node, 'sndTgt') && isEffect(node.parentNode?.parentNode as Element | null)) continue;
     const media = child(node, 'cMediaNode');
     const target = media && path(media, 'tgtEl', 'spTgt');
     const elementId = target && spidToElementId.get(attr(target, 'spid') ?? '');
@@ -115,16 +117,36 @@ function parseMediaNodes(
       ...(volume !== undefined && { volume: Math.max(0, Math.min(1, volume / 100_000)) }),
       ...(slides > 1 && { slides: Math.min(slides, MAX_MEDIA_SLIDES) }),
       ...(attrBool(media, 'mute') && { muted: true as const }),
-      ...(cTn && attr(cTn, 'repeatCount') === 'indefinite' && { loop: true as const }),
+      ...(cTn && repeats(cTn)),
       ...(attrBool(media, 'showWhenStopped') === false && { hideStopped: true as const }),
       ...(attrBool(node, 'fullScrn') && { fullScreen: true as const }),
     });
-    // A number of repeats is not played.
-    const repeats = Number((cTn && attr(cTn, 'repeatCount')) ?? 1000);
-    if (Number.isFinite(repeats) && repeats !== 1000) {
-      report.animationMediaDropped += 1;
-    }
   }
+}
+
+/** How often and for how long a medium plays; `repeatCount` is in thousandths. */
+function repeats(cTn: Element): Pick<MediaPlayback, 'loop' | 'repeat' | 'repeatMs'> {
+  const [count, dur] = [attr(cTn, 'repeatCount'), attr(cTn, 'repeatDur')];
+  const [times, ms] = [Number(count ?? NaN) / 1000, Number(dur ?? NaN)];
+  return {
+    ...((count === 'indefinite' || dur === 'indefinite') && { loop: true as const }),
+    ...(Number.isFinite(times) && times > 0 && times !== 1 && { repeat: times }),
+    ...(Number.isFinite(ms) && ms > 0 && { repeatMs: ms }),
+  };
+}
+
+/** What is heard as an effect starts, `<p:audio>` in its `<p:subTnLst>`. */
+function effectSound(cTn: Element, report: ImportReport): Pick<SlideAnimation, 'sound' | 'soundVolume'> {
+  for (const list of ['subTnLst', 'childTnLst'].flatMap((name) => child(cTn, name) ?? [])) {
+    if (children(list, 'cmd').some(isStopSound)) return { sound: 'stop' };
+    const media = children(list, 'audio').flatMap((el) => child(el, 'cMediaNode') ?? [])[0];
+    const target = media && path(media, 'tgtEl', 'sndTgt');
+    const sound = target && soundOf(target, report);
+    if (!sound) continue;
+    const volume = attrBool(media, 'mute') ? 0 : attrInt(media, 'vol');
+    return { sound, ...(volume !== undefined && { soundVolume: Math.max(0, Math.min(1, volume / 100_000)) }) };
+  }
+  return {};
 }
 
 function parseSequence(cTn: Element, ctx: TimingContext, budget: { paragraphs: number }): SlideAnimation[] {
@@ -163,13 +185,16 @@ function parsOf(cTn: Element): Element[] {
   return (list ? children(list, 'par') : []).flatMap((par) => child(par, 'cTn') ?? []);
 }
 
+const isEffect = (el: Element | null): boolean =>
+  el?.localName === 'cTn' && !!(attr(el, 'presetClass') || attr(el, 'nodeType')?.endsWith('Effect'));
+
 /** The effects at or under a time node, in order. */
 function effectsOf(cTn: Element, depth = 0): Element[] {
-  const isEffect = attr(cTn, 'presetClass') || attr(cTn, 'nodeType')?.endsWith('Effect');
-  const nested = isEffect || depth >= MAX_DEPTH ? [] : parsOf(cTn);
+  const found = isEffect(cTn);
+  const nested = found || depth >= MAX_DEPTH ? [] : parsOf(cTn);
   if (nested.length > 0) return nested.flatMap((el) => effectsOf(el, depth + 1));
   // A click without anything in it is no effect.
-  return isEffect || depth > 0 ? [cTn] : [];
+  return found || depth > 0 ? [cTn] : [];
 }
 
 /**
@@ -252,6 +277,7 @@ function parseEffect(
   if (paragraphs?.length) {
     anim.paragraphs = paragraphs.map((index, i) => ({ index, start: i === 0 ? start : 'withPrev' }));
   }
+  Object.assign(anim, effectSound(cTn, report));
   if (motionPath !== undefined) anim.motionPath = motionPath;
   if (!isPlain(preset)) {
     const filter = preset.approximate && descendant(cTn, 'animEffect')?.getAttribute('filter');

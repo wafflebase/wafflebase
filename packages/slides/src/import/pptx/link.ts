@@ -1,7 +1,7 @@
 import { slideHref, type CustomShow, type SlideJump } from '../../model/links';
 import type { ImportReport } from './report';
 import { resolveRelsTarget, type PptxRel } from './rels';
-import { attr, child, NS } from './xml';
+import { attr, NS } from './xml';
 
 /** Part a link is written in, to look up what it points at. */
 export interface LinkContext {
@@ -24,12 +24,11 @@ const SHOW_JUMPS = new Map<string, SlideJump>([
 /**
  * `<a:hlinkClick>`, `<a:hlinkHover>` or `<a:hlinkMouseOver>` as the string our
  * links are stored as, or `undefined`. A link that leads somewhere we do not
- * follow (another file, a program, a macro, an unsafe address) is counted, and
- * so is a sound that plays with it.
+ * follow (another file, a program, a macro, an unsafe address) is counted. The
+ * sound that goes with it is `linkSound`'s.
  */
 export function parseLink(hlink: Element | undefined, ctx: LinkContext): string | undefined {
   if (!hlink) return undefined;
-  if (child(hlink, 'snd')) ctx.report.animationMediaDropped += 1;
   const action = attr(hlink, 'action') ?? '';
   const rid = hlink.getAttributeNS(NS.R, 'id') || hlink.getAttribute('r:id') || undefined;
   const rel = rid ? ctx.rels?.get(rid) : undefined;

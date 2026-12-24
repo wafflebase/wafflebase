@@ -18,6 +18,7 @@ export function addPdfLinks(
 ): void {
   pages.forEach((page, i) => {
     for (const { target, quad } of areas[i]) {
+      if (!target) continue;
       let action: Record<string, unknown>;
       if (target.kind === 'url') {
         const uri = absoluteUri(target.url);

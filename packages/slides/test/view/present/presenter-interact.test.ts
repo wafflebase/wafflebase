@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Element } from '../../../src/model/element';
 import type { SlideAnimation, SlidesDocument, SlideTransition } from '../../../src/model/presentation';
 import { transitionEffect, transitionEffectOf, transitionEffectText, type TransitionEffect } from '../../../src/anim';
-import { morphFrame, morphPairs } from '../../../src/anim/morph';
+import { morphFrame, morphPairs, morphText } from '../../../src/anim/morph';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { startPresenter } from '../../../src/view/present/presenter';
 import { movesContent, transitionPainter } from '../../../src/view/present/transition-paint';
@@ -244,6 +244,135 @@ describe('media', () => {
   });
 });
 
+describe('sounds', () => {
+  const WAV = '/media/00000000-0000-4000-8000-000000000001.wav';
+  const OTHER = '/media/00000000-0000-4000-8000-000000000002.mp3';
+  const setup = (edit: (doc: SlidesDocument) => void, options = {}) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined);
+    const heard: Array<[string | null, number]> = [];
+    const nodes: HTMLMediaElement[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      heard.push([this.getAttribute('src'), this.volume]);
+      nodes.push(this);
+      return Promise.resolve();
+    });
+    return { heard, nodes, ...present(edit, 4, { mediaUrl: (src: string) => src, ...options }) };
+  };
+
+  it('come with a transition, one at a time, but not on the way back', () => {
+    const p = setup((doc) => {
+      doc.slides[1].transition = { type: 'none', durationMs: 0, sound: `${WAV}#wind.wav`, soundLoop: true };
+      doc.slides[3].transition = { type: 'none', durationMs: 0, sound: 'stop' };
+    });
+    p.click(900, 900);
+    expect(p.heard).toEqual([[WAV, 1]]);
+    p.nodes[0].dispatchEvent(new Event('ended'));
+    expect(p.heard).toHaveLength(1 + Number(p.nodes[0].paused));
+    p.click(900, 900); // Goes on over a slide that says nothing.
+    expect(p.nodes[0].hasAttribute('src')).toBe(true);
+    p.click(900, 900);
+    expect(p.nodes[0].hasAttribute('src')).toBe(false);
+    const before = p.heard.length;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(p.slide()).toBe('s2');
+    expect(p.heard).toHaveLength(before);
+    p.presenter.dispose();
+  });
+
+  it('come with a click and with the pointer, and lead nowhere by themselves', () => {
+    const p = setup((doc) => {
+      doc.slides[0].elements = [shape('a', frame(100, 100), { linkSound: WAV, hoverSound: OTHER })];
+    });
+    p.move(900, 900);
+    p.move(150, 150);
+    p.move(160, 150);
+    expect(p.heard).toEqual([[OTHER, 1]]);
+    p.click(150, 150);
+    expect(p.heard).toHaveLength(2);
+    expect(p.slide()).toBe('s1');
+    p.presenter.dispose();
+    expect(p.nodes[1].hasAttribute('src')).toBe(false);
+  });
+
+  it('come with an effect, also when nothing moves', () => {
+    const edit = (doc: SlidesDocument) => {
+      doc.slides[0].elements = [shape('a', frame(100, 100))];
+      doc.slides[0].animations = [{ ...appear('a'), sound: WAV, soundVolume: 0.3 }];
+    };
+    for (const reducedMotion of [false, true]) {
+      vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }));
+      const p = setup(edit);
+      p.click(900, 900);
+      run(200);
+      expect(p.heard).toEqual([[WAV, 0.3]]);
+      p.presenter.dispose();
+    }
+  });
+
+  it('are never a file that is not a sound of the document', () => {
+    for (const sound of ['https://evil.test/a.wav', '/media/../a.wav', WAV.replace('wav', 'mp4'), 7, `${WAV}?x`]) {
+      const p = setup((doc) => { doc.slides[1].transition = { type: 'none', durationMs: 0, sound } as never; });
+      p.click(900, 900);
+      expect(p.slide()).toBe('s2');
+      expect(p.heard).toEqual([]);
+      p.presenter.dispose();
+    }
+  });
+});
+
+describe('repeats', () => {
+  const SRC = '/media/00000000-0000-4000-8000-000000000000.mp4';
+  const playing = (media: object) => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue(undefined);
+    let paused = true;
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => { paused = true; });
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(10);
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => { paused = false; });
+    const p = present((doc) => {
+      doc.slides[0].elements = [{ id: 'v', type: 'image', frame: frame(100, 100), data: { src: 'p.png', media: { kind: 'video', src: SRC, ...media } } } as never];
+    }, 2, { mediaUrl: (src: string) => src });
+    p.click(150, 150);
+    const node = play.mock.instances[0] as unknown as HTMLVideoElement;
+    const to = (s: number) => { node.currentTime = s; node.dispatchEvent(new Event('timeupdate')); };
+    const end = () => { paused = true; node.dispatchEvent(new Event('ended')); };
+    return { p, node, to, end, isPaused: () => paused };
+  };
+
+  it('stop after so many times', () => {
+    const { p, node, to, end, isPaused } = playing({ repeat: 2.5 });
+    end();
+    end();
+    expect([isPaused(), node.currentTime]).toEqual([false, 0]);
+    to(4.9);
+    expect(isPaused()).toBe(false);
+    to(5);
+    expect(isPaused()).toBe(true);
+    p.click(150, 150); // Once more from the start.
+    expect([isPaused(), node.currentTime]).toEqual([false, 0]);
+    p.presenter.dispose();
+  });
+
+  it('stop after so long, trimmed too', () => {
+    const { p, to, isPaused } = playing({ repeatMs: 9000, trimStartMs: 2000, trimEndMs: 4000 });
+    to(6);
+    to(6);
+    expect(isPaused()).toBe(false);
+    to(3);
+    expect(isPaused()).toBe(true);
+    p.presenter.dispose();
+  });
+
+  it('play once when it says nothing', () => {
+    const { p, end, isPaused } = playing({});
+    end();
+    expect(isPaused()).toBe(true);
+    p.presenter.dispose();
+  });
+});
+
 describe('transitions', () => {
   const names = [
     'blinds', 'checker', 'circle', 'comb', 'cover', 'cut', 'diamond', 'dissolve', 'fade', 'newsflash', 'plus', 'pull', 'push',
@@ -312,6 +441,45 @@ describe('Morph', () => {
     expect(at.prev.slide.elements[0].frame).toMatchObject(middle);
     expect(at.next.slide.elements[0].frame).toMatchObject(middle);
     expect(at.next.slide.elements[3]).toBe(next[3]);
+  });
+
+  it('takes equal words from one place to the other, each once', () => {
+    const say = (id: string, x: number, ...lines: string[]): Element => keyed(shape(id, frame(x, 0), {
+      text: { blocks: lines.map((text) => ({ inlines: [{ text, style: {} }] })) },
+    }), 'k');
+    const [from, to] = [say('a', 0, 'one two', 'two'), say('A', 100, 'two new one two')];
+    const pairs = morphPairs([from], [to]);
+    expect(morphText(pairs, 'byObject')).toBeUndefined();
+    const text = morphText(pairs, 'byWord')!;
+    const boxes = { prev: ['0:0', '0:1', '1:0'], next: ['0:0', '0:1', '0:2', '0:3'] };
+    const boxOf = (side: 'prev' | 'next', key: string) => ({ x: (side === 'next' ? 100 : 0) + boxes[side].indexOf(key) * 40, y: 0, w: 30, h: 20 });
+    const stateOf = (state: ReturnType<typeof text.at>, side: 'prev' | 'next', key: string) => {
+      const [p, i] = key.split(':').map(Number);
+      return state!.paragraphs!.get(p)!.units![0].at(i).atBox![0](boxOf(side, key));
+    };
+    for (const side of ['prev', 'next'] as const) {
+      const states = text.measured(side, new Map());
+      for (const key of boxes[side]) stateOf(states.get(side === 'prev' ? 'a' : 'A'), side, key);
+    }
+    const at = frame(50, 0);
+    // "one": first of three before, third of four after; both pictures have it in the same place.
+    const [before, after] = [text.at('prev', from, at, at, 0.5), text.at('next', to, at, at, 0.5)];
+    const middle = (state: typeof before, side: 'prev' | 'next', key: string) => {
+      const box = boxOf(side, key);
+      const [p, i] = key.split(':').map(Number);
+      const own = { ...box, x: box.x + 50 - (side === 'next' ? 100 : 0) };
+      return own.x + state!.paragraphs!.get(p)!.units![0].at(i).atBox![0](own).dx;
+    };
+    expect(middle(before, 'prev', '0:0')).toBeCloseTo(middle(after, 'next', '0:2'));
+    expect(middle(before, 'prev', '0:0')).toBeCloseTo(50 + 40);
+    expect(middle(before, 'prev', '0:1')).toBeCloseTo(middle(after, 'next', '0:0'));
+    // A word that is new stays in its place.
+    expect(middle(after, 'next', '0:1')).toBeCloseTo(50 + 40);
+  });
+
+  it('moves a long text as one', () => {
+    const long = (id: string) => keyed(shape(id, frame(0, 0), { text: { blocks: [{ inlines: [{ text: 'word '.repeat(300), style: {} }] }] } }), 'k');
+    expect(morphText(morphPairs([long('a')], [long('b')]), 'byChar')).toBeUndefined();
   });
 
   it('resizes text instead of laying it out again', () => {

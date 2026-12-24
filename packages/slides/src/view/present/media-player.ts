@@ -1,6 +1,6 @@
 import type { MediaCommand } from '../../anim/behaviors';
 import { flattenElements } from '../../model/group';
-import { readMedia, type SlideMedia } from '../../model/media';
+import { readMedia, readSound, type SlideMedia } from '../../model/media';
 import type { Slide } from '../../model/presentation';
 import type { LivePicture } from '../canvas/image-renderer';
 
@@ -13,6 +13,10 @@ interface Player {
   node?: HTMLVideoElement | HTMLAudioElement;
   /** While its address is asked for: where to start then, unless it was stopped meanwhile. */
   waiting?: { atMs?: number } | null;
+  /** Times it has been played to its end since it was started. */
+  runs?: number;
+  /** It has played as often and as long as it should. */
+  over?: boolean;
 }
 
 export interface MediaPlayerOptions {
@@ -28,6 +32,8 @@ export class MediaPlayer {
   private players = new Map<string, Player>();
   /** What goes on from earlier slides, and over how many more it does. */
   private carried = new Map<Player, number>();
+  /** The last sound effect: they play one at a time, and go on when the slide changes. */
+  private sound: Player | undefined;
 
   constructor(options: MediaPlayerOptions) {
     this.options = options;
@@ -68,6 +74,35 @@ export class MediaPlayer {
   stop(): void {
     this.leave();
     for (const player of [...this.carried.keys()]) this.release(player);
+    if (this.sound) this.release(this.sound);
+    this.sound = undefined;
+  }
+
+  /**
+   * Play the sound effect stored as `sound`, or end the sounds that play. One
+   * takes the place of the one before it.
+   */
+  playSound(sound: unknown, { volume = 1, loop = false } = {}): void {
+    const effect = readSound(sound);
+    if (!effect) return;
+    if (this.sound) this.release(this.sound);
+    this.sound = undefined;
+    if (effect === 'stop') {
+      for (const player of [...this.players.values(), ...this.carried.keys()]) {
+        if (player.media.kind === 'audio') this.halt(player);
+      }
+      return;
+    }
+    const media = readMedia({ kind: 'audio', src: effect.src, volume, loop });
+    if (!media) return;
+    this.sound = { media };
+    this.play(this.sound, 0);
+  }
+
+  private halt(player: Player): void {
+    if (player.waiting) player.waiting = null;
+    player.node?.pause();
+    if (player.node) player.node.currentTime = this.start(player);
   }
 
   private drop(id: string): void {
@@ -116,10 +151,7 @@ export class MediaPlayer {
         player.node?.pause();
         return;
       case 'stop':
-        if (player.waiting) player.waiting = null;
-        player.node?.pause();
-        if (player.node) player.node.currentTime = this.start(player);
-        return;
+        return this.halt(player);
     }
   }
 
@@ -140,9 +172,12 @@ export class MediaPlayer {
       player.waiting = { atMs };
       return;
     }
-    if (atMs !== undefined) node.currentTime = this.start(player) + atMs / 1000;
-    else if (node.ended || node.currentTime < this.start(player) || node.currentTime >= this.end(player)) {
-      node.currentTime = this.start(player);
+    const at = node.currentTime;
+    const anew = atMs !== undefined || player.over || node.ended || at < this.start(player) || at >= this.end(player);
+    if (anew) {
+      node.currentTime = this.start(player) + (atMs ?? 0) / 1000;
+      player.runs = 0;
+      player.over = false;
     }
     this.adjust(player);
     // Refused without a click before it; the poster stays.
@@ -158,8 +193,7 @@ export class MediaPlayer {
     for (const type of ['play', 'pause', 'loadeddata', 'seeked', 'error']) node.addEventListener(type, this.options.onChange);
     node.addEventListener('timeupdate', () => this.adjust(player));
     node.addEventListener('ended', () => {
-      if (media.loop && player.node === node) this.play(player, 0);
-      else this.options.onChange();
+      if (player.node === node) this.runEnded(player);
     });
     const url = this.options.url(media.src);
     // The picture may be read back from the canvas, and the file needs the session.
@@ -186,6 +220,37 @@ export class MediaPlayer {
     return node;
   }
 
+  /** One time through, in ms. */
+  private runMs(player: Player): number {
+    return (this.end(player) - this.start(player)) * 1000;
+  }
+
+  /** All the time it plays for, in ms. */
+  private totalMs(player: Player): number {
+    const { loop, repeat, repeatMs } = player.media;
+    const runs = loop ? Infinity : (repeat ?? (repeatMs === undefined ? 1 : Infinity));
+    return Math.min(runs * this.runMs(player), repeatMs ?? Infinity);
+  }
+
+  /** Start over, unless that was the last time. */
+  private runEnded(player: Player): void {
+    const node = player.node!;
+    player.runs = (player.runs ?? 0) + 1;
+    const { loop, repeat = 1 } = player.media;
+    const run = this.runMs(player);
+    // Not every file tells how long it is.
+    const last = Number.isFinite(run) ? run <= 0 || player.runs * run >= this.totalMs(player) - 1 : !loop && player.runs >= repeat;
+    if (last) return this.finish(player);
+    node.currentTime = this.start(player);
+    if (node.paused || node.ended) void Promise.resolve(node.play()).catch(() => this.options.onChange());
+  }
+
+  private finish(player: Player): void {
+    player.over = true;
+    player.node!.pause();
+    this.options.onChange();
+  }
+
   /** Volume for where it is, and an end before the file's own. */
   private adjust(player: Player): void {
     const { media, node } = player;
@@ -194,9 +259,10 @@ export class MediaPlayer {
     const [since, left] = [(node.currentTime - start) * 1000, (end - node.currentTime) * 1000];
     const fade = (ms: number, over: number | undefined): number => (over ? Math.max(0, Math.min(1, ms / over)) : 1);
     node.volume = (media.volume ?? DEFAULT_VOLUME) * fade(since, media.fadeInMs) * fade(left, media.fadeOutMs);
-    if (left > 0 || node.paused || !media.trimEndMs) return;
-    if (media.loop) node.currentTime = start;
-    else node.pause();
+    if (node.paused) return;
+    // The file's own end is told by `ended`.
+    if (left <= 0 && media.trimEndMs) this.runEnded(player);
+    else if (left > 0 && (player.runs ?? 0) * this.runMs(player) + since >= this.totalMs(player)) this.finish(player);
   }
 
   /** Called with every frame, more often than the browser reports the time. */
@@ -213,7 +279,7 @@ export class MediaPlayer {
     const node = player.node;
     if (player.media.kind !== 'video' || !node || !('videoWidth' in node)) return undefined;
     // The poster again once it is over; a paused one keeps its frame.
-    if (!playing && (node.ended || node.currentTime <= this.start(player) || node.currentTime >= this.end(player))) return undefined;
+    if (!playing && (player.over || node.ended || node.currentTime <= this.start(player) || node.currentTime >= this.end(player))) return undefined;
     return node.readyState >= 2 && node.videoWidth > 0 ? node : undefined;
   }
 

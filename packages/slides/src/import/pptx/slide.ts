@@ -16,6 +16,7 @@ import { ImportReport } from './report';
 import { parseSpTree, themeContext, type SlideParseContext } from './shape';
 import type { FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
+import { uploadSounds } from './sounds';
 import { tagTextPictures } from './text-picture';
 import { parseTextBody } from './text';
 import { parseTiming } from './timing';
@@ -152,6 +153,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     themeColors: theme?.theme.colors,
   };
   tagTextPictures(slideEl, imageCtx);
+  await uploadSounds(slideEl, { ...imageCtx, uploadMedia: opts.uploadMedia });
   const background = await resolveSlideBackground(
     bgEl ? { el: bgEl, imageCtx } : undefined,
     layoutInfo,

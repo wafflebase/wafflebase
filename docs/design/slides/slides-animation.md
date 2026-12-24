@@ -417,6 +417,9 @@ client, wins, and an older client plays the nearest simple effect.
 | `ElementBase.morphKey` | What Morph matches: a `!!` name, or the shape id and name | `morphPairs` |
 | `Meta.customShows` | Named lists of slides | `normalizeCustomShows` |
 | `hoverLink`, `hoverHref` | `hlinkHover` on an element, `hlinkMouseOver` on text | `readLink` |
+| `SlideTransition.sound`, `.soundLoop` | `<p:sndAc>` | `readSound` (`model/media.ts`) |
+| `ObjectAnimation.sound`, `.soundVolume` | The sound in the effect's `<p:subTnLst>` | `readSound` |
+| `linkSound`, `hoverSound` on elements, `hrefSound`, `hoverSound` on text | `<a:snd>`, `endSnd` | `readSound` |
 
 - **Behaviors.** `anim`, `animEffect`, `animMotion`, `animRot`, `animScale`,
   `animClr`, `set` and `cmd` play as written: key times, `tmFilter`, `accel` /
@@ -440,7 +443,10 @@ client, wins, and an older client plays the nearest simple effect.
   and all `prstTrans` are still counted in `transitionsApproximated`.
 - **Morph.** Pairs are matched by `!!` name, then by id and name. Both slides are
   drawn in every frame with their pairs part-way, and blended. Text is stretched,
-  not laid out anew. By word and by character play by object and are counted.
+  not laid out anew. By word and by character, equal words of a pair, taken in
+  order and each once, go from one place to the other and the rest fades. Up to
+  800 pieces a transition do so; text past that, in groups and tables, and bent
+  or vertical text moves with its object.
 - **Reduced motion.** Transitions are cuts and effects go to their end, as
   before. Media play, since they were asked for.
 
@@ -461,15 +467,24 @@ never a blob that is a document of its own. As with images, there is no record
 of which deck shows which file, so whoever may read one deck and knows an id of
 another can read that file. The id is an unguessable UUID.
 
-Not played, and counted in `animationMediaDropped`: media linked from outside the
-file, formats browsers have no player for, a repeat count other than "until
-stopped", sounds of transitions, links and effects, and embedded objects.
+A medium plays once, `repeat` times, for `repeatMs` in all, or until stopped.
+
+Sounds of transitions, links and effects are stored the same way, as one string:
+the `src`, then `#` and the name it had, or `stop`. They play one at a time, over
+slide changes, until they end, another starts, a `stop` or the end of the show;
+a `stop` also ends the audio elements that play. A transition's sound comes with
+a cut and with reduced motion too, but not on the way back. A click or a hover
+may have a sound and lead nowhere.
+
+Not played, and counted in `animationMediaDropped`: media and sounds linked from
+outside the file, formats browsers have no player for, and embedded objects.
 `linksDropped` counts programs, macros, local files and unknown custom shows.
 
 ### Frame cost
 
-Measured in headless Chromium at 1280 × 720 on `interact.pptx` (40 slides, few
-shapes each): animations and triggers 0.4–0.6 ms a frame, Morph 2–3 ms,
+Measured in headless Chromium at 1280 × 720 on `interact.pptx` (45 slides, few
+shapes each): animations and triggers 0.4–0.6 ms a frame, Morph 2–3 ms, by word
+or character 3–7 ms (worst 13 ms),
 transitions 1–11 ms, vortex, ripple and window 13–16 ms at their worst.
 
 ## Risks and Mitigation

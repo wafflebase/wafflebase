@@ -1,24 +1,30 @@
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import type { UploadImage, UploadMedia } from './index';
 import type { ImportReport } from './report';
-import { sniffForeign } from './picture/sniff';
+import { sniffForeign, sniffShown } from './picture/sniff';
 import type { Converted } from './picture';
 import type { PptxArchive } from './unzip';
 
-/** Media we import, by file extension; {@link uploadPicture} converts the last ones. */
+/** Media we import, by file extension; {@link uploadPicture} converts those from `bmp` on. */
 export const EXT_TO_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  jpe: 'image/jpeg',
+  jfif: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
   bmp: 'image/bmp',
+  dib: 'image/bmp',
   tif: 'image/tiff',
   tiff: 'image/tiff',
   emf: 'image/x-emf',
   wmf: 'image/x-wmf',
   emz: 'image/x-emf',
   wmz: 'image/x-wmf',
+  pict: 'image/x-pict',
+  pct: 'image/x-pict',
+  pcz: 'image/x-pict',
 };
 
 export interface RasterizeSvgRequest {
@@ -61,7 +67,7 @@ function cacheFor(archive: PptxArchive): MediaCache {
 
 /**
  * Upload the picture in a media part and return its URL. A format browsers do
- * not show (TIFF, BMP, EMF, WMF) becomes a PNG first, a metafile at the size
+ * not show (TIFF, BMP, EMF, WMF, PICT) becomes a PNG first, a metafile at the size
  * it is `drawn` in slide px. `undefined` when the part is missing or cannot be
  * converted.
  */
@@ -81,14 +87,14 @@ export async function uploadPicture(
   let conversion = converted.get(path);
   if (!conversion) {
     // The decoders are loaded only by the decks that need them.
-    conversion = import('./picture').then((m) => m.convertPicture(file, format));
+    conversion = import('./rare').then((m) => m.convertPicture(file, format));
     converted.set(path, conversion);
     conversion.then((c) => {
       if (c?.kind === 'svg' && c.partial) report.metafilesApproximated += 1;
     }, () => {});
   }
   const picture = await conversion;
-  if (picture?.kind === 'png') return uploadPart(archive, path, () => upload(picture.bytes, 'image/png'));
+  if (picture?.kind === 'bitmap') return uploadPart(archive, path, () => upload(picture.bytes, picture.mime));
   const wanted = picture && rasterSize(drawn ?? imageSizeOfSvg(picture.bytes));
   if (!wanted) return undefined;
   const covers = (s: Size) => s.width >= wanted.width && s.height >= wanted.height;
@@ -117,7 +123,8 @@ async function uploadPart(
   if (known) return known;
   const bytes = await archive.readBytes(path);
   if (!bytes) return undefined;
-  const mime = EXT_TO_MIME[extensionOf(path)] ?? 'application/octet-stream';
+  // Its name may be wrong, and the host goes by the type we state.
+  const mime = sniffShown(bytes) ?? EXT_TO_MIME[extensionOf(path)] ?? 'application/octet-stream';
   const src = upload(bytes, mime);
   parts.set(path, src);
   src.catch(() => parts.delete(path));

@@ -38,6 +38,9 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1028.0",
     "@duckdb/node-api": "1.5.5-r.2",
+    "@expo-google-fonts/noto-sans-math": "0.4.2",
+    "@expo-google-fonts/noto-sans-symbols": "0.4.1",
+    "@expo-google-fonts/noto-sans-symbols-2": "0.4.1",
     "@google-cloud/bigquery": "^9.0.1",
     "@modelcontextprotocol/server": "^2.5.0",
     "@nestjs/common": "^11.1.0",

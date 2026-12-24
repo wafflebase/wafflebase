@@ -41,6 +41,10 @@ export type SlideTransition = {
   advanceAfterMs?: number;
   /** A click does not leave the slide; keys still do ↔ `advClick="0"`. */
   advanceOnClick?: false;
+  /** Plays as the slide comes ↔ `<p:sndAc>`. Read through `readSound`. */
+  sound?: string;
+  /** It starts over until the next sound. */
+  soundLoop?: true;
 };
 
 export type SlideAnimation = ObjectAnimation & { elementId: string };

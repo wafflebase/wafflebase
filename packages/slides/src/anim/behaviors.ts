@@ -270,6 +270,17 @@ function length(t: Timed, dur: number): number {
   return t.repeat === undefined || t.repeat === 'forever' ? once : once * t.repeat;
 }
 
+/** Most runs told apart where each has to be started. */
+const MAX_RUNS = 256;
+
+/** When each run of a node of length `dur` begins; the first only of an endless one. */
+export function runStarts(t: Timed, dur: number): number[] {
+  const once = iteration(t, dur);
+  const whole = t.repeat === 'forever' && t.repeatMs === undefined ? once : length(t, dur);
+  const runs = once > 0 ? Math.min(MAX_RUNS, Math.ceil(whole / once - 1e-6)) : 1;
+  return Array.from({ length: Math.max(1, runs) }, (_, i) => i * once);
+}
+
 /** One pass of an effect's behaviors, in ms. */
 export function spanMs(timing: Pick<Timing, 'behaviors' | 'dur'>): number {
   if (timing.dur !== undefined) return timing.dur;

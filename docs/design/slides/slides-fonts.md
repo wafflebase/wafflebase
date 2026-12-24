@@ -289,8 +289,9 @@ other widths, so lines wrap differently than in PowerPoint.
 `<p:embeddedFont>` names a typeface and up to four parts (`regular`, `bold`,
 `italic`, `boldItalic`). A part is an EOT container whose last `FontDataSize`
 bytes are the font; a bare TrueType/OpenType file is accepted too. The bytes
-are untrusted, so every offset is checked. MTX-compressed and XOR-encrypted
-EOTs are skipped. Only typefaces the deck uses are uploaded, once per part. A
+are untrusted, so every offset is checked. XOR-encrypted and MTX-compressed EOTs
+are unpacked (`mtx.ts`, after the W3C MicroType Express submission). A font whose
+OS/2 table is missing or forbids embedding is skipped. Only typefaces the deck uses are uploaded, once per part. A
 face that is skipped, or whose upload fails, counts as `skippedFonts` in the
 `ImportReport` and never aborts the import.
 
@@ -398,6 +399,26 @@ same loader, exports included. Fonts pasted into an open text box load at once
 - The font menus preview a family with its catalog face, not the embedded one.
 - An embedded font may be a subset: characters typed later that it lacks fall
   back.
+
+### Symbol fonts in imported decks
+
+Text in Wingdings, Wingdings 2 and 3, Webdings and Symbol is imported as Unicode
+(`import/pptx/symbol-fonts.ts`), as few readers have those fonts. Many of the
+characters are in no ordinary font either, so a run or bullet that has one names
+`Noto Sans Symbols 2` (`SYMBOL_FONT` in the docs package).
+
+- `resolveFontFamily` turns that name into Noto Sans Symbols 2, Noto Sans
+  Symbols, Noto Sans Math and Noto Sans KR. Between them they have every
+  character of the mapping. `symbol-fonts.test.ts` keeps the list.
+- Its first use calls the loader the app registers (`setSymbolFontLoader`), which
+  links the three from Google Fonts. Browsers fetch only the ranges they paint.
+  A deck without such text loads nothing. The fonts are not in the font menu.
+- The server preview has them as npm packages; see
+  [mcp-preview.md](../mcp-preview.md).
+- A few characters no font has are mapped to near ones. A code the original font
+  has no character for, or that Unicode lacks (the Windows and Apple logos),
+  stays as it is and counts in `textApproximated`. A metafile is an image, where
+  web fonts do not load, so rare symbols in it count in `metafilesApproximated`.
 
 ### Phased rollout
 

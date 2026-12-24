@@ -621,6 +621,10 @@ and the local filesystem. `docker compose up -d minio azurite` provides both
 emulators; see `test/fixtures/lakehouse/README.md` for the fixture contract
 and the opt-in real-cloud smoke.
 
+`MEDIA_STORE_TEST_BUCKET=<a new bucket name>` enables
+`test/document-media-store.e2e-spec.ts`: the media routes against MinIO, without
+a database. It makes the bucket and removes it.
+
 A separate gate `RUN_YORKIE_INTEGRATION_TESTS=true` enables tests that
 attach to a running Yorkie server (e.g.,
 `packages/backend/test/docs-tree-attached.e2e-spec.ts` and

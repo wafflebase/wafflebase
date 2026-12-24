@@ -1,3 +1,4 @@
+import { resolveFontFamily, SYMBOL_FONT, SYMBOL_FONTS } from "@wafflebase/docs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deckFontAliases, type DeckFont, type Meta, type SlidesDocument } from "@wafflebase/slides";
 import { fontUrl } from "@/api/fonts";
@@ -125,6 +126,20 @@ describe("ensureDeckFonts", () => {
     await ensureFontLink("Montserrat");
     expect(links()).toHaveLength(1);
     hold.release();
+  });
+
+  it("links the symbol fonts on first use and repaints once they are there", async () => {
+    const repaint = vi.fn();
+    const off = onFontsLoaded(repaint);
+    resolveFontFamily("Arial");
+    expect(links()).toHaveLength(0);
+    resolveFontFamily(SYMBOL_FONT);
+    expect(links()).toHaveLength(SYMBOL_FONTS.length);
+    expect(repaint).not.toHaveBeenCalled();
+    for (const link of links()) link.dispatchEvent(new Event("load"));
+    await tick();
+    expect(repaint).toHaveBeenCalledTimes(1);
+    off();
   });
 
   it("skips descriptors the browser refuses and keeps the rest", () => {

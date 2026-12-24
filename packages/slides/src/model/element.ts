@@ -1,10 +1,11 @@
+import type { EmbeddedObject } from './embedded-object';
 import type { ConnectionSite } from './connection-site';
 import type { SlideMedia } from './media';
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { ThreeD } from './three-d';
 import type { StrokeDash } from './stroke-dash';
-import type { BiLevel, ColorChange, Duotone, PictureTile } from './picture';
+import type { BiLevel, ColorChange, Duotone, Picture, PictureTile } from './picture';
 import type { Fill, PaintedColor, ThemeColor } from './theme';
 
 export type Frame = {
@@ -71,6 +72,10 @@ export type ObjectAnimation = {
    * string, so that it costs one CRDT node. Read it through `animationTiming`.
    */
   timing?: string;
+  /** Plays as the effect starts, or `stop`. Read through `readSound`. */
+  sound?: string;
+  /** 0–1. Absent ⇒ 0.5, the default of `<p:cMediaNode vol>`. */
+  soundVolume?: number;
 };
 
 export type ShapeKind =
@@ -474,6 +479,9 @@ export type TextElement = ElementBase & {
     link?: string;
     /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -572,6 +580,14 @@ export type ImageElement = ElementBase & {
     link?: string;
     /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
+    /**
+     * The embedded document this is the picture of ↔ `<p:oleObj>`, for a PPTX
+     * export only. Read through `readEmbeddedObject`.
+     */
+    object?: EmbeddedObject;
   };
 };
 
@@ -628,6 +644,9 @@ export type ShapeElement = ElementBase & {
     link?: string;
     /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -658,6 +677,9 @@ export type GroupElement = ElementBase & {
     link?: string;
     /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
   };
   // Note: `placeholderRef` (inherited from ElementBase) is invalid on groups
   // and will be rejected at runtime by MemSlidesStore.group(). Placeholders
@@ -816,6 +838,9 @@ export type TableElement = ElementBase & {
     link?: string;
     /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -854,6 +879,9 @@ export type ChartElement = ElementBase & {
     /** Where a click leads in the slideshow. Read it through `readLink`. */
     link?: string;
     hoverLink?: string;
+    /** Sounds that go with either, or play alone. Read through `readSound`. */
+    linkSound?: string;
+    hoverSound?: string;
     /** bar/area only; ignored for line/pie. Absent ⇒ 'clustered'. */
     grouping?: ChartGrouping;
     title?: string;
@@ -871,6 +899,11 @@ export type ChartElement = ElementBase & {
      * draw. Absent ⇒ a chart imported before it existed, painted as then.
      */
     format?: string;
+    /**
+     * The pictures its fills name by their index. Beside `format` rather than
+     * in it, for whatever copies, loads or swaps the images of a deck.
+     */
+    pictures?: Picture[];
     /** Screen-reader description ↔ `<p:cNvPr descr>`. */
     alt?: string;
     /** Paint-time effects (drop shadow / reflection). */

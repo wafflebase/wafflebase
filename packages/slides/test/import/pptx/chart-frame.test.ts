@@ -83,7 +83,7 @@ describe('parseChartFrame', () => {
 
   it('returns a placeholder + bumps unsupportedCharts for an unknown family', async () => {
     const report = new ImportReport();
-    const unknown = CHART_XML.replace(/barChart/g, 'surfaceChart');
+    const unknown = CHART_XML.replace(/barChart/g, 'futureChart');
     const c = ctx(report);
     c.archive.readText = async () => unknown;
     const out = await parseChartFrame(CHART_FRAME, c);
@@ -115,7 +115,7 @@ describe('parseChartFrame', () => {
   it('shows the picture the file has for a chart we do not draw', async () => {
     const report = new ImportReport();
     const c = ctx(report);
-    c.archive.readText = async () => CHART_XML.replace(/barChart/g, 'surfaceChart');
+    c.archive.readText = async () => CHART_XML.replace(/barChart/g, 'futureChart');
     const picture = { id: 'p', type: 'image' } as never;
     expect(await parseChartFrame(CHART_FRAME, c, async () => [picture])).toEqual([picture]);
     expect((await parseChartFrame(CHART_FRAME, c, async () => []))[0].type).toBe('shape');

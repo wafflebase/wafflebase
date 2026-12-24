@@ -123,7 +123,7 @@ describe('parseSp — <p:sp> with <a:blipFill>', () => {
     const uploads: Array<{ bytes: Uint8Array; mime: string }> = [];
     const tree = spTreeFrom(SP_CUSTGEOM_BLIPFILL);
     const c = ctx({
-      archive: archive({ 'ppt/media/image1.jpeg': PNG_BYTES }),
+      archive: archive({ 'ppt/media/image1.jpeg': Uint8Array.of(0xff, 0xd8, 0xff, 0xe0) }),
       rels: rels('../media/image1.jpeg'),
       uploadImage: async (bytes, mime) => {
         uploads.push({ bytes, mime });

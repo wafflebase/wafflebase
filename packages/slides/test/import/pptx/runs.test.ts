@@ -87,9 +87,11 @@ describe('symbol fonts', () => {
     expect(report.textApproximated).toBe(0);
   });
 
-  it('drops the family of text set in a symbol font', () => {
-    const { text, style } = one('J\uF0FC', '<a:latin typeface="Wingdings"/>');
-    expect([text, style.fontFamily]).toEqual(['☺✔', undefined]);
+  it('drops the family of text set in a symbol font, or names one that has it', () => {
+    const { text, style } = one('nl', '<a:latin typeface="Wingdings"/>');
+    expect([text, style.fontFamily]).toEqual(['■●', undefined]);
+    const rare = one('J\uF0FC', '<a:latin typeface="Wingdings"/>');
+    expect([rare.text, rare.style.fontFamily]).toEqual(['☺✔', 'Noto Sans Symbols 2']);
   });
 
   it('knows the other fonts, and leaves what is not a symbol', () => {
@@ -97,8 +99,11 @@ describe('symbol fonts', () => {
     expect(readSymbolText('P', 'Wingdings 2').text).toBe('✓');
     expect(readSymbolText('a', 'Webdings').text).toBe('✔');
     expect(readSymbolText('a', 'Symbol').text).toBe('α');
-    expect(readSymbolText('한 ', 'Wingdings')).toEqual({ text: '한 ', complete: true });
-    expect(readSymbolText('\uF0FF', 'Wingdings')).toEqual({ text: '\uF0FF', complete: false });
+    // Pieces of tall brackets, and the euro.
+    expect(readSymbolText('\uF0E6\uF0FC\uF0A0', 'Symbol')).toEqual({ text: '\u239B\u23AB\u20AC', complete: true, rare: true });
+    expect(readSymbolText('\uF0E9', 'Wingdings 3').complete).toBe(true);
+    expect(readSymbolText('한 ', 'Wingdings')).toEqual({ text: '한 ', complete: true, rare: false });
+    expect(readSymbolText('\uF0FF', 'Wingdings')).toEqual({ text: '\uF0FF', complete: false, rare: false });
   });
 });
 

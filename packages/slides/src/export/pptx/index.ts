@@ -66,7 +66,7 @@ import {
 import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
 import { fieldContext, withLiveFields } from '../../model/fields.js';
 import { normalizeCustomShows, readLink } from '../../model/links.js';
-import { readMedia } from '../../model/media.js';
+import { readMedia, readSound } from '../../model/media.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
 import { buildElementWorldLookup, flattenElements } from '../../model/group.js';
@@ -271,14 +271,16 @@ export async function exportPptx(
 
   const mediaPaths = new Map<string, string>();
   if (opts.fetchMedia) {
-    for (const el of deck.slides.flatMap((s) => flattenElements(s.elements))) {
-      const media = el.type === 'image' ? readMedia(el.data.media) : undefined;
-      if (!media || mediaPaths.has(media.src)) continue;
+    const players = deck.slides
+      .flatMap((s) => flattenElements(s.elements))
+      .flatMap((el) => (el.type === 'image' && readMedia(el.data.media)?.src) || []);
+    const parts = [deck.slides, ...mastersToEmit.flatMap(({ master, layouts }) => [master, ...layouts])];
+    for (const src of new Set([...players, ...soundsIn(parts)])) {
       try {
-        const ext = media.src.slice(media.src.lastIndexOf('.') + 1).toLowerCase();
-        mediaPaths.set(media.src, writer.addMedia(await opts.fetchMedia(media.src), ext));
+        const ext = src.slice(src.lastIndexOf('.') + 1).toLowerCase();
+        mediaPaths.set(src, writer.addMedia(await opts.fetchMedia(src), ext));
       } catch (error) {
-        opts.onMediaError?.(media.src, error);
+        opts.onMediaError?.(src, error);
       }
     }
   }
@@ -327,10 +329,17 @@ export async function exportPptx(
       connectorGlue: (el) => connectorGlue(el, targets(el)),
       connectorLabel: (el) => connectorLabelTextBox(el, targets(el)),
       addChart: (el) => {
-        const part = chartToPart(el.data, textScale);
-        return part && writer.addRel(partPath, REL_TYPES.chart, `../${writer.addChart(part.xml, part.workbook)}`);
+        const part = chartToPart(el.data, textScale, (src) => srcToSize.get(src));
+        if (!part) return null;
+        const media = part.pictures.map((src) => srcToMediaPath.get(src)!);
+        const path = writer.addChart(part.xml, part.workbook, part.ex, media);
+        return writer.addRel(partPath, part.ex ? REL_TYPES.chartEx : REL_TYPES.chart, `../${path}`);
       },
-      resolveHyperlinkRId: (href) => {
+      addObject: (object) =>
+        writer.addRel(
+          partPath, object.isPackage ? REL_TYPES.package : REL_TYPES.oleObject, `../${writer.addEmbedding(object)}`,
+        ),
+      resolveHyperlinkRId: Object.assign((href: string) => {
         const target = readLink(href);
         if (target?.kind === 'show') {
           const show = normalizeCustomShows(deck.meta.customShows).findIndex((s) => s.id === target.showId);
@@ -345,7 +354,12 @@ export async function exportPptx(
         return once(`link:${href}`, () =>
           writer.addRel(partPath, REL_TYPES.slide, `../slides/slide${to + 1}.xml`),
         );
-      },
+      }, {
+        sound: (src: string) => {
+          const path = mediaPaths.get(src);
+          return path ? once(`audio:${path}`, () => writer.addRel(partPath, REL_TYPES.audio, `../${path}`)) : null;
+        },
+      }),
     };
   };
 
@@ -509,6 +523,17 @@ export async function exportPptx(
   // Step 8: Build and return the zip.
   // -------------------------------------------------------------------------
   return writer.build();
+}
+
+const SOUND_KEYS = new Set(['sound', 'linkSound', 'hoverSound', 'hrefSound']);
+
+/** The files of the sounds that go with transitions, effects and links anywhere in `node`. */
+function soundsIn(node: unknown, depth = 0): string[] {
+  if (!node || typeof node !== 'object' || depth > 40) return [];
+  return Object.entries(node).flatMap(([key, value]) => {
+    const sound = SOUND_KEYS.has(key) ? readSound(value) : undefined;
+    return sound && sound !== 'stop' ? [sound.src] : soundsIn(value, depth + 1);
+  });
 }
 
 /**

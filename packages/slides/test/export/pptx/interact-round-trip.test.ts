@@ -135,6 +135,59 @@ describe('what a slideshow does, through import and export', () => {
     expect(document.slides[1].elements.filter((e) => e.type === 'image')).toHaveLength(2);
   });
 
+  it('keeps the sounds of transitions, links and effects', async () => {
+    const zip = await JSZip.loadAsync(await deck());
+    const edit = async (path: string, change: (xml: string) => string) => zip.file(path, change(await zip.file(path)!.async('string')));
+    const snd = (tag: string, name: string) => `<${tag} r:embed="rSnd" name="${name}"/>`;
+    const sound = (tag: string, id = '', action = 'ppaction://noaction') =>
+      `<a:${tag} r:id="${id}" action="${action}">${snd('a:snd', 'click &amp; go.wav')}</a:${tag}>`;
+    const effect =
+      '<p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>' +
+      '<p:par><p:cTn id="3"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="4"><p:childTnLst>' +
+      '<p:par><p:cTn id="5" presetID="1" presetClass="entr" nodeType="clickEffect"><p:childTnLst><p:set><p:cBhvr><p:cTn id="6" dur="1" fill="hold"/>' +
+      '<p:tgtEl><p:spTgt spid="11"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set></p:childTnLst>' +
+      '<p:subTnLst><p:audio><p:cMediaNode vol="30000"><p:cTn display="0" masterRel="sameClick"/><p:tgtEl>' + snd('p:sndTgt', 'ding.wav') + '</p:tgtEl></p:cMediaNode></p:audio></p:subTnLst>' +
+      '</p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>';
+    await edit('ppt/slides/slide1.xml', (x) => x
+      .replace(link('hlinkClick', 'ppaction://hlinkshowjump?jump=endshow'), sound('hlinkClick') + sound('hlinkHover', '', 'ppaction://hlinkshowjump?jump=nextslide'))
+      .replace(link('hlinkClick', 'ppaction://hlinkshowjump?jump=lastslideviewed'), '<a:hlinkClick r:id="" action="ppaction://noaction" endSnd="1"/>')
+      .replace(link('hlinkMouseOver', 'ppaction://hlinksldjump', 'rTo'), sound('hlinkClick') + sound('hlinkMouseOver', 'rTo', 'ppaction://hlinksldjump'))
+      .replace('</p:sld>', `<p:transition><p:fade/><p:sndAc><p:stSnd loop="1">${snd('p:snd', 'wind.wav')}</p:stSnd></p:sndAc></p:transition>${effect}</p:sld>`));
+    await edit('ppt/slides/slide3.xml', (x) => x.replaceAll('</p:transition>', '<p:sndAc><p:endSnd/></p:sndAc></p:transition>'));
+    await edit('ppt/slides/_rels/slide1.xml.rels', (x) => x.replace('</Relationships>', rel('rSnd', 'audio', '../media/a.wav') + '</Relationships>'));
+    zip.file('ppt/media/a.wav', 'wave');
+    const WAV = '/media/00000000-0000-4000-8000-000000000001.wav';
+    const open = async (bytes: ArrayBuffer) => {
+      const uploadMedia = vi.fn(async (_: Uint8Array, mime: string) => (mime.startsWith('audio') ? WAV : SRC));
+      const uploadImage = async (b: Uint8Array, mime: string) => `data:${mime};base64,${btoa(String.fromCharCode(...b))}`;
+      return { ...(await importPptx(bytes, { uploadMedia, uploadImage })), uploadMedia };
+    };
+    const check = ({ document: doc, report, uploadMedia }: Awaited<ReturnType<typeof open>>) => {
+      const [end, viewed, , , over] = doc.slides[0].elements.map((e) => (e as ImageElement).data as never as Record<string, never>);
+      const click = `${WAV}#click%20%26%20go.wav`;
+      expect(end).toMatchObject({ linkSound: click, hoverSound: click, hoverLink: '#slide:next' });
+      expect(end.link).toBeUndefined();
+      expect(viewed).toMatchObject({ linkSound: 'stop' });
+      const { style } = (over.text as { blocks: Array<{ inlines: Array<{ style: object }> }> }).blocks[0].inlines[0];
+      expect(style).toMatchObject({ hrefSound: click, hoverSound: click });
+      expect(doc.slides[0].transition).toMatchObject({ type: 'fade', sound: `${WAV}#wind.wav`, soundLoop: true });
+      expect(doc.slides[2].transition).toMatchObject({ sound: 'stop' });
+      expect(doc.slides[0].animations![0]).toMatchObject({ sound: `${WAV}#ding.wav`, soundVolume: 0.3 });
+      expect(uploadMedia.mock.calls.filter(([, mime]) => mime.startsWith('audio'))).toHaveLength(1);
+      return report.animationMediaDropped;
+    };
+    const first = await open(await zip.generateAsync({ type: 'arraybuffer' }));
+    expect(check(first)).toBe(1); // The film from outside.
+    const bytes = await exportPptx(first.document, { fetchImage: fromDataUrl, fetchMedia: async () => new Uint8Array([1]) });
+    const second = await open(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    expect(check(second)).toBe(0);
+
+    // Without a place for them each is counted, and nothing else changes.
+    const silent = await importPptx(await zip.generateAsync({ type: 'arraybuffer' }), { uploadImage: async () => 'a.png' });
+    expect(silent.report.animationMediaDropped).toBe(2 + 6);
+    expect(silent.document.slides[0].transition?.sound).toBeUndefined();
+  });
+
   it('keeps Morph, and what it matches', async () => {
     const first = await load(await deck());
     const second = await again(first.document);

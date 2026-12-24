@@ -43,6 +43,7 @@ import {
 import { styledEntry, styledFill, type FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
 import type { ThemeScriptFonts } from './font';
+import { linkSound } from './sounds';
 import { parseLink } from './link';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parseEffects, readAltText, type EffectContext } from './effects';
@@ -65,6 +66,7 @@ import { ConnectorGlue } from './connector-glue';
 import { DIAGRAM_URI, parseDiagramFrame } from './diagram';
 import { OLE_URI, parseOleFrame } from './ole';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
+import { CHARTEX_URI } from './chart-ex';
 import {
   effectiveBody,
   fontRefListStyle,
@@ -311,8 +313,9 @@ const SHAPE_NODES = new Set(['sp', 'pic', 'cxnSp', 'grpSp', 'graphicFrame', 'Alt
 /**
  * The first `<mc:Choice>` we can draw, else `<mc:Fallback>`. Judged by the
  * content rather than by `Requires`: a namespace there usually covers only an
- * attribute we ignore, while what we cannot draw (ink, equations, SmartArt
- * and 2014 charts) always comes with a drawable fallback.
+ * attribute we ignore, while what we cannot draw (ink, equations, SmartArt)
+ * always comes with a drawable fallback. A 2014 chart of a kind we cannot draw
+ * takes its fallback once its part is read ({@link parseChartFrame}).
  */
 function pickAlternate(alt: Element): Element | undefined {
   const drawable = (branch: Element): boolean => {
@@ -321,7 +324,7 @@ function pickAlternate(alt: Element): Element | undefined {
       if (!SHAPE_NODES.has(el.localName)) return false;
       if (descendant(el, 'oMath') || descendant(el, 'contentPart')) return false;
       const uri = descendant(el, 'graphicData')?.getAttribute('uri');
-      if (uri && uri !== CHART_URI && !descendant(el, 'tbl')) return false;
+      if (uri && uri !== CHART_URI && uri !== CHARTEX_URI && !descendant(el, 'tbl')) return false;
       shapes++;
     }
     return shapes > 0;
@@ -340,17 +343,6 @@ function alternateFallback(el: Element): Element | undefined {
   return choice?.localName === 'Choice' && choice.parentElement
     ? child(choice.parentElement, 'Fallback')
     : undefined;
-}
-
-const CHARTEX_URI = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
-
-/** Whether `el` is the first shape standing in for a 2014 chart. */
-function isChartexFallback(el: Element): boolean {
-  const fallback = el.parentElement;
-  if (fallback?.localName !== 'Fallback' || children(fallback)[0] !== el || !fallback.parentElement) return false;
-  return children(fallback.parentElement, 'Choice').some(
-    (choice) => descendant(choice, 'graphicData')?.getAttribute('uri') === CHARTEX_URI,
-  );
 }
 
 /**
@@ -474,7 +466,6 @@ async function parseSpTreeChildren(
 ): Promise<SlideElement[]> {
   const out: SlideElement[] = [];
   for (const el of shapeNodes(spTree)) {
-    if (isChartexFallback(el)) ctx.report.unsupportedCharts++;
     if (el.localName === 'grpSp') {
       const group = await parseGrpSp(el, ctx, transform);
       if (!group) continue;
@@ -589,15 +580,14 @@ async function parseChild(
     case 'graphicFrame': {
       const gd = descendant(el, 'graphicData');
       const uri = gd ? (gd.getAttribute('uri') ?? '') : '';
-      if (uri === CHART_URI) {
+      if (uri === CHART_URI || uri === CHARTEX_URI) {
         const fallback = alternateFallback(el);
         return parseChartFrame(el, ctx, fallback && (() => parseSpTreeChildren(fallback, ctx, IDENTITY_TRANSFORM)));
       }
       if (uri === DIAGRAM_URI) return parseDiagramFrame(el, ctx);
       if (uri === OLE_URI) return parseOleFrame(el, ctx, transform);
       if (descendant(el, 'tbl')) return parseTable(el, ctx);
-      // Anything else with a `<p:graphicFrame>` wrapper (chartex/2014
-      // chart extensions, media, …) has no
+      // Anything else with a `<p:graphicFrame>` wrapper (media, …) has no
       // painter support yet. `parseTable` would silently return `[]`
       // for these (no `<a:tbl>` descendant) and never report it — emit
       // the same grey placeholder as an unsupported chart instead so
@@ -625,8 +615,15 @@ function attachLink(elem: SlideElement, el: Element, ctx: SlideParseContext): Sl
   };
   const link = parseLink(cNvPr && child(cNvPr, 'hlinkClick'), context);
   const hoverLink = parseLink(cNvPr && child(cNvPr, 'hlinkHover'), context);
-  if (!link && !hoverLink) return elem;
-  const links = { ...(link && { link }), ...(hoverLink && { hoverLink }) };
+  const sound = linkSound(cNvPr && child(cNvPr, 'hlinkClick'), ctx.report);
+  const hoverSound = linkSound(cNvPr && child(cNvPr, 'hlinkHover'), ctx.report);
+  if (!link && !hoverLink && !sound && !hoverSound) return elem;
+  const links = {
+    ...(link && { link }),
+    ...(hoverLink && { hoverLink }),
+    ...(sound && { linkSound: sound }),
+    ...(hoverSound && { hoverSound }),
+  };
   // A connector has no `data`.
   if (elem.type === 'connector') return { ...elem, ...links };
   return { ...elem, data: { ...elem.data, ...links } } as SlideElement;

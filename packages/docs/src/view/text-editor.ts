@@ -18,7 +18,7 @@ import type { PaginatedLayout } from './pagination.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
-import { runExtrasEqual } from '../model/run-extras.js';
+import { NO_LINK, runExtrasEqual } from '../model/run-extras.js';
 import type { TextMeasurer } from './measurer.js';
 import { HangulAssembler, isJamo, type HangulResult } from './hangul.js';
 import { detectUrlBeforeCursor, isSafeUrl } from './url-detect.js';
@@ -3880,7 +3880,7 @@ export class TextEditor {
       isAtLinkTrailingEdge(this.doc, this.cursor.position) ||
       !!(prev && 'href' in prev && prev.href === undefined);
     this.pending?.set(
-      exitsLink ? { ...seed, href: undefined } : seed,
+      exitsLink ? { ...seed, ...NO_LINK } : seed,
       this.cursor.position,
     );
   }
@@ -6649,7 +6649,7 @@ export class TextEditor {
     if (!isAtLinkTrailingEdge(this.doc, pos)) return;
     const base = this.getStyleAtCursor();
     const visual = this.pending?.has() ? { ...base, ...this.pending.get()! } : base;
-    this.pending?.set({ ...visual, href: undefined }, pos);
+    this.pending?.set({ ...visual, ...NO_LINK }, pos);
   }
 
   dispose(): void {

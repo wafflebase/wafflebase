@@ -104,6 +104,12 @@
   testable without a canvas.
 - `Number.prototype.toFixed` rounds the binary neighbor: 1.005 shows as 1.00
   where Excel shows 1.01. Round the decimal digits instead.
+- A published schema can disagree with the files: [MS-ODRAWXML] has `cx:binSize`
+  as text, other exporters write `val`. Read both, and check a second source
+  before writing.
+- `flatMap` over a reader that returns arrays flattens them: nested category
+  levels vanished in a `list()` helper that had only read objects before. The
+  round trip of a synthetic deck found it; the type checker could not.
 
 ## Runs, links and fields
 
@@ -183,6 +189,10 @@
   Pretendard alone it is 0.7 s. resvg looks through every system font.
 - Two lanes fixed the same bug in different words more than once. After a merge,
   look for two helpers that do one thing, not only for conflict markers.
+- Look at what a chunk holds before splitting your own code out of it. More than
+  half of `slides-editor-engine` was pdf-lib and fontkit: the callers imported
+  `@wafflebase/docs` dynamically, but its entry re-exports `PdfExporter`, and
+  every editor imports that entry.
 
 ## Slideshow
 
@@ -191,7 +201,22 @@
   CLI test found it.
 - A stubbed `crypto.randomUUID` that differs only at its end gives every element
   the same id: `generateId` keeps the start. Every shape then moved at once.
+- Never key what is known of an XML element by the element: the properties of runs
+  are merged into copies. Sounds on text were lost that way; those on shapes were not.
 - A counter that two parsers bump for one lost thing reports it twice. Say in
   the second which ones the first has counted.
 - A hidden `<video>` needs `crossOrigin`, or the canvas it is drawn on can no
   longer be read back, and it sends the session cookie but cannot renew it.
+
+## Vector pictures and SmartArt
+
+- Look at the render of a synthetic deck early. The tests of SmartArt passed
+  while a word was split in a circle and an adjusted shape was fitted by its
+  default text box.
+- A decoder and an encoder written by one person agree on the same mistake.
+  Check a decoder against files from another program (here libtiff).
+- A character mapped to Unicode is not yet a character drawn. Check the target
+  code points against the `cmap`s of the fonts we serve, and render all of them.
+- A box in an offline render is what a reader without the font sees. Do not
+  excuse it.
+- What a layout engine guesses must be counted, not only written in a doc.

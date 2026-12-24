@@ -29,6 +29,33 @@ describe('parseLayout', () => {
     expect(r.unknownLayoutTypes).toBe(1);
   });
 
+  it('knows every type of the schema', async () => {
+    const r = new ImportReport();
+    const id = async (type: string) => (await parseLayout(layoutXml(type), type, r)).layout.id;
+    // ST_SlideLayoutType without `cust`.
+    const types =
+      'title tx twoColTx tbl txAndChart chartAndTx dgm chart txAndClipArt clipArtAndTx titleOnly blank txAndObj objAndTx objOnly obj ' +
+      'txAndMedia mediaAndTx objOverTx txOverObj txAndTwoObj twoObjAndTx twoObjOverTx fourObj vertTx clipArtAndVertTx vertTitleAndTx ' +
+      'vertTitleAndTxOverChart twoObj objAndTwoObj twoObjAndObj secHead twoTxTwoObj objTx picTx';
+    for (const type of types.split(' ')) expect(await id(type), type).toBeTruthy();
+    expect(r.unknownLayoutTypes).toBe(0);
+    expect([await id('chartAndTx'), await id('picTx'), await id('objOnly')]).toEqual(['title-two-columns', 'caption', 'one-column-text']);
+  });
+
+  it('names a custom layout by its placeholders', async () => {
+    const r = new ImportReport();
+    const id = async (...slots: string[]) => {
+      const tree = slots.map((t) => `<p:sp><p:nvSpPr><p:nvPr><p:ph type="${t}"/></p:nvPr></p:nvSpPr></p:sp>`).join('');
+      return (await parseLayout(layoutXml('cust').replace('<p:spTree/>', `<p:spTree>${tree}</p:spTree>`), 'c', r)).layout.id;
+    };
+    expect(await id('sldNum', 'ftr')).toBe('blank');
+    expect(await id('title', 'sldNum')).toBe('title-only');
+    expect(await id('title', 'body')).toBe('title-body');
+    expect(await id('title', 'pic', 'body')).toBe('title-two-columns');
+    expect(await id('ctrTitle', 'subTitle')).toBe('title-slide');
+    expect(r.unknownLayoutTypes).toBe(0);
+  });
+
   it('preserves the OOXML part name for later rels resolution', async () => {
     const r = new ImportReport();
     const out = await parseLayout(layoutXml('blank'), 'ppt/slideLayouts/slideLayout11.xml', r);

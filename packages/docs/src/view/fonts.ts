@@ -4,6 +4,7 @@
  */
 
 import { splitFontFace } from '../model/font-face.js';
+import { SYMBOL_FONT, SYMBOL_FONTS } from '../model/symbol-font.js';
 
 const FONT_MAP: Record<string, string> = {
   // Korean families — every chain ends with a Noto KR safety net before
@@ -35,6 +36,21 @@ const FONT_MAP: Record<string, string> = {
   'Cambria': "'Cambria', 'Georgia', serif",
   'Courier New': "'Courier New', 'Courier', monospace",
 };
+
+/** Microsoft's symbol fonts, which few systems have. */
+const PICTURE_FONTS = new Set(['wingdings', 'wingdings 2', 'wingdings 3', 'webdings', 'symbol']);
+const SYMBOL_CHAIN = SYMBOL_FONTS.map((f) => `'${f}'`).join(', ');
+
+let onSymbolFonts: (() => void) | undefined;
+/**
+ * `load` runs whenever a chain with {@link SYMBOL_FONTS} is about to be used
+ * for the first time, so that a page that shows none does not request them.
+ */
+export function setSymbolFontLoader(load: () => void): void {
+  onSymbolFonts = load;
+  // Chains resolved before now would never call it.
+  RESOLVE_CACHE.clear();
+}
 
 const SERIF_FONTS = new Set([
   '바탕', 'Batang',
@@ -232,6 +248,18 @@ export function resolveFontFamily(family: string): string {
   if (split.face !== undefined) {
     const stack = `'${escapeFontFamily(split.face)}', ${resolveFontFamily(split.family)}`;
     RESOLVE_CACHE.set(family, stack);
+    return stack;
+  }
+
+  const lower = family.toLowerCase();
+  if (lower === SYMBOL_FONT.toLowerCase() || PICTURE_FONTS.has(lower)) {
+    // A bullet in a picture font is mostly a square or a dot that text fonts
+    // have too, so those come first there.
+    const stack = PICTURE_FONTS.has(lower)
+      ? `'${escapeFontFamily(family)}', 'Noto Sans KR', ${SYMBOL_CHAIN}, sans-serif`
+      : `${SYMBOL_CHAIN}, 'Noto Sans KR', sans-serif`;
+    RESOLVE_CACHE.set(family, stack);
+    onSymbolFonts?.();
     return stack;
   }
 

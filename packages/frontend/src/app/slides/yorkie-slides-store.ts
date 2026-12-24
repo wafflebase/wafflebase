@@ -246,11 +246,11 @@ function withMorphKey(el: unknown): { morphKey?: string } {
   return typeof morphKey === 'string' ? { morphKey } : {};
 }
 
-function withLinks(src: { link?: unknown; hoverLink?: unknown }): { link?: string; hoverLink?: string } {
-  return {
-    ...(typeof src.link === 'string' && { link: src.link }),
-    ...(typeof src.hoverLink === 'string' && { hoverLink: src.hoverLink }),
-  };
+const LINK_KEYS = ['link', 'hoverLink', 'linkSound', 'hoverSound'] as const;
+type StoredLinks = { [key in (typeof LINK_KEYS)[number]]?: unknown };
+
+function withLinks(src: StoredLinks): { [key in keyof StoredLinks]?: string } {
+  return Object.fromEntries(LINK_KEYS.flatMap((key) => (typeof src[key] === 'string' ? [[key, src[key]]] : [])));
 }
 
 function unwrapElement(e: unknown): YorkieElement {
@@ -930,9 +930,7 @@ export class YorkieSlidesStore implements SlidesStore {
         curveBend?: number;
         preset?: ConnectorPreset;
         effects?: Effects;
-        link?: unknown;
-        hoverLink?: unknown;
-      };
+      } & StoredLinks;
       return {
         id: el.id,
         type: 'connector',
@@ -965,10 +963,8 @@ export class YorkieSlidesStore implements SlidesStore {
       const rawData = (el.data ?? {}) as {
         children?: unknown[];
         refSize?: unknown;
-        link?: unknown;
-        hoverLink?: unknown;
         effects?: unknown;
-      };
+      } & StoredLinks;
       const rawChildren = rawData.children ?? [];
       const children = rawChildren.map((c) => this.readElement(c));
       const refSize = rawData.refSize

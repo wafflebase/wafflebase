@@ -10,10 +10,13 @@ import {
   readTabStops,
   coarseUnderline,
   isUnderlineKind,
+  listMarkerText,
+  SYMBOL_FONT,
 } from '@wafflebase/docs';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parsePrimaryTypeface, resolveScriptFace, resolveTypeface, type ThemeScriptFonts } from './font';
 import { levelProps, mergeProps } from './inherit';
+import { linkSound } from './sounds';
 import { parseLink } from './link';
 import { ImportReport } from './report';
 import type { PptxRel } from './rels';
@@ -511,7 +514,18 @@ function parseBulletStyle(
 
   const buChar = child(pPr, 'buChar');
   const char = buChar && attr(buChar, 'char');
-  if (char) marker = { ...(marker ?? {}), char };
+  if (char) {
+    marker = { ...marker, char };
+    const face = marker.fontFamily;
+    // The docs engine knows the usual bullets of Wingdings and Symbol, which
+    // stay as they are for the export.
+    const known = listMarkerText({ listKind: 'unordered', marker } as Block) !== char;
+    if (face && isSymbolFont(face) && !known) {
+      const { text, complete, rare } = readSymbolText(char, face);
+      if (!complete) ctx.report.textApproximated += 1;
+      else marker = { ...marker, char: text, fontFamily: rare ? SYMBOL_FONT : ctx.themeFonts?.body ?? SYMBOL_FONT };
+    }
+  }
 
   const numbering = child(pPr, 'buAutoNum');
   if (numbering) {
@@ -564,12 +578,13 @@ function parseRun(
   const symFace = sym && attr(sym, 'typeface');
   const face = isSymbolFont(symFace) ? symFace : style.fontFamily;
   if (!face || !isSymbolFont(face)) return { text: raw, style };
-  const { text, complete } = readSymbolText(raw, face);
+  const { text, complete, rare } = readSymbolText(raw, face);
   if (!complete) ctx.report.textApproximated += 1;
   if (isSymbolFont(style.fontFamily)) {
     delete style.fontFamily;
     if (ctx.themeFonts?.body) style.fontFamily = ctx.themeFonts.body;
   }
+  if (rare) style.fontFamily = SYMBOL_FONT;
   return { text, style };
 }
 
@@ -705,6 +720,10 @@ function parseRunStyle(
     }
     const hoverHref = parseLink(child(rPr, 'hlinkMouseOver'), ctx);
     if (hoverHref) style.hoverHref = hoverHref;
+    const hrefSound = linkSound(child(rPr, 'hlinkClick'), ctx.report);
+    if (hrefSound) style.hrefSound = hrefSound;
+    const hoverSound = linkSound(child(rPr, 'hlinkMouseOver'), ctx.report);
+    if (hoverSound) style.hoverSound = hoverSound;
   }
 
   return style;

@@ -133,8 +133,7 @@ export function transitionEffectOf(
     attrs,
     type: known.type,
     ...(direction && { direction }),
-    // Text that turns into other text letter by letter fades for now.
-    approximate: !!known.approximate || (name === 'morph' && attrs.get('option') !== 'byObject'),
+    approximate: !!known.approximate,
   };
 }
 

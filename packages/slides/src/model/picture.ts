@@ -181,6 +181,9 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
     else if (el.type === 'shape' || el.type === 'text') {
       add(el.data.fill);
       addText(el.type === 'text' ? el.data : el.data.text);
+    } else if (el.type === 'chart') {
+      const { pictures } = el.data;
+      for (const p of Array.isArray(pictures) ? pictures : []) if (typeof p?.src === 'string' && p.src) out.push(p);
     } else if (el.type === 'table') {
       for (const row of el.data.rows ?? []) for (const cell of row?.cells ?? []) {
         add(cell?.style?.fill);

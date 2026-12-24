@@ -6,6 +6,7 @@ import {
   type TransitionEffect,
 } from '../../anim/transition-effects';
 import type { ImportReport } from './report';
+import { soundOf } from './sounds';
 import { attr, attrBool, attrInt, child, children } from './xml';
 
 /** OOXML `spd` attribute → milliseconds. Absent defaults to `med` (500 ms). */
@@ -59,7 +60,8 @@ export function parseTransition(
   const effect = effectOf(written);
   if (written && (!effect || effect.approximate)) report.transitionsApproximated += 1;
   const sound = child(el, 'sndAc');
-  if (sound && child(sound, 'stSnd')) report.animationMediaDropped += 1;
+  const start = sound && child(sound, 'stSnd');
+  const played = start ? soundOf(child(start, 'snd') ?? start, report) : sound && child(sound, 'endSnd') ? 'stop' : undefined;
 
   const result: SlideTransition = {
     type: effect?.type ?? (written ? 'fade' : 'none'),
@@ -69,6 +71,8 @@ export function parseTransition(
   if (effect && !isPlainTransition(effect)) result.effect = transitionEffectText(effect);
   const after = attrInt(el, 'advTm');
   if (after !== undefined && after >= 0) result.advanceAfterMs = after;
+  if (played) result.sound = played;
+  if (played && start && attrBool(start, 'loop')) result.soundLoop = true;
   if (attrBool(el, 'advClick') === false) result.advanceOnClick = false;
   return result;
 }

@@ -255,6 +255,7 @@ codec ignores them, and `readRunExtras` bounds what peers and
 - **Symbol fonts.** Text in Symbol, Wingdings 1-3 or Webdings, by `<a:sym>` or
   as its own font, becomes Unicode (`import/pptx/symbol-fonts.ts`). A code with
   no Unicode character stays and is counted.
+  [slides-fonts.md](slides-fonts.md) says which fonts draw them.
 
 ### Fields
 

@@ -57,7 +57,10 @@ function piecesOf(block: LayoutBlock, origin: { x: number; y: number }, by: Text
         } else {
           const box = { x, y: top, w, h: line.height };
           const pad = line.height * OVERHANG;
-          const clip = { x, y: top - pad, w, h: line.height + 2 * pad };
+          // Not into the next line, whose words may go elsewhere.
+          const above = line === block.lines[0] ? pad : 0;
+          const below = line === block.lines.at(-1) ? pad : 0;
+          const clip = { x, y: top - above, w, h: line.height + above + below };
           onLine.push({ index: u, start: unit[0], box, clip, color: run.inline.style.color });
         }
       }

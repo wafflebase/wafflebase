@@ -419,9 +419,10 @@ choice is **reuse existing**.
 | `<a:blip>` `grayscl` / `duotone` / `biLevel` | `recolor`, on elements, fills and backgrounds | ✅ |
 | `<a:blip>` `clrChange` ("Set Transparent Color") | `colorChange`: pixels of exactly that color, before the recolor | ✅ |
 | `<a:blip>` `tint` / `hsl` and other effects | counted in `pictureEffectsDropped`; the standard gives no formula | ⚠️ |
-| TIFF, BMP, EMF, WMF pictures | converted to PNG, see "Picture formats" below | ✅ |
-| `<p:graphicFrame>` SmartArt | the drawing part PowerPoint saved with it, as a group. Without one a grey box, counted in `smartArtPlaceholders` | ✅ |
-| `<p:graphicFrame><p:oleObj>` | its preview picture; the object is dropped and counted in `objectsAsPictures` | ✅ |
+| TIFF, BMP, EMF, WMF, PICT pictures | converted to PNG, see "Picture formats" below | ✅ |
+| `<p:graphicFrame>` SmartArt | a group: of the drawing part PowerPoint saved with it, or else laid out by us, see "SmartArt" below. A grey box when neither works, counted in `smartArtPlaceholders` | ⚠️ |
+| `<p:graphicFrame><p:oleObj>` | its preview picture, with the object's file in `ImageElement.data.object`, see "Embedded objects" below. One we do not keep is counted in `objectsAsPictures` | ✅ |
+| `<p:sldLayout type>` | all of `ST_SlideLayoutType`, onto our layout with the same slots; `cust` goes by its placeholders. Other values count in `unknownLayoutTypes`. Our export writes the closest type and `matchingName="wafflebase:<id>"`, which wins on import | ✅ |
 | Comments, classic and modern | returned beside the document, authors as plain names; see [slides-comments-sections.md](slides-comments-sections.md). Reactions and tasks are counted in `commentExtrasDropped`, comments without text in `commentsDropped`, those that lost their text range or shape in `commentAnchorsWidened` | ✅ |
 | `<p14:sectionLst>` | `SlidesDocument.sections` and `Slide.sectionId` | ✅ |
 | `<a:blipFill>` `<a:tile>` | `tile`, sized in deck px | ✅ |
@@ -445,23 +446,78 @@ flattened, M groups expanded, K shapes simplified."
 
 The image store takes PNG, JPEG, GIF and WebP. `import/pptx/picture/` turns the
 other formats PowerPoint writes into PNG, chosen by content, not by extension.
-It has no dependency and is `import()`ed on first use (17 kB gzipped).
+It has no dependency and is `import()`ed on first use. `.emz`, `.wmz` and `.pcz`
+are unpacked first.
 
 - **TIFF** (`tiff.ts`): gray, palette, RGB(A) and CMYK, 1 to 16 bits, strips or
-  tiles, plain, PackBits, LZW or Deflate. JPEG and fax compression are not read.
-  **BMP** and the bitmaps inside metafiles: `dib.ts`.
-- **EMF / WMF** (`emf.ts`, `wmf.ts`): a player that writes SVG through one GDI
-  device context (`gdi.ts`), which the host's `rasterizeSvg` draws at the size
-  the picture is shown. So a metafile needs that hook, as an SVG does. Records
-  it does not draw are counted in `metafilesApproximated`: regions, flood fill,
-  glyph-index and symbol-font text, triangle gradients, and most raster
-  operations. A file with only EMF+ records is skipped.
+  tiles, plain, PackBits, LZW, Deflate, fax (`fax.ts`: G3 and G4) or JPEG, whose
+  tiles the host's rasterizer decodes. BigTIFF, Lab, float and the old JPEG
+  scheme (6) are not read. **BMP** and the bitmaps inside metafiles: `dib.ts`.
+- **EMF / WMF / PICT** (`emf.ts`, `emfplus.ts`, `wmf.ts`, `pict.ts`): players that
+  write SVG through one GDI device context (`gdi.ts`), which the host's
+  `rasterizeSvg` draws at the size the picture is shown. So a metafile needs that
+  hook, as an SVG does. EMF+ records are played when the file says its plain
+  ones do not repeat them.
+- **Raster operations** (`rop.ts`): one that depends on the source and the
+  destination is `(D AND keep) XOR flip`, which SVG has as a `multiply` layer
+  under a `difference` one. That is exact for black and white; other colors under
+  a mixing operation are close, and counted.
+- `metafilesApproximated` counts files with anything not drawn as told: flood
+  fill, text by glyph index, right-to-left mirroring, patterns under a mixing
+  operation, and EMF+ custom caps, compound pens and image attributes.
 
 Files are untrusted. Limits: 64 MB per file unpacked, 32 million pixels decoded
 per picture (all bitmaps of a metafile together), 200,000 records, a million
 points, 7 million characters of SVG, 1,000 clips nested at most 32 deep. The SVG
-is made of our own markup with escaped text and inline PNGs, and still passes the
-CLI's `safeSvg`. A picture that fails is counted in `skippedImages`.
+is made of our own markup with escaped text and inline bitmaps, and still passes
+the CLI's `safeSvg`. A picture that fails is counted in `skippedImages`, as is
+one that is only linked: we fetch nothing.
+
+#### SmartArt
+
+`import/pptx/smartart/` lays out SmartArt that was saved without its shapes
+(PowerPoint 2007, and other writers), following ECMA-376 21.4. It is loaded only
+by a deck that needs it, in one chunk with the picture decoders
+(`import/pptx/rare.ts`).
+
+1. `data.ts` reads the points and connections, and walks the axes.
+2. `layout.ts` runs the definition: `forEach`, `choose` and `layoutNode` make a
+   tree of boxes; constraints size them; `composite`, `lin`, `snake`, `cycle`,
+   `pyra`, `hierRoot` and `hierChild` place them from the leaves up, shrinking to
+   fit; `conn` goes last.
+3. `text.ts` says whether a text fits its box. Widths are estimates, as the
+   import has no canvas.
+4. `rules.ts` applies `ruleLst` when a text or the boxes in a box do not fit.
+   Rules go in order. Each moves its value (font size, width, height, margin,
+   spacing) from the constraint toward `val`, or `fact` times the constraint,
+   and not past `max`; it stops where things fit, or stays at its end for the
+   next rule. What depends on the value follows, as all is laid out again. Boxes
+   are made smaller as a whole only when no rule is left. Texts joined by
+   `op="equ"` take the smallest size of any of them.
+5. `index.ts` writes DrawingML shapes with the colors and style of the
+   `colorsDef` and `styleDef`, which the ordinary shape import reads.
+
+A curved connector in a cycle follows the circle, as a line or as an arrow with
+the proportions of the preset one. Elsewhere a curved line is a Bézier curve
+between the sides it joins.
+
+`smartArtApproximated` counts graphics where the size of a text decided
+something (so sizes may differ from PowerPoint's by a few points), where a
+curved arrow outside a cycle is drawn straight or a `longCurve` as a short one,
+where a rule moved the content of several equal boxes together, and where the
+rules ran out of steps. Boxes, loops and steps are capped; a definition over a
+cap, or broken, gives the grey box.
+
+#### Embedded objects
+
+`ImageElement.data.object` keeps the file behind a preview picture as base64
+(`model/embedded-object.ts`) so that export writes the `<p:oleObj>` again. We
+never open or run it. It lives in the document, so it is limited to 256 KB each
+and 1 MB per deck (a Yorkie document has 10 MB for everything). Files with
+macros, files of any kind wrapped by the Packager (`Ole10Native`) and files whose content does not
+match their type are not kept. Values are checked again on export, since peers
+write them. Replacing the picture drops the object. Anyone who can open the deck
+can read the object, as they can in the PPTX.
 
 #### Multi-master decks and layout-background inheritance (2026-07-10)
 

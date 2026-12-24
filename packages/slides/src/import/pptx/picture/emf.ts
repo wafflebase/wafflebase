@@ -1,6 +1,7 @@
-import type { Bitmap } from './bitmap';
-import { decodeDib } from './dib';
-import { colorOf, decodeAnsi, Gdi, multiply, type Font, type Matrix, type Point, type Rect } from './gdi';
+import type { Bitmap, Picture } from './bitmap';
+import { decodeDib, decodeDibPicture } from './dib';
+import { EmfPlusPlayer } from './emfplus';
+import { CLIP, colorOf, decodeAnsi, Gdi, multiply, type Brush, type Font, type Matrix, type Point, type Rect } from './gdi';
 
 /** Records played from one file. */
 export const MAX_RECORDS = 200_000;
@@ -13,14 +14,15 @@ export interface Drawing {
 
 /** Records without a mark of their own, or that only tune what we do not do. */
 const SILENT = new Set([
-  13, 16, 21, 23, 28, 48, 49, 50, 51, 52, 65, 98, 99, 100, 101, 104, 109, 110, 111, 112, 113, 115, 119, 120, 121, 122,
+  16, 21, 23, 48, 49, 50, 51, 52, 65, 98, 99, 100, 101, 104, 109, 110, 111, 112, 113, 119, 121, 122,
 ]);
 
 /**
  * Play an enhanced metafile ([MS-EMF]) into an SVG. `undefined` when it draws
- * nothing we can: among those a file that is EMF+ only.
+ * nothing we can. EMF+ records are played when there are no plain ones beside
+ * them that say the same.
  */
-export async function playEmf(file: Uint8Array): Promise<Drawing | undefined> {
+export async function playEmf(file: Uint8Array, nesting = 0): Promise<Drawing | undefined> {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const i32 = (at: number): number => view.getInt32(at, true);
   const [device, mm] = [[i32(72), i32(76)], [i32(80), i32(84)]];
@@ -31,7 +33,7 @@ export async function playEmf(file: Uint8Array): Promise<Drawing | undefined> {
   const [l, t, r, b] = frame[2] > frame[0] && frame[3] > frame[1] ? frame : [bounds[0], bounds[1], bounds[2] + 1, bounds[3] + 1];
   if (!(r > l && b > t)) return undefined;
 
-  const player = new EmfPlayer(new Gdi({ l, t, r, b }, perMm));
+  const player = new EmfPlayer(new Gdi({ l, t, r, b }, perMm), nesting);
   for (let at = 0, count = 0; at + 8 <= file.length; count++) {
     const size = view.getUint32(at + 4, true);
     if (count >= MAX_RECORDS) {
@@ -42,7 +44,10 @@ export async function playEmf(file: Uint8Array): Promise<Drawing | undefined> {
     const type = view.getUint32(at, true);
     if (type === 14) break;
     try {
-      player.play(type, new DataView(file.buffer, file.byteOffset + at, size));
+      const record = new DataView(file.buffer, file.byteOffset + at, size);
+      if (type === 70) await player.comment(record);
+      // Between the records of an EMF+ file these only repeat it, until it asks for them.
+      else if (!player.plus || player.plus.plain) player.play(type, record);
     } catch {
       // A record that names bytes outside itself, or is over a limit.
       player.gdi.unsupported++;
@@ -55,7 +60,9 @@ export async function playEmf(file: Uint8Array): Promise<Drawing | undefined> {
 
 class EmfPlayer {
   private record!: DataView;
-  constructor(readonly gdi: Gdi) {}
+  /** Plays the EMF+ records of a file that has only those. */
+  plus?: EmfPlusPlayer;
+  constructor(readonly gdi: Gdi, private readonly nesting: number) {}
 
   private i32 = (at: number): number => this.record.getInt32(at, true);
   private u32 = (at: number): number => this.record.getUint32(at, true);
@@ -105,9 +112,17 @@ class EmfPlayer {
   }
 
   /** The DIB whose header and pixel offsets and sizes stand at `at`. */
-  private dib(at: number, alpha = false): Bitmap | undefined {
+  private dib(at: number, alpha = false): Picture | undefined {
     const [header, headerSize, bits, bitsSize] = [0, 4, 8, 12].map((o) => this.u32(at + o));
-    return headerSize ? decodeDib(this.bytes(header, headerSize), this.bytes(bits, bitsSize), this.gdi.budget, alpha) : undefined;
+    return headerSize
+      ? decodeDibPicture(this.bytes(header, headerSize), this.bytes(bits, bitsSize), this.gdi.budget, alpha)
+      : undefined;
+  }
+  private bitmap(at: number, mono = false): Bitmap | undefined {
+    const [header, headerSize, bits, bitsSize] = [0, 4, 8, 12].map((o) => this.u32(at + o));
+    return headerSize
+      ? decodeDib(this.bytes(header, headerSize), this.bytes(bits, bitsSize), this.gdi.budget, false, mono)
+      : undefined;
   }
 
   private region(at: number, size: number): Rect[] {
@@ -122,7 +137,8 @@ class EmfPlayer {
     const reference = this.point(at);
     const [count, offset, options] = [this.u32(at + 8), this.u32(at + 12), this.u32(at + 16)];
     const dx = this.u32(at + 36);
-    if (options & 2) gdi.fillRects([this.rect(at + 20)], gdi.get().backColor); // ETO_OPAQUE
+    const box = this.rect(at + 20);
+    if (options & 2) gdi.fillRects([box], gdi.get().backColor); // ETO_OPAQUE
     if (!count) return;
     if (options & 0x10) {
       gdi.unsupported++; // glyph numbers, not characters
@@ -133,15 +149,21 @@ class EmfPlayer {
       ? { text: new TextDecoder('utf-16le').decode(bytes), sizes: undefined }
       : decodeAnsi(bytes, gdi.get().font.charset);
     let advances: number[] | undefined;
+    let drops: number[] | undefined;
     if (dx && dx + count * 4 <= this.record.byteLength) {
       const step = options & 0x2000 ? 8 : 4; // ETO_PDY has pairs
-      const all = Array.from({ length: count }, (_, i) =>
-        dx + i * step + 4 <= this.record.byteLength ? this.i32(dx + i * step) : 0,
-      );
-      let i = 0;
-      advances = sizes ? sizes.map((size) => (size === 2 ? all[i++] + all[i++] : all[i++])) : all;
+      const read = (from: number): number[] => {
+        const all = Array.from({ length: count }, (_, i) =>
+          from + i * step + 4 <= this.record.byteLength ? this.i32(from + i * step) : 0,
+        );
+        let i = 0;
+        return sizes ? sizes.map((size) => (size === 2 ? all[i++] + all[i++] : all[i++])) : all;
+      };
+      advances = read(dx);
+      if (step === 8) drops = read(dx + 4);
     }
-    gdi.text(text, reference, advances);
+    // ETO_CLIPPED and ETO_RTLREADING
+    gdi.text(text, reference, advances, { drops, rtl: (options & 0x80) !== 0, box: options & 4 ? box : undefined });
   }
 
   play(type: number, record: DataView): void {
@@ -158,6 +180,12 @@ class EmfPlayer {
       case 6: case 89: return gdi.polylineTo(this.points(28, u32(24), type === 6));
       case 7: case 90: return this.figures(type === 7).forEach((figure) => gdi.polyline(figure));
       case 8: case 91: return gdi.polygons(this.figures(type === 8));
+      case 13: return gdi.set({ brushOrg: point(8) });
+      case 15: {
+        const [x, y] = point(8);
+        return gdi.fillRects([{ l: x, t: y, r: x + 1, b: y + 1 }], color(16));
+      }
+      case 28: return gdi.keepClip();
       case 9: return gdi.set({ windowExt: point(8) });
       case 10: return gdi.set({ windowOrg: point(8) });
       case 11: return gdi.set({ viewportExt: point(8) });
@@ -215,9 +243,9 @@ class EmfPlayer {
       case 62: return gdi.paintPath(true, false);
       case 63: return gdi.paintPath(true, true);
       case 64: return gdi.paintPath(false, true);
+      case 66: return gdi.widenPath();
       case 67: return gdi.clipToPath(u32(8));
       case 68: return gdi.abortPath();
-      case 70: return this.comment();
       case 71: case 74: {
         const at = type === 71 ? 32 : 28;
         const before = dc.brush;
@@ -225,23 +253,31 @@ class EmfPlayer {
         gdi.fillRects(this.region(at, u32(24)));
         return gdi.set({ brush: before });
       }
+      case 72: {
+        const brush = gdi.object(u32(28));
+        if (brush?.type === 'brush') gdi.frameRects(this.region(40, u32(24)), brush, i32(32), i32(36));
+        return;
+      }
+      case 73: return gdi.invertRects(this.region(28, u32(24)));
       case 75: {
         const rects = this.region(16, u32(8));
-        if (u32(8) === 0 && u32(12) === 5) return gdi.resetClip();
+        if (u32(8) === 0 && u32(12) === CLIP.copy) return gdi.resetClip();
         return gdi.clipToRects(rects, u32(12), true);
       }
-      case 76: case 77: case 114: return this.blit(type);
+      case 76: case 77: case 114: case 116: return this.blit(type);
+      case 78: return this.maskBlit();
+      case 79: return this.parallelogramBlit();
       case 80: {
         // SETDIBITSTODEVICE draws pixel for pixel; its size is the source's.
         const bitmap = this.dib(48);
-        if (bitmap) gdi.drawBitmap(crop(bitmap, i32(32), i32(36), i32(40), i32(44), true), i32(24), i32(28), i32(40), i32(44));
+        if (bitmap) gdi.drawBitmap(cropPicture(bitmap, i32(32), i32(36), i32(40), i32(44), true), i32(24), i32(28), i32(40), i32(44));
         return;
       }
       case 81: {
         const bitmap = this.dib(48);
         const [x, y, sx, sy, sw, sh] = [24, 28, 32, 36, 40, 44].map(i32);
         const [w, h] = [i32(72), i32(76)];
-        if (bitmap) return gdi.drawBitmap(crop(bitmap, sx, sy, sw, sh, true), x, y, w, h, u32(68));
+        if (bitmap) return gdi.drawBitmap(cropPicture(bitmap, sx, sy, sw, sh, true), x, y, w, h, u32(68));
         return this.gdi.pattern(u32(68), { l: x, t: y, r: x + w, b: y + h });
       }
       case 82: return gdi.create(u32(8), { type: 'font', font: this.font(12) });
@@ -250,8 +286,8 @@ class EmfPlayer {
         for (let i = 0, n = Math.min(u32(36), 10_000); i < n; i++) this.text(type === 97, 40 + i * 40);
         return;
       case 93: case 94: {
-        const bitmap = this.dib(16);
-        return gdi.create(u32(8), { type: 'brush', bitmap });
+        const mono = type === 93;
+        return gdi.create(u32(8), { type: 'brush', bitmap: this.bitmap(16, mono), mono });
       }
       case 95: {
         const style = u32(28);
@@ -261,23 +297,38 @@ class EmfPlayer {
           : undefined;
         // A cosmetic pen is a pixel wide, whatever its units.
         const width = style & 0xf0000 ? u32(32) : 0;
+        const [brushStyle, hatch] = [u32(36), u32(44)];
+        // BS_HATCHED, and BS_DIBPATTERN with its pattern after the pen.
+        const brush: Brush | undefined =
+          brushStyle === 2 ? brushOf(2, color(40), hatch)
+          : brushStyle === 3 || brushStyle === 5 ? { type: 'brush', bitmap: this.bitmap(12) }
+          : undefined;
         // A pen of BS_NULL draws nothing, as PS_NULL does.
-        return gdi.create(u32(8), { type: 'pen', style: u32(36) === 1 ? 5 : style, width, color: color(40), dashes });
+        return gdi.create(u32(8), { type: 'pen', style: brushStyle === 1 ? 5 : style, width, color: color(40), dashes, brush });
       }
       case 108: return this.smallText();
       case 118: return this.gradient();
       case 26: return gdi.offsetClip(point(8));
+      case 115: // SETLAYOUT: the only one that matters mirrors the page
+        if (u32(8) & 1) gdi.unsupported++;
+        return;
+      case 120: return gdi.set({ wordExtra: u32(12) ? i32(8) / u32(12) : 0 });
     }
     if (!SILENT.has(type)) gdi.unsupported++;
   }
 
   private clockwise = false;
 
-  /** An EMF+ comment repeats the picture for newer readers; one without a plain twin draws nothing here. */
-  private comment(): void {
-    if (this.record.byteLength < 20 || this.u32(12) !== 0x2b464d45) return;
-    // EmfPlusHeader, whose flag says whether plain records follow too.
-    if (this.record.getUint16(16, true) === 0x4001 && !(this.record.getUint16(18, true) & 1)) this.gdi.unsupported++;
+  /** An EMF+ comment repeats the picture for newer readers, or is all there is. */
+  async comment(record: DataView): Promise<void> {
+    if (record.byteLength < 20 || record.getUint32(12, true) !== 0x2b464d45) return;
+    if (!this.plus) {
+      // EmfPlusHeader, whose flag says whether plain records follow too.
+      if (record.getUint16(16, true) !== 0x4001 || record.getUint16(18, true) & 1) return;
+      this.plus = new EmfPlusPlayer(this.gdi, this.nesting);
+    }
+    const size = Math.min(record.getUint32(8, true) - 4, record.byteLength - 16);
+    if (size > 0) await this.plus.play(new DataView(record.buffer, record.byteOffset + 16, size));
   }
 
   private polyDraw(wide: boolean): void {
@@ -296,7 +347,15 @@ class EmfPlayer {
     }
   }
 
-  /** BITBLT, STRETCHBLT and ALPHABLEND, whose records differ only at the end. */
+  /** The part of the picture a record names, through its own transform. */
+  private source(bitmap: Picture, at: number, sw: number, sh: number): Picture {
+    const [a, b, c, d, e, f] = this.matrix(at + 8);
+    if (b || c) this.gdi.unsupported++;
+    const [x, y] = [this.i32(at), this.i32(at + 4)];
+    return cropPicture(bitmap, Math.round(x * a + e), Math.round(y * d + f), Math.round(sw * a), Math.round(sh * d), false);
+  }
+
+  /** BITBLT, STRETCHBLT, ALPHABLEND and TRANSPARENTBLT, whose records differ only at the end. */
   private blit(type: number): void {
     const [x, y, w, h] = [24, 28, 32, 36].map(this.i32);
     const rop = this.u32(40);
@@ -304,10 +363,53 @@ class EmfPlayer {
     const bitmap = this.dib(84, blend && rop >>> 24 === 1);
     if (!bitmap) return this.gdi.pattern(rop, { l: x, t: y, r: x + w, b: y + h });
     const [sw, sh] = type === 76 ? [w, h] : [this.i32(100), this.i32(104)];
-    const source = crop(bitmap, this.i32(44), this.i32(48), sw, sh, false);
+    const source = this.source(bitmap, 44, sw, sh);
+    if (type === 116) {
+      if ('data' in source) clearPixels(source, rop);
+      else this.gdi.unsupported++;
+      return this.gdi.drawBitmap(source, x, y, w, h);
+    }
     if (!blend) return this.gdi.drawBitmap(source, x, y, w, h, rop);
-    if (rop >>> 24 === 1) unmultiply(source);
+    if (rop >>> 24 === 1 && 'data' in source) unmultiply(source);
     this.gdi.drawBitmap(source, x, y, w, h, undefined, ((rop >>> 16) & 0xff) / 255);
+  }
+
+  /** Two raster operations, for where a mask is 1 and where it is 0. */
+  private maskBlit(): void {
+    const { i32, u32, gdi } = this;
+    const [x, y, w, h] = [24, 28, 32, 36].map(i32);
+    const rop4 = u32(40);
+    const [inside, outside] = [rop4 & 0xffffff, (rop4 >>> 24) << 16];
+    const bitmap = this.dib(84);
+    const mask = this.bitmap(112, true);
+    if (!mask) {
+      if (bitmap) gdi.drawBitmap(this.source(bitmap, 44, w, h), x, y, w, h, inside);
+      else gdi.pattern(inside, { l: x, t: y, r: x + w, b: y + h });
+      return;
+    }
+    const shape = crop(mask, i32(100), i32(104), w, h, false);
+    const source = bitmap ? this.source(bitmap, 44, w, h) : shape;
+    if (!('data' in source)) throw new Error('a mask needs pixels');
+    for (const [rop, bit] of [[inside, 255], [outside, 0]] as const) {
+      if ((rop >>> 16 & 0xff) !== 0xaa) gdi.drawBitmap(masked(source, shape, bit), x, y, w, h, rop);
+    }
+  }
+
+  /** PLGBLT: a picture whose corners go to three points. */
+  private parallelogramBlit(): void {
+    const { i32, point, gdi } = this;
+    const bitmap = this.dib(96);
+    if (!bitmap) return;
+    const [sw, sh] = [i32(56), i32(60)];
+    let source = this.source(bitmap, 48, sw, sh);
+    const mask = this.bitmap(124, true);
+    if (mask && 'data' in source) source = masked(source, crop(mask, i32(112), i32(116), sw, sh, false), 255);
+    else if (mask) gdi.unsupported++;
+    const [o, x, y] = [24, 32, 40].map(point);
+    const { width, height } = source;
+    gdi.drawBitmapIn(source, [
+      (x[0] - o[0]) / width, (x[1] - o[1]) / width, (y[0] - o[0]) / height, (y[1] - o[1]) / height, o[0], o[1],
+    ]);
   }
 
   private smallText(): void {
@@ -325,10 +427,6 @@ class EmfPlayer {
 
   private gradient(): void {
     const [vertices, count, mode] = [this.u32(24), this.u32(28), this.u32(32)];
-    if (mode > 1) {
-      this.gdi.unsupported++;
-      return;
-    }
     const corner = (i: number): { at: Point; color: string } => {
       if (i >= vertices) throw new RangeError('vertex out of range');
       const at = 36 + i * 16;
@@ -336,6 +434,12 @@ class EmfPlayer {
       return { at: this.point(at), color: colorOf(channel(8) | (channel(10) << 8) | (channel(12) << 16)) };
     };
     const rects = 36 + vertices * 16;
+    if (mode === 2) {
+      if (rects + count * 12 > this.record.byteLength) throw new RangeError('outside the record');
+      return this.gdi.gradientTriangles(
+        Array.from({ length: count }, (_, i) => [0, 4, 8].map((o) => corner(this.u32(rects + i * 12 + o)))),
+      );
+    }
     if (rects + count * 8 > this.record.byteLength) throw new RangeError('outside the record');
     for (let i = 0; i < count; i++) {
       const [a, b] = [corner(this.u32(rects + i * 8)), corner(this.u32(rects + i * 8 + 4))];
@@ -344,7 +448,7 @@ class EmfPlayer {
   }
 }
 
-export function brushOf(style: number, color: string, hatch: number): { type: 'brush'; color?: string; hatch?: number } {
+export function brushOf(style: number, color: string, hatch: number): Brush {
   if (style === 1) return { type: 'brush' };
   return style === 2 ? { type: 'brush', color, hatch } : { type: 'brush', color };
 }
@@ -364,6 +468,38 @@ export function crop(bitmap: Bitmap, x: number, y: number, w: number, h: number,
   for (let row = 0; row < height; row++) {
     const from = ((top + row) * bitmap.width + left) * 4;
     data.set(bitmap.data.subarray(from, from + width * 4), row * width * 4);
+  }
+  return { width, height, data };
+}
+
+/** {@link crop}, or for a picture that is not decoded a note of the part to show. */
+export function cropPicture(picture: Picture, x: number, y: number, w: number, h: number, fromBottom: boolean): Picture {
+  if ('data' in picture) return crop(picture, x, y, w, h, fromBottom);
+  const { width: fullWidth, height: fullHeight } = picture;
+  const [width, height] = [Math.min(Math.abs(w), fullWidth), Math.min(Math.abs(h), fullHeight)];
+  if (!width || !height || (width === fullWidth && height === fullHeight)) return picture;
+  const left = Math.max(0, Math.min(x, fullWidth - width));
+  const top = Math.max(0, Math.min(fromBottom ? fullHeight - y - height : y, fullHeight - height));
+  return { ...picture, width, height, part: { x: left, y: top, fullWidth, fullHeight } };
+}
+
+/** Make the pixels of the color `ref` transparent. */
+function clearPixels({ data }: Bitmap, ref: number): void {
+  const [r, g, b] = [ref & 0xff, (ref >> 8) & 0xff, (ref >> 16) & 0xff];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] === r && data[i + 1] === g && data[i + 2] === b) data[i + 3] = 0;
+  }
+}
+
+/** The pixels of `source` where `mask`, stretched over it, has the value `bit`. */
+function masked(source: Bitmap, mask: Bitmap, bit: number): Bitmap {
+  const { width, height } = source;
+  const data = source.data.slice();
+  for (let y = 0, i = 3; y < height; y++) {
+    const row = Math.floor((y * mask.height) / height) * mask.width;
+    for (let x = 0; x < width; x++, i += 4) {
+      if (mask.data[(row + Math.floor((x * mask.width) / width)) * 4] !== bit) data[i] = 0;
+    }
   }
   return { width, height, data };
 }
