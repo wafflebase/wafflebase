@@ -114,8 +114,7 @@ written directly — `updateElementFrame` rejects connectors so the cached
 frame cannot drift out of sync with the endpoints.
 
 `ShapeKind` drops `'line'` and `'arrow'`. The path-builder dispatcher's
-special-cased `drawLine` / `drawArrow` branches are removed from
-`shape-special.ts`.
+special-cased `drawLine` / `drawArrow` branches are removed.
 
 The "Line" tool and "Arrow" tool produce the same `ConnectorElement`
 shape — Arrow simply pre-fills `arrowheads.end = { kind: 'triangle',
@@ -558,8 +557,7 @@ packages/slides/src/
 │   │   ├── index.ts                       NEW
 │   │   └── defaults.ts                    NEW
 │   ├── element-renderer.ts                MODIFY — dispatch connector
-│   ├── shape-renderer.ts                  MODIFY — drop line/arrow branches
-│   └── shape-special.ts                   MODIFY — drop drawLine/drawArrow
+│   └── shape-renderer.ts                  MODIFY — drop line/arrow branches
 ├── view/editor/
 │   └── interactions/
 │       ├── insert-connector.ts            NEW (incl. buildConnectorInit)
