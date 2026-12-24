@@ -46,6 +46,13 @@ describe('a face per script', () => {
     expect(calls.map((c) => [c.text, /East/.test(c.font)])).toEqual([['ab', false], ['한글', true], ['cd', false]]);
   });
 
+  it('starts at the right with a right-to-left word', () => {
+    const at = paint([['(שלום עולם', { fontFamily: 'Lat', csFontFamily: 'Hebrew' }]], {}, true)
+      .map((c): [string, number] => [c.text, c.x]);
+    const order = at.sort((a, b) => a[1] - b[1]).map(([text]) => text);
+    expect(order).toEqual(['עולם', ' ', 'שלום', '(']);
+  });
+
   it('draws a run without one in a single call, as before', () => {
     expect(paint([['ab한글cd', { fontFamily: 'Lat' }]]).map((c) => c.text)).toEqual(['ab한글cd']);
   });

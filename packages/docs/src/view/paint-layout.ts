@@ -534,6 +534,8 @@ export function fillSpacedText(
   };
   const spacing = { letterSpacing: letterPx, wordSpacing: wordPx, charScale };
   let penX = x;
+  // The stored order runs from the right in a right-to-left run.
+  if (ctx.direction === 'rtl') pieces.reverse();
   pieces.forEach((piece, i) => {
     const ownFont = piece.scale !== 1 || piece.family !== undefined;
     if (ownFont) setFont(piece.scale, piece.family);
