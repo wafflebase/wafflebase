@@ -48,6 +48,8 @@ async function syncClients(
 export interface TwoUserSlidesContext {
   storeA: YorkieSlidesStore;
   storeB: YorkieSlidesStore;
+  docA: yorkie.Document<YorkieSlidesRoot>;
+  docB: yorkie.Document<YorkieSlidesRoot>;
   sync(): Promise<void>;
   cleanup(): Promise<void>;
 }
@@ -94,6 +96,8 @@ export async function createTwoUserSlides(
   return {
     storeA,
     storeB,
+    docA,
+    docB,
     async sync() {
       await syncClients([
         { client: clientA, doc: docA },

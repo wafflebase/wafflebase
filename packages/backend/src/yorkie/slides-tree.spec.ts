@@ -105,6 +105,39 @@ describe('slides-tree', () => {
     expect(result).toEqual(original);
   });
 
+  it('keeps sections, and drops them with a deck that has none', () => {
+    const base = makeDeck();
+    const deck = {
+      ...base,
+      slides: base.slides.map((s) => ({ ...s, sectionId: 'a' })),
+      sections: [
+        { id: 'a', name: 'Intro' },
+        { id: 'b', name: 'Empty' },
+      ],
+    };
+    doc.update((root) => writeSlidesRoot(root, deck));
+    expect(readSlidesRoot(doc.getRoot())).toEqual(deck);
+
+    doc.update((root) => writeSlidesRoot(root, base));
+    expect(readSlidesRoot(doc.getRoot())).toEqual(base);
+  });
+
+  it('reads past section entries that are not sections', () => {
+    doc.update((root) => {
+      writeSlidesRoot(root, makeDeck());
+      root.sections = [
+        null,
+        3,
+        { id: 'a', name: 'Intro' },
+        { name: 'no id' },
+        { id: 'a', name: 'again' },
+      ] as never;
+    });
+    expect(readSlidesRoot(doc.getRoot()).sections).toEqual([
+      { id: 'a', name: 'Intro' },
+    ]);
+  });
+
   it('replaces every top-level field on a subsequent write', () => {
     doc.update((root) => writeSlidesRoot(root, makeDeck()));
     const second: SlidesDocument = {

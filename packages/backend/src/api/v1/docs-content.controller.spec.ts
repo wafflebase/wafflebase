@@ -281,6 +281,62 @@ describe('ApiV1DocsContentController', () => {
       );
     });
 
+    it('stores comments sent with a deck as plain names, and never overwrites one', async () => {
+      const base = makeSlidesFixture() as { slides: Array<{ id: string }> };
+      const thread = (id: string, body: string) => ({
+        id,
+        anchor: { kind: 'slides', slideId: base.slides[0].id, x: 1, y: 2 },
+        comments: [
+          {
+            id: 'c1',
+            author: { userId: '1', username: 'ann' },
+            body,
+            createdAt: 1_600_000_000_000,
+          },
+        ],
+        resolved: true,
+        createdAt: 1_600_000_000_000,
+      });
+      documentService.getDocumentOrThrow.mockResolvedValue({
+        id: 'd1',
+        workspaceId: 'ws-1',
+        type: 'slides',
+      });
+      const kept = thread('old', 'kept');
+      const root: Record<string, unknown> = { comments: { old: kept } };
+      yorkieService.withDocument.mockImplementation(
+        (_id: string, cb: (doc: unknown) => unknown) =>
+          Promise.resolve(
+            cb({
+              update: (fn: (r: typeof root) => void) => fn(root),
+              getRoot: () => root,
+            }),
+          ),
+      );
+
+      const result = await putContent('ws-1', 'd1', {
+        ...base,
+        comments: [thread('old', 'changed'), thread('new', '@[bob](2) hi'), 5],
+      });
+      expect(result).not.toHaveProperty('comments');
+      const comments = root.comments as Record<string, ReturnType<typeof thread>>;
+      expect(comments.old).toBe(kept);
+      expect(Object.keys(comments)).toEqual(['old', 'new']);
+      expect(comments.new.comments[0]).toEqual({
+        id: 'c1',
+        author: { userId: 'import:ann', username: 'ann' },
+        body: '@bob hi',
+        createdAt: 1_600_000_000_000n,
+      });
+
+      await expect(
+        putContent('ws-1', 'd1', { ...base, comments: {} }),
+      ).rejects.toThrow(/'comments' must be an array/);
+      await expect(
+        putContent('ws-1', 'd1', { ...base, sections: 'x' }),
+      ).rejects.toThrow(/'sections' must be an array/);
+    });
+
     it('keeps PPTX meta through PUT and returns the stored, clamped meta', async () => {
       const base = makeSlidesFixture();
       const deck = {

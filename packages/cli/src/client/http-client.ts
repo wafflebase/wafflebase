@@ -1,5 +1,5 @@
 import type { Document } from '@wafflebase/docs';
-import type { SlidesDocument } from '@wafflebase/slides/node';
+import type { SlideCommentThread, SlidesDocument } from '@wafflebase/slides/node';
 import type { CliConfig } from '../config/config.js';
 import { parseContentDispositionFilename } from './content-disposition.js';
 // Every identifier interpolated into a request path goes through `seg()`,
@@ -198,6 +198,11 @@ export interface BoardElementSummary {
   votes?: number;
   author?: string;
 }
+
+/** A deck, with the review comments of the file it was imported from. */
+export type SlidesContentBody = SlidesDocument & {
+  comments?: SlideCommentThread[];
+};
 
 /** A comment thread as the comments endpoint returns it. */
 export interface CommentThread {
@@ -608,7 +613,7 @@ export class HttpClient {
       `/documents/${seg(docId)}/content`,
     );
   }
-  putSlidesContent(docId: string, deck: SlidesDocument) {
+  putSlidesContent(docId: string, deck: SlidesContentBody) {
     return this.request<SlidesDocument>(
       'PUT',
       `/documents/${seg(docId)}/content`,

@@ -32,6 +32,35 @@ export type {
   SlideTransition,
   SlidesDocument,
 } from './model/presentation';
+export {
+  migrateSections,
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  planSlideStep,
+  sectionAt,
+  sectionIdForMove,
+  sectionSpans,
+  sectionTagFixes,
+} from './model/sections';
+export {
+  elementFrames,
+  importedAuthor,
+  readImportedComments,
+  readSlideAnchor,
+  resolveSlideAnchor,
+  slideAnchorAt,
+  withoutMentions,
+} from './model/comments';
+export type {
+  ResolvedSlideAnchor,
+  SlideTextRange,
+  SlideComment,
+  SlideCommentAnchor,
+  SlideCommentThread,
+} from './model/comments';
+export { clampFraction, frameFractionToWorld, worldToFrameFraction } from './model/frame-fraction';
+export type { Section, SectionEdit, SectionSpan, SlideStep } from './model/sections';
 export { scaleElementHeight, scaleEndpointY } from './model/slide-size';
 export {
   deckSlideHeight,
@@ -312,7 +341,7 @@ export { readLink, slideHref, type CustomShow } from './model/links';
 export { MEDIA_TYPES, mediaFileId, readMedia, type MediaPlayback, type SlideMedia } from './model/media';
 export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
 export { slideTriggers, type SlideTrigger } from './model/presentation';
-export { defaultPresentationTitle } from './model/messages';
+export { defaultPresentationTitle, defaultSectionName, untitledSectionName } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)
 export {

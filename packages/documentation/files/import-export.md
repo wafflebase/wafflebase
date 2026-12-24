@@ -67,7 +67,7 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
 | `.pptx` | Slides, text boxes, shapes, images, tables, charts, SmartArt, groups, theme colors, transitions, and animations |
 
-When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, becomes a picture. TIFF, EMF, and WMF pictures are converted. Comments and sections are left out.
+When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, becomes a picture. TIFF, EMF, and WMF pictures are converted. Comments and sections are kept; reactions to comments and tasks are not.
 
 Excel font family, font size, hyperlinks, and conditional formatting are not imported.
 
@@ -106,7 +106,7 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 | Doc PDF (`.pdf`) | Paginated pages that match the page layout on screen |
 | Markdown (`.md`) | Headings, lists, tables, links, images, bold, italic, and strikethrough |
 | Plain text (`.txt`) | Text only, one paragraph per line, with table cells separated by tabs and images shown as `[image]` |
-| PowerPoint (`.pptx`) | An editable deck with slides, shapes, text, images, tables, and the theme |
+| PowerPoint (`.pptx`) | An editable deck with slides, sections, shapes, text, images, tables, comments, and the theme |
 | Slides PDF (`.pdf`) | One slide per page |
 | Board PNG or PDF | The whole board, or only the selected items |
 

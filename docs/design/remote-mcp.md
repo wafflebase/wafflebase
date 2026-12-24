@@ -204,9 +204,9 @@ Authoring tools as built:
   it is unset or not http(s).
 - **Comments.** `comments_list` (open by default, `status` for resolved or
   all), `comment_reply` and `comment_resolve` (also reopens) wrap
-  `documents/:id/comments` on sheets, docs and PDFs. Anchors are compacted to
-  a cell ref, a quoted text (≤200 chars) or a 1-based PDF page; a cell
-  thread whose row or column is gone is `orphaned`. Thread *creation* stays
+  `documents/:id/comments` on sheets, docs, slides and PDFs. Anchors are compacted to
+  a cell ref, a quoted text (≤200 chars), a 1-based slide or a 1-based PDF
+  page; a thread whose cell, slide or element is gone is `orphaned`. Thread *creation* stays
   in `comment_add`, which still cannot anchor on docs text.
 - **Sheets.** `sheets_format_range`, `sheets_set_dimensions` (widths,
   heights, freeze), tab add/rename/delete, `sheets_add_chart`,

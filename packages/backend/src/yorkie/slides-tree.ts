@@ -18,8 +18,8 @@
  * fields overwrite whatever is on the root, and `meta` is rewritten as a
  * fresh object so stale theme/master ids cannot leak from a prior write.
  */
-import { migrateMeta } from '@wafflebase/slides';
-import type { Guide, Master, Meta, Theme } from '@wafflebase/slides';
+import { migrateMeta, migrateSections } from '@wafflebase/slides';
+import type { Guide, Master, Meta, Section, Theme } from '@wafflebase/slides';
 import type { SlidesDocument, SlidesLayout, SlidesSlide } from './yorkie.types';
 import { unwrapJson } from './yorkie-json';
 
@@ -46,6 +46,8 @@ export interface SlidesYorkieRoot extends Record<string, unknown> {
   slides?: SlidesSlide[];
   /** Presentation-wide alignment guides. Optional for pre-ruler decks. */
   guides?: Guide[];
+  /** Named groups in the slide list; absent on a deck without any. */
+  sections?: Section[];
 }
 
 /**
@@ -68,6 +70,13 @@ export function readSlidesRoot(root: SlidesYorkieRoot): SlidesDocument {
   const layouts = unwrapJson<SlidesLayout[]>(root.layouts) ?? [];
   const slides = unwrapJson<SlidesSlide[]>(root.slides) ?? [];
   const guides = unwrapJson<Guide[]>(root.guides) ?? [];
+  // Entry by entry: the array's `toJSON` throws on a null one.
+  const sections = migrateSections(
+    Array.from((root.sections ?? []) as ArrayLike<Section | null>).map((s) => ({
+      id: s?.id,
+      name: s?.name,
+    })),
+  );
   return {
     meta: {
       title: metaSrc?.title ?? 'Untitled presentation',
@@ -80,6 +89,7 @@ export function readSlidesRoot(root: SlidesYorkieRoot): SlidesDocument {
     layouts,
     slides,
     guides,
+    ...(sections.length > 0 && { sections }),
   };
 }
 
@@ -88,7 +98,8 @@ export function readSlidesRoot(root: SlidesYorkieRoot): SlidesDocument {
  * Caller must invoke this inside a `doc.update(root => …)` block.
  *
  * **Destructive contract:** every top-level slides field on the root
- * (`meta`, `themes`, `masters`, `layouts`, `slides`) is overwritten.
+ * (`meta`, `themes`, `masters`, `layouts`, `slides`, `guides`, `sections`)
+ * is overwritten. Comments are not part of a `SlidesDocument` and stay.
  * Concurrent collaborator edits made between the read and the write
  * may be lost — this is a last-write-wins primitive, used by the
  * CLI's import flow which already opts in to that semantic.
@@ -111,6 +122,7 @@ export function writeSlidesRoot(
   // pass a document without a `guides` field. Normalize to an empty
   // array on write so `readSlidesRoot` always returns the same shape.
   root.guides = document.guides ?? [];
+  root.sections = migrateSections(document.sections);
 }
 
 /**

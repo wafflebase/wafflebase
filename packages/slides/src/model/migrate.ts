@@ -10,6 +10,7 @@ import type { Fill, GradientFill, ThemeColor } from './theme';
 import { DEFAULT_MASTER } from './master';
 import { normalizeDeckFonts } from './deck-fonts';
 import { generateId } from './element';
+import { migrateSections } from './sections';
 import { defaultLight } from '../themes/default-light';
 
 /**
@@ -138,7 +139,8 @@ export function migrateDocument(input: unknown): SlidesDocument {
     const masterId = firstStringId(masters);
     if (masterId !== undefined) meta.masterId = masterId;
   }
-  return { meta, themes, masters, layouts, slides, guides };
+  const sections = migrateSections(raw?.sections);
+  return { meta, themes, masters, layouts, slides, guides, ...(sections.length > 0 && { sections }) };
 }
 
 /**
@@ -242,6 +244,7 @@ function migrateSlide(slide: any): any {
   if (slide?.hidden === true) migrated.hidden = true;
   if (typeof slide?.masterId === 'string' && slide.masterId) migrated.masterId = slide.masterId;
   if (slide?.hideMasterShapes === true) migrated.hideMasterShapes = true;
+  if (typeof slide?.sectionId === 'string' && slide.sectionId) migrated.sectionId = slide.sectionId;
   return migrated;
 }
 

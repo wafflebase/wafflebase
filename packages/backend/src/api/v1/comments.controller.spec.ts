@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { createSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import { MemSlidesStore } from '@wafflebase/slides';
+import type { SlidesDocument } from '@wafflebase/slides';
 import { ApiV1CommentsController } from './comments.controller';
 import type { AuthenticatedRequest } from '../../auth/auth.types';
 
@@ -396,6 +398,155 @@ describe('ApiV1CommentsController on a PDF', () => {
   });
 });
 
+describe('ApiV1CommentsController on a deck', () => {
+  function deckRoot(): Record<string, unknown> {
+    const store = new MemSlidesStore();
+    store.batch(() => {
+      store.addSlide('blank');
+      store.addSlide('blank');
+    });
+    const [, second] = store.read().slides;
+    store.batch(() => {
+      store.addElement(second.id, {
+        type: 'shape',
+        frame: { x: 100, y: 200, w: 400, h: 100, rotation: 0 },
+        data: { kind: 'rect' },
+      } as never);
+    });
+    return store.read() as unknown as Record<string, unknown>;
+  }
+  const ids = (root: Record<string, unknown>) => {
+    const slides = (root as unknown as SlidesDocument).slides;
+    return { slideId: slides[1].id, elementId: slides[1].elements[0].id };
+  };
+
+  it('pins a thread on an element, by default at its top-right corner', async () => {
+    const root = deckRoot();
+    const { controller, withDocument, notificationService } = harness(
+      'slides',
+      root,
+    );
+    const { slideId, elementId } = ids(root);
+
+    const thread = await controller.createThread(
+      WS,
+      DOC,
+      { body: '@[bob](9) look', slideId, elementId },
+      REQ,
+    );
+    expect(thread.anchor).toEqual({
+      kind: 'slides',
+      slideId,
+      elementId,
+      u: 1,
+      v: 0,
+      x: 500,
+      y: 200,
+    });
+    expect(withDocument.mock.calls[0][2]).toMatchObject({
+      docKeyPrefix: 'slides-',
+    });
+    expect(notificationService.createFromComment).toHaveBeenCalled();
+    expect((await controller.list(WS, DOC)).threads[0].anchor).toMatchObject({
+      elementId,
+      slide: 2,
+    });
+
+    const at = await controller.createThread(
+      WS,
+      DOC,
+      { body: 'here', slideId, elementId, x: 200, y: 250 },
+      REQ,
+    );
+    expect(at.anchor).toMatchObject({ u: 0.25, v: 0.5, x: 200, y: 250 });
+  });
+
+  it('names the text a thread is on while it is unchanged', async () => {
+    const root = deckRoot();
+    const { controller } = harness('slides', root);
+    const { slideId, elementId } = ids(root);
+    const at = { slideId, elementId };
+    const { id } = await controller.createThread(
+      WS,
+      DOC,
+      { body: 'x', ...at },
+      REQ,
+    );
+    const run = { text: 'Net sales', style: {} };
+    const slide = (root as unknown as SlidesDocument).slides[1];
+    Object.assign((slide.elements[0] as unknown as { data: object }).data, {
+      text: {
+        blocks: [{ id: 'p', type: 'paragraph', inlines: [run], style: {} }],
+      },
+    });
+    const threads = root.comments as Record<string, { anchor: object }>;
+    Object.assign(threads[id].anchor, {
+      text: { start: 4, length: 5, quote: 'sales' },
+    });
+    const anchor = async () =>
+      (await controller.list(WS, DOC)).threads[0].anchor;
+    expect(await anchor()).toMatchObject({ quote: 'sales' });
+    run.text = 'Net profit';
+    expect(await anchor()).not.toHaveProperty('quote');
+  });
+
+  it('pins a thread on a point or on the whole slide, and reports orphans', async () => {
+    const root = deckRoot();
+    const { controller } = harness('slides', root);
+    const { slideId, elementId } = ids(root);
+    const add = (extra: object) =>
+      controller.createThread(WS, DOC, { body: 'x', slideId, ...extra }, REQ);
+    expect((await add({})).anchor).toEqual({ kind: 'slides', slideId });
+    expect((await add({ x: 1, y: 2 })).anchor).toEqual({
+      kind: 'slides',
+      slideId,
+      x: 1,
+      y: 2,
+    });
+    await add({ elementId });
+
+    const deck = root as unknown as SlidesDocument;
+    deck.slides[1].elements = [];
+    const anchors = async () =>
+      (await controller.list(WS, DOC)).threads.map((t) => [
+        t.anchor.slide,
+        t.anchor.orphaned ?? false,
+      ]);
+    expect(await anchors()).toEqual([
+      [2, false],
+      [2, false],
+      [2, true],
+    ]);
+    deck.slides.splice(1, 1);
+    expect(await anchors()).toEqual([
+      [null, true],
+      [null, true],
+      [null, true],
+    ]);
+  });
+
+  it('refuses a slide or element the deck does not have, and a bad point', async () => {
+    const root = deckRoot();
+    const { controller } = harness('slides', root);
+    const { slideId } = ids(root);
+    const add = (extra: object) =>
+      controller.createThread(WS, DOC, { body: 'x', ...extra }, REQ);
+    await expect(add({})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(add({ slideId: 'no' })).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(add({ slideId, elementId: 'no' })).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    for (const point of [{ x: 1 }, { x: '1', y: 2 }, { x: NaN, y: 2 }]) {
+      await expect(add({ slideId, ...point })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    }
+    expect(root.comments).toBeUndefined();
+  });
+});
+
 describe('ApiV1CommentsController on other document types', () => {
   it('refuses to create a docs thread and says why', async () => {
     const { controller } = harness('doc', {});
@@ -441,7 +592,7 @@ describe('ApiV1CommentsController on other document types', () => {
   });
 
   it('refuses a document type that stores no comments', async () => {
-    const { controller } = harness('slides', {});
+    const { controller } = harness('note', {});
     await expect(controller.list(WS, DOC)).rejects.toBeInstanceOf(
       BadRequestException,
     );
@@ -585,6 +736,7 @@ describe('ApiV1CommentsController edit / delete authorship', () => {
 describe.each([
   ['doc', 'doc-'],
   ['pdf', 'pdf-'],
+  ['slides', 'slides-'],
 ])(
   'ApiV1CommentsController edit / delete authorship on a %s',
   (type, docKeyPrefix) => {

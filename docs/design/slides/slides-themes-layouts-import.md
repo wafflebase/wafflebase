@@ -422,7 +422,8 @@ choice is **reuse existing**.
 | TIFF, BMP, EMF, WMF pictures | converted to PNG, see "Picture formats" below | ✅ |
 | `<p:graphicFrame>` SmartArt | the drawing part PowerPoint saved with it, as a group. Without one a grey box, counted in `smartArtPlaceholders` | ✅ |
 | `<p:graphicFrame><p:oleObj>` | its preview picture; the object is dropped and counted in `objectsAsPictures` | ✅ |
-| Comments, sections | no place in the model: counted in `commentsDropped` / `sectionsDropped` | ⚠️ |
+| Comments, classic and modern | returned beside the document, authors as plain names; see [slides-comments-sections.md](slides-comments-sections.md). Reactions and tasks are counted in `commentExtrasDropped`, comments without text in `commentsDropped`, those that lost their text range or shape in `commentAnchorsWidened` | ✅ |
+| `<p14:sectionLst>` | `SlidesDocument.sections` and `Slide.sectionId` | ✅ |
 | `<a:blipFill>` `<a:tile>` | `tile`, sized in deck px | ✅ |
 | `frame.rotation` (`rot`) | EMU degrees → radians | ✅ |
 | `<a:schemeClr>` | `ThemeColor { kind: 'role' }` | ✅ |

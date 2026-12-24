@@ -65,7 +65,12 @@ import {
   normalizeRowHeight,
   normalizeTableSpan,
 } from '@wafflebase/docs';
-import { readMedia, readTextColumns } from '@wafflebase/slides';
+import {
+  readImportedComments,
+  readMedia,
+  readTextColumns,
+} from '@wafflebase/slides';
+import { applyImportedThreads, type ThreadMap } from '../../yorkie/comment-ops';
 
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
 
@@ -253,11 +258,21 @@ export class ApiV1DocsContentController {
       );
       return body as BoardDocument;
     }
+    // An importer sends the review comments of the file along. The document
+    // keeps them beside the deck; whoever the body names, they become plain
+    // names, so nobody can write a comment as somebody else this way.
+    const threads = readImportedComments(
+      (body as { comments?: unknown }).comments,
+    );
     return this.yorkieService.withDocument<SlidesDocument, SlidesYorkieRoot>(
       documentId,
       (doc) => {
         doc.update((root) => {
           writeSlidesRoot(root as SlidesYorkieRoot, body as SlidesDocument);
+          if (threads.length === 0) return;
+          const commented = root as { comments?: ThreadMap };
+          if (!commented.comments) commented.comments = {};
+          applyImportedThreads(commented.comments, threads);
         });
         return readSlidesRoot(doc.getRoot());
       },
@@ -581,6 +596,13 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
   }
   for (const arr of ['themes', 'masters', 'layouts', 'slides'] as const) {
     if (!Array.isArray(b[arr])) {
+      throw new BadRequestException(
+        `Invalid slides content payload: '${arr}' must be an array`,
+      );
+    }
+  }
+  for (const arr of ['sections', 'comments'] as const) {
+    if (b[arr] !== undefined && b[arr] !== null && !Array.isArray(b[arr])) {
       throw new BadRequestException(
         `Invalid slides content payload: '${arr}' must be an array`,
       );

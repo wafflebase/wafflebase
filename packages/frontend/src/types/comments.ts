@@ -3,6 +3,7 @@ import type {
   CommentAnchor as SheetCellAnchorBase,
   Thread as BaseThread,
 } from '@wafflebase/sheets';
+import type { SlideCommentAnchor } from '@wafflebase/slides';
 
 // `Comment`/`CommentAuthor` and the base `Thread` shape are owned by
 // `@wafflebase/sheets` (the lowest package in the dependency graph). The
@@ -94,6 +95,9 @@ export type BoardAnchor = {
   y: number;
 };
 
+/** A pin on a slide, an element or a point of one; owned by `@wafflebase/slides`. */
+export type SlideAnchor = SlideCommentAnchor;
+
 /**
  * Discriminated union of all supported comment anchor types. New
  * consumers add their variant alongside the existing ones — the shared
@@ -104,7 +108,8 @@ export type CommentAnchor =
   | DocsRangeAnchor
   | PdfRegionAnchor
   | PdfTextAnchor
-  | BoardAnchor;
+  | BoardAnchor
+  | SlideAnchor;
 
 /**
  * Comment thread — aliases the base shape owned by `@wafflebase/sheets`

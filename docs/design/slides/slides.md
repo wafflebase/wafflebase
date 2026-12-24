@@ -20,7 +20,7 @@ This document records the original v1 (MVP) scope plus the larger items
 shipped since — animations, the theme/master/layout system, PPTX
 import/export, and charts (see the Non-Goals section, where each is
 marked shipped with a pointer to its design doc). The features still
-deferred (embedded sheet ranges, comments, lazy per-slide documents) are
+deferred (embedded sheet ranges, lazy per-slide documents) are
 listed at the end.
 
 ### Goals
@@ -59,7 +59,9 @@ listed at the end.
   [slides-pptx-export.md](slides-pptx-export.md) (export).
 - ~~Embedded sheets, ranges, charts~~ — charts shipped
   ([slides-charts.md](slides-charts.md)); embedded sheets/ranges remain out of scope.
-- Comments, suggestions, version history.
+- ~~Comments~~ — shipped, with sections of the slide list
+  ([slides-comments-sections.md](slides-comments-sections.md)). Suggestions,
+  version history.
 - ~~Mobile zoom-to-fit~~ — mobile view + light edit shipped
   ([slides-mobile.md](slides-mobile.md)).
 - Per-slide Yorkie documents and lazy loading. v1 assumes a single
@@ -930,7 +932,7 @@ design docs are indexed under **Slides** in
 - Speaker-notes presenter view (notes on a second screen during
   presentation; data model and per-slide notes panel are already in
   v1).
-- Comments and suggestions.
+- Suggestions.
 - Per-slide Yorkie documents with lazy loading (when presentations
   routinely exceed ~100 slides).
 - Slide- / element-level REST API endpoints.

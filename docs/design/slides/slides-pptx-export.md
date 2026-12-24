@@ -23,7 +23,7 @@ is defined by a **model-equivalence round-trip** —
 deep-equal to the first import under a defined normalization (§6).
 
 **Status:** Shipped. The exporter lives in
-`packages/slides/src/export/pptx/` (the 20 modules below), is re-exported
+`packages/slides/src/export/pptx/` (the modules below), is re-exported
 from `packages/slides/src/node.ts`, and backs the `wafflebase slides
 export` CLI command; the round-trip and per-module tests live in
 `packages/slides/test/export/pptx/`.
@@ -91,6 +91,9 @@ theme.ts        Theme → ppt/theme/themeN.xml (clrScheme / fontScheme)
 master.ts       Master → ppt/slideMasters/slideMasterN.xml
 layout.ts       Layout → ppt/slideLayouts/slideLayoutN.xml
 presentation.ts ppt/presentation.xml (slide size, slide/master id lists)
+sections.ts     sections → <p14:sectionLst> of ppt/presentation.xml
+comments.ts     comment threads → modern comment parts + ppt/authors.xml
+guid.ts         stable GUIDs for ids that are not one
 templates.ts    [Content_Types].xml, _rels/.rels boilerplate builders
 physical-scale.ts toExportScale / withPaintedDefaults — native-deck pre-pass (§3)
 ```
@@ -130,6 +133,8 @@ OOXML parts emitted:
 - `ppt/notesSlides/notesSlideN.xml` (+ a `ppt/notesMasters/…` when any
   slide has notes).
 - `ppt/media/imageN.{ext}` — deduplicated by `src`.
+- `ppt/comments/…` + `ppt/authors.xml` — when `comments` is given; see
+  [slides-comments-sections.md](slides-comments-sections.md).
 - `ppt/fonts/fontN.fntdata` + `<p:embeddedFontLst>` — the deck's own embedded
   fonts, when `fetchFont` is given; see [slides-fonts.md](slides-fonts.md).
 

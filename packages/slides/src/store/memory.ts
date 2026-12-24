@@ -48,9 +48,17 @@ import { scaleElementHeight } from '../model/slide-size';
 import { DEFAULT_MASTER } from '../model/master';
 import type { Master } from '../model/master';
 import { framesApproxEqual } from '../model/frame';
-import { defaultPresentationTitle } from '../model/messages';
+import { defaultPresentationTitle, defaultSectionName } from '../model/messages';
 import { migrateDocument, migrateMeta } from '../model/migrate';
 import { seedPlaceholderBlocks } from '../model/placeholder-blocks';
+import {
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  sectionIdForMove,
+  sectionTagFixes,
+  type SectionEdit,
+} from '../model/sections';
 import type { Theme } from '../model/theme';
 import { defaultLight } from '../themes/default-light';
 import { clone } from '../model/clone';
@@ -216,10 +224,12 @@ export class MemSlidesStore implements SlidesStore {
       layout,
       slides[Math.max(0, insertAt - 1)]?.masterId,
     );
+    const sectionId = sectionIdForMove(this.doc, new Set(), insertAt);
     const slide: Slide = {
       id,
       layoutId: layout.id,
       ...(masterId !== undefined && { masterId }),
+      ...(sectionId !== undefined && { sectionId }),
       // Inherit background (no explicit fill) so master/layout background
       // edits cascade at render via resolveBackgroundFill.
       background: {},
@@ -307,22 +317,83 @@ export class MemSlidesStore implements SlidesStore {
     this.doc.slides = this.doc.slides.filter((s) => !set.has(s.id));
   }
 
-  moveSlide(slideId: string, toIndex: number): void {
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): void {
     this.requireBatch();
     const from = this.requireSlideIndex(slideId);
+    this.joinSection([slideId], toIndex, sectionId);
     const [slide] = this.doc.slides.splice(from, 1);
     const clamped = Math.max(0, Math.min(toIndex, this.doc.slides.length));
     this.doc.slides.splice(clamped, 0, slide);
   }
 
-  moveSlides(slideIds: string[], toIndex: number): void {
+  moveSlides(slideIds: string[], toIndex: number, sectionId?: string): void {
     this.requireBatch();
+    this.joinSection(slideIds, toIndex, sectionId);
     // Pull them out preserving relative order, then re-insert as a block.
     const set = new Set(slideIds);
     const moving = this.doc.slides.filter((s) => set.has(s.id));
     this.doc.slides = this.doc.slides.filter((s) => !set.has(s.id));
     const clamped = Math.max(0, Math.min(toIndex, this.doc.slides.length));
     this.doc.slides.splice(clamped, 0, ...moving);
+  }
+
+  /** Tag slides about to move to `toIndex` with the section they join. */
+  private joinSection(slideIds: string[], toIndex: number, wanted?: string): void {
+    const target = sectionIdForMove(this.doc, new Set(slideIds), toIndex, wanted);
+    if (target === undefined) return;
+    const tags = sectionTagFixes(this.doc);
+    for (const id of slideIds) tags.set(id, target);
+    this.applySectionEdit({ tags });
+  }
+
+  private applySectionEdit({ insert, remove, tags }: SectionEdit): void {
+    const sections = (this.doc.sections ?? []).filter((s) => s.id !== remove);
+    if (insert) {
+      sections.splice(sections.findIndex((s) => s.id === insert.after) + 1, 0, ...insert.sections);
+    }
+    if (sections.length > 0) this.doc.sections = sections;
+    else delete this.doc.sections;
+    for (const slide of this.doc.slides) {
+      if (!tags.has(slide.id)) continue;
+      const tag = tags.get(slide.id);
+      if (tag === undefined) delete slide.sectionId;
+      else slide.sectionId = tag;
+    }
+  }
+
+  addSection(slideId: string, name: string): string {
+    this.requireBatch();
+    const id = generateId();
+    const leading = { id: generateId(), name: defaultSectionName() };
+    const edit = planAddSection(this.doc, slideId, { id, name }, leading);
+    if (!edit) throw new Error(`Slide not found: ${slideId}`);
+    this.applySectionEdit(edit);
+    return id;
+  }
+
+  renameSection(sectionId: string, name: string): void {
+    this.requireBatch();
+    const section = this.doc.sections?.find((s) => s.id === sectionId);
+    if (!section) throw new Error(`Section not found: ${sectionId}`);
+    section.name = name;
+  }
+
+  removeSection(sectionId: string): void {
+    this.requireBatch();
+    const edit = planRemoveSection(this.doc, sectionId);
+    if (!edit) throw new Error(`Section not found: ${sectionId}`);
+    this.applySectionEdit(edit);
+  }
+
+  moveSection(sectionId: string, toIndex: number): void {
+    this.requireBatch();
+    const plan = planMoveSection(this.doc, sectionId, toIndex);
+    const section = this.doc.sections?.find((s) => s.id === sectionId);
+    if (!plan || !section) return;
+    // The tags are read against the old list, so they are written before it changes.
+    this.moveSlides(plan.slideIds, plan.slideIndex, sectionId);
+    this.applySectionEdit({ remove: sectionId, tags: new Map() });
+    this.applySectionEdit({ insert: { sections: [section], after: plan.after }, tags: new Map() });
   }
 
   updateSlideBackground(slideId: string, bg: Background): void {

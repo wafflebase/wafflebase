@@ -3,7 +3,9 @@ import type { MasterBackground } from '../../model/master';
 import type { Background, Layout, Slide } from '../../model/presentation';
 import { DEFAULT_BACKGROUND } from '../../model/presentation';
 import { clone } from '../../model/clone';
+import type { SlideCommentThread } from '../../model/comments';
 import type { ClrMap } from './color';
+import { importComments, type CommentAuthors } from './comments';
 import { type EmuScale } from './geometry';
 import type { ImageParseContext } from './image';
 import type { MasterInheritance, PlaceholderDef } from './inherit';
@@ -99,6 +101,13 @@ export interface ParseSlideOptions {
   tableStyles?: TableStyleMap;
   /** Resolves the pictures of `tableStyles`. */
   tableStyleImages?: ImageParseContext;
+  /** Collects the slide's comment threads, which the slide does not hold. */
+  comments?: {
+    authors: CommentAuthors;
+    threads: SlideCommentThread[];
+    /** When the import runs, in ms. */
+    now: number;
+  };
 }
 
 export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undefined> {
@@ -178,7 +187,21 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
 
   const notes = await parseNotes(opts.archive, opts.partPath, rels, opts.report);
 
-  await countComments(opts.archive, opts.partPath, rels, opts.report);
+  if (opts.comments) {
+    const threads = await importComments({
+      archive: opts.archive,
+      slidePart: opts.partPath,
+      slideId: opts.partPath,
+      rels,
+      authors: opts.comments.authors,
+      scale: opts.scale,
+      report: opts.report,
+      elements,
+      spidToElementId: ctx.animTargets!,
+      now: opts.comments.now,
+    });
+    opts.comments.threads.push(...threads);
+  }
 
   const transition = slideTransition(slideEl, opts.report);
 
@@ -252,27 +275,6 @@ async function resolveSlideBackground(
   }
   if (layout?.background) return clone(layout.background);
   return inherited;
-}
-
-/** Slides has no comments, so say how many there were, replies included. */
-async function countComments(
-  archive: PptxArchive,
-  slidePart: string,
-  rels: Map<string, PptxRel>,
-  report: ImportReport,
-): Promise<void> {
-  for (const rel of rels.values()) {
-    if (rel.type !== 'comments') continue;
-    try {
-      const xml = await archive.readText(resolveRelsTarget(slidePart, rel.target));
-      if (!xml) continue;
-      for (const el of Array.from(parseXml(xml).getElementsByTagName('*'))) {
-        if (el.localName === 'cm' || el.localName === 'reply') report.commentsDropped += 1;
-      }
-    } catch (err) {
-      console.warn(`pptx import: could not read the comments of ${slidePart}:`, err);
-    }
-  }
 }
 
 async function parseNotes(

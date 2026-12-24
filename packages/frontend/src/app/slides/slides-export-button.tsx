@@ -27,6 +27,7 @@ import {
   useHeaderBusy,
   useHeaderPlacement,
 } from "@/components/header-placement";
+import { useSlidesComments } from "./comments/slides-comments-context";
 import { exportSlidesPdfAndDownload } from "./pdf-actions";
 import { exportSlidesPptxAndDownload } from "./pptx-actions";
 import { updateExportToast } from "../docs/export-utils";
@@ -52,6 +53,7 @@ export function SlidesExportButton({
   disabled,
 }: SlidesExportButtonProps) {
   const [exporting, setExporting] = useHeaderBusy("slides-export");
+  const comments = useSlidesComments();
   const placement = useHeaderPlacement();
   // Inset in the menu so the rows line up with its checked panel rows.
   const inMenu = placement === "menu";
@@ -64,7 +66,6 @@ export function SlidesExportButton({
       doc: ReturnType<SlidesStore["read"]>,
       title: string,
       onProgress: (done: number, total: number, phase: string) => void,
-      documentId?: string,
     ) => Promise<void>,
   ) => {
     if (!store || exporting) return;
@@ -74,7 +75,7 @@ export function SlidesExportButton({
     try {
       await fn(store.read(), t, (done, total, phase) => {
         toastId = updateExportToast(toastId, t, done, total, phase);
-      }, documentId);
+      });
       const message = msg.export.done(t);
       if (toastId !== undefined) toast.success(message, { id: toastId });
       else toast.success(message);
@@ -108,7 +109,16 @@ export function SlidesExportButton({
         className="cursor-pointer"
         inset={inMenu}
         disabled={unavailable}
-        onSelect={() => runExport("PPTX", exportSlidesPptxAndDownload)}
+        onSelect={() =>
+          runExport("PPTX", (doc, name, onProgress) =>
+            exportSlidesPptxAndDownload(doc, name, onProgress, {
+              documentId,
+              comments: comments?.threads,
+              onCommentsDropped: (n) =>
+                toast.warning(msg.export.commentsLeftOut(n)),
+            }),
+          )
+        }
       >
         <IconFileTypePpt size={16} />
         PowerPoint (.pptx)

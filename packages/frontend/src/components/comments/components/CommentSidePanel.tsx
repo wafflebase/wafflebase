@@ -1,4 +1,4 @@
-import { IconX } from "@tabler/icons-react";
+import { IconMessagePlus, IconX } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -18,6 +18,8 @@ type Props<A extends CommentAnchor> = {
   orphanedThreads?: ReadonlyArray<Thread<A>>;
   onJumpTo: (thread: Thread<A>) => void;
   onClose: () => void;
+  /** Start a new thread from the panel's header. Omitted: no such button. */
+  onAdd?: () => void;
   /**
    * Render the supplementary anchor label below the body preview.
    * Sheets shows "A1"; docs shows the quoted-text snippet. When
@@ -46,6 +48,7 @@ export function CommentSidePanel<A extends CommentAnchor>({
   orphanedThreads = [],
   onJumpTo,
   onClose,
+  onAdd,
   renderAnchorLabel,
   renderOrphan,
 }: Props<A>) {
@@ -65,7 +68,20 @@ export function CommentSidePanel<A extends CommentAnchor>({
       aria-label={m.panel.title}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
-        <span className="text-sm font-semibold">{m.panel.title}</span>
+        <span className="mr-auto text-sm font-semibold">{m.panel.title}</span>
+        {onAdd && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mr-1 h-6 w-6 p-0"
+            onClick={onAdd}
+            aria-label={m.panel.add}
+            title={m.panel.add}
+          >
+            <IconMessagePlus size={16} aria-hidden="true" />
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"

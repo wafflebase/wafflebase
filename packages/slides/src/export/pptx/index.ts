@@ -80,7 +80,15 @@ import { themeToXml } from './theme.js';
 import { masterToXml, sldLayoutIdLstXml, type LayoutId } from './master.js';
 import { layoutToXml } from './layout.js';
 import { slideToXml, notesSlideToXml } from './slide.js';
-import { presentationToXml } from './presentation.js';
+import { FIRST_SLIDE_ID, presentationToXml } from './presentation.js';
+import {
+  CommentAuthorList,
+  commentRelExtXml,
+  commentsToXml,
+  CT_COMMENT_AUTHORS,
+  CT_COMMENTS,
+} from './comments.js';
+import type { SlideCommentThread } from '../../model/comments.js';
 import { embedFonts } from './embedded-fonts.js';
 import type { ElementXmlCtx } from './group.js';
 import type { MediaSize } from './picture.js';
@@ -130,6 +138,13 @@ export interface ExportPptxOptions {
    */
   fetchMedia?: (src: string) => Promise<Uint8Array>;
   onMediaError?: (src: string, error: unknown) => void;
+  /**
+   * The deck's review comments, which a document does not hold. A thread whose
+   * slide is gone has no place in a file and is left out; `onCommentsDropped` is
+   * told how many were.
+   */
+  comments?: readonly SlideCommentThread[];
+  onCommentsDropped?: (threads: number) => void;
   /** Progress callback: `(done, total, 'slides')` once before work, then after each serialized slide. */
   onProgress?: (done: number, total: number, phase: string) => void;
 }
@@ -391,6 +406,11 @@ export async function exportPptx(
   // Step 5: Slide parts — emit each slide, wire image + layout rels.
   // -------------------------------------------------------------------------
   const slideRIds: string[] = [];
+  const commentAuthors = new CommentAuthorList();
+  let commentParts = 0;
+  const slideIds = new Set(deck.slides.map((s) => s.id));
+  const lost = (opts.comments ?? []).filter((t) => !slideIds.has(t.anchor.slideId)).length;
+  if (lost > 0) opts.onCommentsDropped?.(lost);
 
   const onProgress = opts.onProgress;
   const slideTotal = deck.slides.length;
@@ -415,8 +435,17 @@ export async function exportPptx(
       liftBackgroundPicture(slide, shown, deck) ?? { ...slide, background: inherits ? {} : shown };
     const ctx = elementContext(slidePath, slideForXml.elements);
 
-    // Emit slide XML.
-    writer.addPart(slidePath, slideToXml(slideForXml, ctx), CT_SLIDE);
+    // Emit slide XML, and its comments beside it.
+    let slideXml = slideToXml(slideForXml, ctx);
+    const threads = (opts.comments ?? []).filter((t) => t.anchor.slideId === stored.id);
+    if (threads.length > 0) {
+      const file = `comments/modernComment${++commentParts}.xml`;
+      const xml = commentsToXml(threads, slide, slideXml, FIRST_SLIDE_ID + i, commentAuthors);
+      writer.addPart(`ppt/${file}`, xml, CT_COMMENTS);
+      const rId = writer.addRel(slidePath, REL_TYPES.comments, `../${file}`);
+      slideXml = slideXml.replace(/<\/p:sld>$/, `${commentRelExtXml(rId)}</p:sld>`);
+    }
+    writer.addPart(slidePath, slideXml, CT_SLIDE);
 
     // Determine this slide's layout under its master, else that master's first.
     const master = slideMaster(slide, deck);
@@ -461,6 +490,10 @@ export async function exportPptx(
 
   if (mastersToEmit[0].theme) {
     writer.addRel('ppt/presentation.xml', REL_TYPES.theme, 'theme/theme1.xml');
+  }
+  if (commentParts > 0) {
+    writer.addPart('ppt/authors.xml', commentAuthors.toXml(), CT_COMMENT_AUTHORS);
+    writer.addRel('ppt/presentation.xml', REL_TYPES.commentAuthors, 'authors.xml');
   }
 
   // -------------------------------------------------------------------------

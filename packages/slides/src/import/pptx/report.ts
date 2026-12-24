@@ -38,7 +38,8 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'animationTriggersDropped',
   'animationMediaDropped',
   'commentsDropped',
-  'sectionsDropped',
+  'commentExtrasDropped',
+  'commentAnchorsWidened',
 ];
 
 /**
@@ -124,10 +125,12 @@ export class ImportReport {
    */
   animationMediaDropped = 0;
 
-  /** Review comments; Slides has none. */
+  /** Review comments, replies included, that have no text or could not be read. */
   commentsDropped = 0;
-  /** Named sections of the slide list; Slides has none. */
-  sectionsDropped = 0;
+  /** Comments kept without their reactions or the task made of them. */
+  commentExtrasDropped = 0;
+  /** Comments put on the shape instead of its text, or on the slide instead of the shape. */
+  commentAnchorsWidened = 0;
 
   /**
    * The non-zero counters worth telling the user about, in display order:

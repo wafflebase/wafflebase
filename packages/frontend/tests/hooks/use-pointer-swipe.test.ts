@@ -282,3 +282,21 @@ test("attachPointerSwipe — a fresh pointerdown is accepted after pointercancel
   expect(left).toBe(1);
   cleanup();
 });
+
+test("attachPointerSwipe — a press on a control over the surface is left to it", () => {
+  const el = makeFakeEl();
+  let captured = 0;
+  el.setPointerCapture = () => captured++;
+  const cleanup = attachPointerSwipe(el as unknown as HTMLElement, {
+    onSwipeLeft: () => {},
+    onSwipeRight: () => {},
+  });
+  const on = (hit: boolean) =>
+    ({ ...ev("down", 200, 100, 0), target: { closest: () => (hit ? {} : null) } }) as never;
+
+  el.__fire("pointerdown", on(true));
+  expect(captured).toBe(0);
+  el.__fire("pointerdown", on(false));
+  expect(captured).toBe(1);
+  cleanup();
+});

@@ -57,7 +57,7 @@ let restoreFocusTo: HTMLElement | null = null;
  * Read per call rather than once at module load: a tablet gains and
  * loses its keyboard folio without reloading the page.
  */
-function isCoarsePointer(): boolean {
+export function isCoarsePointer(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(pointer: coarse)').matches;
 }

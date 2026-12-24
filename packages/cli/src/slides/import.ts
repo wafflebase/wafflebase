@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { createInterface } from 'node:readline';
 import type {
+  SlideCommentThread,
   SlidesDocument,
   UploadImage,
 } from '@wafflebase/slides/node';
@@ -15,6 +16,7 @@ import { EXIT_SYSTEM_ERROR, exitCodeForStatus } from '../errors.js';
 import { importHooks, type ImportUploadClient } from './import-hooks.js';
 import { errorEnvelope, upstreamErrorJson } from '../output/formatter.js';
 import { seg } from '../client/url.js';
+import type { SlidesContentBody } from '../client/http-client.js';
 
 /**
  * Parsing surface — split out so tests can inject a stub that returns
@@ -25,7 +27,18 @@ import { seg } from '../client/url.js';
 export type SlidesImportParser = (
   buf: Uint8Array,
   opts?: CliPptxImportOptions,
-) => Promise<{ document: SlidesDocument; report: ImportReport }>;
+) => Promise<ParsedDeck>;
+
+export interface ParsedDeck {
+  document: SlidesDocument;
+  /** The review comments of the file, sent along with the deck. */
+  comments?: SlideCommentThread[];
+  report: ImportReport;
+}
+
+function contentBody({ document, comments = [] }: ParsedDeck): SlidesContentBody {
+  return comments.length > 0 ? { ...document, comments } : document;
+}
 
 /**
  * Minimal HTTP surface `runSlidesImport` needs from the CLI's
@@ -39,7 +52,7 @@ export interface SlidesImportClient extends ImportUploadClient {
   ) => Promise<{ ok: boolean; status: number; data: unknown }>;
   putSlidesContent: (
     docId: string,
-    deck: SlidesDocument,
+    deck: SlidesContentBody,
   ) => Promise<{ ok: boolean; status: number; data: unknown }>;
 }
 
@@ -184,7 +197,8 @@ export async function runSlidesImport(
     const buf = await io.readBytes(file);
     const parsed = await safeImportPptx(buf, hooks, io, parser, command);
     if (parsed === null) return { exitCode: 1 };
-    const { document: deck, report } = parsed;
+    const { report } = parsed;
+    const deck = contentBody(parsed);
     if (dryRun) {
       io.stdout(
         JSON.stringify(
@@ -261,7 +275,7 @@ export async function runSlidesImport(
     return { exitCode: EXIT_SYSTEM_ERROR };
   }
 
-  const put = await client.putSlidesContent(newId, deck);
+  const put = await client.putSlidesContent(newId, contentBody(parsedNew));
   if (!put.ok) {
     io.stderr(upstreamErrorJson(put, command));
     return { exitCode: exitCodeForStatus(put.status) };
@@ -294,7 +308,7 @@ async function safeImportPptx(
   io: SlidesImportIO,
   parser: SlidesImportParser,
   command?: string,
-): Promise<{ document: SlidesDocument; report: ImportReport } | null> {
+): Promise<ParsedDeck | null> {
   try {
     return await parser(buf, hooks);
   } catch (e) {

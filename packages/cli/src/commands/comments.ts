@@ -24,6 +24,8 @@ import { seg } from '../client/url.js';
  *   means the row or column it was anchored to is gone.
  * - **pdf** — `--page` (0-based) and `--rect` (`x,y,w,h` in 0..1 units of the
  *   page, so it is zoom-independent).
+ * - **slides** — `--slide-id`, and `--element` or `--at x,y` (slide pixels) to
+ *   pin the thread there. `list` reports the slide's current number.
  * - **doc** — cannot be created here. A text-range anchor is a pair of CRDT
  *   tree positions that only an editor session can mint. Listing, replying,
  *   resolving and deleting a doc's threads all work.
@@ -66,7 +68,7 @@ export function registerCommentsCommand(program: Command) {
   comments
     .command('add <doc-id> <body>')
     .description(
-      'Open a thread: on a sheet cell (--tab/--ref) or a PDF page region (--page/--rect)',
+      'Open a thread: on a sheet cell (--tab/--ref) a slide (--slide-id) or a PDF page region (--page/--rect)',
     )
     .option('--tab <tab-id>', 'Sheet tab holding the cell', 'tab-1')
     .option('--ref <a1>', 'Anchor cell as an A1 reference (sheet documents)')
@@ -75,11 +77,17 @@ export function registerCommentsCommand(program: Command) {
       '--rect <x,y,w,h>',
       'Page-relative rectangle in 0..1 units (PDF documents)',
     )
+    .option('--slide-id <id>', 'Slide the thread is on (slides documents)')
+    .option('--element <id>', 'Element of that slide the thread follows')
+    .option('--at <x,y>', 'Point on that slide, in slide pixels')
     .action(async function (this: Command, docId: string, body: string) {
       const opts = getGlobalOpts(this);
       const {
         tab,
         ref,
+        slideId,
+        element,
+        at,
         page,
         rect: rectStr,
       } = this.opts<{
@@ -87,6 +95,9 @@ export function registerCommentsCommand(program: Command) {
         ref?: string;
         page?: string;
         rect?: string;
+        slideId?: string;
+        element?: string;
+        at?: string;
       }>();
 
       // The anchor is resolved before the dry-run branch, for the usual
@@ -94,6 +105,19 @@ export function registerCommentsCommand(program: Command) {
       let payload: Record<string, unknown>;
       if (ref) {
         payload = { body, tabId: tab, ref };
+      } else if (slideId) {
+        payload = { body, slideId, ...(element && { elementId: element }) };
+        if (at !== undefined) {
+          const point = at.split(',').map((p) => (p.trim() ? Number(p) : NaN));
+          if (point.length !== 2 || !point.every(Number.isFinite)) {
+            outputError(
+              new Error('--at must be two numbers, in slide pixels: x,y.'),
+              this,
+            );
+            return;
+          }
+          [payload.x, payload.y] = point;
+        }
       } else if (page !== undefined || rectStr !== undefined) {
         const pageIndex = Number(page);
         if (page === undefined || !Number.isInteger(pageIndex) || pageIndex < 0) {
@@ -121,7 +145,7 @@ export function registerCommentsCommand(program: Command) {
       } else {
         outputError(
           new Error(
-            'An anchor is required: --ref <A1> for a sheet cell, or --page and --rect for a PDF region.',
+            'An anchor is required: --ref <A1> for a sheet cell, --slide-id for a slide, or --page and --rect for a PDF region.',
           ),
           this,
         );

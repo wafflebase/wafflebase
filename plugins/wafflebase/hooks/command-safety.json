@@ -181,9 +181,12 @@
         "children": {
           "add": {
             "valueOptions": [
+              "--at",
+              "--element",
               "--page",
               "--rect",
               "--ref",
+              "--slide-id",
               "--tab"
             ],
             "safety": "write",

@@ -1,4 +1,5 @@
-import { exportPptx, mediaFileId, type SlidesDocument } from '@wafflebase/slides/node';
+import { exportPptx, mediaFileId, readSlideAnchor, type SlidesDocument } from '@wafflebase/slides/node';
+import type { CommentThread } from '../client/http-client.js';
 import { reportSkippedImage } from '../docs/image-fetcher.js';
 
 export interface CliPptxExportOptions {
@@ -9,6 +10,8 @@ export interface CliPptxExportOptions {
   imageFetcher?: (url: string) => Promise<Blob>;
   /** Where on the server the deck's videos and sounds are, without a slash at the end. */
   mediaBase?: string;
+  /** The deck's comment threads, as the comments endpoint returns them. */
+  comments?: readonly CommentThread[];
 }
 
 export async function exportPptxCli(
@@ -36,6 +39,12 @@ export async function exportPptxCli(
     fetchMedia,
     onMediaError: (src, error) =>
       console.warn(`Skipping medium ${src}: ${error instanceof Error ? error.message : String(error)}`),
+    comments: opts.comments?.flatMap((t) => {
+      const anchor = readSlideAnchor(t.anchor);
+      return anchor ? [{ ...t, anchor }] : [];
+    }),
+    onCommentsDropped: (n) =>
+      console.warn(`Skipping ${n} comment thread(s) on deleted slides`),
     fetchImage,
     onImageError: reportSkippedImage,
     fetchFont,

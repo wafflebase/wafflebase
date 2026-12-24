@@ -16,7 +16,10 @@ import { parseCustomShows } from './custom-shows';
 import { parseThemePart, type ThemePart } from './theme';
 import { pptxFallbackMaster } from './master';
 import { loadMasterAndLayouts, type LoadedMaster } from './master-layouts';
-import { attrInt, children, descendant, parseXml, NS } from './xml';
+import { attr, attrInt, children, descendant, parseXml, NS } from './xml';
+import { importSections } from './sections';
+import { importCommentAuthors } from './comments';
+import type { SlideCommentThread } from '../../model/comments';
 import { importEmbeddedFonts, type UploadFont } from './embedded-fonts';
 import { collectFontFamilies } from '../../model/font-usage';
 import { EXT_TO_MIME, type RasterizeSvg } from './media';
@@ -73,6 +76,12 @@ export interface ImportPptxOptions {
 
 export interface ImportPptxResult {
   document: SlidesDocument;
+  /**
+   * The review comments of the deck. A document does not hold its comments:
+   * the caller stores them beside it. Their authors are names from the file,
+   * linked to no account.
+   */
+  comments: SlideCommentThread[];
   report: ImportReport;
 }
 
@@ -131,9 +140,6 @@ export async function importPptx(
     throw new Error('Invalid .pptx: missing ppt/presentation.xml');
   }
   const presentation = parseXml(presentationXml);
-
-  const sections = descendant(presentation, 'sectionLst');
-  if (sections) report.sectionsDropped = children(sections, 'section').length;
 
   const slideSizeEmu = readSlideSize(presentation);
   const scale = emuScale(slideSizeEmu);
@@ -216,10 +222,16 @@ export async function importPptx(
   const slides: Slide[] = [];
   const morphKeys = new Map<string, string>();
   const customShows = parseCustomShows(presentation, presRels);
+  const slideBySldId = new Map<string, Slide>();
+  const comments = {
+    authors: await importCommentAuthors(archive, presRels),
+    threads: [] as SlideCommentThread[],
+    now: Date.now(),
+  };
   const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
   const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
   const tableStyleImages = tableStyles && (await partContext('ppt/tableStyles.xml'));
-  for (const path of slidePartPaths) {
+  for (const { sldId, path } of slidePartPaths) {
     const slide = await parseSlide({
       archive,
       partPath: path,
@@ -236,8 +248,11 @@ export async function importPptx(
       rasterizeSvg: opts.rasterizeSvg,
       tableStyles,
       tableStyleImages,
+      comments,
     });
-    if (slide) slides.push(slide);
+    if (!slide) continue;
+    slides.push(slide);
+    if (!slideBySldId.has(sldId)) slideBySldId.set(sldId, slide);
   }
   slides.forEach((slide, i) => {
     if (!isMorph(slide.transition) && !isMorph(slides[i + 1]?.transition)) return;
@@ -246,6 +261,7 @@ export async function importPptx(
       if (key) el.morphKey = key.slice(0, MAX_MORPH_KEY);
     }
   });
+  const sections = importSections(presentation, slideBySldId);
   const usedMasters = new Set(slides.map((s) => s.masterId));
   const stored = loadedMasters.filter((m) => m === primary || usedMasters.has(m.master.id));
   const masters: Master[] = stored.length > 0 ? stored.map((m) => m.master) : [pptxFallbackMaster()];
@@ -291,6 +307,7 @@ export async function importPptx(
     layouts,
     slides,
     guides: [],
+    ...(sections.length > 0 && { sections }),
   };
 
   const fonts = await importEmbeddedFonts({
@@ -303,23 +320,23 @@ export async function importPptx(
   });
   if (fonts.length > 0) document.meta.fonts = fonts;
 
-  return { document, report };
+  return { document, comments: comments.threads, report };
 }
 
 function orderedSlidePaths(
   presentation: Document,
   presRels: Map<string, { type: string; target: string }>,
-): string[] {
+): Array<{ sldId: string; path: string }> {
   const sldIdLst = descendant(presentation, 'sldIdLst');
   if (!sldIdLst) return [];
-  const out: string[] = [];
+  const out: Array<{ sldId: string; path: string }> = [];
   for (const sldId of children(sldIdLst, 'sldId')) {
     const rid =
       sldId.getAttributeNS(NS.R, 'id') || sldId.getAttribute('r:id') || undefined;
     if (!rid) continue;
     const rel = presRels.get(rid);
     if (!rel || rel.type !== 'slide') continue;
-    out.push(resolveRelsTarget('ppt/presentation.xml', rel.target));
+    out.push({ sldId: attr(sldId, 'id') ?? '', path: resolveRelsTarget('ppt/presentation.xml', rel.target) });
   }
   return out;
 }

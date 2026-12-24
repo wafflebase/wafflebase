@@ -12,6 +12,8 @@ export const slidesModelMessages = defineMessages<{
   placeholderHints: Record<PlaceholderType, string>;
   layoutNames: Record<string, string>;
   untitledPresentation: string;
+  defaultSection: string;
+  untitledSection: string;
 }>({
   en: {
     placeholderHints: {
@@ -37,6 +39,8 @@ export const slidesModelMessages = defineMessages<{
       'image-text': 'Image and text',
     },
     untitledPresentation: 'Untitled presentation',
+    defaultSection: 'Default section',
+    untitledSection: 'Untitled section',
   },
   ko: {
     placeholderHints: {
@@ -62,6 +66,8 @@ export const slidesModelMessages = defineMessages<{
       'image-text': '이미지 및 텍스트',
     },
     untitledPresentation: '제목 없는 프레젠테이션',
+    defaultSection: '기본 구역',
+    untitledSection: '제목 없는 구역',
   },
 });
 
@@ -71,4 +77,17 @@ export const slidesModelMessages = defineMessages<{
  */
 export function defaultPresentationTitle(locale: Locale = getLocale()): string {
   return slidesModelMessages.in(locale).untitledPresentation;
+}
+
+/**
+ * The name of the section that takes the slides before the first one a user
+ * adds, in `locale`. Written once, as {@link defaultPresentationTitle} is.
+ */
+export function defaultSectionName(locale: Locale = getLocale()): string {
+  return slidesModelMessages.in(locale).defaultSection;
+}
+
+/** The name a section has until the user gives it one, in `locale`. */
+export function untitledSectionName(locale: Locale = getLocale()): string {
+  return slidesModelMessages.in(locale).untitledSection;
 }

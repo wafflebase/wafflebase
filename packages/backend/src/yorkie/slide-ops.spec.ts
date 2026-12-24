@@ -204,6 +204,43 @@ describe('moveSlide', () => {
   });
 });
 
+describe('sections', () => {
+  function sectioned() {
+    const store = new MemSlidesStore(deck(4));
+    const slides = store.read().slides;
+    let tail!: string;
+    store.batch(() => {
+      tail = store.addSection(slides[2].id, 'Tail');
+    });
+    const head = store.read().sections![0].id;
+    return { document: store.read(), ids: slides.map((s) => s.id), head, tail };
+  }
+  const tagsOf = (slides: Slide[]) => slides.map((s) => s.sectionId);
+
+  it('tags a moved slide with the section it lands in', () => {
+    const { document, ids, head, tail } = sectioned();
+    const { slides } = applied(document, moveSlide(document, ids[0], 4));
+    expect(slides.map((s) => s.id)).toEqual([ids[1], ids[2], ids[3], ids[0]]);
+    expect(tagsOf(slides)).toEqual([head, tail, tail, tail]);
+  });
+
+  it('puts an added slide in a section', () => {
+    const { document, head, tail } = sectioned();
+    const { slides } = applied(document, addSlide(document, 'blank', 2));
+    expect(tagsOf(slides)).toEqual([head, head, head, tail, tail]);
+  });
+
+  it('writes no tags on a deck without sections', () => {
+    const document = deck(2);
+    const result = moveSlide(document, document.slides[0].id, 2);
+    expect(result).toMatchObject({ ok: true, change: { kind: 'move' } });
+    expect(tagsOf(applied(document, result).slides)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+});
+
 describe('listLayouts', () => {
   it("reports the deck's own layouts", () => {
     const document = deck(1);

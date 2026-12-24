@@ -165,6 +165,12 @@ export class LayoutEditStore implements SlidesStore {
   // Layout-edit mode only repositions placeholders. Everything below is
   // inert so a layout edit can never create or mutate a persisted slide.
 
+  addSection(_slideId: string, _name: string): string {
+    return '';
+  }
+  renameSection(_sectionId: string, _name: string): void {}
+  removeSection(_sectionId: string): void {}
+  moveSection(_sectionId: string, _toIndex: number): void {}
   addSlide(_layoutId: string, _atIndex?: number): string {
     return '';
   }

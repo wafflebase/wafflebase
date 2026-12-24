@@ -13,6 +13,8 @@ export const REL_TYPES = {
   video: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/video',
   audio: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio',
   media: 'http://schemas.microsoft.com/office/2007/relationships/media',
+  comments: 'http://schemas.microsoft.com/office/2018/10/relationships/comments',
+  commentAuthors: 'http://schemas.microsoft.com/office/2018/10/relationships/authors',
   package: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/package',
   font: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/font',
   notesMaster: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster',

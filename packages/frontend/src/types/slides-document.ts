@@ -12,6 +12,7 @@ import type {
   ImageClip,
   Master,
   PlaceholderRef,
+  Section,
   ShapeKind,
   CustomShow,
   SlideAnimation,
@@ -22,6 +23,7 @@ import type {
   Theme,
   ThemeColor,
 } from '@wafflebase/slides';
+import type { SlideAnchor, Thread } from './comments';
 
 /**
  * Yorkie document root for the slides editor. Text element bodies
@@ -85,6 +87,10 @@ export interface YorkieSlidesRoot {
    * `undefined`. See docs/design/slides/slides-ruler.md.
    */
   guides?: YorkieGuide[];
+  /** Sections of the slide list; matches `SlidesDocument.sections`. */
+  sections?: Section[];
+  /** Comment threads by thread id, the same shape as in the other editors. */
+  comments?: { [threadId: string]: Thread<SlideAnchor> };
 }
 
 export interface YorkieGuide {
@@ -125,6 +131,8 @@ export interface YorkieSlide {
   masterId?: string;
   /** Hides layout and master decoration; matches `Slide.hideMasterShapes`. */
   hideMasterShapes?: true;
+  /** The slide's section; matches `Slide.sectionId`. */
+  sectionId?: string;
 }
 
 export type YorkieElement =

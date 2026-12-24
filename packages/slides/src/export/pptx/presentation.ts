@@ -10,6 +10,7 @@
 import type { SlidesDocument } from '../../model/presentation.js';
 import { deckSlideHeight } from '../../model/presentation.js';
 import { normalizeCustomShows } from '../../model/links.js';
+import { sectionsExtXml } from './sections.js';
 import { pxToEmuY } from './units.js';
 import { attr } from './xml.js';
 
@@ -27,7 +28,7 @@ function slideSizeType(cy: number): string {
 }
 
 /** First slide id (PowerPoint convention; stays fixed for all slides). */
-const FIRST_SLIDE_ID = 256;
+export const FIRST_SLIDE_ID = 256;
 
 /**
  * Serialize a `SlidesDocument` metadata into a complete `<p:presentation>`
@@ -67,6 +68,8 @@ export function presentationToXml(
   // Notes size (standard A4-portrait proportions matching PowerPoint default).
   const notesSz = `<p:notesSz cx="6858000" cy="9144000"/>`;
 
+  const ext = sectionsExtXml(deck, (i) => FIRST_SLIDE_ID + i);
+
   const first = deck.meta.firstSlideNumber;
   const firstSlideNum =
     Number.isInteger(first) && first !== 1 ? ` firstSlideNum="${Math.min(9999, Math.max(0, first!))}"` : '';
@@ -93,6 +96,7 @@ export function presentationToXml(
     notesSz +
     embeddedFontLst +
     custShowLst +
+    (ext && `<p:extLst>${ext}</p:extLst>`) +
     `</p:presentation>`
   );
 }

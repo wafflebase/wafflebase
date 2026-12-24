@@ -306,6 +306,29 @@ describe('class B commands', () => {
       });
     });
 
+    it('anchors a slides thread on a slide, an element or a point', async () => {
+      calls.createCommentThread.mockResolvedValue(ok({ id: 't1' }));
+      await run(['comments', 'add', 'doc-1', 'hi', '--slide-id', 's1']);
+      expect(calls.createCommentThread).toHaveBeenLastCalledWith('doc-1', {
+        body: 'hi',
+        slideId: 's1',
+      });
+      await run([
+        'comments', 'add', 'doc-1', 'hi', '--slide-id', 's1', '--element', 'e1', '--at', '10,-20.5',
+      ]);
+      expect(calls.createCommentThread).toHaveBeenLastCalledWith('doc-1', {
+        body: 'hi',
+        slideId: 's1',
+        elementId: 'e1',
+        x: 10,
+        y: -20.5,
+      });
+      calls.createCommentThread.mockClear();
+      await run(['comments', 'add', 'doc-1', 'hi', '--slide-id', 's1', '--at', '10,']);
+      expect(calls.createCommentThread).not.toHaveBeenCalled();
+      expect(errorMessage()).toMatch(/--at must be two numbers/);
+    });
+
     it('refuses a thread with no anchor at all', async () => {
       await run(['comments', 'add', 'doc-1', 'hi']);
       expect(calls.createCommentThread).not.toHaveBeenCalled();

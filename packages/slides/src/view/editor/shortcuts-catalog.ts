@@ -47,9 +47,10 @@ export const SHORTCUT_CATEGORY_ORDER: ReadonlyArray<ShortcutCategory> = [
 /**
  * Who binds a row's keys, when it is not the editor's key rules
  * (`interactions/keyboard.ts`): the text-box editor, the slide panel,
- * the slideshow, the frontend zoom kit, or a pointer gesture.
+ * the slideshow, the frontend zoom kit, the host's comments, or a pointer
+ * gesture.
  */
-export type ShortcutSource = 'text' | 'filmstrip' | 'presenter' | 'zoom' | 'pointer';
+export type ShortcutSource = 'text' | 'filmstrip' | 'presenter' | 'zoom' | 'comments' | 'pointer';
 
 export interface ShortcutEntry {
   category: ShortcutCategory;
@@ -92,6 +93,7 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Edit -----------------------------------------------------------------
   entry('Edit', ['Mod+Z'], 'undo'),
   entry('Edit', ['Mod+Shift+Z', 'Mod+Y'], 'redo'),
+  entry('Edit', ['Mod+Alt+M'], 'comment', 'comments'),
 
   // Selection ------------------------------------------------------------
   entry('Selection', ['Mod+A'], 'selectAll'),

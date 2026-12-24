@@ -34,6 +34,35 @@ export type {
   Slide,
   SlidesDocument,
 } from './model/presentation';
+export {
+  migrateSections,
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  planSlideStep,
+  sectionAt,
+  sectionIdForMove,
+  sectionSpans,
+  sectionTagFixes,
+} from './model/sections';
+export {
+  elementFrames,
+  importedAuthor,
+  readImportedComments,
+  readSlideAnchor,
+  resolveSlideAnchor,
+  slideAnchorAt,
+  withoutMentions,
+} from './model/comments';
+export type {
+  ResolvedSlideAnchor,
+  SlideTextRange,
+  SlideComment,
+  SlideCommentAnchor,
+  SlideCommentThread,
+} from './model/comments';
+export { clampFraction, frameFractionToWorld, worldToFrameFraction } from './model/frame-fraction';
+export type { Section, SectionEdit, SectionSpan, SlideStep } from './model/sections';
 export { scaleElementHeight, scaleEndpointY } from './model/slide-size';
 export {
   deckSlideHeight,
@@ -266,7 +295,7 @@ export { MEDIA_TYPES, mediaFileId, readMedia, type MediaPlayback, type SlideMedi
 export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
 export { slideTriggers, type SlideTrigger } from './model/presentation';
 export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
-export { defaultPresentationTitle } from './model/messages';
+export { defaultPresentationTitle, defaultSectionName, untitledSectionName } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the
 // MCP render_preview.
 export { applyShade, resolveColor } from './model/theme';

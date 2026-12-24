@@ -70,6 +70,11 @@ import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
 import { slidesMessages } from "./slides.messages";
 import {
+  SlidesCommentsPanel,
+  SlidesCommentsToggle,
+} from "./comments/slides-comments-panel";
+import { SlidesCommentsProvider } from "./comments/slides-comments-provider";
+import {
   workspaceDocumentsPath,
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
@@ -234,6 +239,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     | "motion"
     | "background"
     | "history"
+    | "comments"
     | "chat"
     | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(() =>
@@ -243,6 +249,11 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   const setChatOpen = useCallback(
     (open: boolean) =>
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
+    [],
+  );
+  const setCommentsOpen = useCallback(
+    (open: boolean) =>
+      setRightPanel((p) => (open ? "comments" : p === "comments" ? null : p)),
     [],
   );
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
@@ -435,6 +446,16 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
       onOpenChange={setChatOpen}
       available={!previewing}
     >
+    <SlidesCommentsProvider
+      doc={doc}
+      store={store}
+      documentId={documentId}
+      workspaceId={workspaceId}
+      user={currentUser}
+      // The live deck is behind the revision being previewed.
+      readOnly={previewing}
+      panel={[rightPanel === "comments", setCommentsOpen]}
+    >
     <SidebarProvider
       open={sidebar.open}
       onOpenChange={sidebar.onOpenChange}
@@ -464,6 +485,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 onStart={handleStartPresentation}
               />
             ),
+            comments: <SlidesCommentsToggle />,
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
@@ -603,6 +625,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 refreshKey={historyResetToken}
               />
             )}
+            <SlidesCommentsPanel />
             {rightPanel === "chat" && !previewing && documentData && (
               <LazyChatPanel
                 workspaceId={documentData.workspaceId}
@@ -647,6 +670,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
           );
         })()}
     </SidebarProvider>
+    </SlidesCommentsProvider>
     </ChatPanelProvider>
   );
 }
@@ -678,7 +702,15 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   // inside a `Sheet` instead of docking next to the canvas.
   // Chat joins the union so it shares the bottom of the screen with the
   // design sheets one at a time; it draws its own sheet (`ChatPanel`).
-  type RightPanel = "theme" | "format" | "motion" | "background" | "chat" | null;
+  // Comments draw their own sheet too (`CommentSidePanel`).
+  type RightPanel =
+    | "theme"
+    | "format"
+    | "motion"
+    | "background"
+    | "comments"
+    | "chat"
+    | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   // Recorded but never restored: on a phone chat is a sheet over the deck.
   useRememberChatPanel(rightPanel === "chat");
@@ -687,8 +719,15 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
     [],
   );
+  const setCommentsOpen = useCallback(
+    (open: boolean) =>
+      setRightPanel((p) => (open ? "comments" : p === "comments" ? null : p)),
+    [],
+  );
   const panelMeta =
-    rightPanel && rightPanel !== "chat" ? msg.mobilePanels[rightPanel] : null;
+    rightPanel && rightPanel !== "chat" && rightPanel !== "comments"
+      ? msg.mobilePanels[rightPanel]
+      : null;
   // The phone canvas's zoom, shared by `MobileSlidesView` (pinch,
   // double-tap, Fit chip) and the toolbar's ⋮ menu, and remembered per
   // viewer and deck like the desktop one.
@@ -735,6 +774,14 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   }, []);
 
   const navigate = useNavigate();
+  const doc = useSlidesDocSelector((s) => s.doc);
+  // The entry `SlidesDetail` already populated.
+  const { data: currentUser } = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const { data: documentData } = useQuery({
     queryKey: ["document", documentId],
@@ -815,6 +862,14 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
       open={rightPanel === "chat"}
       onOpenChange={setChatOpen}
     >
+    <SlidesCommentsProvider
+      doc={doc}
+      store={store}
+      documentId={documentId}
+      workspaceId={workspaceId}
+      user={currentUser}
+      panel={[rightPanel === "comments", setCommentsOpen]}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -848,6 +903,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
                 disabled={!store || slideCount === 0}
               />
             ),
+            comments: <SlidesCommentsToggle />,
             chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: <UserPresence />,
@@ -939,6 +995,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             )}
           </SheetContent>
         </Sheet>
+        <SlidesCommentsPanel />
         {rightPanel === "chat" && documentData && (
           <LazyChatPanel
             workspaceId={documentData.workspaceId}
@@ -970,6 +1027,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
           );
         })()}
     </SidebarProvider>
+    </SlidesCommentsProvider>
     </ChatPanelProvider>
   );
 }

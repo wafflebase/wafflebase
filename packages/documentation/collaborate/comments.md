@@ -1,6 +1,6 @@
 ---
 title: Comment and mention people
-description: Comment on cells, text, board items, and PDFs, mention teammates with @, and follow up from the notifications bell.
+description: Comment on cells, text, slides, board items, and PDFs, mention teammates with @, and follow up from the notifications bell.
 type: how-to
 audience: editor
 ---
@@ -10,7 +10,7 @@ audience: editor
 Leave feedback on part of a document without changing it, and use `@` to bring a teammate into the discussion.
 
 ::: info Before you start
-- Comments work in sheets, docs, boards, and PDFs. Presentations, notes, and forms don't have comments.
+- Comments work in sheets, docs, presentations, boards, and PDFs. Notes and forms don't have comments.
 - To comment, sign in and have edit access: a workspace member, or someone on an editor [share link](/collaborate/share). Viewer links can read comments but not add them.
 - You can mention only members of the document's workspace.
 :::
@@ -33,6 +33,16 @@ The text is highlighted for everyone. Click the highlight to open the thread. A 
 
 ![Doc with two highlighted comments and the Comments panel open on the Open tab, one thread resolved](/images/collaborate/comments-doc-panel.png)
 
+## Comment on a slide
+
+1. Open the presentation and go to the slide.
+2. Right-click an object or an empty spot and select **Comment**. On a touch screen, press and hold.
+3. Type your comment and click **Comment**.
+
+A pin marks the spot, and a pin on an object moves with it. To comment on the selected object, or on the whole slide with nothing selected, press `⌘+Option+M` / `Ctrl+Alt+M`, or open the **Comments** panel and click **Add comment**. If the object is deleted, its thread stays where it was; if the slide is deleted, the thread stays in the panel.
+
+Comments in a PowerPoint file are imported with the deck and marked **(imported)**. A comment on part of a text shows that text until it is edited. Their authors are shown by name only, and nobody is notified.
+
 ## Comment on a board
 
 1. Open the board and click **Comment** in the bottom tool dock.
@@ -51,7 +61,7 @@ For scans and figures, click the **Comment on a region** icon in the header and 
 
 ## Mention someone
 
-Mentions work in comments on sheets, docs, and boards.
+Mentions work in comments on sheets, docs, presentations, and boards.
 
 1. In a comment, type `@`.
 2. Keep typing to filter the list of workspace members.

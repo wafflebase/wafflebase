@@ -862,8 +862,9 @@ export const TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Start a comment thread. Sheets: anchor it to a cell (ref, optional ' +
-      'tab_id). PDFs: give page_index and a 0..1 rect. Docs documents do ' +
-      'not support new threads through the API.',
+      'tab_id). Slides: give slide_id, and element_id or a point (x, y) to ' +
+      'pin it there. PDFs: give page_index and a 0..1 rect. Docs documents ' +
+      'do not support new threads through the API.',
     inputSchema: z.object({
       document_id: documentId,
       body: z.string().min(1),
@@ -883,12 +884,42 @@ export const TOOLS: ToolDef[] = [
           h: z.number().min(0).max(1),
         })
         .optional(),
+      slide_id: z.string().min(1).optional().describe('Slides: slide id'),
+      element_id: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Slides: element of that slide the thread follows'),
+      x: z.number().optional().describe('Slides: point, in slide pixels'),
+      y: z.number().optional().describe('Slides: point, in slide pixels'),
     }),
     async handler(
-      { document_id, body, ref, tab_id, page_index, rect },
+      {
+        document_id,
+        body,
+        ref,
+        tab_id,
+        page_index,
+        rect,
+        slide_id,
+        element_id,
+        x,
+        y,
+      },
       { v1 },
     ) {
       const path = docPath(document_id, '/comments');
+      if (slide_id) {
+        return json(
+          await v1.post(path, {
+            body,
+            slideId: slide_id,
+            ...(element_id && { elementId: element_id }),
+            ...(x !== undefined && { x }),
+            ...(y !== undefined && { y }),
+          }),
+        );
+      }
       if (ref) {
         const tab = await resolveTab(v1, document_id, tab_id);
         return json(await v1.post(path, { body, tabId: tab.id, ref }));

@@ -93,6 +93,15 @@ export const slidesEditorMessages = defineMessages({
         : `Slide ${position} of ${total}`,
     /** Wraps {@link slideOption} for a slide the slideshow skips. */
     hiddenSlideOption: (label: string) => `${label} (hidden)`,
+    addSection: 'Add section',
+    renameSection: 'Rename section',
+    moveSectionUp: 'Move section up',
+    moveSectionDown: 'Move section down',
+    removeSection: 'Remove section',
+    /** Accessible name of a section's row in the slide list. */
+    sectionLabel: (name: string, count: number) =>
+      `${name}, ${count} ${count === 1 ? 'slide' : 'slides'}`,
+    sectionName: 'Section name',
 
     // Layout picker / list, menus, notes
     chooseLayout: 'Choose a layout',
@@ -198,6 +207,13 @@ export const slidesEditorMessages = defineMessages({
         ? `슬라이드 ${position}/${total}: ${title}`
         : `슬라이드 ${position}/${total}`,
     hiddenSlideOption: (label: string) => `${label} (숨김)`,
+    addSection: '구역 추가',
+    renameSection: '구역 이름 바꾸기',
+    moveSectionUp: '구역을 위로 이동',
+    moveSectionDown: '구역을 아래로 이동',
+    removeSection: '구역 제거',
+    sectionLabel: (name: string, count: number) => `${name}, 슬라이드 ${count}개`,
+    sectionName: '구역 이름',
 
     chooseLayout: '레이아웃 선택',
     layoutsPanel: '레이아웃',

@@ -32,7 +32,8 @@ export type ImportNoticeKind =
   | 'animationTriggersDropped'
   | 'animationMediaDropped'
   | 'commentsDropped'
-  | 'sectionsDropped';
+  | 'commentExtrasDropped'
+  | 'commentAnchorsWidened';
 
 /**
  * The PPTX import summary shown after an upload. Each notice phrase is a
@@ -73,7 +74,10 @@ export const pptxImportMessages = defineMessages<{
       animationTriggersDropped: (n) => `${n} animation trigger(s) dropped`,
       animationMediaDropped: (n) => `${n} animation media node(s) dropped`,
       commentsDropped: (n) => `${n} comment(s) dropped`,
-      sectionsDropped: (n) => `${n} section(s) dropped`,
+      commentExtrasDropped: (n) =>
+        `reactions or tasks of ${n} comment(s) dropped`,
+      commentAnchorsWidened: (n) =>
+        `${n} comment(s) moved from a text or object to its shape or slide`,
     },
     clean: 'Imported with no fallbacks.',
     summary: (notices) => `Imported with ${notices.join(', ')}.`,
@@ -108,7 +112,9 @@ export const pptxImportMessages = defineMessages<{
       animationTriggersDropped: (n) => `애니메이션 트리거 ${n}개 제외`,
       animationMediaDropped: (n) => `애니메이션 미디어 노드 ${n}개 제외`,
       commentsDropped: (n) => `댓글 ${n}개 제외`,
-      sectionsDropped: (n) => `구역 ${n}개 제외`,
+      commentExtrasDropped: (n) => `댓글 ${n}개의 반응 또는 작업 제외`,
+      commentAnchorsWidened: (n) =>
+        `댓글 ${n}개를 텍스트나 개체 대신 해당 도형 또는 슬라이드에 표시`,
     },
     clean: '대체 처리 없이 가져왔습니다.',
     summary: (notices) => `가져오기 완료: ${notices.join(', ')}.`,

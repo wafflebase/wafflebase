@@ -126,7 +126,8 @@ J. Graphics, picture formats and motion
 - [x] J5 transitions in `mc:AlternateContent`, auto-advance
 - [x] J6 click animations at PowerPoint's depth, both ways; wipe, split, float,
       zoom, spin and motion paths play
-- [x] J7 comments and sections counted (the model has neither)
+- [x] J7 comments and sections imported, edited and exported
+      ([design](../../design/slides/slides-comments-sections.md))
 - [x] J8 trigger sequences, hover links, end show, last viewed, custom shows
 - [x] J9 effects play the behaviors of the timing tree, formulas included
 - [x] J10 embedded video and sound: import, slideshow, export, CLI

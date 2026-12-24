@@ -1712,6 +1712,18 @@ export class YorkieBoardStore implements SlidesStore {
   moveSlides(): void {
     notSupported('moveSlides');
   }
+  addSection(): string {
+    return notSupported('addSection');
+  }
+  renameSection(): void {
+    notSupported('renameSection');
+  }
+  removeSection(): void {
+    notSupported('removeSection');
+  }
+  moveSection(): void {
+    notSupported('moveSection');
+  }
   updateSlideBackground(): void {
     notSupported('updateSlideBackground');
   }

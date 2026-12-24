@@ -20,6 +20,7 @@ Mac shortcuts come first, then Windows and Linux. To see the list in the editor,
 | Copy | `⌘+C` / `Ctrl+C` |
 | Paste | `⌘+V` / `Ctrl+V` |
 | Duplicate the selection, or the slide if nothing is selected | `⌘+D` / `Ctrl+D` |
+| Comment on the selected object, or the slide if nothing is selected | `⌘+Option+M` / `Ctrl+Alt+M` |
 | Delete the selection | `Delete` or `Backspace` |
 | New slide after the current one, with the same layout | `⌘+M` / `Ctrl+M` |
 | Present from the current slide | `⌘+Enter` / `Ctrl+Enter` |

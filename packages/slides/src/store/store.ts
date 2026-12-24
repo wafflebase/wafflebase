@@ -70,8 +70,27 @@ export interface SlidesStore {
   removeSlide(slideId: string): void;
   removeSlides(slideIds: string[]): void;
 
-  moveSlide(slideId: string, toIndex: number): void;
-  moveSlides(slideIds: string[], toIndex: number): void;
+  /**
+   * Move slides to `toIndex`. In a deck with sections they join `sectionId`,
+   * which settles a drop between two sections, or else the section of the
+   * slide they now follow.
+   */
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): void;
+  moveSlides(slideIds: string[], toIndex: number, sectionId?: string): void;
+
+  // --- sections of the slide list ---
+
+  /**
+   * Start a section at `slideId`; it takes the slides from there to the end of
+   * the section they are in. The first section of a deck puts the slides before
+   * it in a default one. Returns the new section's id.
+   */
+  addSection(slideId: string, name: string): string;
+  renameSection(sectionId: string, name: string): void;
+  /** Remove a section, keeping its slides in the one before (or after) it. */
+  removeSection(sectionId: string): void;
+  /** Move a section and its slides to `toIndex` of the section list. */
+  moveSection(sectionId: string, toIndex: number): void;
 
   updateSlideBackground(slideId: string, bg: Background): void;
   applyLayout(slideId: string, layoutId: string): void;

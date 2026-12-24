@@ -1,6 +1,7 @@
 import { useDocument } from "@yorkie-js/react";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -9,16 +10,21 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { IconPlus } from "@tabler/icons-react";
+import { IconChevronRight, IconPlus } from "@tabler/icons-react";
 import {
   SLIDE_WIDTH,
   SlideRenderer,
   deckSlideHeight,
   initializeEditor,
+  planSlideStep,
   renderThumbnail,
+  sectionAt,
+  sectionSpans,
   showContextMenu,
   dismissContextMenu,
+  untitledSectionName,
   type ContextMenuItem,
+  type SectionSpan,
   type SlidesDocument,
   type SlidesEditor,
 } from "@wafflebase/slides";
@@ -53,8 +59,11 @@ import {
   zoomSlidesAt,
   type SlidesZoomSurface,
 } from "./slides-zoom-input";
+import { SlidesCommentLayer } from "./comments/slides-comment-layer";
+import { useSlidesCommentsView } from "./comments/use-slides-comments-view";
 import { SlidesFitChip } from "./slides-fit-chip";
 import { slidesMessages } from "./slides.messages";
+import { SectionNameDialog } from "./section-name-dialog";
 
 // Default 16:9 aspect for the thumbnail box and as the fit fallback. The
 // actual slide fit uses the deck's own aspect (a 4:3 import is taller).
@@ -236,17 +245,24 @@ export function MobileSlidesView({
   // Snapshot of the slide list the mobile shell renders. Refreshed
   // whenever the store fires `onChange` so the footer indicator and
   // navigation arrows track remote peer edits.
-  const [snapshot, setSnapshot] = useState<{ slideIds: string[] }>({
-    slideIds: [],
-  });
+  const [snapshot, setSnapshot] = useState<{
+    slideIds: string[];
+    sections: SectionSpan[];
+  }>({ slideIds: [], sections: [] });
 
   useEffect(() => {
     if (!store) return;
     const refresh = () => {
-      const nextIds = store.read().slides.map((s) => s.id);
-      setSnapshot((prev) =>
-        sameIds(prev.slideIds, nextIds) ? prev : { slideIds: nextIds },
-      );
+      const deck = store.read();
+      const slideIds = deck.slides.map((s) => s.id);
+      const sections = sectionSpans(deck);
+      setSnapshot((prev) => {
+        const sameSlides = sameIds(prev.slideIds, slideIds);
+        if (sameSlides && JSON.stringify(prev.sections) === JSON.stringify(sections)) {
+          return prev;
+        }
+        return { slideIds: sameSlides ? prev.slideIds : slideIds, sections };
+      });
     };
     refresh();
     return store.onChange(refresh);
@@ -294,6 +310,13 @@ export function MobileSlidesView({
   const sendToChatRef = useRef(sendToChat);
   sendToChatRef.current = sendToChat;
 
+  const [liveEditor, setLiveEditor] = useState<SlidesEditor | null>(null);
+  const commentItems = useSlidesCommentsView({
+    editor: liveEditor,
+    slideId: currentSlideId || undefined,
+    showSlide: setCurrentSlideId,
+  });
+
   const currentIndex = useMemo(
     () => snapshot.slideIds.indexOf(currentSlideId),
     [snapshot.slideIds, currentSlideId],
@@ -326,6 +349,51 @@ export function MobileSlidesView({
   const currentSlideIdRef = useRef(currentSlideId);
   currentSlideIdRef.current = currentSlideId;
 
+  /** The section whose name the dialog is asking for. */
+  const [naming, setNaming] = useState<{ id: string; name: string } | null>(null);
+
+  // A held section label's menu. Like the slide menu below, it outlives the
+  // deck it was opened on, so each action looks the section up again.
+  const openSectionMenu = useCallback(
+    (id: string, point: LongPressPoint) => {
+      if (!store) return;
+      const msg = slidesMessages();
+      const position = () => (store.read().sections ?? []).findIndex((s) => s.id === id);
+      const count = store.read().sections?.length ?? 0;
+      const at = position();
+      if (at === -1) return;
+      const move = (step: -1 | 1) => {
+        const from = position();
+        if (from === -1 || from + step < 0) return;
+        store.batch(() => store.moveSection(id, from + step));
+      };
+      showContextMenu(
+        document.body,
+        [
+          {
+            label: msg.renameSection,
+            run: () => {
+              const section = store.read().sections?.[position()];
+              if (section) setNaming({ id, name: section.name });
+            },
+          },
+          { label: msg.moveSectionLeft, disabled: at === 0, run: () => move(-1) },
+          { label: msg.moveSectionRight, disabled: at === count - 1, run: () => move(1) },
+          { label: "---", run: () => undefined },
+          {
+            label: msg.removeSection,
+            run: () => {
+              if (position() !== -1) store.batch(() => store.removeSection(id));
+            },
+          },
+        ],
+        point.x,
+        point.y,
+      );
+    },
+    [store],
+  );
+
   // A held thumbnail's menu: the slide actions the desktop filmstrip menu
   // offers that make sense on a phone (no layout picker; the strip has no
   // multi-select, so each acts on the held slide alone). The menu lives in
@@ -335,18 +403,17 @@ export function MobileSlidesView({
     (id: string, point: LongPressPoint) => {
       if (!store) return;
       const ids = snapshot.slideIds;
-      const index = ids.indexOf(id);
-      if (index === -1) return;
+      if (!ids.includes(id)) return;
       const msg = slidesMessages();
       const liveIds = () => store.read().slides.map((s) => s.id);
       const move = (step: -1 | 1) => {
-        const live = liveIds();
-        const from = live.indexOf(id);
-        const to = from + step;
-        if (from === -1 || to < 0 || to >= live.length) return;
-        store.batch(() => store.moveSlide(id, to));
+        const plan = planSlideStep(store.read(), [id], step === -1 ? "up" : "down");
+        if (!plan) return;
+        store.batch(() => store.moveSlide(id, plan.toIndex, plan.sectionId));
         setCurrentSlideId(id);
       };
+      const canMove = (direction: "up" | "down") =>
+        planSlideStep(store.read(), [id], direction) !== undefined;
       const items: ContextMenuItem[] = [
         {
           label: msg.duplicateSlide,
@@ -361,13 +428,25 @@ export function MobileSlidesView({
         },
         {
           label: msg.moveSlideLeft,
-          disabled: index === 0,
+          disabled: !canMove("up"),
           run: () => move(-1),
         },
         {
           label: msg.moveSlideRight,
-          disabled: index === ids.length - 1,
+          disabled: !canMove("down"),
           run: () => move(1),
+        },
+        {
+          label: msg.addSection,
+          run: () => {
+            if (!liveIds().includes(id)) return;
+            const name = untitledSectionName();
+            let sectionId = "";
+            store.batch(() => {
+              sectionId = store.addSection(id, name);
+            });
+            setNaming({ id: sectionId, name });
+          },
         },
         { label: "---", run: () => undefined },
         {
@@ -614,10 +693,11 @@ export function MobileSlidesView({
       dpr,
       touchHandleTolerance: TOUCH_HANDLE_TOLERANCE,
       holdFonts: holdPastedFonts,
-      hostCanvasMenuItems: () => chatItems(),
-      hostElementMenuItems: () => chatItems(),
+      hostCanvasMenuItems: (at) => [...commentItems({ at }), ...chatItems()],
+      hostElementMenuItems: (hit) => [...commentItems(hit), ...chatItems()],
     });
     editorRef.current = editor;
+    setLiveEditor(editor);
     onEditorReadyRef.current?.(editor);
 
     if (currentSlideId) editor.setCurrentSlide(currentSlideId);
@@ -691,6 +771,7 @@ export function MobileSlidesView({
       // in slides-view.tsx:479.
       editor.detach();
       editorRef.current = null;
+      setLiveEditor(null);
       onEditorReadyRef.current?.(null);
       styleTag.remove();
     };
@@ -804,15 +885,15 @@ export function MobileSlidesView({
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {mode === "edit" ? (
-          // Wrapper holds canvas + overlay aligned by absolute
-          // positioning. Editor mount writes both their CSS sizes.
-          <div style={{ position: "relative", flexShrink: 0 }}>
-            <canvas
-              ref={canvasRef}
-              aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
-              style={{ display: "block" }}
-            />
+        {/* Wrapper holds canvas + overlay aligned by absolute positioning.
+            The mount effects write both their CSS sizes. */}
+        <div style={{ position: "relative", flexShrink: 0 }}>
+          <canvas
+            ref={canvasRef}
+            aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
+            style={{ display: "block" }}
+          />
+          {mode === "edit" && (
             <div
               ref={overlayRef}
               style={{
@@ -825,14 +906,9 @@ export function MobileSlidesView({
                 pointerEvents: "none",
               }}
             />
-          </div>
-        ) : (
-          <canvas
-            ref={canvasRef}
-            aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
-            style={{ flexShrink: 0 }}
-          />
-        )}
+          )}
+          <SlidesCommentLayer slideId={currentSlideId || undefined} />
+        </div>
       </div>
       <ZoomToast controller={zoomController} />
       <SlidesFitChip controller={zoomController} />
@@ -841,11 +917,24 @@ export function MobileSlidesView({
       <ThumbnailStrip
         store={store}
         slideIds={snapshot.slideIds}
+        sections={snapshot.sections}
         currentSlideId={currentSlideId}
         onSelectSlide={setCurrentSlideId}
         onAddSlide={mode === "edit" ? addBlankSlide : undefined}
         onSlideMenu={mode === "edit" ? openSlideMenu : undefined}
+        onSectionMenu={mode === "edit" ? openSectionMenu : undefined}
       />
+      {naming && (
+        <SectionNameDialog
+          initialName={naming.name}
+          onClose={() => setNaming(null)}
+          onSave={(name) => {
+            if (store?.read().sections?.some((s) => s.id === naming.id)) {
+              store.batch(() => store.renameSection(naming.id, name));
+            }
+          }}
+        />
+      )}
     </>
   );
 }
@@ -863,24 +952,42 @@ const THUMB_REPAINT_MS = 120;
 interface ThumbnailStripProps {
   store: YorkieSlidesStore | null;
   slideIds: string[];
+  sections: SectionSpan[];
   currentSlideId: string;
   onSelectSlide: (id: string) => void;
   onAddSlide?: () => void;
   /** A held (or right-clicked) thumbnail; omitted where nothing may edit. */
   onSlideMenu?: (id: string, point: LongPressPoint) => void;
+  /** The same for a section's label. */
+  onSectionMenu?: (id: string, point: LongPressPoint) => void;
 }
 
 function ThumbnailStrip({
   store,
   slideIds,
+  sections,
   currentSlideId,
   onSelectSlide,
   onAddSlide,
   onSlideMenu,
+  onSectionMenu,
 }: ThumbnailStripProps) {
   const msg = slidesMessages();
   const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  // Folded sections are this viewer's own view. The section of a slide that
+  // becomes current unfolds.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const currentSection = sectionAt(sections, slideIds.indexOf(currentSlideId))?.id;
+  useEffect(() => {
+    if (!currentSection) return;
+    setCollapsed((prev) =>
+      prev.has(currentSection)
+        ? new Set([...prev].filter((id) => id !== currentSection))
+        : prev,
+    );
+  }, [currentSlideId, currentSection]);
 
   // Per-deck thumbnail height: a 4:3 import is taller than the 16:9
   // default, so derive from the deck's own height instead of THUMB_H.
@@ -940,7 +1047,8 @@ function ThumbnailStrip({
     // included `slideIds` (a fresh array per store.onChange), the
     // cleanup would clear the debounce timer on every change and
     // force an immediate repaint, defeating the 120 ms coalescing.
-  }, [store, thumbH]);
+    // An unfolded section mounts canvases that have never been painted.
+  }, [store, thumbH, collapsed]);
 
   // Auto-scroll the active thumbnail into view when the current slide
   // changes from anywhere (footer tap, swipe, remote peer, editor).
@@ -954,33 +1062,56 @@ function ThumbnailStrip({
     });
   }, [currentSlideId]);
 
+  const renderThumb = (id: string, idx: number) => {
+    const isActive = id === currentSlideId;
+    return (
+      <StripThumb
+        key={id}
+        buttonRef={(el) => {
+          if (el) itemRefs.current.set(id, el);
+          else itemRefs.current.delete(id);
+        }}
+        canvasRef={(el) => {
+          if (el) canvasRefs.current.set(id, el);
+          else canvasRefs.current.delete(id);
+        }}
+        label={msg.slideN(idx + 1)}
+        number={idx + 1}
+        active={isActive}
+        thumbH={thumbH}
+        onSelect={() => onSelectSlide(id)}
+        onMenu={onSlideMenu && ((point) => onSlideMenu(id, point))}
+      />
+    );
+  };
+
   return (
     <div
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-2 py-2"
       style={{ scrollbarWidth: "thin" }}
     >
-      {slideIds.map((id, idx) => {
-        const isActive = id === currentSlideId;
-        return (
-          <StripThumb
-            key={id}
-            buttonRef={(el) => {
-              if (el) itemRefs.current.set(id, el);
-              else itemRefs.current.delete(id);
-            }}
-            canvasRef={(el) => {
-              if (el) canvasRefs.current.set(id, el);
-              else canvasRefs.current.delete(id);
-            }}
-            label={msg.slideN(idx + 1)}
-            number={idx + 1}
-            active={isActive}
-            thumbH={thumbH}
-            onSelect={() => onSelectSlide(id)}
-            onMenu={onSlideMenu && ((point) => onSlideMenu(id, point))}
-          />
-        );
-      })}
+      {sections.length === 0
+        ? slideIds.map(renderThumb)
+        : sections.map((section) => (
+            <Fragment key={section.id}>
+              <StripSection
+                section={section}
+                collapsed={collapsed.has(section.id)}
+                onToggle={() =>
+                  setCollapsed((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(section.id)) next.add(section.id);
+                    return next;
+                  })
+                }
+                onMenu={onSectionMenu && ((point) => onSectionMenu(section.id, point))}
+              />
+              {!collapsed.has(section.id) &&
+                slideIds
+                  .slice(section.start, section.start + section.count)
+                  .map((id, i) => renderThumb(id, section.start + i))}
+            </Fragment>
+          ))}
       {onAddSlide && (
         <button
           type="button"
@@ -1001,6 +1132,45 @@ function ThumbnailStrip({
         </button>
       )}
     </div>
+  );
+}
+
+/** The label before a section's thumbnails: a tap folds it, a hold opens its menu. */
+function StripSection({
+  section,
+  collapsed,
+  onToggle,
+  onMenu,
+}: {
+  section: SectionSpan;
+  collapsed: boolean;
+  onToggle: () => void;
+  onMenu?: (point: LongPressPoint) => void;
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null);
+  const hold = useLongPress((point) => {
+    if (!onMenu || !ref.current) return;
+    if (point) return onMenu(point);
+    const r = ref.current.getBoundingClientRect();
+    onMenu({ x: r.left, y: r.top });
+  }, !!onMenu);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      {...hold}
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      aria-label={slidesMessages().sectionLabel(section.name, section.count)}
+      className="flex h-11 max-w-32 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground"
+    >
+      <IconChevronRight
+        size={14}
+        className={collapsed ? "shrink-0" : "shrink-0 rotate-90"}
+      />
+      <span className="truncate">{section.name}</span>
+      <span className="tabular-nums">{section.count}</span>
+    </button>
   );
 }
 

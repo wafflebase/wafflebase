@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** SmartArt, embedded objects, converted pictures, comments and sections in a whole deck. */
+/** SmartArt, embedded objects and converted pictures in a whole deck. */
 import JSZip from 'jszip';
 import { describe, expect, it, vi } from 'vitest';
 import { importPptx, type ImportPptxOptions } from '../../../src/import/pptx';
@@ -208,36 +208,5 @@ describe('pictures browsers do not show', () => {
       expect(slide.elements).toHaveLength(0);
       expect(report.skippedImages).toBe(1);
     }
-  });
-});
-
-describe('comments and sections', () => {
-  it('are counted', async () => {
-    const zip = await JSZip.loadAsync(await buildOfficePptx());
-    const presentation = await zip.file('ppt/presentation.xml')!.async('string');
-    zip.file(
-      'ppt/presentation.xml',
-      presentation.replace(
-        '</p:presentation>',
-        '<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">' +
-          '<p14:section name="A"/><p14:section name="B"/></p14:sectionLst></p:ext></p:extLst></p:presentation>',
-      ),
-    );
-    const rels = 'ppt/slides/_rels/slide1.xml.rels';
-    const relsXml = await zip.file(rels)!.async('string');
-    zip.file(
-      rels,
-      relsXml.replace(
-        '</Relationships>',
-        `<Relationship Id="c1" Type="${OFFICE}/comments" Target="../comments/comment1.xml"/>` +
-          '<Relationship Id="c2" Type="http://schemas.microsoft.com/office/2018/10/relationships/comments" Target="../comments/modern.xml"/></Relationships>',
-      ),
-    );
-    zip.file('ppt/comments/comment1.xml', '<p:cmLst xmlns:p="x"><p:cm/><p:cm/></p:cmLst>');
-    zip.file('ppt/comments/modern.xml', '<p188:cmLst xmlns:p188="y"><p188:cm><p188:replyLst><p188:reply/></p188:replyLst></p188:cm></p188:cmLst>');
-    const { report } = await importPptx(await zip.generateAsync({ type: 'arraybuffer' }));
-    expect(report.commentsDropped).toBe(4);
-    expect(report.sectionsDropped).toBe(2);
-    expect(report.summary('en')).toMatch(/4 comment.*2 section/);
   });
 });

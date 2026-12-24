@@ -68,7 +68,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `slides_list_elements` | List the elements of one slide with their IDs, kind, and text | Read |
 | `slides_list_layouts` | List a deck's layouts and its slide size, which element positions use | Read |
 | `slides_lint` | Check a deck for overflowing text, off-slide or overlapping elements, low contrast, and small text | Read |
-| `comments_list` | List the comment threads on a sheet, doc, or PDF, open ones by default | Read |
+| `comments_list` | List the comment threads on a sheet, doc, presentation, or PDF, open ones by default | Read |
 | `list_templates` | List the workspace's templates, or the public gallery | Read |
 | `list_chat_channels` | List the workspace chat channels you can read | Read |
 | `list_revisions` | List a document's saved versions, newest first | Read |
@@ -101,7 +101,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `slides_duplicate_slide` | Copy a slide, with its elements and notes, right after it | Write |
 | `slides_move_slide` | Move a slide to another position | Write |
 | `board_add_stickies` | Add sticky notes to a board in free space or beside an element | Write |
-| `comment_add` | Start a comment thread on a sheet cell or a PDF region | Write |
+| `comment_add` | Start a comment thread on a sheet cell, a slide, or a PDF region | Write |
 | `comment_reply` | Reply to a comment thread as you | Write |
 | `comment_resolve` | Resolve a comment thread, or reopen it | Write |
 | `snapshot_document` | Save a version of a document now | Write |
@@ -141,7 +141,7 @@ These docs are also published as plain Markdown for agents. [llms.txt](https://w
 
 ### Work through comments
 
-`comments_list` shows the open threads, with the cell, quoted text, or PDF page each one is on. The agent can make the change, then `comment_reply` to say what it did and `comment_resolve` to close the thread. Replies and resolves notify the thread's participants, as in the editor.
+`comments_list` shows the open threads, with the cell, quoted text, slide, or PDF page each one is on. The agent can make the change, then `comment_reply` to say what it did and `comment_resolve` to close the thread. Replies and resolves notify the thread's participants, as in the editor.
 
 ### Finish a sheet
 

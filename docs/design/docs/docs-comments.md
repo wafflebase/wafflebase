@@ -32,7 +32,7 @@ implementation, now shares this module's UI (composer, side panel, thread
 card) while keeping its own Yorkie store, and a PDF-region comment
 consumer (`app/files/comments/`) has also shipped. `@user` mentions are
 implemented across the composer and rendered bodies; in-app / email
-notifications and slides comments remain future work.
+notifications remain future work.
 
 ## Goals / Non-Goals
 
@@ -67,7 +67,8 @@ notifications and slides comments remain future work.
   and are re-exported here.
 - Changes to `packages/docs` beyond a thin marker-rendering hook on the
   editor. Comment types, store, and React UI live in `packages/frontend`.
-- Slides comments (a future consumer of the shared module).
+- Slides comments (see
+  [slides-comments-sections.md](../slides/slides-comments-sections.md)).
 - Notifications (in-app / email) for `@user` mentions. Mentions themselves
   are implemented (see `components/comments/mentions.ts`); only the
   notification delivery remains future work.
@@ -266,8 +267,8 @@ Shipped implementations:
 
 Future implementations:
 
-- `YorkieCommentStore` (slides) — reads/writes `slide.comments` or a top-level
-  map keyed by slide id (decided when slides comments lands).
+- `SlidesCommentStore` (slides) — reads/writes a flat `root.comments` map
+  through `MapCommentStore`, which the board shares.
 
 ### 4. Yorkie Schema (Docs)
 
@@ -562,7 +563,7 @@ The steps are PR-sized and independently mergeable.
 | 1    | Shipped | Shared module + docs comments end-to-end.                                                                              | `components/comments/`, `app/docs/comments/`, `packages/docs/src/view/editor.ts` |
 | 2    | Shipped (UI) | Sheets shares the module's UI (composer / side panel / thread card) while keeping its own Yorkie store; the base `Comment`/`Thread` types now live in `@wafflebase/sheets`. | sheets package + `app/spreadsheet/comments/`                        |
 | —    | Shipped | PDF-region comments — `pdf-region` anchor variant + `app/files/comments/` store & controller.                          | shared `types.ts`, `app/files/comments/`                                       |
-| 3    | Future | Slides comments. Adds the `slide-element` anchor variant and `app/slides/comments/`.                                    | shared `types.ts`, new `app/slides/comments/`, small slides editor hook       |
+| 3    | Shipped | Slides comments. Adds the `slides` anchor variant and `app/slides/comments/`.                                    | shared `types.ts`, new `app/slides/comments/`, small slides editor hook       |
 | 4    | Partial | `@user` mentions are shipped (composer picker + `@[username](userId)` body tokens rendered in threads). In-app / email notifications remain future work. | shared `components/comments/mentions.ts`; notification job (backend) unbuilt |
 
 Rather than deleting `packages/sheets/src/comment/`, the sheets migration

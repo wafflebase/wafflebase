@@ -5,6 +5,7 @@ import type { Picture } from './picture';
 import type { Fill, Theme } from './theme';
 import type { Master } from './master';
 import type { DeckFont } from './deck-fonts';
+import type { Section } from './sections';
 
 /**
  * Image fill behind a slide. Painted inside the logical 1920×1080
@@ -87,6 +88,11 @@ export type Slide = {
   masterId?: string;
   /** Hides layout and master decoration ↔ `<p:sld showMasterSp="0">`. */
   hideMasterShapes?: true;
+  /**
+   * The section the slide was put in, an id in `SlidesDocument.sections`. It can
+   * disagree with the slide order: read it through `sectionSpans`.
+   */
+  sectionId?: string;
 };
 
 export type PlaceholderSpec = ElementInit & {
@@ -254,6 +260,8 @@ export type SlidesDocument = {
   slides: Slide[];
   /** Presentation-wide alignment guides. See {@link Guide}. */
   guides: Guide[];
+  /** Named groups of the slide list, in order. Absent ⇒ none. */
+  sections?: Section[];
 };
 
 export const DEFAULT_BACKGROUND: Background = {

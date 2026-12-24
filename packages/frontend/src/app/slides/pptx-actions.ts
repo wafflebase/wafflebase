@@ -2,6 +2,7 @@ import {
   exportPptx,
   importPptx,
   type ImportReport,
+  type SlideCommentThread,
   type SlidesDocument,
   type UploadImage,
 } from "@wafflebase/slides";
@@ -58,11 +59,12 @@ export async function importPptxFile(
   }) => void,
 ): Promise<{
   document: SlidesDocument;
+  comments: SlideCommentThread[];
   report: ImportReport;
   fileName: string;
 }> {
   const buffer = await file.arrayBuffer();
-  const { document, report } = await importPptx(buffer, {
+  const { document, comments, report } = await importPptx(buffer, {
     uploadImage: slidesImageUploader,
     uploadMedia,
     uploadFont: postFont,
@@ -71,7 +73,7 @@ export async function importPptxFile(
       ? (done, total) => onProgress({ done, total, fileName: file.name })
       : undefined,
   });
-  return { document, report, fileName: file.name };
+  return { document, comments, report, fileName: file.name };
 }
 
 /**
@@ -96,9 +98,20 @@ export async function exportSlidesPptxAndDownload(
   doc: SlidesDocument,
   title: string,
   onProgress?: (done: number, total: number, phase: string) => void,
-  documentId?: string,
+  {
+    documentId,
+    comments = [],
+    onCommentsDropped,
+  }: {
+    /** Without it the deck's videos and sounds are left out. */
+    documentId?: string;
+    comments?: readonly SlideCommentThread[];
+    onCommentsDropped?: (threads: number) => void;
+  } = {},
 ): Promise<void> {
   const bytes = await exportPptx(doc, {
+    comments,
+    onCommentsDropped,
     fetchImage: async (src) => {
       const blob = await docsImageFetcher(src);
       return {

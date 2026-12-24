@@ -54,14 +54,22 @@ import type {
   Worksheet,
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '../../yorkie/yorkie.types';
+import {
+  elementFrames,
+  resolveSlideAnchor,
+  readSlideAnchor,
+  slideAnchorAt,
+} from '@wafflebase/slides';
+import type { SlidesDocument } from '@wafflebase/slides';
+import { readSlidesRoot } from '../../yorkie/slides-tree';
 import { worksheetOrThrow } from './worksheet-lookup.util';
 import { parseCellRef } from './cell-ref.util';
 
 /** The document types that store comment threads. */
-const COMMENTABLE = ['sheet', 'doc', 'pdf'] as const;
+const COMMENTABLE = ['sheet', 'doc', 'pdf', 'slides'] as const;
 type CommentableType = (typeof COMMENTABLE)[number];
 
-/** A root that keeps its threads at the top level (`doc`, `pdf`). */
+/** A root that keeps its threads at the top level (`doc`, `pdf`, `slides`). */
 type FlatCommentRoot = Record<string, unknown> & { comments?: ThreadMap };
 
 /**
@@ -78,15 +86,15 @@ type FlatCommentRoot = Record<string, unknown> & { comments?: ThreadMap };
  *
  * - `sheet` → `root.sheets[tabId].comments[threadId]`, anchored on a cell's
  *   axis ids, so a thread belongs to a tab.
- * - `doc` / `pdf` → `root.comments[threadId]`, anchored on a text range and
- *   on page geometry respectively.
+ * - `doc` / `pdf` / `slides` → `root.comments[threadId]`, anchored on a text
+ *   range, on page geometry, and on a slide or an element or point of one.
  *
- * **Creating** a thread therefore needs a constructible anchor, and only two
- * of the three have one. A sheet anchor is an `A1` reference resolved through
+ * **Creating** a thread therefore needs a constructible anchor, and all but
+ * `doc` have one. A sheet anchor is an `A1` reference resolved through
  * the worksheet's `rowOrder`/`colOrder`; a PDF anchor is a page index plus a
- * normalized rectangle. A docs anchor is a pair of Yorkie tree positions that
+ * normalized rectangle; a slides anchor names a slide by id. A docs anchor is a pair of Yorkie tree positions that
  * only a session holding the tree can mint, so `POST` refuses on a `doc` and
- * says so. Listing, replying, resolving and deleting work on all three.
+ * says so. Listing, replying, resolving and deleting work on all four.
  *
  * The author is the authenticated caller — an API key resolves to the user
  * who minted it, which is the same identity the notification routes hold a
@@ -251,10 +259,18 @@ export class ApiV1CommentsController {
     const threads = await this.yorkieService.withDocument<
       AnyThread[],
       FlatCommentRoot
-    >(documentId, (doc) => listThreads(doc.getRoot().comments), {
-      docKeyPrefix: prefixFor(type),
-      syncMode: 'readonly',
-    });
+    >(
+      documentId,
+      (doc) => {
+        const list = listThreads(doc.getRoot().comments);
+        if (type !== 'slides' || list.length === 0) return list;
+        return list.map(slideLocator(readSlidesRoot(doc.getRoot())));
+      },
+      {
+        docKeyPrefix: prefixFor(type),
+        syncMode: 'readonly',
+      },
+    );
     return { threads };
   }
 
@@ -305,6 +321,36 @@ export class ApiV1CommentsController {
           return copyThread(thread);
         },
         { docKeyPrefix: prefixFor(type), initialRoot: { comments: {} } },
+      );
+      await this.notify(documentId, author, 'thread', created, {
+        id: created.comments[0].id,
+        body: text,
+      });
+      return created;
+    }
+
+    if (type === 'slides') {
+      const target = parseSlideTarget(input);
+      const created = await this.yorkieService.withDocument<
+        AnyThread,
+        FlatCommentRoot
+      >(
+        documentId,
+        (doc) => {
+          const slide = readSlidesRoot(doc.getRoot()).slides.find(
+            (s) => s.id === target.slideId,
+          );
+          if (!slide) throw new NotFoundException('Slide not found');
+          const anchor = slideAnchorAt(slide, target);
+          if (!anchor) throw new NotFoundException('Element not found');
+          const thread = buildThread({ anchor, body: text, author, now });
+          doc.update((root) => {
+            if (!root.comments) root.comments = {};
+            applyAddThread(root.comments, thread);
+          });
+          return copyThread(thread);
+        },
+        { docKeyPrefix: prefixFor(type) },
       );
       await this.notify(documentId, author, 'thread', created, {
         id: created.comments[0].id,
@@ -692,6 +738,35 @@ function parsePdfAnchor(input: Record<string, unknown>): AnyAnchor {
 }
 
 /**
+ * Where a new thread on a deck goes: a slide, and optionally an element of it
+ * and a point in slide pixels (a slide is 1920 wide).
+ */
+function parseSlideTarget(input: Record<string, unknown>): {
+  slideId: string;
+  elementId?: string;
+  point?: { x: number; y: number };
+} {
+  const slideId = requireString(input, 'slideId');
+  const elementId =
+    input.elementId === undefined
+      ? undefined
+      : requireString(input, 'elementId');
+  const { x, y } = input;
+  if (x === undefined && y === undefined) return { slideId, elementId };
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  ) {
+    throw new BadRequestException(
+      "'x' and 'y' must both be numbers, in slide pixels",
+    );
+  }
+  return { slideId, elementId, point: { x, y } };
+}
+
+/**
  * Add the thread's current `A1` position to a sheet thread on the way out.
  *
  * The stored anchor is axis ids, which are stable but unreadable; the `ref` is
@@ -717,6 +792,37 @@ function withSref(thread: AnyThread, worksheet: Worksheet): AnyThread {
     },
   );
   return { ...thread, anchor: { ...anchor, ref } };
+}
+
+/**
+ * Add where a thread shows now to its anchor: the 1-based `slide` (`null` once
+ * the slide is deleted), `orphaned` when the slide or the element is gone, and
+ * the `quote` it is on while that text is unchanged.
+ */
+function slideLocator(deck: SlidesDocument): (thread: AnyThread) => AnyThread {
+  const frames = new Map<string, ReturnType<typeof elementFrames>>();
+  return (thread) => {
+    const anchor = readSlideAnchor(thread.anchor);
+    if (!anchor) return thread;
+    const index = deck.slides.findIndex((s) => s.id === anchor.slideId);
+    if (index >= 0 && anchor.elementId && !frames.has(anchor.slideId)) {
+      frames.set(anchor.slideId, elementFrames(deck.slides[index].elements));
+    }
+    const { orphan, quote } = resolveSlideAnchor(
+      anchor,
+      index < 0 ? [] : [deck.slides[index]],
+      frames.get(anchor.slideId),
+    );
+    return {
+      ...thread,
+      anchor: {
+        ...anchor,
+        slide: index < 0 ? null : index + 1,
+        ...(orphan && { orphaned: true }),
+        ...(quote && { quote }),
+      },
+    };
+  };
 }
 
 /** The tab whose worksheet holds `threadId`, or undefined. */
