@@ -70,3 +70,6 @@
   backgrounds, a workspace slug that muted its audit log, a leaked line width,
   filter count in CLI SVGs. Its claim that `POST /fonts` and the new report
   counters do not exist was wrong; both are in the branch.
+- `YorkieSlidesStore` also runs in Node, in the Yorkie integration tests, which
+  resolve `@wafflebase/slides` to `node.ts`. An export the store needs goes in
+  both entries; only the CI integration lane catches a missing one.
