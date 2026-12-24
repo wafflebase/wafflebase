@@ -2,10 +2,13 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   createSpreadsheetDocument,
   getWorksheetCell,
+  getWorksheetEntries,
   parseRef,
+  updateWorksheetCell,
   writeWorksheetCell,
 } from '@wafflebase/sheets';
-import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
+import yorkie from '@yorkie-js/sdk';
 import { ApiV1CellsController } from './cells.controller';
 
 const WS = 'ws-1';
@@ -133,6 +136,13 @@ describe('ApiV1CellsController initialRoot', () => {
 
   // #1030: parseRef throws a bare Error on a malformed ref, which used to
   // fall through Nest's default filter as a 500 instead of a 400.
+  it('setCell refuses a cell far below the data with 400', async () => {
+    await expect(
+      controller.setCell(WS, DOC, 'tab-1', 'A200000', { value: '5' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await controller.setCell(WS, DOC, 'tab-1', 'A10001', { value: '5' });
+  });
+
   it.each(['setCell', 'deleteCell', 'batchUpdate', 'getCell'] as const)(
     '%s rejects a malformed ref with 400 before opening the doc',
     async (op) => {
@@ -387,5 +397,179 @@ describe('ApiV1CellsController initialRoot', () => {
       expect(lastOptions()?.initialRoot).toBeUndefined();
       expect(lastOptions()?.syncMode).toBe('readonly');
     });
+  });
+});
+
+/**
+ * A batch that grew the row axis once per new row rescanned the whole axis
+ * each time and held the event loop for the length of the request. These run
+ * on a real detached Yorkie document, where that scan is expensive.
+ */
+describe('ApiV1CellsController batchUpdate growth', () => {
+  type Batch = Parameters<ApiV1CellsController['batchUpdate']>[3];
+  type SheetDoc = InstanceType<typeof yorkie.Document<SpreadsheetDocument>>;
+
+  const newDoc = (seed: (ws: Worksheet) => void): SheetDoc => {
+    const doc = new yorkie.Document<SpreadsheetDocument>('sheet-growth');
+    doc.update((root) => {
+      Object.assign(root, createSpreadsheetDocument());
+      seed(root.sheets['tab-1']);
+    });
+    return doc;
+  };
+
+  const patch = (doc: unknown, cells: Record<string, unknown>) =>
+    new ApiV1CellsController(
+      {
+        withDocument: (_id: string, cb: (d: unknown) => unknown) =>
+          Promise.resolve(cb(doc)),
+      } as never,
+      {
+        getDocumentOrThrow: () =>
+          Promise.resolve({ id: DOC, workspaceId: WS, type: 'sheet' }),
+      } as never,
+    ).batchUpdate(WS, DOC, 'tab-1', { cells } as Batch);
+
+  /** The document wrapped so that full iterations of `rowOrder` are counted. */
+  const countingScans = (doc: SheetDoc) => {
+    let scans = 0;
+    const wrap = <T extends object>(target: T, path: string[]): T =>
+      new Proxy(target, {
+        get(t, key) {
+          if (path.length === 0) {
+            if (key === Symbol.iterator) scans += 1;
+          } else if (key === path[0]) {
+            return wrap(Reflect.get(t, key) as object, path.slice(1));
+          }
+          return Reflect.get(t, key) as unknown;
+        },
+      });
+    return {
+      scans: () => scans,
+      doc: {
+        update: (fn: (root: SpreadsheetDocument) => void) =>
+          doc.update((root) => fn(wrap(root, ['sheets', 'tab-1', 'rowOrder']))),
+      },
+    };
+  };
+
+  it('scans the row axis once however many rows the batch appends', async () => {
+    for (const rows of [5, 100]) {
+      const counted = countingScans(
+        newDoc((ws) => writeWorksheetCell(ws, { r: 3, c: 1 }, { v: 'x' })),
+      );
+      const cells: Record<string, string> = {};
+      for (let r = 4; r < 4 + rows; r++) cells[`A${r}`] = String(r);
+      await patch(counted.doc, cells);
+      expect(counted.scans()).toBe(1);
+    }
+  });
+
+  it('refuses a far-away cell but takes a dense append of any size', async () => {
+    const far = newDoc((ws) =>
+      writeWorksheetCell(ws, { r: 3, c: 1 }, { v: 'x' }),
+    );
+    await expect(patch(far, { A200000: 'x' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(patch(far, { A1000001: 'x' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
+
+    // Neither deletes, more cells in one row, nor writes to rows that already
+    // exist buy extra rows: 10,001 of the new ones here stay empty.
+    const padded: Record<string, unknown> = { A10005: 'x', A2: 'x', A3: 'x' };
+    for (let r = 4; r < 204; r++) padded[`A${r}`] = null;
+    for (let c = 0; c < 26; c++) {
+      for (const p of 'ABCDEFGH') {
+        padded[`${p}${String.fromCharCode(65 + c)}1`] = 'x';
+      }
+    }
+    await expect(patch(far, padded)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
+
+    const dense: Record<string, string> = {};
+    for (let r = 4; r < 10_504; r++) dense[`A${r}`] = 'v';
+    await expect(patch(far, dense)).resolves.toEqual({ updated: 10_500 });
+  });
+
+  /** The write loop as it was: every cell grows the axes for itself. */
+  const applyOneByOne = (doc: SheetDoc, cells: Record<string, unknown>) =>
+    doc.update((root) => {
+      const ws = root.sheets['tab-1'];
+      for (const [ref, raw] of Object.entries(cells)) {
+        if (raw === null) {
+          writeWorksheetCell(ws, parseRef(ref), undefined);
+          continue;
+        }
+        const data = raw as {
+          value?: string;
+          formula?: string;
+          style?: object;
+        };
+        updateWorksheetCell(ws, parseRef(ref), (existing) => ({
+          ...(existing ?? {}),
+          v: data.value ?? existing?.v ?? '',
+          f: data.formula ?? existing?.f,
+          ...(data.style
+            ? { s: { ...(existing?.s ?? {}), ...data.style } }
+            : {}),
+        }));
+      }
+    });
+
+  /** Axis ids are random, so compare them by whether they survived. */
+  const snapshot = (doc: SheetDoc, before: string[]) => {
+    const root = JSON.parse(doc.toJSON()) as SpreadsheetDocument;
+    const { rowOrder, colOrder, cells, ...rest } = root.sheets['tab-1'];
+    const position = (order: string[]) => order.map((id) => before.indexOf(id));
+    return {
+      rest,
+      rows: position(rowOrder),
+      cols: position(colOrder),
+      uniqueIds: new Set([...rowOrder, ...colOrder]).size,
+      storedCells: Object.keys(cells).length,
+      cells: Object.fromEntries(
+        getWorksheetEntries({ rowOrder, colOrder, cells }),
+      ),
+    };
+  };
+
+  it.each<[string, Record<string, unknown>]>([
+    [
+      'growth, overwrite, formula, style merge and delete',
+      {
+        A1: { value: 'new' },
+        B2: { style: { i: true } },
+        A3: null,
+        C9: { formula: '=A1' },
+        F4: { value: 'wide', style: { b: true } },
+      },
+    ],
+    ['the same cell spelled twice', { d6: { value: '1' }, D6: { value: '2' } }],
+    ['a delete outside the sheet does not grow it', { Z99: null, A1: null }],
+    ['a delete far below a write', { A5: { value: 'x' }, Z99: null }],
+    ['a delete then a write of one cell', { a1: null, A1: { value: 'x' } }],
+    ['an empty batch', {}],
+  ])('matches cell-by-cell writes: %s', async (_name, cells) => {
+    const seed = (ws: Worksheet) => {
+      writeWorksheetCell(ws, { r: 1, c: 1 }, { v: '1', s: { b: true } });
+      writeWorksheetCell(ws, { r: 2, c: 2 }, { v: '2', s: { b: true } });
+      writeWorksheetCell(ws, { r: 3, c: 1 }, { v: '3' });
+    };
+    const run = async (apply: (doc: SheetDoc) => unknown) => {
+      const doc = newDoc(seed);
+      const ws = doc.getRoot().sheets['tab-1'];
+      const before = [...ws.rowOrder, ...ws.colOrder];
+      await apply(doc);
+      return snapshot(doc, before);
+    };
+
+    expect(await run((doc) => patch(doc, cells))).toEqual(
+      await run((doc) => applyOneByOne(doc, cells)),
+    );
   });
 });

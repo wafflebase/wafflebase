@@ -10,7 +10,6 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { RevisionSummary } from '@yorkie-js/sdk';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
@@ -18,6 +17,10 @@ import { AuthenticatedRequest } from '../../auth/auth.types';
 import { DocumentService } from '../../document/document.service';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../../yorkie/yorkie-doc-key';
+import {
+  type RevisionInfo,
+  YorkieRpcError,
+} from '../../yorkie/yorkie-revision-session';
 import {
   RevisionKind,
   type RevisionVia,
@@ -46,8 +49,10 @@ const DEFAULT_LABEL = 'API snapshot';
 const REVISION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Connect codes Yorkie answers an unknown revision id with. */
-const CONNECT_INVALID_ARGUMENT = 3;
-const CONNECT_NOT_FOUND = 5;
+const UNKNOWN_REVISION_CODES: ReadonlySet<string> = new Set([
+  'invalid_argument',
+  'not_found',
+]);
 
 export type ApiV1RevisionSummary = {
   id: string;
@@ -69,7 +74,8 @@ export type ApiV1RevisionSummary = {
  * description and so shows there as a named version, and a restore first
  * takes the panel's `Before restore` safety revision, so — as in the editor —
  * a restore is never destructive. The RPCs run on the backend's own
- * document-scoped Yorkie client (`withDocument`); membership in the route's
+ * document-scoped Yorkie client, without loading the document
+ * (`withRevisions`); membership in the route's
  * workspace is the gate, the same editor-or-member bar the auth webhook
  * applies to the revision RPCs, and `ApiKeyWriteScopeGuard` holds the two
  * POSTs to a key with `write`.
@@ -96,13 +102,12 @@ export class ApiV1RevisionsController {
     const type = await this.assertCrdtDocument(workspaceId, documentId);
     const pageSize = parseInteger(limit, 'limit', 1, MAX_PAGE_SIZE);
     const from = parseInteger(offset, 'offset', 0, Number.MAX_SAFE_INTEGER);
-    const revisions = await this.yorkieService.withDocument(
+    const revisions = await this.yorkieService.withRevisions(
       documentId,
-      (doc, client) =>
-        client.listRevisions(doc, {
+      (session) =>
+        session.listRevisions({
           pageSize: pageSize ?? DEFAULT_PAGE_SIZE,
           offset: from ?? 0,
-          isForward: false,
         }),
       { docKeyPrefix: yorkieDocKeyPrefix(type), syncMode: 'readonly' },
     );
@@ -120,15 +125,14 @@ export class ApiV1RevisionsController {
     const type = await this.assertCrdtDocument(workspaceId, documentId);
     const label = body?.label?.trim() || DEFAULT_LABEL;
     const note = body?.description?.trim() || undefined;
-    const created = await this.yorkieService.withDocument(
+    const created = await this.yorkieService.withRevisions(
       documentId,
-      (doc, client) =>
-        client.createRevision(
-          doc,
+      (session) =>
+        session.createRevision(
           label,
           writeRevisionMeta('named', Number(req.user.id), note, viaOf(req)),
         ),
-      // Server-side: nothing local to push.
+      // Changes no content, so there is no write to note.
       { docKeyPrefix: yorkieDocKeyPrefix(type), syncMode: 'readonly' },
     );
     return toSummary(created);
@@ -140,8 +144,7 @@ export class ApiV1RevisionsController {
    *
    * Runs as a write (not `readonly`) so the restore is noted in the webhook
    * loop guard against the calling key, like any other `/api/v1` content
-   * write; the follow-up sync has no local change to push and only pulls the
-   * restored root.
+   * write.
    */
   @Post(':revisionId/restore')
   async restore(
@@ -154,11 +157,10 @@ export class ApiV1RevisionsController {
     if (!REVISION_ID.test(revisionId)) {
       throw new NotFoundException('Revision not found');
     }
-    const safety = await this.yorkieService.withDocument(
+    const safety = await this.yorkieService.withRevisions(
       documentId,
-      async (doc, client) => {
-        const taken = await client.createRevision(
-          doc,
+      async (session) => {
+        const taken = await session.createRevision(
           SAFETY_LABEL,
           writeRevisionMeta(
             'safety',
@@ -168,7 +170,7 @@ export class ApiV1RevisionsController {
           ),
         );
         try {
-          await client.restoreRevision(doc, revisionId);
+          await session.restoreRevision(revisionId);
         } catch (err) {
           if (isUnknownRevision(err)) {
             throw new NotFoundException('Revision not found');
@@ -208,7 +210,7 @@ function viaOf(req: AuthenticatedRequest): RevisionVia | undefined {
     : undefined;
 }
 
-function toSummary(revision: RevisionSummary): ApiV1RevisionSummary {
+function toSummary(revision: RevisionInfo): ApiV1RevisionSummary {
   const meta = readRevisionMeta(revision.description);
   return {
     id: revision.id,
@@ -236,6 +238,5 @@ function parseInteger(
 }
 
 function isUnknownRevision(err: unknown): boolean {
-  const code = (err as { code?: unknown } | null)?.code;
-  return code === CONNECT_NOT_FOUND || code === CONNECT_INVALID_ARGUMENT;
+  return err instanceof YorkieRpcError && UNKNOWN_REVISION_CODES.has(err.code);
 }

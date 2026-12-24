@@ -111,10 +111,11 @@ export class DemoResetService
     if (!revisionId) return 'unpinned';
     try {
       const { document } = await this.shareLinkService.findByToken(token);
-      await this.yorkieService.withDocument(
+      // Not `withDocument`: every reset grows the history it would replay,
+      // which blocked the whole backend for seconds a night.
+      await this.yorkieService.withRevisions(
         document.id,
-        (doc, client) => client.restoreRevision(doc, revisionId),
-        // The restore happens server-side; nothing local needs pushing.
+        (revisions) => revisions.restoreRevision(revisionId),
         {
           syncMode: 'readonly',
           docKeyPrefix: yorkieDocKeyPrefix(document.type),

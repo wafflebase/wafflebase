@@ -48,12 +48,27 @@ function setup(
       return Promise.resolve(cb({}, client));
     },
   );
+  const withRevisions = jest.fn(
+    (id: string, cb: (revisions: unknown) => unknown) =>
+      Promise.resolve(
+        cb({
+          restoreRevision: (revisionId: string) =>
+            restoreRevision(id, revisionId),
+        }),
+      ),
+  );
   const service = new DemoResetService(
     configService,
     shareLinkService as unknown as ShareLinkService,
-    { withDocument } as unknown as YorkieService,
+    { withDocument, withRevisions } as unknown as YorkieService,
   );
-  return { service, restoreRevision, listRevisions, withDocument };
+  return {
+    service,
+    restoreRevision,
+    listRevisions,
+    withDocument,
+    withRevisions,
+  };
 }
 
 describe('DemoResetService', () => {
@@ -63,7 +78,13 @@ describe('DemoResetService', () => {
   });
 
   it('restores each document to its pinned revision', async () => {
-    const { service, restoreRevision, listRevisions, withDocument } = setup({
+    const {
+      service,
+      restoreRevision,
+      listRevisions,
+      withDocument,
+      withRevisions,
+    } = setup({
       WAFFLEBASE_DEMO_RESET_TARGETS: 'tok-sheet:r-sheet,tok-slides:r-slides',
     });
 
@@ -74,7 +95,10 @@ describe('DemoResetService', () => {
     ]);
     // The pin is the whole decision: no label search at reset time.
     expect(listRevisions).not.toHaveBeenCalled();
-    expect(withDocument).toHaveBeenNthCalledWith(
+    // Loading the document replays its history on the event loop, which
+    // blocked the backend for seconds and grew with every reset.
+    expect(withDocument).not.toHaveBeenCalled();
+    expect(withRevisions).toHaveBeenNthCalledWith(
       2,
       'd-slides',
       expect.any(Function),
@@ -103,6 +127,19 @@ describe('DemoResetService', () => {
       'restored',
     ]);
     expect(restoreRevision).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on to the next target when a restore fails', async () => {
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { service, restoreRevision } = setup({
+      WAFFLEBASE_DEMO_RESET_TARGETS: 'tok-doc:r-doc,tok-sheet:r-sheet',
+    });
+    restoreRevision.mockRejectedValueOnce(new Error('unavailable'));
+
+    await expect(service.resetAll()).resolves.toEqual(['failed', 'restored']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('unavailable'));
   });
 
   it('never logs a whole share token', async () => {

@@ -18,6 +18,7 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import {
+  ensureWorksheetExtent,
   getWorksheetCell,
   getWorksheetEntries,
   initialSpreadsheetDocument,
@@ -28,6 +29,7 @@ import {
   type Ref,
 } from '@wafflebase/sheets';
 import { parseCellStyle } from '../../yorkie/cell-style';
+import { assertAxisGrowth } from '../../yorkie/worksheet-structure';
 import { assertSheetDocument, sheetRootForRead } from './sheet-document.util';
 import { parseCellRef } from './cell-ref.util';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
@@ -170,6 +172,7 @@ export class ApiV1CellsController {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
 
+          growToFit(worksheet, [ref]);
           updateWorksheetCell(worksheet, ref, (existing) => ({
             ...(existing ?? {}),
             v: body.value ?? existing?.v ?? '',
@@ -237,10 +240,13 @@ export class ApiV1CellsController {
     const parsedRefs: Record<string, Ref> = {};
     const styles: Record<string, ReturnType<typeof parseCellStyle>> = {};
     const entries: Array<[string, BatchCell | null]> = [];
+    // Where the writes land. Deletes never grow the sheet.
+    const written: Ref[] = [];
     for (const [ref, raw] of rawEntries) {
       parsedRefs[ref] = parseCellRef(ref);
       const cellData = parseBatchCell(ref, raw);
       entries.push([ref, cellData]);
+      if (cellData) written.push(parsedRefs[ref]);
       if (cellData && cellData.style !== undefined) {
         styles[ref] = parseCellStyle(cellData.style);
       }
@@ -250,6 +256,11 @@ export class ApiV1CellsController {
       (doc) => {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
+
+          // Left to each cell, every new row rescans the whole axis through
+          // the Yorkie proxy, and a large append holds the event loop long
+          // enough for Yorkie's auth webhook to time out.
+          growToFit(worksheet, written);
 
           for (const [ref, cellData] of entries) {
             const parsedRef = parsedRefs[ref];
@@ -272,6 +283,35 @@ export class ApiV1CellsController {
       { initialRoot: initialSpreadsheetDocument() },
     );
   }
+}
+
+/**
+ * Grow the axes once to fit every cell of a write. Every row up to the last is
+ * created, so one far-away cell costs as much as filling the sheet down to it:
+ * refuse that, but let a dense import add as many rows as it fills.
+ */
+function growToFit(worksheet: Worksheet, written: Ref[]): void {
+  if (!written.length) return;
+  const check = (axis: 'row' | 'column', length: number, at: number[]) => {
+    // Not `Math.max(...at)`: an import can outgrow the argument limit.
+    const last = at.reduce((a, b) => Math.max(a, b), 0);
+    const filled = new Set(at.filter((index) => index > length)).size;
+    assertAxisGrowth(axis, length, last, filled);
+    return last;
+  };
+  const { rowOrder, colOrder } = worksheet;
+  ensureWorksheetExtent(worksheet, {
+    r: check(
+      'row',
+      rowOrder?.length ?? 0,
+      written.map(({ r }) => r),
+    ),
+    c: check(
+      'column',
+      colOrder?.length ?? 0,
+      written.map(({ c }) => c),
+    ),
+  });
 }
 
 /** One entry of a batch body, after the bare-value shorthand is resolved. */

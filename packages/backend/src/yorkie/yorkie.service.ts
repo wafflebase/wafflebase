@@ -6,6 +6,10 @@ import { SpreadsheetDocument } from './yorkie.types';
 import { YORKIE_DOC_KEY_PREFIXES } from './yorkie-doc-key';
 import { yorkieServiceTokenInjector } from './yorkie-service-token';
 import {
+  openRevisionSession,
+  type RevisionSession,
+} from './yorkie-revision-session';
+import {
   type ApiWriterIdentity,
   WebhookEventService,
 } from '../webhook/webhook-event.service';
@@ -139,6 +143,47 @@ export class YorkieService {
       } finally {
         await client.deactivate();
       }
+    }
+  }
+
+  /**
+   * Run the callback against the document's revisions, without loading its
+   * content into this process the way {@link withDocument} does. Prefer it
+   * wherever only revisions are touched: loading blocks the event loop for as
+   * long as the document's change history takes to replay.
+   *
+   * Unless `syncMode` is `'readonly'`, the write is noted for the webhook loop
+   * guard, as in {@link withDocument}.
+   */
+  async withRevisions<T>(
+    documentId: string,
+    callback: (revisions: RevisionSession) => Promise<T>,
+    options?: Omit<WithDocumentOptions, 'initialRoot'>,
+  ): Promise<T> {
+    const prefix = options?.docKeyPrefix ?? YORKIE_DOC_KEY_PREFIXES.sheet;
+    const docKey = `${prefix}${documentId}`;
+    const session = await openRevisionSession({
+      rpcAddr: this.rpcAddr,
+      apiKey: this.apiKey,
+      docKey,
+      authTokenInjector: yorkieServiceTokenInjector(
+        this.tokenSecret,
+        this.tokenExpiresIn,
+        docKey,
+      ),
+    });
+    try {
+      const result = await callback(session);
+      if (options?.syncMode !== 'readonly') {
+        await this.recordApiWrite(documentId, options?.writer);
+      }
+      return result;
+    } finally {
+      // The work is already done or already failed; Yorkie's housekeeping
+      // deactivates a client that this could not.
+      await session.close().catch((e) => {
+        this.logger.warn(`deactivate failed for ${documentId}: ${e}`);
+      });
     }
   }
 

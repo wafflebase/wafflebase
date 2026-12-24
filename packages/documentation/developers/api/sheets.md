@@ -160,6 +160,8 @@ curl -s -X PATCH \
 
 Returns `{ "updated": <number of entries> }`. Every entry is checked before anything is written, so one bad reference, entry, or style fails the whole request with `400` and changes nothing.
 
+A cell write creates every row and column up to the cell. Besides the rows it writes to, one request may add at most 10,000 empty rows; more is `400`. The same goes for columns. A dense import of any length is therefore fine, while a single cell far below the data is refused: insert the rows first, 10,000 at a time. The same limit applies to writing one cell.
+
 ### Cell style keys
 
 `style` objects accept only these keys. Any other key is `400 Unknown style field '<key>'`.

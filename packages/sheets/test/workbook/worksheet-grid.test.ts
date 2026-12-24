@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeStoredCell } from '../../src/model/workbook/worksheet-grid';
+import {
+  ensureWorksheetExtent,
+  getWorksheetEntries,
+  normalizeStoredCell,
+  replaceWorksheetCells,
+  writeWorksheetCell,
+} from '../../src/model/workbook/worksheet-grid';
+import type { WorksheetGridShape } from '../../src/model/workbook/worksheet-record';
+import type { Cell, Ref } from '../../src/model/core/types';
 
 /**
  * `normalizeStoredCell` decides what a stored cell looks like on disk, and is
@@ -44,5 +52,67 @@ describe('normalizeStoredCell', () => {
     expect(normalizeStoredCell({ v: '', spillAnchor: 'A1' })).toEqual({
       spillAnchor: 'A1',
     });
+  });
+});
+
+/**
+ * Growing an axis scans every id on it. On a Yorkie document each scanned id
+ * goes through a proxy, so a bulk writer that grows the axis once per row
+ * blocks the thread for seconds. Counted in scans rather than time, so the
+ * test does not depend on the machine.
+ */
+describe('bulk writes and axis scans', () => {
+  function countScans(ws: WorksheetGridShape): () => number {
+    let scans = 0;
+    const order = ws.rowOrder!;
+    ws.rowOrder = new Proxy(order, {
+      get(target, key, receiver) {
+        if (key === Symbol.iterator) scans += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    return () => scans;
+  }
+
+  const column = (rows: number): Array<[Ref, Cell]> =>
+    Array.from({ length: rows }, (_, i) => [
+      { r: i + 1, c: 1 },
+      { v: String(i + 1) },
+    ]);
+
+  it('replaceWorksheetCells scans the row axis once, whatever the row count', () => {
+    for (const rows of [10, 200]) {
+      const ws: WorksheetGridShape = { cells: {}, rowOrder: [], colOrder: [] };
+      const scans = countScans(ws);
+      replaceWorksheetCells(ws, column(rows));
+      expect(ws.rowOrder).toHaveLength(rows);
+      expect(scans()).toBe(1);
+    }
+  });
+
+  it('replaceWorksheetCells accepts a one-shot iterable and sparse refs', () => {
+    const cells: Array<[Ref, Cell]> = [
+      [{ r: 7, c: 1 }, { v: 'a' }],
+      [{ r: 2, c: 5 }, { v: 'b' }],
+      [{ r: 2, c: 5 }, { v: 'last wins' }],
+    ];
+    const ws: WorksheetGridShape = {};
+    writeWorksheetCell(ws, { r: 1, c: 1 }, { v: 'replaced' });
+    replaceWorksheetCells(ws, cells.values());
+
+    expect(Object.fromEntries(getWorksheetEntries(ws))).toEqual({
+      A7: { v: 'a' },
+      E2: { v: 'last wins' },
+    });
+    expect(ws.rowOrder).toHaveLength(7);
+    expect(ws.colOrder).toHaveLength(5);
+  });
+
+  it('replaceWorksheetCells with no cells leaves the axes alone', () => {
+    const ws: WorksheetGridShape = {};
+    ensureWorksheetExtent(ws, { r: 3, c: 2 });
+    replaceWorksheetCells(ws, []);
+    expect(ws.rowOrder).toHaveLength(3);
+    expect(ws.colOrder).toHaveLength(2);
   });
 });

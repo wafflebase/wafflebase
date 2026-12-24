@@ -10,9 +10,10 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import * as bodyParser from 'body-parser';
 import * as cookieParser from 'cookie-parser';
-import type { IncomingMessage } from 'http';
+import type { IncomingMessage, Server } from 'http';
 import { Logger } from 'nestjs-pino';
 import { corsOptionsDelegate } from './common/cors-options';
+import { configureKeepAlive } from './common/http-keep-alive';
 import { AppModule } from './app.module';
 import { shareHostMiddleware } from './share-link/share-host';
 
@@ -88,6 +89,7 @@ async function bootstrap() {
   // The SPA keeps its credentialed allow-list; the MCP / OAuth bearer
   // routes answer any origin without credentials (`common/cors-options.ts`).
   app.enableCors(corsOptionsDelegate(process.env.FRONTEND_URL));
+  configureKeepAlive(app.getHttpServer() as Server);
   await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();
