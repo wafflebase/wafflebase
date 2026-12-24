@@ -470,6 +470,19 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     );
     expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
 
+    // Neither deletes nor more cells in the same row buy extra rows.
+    const padded: Record<string, unknown> = { A10100: 'x' };
+    for (let r = 4; r < 204; r++) padded[`A${r}`] = null;
+    for (let c = 0; c < 26; c++) {
+      for (const p of 'ABCDEFGH') {
+        padded[`${p}${String.fromCharCode(65 + c)}1`] = 'x';
+      }
+    }
+    await expect(patch(far, padded)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(far.getRoot().sheets['tab-1'].rowOrder).toHaveLength(3);
+
     const dense: Record<string, string> = {};
     for (let r = 4; r < 10_504; r++) dense[`A${r}`] = 'v';
     await expect(patch(far, dense)).resolves.toEqual({ updated: 10_500 });

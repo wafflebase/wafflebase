@@ -172,7 +172,7 @@ export class ApiV1CellsController {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
 
-          growToFit(worksheet, ref, 1);
+          growToFit(worksheet, [ref]);
           updateWorksheetCell(worksheet, ref, (existing) => ({
             ...(existing ?? {}),
             v: body.value ?? existing?.v ?? '',
@@ -240,16 +240,13 @@ export class ApiV1CellsController {
     const parsedRefs: Record<string, Ref> = {};
     const styles: Record<string, ReturnType<typeof parseCellStyle>> = {};
     const entries: Array<[string, BatchCell | null]> = [];
-    // The corner the writes reach. Deletes never grow the sheet.
-    const extent: Ref = { r: 0, c: 0 };
+    // Where the writes land. Deletes never grow the sheet.
+    const written: Ref[] = [];
     for (const [ref, raw] of rawEntries) {
       parsedRefs[ref] = parseCellRef(ref);
       const cellData = parseBatchCell(ref, raw);
       entries.push([ref, cellData]);
-      if (cellData) {
-        extent.r = Math.max(extent.r, parsedRefs[ref].r);
-        extent.c = Math.max(extent.c, parsedRefs[ref].c);
-      }
+      if (cellData) written.push(parsedRefs[ref]);
       if (cellData && cellData.style !== undefined) {
         styles[ref] = parseCellStyle(cellData.style);
       }
@@ -263,7 +260,7 @@ export class ApiV1CellsController {
           // Left to each cell, every new row rescans the whole axis through
           // the Yorkie proxy, and a large append holds the event loop long
           // enough for Yorkie's auth webhook to time out.
-          if (extent.r > 0) growToFit(worksheet, extent, entries.length);
+          growToFit(worksheet, written);
 
           for (const [ref, cellData] of entries) {
             const parsedRef = parsedRefs[ref];
@@ -289,15 +286,21 @@ export class ApiV1CellsController {
 }
 
 /**
- * Grow the axes once to reach `extent`. Every row up to it is created, so one
- * far-away cell costs as much as filling the sheet down to it: refuse that,
- * but let a dense import add as many rows as it has cells.
+ * Grow the axes once to fit every cell of a write. Every row up to the last is
+ * created, so one far-away cell costs as much as filling the sheet down to it:
+ * refuse that, but let a dense import add as many rows as it fills.
  */
-function growToFit(worksheet: Worksheet, extent: Ref, written: number): void {
-  const rows = worksheet.rowOrder?.length ?? 0;
-  const cols = worksheet.colOrder?.length ?? 0;
-  assertAxisGrowth('row', rows, extent.r, written);
-  assertAxisGrowth('column', cols, extent.c, written);
+function growToFit(worksheet: Worksheet, written: Ref[]): void {
+  if (!written.length) return;
+  const rows = new Set(written.map(({ r }) => r));
+  const cols = new Set(written.map(({ c }) => c));
+  // Not `Math.max(...rows)`: an import can outgrow the argument limit.
+  const last = (indices: Set<number>) =>
+    [...indices].reduce((a, b) => Math.max(a, b), 0);
+  const extent: Ref = { r: last(rows), c: last(cols) };
+  const { rowOrder, colOrder } = worksheet;
+  assertAxisGrowth('row', rowOrder?.length ?? 0, extent.r, rows.size);
+  assertAxisGrowth('column', colOrder?.length ?? 0, extent.c, cols.size);
   ensureWorksheetExtent(worksheet, extent);
 }
 

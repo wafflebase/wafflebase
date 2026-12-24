@@ -78,7 +78,7 @@ wafflebase sheets export <doc-id> - --file-format csv | head -20
 | | `--file-format <fmt>` | `csv` or `json` | `json` for a `.json` file, otherwise `csv` |
 | | `--raw` | CSV only: keep formulas as they are, so `sheets import` restores them | off |
 
-`import` prints `imported` (the number of cells written) and `mode`: `grid` for ordinary data placed from `--start`, or `cells` for a file in the export layout described below.
+`import` prints `imported` (the number of cells written) and `mode`: `grid` for ordinary data placed from `--start`, or `cells` for a file in the export layout described below. An import that would leave more than 10,000 new rows empty is refused with `400`; insert the rows first, 10,000 at a time.
 
 JSON input is an array of arrays, or an array of objects whose keys become the header row:
 

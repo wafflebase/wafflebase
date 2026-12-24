@@ -17,3 +17,7 @@
   real Yorkie server, since the unit fake accepts any request shape.
 - Not changed: `disableGc` was reported as holding garbage collection back. The
   server skips a client that sets it (`server/packs/pushpull.go`).
+- Round 2: 2 blocking findings. The growth allowance counted batch entries, so
+  free deletes could buy rows; it now counts the rows actually written. The
+  other, a sparse `sheets import` now being refused, is intended: growing past
+  10,000 empty rows is the stall. Documented with the way around it.
