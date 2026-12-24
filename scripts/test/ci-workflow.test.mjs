@@ -768,10 +768,20 @@ test("verify-desktop asks for a real runner exactly when it has work", () => {
   const gate = flat.match(/RUN_DESKTOP: >- \$\{\{ (.+?) \}\}/);
   assert.ok(runsOn && gate, "verify-desktop's runs-on or RUN_DESKTOP changed shape");
   assert.equal(runsOn[1], gate[1]);
+  // Spelled out whole: a bare `full == 'true'` beside these terms would claim a
+  // Mac on every main push again, and no check for a single term would see it.
+  assert.equal(
+    gate[1],
+    [
+      "needs.changes.result != 'success'",
+      "needs.changes.outputs.desktop == 'true'",
+      "(matrix.label == 'Windows' && needs.changes.outputs.full == 'true')",
+      "contains(github.event.pull_request.labels.*.name, 'full-ci')",
+    ].join(" || "),
+  );
 
-  // The whole chain from the resolver's output to the gate. A missing link reads
-  // as an empty string, which turns the macOS leg off without failing anything.
-  assert.match(gate[1], /\|\| needs\.changes\.outputs\.desktop == 'true' \|\|/);
+  // A missing output reads as an empty string, which turns the macOS leg off
+  // without failing anything.
   const changes = readJobs().find((j) => j.name === "changes").lines.join("\n");
   assert.ok(
     changes.includes(
@@ -780,8 +790,6 @@ test("verify-desktop asks for a real runner exactly when it has work", () => {
     "the changes job no longer publishes the resolver's `desktop` output",
   );
 
-  // A full run alone must not claim a Mac, and an unreadable one must.
-  assert.match(gate[1], /\(matrix\.label == 'Windows' && needs\.changes\.outputs\.full == 'true'\)/);
-  assert.match(gate[1], /needs\.changes\.result != 'success'/);
+  // No checkout means no diff, which must claim the Mac.
   assert.match(changes, /echo "desktop=true"/);
 });
