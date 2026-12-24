@@ -278,7 +278,12 @@ function renderBlocks(markdown: string, env: RenderEnv): string[] {
     depth += token.nesting;
     if (depth === 0) flush();
   }
-  if (group.length > 0) flush();
+  if (group.length > 0) {
+    flush();
+    // Close what the note left open, as the browser would at the end of it, so
+    // the block stands on its own and the ones before it can be kept.
+    htmls[htmls.length - 1] += '</details>'.repeat(depth);
+  }
   return htmls;
 }
 

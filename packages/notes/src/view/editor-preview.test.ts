@@ -299,6 +299,33 @@ describe('preview rendering', () => {
       expect(head(mountEdited(...edits).api)).toBe(expected);
     });
 
+    // Only the checkbox is on the task's first line, so there is no text there
+    // to follow.
+    const WRAPPED = '- [ ] one\n- [ ] \n  two';
+    it.each<[string, [number, number, string][], string]>([
+      ['no pending change', [], '- [ ] one\n- [x] \n  two'],
+      [
+        'a line inserted above',
+        [[0, 0, 'new\n']],
+        'new\n- [ ] one\n- [x] \n  two',
+      ],
+      [
+        'Enter right after the checkbox',
+        [[16, 16, '\n- [ ] ']],
+        '- [ ] one\n- [ ] \n- [ ] \n  two',
+      ],
+      [
+        'the task joined onto the line above',
+        [[9, 10, ' ']],
+        '- [ ] one - [ ] \n  two',
+      ],
+    ])('handles a task whose text starts a line below: %s', (_, edits, want) => {
+      const m = mount(large(WRAPPED));
+      for (const e of edits) m.edit(...e);
+      m.clickTask(1);
+      expect(head(m.api)).toBe(want);
+    });
+
     it('ticks a small note with a single render', () => {
       const m = mount(TASKS);
       render.mockClear();

@@ -247,6 +247,25 @@ describe('NotePreview block patching', () => {
     expect(details.open).toBe(true);
   });
 
+  it.each([
+    ['at the top level', '<details>\n\nbody'],
+    ['twice', '<details>\n\n<details>\n\nbody'],
+    ['in a list item', '- item\n\n  <details>\n\n  body'],
+    ['in a quote', '> <details>\n>\n> body'],
+  ])('keeps other blocks while a foldout is unclosed %s', (_, unclosed) => {
+    const note = (text: string) =>
+      `<details>\n\nfolded\n\n</details>\n\n${text}\n\n${unclosed}`;
+    const preview = new NotePreview();
+    preview.render(note('a'));
+    const foldout = preview.el.querySelector('details')!;
+    foldout.open = true;
+    preview.render(note('b'));
+    expect(preview.el.querySelector('details')).toBe(foldout);
+    expect(foldout.open).toBe(true);
+    foldout.open = false;
+    expectFresh(preview, note('b'));
+  });
+
   it('highlights a fence again only when it changed or was gone', () => {
     const highlight = vi.spyOn(hljs, 'highlight');
     try {

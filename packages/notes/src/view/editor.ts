@@ -484,18 +484,26 @@ export function initialize(
    * start: a position at the start of a replaced range maps to the start of
    * the replacement, which may be a line pasted before the task. The checkbox
    * is not followed either, since indenting or ticking rewrites it and Enter
-   * right after it leaves it behind on an empty item.
+   * right after it leaves it behind on an empty item. The exception is a line
+   * kept whole, line breaks included: it is still that task, even when all of
+   * its text is on the lines below.
    */
   const currentLineOf = (line: number): number | null => {
     if (line >= rendered.doc.lines) return null;
     const { from, to, text } = rendered.doc.line(line + 1);
     const box = /\[[ x]\]\s*/i.exec(text);
     const start = box ? from + box.index + box[0].length : from;
+    const wholeFrom = Math.max(0, from - 1);
+    const wholeTo = Math.min(rendered.doc.length, to + 1);
     let pos: number | null = null;
     rendered.changes.iterGaps((posA, posB, length) => {
+      if (pos !== null) return;
+      const end = posA + length;
       const kept = Math.max(posA, start);
-      if (pos === null && kept < Math.min(posA + length, to)) {
+      if (kept < Math.min(end, to)) {
         pos = posB + (kept - posA);
+      } else if (posA <= wholeFrom && wholeTo <= end) {
+        pos = posB + (from - posA);
       }
     });
     if (pos === null) return null;
