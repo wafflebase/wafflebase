@@ -757,3 +757,21 @@ test("verify-browser aggregates its shards under the required name", async (t) =
     }
   });
 });
+
+test("verify-desktop asks for a real runner exactly when it has work", () => {
+  // `runs-on` cannot read `env`, so it repeats RUN_DESKTOP. If the two drift,
+  // the cargo steps run on Ubuntu, or a no-op waits for a Mac and fails the run.
+  const job = readJobs().find((j) => j.name === "verify-desktop");
+  assert.ok(job, "ci.yml has no verify-desktop job");
+  const flat = job.lines.join(" ").replace(/\s+/g, " ");
+  const runsOn = flat.match(/runs-on: >- \$\{\{ \((.+?)\) && matrix\.runner \|\| 'ubuntu-latest' \}\}/);
+  const gate = flat.match(/RUN_DESKTOP: >- \$\{\{ (.+?) \}\}/);
+  assert.ok(runsOn && gate, "verify-desktop's runs-on or RUN_DESKTOP changed shape");
+  assert.equal(runsOn[1], gate[1]);
+
+  // A full run alone must not claim a Mac, and an unreadable one must.
+  assert.match(gate[1], /\(matrix\.label == 'Windows' && needs\.changes\.outputs\.full == 'true'\)/);
+  assert.match(gate[1], /needs\.changes\.result != 'success'/);
+  const fallback = readJobs().find((j) => j.name === "changes").lines.join("\n");
+  assert.match(fallback, /echo "desktop=true"/);
+});

@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   changedPaths,
   classify,
+  desktopChanged,
   globToRegExp,
   isResolution,
   laneSelected,
@@ -751,6 +752,33 @@ test("resolve fail-safes", async (t) => {
     assert.notEqual(out.reasons?.length, 0, "a full run must say why");
     assert.match(out.reasons.join(" "), /push to main/);
   });
+});
+
+test("desktopChanged answers on a full run too, and says yes when it cannot tell", () => {
+  const dir = twoCommitRepo();
+  const git = fixtureGit(dir);
+  const file = path.join(dir, "event.json");
+  const pushed = (before) => {
+    writeFileSync(file, JSON.stringify({ before, after: git("rev-parse", "HEAD") }));
+    const env = { GITHUB_EVENT_NAME: "push", GITHUB_REF_NAME: "main", GITHUB_EVENT_PATH: file };
+    assert.equal(resolve(env, dir).full, true);
+    return desktopChanged(env, dir);
+  };
+  try {
+    const second = git("rev-parse", "HEAD");
+    assert.equal(pushed(git("rev-parse", "HEAD~1")), false);
+    assert.equal(pushed("0".repeat(40)), true, "no previous commit");
+    assert.equal(pushed("1".repeat(40)), true, "base missing from the checkout");
+    assert.equal(pushed(second), true, "empty diff");
+
+    mkdirSync(path.join(dir, "packages/desktop"), { recursive: true });
+    writeFileSync(path.join(dir, "packages/desktop/a.rs"), "");
+    git("add", "packages");
+    git("commit", "-qm", "third");
+    assert.equal(pushed(second), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("laneSelected", async (t) => {
