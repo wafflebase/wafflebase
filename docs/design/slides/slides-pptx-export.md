@@ -130,12 +130,16 @@ OOXML parts emitted:
   size (`<p:sldSz cx cy>`), `<p:sldIdLst>`, `<p:sldMasterIdLst>`,
   `<p:notesMasterIdLst>` (if notes present).
 - `ppt/slides/slideN.xml` + `_rels` — one per `deck.slides[]`.
-- `ppt/slideLayouts/slideLayoutN.xml` + `_rels` — one per `deck.layouts[]`.
-- `ppt/slideMasters/slideMasterN.xml` + `_rels` — one per `deck.masters[]`.
-- `ppt/theme/themeN.xml` — one per `deck.themes[]`.
+- `ppt/slideLayouts/slideLayoutN.xml` + `_rels` — one per
+  layout of each master written.
+- `ppt/slideMasters/slideMasterN.xml` + `_rels` — the deck's
+  own master, then each other one a slide is on.
+- `ppt/theme/themeN.xml` — one per master written.
 - `ppt/notesSlides/notesSlideN.xml` (+ a `ppt/notesMasters/…` when any
   slide has notes).
 - `ppt/media/imageN.{ext}` — deduplicated by `src`.
+- `ppt/fonts/fontN.fntdata` + `<p:embeddedFontLst>` — the deck's own embedded
+  fonts, when `fetchFont` is given; see [slides-fonts.md](slides-fonts.md).
 
 Relationships wire slide→layout→master→theme exactly as the importer
 expects to resolve them.
@@ -224,18 +228,29 @@ become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
 
 - **Theme**: `ColorScheme` → `<a:clrScheme>` (12 OOXML slots),
   `FontScheme` → `<a:fontScheme>` major/minor. Emit one `themeN.xml` per
-  stored theme; the master references its theme by rId. Each slot value is a
+  master, holding the theme that master shows (for the deck's own,
+  `meta.themeId`), because PowerPoint wants a theme part per master. Each slot value is a
   **mandatory color sink** (§3): `Theme.colors[role]` is typed as a string but
   holds whatever JSON was persisted (the content `PUT` API lets a caller store
   an arbitrary string), so it is normalized through the shared
   `toRgbHexColor`, which returns only `[0-9A-F]{6}`, and degrades to `000000`
   when it cannot be expressed — the slot cannot simply be omitted.
 - **Master / Layout**: emit `<p:sldMaster>`/`<p:sldLayout>` with the
-  stored background + placeholder specs. The master's `<p:sldLayoutIdLst>`
-  lists every master→layout relationship (ids from 2^31 + 1); Keynote
+  stored background + placeholder specs + `staticElements`. A layout belongs to
+  one master in OOXML, so each master gets its own copy of the layouts its
+  slides use, with its `<p:bg>` when it has a background. The first is a plain one, where a slide with an unknown
+  layout lands. `hideMasterShapes` becomes `showMasterSp="0"`. The master's `<p:sldLayoutIdLst>`
+  lists every master→layout relationship (ids from 2^31,
+  unique among all layouts and masters); Keynote
   refuses a package whose list is empty. Layout carries `type="…"` in
   `<p:sldLayout matchingName>`/`<p:cSld>` so the importer re-derives the
   same built-in layout id on re-import (round-trip stability — §6).
+- **Backgrounds** (`backgroundToXml`): a slide without a background of its own
+  writes no `<p:bg>` and inherits. Otherwise the part writes what it shows, a
+  `<a:blipFill>` (stretched, with `alphaModFix` and `srcRect`) or a fill. The
+  model lets the two inherit separately and paints the fill under the picture;
+  OOXML has one property, so the fill under a translucent picture is lost.
+  A picture that cannot be fetched leaves the fill.
 - **Animations / transitions (`animation.ts`)**: best-effort. The
   importer preserves OOXML preset ids on `SlideAnimation`/
   `SlideTransition` (`pptxPreset`-style fields); the exporter writes them
@@ -295,7 +310,7 @@ Mirrors `docs export`:
   exports) — the same bargain the docs exporters make behind the SSRF
   guard. `exportPptx` without a reporter still fails the whole export, so
   the browser export path is unchanged; see
-  [`cli.md` §10](../cli.md).
+  [`cli.md` §10](../cli.md). The same fetcher downloads embedded fonts.
 - `packages/cli/src/commands/slides.ts` — new
   `slides export <doc-id> <file>` action: `getSlidesContent` → resolve
   images via the existing `createImageFetcher` (handles `data:` URLs and

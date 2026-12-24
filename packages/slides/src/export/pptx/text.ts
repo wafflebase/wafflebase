@@ -6,12 +6,12 @@ import {
   normalizeListLevel,
   toRgbHexColor,
 } from '@wafflebase/docs';
-import type { TextBody } from '../../model/element.js';
+import type { TextBody, TextDirection } from '../../model/element.js';
 import type { ColorRole, ThemeColor } from '../../model/theme.js';
 import { escapeXmlText, escapeXmlAttr } from './xml.js';
 import { PPTX_SINGLE_LINE_HEIGHT } from '../../import/pptx/text.js';
 import { pxToEmu, ptToHundredths } from './units.js';
-import { ROLE_TO_SCHEME, colorChildXml, colorFromStringOrTheme } from './color.js';
+import { ROLE_TO_SCHEME, colorChildXml } from './color.js';
 
 /**
  * Resolve a run's `href` to a slide-local relationship ID for an
@@ -81,12 +81,16 @@ function bodyPrXml({ autofit, verticalAnchor: anchor, inset, direction, wrap }: 
   return `<a:bodyPr${vertAttr}${wrapAttr}${insetAttrs}${anchorAttr}>${fit}</a:bodyPr>`;
 }
 
+const TEXT_DIRECTIONS: ReadonlySet<TextDirection> = new Set([
+  'vert', 'vert270', 'eaVert', 'mongolianVert', 'wordArtVert', 'wordArtVertRtl',
+]);
+
 /**
  * ` vert="…"` for a `<a:bodyPr>` or `<a:tcPr>`, or nothing. Compared, not
  * interpolated: a text body is stored verbatim from the content PUT API.
  */
 export function textDirectionAttr(direction: TextBody['direction']): string {
-  return direction === 'vert' || direction === 'vert270' ? ` vert="${direction}"` : '';
+  return direction && TEXT_DIRECTIONS.has(direction) ? ` vert="${direction}"` : '';
 }
 
 /**
@@ -264,14 +268,13 @@ function storedColorToThemeColor(
   if (c == null) return undefined;
   if (typeof c === 'string' || c.kind === 'srgb') {
     const hex = toRgbHexColor(typeof c === 'string' ? c : c.value);
-    return hex ? colorFromStringOrTheme(`#${hex}`) : undefined;
+    if (!hex) return undefined;
+    const alpha = typeof c === 'string' ? undefined : c.alpha;
+    return { kind: 'srgb', value: `#${hex}`, ...(alpha !== undefined && { alpha }) };
   }
   // role arm: validate against the closed ColorRole set before casting
   if ((Object.keys(ROLE_TO_SCHEME) as string[]).includes(c.role)) {
-    const out: ThemeColor = { kind: 'role', role: c.role as ColorRole };
-    if (c.tint !== undefined) out.tint = c.tint;
-    if (c.shade !== undefined) out.shade = c.shade;
-    return out;
+    return { ...c, role: c.role as ColorRole };
   }
   // Unknown role — emit black rather than a broken `val="undefined"` attribute
   return { kind: 'srgb', value: '#000000' };
@@ -352,6 +355,7 @@ function rPrXml(
   if (s.strikethrough) {
     attrs.push(s.strikeStyle === 'double' ? 'strike="dblStrike"' : 'strike="sngStrike"');
   }
+  if (s.caps === 'all' || s.caps === 'small') attrs.push(`cap="${s.caps}"`);
   // baseline — inverse of the importer's sign test (baseline > 0 →
   // superscript, < 0 → subscript). PPTX stores 1000ths of a percent;
   // 30000 / -25000 match PowerPoint's default super/subscript offsets.

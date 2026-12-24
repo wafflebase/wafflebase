@@ -1,5 +1,14 @@
 import { toRgbHexColor } from '@wafflebase/docs';
-import { representativeColor, type ColorRole, type Fill, type GradientFill, type ThemeColor } from '../../model/theme';
+import { focusInsets, readPaint } from '../../model/paint';
+import {
+  parseColorTransforms,
+  representativeColor,
+  type ColorRole,
+  type Fill,
+  type GradientFill,
+  type PatternFill,
+  type ThemeColor,
+} from '../../model/theme';
 
 export const ROLE_TO_SCHEME: Record<ColorRole, string> = {
   text: 'tx1',
@@ -62,6 +71,13 @@ export function colorChildXml(c: ThemeColor): string {
   // The model blends white / black in; OOXML states how much color is kept.
   if ('tint' in c && c.tint !== undefined) mods.push(modifierXml('tint', 1 - c.tint));
   if ('shade' in c && c.shade !== undefined) mods.push(modifierXml('shade', 1 - c.shade));
+  // Names out of a closed set and finite numbers, so injection-free as well.
+  if ('mods' in c) {
+    for (const { name, val } of parseColorTransforms(c.mods)) {
+      const valueless = name === 'comp' || name === 'inv' || name === 'gray';
+      mods.push(valueless ? `<a:${name}/>` : `<a:${name} val="${Math.round(val)}"/>`);
+    }
+  }
   mods.push(modifierXml('alpha', c.alpha));
   const inner = mods.join('');
   if (c.kind === 'role') {
@@ -89,10 +105,10 @@ export function solidFillXml(c: ThemeColor): string {
 }
 
 /**
- * Serialize a linear {@link GradientFill} to `<a:gradFill>` — inverse of the
+ * Serialize a {@link GradientFill} to `<a:gradFill>` — inverse of the
  * importer's `parseGradientFill`. Stop `pos` (0..1) → 1000ths-of-a-percent;
  * `angle` (radians) → `<a:lin ang>` in 60000ths-of-a-degree, normalized to
- * `[0, 360)`.
+ * `[0, 360)`; a radial or rectangular one → `<a:path>`.
  */
 export function gradFillXml(g: GradientFill): string {
   const stops = g.stops
@@ -101,18 +117,37 @@ export function gradFillXml(g: GradientFill): string {
       return `<a:gs pos="${pos}">${colorChildXml(s.color)}</a:gs>`;
     })
     .join('');
+  if (g.type === 'radial' || g.type === 'rect') {
+    const { l, t, r, b } = focusInsets(g);
+    const inset = (name: string, v: number) => ` ${name}="${Math.round(v * 100_000)}"`;
+    return (
+      `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:path path="${g.type === 'radial' ? 'circle' : 'rect'}">` +
+      `<a:fillToRect${inset('l', l)}${inset('t', t)}${inset('r', r)}${inset('b', b)}/></a:path></a:gradFill>`
+    );
+  }
   const deg = (((g.angle * 180) / Math.PI) % 360 + 360) % 360;
   const ang = Math.round(deg * 60_000);
   return `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:lin ang="${ang}" scaled="1"/></a:gradFill>`;
 }
 
+/** Inverse of the importer's `parsePatternFill`. `readPaint` checked `preset`. */
+function pattFillXml(p: PatternFill): string {
+  return (
+    `<a:pattFill prst="${p.preset}"><a:fgClr>${colorChildXml(p.fg)}</a:fgClr>` +
+    `<a:bgClr>${colorChildXml(p.bg)}</a:bgClr></a:pattFill>`
+  );
+}
+
 /**
- * Serialize any shape {@link Fill} — solid or gradient. A gradient with
+ * Serialize any fill, stroke or cell color — solid, gradient or pattern. A gradient with
  * fewer than two stops is not a valid `CT_GradientStopList` (`gs`
  * minOccurs=2 — PowerPoint rejects it), so it degrades to a solid fill of
  * its representative stop, matching how the canvas renderer paints it.
  */
-export function fillXml(fill: Fill): string {
+export function fillXml(fill: Fill | string): string {
+  if (typeof fill === 'string') return solidFillXml(colorFromStringOrTheme(fill));
+  const paint = readPaint(fill);
+  if (paint) return paint.kind === 'gradient' ? gradFillXml(paint) : pattFillXml(paint);
   if (fill.kind === 'gradient' && fill.stops.length >= 2) return gradFillXml(fill);
   return solidFillXml(representativeColor(fill));
 }

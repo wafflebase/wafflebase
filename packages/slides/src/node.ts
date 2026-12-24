@@ -45,6 +45,9 @@ export {
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideStaticElements,
+  slideMaster,
+  slideTheme,
+  masterIdForLayout,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from './model/presentation';
@@ -55,10 +58,23 @@ export type {
   Fill,
   FontScheme,
   GradientFill,
+  GradientStop,
+  Paint,
+  PaintedColor,
+  PatternFill,
   Theme,
   ThemeColor,
   ThemeFont,
 } from './model/theme';
+export {
+  focusInsets,
+  gradientAxis,
+  gradientFocus,
+  PATTERN_PIXEL,
+  patternBitmap,
+  readPaint,
+} from './model/paint';
+export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type { Master, MasterBackground, MasterBackgroundImage } from './model/master';
 // Default master + placeholder-block seeding — pure data-model helpers
 // (sources import only model types). `YorkieSlidesStore` imports these from
@@ -85,6 +101,7 @@ export type {
   ElementType,
   FreeformCommand,
   Frame,
+  ImageClip,
   ImageElement,
   PlaceholderRef,
   PlaceholderType,
@@ -106,7 +123,7 @@ export {
 } from './view/editor/default-text';
 
 export type { Point } from './model/frame';
-export { textFlowFrame, textLayoutOptions } from './model/text-flow';
+export { flowAnchor, textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -166,6 +183,7 @@ export {
 export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
 export type {
   ArrowheadKind,
+  ArrowheadPair,
   ArrowheadStyle,
   ConnectorElement,
   ConnectorRouting,

@@ -298,6 +298,13 @@ that reason: a `RangeError` raised *inside* the band fails the whole
 document nobody can open. At the cap both walks stop descending and leave
 what is below as stored.
 
+`Block.marker` (a list's authored bullet, its font, size, colour, and the level
+its margins were authored for) is stored as one `marker.*` attribute per field
+(`serializeMarkerAttrs` / `parseMarkerAttrs`, `model/crdt-attrs.ts`), size and
+level banded like the block's own. No docs control writes it; a list pasted
+from a slide does, and without it the list would shift on reload. A block
+without the attributes reads back with no marker.
+
 ### Document manipulation
 
 The `Doc` class provides methods to manipulate the document:
@@ -505,6 +512,10 @@ hangs: it counts neither for wrapping nor for centre / right / justify
 alignment. Pieces of a word that stay on one line are rejoined into one run.
 Breaking between CJK characters is a slides-only option
 (`LayoutOptions.breakCjkBySyllable`).
+
+`LayoutRun.text` is always the stored text. Where another text is drawn
+(`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and
+painting go through `view/drawn-text.ts`; offsets stay those of the stored text.
 
 ### Coordinate mapping
 

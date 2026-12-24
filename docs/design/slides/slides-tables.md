@@ -157,12 +157,14 @@ export type TableCell = {
 };
 
 export type CellStyle = {
-  fill?: ThemeColor | string;
+  fill?: PaintedColor | string; // may carry a gradient or pattern
   border?: {
     top?: Stroke;
     right?: Stroke;
     bottom?: Stroke;
     left?: Stroke;
+    tlToBr?: Stroke; // diagonals, across a merged cell's whole box
+    blToTr?: Stroke;
   };
   /** Pixels; defaults: 8 LR, 4 TB (matches PPTX EMU defaults). */
   padding?: { top: number; right: number; bottom: number; left: number };
@@ -435,8 +437,9 @@ Rewrite `packages/slides/src/import/pptx/table.ts` to return a
 | `<a:tc gridSpan>` / `<a:tc rowSpan>` | `gridSpan` / `rowSpan` on anchor |
 | `<a:tc hMerge>` / `<a:tc vMerge>` | covered cells, `gridSpan: 0` / `rowSpan: 0` |
 | `<a:tc>/<a:tcPr marL/R/T/B>` | `style.padding` (EMU → px); an absent side gets the OOXML default (91440 / 45720 EMU), so imported cells never fall back to `DEFAULT_CELL_PADDING` |
-| `<a:tc>/<a:tcPr>/<a:fill>` | `style.fill` via `parseColorFromContainer` |
-| `<a:tc>/<a:tcPr>/<a:lnL/R/T/B>` | `style.border.left/right/top/bottom` (each independent `Stroke`) |
+| `<a:tc>/<a:tcPr>/<a:fill>` | `style.fill`; gradients and patterns per [slides-gradient-fill.md](slides-gradient-fill.md) |
+| `<a:tc>/<a:tcPr>/<a:lnL/R/T/B>` | `style.border.left/right/top/bottom` (each independent `Stroke`, `prstDash` included) |
+| `<a:tc>/<a:tcPr>/<a:lnTlToBr>` / `<a:lnBlToTr>` | `style.border.tlToBr` / `blToTr` (`tl2br` / `tr2bl` in a table style) |
 | `<a:tc>/<a:tcPr anchor>` | `style.verticalAlign` (`t`/`ctr`/`b`) |
 | `<a:tc>/<a:tcPr vert>` | `body.direction`; a turned cell wraps to its row and never grows it |
 | `<a:tc>/<a:txBody>` | `body: TextBody` via existing `parseTextBody` |
@@ -465,8 +468,9 @@ recolours the table.
 - The id is dropped once baked. Exporting it would make PowerPoint restyle
   cells the user has edited since.
 
-**Known limitations:** diagonal borders (`tl2br`, `tr2bl`) and gradient,
-pattern or picture fills inside a style are dropped; double rules are drawn
+**Known limitations:** picture fills are dropped and counted in
+`skippedImages`: images load, preload and export per element, and a cell is not
+one; double rules are drawn
 single.
 
 The `ctx.report.tablesFlattened`, `ctx.report.tableMergesIgnored`, and

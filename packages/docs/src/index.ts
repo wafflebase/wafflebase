@@ -66,6 +66,8 @@ export {
   isBlockAlignment,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  serializeMarkerAttrs,
+  parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
 } from './model/crdt-attrs.js';
@@ -103,6 +105,7 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -157,6 +160,8 @@ export {
 export { paintLayout, type PaintLayoutOpts } from './view/paint-layout.js';
 export { findPositionAtPixel, type PixelPosition } from './view/find-position-at-pixel.js';
 export type { TableMergeContext } from './view/table-merge-context.js';
+export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from './view/layout.js';
 export type {
   DocumentLayout,

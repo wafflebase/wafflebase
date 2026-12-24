@@ -7,6 +7,7 @@ export const REL_TYPES = {
   image: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image',
   hyperlink: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
   notesSlide: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide',
+  font: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/font',
   notesMaster: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster',
 } as const;
 
@@ -28,6 +29,7 @@ export function contentTypesXml(overrides: string[]): string {
   <Default Extension="gif" ContentType="image/gif"/>
   <Default Extension="webp" ContentType="image/webp"/>
   <Default Extension="bmp" ContentType="image/bmp"/>
+  <Default Extension="fntdata" ContentType="application/x-fontdata"/>
 ${overrides.join('\n')}
 </Types>`;
 }

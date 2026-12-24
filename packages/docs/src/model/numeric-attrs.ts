@@ -1,4 +1,4 @@
-import type { Block } from './types.js';
+import type { Block, InlineStyle } from './types.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
 
@@ -151,17 +151,22 @@ export function normalizeCharScale(raw: number | undefined): number | undefined 
   return Math.max(MIN_CHAR_SCALE, Math.min(MAX_CHAR_SCALE, raw));
 }
 
+/** An `InlineStyle.caps` value a painter knows, or `undefined` for as typed. */
+export function normalizeCaps(raw: unknown): InlineStyle['caps'] {
+  return raw === 'all' || raw === 'small' ? raw : undefined;
+}
+
 /**
- * The `letterSpacing` / `wordSpacing` / `charScale` run attributes. The
+ * The `letterSpacing` / `wordSpacing` / `charScale` / `caps` run attributes. The
  * spacings (points) are kept only when finite and clamped to
  * ±`MAX_FONT_SIZE`, so a corrupt value cannot overflow a line's measured
- * width; `charScale` goes through `normalizeCharScale`. Shared by the
+ * width; the others go through their own normalizers. Shared by the
  * editor's Yorkie reader and the snapshot reader so both decode a run the same way.
  */
 export function parseSpacingAttrs(
   attrs: Record<string, string>,
-): { letterSpacing?: number; wordSpacing?: number; charScale?: number } {
-  const out: { letterSpacing?: number; wordSpacing?: number; charScale?: number } = {};
+): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps'> {
+  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps'> = {};
   if ('letterSpacing' in attrs) {
     const v = Number(attrs.letterSpacing);
     if (Number.isFinite(v) && v !== 0) out.letterSpacing = clampSpacing(v);
@@ -174,6 +179,8 @@ export function parseSpacingAttrs(
     const v = normalizeCharScale(Number(attrs.charScale));
     if (v !== undefined) out.charScale = v;
   }
+  const caps = normalizeCaps(attrs.caps);
+  if (caps !== undefined) out.caps = caps;
   return out;
 }
 
@@ -420,6 +427,7 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       const charScale = normalizeCharScale(asFiniteNumber(inlineStyle.charScale));
       if (charScale === undefined) delete inlineStyle.charScale;
       else inlineStyle.charScale = charScale;
+      if (normalizeCaps(inlineStyle.caps) === undefined) delete inlineStyle.caps;
       const image = asRecord(inlineStyle.image);
       if (
         image

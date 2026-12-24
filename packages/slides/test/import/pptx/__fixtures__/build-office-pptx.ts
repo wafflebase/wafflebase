@@ -19,9 +19,19 @@ export interface OfficeParts {
   layoutTail?: string;
   layoutPlaceholders?: string;
   /** One entry per slide: its shapes, plus attributes on `<p:sld>`. */
-  slides?: Array<{ shapes: string; attrs?: string; tail?: string }>;
+  slides?: Array<{ shapes: string; attrs?: string; tail?: string; bg?: string; master?: 2 }>;
   titleStyle?: string;
   bodyStyle?: string;
+  /** `<a:fmtScheme>` content of theme 1. */
+  fmtScheme?: string;
+  /** A second slide master with its own theme; slides opt in with `master: 2`. */
+  second?: {
+    masterShapes?: string;
+    masterBg?: string;
+    layoutAttrs?: string;
+    layoutShapes?: string;
+    fmtScheme?: string;
+  };
 }
 
 const NS =
@@ -74,13 +84,38 @@ const PNG_1X1 = Uint8Array.from(
 
 const scheme = (tag: string, hex: string): string => `<a:${tag}><a:srgbClr val="${hex}"/></a:${tag}>`;
 
+const OFFICE_ACCENTS = ['4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47'];
+
+function themeXml(
+  name: string,
+  dk1: string,
+  accents: string[],
+  heading: string,
+  body: string,
+  fmtScheme = '',
+): string {
+  return (
+    `<a:theme ${NS} name="${name}"><a:themeElements><a:clrScheme name="${name}">` +
+    scheme('dk1', dk1) +
+    scheme('lt1', 'FFFFFF') +
+    scheme('dk2', '44546A') +
+    scheme('lt2', 'E7E6E6') +
+    accents.map((c, i) => scheme(`accent${i + 1}`, c)).join('') +
+    scheme('hlink', '0563C1') +
+    scheme('folHlink', '954F72') +
+    `</a:clrScheme><a:fontScheme name="${name}"><a:majorFont><a:latin typeface="${heading}"/></a:majorFont>` +
+    `<a:minorFont><a:latin typeface="${body}"/></a:minorFont></a:fontScheme>` +
+    `<a:fmtScheme name="${name}">${fmtScheme}</a:fmtScheme></a:themeElements></a:theme>`
+  );
+}
+
 export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuffer> {
   const zip = new JSZip();
   const slides = parts.slides ?? [{ shapes: DEFAULT_SLIDE }];
   zip.file('[Content_Types].xml', '<Types/>');
   zip.file(
     'ppt/presentation.xml',
-    `<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId r:id="rM"/></p:sldMasterIdLst>` +
+    `<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId r:id="rM"/>${parts.second ? '<p:sldMasterId r:id="rM2"/>' : ''}</p:sldMasterIdLst>` +
       `<p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rS${i}"/>`).join('')}</p:sldIdLst>` +
       `<p:sldSz cx="12192000" cy="6858000"/>` +
       `<p:defaultTextStyle><a:lvl1pPr><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:defaultTextStyle></p:presentation>`,
@@ -90,23 +125,15 @@ export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuf
     rels([
       ['rM', 'slideMaster', 'slideMasters/slideMaster1.xml'],
       ['rT', 'theme', 'theme/theme1.xml'],
+      ...(parts.second
+        ? [['rM2', 'slideMaster', 'slideMasters/slideMaster2.xml'] as [string, string, string]]
+        : []),
       ...slides.map((_, i): [string, string, string] => [`rS${i}`, 'slide', `slides/slide${i + 1}.xml`]),
     ]),
   );
   zip.file(
     'ppt/theme/theme1.xml',
-    `<a:theme ${NS} name="Office"><a:themeElements><a:clrScheme name="Office">` +
-      scheme('dk1', '101010') +
-      scheme('lt1', 'FFFFFF') +
-      scheme('dk2', '44546A') +
-      scheme('lt2', 'E7E6E6') +
-      ['4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47']
-        .map((c, i) => scheme(`accent${i + 1}`, c))
-        .join('') +
-      scheme('hlink', '0563C1') +
-      scheme('folHlink', '954F72') +
-      `</a:clrScheme><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri Light"/></a:majorFont>` +
-      `<a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>`,
+    themeXml('Office', '101010', OFFICE_ACCENTS, 'Calibri Light', 'Calibri', parts.fmtScheme),
   );
   zip.file(
     'ppt/slideMasters/slideMaster1.xml',
@@ -139,8 +166,14 @@ export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuf
     rels([
       ['rL', 'slideLayout', '../slideLayouts/slideLayout1.xml'],
       ['rImg', 'image', '../media/logo.png'],
+      ['rT', 'theme', '../theme/theme1.xml'],
     ]),
   );
+  zip.file(
+    'ppt/theme/_rels/theme1.xml.rels',
+    rels([['rImg', 'image', '../media/logo.png']]),
+  );
+  if (parts.second) addSecondMaster(zip, parts.second);
   zip.file(
     'ppt/slideLayouts/slideLayout1.xml',
     `<p:sldLayout ${NS} type="obj" ${parts.layoutAttrs ?? ''}><p:cSld name="Title and Content">` +
@@ -160,14 +193,60 @@ export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuf
   slides.forEach((s, i) => {
     zip.file(
       `ppt/slides/slide${i + 1}.xml`,
-      `<p:sld ${NS} ${s.attrs ?? ''}><p:cSld><p:spTree>${s.shapes}</p:spTree></p:cSld>${s.tail ?? ''}</p:sld>`,
+      `<p:sld ${NS} ${s.attrs ?? ''}><p:cSld>${s.bg ?? ''}<p:spTree>${s.shapes}</p:spTree></p:cSld>${s.tail ?? ''}</p:sld>`,
     );
     zip.file(
       `ppt/slides/_rels/slide${i + 1}.xml.rels`,
-      rels([['rL', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
+      rels([['rL', 'slideLayout', `../slideLayouts/slideLayout${s.master ?? 1}.xml`]]),
     );
   });
   return zip.generateAsync({ type: 'arraybuffer' });
+}
+
+/** Master 2 → layout 2 → theme 2: green accents and Georgia / Verdana. */
+function addSecondMaster(zip: JSZip, second: NonNullable<OfficeParts['second']>): void {
+  zip.file(
+    'ppt/theme/theme2.xml',
+    themeXml(
+      'Second',
+      '003300',
+      ['00AA55', '118844', '227733', '336622', '445511', '554400'],
+      'Georgia',
+      'Verdana',
+      second.fmtScheme,
+    ),
+  );
+  zip.file(
+    'ppt/slideMasters/slideMaster2.xml',
+    `<p:sldMaster ${NS}><p:cSld>` +
+      (second.masterBg ??
+        '<p:bg><p:bgPr><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></p:bgPr></p:bg>') +
+      `<p:spTree>${second.masterShapes ?? ''}` +
+      sp('<p:ph type="title"/>', xfrm(838200, 365125, 10515600, 1325563), tx(para('t'))) +
+      sp('<p:ph type="body" idx="1"/>', xfrm(838200, 1825625, 10515600, 4351338), tx(para('b'))) +
+      `</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2"/>` +
+      `<p:txStyles><p:titleStyle>${TITLE_STYLE}</p:titleStyle><p:bodyStyle>${BODY_STYLE}</p:bodyStyle></p:txStyles></p:sldMaster>`,
+  );
+  zip.file(
+    'ppt/slideMasters/_rels/slideMaster2.xml.rels',
+    rels([
+      ['rL', 'slideLayout', '../slideLayouts/slideLayout2.xml'],
+      ['rT', 'theme', '../theme/theme2.xml'],
+      ['rImg', 'image', '../media/logo.png'],
+    ]),
+  );
+  zip.file(
+    'ppt/slideLayouts/slideLayout2.xml',
+    `<p:sldLayout ${NS} type="obj" ${second.layoutAttrs ?? ''}><p:cSld name="Second layout"><p:spTree>` +
+      (second.layoutShapes ?? '') +
+      sp('<p:ph type="title"/>') +
+      sp('<p:ph idx="1"/>') +
+      `</p:spTree></p:cSld></p:sldLayout>`,
+  );
+  zip.file(
+    'ppt/slideLayouts/_rels/slideLayout2.xml.rels',
+    rels([['rM', 'slideMaster', '../slideMasters/slideMaster2.xml']]),
+  );
 }
 
 const TITLE_STYLE =

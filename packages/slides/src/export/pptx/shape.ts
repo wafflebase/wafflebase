@@ -1,6 +1,6 @@
 import type { Frame, ShapeElement, ShapeKind, Stroke, TextElement } from '../../model/element.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
-import { fillXml, solidFillXml, colorFromStringOrTheme } from './color.js';
+import { fillXml } from './color.js';
 import { textBodyToXml, type HyperlinkRIdResolver } from './text.js';
 import { effectsToXml } from './effects.js';
 import { freeformToCustGeom } from './freeform.js';
@@ -132,7 +132,7 @@ export function lineXml(
 ): string {
   if (!stroke) return '';
   const w = pxToEmuX(stroke.width);
-  const fill = solidFillXml(colorFromStringOrTheme(stroke.color));
+  const fill = fillXml(stroke.color);
   const dash = dashXml(stroke.dash);
   const head = arrowXml('headEnd', arrowheads?.start);
   const tail = arrowXml('tailEnd', arrowheads?.end);
@@ -221,7 +221,7 @@ export function textElementToXml(
 ): string {
   const { data, frame } = el;
 
-  const fill = data.fill ? solidFillXml(data.fill) : '<a:noFill/>';
+  const fill = data.fill ? fillXml(data.fill) : '<a:noFill/>';
 
   const spPr =
     `<p:spPr>` +

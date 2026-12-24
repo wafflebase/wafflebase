@@ -3872,6 +3872,7 @@ export function initialize(
           subscript: s.subscript,
           // The three go together: an HWP import sizes the spacings for the scale.
           charScale: s.charScale,
+          caps: s.caps,
           letterSpacing: s.letterSpacing,
           wordSpacing: s.wordSpacing,
         },

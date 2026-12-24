@@ -103,7 +103,9 @@ function visitBlock(block: Block, u: FontUsage, resolver?: PdfFontResolver): voi
 }
 
 function visitInline(inline: Inline, u: FontUsage, resolver?: PdfFontResolver): void {
-  const hasNonLatin = NEEDS_CJK_FONT.test(inline.text);
+  // Capitals can leave the Latin set the text as typed is in (`ÿ` → `Ÿ`).
+  const text = inline.style.caps ? inline.text.toUpperCase() + inline.text : inline.text;
+  const hasNonLatin = NEEDS_CJK_FONT.test(text);
   const family = inline.style.fontFamily ?? '';
   const isSerif = SERIF_FAMILIES.has(family);
   if (hasNonLatin) {

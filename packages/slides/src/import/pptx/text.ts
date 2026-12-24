@@ -523,6 +523,8 @@ function parseRunStyle(
       style.strikethrough = true;
       if (strike === 'dblStrike') style.strikeStyle = 'double';
     }
+    const cap = attr(rPr, 'cap');
+    if (cap === 'all' || cap === 'small') style.caps = cap;
     // baseline -> super/subscript. PPTX stores as 1000ths of a percent.
     const baseline = attrInt(rPr, 'baseline');
     if (baseline != null) {

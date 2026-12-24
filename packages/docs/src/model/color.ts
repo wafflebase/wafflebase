@@ -6,8 +6,18 @@
 
 export type StoredColor =
   | string
-  | { kind: 'role'; role: string; tint?: number; shade?: number }
-  | { kind: 'srgb'; value: string };
+  | {
+      kind: 'role';
+      role: string;
+      tint?: number;
+      shade?: number;
+      lumMod?: number;
+      lumOff?: number;
+      /** Slides' other OOXML color transforms; see its `ThemeColor`. */
+      mods?: string;
+      alpha?: number;
+    }
+  | { kind: 'srgb'; value: string; alpha?: number };
 
 export type ColorResolver = (c: StoredColor | undefined) => string | undefined;
 
@@ -143,6 +153,10 @@ export function toRgbHexColor(color: string | undefined): string | undefined {
   return undefined;
 }
 
+const COLOR_KEYS = [
+  'kind', 'value', 'role', 'tint', 'shade', 'lumMod', 'lumOff', 'mods', 'alpha',
+] as const;
+
 /**
  * Value-based equality for `StoredColor` so callers like
  * `inlineStylesEqual` don't suffer reference-equality false negatives
@@ -156,12 +170,9 @@ export function storedColorsEqual(
   if (a === b) return true;
   if (a == null || b == null) return false;
   if (typeof a === 'string' || typeof b === 'string') return a === b;
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'srgb' && b.kind === 'srgb') return a.value === b.value;
-  if (a.kind === 'role' && b.kind === 'role') {
-    return a.role === b.role && a.tint === b.tint && a.shade === b.shade;
-  }
-  return false;
+  return COLOR_KEYS.every(
+    (key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key],
+  );
 }
 
 export function wrapLegacyColor(c: string | StoredColor): StoredColor {

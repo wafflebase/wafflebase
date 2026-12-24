@@ -3,18 +3,15 @@ import type { Element as SlideElement } from '../../model/element';
 import { importedLayoutId, scaleLayoutsToHeight } from '../../model/layout';
 import type { Master } from '../../model/master';
 import type { Layout } from '../../model/presentation';
-import type { Theme } from '../../model/theme';
 import type { ClrMap } from './color';
 import { parseDecoration, type DecorationContext } from './decoration';
-import type { EmuScale } from './geometry';
 import type { ImageParseContext } from './image';
-import type { UploadImage } from './index';
-import type { RasterizeSvg } from './media';
 import { parseLayout } from './layout';
 import { parseClrMapOverride, parseMaster } from './master';
-import { parseRels, resolveRelsTarget } from './rels';
+import { resolveRelsTarget } from './rels';
 import type { ImportReport } from './report';
 import type { LayoutPathToInfo, MasterResolution } from './slide';
+import type { ThemePart } from './theme';
 import type { PptxArchive } from './unzip';
 import { attr, attrBool, child, descendant, parseXml } from './xml';
 
@@ -23,20 +20,23 @@ export interface LoadedMaster {
   clrMap: ClrMap;
   /** The layouts this master owns. */
   layoutMap: LayoutPathToInfo;
+  /** The theme this master names. */
+  theme?: ThemePart;
 }
 
 interface LoadMasterOptions {
   archive: PptxArchive;
   masterPath: string;
-  /** The master already chosen for the document; absent for the first one. */
-  primaryMaster: Master | undefined;
-  theme: Theme | undefined;
-  lineStyleWidths: ReadonlyArray<number | undefined> | undefined;
+  /** Whether this is the document's own master, the first one. */
+  primary: boolean;
+  /** Load a theme part; `undefined` when it is missing. */
+  loadTheme: (path: string) => Promise<ThemePart | undefined>;
+  /** The presentation's theme, for a master that names none. */
+  defaultTheme: ThemePart | undefined;
   defaultTextStyle: Element | undefined;
   report: ImportReport;
-  uploadImage: UploadImage | undefined;
-  rasterizeSvg: RasterizeSvg | undefined;
-  scale: EmuScale;
+  /** The context that resolves the images of a part through its own rels. */
+  partContext: (partPath: string) => Promise<ImageParseContext>;
   logicalHeight: number;
   /** Receives each decorated layout the first time a slide uses it. */
   decoratedLayouts: Layout[];
@@ -49,39 +49,25 @@ interface LoadMasterOptions {
 export async function loadMasterAndLayouts(
   opts: LoadMasterOptions,
 ): Promise<LoadedMaster | undefined> {
-  const { archive, masterPath, report, uploadImage, scale } = opts;
+  const { archive, masterPath, report, partContext } = opts;
   const masterXml = await archive.readText(masterPath);
   if (!masterXml) return undefined;
 
-  // A part's own rels resolve its images. The master's also list the
-  // slideLayouts it owns; slides resolve to one via their own rels file.
-  const partContext = async (partPath: string): Promise<ImageParseContext> => {
-    const relsXml = await archive.readText(relsSiblingFor(partPath));
-    return {
-      archive,
-      slidePartPath: partPath,
-      rels: relsXml ? parseRels(relsXml) : new Map(),
-      uploadImage,
-      rasterizeSvg: opts.rasterizeSvg,
-      scale,
-      report,
-    };
-  };
-
+  // The master's rels also name its theme and list the slideLayouts it owns;
+  // slides resolve to one via their own rels file.
   const masterCtx = await partContext(masterPath);
+  const themeRel = [...masterCtx.rels.values()].find((r) => r.type === 'theme');
+  const theme =
+    (themeRel && (await opts.loadTheme(resolveRelsTarget(masterPath, themeRel.target)))) ??
+    opts.defaultTheme;
+  masterCtx.themeColors = theme?.theme.colors;
   const { master, root, bg, inheritance } = await parseMaster(
     masterXml,
     `imported-${masterPath}`,
-    opts.theme?.id ?? 'default-light',
+    theme?.theme.id ?? 'default-light',
     masterCtx,
+    theme?.fillStyles,
   );
-  const masterId = (opts.primaryMaster ?? master).id;
-  const resolution: MasterResolution = {
-    inheritance,
-    background: master.background,
-    ...(bg ? { bg: { el: bg, imageCtx: masterCtx } } : {}),
-    primary: opts.primaryMaster === undefined,
-  };
   const decoration = (
     part: Element,
     imageCtx: ImageParseContext,
@@ -91,12 +77,25 @@ export async function loadMasterAndLayouts(
       imageCtx,
       clrMap: inheritance.clrMap,
       inherit: { master: inheritance, defaultTextStyle: opts.defaultTextStyle },
-      themeFonts: opts.theme?.fonts,
-      themeColors: opts.theme?.colors,
-      lineStyleWidths: opts.lineStyleWidths,
+      theme,
       ...over,
     });
-  const masterDecoration = once(async () => (root ? decoration(root, masterCtx) : []));
+  const decorateMaster = once(async () => {
+    const shapes = root ? await decoration(root, masterCtx) : [];
+    if (shapes.length > 0) master.staticElements = shapes;
+  });
+  const resolution: MasterResolution = {
+    id: master.id,
+    primary: opts.primary,
+    theme,
+    decorate: decorateMaster,
+    inheritance,
+    background: master.background,
+    ...(bg ? { bg: { el: bg, imageCtx: masterCtx } } : {}),
+  };
+  // The deck's master takes every slide added later; another one only matters
+  // once a slide uses it.
+  if (opts.primary) await decorateMaster();
 
   const layoutMap: LayoutPathToInfo = new Map();
   for (const rel of masterCtx.rels.values()) {
@@ -105,6 +104,7 @@ export async function loadMasterAndLayouts(
     const layoutXml = await archive.readText(layoutPath);
     if (!layoutXml) continue;
     const layoutCtx = await partContext(layoutPath);
+    layoutCtx.themeColors = theme?.theme.colors;
     const layoutRoot = descendant(parseXml(layoutXml), 'sldLayout');
     const clrMapOvr = layoutRoot ? parseClrMapOverride(layoutRoot) : undefined;
     const clrMap = clrMapOvr ?? inheritance.clrMap;
@@ -112,25 +112,23 @@ export async function loadMasterAndLayouts(
       imageCtx: layoutCtx,
       clrMap,
       masterBackground: master.background,
+      fillStyles: theme?.fillStyles,
     });
     const builtIn = imported.layout;
 
     const decorated = once(async (): Promise<Layout | undefined> => {
       if (!layoutRoot) return undefined;
-      const staticElements = [
-        ...(attrBool(layoutRoot, 'showMasterSp') !== false
-          ? clone(await masterDecoration())
-          : []),
-        ...(await decoration(layoutRoot, layoutCtx, { clrMap })),
-      ];
-      if (staticElements.length === 0) return undefined;
+      const staticElements = await decoration(layoutRoot, layoutCtx, { clrMap });
+      const hides = attrBool(layoutRoot, 'showMasterSp') === false && !!master.staticElements;
+      if (staticElements.length === 0 && !hides) return undefined;
       const cSld = child(layoutRoot, 'cSld');
       const layout: Layout = {
         ...clone(scaleLayoutsToHeight([builtIn], opts.logicalHeight)[0]),
         id: importedLayoutId(builtIn.id, layoutPath),
-        masterId,
+        masterId: master.id,
         name: (cSld && attr(cSld, 'name')) || builtIn.name,
         staticElements,
+        ...(hides && { hideMasterShapes: true as const }),
       };
       opts.decoratedLayouts.push(layout);
       return layout;
@@ -150,19 +148,11 @@ export async function loadMasterAndLayouts(
     });
   }
 
-  return { master, clrMap: inheritance.clrMap, layoutMap };
+  return { master, clrMap: inheritance.clrMap, layoutMap, theme };
 }
 
 /** Run `fn` on the first call only; later calls share its promise. */
 function once<T>(fn: () => Promise<T>): () => Promise<T> {
   let result: Promise<T> | undefined;
   return () => (result ??= fn());
-}
-
-/** `ppt/slideMasters/slideMaster1.xml` → `ppt/slideMasters/_rels/slideMaster1.xml.rels`. */
-function relsSiblingFor(partPath: string): string {
-  const slash = partPath.lastIndexOf('/');
-  const dir = slash >= 0 ? partPath.slice(0, slash) : '';
-  const file = slash >= 0 ? partPath.slice(slash + 1) : partPath;
-  return (dir ? dir + '/' : '') + '_rels/' + file + '.rels';
 }

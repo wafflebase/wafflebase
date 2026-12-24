@@ -1,5 +1,6 @@
 import type { Crop, Effects, Frame, ImageElement, ImageRecolor } from '../../model/element';
 import { generateId } from '../../model/element';
+import type { ColorScheme } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { parseXfrm } from './geometry';
@@ -31,6 +32,8 @@ export interface ImageParseContext {
    * master) builds this context without it and never reads effects.
    */
   clrMap?: ClrMap;
+  /** Deck palette, to average the paint of a slide background. */
+  themeColors?: ColorScheme;
 }
 
 /**
@@ -103,7 +106,7 @@ async function resolveBlipSrc(
     svgPath ??= path;
     path = undefined;
   }
-  if (svgPath && ctx.rasterizeSvg && frame) {
+  if (svgPath && frame) {
     const { x, y } = ctx.worldScale ?? { x: 1, y: 1 };
     // Only `crop` of the picture spans the frame, so the whole is larger.
     const drawn = {
@@ -111,7 +114,7 @@ async function resolveBlipSrc(
       height: (frame.h * y) / (crop?.h || 1),
     };
     const raster = await uploadSvgRaster(
-      ctx.archive, svgPath, path, drawn, upload, ctx.rasterizeSvg,
+      ctx.archive, svgPath, path, drawn, upload, ctx.rasterizeSvg, ctx.report,
     );
     if (raster) return raster;
   }

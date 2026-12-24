@@ -74,6 +74,10 @@ export function mapRunProperties(rPr: Element): InlineStyle {
     if (charScale !== undefined) style.charScale = charScale;
   }
 
+  // `w:caps` wins when both are on.
+  if (isToggleOn(getW(rPr, 'caps'))) style.caps = 'all';
+  else if (isToggleOn(getW(rPr, 'smallCaps'))) style.caps = 'small';
+
   const rFonts = getW(rPr, 'rFonts');
   if (rFonts) {
     const font = getWAttr(rFonts, 'ascii') || getWAttr(rFonts, 'eastAsia') || getWAttr(rFonts, 'hAnsi');

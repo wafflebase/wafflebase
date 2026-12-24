@@ -12,12 +12,12 @@
  *   - `gridSpan === 1` or absent → omit the attribute
  *   - `rowSpan === 1` or absent → omit the attribute
  *
- * Border ordering in `<a:tcPr>`: lnL → lnR → lnT → lnB → solidFill.
- * This matches OOXML schema ordering (lnL, lnR, lnT, lnB precede fill
- * children in tcPr CT_TableCellProperties).
+ * Border ordering in `<a:tcPr>`: lnL → lnR → lnT → lnB → lnTlToBr → lnBlToTr → fill.
+ * This is the order CT_TableCellProperties declares.
  */
 import {
   DEFAULT_CELL_PADDING,
+  isCellBorder,
   type CellBorder,
   type TableCell,
   type TableElement,
@@ -25,7 +25,8 @@ import {
 import { attr, escapeXmlText } from './xml.js';
 import { pxToEmuX, pxToEmuY, pxToEmu } from './units.js';
 import { textBodyToXml, textDirectionAttr, type HyperlinkRIdResolver } from './text.js';
-import { solidFillXml, colorFromStringOrTheme } from './color.js';
+import { fillXml } from './color.js';
+import { dashXml } from './connector.js';
 
 export function tableToXml(
   el: TableElement,
@@ -113,26 +114,25 @@ function cellToXml(
 }
 
 /**
- * Build `<a:tcPr>` with borders (lnL/R/T/B) followed by the cell fill.
- * OOXML CT_TableCellProperties schema order: lnL, lnR, lnT, lnB, then fill.
+ * Build `<a:tcPr>` with borders (sides, then diagonals) followed by the cell
+ * fill, in OOXML CT_TableCellProperties schema order.
  */
 function tcPrXml(cell: TableCell): string {
   const b = cell.style.border;
 
-  const ln = (side: 'L' | 'R' | 'T' | 'B', border: CellBorder | undefined): string => {
+  const ln = (side: 'L' | 'R' | 'T' | 'B' | 'TlToBr' | 'BlToTr', border: CellBorder | undefined): string => {
     if (!border) return '';
-    const color = colorFromStringOrTheme(border.color);
     const w = pxToEmu(border.width);
-    return `<a:ln${side} w="${w}">${solidFillXml(color)}</a:ln${side}>`;
+    return `<a:ln${side} w="${w}">${fillXml(border.color)}${dashXml(border.dash)}</a:ln${side}>`;
   };
 
   const borders = b
-    ? ln('L', b.left) + ln('R', b.right) + ln('T', b.top) + ln('B', b.bottom)
+    ? ln('L', b.left) + ln('R', b.right) + ln('T', b.top) + ln('B', b.bottom) +
+      (isCellBorder(b.tlToBr) ? ln('TlToBr', b.tlToBr) : '') +
+      (isCellBorder(b.blToTr) ? ln('BlToTr', b.blToTr) : '')
     : '';
 
-  const fill = cell.style.fill
-    ? solidFillXml(colorFromStringOrTheme(cell.style.fill))
-    : '';
+  const fill = cell.style.fill ? fillXml(cell.style.fill) : '';
 
   return `<a:tcPr${marginAttrs(cell)}${textDirectionAttr(cell.body.direction)}${anchorAttr(cell)}>${borders}${fill}</a:tcPr>`;
 }

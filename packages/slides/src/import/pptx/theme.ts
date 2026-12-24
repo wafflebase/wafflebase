@@ -4,6 +4,8 @@ import { firstFamily } from '../../themes/font-stack';
 import type { ColorRole, ColorScheme, FontScheme, Theme } from '../../model/theme';
 import { parseHexInContainer } from './color';
 import { parsePrimaryTypeface } from './font';
+import type { ImageParseContext } from './image';
+import { elementChildren, type FillStyles } from './style-matrix';
 import { attr, attrInt, child, children, descendant, parseXml } from './xml';
 
 /**
@@ -87,6 +89,35 @@ export function parseColorScheme(
     if (hex) out[role] = hex;
   }
   return out;
+}
+
+/** A theme part: the model's `Theme` and what `<p:style>` / `<p:bgRef>` need. */
+export interface ThemePart {
+  theme: Theme;
+  /** Sizes `<p:style><a:lnRef>` outlines. */
+  lineStyleWidths: Array<number | undefined>;
+  fillStyles: FillStyles;
+}
+
+/** Parse the theme part `imageCtx` belongs to. */
+export function parseThemePart(xml: string, imageCtx: ImageParseContext): ThemePart {
+  const doc = parseXml(xml);
+  const entries = (name: string): Element[] => {
+    const list = descendant(doc, name);
+    return list ? elementChildren(list) : [];
+  };
+  // Keyed on the source path, which keeps imported themes distinct from the
+  // built-ins and from each other even when they share the name "Office".
+  const theme = parseTheme(xml, `imported-${imageCtx.slidePartPath}`);
+  return {
+    theme,
+    lineStyleWidths: parseLineStyleWidths(xml),
+    fillStyles: {
+      fills: entries('fillStyleLst'),
+      backgrounds: entries('bgFillStyleLst'),
+      imageCtx: { ...imageCtx, themeColors: theme.colors },
+    },
+  };
 }
 
 /**

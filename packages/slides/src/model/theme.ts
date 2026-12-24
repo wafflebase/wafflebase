@@ -57,6 +57,13 @@ export type ThemeColor =
       tint?: number;
       /** Share of black blended in: the complement of OOXML `<a:shade>`. */
       shade?: number;
+      /**
+       * Any other OOXML color transforms, applied after the fields above in
+       * the order written: names and raw values, `'tint 67000;satMod 105000'`.
+       * One string, because a deck stores thousands of colors and each nested
+       * value is a CRDT node. Applied by {@link applyColorTransforms}.
+       */
+      mods?: string;
       alpha?: number;
     }
   | { kind: 'srgb'; value: string; alpha?: number };
@@ -71,24 +78,47 @@ export type GradientStop = { pos: number; color: ThemeColor };
 /**
  * Gradient fill. `type` selects the geometry:
  *  - `linear`: `angle` (radians, cw from +x, `0` = left→right) sets the axis.
- *  - `radial`: `center` (0..1 of the box, default `{0.5,0.5}`) sets the origin;
- *    `angle` is ignored.
- * Maps to OOXML `<a:lin>` (linear) / `<a:path path="circle">` (radial).
+ *  - `radial` / `rect`: circles or rectangles growing from `center` (0..1 of
+ *    the box, default `{0.5,0.5}`) to the box's farthest corner / its sides.
+ *    `size` (0..1 of the box) is what the first stop fills. `angle` is ignored.
+ * Maps to OOXML `<a:lin>` / `<a:path path="circle">` / `<a:path path="rect">`.
  */
 export type GradientFill = {
   kind: 'gradient';
-  type: 'linear' | 'radial';
+  type: 'linear' | 'radial' | 'rect';
   angle: number;
   center?: { x: number; y: number };
+  size?: { w: number; h: number };
   stops: GradientStop[];
 };
 
-/** A shape fill: a solid theme color or a linear gradient. */
-export type Fill = ThemeColor | GradientFill;
+/**
+ * Two-color OOXML preset pattern ↔ `<a:pattFill>`. `preset` is an
+ * `ST_PresetPatternVal` name; see `model/paint.ts` for the bitmaps.
+ */
+export type PatternFill = {
+  kind: 'pattern';
+  preset: string;
+  fg: ThemeColor;
+  bg: ThemeColor;
+};
+
+export type Paint = GradientFill | PatternFill;
+
+/**
+ * A solid color that may stand for a richer paint. The color itself is the
+ * paint's average, so a client that does not know `paint` draws a sensible
+ * solid, and replacing the color drops the paint with it. Read `paint` through
+ * `readPaint` (`model/paint.ts`), which checks what a peer wrote.
+ */
+export type PaintedColor = ThemeColor & { paint?: Paint };
+
+/** A shape fill: a color, or a linear gradient. */
+export type Fill = PaintedColor | GradientFill;
 
 /**
  * Collapse any fill to a single representative `ThemeColor` — the fill
- * itself when solid, else the gradient's first stop. Used where only a solid
+ * itself when solid (without its `paint`), else the gradient's first stop. Used where only a solid
  * is meaningful: the color picker, migration of legacy values, and the
  * shaded faces of 3D-look shapes (which lighten/darken one base color).
  */
@@ -96,7 +126,9 @@ export function representativeColor(fill: Fill): ThemeColor {
   if (fill.kind === 'gradient') {
     return fill.stops[0]?.color ?? { kind: 'srgb', value: '#000000' };
   }
-  return fill;
+  if (!fill.paint) return fill;
+  const { paint: _, ...solid } = fill;
+  return solid;
 }
 
 export function resolveColor(color: ThemeColor, theme: Theme): string {
@@ -111,6 +143,7 @@ export function resolveColor(color: ThemeColor, theme: Theme): string {
     if (color.tint != null) hex = tintColor(base, color.tint);
     else if (color.shade != null) hex = shadeColor(base, color.shade);
     else hex = base;
+    if (color.mods != null) hex = applyColorTransforms(hex, parseColorTransforms(color.mods));
   }
   // Fast path: no alpha or fully opaque ⇒ return the hex verbatim so
   // existing callers (color pickers, CSS values, etc.) keep seeing the
@@ -243,6 +276,95 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
     hueToRgb(h) * 255,
     hueToRgb(h - 1 / 3) * 255,
   ];
+}
+
+/** One OOXML color transform and its raw value. */
+export type ColorTransform = { name: string; val: number };
+
+type Rgb = [number, number, number];
+
+const unit = (v: number): number => Math.max(0, Math.min(1, v));
+
+function toLinear(v: number): number {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** Linear light `0..1` → an sRGB channel `0..255`. */
+export function fromLinear(v: number): number {
+  const c = unit(v);
+  return 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+}
+
+/** Hue / saturation / luminance, each `0..1`, → `#RRGGBB`. */
+export function hslHex(h: number, s: number, l: number): string {
+  return toHex(...hslToRgb(h - Math.floor(h), unit(s), unit(l)));
+}
+
+const hsl =
+  (f: (h: number, s: number, l: number, v: number) => Rgb) =>
+  ([r, g, b]: Rgb, val: number): Rgb => {
+    const [h, s, l] = f(...rgbToHsl(r, g, b), val / 100_000);
+    return hslToRgb(h - Math.floor(h), unit(s), unit(l));
+  };
+const linear =
+  (f: (c: number, v: number) => number) =>
+  (rgb: Rgb, val: number): Rgb =>
+    rgb.map((c) => fromLinear(f(toLinear(c), unit(val / 100_000)))) as Rgb;
+
+/** Hue values are 60000ths of a degree; {@link hsl} divides by 100 000. */
+const TURN = 100_000 / (360 * 60_000);
+
+/**
+ * ECMA-376 §20.1.2.3. Hue, saturation and luminance work in HSL. `tint` and
+ * `shade` keep that share of the color, in linear light: PowerPoint shows
+ * `shade 50000` of `#4472C4` as `#2F528F`. A `Map`, since names come from
+ * stored data.
+ */
+const TRANSFORMS = new Map<string, (rgb: Rgb, val: number) => Rgb>([
+  ['tint', linear((c, v) => c * v + 1 - v)],
+  ['shade', linear((c, v) => c * v)],
+  ['lum', hsl((h, s, _l, v) => [h, s, v])],
+  ['lumMod', hsl((h, s, l, v) => [h, s, l * v])],
+  ['lumOff', hsl((h, s, l, v) => [h, s, l + v])],
+  ['sat', hsl((h, _s, l, v) => [h, v, l])],
+  ['satMod', hsl((h, s, l, v) => [h, s * v, l])],
+  ['satOff', hsl((h, s, l, v) => [h, s + v, l])],
+  ['hue', hsl((_h, s, l, v) => [v * TURN, s, l])],
+  ['hueMod', hsl((h, s, l, v) => [h * v, s, l])],
+  ['hueOff', hsl((h, s, l, v) => [h + v * TURN, s, l])],
+  ['comp', hsl((h, s, l) => [h + 0.5, s, l])],
+  ['inv', (rgb) => rgb.map((c) => 255 - c) as Rgb],
+  ['gray', ([r, g, b]) => {
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return [y, y, y];
+  }],
+]);
+
+export function isColorTransform(name: string): boolean {
+  return TRANSFORMS.has(name);
+}
+
+/** Read `ThemeColor.mods`, dropping whatever is not a known transform. */
+export function parseColorTransforms(mods: unknown): ColorTransform[] {
+  if (typeof mods !== 'string') return [];
+  return mods.split(';').flatMap((part) => {
+    const [name, raw] = part.trim().split(/\s+/);
+    const val = raw === undefined ? 0 : Number(raw);
+    return TRANSFORMS.has(name) && Number.isFinite(val) ? [{ name, val }] : [];
+  });
+}
+
+/** Apply `transforms` to `#RRGGBB` in order, rounding only at the end. */
+export function applyColorTransforms(
+  hex: string,
+  transforms: readonly ColorTransform[],
+): string {
+  if (transforms.length === 0) return hex;
+  let rgb: Rgb = parseHex(hex);
+  if (!rgb.every(Number.isFinite)) return hex;
+  for (const { name, val } of transforms) rgb = TRANSFORMS.get(name)?.(rgb, val) ?? rgb;
+  return toHex(...rgb);
 }
 
 function hexToRgba(hex: string, alpha: number): string {

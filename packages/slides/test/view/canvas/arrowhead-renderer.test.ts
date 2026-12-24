@@ -63,28 +63,14 @@ describe('drawArrowhead', () => {
     expect(baseX(spyMd)).toBeGreaterThan(baseX(spyLg));
   });
 
-  it('non-triangle kinds (PR1) are no-ops', () => {
-    const kinds = [
-      'triangle-open',
-      'diamond',
-      'diamond-open',
-      'circle',
-      'circle-open',
-      'square',
-      'square-open',
-    ] as const;
-    for (const kind of kinds) {
+  it.each(['triangle-open', 'diamond', 'diamond-open', 'circle', 'circle-open', 'square', 'square-open'] as const)(
+    '%s is drawn',
+    (kind) => {
       const spy = createCtxSpy();
-      drawArrowhead(
-        asCtx(spy),
-        { x: 100, y: 100, angle: 0 },
-        { kind, size: 'md' },
-        'red',
-      );
-      expect(spy.beginPath).not.toHaveBeenCalled();
-      expect(spy.moveTo).not.toHaveBeenCalled();
-      expect(spy.lineTo).not.toHaveBeenCalled();
-      expect(spy.fill).not.toHaveBeenCalled();
-    }
-  });
+      drawArrowhead(asCtx(spy), { x: 100, y: 100, angle: 0 }, { kind, size: 'md' }, 'red', 2);
+      const open = kind.endsWith('-open');
+      expect(spy.fill).toHaveBeenCalledTimes(open ? 0 : 1);
+      expect(spy.stroke).toHaveBeenCalledTimes(open ? 1 : 0);
+    },
+  );
 });

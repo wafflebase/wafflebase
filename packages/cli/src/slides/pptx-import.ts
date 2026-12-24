@@ -2,6 +2,8 @@ import '../docs/dom-polyfill.js';
 import {
   importPptx as importPptxFromSlides,
   type ImportPptxResult,
+  type RasterizeSvg,
+  type UploadFont,
   type UploadImage,
 } from '@wafflebase/slides/node';
 
@@ -26,6 +28,10 @@ export const inlineBase64SlidesUploader: UploadImage = async (bytes, mime) => {
 export interface CliPptxImportOptions {
   /** Override the default base64 uploader — primarily for tests. */
   uploadImage?: UploadImage;
+  /** Stores the deck's embedded fonts; without it they are skipped. */
+  uploadFont?: UploadFont;
+  /** Draws SVG pictures; without it the deck's PNG fallbacks are used. */
+  rasterizeSvg?: RasterizeSvg;
 }
 
 /**
@@ -50,6 +56,8 @@ export async function importPptx(
   try {
     return await importPptxFromSlides(arrayBuf, {
       uploadImage: opts.uploadImage ?? inlineBase64SlidesUploader,
+      uploadFont: opts.uploadFont,
+      rasterizeSvg: opts.rasterizeSvg,
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

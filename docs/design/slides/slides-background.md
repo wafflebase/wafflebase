@@ -49,7 +49,8 @@ image backgrounds, and adds **Reset to theme** and **Apply to all slides**.
 - **Reset to theme** — clear the slide's `fill`/`image` so it inherits from
   layout → master → theme.
 - **Apply to all slides** — write the background to the slide's **master**
-  (`updateMaster`), so all slides sharing that master inherit it.
+  (`updateMaster`), so all slides sharing that master inherit it. An imported
+  deck with several masters gets it on each.
 - Desktop (`global-controls.tsx`) and Mobile (`mobile-toolbar.tsx` bottom
   sheet) parity.
 - Best-effort PPTX `<p:bg>` gradient import/export (round-trip parity with the
@@ -177,7 +178,7 @@ semantics: `backgroundFill: Fill`, `backgroundImage`, `gradientDraft`;
 `onChangeSolid`/`onChangeGradient` (draft + commit-on-flush, pattern lifted
 from `shape-controls.tsx`) → `updateSlideBackground(slideId, { fill })`;
 `onChooseImage(src)` → `{ image: { src } }`; `onChangeImageOpacity`;
-`onResetToTheme` → `{}`; `onApplyToAll` → `updateMaster(doc.meta.masterId,
+`onResetToTheme` → `{}`; `onApplyToAll` → `updateMaster(master.id,
 { background: { fill, ...(image ? { image } : {}) } })`.
 
 **Wiring sites:** the desktop dropdown and the bespoke mobile
@@ -209,7 +210,7 @@ clrMap)` from `shape.ts`), and `solidFill` (color).
 
 `packages/slides/src/export/pptx/slide.ts` — `backgroundToXml` (L83) calls
 `fillXml(fill)` (L70-72, from `export/pptx/color.ts`), which emits `gradFill`
-for gradients else solid. Image `<a:blipFill>` export is unchanged.
+for gradients else solid, or an `<a:blipFill>` for a picture.
 
 ## Phasing (shipped)
 

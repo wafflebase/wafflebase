@@ -47,22 +47,29 @@ describe('bodyPr vert and wrap', () => {
     expect(((await parse(sp('vert="horz" wrap="square"'))) as TextElement).data).not.toHaveProperty('direction');
   });
 
-  it('reports upright text it can only turn', async () => {
-    const report = new ImportReport();
-    expect(((await parse(sp('vert="eaVert"', 'Latin'), report)) as TextElement).data.direction).toBe('vert');
-    expect(report.uprightTextRotated).toBe(0);
-    await parse(sp('vert="eaVert"', '세로'), report);
-    await parse(sp('vert="wordArtVert"', 'Latin'), report);
-    expect(report.uprightTextRotated).toBe(2);
-    expect(report.notices()).toEqual([{ kind: 'uprightTextRotated', count: 2 }]);
+  it('keeps every vertical kind, and writes it back', async () => {
+    for (const vert of ['eaVert', 'mongolianVert', 'wordArtVert', 'wordArtVertRtl']) {
+      const el = (await parse(sp(`vert="${vert}"`, '세로'))) as TextElement;
+      expect(el.data.direction).toBe(vert);
+      expect(textBodyToXml(el.data)).toContain(`<a:bodyPr vert="${vert}"`);
+    }
   });
 
-  it('reports it when the direction comes from the layout', async () => {
+  it('reports only the kinds whose columns start at the other side', async () => {
     const report = new ImportReport();
+    await parse(sp('vert="eaVert"', '세로'), report);
+    await parse(sp('vert="wordArtVertRtl"', 'Latin'), report);
+    await parse(sp('vert="wordArtVert"', ' '), report);
+    expect(report.notices()).toEqual([]);
+    await parse(sp('vert="mongolianVert"', '세로'), report);
+    await parse(sp('vert="wordArtVert"', 'Latin'), report);
+    expect(report.notices()).toEqual([{ kind: 'textColumnsReversed', count: 2 }]);
+  });
+
+  it('takes the direction from the layout', async () => {
     const xml = sp('', '세로').replace('<p:nvPr/>', '<p:nvPr><p:ph type="body" idx="1"/></p:nvPr>');
-    const el = (await parse(xml, report, { inherit: INHERITED_VERT })) as TextElement;
-    expect(el.data.direction).toBe('vert');
-    expect(report.uprightTextRotated).toBe(1);
+    const el = (await parse(xml, new ImportReport(), { inherit: INHERITED_VERT })) as TextElement;
+    expect(el.data.direction).toBe('eaVert');
   });
 
   it('writes both back', async () => {

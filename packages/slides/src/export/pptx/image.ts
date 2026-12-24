@@ -146,7 +146,7 @@ function clipGeomXml(clip: ImageClip | undefined, frame: Frame): string {
  *   - `r = 1 − crop.x − crop.w` → right edge distance from image right
  *   - `b = 1 − crop.y − crop.h` → bottom edge distance from image bottom
  */
-function srcRectXml(crop: Crop): string {
+export function srcRectXml(crop: Crop): string {
   const l = Math.round(crop.x * 100_000);
   const t = Math.round(crop.y * 100_000);
   const r = Math.round((1 - crop.x - crop.w) * 100_000);

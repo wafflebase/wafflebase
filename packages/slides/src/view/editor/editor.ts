@@ -20,6 +20,7 @@ import {
   windowToCrop,
   applyCropHandle,
   panFull,
+  sameRect,
   normalizeCrop,
   rotateVec,
   frameToLocalWindow,
@@ -32,7 +33,7 @@ import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
 import { clearMeasureCache } from '@wafflebase/docs';
 import { shapeTextFrame, type TextInset } from '../canvas/shape-renderer';
-import { textFlowFrame } from '../../model/text-flow';
+import { flowAnchor, textFlowFrame } from '../../model/text-flow';
 import {
   computeTableLayout,
   nextCellInDirection,
@@ -180,7 +181,7 @@ import {
 } from './peers';
 import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
-import { getActiveTheme, resolveStrokeColor } from '../canvas/render-context';
+import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
 import { makeColorResolver } from '../canvas/text-renderer';
 import {
   buildElementWorldLookup,
@@ -1175,6 +1176,9 @@ class SlidesEditorImpl implements SlidesEditor {
         sin: number;
         full: Rect;
         window: Rect;
+        /** The rects the session opened with: equal ones mean no change. */
+        startFull: Rect;
+        startWindow: Rect;
         /**
          * The session started from the image's `fit` geometry, so the
          * frame + crop it commits encode the fit and `fit` can be cleared.
@@ -1757,7 +1761,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // the renderer needs the deck's themes/master arrays to resolve
     // role-bound colors, and the in-memory slide reference must
     // belong to that same SlidesDocument so a future colorResolver
-    // can look up theme palettes via `getActiveTheme(doc)`.
+    // can look up theme palettes via `getSlideTheme(doc, slide)`.
     const doc = this.options.store.read();
     // Every store change (local batch or remote peer) reaches this
     // dirty path, so this is where a `meta.unit` switch reaches the
@@ -2539,7 +2543,9 @@ class SlidesEditorImpl implements SlidesEditor {
         // A text target's fill is solid-only; collapse a gradient to its
         // representative stop when painting onto text.
         patch.fill =
-          target.type === 'text' ? representativeColor(snapshot.fill) : snapshot.fill;
+          target.type === 'text' && snapshot.fill.kind === 'gradient'
+            ? representativeColor(snapshot.fill)
+            : snapshot.fill;
       }
       if (snapshot.stroke !== undefined) patch.stroke = snapshot.stroke;
       if (Object.keys(patch).length === 0) return null;
@@ -2827,6 +2833,8 @@ class SlidesEditorImpl implements SlidesEditor {
       sin: basis.sin,
       full,
       window,
+      startFull: full,
+      startWindow: window,
       encodesFit: fitted !== null,
     };
 
@@ -2867,6 +2875,16 @@ class SlidesEditorImpl implements SlidesEditor {
     // the capture key handler + session installed would wedge the editor.
     try {
       if (commit) {
+        // Nothing moved: leave the stored crop alone rather than rewrite it
+        // from its own round-tripped numbers. (A fitted session still commits,
+        // which turns the fit into the crop it already painted.)
+        if (
+          !session.encodesFit &&
+          sameRect(session.full, session.startFull) &&
+          sameRect(session.window, session.startWindow)
+        ) {
+          return;
+        }
         const crop = normalizeCrop(windowToCrop(session.full, session.window));
         this.commitCropFrame(
           session.slideId,
@@ -4128,6 +4146,7 @@ class SlidesEditorImpl implements SlidesEditor {
             showLayoutPicker(document.body, {
               store: this.options.store,
               anchor: { x: this.lastContextX, y: this.lastContextY },
+              slideId: slide.id,
               selectedLayoutId: slide.layoutId,
               onPick: (layoutId) => {
                 this.options.store.batch(() =>
@@ -4789,9 +4808,10 @@ class SlidesEditorImpl implements SlidesEditor {
       growMode: autoGrows ? 'auto' : 'never',
       // Mirror the slide canvas offset so in-place editing keeps the
       // caret and text glyphs aligned with the committed render.
-      verticalAnchor: target.verticalAnchor,
+      verticalAnchor: flowAnchor(target.verticalAnchor ?? 'top', target.direction),
+      direction: target.direction,
       wrap: target.wrap,
-      colorResolver: makeColorResolver(getActiveTheme(doc)),
+      colorResolver: makeColorResolver(getSlideTheme(doc, slide)),
       // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
       // into the in-place editor's `transformLayoutBlocks` so the
       // editing canvas paints at the same px size the committed slide
@@ -4920,7 +4940,7 @@ class SlidesEditorImpl implements SlidesEditor {
     }
     // The label knockout, live: the connector line passes under the box.
     if (target.kind === 'connector-label') {
-      tb.container.style.background = labelKnockoutColor(getActiveTheme(doc));
+      tb.container.style.background = labelKnockoutColor(getSlideTheme(doc, slide));
     }
     // See the field's comment: `detach()` flushes a final commit for a
     // focused box, so a teardown that is not an Escape needs a way to say
@@ -6043,7 +6063,9 @@ class SlidesEditorImpl implements SlidesEditor {
 
   private inkCaptureHost(kind: InsertKind): InkCaptureHost {
     const liveLayer = this.ensureLiveInk();
-    const theme = getActiveTheme(this.options.store.read());
+    const doc = this.options.store.read();
+    const slide = doc.slides.find((s) => s.id === this.currentId);
+    const theme = getSlideTheme(doc, slide ?? {});
     return {
       clientToLogical: (x, y) => this.clientToLogical(x, y),
       scale: () => this.scale(),

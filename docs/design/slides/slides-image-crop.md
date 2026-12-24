@@ -61,7 +61,7 @@ live in their own follow-up.
 
 | Concern | Where | State |
 | --- | --- | --- |
-| Model | `model/element.ts` — `ImageElement.data.crop?: Crop`, `Crop = { x, y, w, h }` normalized `0..1` of natural image | ✅ |
+| Model | `model/element.ts` — `ImageElement.data.crop?: Crop`, `Crop = { x, y, w, h }` in fractions of the natural image | ✅ |
 | Crop math | `model/image-crop.ts` — `effectiveCrop`, `cropToFull`, `windowToCrop`, `applyCropHandle`, `panFull`, `normalizeCrop`, `frameToLocalWindow`, `windowToFrame`, `rotateVec`, `MIN_CROP_PX` | ✅ |
 | Render | `view/canvas/image-renderer.ts` — `drawImage` maps the crop source-rect onto the element frame; `drawCropPreview` paints the crop-mode overlay (called from `view/canvas/slide-renderer.ts`) | ✅ |
 | PPTX import | `import/pptx/image.ts` — `<a:srcRect>` and `<a:stretch><a:fillRect>` → `Crop` | ✅ |
@@ -102,9 +102,17 @@ cw = frame.w / fullW          cx = (frame.x - fullX) / fullW
 ch = frame.h / fullH          cy = (frame.y - fullY) / fullH
 ```
 
-`crop` is clamped to `[0,1]` on each axis (the window cannot extend past
-the bitmap), and a degenerate near-`{0,0,1,1}` result is normalized to
-`undefined` so an "uncropped" image stays uncropped in the model.
+The drag functions keep the window inside the bitmap, and a degenerate
+near-`{0,0,1,1}` result is normalized to `undefined` so an "uncropped" image
+stays uncropped in the model.
+
+A PPTX import can store a crop that reaches **outside** `[0,1]` (an inset
+`fillRect`): the frame is then partly empty. A session opened on one starts from
+exactly that geometry. A window edge outside the bitmap can be pulled in and
+back, never farther out; panning keeps the bitmap inside the window on an axis
+where it is the smaller of the two. Leaving a session in which nothing moved
+writes nothing, except that a `fit` session still commits the crop its fit
+already painted.
 
 > Aspect note: free crop keeps `full` proportional to `NW:NH` (no image
 > distortion). The current renderer would still honor a non-proportional

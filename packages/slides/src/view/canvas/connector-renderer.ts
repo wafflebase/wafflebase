@@ -1,8 +1,8 @@
 import type { ConnectorElement } from '../../model/connector';
 import type { Element, ShapeStroke } from '../../model/element';
 import { type Theme } from '../../model/theme';
-import { applyStroke, resetStroke, resolveStrokeColor } from './render-context';
-import { drawArrowhead } from './arrowhead-renderer';
+import { applyStroke, resetStroke, resolveFillStyle, type PaintBox } from './render-context';
+import { drawLineWithHeads } from './arrowhead-renderer';
 import { buildConnectorPath } from './connector-frame';
 import { type BezierPath, type Point, isBezierPath } from './routing';
 
@@ -43,39 +43,49 @@ export function drawConnector(
   const path = buildConnectorPath(el, elements);
 
   const stroke = el.stroke ?? DEFAULT_CONNECTOR_STROKE;
-  const strokeColor = resolveStrokeColor(stroke.color, theme);
-
-  applyStroke(ctx, stroke, theme);
-  ctx.beginPath();
-  if (isBezierPath(path)) {
-    ctx.moveTo(path.p0.x, path.p0.y);
-    ctx.bezierCurveTo(path.c1.x, path.c1.y, path.c2.x, path.c2.y, path.p1.x, path.p1.y);
-  } else {
-    ctx.moveTo(path.points[0].x, path.points[0].y);
-    for (let i = 1; i < path.points.length; i++) {
-      ctx.lineTo(path.points[i].x, path.points[i].y);
+  const box = pathBox(path);
+  const drawLine = () => {
+    applyStroke(ctx, stroke, theme, box);
+    ctx.beginPath();
+    if (isBezierPath(path)) {
+      ctx.moveTo(path.p0.x, path.p0.y);
+      ctx.bezierCurveTo(path.c1.x, path.c1.y, path.c2.x, path.c2.y, path.p1.x, path.p1.y);
+    } else {
+      ctx.moveTo(path.points[0].x, path.points[0].y);
+      for (let i = 1; i < path.points.length; i++) {
+        ctx.lineTo(path.points[i].x, path.points[i].y);
+      }
     }
-  }
-  ctx.stroke();
-  // Reset before the arrowheads: they are solid triangles regardless of
-  // the line's dash, and `element-renderer` calls us with no surrounding
-  // save()/restore(), so a leaked pattern would reach every element
-  // painted after this connector.
-  resetStroke(ctx);
+    ctx.stroke();
+    // Reset before the arrowheads: they are solid regardless of the line's
+    // dash, and `element-renderer` calls us with no surrounding
+    // save()/restore(), so a leaked pattern would reach every element
+    // painted after this connector.
+    resetStroke(ctx);
+  };
 
   // Arrowheads use the path-local tangent at each endpoint, pointing AWAY
-  // from the connector body so the triangle's tip lands on the endpoint
-  // and the base extends back along the path. For a polyline the tangent
-  // is the first / last segment's direction; for a bezier we differentiate
-  // at t=0 / t=1.
-  const start = endpointPose(path, 'start');
-  const end = endpointPose(path, 'end');
-  if (el.arrowheads.start) {
-    drawArrowhead(ctx, start, el.arrowheads.start, strokeColor);
-  }
-  if (el.arrowheads.end) {
-    drawArrowhead(ctx, end, el.arrowheads.end, strokeColor);
-  }
+  // from the connector body so the tip lands on the endpoint and the base
+  // extends back along the path. For a polyline the tangent is the first /
+  // last segment's direction; for a bezier we differentiate at t=0 / t=1.
+  drawLineWithHeads(
+    ctx,
+    { start: endpointPose(path, 'start'), end: endpointPose(path, 'end') },
+    el.arrowheads,
+    stroke.width,
+    () => resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y),
+    drawLine,
+  );
+}
+
+/** What a gradient spans: the box of the line's points, as PowerPoint's frame. */
+function pathBox(path: ReturnType<typeof buildConnectorPath>): PaintBox {
+  const pts = isBezierPath(path) ? [path.p0, path.p1] : path.points;
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
 /**

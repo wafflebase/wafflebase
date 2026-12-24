@@ -374,7 +374,7 @@ export function worldTightFrame(group: GroupElement): {
  * `resolveEndpoint` / `siteWorldPos`) must use `buildElementWorldLookup`
  * instead, since this helper preserves group-local frames as-is.
  */
-export function flattenElements(elements: Element[]): Element[] {
+export function flattenElements(elements: readonly Element[]): Element[] {
   const result: Element[] = [];
   for (const el of elements) {
     result.push(el);

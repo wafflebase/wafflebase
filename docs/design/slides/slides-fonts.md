@@ -21,9 +21,9 @@ entries) with **per-font lazy loading** (`ensureFontLink`), a
 **"More fonts…" search dialog** over the full ~1,900-family Google Fonts
 library (`font-catalog.full.ts`, dynamic-imported), and a per-browser
 **recent-fonts** list. On the export side, **license-aware embedding is
-partly shipped** (P3-a: Docs PDF embeds curated Google Fonts); a
-per-presentation used-fonts set, license-notices page, and PPTX
-embedding remain (see the Phased rollout table).
+partly shipped** (P3-a: Docs PDF embeds curated Google Fonts, and PPTX export
+writes a deck's own embedded fonts back); a per-presentation used-fonts set,
+license-notices page, and PPTX embedding of catalog fonts remain (see the Phased rollout table).
 
 The shared text-formatting components (`font-catalog.ts`,
 `font-family-picker.tsx`, `fonts.ts`) are used by **both Docs and
@@ -261,7 +261,7 @@ the curated families used on Latin text and `pdf-painter.ts`
 `embedAllFonts` subset-embeds regular + bold (italic via oblique shim).
 Scope is the curated catalog only; full-library picks and system fonts
 fall back to Helvetica/Times. Slides PDF export is raster, so it embeds
-nothing. License notices (P3-b) and PPTX embedding (P3-c) remain. See
+nothing. License notices (P3-b) and PPTX embedding of catalog fonts (P3-c) remain. See
 [`docs/design/docs/docs-pdf-export.md`](../docs/docs-pdf-export.md).
 
 How it shipped: `pdf-fonts.ts` historically hardcoded four Noto KR URLs
@@ -302,7 +302,11 @@ would, so such a face is registered for `1 1000`. A plain regular face stays
 normal, so the Bold button still shows bold.
 
 **Storage.** `POST /fonts` (session required) and `GET /fonts/:id` (public)
-sit in the image module and share its bucket. The server decides from the
+sit in the image module and share its bucket. The CLI uploads through
+`POST /api/v1/workspaces/:wid/fonts`, guarded and throttled like the v1 image
+route. Its workspace only authorizes the upload: both routes run one validator
+(`packages/backend/src/image/font-upload.ts`) and store under the same `fonts/`
+prefix, so the returned `src` is the same `/fonts/<id>`. The server decides from the
 bytes: sfnt magic, table bounds, `fsType`, and a 10 MB cap. It serves only
 `font/ttf` or `font/otf`, with `nosniff`. `src` is stored as the relative path
 `/fonts/<uuid>.<ext>`.
@@ -326,6 +330,24 @@ stylesheet for it.
 styles, then clears the width cache. Loading only the declared family, without
 sample text, let `unicode-range` subsets arrive after the first measurement.
 
+**PPTX export** (`packages/slides/src/export/pptx/embedded-fonts.ts`). The
+faces of `meta.fonts` that the deck uses are written back as `.fntdata`:
+uncompressed EOT v2.2, the form Canva writes, around the untouched file, so
+export then import returns the same bytes. Weight and style choose the part; a
+`1 1000` face goes to `regular`, where it came from. Bytes come from the
+injected `fetchFont`, which is only ever called with a `/fonts/<id>` path. The
+export checks `fsType` again. A font that cannot be fetched or embedded goes to
+`onFontError` and is left out; it never fails the export.
+
+**Copying between decks.** The slides clipboard payload carries the `meta.fonts`
+entries its elements use. Any page can write the clipboard, so a paste keeps
+only entries that pass `normalizeDeckFonts` and whose family the pasted
+elements use. `SlidesStore.addDeckFonts` appends them in the paste's own batch,
+one undo step. A family the target already has is left alone, because another
+file under that name would redraw its existing text; the rest are added as
+whole families within the cap of 64. Only the entries are copied: both decks
+then point at one stored file.
+
 #### Licensing policy
 
 - `fsType` decides. Restricted (`0x0002`), preview & print (`0x0004`, because
@@ -340,12 +362,12 @@ sample text, let `unicode-range` subsets arrive after the first measurement.
 
 #### Limits
 
-- PPTX export does not re-embed the fonts. The family names survive, so a
-  machine with the fonts installed shows them.
-- The CLI import has no font uploader and reports used fonts as skipped.
+- PPTX export embeds only fonts the deck brought with it, not catalog fonts.
 - Copying a document keeps its `/fonts/` URLs, as it does `/images/` ones.
   Nothing deletes a font when its deck is deleted, also as for `/images/`.
-- Slides pasted into another deck do not bring their fonts along.
+- A paste between two servers keeps the family name only: the font's path does
+  not exist on the other one. Text copied from inside a text box, and elements
+  pasted onto a board, do not bring fonts along either.
 - An embedded font may be a subset: characters typed later that it lacks fall
   back.
 

@@ -12,6 +12,7 @@ import {
 } from './pptx-import.js';
 import type { ImportReport } from '@wafflebase/slides/node';
 import { EXIT_SYSTEM_ERROR, exitCodeForStatus } from '../errors.js';
+import { importHooks, type ImportUploadClient } from './import-hooks.js';
 import { errorEnvelope, upstreamErrorJson } from '../output/formatter.js';
 import { seg } from '../client/url.js';
 
@@ -31,7 +32,7 @@ export type SlidesImportParser = (
  * `HttpClient`. Spelled out so tests can pass a stub without depending
  * on the full client. Mirrors `ImportClient` in `../docs/import.ts`.
  */
-export interface SlidesImportClient {
+export interface SlidesImportClient extends ImportUploadClient {
   createDocument: (
     title: string,
     type?: 'doc' | 'sheet' | 'slides',
@@ -149,6 +150,11 @@ export async function runSlidesImport(
     command,
   } = args;
 
+  const hooks: CliPptxImportOptions = {
+    ...importHooks(client, dryRun),
+    ...(uploadImage && { uploadImage }),
+  };
+
   const inferredTitle = args.title ?? defaultTitleFor(file);
 
   if (replace) {
@@ -176,7 +182,7 @@ export async function runSlidesImport(
       }
     }
     const buf = await io.readBytes(file);
-    const parsed = await safeImportPptx(buf, uploadImage, io, parser, command);
+    const parsed = await safeImportPptx(buf, hooks, io, parser, command);
     if (parsed === null) return { exitCode: 1 };
     const { document: deck, report } = parsed;
     if (dryRun) {
@@ -213,7 +219,7 @@ export async function runSlidesImport(
 
   // Default flow: POST + PUT.
   const buf = await io.readBytes(file);
-  const parsedNew = await safeImportPptx(buf, uploadImage, io, parser, command);
+  const parsedNew = await safeImportPptx(buf, hooks, io, parser, command);
   if (parsedNew === null) return { exitCode: 1 };
   const { document: deck, report } = parsedNew;
   // The parser fills `meta.title` with whatever string the .pptx carries
@@ -294,9 +300,11 @@ function summariseReport(report: ImportReport): Record<string, number> {
     unknownShapes: report.unknownShapes,
     unknownLayoutTypes: report.unknownLayoutTypes,
     skippedImages: report.skippedImages,
+    svgFallbacks: report.svgFallbacks,
     skippedFonts: report.skippedFonts,
     paintsApproximated: report.paintsApproximated,
-    uprightTextRotated: report.uprightTextRotated,
+    textColumnsReversed: report.textColumnsReversed,
+    themePicturesApproximated: report.themePicturesApproximated,
   };
 }
 
@@ -308,13 +316,13 @@ function summariseReport(report: ImportReport): Record<string, number> {
  */
 async function safeImportPptx(
   buf: Uint8Array,
-  uploadImage: UploadImage | undefined,
+  hooks: CliPptxImportOptions,
   io: SlidesImportIO,
   parser: SlidesImportParser,
   command?: string,
 ): Promise<{ document: SlidesDocument; report: ImportReport } | null> {
   try {
-    return await parser(buf, { uploadImage });
+    return await parser(buf, hooks);
   } catch (e) {
     if (e instanceof InvalidPptxError) {
       io.stderr(errorEnvelope(e.code, e.message, command));

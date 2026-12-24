@@ -1,5 +1,5 @@
 import type { Block } from '@wafflebase/docs';
-import { deckSlideHeight } from '../model/presentation';
+import { deckSlideHeight, masterIdForLayout, slideMaster, slideTheme } from '../model/presentation';
 import type {
   Background,
   GuideAxis,
@@ -22,7 +22,7 @@ import type {
   Stroke,
   TextBody,
 } from '../model/element';
-import type { Master } from '../model/master';
+import type { DeckFont } from '../model/deck-fonts';
 import type { Theme } from '../model/theme';
 import {
   buildLayoutSlide,
@@ -77,23 +77,14 @@ export class LayoutEditStore implements SlidesStore {
       this.layoutId,
       deckSlideHeight(doc.meta),
     );
-    const master = this.resolveMaster(doc);
-    const theme = this.resolveTheme(doc);
+    const own = { masterId: masterIdForLayout(layout, undefined, doc) };
+    const master = slideMaster(own, doc) ?? doc.masters[0];
+    const theme = slideTheme(own, doc) ?? doc.themes[0];
     return { ...doc, slides: [buildLayoutSlide(layout, master, theme)] };
   }
 
   readMeta(): Meta {
     return this.real.readMeta();
-  }
-
-  private resolveMaster(doc: SlidesDocument): Master {
-    return (
-      doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0]
-    );
-  }
-
-  private resolveTheme(doc: SlidesDocument): Theme {
-    return doc.themes.find((t) => t.id === doc.meta.themeId) ?? doc.themes[0];
   }
 
   // --- geometry commit: route to the layout placeholder ---
@@ -143,6 +134,9 @@ export class LayoutEditStore implements SlidesStore {
   }
   pushRecentColor(hex: string): void {
     this.real.pushRecentColor(hex);
+  }
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.real.addDeckFonts(fonts);
   }
 
   // --- transactions / notifications / history: delegate ---

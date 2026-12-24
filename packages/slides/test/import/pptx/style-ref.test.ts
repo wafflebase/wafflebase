@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseSlide } from '../../../src/import/pptx/slide';
 import { ImportReport } from '../../../src/import/pptx/report';
+import type { ImageParseContext } from '../../../src/import/pptx/image';
+import { defaultLight } from '../../../src/themes/default-light';
 import type { PptxArchive } from '../../../src/import/pptx/unzip';
 import type { Element as SlideElement } from '../../../src/model/element';
 
@@ -59,7 +61,11 @@ async function parseOne(
     scale: { sx: 1 / 12700, sy: 1 / 12700 },
     report: new ImportReport(),
     clrMap: new Map(),
-    lineStyleWidths,
+    theme: lineStyleWidths && {
+      theme: defaultLight,
+      lineStyleWidths,
+      fillStyles: { fills: [], backgrounds: [], imageCtx: {} as ImageParseContext },
+    },
   });
   expect(slide!.elements).toHaveLength(1);
   return slide!.elements[0];
@@ -72,7 +78,7 @@ describe('parseSpTree — <p:style> references', () => {
     expect(el.data.fill).toEqual({ kind: 'role', role: 'accent1' });
     // lnRef idx 2 ⇒ the second line style width (12700 EMU = 1 pt).
     expect(el.data.stroke).toEqual({
-      color: { kind: 'role', role: 'accent1', shade: 0.5 },
+      color: { kind: 'role', role: 'accent1', mods: 'shade 50000' },
       width: 1,
     });
     expect(el.data.text!.blocks[0].inlines[0].style.color).toEqual({
@@ -118,7 +124,7 @@ describe('parseSpTree — <p:style> references', () => {
     const el = await parseOne(sp('<a:ln w="38100"><a:prstDash val="dash"/></a:ln>'));
     if (el.type !== 'shape') throw new Error('expected shape');
     expect(el.data.stroke).toEqual({
-      color: { kind: 'role', role: 'accent1', shade: 0.5 },
+      color: { kind: 'role', role: 'accent1', mods: 'shade 50000' },
       width: 3,
       dash: 'dash',
     });
@@ -151,7 +157,7 @@ describe('parseSpTree — <p:style> references', () => {
     </p:cxnSp>`);
     if (el.type !== 'connector') throw new Error('expected connector');
     expect(el.stroke).toEqual({ color: { kind: 'role', role: 'accent2' }, width: 0.5 });
-    expect(el.arrowheads.end).toEqual({ kind: 'triangle', size: 'md' });
+    expect(el.arrowheads.end).toEqual({ kind: 'triangle', size: 'md', width: 'md' });
   });
 
   it('leaves shapes without <p:style> untouched', async () => {

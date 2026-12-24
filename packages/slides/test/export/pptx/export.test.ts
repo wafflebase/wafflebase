@@ -76,9 +76,8 @@ describe('exportPptx', () => {
   });
 
   it('exports a custom master background fill onto inheriting slides', async () => {
-    // Theme-builder regression: a slide that inherits its background
-    // (no explicit fill) must export the resolved master fill, not the
-    // theme background role.
+    // Theme-builder regression: a slide that inherits its background must
+    // show the master fill, so it writes none that would cover it.
     const store = new MemSlidesStore();
     store.batch(() => {
       store.updateMaster('default', {
@@ -88,7 +87,8 @@ describe('exportPptx', () => {
     });
     const bytes = await exportPptx(store.read());
     const zip = await JSZip.loadAsync(bytes);
-    const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).not.toContain('<p:bg>');
+    const xml = await zip.file('ppt/slideMasters/slideMaster1.xml')!.async('string');
     const bg = xml.match(/<p:bg>.*?<\/p:bg>/s)?.[0] ?? '';
     expect(bg).toMatch(/srgbClr val="FF0000"/i);
   });

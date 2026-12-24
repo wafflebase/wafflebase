@@ -1,6 +1,7 @@
 import { slidesEditorMessages } from './messages';
 import { SELECTION_COLOR } from './chrome-colors';
 import { createBuiltInLayouts } from '../../model/layout';
+import { masterIdForLayout, slideMaster, slideTheme } from '../../model/presentation';
 import { renderLayoutPreview } from '../canvas/layout-preview';
 import type { SlidesStore } from '../../store/store';
 
@@ -64,10 +65,6 @@ export function mountLayoutListPanel(
   function build(): void {
     root.replaceChildren();
     const doc = store.read();
-    const theme =
-      doc.themes.find((t) => t.id === doc.meta.themeId) ?? doc.themes[0];
-    const master =
-      doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
     // Edit the document-local layouts when present so previews show
     // builder edits; fall back to the shared built-ins (named in the UI
     // language) for pre-PR1 docs.
@@ -84,6 +81,9 @@ export function mountLayoutListPanel(
       row.style.padding = '4px';
       row.style.borderRadius = '4px';
 
+      const on = { masterId: masterIdForLayout(layout, undefined, doc) };
+      const theme = slideTheme(on, doc) ?? doc.themes[0];
+      const master = slideMaster(on, doc) ?? doc.masters[0];
       const canvas = renderLayoutPreview(layout, theme, master, {
         w: PREVIEW_W,
         h: PREVIEW_H,

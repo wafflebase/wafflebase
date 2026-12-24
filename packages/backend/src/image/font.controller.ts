@@ -4,7 +4,6 @@ import {
   Get,
   NotFoundException,
   Param,
-  PayloadTooLargeException,
   Post,
   Res,
   UploadedFile,
@@ -13,23 +12,18 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
-import { inspectSfnt, isEmbeddableFsType } from '@wafflebase/slides';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import {
-  MAX_FONT_UPLOAD_BYTES,
-  VALID_FONT_ID_PATTERN,
-  isMissingObject,
-} from './image.constants';
+import { FONT_UPLOAD_OPTIONS, storeFont } from './font-upload';
+import { VALID_FONT_ID_PATTERN, isMissingObject } from './image.constants';
 import { ImageService } from './image.service';
 
 /**
  * Fonts embedded in imported decks (`meta.fonts`). Same model as
  * `ImageController`: a session uploads, and anyone holding the unguessable
  * id reads, which is what lets a share-link viewer see the deck's fonts.
- * The bytes decide everything; the client's filename and MIME type are
- * ignored. `fsType` is the font's own embedding declaration, not proof of a
- * licence (docs/design/slides/slides-fonts.md).
+ * `storeFont` validates uploads. `fsType` is the font's own embedding
+ * declaration, not proof of a licence (docs/design/slides/slides-fonts.md).
  */
 @Controller('fonts')
 @Throttle({ default: { limit: 600, ttl: 60_000 } })
@@ -38,28 +32,11 @@ export class FontController {
 
   @Post()
   @UseGuards(JwtAuthGuard)
-  @UseInterceptors(
-    FileInterceptor('file', {
-      // Bounds the buffer; the handler decides the exact cap, as for images
-      // (`IMAGE_UPLOAD_MULTER_LIMIT_BYTES`).
-      limits: { fileSize: MAX_FONT_UPLOAD_BYTES + 1 },
-    }),
-  )
-  async upload(
+  @UseInterceptors(FileInterceptor('file', FONT_UPLOAD_OPTIONS))
+  upload(
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<{ id: string; url: string }> {
-    if (!file) throw new BadRequestException('No file uploaded');
-    if (file.buffer.length > MAX_FONT_UPLOAD_BYTES) {
-      throw new PayloadTooLargeException('File too large');
-    }
-    const font = inspectSfnt(file.buffer);
-    if (!font) {
-      throw new BadRequestException('Not a TrueType or OpenType font');
-    }
-    if (!isEmbeddableFsType(font.fsType)) {
-      throw new BadRequestException('The font does not permit embedding');
-    }
-    return this.imageService.putFont(file.buffer, font.mime);
+    return storeFont(this.imageService, file);
   }
 
   @Get(':id')

@@ -4,7 +4,7 @@ import {
   writeConnectorLabel,
 } from './connector-label-yorkie';
 import { removeIdsFromYorkieArray } from './yorkie-array-remove';
-import type { TextBody } from '@wafflebase/slides';
+import type { DeckFont, TextBody } from '@wafflebase/slides';
 import {
   DEFAULT_MASTER,
   type ArrowheadStyle,
@@ -62,9 +62,14 @@ import {
   groupToTransform,
   migrateDocument,
   migrateMeta,
+  newDeckFonts,
+  normalizeDeckFonts,
   normalizeToGroupLocal,
   pushRecent,
+  masterIdForLayout,
   resolveDeckLayout,
+  slideMaster,
+  slideTheme,
   resolveEndpoint,
   scaleElementHeight,
   seedPlaceholderBlocks,
@@ -701,6 +706,9 @@ export class YorkieSlidesStore implements SlidesStore {
         ...(transition !== undefined && transition !== null ? { transition } : {}),
         ...(animations !== undefined && animations !== null ? { animations } : {}),
         ...((s as { hidden?: unknown }).hidden === true ? { hidden: true } : {}),
+        // Checked by `migrateDocument`.
+        masterId: (s as { masterId?: unknown }).masterId,
+        hideMasterShapes: (s as { hideMasterShapes?: unknown }).hideMasterShapes,
       };
     });
     // Banded like the slide elements above: a layout's placeholder specs are
@@ -1002,8 +1010,16 @@ export class YorkieSlidesStore implements SlidesStore {
     const layout = this.resolveLayout(layoutId);
     const id = generateId();
     const refs = slotRefsForLayout(layout);
-    const { master, theme } = this.resolveMasterAndTheme();
     this.withUpdate((r) => {
+      const insertAt =
+        atIndex == null
+          ? r.slides.length
+          : Math.max(0, Math.min(atIndex, r.slides.length));
+      // As in PowerPoint, a new slide is on the master of the one before it.
+      const { masterId, master, theme } = this.resolveMasterAndTheme(
+        layout,
+        r.slides[Math.max(0, insertAt - 1)]?.masterId,
+      );
       const elements: YorkieElement[] = layout.placeholders.map((p, i) => {
         const placeholder = clone(p) as YorkiePlaceholder;
         const elementId = generateId();
@@ -1046,16 +1062,13 @@ export class YorkieSlidesStore implements SlidesStore {
       const slide: YorkieSlide = {
         id,
         layoutId: layout.id,
+        ...(masterId !== undefined && { masterId }),
         // Inherit background (no explicit fill) so master/layout
         // background edits cascade at render via resolveBackgroundFill.
         background: {},
         elements,
         notes: [],
       };
-      const insertAt =
-        atIndex == null
-          ? r.slides.length
-          : Math.max(0, Math.min(atIndex, r.slides.length));
       r.slides.splice(insertAt, 0, slide);
     });
     return id;
@@ -1115,6 +1128,8 @@ export class YorkieSlidesStore implements SlidesStore {
         elements: sourceElements,
         notes: clone(sourceNotes),
         ...((src as YorkieSlide).hidden === true ? { hidden: true as const } : {}),
+        ...((src as YorkieSlide).masterId ? { masterId: (src as YorkieSlide).masterId } : {}),
+        ...((src as YorkieSlide).hideMasterShapes === true ? { hideMasterShapes: true as const } : {}),
       };
       r.slides.splice(idx + 1, 0, newSlide);
     });
@@ -1306,6 +1321,10 @@ export class YorkieSlidesStore implements SlidesStore {
         throw new Error(`[slides] theme '${themeId}' not in document`);
       }
       r.meta.themeId = themeId;
+      // The slides of any other imported master are re-skinned too.
+      for (const m of (r as { masters?: Master[] }).masters ?? []) {
+        if (m.id !== r.meta.masterId) m.themeId = themeId;
+      }
     });
   }
 
@@ -1376,7 +1395,7 @@ export class YorkieSlidesStore implements SlidesStore {
 
   /**
    * Re-seed placeholder typography on EMPTY placeholders of the patched
-   * types across every slide (active master only). Mirrors
+   * types across every slide on this master. Mirrors
    * MemSlidesStore.cascadeMasterStyles; runs inside the ambient update.
    */
   private cascadeMasterStyles(
@@ -1384,13 +1403,12 @@ export class YorkieSlidesStore implements SlidesStore {
     master: Master,
     types: string[],
   ): void {
-    const meta = r.meta as { masterId?: string; themeId?: string };
-    if (master.id !== meta.masterId) return;
-    const themes = (r as { themes?: Theme[] }).themes ?? [];
+    const deck = r as unknown as SlidesDocument;
     const theme =
-      themes.find((t) => t.id === meta.themeId) ?? themes[0] ?? defaultLight;
+      slideTheme({ masterId: master.id }, deck) ?? deck.themes?.[0] ?? defaultLight;
     const typeSet = new Set(types);
     for (const slide of r.slides) {
+      if (slideMaster(slide, deck)?.id !== master.id) continue;
       for (const el of slide.elements as unknown as YorkieElement[]) {
         if (el.type !== 'text') continue;
         const t = el.placeholderRef?.type;
@@ -1527,6 +1545,9 @@ export class YorkieSlidesStore implements SlidesStore {
           );
         }
       }
+      for (const master of (r as { masters?: Master[] }).masters ?? []) {
+        for (const el of master.staticElements ?? []) scaleElementHeight(el, factor);
+      }
       // Rescale the deck's layout placeholders in place so a later
       // addSlide / layout-change seeds geometry in the new height space, and
       // its decoration so it stays put behind the slides (mirrors
@@ -1562,27 +1583,52 @@ export class YorkieSlidesStore implements SlidesStore {
     });
   }
 
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const meta = r.meta as { fonts?: DeckFont[] };
+      // Read by index, as in `pushRecentColor`.
+      const stored: unknown[] = [];
+      for (let i = 0; i < (meta.fonts?.length ?? 0); i++) {
+        const { family, src, weight, style } = meta.fonts![i] ?? {};
+        stored.push({ family, src, weight, style });
+      }
+      const added = newDeckFonts(normalizeDeckFonts(stored), fonts);
+      if (added.length === 0) return;
+      // Pushed, so entries two peers add at once both survive.
+      if (meta.fonts) for (const font of added) meta.fonts.push(font);
+      else meta.fonts = added;
+    });
+  }
+
   applyLayout(slideId: string, layoutId: string): void {
     this.requireBatch();
     const layout = this.resolveLayout(layoutId);
-    const { master, theme } = this.resolveMasterAndTheme();
     this.withUpdate((r) => {
       const s = r.slides.find((s) => s.id === slideId);
       if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const { masterId, master, theme } = this.resolveMasterAndTheme(layout, s.masterId);
       // Cast through unknown: Yorkie array proxies expose the same shape
       // as plain Slide for the operations applyLayoutToSlide performs
       // (property assignment on slide.layoutId; splice on slide.elements).
       applyLayoutToSlide(s as unknown as ModelSlide, layout, { master, theme });
+      if (masterId !== undefined) s.masterId = masterId;
+      else if (s.masterId !== undefined) delete s.masterId;
     });
   }
 
   /**
-   * Resolve the active master + theme from the Yorkie root, falling back
+   * Resolve, from the Yorkie root, the master + theme a slide on master
+   * `current` has once it takes `layout`, and the `masterId` to store on it
+   * (mirrors MemSlidesStore's `masterForLayout`), falling back
    * to defaults if the document predates the v0.5 theme system. The
    * fallback matches what `ensureSlidesRoot` would backfill, so callers
    * can rely on a non-null pair without checking.
    */
-  private resolveMasterAndTheme(): { master: Master; theme: Theme } {
+  private resolveMasterAndTheme(
+    layout: Layout,
+    current: string | undefined,
+  ): { masterId: string | undefined; master: Master; theme: Theme } {
     // Prefer the ambient batch root so we observe theme/master edits made
     // earlier in the same batch and never read across a transaction
     // boundary. Falls back to the committed root when called outside a
@@ -1602,15 +1648,13 @@ export class YorkieSlidesStore implements SlidesStore {
       bandMasterNumerics(m),
     );
     const meta = yorkieToPlain<{ themeId?: string; masterId?: string }>(root.meta) ?? {};
-    const master =
-      masters.find((m) => m.id === meta.masterId)
-      ?? masters[0]
-      ?? DEFAULT_MASTER;
-    const theme =
-      themes.find((t) => t.id === meta.themeId)
-      ?? themes[0]
-      ?? defaultLight;
-    return { master, theme };
+    const deck = { meta: meta as Meta, masters, themes };
+    const masterId = masterIdForLayout(layout, current, deck);
+    return {
+      masterId,
+      master: slideMaster({ masterId }, deck) ?? masters[0] ?? DEFAULT_MASTER,
+      theme: slideTheme({ masterId }, deck) ?? themes[0] ?? defaultLight,
+    };
   }
 
   /**

@@ -7,6 +7,7 @@ import type { ImageParseContext } from './image';
 import { collectPlaceholders, type PlaceholderDef } from './inherit';
 import { ImportReport } from './report';
 import { pinBackground, readBackground } from './background';
+import type { FillStyles } from './style-matrix';
 import { attr, child, descendant, parseXml } from './xml';
 
 /**
@@ -65,6 +66,8 @@ export interface LayoutBackgroundContext {
   clrMap: ClrMap;
   /** The master's background, which the layout's own one replaces. */
   masterBackground?: MasterBackground;
+  /** The theme fills a `<p:bgRef>` points into. */
+  fillStyles?: FillStyles;
 }
 
 /**
@@ -111,7 +114,7 @@ async function parseLayoutBackground(
   bg: Element,
   ctx: LayoutBackgroundContext,
 ): Promise<Background | undefined> {
-  const parsed = await readBackground(bg, ctx.clrMap, ctx.imageCtx);
+  const parsed = await readBackground(bg, ctx.clrMap, ctx.imageCtx, ctx.fillStyles);
   if (!parsed) return undefined;
   const pinned = pinBackground(parsed, ctx.masterBackground);
   return pinned.image || (pinned.fill && !isInheritableFill(pinned.fill)) ? pinned : undefined;

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../src/view/canvas/test-canvas-env';
 import type { Block } from '@wafflebase/docs';
-import type { ElementInit } from '../../../src/model/element';
+import type { ElementInit, TextElement } from '../../../src/model/element';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { initialize, textOverflowBounds, type SlidesEditor } from '../../../src/view/editor/editor';
 import {
@@ -67,8 +67,20 @@ describe('clicks in a turned text box', () => {
   });
 });
 
+describe('clicking upright text', () => {
+  it('reads one em per glyph along the column', async () => {
+    const offset = await clickOffset(
+      { direction: 'eaVert', blocks: [block('세로쓰기')], frame: { x: 0, y: 0, w: 300, h: 60, rotation: 0 } },
+      { left: 0, top: 0, width: 300, height: 60 },
+      [2.1 * (11 * 96) / 72, 10],
+    );
+    expect(offset).toBe(2);
+  });
+});
+
 describe('editing turned text on a slide', () => {
   let editor: SlidesEditor | null = null;
+  let current: MemSlidesStore | undefined;
   afterEach(() => { editor?.detach(); editor = null; });
 
   function open(init: ElementInit): MountSlidesTextBoxOptions {
@@ -77,6 +89,7 @@ describe('editing turned text on a slide', () => {
     const overlay = document.createElement('div');
     document.body.append(canvas, overlay);
     const store = new MemSlidesStore();
+    current = store;
     let id = '';
     store.batch(() => { id = store.addElement(store.addSlide('blank'), init); });
     let captured: MountSlidesTextBoxOptions | undefined;
@@ -97,6 +110,25 @@ describe('editing turned text on a slide', () => {
     expect(opts.frame).toEqual({ x: -20, y: 220, w: 300, h: 60, rotation: -Math.PI / 2 });
     expect(opts.growMode).toBe('never');
     expect(opts.overflowBounds!.left).toBeGreaterThanOrEqual(0);
+  });
+
+  it('edits upright text turned like its paint and keeps its direction', () => {
+    const opts = open({
+      type: 'text',
+      frame: { x: 100, y: 100, w: 60, h: 300, rotation: 0 },
+      data: { blocks: [block('세로')], direction: 'wordArtVert' },
+    });
+    expect(opts.frame.rotation).toBeCloseTo(Math.PI / 2);
+    expect(opts.direction).toBe('wordArtVert');
+    expect(opts.verticalAnchor).toBe('bottom'); // the left edge
+    const input = document.querySelector('textarea')!;
+    input.value = '큰';
+    input.dispatchEvent(new InputEvent('input', { data: '큰', inputType: 'insertText', bubbles: true }));
+    editor!.exitTextEditing();
+    expect((current!.read().slides[0].elements[0] as TextElement).data).toMatchObject({
+      direction: 'wordArtVert',
+      blocks: [{ inlines: [{ text: expect.stringMatching(/^(큰세로|세로큰)$/) }] }],
+    });
   });
 
   it('passes wrap through and gives long lines room sideways', () => {

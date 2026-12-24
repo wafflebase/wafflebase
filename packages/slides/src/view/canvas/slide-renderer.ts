@@ -5,6 +5,7 @@ import {
   deckSlideHeight,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideMaster,
   slideStaticElements,
 } from '../../model/presentation';
 import { buildElementWorldLookup } from '../../model/group';
@@ -13,7 +14,7 @@ import type { Fill, Theme } from '../../model/theme';
 import type { AnimState } from '../../anim/state';
 import { drawElement, type ElementPaintOptions } from './element-renderer';
 import { drawImage, drawCropPreview, type CropPreview } from './image-renderer';
-import { getActiveTheme, resolveFillStyle } from './render-context';
+import { getSlideTheme, resolveFillStyle } from './render-context';
 import { screenToWorld, type Viewport } from './viewport';
 
 /** Global alpha applied to the hover-ghost element so the user can see
@@ -170,7 +171,7 @@ export class SlideRenderer {
   /**
    * Paint `slide` onto the bound ctx if dirty. No-op otherwise.
    *
-   * `doc` provides the active theme via `getActiveTheme(doc)`; every
+   * `doc` provides the slide's theme via `getSlideTheme(doc, slide)`; every
    * `ctx.fillStyle` / `ctx.strokeStyle` downstream is resolved against
    * that theme so the same canvas pipeline serves both srgb (literal)
    * and role-bound (palette) colors.
@@ -225,7 +226,7 @@ export class SlideRenderer {
 /**
  * Functional core of the renderer — exposed for tests and for the
  * thumbnail path which doesn't need the dirty-flag bookkeeping. Looks
- * up the active theme from `doc`, fills the background through
+ * up the slide's theme from `doc`, fills the background through
  * `resolveFillStyle` (solid color or gradient), and dispatches each
  * element to `drawElement`.
  */
@@ -239,7 +240,7 @@ export function drawSlide(
   animStates?: ReadonlyMap<string, AnimState>,
   cropPreview?: CropPreview,
 ): void {
-  const theme = getActiveTheme(doc);
+  const theme = getSlideTheme(doc, slide);
   const slideH = deckSlideHeight(doc.meta);
   const { hostWidth, hostHeight, dpr } = options;
   const slideOffsetLogicalX = options.slideOffsetLogicalX ?? 0;
@@ -368,9 +369,10 @@ export function drawSlide(
   const elementsLookup = buildElementWorldLookup(slide.elements);
   const paintOpts: ElementPaintOptions = {
     showPlaceholderHints: options.showPlaceholderHints,
+    master: slideMaster(slide, doc),
   };
-  // The layout's decoration sits between the background and the content. A
-  // board has no layout.
+  // The master's and layout's decoration sits between the background and the
+  // content. A board has neither.
   const statics = options.viewport ? [] : slideStaticElements(slide, doc);
   if (statics.length > 0) {
     const staticsLookup = buildElementWorldLookup(statics);

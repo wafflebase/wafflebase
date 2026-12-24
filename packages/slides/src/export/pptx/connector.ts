@@ -1,7 +1,8 @@
 import type { Frame } from '../../model/element.js';
 import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../model/connector.js';
 import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
-import { solidFillXml, colorFromStringOrTheme } from './color.js';
+import { fillXml } from './color.js';
+import { orientPaint } from '../../model/paint.js';
 import { escapeXmlAttr } from './xml.js';
 import type { Stroke } from '../../model/element.js';
 import { isPresetDash } from '../../model/stroke-dash.js';
@@ -25,11 +26,8 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
  *
  * Inverse of the importer's `OOXML_ARROW_TO_KIND` in import/pptx/shape.ts:
  *   triangle  → 'triangle'
- *   arrow     → 'triangle-open'   (we export triangle-open as 'stealth' to
- *   stealth   → 'triangle'         preserve round-trip: stealth also imports
- *                                   as 'triangle', so we prefer 'triangle'
- *                                   for that kind and use 'stealth' for
- *                                   'triangle-open')
+ *   stealth   → 'triangle'   (the model has no notched head)
+ *   arrow     → 'triangle-open'
  *   diamond   → 'diamond'
  *   oval      → 'circle'
  *
@@ -46,7 +44,7 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
  */
 const KIND_TO_OOXML = new Map<string, string>([
   ['triangle', 'triangle'],
-  ['triangle-open', 'stealth'],
+  ['triangle-open', 'arrow'],
   ['diamond', 'diamond'],
   ['diamond-open', 'diamond'],
   ['circle', 'oval'],
@@ -56,10 +54,8 @@ const KIND_TO_OOXML = new Map<string, string>([
 ]);
 
 /**
- * Map ArrowheadStyle size to the OOXML `w`/`len` attribute value.
- *
- * The importer reads `len` first (falling back to `w`), so we emit both
- * attributes with the same value for a faithful round-trip.
+ * Map ArrowheadStyle size to the OOXML `w`/`len` attribute value. A head
+ * drawn in the app has one size for both.
  *
  * A `Map` for the same prototype-chain reason as {@link KIND_TO_OOXML}.
  */
@@ -72,8 +68,9 @@ const SIZE_TO_OOXML = new Map<string, string>([
 export function arrowXml(tag: 'headEnd' | 'tailEnd', a: ArrowheadStyle | undefined): string {
   if (!a) return '';
   const type = KIND_TO_OOXML.get(a.kind) ?? 'triangle';
-  const sz = SIZE_TO_OOXML.get(a.size) ?? 'med';
-  return `<a:${tag} type="${type}" w="${sz}" len="${sz}"/>`;
+  const len = SIZE_TO_OOXML.get(a.size) ?? 'med';
+  const w = SIZE_TO_OOXML.get(a.width ?? a.size) ?? 'med';
+  return `<a:${tag} type="${type}" w="${w}" len="${len}"/>`;
 }
 
 /**
@@ -125,12 +122,11 @@ export function joinXml(stroke: Stroke | undefined): string {
  *
  * Round-trip fidelity:
  * - `routing` → `<a:prstGeom prst>` via ROUTING_PRST
- * - `stroke.color` → `<a:solidFill>` inside `<a:ln>` (importer reads this)
+ * - `stroke.color` → its fill element inside `<a:ln>` (importer reads this)
  * - `stroke.width` → `<a:ln w>` in EMU (uniform px→EMU via pxToEmu)
  * - `stroke.dash` → `<a:prstDash val>` via {@link dashXml} (importer reads this)
  * - `arrowheads.start` → `<a:headEnd>`, `arrowheads.end` → `<a:tailEnd>`
  * - arrowhead `type` inverts `OOXML_ARROW_TO_KIND` from the importer
- * - arrowhead `len`+`w` both emitted (importer reads `len` first)
  */
 export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   const prst = ROUTING_PRST.get(el.routing) ?? 'line';
@@ -149,18 +145,19 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
     `<a:ext cx="${pxToEmuX(frame.w)}" cy="${pxToEmuY(frame.h)}"/>` +
     `</a:xfrm>`;
 
-  // Build <a:ln>: width + optional solidFill (stroke color) + dash + arrowheads.
-  // Importer's parseShapeStroke reads solidFill and <a:prstDash> inside <a:ln>
+  // Build <a:ln>: width + optional fill (stroke color) + dash + arrowheads.
+  // Importer's parseShapeStroke reads the fill and <a:prstDash> inside <a:ln>
   // — must emit both when present so color and dash round-trip. `<a:prstDash>`
   // follows the fill and precedes the line ends, which is the order
   // `CT_LineProperties` declares them in.
   const stroke = el.stroke;
   const lnW = stroke ? pxToEmu(stroke.width) : pxToEmu(1);
-  const fillXml = stroke ? solidFillXml(colorFromStringOrTheme(stroke.color)) : '';
+  // The importer turns a gradient by the flips, so undo them here.
+  const color = stroke ? fillXml(orientPaint(stroke.color, { flipH: frame.flipH, flipV: frame.flipV })) : '';
   const dash = dashXml(stroke?.dash);
   const headXml = arrowXml('headEnd', el.arrowheads.start);
   const tailXml = arrowXml('tailEnd', el.arrowheads.end);
-  const ln = `<a:ln w="${lnW}"${capAttr(stroke)}>${fillXml}${dash}${joinXml(stroke)}${headXml}${tailXml}</a:ln>`;
+  const ln = `<a:ln w="${lnW}"${capAttr(stroke)}>${color}${dash}${joinXml(stroke)}${headXml}${tailXml}</a:ln>`;
 
   const nv =
     `<p:nvCxnSpPr>` +

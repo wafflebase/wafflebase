@@ -46,7 +46,7 @@ wafflebase slides export <doc-id> kickoff.pptx
 wafflebase slides export <doc-id> - --format pptx > kickoff.pptx
 ```
 
-The export writes text, shapes, images, tables, connectors, groups, effects, the theme and layouts, speaker notes, transitions, and animations. The format comes from the `.pptx` extension; to write to standard output, pass `-` and `--format pptx`. `--force` overwrites an existing file. Images the deck embeds are fetched while exporting; one that can't be reached is reported on standard error and left out.
+The export writes text, shapes, images, tables, connectors, groups, effects, the theme and layouts, speaker notes, transitions, and animations. The format comes from the `.pptx` extension; to write to standard output, pass `-` and `--format pptx`. `--force` overwrites an existing file. Images the deck embeds are fetched while exporting; one that can't be reached is reported on standard error and left out. Fonts that came with an imported deck are written back the same way.
 
 ## Import a PowerPoint file
 
@@ -61,7 +61,9 @@ wafflebase slides import kickoff-v2.pptx --replace <doc-id> --yes
 | `--replace <doc-id>` | Replace the content of an existing deck | |
 | `--yes` | Skip the confirmation prompt for `--replace` | off |
 
-A new deck prints `{ "id", "title", "report" }`; a replace prints `{ "id", "replaced": true, "report" }`. `report` counts what the import couldn't carry over exactly: `groupsFlattened`, `textBoxesPreScaled`, `unknownShapes`, `unknownLayoutTypes`, `skippedImages`, `skippedFonts` (the CLI doesn't store fonts embedded in the file), and `paintsApproximated` (pattern fills and gradient outlines drawn as one color). `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites; in a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`.
+Fonts embedded in the file are stored on the server when the deck uses them and they permit embedding. You need the right to use them: anyone who can open the deck can download them.
+
+A new deck prints `{ "id", "title", "report" }`; a replace prints `{ "id", "replaced": true, "report" }`. `report` counts what the import couldn't carry over exactly: `groupsFlattened`, `textBoxesPreScaled`, `unknownShapes`, `unknownLayoutTypes`, `skippedImages`, `svgFallbacks` (SVG pictures shown as the file's lower-resolution PNG), `skippedFonts` (embedded fonts that couldn't be read, don't permit embedding, or couldn't be stored), `paintsApproximated` (unknown fill patterns drawn as one color, and shape-following gradients drawn as rectangular ones), and `themePicturesApproximated` (theme picture fills replaced by a color, or stretched where the theme tiles or recolors them). `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites; in a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`.
 
 ## Replace a deck from JSON
 

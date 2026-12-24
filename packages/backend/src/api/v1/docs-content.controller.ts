@@ -51,6 +51,7 @@ import {
   isPaintableImageSize,
   normalizeCellPadding,
   normalizeColumnRatio,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -591,9 +592,9 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
   // exactly what it rejects through `slides`.
   //
   // A `Master` is `{ id, themeId, background, placeholderStyles }`
-  // (packages/slides/src/model/master.ts), so it needs no *element* walk — it
-  // carries no elements and no `Block`s. It does carry the numerics that
-  // *become* one: every `PlaceholderStyle` holds a `fontSize` and a
+  // (packages/slides/src/model/master.ts), plus the `staticElements` an
+  // imported one decorates its slides with, which take the same walk. It also
+  // carries the numerics that *become* a `Block`: every `PlaceholderStyle` holds a `fontSize` and a
   // `lineHeight`, and `seedPlaceholderBlocks` copies both verbatim into a docs
   // `Block` the moment someone types in a placeholder
   // (packages/slides/src/model/placeholder-blocks.ts). They reach the same
@@ -601,6 +602,7 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
   const masters = b.masters as unknown[];
   for (let i = 0; i < masters.length; i++) {
     bandMasterPlaceholderStyles(masters[i], `masters[${i}]`);
+    assertValidElementLists(masters[i], ['staticElements'], `masters[${i}]`);
   }
   const layouts = b.layouts as unknown[];
   for (let i = 0; i < layouts.length; i++) {
@@ -700,12 +702,16 @@ function assertValidLayout(layout: unknown, path: string): void {
   if (!layout || typeof layout !== 'object') {
     throw new BadRequestException(`Invalid layout at ${path}: not an object`);
   }
-  const l = layout as Record<string, unknown>;
-  // Both collections are optional on the wire and are stored verbatim, so we
+  assertValidElementLists(layout, ['placeholders', 'staticElements'], path);
+}
+
+/** Walk the id-less element lists a layout or master holds under `keys`. */
+function assertValidElementLists(owner: unknown, keys: string[], path: string): void {
+  // The collections are optional on the wire and are stored verbatim, so we
   // only walk them when they are arrays — the point is the text bodies inside,
   // not a structural contract this endpoint never enforced before.
-  for (const key of ['placeholders', 'staticElements'] as const) {
-    const list = l[key];
+  for (const key of keys) {
+    const list = (owner as Record<string, unknown> | null | undefined)?.[key];
     if (!Array.isArray(list)) continue;
     for (let i = 0; i < list.length; i++) {
       // A `PlaceholderSpec` is an `ElementInit` — it has no `id` at all — so
@@ -1347,6 +1353,7 @@ function normalizeSlideInlines(
     const charScale = normalizeCharScale(asFiniteNumber(style.charScale));
     if (charScale === undefined) delete style.charScale;
     else style.charScale = charScale;
+    if (normalizeCaps(style.caps) === undefined) delete style.caps;
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs
     // here as well — `bandBlockNumerics`, this walk's client-side twin, drops

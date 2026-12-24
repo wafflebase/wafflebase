@@ -1134,8 +1134,27 @@ export class HttpClient {
     fileName: string,
     mimeType: string,
   ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('images', bytes, fileName, mimeType);
+  }
+
+  /** Store a font embedded in an imported deck; `url` is its `/fonts/<id>`. */
+  async uploadFont(
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('fonts', bytes, fileName, mimeType);
+  }
+
+  /** Multipart upload to a workspace route that answers `{ id, url }`. */
+  private async uploadAsset(
+    route: 'images' | 'fonts',
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
     const { res, sessionExpired } = await this.send(
-      `${this.base}/images`,
+      `${this.base}/${route}`,
       (auth) => {
         // Built per attempt: a FormData body is consumed by the first send.
         const form = new FormData();

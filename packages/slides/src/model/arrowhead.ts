@@ -1,0 +1,209 @@
+import type { ArrowheadStyle } from './connector';
+import type { FreeformPath } from './element';
+
+/**
+ * Where line ends sit and what they look like, shared by the canvas and the
+ * server's SVG preview. No DOM here.
+ */
+
+type Pt = { x: number; y: number };
+
+/**
+ * An end of a line. `angle` is the path tangent in radians pointing AWAY from
+ * the line's body, so a head's tip lands on `(x, y)` and its base extends
+ * backward into the body.
+ */
+export type ArrowheadEndpoint = { x: number; y: number; angle: number };
+
+export type ArrowheadGeometry = {
+  points: Pt[];
+  /** Outlined with the line's own width instead of filled. */
+  open: boolean;
+  /** Joined back to the first point. */
+  closed: boolean;
+  /** The line is not to be painted inside this polygon. */
+  cut?: Pt[];
+};
+
+// `Map`s, because the keys are stored JSON.
+/** Fixed sizes in px, for heads drawn in the app. */
+const FIXED_LEN = new Map([['sm', 8], ['md', 12], ['lg', 18]]);
+const FIXED_WIDTH = new Map([['sm', 6], ['md', 10], ['lg', 14]]);
+/** PowerPoint's sizes, in line widths. */
+const MULTIPLE = new Map([['sm', 2], ['md', 3], ['lg', 5]]);
+/** 2pt in px of a 13.33 inch wide slide: thinner lines keep the heads of this one. */
+const MIN_BASE = 4;
+
+/**
+ * Length along the line and breadth across it. A head with a `width` came from
+ * a PPTX and is a multiple of the line's width. The others are fixed, but at
+ * least twice as broad as the line (PowerPoint's smallest), below which they
+ * would disappear in it. `blunt`: the line's square end would hide the tip.
+ */
+function headSize(style: ArrowheadStyle, line: number): { len: number; breadth: number; blunt: boolean } {
+  const relative = MULTIPLE.get(style.width as string);
+  if (relative) {
+    const base = Math.max(line, MIN_BASE);
+    return { len: (MULTIPLE.get(style.size) ?? 3) * base, breadth: relative * base, blunt: true };
+  }
+  const breadth = FIXED_WIDTH.get(style.size) ?? 10;
+  const grow = Math.max(1, (2 * line) / breadth);
+  return { len: (FIXED_LEN.get(style.size) ?? 12) * grow, breadth: breadth * grow, blunt: 3 * line > breadth };
+}
+
+const CIRCLE_POINTS = 48;
+
+/** The head at `end` of a line `lineWidth` px wide, or `undefined` for no known kind. */
+export function arrowheadGeometry(
+  end: ArrowheadEndpoint,
+  style: ArrowheadStyle | null | undefined,
+  lineWidth: number,
+): ArrowheadGeometry | undefined {
+  if (!style || typeof style !== 'object') return undefined;
+  const line = lineWidth > 0 && Number.isFinite(lineWidth) ? lineWidth : 1;
+  const { len, breadth, blunt } = headSize(style, line);
+  const cos = Math.cos(end.angle);
+  const sin = Math.sin(end.angle);
+  /** `along` the line from the end point outward, `across` to its left. */
+  const at = (along: number, across: number): Pt => ({
+    x: end.x + cos * along - sin * across,
+    y: end.y + sin * along + cos * across,
+  });
+  const b = breadth / 2;
+  /** Everything of the line within `depth` of its end. */
+  const cutBack = (depth: number) =>
+    [[line, line], [line, -line], [-depth, -line], [-depth, line]].map(([u, v]) => at(u, v));
+
+  switch (style.kind) {
+    case 'triangle':
+      return {
+        points: [at(0, 0), at(-len, b), at(-len, -b)],
+        open: false,
+        closed: true,
+        // Back to where the triangle is as broad as the line. A thin line
+        // ending in a native head keeps its pixels.
+        ...(blunt ? { cut: cutBack((len * line) / breadth) } : {}),
+      };
+    case 'triangle-open': {
+      // Two strokes whose mitered point, not their center line, ends the line.
+      const miter = (line / 2) * Math.hypot(1, len / b);
+      return {
+        points: [at(-len - miter, b), at(-miter, 0), at(-len - miter, -b)],
+        open: true,
+        closed: false,
+        cut: cutBack(miter),
+      };
+    }
+    default: {
+      // The rest are centered on the end point.
+      const [kind, open] = String(style.kind).split('-');
+      const l = len / 2;
+      let points: Pt[];
+      if (kind === 'diamond') points = [at(l, 0), at(0, b), at(-l, 0), at(0, -b)];
+      else if (kind === 'square') points = [at(l, b), at(-l, b), at(-l, -b), at(l, -b)];
+      else if (kind === 'circle') {
+        points = Array.from({ length: CIRCLE_POINTS }, (_, i) => {
+          const t = (2 * Math.PI * i) / CIRCLE_POINTS;
+          return at(l * Math.cos(t), b * Math.sin(t));
+        });
+      } else return undefined;
+      return { points, open: !!open, closed: true, ...(open ? { cut: points } : {}) };
+    }
+  }
+}
+
+/**
+ * Both ends of an open freeform path. Coordinates are
+ * the path's normalized `[0,1]` commands scaled anisotropically by the
+ * frame (`x*w`, `y*h`) — the same space `buildFreeformPath` strokes into —
+ * so the tip lands exactly on the stroked endpoint and the tangent matches
+ * the drawn curve. The start tangent is reversed to point out of the body,
+ * mirroring `connector-renderer`'s `endpointPose`.
+ *
+ * Assumes a single open subpath: the importer only sets `arrowheads` for a
+ * one-`M`, non-`Z` path (see `buildFreeformElement`), so `first` is the
+ * subpath's start and `endTip` its end with no interior `M` to straddle.
+ */
+export function freeformEnds(
+  path: FreeformPath,
+  { w, h }: { w: number; h: number },
+): { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint } {
+  let first: Pt | undefined; // path's very first anchor (M)
+  let startCtrl: Pt | undefined; // outgoing tangent handle of the first segment
+  let endTip: Pt | undefined; // last segment's endpoint
+  let endCtrl: Pt | undefined; // incoming tangent handle at the last endpoint
+  let cur: Pt | undefined; // running current point
+  const s = (x: number, y: number): Pt => ({ x: x * w, y: y * h });
+
+  for (const cmd of path.commands) {
+    switch (cmd.c) {
+      case 'M':
+        cur = s(cmd.x, cmd.y);
+        if (!first) first = cur;
+        break;
+      case 'L': {
+        const to = s(cmd.x, cmd.y);
+        if (!startCtrl) startCtrl = to;
+        endCtrl = cur;
+        endTip = cur = to;
+        break;
+      }
+      case 'Q': {
+        const c1 = s(cmd.x1, cmd.y1);
+        const to = s(cmd.x, cmd.y);
+        if (!startCtrl) startCtrl = c1;
+        endCtrl = c1;
+        endTip = cur = to;
+        break;
+      }
+      case 'C': {
+        const c1 = s(cmd.x1, cmd.y1);
+        const to = s(cmd.x, cmd.y);
+        if (!startCtrl) startCtrl = c1;
+        endCtrl = s(cmd.x2, cmd.y2);
+        endTip = cur = to;
+        break;
+      }
+      case 'A': {
+        // True ellipse tangent at each endpoint (not the chord). For the
+        // centre-parametric arc P(θ)=(cx+rx·cosθ, cy+ry·sinθ) scaled by the
+        // frame, dP/dθ = (−rx·sinθ·w, ry·cosθ·h); the direction of travel
+        // flips with the sweep sign. Synthesize a control point one tangent
+        // step behind the anchor so `arrowPose` yields the curve tangent.
+        const a0 = cmd.start;
+        const a1 = cmd.start + cmd.sweep;
+        const dir = cmd.sweep >= 0 ? 1 : -1;
+        const end = { x: (cmd.cx + cmd.rx * Math.cos(a1)) * w, y: (cmd.cy + cmd.ry * Math.sin(a1)) * h };
+        // Outgoing tangent at the arc start (into the body from `cur`).
+        const t0 = { x: dir * -cmd.rx * Math.sin(a0) * w, y: dir * cmd.ry * Math.cos(a0) * h };
+        // Direction of travel at the arc end (out of `end`).
+        const t1 = { x: dir * -cmd.rx * Math.sin(a1) * w, y: dir * cmd.ry * Math.cos(a1) * h };
+        if (!startCtrl && cur) startCtrl = { x: cur.x + t0.x, y: cur.y + t0.y };
+        endCtrl = { x: end.x - t1.x, y: end.y - t1.y };
+        endTip = cur = end;
+        break;
+      }
+      // 'Z' closes the outline; arrowheads decorate open ends, so ignore it.
+    }
+  }
+
+  // Both ends resolve the same way: the tip sits on the anchor and the angle
+  // points from the tangent handle toward the tip, which is "away from the
+  // body" at the start (handle = outgoing control) and "direction of travel"
+  // at the end (handle = incoming control).
+  return {
+    ...(first && startCtrl ? { start: arrowPose(first, startCtrl, endTip ?? startCtrl) } : {}),
+    ...(endTip && endCtrl ? { end: arrowPose(endTip, endCtrl, first ?? endCtrl) } : {}),
+  };
+}
+
+/** Tip at `p`, angle from `ctrl` → `p`; `fallback` covers a degenerate handle. */
+function arrowPose(p: Pt, ctrl: Pt, fallback: Pt): ArrowheadEndpoint {
+  let dx = p.x - ctrl.x;
+  let dy = p.y - ctrl.y;
+  if (dx === 0 && dy === 0) {
+    dx = p.x - fallback.x;
+    dy = p.y - fallback.y;
+  }
+  return { x: p.x, y: p.y, angle: Math.atan2(dy, dx) };
+}

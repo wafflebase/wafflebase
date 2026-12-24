@@ -2,7 +2,10 @@ import { exportPptx, type SlidesDocument } from '@wafflebase/slides/node';
 import { reportSkippedImage } from '../docs/image-fetcher.js';
 
 export interface CliPptxExportOptions {
-  /** Blob-returning fetcher (the CLI's shared image fetcher). */
+  /**
+   * Blob-returning fetcher (the CLI's shared image fetcher). Also downloads
+   * the deck's embedded fonts, whose `/fonts/<id>` paths are on the server.
+   */
   imageFetcher?: (url: string) => Promise<Blob>;
 }
 
@@ -19,5 +22,14 @@ export async function exportPptxCli(
   // Same bargain the CLI's docs exports make: behind the SSRF guard a refused
   // or unreachable image is an ordinary outcome, so it is reported and the
   // deck still exports rather than one `src` costing the whole file.
-  return exportPptx(deck, { fetchImage, onImageError: reportSkippedImage });
+  const fetchFont = opts.imageFetcher
+    ? async (src: string) => new Uint8Array(await (await opts.imageFetcher!(src)).arrayBuffer())
+    : undefined;
+  return exportPptx(deck, {
+    fetchImage,
+    onImageError: reportSkippedImage,
+    fetchFont,
+    onFontError: (src, error) =>
+      console.warn(`Skipping font ${src}: ${error instanceof Error ? error.message : String(error)}`),
+  });
 }

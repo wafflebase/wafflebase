@@ -19,11 +19,14 @@ import {
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideStaticElements,
+  slideTheme,
   SLIDE_WIDTH,
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
 import { resolveFill, resolvePaint } from './color';
+import { paintServer } from './paint';
 import {
+  defsMarkup,
   imageMarkup,
   MAX_SCENE_ELEMENTS,
   newStats,
@@ -115,9 +118,7 @@ export function slideScene(
   }
   const meta = deck.meta ?? ({} as SlidesDocument['meta']);
   const theme: Theme =
-    deck.themes?.find((t) => t.id === meta.themeId) ??
-    deck.themes?.[0] ??
-    defaultLight;
+    slideTheme(current, deck) ?? deck.themes?.[0] ?? defaultLight;
   const width = SLIDE_WIDTH;
   const height = deckSlideHeight({ slideHeight: meta.slideHeight });
   const stats = newStats();
@@ -127,12 +128,20 @@ export function slideScene(
     measurer: estimateMeasurer(),
     images,
     stats,
+    defs: new Map(),
   };
 
   const parts: string[] = [];
   let bg = '#ffffff';
   try {
-    bg = resolveFill(resolveBackgroundFill(current, deck), theme)?.color ?? bg;
+    const fill = resolveBackgroundFill(current, deck);
+    const box = { x: 0, y: 0, w: width, h: height };
+    const server = paintServer(fill, box, theme, ctx.defs);
+    // White paper under a paint that may be translucent.
+    if (server) {
+      parts.push(`<rect ${attrs({ x: 0, y: 0, width, height, fill: bg })}/>`);
+    }
+    bg = server ?? resolveFill(fill, theme)?.color ?? bg;
   } catch {
     bg = resolvePaint({ kind: 'role', role: 'background' }, theme)?.color ?? bg;
   }
@@ -158,7 +167,7 @@ export function slideScene(
   parts.push(renderElements(current.elements ?? [], ctx));
   // Anything painted outside the slide is clipped, as in presentation mode.
   const body =
-    `<defs><clipPath id="slide"><rect ${attrs({ x: 0, y: 0, width, height })}/></clipPath></defs>` +
+    `<defs><clipPath id="slide"><rect ${attrs({ x: 0, y: 0, width, height })}/></clipPath>${defsMarkup(ctx)}</defs>` +
     `<g clip-path="url(#slide)">${parts.join('')}</g>`;
   return {
     body,
@@ -248,8 +257,9 @@ export function boardScene(
     measurer: estimateMeasurer(),
     images,
     stats,
+    defs: new Map(),
   };
-  const body =
+  const drawn =
     `<rect ${attrs({ x: view.x, y: view.y, width: view.w, height: view.h, fill: '#ffffff' })}/>` +
     renderElements(elements, ctx, (el) => {
       // Only what can show in the viewport is drawn (and counts toward
@@ -264,6 +274,7 @@ export function boardScene(
           b.y + b.h >= v.y)
       );
     });
+  const body = `<defs>${defsMarkup(ctx)}</defs>${drawn}`;
   const r = (v: number) => Math.round(v);
   return {
     body,
@@ -404,6 +415,7 @@ export function docsPageScene(
     measurer,
     images,
     stats,
+    defs: new Map(),
   };
   const paint = {
     ...textPaint(ctx),

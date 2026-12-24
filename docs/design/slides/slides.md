@@ -513,6 +513,14 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
   still moves the item one step. Without it a list keeps the built-in indent,
   which is why existing decks do not move. The rule lives in docs'
   `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+- **Vertical text.** `LayoutOptions.vertical` (from `TextBody.direction`)
+  keeps the turned layout of `vert` and gives each upright glyph one em of the
+  line; `fillSpacedText` turns it back about the centre of its cell. Which
+  characters stand up is Unicode's `Vertical_Orientation`
+  (`docs` `view/vertical-orientation.ts`). Canvas cannot ask a font for its
+  vertical glyphs, so `、。` and small kana are moved to their vertical corner,
+  and brackets and `ー` are the ordinary glyph turned. Clicks, caret and
+  selection need nothing extra: they read the run's `charOffsets`.
 
 ### Editor UI
 

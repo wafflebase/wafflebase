@@ -1131,6 +1131,8 @@ packages/cli/
       import.ts          runSlidesImport orchestrator (POST + PUT, --replace flow)
       pptx-export.ts     exportPptx wrapper (inverse of the PPTX importer)
       pptx-import.ts     importPptx wrapper + base64 image uploader
+      import-hooks.ts    Font / SVG-raster uploads and dry-run stand-ins
+      svg-rasterizer.ts  Untrusted SVG → PNG via optional @resvg/resvg-js
     notes/               Markdown-note pipeline
       content.ts         runNotesContent orchestrator (json {content} + raw md/text)
       import.ts          runNotesImport orchestrator (POST + PUT, --replace flow)
@@ -1359,6 +1361,21 @@ thing the default may assume. `formatCsv` still takes an explicit
 per-call decision instead of one silently inherited by the next caller
 added. Quoting is shared: it is CSV correctness, and a parser unquotes
 it on the way back in.
+
+##### SVG pictures in `slides import`
+
+`slides import` draws a deck's SVG pictures with `@resvg/resvg-js` (MPL-2.0,
+already used by the backend's previews). It is a native module, so it is an
+`optionalDependencies` entry, stays outside the bundle and is imported on
+first use. Where it is missing, the deck's PNG fallback is used and counted as
+`svgFallbacks`.
+
+The SVG is untrusted, and resvg opens a local file when an `<image>` names a
+path. `safeSvg` therefore refuses an SVG whose images are anything but inline
+bitmaps, along with entities, filters of unbounded cost, more than 8 MB of
+source or 64 megapixels of inner bitmaps. The output side is capped at 4096 px.
+What is drawn is serialized from the checked tree. The PNG is uploaded to the
+workspace; other pictures stay inline `data:` URLs.
 
 ##### Export image fetching
 

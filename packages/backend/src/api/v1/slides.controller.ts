@@ -294,7 +294,12 @@ export class ApiV1SlidesController {
           existing = deck.slides.find((s) => s.id === slideId);
           if (!existing) throw new NotFoundException('Slide not found');
         }
-        const result = buildSlide(deck, spec, existing);
+        const result = buildSlide(
+          deck,
+          spec,
+          existing,
+          index === undefined ? undefined : index - 1,
+        );
         if (!result.ok) throw new BadRequestException(result.message);
         const { slide } = result;
         let position = 0;
@@ -318,6 +323,9 @@ export class ApiV1SlidesController {
             if (at < 0) throw new NotFoundException('Slide not found');
             const live = slides[at];
             live.layoutId = slide.layoutId;
+            // An imported layout brings its own master.
+            if (slide.masterId !== undefined) live.masterId = slide.masterId;
+            else if (live.masterId !== undefined) delete live.masterId;
             live.elements = slide.elements;
             // `buildSlide` pruned animations whose element is gone.
             if (existing.animations) {
@@ -443,6 +451,10 @@ export class ApiV1SlidesController {
           }
           if (root.meta && root.meta.themeId !== targetId) {
             root.meta.themeId = targetId;
+          }
+          // The slides of any other imported master are re-skinned too.
+          for (const m of themeId === undefined ? [] : (root.masters ?? [])) {
+            if (m.id !== root.meta?.masterId) m.themeId = targetId;
           }
         });
         return {

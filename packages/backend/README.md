@@ -1516,6 +1516,20 @@ mounting `CombinedAuthGuard` on the bare web routes would leave nothing for it
 to check. A folder in another workspace answers `404`, not `403`. Renaming is
 open to any member, moving and deleting are manager-gated.
 
+#### Images and fonts
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `POST` | `/api/v1/workspaces/:wid/images` | Upload an image (multipart `file`; PNG, JPEG, GIF or WebP, 10 MB) |
+| `GET` | `/api/v1/workspaces/:wid/images/:imageId` | Fetch an image; also with a share link's `?token=` |
+| `DELETE` | `/api/v1/workspaces/:wid/images/:imageId` | Delete an image |
+| `POST` | `/api/v1/workspaces/:wid/fonts` | Store a font embedded in an imported deck (multipart `file`; TrueType or OpenType, 10 MB) |
+
+Fonts take the same checks as the web app's `POST /fonts`: the bytes must be a
+font whose `fsType` permits embedding. The returned `url` is `/fonts/<id>`,
+which anyone holding it can read, as `meta.fonts` needs. Design:
+[`docs/design/slides/slides-fonts.md`](../../docs/design/slides/slides-fonts.md).
+
 #### Files (blob documents)
 
 | Method | Route | Description |

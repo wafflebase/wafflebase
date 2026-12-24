@@ -53,11 +53,36 @@ C. Shapes and pictures
 - [x] C11 hidden shapes and slides shown
 - [x] C12 `<p:pic>` placeholder frames
 - [x] C13 one upload per reference instead of per media part
+- [x] C14 gradient outlines and pattern fills kept, not averaged
+- [x] C15 radial and rectangular gradients, pattern slide backgrounds
+- [x] C16 line ends scale with the line; open, diamond and oval ends drawn
 
 D. Tables and text direction
 - [x] D1 table styles (`tableStyles.xml`, built-in Medium Style 2)
 - [x] D2 `bodyPr` `vert` and `wrap="none"`
+- [x] D3 `cap="all|small"`, and upright glyphs in `eaVert` / `wordArtVert*`
+- [x] D4 list markers survive a paste into Docs (`marker.*` attributes)
+- [x] D5 crop mode keeps crops that reach outside the picture
+- [x] D6 gradient and pattern cell fills and borders, diagonal borders
+- [x] D7 dashed cell borders; picture cell fills counted as skipped
 
 E. Fonts
 - [x] E1 embedded fonts (`embeddedFontLst`)
 - [x] E2 text widths cached before the fallback face loads
+
+F. Masters and themes
+- [x] F1 secondary masters keep their own theme, background and decoration
+- [x] F2 `bgRef` / `fillRef` resolve through the theme's fill style lists
+- [x] F3 a built-in layout or a new slide keeps the master's decoration
+- [x] F4 export writes one master and theme per master used
+- [x] F5 color transforms in document order, on roles and literals
+- [x] F6 slide, layout and master background pictures on export
+- [x] F7 theme picture fills behind `fillRef`
+
+## Font and SVG gaps closed after the first review
+
+- [x] CLI import stores embedded fonts (`POST /api/v1/workspaces/:wid/fonts`)
+      and draws SVG pictures (`@resvg/resvg-js`, optional)
+- [x] PPTX export embeds `meta.fonts` again; 13 corpus decks round-trip with
+      identical font bytes and EOT headers
+- [x] Elements pasted into another deck bring their fonts

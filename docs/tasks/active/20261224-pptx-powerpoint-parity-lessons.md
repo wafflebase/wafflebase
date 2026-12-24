@@ -24,6 +24,19 @@
   defaults above the table style until a test pinned it.
 - A piped or backgrounded `git commit` reports the last command's status. Check
   `git log`, not the exit code, before saying a commit passed its hook.
+- Text drawn differently from what is stored belongs in one place that both
+  measuring and painting call. Upper-casing in the painter alone would have
+  passed every paint test and put the caret in the wrong place after `ß`.
+- A font scan for PDF export must see the drawn text too: `ÿ` is Latin-1, its
+  capital is not, and the missing face only fails at export time.
+- `tint` and `shade` work in linear light. Office's own defaults prove it:
+  accent `#4472C4` at `shade 50000` is the `#2F528F` outline of every default
+  shape, and white at `shade 50000` is Excel's `#BCBCBC` text box border.
+- To add a richer value where old clients read a simple one, hang it off the
+  simple value (`color.paint`) instead of adding a `kind`: old readers degrade
+  to the average, and an old writer cannot leave the two out of step.
+- Render a paint at several scales before calling it done. A canvas pattern
+  looked right at 100% and turned into a different, coarser one at 34%.
 
 ## Self-review rounds
 
@@ -46,3 +59,6 @@
 - `tsc --noEmit` in the backend reads slides' source, `nest build` read its
   browser typings: a Node-only export passed one and broke the other. Run
   `pnpm backend build` after adding an export the backend uses.
+- A rasterizer is not a browser `<img>`: resvg opened a local file named by an
+  `<image>` in a test. Check what a library loads before giving it untrusted
+  input, and pass it the tree that was checked, not the original text.

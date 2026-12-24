@@ -118,6 +118,8 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   if (style.bold) parts.push('<w:b/>');
   if (style.italic) parts.push('<w:i/>');
   if (style.underline) parts.push('<w:u w:val="single"/>');
+  if (style.caps === 'all') parts.push('<w:caps/>');
+  else if (style.caps === 'small') parts.push('<w:smallCaps/>');
   if (style.strikethrough) parts.push('<w:strike/>');
   // ST_TextScale: a whole percent, 1..600.
   const charScale = normalizeCharScale(style.charScale);

@@ -77,3 +77,40 @@ export function normalizeDeckFonts(
   }
   return out;
 }
+
+/** The entries of `fonts` for the given families; CSS ignores their case. */
+export function deckFontsFor(
+  fonts: readonly DeckFont[] | undefined,
+  families: Iterable<string>,
+): DeckFont[] {
+  const wanted = new Set([...families].map((f) => f.toLowerCase()));
+  return (fonts ?? []).filter((f) => wanted.has(f.family.toLowerCase()));
+}
+
+/**
+ * The entries of untrusted `incoming` to append to a deck that has `current`.
+ * A family the deck already has is left alone, since another file under the
+ * same name would redraw its existing text. The rest are taken as whole
+ * families, one entry per face, while they fit in {@link MAX_DECK_FONTS}.
+ */
+export function newDeckFonts(
+  current: readonly DeckFont[] | undefined,
+  incoming: unknown,
+): DeckFont[] {
+  const known = new Set((current ?? []).map((f) => f.family.toLowerCase()));
+  const families = new Map<string, Map<string, DeckFont>>();
+  for (const font of normalizeDeckFonts(incoming)) {
+    const family = font.family.toLowerCase();
+    if (known.has(family)) continue;
+    const faces = families.get(family) ?? new Map<string, DeckFont>();
+    families.set(family, faces);
+    const face = JSON.stringify([font.weight, font.style]);
+    if (!faces.has(face)) faces.set(face, font);
+  }
+  const out: DeckFont[] = [];
+  for (const faces of families.values()) {
+    if ((current?.length ?? 0) + out.length + faces.size > MAX_DECK_FONTS) continue;
+    out.push(...faces.values());
+  }
+  return out;
+}

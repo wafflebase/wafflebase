@@ -604,6 +604,9 @@ export class YorkieBoardStore implements SlidesStore {
     });
   }
 
+  /** A board has no embedded fonts; text pasted from a deck keeps its family. */
+  addDeckFonts(): void {}
+
   // --- presence ---
 
   /**

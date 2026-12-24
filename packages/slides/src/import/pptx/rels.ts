@@ -60,3 +60,9 @@ export function resolveRelsTarget(partPath: string, target: string): string {
   }
   return stack.join('/');
 }
+
+/** `ppt/slides/slide1.xml` → `ppt/slides/_rels/slide1.xml.rels`. */
+export function relsPathFor(partPath: string): string {
+  const slash = partPath.lastIndexOf('/') + 1;
+  return `${partPath.slice(0, slash)}_rels/${partPath.slice(slash)}.rels`;
+}

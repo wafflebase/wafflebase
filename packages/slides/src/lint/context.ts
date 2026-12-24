@@ -19,7 +19,7 @@ import {
   type TextInset,
 } from '../model/element';
 import { boundingBox } from '../model/frame';
-import { flowRectToBox, textFlowFrame, textLayoutOptions } from '../model/text-flow';
+import { flowAnchor, flowRectToBox, textFlowFrame, textLayoutOptions } from '../model/text-flow';
 import { buildElementWorldLookup } from '../model/group';
 import { GENERATED_SHAPE_TEXT_RECTS } from '../view/canvas/shapes/shape-text-rects.generated';
 import {
@@ -267,7 +267,10 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   // Mirrors the canvas `computeVerticalOriginY`: a body taller than its box
   // overflows downward when top-anchored, both ways when middle-anchored and
   // upward when bottom-anchored.
-  const anchor = body.verticalAnchor ?? (el.type === 'shape' ? 'middle' : 'top');
+  const anchor = flowAnchor(
+    body.verticalAnchor ?? (el.type === 'shape' ? 'middle' : 'top'),
+    body.direction,
+  );
   const slack = innerH - textHeight;
   const originY = anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0;
 

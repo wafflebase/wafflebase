@@ -1,7 +1,7 @@
 import { builtInLayoutId } from '../../model/layout.js';
 import type { Layout } from '../../model/presentation.js';
 import type { ElementXmlCtx } from './group.js';
-import { EMPTY_SP_TREE, spTreeXml } from './slide.js';
+import { backgroundToXml, EMPTY_SP_TREE, spTreeXml } from './slide.js';
 import { escapeXmlAttr } from './xml.js';
 
 /**
@@ -58,6 +58,8 @@ const BUILT_IN_TO_TYPE = new Map<string, string>([
  * Emits the OOXML `type` attribute so that `import/pptx/layout.ts`
  * `parseLayout` can re-derive the same built-in layout id on round-trip.
  *
+ * The background is written when the layout has one of its own.
+ *
  * The decoration (`staticElements`) becomes the layout's shapes; it needs
  * `ctx` to wire its images and links, and is left out without one. Placeholders
  * are not written: their geometry is derived from BUILT_IN_LAYOUTS at import
@@ -73,9 +75,10 @@ export function layoutToXml(layout: Layout, index: number, ctx?: ElementXmlCtx):
     ` xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"` +
     ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"` +
     ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"` +
-    ` type="${ooxmlType}"` +
+    ` type="${ooxmlType}"${layout.hideMasterShapes ? ' showMasterSp="0"' : ''}` +
     `>` +
     `<p:cSld name="${nameAttr}">` +
+    backgroundToXml(layout.background, ctx) +
     (ctx ? spTreeXml(layout.staticElements ?? [], ctx).xml : EMPTY_SP_TREE) +
     `</p:cSld>` +
     `</p:sldLayout>`

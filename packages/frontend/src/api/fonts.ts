@@ -19,6 +19,22 @@ export async function postFont(bytes: Uint8Array, mime: string): Promise<string>
   return ((await res.json()) as { url: string }).url;
 }
 
+/** A stored font may be several MB, but must not hold an export up forever. */
+const FONT_FETCH_TIMEOUT_MS = 30_000;
+
+/** The bytes of a stored font. Rejects for anything {@link fontUrl} refuses. */
+export async function fetchFont(src: string): Promise<Uint8Array> {
+  const url = fontUrl(src);
+  if (!url) throw new Error("Not a stored font");
+  // Public route, so no session is sent (or refreshed).
+  const res = await fetch(url, {
+    credentials: "omit",
+    signal: AbortSignal.timeout(FONT_FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Font download failed: ${res.status} ${res.statusText}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 /**
  * The URL to fetch a stored font from, or `null` for anything but our own
  * font route. SECURITY: `src` comes from the CRDT, so a collaborator could

@@ -1,4 +1,4 @@
-import type { Crop } from './element';
+import type { Crop, Element } from './element';
 import type { ColorRole, Fill, FontRole } from './theme';
 
 export type PlaceholderStyle = {
@@ -31,6 +31,11 @@ export type Master = {
     body: PlaceholderStyle;
     [key: string]: PlaceholderStyle;
   };
+  /**
+   * Decoration (logos, bars) painted behind every slide on this master, under
+   * the layout's own. Absent ⇒ none; only the PPTX importer fills it.
+   */
+  staticElements?: Element[];
 };
 
 /**

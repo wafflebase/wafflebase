@@ -93,7 +93,7 @@ export function drawImageElement(
       path = new Path2D();
       path.rect(0, 0, size.w, size.h);
     }
-    strokeShapePath(ctx, data.stroke, path, theme);
+    strokeShapePath(ctx, data.stroke, path, theme, size);
   }
   return painted;
 }

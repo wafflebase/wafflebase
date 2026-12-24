@@ -2,9 +2,11 @@
 import { describe, it, expect } from 'vitest';
 import yorkie from '@yorkie-js/sdk';
 import {
+  BUILT_IN_THEMES,
   MAX_DECK_SLIDE_HEIGHT,
   MemSlidesStore,
   slideStaticElements,
+  slideTheme,
   type SlidesDocument,
   type SlidesStore,
 } from '@wafflebase/slides';
@@ -221,6 +223,124 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
       expect(painted.frame.h).toBeCloseTo(120, 3);
       // Decoration is not slide content.
       expect(read.slides.at(-1)!.elements).toEqual([]);
+    }
+  });
+
+  /** Both stores holding an imported-style deck: two masters with decoration. */
+  function twoMasterStores(): SlidesStore[] {
+    const bar = (id: string, y: number) => ({
+      id,
+      type: 'shape' as const,
+      frame: { x: 0, y, w: 1920, h: 90, rotation: 0 },
+      data: { kind: 'rect' as const },
+    });
+    const seed = new MemSlidesStore().read();
+    // Unlike the built-in one, so the built-in layouts belong to no master here.
+    const own = { ...seed.masters[0], id: 'first', staticElements: [bar('top', 0)] };
+    const second = {
+      ...structuredClone(seed.masters[0]),
+      id: 'second',
+      themeId: BUILT_IN_THEMES[1].id,
+      staticElements: [bar('bottom', 900)],
+    };
+    const layout = {
+      ...structuredClone(seed.layouts.find((l) => l.id === 'title-body')!),
+      id: 'title-body:second',
+      masterId: 'second',
+      staticElements: [bar('middle', 450)],
+      hideMasterShapes: true as const,
+    };
+    const deck: SlidesDocument = {
+      ...seed,
+      meta: { ...seed.meta, masterId: 'first' },
+      themes: [...BUILT_IN_THEMES],
+      masters: [own, second],
+      layouts: [...seed.layouts, layout],
+    };
+    const doc = new (yorkie as unknown as {
+      Document: new (key: string) => yorkie.Document<YorkieSlidesRoot>;
+    }).Document(`equiv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    ensureSlidesRoot(doc);
+    doc.update((r) => {
+      const root = r as unknown as SlidesDocument;
+      root.meta.masterId = 'first';
+      root.themes = structuredClone(deck.themes);
+      root.masters = structuredClone(deck.masters);
+      root.layouts = structuredClone(deck.layouts);
+    });
+    return [new MemSlidesStore(deck), new YorkieSlidesStore(doc)];
+  }
+  const look = (store: SlidesStore) => {
+    const doc = store.read();
+    return doc.slides.map((s) => ({
+      layout: s.layoutId,
+      master: s.masterId,
+      painted: slideStaticElements(s, doc).map((e) => [e.id, Math.round(e.frame.y)]),
+      theme: slideTheme(s, doc)?.id,
+    }));
+  };
+
+  it('keeps a slide on its master and decoration across layout changes, in both stores', () => {
+    for (const store of twoMasterStores()) {
+      store.batch(() => store.addSlide('title-body'));
+      store.batch(() => store.addSlide('title-body:second'));
+      const [a, b] = store.read().slides;
+      const themes = store.read().themes;
+      const imported = look(store);
+      expect(imported).toEqual([
+        { layout: 'title-body', master: undefined, painted: [['top', 0]], theme: themes[0].id },
+        {
+          layout: 'title-body:second',
+          master: 'second',
+          painted: [['middle', 450]],
+          theme: themes[1].id,
+        },
+      ]);
+
+      // A built-in layout leaves the slide on its master.
+      store.batch(() => store.applyLayout(b.id, 'title-only'));
+      expect(look(store)[1]).toMatchObject({ master: 'second', painted: [['bottom', 900]] });
+      store.undo();
+      expect(look(store)).toEqual(imported);
+
+      // An imported layout brings its own.
+      store.batch(() => store.applyLayout(a.id, 'title-body:second'));
+      expect(look(store)[0]).toMatchObject({ master: 'second', painted: [['middle', 450]] });
+      store.undo();
+      expect(look(store)).toEqual(imported);
+    }
+  });
+
+  it('carries the master to new and copied slides, heights and themes, in both stores', () => {
+    for (const store of twoMasterStores()) {
+      store.batch(() => store.addSlide('title-body:second'));
+      store.batch(() => store.addSlide('blank'));
+      const [first] = store.read().slides;
+      store.batch(() => store.duplicateSlide(first.id));
+      expect(look(store).map((s) => s.master)).toEqual(['second', 'second', 'second']);
+
+      store.batch(() => store.setSlideHeight(1440));
+      expect(look(store)[2].painted).toEqual([['bottom', 1200]]);
+
+      const theme = store.read().themes[3].id;
+      store.batch(() => store.applyTheme(theme));
+      expect(new Set(look(store).map((s) => s.theme))).toEqual(new Set([theme]));
+      store.undo();
+      expect(new Set(look(store).map((s) => s.theme))).toEqual(
+        new Set([store.read().themes[1].id]),
+      );
+    }
+  });
+
+  it('adds no decoration or master to a deck that has none, in both stores', () => {
+    const { mem, yo } = runBoth((store) => {
+      store.batch(() => store.addSlide('title-body'));
+      store.batch(() => store.applyLayout(store.read().slides[0].id, 'title-only'));
+    });
+    for (const doc of [mem, yo]) {
+      expect(slideStaticElements(doc.slides[0], doc)).toEqual([]);
+      expect(doc.slides[0]).not.toHaveProperty('masterId');
+      expect(doc.slides[0]).not.toHaveProperty('hideMasterShapes');
     }
   });
 
@@ -736,5 +856,60 @@ describe('YorkieSlidesStore resting-scale invariant (live proxy path)', () => {
       store.bakeGroupResize(sid, groupId);
     });
     expect(allGroupsSettled(store.read())).toBe(true);
+  });
+});
+
+describe('paints and diagonal borders', () => {
+  const red = { kind: 'srgb', value: '#FF0000' } as const;
+  const blue = { kind: 'srgb', value: '#0000FF' } as const;
+  const gradient = {
+    kind: 'srgb', value: '#800080',
+    paint: { kind: 'gradient', type: 'linear', angle: 1, stops: [{ pos: 0, color: red }, { pos: 1, color: blue }] },
+  } as const;
+  const pattern = {
+    kind: 'srgb', value: '#800080', paint: { kind: 'pattern', preset: 'dkHorz', fg: red, bg: blue },
+  } as const;
+
+  const radial = {
+    ...gradient, paint: { ...gradient.paint, type: 'rect', center: { x: 0.2, y: 1 }, size: { w: 0.1, h: 0 } },
+  } as const;
+  const heads = { end: { kind: 'triangle', size: 'lg', width: 'sm' } } as const;
+
+  it('persist, and leave with the color they belong to', () => {
+    const run = (store: SlidesStore) => {
+      let sid!: string;
+      let shape!: string;
+      store.batch(() => { sid = store.addSlide('blank'); });
+      const frame = { x: 0, y: 0, w: 60, h: 40, rotation: 0 };
+      const border = { left: { color: '#00ff00', width: 1, dash: 'sysDash' }, tlToBr: { color: gradient, width: 2 }, blToTr: { color: '#00ff00', width: 1 } };
+      store.batch(() => {
+        shape = store.addElement(sid, {
+          type: 'shape', frame,
+          data: { kind: 'rect', fill: pattern, stroke: { color: gradient, width: 3 } },
+        } as never);
+        store.addElement(sid, {
+          type: 'connector', frame, routing: 'straight', arrowheads: heads,
+          start: { kind: 'free', x: 0, y: 0 }, end: { kind: 'free', x: 60, y: 40 },
+          stroke: { color: radial, width: 1 },
+        } as never);
+        store.addElement(sid, {
+          type: 'table', frame,
+          data: { columnWidths: [60], rows: [{ height: 40, cells: [{ body: { blocks: [] }, style: { fill: pattern, border } }] }] },
+        } as never);
+      });
+      const before = JSON.parse(JSON.stringify(store.read().slides[0].elements)) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(before[0].data).toMatchObject({ fill: pattern, stroke: { color: gradient, width: 3 } });
+      expect(before[1]).toMatchObject({ stroke: { color: radial, width: 1 }, arrowheads: heads });
+      expect(before[2].data.rows[0].cells[0].style).toEqual({ fill: pattern, border });
+
+      // A width edit keeps the gradient; a color edit, as any older client
+      // makes it, replaces it.
+      store.batch(() => store.updateElementData(sid, shape, { stroke: { color: gradient, width: 8 }, fill: red }));
+      const data = JSON.parse(JSON.stringify(store.read().slides[0].elements[0])).data;
+      expect(data.stroke).toEqual({ color: gradient, width: 8 });
+      expect(data.fill).toEqual(red);
+    };
+    run(new MemSlidesStore());
+    run(makeYorkie());
   });
 });

@@ -93,7 +93,7 @@ export function migrateDocument(input: unknown): SlidesDocument {
     ? raw.themes
     : [defaultLight];
   const masters = Array.isArray(raw?.masters) && raw.masters.length > 0
-    ? raw.masters
+    ? raw.masters.map(migrateMaster)
     : [DEFAULT_MASTER];
   const layouts = Array.isArray(raw?.layouts) ? raw.layouts.map(migrateLayout) : [];
   const slides = Array.isArray(raw?.slides) ? raw.slides.map(migrateSlide) : [];
@@ -157,6 +157,11 @@ function migrateGuide(g: any): Guide {
   return { id, axis, position };
 }
 
+function migrateMaster(master: any): any {
+  if (master?.staticElements === undefined) return master;
+  return { ...master, staticElements: paintableElements(master.staticElements) };
+}
+
 function migrateLayout(layout: any): any {
   const out: Record<string, unknown> = {
     id: layout?.id ?? 'blank',
@@ -166,6 +171,7 @@ function migrateLayout(layout: any): any {
     staticElements: paintableElements(layout?.staticElements),
   };
   if (layout?.background != null) out.background = migrateBackground(layout.background);
+  if (layout?.hideMasterShapes === true) out.hideMasterShapes = true;
   return out;
 }
 
@@ -173,8 +179,8 @@ function migrateLayout(layout: any): any {
 const MAX_DECORATION_DEPTH = 32;
 
 /**
- * The entries of a stored element list that every reader can walk. Layout
- * decoration paints on each slide using the layout and has no codec, so an
+ * The entries of a stored element list that every reader can walk. Layout and
+ * master decoration paints on each slide using it and has no codec, so an
  * entry a peer wrote without its required parts is dropped here rather than
  * throwing in the renderer.
  */
@@ -222,10 +228,12 @@ function migrateSlide(slide: any): any {
     elements: Array.isArray(slide?.elements) ? slide.elements.map(migrateElement) : [],
     notes: slide?.notes ?? [],
   };
-  // Preserve optional transition, animations and hidden fields.
+  // Preserve the optional fields.
   if (slide?.transition != null) migrated.transition = slide.transition;
   if (slide?.animations != null) migrated.animations = slide.animations;
   if (slide?.hidden === true) migrated.hidden = true;
+  if (typeof slide?.masterId === 'string' && slide.masterId) migrated.masterId = slide.masterId;
+  if (slide?.hideMasterShapes === true) migrated.hideMasterShapes = true;
   return migrated;
 }
 
@@ -276,9 +284,13 @@ function wrapColor(c: unknown): ThemeColor {
 export function migrateGradientFill(raw: any): GradientFill {
   return {
     kind: 'gradient',
-    type: raw?.type === 'radial' ? 'radial' : 'linear',
+    type: raw?.type === 'radial' || raw?.type === 'rect' ? raw.type : 'linear',
     angle: typeof raw?.angle === 'number' ? raw.angle : 0,
     center: raw?.center,
-    stops: Array.isArray(raw?.stops) ? raw.stops : [],
+    ...(raw?.size ? { size: raw.size } : {}),
+    // A stop without a position or a color would throw in the renderer.
+    stops: Array.isArray(raw?.stops)
+      ? raw.stops.filter((s: any) => Number.isFinite(s?.pos) && s.color?.kind)
+      : [],
   };
 }

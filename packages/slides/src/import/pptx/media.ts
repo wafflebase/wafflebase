@@ -1,5 +1,6 @@
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import type { UploadImage } from './index';
+import type { ImportReport } from './report';
 import type { PptxArchive } from './unzip';
 
 /** Media the slides renderer can load, by file extension. */
@@ -22,7 +23,7 @@ export interface RasterizeSvgRequest {
 
 /**
  * Host hook that turns an SVG into a bitmap. The engine runs without a DOM
- * (the CLI imports in Node), so only browser hosts provide one. `undefined`
+ * (the CLI imports in Node), so the host provides one if it can. `undefined`
  * or a rejection means "keep the PNG fallback".
  */
 export type RasterizeSvg = (
@@ -75,7 +76,8 @@ export async function uploadPart(
  * Rasterize an SVG part for a picture `drawn` slide px large and upload the
  * result. `undefined` when the caller should use the PNG fallback: it is
  * already sharp enough, or the SVG cannot be rasterized. Reuses an earlier
- * raster of the same part that is large enough.
+ * raster of the same part that is large enough. A fallback used only because
+ * there is no raster is counted on `report`.
  */
 export async function uploadSvgRaster(
   archive: PptxArchive,
@@ -83,7 +85,8 @@ export async function uploadSvgRaster(
   fallbackPath: string | undefined,
   drawn: Size,
   upload: UploadImage,
-  rasterize: RasterizeSvg,
+  rasterize: RasterizeSvg | undefined,
+  report: ImportReport,
 ): Promise<string | undefined> {
   const wanted = rasterSize(drawn);
   if (!wanted) return undefined;
@@ -95,6 +98,21 @@ export async function uploadSvgRaster(
     if (size && covers({ width: size.w, height: size.h })) return undefined;
   }
 
+  const src = await rasterSrc(archive, svgPath, wanted, covers, upload, rasterize);
+  if (!src && fallbackPath) report.svgFallbacks += 1;
+  return src;
+}
+
+/** Rasterize and upload, or reuse; `undefined` when that is not possible. */
+async function rasterSrc(
+  archive: PptxArchive,
+  svgPath: string,
+  wanted: Size,
+  covers: (s: Size) => boolean,
+  upload: UploadImage,
+  rasterize: RasterizeSvg | undefined,
+): Promise<string | undefined> {
+  if (!rasterize) return undefined;
   const { rasters } = cacheFor(archive);
   const known = rasters.get(svgPath) ?? [];
   const reusable = known.find(covers);

@@ -42,6 +42,9 @@ export {
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideStaticElements,
+  slideMaster,
+  slideTheme,
+  masterIdForLayout,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from './model/presentation';
@@ -57,8 +60,20 @@ export type {
   Fill,
   GradientFill,
   GradientStop,
+  Paint,
+  PaintedColor,
+  PatternFill,
 } from './model/theme';
 export { resolveColor, resolveFont, representativeColor } from './model/theme';
+export {
+  focusInsets,
+  gradientAxis,
+  gradientFocus,
+  PATTERN_PIXEL,
+  patternBitmap,
+  readPaint,
+} from './model/paint';
+export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type {
   Master,
   PlaceholderStyle,
@@ -147,6 +162,7 @@ export {
 
 export type {
   ArrowheadKind,
+  ArrowheadPair,
   ArrowheadStyle,
   ConnectorElement,
   ConnectorRouting,
@@ -187,7 +203,7 @@ export {
 export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
 
 export type { Point } from './model/frame';
-export { textFlowFrame, textLayoutOptions } from './model/text-flow';
+export { flowAnchor, textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -231,7 +247,7 @@ export type {
 
 export { migrateDocument, migrateMeta } from './model/migrate';
 export { collectFontFamilies, collectFontUsage, type FontUsage } from './model/font-usage';
-export { isStoredFontSrc, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
+export { isStoredFontSrc, newDeckFonts, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
 export { defaultPresentationTitle } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)

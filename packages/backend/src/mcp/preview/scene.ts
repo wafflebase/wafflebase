@@ -11,21 +11,28 @@ import type {
 } from '@wafflebase/docs';
 import {
   SHAPE_TEXT_RECT_FRACTIONS,
+  arrowheadGeometry,
   buildConnectorPath,
   buildElementWorldLookup,
   dashArray,
+  flowAnchor,
+  freeformEnds,
   textFlowFrame,
   textLayoutOptions,
 } from '@wafflebase/slides';
 import type {
+  ArrowheadEndpoint,
+  ArrowheadPair,
   ConnectorElement,
   Element,
   Frame,
+  ImageClip,
   Stroke,
   TextBody,
   Theme,
 } from '@wafflebase/slides';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
+import { addDef, paintServer, type Box, type Defs } from './paint';
 import { freeformPathData, shapePathData } from './path';
 import { attrs, esc, fontStack, n } from './svg';
 import { paintLayout, type TextPaint } from './text';
@@ -39,8 +46,7 @@ import { paintLayout, type TextPaint } from './text';
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders; charts are placeholders. Effects (shadows,
- * reflections), image crop/clip/outline/recolor and gradients beyond their first stop
- * are not drawn.
+ * reflections) and image recolor are not drawn.
  */
 
 export interface SceneImages {
@@ -65,6 +71,8 @@ export interface SceneContext {
   measurer: TextMeasurer;
   images: SceneImages;
   stats: SceneStats;
+  /** Gradients, patterns and clips the markup refers to; see {@link defsMarkup}. */
+  defs: Defs;
 }
 
 export function newStats(): SceneStats {
@@ -75,6 +83,11 @@ export function newStats(): SceneStats {
     imagePlaceholders: 0,
     charts: 0,
   };
+}
+
+/** The `<defs>` content everything drawn with `ctx` refers to. */
+export function defsMarkup(ctx: SceneContext): string {
+  return [...ctx.defs.values()].join('');
 }
 
 /**
@@ -181,6 +194,7 @@ function renderLocal(el: Element, ctx: SceneContext): string {
 function strokeAttrs(
   stroke: { color: unknown; width: number; dash?: string } | undefined,
   ctx: SceneContext,
+  box: Box,
 ): Record<string, string | number | undefined> {
   if (!stroke || !(stroke.width > 0)) return { stroke: 'none' };
   const paint = resolvePaint(stroke.color, ctx.theme);
@@ -191,16 +205,27 @@ function strokeAttrs(
       : stroke.dash === 'dotted'
         ? `${n(stroke.width)} ${n(stroke.width * 2)}`
         : // The OOXML presets a PPTX import keeps.
-          dashArray(stroke.dash as Stroke['dash'], stroke.width).map(n).join(' ') || undefined;
+          dashArray(stroke.dash as Stroke['dash'], stroke.width)
+            .map(n)
+            .join(' ') || undefined;
+  const server = paintServer(stroke.color, box, ctx.theme, ctx.defs);
   return {
-    stroke: paint.color,
-    'stroke-opacity': paint.opacity < 1 ? paint.opacity : undefined,
+    stroke: server ?? paint.color,
+    'stroke-opacity': !server && paint.opacity < 1 ? paint.opacity : undefined,
     'stroke-width': stroke.width,
     'stroke-dasharray': dash,
   };
 }
 
-function fillAttrs(paint: Paint | undefined) {
+/** `paint` is `fill` already resolved to a solid (for its text to contrast with). */
+function fillAttrs(
+  paint: Paint | undefined,
+  fill: unknown,
+  ctx: SceneContext,
+  box: Box,
+) {
+  const server = paint && paintServer(fill, box, ctx.theme, ctx.defs);
+  if (server) return { fill: server };
   return paint
     ? {
         fill: paint.color,
@@ -218,7 +243,28 @@ function boxMarkup(
 ): string {
   const paint = resolveFill(fill as never, ctx.theme);
   if (!paint && !(stroke && stroke.width > 0)) return '';
-  return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint), ...strokeAttrs(stroke, ctx) })}/>`;
+  const box = { x: 0, y: 0, w, h };
+  return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint, fill, ctx, box), ...strokeAttrs(stroke, ctx, box) })}/>`;
+}
+
+/** Path data of a preset or freeform outline, or undefined for neither. */
+function outlinePath(
+  geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>,
+  w: number,
+  h: number,
+): string | undefined {
+  if (geom.kind !== 'freeform') {
+    return shapePathData(geom.kind, w, h, geom.adjustments);
+  }
+  return geom.path?.commands
+    ? freeformPathData(geom.path.commands, w, h)
+    : undefined;
+}
+
+/** The mirror transform of a flipped frame, about its own box. */
+function flipTransform({ w, h, flipH, flipV }: Frame): string | undefined {
+  if (!flipH && !flipV) return undefined;
+  return `translate(${flipH ? n(w) : 0} ${flipV ? n(h) : 0}) scale(${flipH ? -1 : 1} ${flipV ? -1 : 1})`;
 }
 
 function shape(
@@ -227,20 +273,20 @@ function shape(
 ): string {
   const { w, h } = el.frame;
   const data = el.data;
-  const d =
-    data.kind === 'freeform'
-      ? data.path?.commands
-        ? freeformPathData(data.path.commands, w, h)
-        : undefined
-      : shapePathData(data.kind, w, h, data.adjustments);
+  const d = outlinePath(data, w, h);
   const paint = resolveFill(data.fill, ctx.theme);
-  const flip =
-    el.frame.flipH || el.frame.flipV
-      ? ` transform="translate(${el.frame.flipH ? n(w) : 0} ${el.frame.flipV ? n(h) : 0}) scale(${el.frame.flipH ? -1 : 1} ${el.frame.flipV ? -1 : 1})"`
-      : '';
-  const outline = d
-    ? `<path${flip} ${attrs({ d, ...fillAttrs(paint), ...strokeAttrs(data.stroke, ctx) })}/>`
+  const box = { x: 0, y: 0, w, h };
+  const stroke = strokeAttrs(data.stroke, ctx, box);
+  let outline = d
+    ? `<path ${attrs({ transform: flipTransform(el.frame), d, ...fillAttrs(paint, data.fill, ctx, box), ...stroke })}/>`
     : boxMarkup(w, h, data.fill, data.stroke, ctx);
+  if (d && data.path && data.arrowheads && stroke.stroke !== 'none') {
+    const transform = flipTransform(el.frame);
+    const line = `<path ${attrs({ d, ...fillAttrs(paint, data.fill, ctx, box), ...stroke })}/>`;
+    const ends = freeformEnds(data.path, box);
+    outline = lineWithHeads(line, ends, data.arrowheads, stroke, ctx);
+    if (transform) outline = `<g ${attrs({ transform })}>${outline}</g>`;
+  }
   let inset: Inset = data.text?.inset ?? SHAPE_PAD;
   const rect = (
     SHAPE_TEXT_RECT_FRACTIONS as Record<
@@ -398,7 +444,10 @@ function textBody(
     body.autofit === 'shrink' ? box.h : undefined,
     textLayoutOptions(body),
   );
-  const anchor = body.verticalAnchor ?? defaultAnchor;
+  const anchor = flowAnchor(
+    body.verticalAnchor ?? defaultAnchor,
+    body.direction,
+  );
   const slack = box.h - layout.totalHeight;
   const originY =
     box.y + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
@@ -452,14 +501,47 @@ function image(
   ctx: SceneContext,
 ): string {
   const { w, h } = el.frame;
-  if ((el.data?.opacity ?? 1) <= 0) return '';
-  return imageMarkup(
-    { x: 0, y: 0, w, h },
-    el.data?.src ?? '',
-    el.data?.alt,
-    el.data?.fit,
-    ctx,
-  );
+  const data = el.data;
+  if (!data || (data.opacity ?? 1) <= 0) return '';
+  const frame = { x: 0, y: 0, w, h };
+  const transform = flipTransform(el.frame);
+  const src = data.src ?? '';
+  const outline = data.clip && outlinePath(data.clip, w, h);
+  let picture: string;
+  if (src && ctx.images.href(src)) {
+    const c = data.crop;
+    const cropped =
+      !!c && [c.x, c.y].every(Number.isFinite) && c.w > 0 && c.h > 0;
+    // A crop is the whole bitmap drawn so large that its part fills the frame.
+    const box = cropped
+      ? { x: (-c.x / c.w) * w, y: (-c.y / c.h) * h, w: w / c.w, h: h / c.h }
+      : frame;
+    picture = imageMarkup(
+      box,
+      src,
+      data.alt,
+      cropped ? 'fill' : (data.fit ?? 'fill'),
+      ctx,
+    );
+    if (outline || cropped) {
+      const shape = outline
+        ? `<path ${attrs({ d: outline })}/>`
+        : `<rect ${attrs({ width: w, height: h })}/>`;
+      const clip = addDef(
+        ctx.defs,
+        (id) => `<clipPath ${attrs({ id })}>${shape}</clipPath>`,
+      );
+      picture = `<g ${attrs({ 'clip-path': clip })}>${picture}</g>`;
+    }
+    if (transform) picture = `<g ${attrs({ transform })}>${picture}</g>`;
+  } else {
+    // Neither cut nor mirrored: the label has to stay readable.
+    picture = imageMarkup(frame, src, data.alt, data.fit, ctx);
+  }
+  const stroke = strokeAttrs(data.stroke, ctx, frame);
+  if (stroke.stroke === 'none') return picture;
+  const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
+  return `${picture}<path ${attrs({ transform, d, fill: 'none', ...stroke, 'stroke-linejoin': 'round' })}/>`;
 }
 
 function chart(
@@ -477,6 +559,14 @@ function chart(
 }
 
 // ------------------------------------------------------------------ table
+
+type Edge = {
+  border: { color: unknown; width: number; dash?: string } | undefined;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+};
 
 function table(
   el: Extract<Element, { type: 'table' }>,
@@ -513,6 +603,28 @@ function table(
 
   const out: string[] = [];
   const covered = new Set<string>();
+  // Two cells share an edge; as on the canvas the heavier border, then the
+  // darker one, is drawn, over every fill and text.
+  const edges = new Map<string, Edge>();
+  const diagonals: Edge[] = [];
+  const addEdge = (
+    border: Edge['border'],
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ) => {
+    const key = [x1, y1, x2, y2].map(n).join();
+    const other = edges.get(key)?.border;
+    const lum = (b: Edge['border']) =>
+      luminance(resolvePaint(b?.color, ctx.theme)?.color ?? '#808080');
+    const wins =
+      !other ||
+      (border &&
+        (border.width > other.width ||
+          (border.width === other.width && lum(border) < lum(other))));
+    if (wins) edges.set(key, { border, x1, y1, x2, y2 });
+  };
   rows.forEach((row, r) => {
     (row.cells ?? []).forEach((cell, c) => {
       if (!cell || covered.has(`${r}:${c}`) || c >= colW.length) return;
@@ -527,26 +639,19 @@ function table(
       const y = rowY[r];
       const cw = spanW(c, gs);
       const ch = heights.slice(r, r + rs).reduce((a, b) => a + b, 0);
+      const box = { x, y, w: cw, h: ch };
       const fill = resolvePaint(cell.style?.fill, ctx.theme);
       out.push(
-        `<rect ${attrs({ x, y, width: cw, height: ch, ...fillAttrs(fill) })}/>`,
+        `<rect ${attrs({ x, y, width: cw, height: ch, ...fillAttrs(fill, cell.style?.fill, ctx, box) })}/>`,
       );
       const border = cell.style?.border ?? {};
-      const side = (
-        b: { color: unknown; width: number; dash?: string } | undefined,
-        x1: number,
-        y1: number,
-        x2: number,
-        y2: number,
-      ) => {
-        const s = strokeAttrs(b ?? CELL_BORDER, ctx);
-        if (s.stroke === 'none') return;
-        out.push(`<line ${attrs({ x1, y1, x2, y2, ...s })}/>`);
-      };
-      side(border.top, x, y, x + cw, y);
-      side(border.bottom, x, y + ch, x + cw, y + ch);
-      side(border.left, x, y, x, y + ch);
-      side(border.right, x + cw, y, x + cw, y + ch);
+      const [x2, y2] = [x + cw, y + ch];
+      addEdge(border.top, x, y, x2, y);
+      addEdge(border.bottom, x, y2, x2, y2);
+      addEdge(border.left, x, y, x, y2);
+      addEdge(border.right, x2, y, x2, y2);
+      diagonals.push({ border: border.tlToBr, x1: x, y1: y, x2, y2 });
+      diagonals.push({ border: border.blToTr, x1: x, y1: y2, x2, y2: y });
       const pad = { ...CELL_PAD, ...(cell.style?.padding ?? {}) };
       const text = textBody(
         {
@@ -565,6 +670,22 @@ function table(
         out.push(`<g transform="translate(${n(x)} ${n(y)})">${text}</g>`);
     });
   });
+  const lines = [
+    ...[...edges.values()].map((e) => ({
+      ...e,
+      border: e.border ?? CELL_BORDER,
+    })),
+    ...diagonals,
+  ];
+  for (const { border, ...line } of lines) {
+    const s = strokeAttrs(border, ctx, {
+      x: Math.min(line.x1, line.x2),
+      y: Math.min(line.y1, line.y2),
+      w: Math.abs(line.x2 - line.x1),
+      h: Math.abs(line.y2 - line.y1),
+    });
+    if (s.stroke !== 'none') out.push(`<line ${attrs({ ...line, ...s })}/>`);
+  }
   return out.join('');
 }
 
@@ -582,8 +703,10 @@ function renderConnector(
   let start: { x: number; y: number };
   let afterStart: { x: number; y: number };
   let mid: { x: number; y: number };
+  let points: readonly { x: number; y: number }[];
   if ('p0' in path) {
     d = `M${n(path.p0.x)} ${n(path.p0.y)}C${n(path.c1.x)} ${n(path.c1.y)} ${n(path.c2.x)} ${n(path.c2.y)} ${n(path.p1.x)} ${n(path.p1.y)}`;
+    points = [path.p0, path.p1];
     start = path.p0;
     afterStart = path.c1;
     end = path.p1;
@@ -606,6 +729,7 @@ function renderConnector(
     const pts = path.points;
     if (pts.length < 2) return '';
     d = pts.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('');
+    points = pts;
     start = pts[0];
     afterStart = pts[1];
     end = pts[pts.length - 1];
@@ -616,14 +740,33 @@ function renderConnector(
     color: { kind: 'role', role: 'text' },
     width: 2,
   };
-  const s = strokeAttrs(stroke, ctx);
-  const color = typeof s.stroke === 'string' ? s.stroke : '#333333';
-  const out = [`<path ${attrs({ d, fill: 'none', ...s })}/>`];
-  const size = Math.max(8, (stroke.width ?? 2) * 4);
-  if (el.arrowheads?.end) out.push(arrowhead(beforeEnd, end, size, color));
-  if (el.arrowheads?.start) {
-    out.push(arrowhead(afterStart, start, size, color));
-  }
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x0 = Math.min(...xs);
+  const y0 = Math.min(...ys);
+  const s = strokeAttrs(stroke, ctx, {
+    x: x0,
+    y: y0,
+    w: Math.max(...xs) - x0,
+    h: Math.max(...ys) - y0,
+  });
+  const pose = (
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+  ): ArrowheadEndpoint => ({
+    x: to.x,
+    y: to.y,
+    angle: Math.atan2(to.y - from.y, to.x - from.x),
+  });
+  const out = [
+    lineWithHeads(
+      `<path ${attrs({ d, fill: 'none', ...s })}/>`,
+      { start: pose(afterStart, start), end: pose(beforeEnd, end) },
+      el.arrowheads,
+      s,
+      ctx,
+    ),
+  ];
   if (el.label && hasText(el.label.blocks)) {
     const lay = layoutBlocks(el.label.blocks, 360, ctx);
     const lw = Math.max(
@@ -661,18 +804,40 @@ function midpoint(pts: { x: number; y: number }[]) {
   return pts[0];
 }
 
-function arrowhead(
-  from: { x: number; y: number },
-  to: { x: number; y: number },
-  size: number,
-  color: string,
+/**
+ * A line's `<path>` with the heads at its ends, the line kept out of the area
+ * each head reserves. `stroke` is what {@link strokeAttrs} made of the line's.
+ */
+function lineWithHeads(
+  line: string,
+  ends: { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint },
+  styles: ArrowheadPair | undefined,
+  stroke: ReturnType<typeof strokeAttrs>,
+  ctx: SceneContext,
 ): string {
-  const a = Math.atan2(to.y - from.y, to.x - from.x);
-  const p = (da: number) => ({
-    x: to.x - size * Math.cos(a + da),
-    y: to.y - size * Math.sin(a + da),
-  });
-  const l = p(0.45);
-  const r = p(-0.45);
-  return `<path ${attrs({ d: `M${n(to.x)} ${n(to.y)}L${n(l.x)} ${n(l.y)}L${n(r.x)} ${n(r.y)}Z`, fill: color })}/>`;
+  const width = Number(stroke['stroke-width']);
+  const poly = (pts: { x: number; y: number }[], closed: boolean) =>
+    `M${pts.map((p) => `${n(p.x)} ${n(p.y)}`).join('L')}${closed ? 'Z' : ''}`;
+  let out = line;
+  let heads = '';
+  for (const side of ['start', 'end'] as const) {
+    const at = ends[side];
+    const head = at && arrowheadGeometry(at, styles?.[side], width);
+    if (!head) continue;
+    if (head.cut) {
+      const d = `M-1000000 -1000000H1000000V1000000H-1000000Z${poly(head.cut, true)}`;
+      const clip = addDef(
+        ctx.defs,
+        (id) =>
+          `<clipPath ${attrs({ id })}><path ${attrs({ d, 'clip-rule': 'evenodd' })}/></clipPath>`,
+      );
+      out = `<g ${attrs({ 'clip-path': clip })}>${out}</g>`;
+    }
+    const d = poly(head.points, head.closed);
+    const opacity = stroke['stroke-opacity'];
+    heads += head.open
+      ? `<path ${attrs({ d, fill: 'none', stroke: stroke.stroke, 'stroke-opacity': opacity, 'stroke-width': width, 'stroke-miterlimit': 10 })}/>`
+      : `<path ${attrs({ d, fill: stroke.stroke, 'fill-opacity': opacity })}/>`;
+  }
+  return out + heads;
 }

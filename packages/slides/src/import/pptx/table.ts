@@ -10,13 +10,12 @@ import type {
 } from '../../model/element';
 import { generateId } from '../../model/element';
 import type { ThemeColor } from '../../model/theme';
-import { parseColorFromContainer } from './color';
 import { readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
-import { hasFillElement, type SlideParseContext } from './shape';
+import { hasFillElement, parseDash, parsePaintedColor, type SlideParseContext } from './shape';
 import {
   resolveTableStyle,
-  type CellSide,
+  type BorderSlot,
   type TableStyleCell,
   type TableStyleSlot,
 } from './table-style';
@@ -112,7 +111,7 @@ export function parseTable(
 /** What `resolveTableStyle` needs to know about a cell. */
 function styleSlot(tc: Element): TableStyleSlot {
   const tcPr = child(tc, 'tcPr');
-  const explicitSides = new Set<CellSide>();
+  const explicitSides = new Set<BorderSlot>();
   for (const [side, name] of BORDER_ELEMENTS) {
     const ln = tcPr && child(tcPr, name);
     if (ln && hasFillElement(ln)) explicitSides.add(side);
@@ -125,11 +124,13 @@ function styleSlot(tc: Element): TableStyleSlot {
   };
 }
 
-const BORDER_ELEMENTS: ReadonlyArray<readonly [CellSide, string]> = [
+const BORDER_ELEMENTS: ReadonlyArray<readonly [BorderSlot, string]> = [
   ['left', 'lnL'],
   ['right', 'lnR'],
   ['top', 'lnT'],
   ['bottom', 'lnB'],
+  ['tlToBr', 'lnTlToBr'],
+  ['blToTr', 'lnBlToTr'],
 ];
 
 function parseCell(
@@ -219,23 +220,18 @@ function parseCellStyle(
     return style;
   }
 
-  // Fill: <a:solidFill> only in v1; gradient / pattern / blip fills
-  // imported as a missing fill (clean fall-back rather than a wrong color).
-  const solidFill = child(tcPr, 'solidFill');
-  if (solidFill) {
-    const color = parseColorFromContainer(solidFill, ctx.clrMap);
-    if (color && !isInvisible(color)) {
-      style.fill = color;
-    }
-  }
+  // Fill: solid, gradient or pattern. A cell cannot hold a picture.
+  if (child(tcPr, 'blipFill')) ctx.report.skippedImages += 1;
+  const fill = parsePaintedColor(tcPr, ctx);
+  if (fill && !isInvisible(fill)) style.fill = fill;
 
   // Vertical anchor: <a:tcPr anchor="t|ctr|b">.
   const anchorAttr = attr(tcPr, 'anchor');
   const vAlign = mapAnchor(anchorAttr);
   if (vAlign) style.verticalAlign = vAlign;
 
-  // Per-side borders: lnL/lnR/lnT/lnB. The table style leaves out every
-  // side these decide, so the two never compete.
+  // Borders: the four sides and two diagonals. The table style leaves out
+  // every one these decide, so the two never compete.
   for (const [side, name] of BORDER_ELEMENTS) {
     const line = parseCellBorder(child(tcPr, name), ctx);
     if (line) border[side] = line;
@@ -250,9 +246,7 @@ function parseCellBorder(
   ctx: SlideParseContext,
 ): CellBorder | undefined {
   if (!ln) return undefined;
-  const solid = child(ln, 'solidFill');
-  if (!solid) return undefined;
-  const color = parseColorFromContainer(solid, ctx.clrMap);
+  const color = parsePaintedColor(ln, ctx);
   if (!color) return undefined;
   // `<a:alpha val="0"/>` on a border color means the side is
   // intentionally invisible (PowerPoint writers use this to draw an
@@ -261,7 +255,7 @@ function parseCellBorder(
   if (isInvisible(color)) return undefined;
   const wEmu = attrInt(ln, 'w');
   const width = wEmu != null ? emuToStrokePx(wEmu, ctx.scale) : 1;
-  return { color, width };
+  return { color, width, ...parseDash(ln) };
 }
 
 function mapAnchor(a: string | undefined): VerticalAnchorMode | undefined {

@@ -27,7 +27,19 @@ export function collectFontFamilies(doc: SlidesDocument): string[] {
     if (theme.fonts?.heading) families.add(theme.fonts.heading);
     if (theme.fonts?.body) families.add(theme.fonts.body);
   }
-  for (const body of textBodies(doc)) {
+  addFamilies(families, textBodies(doc));
+  return Array.from(families);
+}
+
+/** The explicit font families `elements` paint with. */
+export function collectElementFontFamilies(elements: readonly Element[]): string[] {
+  const families = new Set<string>();
+  addFamilies(families, bodiesIn(elements));
+  return Array.from(families);
+}
+
+function addFamilies(families: Set<string>, bodies: Iterable<TextBody>): void {
+  for (const body of bodies) {
     for (const block of body.blocks ?? []) {
       // List-item bullets can carry their own font (PPTX `<a:buFont>`),
       // painted by the docs marker path independent of the inlines.
@@ -37,7 +49,6 @@ export function collectFontFamilies(doc: SlidesDocument): string[] {
       }
     }
   }
-  return Array.from(families);
 }
 
 /**
@@ -59,8 +70,9 @@ export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
   for (const body of textBodies(doc)) {
     for (const block of body.blocks ?? []) {
       for (const inline of block.inlines ?? []) {
-        const { fontFamily, bold, italic } = inline.style;
+        const { fontFamily, bold, italic, caps } = inline.style;
         add(fontFamily, !!bold, !!italic, inline.text);
+        if (caps) add(fontFamily, !!bold, !!italic, inline.text.toUpperCase());
       }
       if (block.type === 'list-item') {
         const first = block.inlines?.[0]?.style;
@@ -71,14 +83,15 @@ export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
   return [...groups.values()].map(({ usage, chars }) => ({ ...usage, text: [...chars].join('') }));
 }
 
-/** Every text body the deck can paint: slides, then layout decoration. */
+/** Every text body the deck can paint: slides, then layout and master decoration. */
 function* textBodies(doc: SlidesDocument): Generator<TextBody> {
   for (const { elements } of doc.slides) yield* bodiesIn(elements);
   for (const layout of doc.layouts ?? []) yield* bodiesIn(layout.staticElements ?? []);
+  for (const master of doc.masters ?? []) yield* bodiesIn(master.staticElements ?? []);
 }
 
 /** Every text body carried by `elements`: text box, shape, table cell, label. */
-function* bodiesIn(elements: Element[]): Generator<TextBody> {
+function* bodiesIn(elements: readonly Element[]): Generator<TextBody> {
   for (const el of flattenElements(elements)) {
     if (el.type === 'text') yield el.data;
     else if (el.type === 'shape' && el.data.text) yield el.data.text;

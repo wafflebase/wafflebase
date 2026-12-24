@@ -24,6 +24,7 @@ import type { Background, Slide } from '../../model/presentation.js';
 import type { Element, TextBody } from '../../model/element.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
+import { srcRectXml } from './image.js';
 import { animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
 
@@ -64,30 +65,29 @@ const SPTREE_ROOT =
 // ---------------------------------------------------------------------------
 
 /**
- * Serialize a `Background` to a `<p:bg>` element.
+ * Serialize the background of a slide, layout or master to a `<p:bg>`; empty
+ * when it has neither a fill nor a picture, so that the part inherits.
  *
- * The importer reads background via `readBackground`, which looks for
- * `<p:bg><p:bgPr>` containing `<a:blipFill>` (image), `<a:gradFill>`
- * (gradient), or `<a:solidFill>` (color). `fillXml` already dispatches on
- * the fill kind — a gradient with ≥2 stops emits `<a:gradFill>`, everything
- * else emits `<a:solidFill>` — so this round-trips both solid and gradient
- * backgrounds. Note: `fillXml`/`gradFillXml` always emit `<a:lin>` (linear);
- * a `radial` gradient background exports as linear, a pre-existing lossy
- * behavior shared with shape gradient export (tracked separately).
- *
- * Image backgrounds are not yet exported (the URL is frontend-only), so
- * we fall back to the fill for slides that have a background image — the
- * importer will re-create the same fill it would have used if the image
- * weren't present.
+ * `<p:bgPr>` holds one fill, so a picture stands without the color under it,
+ * which only shows through a translucent picture. Without its media (`ctx`
+ * knows no relationship for it) the color is written instead. The model always
+ * stretches the picture over the slide, cropped by `crop`.
  */
-function backgroundToXml(bg: Background): string {
-  // Callers (export/pptx/index.ts) resolve the effective fill through the
-  // slide → layout → master chain before calling this, so an absent fill
-  // here means a genuinely fill-less background; default to the
-  // `background` role for safety. Background *images* are not exported yet.
-  const fill = bg.fill ?? { kind: 'role' as const, role: 'background' as const };
-  const body = fillXml(fill);
-  return `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
+export function backgroundToXml(bg: Partial<Background> | undefined, ctx: ElementXmlCtx | undefined): string {
+  const image = bg?.image;
+  const rId = image ? ctx?.resolveBackgroundRId?.(image.src) : undefined;
+  let body = '';
+  if (image && rId) {
+    const opacity = Number(image.opacity ?? 1);
+    const alpha = opacity < 1 ? `<a:alphaModFix amt="${Math.round(Math.max(0, opacity) * 100_000)}"/>` : '';
+    body =
+      `<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="${rId}">${alpha}</a:blip>` +
+      (image.crop ? srcRectXml(image.crop) : '') +
+      `<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+  } else if (bg?.fill) {
+    body = fillXml(bg.fill);
+  }
+  return body && `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,7 +150,7 @@ export const EMPTY_SP_TREE = `<p:spTree>${SPTREE_ROOT}</p:spTree>`;
 
 /**
  * A `<p:spTree>` holding `elements`, with the element id → shape id map
- * animations target. Shared by slides and layouts.
+ * animations target. Shared by slides, layouts and masters.
  */
 export function spTreeXml(
   elements: readonly Element[],
@@ -182,7 +182,7 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
   const transition = slide.transition ? transitionToXml(slide.transition) : '';
 
   // 4. Background.
-  const bg = backgroundToXml(slide.background);
+  const bg = backgroundToXml(slide.background, ctx);
 
   // 5. Assemble.
   const cSld =
@@ -193,7 +193,7 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
 
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<p:sld ${SLIDE_XMLNS}${slide.hidden ? ' show="0"' : ''}>` +
+    `<p:sld ${SLIDE_XMLNS}${slide.hideMasterShapes ? ' showMasterSp="0"' : ''}${slide.hidden ? ' show="0"' : ''}>` +
     cSld +
     transition +
     timing +

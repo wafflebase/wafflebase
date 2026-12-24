@@ -71,14 +71,9 @@ export interface Block {
    * which PowerPoint applies to the bullet glyph regardless of run font.
    * When omitted, `renderListMarker` falls back to `inlines[0].style`.
    *
-   * Persistence: today only the slides path (which stores text-element
-   * blocks as plain JSON via `YorkieSlidesStore`) round-trips this
-   * field. `YorkieDocStore` (docs collaborative editor) does **not**
-   * serialize `marker` through its Yorkie Tree node attributes — there
-   * is no docs UX yet that authors marker style, so the gap is latent.
-   * Wire it up alongside the first docs feature that needs authored
-   * markers (or alongside a DOCX-import round-trip into the docs
-   * editor).
+   * Slides stores it as part of the block's plain JSON; docs as the
+   * `marker.*` Tree attributes (`serializeMarkerAttrs`). No docs control
+   * authors one, but a list pasted from a slide carries it.
    */
   marker?: BlockMarker;
 }
@@ -239,6 +234,13 @@ export interface InlineStyle {
    * `letterSpacing` / `wordSpacing`, which stay absolute points.
    */
   charScale?: number;
+  /**
+   * Draw letters as capitals: `'all'` at full size, `'small'` with the
+   * lower-case ones at 80 % (OOXML `@cap`, `w:caps` / `w:smallCaps`). The text
+   * keeps its typed case; only measuring and painting change it
+   * (`view/drawn-text.ts`).
+   */
+  caps?: 'all' | 'small';
   fontSize?: number;
   fontFamily?: string;
   /**
@@ -341,6 +343,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   letterSpacing: undefined,
   wordSpacing: undefined,
   charScale: undefined,
+  caps: undefined,
   fontSize: undefined,
   fontFamily: undefined,
   color: undefined,
@@ -581,6 +584,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.letterSpacing === b.letterSpacing &&
     a.wordSpacing === b.wordSpacing &&
     a.charScale === b.charScale &&
+    a.caps === b.caps &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     storedColorsEqual(a.color, b.color) &&

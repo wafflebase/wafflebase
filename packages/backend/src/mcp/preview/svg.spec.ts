@@ -328,3 +328,277 @@ describe('paintLine charScale', () => {
     expect(svg).toMatch(/font-size="16" letter-spacing="4"[^>]*>broad/);
   });
 });
+
+describe('paints, clips and outlines', () => {
+  const solid = (value: string) => ({ kind: 'srgb', value });
+  const gradient = {
+    ...solid('#800080'),
+    paint: {
+      kind: 'gradient',
+      type: 'linear',
+      angle: 0,
+      stops: [
+        { pos: 0, color: solid('#FF0000') },
+        { pos: 1, color: { ...solid('#0000FF'), alpha: 0.5 } },
+      ],
+    },
+  };
+  const pattern = {
+    ...solid('#808080'),
+    paint: {
+      kind: 'pattern',
+      preset: 'dkHorz',
+      fg: solid('#112233'),
+      bg: solid('#EEDDCC'),
+    },
+  };
+  const frame = { x: 100, y: 50, w: 200, h: 100, rotation: 0 };
+  const draw = (...elements: object[]): string => {
+    const svg = renderPreviewSvg(
+      'slides',
+      {
+        meta: { title: 'Deck', themeId: defaultLight.id },
+        themes: [defaultLight],
+        masters: [],
+        layouts: [],
+        slides: [
+          { id: 's', layoutId: 'none', background: {}, elements, notes: [] },
+        ],
+      } as unknown as SlidesDocument,
+      { format: 'svg' },
+      {
+        images: {
+          href: (src) =>
+            src === 'ok' ? 'data:image/png;base64,AA' : undefined,
+        },
+      },
+    ).svg!;
+    assertWellFormed(svg);
+    const parsed = resvgParses(svg);
+    if (parsed !== undefined) expect(parsed).toBe(true);
+    return svg;
+  };
+  const shape = (data: object) => ({
+    id: 'x',
+    type: 'shape',
+    frame,
+    data: { kind: 'rect', ...data },
+  });
+  const image = (data: object, over: object = {}) => ({
+    id: 'i',
+    type: 'image',
+    frame: { ...frame, ...over },
+    data: { src: 'ok', ...data },
+  });
+
+  it('strokes with a gradient over the shape box', () => {
+    const svg = draw(shape({ stroke: { width: 4, color: gradient } }));
+    const id = /stroke="url\(#(\w+)\)"/.exec(svg)?.[1];
+    expect(svg).toContain(
+      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="200" y2="50">` +
+        '<stop offset="0%" stop-color="#ff0000" stop-opacity="1"/>' +
+        '<stop offset="100%" stop-color="#0000ff" stop-opacity="0.5"/>',
+    );
+  });
+
+  it("paints a shape's own gradient and shares equal definitions", () => {
+    const svg = draw(
+      shape({ fill: gradient.paint }),
+      shape({ fill: gradient.paint }),
+    );
+    expect(svg.match(/fill="url\(#/g)).toHaveLength(2);
+    expect(svg.match(/<linearGradient/g)).toHaveLength(1);
+  });
+
+  it('tiles a pattern', () => {
+    const svg = draw(shape({ fill: pattern }));
+    expect(svg).toMatch(/fill="url\(#\w+\)"/);
+    expect(svg).toMatch(/<pattern [^>]*patternTransform="scale\(1.5\)"/);
+    expect(svg).toContain('fill="#112233"');
+    expect(svg).toContain('fill="#eeddcc"');
+  });
+
+  it('falls back to the solid colour of a paint it cannot read', () => {
+    const bad = {
+      ...solid('#123456'),
+      paint: { kind: 'pattern', preset: '"/><script>' },
+    };
+    const svg = draw(shape({ fill: bad, stroke: { width: 2, color: bad } }));
+    expect(svg).toContain('fill="#123456"');
+    expect(svg).toContain('stroke="#123456"');
+  });
+
+  it('spans a connector gradient over the line', () => {
+    const svg = draw({
+      id: 'c',
+      type: 'connector',
+      routing: 'straight',
+      arrowheads: {},
+      frame,
+      start: { kind: 'free', x: 400, y: 90 },
+      end: { kind: 'free', x: 300, y: 90 },
+      stroke: { width: 3, color: gradient },
+    });
+    expect(svg).toContain('x1="300" y1="90" x2="400" y2="90"');
+  });
+
+  it('cuts a picture to its clip and outlines it', () => {
+    const svg = draw(
+      image({
+        clip: { kind: 'ellipse' },
+        stroke: { width: 5, color: '#00ff00' },
+      }),
+    );
+    const id = /<g clip-path="url\(#(\w+)\)"><image/.exec(svg)?.[1];
+    expect(id).toMatch(/^d/);
+    expect(svg).toMatch(
+      new RegExp(`<clipPath id="${id}"><path d="M[^"]*A[^"]*"/></clipPath>`),
+    );
+    expect(svg).toMatch(
+      /<path d="M[^"]*A[^"]*" fill="none" stroke="#00ff00" stroke-width="5" stroke-linejoin="round"\/>/,
+    );
+  });
+
+  it('stretches a picture that names no fit, as the canvas does', () => {
+    expect(draw(image({}))).toMatch(/<image [^>]*preserveAspectRatio="none"/);
+    expect(draw(image({ fit: 'contain' }))).toContain('xMidYMid meet');
+  });
+
+  it('shows the cropped part, mirrored with its frame', () => {
+    const svg = draw(
+      image({ crop: { x: 0.5, y: 0, w: 0.5, h: 1 } }, { flipH: true }),
+    );
+    expect(svg).toContain('<image x="-200" y="0" width="400" height="100"');
+    expect(svg).toMatch(
+      /<g transform="translate\(200 0\) scale\(-1 1\)"><g clip-path/,
+    );
+  });
+
+  it('outlines a placeholder without cutting its label', () => {
+    const svg = draw(
+      image({
+        src: 'missing',
+        clip: { kind: 'ellipse' },
+        stroke: { width: 5, color: '#00ff00' },
+      }),
+    );
+    expect(svg).not.toContain('<g clip-path="url(#d');
+    expect(svg).toContain('stroke="#00ff00"');
+  });
+
+  it('draws cell paints and diagonals', () => {
+    const cell = {
+      body: { blocks: [] },
+      style: {
+        fill: gradient,
+        border: {
+          tlToBr: { width: 2, color: '#ff0000' },
+          blToTr: { width: 3, color: pattern },
+        },
+      },
+    };
+    const svg = draw({
+      id: 't',
+      type: 'table',
+      frame,
+      data: { columnWidths: [200], rows: [{ height: 100, cells: [cell] }] },
+    });
+    expect(svg).toMatch(/<rect x="0" y="0" width="200" height="100" fill="url/);
+    expect(svg).toContain(
+      '<line x1="0" y1="0" x2="200" y2="100" stroke="#ff0000" stroke-width="2"/>',
+    );
+    expect(svg).toMatch(
+      /<line x1="0" y1="100" x2="200" y2="0" stroke="url\(#\w+\)" stroke-width="3"\/>/,
+    );
+  });
+
+  const path = (type: string, extra: object = {}) => ({
+    ...gradient,
+    paint: {
+      ...gradient.paint,
+      type,
+      center: { x: 0.5, y: 0.5 },
+      stops: gradient.paint.stops.map((s) => ({
+        ...s,
+        color: solid('#112233'),
+      })),
+      ...extra,
+    },
+  });
+
+  it('paints a radial gradient out to the corners', () => {
+    const svg = draw(
+      shape({
+        fill: path('radial'),
+        stroke: { width: 2, color: path('radial') },
+      }),
+    );
+    expect(svg).toMatch(
+      /<radialGradient id="\w+" gradientUnits="userSpaceOnUse" cx="100" cy="50" r="111.8\d*">/,
+    );
+    expect(svg).toMatch(/fill="url[^>]*stroke="url/);
+  });
+
+  it('paints a rectangular gradient from four sides', () => {
+    const svg = draw(shape({ fill: path('rect') }));
+    const pattern = /<pattern (?:(?!<\/pattern>).)*<\/pattern>/.exec(svg)![0];
+    expect(pattern.match(/fill="url\(#/g)).toHaveLength(4);
+    // With the focus in a corner two sides have nothing to paint.
+    const corner = draw(
+      shape({ fill: path('rect', { center: { x: 1, y: 1 } }) }),
+    );
+    const cut = /<pattern (?:(?!<\/pattern>).)*<\/pattern>/.exec(corner)![0];
+    expect(cut.match(/fill="url\(#/g)).toHaveLength(2);
+  });
+
+  it('dashes table borders', () => {
+    const cell = {
+      body: { blocks: [] },
+      style: {
+        border: { top: { width: 2, color: '#ff0000', dash: 'sysDash' } },
+      },
+    };
+    const svg = draw({
+      id: 't',
+      type: 'table',
+      frame,
+      data: { columnWidths: [200], rows: [{ height: 100, cells: [cell] }] },
+    });
+    expect(svg).toMatch(
+      /stroke="#ff0000" stroke-width="2" stroke-dasharray="6 2"/,
+    );
+  });
+
+  it('sizes imported line ends by the line and cuts the line under them', () => {
+    const svg = draw({
+      id: 'c',
+      type: 'connector',
+      routing: 'straight',
+      arrowheads: { end: { kind: 'triangle', size: 'lg', width: 'sm' } },
+      frame,
+      start: { kind: 'free', x: 100, y: 90 },
+      end: { kind: 'free', x: 400, y: 90 },
+      stroke: { width: 10, color: solid('#ff0000') },
+    });
+    expect(svg).toContain('d="M400 90L350 100L350 80Z"');
+    expect(svg).toMatch(/<g clip-path="url\(#d\w+\)"><path d="M100 90L400 90"/);
+    expect(svg).toContain('clip-rule="evenodd"');
+  });
+
+  it('draws the line ends of a freeform', () => {
+    const svg = draw(
+      shape({
+        kind: 'freeform',
+        path: {
+          commands: [
+            { c: 'M', x: 0, y: 0.5 },
+            { c: 'L', x: 1, y: 0.5 },
+          ],
+        },
+        arrowheads: { end: { kind: 'circle', size: 'md', width: 'md' } },
+        stroke: { width: 10, color: solid('#ff0000') },
+      }),
+    );
+    expect(svg).toMatch(/<path d="M215 50L[^"]*Z" fill="#ff0000"\/>/);
+  });
+});

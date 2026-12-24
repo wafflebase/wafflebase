@@ -11,6 +11,7 @@ export class PptxWriter {
   private relCounters = new Map<string, number>();
   private media = new Map<string, Uint8Array>(); // path → bytes
   private mediaSeq = 0;
+  private fontSeq = 0;
 
   addPart(path: string, xml: string, contentType?: string): void {
     this.parts.set(path, xml);
@@ -24,6 +25,12 @@ export class PptxWriter {
   addMedia(bytes: Uint8Array, ext: string): string {
     const path = `media/image${++this.mediaSeq}.${ext}`;
     this.media.set(`ppt/${path}`, bytes);
+    return path;
+  }
+
+  addFont(eot: Uint8Array): string {
+    const path = `fonts/font${++this.fontSeq}.fntdata`;
+    this.media.set(`ppt/${path}`, eot);
     return path;
   }
 

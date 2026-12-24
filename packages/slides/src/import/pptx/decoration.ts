@@ -1,9 +1,9 @@
 import type { Element as SlideElement } from '../../model/element';
-import type { ColorScheme, FontScheme } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { ImageParseContext } from './image';
 import type { Inheritance } from './inherit';
-import { parseSpTree } from './shape';
+import { parseSpTree, themeContext } from './shape';
+import type { ThemePart } from './theme';
 import { child } from './xml';
 
 /** Where a layout's or master's shapes resolve their media, colors and text. */
@@ -11,9 +11,7 @@ export interface DecorationContext {
   imageCtx: ImageParseContext;
   clrMap: ClrMap;
   inherit: Inheritance;
-  themeFonts?: FontScheme;
-  themeColors?: ColorScheme;
-  lineStyleWidths?: ReadonlyArray<number | undefined>;
+  theme?: ThemePart;
 }
 
 /**
@@ -39,10 +37,8 @@ export async function parseDecoration(
     shapeKindByPptxId: new Map(),
     clrMap: ctx.clrMap,
     inherit: ctx.inherit,
-    themeFonts: ctx.themeFonts,
-    themeColors: ctx.themeColors,
+    ...themeContext(ctx.theme),
     rasterizeSvg: ctx.imageCtx.rasterizeSvg,
-    lineStyleWidths: ctx.lineStyleWidths,
     skipPlaceholders: true,
   });
 }

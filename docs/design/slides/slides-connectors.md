@@ -83,6 +83,8 @@ export type ArrowheadKind =
 export type ArrowheadStyle = {
   kind: ArrowheadKind;
   size: 'sm' | 'md' | 'lg';
+  // Imported heads only: breadth. Both are then multiples of the line width.
+  width?: 'sm' | 'md' | 'lg';
 };
 
 export type ConnectorElement = ElementBase & {

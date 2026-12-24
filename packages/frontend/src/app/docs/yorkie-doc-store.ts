@@ -43,7 +43,9 @@ import {
   normalizeStyleClears,
   normalizeCellStyleClears,
   serializeBlockStyleAttrs,
+  serializeMarkerAttrs,
   parseBlockStyleAttrs,
+  parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
   parseBorderStyle,
@@ -141,6 +143,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
+  setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Yorkie attribute payload is a flat string map. Docs / sheets only
   // ever store hex strings, so we serialize plain strings verbatim and
@@ -185,6 +188,7 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('letterSpacing', 'letterSpacing');
   clear('wordSpacing', 'wordSpacing');
   clear('charScale', 'charScale');
+  clear('caps', 'caps');
   clear('fontFamily', 'fontFamily');
   clear('color', 'color');
   clear('backgroundColor', 'backgroundColor');
@@ -425,6 +429,7 @@ function buildBlockNode(block: Block, depth: number): ElementNode {
   if (block.listLevel !== undefined) {
     attrs.listLevel = String(block.listLevel);
   }
+  Object.assign(attrs, serializeMarkerAttrs(block.marker));
   return {
     type: 'block',
     attributes: attrs,
@@ -681,6 +686,8 @@ function treeNodeToBlock(node: TreeNode, depth = 0): Block {
     // `treeNodeToBlock`'s boundary in the engine.
     block.listLevel = normalizeListLevel(Number(attrs.listLevel));
   }
+  const marker = parseMarkerAttrs(attrs);
+  if (marker) block.marker = marker;
   return block;
 }
 
@@ -2718,6 +2725,7 @@ export class YorkieDocStore implements DocStore {
           type: newBlockType,
           inlines: [{ text: '', style: {} }],
           style: block.style,
+          marker: block.marker,
         }, blockDepth));
         tree.styleByPath(afterPath, afterAttrs);
       } else {
@@ -2797,6 +2805,7 @@ export class YorkieDocStore implements DocStore {
           type: newBlockType,
           inlines: afterInlines,
           style: block.style,
+          marker: block.marker,
           ...(newBlockType === 'list-item' && block.listKind !== undefined
             ? { listKind: block.listKind, listLevel: block.listLevel }
             : {}),

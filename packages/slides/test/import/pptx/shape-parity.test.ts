@@ -134,16 +134,15 @@ describe('svgBlip', () => {
   });
 
   it.each([
-    ['no rasterizer', undefined, 100],
-    ['a rasterizer that fails', async () => undefined, 100],
-    ['a rasterizer that throws', async () => { throw new Error('tainted'); }, 100],
-    ['a PNG already sharp enough', async () => ({ bytes: png(1, 1), mime: 'image/x-raster' }), 5],
-  ] as [string, RasterizeSvg | undefined, number][])('keeps the PNG with %s', async (_, rasterizeSvg, w) => {
-    const [img] = await parse(
-      pic({ blip, spPr: xfrm(0, 0, w, 5) }),
-      makeCtx({ rasterizeSvg }),
-    );
+    ['no rasterizer', undefined, 100, 1],
+    ['a rasterizer that fails', async () => undefined, 100, 1],
+    ['a rasterizer that throws', async () => { throw new Error('tainted'); }, 100, 1],
+    ['a PNG already sharp enough', async () => ({ bytes: png(1, 1), mime: 'image/x-raster' }), 5, 0],
+  ] as [string, RasterizeSvg | undefined, number, number][])('keeps the PNG with %s', async (_, rasterizeSvg, w, counted) => {
+    const ctx = makeCtx({ rasterizeSvg });
+    const [img] = await parse(pic({ blip, spPr: xfrm(0, 0, w, 5) }), ctx);
     expect(img.type === 'image' && img.data.src).toBe('up:image/png');
+    expect(ctx.report.svgFallbacks).toBe(counted);
   });
 
   it('caps the raster at 4096 px a side', async () => {
@@ -194,7 +193,7 @@ describe('picture placeholder', () => {
 });
 
 describe('strokes', () => {
-  it('averages a gradient outline and reports it', async () => {
+  it('gives a gradient outline its average color', async () => {
     const ctx = makeCtx();
     const [s] = await parse(
       rect(
@@ -203,8 +202,8 @@ describe('strokes', () => {
       ),
       ctx,
     );
-    expect(dataOf(s).stroke).toEqual({ color: { kind: 'srgb', value: '#800080' }, width: 2 });
-    expect(ctx.report.paintsApproximated).toBe(1);
+    expect(dataOf(s).stroke).toMatchObject({ color: { kind: 'srgb', value: '#800080' }, width: 2 });
+    expect(ctx.report.paintsApproximated).toBe(0);
   });
 
   it('keeps the scheme color of an outline that only fades', async () => {
@@ -213,7 +212,7 @@ describe('strokes', () => {
     const [s] = await parse(
       rect(`<a:ln w="2000"><a:gradFill><a:gsLst>${stop(0, 100000)}${stop(100000, 0)}</a:gsLst></a:gradFill></a:ln>`),
     );
-    expect(dataOf(s).stroke?.color).toEqual({ kind: 'role', role: 'accent1', alpha: 0.5 });
+    expect(dataOf(s).stroke?.color).toMatchObject({ kind: 'role', role: 'accent1', alpha: 0.5 });
   });
 
   it.each(['dot', 'dash', 'lgDash', 'dashDot', 'lgDashDot', 'lgDashDotDot',
@@ -341,7 +340,7 @@ describe('fills', () => {
     expect(dataOf(inner.data.children[0]).fill).toEqual(red);
   });
 
-  it('blends a pattern by its density and reports it', async () => {
+  it('gives a pattern the color it blends to', async () => {
     const patt = (fg: string, bg: string) =>
       `<a:pattFill prst="pct25"><a:fgClr>${fg}</a:fgClr><a:bgClr>${bg}</a:bgClr></a:pattFill>`;
     const ctx = makeCtx({ themeColors: { ...defaultLight.colors, accent1: '#000000' } });
@@ -350,8 +349,8 @@ describe('fills', () => {
         rect(patt('<a:schemeClr val="accent1"/>', '<a:srgbClr val="FFFFFF"/>')),
       ctx,
     );
-    expect(dataOf(a).fill).toEqual({ kind: 'srgb', value: '#BFBFBF' });
-    expect(dataOf(b).fill).toEqual({ kind: 'srgb', value: '#BFBFBF' });
-    expect(ctx.report.paintsApproximated).toBe(2);
+    expect(dataOf(a).fill).toMatchObject({ kind: 'srgb', value: '#BFBFBF' });
+    expect(dataOf(b).fill).toMatchObject({ kind: 'srgb', value: '#BFBFBF' });
+    expect(ctx.report.paintsApproximated).toBe(0);
   });
 });

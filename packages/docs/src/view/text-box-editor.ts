@@ -141,8 +141,6 @@ export interface TextBoxEditorOptions {
    */
   rotation?: number;
 
-  /** `'none'` lets lines run past `contentWidth`; see `LayoutOptions.wrap`. */
-  wrap?: 'none';
 
   /**
    * Called when the user presses Cmd/Ctrl+K inside the text-box. The
@@ -499,7 +497,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       layoutCache,
       composingContext ?? undefined,
       undefined,
-      opts.wrap ? { ...opts.layoutOptions, wrap: opts.wrap } : opts.layoutOptions,
+      opts.layoutOptions,
     );
     layout = result.layout;
     layoutCache = result.cache;

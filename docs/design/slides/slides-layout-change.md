@@ -136,6 +136,10 @@ A pure function
 typography) lives in `packages/slides/src/model/layout.ts` and is
 called by both stores so the semantics never diverge.
 
+The slide stays on its master, and so keeps its theme and decoration, unless
+the layout was imported with another master of the deck. The stores then set
+`Slide.masterId` (`masterIdForLayout`).
+
 The algorithm has three passes:
 
 1. **Partition** existing `slide.elements` into:

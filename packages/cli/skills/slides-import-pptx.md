@@ -62,7 +62,16 @@ wafflebase slides import revision.pptx --replace <id> --dry-run # PUT preview on
 ## Image Handling
 
 Images from the .pptx are encoded as `data:` URLs and embedded directly
-in the imported deck JSON — the deck is self-contained.
+in the imported deck JSON. SVG pictures are drawn to PNG and uploaded to the
+workspace; one that cannot be drawn uses the file's own PNG and counts as
+`svgFallbacks`.
+
+## Font Handling
+
+Embedded fonts the deck uses are uploaded, if their own licence flag permits
+embedding, and load for everyone who opens the deck. Others count as
+`skippedFonts` and their text falls back to another face. `--dry-run` uploads
+nothing.
 
 ## Errors
 

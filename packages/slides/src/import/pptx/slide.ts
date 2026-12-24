@@ -2,7 +2,6 @@ import type { Block } from '@wafflebase/docs';
 import type { MasterBackground } from '../../model/master';
 import type { Background, Layout, Slide } from '../../model/presentation';
 import { DEFAULT_BACKGROUND } from '../../model/presentation';
-import type { ColorScheme, FontScheme } from '../../model/theme';
 import { clone } from '../../model/clone';
 import type { ClrMap } from './color';
 import { type EmuScale } from './geometry';
@@ -10,9 +9,11 @@ import type { ImageParseContext } from './image';
 import type { MasterInheritance, PlaceholderDef } from './inherit';
 import { pinBackground, readBackground } from './background';
 import { parseClrMapOverride } from './master';
-import { parseRels, resolveRelsTarget, type PptxRel } from './rels';
+import { parseRels, relsPathFor, resolveRelsTarget, type PptxRel } from './rels';
 import { ImportReport } from './report';
-import { parseSpTree, type SlideParseContext } from './shape';
+import { parseSpTree, themeContext, type SlideParseContext } from './shape';
+import type { FillStyles } from './style-matrix';
+import type { ThemePart } from './theme';
 import { parseTextBody } from './text';
 import { parseTiming } from './timing';
 import { parseTransition } from './transition-map';
@@ -30,14 +31,17 @@ export interface BackgroundSource {
 
 /** What a slide needs of the master its layout belongs to. */
 export interface MasterResolution {
+  /** Id of the master in the document. */
+  id: string;
+  /** Whether it is the deck's own master, which slides leave unsaid. */
+  primary: boolean;
   inheritance: MasterInheritance;
   background: MasterBackground;
   bg?: BackgroundSource;
-  /**
-   * The document stores one master, so a slide under any other bakes that
-   * master's background instead of inheriting it.
-   */
-  primary: boolean;
+  /** The theme part this master names. */
+  theme?: ThemePart;
+  /** Give the document's master its decoration, once a slide needs it. */
+  decorate: () => Promise<void>;
 }
 
 /** Per-layout resolution data, keyed by the layout's part path. */
@@ -57,9 +61,9 @@ export interface LayoutResolution {
   background?: Background;
   bg?: BackgroundSource;
   /**
-   * The document layout that paints this part's (and its master's) decoration
-   * behind the slide; resolves to `undefined` when there is none. Lazy, so
-   * only layouts a slide uses are parsed, uploaded and stored.
+   * The document layout that paints this part's decoration behind the slide,
+   * or hides its master's; resolves to `undefined` when it does neither. Lazy,
+   * so only layouts a slide uses are parsed, uploaded and stored.
    */
   decorated?: () => Promise<Layout | undefined>;
 }
@@ -81,12 +85,8 @@ export interface ParseSlideOptions {
   clrMap: ClrMap;
   /** `<p:presentation><p:defaultTextStyle>`. */
   defaultTextStyle?: Element;
-  /** Theme fonts behind `+mj-lt` / `+mn-lt` references. */
-  themeFonts?: FontScheme;
-  /** Theme `<a:lnStyleLst>` widths for `<p:style><a:lnRef>`. Optional. */
-  lineStyleWidths?: ReadonlyArray<number | undefined>;
-  /** Deck palette; see {@link SlideParseContext.themeColors}. Optional. */
-  themeColors?: ColorScheme;
+  /** The deck's theme, for a slide whose layout does not resolve to a master. */
+  theme?: ThemePart;
   /** Definitions in `ppt/tableStyles.xml`. Optional. */
   tableStyles?: TableStyleMap;
 }
@@ -98,7 +98,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
   const slideEl = descendant(doc, 'sld');
   if (!slideEl) return undefined;
 
-  const relsPath = relsSiblingFor(opts.partPath);
+  const relsPath = relsPathFor(opts.partPath);
   const relsXml = await opts.archive.readText(relsPath);
   const rels = relsXml ? parseRels(relsXml) : new Map<string, PptxRel>();
 
@@ -110,7 +110,9 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     clrMapOvr ?? layoutInfo?.clrMap ?? master?.inheritance.clrMap ?? opts.clrMap;
 
   // "Hide background graphics" leaves the slide on the plain layout.
+  await master?.decorate();
   const showDecoration = attrBool(slideEl, 'showMasterSp') !== false;
+  const theme = master?.theme ?? opts.theme;
   const decorated = showDecoration ? await layoutInfo?.decorated?.() : undefined;
   const layoutId = decorated?.id ?? layoutInfo?.builtInId ?? 'title-body';
 
@@ -128,12 +130,14 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     uploadImage: opts.uploadImage,
     scale: opts.scale,
     report: opts.report,
+    themeColors: theme?.theme.colors,
   };
   const background = await resolveSlideBackground(
     bgEl ? { el: bgEl, imageCtx } : undefined,
     layoutInfo,
     clrMap,
     clrMapOvr !== undefined,
+    theme?.fillStyles,
   );
 
   const spTree = cSld ? child(cSld, 'spTree') : undefined;
@@ -152,9 +156,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
       master: master?.inheritance,
       defaultTextStyle: opts.defaultTextStyle,
     },
-    themeFonts: opts.themeFonts,
-    lineStyleWidths: opts.lineStyleWidths,
-    themeColors: opts.themeColors,
+    ...themeContext(theme),
     rasterizeSvg: opts.rasterizeSvg,
     tableStyles: opts.tableStyles,
   };
@@ -171,6 +173,8 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
   return {
     id: opts.partPath, // stable id keyed on source part path
     layoutId,
+    ...(master && !master.primary && { masterId: master.id }),
+    ...(!showDecoration && { hideMasterShapes: true as const }),
     background,
     elements,
     notes,
@@ -196,7 +200,7 @@ function pickLayoutInfo(
 
 /**
  * A slide's background: its own `<p:bg>`, else the layout's, else left to
- * inherit from the document's master. A background seen through a color map
+ * inherit from its master. A background seen through a color map
  * other than its own part's is resolved again with that map.
  */
 async function resolveSlideBackground(
@@ -204,6 +208,7 @@ async function resolveSlideBackground(
   layout: LayoutResolution | undefined,
   clrMap: ClrMap,
   overridden: boolean,
+  fillStyles: FillStyles | undefined,
 ): Promise<Background> {
   const master = layout?.master;
   const inherited = clone(DEFAULT_BACKGROUND);
@@ -215,11 +220,10 @@ async function resolveSlideBackground(
   // One that cannot be read is passed over, as if the slide left it unsaid.
   for (const source of [own, remapped]) {
     if (!source) continue;
-    const parsed = await readBackground(source.el, clrMap, source.imageCtx);
+    const parsed = await readBackground(source.el, clrMap, source.imageCtx, fillStyles);
     if (parsed) return pinBackground(parsed, master?.background);
   }
   if (layout?.background) return clone(layout.background);
-  if (master && !master.primary) return clone(master.background);
   return inherited;
 }
 
@@ -285,11 +289,4 @@ async function parseNotes(
   const chosen = bodyTxBody ?? fallbackTxBody;
   if (!chosen) return [];
   return parseTextBody(chosen, { report });
-}
-
-function relsSiblingFor(partPath: string): string {
-  const slash = partPath.lastIndexOf('/');
-  const dir = slash >= 0 ? partPath.slice(0, slash) : '';
-  const file = slash >= 0 ? partPath.slice(slash + 1) : partPath;
-  return (dir ? dir + '/' : '') + '_rels/' + file + '.rels';
 }

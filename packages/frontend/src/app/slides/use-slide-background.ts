@@ -177,11 +177,14 @@ export function useSlideBackground(
     // be inherited from the layout/master rather than owned by this slide
     // (a slide can't opt out of an inherited image), so always propagate
     // the resolved fill and layer the image on top only when present.
-    store.batch(() =>
-      store.updateMaster(doc.meta.masterId, {
-        background: { fill, ...(image ? { image } : {}) },
-      }),
-    );
+    // An imported deck can have several masters; "all" means all of them.
+    store.batch(() => {
+      for (const master of doc.masters) {
+        store.updateMaster(master.id, {
+          background: { fill, ...(image ? { image } : {}) },
+        });
+      }
+    });
     onCommit?.();
   }, [store, slideId, onCommit]);
 

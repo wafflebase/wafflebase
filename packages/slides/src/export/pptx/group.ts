@@ -43,6 +43,11 @@ export interface ElementXmlCtx {
    */
   resolveImageRId(el: ImageElement): string | null;
   /**
+   * The same for the picture of a background, by its `src`. Optional: absent ⇒
+   * backgrounds export their fill alone.
+   */
+  resolveBackgroundRId?(src: string): string | null;
+  /**
    * The image's natural pixel size, read from its fetched bytes, so
    * `imageToXml` can bake `data.fit` into OOXML. `null` when unknown.
    */

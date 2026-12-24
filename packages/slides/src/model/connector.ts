@@ -12,9 +12,18 @@ export type ArrowheadKind =
   | 'circle'   | 'circle-open'
   | 'square'   | 'square-open';
 
+export type ArrowheadSize = 'sm' | 'md' | 'lg';
+
 export type ArrowheadStyle = {
   kind: ArrowheadKind;
-  size: 'sm' | 'md' | 'lg';
+  /** Length along the line. */
+  size: ArrowheadSize;
+  /**
+   * Breadth across the line ↔ `<a:tailEnd w>`. Set on imported heads only, and
+   * makes both dimensions multiples of the line's width, as in PowerPoint.
+   * Absent ⇒ the app's fixed px sizes.
+   */
+  width?: ArrowheadSize;
 };
 
 /**

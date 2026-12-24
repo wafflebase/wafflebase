@@ -1,7 +1,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { StrokeDash } from './stroke-dash';
-import type { Fill, ThemeColor } from './theme';
+import type { Fill, PaintedColor, ThemeColor } from './theme';
 
 export type Frame = {
   x: number;
@@ -156,10 +156,12 @@ export type FreeformPath = {
  * `color` accepts either a resolved hex/CSS string (used by the toolbar
  * redesign and all new editing paths) or a legacy ThemeColor discriminated
  * union (stored in older Yorkie documents before the toolbar redesign).
- * Renderers handle both via `resolveStrokeColor()` in render-context.ts.
+ * A {@link PaintedColor} also carries the gradient or pattern the line is
+ * painted with. Renderers handle all of them via `applyStroke()` in
+ * render-context.ts.
  */
 export type Stroke = {
-  color: ThemeColor | string;
+  color: PaintedColor | string;
   width: number;
   dash?: StrokeDash;
   /**
@@ -261,10 +263,19 @@ export type TextInset = {
 export type AutofitMode = 'none' | 'shrink' | 'grow';
 
 /**
- * Direction of a text body, in OOXML's `<a:bodyPr vert>` names: `'vert'` turns
- * the text 90° clockwise, `'vert270'` 90° counter-clockwise.
+ * Direction of a text body, in OOXML's `<a:bodyPr vert>` names. `'vert'` turns
+ * the text 90° clockwise, `'vert270'` 90° counter-clockwise. The others turn
+ * it like `'vert'` and stand glyphs back up: the East-Asian ones for
+ * `'eaVert'` / `'mongolianVert'`, all of them, one per row, for
+ * `'wordArtVert'` / `'wordArtVertRtl'`.
+ *
+ * `'mongolianVert'` and `'wordArtVert'` stack their columns left to right in
+ * PowerPoint; here every kind stacks them right to left.
  */
-export type TextDirection = 'vert' | 'vert270';
+export type TextDirection =
+  | 'vert' | 'vert270'
+  | 'eaVert' | 'mongolianVert'
+  | 'wordArtVert' | 'wordArtVertRtl';
 
 export type ElementBase = {
   id: string;
@@ -313,7 +324,7 @@ export type TextBody = {
   /**
    * Turned text (`<a:bodyPr vert>`, a cell's `<a:tcPr vert>`). Lines run along
    * the box's height, and `verticalAnchor` acts across its width: `'top'` is
-   * the right edge for `'vert'`, the left one for `'vert270'`. `inset` stays
+   * the edge the first column starts at (`flowAnchor`). `inset` stays
    * tied to the box's own sides. **Absent ⇒ horizontal.** Turned text never
    * auto-grows its box.
    */
@@ -330,7 +341,7 @@ export type TextElement = ElementBase & {
   type: 'text';
   data: TextBody & {
     stroke?: Stroke;
-    fill?: ThemeColor;
+    fill?: PaintedColor;
     /** Paint-time effects (drop shadow / reflection). See {@link Effects}. */
     effects?: Effects;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
@@ -446,7 +457,8 @@ export type ShapeElement = ElementBase & {
      */
     path?: FreeformPath;
     /**
-     * Shape body fill — a solid `ThemeColor` or a linear {@link GradientFill}.
+     * Shape body fill — a {@link PaintedColor} (solid, or a pattern with its
+     * average color) or a linear {@link GradientFill}.
      * Absent ⇒ the shape is not painted (no default). Gradient fills come
      * from PPTX `<a:gradFill>`; the color picker collapses them to a
      * representative solid via {@link representativeColor}.
@@ -510,19 +522,32 @@ export type GroupElement = ElementBase & {
  * on shapes / connectors. Absent ⇒ no rendered border on that side.
  */
 export type CellBorder = {
-  color: ThemeColor | string;
+  color: PaintedColor | string;
   /** Pixels. */
   width: number;
-  dash?: 'solid' | 'dashed' | 'dotted';
+  dash?: Stroke['dash'];
 };
 
+/** Whether a stored border can be drawn; diagonals are read through this. */
+export function isCellBorder(b: unknown): b is CellBorder {
+  const { width, color } = (b ?? {}) as { width?: unknown; color?: unknown };
+  return (
+    typeof width === 'number' && Number.isFinite(width) && width > 0 &&
+    (typeof color === 'string' || typeof (color as { kind?: unknown } | undefined)?.kind === 'string')
+  );
+}
+
 export type CellStyle = {
-  fill?: ThemeColor | string;
+  fill?: PaintedColor | string;
   border?: {
     top?: CellBorder;
     right?: CellBorder;
     bottom?: CellBorder;
     left?: CellBorder;
+    /** Diagonal, top-left to bottom-right ↔ `<a:lnTlToBr>`. */
+    tlToBr?: CellBorder;
+    /** Diagonal, bottom-left to top-right ↔ `<a:lnBlToTr>`. */
+    blToTr?: CellBorder;
   };
   /**
    * Cell padding in pixels. Mirrors OOXML `<a:tcPr marL/R/T/B>`.

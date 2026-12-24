@@ -57,8 +57,9 @@ Some things are approximated:
   from the editor. This is the same caveat `slides_lint` carries.
 - Charts and images that cannot be fetched are drawn as labelled
   placeholders.
-- Effects, image crop/recolor, gradients past their first stop, and docs
-  headers and footers are not drawn.
+- Effects, image recolor, and docs headers and footers are not drawn.
+- Gradients, patterns and picture clips are `<defs>` entries named by a hash of
+  their content (`preview/paint.ts`), so repeats share one definition.
 
 The response says what was approximated in `notes`.
 

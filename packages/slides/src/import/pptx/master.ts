@@ -5,6 +5,7 @@ import type { ClrMap } from './color';
 import type { ImageParseContext } from './image';
 import { collectPlaceholders, type MasterInheritance } from './inherit';
 import { readBackground } from './background';
+import type { FillStyles } from './style-matrix';
 import { attr, child, descendant, parseXml } from './xml';
 
 /**
@@ -70,6 +71,7 @@ export async function parseMaster(
   id: string,
   themeId: string,
   imageCtx: ImageParseContext,
+  fillStyles?: FillStyles,
 ): Promise<ImportedMaster> {
   const doc = parseXml(xml);
   const sldMaster = descendant(doc, 'sldMaster');
@@ -79,7 +81,7 @@ export async function parseMaster(
   const clrMap: ClrMap = clrMapEl ? parseClrMap(clrMapEl) : new Map();
   const txStyles = sldMaster ? child(sldMaster, 'txStyles') : undefined;
 
-  const parsed = bg ? await readBackground(bg, clrMap, imageCtx) : undefined;
+  const parsed = bg ? await readBackground(bg, clrMap, imageCtx, fillStyles) : undefined;
   const fill = parsed?.fill ?? clone(DEFAULT_MASTER.background).fill;
 
   // `clone()` deep-copies so the imported master can mutate its

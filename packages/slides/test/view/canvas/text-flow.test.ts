@@ -16,22 +16,31 @@ const para = (text: string, alignment = 'left'): Block =>
 
 /** Ink of every painted word: `[text, x, y]` after the recorded transforms. */
 function painted(ctx: CtxSpy): Array<{ text: string; x: number; y: number }> {
-  type Op = [number, (m: number[]) => number[]];
-  const ops: Op[] = [];
   const mul = (m: number[], n: number[]) => [
     m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
     m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
     m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
   ];
-  ctx.translate.mock.calls.forEach(([x, y], i) =>
-    ops.push([ctx.translate.mock.invocationCallOrder[i], (m) => mul(m, [1, 0, 0, 1, x, y])]));
-  ctx.rotate.mock.calls.forEach(([a], i) =>
-    ops.push([ctx.rotate.mock.invocationCallOrder[i], (m) => mul(m, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0])]));
-  return ctx.fillText.mock.calls.map(([text, x, y], i) => {
-    const at = ctx.fillText.mock.invocationCallOrder[i];
-    const m = ops.filter(([o]) => o < at).sort((a, b) => a[0] - b[0]).reduce((acc, [, f]) => f(acc), [1, 0, 0, 1, 0, 0]);
-    return { text, x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
-  });
+  let m = [1, 0, 0, 1, 0, 0];
+  const saved: number[][] = [];
+  const out: Array<{ text: string; x: number; y: number }> = [];
+  const replay = {
+    save: () => { saved.push(m); },
+    restore: () => { m = saved.pop() ?? m; },
+    translate: (x: number, y: number) => { m = mul(m, [1, 0, 0, 1, x, y]); },
+    rotate: (a: number) => { m = mul(m, [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]); },
+    fillText: (text: string, x: number, y: number) => {
+      out.push({ text, x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+    },
+  };
+  (Object.keys(replay) as Array<keyof typeof replay>)
+    .flatMap((name) => ctx[name].mock.calls.map((args, i) => ({
+      at: ctx[name].mock.invocationCallOrder[i],
+      run: () => (replay[name] as (...a: unknown[]) => void)(...args),
+    })))
+    .sort((a, b) => a.at - b.at)
+    .forEach((op) => op.run());
+  return out;
 }
 
 function paint(body: Omit<TextBody, 'blocks'>, blocks: Block[], size = { w: 60, h: 300 }) {
@@ -62,6 +71,25 @@ describe('turned text', () => {
     expect(word.y).toBeCloseTo(20, 6);
     expect(word.x).toBeGreaterThan(10);
     expect(word.x).toBeLessThan(30);
+  });
+
+  it('eaVert keeps the layout of vert and starts at the right', () => {
+    const [glyph, latin] = paint({ direction: 'eaVert' }, [para('한a')]);
+    expect(glyph.text).toBe('한');
+    expect(latin.text).toBe('a');
+    expect(glyph.x).toBeGreaterThan(40);
+    // The upright glyph takes one em (11 pt) of the column.
+    expect(latin.y).toBeCloseTo((11 * 96) / 72, 6);
+  });
+
+  it('wordArtVert stacks its letters from the left edge, its Rtl kind from the right', () => {
+    const left = paint({ direction: 'wordArtVert' }, [para('ab')]);
+    const right = paint({ direction: 'wordArtVertRtl' }, [para('ab')]);
+    expect(left.map((g) => g.text)).toEqual(['a', 'b']);
+    expect(left[1].y).toBeGreaterThan(left[0].y);
+    expect(left[1].x).toBeCloseTo(left[0].x, 6);
+    expect(left[0].x).toBeLessThan(20);
+    expect(right[0].x).toBeGreaterThan(40);
   });
 
   it('does not grow a table row', () => {
@@ -106,6 +134,7 @@ describe('text flow geometry', () => {
     expect([flow.x + flow.w / 2, flow.y + flow.h / 2]).toEqual([40, 170]);
     expect(flowRectToBox({ x: 0, y: 0, w: 300, h: 60 }, box, 'vert')).toEqual({ x: 10, y: 20, w: 60, h: 300 });
     expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'vert')).toEqual({ x: 60, y: 20, w: 10, h: 50 });
+    expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'eaVert')).toEqual({ x: 60, y: 20, w: 10, h: 50 });
     expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'vert270')).toEqual({ x: 10, y: 270, w: 10, h: 50 });
   });
 });

@@ -32,7 +32,7 @@ export function drawActionButton(
   }
   // Outer + inner bevel outline.
   if (data.stroke) {
-    applyStroke(ctx, data.stroke, theme);
+    applyStroke(ctx, data.stroke, theme, { w, h });
     ctx.strokeRect(0, 0, w, h);
     const inset = ACTION_BUTTON_BEVEL_INSET;
     if (w > 2 * inset && h > 2 * inset) {

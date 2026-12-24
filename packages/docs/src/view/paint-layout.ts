@@ -7,6 +7,8 @@ import { computeListCounters } from './layout.js';
 import type { LayoutPage } from './pagination.js';
 import { Theme as DefaultTheme, type DocTheme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
 import { getOrLoadImage } from './image-cache.js';
+import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
+import { advanceWidth } from './measurer.js';
 
 /**
  * Render-time options passed through `paintLayout`. Slides text-boxes
@@ -394,6 +396,8 @@ export interface RenderRunOpts {
  * the measurer folded into run.width (`spacingWidth`, super/sub-scaled).
  * Set on the ctx around fillText only, then reset so it never leaks to the
  * next run (underline/strike are strokes and already span run.width).
+ * Capitals and glyphs standing upright in a turned body (`drawnPieces`) are
+ * drawn piece by piece.
  */
 export function fillSpacedText(
   ctx: CanvasRenderingContext2D,
@@ -401,12 +405,69 @@ export function fillSpacedText(
   x: number,
   y: number,
   style: Block['inlines'][number]['style'],
+  vertical?: VerticalGlyphs,
 ): void {
   const scale = style.superscript || style.subscript ? 0.6 : 1;
   const letterPx = style.letterSpacing ? ptToPx(style.letterSpacing * scale) : 0;
   const wordPx = style.wordSpacing ? ptToPx(style.wordSpacing * scale) : 0;
-  const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
   const charScale = style.charScale ?? 1;
+  const pieces = drawnPieces(text, style.caps, vertical);
+  if (!pieces) {
+    fillTextSpaced(ctx, text, x, y, letterPx, wordPx, charScale);
+    return;
+  }
+  const fontPt = (style.fontSize ?? DefaultTheme.defaultFontSize) * scale;
+  const setFont = (share: number) => {
+    ctx.font = buildFont(fontPt * share, style.fontFamily, style.bold, style.italic);
+  };
+  const spacing = { letterSpacing: letterPx, wordSpacing: wordPx, charScale };
+  let penX = x;
+  pieces.forEach((piece, i) => {
+    if (piece.scale !== 1) setFont(piece.scale);
+    const sizePx = ptToPx(fontPt * piece.scale);
+    if (piece.upright) {
+      fillUpright(ctx, piece.text, penX, y, sizePx, charScale);
+      penX += uprightAdvance(sizePx, spacing);
+    } else {
+      // Measured before drawing: the spacings are not on the context here.
+      const last = i === pieces.length - 1;
+      const advance = last ? 0 : advanceWidth(ctx.measureText(piece.text).width, piece.text, spacing);
+      fillTextSpaced(ctx, piece.text, penX, y, letterPx, wordPx, charScale);
+      penX += advance;
+    }
+    if (piece.scale !== 1) setFont(1);
+  });
+}
+
+/** One glyph turned back upright, centred in its cell of a turned line. */
+function fillUpright(
+  ctx: CanvasRenderingContext2D,
+  glyph: string,
+  x: number,
+  baselineY: number,
+  sizePx: number,
+  charScale: number,
+): void {
+  const { cx, cy, dx, dy } = uprightPlacement(glyph, x, baselineY, sizePx, charScale);
+  const width = ctx.measureText(glyph).width;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(glyph, dx - width / 2, dy);
+  ctx.restore();
+}
+
+/** `fillText` with the spacings (px) and glyph scale of a run. */
+function fillTextSpaced(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  letterPx: number,
+  wordPx: number,
+  charScale: number,
+): void {
+  const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
   // The transform scales the spacings too; they are absolute, so undo it.
   if (letterPx) spaced.letterSpacing = `${letterPx / charScale}px`;
   if (wordPx) spaced.wordSpacing = `${wordPx / charScale}px`;
@@ -533,7 +594,7 @@ export function renderRun(
     }
   }
 
-  fillSpacedText(ctx, run.text, x, baselineY, style);
+  fillSpacedText(ctx, run.text, x, baselineY, style, run.vertical);
 
   if (showUnderline) {
     const underlineY = baselineY + 2;

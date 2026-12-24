@@ -11,6 +11,7 @@ import type {
   Endpoint,
 } from '../model/connector';
 import type { ElementInit, Frame, PlaceholderRef, TextBody } from '../model/element';
+import type { DeckFont } from '../model/deck-fonts';
 import type { ColorScheme, Fill, FontScheme, Theme } from '../model/theme';
 import type { MasterBackgroundImage, PlaceholderStyle } from '../model/master';
 
@@ -154,6 +155,13 @@ export interface SlidesStore {
    * Only srgb colors are recorded — role colors are theme-relative.
    */
   pushRecentColor(hex: string): void;
+
+  /**
+   * Append embedded fonts to `meta.fonts` for elements brought in from
+   * another deck. The input is untrusted: invalid entries, families the deck
+   * already has, and families past the cap are dropped (`newDeckFonts`).
+   */
+  addDeckFonts(fonts: readonly DeckFont[]): void;
 
   // --- element-level ---
 

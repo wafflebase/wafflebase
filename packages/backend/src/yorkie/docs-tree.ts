@@ -37,6 +37,7 @@ import {
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
   serializeBlockStyleAttrs,
+  serializeMarkerAttrs,
   serializeMarginFromEdgeAttrs,
 } from '@wafflebase/docs';
 import type {
@@ -87,6 +88,7 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
+  setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound
   // StoredColor objects (slides) live on the slide-element layer and
@@ -196,6 +198,7 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
     attrs.headingLevel = String(block.headingLevel);
   if (block.listKind !== undefined) attrs.listKind = block.listKind;
   if (block.listLevel !== undefined) attrs.listLevel = String(block.listLevel);
+  Object.assign(attrs, serializeMarkerAttrs(block.marker));
   return {
     type: 'block',
     attributes: attrs,

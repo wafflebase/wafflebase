@@ -5,7 +5,7 @@ import {
   type SlidesDocument,
   type UploadImage,
 } from "@wafflebase/slides";
-import { postFont } from "@/api/fonts";
+import { fetchFont, postFont } from "@/api/fonts";
 import {
   docsImageFetcher,
   docsImageUploader,
@@ -78,7 +78,8 @@ export async function importPptxFile(
  *
  * Unlike the PDF path, PPTX is vector DrawingML XML — there is no canvas
  * raster step, so fonts need no preloading; PowerPoint resolves the family
- * names at open time. Images are embedded as `ppt/media/` parts: `exportPptx`
+ * names at open time. Fonts the deck itself carries (`meta.fonts`) are written
+ * back into the file. Images are embedded as `ppt/media/` parts: `exportPptx`
  * asks for each unique image `src`'s bytes through `fetchImage`, which we
  * satisfy with the same credentialed `docsImageFetcher` used by the docs and
  * slides PDF exporters (backend images are same-origin-fetched with cookies).
@@ -101,6 +102,8 @@ export async function exportSlidesPptxAndDownload(
         mime: blob.type || "image/png",
       };
     },
+    fetchFont,
+    onFontError: (src, error) => console.warn(`PPTX export: font ${src} left out:`, error),
     onProgress,
   });
   const blob = new Blob([bytes], { type: PPTX_MIME });

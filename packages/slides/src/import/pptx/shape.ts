@@ -15,7 +15,8 @@ import type {
 } from '../../model/element';
 import { generateId } from '../../model/element';
 import { combinedBoundingBox } from '../../model/frame';
-import { isPresetDash } from '../../model/stroke-dash';
+import { orientPaint } from '../../model/paint';
+import { isPresetDash, type PresetDash } from '../../model/stroke-dash';
 import type {
   ArrowheadKind,
   ArrowheadStyle,
@@ -24,14 +25,16 @@ import type {
   Endpoint,
 } from '../../model/connector';
 import {
-  representativeColor,
   type ColorScheme,
   type Fill,
   type FontScheme,
   type GradientFill,
   type GradientStop,
+  type PaintedColor,
   type ThemeColor,
 } from '../../model/theme';
+import { styledFill, type FillStyles } from './style-matrix';
+import type { ThemePart } from './theme';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parseEffects, readAltText } from './effects';
 import type { EmuScale } from './geometry';
@@ -133,12 +136,26 @@ export interface SlideParseContext {
    * Optional; absent entries fall back to {@link styleLineWidthEmu}.
    */
   lineStyleWidths?: ReadonlyArray<number | undefined>;
+  /** Theme fills behind `<a:fillRef>`. Optional; absent ⇒ its color alone. */
+  fillStyles?: FillStyles;
   /** Deck palette, for paints that must be computed at parse time. Optional. */
   themeColors?: ColorScheme;
   /** Fill of the enclosing `<p:grpSp>`, which `<a:grpFill/>` refers to. */
   groupFill?: Fill;
   /** Definitions in `ppt/tableStyles.xml`. Optional; absent ⇒ built-ins only. */
   tableStyles?: TableStyleMap;
+}
+
+/** The part of a {@link SlideParseContext} that comes from the theme. */
+export function themeContext(
+  part: ThemePart | undefined,
+): Pick<SlideParseContext, 'themeFonts' | 'themeColors' | 'lineStyleWidths' | 'fillStyles'> {
+  return {
+    themeFonts: part?.theme.fonts,
+    themeColors: part?.theme.colors,
+    lineStyleWidths: part?.lineStyleWidths,
+    fillStyles: part?.fillStyles,
+  };
 }
 
 /**
@@ -149,8 +166,10 @@ export interface SlideParseContext {
  * scheme tinted with the reference's own color.
  */
 interface StyleRefs {
-  /** `<a:fillRef idx ≥ 1>` color; `undefined` for idx 0 (no fill). */
-  fill?: ThemeColor;
+  /** `<a:fillRef idx ≥ 1>` fill; `undefined` for idx 0 (no fill). */
+  fill?: Fill;
+  /** A picture entry of the theme, behind the same `<a:fillRef>`. */
+  picture?: Element;
   /** `<a:lnRef idx ≥ 1>` color + width; `undefined` for idx 0 (no line). */
   line?: { color: ThemeColor; widthEmu: number };
 }
@@ -170,13 +189,19 @@ function parseStyleRefs(host: Element, ctx: SlideParseContext): StyleRefs | unde
   const style = child(host, 'style');
   if (!style) return undefined;
   const refs: StyleRefs = {};
-  // `idx` 0 means "no style" for fill and line. Fill indices ≥ 1001 point
-  // into `<a:bgFillStyleLst>`; both lists' entries are overwhelmingly a
-  // solid `phClr` fill (or a gradient of it), so the reference color is
-  // used as a solid either way.
+  // `idx` 0 means "no style" for fill and line, and 1000 "no fill". An entry
+  // the theme lacks leaves the reference color as a solid, which also stands in
+  // for a picture one where `parseSp` cannot use the picture.
   const fillRef = child(style, 'fillRef');
-  if (fillRef && (attrInt(fillRef, 'idx') ?? 0) >= 1) {
-    refs.fill = parseColorFromContainer(fillRef, ctx.clrMap);
+  const fillIdx = fillRef ? (attrInt(fillRef, 'idx') ?? 0) : 0;
+  if (fillRef && fillIdx >= 1 && fillIdx !== 1000) {
+    const styled = styledFill(fillRef, ctx.fillStyles);
+    if (!styled || !child(styled, 'noFill')) {
+      refs.fill =
+        (styled && parseShapeFill(styled, ctx)) ?? parseColorFromContainer(fillRef, ctx.clrMap);
+      const picture = styled && child(styled, 'blipFill');
+      if (picture) refs.picture = picture;
+    }
   }
   const lnRef = child(style, 'lnRef');
   const lnIdx = lnRef ? (attrInt(lnRef, 'idx') ?? 0) : 0;
@@ -596,6 +621,13 @@ async function parseSp(
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
   const frame = resolveFrame(xfrm, placeholder, ctx.scale);
   const refs = parseStyleRefs(sp, ctx);
+  const ownBlipFill = spPr ? child(spPr, 'blipFill') : undefined;
+  const picture = spPr && !hasFillElement(spPr) ? refs?.picture : undefined;
+  // Only an image element holds a picture, always stretched and in its own
+  // colors. Elsewhere the reference color stands in, and the report says so.
+  const usesPicture =
+    picture && !isTextBox && hasOutline(spPr!) && !child(picture, 'tile') && !descendant(picture, 'duotone');
+  if (picture && !usesPicture) ctx.report.themePicturesApproximated += 1;
   const textBody = (body: Element, inShape = false): TextBody =>
     buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape);
 
@@ -612,9 +644,7 @@ async function parseSp(
   // element's `data.fill`/`data.stroke` just like a shape's.
   if (isTextBox && txBody) {
     const fill = parseShapeFill(spPr, ctx, refs);
-    // Text elements carry a solid `ThemeColor` fill only; a text box with a
-    // gradient background collapses to its representative stop.
-    const textFill = fill ? representativeColor(fill) : undefined;
+    const textFill = fill && toPaintedColor(fill, ctx);
     const stroke = parseShapeStroke(spPr, ctx, refs);
     return [
       buildTextElement(elementId, frame, textBody(txBody), placeholderRef, textFill, stroke),
@@ -627,9 +657,15 @@ async function parseSp(
   // `<a:prstGeom prst="rect">`) + `<a:blipFill>`, which is semantically
   // equivalent to a `<p:pic>`. Treating it as an `ImageElement` preserves
   // the visible result; a non-rectangular outline becomes its `clip`.
-  const blipFill = spPr ? child(spPr, 'blipFill') : undefined;
+  const blipFill = ownBlipFill ?? (usesPicture ? picture : undefined);
   if (blipFill) {
-    const blip = await parseBlipFill(blipFill, imageContext(ctx, transform), frame);
+    const context = imageContext(ctx, transform);
+    const blip = await parseBlipFill(
+      blipFill,
+      // A theme entry's image is a part of the theme.
+      ownBlipFill ? context : { ...context, ...ctx.fillStyles?.imageCtx, worldScale: context.worldScale },
+      frame,
+    );
     if (blip) {
       const clip = parseImageClip(spPr);
       const stroke = parseShapeStroke(spPr, ctx, refs);
@@ -706,13 +742,19 @@ async function parseSp(
         frame,
         textBody(txBody),
         placeholderRef,
-        fill ? representativeColor(fill) : undefined,
+        fill && toPaintedColor(fill, ctx),
         stroke,
       ),
     ];
   }
 
   return [];
+}
+
+/** Whether `spPr` has an outline that encloses an area. */
+function hasOutline(spPr: Element): boolean {
+  const prst = child(spPr, 'prstGeom');
+  return prst ? !isLinePreset(attr(prst, 'prst')) : child(spPr, 'custGeom') !== undefined;
 }
 
 function imageContext(ctx: SlideParseContext, transform: GroupTransform): ImageParseContext {
@@ -944,11 +986,18 @@ function parseShapeFill(
   const solid = child(spPr, 'solidFill');
   if (solid) return parseColorFromContainer(solid, ctx.clrMap);
   const grad = child(spPr, 'gradFill');
-  if (grad) return parseGradientFill(grad, ctx.clrMap);
+  if (grad) {
+    countShapePath(grad, spPr, ctx);
+    const gradient = parseGradientFill(grad, ctx.clrMap);
+    // A path gradient goes on its average color: a client that knows only
+    // linear ones would paint it sideways.
+    return gradient && gradient.type !== 'linear' ? toPaintedColor(gradient, ctx) : gradient;
+  }
   const patt = child(spPr, 'pattFill');
   if (patt) {
-    ctx.report.paintsApproximated += 1;
-    return parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
+    const color = parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
+    if (!color.paint) ctx.report.paintsApproximated += 1;
+    return color;
   }
   if (child(spPr, 'grpFill')) return ctx.groupFill;
   // Blip fills are handled by the `<a:blipFill>` branch in `parseSp`, which
@@ -957,12 +1006,23 @@ function parseShapeFill(
 }
 
 /**
- * Parse an OOXML `<a:gradFill>` into a linear {@link GradientFill}. Reads
+ * `path="shape"` follows the outline; we draw it as a rectangle, which is the
+ * same thing only on one.
+ */
+function countShapePath(grad: Element, spPr: Element, ctx: SlideParseContext): void {
+  const path = child(grad, 'path');
+  if (!path || attr(path, 'path') !== 'shape') return;
+  const geom = child(spPr, 'prstGeom');
+  if (child(spPr, 'custGeom') || (geom && attr(geom, 'prst') !== 'rect')) {
+    ctx.report.paintsApproximated += 1;
+  }
+}
+
+/**
+ * Parse an OOXML `<a:gradFill>` into a {@link GradientFill}. Reads
  * `<a:gsLst><a:gs pos>` stops (pos in 1000ths-of-a-percent → 0..1) and
- * `<a:lin ang>` (60000ths-of-a-degree → radians). Radial/path gradients
- * (`<a:path>`) are not modeled — we still surface their stops as a linear
- * gradient at the default angle so the shape keeps its colors rather than
- * vanishing. Returns undefined when there are no usable stops.
+ * either `<a:lin ang>` (60000ths-of-a-degree → radians) or `<a:path>`.
+ * Returns undefined when there are no usable stops.
  */
 export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill | undefined {
   const gsLst = child(grad, 'gsLst');
@@ -980,12 +1040,15 @@ export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill |
     stops.push({ pos: Math.max(0, Math.min(1, pos)), color });
   }
   if (stops.length === 0) return undefined;
-  // Radial / path gradients (`<a:path path="circle|rect|shape">`) aren't
-  // modeled. Rather than paint their stops along a (wrong) linear axis,
-  // collapse to a single stop so render + export reduce it to the
-  // representative solid — the documented first-stop fallback.
-  if (child(grad, 'path')) {
-    return { kind: 'gradient', type: 'linear', angle: 0, stops: [stops[0]] };
+  const path = child(grad, 'path');
+  if (path) {
+    return {
+      kind: 'gradient',
+      type: attr(path, 'path') === 'circle' ? 'radial' : 'rect',
+      angle: 0,
+      ...parseFillToRect(child(path, 'fillToRect')),
+      stops,
+    };
   }
   // `<a:lin ang>` is 60000ths of a degree, clockwise from 3 o'clock.
   // Absent (common in exported decks) ⇒ default top→bottom (90°), the
@@ -996,9 +1059,61 @@ export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill |
 }
 
 /**
- * `<a:ln>` → {@link ShapeStroke}. The model paints one color per stroke, so a
- * gradient or pattern outline collapses to its average one.
+ * `<a:fillToRect>`, the box a path gradient starts from, as insets of the
+ * shape's own box. Absent or without insets it means the center.
  */
+function parseFillToRect(rect: Element | undefined): Pick<GradientFill, 'center' | 'size'> {
+  const [l, t, r, b] = ['l', 't', 'r', 'b'].map((k) => ((rect && attrInt(rect, k)) ?? 0) / 100_000);
+  const w = Math.max(0, 1 - l - r);
+  const h = Math.max(0, 1 - t - b);
+  const center = { x: (1 + l - r) / 2, y: (1 + t - b) / 2 };
+  // Rounded off, so that `1 - 0.9 - 0.1` is a point.
+  const point = (w < 1e-6 && h < 1e-6) || (w === 1 && h === 1);
+  return point ? { center } : { center, size: { w, h } };
+}
+
+/**
+ * A gradient as a {@link PaintedColor}, for every slot but a shape's fill: the
+ * gradient on its average color. One stop is just a color.
+ */
+export function toPaintedColor(
+  fill: Fill,
+  ctx: { themeColors?: ColorScheme },
+): PaintedColor {
+  if (fill.kind !== 'gradient') return fill;
+  const color = averageColor(fill, ctx.themeColors);
+  return fill.stops.length > 1 ? { ...color, paint: fill } : color;
+}
+
+/**
+ * The solid, gradient or pattern fill under `host` (`<a:ln>`, `<a:tcPr>`, a
+ * table style's `<a:fill>`). Counts the ones that only keep a color.
+ */
+export function parsePaintedColor(host: Element, ctx: SlideParseContext): PaintedColor | undefined {
+  const solid = child(host, 'solidFill');
+  if (solid) return parseColorFromContainer(solid, ctx.clrMap);
+  const grad = child(host, 'gradFill');
+  const patt = child(host, 'pattFill');
+  const gradient = grad && parseGradientFill(grad, ctx.clrMap);
+  const color = gradient
+    ? toPaintedColor(gradient, ctx)
+    : patt && parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
+  if (color && !color.paint) ctx.report.paintsApproximated += 1;
+  return color;
+}
+
+/**
+ * `<a:prstDash>` of a line. Absent, `val="solid"` or an unknown value leave
+ * the key off: the exporter writes nothing for a continuous line, so
+ * recording `'solid'` would not survive a round trip.
+ */
+export function parseDash(ln: Element): { dash?: PresetDash } {
+  const prstDash = child(ln, 'prstDash');
+  const dash = prstDash ? attr(prstDash, 'val') : undefined;
+  return isPresetDash(dash) ? { dash } : {};
+}
+
+/** `<a:ln>` → {@link ShapeStroke}. */
 function parseShapeStroke(
   spPr: Element | undefined,
   ctx: SlideParseContext,
@@ -1014,35 +1129,19 @@ function parseShapeStroke(
   // for both standard 16:9 (10″×5.625″) and widescreen decks.
   const w = (ln ? attrInt(ln, 'w') : undefined) ?? styleLine?.widthEmu;
   const width = w != null ? emuToStrokePx(w, ctx.scale) : 1;
-  const color = ln && !styleLine ? parseStrokeColor(ln, ctx) : styleLine?.color;
+  const color = ln && !styleLine ? parsePaintedColor(ln, ctx) : styleLine?.color;
   if (!color) return undefined;
   if (!ln) return { color, width };
+  const grad = child(ln, 'gradFill');
+  if (grad) countShapePath(grad, spPr!, ctx);
   const stroke: ShapeStroke = { color, width };
-  // Absent `<a:prstDash>`, `val="solid"` or an unknown value leave the key
-  // off: the exporter writes nothing for a continuous line, so recording
-  // `'solid'` would not survive a round trip.
-  const prstDash = child(ln, 'prstDash');
-  const dash = prstDash ? attr(prstDash, 'val') : undefined;
-  if (isPresetDash(dash)) stroke.dash = dash;
+  Object.assign(stroke, parseDash(ln));
   const cap = attr(ln, 'cap');
   if (cap === 'rnd') stroke.cap = 'round';
   else if (cap === 'sq') stroke.cap = 'square';
   if (child(ln, 'miter')) stroke.join = 'miter';
   else if (child(ln, 'bevel')) stroke.join = 'bevel';
   return stroke;
-}
-
-function parseStrokeColor(ln: Element, ctx: SlideParseContext): ThemeColor | undefined {
-  const solid = child(ln, 'solidFill');
-  if (solid) return parseColorFromContainer(solid, ctx.clrMap);
-  const grad = child(ln, 'gradFill');
-  const patt = child(ln, 'pattFill');
-  const gradient = grad && parseGradientFill(grad, ctx.clrMap);
-  const color = gradient
-    ? averageColor(gradient, ctx.themeColors)
-    : patt && parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
-  if (color) ctx.report.paintsApproximated += 1;
-  return color;
 }
 
 /** Presets that draw an open line: `line` and the connector family. */
@@ -1077,6 +1176,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
 
   const ln = spPr ? child(spPr, 'ln') : undefined;
   const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(cxn, ctx));
+  if (stroke) stroke.color = orientPaint(stroke.color, { flipH, flipV, rotation: frame.rotation });
   const arrowheads = ln
     ? {
         start: parseArrowhead(child(ln, 'headEnd')),
@@ -1199,10 +1299,11 @@ function parseArrowhead(end: Element | undefined): ArrowheadStyle | undefined {
   if (!type || type === 'none') return undefined;
   const kind = OOXML_ARROW_TO_KIND[type];
   if (!kind) return undefined;
-  const sizeAttr = attr(end, 'len') ?? attr(end, 'w') ?? 'med';
-  const size: ArrowheadStyle['size'] =
-    sizeAttr === 'sm' ? 'sm' : sizeAttr === 'lg' ? 'lg' : 'md';
-  return { kind, size };
+  const size = (name: string): ArrowheadStyle['size'] => {
+    const v = attr(end, name);
+    return v === 'sm' || v === 'lg' ? v : 'md';
+  };
+  return { kind, size: size('len'), width: size('w') };
 }
 
 // Re-export the shared parser for slide.ts so a one-time test fixture can

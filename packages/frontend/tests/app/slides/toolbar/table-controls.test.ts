@@ -156,3 +156,29 @@ describe('TableControls — cell padding', () => {
     expect(coords).toEqual(['0,0', '0,1']);
   });
 });
+
+describe('TableControls — border presets', () => {
+  test('"all borders" keeps the diagonals it does not offer', () => {
+    const table = makeTable('t1');
+    const tlToBr = { color: '#ff0000', width: 2 };
+    (table.data.rows[0].cells[0] as { style: object }).style = { border: { tlToBr } };
+    const { store, editor, updateTableCellStyle } = makeFixture(table);
+    const el = render(
+      h(TableControls, {
+        editor: editor as never,
+        store: store as never,
+        theme: null,
+        ids: ['t1'],
+        cellRange: null,
+      }),
+    );
+    pointerClick(el.querySelector('[aria-label="Cell borders"]') as HTMLElement);
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+    pointerClick(items.find((n) => n.textContent === 'All borders')!);
+
+    const patches = updateTableCellStyle.mock.calls.map(([, , , , patch]) => patch.border);
+    expect(patches[0].tlToBr).toEqual(tlToBr);
+    expect(patches[0].top).toBeTruthy();
+    expect('tlToBr' in patches[1]).toBe(false);
+  });
+});

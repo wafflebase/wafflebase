@@ -36,4 +36,12 @@ describe('collectFontUsage', () => {
     }]));
     expect(usage.find((u) => u.family === 'M')?.text).toContain('•');
   });
+
+  it('counts the capitals a caps run draws, not only the stored letters', () => {
+    const usage = collectFontUsage(deck([{
+      type: 'text',
+      data: { blocks: [{ type: 'paragraph', inlines: [inline('ÿ', { fontFamily: 'X', caps: 'small' })] }] },
+    }]));
+    expect(usage[0].text).toContain('Ÿ');
+  });
 });

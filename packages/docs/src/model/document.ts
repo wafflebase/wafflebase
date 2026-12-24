@@ -1222,6 +1222,7 @@ export class Doc {
                 style: { ...srcBlock.style },
                 ...(srcBlock.listKind ? { listKind: srcBlock.listKind } : {}),
                 ...(srcBlock.listLevel !== undefined ? { listLevel: srcBlock.listLevel } : {}),
+                ...(srcBlock.marker ? { marker: srcBlock.marker } : {}),
                 ...(srcBlock.headingLevel !== undefined ? { headingLevel: srcBlock.headingLevel } : {}),
               });
             }

@@ -191,7 +191,7 @@ describe('parseSlide — freeform line-end arrowheads', () => {
     expect(el.data.kind).toBe('freeform');
     // headEnd type="none" → no start arrowhead; tailEnd triangle → end.
     expect(el.data.arrowheads?.start).toBeUndefined();
-    expect(el.data.arrowheads?.end).toEqual({ kind: 'triangle', size: 'md' });
+    expect(el.data.arrowheads?.end).toEqual({ kind: 'triangle', size: 'md', width: 'md' });
   });
 
   it('drops arrowheads on a closed (Z) custGeom — a loop has no open ends', async () => {
@@ -331,6 +331,6 @@ describe('parseSlide — freeform line-end arrowheads', () => {
     const back = slide!.elements[0];
     expect(back.type).toBe('shape');
     if (back.type !== 'shape') return;
-    expect(back.data.arrowheads?.end).toEqual({ kind: 'triangle', size: 'md' });
+    expect(back.data.arrowheads?.end).toEqual({ kind: 'triangle', size: 'md', width: 'md' });
   });
 });

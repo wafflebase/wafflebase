@@ -19,8 +19,8 @@ import type { PlaceholderStyle } from '../../model/master';
 import type { Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { applyStroke, resetStroke } from './render-context';
-import { textFlowFrame, textLayoutOptions } from '../../model/text-flow';
+import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
+import { flowAnchor, textFlowFrame, textLayoutOptions } from '../../model/text-flow';
 
 /**
  * Module-scope measurer reused across every text-element render. Owning
@@ -145,11 +145,11 @@ function paintTextBoxDecorations(
   theme: Theme,
 ): void {
   if (data.fill) {
-    ctx.fillStyle = resolveColor(data.fill, theme);
+    ctx.fillStyle = resolveFillStyle(ctx, data.fill, theme, w, h);
     ctx.fillRect(0, 0, w, h);
   }
   if (data.stroke) {
-    applyStroke(ctx, data.stroke, theme);
+    applyStroke(ctx, data.stroke, theme, { w, h });
     ctx.strokeRect(0, 0, w, h);
     // Reset so the dash pattern does not leak into anything painted
     // afterward under the same ctx save scope.
@@ -247,7 +247,7 @@ export function paintTextBody(
 
   const layout = layoutBody(toLayout, innerW, body);
   const colorResolver = makeColorResolver(theme);
-  const anchor = body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top';
+  const anchor = flowAnchor(body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top', body.direction);
   const originY = computeVerticalOriginY(anchor, innerH, layout.totalHeight);
   if (!body.direction) {
     paintLayout(ctx, layout, inset.left, inset.top + originY, { colorResolver });

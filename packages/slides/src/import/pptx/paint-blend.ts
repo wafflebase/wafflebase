@@ -1,48 +1,41 @@
-import { resolveColor, type ColorScheme, type GradientFill, type ThemeColor } from '../../model/theme';
+import { patternBitmap, patternCoverage } from '../../model/paint';
+import {
+  resolveColor,
+  type ColorScheme,
+  type GradientFill,
+  type PaintedColor,
+  type ThemeColor,
+} from '../../model/theme';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { attr, child } from './xml';
 
 /**
- * Share of a non-`pctN` preset pattern covered by the foreground, from the
- * 8x8 bitmaps PowerPoint tiles. Anything unlisted counts as half.
- */
-const COVERAGE = new Map<string, number>([
-  ['ltHorz', 0.25], ['ltVert', 0.25], ['ltDnDiag', 0.25], ['ltUpDiag', 0.25],
-  ['dkHorz', 0.75], ['dkVert', 0.75], ['dkDnDiag', 0.75], ['dkUpDiag', 0.75],
-  ['horz', 0.125], ['vert', 0.125], ['dnDiag', 0.125], ['upDiag', 0.125],
-  ['cross', 0.234], ['diagCross', 0.234],
-  ['smGrid', 0.4375], ['lgGrid', 0.234], ['dotGrid', 0.11], ['dotDmnd', 0.11],
-  ['dashHorz', 0.125], ['dashVert', 0.125], ['dashDnDiag', 0.125], ['dashUpDiag', 0.125],
-  ['wdDnDiag', 0.375], ['wdUpDiag', 0.375],
-  ['smConfetti', 0.125], ['lgConfetti', 0.375],
-  ['openDmnd', 0.22], ['divot', 0.08], ['weave', 0.4], ['trellis', 0.75], ['sphere', 0.6],
-  ['wave', 0.3], ['zigZag', 0.25], ['shingle', 0.25], ['horzBrick', 0.34], ['diagBrick', 0.25],
-]);
-
-/**
- * `<a:pattFill>` as the solid color it reads as from a distance: foreground
- * and background blended by how much of the pattern each covers. Without
- * `themeColors` a scheme color cannot be blended, so the dominant one wins.
+ * `<a:pattFill>` as a {@link PaintedColor}: the pattern, on the solid color it
+ * reads as from a distance (both colors blended by how much of the pattern
+ * each covers). Without `themeColors` a scheme color cannot be blended, so the
+ * dominant one wins. A preset we have no bitmap for keeps only the color.
  */
 export function parsePatternFill(
   patt: Element,
   clrMap: ClrMap,
   themeColors: ColorScheme | undefined,
-): ThemeColor {
+): PaintedColor {
   const fg = colorOf(child(patt, 'fgClr'), clrMap) ?? { kind: 'srgb', value: '#000000' };
   const bg = colorOf(child(patt, 'bgClr'), clrMap) ?? { kind: 'srgb', value: '#FFFFFF' };
-  const prst = attr(patt, 'prst') ?? '';
-  const pct = /^pct(\d+)$/.exec(prst);
-  const t = pct ? Math.min(100, Number(pct[1])) / 100 : (COVERAGE.get(prst) ?? 0.5);
-
-  return blend([[fg, t], [bg, 1 - t]], themeColors) ?? (t >= 0.5 ? fg : bg);
+  const preset = attr(patt, 'prst') ?? '';
+  const t = patternCoverage(preset);
+  const solid = blend([[fg, t], [bg, 1 - t]], themeColors) ?? (t >= 0.5 ? fg : bg);
+  return patternBitmap(preset) ? { ...solid, paint: { kind: 'pattern', preset, fg, bg } } : solid;
 }
 
-/** A gradient as its average color, for a paint that can only be solid. */
+/** A gradient as its average color, for readers that can only paint a solid. */
 export function averageColor(fill: GradientFill, themeColors: ColorScheme | undefined): ThemeColor {
   const stops = [...fill.stops].sort((a, b) => a.pos - b.pos);
   // Each stop reaches halfway to its neighbors, the outer ones to the ends.
-  const mid = (i: number) => (i < 0 ? 0 : i >= stops.length - 1 ? 1 : (stops[i].pos + stops[i + 1].pos) / 2);
+  // A path gradient's bands are rings, so what counts is the squared radius.
+  const share = (pos: number) => (fill.type === 'linear' ? pos : pos * pos);
+  const mid = (i: number) =>
+    share(i < 0 ? 0 : i >= stops.length - 1 ? 1 : (stops[i].pos + stops[i + 1].pos) / 2);
   const parts = stops.map((s, i): [ThemeColor, number] => [s.color, mid(i) - mid(i - 1)]);
   return blend(parts, themeColors) ?? stops[0].color;
 }

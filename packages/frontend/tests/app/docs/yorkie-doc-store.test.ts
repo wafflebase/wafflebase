@@ -111,6 +111,53 @@ describe('YorkieDocStore', () => {
     });
   });
 
+  describe('list markers and capitals', () => {
+    const marker = { char: '→', marginLevel: 1, fontFamily: 'Wingdings', fontSize: 14, color: '#FF0000' };
+    const listItem = (): Block => ({
+      id: generateBlockId(),
+      type: 'list-item',
+      listKind: 'unordered',
+      listLevel: 1,
+      inlines: [{ text: 'Pasted from a slide', style: { caps: 'small' } }],
+      style: { ...DEFAULT_BLOCK_STYLE, marginLeft: 54, textIndent: -27 },
+      marker,
+    });
+    /** What a client that opens the document reads, not the writer's cache. */
+    const reread = () => new YorkieDocStore(doc).getDocument().blocks;
+
+    it('survive a reload, an update and a split', () => {
+      const block = listItem();
+      store.setDocument({ blocks: [makeBlock('x')] });
+      store.insertBlockAfter(store.getDocument().blocks[0].id, block);
+      expect(reread()[1]).toEqual(block);
+
+      store.updateBlock(block.id, { ...block, marker: { ...marker, char: '•' } });
+      expect(reread()[1].marker?.char).toBe('•');
+
+      store.splitBlock(block.id, 6, 'second', 'list-item');
+      expect(reread()[2].marker).toEqual({ ...marker, char: '•' });
+      expect(reread()).toEqual(store.getDocument().blocks);
+    });
+
+    it('split off an empty item keeps it', () => {
+      const block = { ...listItem(), inlines: [] };
+      store.setDocument({ blocks: [block] });
+      const fresh = new YorkieDocStore(doc);
+      fresh.splitBlock(block.id, 0, 'second', 'list-item');
+      expect(reread()[1].marker).toEqual(marker);
+    });
+
+    it('clear with their style, and write nothing when absent', () => {
+      const block = listItem();
+      store.setDocument({ blocks: [block, makeBlock('plain')] });
+      store.applyStyle(block.id, 0, 19, { caps: undefined });
+      const [list, plain] = reread();
+      expect(list.inlines[0].style).not.toHaveProperty('caps');
+      expect(plain).not.toHaveProperty('marker');
+      expect(doc.toJSON()).not.toContain('undefined');
+    });
+  });
+
   describe('getBlock', () => {
     it('should find block by ID', () => {
       const block = makeBlock('Hello');

@@ -50,6 +50,13 @@ export type Slide = {
   animations?: SlideAnimation[];
   /** Left out of the slideshow ↔ `<p:sld show="0">`. Absent ⇒ shown. */
   hidden?: true;
+  /**
+   * The slide's master when it is not the deck's own (`meta.masterId`), in a
+   * deck imported with several. Read it through {@link slideMaster}.
+   */
+  masterId?: string;
+  /** Hides layout and master decoration ↔ `<p:sld showMasterSp="0">`. */
+  hideMasterShapes?: true;
 };
 
 export type PlaceholderSpec = ElementInit & {
@@ -64,11 +71,13 @@ export type Layout = {
   placeholders: PlaceholderSpec[];
   /**
    * Decoration (logos, bars, panels) painted behind the content of every
-   * slide on this layout. Not slide content: it is never hit-tested or
-   * selected. Empty on built-in layouts; the PPTX importer fills it from the
-   * source layout and master.
+   * slide on this layout, over its master's. Not slide content: it is never
+   * hit-tested or selected. Empty on built-in layouts; the PPTX importer
+   * fills it from the source layout.
    */
   staticElements: Element[];
+  /** Hides the master's decoration ↔ `<p:sldLayout showMasterSp="0">`. */
+  hideMasterShapes?: true;
 };
 
 export type Meta = {
@@ -231,12 +240,59 @@ export function isInheritableFill(fill: Fill): boolean {
   return (
     fill.kind === 'role' &&
     fill.role === 'background' &&
+    fill.paint === undefined &&
     fill.lumMod === undefined &&
     fill.lumOff === undefined &&
     fill.tint === undefined &&
     fill.shade === undefined &&
+    fill.mods === undefined &&
     fill.alpha === undefined
   );
+}
+
+/**
+ * The master `slide` is on: its own when it names one the deck has, else the
+ * deck's. `undefined` only when the deck lacks that too.
+ */
+export function slideMaster(
+  slide: Pick<Slide, 'masterId'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters'>,
+): Master | undefined {
+  const find = (id: string | undefined): Master | undefined =>
+    id === undefined ? undefined : doc.masters?.find((m) => m?.id === id);
+  return find(slide.masterId) ?? find(doc.meta?.masterId);
+}
+
+/**
+ * The theme `slide` is painted with. A slide on the deck's own master follows
+ * `meta.themeId`; one on another master follows that master's theme, unless
+ * the stored theme is unusable. `undefined` when the deck has no active theme.
+ */
+export function slideTheme(
+  slide: Pick<Slide, 'masterId'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters' | 'themes'>,
+): Theme | undefined {
+  const master = slideMaster(slide, doc);
+  if (master && master.id !== doc.meta?.masterId) {
+    const own = doc.themes?.find((t) => t?.id === master.themeId);
+    if (own?.colors && own.fonts) return own;
+  }
+  return doc.themes?.find((t) => t?.id === doc.meta?.themeId);
+}
+
+/**
+ * The `masterId` a slide stores once it takes `layout`. A layout imported with
+ * one of the deck's masters brings that master along; any other (the built-in
+ * ones) leaves the slide on `current`, as PowerPoint does.
+ */
+export function masterIdForLayout(
+  layout: Pick<Layout, 'masterId'>,
+  current: string | undefined,
+  doc: Pick<SlidesDocument, 'meta' | 'masters'>,
+): string | undefined {
+  const known = (id: string | undefined): boolean => doc.masters?.some((m) => m?.id === id);
+  const id = known(layout.masterId) ? layout.masterId : current;
+  return id !== doc.meta.masterId && known(id) ? id : undefined;
 }
 
 /**
@@ -256,8 +312,8 @@ export function resolveBackgroundFill(
   }
   const layout = doc.layouts.find((l) => l.id === slide.layoutId);
   if (layout?.background?.fill) return layout.background.fill;
-  const master = doc.masters.find((m) => m.id === doc.meta.masterId);
-  if (master?.background.fill) return master.background.fill;
+  const master = slideMaster(slide, doc);
+  if (master?.background?.fill) return master.background.fill;
   return { kind: 'role', role: 'background' };
 }
 
@@ -272,16 +328,22 @@ export function resolveBackgroundImage(
   if (slide.background.image) return slide.background.image;
   const layout = doc.layouts.find((l) => l.id === slide.layoutId);
   if (layout?.background?.image) return layout.background.image;
-  const master = doc.masters.find((m) => m.id === doc.meta.masterId);
-  return master?.background.image;
+  return slideMaster(slide, doc)?.background?.image;
 }
 
-/** The decoration `slide` shows from its layout, painted behind its elements. */
+/**
+ * The decoration `slide` shows, painted behind its elements: its master's,
+ * then its layout's.
+ */
 export function slideStaticElements(
-  slide: Pick<Slide, 'layoutId'>,
-  doc: Pick<SlidesDocument, 'layouts'>,
+  slide: Pick<Slide, 'layoutId' | 'masterId' | 'hideMasterShapes'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters' | 'layouts'>,
 ): readonly Element[] {
-  return doc.layouts?.find((l) => l.id === slide.layoutId)?.staticElements ?? [];
+  if (slide.hideMasterShapes) return [];
+  const layout = doc.layouts?.find((l) => l.id === slide.layoutId);
+  const own = layout?.staticElements ?? [];
+  const master = layout?.hideMasterShapes ? undefined : slideMaster(slide, doc);
+  return master?.staticElements?.length ? [...master.staticElements, ...own] : own;
 }
 
 /** Canonical logical slide width in px. Fixed across all decks. */

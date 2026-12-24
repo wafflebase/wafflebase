@@ -5,12 +5,13 @@ import { BUILT_IN_LAYOUTS, scaleLayoutsToHeight } from '../../model/layout';
 import { BUILT_IN_THEMES } from '../../themes';
 import type { Theme } from '../../model/theme';
 import { emuScale, deckLogicalHeight, DEFAULT_WIDESCREEN_EMU, EMU_PER_INCH } from './geometry';
+import type { ImageParseContext } from './image';
 import { parseSlide, type LayoutPathToInfo } from './slide';
 import { parseTableStyleList } from './table-style';
-import { unzipPptx, type PptxArchive } from './unzip';
+import { unzipPptx } from './unzip';
 import { ImportReport } from './report';
-import { parseRels, resolveRelsTarget } from './rels';
-import { parseLineStyleWidths, parseTheme } from './theme';
+import { parseRels, relsPathFor, resolveRelsTarget } from './rels';
+import { parseThemePart, type ThemePart } from './theme';
 import { pptxFallbackMaster } from './master';
 import { loadMasterAndLayouts, type LoadedMaster } from './master-layouts';
 import { attrInt, children, descendant, parseXml, NS } from './xml';
@@ -44,8 +45,8 @@ export interface ImportPptxOptions {
   uploadFont?: UploadFont;
   /**
    * Turns an SVG picture into a bitmap to upload in place of the deck's own
-   * PNG fallback, which can be far too small. Needs a browser; without it
-   * the fallback is used.
+   * PNG fallback, which can be far too small. Without it the fallback is
+   * used and counted.
    */
   rasterizeSvg?: RasterizeSvg;
   /**
@@ -131,20 +132,37 @@ export async function importPptx(
 
   const themeTarget = pickRelTarget(presRels, 'theme');
 
-  const loadedTheme = themeTarget
-    ? await loadTheme(archive, 'ppt/presentation.xml', themeTarget)
+  // A part's own rels resolve its images.
+  const partContext = async (partPath: string): Promise<ImageParseContext> => {
+    const relsXml = await archive.readText(relsPathFor(partPath));
+    return {
+      archive,
+      slidePartPath: partPath,
+      rels: relsXml ? parseRels(relsXml) : new Map(),
+      uploadImage: upload,
+      rasterizeSvg: opts.rasterizeSvg,
+      scale,
+      report,
+    };
+  };
+  const loadTheme = async (path: string): Promise<ThemePart | undefined> => {
+    const xml = await archive.readText(path);
+    return xml ? parseThemePart(xml, await partContext(path)) : undefined;
+  };
+  const defaultTheme = themeTarget
+    ? await loadTheme(resolveRelsTarget('ppt/presentation.xml', themeTarget))
     : undefined;
-  const importedTheme = loadedTheme?.theme;
 
   // A deck can carry several slide masters, each owning its own set of
   // layouts (e.g. this deck's slide 1 layout — with its gradient background
   // image — lives under master 1, while another master owns the rest). Load
   // every master in `<p:sldMasterIdLst>` order and merge their layoutMaps so
-  // every slide resolves its real layout, and through it its own master. The
-  // first master is the primary, the one the document stores.
+  // every slide resolves its real layout, and through it its own master and
+  // theme. The first master is the primary, the deck's own; another one is
+  // stored when a slide uses it.
   const masterTargets = orderedMasterTargets(presentation, presRels);
   const defaultTextStyle = descendant(presentation, 'defaultTextStyle');
-  let primary: LoadedMaster | undefined;
+  const loadedMasters: LoadedMaster[] = [];
   const layoutMap: LayoutPathToInfo = new Map();
   // Layouts with decoration, added as slides ask for them.
   const decoratedLayouts: Layout[] = [];
@@ -152,26 +170,21 @@ export async function importPptx(
     const loaded = await loadMasterAndLayouts({
       archive,
       masterPath: resolveRelsTarget('ppt/presentation.xml', masterTarget),
-      primaryMaster: primary?.master,
-      theme: importedTheme,
-      lineStyleWidths: loadedTheme?.lineStyleWidths,
+      primary: loadedMasters.length === 0,
+      loadTheme,
+      defaultTheme,
       defaultTextStyle,
       report,
-      uploadImage: upload,
-      rasterizeSvg: opts.rasterizeSvg,
-      scale,
+      partContext,
       logicalHeight,
       decoratedLayouts,
     });
     if (!loaded) continue;
-    primary ??= loaded;
+    loadedMasters.push(loaded);
     for (const [path, info] of loaded.layoutMap) layoutMap.set(path, info);
   }
 
-  const themes: Theme[] = importedTheme
-    ? [importedTheme, ...BUILT_IN_THEMES.filter((t) => t.id !== importedTheme.id)]
-    : [...BUILT_IN_THEMES];
-  const masters: Master[] = [primary?.master ?? pptxFallbackMaster()];
+  const primary = loadedMasters.at(0);
   // An OOXML layout collapses onto a built-in one, rescaled to the deck's
   // logical height so its placeholders stay centred on a non-16:9 deck. A
   // layout that decorates its slides is stored as well, after the slides
@@ -198,14 +211,23 @@ export async function importPptx(
       report,
       clrMap: primary?.clrMap ?? new Map(),
       defaultTextStyle,
-      themeFonts: importedTheme?.fonts,
-      lineStyleWidths: loadedTheme?.lineStyleWidths,
-      themeColors: loadedTheme?.theme.colors,
+      theme: primary?.theme ?? defaultTheme,
       rasterizeSvg: opts.rasterizeSvg,
       tableStyles,
     });
     if (slide) slides.push(slide);
   }
+  const usedMasters = new Set(slides.map((s) => s.masterId));
+  const stored = loadedMasters.filter((m) => m === primary || usedMasters.has(m.master.id));
+  const masters: Master[] = stored.length > 0 ? stored.map((m) => m.master) : [pptxFallbackMaster()];
+  const importedThemes = new Map<string, Theme>();
+  for (const part of stored.length > 0 ? stored.map((m) => m.theme) : [defaultTheme]) {
+    if (part) importedThemes.set(part.theme.id, part.theme);
+  }
+  const themes: Theme[] = [
+    ...importedThemes.values(),
+    ...BUILT_IN_THEMES.filter((t) => !importedThemes.has(t.id)),
+  ];
   const layouts = [
     ...scaleLayoutsToHeight(BUILT_IN_LAYOUTS, logicalHeight),
     ...decoratedLayouts,
@@ -227,8 +249,8 @@ export async function importPptx(
   const document: SlidesDocument = {
     meta: {
       title: 'Imported deck',
-      themeId: importedTheme?.id ?? 'default-light',
-      masterId: primary?.master.id ?? 'default',
+      themeId: (primary?.theme ?? defaultTheme)?.theme.id ?? 'default-light',
+      masterId: masters[0].id,
       ...(pxPerPt != null ? { pxPerPt } : {}),
       ...(logicalHeight !== SLIDE_HEIGHT ? { slideHeight: logicalHeight } : {}),
     },
@@ -323,21 +345,4 @@ function pickRelTarget(
     if (rel.type === type) return rel.target;
   }
   return undefined;
-}
-
-async function loadTheme(
-  archive: PptxArchive,
-  ownerPart: string,
-  target: string,
-): Promise<{ theme: Theme; lineStyleWidths: Array<number | undefined> } | undefined> {
-  const path = resolveRelsTarget(ownerPart, target);
-  const xml = await archive.readText(path);
-  if (!xml) return undefined;
-  // Stable id keyed on the source path keeps imported themes distinct
-  // from the built-ins even if multiple decks share the OOXML name "Office".
-  // The line-style widths size `<p:style><a:lnRef>` outlines.
-  return {
-    theme: parseTheme(xml, `imported-${path}`),
-    lineStyleWidths: parseLineStyleWidths(xml),
-  };
 }

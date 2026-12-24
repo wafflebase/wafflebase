@@ -44,7 +44,9 @@ Without `--force`, the CLI refuses to clobber an existing target.
 The exporter is the inverse of the PPTX importer: every element type
 (text boxes, shapes, freeform paths, images, tables, connectors, groups)
 and all theme/master/layout data survive a full import → export →
-re-import cycle within the documented limitations below.
+re-import cycle within the documented limitations below. Fonts that came
+embedded in an imported deck are embedded again; one that cannot be downloaded
+is reported on stderr and left out.
 
 ## Known Limitations (v1)
 

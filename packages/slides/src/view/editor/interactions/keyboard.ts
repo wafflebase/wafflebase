@@ -55,11 +55,13 @@ function containsElementType(el: Element, type: Element['type']): boolean {
   }
   return false;
 }
+import { deckFontsFor, type DeckFont } from '../../../model/deck-fonts';
+import { collectElementFontFamilies } from '../../../model/font-usage';
 import { toWorldFrame, fromWorldFrame, scopeAncestorTransform } from '../frame-space';
 import {
   MIME_TYPE,
   serializeElements,
-  deserializeElements,
+  deserializeClipboard,
 } from './clipboard';
 import { commitTranslate } from './drag';
 import { pasteElements } from './paste';
@@ -411,7 +413,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         const selected = selectedForClipboard(ctx, slide, ids);
         if (selected.length === 0) return;
         e.preventDefault();
-        await writeClipboard(selected);
+        await writeClipboard(selected, ctx.store.readMeta().fonts);
       },
     },
 
@@ -428,7 +430,7 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         const selected = selectedForClipboard(ctx, slide, ids);
         if (selected.length === 0) return;
         e.preventDefault();
-        await writeClipboard(selected);
+        await writeClipboard(selected, ctx.store.readMeta().fonts);
         ctx.store.batch(() => ctx.store.removeElements(slide.id, [...ids]));
         ctx.selection.clear();
         ctx.requestRender();
@@ -444,8 +446,9 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
       run: async (e) => {
         const slide = currentSlide(ctx);
         if (!slide) return;
-        const sources = await readClipboard();
-        if (sources === null) return;
+        const clip = await readClipboard();
+        if (clip === null) return;
+        const sources = clip.elements;
         e.preventDefault();
         // On a board, drop any pasted table (top-level or nested inside a
         // pasted group) — a board's `SlidesStore` has no table support and
@@ -455,9 +458,14 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           ? sources.filter((el) => !containsElementType(el, 'table'))
           : sources;
         const { dx, dy } = pasteOffsetFor(ctx, pasteSources, 'paste');
+        const fonts =
+          clip.fonts.length > 0
+            ? deckFontsFor(clip.fonts, collectElementFontFamilies(pasteSources))
+            : [];
         let newIds: string[] = [];
         ctx.store.batch(() => {
           newIds = pasteElements(ctx.store, slide.id, pasteSources, dx, dy);
+          if (fonts.length > 0) ctx.store.addDeckFonts(fonts);
         });
         ctx.selection.set(newIds);
         ctx.requestRender();
@@ -975,10 +983,14 @@ function currentSlide(ctx: KeyboardContext) {
  * fallback containing the same JSON, which is what other editors will
  * see if they paste from us. The text/plain copy also lets `read()`
  * recover the payload on browsers that don't surface custom types
- * (current Safari).
+ * (current Safari). The `deckFonts` the elements use go along.
  */
-async function writeClipboard(elements: readonly Element[]): Promise<void> {
-  const json = serializeElements(elements);
+async function writeClipboard(
+  elements: readonly Element[],
+  deckFonts: readonly DeckFont[] | undefined,
+): Promise<void> {
+  const fonts = deckFontsFor(deckFonts, collectElementFontFamilies(elements));
+  const json = serializeElements(elements, fonts);
   try {
     const item = new ClipboardItem({
       [MIME_TYPE]: new Blob([json], { type: MIME_TYPE }),
@@ -998,13 +1010,15 @@ async function writeClipboard(elements: readonly Element[]): Promise<void> {
   }
 }
 
+type ClipboardContent = ReturnType<typeof deserializeClipboard>;
+
 /**
  * Read elements from the system clipboard. Tries the custom MIME type
  * first, then falls back to text/plain (which we always co-write, and
  * which a sibling slides instance using writeText would also produce).
  * Returns `null` when the clipboard is empty or holds non-slides text.
  */
-async function readClipboard(): Promise<Element[] | null> {
+async function readClipboard(): Promise<ClipboardContent | null> {
   // Path 1: rich clipboard read (custom MIME).
   try {
     const items = await navigator.clipboard.read();
@@ -1012,7 +1026,7 @@ async function readClipboard(): Promise<Element[] | null> {
       if (item.types.includes(MIME_TYPE)) {
         const blob = await item.getType(MIME_TYPE);
         const json = await blob.text();
-        return deserializeElements(json);
+        return deserializeClipboard(json);
       }
     }
     // Custom type not present; fall through to text/plain.
@@ -1038,9 +1052,9 @@ async function readClipboard(): Promise<Element[] | null> {
   }
 }
 
-function tryDeserialize(json: string): Element[] | null {
+function tryDeserialize(json: string): ClipboardContent | null {
   try {
-    return deserializeElements(json);
+    return deserializeClipboard(json);
   } catch {
     return null; // text/plain didn't carry a slides payload
   }

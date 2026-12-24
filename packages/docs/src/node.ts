@@ -108,6 +108,8 @@ export {
   isBlockAlignment,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  serializeMarkerAttrs,
+  parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
 } from './model/crdt-attrs.js';
@@ -155,6 +157,7 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -231,6 +234,8 @@ export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 // audit as anything else in this file.
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
 export { advanceWidth, spacingWidth } from './view/measurer.js';
+export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export {
   computeLayout,
   computeListCounters,

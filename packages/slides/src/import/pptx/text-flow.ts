@@ -2,13 +2,9 @@ import type { TextDirection } from '../../model/element';
 import type { ImportReport } from './report';
 import { attr, child, textOf } from './xml';
 
-/** Scripts whose glyphs stay upright in East-Asian vertical text. */
-const EAST_ASIAN = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFF00-\uFFEF]/;
-
 /**
- * Map an `ST_TextVerticalType`. The kinds that keep glyphs upright are painted
- * turned like `vert`, and reported when that shows: always for stacked
- * WordArt text, otherwise only when there is East-Asian text to stand up.
+ * Map an `ST_TextVerticalType`. The two kinds PowerPoint fills with columns
+ * from the left are reported when there is text: ours run from the right.
  */
 export function mapTextDirection(
   vert: string | undefined,
@@ -16,17 +12,15 @@ export function mapTextDirection(
   report: ImportReport,
 ): TextDirection | undefined {
   switch (vert) {
+    case 'mongolianVert':
+    case 'wordArtVert':
+      if (txBody && textOf(txBody).trim()) report.textColumnsReversed += 1;
+      return vert;
     case 'vert':
     case 'vert270':
-      return vert;
     case 'eaVert':
-    case 'mongolianVert':
-      if (txBody && EAST_ASIAN.test(textOf(txBody))) report.uprightTextRotated += 1;
-      return 'vert';
-    case 'wordArtVert':
     case 'wordArtVertRtl':
-      report.uprightTextRotated += 1;
-      return 'vert';
+      return vert;
     default:
       return undefined;
   }

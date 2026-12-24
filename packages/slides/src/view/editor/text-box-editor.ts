@@ -25,7 +25,6 @@ import { SELECTION_COLOR } from './chrome-colors';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 import {
   initializeTextBox,
-  SLIDES_LAYOUT_OPTIONS,
   CanvasTextMeasurer,
   docsKeyCombos,
   type Block,
@@ -37,7 +36,7 @@ import {
   type ColorResolver,
   type DocsKeyCommand,
 } from '@wafflebase/docs';
-import type { AutofitMode, Element, Frame, VerticalAnchorMode } from '../../model/element';
+import type { AutofitMode, Element, Frame, TextDirection, VerticalAnchorMode } from '../../model/element';
 import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
 import { textLayoutOptions } from '../../model/text-flow';
 import { resizeFrameToSize } from './interactions/resize';
@@ -172,6 +171,8 @@ export interface MountSlidesTextBoxOptions {
   verticalAnchor?: VerticalAnchorMode;
   /** `'none'` lets lines run past the box, as `TextBody.wrap` paints them. */
   wrap?: 'none';
+  /** `TextBody.direction`; `frame` is already turned, this picks the upright glyphs. */
+  direction?: TextDirection;
   /**
    * Theme-aware color resolver built from the deck's active theme (see
    * `makeColorResolver` in the canvas text-renderer). Forwarded to the
@@ -316,7 +317,7 @@ export interface SlidesTextBoxEditor {
 }
 
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
-  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, wrap, growMode, initialText, overflowBounds } = opts;
+  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, wrap, direction, growMode, initialText, overflowBounds } = opts;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
   // Absent for plain slides, where the overlay itself isn't panned.
   const panX = opts.panX ?? 0;
@@ -327,6 +328,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // call sites that don't pass this opt keep the prior behavior.
   const fontScale = opts.fontScale ?? 1;
   const needsDeckScale = fontScale !== 1;
+  const layoutOptions = textLayoutOptions({ wrap, direction });
 
   // Two related but separate flags:
   // - allowEditorGrow: the editing canvas grows to fit content while the
@@ -531,7 +533,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
           if (isGrow) onContentHeightChange?.(targetH);
         }
       : undefined,
-    layoutOptions: SLIDES_LAYOUT_OPTIONS,
+    layoutOptions,
     // Layout-block transform chain:
     //   1. Pre-scale by the deck's `fontScale` so 52 pt occupies the
     //      same px proportion as the committed canvas (PPTX decks at
@@ -551,7 +553,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
                 frame.w,
                 frame.h,
                 0,
-                textLayoutOptions({ wrap }),
+                layoutOptions,
               );
               return s === 1 ? deckScaled : scaleBlocks(deckScaled, s);
             } catch {
@@ -564,7 +566,6 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     colorResolver,
     verticalAnchor,
     rotation: frame.rotation,
-    wrap,
   });
 
   // Docs chords the slides text box must not run. Read from docs' own

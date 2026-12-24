@@ -1,8 +1,8 @@
 import type { CellBorder } from '../../model/element';
-import type { ThemeColor } from '../../model/theme';
+import type { PaintedColor, ThemeColor } from '../../model/theme';
 import { parseColorFromContainer } from './color';
 import { emuToStrokePx } from './geometry';
-import { styleLineWidthEmu, type SlideParseContext } from './shape';
+import { parseDash, parsePaintedColor, styleLineWidthEmu, type SlideParseContext } from './shape';
 import { attr, attrBool, attrInt, child, children, NS, parseXml } from './xml';
 
 /**
@@ -15,14 +15,17 @@ import { attr, attrBool, attrInt, child, children, NS, parseXml } from './xml';
  */
 
 export type CellSide = 'left' | 'right' | 'top' | 'bottom';
+export type CellDiagonal = 'tlToBr' | 'blToTr';
+/** Every border a cell can have. */
+export type BorderSlot = CellSide | CellDiagonal;
 
 /** `<a:tblStyle>` elements by upper-case style id. */
 export type TableStyleMap = ReadonlyMap<string, Element>;
 
 /** What the table style gives one cell, before its own `tcPr` / `rPr`. */
 export interface TableStyleCell {
-  fill?: ThemeColor;
-  border: Partial<Record<CellSide, CellBorder>>;
+  fill?: PaintedColor;
+  border: Partial<Record<BorderSlot, CellBorder>>;
   color?: ThemeColor;
   bold?: boolean;
   italic?: boolean;
@@ -35,15 +38,15 @@ export interface TableStyleSlot {
   rowSpan: number;
   /** Swallowed by another cell's span. */
   covered: boolean;
-  /** Sides the cell's own `tcPr` decides, `noFill` included. */
-  explicitSides: ReadonlySet<CellSide>;
+  /** Borders the cell's own `tcPr` decides, `noFill` included. */
+  explicitSides: ReadonlySet<BorderSlot>;
 }
 
-type BorderKey = CellSide | 'insideH' | 'insideV';
+type BorderKey = BorderSlot | 'insideH' | 'insideV';
 
 /** `null` = the part turns it off; absent = the part says nothing. */
 interface StylePart {
-  fill?: ThemeColor | null;
+  fill?: PaintedColor | null;
   borders: Partial<Record<BorderKey, CellBorder | null>>;
   color?: ThemeColor;
   bold?: boolean;
@@ -155,7 +158,7 @@ export function resolveTableStyle(
       const cell: TableStyleCell = { border: {} };
       if (slot.covered) return cell;
 
-      let fill: ThemeColor | null | undefined = background;
+      let fill: PaintedColor | null | undefined = background;
       for (const { part } of layers[r][c]) {
         if (part.fill !== undefined) fill = part.fill;
         if (part.color) cell.color = part.color;
@@ -183,6 +186,13 @@ export function resolveTableStyle(
           if (other && (!edge || other.rank > edge.rank)) edge = other;
         }
         if (edge?.line) cell.border[side] = { ...edge.line };
+      }
+      // A diagonal belongs to its cell alone: the strongest part that has one.
+      for (const key of ['tlToBr', 'blToTr'] as const) {
+        if (slot.explicitSides.has(key)) continue;
+        const lines = layers[r][c].map((l) => l.part.borders[key]).filter((l) => l !== undefined);
+        const line = lines[lines.length - 1];
+        if (line) cell.border[key] = { ...line };
       }
       return cell;
     }),
@@ -230,6 +240,13 @@ function findStyle(tblPr: Element, ctx: SlideParseContext): Element | undefined 
   return ctx.tableStyles?.get(id) ?? builtInStyle(id);
 }
 
+/** `<a:tcBdr>` children; the diagonals are named by their corners. */
+const BORDER_ELEMENTS: ReadonlyArray<readonly [BorderKey, string]> = [
+  ['left', 'left'], ['right', 'right'], ['top', 'top'], ['bottom', 'bottom'],
+  ['insideH', 'insideH'], ['insideV', 'insideV'],
+  ['tlToBr', 'tl2br'], ['blToTr', 'tr2bl'],
+];
+
 function parsePart(el: Element, ctx: SlideParseContext): StylePart {
   const part: StylePart = { borders: {} };
 
@@ -248,8 +265,8 @@ function parsePart(el: Element, ctx: SlideParseContext): StylePart {
   part.fill = parseFill(tcStyle, ctx);
   const tcBdr = child(tcStyle, 'tcBdr');
   if (tcBdr) {
-    for (const key of ['left', 'right', 'top', 'bottom', 'insideH', 'insideV'] as const) {
-      const side = child(tcBdr, key);
+    for (const [key, name] of BORDER_ELEMENTS) {
+      const side = child(tcBdr, name);
       if (side) part.borders[key] = parseBorder(side, ctx);
     }
   }
@@ -262,13 +279,10 @@ function parseOnOff(v: string | undefined): boolean | undefined {
 }
 
 /** `<a:fill>` or `<a:fillRef>`. Fills a cell cannot hold are left unset. */
-function parseFill(host: Element, ctx: SlideParseContext): ThemeColor | null | undefined {
+function parseFill(host: Element, ctx: SlideParseContext): PaintedColor | null | undefined {
   const fill = child(host, 'fill');
-  if (fill) {
-    if (child(fill, 'noFill')) return null;
-    const solid = child(fill, 'solidFill');
-    return solid && parseColorFromContainer(solid, ctx.clrMap);
-  }
+  if (fill && child(fill, 'blipFill')) ctx.report.skippedImages += 1;
+  if (fill) return child(fill, 'noFill') ? null : parsePaintedColor(fill, ctx);
   const ref = child(host, 'fillRef');
   if (!ref) return undefined;
   if (attrInt(ref, 'idx') === 0) return null;
@@ -279,10 +293,9 @@ function parseBorder(side: Element, ctx: SlideParseContext): CellBorder | null |
   const ln = child(side, 'ln');
   if (ln) {
     if (child(ln, 'noFill')) return null;
-    const solid = child(ln, 'solidFill');
-    const color = solid && parseColorFromContainer(solid, ctx.clrMap);
+    const color = parsePaintedColor(ln, ctx);
     if (!color) return undefined;
-    return { color, width: emuToStrokePx(attrInt(ln, 'w') ?? 9525, ctx.scale) };
+    return { color, width: emuToStrokePx(attrInt(ln, 'w') ?? 9525, ctx.scale), ...parseDash(ln) };
   }
   const ref = child(side, 'lnRef');
   if (!ref) return undefined;

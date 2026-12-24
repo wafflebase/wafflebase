@@ -8,12 +8,14 @@ import type {
   Background,
   Guide,
   GuideAxis,
+  Layout,
   Meta,
   Slide,
   SlideAnimation,
   SlideTransition,
   SlidesDocument,
 } from '../model/presentation';
+import { newDeckFonts, type DeckFont } from '../model/deck-fonts';
 import type { Block } from '@wafflebase/docs';
 import type {
   ArrowheadStyle,
@@ -33,8 +35,11 @@ import { generateId, isBlocksEmpty } from '../model/element';
 import { applyLayoutToSlide, createBuiltInLayouts, resolveDeckLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
 import {
   deckSlideHeight,
+  masterIdForLayout,
   MAX_DECK_SLIDE_HEIGHT,
   pushRecent,
+  slideMaster,
+  slideTheme,
 } from '../model/presentation';
 import { scaleElementHeight } from '../model/slide-size';
 import { DEFAULT_MASTER } from '../model/master';
@@ -183,20 +188,35 @@ export class MemSlidesStore implements SlidesStore {
     );
   }
 
+  /**
+   * The master and theme a slide on master `current` has once it takes
+   * `layout`, with the `masterId` to store on it.
+   */
+  private masterForLayout(layout: Layout, current: string | undefined) {
+    const masterId = masterIdForLayout(layout, current, this.doc);
+    return {
+      masterId,
+      master: slideMaster({ masterId }, this.doc) ?? this.doc.masters[0],
+      theme: slideTheme({ masterId }, this.doc) ?? this.doc.themes[0],
+    };
+  }
+
   addSlide(layoutId: string, atIndex?: number): string {
     this.requireBatch();
     const layout = this.resolveLayout(layoutId);
     const id = generateId();
     const refs = slotRefsForLayout(layout);
-    const master =
-      this.doc.masters.find((m) => m.id === this.doc.meta.masterId)
-      ?? this.doc.masters[0];
-    const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0];
+    const slides = this.doc.slides;
+    const insertAt =
+      atIndex === undefined ? slides.length : Math.max(0, Math.min(atIndex, slides.length));
+    const { masterId, master, theme } = this.masterForLayout(
+      layout,
+      slides[Math.max(0, insertAt - 1)]?.masterId,
+    );
     const slide: Slide = {
       id,
       layoutId: layout.id,
+      ...(masterId !== undefined && { masterId }),
       // Inherit background (no explicit fill) so master/layout background
       // edits cascade at render via resolveBackgroundFill.
       background: {},
@@ -229,10 +249,7 @@ export class MemSlidesStore implements SlidesStore {
       }),
       notes: [],
     };
-    const insertAt = atIndex === undefined
-      ? this.doc.slides.length
-      : Math.max(0, Math.min(atIndex, this.doc.slides.length));
-    this.doc.slides.splice(insertAt, 0, slide);
+    slides.splice(insertAt, 0, slide);
     return id;
   }
 
@@ -320,6 +337,10 @@ export class MemSlidesStore implements SlidesStore {
       throw new Error(`[slides] theme '${themeId}' not in document`);
     }
     this.doc.meta.themeId = themeId;
+    // The slides of any other imported master are re-skinned too.
+    for (const m of this.doc.masters) {
+      if (m.id !== this.doc.meta.masterId) m.themeId = themeId;
+    }
   }
 
   updateTheme(themeId: string, patch: ThemePatch): void {
@@ -364,21 +385,19 @@ export class MemSlidesStore implements SlidesStore {
 
   /**
    * Re-seed placeholder typography on EMPTY placeholders of the patched
-   * types across every slide, so a master type-style edit reaches slides
-   * that have not been typed into yet. Placeholders the user typed into
-   * keep their content and styling. Only runs for the active master.
+   * types across every slide on this master, so a master type-style edit
+   * reaches slides that have not been typed into yet. Placeholders the user
+   * typed into keep their content and styling.
    */
   private cascadeMasterStyles(master: Master, types: string[]): void {
-    if (master.id !== this.doc.meta.masterId) return;
     // Mirror YorkieSlidesStore.cascadeMasterStyles: fall back to
     // defaultLight when the document has no themes, so both stores seed
     // identical blocks.
     const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0]
-      ?? defaultLight;
+      slideTheme({ masterId: master.id }, this.doc) ?? this.doc.themes[0] ?? defaultLight;
     const typeSet = new Set(types);
     for (const slide of this.doc.slides) {
+      if (slideMaster(slide, this.doc)?.id !== master.id) continue;
       for (const el of slide.elements) {
         if (el.type !== 'text') continue;
         const t = el.placeholderRef?.type;
@@ -495,6 +514,9 @@ export class MemSlidesStore implements SlidesStore {
     // addSlide / layout-change land in the new height space rather than
     // the old one.
     this.doc.layouts = scaleLayoutsByFactor(this.doc.layouts, factor);
+    for (const master of this.doc.masters) {
+      for (const el of master.staticElements ?? []) scaleElementHeight(el, factor);
+    }
     this.doc.meta.slideHeight = height;
   }
 
@@ -506,20 +528,21 @@ export class MemSlidesStore implements SlidesStore {
     );
   }
 
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    const current = this.readMeta().fonts ?? [];
+    const added = newDeckFonts(current, fonts);
+    if (added.length > 0) this.doc.meta.fonts = [...current, ...added];
+  }
+
   applyLayout(slideId: string, layoutId: string): void {
     this.requireBatch();
     const slide = this.requireSlide(slideId);
-    const master =
-      this.doc.masters.find((m) => m.id === this.doc.meta.masterId)
-      ?? this.doc.masters[0];
-    const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0];
-    applyLayoutToSlide(
-      slide,
-      this.resolveLayout(layoutId),
-      master && theme ? { master, theme } : undefined,
-    );
+    const layout = this.resolveLayout(layoutId);
+    const { masterId, master, theme } = this.masterForLayout(layout, slide.masterId);
+    applyLayoutToSlide(slide, layout, master && theme ? { master, theme } : undefined);
+    if (masterId === undefined) delete slide.masterId;
+    else slide.masterId = masterId;
   }
 
   setSlideTransition(slideId: string, transition: SlideTransition | undefined): void {

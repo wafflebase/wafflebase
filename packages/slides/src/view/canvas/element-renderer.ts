@@ -1,9 +1,9 @@
 import type { Element } from '../../model/element';
 import type { AnimState } from '../../anim/state';
-import type { PlaceholderStyle } from '../../model/master';
+import type { Master, PlaceholderStyle } from '../../model/master';
 import { placeholderHintFor } from '../../model/placeholder-hints';
 import type { SlidesDocument } from '../../model/presentation';
-import { deckFontScale } from '../../model/presentation';
+import { deckFontScale, slideMaster } from '../../model/presentation';
 import type { Theme } from '../../model/theme';
 import {
   IDENTITY_GROUP_TRANSFORM,
@@ -31,6 +31,8 @@ const EMPTY_LOOKUP: ReadonlyMap<string, Element> = new Map();
  */
 export interface ElementPaintOptions {
   showPlaceholderHints?: boolean;
+  /** The master whose placeholder styles the hints take; the deck's if absent. */
+  master?: Master;
 }
 const NO_PAINT_OPTIONS: ElementPaintOptions = {};
 
@@ -327,15 +329,13 @@ function drawElementBody(
           // boxes (no `placeholderRef`) must remain blank when empty —
           // and only on a surface that opted in (the editing canvas).
           // Slot typography (font role + size, color role, alignment)
-          // comes from the active master so the hint matches what the
+          // comes from the slide's master so the hint matches what the
           // user will see when they start typing.
           let placeholderHint:
             | { text: string; style: PlaceholderStyle }
             | undefined;
           if (paintOpts.showPlaceholderHints && element.placeholderRef) {
-            const master =
-              doc.masters.find((m) => m.id === doc.meta.masterId)
-              ?? doc.masters[0];
+            const master = paintOpts.master ?? slideMaster({}, doc) ?? doc.masters[0];
             const style =
               master?.placeholderStyles[element.placeholderRef.type]
               ?? master?.placeholderStyles.body;

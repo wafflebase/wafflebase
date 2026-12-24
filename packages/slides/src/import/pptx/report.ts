@@ -13,12 +13,14 @@ export interface ImportNotice {
 const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'groupsFlattened',
   'textBoxesPreScaled',
-  'uprightTextRotated',
+  'textColumnsReversed',
   'unknownShapes',
   'unknownLayoutTypes',
   'skippedImages',
+  'svgFallbacks',
   'skippedFonts',
   'paintsApproximated',
+  'themePicturesApproximated',
   'transitionsApproximated',
   'importedCharts',
   'unsupportedCharts',
@@ -40,15 +42,19 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
 export class ImportReport {
   groupsFlattened = 0;
   textBoxesPreScaled = 0;
-  /** East-Asian or stacked vertical text, whose upright glyphs we paint rotated. */
-  uprightTextRotated = 0;
+  /** Vertical text whose columns start at the left, which we start at the right. */
+  textColumnsReversed = 0;
   unknownShapes = 0;
   unknownLayoutTypes = 0;
   skippedImages = 0;
+  /** SVG pictures shown as the deck's own, less sharp, PNG because they could not be rasterized. */
+  svgFallbacks = 0;
   /** Embedded fonts the deck uses that were unusable, not permitted, or not stored. */
   skippedFonts = 0;
-  /** Pattern fills and gradient / pattern outlines drawn as one color. */
+  /** Paints drawn as something simpler: an unknown pattern, `path="shape"`. */
   paintsApproximated = 0;
+  /** Theme picture fills shown as a color, or stretched where the theme tiles or recolors them. */
+  themePicturesApproximated = 0;
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */

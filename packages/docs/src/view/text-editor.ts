@@ -17,6 +17,7 @@ import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
+import { measureDrawnText } from './drawn-text.js';
 import type { TextMeasurer } from './measurer.js';
 import { HangulAssembler, isJamo, type HangulResult } from './hangul.js';
 import { detectUrlBeforeCursor, isSafeUrl } from './url-detect.js';
@@ -5125,6 +5126,7 @@ export class TextEditor {
       a.letterSpacing === b.letterSpacing &&
       a.wordSpacing === b.wordSpacing &&
       a.charScale === b.charScale &&
+      a.caps === b.caps &&
       a.fontSize === b.fontSize &&
       a.fontFamily === b.fontFamily &&
       a.color === b.color &&
@@ -5673,7 +5675,7 @@ export class TextEditor {
               const font = resolveInlineFont(run.inline.style);
               let bestOffset = 0;
               for (let c = 0; c <= run.text.length; c++) {
-                const w = measurer.measureWidth(run.text.slice(0, c), font);
+                const w = measureDrawnText(measurer, run.text.slice(0, c), font);
                 if (run.x + w > localX) break;
                 bestOffset = c;
               }
@@ -5788,7 +5790,7 @@ export class TextEditor {
       for (const run of targetLine.runs) {
         const font = resolveInlineFont(run.inline.style);
         for (let i = 0; i <= run.text.length; i++) {
-          if (measurer.measureWidth(run.text.slice(0, i), font) + run.x >= cellLocalX) {
+          if (measureDrawnText(measurer, run.text.slice(0, i), font) + run.x >= cellLocalX) {
             return { blockId: targetBlock.id, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }
         }
@@ -6085,7 +6087,7 @@ export class TextEditor {
       for (const run of targetLine.runs) {
         const font = resolveInlineFont(run.inline.style);
         for (let i = 0; i <= run.text.length; i++) {
-          const w = measurer.measureWidth(run.text.slice(0, i), font) + run.x;
+          const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= localX) {
             const cellBlockId = dataBlock.tableData!.rows[cellAddr.rowIndex].cells[cellAddr.colIndex].blocks[currentBlockIndex].id;
             return { blockId: cellBlockId, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
@@ -6237,7 +6239,7 @@ export class TextEditor {
       for (const run of targetLine.runs) {
         const font = resolveInlineFont(run.inline.style);
         for (let i = 0; i <= run.text.length; i++) {
-          const w = measurer.measureWidth(run.text.slice(0, i), font) + run.x;
+          const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= cellLocalX) {
             return { blockId: cellBlockId, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }

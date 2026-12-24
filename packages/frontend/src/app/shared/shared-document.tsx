@@ -67,7 +67,8 @@ import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { docsFitLabel, useDocsZoomController } from "@/app/docs/docs-zoom";
 import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
-import type { SlidesEditor, Theme } from "@wafflebase/slides";
+import type { SlidesEditor } from "@wafflebase/slides";
+import { useSlideTheme } from "@/app/slides/use-slide-theme";
 import { setImageUrlResolver as setSlidesImageUrlResolver } from "@wafflebase/slides";
 import { setImageUrlResolver as setNotesImageUrlResolver } from "@wafflebase/notes";
 import { setImageUrlResolver as setSheetsImageUrlResolver } from "@/app/spreadsheet/image-cache";
@@ -553,7 +554,7 @@ function SharedDesktopSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const [currentThemeId, setCurrentThemeId] = useState("default-light");
+  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
   // Which right-side editing panel is docked. Mirrors the owner route
   // (`slides-detail.tsx`) so editor share links get the same theme /
   // format / motion panels. Stays null (unused) for read-only viewers.
@@ -570,20 +571,6 @@ function SharedDesktopSlidesLayout({
     docType: "slides",
     docId: token,
   });
-
-  useEffect(() => {
-    if (!store) return;
-    setCurrentThemeId(store.read().meta.themeId);
-    return store.onChange(() => {
-      setCurrentThemeId(store.read().meta.themeId);
-    });
-  }, [store]);
-
-  const activeTheme = useMemo<Theme | null>(() => {
-    if (!store) return null;
-    const doc = store.read();
-    return doc.themes.find((t) => t.id === currentThemeId) ?? null;
-  }, [store, currentThemeId]);
 
   // Image insert is gated on workspace-scoped auth (see image-upload.ts),
   // which share-link viewers don't have. Surface a toast instead of
@@ -680,7 +667,7 @@ function SharedMobileSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const [currentThemeId, setCurrentThemeId] = useState("default-light");
+  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
   // Which editing panel is open as a bottom sheet — mirrors the owner
   // mobile route so editor share links get theme / format / motion.
   type RightPanel = "theme" | "format" | "motion" | null;
@@ -695,20 +682,6 @@ function SharedMobileSlidesLayout({
     docType: "slides",
     docId: token,
   });
-
-  useEffect(() => {
-    if (!store) return;
-    setCurrentThemeId(store.read().meta.themeId);
-    return store.onChange(() => {
-      setCurrentThemeId(store.read().meta.themeId);
-    });
-  }, [store]);
-
-  const activeTheme = useMemo<Theme | null>(() => {
-    if (!store) return null;
-    const doc = store.read();
-    return doc.themes.find((t) => t.id === currentThemeId) ?? null;
-  }, [store, currentThemeId]);
 
   const handleImagePick = useCallback(() => {
     toast.info(sharedMessages().imageUploadUnavailable);

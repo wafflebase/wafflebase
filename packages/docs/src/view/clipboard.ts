@@ -15,6 +15,7 @@ import {
   normalizeCellPadding,
   normalizeFontSize,
   clampSpacing,
+  normalizeCaps,
   normalizeCharScale,
   normalizeLineHeight,
   normalizeLineHeightPt,
@@ -165,6 +166,8 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   if (wordSpacing !== undefined) style.wordSpacing = clampSpacing(wordSpacing);
   const charScale = normalizeCharScale(asNumber(value.charScale));
   if (charScale !== undefined) style.charScale = charScale;
+  const caps = normalizeCaps(value.caps);
+  if (caps !== undefined) style.caps = caps;
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
   // paginator splits an oversized row one page per iteration. Banded exactly

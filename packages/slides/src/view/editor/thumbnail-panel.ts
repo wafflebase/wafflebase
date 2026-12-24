@@ -508,6 +508,7 @@ export function mountThumbnailPanel(
           showLayoutPicker(document.body, {
             store,
             anchor: { x: event.clientX, y: event.clientY },
+            slideId: targetSlide.id,
             selectedLayoutId: targetSlide.layoutId,
             onPick: (layoutId) => {
               store.batch(() => store.applyLayout(anchorSlideId, layoutId));

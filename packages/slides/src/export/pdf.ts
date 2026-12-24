@@ -300,22 +300,26 @@ function rewriteImageSrcs(elements: readonly Element[], map: Map<string, string>
 
 /**
  * The document to rasterise {@link prepareExportSlide} clones against: the
- * same one, with the image srcs of its layouts' decoration rewritten too.
+ * same one, with the image srcs of its layouts' and masters' decoration
+ * rewritten too.
  */
 export function prepareExportLayouts(
   doc: SlidesDocument,
   map: Map<string, string>,
 ): SlidesDocument {
-  if (!doc.layouts?.some((l) => l.staticElements?.length)) return doc;
-  const layouts = structuredClone(doc.layouts);
-  for (const l of layouts) rewriteImageSrcs(l.staticElements ?? [], map);
-  return { ...doc, layouts };
+  const rewrite = <T extends { staticElements?: Element[] }>(owners: T[]): T[] => {
+    if (!owners?.some((o) => o.staticElements?.length)) return owners;
+    const copies = structuredClone(owners);
+    for (const o of copies) rewriteImageSrcs(o.staticElements ?? [], map);
+    return copies;
+  };
+  return { ...doc, layouts: rewrite(doc.layouts), masters: rewrite(doc.masters) };
 }
 
 /** Image srcs to preload before painting a (cleaned) slide of `doc`. */
 export function imageSrcsToPreload(
   slide: Slide,
-  doc?: Pick<SlidesDocument, 'layouts'>,
+  doc?: Pick<SlidesDocument, 'meta' | 'masters' | 'layouts'>,
 ): string[] {
   const srcs: string[] = [];
   const statics = doc ? slideStaticElements(slide, doc) : [];

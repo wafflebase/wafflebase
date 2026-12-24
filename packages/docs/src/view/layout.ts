@@ -21,6 +21,7 @@ import { computeTableLayout, type LayoutTable } from './table-layout.js';
 import { docsSingleLineMetrics } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
 import { canBreakBefore } from './line-break.js';
+import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
 
 /**
  * Stable string key for a `ResolvedFont`. Used as the prefix of the
@@ -28,7 +29,7 @@ import { canBreakBefore } from './line-break.js';
  * keys remain readable when debugging.
  */
 function fontKey(font: ResolvedFont): string {
-  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}`;
+  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}|${font.caps ?? ''}|${font.vertical ?? ''}`;
 }
 
 /**
@@ -106,7 +107,7 @@ export function cachedMeasureText(
   const key = `${fontKey(font)}\t${text}`;
   let width = cache.get(key);
   if (width === undefined) {
-    width = measurer.measureWidth(text, font);
+    width = measureDrawnText(measurer, text, font);
     cache.set(key, width);
   }
   return width;
@@ -156,7 +157,7 @@ export function disposeMeasureCache(measurer: TextMeasurer): void {
  * superscript text at full size). The pt-based fontSize is converted
  * to pixels via `ptToPx`.
  */
-export function resolveInlineFont(style: InlineStyle): ResolvedFont {
+export function resolveInlineFont(style: InlineStyle, vertical?: VerticalGlyphs): ResolvedFont {
   const isSuperOrSub = !!(style.superscript || style.subscript);
   const baseSizePt = style.fontSize ?? Theme.defaultFontSize;
   const sizePt = isSuperOrSub ? baseSizePt * 0.6 : baseSizePt;
@@ -182,6 +183,8 @@ export function resolveInlineFont(style: InlineStyle): ResolvedFont {
     resolved.wordSpacing = ptToPx(isSuperOrSub ? style.wordSpacing * 0.6 : style.wordSpacing);
   }
   if (style.charScale) resolved.charScale = style.charScale;
+  if (style.caps) resolved.caps = style.caps;
+  if (vertical) resolved.vertical = vertical;
   return resolved;
 }
 
@@ -239,6 +242,8 @@ export interface LayoutRun {
    * clone, or DOCX/PDF export.
    */
   composing?: boolean;
+  /** `LayoutOptions.vertical`: painters stand the upright glyphs up. */
+  vertical?: VerticalGlyphs;
 }
 
 /**
@@ -489,6 +494,12 @@ export interface LayoutOptions {
    * to. Slides text boxes only (OOXML `<a:bodyPr wrap="none">`).
    */
   wrap?: 'none';
+  /**
+   * The host paints this layout turned 90° clockwise and wants East-Asian
+   * (or all) glyphs standing upright. They then take one em of the line each.
+   * Slides text bodies only (OOXML `<a:bodyPr vert="eaVert">` and kin).
+   */
+  vertical?: VerticalGlyphs;
 }
 
 /** Line width under `wrap: 'none'`: finite, so indents still subtract from it. */
@@ -565,7 +576,7 @@ export function computeLayout(
   // another on the same cache (a deck converted mid-session).
   const leadingKey = leadingCacheKey(opts?.singleLineMetrics);
   const breakKey = opts?.breakCjkBySyllable ? 'cjk' : 'word';
-  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${JSON.stringify(docStyles ?? {})}`;
+  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${opts?.vertical ?? ''}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
     && cache.contentWidth === contentWidth
@@ -650,7 +661,7 @@ export function computeLayout(
       const wrapWidth = opts?.wrap === 'none' ? NO_WRAP_WIDTH : availableWidth;
       lines = layoutBlock(
         effectiveBlock, measurer, wrapWidth, composingContext, docStyles, surface,
-        opts?.breakCjkBySyllable,
+        opts?.breakCjkBySyllable, opts?.vertical,
       );
       // Hand over the already-resolved spacing so the leading is not resolved
       // a second time (and cannot drift from the one this loop accumulated).
@@ -714,7 +725,7 @@ export function computeCharOffsets(
   if (offsets === undefined) {
     offsets = new Array<number>(text.length);
     for (let i = 0; i < text.length; i++) {
-      offsets[i] = measurer.measureWidth(text.slice(0, i + 1), font);
+      offsets[i] = measureDrawnText(measurer, text.slice(0, i + 1), font);
     }
     cache.set(key, offsets);
   }
@@ -743,9 +754,10 @@ export function caretOffsetX(
   if (offsets.length >= localOffset) {
     return offsets[localOffset - 1];
   }
-  return measurer.measureWidth(
+  return measureDrawnText(
+    measurer,
     run.text.slice(0, localOffset),
-    resolveInlineFont(run.inline.style),
+    resolveInlineFont(run.inline.style, run.vertical),
   );
 }
 
@@ -760,6 +772,7 @@ export function layoutBlock(
   docStyles?: DocStyles,
   surface?: StyleSurface,
   breakCjkBySyllable = false,
+  vertical?: VerticalGlyphs,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
   const resolved = resolveBlockInlines(block, docStyles, surface);
@@ -777,7 +790,7 @@ export function layoutBlock(
     composingIndex = injected.composingIndex;
   }
   // Measure all segments (word-level)
-  const segments = measureSegments(inlines, measurer, breakCjkBySyllable);
+  const segments = measureSegments(inlines, measurer, breakCjkBySyllable, vertical);
 
   if (segments.length === 0) {
     // Empty block — one empty line
@@ -819,6 +832,7 @@ export function layoutBlock(
         charStart: seg.charStart + from,
         charEnd: seg.charStart + to,
         charOffsets: computeCharOffsets(measurer, text, seg.font),
+        ...(vertical && { vertical }),
       });
       lineWidth += width;
     };
@@ -832,7 +846,7 @@ export function layoutBlock(
     // word-level measurement, so re-using it here keeps character widths
     // consistent with the segment's nominal width.
     const measure = (from: number, to: number) =>
-      to > from ? measurer.measureWidth(seg.text.slice(from, to), seg.font) : 0;
+      to > from ? measureDrawnText(measurer, seg.text.slice(from, to), seg.font) : 0;
     // Trailing whitespace hangs: it neither ends a slice nor starts a line.
     const inkEnd = trimmedLength(seg.text);
     let charIdx = 0;
@@ -1144,6 +1158,7 @@ function measureSegments(
   inlines: Inline[],
   measurer: TextMeasurer,
   breakCjk: boolean,
+  vertical: VerticalGlyphs | undefined,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
   // Breaks are found in the block's whole text, so a run boundary inside a
@@ -1157,7 +1172,7 @@ function measureSegments(
     const inline = inlines[i];
     // Superscript/subscript runs use 60% of the original font size for
     // measurement; resolveInlineFont derives that flag from the style.
-    const font = resolveInlineFont(inline.style);
+    const font = resolveInlineFont(inline.style, vertical);
 
     // Image inlines are a single unbreakable segment spanning the entire
     // inline text (the Object Replacement Character placeholder). Width
@@ -1304,7 +1319,7 @@ function joinSplitWords(
   let x = startX;
   for (const run of joined) {
     if (grown.has(run)) {
-      const font = resolveInlineFont(run.inline.style);
+      const font = resolveInlineFont(run.inline.style, run.vertical);
       run.width = cachedMeasureText(measurer, run.text, font);
       run.charOffsets = computeCharOffsets(measurer, run.text, font);
     }

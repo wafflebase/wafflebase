@@ -496,6 +496,25 @@ describe('DocumentCopyService', () => {
     expect(withDocument).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a deck's embedded fonts, also across workspaces", async () => {
+    // `/fonts/<id>` is not workspace-scoped, so nothing has to be re-hosted.
+    const meta = {
+      fonts: [
+        {
+          family: 'Brand',
+          src: '/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf',
+        },
+      ],
+    };
+    const { service, targetRoot } = makeService({
+      sourceRoot: { meta, slides: [{ id: 's1' }] },
+    });
+    await service.copy({ ...SOURCE, type: 'slides' } as never, 42, {
+      workspaceId: 'ws-other',
+    });
+    expect(targetRoot.meta).toEqual(meta);
+  });
+
   it('reads and writes a form root under the form- key prefix', async () => {
     const { service, withDocument } = makeService({
       sourceRoot: { title: 'Survey', items: [{ id: 'q1' }] },

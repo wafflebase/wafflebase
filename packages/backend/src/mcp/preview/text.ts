@@ -1,7 +1,9 @@
 import {
   computeListCounters,
+  drawnPieces,
   listMarkerText,
   listMarkerX,
+  uprightPlacement,
 } from '@wafflebase/docs';
 import type {
   Block,
@@ -96,17 +98,32 @@ function tspan(
   paint: TextPaint,
   approximateScale: boolean,
 ): string {
+  // Capitals change the drawn text, and small ones its size.
+  const pieces = drawnPieces(text, run.inline.style?.caps);
+  if (!pieces) return pieceTspan(run, text, 1, paint, approximateScale);
+  return pieces
+    .map((p) => pieceTspan(run, p.text, p.scale, paint, approximateScale))
+    .join('');
+}
+
+function pieceTspan(
+  run: LayoutRun,
+  text: string,
+  pieceScale: number,
+  paint: TextPaint,
+  approximateScale: boolean,
+): string {
   const style = run.inline.style ?? {};
   const scale = approximateScale ? charScaleOf(run) : 1;
   const fontPx = runFontPx(run);
   const decoration = [
-    style.underline || style.href ? 'underline' : '',
-    style.strikethrough ? 'line-through' : '',
+    !run.vertical && (style.underline || style.href) ? 'underline' : '',
+    !run.vertical && style.strikethrough ? 'line-through' : '',
   ]
     .filter(Boolean)
     .join(' ');
   return `<tspan ${attrs({
-    'font-size': fontPx * Math.min(scale, 1),
+    'font-size': fontPx * pieceScale * Math.min(scale, 1),
     // Half an em is about an average glyph's advance.
     'letter-spacing': scale > 1 ? (scale - 1) * fontPx * 0.5 : undefined,
     'font-family': fontStack(style.fontFamily ?? paint.defaultFont),
@@ -179,6 +196,10 @@ export function paintLine(
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
   const y = baselineY(line, lineY, maxPx || DEFAULT_FONT_PT * PX_PER_PT);
+  if (runs.some((r) => r.vertical)) {
+    out.push(...line.runs.map((r) => verticalRun(r, lineX, y, paint)));
+    return out.join('');
+  }
   const single = segments.filter((seg) => seg.length > 0).length === 1;
   for (const seg of segments) {
     // Trailing spaces carry no ink but would shift centred/right text.
@@ -220,6 +241,52 @@ export function paintLine(
         '</text>',
     );
   }
+  return out.join('');
+}
+
+/**
+ * A run of a turned body whose East-Asian (or all) glyphs stand upright. They
+ * cannot flow with the turned ones in one `<text>`, so every piece goes at its
+ * laid-out x, and the lines through the run are drawn rather than left to
+ * `text-decoration`, which would turn with each glyph.
+ */
+function verticalRun(
+  run: LayoutRun,
+  lineX: number,
+  y: number,
+  paint: TextPaint,
+): string {
+  const style = run.inline.style ?? {};
+  if (style.image || !run.text.trim()) return '';
+  const fontPx = runFontPx(run);
+  const x = lineX + run.x;
+  const out: string[] = [];
+  for (const p of drawnPieces(run.text, style.caps, run.vertical) ?? []) {
+    if (!p.text.trim()) continue;
+    const px = x + (p.start > 0 ? run.charOffsets[p.start - 1] : 0);
+    const span = pieceTspan(run, p.text, p.scale, paint, true);
+    if (p.upright) {
+      const at = uprightPlacement(
+        p.text,
+        px,
+        y,
+        fontPx * p.scale,
+        charScaleOf(run),
+      );
+      out.push(
+        `<text ${attrs({ transform: `translate(${at.cx} ${at.cy}) rotate(-90)`, x: at.dx, y: at.dy, 'text-anchor': 'middle' })}>${span}</text>`,
+      );
+    } else {
+      out.push(
+        `<text ${attrs({ x: px, y })} xml:space="preserve">${span}</text>`,
+      );
+    }
+  }
+  const stroke = paint.color(style.color) ?? paint.defaultColor;
+  const rule = (ly: number) =>
+    `<line ${attrs({ x1: x, y1: ly, x2: x + run.width, y2: ly, stroke, 'stroke-width': 1 })}/>`;
+  if (style.underline || style.href) out.push(rule(y + 2));
+  if (style.strikethrough) out.push(rule(y - fontPx * 0.3));
   return out.join('');
 }
 

@@ -1,13 +1,14 @@
 import {
   DEFAULT_CELL_PADDING,
   isBlocksEmpty,
+  isCellBorder,
   type CellBorder,
   type Frame,
   type TableCell,
   type TableElement,
 } from '../../model/element';
 import type { Theme } from '../../model/theme';
-import { dashArray, resolveStrokeColor } from './render-context';
+import { dashArray, resolveFillStyle, resolveStrokeColor } from './render-context';
 import type { FrameSize } from './shapes/builder';
 import { measureTextBodyHeight, paintTextBody } from './text-renderer';
 
@@ -25,7 +26,7 @@ type Span = { row: number; col: number; rowSpan: number; gridSpan: number };
  *   1. cell fills (skip covered cells, account for gridSpan / rowSpan)
  *   2. cell text bodies (paintTextBody with cell padding + verticalAlign)
  *   3. cell borders (per side; dominant stroke wins on shared edges —
- *      OOXML border-collapse: thicker first, then darker)
+ *      OOXML border-collapse: thicker first, then darker), then diagonals
  *
  * The renderer is intentionally read-only — no selection overlays, no
  * resize handles. Editing affordances are added in later P-phases.
@@ -209,7 +210,7 @@ function paintCellFills(
       const y = rowY[span.row];
       const w = colX[span.col + span.gridSpan] - x;
       const h = rowY[span.row + span.rowSpan] - y;
-      ctx.fillStyle = resolveStrokeColor(cell.style.fill, theme);
+      ctx.fillStyle = resolveFillStyle(ctx, cell.style.fill, theme, w, h, x, y);
       ctx.fillRect(x, y, w, h);
     }
   }
@@ -277,6 +278,7 @@ function paintCellBorders(
   rowY: readonly number[],
   theme: Theme,
 ): void {
+  type Line = { from: [number, number]; to: [number, number]; stroke: CellBorder };
   type Edge = {
     axis: 'h' | 'v';
     a: number; // segment start
@@ -286,6 +288,7 @@ function paintCellBorders(
   };
   const horizontal = new Map<string, Edge>();
   const vertical = new Map<string, Edge>();
+  const diagonals: Line[] = [];
 
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
@@ -307,29 +310,31 @@ function paintCellBorders(
       if (bottom) registerEdge(horizontal, 'h', x0, x1, y1, bottom, theme);
       if (left) registerEdge(vertical, 'v', y0, y1, x0, left, theme);
       if (right) registerEdge(vertical, 'v', y0, y1, x1, right, theme);
+
+      const { tlToBr, blToTr } = cell.style.border ?? {};
+      if (isCellBorder(tlToBr)) diagonals.push({ from: [x0, y0], to: [x1, y1], stroke: tlToBr });
+      if (isCellBorder(blToTr)) diagonals.push({ from: [x0, y1], to: [x1, y0], stroke: blToTr });
     }
   }
 
-  const drawSegments = (edges: Map<string, Edge>) => {
-    for (const edge of edges.values()) {
-      ctx.strokeStyle = resolveStrokeColor(edge.stroke.color, theme);
-      ctx.lineWidth = edge.stroke.width;
-      ctx.setLineDash(dashArray(edge.stroke.dash, edge.stroke.width));
-      ctx.beginPath();
-      if (edge.axis === 'h') {
-        ctx.moveTo(edge.a, edge.p);
-        ctx.lineTo(edge.b, edge.p);
-      } else {
-        ctx.moveTo(edge.p, edge.a);
-        ctx.lineTo(edge.p, edge.b);
-      }
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
+  const drawLine = ({ from, to, stroke }: Line) => {
+    ctx.strokeStyle = resolveFillStyle(
+      ctx, stroke.color, theme,
+      Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]),
+      Math.min(from[0], to[0]), Math.min(from[1], to[1]),
+    );
+    ctx.lineWidth = stroke.width;
+    ctx.setLineDash(dashArray(stroke.dash, stroke.width));
+    ctx.beginPath();
+    ctx.moveTo(...from);
+    ctx.lineTo(...to);
+    ctx.stroke();
   };
 
-  drawSegments(horizontal);
-  drawSegments(vertical);
+  for (const e of horizontal.values()) drawLine({ from: [e.a, e.p], to: [e.b, e.p], stroke: e.stroke });
+  for (const e of vertical.values()) drawLine({ from: [e.p, e.a], to: [e.p, e.b], stroke: e.stroke });
+  diagonals.forEach(drawLine);
+  ctx.setLineDash([]);
 }
 
 function registerEdge(

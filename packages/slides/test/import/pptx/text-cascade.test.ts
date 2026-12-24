@@ -59,3 +59,26 @@ describe('a run color that cannot be read', () => {
     expect(parse(run, { defaultColor }).inlines[0].style.color).toEqual(defaultColor);
   });
 });
+
+describe('capitals', () => {
+  const listStyles = [el('<p:titleStyle><a:lvl1pPr><a:defRPr cap="all"/></a:lvl1pPr></p:titleStyle>')];
+  const run = (rPr: string) => `<a:r><a:rPr${rPr}/><a:t>straße</a:t></a:r>`;
+
+  it('reads the run\'s own and the inherited setting, keeping the typed text', () => {
+    expect(parse(run(' cap="small"')).inlines[0]).toMatchObject({ text: 'straße', style: { caps: 'small' } });
+    expect(parse(run(''), { listStyles }).inlines[0]).toMatchObject({ text: 'straße', style: { caps: 'all' } });
+    expect(parse(run(' cap="none"'), { listStyles }).inlines[0].style).not.toHaveProperty('caps');
+  });
+
+  it('writes it back', () => {
+    for (const cap of ['all', 'small'] as const) {
+      const block = parse(run(` cap="${cap}"`));
+      const xml = textBodyToXml({ blocks: [block] }, 'p:txBody');
+      expect(xml).toContain(`cap="${cap}"`);
+      expect(xml).toContain('<a:t>straße</a:t>');
+    }
+    const bad = parse(run(''));
+    bad.inlines[0].style.caps = '"/><x' as never;
+    expect(textBodyToXml({ blocks: [bad] }, 'p:txBody')).not.toContain('<x');
+  });
+});

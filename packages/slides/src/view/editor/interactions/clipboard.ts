@@ -1,4 +1,5 @@
 import type { Element } from '../../../model/element';
+import { normalizeDeckFonts, type DeckFont } from '../../../model/deck-fonts';
 
 /**
  * Custom MIME type used for slides element clipboard payloads. Phase 4's
@@ -16,6 +17,8 @@ const MAGIC = 'wafflebase/slides@v1';
 interface Payload {
   magic: string;
   elements: Element[];
+  /** Embedded fonts the elements use, for a paste into another deck. */
+  fonts?: unknown;
 }
 
 /**
@@ -26,8 +29,15 @@ interface Payload {
  * {@link pasteElements}). The id is otherwise harmless on paste: `addElement`
  * always overwrites the incoming id with a freshly generated one.
  */
-export function serializeElements(elements: readonly Element[]): string {
-  const payload: Payload = { magic: MAGIC, elements: [...elements] };
+export function serializeElements(
+  elements: readonly Element[],
+  fonts: readonly DeckFont[] = [],
+): string {
+  const payload: Payload = {
+    magic: MAGIC,
+    elements: [...elements],
+    ...(fonts.length > 0 && { fonts }),
+  };
   return JSON.stringify(payload);
 }
 
@@ -36,6 +46,17 @@ export function serializeElements(elements: readonly Element[]): string {
  * the payload is not JSON or is missing the slides magic.
  */
 export function deserializeElements(json: string): Element[] {
+  return deserializeClipboard(json).elements;
+}
+
+/**
+ * {@link deserializeElements} plus the embedded fonts that came along. Any
+ * page can write the clipboard, so only valid font entries survive.
+ */
+export function deserializeClipboard(json: string): {
+  elements: Element[];
+  fonts: DeckFont[];
+} {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -45,7 +66,7 @@ export function deserializeElements(json: string): Element[] {
   if (!isPayload(parsed)) {
     throw new Error('clipboard payload missing wafflebase/slides magic');
   }
-  return parsed.elements;
+  return { elements: parsed.elements, fonts: normalizeDeckFonts(parsed.fonts) };
 }
 
 function isPayload(v: unknown): v is Payload {

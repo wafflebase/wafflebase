@@ -21,11 +21,10 @@ This spec adds the editing UI: the toolbar fill dropdown gains a
 **stops-bar** (add / drag / delete stops, each with its own color + position +
 transparency) plus direction controls. That editing UI shipped, together with
 a `type` (`linear | radial`) / `center` discriminator on the `GradientFill`
-model. The **linear + radial** widening of the renderer, importer, and
-exporter, however, did **not** land: radial gradients are still collapsed to
-their first stop on import, `resolveFillStyle` paints linear only, `gradFillXml`
-always emits `<a:lin>`, and the editor emits `type: 'linear'` exclusively. The
-radial design below is retained as a not-yet-built follow-up.
+model. Radial gradients are now imported, painted and exported (see
+[slides-gradient-fill.md](slides-gradient-fill.md#path-gradients)), but the
+editor still emits `type: 'linear'` exclusively. The radial *editing* design
+below is retained as a not-yet-built follow-up.
 
 Google Slides is not a reference here: it has no gradient fill editor at all.
 The design follows **PowerPoint / Keynote**, whose stops-bar idiom is the de

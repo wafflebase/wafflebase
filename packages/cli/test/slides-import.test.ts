@@ -105,9 +105,12 @@ function makeClient(opts: {
   const createOk = opts.createOk ?? true;
   const putOk = opts.putOk ?? true;
   const newId = opts.newId ?? 'slides-new-id';
+  const upload = async () => ({ ok: false, status: 501, data: { url: '' } });
   return {
     createCalls,
     putCalls,
+    uploadImage: upload,
+    uploadFont: upload,
     createDocument: async (title, type) => {
       createCalls.push({ title, type });
       return {

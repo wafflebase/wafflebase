@@ -5,8 +5,8 @@
  * bold, measured in slide points). The backdrop is resolved at three
  * points across the middle of the painted text: the element's own fill,
  * then whatever paints beneath it (filled shapes and filled text boxes,
- * alpha-composited, the layout's decoration last), then the slide background (slide → layout → master).
- * A gradient counts as its worst stop. An image, table or chart under the
+ * alpha-composited, the layout's and master's decoration last), then the slide
+ * background (slide → layout → master). A gradient counts as its worst stop. An image, table or chart under the
  * text, or a background image, makes the backdrop unknown and the point is
  * skipped rather than guessed.
  *
@@ -17,9 +17,17 @@ import {
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideStaticElements,
+  slideTheme,
 } from '../../model/presentation';
 import type { Slide, SlidesDocument } from '../../model/presentation';
-import { resolveColor, type Fill, type Theme, type ThemeColor } from '../../model/theme';
+import { readPaint } from '../../model/paint';
+import {
+  representativeColor,
+  resolveColor,
+  type Fill,
+  type Theme,
+  type ThemeColor,
+} from '../../model/theme';
 import { contrastRatio, over, parseCssColor, toHex, type Rgba } from '../color';
 import {
   contains,
@@ -40,7 +48,7 @@ export function checkContrast(
   placed: PlacedElement[],
   ctx: DeckContext,
 ): Finding[] {
-  const theme = ctx.theme;
+  const theme = themeOf(slide, ctx);
   if (!theme) return [];
   const findings: Finding[] = [];
 
@@ -108,13 +116,15 @@ function fillColors(fill: Fill | string | undefined, theme: Theme): Rgba[] | und
     const c = parseCssColor(fill);
     return c ? [c] : undefined;
   }
-  if (fill.kind === 'gradient') {
-    const stops = fill.stops
+  // A pattern reads as its average color, which is the fill's own.
+  const paint = fill.kind === 'gradient' ? fill : readPaint(fill);
+  if (paint?.kind === 'gradient') {
+    const stops = paint.stops
       .map((s) => parseCssColor(resolveColor(s.color, theme)))
       .filter((c): c is Rgba => !!c);
     return stops.length > 0 ? stops : undefined;
   }
-  const c = parseCssColor(resolveColor(fill, theme));
+  const c = parseCssColor(resolveColor(representativeColor(fill), theme));
   return c ? [c] : undefined;
 }
 
@@ -144,7 +154,7 @@ function backdropAt(
     )
     .reverse();
   // Under every element comes the layout's decoration.
-  const statics = slideStaticElements(slide, { layouts: ctx.doc.layouts ?? [] });
+  const statics = slideStaticElements(slide, inheritanceOf(ctx));
   const decoration =
     statics.length > 0 ? placeElements({ ...slide, elements: [...statics] }, ctx).reverse() : [];
   const layers: PlacedElement[] = [target, ...below, ...decoration];
@@ -177,6 +187,20 @@ function resolveLayers(
     return colors.flatMap((c) => under.map((u) => over(c, u)));
   }
   return slideBackground(slide, ctx, theme);
+}
+
+/** What a slide inherits from; agent-written JSON may leave any of it out. */
+function inheritanceOf({ doc }: DeckContext): Pick<SlidesDocument, 'meta' | 'themes' | 'masters' | 'layouts'> {
+  return {
+    meta: doc.meta ?? ({} as SlidesDocument['meta']),
+    themes: doc.themes ?? [],
+    masters: doc.masters ?? [],
+    layouts: doc.layouts ?? [],
+  };
+}
+
+function themeOf(slide: Slide, ctx: DeckContext): Theme | undefined {
+  return slideTheme(slide, inheritanceOf(ctx)) ?? ctx.theme;
 }
 
 function slideBackground(slide: Slide, ctx: DeckContext, theme: Theme): Rgba[] | undefined {

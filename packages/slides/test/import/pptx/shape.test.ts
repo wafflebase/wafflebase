@@ -350,9 +350,9 @@ describe('parseSlide — shape inline text', () => {
     expect(fill.angle).toBeCloseTo(Math.PI / 4, 6);
   });
 
-  it('collapses a radial (<a:path>) gradient to a single stop', async () => {
-    // Radial gradients aren't modeled; they must degrade to their first
-    // stop (→ solid downstream), not paint along a wrong linear axis.
+  it('keeps a radial (<a:path>) gradient on its average color', async () => {
+    // A plain `GradientFill` would be painted along a wrong linear axis by
+    // clients that know no other.
     const xml = `<?xml version="1.0"?>
 <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
@@ -385,11 +385,10 @@ describe('parseSlide — shape inline text', () => {
       clrMap: new Map(),
     });
     const el = slide!.elements[0];
-    if (el.type !== 'shape' || el.data.fill?.kind !== 'gradient') {
-      throw new Error('expected a gradient-filled shape');
-    }
-    expect(el.data.fill.stops).toHaveLength(1);
-    expect(el.data.fill.stops[0].color).toEqual({ kind: 'srgb', value: '#0093FF' });
+    expect(el.type === 'shape' && el.data.fill).toMatchObject({
+      kind: 'srgb',
+      paint: { kind: 'gradient', type: 'radial', stops: [{ pos: 0 }, { pos: 1 }] },
+    });
   });
 
   it('defaults a gradient with no <a:lin> to a top→bottom angle', async () => {

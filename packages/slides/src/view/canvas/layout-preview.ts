@@ -36,9 +36,11 @@ function previewKey(
     theme.fonts,
     master.background,
     master.placeholderStyles,
+    master.staticElements ?? null,
     layout.placeholders,
     layout.background ?? null,
     layout.staticElements,
+    layout.hideMasterShapes ?? false,
   ]);
   return `${theme.id}:${master.id}:${layout.id}:${size.w}x${size.h}@${dpr}:${sig}`;
 }

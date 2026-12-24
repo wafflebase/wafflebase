@@ -60,7 +60,7 @@ export function slotRefsForLayout(layout: Layout): PlaceholderRef[] {
 /** Built-in layouts — order is the order they appear in the toolbar.
  *
  * These carry `masterId: 'default'` and an empty `staticElements` array;
- * only layouts imported from a PPTX decorate their slides. Geometry
+ * only layouts imported from a PPTX add decoration of their own. Geometry
  * mirrors Google Slides' eleven-layout default deck.
  */
 export const BUILT_IN_LAYOUTS: Layout[] = [
@@ -396,7 +396,8 @@ export function parsePlaceholderElementId(
  * Reuses `applyLayoutToSlide` so geometry and master/theme-seeded
  * typography match exactly what a real slide created from this layout
  * gets. Background is left empty (inherit) so the renderer resolves
- * layout→master→theme just as it does for live slides.
+ * layout→master→theme just as it does for live slides. `master` is recorded on
+ * the slide so that also holds for a layout of a secondary master.
  */
 export function buildLayoutSlide(
   layout: Layout,
@@ -406,6 +407,7 @@ export function buildLayoutSlide(
   const slide: Slide = {
     id: layoutEditSlideId(layout.id),
     layoutId: layout.id,
+    masterId: master.id,
     background: {},
     elements: [],
     notes: [],

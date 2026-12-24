@@ -112,6 +112,10 @@ export interface YorkieSlide {
   animations?: SlideAnimation[];
   /** Left out of the slideshow. Absent ⇒ shown. */
   hidden?: true;
+  /** The slide's master when it is not the deck's; matches `Slide.masterId`. */
+  masterId?: string;
+  /** Hides layout and master decoration; matches `Slide.hideMasterShapes`. */
+  hideMasterShapes?: true;
 }
 
 export type YorkieElement =
@@ -226,4 +230,6 @@ export interface YorkieLayout {
   background?: Background;
   /** Logos and bars an imported layout paints behind its slides. */
   staticElements?: SlideElement[];
+  /** Hides the master's decoration; matches `Layout.hideMasterShapes`. */
+  hideMasterShapes?: true;
 }

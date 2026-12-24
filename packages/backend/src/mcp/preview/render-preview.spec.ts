@@ -209,6 +209,27 @@ describe('render_preview SVG renderer', () => {
       expect((svg.match(/<text /g) ?? []).length).toBe(2);
     });
 
+    it('stands East-Asian glyphs up and draws capitals', () => {
+      const text = (inline: object, extra: object = {}): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 60, 800),
+          data: { blocks: [{ ...para(''), inlines: [inline] }], ...extra },
+        }) as Element;
+      const svg = (el: Element) =>
+        renderPreviewSvg('slides', deck([[el]]), { format: 'svg' }, svgOnly)
+          .svg!;
+      const vertical = svg(
+        text({ text: '한글ab', style: {} }, { direction: 'eaVert' }),
+      );
+      expect(
+        vertical.match(/rotate\(-90\)[^>]*><tspan [^>]*>[한글]</g),
+      ).toHaveLength(2);
+      expect(vertical).toContain('>ab<');
+      const caps = svg(text({ text: 'Aß', style: { caps: 'small' } }));
+      expect(caps).toMatch(/>A<\/tspan><tspan [^>]*>SS</);
+    });
+
     it('embeds fetched images and lists the sources it needs', () => {
       expect(
         imageSources('slides', doc, { format: 'svg', slide: '1' }),

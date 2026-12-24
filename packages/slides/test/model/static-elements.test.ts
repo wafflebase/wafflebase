@@ -96,8 +96,8 @@ describe('layout static elements', () => {
 
   it('reach the PDF export: fonts, fetched images and preloads', async () => {
     const doc = await deck();
-    const layout = doc.layouts.find((l) => l.staticElements.length > 0)!;
-    const logo = layout.staticElements.find((e): e is ImageElement => e.type === 'image')!;
+    const statics = doc.masters[0].staticElements!;
+    const logo = statics.find((e): e is ImageElement => e.type === 'image')!;
     logo.data.src = 'https://cdn.test/logo.png';
     const { map } = await resolveDeckImages(doc, async () => {
       throw new Error('forbidden');
@@ -108,7 +108,7 @@ describe('layout static elements', () => {
     expect(imageSrcsToPreload(exportDoc.slides[0], exportDoc)).toEqual([rewritten]);
     expect(logo.data.src).toBe('https://cdn.test/logo.png');
 
-    (layout.staticElements[0] as ShapeElement).data.text = {
+    (statics[0] as ShapeElement).data.text = {
       blocks: [
         {
           ...doc.slides[0].elements.flatMap((e) => (e.type === 'text' ? e.data.blocks : []))[0],

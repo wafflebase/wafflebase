@@ -1,57 +1,220 @@
 import type { Stroke } from '../../model/element';
+import { focusInsets, gradientAxis, gradientFocus, PATTERN_PIXEL, patternBitmap, readPaint } from '../../model/paint';
 import { presetDashPattern } from '../../model/stroke-dash';
-import type { SlidesDocument } from '../../model/presentation';
+import { slideTheme, type Slide, type SlidesDocument } from '../../model/presentation';
 import {
   representativeColor,
   resolveColor,
   type Fill,
+  type GradientFill,
+  type GradientStop,
+  type PatternFill,
   type Theme,
   type ThemeColor,
 } from '../../model/theme';
 
+/** The box a gradient spans, in the coordinates being painted in. */
+export type PaintBox = { x?: number; y?: number; w: number; h: number };
+
 /**
- * Resolve a shape {@link Fill} to a canvas `fillStyle` value: a CSS color
- * string for a solid `ThemeColor`, or a `CanvasGradient` for a linear
- * gradient. The gradient is laid out across the element's local `w × h`
- * box (painters draw in local coords) along `fill.angle`, so the caller
- * must pass the shape's frame size. A degenerate gradient (0 or 1 stop)
- * falls back to the single representative color so nothing paints
- * transparent.
+ * Resolve a fill, stroke or cell color to a canvas `fillStyle` /
+ * `strokeStyle`: a CSS color for a solid, a `CanvasGradient` or a
+ * `CanvasPattern` for a {@link Fill} that is or carries one. A gradient is laid
+ * out across the `w × h` box at `(x, y)` along its angle, so painters pass the
+ * element's local box. Whatever cannot be painted (fewer than two stops, a box
+ * without extent, an unreadable `paint`, no canvas for the tile) falls back to
+ * the solid color, so nothing paints transparent.
  */
 export function resolveFillStyle(
   ctx: CanvasRenderingContext2D,
-  fill: Fill,
+  fill: Fill | string,
   theme: Theme,
   w: number,
   h: number,
-): string | CanvasGradient {
-  if (fill.kind !== 'gradient') return resolveColor(fill, theme);
-  const stops = fill.stops;
-  // Center the gradient axis and extend it so the box's corners project
-  // onto [start, end] — matches how CSS/PowerPoint span a linear gradient
-  // across the whole rectangle regardless of angle.
-  const cx = w / 2;
-  const cy = h / 2;
-  const dx = Math.cos(fill.angle);
-  const dy = Math.sin(fill.angle);
-  const half = (Math.abs(dx) * w + Math.abs(dy) * h) / 2;
-  // Degenerate cases — fewer than two stops, or a zero-length axis (a 0×0
-  // box, e.g. mid insert-drag) — can't form a blend; paint the
-  // representative solid so nothing renders a single-stop / empty gradient.
-  if (stops.length < 2 || half === 0) {
-    return resolveColor(representativeColor(fill), theme);
-  }
-  const grad = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
-  for (const s of stops) {
-    grad.addColorStop(Math.max(0, Math.min(1, s.pos)), resolveColor(s.color, theme));
-  }
+  x = 0,
+  y = 0,
+): string | CanvasGradient | CanvasPattern {
+  if (typeof fill === 'string') return fill;
+  const paint = fill.kind === 'gradient' ? fill : readPaint(fill);
+  const style =
+    paint?.kind === 'gradient'
+      ? gradientStyle(ctx, paint, theme, { x, y, w, h })
+      : paint && patternStyle(ctx, paint, theme);
+  return style ?? resolveColor(representativeColor(fill), theme);
+}
+
+function gradientStyle(
+  ctx: CanvasRenderingContext2D,
+  gradient: GradientFill,
+  theme: Theme,
+  box: PaintBox,
+): CanvasGradient | CanvasPattern | undefined {
+  const { angle, stops } = gradient;
+  if (gradient.type !== 'linear') return pathGradientStyle(ctx, gradient, theme, box);
+  const axis = stops.length < 2 ? undefined : gradientAxis(angle, box.w, box.h, box.x, box.y);
+  if (!axis) return undefined;
+  const grad = ctx.createLinearGradient(axis.x1, axis.y1, axis.x2, axis.y2);
+  addStops(grad, stops, theme);
   return grad;
+}
+
+/** `inner` is the share of the axis before the first stop begins. */
+function addStops(grad: CanvasGradient, stops: GradientStop[], theme: Theme, inner = 0): void {
+  for (const s of stops) {
+    const pos = Math.max(0, Math.min(1, s.pos));
+    grad.addColorStop(Math.min(1, inner + pos * (1 - inner)), resolveColor(s.color, theme));
+  }
+}
+
+function pathGradientStyle(
+  ctx: CanvasRenderingContext2D,
+  gradient: GradientFill,
+  theme: Theme,
+  { x = 0, y = 0, w, h }: PaintBox,
+): CanvasGradient | CanvasPattern | undefined {
+  const f = gradient.stops.length < 2 ? undefined : gradientFocus(gradient, w, h, x, y);
+  if (!f) return undefined;
+  if (gradient.type === 'radial') {
+    const grad = ctx.createRadialGradient(f.cx, f.cy, 0, f.cx, f.cy, f.r);
+    addStops(grad, gradient.stops, theme, f.inner);
+    return grad;
+  }
+  // Canvas has no rectangular gradient, so it is a picture stretched over the
+  // box. The picture is the same whatever the box, and smooth enough to scale.
+  const insets = focusInsets(gradient);
+  const colors = gradient.stops.map((s) => `${s.pos}:${resolveColor(s.color, theme)}`);
+  const tile = cachedTile(['rect', ...Object.values(insets), ...colors].join('|'), () =>
+    rectGradientTile(insets, gradient.stops, theme),
+  );
+  const pattern = tile && ctx.createPattern(tile, 'repeat');
+  if (!pattern) return undefined;
+  const span = 1 + 2 * RECT_MARGIN;
+  // A box without height (a level line) still has colors along it.
+  const [sx, sy] = [w, h].map((side) => (Math.max(side, 1) * span) / RECT_TILE);
+  pattern.setTransform({
+    a: sx, b: 0, c: 0, d: sy,
+    e: x - Math.max(w, 1) * RECT_MARGIN,
+    f: y - Math.max(h, 1) * RECT_MARGIN,
+  });
+  return pattern;
+}
+
+const RECT_TILE = 256;
+/** Around the box, in its own size, for outlines reaching outside it. */
+const RECT_MARGIN = 0.25;
+
+function rectGradientTile(
+  { l, t, r, b }: { l: number; t: number; r: number; b: number },
+  stops: GradientStop[],
+  theme: Theme,
+): HTMLCanvasElement | undefined {
+  const [tile, ctx] = tileCanvas(RECT_TILE);
+  if (!ctx) return undefined;
+  // Let the canvas blend the stops, along the top row.
+  const ramp = ctx.createLinearGradient(0, 0, RECT_TILE, 0);
+  addStops(ramp, stops, theme);
+  ctx.fillStyle = ramp;
+  ctx.fillRect(0, 0, RECT_TILE, 1);
+  const colors = new Uint32Array(ctx.getImageData(0, 0, RECT_TILE, 1).data.buffer);
+  const image = ctx.createImageData(RECT_TILE, RECT_TILE);
+  const pixels = new Uint32Array(image.data.buffer);
+  /**
+   * How far `v` is from the focus towards the side it lies on, 0..1. A side
+   * the focus touches has no distance, inside the box or beyond it.
+   */
+  const along = (v: number, before: number, after: number) =>
+    before > 0 && v < before ? (before - v) / before
+    : after > 0 && v > 1 - after ? (v - 1 + after) / after
+    : 0;
+  const at = (i: number) => ((i + 0.5) / RECT_TILE) * (1 + 2 * RECT_MARGIN) - RECT_MARGIN;
+  for (let j = 0; j < RECT_TILE; j++) {
+    const dy = along(at(j), t, b);
+    for (let i = 0; i < RECT_TILE; i++) {
+      const d = Math.min(1, Math.max(dy, along(at(i), l, r)));
+      pixels[j * RECT_TILE + i] = colors[Math.round(d * (RECT_TILE - 1))];
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return tile;
+}
+
+/** Bitmap px per pattern pixel: enough to stay crisp when zoomed in. */
+const TILE_SCALE = 8;
+/**
+ * Device px per pattern pixel below which a pattern would only shimmer (a
+ * thumbnail in the slide strip), so its average color is painted instead.
+ */
+const MIN_PATTERN_PIXEL = 0.5;
+const MAX_TILES = 64;
+const tiles = new Map<string, HTMLCanvasElement>();
+
+function cachedTile(key: string, make: () => HTMLCanvasElement | undefined): HTMLCanvasElement | undefined {
+  let tile = tiles.get(key);
+  if (!tile) {
+    tile = make();
+    if (!tile) return undefined;
+    if (tiles.size >= MAX_TILES) tiles.clear();
+    tiles.set(key, tile);
+  }
+  return tile;
+}
+
+function tileCanvas(side: number): [HTMLCanvasElement, CanvasRenderingContext2D] | [undefined, undefined] {
+  if (typeof document === 'undefined') return [undefined, undefined];
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = side;
+  const ctx = tile.getContext('2d');
+  return ctx ? [tile, ctx] : [undefined, undefined];
+}
+
+function patternStyle(
+  ctx: CanvasRenderingContext2D,
+  { preset, fg, bg }: PatternFill,
+  theme: Theme,
+): CanvasPattern | undefined {
+  const m = ctx.getTransform?.();
+  const devicePixel = m ? Math.hypot(m.a, m.b) * PATTERN_PIXEL : TILE_SCALE;
+  if (devicePixel < MIN_PATTERN_PIXEL) return undefined;
+  const colors = [resolveColor(bg, theme), resolveColor(fg, theme)];
+  const key = [preset, ...colors].join('|');
+  let tile = cachedTile(key, () => patternTile(patternBitmap(preset)!, colors));
+  // Sampling the full tile at close to one device px per cell would turn the
+  // pattern into a coarser, false one, so blend it down to that size first.
+  const full = tile;
+  if (full && devicePixel < 2) {
+    const side = Math.max(1, Math.round(8 * devicePixel));
+    tile = cachedTile(`${key}|${side}`, () => {
+      const [small, sctx] = tileCanvas(side);
+      if (!sctx) return undefined;
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(full, 0, 0, side, side);
+      return small;
+    });
+  }
+  if (!tile) return undefined;
+  const pattern = ctx.createPattern(tile, 'repeat');
+  const scale = (8 * PATTERN_PIXEL) / tile.width;
+  pattern?.setTransform({ a: scale, b: 0, c: 0, d: scale, e: 0, f: 0 });
+  return pattern ?? undefined;
+}
+
+function patternTile(rows: readonly number[], colors: string[]): HTMLCanvasElement | undefined {
+  const [tile, ctx] = tileCanvas(8 * TILE_SCALE);
+  if (!ctx) return undefined;
+  rows.forEach((row, y) => {
+    for (let x = 0; x < 8; x++) {
+      ctx.fillStyle = colors[(row >> (7 - x)) & 1];
+      ctx.fillRect(x * TILE_SCALE, y * TILE_SCALE, TILE_SCALE, TILE_SCALE);
+    }
+  });
+  return tile;
 }
 
 /**
  * Resolve a stroke color that may be either a legacy ThemeColor discriminated
  * union (stored in older Yorkie documents) or a plain CSS/hex string (produced
- * by the toolbar redesign and all new editing paths).
+ * by the toolbar redesign and all new editing paths). Always a solid: for a
+ * color carrying a gradient or pattern use {@link resolveFillStyle}.
  */
 export function resolveStrokeColor(color: Stroke['color'], theme: Theme): string {
   if (typeof color === 'string') return color;
@@ -113,7 +276,8 @@ export function dashArray(
 }
 
 /**
- * Point `ctx` at a stroke: color, width, cap, join and dash. `join` is the
+ * Point `ctx` at a stroke: color, width, cap, join and dash. `box` is what
+ * a gradient outline spans: the outlined shape's own box. `join` is the
  * painter's corner style for a stroke that names none. Pair with
  * {@link resetStroke}, or the pattern reaches whatever is stroked next under
  * the same `save()`.
@@ -122,9 +286,10 @@ export function applyStroke(
   ctx: CanvasRenderingContext2D,
   stroke: Stroke,
   theme: Theme,
+  box: PaintBox,
   join: CanvasLineJoin = 'miter',
 ): void {
-  ctx.strokeStyle = resolveStrokeColor(stroke.color, theme);
+  ctx.strokeStyle = resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y);
   ctx.lineWidth = stroke.width;
   ctx.lineJoin = stroke.join ?? join;
   ctx.lineCap = stroke.cap ?? 'butt';
@@ -164,4 +329,9 @@ export function getActiveTheme(doc: SlidesDocument): Theme {
     );
   }
   return t;
+}
+
+/** The theme `slide` is painted with: its master's, else the active one. */
+export function getSlideTheme(doc: SlidesDocument, slide: Pick<Slide, 'masterId'>): Theme {
+  return slideTheme(slide, doc) ?? getActiveTheme(doc);
 }

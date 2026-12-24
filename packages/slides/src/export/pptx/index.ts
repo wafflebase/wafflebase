@@ -13,13 +13,13 @@
  *   _rels/.rels              → ppt/presentation.xml (officeDocument)
  *   ppt/_rels/presentation.xml.rels
  *     → ppt/theme/theme1.xml     (theme)
- *     → ppt/slideMasters/slideMaster1.xml  (slideMaster)
+ *     → ppt/slideMasters/slideMasterN.xml  (slideMaster, one per master used)
  *     → ppt/slides/slideN.xml    (slide, one per slide)
- *   ppt/slideMasters/_rels/slideMaster1.xml.rels
- *     → ppt/theme/theme1.xml     (theme)
- *     → ppt/slideLayouts/slideLayoutN.xml  (slideLayout, one per layout)
+ *   ppt/slideMasters/_rels/slideMasterN.xml.rels
+ *     → ppt/theme/themeN.xml     (theme)
+ *     → ppt/slideLayouts/slideLayoutM.xml  (slideLayout, one per layout)
  *   ppt/slideLayouts/_rels/slideLayoutN.xml.rels
- *     → ppt/slideMasters/slideMaster1.xml  (slideMaster)
+ *     → ppt/slideMasters/slideMasterM.xml  (slideMaster)
  *   ppt/slides/_rels/slideN.xml.rels
  *     → ppt/slideLayouts/slideLayoutM.xml  (slideLayout — the slide's layout)
  *     → ppt/media/imageK.{ext}             (image, one per image element)
@@ -31,6 +31,9 @@
  *   Callers that don't need images can pass a deck with no image elements and
  *   omit `opts.fetchImage`.
  *
+ * ## Embedded fonts
+ *   See `embedded-fonts.ts`. Optional via `opts.fetchFont`; never fails the export.
+ *
  * ## Content types added
  *   - presentation.xml:    presentationml.presentation.main+xml
  *   - theme/themeN.xml:    theme+xml
@@ -40,8 +43,16 @@
  *   - slides/notesN.xml:   presentationml.notesSlide+xml
  */
 
-import type { Layout, SlidesDocument } from '../../model/presentation.js';
-import { resolveBackgroundFill } from '../../model/presentation.js';
+import type { Layout, Slide, SlidesDocument } from '../../model/presentation.js';
+import type { Master } from '../../model/master.js';
+import type { Theme } from '../../model/theme.js';
+import {
+  isInheritableFill,
+  resolveBackgroundFill,
+  resolveBackgroundImage,
+  slideMaster,
+  slideTheme,
+} from '../../model/presentation.js';
 import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
@@ -51,10 +62,11 @@ import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
 import { REL_TYPES } from './templates.js';
 import { themeToXml } from './theme.js';
-import { masterToXml, sldLayoutIdLstXml } from './master.js';
+import { masterToXml, sldLayoutIdLstXml, type LayoutId } from './master.js';
 import { layoutToXml } from './layout.js';
 import { slideToXml, notesSlideToXml } from './slide.js';
 import { presentationToXml } from './presentation.js';
+import { embedFonts } from './embedded-fonts.js';
 import type { ElementXmlCtx } from './group.js';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import { toExportScale, withPaintedDefaults } from './physical-scale.js';
@@ -65,7 +77,7 @@ import { toExportScale, withPaintedDefaults } from './physical-scale.js';
 
 export interface ExportPptxOptions {
   /**
-   * Called once per unique image `src` across all slides and layouts. Must return the
+   * Called once per unique image `src` across slides, layouts and masters. Must return the
    * raw image bytes and MIME type so the exporter can embed the file in the
    * `ppt/media/` directory.
    *
@@ -85,6 +97,16 @@ export interface ExportPptxOptions {
    * while the browser export keeps the loud failure its UI can report.
    */
   onImageError?: (src: string, error: unknown) => void;
+  /**
+   * Called once per font file in `meta.fonts` the deck uses, always with a
+   * `/fonts/<id>` path on our own backend. Without it no font is embedded.
+   */
+  fetchFont?: (src: string) => Promise<Uint8Array>;
+  /**
+   * A font that could not be fetched, or whose `fsType` forbids embedding.
+   * The deck exports without it either way: its text keeps the family name.
+   */
+  onFontError?: (src: string, error: unknown) => void;
   /** Progress callback: `(done, total, 'slides')` once before work, then after each serialized slide. */
   onProgress?: (done: number, total: number, phase: string) => void;
 }
@@ -152,13 +174,15 @@ export async function exportPptx(
   const writer = new PptxWriter();
 
   // -------------------------------------------------------------------------
-  // Step 1: Pre-scan all image elements across all slides and the layouts to
-  // emit (dedup by src).
+  // Step 1: Pre-scan all image elements across all slides and the masters and
+  // layouts to emit (dedup by src).
   // -------------------------------------------------------------------------
-  const layoutsToEmit = selectLayouts(deck);
+  const mastersToEmit = selectMasters(deck);
   const allImageSrcs = new Set<string>();
   for (const elements of [
-    ...layoutsToEmit.map((l) => l.staticElements ?? []),
+    ...mastersToEmit.flatMap(({ master, layouts }) =>
+      [master, ...layouts].map((owner) => owner?.staticElements ?? []),
+    ),
     ...deck.slides.map((s) => s.elements),
   ]) {
     for (const el of flattenElements(elements)) {
@@ -166,6 +190,12 @@ export async function exportPptx(
         allImageSrcs.add(el.data.src);
       }
     }
+  }
+  for (const owner of [
+    ...mastersToEmit.flatMap(({ master, layouts }) => [master, ...layouts]),
+    ...deck.slides,
+  ]) {
+    if (owner?.background?.image?.src) allImageSrcs.add(owner.background.image.src);
   }
 
   // -------------------------------------------------------------------------
@@ -202,7 +232,7 @@ export async function exportPptx(
     }
   }
 
-  // Builds the serializer context of one slide or layout part. Image and
+  // Builds the serializer context of one slide, layout or master part. Image and
   // hyperlink rels are part-local (each part has its own .rels file), so they
   // are deduped per part.
   const elementContext = (partPath: string, elements: readonly Element[]): ElementXmlCtx => {
@@ -213,18 +243,20 @@ export async function exportPptx(
       rIds.set(key, rId);
       return rId;
     };
+    const imageRId = (src: string): string | null => {
+      const mediaPath = srcToMediaPath.get(src);
+      // Every src was pre-scanned, so the only way one is missing is a fetch
+      // the caller chose to survive via `onImageError`. `null` drops the
+      // picture rather than writing an invalid `r:embed=""`; with no
+      // reporter the fetch loop above already threw.
+      if (!mediaPath) return null;
+      return once(`image:${src}`, () =>
+        writer.addRel(partPath, REL_TYPES.image, `../${mediaPath}`),
+      );
+    };
     return {
-      resolveImageRId: (el: ImageElement) => {
-        const mediaPath = srcToMediaPath.get(el.data.src);
-        // Every src was pre-scanned, so the only way one is missing is a fetch
-        // the caller chose to survive via `onImageError`. `null` drops the
-        // element rather than writing an invalid `r:embed=""`; with no
-        // reporter the fetch loop above already threw.
-        if (!mediaPath) return null;
-        return once(`image:${el.data.src}`, () =>
-          writer.addRel(partPath, REL_TYPES.image, `../${mediaPath}`),
-        );
-      },
+      resolveImageRId: (el: ImageElement) => imageRId(el.data.src),
+      resolveBackgroundRId: imageRId,
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
       connectorFrame: (el) => connectorExportFrame(el, worldLookup),
       connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
@@ -235,102 +267,56 @@ export async function exportPptx(
   };
 
   // -------------------------------------------------------------------------
-  // Step 3: Theme parts.
+  // Steps 3 and 4: theme, master and layout parts.
   //
-  // The importer picks up the theme via a `theme` rel from
-  // ppt/presentation.xml. We emit the deck's first theme (which, after an
-  // import, is the imported theme). If there are no themes at all, fall back
-  // to the built-in default-light via a minimal synthetic XML — importPptx
-  // always populates at least BUILT_IN_THEMES so this path should be rare.
+  // Each master gets a theme part of its own, as PowerPoint requires, and its
+  // own copy of the layouts its slides use. The rel chain:
+  //   presentation → first theme, and every master (added in step 6)
+  //   master → theme, and each of its layouts
+  //   layout → master
+  //   slide → one layout
   // -------------------------------------------------------------------------
-  const themes = deck.themes.length > 0 ? deck.themes.slice(0, 1) : [];
-  const themePaths: string[] = [];
-  for (let i = 0; i < themes.length; i++) {
-    const theme = themes[i];
-    const themePath = `ppt/theme/theme${i + 1}.xml`;
-    writer.addPart(themePath, themeToXml(theme, i + 1), CT_THEME);
-    themePaths.push(themePath);
-  }
+  const layoutPaths: Array<{ master: Master | undefined; byId: Map<string, string>; first: string }> = [];
+  const masterIds: number[] = [];
+  // Master and layout ids share one space, from 2^31.
+  let nextId = 2147483648;
+  let layoutCount = 0;
 
-  // If no theme was available (extremely unlikely), emit a placeholder path
-  // so the rest of the wiring doesn't need to branch.
-  const primaryThemePath = themePaths[0] ?? null;
-
-  // -------------------------------------------------------------------------
-  // Step 4: Master + layout parts.
-  //
-  // We emit one master (the deck's first master or DEFAULT_MASTER) and the
-  // layouts `selectLayouts` picked. The rel chain expected by the importer:
-  //   presentation → master (slideMaster)
-  //   master → theme (theme)
-  //   master → each layout (slideLayout)
-  //   layout → master (slideMaster)
-  //   slide → one layout (slideLayout)
-  // -------------------------------------------------------------------------
-  const masterObj = deck.masters.length > 0 ? deck.masters[0] : null;
-
-  // Final guard: if the deck has no layouts at all, synthesise a minimal blank
-  // layout so every slide's layout rel resolves to a valid part.
-  const useFallbackLayout = layoutsToEmit.length === 0;
-  const FALLBACK_LAYOUT_ID = '__fallback_blank__';
-
-  const masterPath = 'ppt/slideMasters/slideMaster1.xml';
-
-  // Emit layout XMLs and build layoutId → layoutPath map.
-  const layoutIdToPath = new Map<string, string>();
-
-  if (useFallbackLayout) {
-    // No layouts at all — emit a single minimal blank layout so every slide's
-    // layout rel resolves to a valid part.
-    const layoutPath = 'ppt/slideLayouts/slideLayout1.xml';
-    writer.addPart(layoutPath, fallbackLayoutXml(), CT_SLIDE_LAYOUT);
-    layoutIdToPath.set(FALLBACK_LAYOUT_ID, layoutPath);
-    writer.addRel(layoutPath, REL_TYPES.slideMaster, '../slideMasters/slideMaster1.xml');
-  } else {
-    for (let i = 0; i < layoutsToEmit.length; i++) {
-      const layout = layoutsToEmit[i];
-      const layoutPath = `ppt/slideLayouts/slideLayout${i + 1}.xml`;
-      writer.addPart(
-        layoutPath,
-        layoutToXml(layout, i + 1, elementContext(layoutPath, layout.staticElements ?? [])),
-        CT_SLIDE_LAYOUT,
-      );
-      layoutIdToPath.set(layout.id, layoutPath);
-
-      // layout → master rel
-      writer.addRel(layoutPath, REL_TYPES.slideMaster, '../slideMasters/slideMaster1.xml');
+  mastersToEmit.forEach(({ master, theme, layouts }, m) => {
+    const masterFile = `slideMasters/slideMaster${m + 1}.xml`;
+    const masterPath = `ppt/${masterFile}`;
+    masterIds.push(nextId++);
+    if (theme) {
+      const themeFile = `theme/theme${m + 1}.xml`;
+      writer.addPart(`ppt/${themeFile}`, themeToXml(theme, m + 1), CT_THEME);
+      writer.addRel(masterPath, REL_TYPES.theme, `../${themeFile}`);
     }
-  }
 
-  // master → theme rel (importer looks for this via `pickRelTarget(presRels,'theme')` on
-  // ppt/presentation.xml, but also the master carries a theme rel for color mapping).
-  if (primaryThemePath) {
-    writer.addRel(masterPath, REL_TYPES.theme, '../theme/theme1.xml');
-  }
+    const byId = new Map<string, string>();
+    const layoutIds: LayoutId[] = layouts.map((layout) => {
+      const n = ++layoutCount;
+      const layoutFile = `slideLayouts/slideLayout${n}.xml`;
+      const layoutPath = `ppt/${layoutFile}`;
+      const ctx = elementContext(layoutPath, layout.staticElements ?? []);
+      writer.addPart(layoutPath, layoutToXml(withInheritedBackground(layout, master), n, ctx), CT_SLIDE_LAYOUT);
+      writer.addRel(layoutPath, REL_TYPES.slideMaster, `../${masterFile}`);
+      byId.set(layout.id, layoutPath);
+      return {
+        id: nextId++,
+        rId: writer.addRel(masterPath, REL_TYPES.slideLayout, `../${layoutFile}`),
+      };
+    });
+    layoutPaths.push({ master, byId, first: byId.get(layouts[0].id)! });
 
-  // master → layout rels. Their ids go into the master's
-  // `<p:sldLayoutIdLst>`, so the master XML is emitted after them.
-  const layoutRIds: string[] = [];
-  if (useFallbackLayout) {
-    layoutRIds.push(
-      writer.addRel(masterPath, REL_TYPES.slideLayout, '../slideLayouts/slideLayout1.xml'),
+    // The master lists its layouts, so its XML comes after them.
+    writer.addPart(
+      masterPath,
+      master
+        ? masterToXml(master, layoutIds, elementContext(masterPath, master.staticElements ?? []))
+        : fallbackMasterXml(layoutIds),
+      CT_SLIDE_MASTER,
     );
-  } else {
-    for (let i = 0; i < layoutsToEmit.length; i++) {
-      layoutRIds.push(
-        writer.addRel(
-          masterPath,
-          REL_TYPES.slideLayout,
-          `../slideLayouts/slideLayout${i + 1}.xml`,
-        ),
-      );
-    }
-  }
-
-  const masterXml = masterObj
-    ? masterToXml(masterObj, 0, layoutRIds)
-    : fallbackMasterXml(layoutRIds);
-  writer.addPart(masterPath, masterXml, CT_SLIDE_MASTER);
+  });
 
   // -------------------------------------------------------------------------
   // Step 5: Slide parts — emit each slide, wire image + layout rels.
@@ -347,27 +333,26 @@ export async function exportPptx(
 
     const ctx = elementContext(slidePath, slide.elements);
 
-    // Always serialize the *resolved* effective fill (slide → layout →
-    // master → role) so master/layout background edits round-trip. A real
-    // slide override returns itself; an inheriting slide — whether it has
-    // no fill OR a bare `{role:'background'}` fill (the legacy default,
-    // which resolveBackgroundFill also treats as inherit) — resolves to
-    // the master/layout color. Background *images* are still not exported
-    // (see backgroundToXml).
-    const slideForXml = {
+    // A slide with no background of its own (a bare `background` role fill,
+    // the legacy default, counts as none) writes none, and inherits from the
+    // layout and master parts. Otherwise write what it shows: a fill and a
+    // picture inherit separately in the model but are one property in OOXML.
+    const { fill, image } = slide.background;
+    const inherits = !image && (!fill || isInheritableFill(fill));
+    const slideForXml: Slide = {
       ...slide,
-      background: {
-        ...slide.background,
-        fill: resolveBackgroundFill(slide, deck),
-      },
+      background: inherits
+        ? {}
+        : { fill: resolveBackgroundFill(slide, deck), image: resolveBackgroundImage(slide, deck) },
     };
 
     // Emit slide XML.
     writer.addPart(slidePath, slideToXml(slideForXml, ctx), CT_SLIDE);
 
-    // Determine this slide's layout. Fall back to first layout or blank.
-    const resolvedLayoutPath =
-      layoutIdToPath.get(slide.layoutId) ?? 'ppt/slideLayouts/slideLayout1.xml';
+    // Determine this slide's layout under its master, else that master's first.
+    const master = slideMaster(slide, deck);
+    const owner = layoutPaths.find((p) => p.master === master) ?? layoutPaths[0];
+    const resolvedLayoutPath = owner.byId.get(slide.layoutId) ?? owner.first;
 
     // Image rels are added during slideToXml() via resolveImageRId.
     // Add the layout rel after so it follows any image rels in rId order.
@@ -396,13 +381,16 @@ export async function exportPptx(
   // -------------------------------------------------------------------------
   // Step 6: presentation.xml → master rel + theme rel.
   // -------------------------------------------------------------------------
-  const masterRId = writer.addRel(
-    'ppt/presentation.xml',
-    REL_TYPES.slideMaster,
-    'slideMasters/slideMaster1.xml',
-  );
+  const masterRefs = masterIds.map((id, m) => ({
+    id,
+    rId: writer.addRel(
+      'ppt/presentation.xml',
+      REL_TYPES.slideMaster,
+      `slideMasters/slideMaster${m + 1}.xml`,
+    ),
+  }));
 
-  if (primaryThemePath) {
+  if (mastersToEmit[0].theme) {
     writer.addRel('ppt/presentation.xml', REL_TYPES.theme, 'theme/theme1.xml');
   }
 
@@ -411,7 +399,7 @@ export async function exportPptx(
   // -------------------------------------------------------------------------
   writer.addPart(
     'ppt/presentation.xml',
-    presentationToXml(deck, slideRIds, masterRId),
+    presentationToXml(deck, slideRIds, masterRefs, await embedFonts(input, writer, opts)),
     CT_PRESENTATION,
   );
 
@@ -421,53 +409,56 @@ export async function exportPptx(
   return writer.build();
 }
 
+const hasBackground = (l: Layout): boolean => !!(l.background?.fill || l.background?.image);
+
 /**
- * The layouts to write: the exported master's, plus any decorated one a slide
- * uses. The first is where a slide with an unknown layout lands, so it must
- * not decorate the slide: a deck with decorated ones only gets a blank.
+ * `layout` with the half of the background it leaves to `master` filled in,
+ * since a `<p:bg>` replaces the inherited one whole.
  */
-function selectLayouts(deck: SlidesDocument): Layout[] {
-  const masterId = deck.masters[0]?.id ?? 'default';
-  const used = new Set(deck.slides.map((s) => s.layoutId));
-  const isPlain = (l: Layout): boolean => !l.staticElements?.length;
-  const picked = deck.layouts.filter(
-    (l) => l.masterId === masterId || (!isPlain(l) && used.has(l.id)),
-  );
-  if (picked.length === 0) return picked;
-  const plain =
-    picked.find(isPlain) ??
-    deck.layouts.find(isPlain) ??
-    BUILT_IN_LAYOUTS.find((l) => l.id === 'blank');
-  return plain ? [plain, ...picked.filter((l) => l !== plain)] : picked;
+function withInheritedBackground(layout: Layout, master: Master | undefined): Layout {
+  if (!hasBackground(layout)) return layout;
+  return { ...layout, background: { ...master?.background, ...layout.background } };
 }
 
-// ---------------------------------------------------------------------------
-// Fallback layout XML (used when the deck has no layouts at all)
-// ---------------------------------------------------------------------------
+interface MasterToEmit {
+  /** Absent when the deck has no masters. */
+  master: Master | undefined;
+  theme: Theme | undefined;
+  /** Never empty. */
+  layouts: Layout[];
+}
+
+/** The deck's own master, then each other one a slide is on. */
+function selectMasters(deck: SlidesDocument): MasterToEmit[] {
+  const own = slideMaster({}, deck) ?? deck.masters[0];
+  const masters = new Set([own, ...deck.slides.map((s) => slideMaster(s, deck) ?? own)]);
+  return [...masters].map((master) => ({
+    master,
+    theme: slideTheme({ masterId: master?.id }, deck) ?? deck.themes[0],
+    layouts: selectLayouts(
+      deck,
+      master,
+      deck.slides.filter((s) => (slideMaster(s, deck) ?? own) === master),
+    ),
+  }));
+}
 
 /**
- * Emit a bare-minimum blank slide layout when the deck has no layout records.
- * This ensures every slide's layout rel resolves to a valid part even for
- * programmatically constructed decks that omit layout data.
+ * The layouts to write under `master`: its own, plus any its `slides` use. The
+ * first is where a slide with an unknown layout lands, so it must add nothing
+ * to the slide: with no such one, a blank goes before them.
  */
-function fallbackLayoutXml(): string {
-  return (
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<p:sldLayout` +
-    ` xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"` +
-    ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"` +
-    ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"` +
-    ` type="blank"` +
-    `>` +
-    `<p:cSld>` +
-    `<p:spTree>` +
-    `<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
-    `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>` +
-    `</p:spTree>` +
-    `</p:cSld>` +
-    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>` +
-    `</p:sldLayout>`
-  );
+function selectLayouts(
+  deck: SlidesDocument,
+  master: Master | undefined,
+  slides: readonly Slide[],
+): Layout[] {
+  const used = new Set(slides.map((s) => s.layoutId));
+  const isPlain = (l: Layout): boolean =>
+    !l.staticElements?.length && !l.hideMasterShapes && !hasBackground(l);
+  const picked = deck.layouts.filter((l) => l.masterId === master?.id || used.has(l.id));
+  const plain = picked.find(isPlain) ?? BUILT_IN_LAYOUTS[0];
+  return [plain, ...picked.filter((l) => l !== plain)];
 }
 
 // ---------------------------------------------------------------------------
@@ -478,7 +469,7 @@ function fallbackLayoutXml(): string {
  * Emit a bare-minimum slide master when the deck has no master records.
  * This avoids a crash while still producing a structurally valid archive.
  */
-function fallbackMasterXml(layoutRIds: readonly string[]): string {
+function fallbackMasterXml(layoutIds: readonly LayoutId[]): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<p:sldMaster` +
@@ -494,7 +485,7 @@ function fallbackMasterXml(layoutRIds: readonly string[]): string {
     `</p:spTree>` +
     `</p:cSld>` +
     `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
-    sldLayoutIdLstXml(layoutRIds) +
+    sldLayoutIdLstXml(layoutIds) +
     `</p:sldMaster>`
   );
 }
