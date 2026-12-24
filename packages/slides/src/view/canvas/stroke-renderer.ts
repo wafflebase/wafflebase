@@ -1,6 +1,7 @@
 import type { ShapeKind, Stroke } from '../../model/element';
-import { strokePasses } from '../../model/stroke-compound';
+import type { Point } from '@wafflebase/core/geometry';
 import { paintOverhang } from '../../model/effects';
+import { compoundGaps, strokePasses } from '../../model/stroke-compound';
 import type { Theme } from '../../model/theme';
 import { createLayer, drawLayer } from './paint-layer';
 import { applyStroke, resetStroke, type PaintBox } from './render-context';
@@ -66,6 +67,35 @@ export function strokeShapePath(
     }
     target.stroke(path);
     target.restore();
+  }
+  drawLayer(ctx, layer);
+}
+
+/** The same for an open line that runs through `points`; `trace` draws its path. */
+export function strokeLine(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  trace: (target: CanvasRenderingContext2D) => void,
+  points: readonly Point[],
+  theme: Theme,
+  box: PaintBox,
+): void {
+  const gaps = compoundGaps(stroke, points);
+  const layer = gaps && createLayer(ctx, box, 2 * stroke.width);
+  const target = layer?.ctx ?? ctx;
+  applyStroke(target, stroke, theme, box);
+  target.beginPath();
+  trace(target);
+  target.stroke();
+  resetStroke(target);
+  if (!layer) return;
+  target.globalCompositeOperation = 'destination-out';
+  target.strokeStyle = '#000000';
+  for (const { points: gap, width } of gaps!) {
+    target.lineWidth = width;
+    target.beginPath();
+    gap.forEach((p, i) => (i === 0 ? target.moveTo(p.x, p.y) : target.lineTo(p.x, p.y)));
+    target.stroke();
   }
   drawLayer(ctx, layer);
 }

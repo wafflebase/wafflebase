@@ -211,11 +211,11 @@ expects to resolve them.
 | Freeform    | `<p:sp>` + `<a:custGeom>` | normalized path → `<a:pathLst>` with moveTo/lnTo/cubicBezTo/close      |
 | Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`/`<a:biLevel>`; `colorChange`→`<a:clrChange>`; brightness/contrast→`<a:lum>`. A tiled one is a `<p:sp>` with `<a:blipFill><a:tile>`, since a `<p:pic>` always stretches |
 | Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>` |
-| Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; the frame spans the two ends, and `rot` / `flipH` / `flipV` carry the drawing direction (`connectorExportFrame`). An imported preset is written back with its `prst`, `avLst`, `rot` and flips; an app-made elbow or curve as the `bentConnectorN` / `curvedConnectorN` that looks like its route (exact for elbows, close for curves). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners |
+| Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; the frame spans the two ends, and `rot` / `flipH` / `flipV` carry the drawing direction (`connectorExportFrame`). An imported preset is written back with its `prst`, `avLst`, `rot` and flips; an app-made elbow or curve as the `bentConnectorN` / `curvedConnectorN` that looks like its route (exact for elbows, close for curves). A glued end is written as `<a:stCxn>`/`<a:endCxn>` with the shape's final id and the site's number in its definition (`exportedSiteIndex`); one whose shape is not in the file is only drawn there |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
 
 Effects (`effects.ts`) attach an `<a:effectLst>` to any element's `spPr`, and
-to a group's `grpSpPr`. A freeform writes one `<a:path>` per part. Its arcs are
+to a group's `grpSpPr`, then the imported `<a:scene3d>` and `<a:sp3d>`. A freeform writes one `<a:path>` per part. Its arcs are
 stored by ellipse parameter and written by ray angle, which is what OOXML has.
 
 Strokes write their `cap`, `join` and dash. A dash imported from a PPTX is

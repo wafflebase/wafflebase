@@ -33,8 +33,6 @@ export async function parseDecoration(
     uploadImage: ctx.imageCtx.uploadImage,
     scale: ctx.imageCtx.scale,
     report: ctx.imageCtx.report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: ctx.clrMap,
     inherit: ctx.inherit,
     ...themeContext(ctx.theme),

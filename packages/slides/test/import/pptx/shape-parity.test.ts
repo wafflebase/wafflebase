@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** DrawingML that PowerPoint paints and the importer used to lose or distort. */
 import { describe, expect, it, vi } from 'vitest';
-import { shapeToXml } from '../../../src/export/pptx/shape';
+import { kindToPrst, shapeToXml } from '../../../src/export/pptx/shape';
 import { imageToXml } from '../../../src/export/pptx/image';
 import { emuScale } from '../../../src/import/pptx/geometry';
 import type { RasterizeSvg } from '../../../src/import/pptx/media';
@@ -9,7 +9,7 @@ import { readBackground } from '../../../src/import/pptx/background';
 import { ImportReport } from '../../../src/import/pptx/report';
 import { parseSpTree, type SlideParseContext } from '../../../src/import/pptx/shape';
 import { parseXml } from '../../../src/import/pptx/xml';
-import type { Element as SlideElement, GroupElement, ShapeElement } from '../../../src/model/element';
+import type { Element as SlideElement, GroupElement, ShapeElement, ShapeKind } from '../../../src/model/element';
 import type { ConnectorElement } from '../../../src/model/connector';
 import { defaultLight } from '../../../src/themes/default-light';
 
@@ -47,8 +47,6 @@ function makeCtx(over: Partial<SlideParseContext> = {}): SlideParseContext {
     uploadImage: vi.fn(async (_b: Uint8Array, mime: string) => `up:${mime}`),
     scale: SCALE,
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
     ...over,
   };
@@ -322,16 +320,17 @@ describe('flips inside groups', () => {
   });
 });
 
-describe('preset aliases', () => {
+describe('presets drawn like a basic shape', () => {
   it.each([
-    ['flowChartProcess', 'rect'],
-    ['flowChartDecision', 'diamond'],
-    ['flowChartAlternateProcess', 'roundRect'],
-    ['actionButtonHelp', 'actionButtonHelp'],
-  ])('%s -> %s with no notice', async (prst, kind) => {
+    ['flowChartProcess', 'flowChartProcess'],
+    ['flowChartDecision', 'flowChartDecision'],
+    ['flowChartAlternateProcess', 'flowChartAlternateProcess'],
+    ['homePlate', 'pentagonArrow'],
+  ])('%s keeps its name on export', async (prst, kind) => {
     const ctx = makeCtx();
     const [s] = await parse(sp(`${xfrm(0, 0, 90, 60)}<a:prstGeom prst="${prst}"/>`), ctx);
     expect(dataOf(s).kind).toBe(kind);
+    expect(kindToPrst(kind as ShapeKind)).toBe(prst);
     expect(ctx.report.unknownShapes).toBe(0);
   });
 });

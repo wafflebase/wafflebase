@@ -97,8 +97,6 @@ export async function parseXlsxDrawingObject(
     rels: toPptxRels(input.rels),
     scale: EMU_SCALE,
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     // A spreadsheet drawing has no `<p:clrMap>`: identity.
     clrMap: new Map(),
     lineStyleWidths,

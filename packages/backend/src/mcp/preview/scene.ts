@@ -17,13 +17,17 @@ import {
   connectorEnds,
   pathCurves,
   pathMidpoint,
+  pathPoints,
+  pointBounds,
   buildElementWorldLookup,
+  compoundGaps,
   dashArray,
   flowAnchor,
   freeformEnds,
   freeformParts,
   freeformSubpaths,
   layoutChart,
+  lineBounds,
   paintOverhang,
   presetTextInset,
   readChartData,
@@ -367,11 +371,7 @@ function outlineMarkup(
     };
     return `<path ${attrs(line)}/>`;
   });
-  const area = { maskUnits: 'userSpaceOnUse', ...bigBox };
-  const mask = addDef(
-    ctx.defs,
-    (id) => `<mask ${attrs({ id, ...area })}>${lines.join('')}</mask>`,
-  );
+  const mask = maskOf(lines.join(''), ctx);
   const line = {
     d,
     ...style,
@@ -381,6 +381,34 @@ function outlineMarkup(
   };
   const filled = own.fill !== 'none' ? `<path ${attrs({ d, ...own })}/>` : '';
   return `${filled}<path ${attrs(line)}/>`;
+}
+
+/** What {@link compoundGaps} leaves of an open line. */
+function gapMask(
+  stroke: Stroke,
+  points: readonly { x: number; y: number }[],
+  ctx: SceneContext,
+): string | undefined {
+  const gaps = compoundGaps(stroke, points);
+  if (!gaps || !spendRaster(ctx, MASK_COST, pointBounds(points)))
+    return undefined;
+  const lines = gaps.map(({ points: gap, width }) => {
+    const d = `M${gap.map((p) => `${n(p.x)} ${n(p.y)}`).join('L')}`;
+    const line = { d, fill: 'none', stroke: '#000000', 'stroke-width': width };
+    return `<path ${attrs(line)}/>`;
+  });
+  return maskOf(
+    `<rect ${attrs({ ...bigBox, fill: '#ffffff' })}/>${lines.join('')}`,
+    ctx,
+  );
+}
+
+function maskOf(markup: string, ctx: SceneContext): string {
+  const area = { maskUnits: 'userSpaceOnUse', ...bigBox };
+  return addDef(
+    ctx.defs,
+    (id) => `<mask ${attrs({ id, ...area })}>${markup}</mask>`,
+  );
 }
 
 const bigBox = { x: -1e6, y: -1e6, width: 2e6, height: 2e6 };
@@ -1059,30 +1087,26 @@ function renderConnector(
         )
         .join('')
     : pts.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('');
-  const points = curves ? curves.flatMap((c) => [c.p0, c.p1]) : pts;
   const mid = pathMidpoint(path);
   const stroke = el.stroke ?? {
     color: { kind: 'role', role: 'text' },
     width: 2,
   };
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const x0 = Math.min(...xs);
-  const y0 = Math.min(...ys);
-  const s = strokeAttrs(stroke, ctx, {
-    x: x0,
-    y: y0,
-    w: Math.max(...xs) - x0,
-    h: Math.max(...ys) - y0,
-  });
+  const box = pointBounds(curves ? curves.flatMap((c) => [c.p0, c.p1]) : pts);
+  const s = strokeAttrs(stroke, ctx, box);
+  const points = pathPoints(path);
+  const ends = connectorEnds(path);
+  const mask = s.stroke !== 'none' ? gapMask(stroke, points, ctx) : undefined;
+  const line = lineWithHeads(
+    `<path ${attrs({ d, fill: 'none', ...s, mask })}/>`,
+    [ends],
+    el.arrowheads,
+    s,
+    ctx,
+  );
+  const bounds = lineBounds(points, ends, el.arrowheads, stroke.width);
   const out = [
-    lineWithHeads(
-      `<path ${attrs({ d, fill: 'none', ...s })}/>`,
-      [connectorEnds(path)],
-      el.arrowheads,
-      s,
-      ctx,
-    ),
+    withEffects(line, el.effects, { ...bounds, rotation: 0 }, 1, ctx),
   ];
   if (el.label && hasText(el.label.blocks)) {
     const lay = layoutBlocks(el.label.blocks, 360, ctx);

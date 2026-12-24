@@ -30,7 +30,7 @@ import { effectsToXml } from './effects.js';
 import { imageToXml } from './image.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
-import { connectorToXml, type ConnectorBox } from './connector.js';
+import { connectorToXml, type ConnectorBox, type ConnectorGlueRefs } from './connector.js';
 import { chartFrameToXml } from './chart.js';
 import { withElementLink } from './link.js';
 import { escapeXmlAttr } from './xml.js';
@@ -54,6 +54,8 @@ export interface ElementXmlCtx {
   resolveImageSize?(el: ImageElement): MediaSize | null;
   /** Compute the bounding frame for a connector (from its start/end endpoints). */
   connectorFrame(el: ConnectorElement): ConnectorBox;
+  /** What its ends are attached to. Optional: absent ⇒ written as free. */
+  connectorGlue?(el: ConnectorElement): ConnectorGlueRefs;
   /**
    * The text box a labelled connector exports alongside itself (PPTX
    * connectors carry no text), or null. Optional: absent ⇒ labels drop.
@@ -101,7 +103,7 @@ function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
     case 'connector': {
       const label = ctx.connectorLabel?.(el) ?? null;
       return (
-        connectorToXml(el, ctx.connectorFrame(el)) +
+        connectorToXml(el, ctx.connectorFrame(el), ctx.connectorGlue?.(el)) +
         (label ? textElementToXml(label, ctx.resolveHyperlinkRId) : '')
       );
     }
@@ -157,5 +159,5 @@ export function groupToXml(el: GroupElement, ctx: ElementXmlCtx): string {
   // nothing renders nothing.
   if (!children) return '';
 
-  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}${effectsToXml(data.effects)}</p:grpSpPr>${children}</p:grpSp>`;
+  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}${effectsToXml(data.effects, { group: true })}</p:grpSpPr>${children}</p:grpSp>`;
 }

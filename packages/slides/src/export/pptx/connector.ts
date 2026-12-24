@@ -3,6 +3,8 @@ import { isStealth } from '../../model/arrowhead.js';
 import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../model/connector.js';
 import { pxToEmu, pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { fillXml } from './color.js';
+import { effectsToXml } from './effects.js';
+import { checkedEffects, turnEffects } from '../../model/effects.js';
 import { orientPaint } from '../../model/paint.js';
 import { avLstXml, escapeXmlAttr } from './xml.js';
 import type { Stroke } from '../../model/element.js';
@@ -32,6 +34,14 @@ const CONNECTOR_ADJUSTMENTS = ['adj1', 'adj2', 'adj3'];
 
 /** A connector's `<a:xfrm>` box, with the preset drawn in it if it bends. */
 export type ConnectorBox = Frame & { bends?: number; adj?: number[] };
+
+/** The element each end is attached to, and the place of the site in its `<a:cxnLst>`. */
+export type ConnectorGlueRefs = Partial<Record<'start' | 'end', { elementId: string; idx: number }>>;
+
+/** `id` is still an element id here; `spTreeXml` puts the shape's number in. */
+function glueXml(tag: 'stCxn' | 'endCxn', glue: ConnectorGlueRefs['start']): string {
+  return glue ? `<a:${tag} id="${escapeXmlAttr(glue.elementId)}" idx="${glue.idx}"/>` : '';
+}
 
 /**
  * Map ArrowheadKind to the OOXML `type` attribute for `<a:headEnd>`/`<a:tailEnd>`.
@@ -146,14 +156,16 @@ export function joinXml(stroke: Stroke | undefined): string {
  * store `start`/`end` endpoints, not a bounding frame directly.
  *
  * Round-trip fidelity:
+ * - attached ends → `<a:stCxn>` / `<a:endCxn>`, from `glue`
  * - `routing` → `<a:prstGeom prst>` via ROUTING_PRST
  * - `stroke.color` → its fill element inside `<a:ln>` (importer reads this)
  * - `stroke.width` → `<a:ln w>` in EMU (uniform px→EMU via pxToEmu)
  * - `stroke.dash` → `<a:prstDash val>` via {@link dashXml} (importer reads this)
+ * - `effects` → `<a:effectLst>`
  * - `arrowheads.start` → `<a:headEnd>`, `arrowheads.end` → `<a:tailEnd>`
  * - arrowhead `type` inverts `OOXML_ARROW_TO_KIND` from the importer
  */
-export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): string {
+export function connectorToXml(el: ConnectorElement, frame: ConnectorBox, glue?: ConnectorGlueRefs): string {
   const family = PRESET_FAMILY.get(el.routing);
   const prst = family && frame.bends ? `${family}${frame.bends}` : (ROUTING_PRST.get(el.routing) ?? 'line');
   const name = escapeXmlAttr(el.id);
@@ -189,7 +201,7 @@ export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): strin
   const nv =
     `<p:nvCxnSpPr>` +
     `<p:cNvPr id="0" name="${name}"/>` +
-    `<p:cNvCxnSpPr/>` +
+    `<p:cNvCxnSpPr>${glueXml('stCxn', glue?.start)}${glueXml('endCxn', glue?.end)}</p:cNvCxnSpPr>` +
     `<p:nvPr/>` +
     `</p:nvCxnSpPr>`;
 
@@ -198,6 +210,7 @@ export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): strin
     xfrm +
     `<a:prstGeom prst="${prst}">${avLstXml(frame.adj, CONNECTOR_ADJUSTMENTS)}</a:prstGeom>` +
     ln +
+    effectsToXml(turnEffects(checkedEffects(el.effects) ?? {}, -frame.rotation)) +
     `</p:spPr>`;
 
   return `<p:cxnSp>${nv}${spPr}</p:cxnSp>`;

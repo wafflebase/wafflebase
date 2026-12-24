@@ -1,3 +1,4 @@
+import type { Point } from '@wafflebase/core/geometry';
 import type { Stroke } from './element';
 
 /**
@@ -49,6 +50,45 @@ export function strokePasses(stroke: Stroke, closed: boolean): StrokePass[] | un
     if (close > 1e-9) passes.push({ width: 2 * close, erase: false, side });
   }
   return passes;
+}
+
+/**
+ * The gaps of a line along `points`, each a line of its own to clear from one
+ * plain stroke: such a line has no inside for {@link strokePasses} to clip to.
+ * `undefined` for a single line. Its outer edge is on the left of the way it
+ * runs, as it is on a closed outline drawn clockwise.
+ */
+export function compoundGaps(stroke: Stroke, points: readonly Point[]): Array<{ points: Point[]; width: number }> | undefined {
+  const gaps = GAPS.get(stroke.compound);
+  const line = points.filter((p, i) => i === 0 || p.x !== points[i - 1].x || p.y !== points[i - 1].y);
+  if (!gaps || line.length < 2) return undefined;
+  const { width } = stroke;
+  // On past the ends, through whatever caps they have.
+  line[0] = beyond(line[1], line[0], width);
+  line.push(beyond(line[line.length - 2], line.pop()!, width));
+  return gaps.map(([a, b]) => ({ width: (b - a) * width, points: beside(line, (1 / 2 - (a + b) / 2) * width) }));
+}
+
+/** The point `by` past `to`, coming from `from`. */
+function beyond(from: Point, to: Point, by: number): Point {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  return { x: to.x + ((to.x - from.x) / length) * by, y: to.y + ((to.y - from.y) / length) * by };
+}
+
+/** The line that runs `by` to the left of `points`, its corners mitered. */
+function beside(points: readonly Point[], by: number): Point[] {
+  const normals = points.slice(1).map((q, i) => {
+    const p = points[i];
+    const length = Math.hypot(q.x - p.x, q.y - p.y);
+    return { x: (q.y - p.y) / length, y: (p.x - q.x) / length };
+  });
+  return points.flatMap((p, i) => {
+    const [m, n] = [normals[i - 1] ?? normals[i], normals[i] ?? normals[i - 1]];
+    const k = 1 + m.x * n.x + m.y * n.y;
+    // Where the line turns back on itself a miter has no end.
+    if (k < 0.1) return [m, n].map((o) => ({ x: p.x + o.x * by, y: p.y + o.y * by }));
+    return [{ x: p.x + ((m.x + n.x) / k) * by, y: p.y + ((m.y + n.y) / k) * by }];
+  });
 }
 
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;

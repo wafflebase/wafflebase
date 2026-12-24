@@ -117,9 +117,24 @@ share it:
   mirrored by a flip. Scale and slant leave the `align` point in place.
 - Where no layer can be made (Node, jsdom) the older shadow is painted.
 
-Preset shadows (`prstShdw`) import as plain ones. Bevels and other 3-D, effects
-of connectors, and what is drawn in a simpler form are counted in
-`effectsApproximated`.
+Connectors have the same `effects`, at their top level. They are painted for the
+box around the line and its heads (`lineBounds`), which has a height even when
+the line is level. A connector keeps no rotation, so the importer adds that of
+its box, and of its groups, to the angles of a shadow (`turnEffects`). Turning a
+group in the app does not turn the shadows of its connectors.
+
+A compound line (`stroke.compound`) on a connector has no inside to clip to.
+`compoundGaps` (`model/stroke-compound.ts`) gives its gaps as lines beside the
+path, cleared from one plain stroke. The outer line is on the left of the way
+the connector runs, as on an outline drawn clockwise. No specification says so.
+
+Preset shadows (`prstShdw`) import as plain ones. `effects.threeD` holds bevels,
+depth and the camera (`<a:scene3d>`, `<a:sp3d>`). They are not drawn, since the
+standard names light rigs and materials without saying how they shade, but an
+export writes them back. They are typed values, not markup: `readThreeD`
+(`model/three-d.ts`) knows the enumerations and bounds the numbers. A scene's
+`<a:backdrop>` is dropped. 3-D, and whatever is drawn in a simpler form, is
+counted in `effectsApproximated`.
 
 ## Panel
 

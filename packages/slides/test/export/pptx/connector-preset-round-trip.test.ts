@@ -22,8 +22,6 @@ async function parse(body: string): Promise<SlideElement[]> {
     rels: new Map(),
     scale: emuScale(DEFAULT_WIDESCREEN_EMU),
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
   });
 }
@@ -51,6 +49,27 @@ describe('connector presets through PPTX', () => {
       const geom = `${xfrm(t)}<a:prstGeom prst="${prst}">${av(...adj)}</a:prstGeom>`;
       const [c] = (await parse(cxn(geom))) as ConnectorElement[];
       expect(write(c)).toBe(geom);
+    }
+  });
+
+  it('compound lines and effects survive, a turned shadow in the way of the slide', async () => {
+    const line = (dir: number, rotWithShape: string) =>
+      `<a:ln w="38100" cmpd="thickThin"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln><a:effectLst>` +
+      `<a:glow rad="63500"><a:srgbClr val="00FF00"><a:alpha val="40000"/></a:srgbClr></a:glow>` +
+      `<a:outerShdw blurRad="12700" dist="63500" dir="${dir}"${rotWithShape}><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>`;
+    const file = (prst: string, dir: number, turn = '') =>
+      cxn(`${xfrm(' rot="5400000"')}<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>${line(dir, turn)}`);
+    const read = async (xml: string) => (await parse(xml))[0] as ConnectorElement;
+    for (const prst of ['line', 'bentConnector3']) {
+      // Down the box, which is turned a quarter: to the left.
+      const c = await read(file(prst, 5400000));
+      expect(c.stroke?.compound).toBe('thickThin');
+      expect(c.effects?.shadow?.angle).toBeCloseTo(Math.PI);
+      expect((await read(file(prst, 5400000, ' rotWithShape="0"'))).effects?.shadow?.angle).toBeCloseTo(Math.PI / 2);
+      const back = await read(connectorToXml(c, connectorExportFrame(c, NONE)));
+      expect(back.stroke).toEqual(c.stroke);
+      expect(back.effects?.shadow?.angle).toBeCloseTo(Math.PI);
+      expect(back.effects?.glow).toEqual(c.effects?.glow);
     }
   });
 

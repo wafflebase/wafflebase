@@ -1,6 +1,7 @@
 import type { FreeformPath, Frame } from '../../model/element.js';
 import { freeformParts, freeformTextRect } from '../../model/freeform-parts.js';
-import { pxToEmuX, pxToEmuY } from './units.js';
+import { exportedFreeformSites } from '../../view/canvas/connection-sites/index.js';
+import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 
 /**
  * The custGeom path coordinate space uses a fixed 100 000-unit guide so
@@ -37,6 +38,15 @@ function textRectXml(path: FreeformPath, { w, h }: Frame): string {
   const [l, r] = [rect.l, rect.r].map((v) => pxToEmuX(v * w));
   const [t, b] = [rect.t, rect.b].map((v) => pxToEmuY(v * h));
   return `<a:rect l="${l}" t="${t}" r="${r}" b="${b}"/>`;
+}
+
+/** `<a:cxnLst>`, in EMU of the shape. */
+function sitesXml(path: FreeformPath, { w, h }: Frame): string {
+  const sites = exportedFreeformSites(path).map(
+    ({ x, y, angle }) =>
+      `<a:cxn ang="${radToRot60k(angle)}"><a:pos x="${pxToEmuX(x * w)}" y="${pxToEmuY(y * h)}"/></a:cxn>`,
+  );
+  return `<a:cxnLst>${sites.join('')}</a:cxnLst>`;
 }
 
 /**
@@ -109,6 +119,7 @@ export function freeformToCustGeom(path: FreeformPath, frame: Frame): string {
     `<a:custGeom>` +
     `<a:avLst/>` +
     `<a:gdLst/>` +
+    sitesXml(path, frame) +
     textRectXml(path, frame) +
     `<a:pathLst>` +
     paths.join('') +

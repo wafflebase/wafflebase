@@ -154,5 +154,12 @@ J. Graphics, picture formats and motion
 - [x] Compound lines, custom dashes, `algn="in"`, arrowheads on open shapes
 - [x] `custGeom` guides, fill modes, `stroke="0"`, text box, even-odd holes
 - [x] Canvas, server preview and PPTX round trip
-- [ ] Bevels and 3-D rotation: counted in `effectsApproximated`, not drawn
-- [ ] Compound lines and effects of connectors: counted, not drawn
+- [x] Bevels and 3-D rotation: kept as typed values and exported again; still
+      counted in `effectsApproximated`, not drawn
+- [x] Compound lines and effects of connectors
+- [x] Glued connector ends exported and kept on a round trip, freeform and
+      clipped-picture sites included
+- [x] `flowChartProcess` / `Decision` / `AlternateProcess` keep their names
+- [x] The text edit box follows the flips of its groups
+- [ ] Open a deck glued by PowerPoint itself, to confirm the site numbers and
+      the side the thick line of a `thickThin` connector is on

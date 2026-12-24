@@ -103,14 +103,14 @@ export function composeGroupTransform(
   return { ...composeMatrix(parent, m), ...composeOrientation(parent, off) };
 }
 
-type Orientation = Pick<Frame, 'rotation' | 'flipH' | 'flipV'>;
+export type Orientation = Pick<Frame, 'rotation' | 'flipH' | 'flipV'>;
 
 /**
  * Orientation of `inner` seen through `outer`. Both read "mirror, then
  * rotate", and a mirror on one axis reverses the rotations beneath it:
  * `R(a)·F · R(b)·G = R(a ± b) · (F·G)`.
  */
-function composeOrientation(outer: Orientation, inner: Orientation): Orientation {
+export function composeOrientation(outer: Orientation, inner: Orientation): Orientation {
   const reversed = !!outer.flipH !== !!outer.flipV;
   const flipH = !!outer.flipH !== !!inner.flipH;
   const flipV = !!outer.flipV !== !!inner.flipV;

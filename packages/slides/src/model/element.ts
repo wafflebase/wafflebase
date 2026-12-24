@@ -1,5 +1,7 @@
+import type { ConnectionSite } from './connection-site';
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
+import type { ThreeD } from './three-d';
 import type { StrokeDash } from './stroke-dash';
 import type { BiLevel, ColorChange, Duotone, PictureTile } from './picture';
 import type { Fill, PaintedColor, ThemeColor } from './theme';
@@ -140,6 +142,8 @@ export type ShapeKind =
   | 'cornerTabs' | 'squareTabs' | 'plaqueTabs'
   | 'chartX' | 'chartStar' | 'chartPlus'
   | 'flowChartInputOutput' | 'flowChartOfflineStorage'
+  // Drawn exactly like `rect`, `diamond` and `roundRect`
+  | 'flowChartProcess' | 'flowChartDecision' | 'flowChartAlternateProcess'
   // Lines, as shapes only when they carry text; else they are connectors
   | 'line' | 'lineInv' | 'straightConnector1'
   | 'bentConnector2' | 'bentConnector3' | 'bentConnector4' | 'bentConnector5'
@@ -185,6 +189,12 @@ export type FreeformPath = {
   parts?: FreeformPart[];
   /** Box of the shape's text in fractions of the frame ↔ `<a:rect>`. Absent ⇒ all of it. */
   textRect?: { l: number; t: number; r: number; b: number };
+  /**
+   * Connection sites ↔ `<a:cxnLst>`, which follow the frame's four. PPTX import
+   * keeps only those a connector is attached to: PowerPoint writes one per
+   * vertex. Read through `freeformSites`.
+   */
+  sites?: ConnectionSite[];
 };
 
 /** One `<a:path>` of a freeform: its next `count` commands. */
@@ -300,6 +310,8 @@ export type Effects = {
   glow?: Glow;
   /** The outline fades to nothing over `radius` px ↔ `<a:softEdge>`. */
   softEdge?: { radius: number };
+  /** Kept for a PPTX export, not drawn. Read through `readThreeD`. */
+  threeD?: ThreeD;
 };
 
 export type PlaceholderType =

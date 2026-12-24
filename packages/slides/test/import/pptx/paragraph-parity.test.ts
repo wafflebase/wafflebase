@@ -187,7 +187,7 @@ it('stores a right-to-left table as the mirrored one', async () => {
     {
       archive: { readText: async () => undefined, readBytes: async () => undefined, list: () => [] },
       slidePartPath: 's', rels: new Map(), scale: { sx: 1, sy: 1 }, report: new ImportReport(),
-      idMap: new Map(), shapeKindByPptxId: new Map(), clrMap: new Map(),
+      clrMap: new Map(),
     } as never,
   )) as TableElement[];
   const { columnWidths, rows } = table.data;

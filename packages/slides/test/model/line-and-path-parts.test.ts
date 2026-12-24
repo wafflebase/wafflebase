@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freeformEnds, OPEN_KIND_ENDS } from '../../src/model/arrowhead';
 import type { FreeformCommand, FreeformPath, Stroke } from '../../src/model/element';
 import { freeformParts, freeformSubpaths, freeformTextRect } from '../../src/model/freeform-parts';
-import { strokePasses } from '../../src/model/stroke-compound';
+import { compoundGaps, strokePasses } from '../../src/model/stroke-compound';
 import { readDashes } from '../../src/model/stroke-dash';
 
 const stroke = (s: Partial<Stroke>): Stroke => ({ color: { kind: 'srgb', value: '#000000' }, width: 6, ...s });
@@ -40,6 +40,31 @@ describe('strokePasses', () => {
     const s = { compound: compound as Stroke['compound'] };
     expect(bands(s, 0.5)).toBe(expected);
     expect(bands({ ...s, align: 'inside' }, 0)).toBe(expected);
+  });
+});
+
+describe('compoundGaps', () => {
+  const gaps = (compound: string, points: [number, number][], width = 10) =>
+    compoundGaps(stroke({ compound: compound as never, width }), points.map(([x, y]) => ({ x, y })))
+      ?.map((g) => ({ width: expect.closeTo(g.width), points: g.points.map((p) => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]) }));
+
+  it('clears beside a straight line, on past its ends, the outer edge to its left', () => {
+    // Up is left of the way to the right.
+    expect(gaps('thickThin', [[0, 0], [100, 0]])).toEqual([{ width: 2, points: [[-10, 2], [110, 2]] }]);
+    expect(gaps('thinThick', [[0, 0], [100, 0]])).toEqual([{ width: 2, points: [[-10, -2], [110, -2]] }]);
+    expect(gaps('double', [[0, 100], [0, 0]])).toEqual([{ width: 10 / 3, points: [[0, 110], [0, -10]] }]);
+    expect(gaps('triple', [[0, 0], [100, 0]])).toHaveLength(2);
+  });
+
+  it('keeps its distance around corners', () => {
+    expect(gaps('thickThin', [[0, 0], [50, 0], [50, 50]])![0].points).toEqual([[-10, 2], [48, 2], [48, 60]]);
+    // Turned back on itself, it has no corner to miter.
+    expect(gaps('thickThin', [[0, 0], [50, 0], [0, 0]])![0].points).toEqual([[-10, 2], [50, 2], [50, -2], [-10, -2]]);
+  });
+
+  it('has none for a single line, a kind it does not know or a line without length', () => {
+    for (const kind of ['single', 'constructor']) expect(gaps(kind, [[0, 0], [9, 0]])).toBeUndefined();
+    expect(gaps('double', [[5, 5], [5, 5]])).toBeUndefined();
   });
 });
 

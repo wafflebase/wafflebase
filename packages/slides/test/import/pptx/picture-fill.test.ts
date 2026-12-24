@@ -39,8 +39,6 @@ function makeCtx(styles = ''): SlideParseContext {
     ...base,
     slidePartPath: 'ppt/slides/slide1.xml',
     rels: rel('../media/a.png'),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
     themeColors: defaultLight.colors,
     ...(styles && {

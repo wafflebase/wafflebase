@@ -30,8 +30,6 @@ export function parseShapes(
     rels: new Map(),
     scale,
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
     inherit,
   });

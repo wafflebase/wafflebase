@@ -411,15 +411,15 @@ The move commits only on `pointerup`, inside a single `store.batch`:
 Every `ShapeKind` name matches an OOXML `prstGeom` preset value,
 **except** the equation prefix `math*` (disambiguating the basic
 `plus` block from the equation `+` glyph — see Data model §`math*`).
-A few OOXML aliases map onto an existing kind rather than getting
-their own entry:
+One OOXML name maps onto a kind of ours, and back on export:
 
 | OOXML preset | Maps to | Reason |
 |---|---|---|
-| `flowChartProcess` | `rect` | identical geometry |
-| `flowChartAlternateProcess` | `roundRect` | identical geometry |
-| `flowChartDecision` | `diamond` | identical geometry |
 | `homePlate` | `pentagonArrow` | historical synonym — same baseball-home-plate pentagon |
+
+`flowChartProcess`, `flowChartDecision` and `flowChartAlternateProcess` look
+like `rect`, `diamond` and `roundRect`, but are kinds of their own so their
+names survive an export. They arrive only by import; no picker lists them.
 
 The importer (when shipped — tracked under
 `slides-themes-layouts-import.md`) maps these aliases through its

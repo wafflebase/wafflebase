@@ -3,6 +3,7 @@ import { mapConnectorPreset } from './connector-preset';
 import {
   applyGroupTransform as applyMatrix,
   applyGroupTransformToPoint,
+  composeOrientation,
 } from '../import/pptx/group';
 import type { GroupTransform } from '../import/pptx/group';
 import { boundingBox } from './frame';
@@ -15,9 +16,8 @@ export const IDENTITY_GROUP_TRANSFORM: GroupTransform = {
 };
 
 /**
- * Compose two transforms: `result = outer · inner` (apply inner first).
- * Accumulates rotation additively so callers that care about the
- * cumulative rotation can read `result.rotation` directly.
+ * Compose two transforms: `result = outer · inner` (apply inner first),
+ * orientation included, so callers can read `rotation` and the flips directly.
  */
 export function composeGroupMatrix(
   outer: GroupTransform,
@@ -30,7 +30,7 @@ export function composeGroupMatrix(
     d:  outer.b * inner.c + outer.d * inner.d,
     tx: outer.a * inner.tx + outer.c * inner.ty + outer.tx,
     ty: outer.b * inner.tx + outer.d * inner.ty + outer.ty,
-    rotation: outer.rotation + inner.rotation,
+    ...composeOrientation(outer, inner),
   };
 }
 
@@ -66,22 +66,25 @@ export function composeAncestorTransform(
  *
  * Matrix construction:
  *   m_scale_translate = scale(scaleX, scaleY) then translate(x, y)
- *   final = rotateAroundCenter(cx, cy, rotation) · m_scale_translate
+ *   final = rotateAroundCenter(cx, cy, rotation) · mirrorAroundCenter · m_scale_translate
  */
 export function groupToTransform(group: GroupElement): GroupTransform {
-  const { x, y, w, h, rotation } = group.frame;
+  const { x, y, w, h, rotation, flipH, flipV } = group.frame;
   const refW = group.data.refSize?.w ?? w;
   const refH = group.data.refSize?.h ?? h;
   const scaleX = refW > 0 ? w / refW : 1;
   const scaleY = refH > 0 ? h / refH : 1;
 
-  // Base matrix: scale then translate (no rotation yet).
-  // Maps local point P → (P.x * scaleX + x, P.y * scaleY + y).
+  // Base matrix: scale, mirror, then translate (no rotation yet).
+  // Maps local point P → (P.x * scaleX + x, P.y * scaleY + y), or from the
+  // far side of a mirrored axis.
   let m: GroupTransform = {
-    a: scaleX, b: 0,
-    c: 0,      d: scaleY,
-    tx: x,     ty: y,
+    a: flipH ? -scaleX : scaleX, b: 0,
+    c: 0,      d: flipV ? -scaleY : scaleY,
+    tx: flipH ? x + w : x,     ty: flipV ? y + h : y,
     rotation: 0,
+    ...(flipH ? { flipH } : {}),
+    ...(flipV ? { flipV } : {}),
   };
 
   if (rotation !== 0) {
@@ -104,6 +107,8 @@ export function groupToTransform(group: GroupElement): GroupTransform {
       tx: cos * m.tx + (-sin) * m.ty + rTx,
       ty: sin * m.tx +   cos  * m.ty + rTy,
       rotation,
+      ...(flipH ? { flipH } : {}),
+      ...(flipV ? { flipV } : {}),
     };
   }
 
@@ -130,7 +135,10 @@ export function applyInverseMatrix(frame: Frame, t: GroupTransform): Frame {
     c: -t.c / det, d:  t.a / det,
     tx: -(t.d * t.tx - t.c * t.ty) / det,
     ty:  (t.b * t.tx - t.a * t.ty) / det,
-    rotation: -t.rotation,
+    // (R(θ)·F)⁻¹ = F·R(-θ), which reads R(θ)·F again when F mirrors one axis.
+    rotation: !!t.flipH !== !!t.flipV ? t.rotation : -t.rotation,
+    ...(t.flipH ? { flipH: true } : {}),
+    ...(t.flipV ? { flipV: true } : {}),
   };
   return applyMatrix(frame, inv);
 }
@@ -331,7 +339,8 @@ export function worldTightFrame(group: GroupElement): {
   //   T_old(P_old) = R_θ(S · (P_old − C_old)) + O_old
   //   T_new(P_new) = R_θ(S · (P_new − C_new)) + O_new
   // where P_new = P_old − shift, C_old/C_new are the old/new local
-  // centres, S is the old scale, and θ is the group's rotation.
+  // centres, S is the old scale (negative along a mirrored axis), and θ is
+  // the group's rotation.
   // For T_new(P_new) = T_old(P_old) (children invariant), it follows
   //   O_new = O_old − R_θ(S · (C_old − shift − C_new)).
   // C_old = (oldRefSize.w/2, oldRefSize.h/2)
@@ -339,8 +348,9 @@ export function worldTightFrame(group: GroupElement): {
   // shift = (minX, minY)
   const dxLocal = oldRefSize.w / 2 - minX - localW / 2;
   const dyLocal = oldRefSize.h / 2 - minY - localH / 2;
-  const dxScaled = oldScaleX * dxLocal;
-  const dyScaled = oldScaleY * dyLocal;
+  const { flipH, flipV } = group.frame;
+  const dxScaled = (flipH ? -oldScaleX : oldScaleX) * dxLocal;
+  const dyScaled = (flipV ? -oldScaleY : oldScaleY) * dyLocal;
   const cosT = Math.cos(group.frame.rotation);
   const sinT = Math.sin(group.frame.rotation);
   const dxWorld = dxScaled * cosT - dyScaled * sinT;
@@ -361,6 +371,8 @@ export function worldTightFrame(group: GroupElement): {
       w: newW,
       h: newH,
       rotation: group.frame.rotation,
+      ...(flipH ? { flipH } : {}),
+      ...(flipV ? { flipV } : {}),
     },
     localShift: { x: minX, y: minY },
     newRefSize: { w: localW, h: localH },
@@ -503,11 +515,11 @@ export function bakeGroupScale(group: GroupElement): {
   }
 
   const scaleFrame = (f: Frame): Frame => ({
+    ...f,
     x: f.x * sx,
     y: f.y * sy,
     w: f.w * sx,
     h: f.h * sy,
-    rotation: f.rotation,
   });
 
   const children: Element[] = group.data.children.map((child) => {

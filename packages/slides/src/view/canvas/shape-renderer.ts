@@ -2,6 +2,7 @@ import type { AnimState } from '../../anim/state';
 import { freeformEnds, OPEN_KIND_ENDS } from '../../model/arrowhead';
 import type { FontAliases } from '../../model/deck-fonts';
 import type { FreeformPath, Frame, ImageClip, ShapeElement, ShapeKind, TextInset } from '../../model/element';
+import { insetFrame } from '../../model/frame';
 import { freeformParts, freeformSubpaths } from '../../model/freeform-parts';
 import { readPicture } from '../../model/picture';
 import type { Theme } from '../../model/theme';
@@ -64,15 +65,8 @@ export function shapeTextFrame(
   pad?: TextInset,
   adjustments?: number[],
   path?: FreeformPath,
-): { x: number; y: number; w: number; h: number; rotation: number } {
-  const ins = shapeTextInset(kind, frame.w, frame.h, pad, adjustments, frame, path);
-  return {
-    x: frame.x + ins.left,
-    y: frame.y + ins.top,
-    w: Math.max(0, frame.w - ins.left - ins.right),
-    h: Math.max(0, frame.h - ins.top - ins.bottom),
-    rotation: frame.rotation,
-  };
+): Frame {
+  return insetFrame(frame, shapeTextInset(kind, frame.w, frame.h, pad, adjustments, frame, path));
 }
 
 const placeholderWarned = new Set<string>();

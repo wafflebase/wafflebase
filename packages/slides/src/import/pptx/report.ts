@@ -72,9 +72,9 @@ export class ImportReport {
   textApproximated = 0;
   /** Links to something we cannot follow, or on something that cannot have one. */
   linksDropped = 0;
-  /** Elements with an effect left out or simplified: bevels and other 3-D, effects on connectors. */
+  /** Elements with an effect left out or simplified, such as bevels and other 3-D. */
   effectsApproximated = 0;
-  /** Connectors and table borders whose parallel lines are drawn as one. */
+  /** Table borders whose parallel lines are drawn as one. */
   linesApproximated = 0;
   transitionsApproximated = 0;
 

@@ -1,4 +1,5 @@
-import type { ArrowheadStyle } from './connector';
+import type { Point, Rect } from '@wafflebase/core/geometry';
+import type { ArrowheadPair, ArrowheadStyle } from './connector';
 import type { FreeformCommand, FreeformPath, ShapeKind } from './element';
 import { freeformSubpaths } from './freeform-parts';
 
@@ -127,6 +128,34 @@ export function arrowheadGeometry(
       return { points, open: !!open, closed: true, ...(open ? { cut: points } : {}) };
     }
   }
+}
+
+/** The box around `points`; there has to be one. */
+export function pointBounds(points: readonly Point[]): Rect {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y } of points) {
+    [x0, y0] = [Math.min(x0, x), Math.min(y0, y)];
+    [x1, y1] = [Math.max(x1, x), Math.max(y1, y)];
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * The box around what a line `width` wide through `points` paints, its heads
+ * included: what its effects are made of. Never flat, unlike that of `points`.
+ */
+export function lineBounds(
+  points: readonly Point[],
+  ends: LineEnds,
+  styles: ArrowheadPair | undefined,
+  width: number,
+): Rect {
+  const heads = (['start', 'end'] as const).flatMap(
+    (side) => (ends[side] && arrowheadGeometry(ends[side], styles?.[side], width)?.points) ?? [],
+  );
+  const { x, y, w, h } = pointBounds([...points, ...heads]);
+  const line = width > 0 && Number.isFinite(width) ? width : 0;
+  return { x: x - line / 2, y: y - line / 2, w: w + line, h: h + line };
 }
 
 export type LineEnds = { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint };

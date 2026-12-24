@@ -92,7 +92,9 @@ export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile }
 export {
   arrowheadGeometry,
   freeformEnds,
+  lineBounds,
   OPEN_KIND_ENDS,
+  pointBounds,
   type ArrowheadEndpoint,
   type LineEnds,
 } from './model/arrowhead';
@@ -106,7 +108,7 @@ export {
   type Affine,
 } from './model/effects';
 export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
-export { strokePasses } from './model/stroke-compound';
+export { compoundGaps, strokePasses } from './model/stroke-compound';
 export type {
   Master,
   PlaceholderStyle,
@@ -215,6 +217,7 @@ export {
   CURVE_BEND_MIN,
   connectorEnds,
   pathCurves,
+  pathPoints,
 } from './view/canvas/routing';
 // Importers pick a `siteIndex` while building `ElementInit`s, before any
 // `Element` exists — so they need the site list by shape kind, and the same

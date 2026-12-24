@@ -17,6 +17,28 @@ export function pathCurves(path: ConnectorPath): BezierPath[] | null {
   return isBezierPath(path) ? [path] : null;
 }
 
+/** A path as a polyline, its curves in short steps. */
+export function pathPoints(path: ConnectorPath): Point[] {
+  return pathCurves(path)?.flatMap((c) => sampleBezier(c, 32)) ?? (path as SegmentPath).points;
+}
+
+function sampleBezier(b: BezierPath, n: number): Point[] {
+  const out: Point[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    const k0 = u * u * u;
+    const k1 = 3 * u * u * t;
+    const k2 = 3 * u * t * t;
+    const k3 = t * t * t;
+    out.push({
+      x: k0 * b.p0.x + k1 * b.c1.x + k2 * b.c2.x + k3 * b.p1.x,
+      y: k0 * b.p0.y + k1 * b.c1.y + k2 * b.c2.y + k3 * b.p1.y,
+    });
+  }
+  return out;
+}
+
 /**
  * Round the corners of an elbow the way `curvedConnector2..5` do: one cubic per
  * corner, joining the middles of the legs, its controls halfway to the corner.

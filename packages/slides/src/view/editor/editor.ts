@@ -32,7 +32,7 @@ import { fitCropSession } from '../../model/image-fit';
 import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
 import { clearMeasureCache } from '@wafflebase/docs';
-import { shapeTextFrame, type TextInset } from '../canvas/shape-renderer';
+import { shapeTextFrame } from '../canvas/shape-renderer';
 import { flowAnchor, growsWithText, textBodyFrame } from '../../model/text-flow';
 import {
   computeTableLayout,
@@ -44,7 +44,7 @@ import {
 } from '../canvas/table-renderer';
 import { representativeColor, type Fill } from '../../model/theme';
 import type { ConnectorElement } from '../../model/connector';
-import { combinedBoundingBox, containsPoint } from '../../model/frame';
+import { combinedBoundingBox, containsPoint, insetFrame } from '../../model/frame';
 import { DEFAULT_HIT_TOLERANCE, type HitTestCtx } from './element-hit';
 import {
   SLIDE_WIDTH,
@@ -8329,22 +8329,6 @@ type EditTarget = {
 };
 
 /**
- * Shrink a frame by per-side insets (deck px), keeping width/height
- * non-negative. Mirrors `shapeTextFrame` for the text-element path, which
- * has no preset text rectangle — only the imported `<a:bodyPr>` inset.
- */
-function insetFrame(frame: Frame, inset?: TextInset): Frame {
-  if (!inset) return frame;
-  return {
-    x: frame.x + inset.left,
-    y: frame.y + inset.top,
-    w: Math.max(0, frame.w - inset.left - inset.right),
-    h: Math.max(0, frame.h - inset.top - inset.bottom),
-    rotation: frame.rotation,
-  };
-}
-
-/**
  * Paint room around a text box that may be turned, in the box's own axes:
  * what it takes to reach every slide edge, so overflow shows while editing.
  */
@@ -8393,7 +8377,7 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
       anchorCenter: element.data.anchorCenter,
       fixedBox: !growsWithText(element.data),
       editFrame: textBodyFrame(
-        insetFrame(element.frame, element.data.inset),
+        element.data.inset ? insetFrame(element.frame, element.data.inset) : element.frame,
         element.data,
       ),
     };

@@ -25,8 +25,6 @@ function ctx(): SlideParseContext {
     rels: new Map(),
     scale: SCALE,
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
   };
 }

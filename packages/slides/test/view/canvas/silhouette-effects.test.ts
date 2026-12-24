@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../src/view/canvas/test-canvas-env';
 import { multiply, type Affine } from '../../../src/model/effects';
+import type { ConnectorElement } from '../../../src/model/connector';
 import type { Effects, GroupElement, ShapeElement, Stroke } from '../../../src/model/element';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { defaultLight } from '../../../src/themes/default-light';
+import { drawConnector } from '../../../src/view/canvas/connector-renderer';
 import { drawElement } from '../../../src/view/canvas/element-renderer';
 import { drawShape } from '../../../src/view/canvas/shape-renderer';
 import { paintWithEffects } from '../../../src/view/canvas/silhouette-effects';
@@ -35,6 +37,7 @@ function fakeCanvas(name: string, width = 0, height = 0): HTMLCanvasElement {
     rotate: (r: number) => move({ a: Math.cos(r), b: Math.sin(r), c: -Math.sin(r), d: Math.cos(r) }),
     setLineDash: (dash: number[]) => void (s.dash = dash),
     measureText: () => ({ width: 0 }),
+    createLinearGradient: () => ({ addColorStop: () => undefined }),
   };
   const canvas = { name, width, height } as unknown as HTMLCanvasElement;
   const ctx = new Proxy({}, {
@@ -201,5 +204,50 @@ describe('lines and freeforms', () => {
     expect(ops.map((o) => o.op)).toEqual(['fill', 'stroke', 'fill']);
     expect(ops[0].args[1]).toBe('evenodd');
     expect(ops[2].state.fillStyle).not.toBe(ops[0].state.fillStyle);
+  });
+});
+
+describe('connectors', () => {
+  const connector = (extra: Partial<ConnectorElement>): ConnectorElement => ({
+    id: 'c', type: 'connector', frame: { x: 0, y: 0, w: 0, h: 0, rotation: 0 }, routing: 'straight',
+    start: { kind: 'free', x: 100, y: 50 }, end: { kind: 'free', x: 300, y: 50 }, arrowheads: {},
+    stroke: { color: BLACK, width: 12 }, ...extra,
+  });
+  const draw = (extra: Partial<ConnectorElement>) => {
+    drawConnector(screen(), connector(extra), new Map(), defaultLight);
+    return ops.map((o) => [o.op, o.canvas]);
+  };
+
+  it('clears the gaps of a compound line on a layer around it', () => {
+    expect(draw({ stroke: { color: BLACK, width: 12, compound: 'triple' }, arrowheads: { end: { kind: 'triangle', size: 'md', width: 'md' } } })).toEqual([
+      ['clip', 'screen'], ['stroke', 'layer0'], ['stroke', 'layer0'], ['stroke', 'layer0'], ['drawImage', 'screen'],
+      // The head stays whole.
+      ['fill', 'screen'],
+    ]);
+    expect(ops[2].state).toMatchObject({ globalCompositeOperation: 'destination-out', lineWidth: 2 });
+    expect((ops[4].args[0] as HTMLCanvasElement).width).toBe(200 + 4 * 12);
+  });
+
+  it('casts the shadow and glow of a level line, which has no height', () => {
+    draw({ effects: { shadow, glow: { color: BLACK, opacity: 1, radius: 8 } } });
+    const casts = ops.filter((o) => o.canvas === 'screen' && o.op === 'drawImage');
+    expect(casts).toHaveLength(2);
+    // The line itself is drawn where it stands.
+    expect(ops.at(-1)).toMatchObject({ op: 'stroke', canvas: 'screen', m: { a: 1, d: 1, e: 0, f: 0 } });
+  });
+
+  it('mirrors one below itself', () => {
+    draw({ effects: { reflection: { opacity: 0.5, distance: 3, size: 1 } } });
+    const mirror = ops.filter((o) => o.canvas === 'screen' && o.op === 'drawImage');
+    expect(mirror).toHaveLength(1);
+    // From the lower edge of the line, 6 px below its middle.
+    expect(mirror[0].m).toMatchObject({ d: -1, f: 44 + 12 + 3 + 12 });
+  });
+
+  it('draws the line whatever a peer stored as its effects', () => {
+    for (const junk of ['x', 7, {}, { shadow: 'x', glow: [], reflection: 1 }, { reflection: { size: NaN } }]) {
+      ops = [];
+      expect(draw({ effects: junk as never })).toContainEqual(['stroke', 'screen']);
+    }
   });
 });

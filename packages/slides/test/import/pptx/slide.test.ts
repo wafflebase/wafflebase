@@ -368,25 +368,9 @@ describe('parseSlide — blipFill background', () => {
 });
 
 /**
- * Slide-21 regression: when a `<p:cxnSp>` targets an ellipse via
- * `<a:endCxn id idx="3"/>`, the production parseSlide path must
- * thread `shapeKindByPptxId` so `ooxmlToWaffleSiteIndex` picks the
- * ellipse identity remap (stores idx=3 verbatim) instead of the
- * rect-family swap remap (which sends idx=3 → siteIndex=1).
- *
- * idx=3 is deliberate: it's one of the two indices (1 and 3) where
- * the rect remap `[0, 3, 2, 1]` actually diverges from identity. If
- * a future change drops the `shapeKindByPptxId: new Map()` init from
- * `slide.ts` (or otherwise breaks the kind lookup so it returns
- * undefined for the target), the importer silently falls back to
- * the rect remap and stores siteIndex=1 (NW on the ellipse, top-left
- * diagonal) instead of 3 (SW, bottom-left diagonal). This test
- * asserts the resolved world position is the SW corner at
- * (0.1464, 0.8536), which only matches when the ellipse path runs.
- *
- * Indices 0, 2, 4-7 cannot detect the regression because both remaps
- * return the same number for those inputs (rect because of
- * out-of-range fallback, ellipse because of identity).
+ * Slide-21 regression: `<a:endCxn idx="3"/>` on an ellipse is its lower left
+ * site, as an ellipse counts its eight, not the right side a rectangle's
+ * fourth site is.
  */
 const SLIDE_WITH_ELLIPSE_AND_CONNECTOR = `<?xml version="1.0"?>
 <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -419,7 +403,7 @@ const SLIDE_WITH_ELLIPSE_AND_CONNECTOR = `<?xml version="1.0"?>
 </p:sld>`;
 
 describe('parseSlide — ellipse connector site remap (slide-21 regression)', () => {
-  it('threads shapeKindByPptxId so an ellipse endCxn idx=3 lands on the SW site, not NW (rect swap)', async () => {
+  it('lands an endCxn idx=3 on the lower left site of an ellipse', async () => {
     const { getConnectionSites } = await import(
       '../../../src/view/canvas/connection-sites/index'
     );
@@ -442,9 +426,6 @@ describe('parseSlide — ellipse connector site remap (slide-21 regression)', ()
     if (connector?.type !== 'connector') return;
     expect(connector.end.kind).toBe('attached');
     if (connector.end.kind !== 'attached') return;
-    // Ellipse-aware path stores idx=3 verbatim (SW). A regressed
-    // shapeKindByPptxId threading would silently apply the rect
-    // remap and store siteIndex=1 (NW) instead.
     expect(connector.end.siteIndex).toBe(3);
     const sites = getConnectionSites(target!);
     expect(sites).toHaveLength(8);

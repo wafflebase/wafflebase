@@ -103,20 +103,14 @@ export function parseXfrm(xfrm: Element | undefined, scale: EmuScale): Frame {
 }
 
 /**
- * OOXML preset-geometry names that don't match a `ShapeKind` id
- * one-to-one. Most of these are historical synonyms: the OOXML
- * preset's traditional name vs. the descriptive name we picked for
- * the renderer. Keep this list small; if a preset has meaningfully
- * different geometry it should get its own `ShapeKind`.
+ * OOXML preset-geometry names that don't match a `ShapeKind` id. Only a
+ * synonym `kindToPrst` maps back belongs here: a preset stored as another one
+ * that looks the same would lose its name on export.
  */
 const PRST_ALIASES = new Map<string, ShapeKind>([
   // `homePlate` and `pentagonArrow` are the same baseball-home-plate
   // pentagon pointing right. PPTX exports use `homePlate`.
   ['homePlate', 'pentagonArrow'],
-  // Flowchart nodes drawn exactly like a basic shape.
-  ['flowChartProcess', 'rect'],
-  ['flowChartDecision', 'diamond'],
-  ['flowChartAlternateProcess', 'roundRect'],
 ]);
 
 /**

@@ -136,7 +136,7 @@ export function paintReflection(
   paintBody: (target: CanvasRenderingContext2D) => void,
 ): void {
   const { w, h } = size;
-  if (w <= 0 || h <= 0) return;
+  if (!(w > 0) || !(h > 0)) return;
   const fade = Math.max(0, Math.min(1, reflection.size)) * h;
   if (fade <= 0) return;
 

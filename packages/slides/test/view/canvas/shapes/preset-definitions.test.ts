@@ -30,8 +30,6 @@ const root = new DOMParser().parseFromString(xml, 'application/xml').documentEle
 const presets = new Map([...root.children].map((el) => [el.localName, el]));
 // Mixed up with `upDownArrow` in the file; a test of its own covers it.
 presets.delete('upArrow');
-/** Drawn alike and stored as the basic shape. */
-const ALIASES = ['flowChartProcess', 'flowChartDecision', 'flowChartAlternateProcess'];
 
 const SIZES = [[140, 95], [60, 200], [400, 80]].map(([w, h]) => ({ w, h }));
 const RAD = Math.PI / 10_800_000;
@@ -176,9 +174,9 @@ describe('preset shape definitions', { timeout: 30_000 }, () => {
     for (const prst of names) {
       const kind = prstToShapeKind(prst);
       expect(kind && PATH_BUILDERS.has(kind), prst).toBe(true);
-      if (!ALIASES.includes(prst)) expect(kindToPrst(kind!)).toBe(prst);
+      expect(kindToPrst(kind!)).toBe(prst);
     }
-    expect(PRESET_KINDS).toHaveLength(names.length - ALIASES.length);
+    expect(PRESET_KINDS).toHaveLength(names.length);
   });
 
   it('draws upArrow as downArrow turned over', () => {
@@ -220,8 +218,6 @@ describe('preset shape definitions', { timeout: 30_000 }, () => {
         const got = presetTextRect(kind, size, adj);
         const want = r > l && b > t ? { l, t, r, b } : { l: 0, t: 0, r: size.w, b: size.h };
         expectPoints(what, [[got.l, got.t], [got.r, got.b]], [[want.l, want.t], [want.r, want.b]]);
-        // An aliased preset has the sites of its basic shape, in any order.
-        if (ALIASES.includes(prst)) continue;
         const sites = kids(section(def, 'cxnLst'), 'cxn').map((c): Pt => {
           const pos = section(c, 'pos');
           return [at(pos.getAttribute('x')!), at(pos.getAttribute('y')!)];
@@ -240,7 +236,6 @@ describe('preset shape definitions', { timeout: 30_000 }, () => {
 
   it('puts every handle where the definition does, and drags it back there', () => {
     for (const [prst, xmlDef] of presets) {
-      if (ALIASES.includes(prst)) continue;
       const kind = prstToShapeKind(prst)!;
       const def = presetDefinition(kind)!;
       const defs = [...(section(xmlDef, 'ahLst')?.children ?? [])];

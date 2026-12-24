@@ -152,9 +152,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     uploadImage: opts.uploadImage,
     scale: opts.scale,
     report: opts.report,
-    idMap: new Map(),
     animTargets: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap,
     inherit: {
       layout: layoutInfo?.placeholders,

@@ -842,6 +842,45 @@ describe('paints, clips and outlines', () => {
     expect(lined.match(/stroke="#00ff00"/g)).toHaveLength(300);
   });
 
+  const connector = (extra: Record<string, unknown>) => ({
+    id: 'c',
+    type: 'connector',
+    routing: 'straight',
+    arrowheads: { end: { kind: 'triangle', size: 'md', width: 'md' } },
+    frame,
+    start: { kind: 'free', x: 100, y: 90 },
+    end: { kind: 'free', x: 400, y: 90 },
+    stroke: { width: 10, color: solid('#ff0000') },
+    ...extra,
+  });
+
+  it('cuts the gaps of a compound connector, not of its head', () => {
+    const stroke = {
+      width: 10,
+      color: solid('#ff0000'),
+      compound: 'thickThin',
+    };
+    const svg = draw(connector({ stroke }));
+    // The gap lies below the middle of a line that runs to the right.
+    expect(svg).toMatch(/d="M90 92L410 92"[^>]*stroke="#000000"/);
+    expect(svg).toMatch(/d="M100 90L400 90"[^>]*mask="url/);
+    expect(svg).toMatch(/<path d="M400 90L[^>]*fill="#ff0000"\/>/);
+    expect(resvgParses(svg)).not.toBe(false);
+  });
+
+  it('draws the effects of a level connector, whatever else is stored', () => {
+    const svg = draw(connector({ effects: { shadow: imported } }));
+    expect(svg.match(/<filter /g)).toHaveLength(1);
+    // Head and half the line's width included: a box of no height has no filter.
+    expect(svg).toMatch(/<filter [^>]*height="[1-9]/);
+    expect(resvgParses(svg)).not.toBe(false);
+    for (const effects of [1, 'x', [], { shadow: 1, glow: { radius: '9' } }]) {
+      const junk = draw(connector({ effects }));
+      expect(junk).toContain('M100 90L400 90');
+      expect(junk).not.toContain('<filter');
+    }
+  });
+
   it('dashes a line by its custom lengths', () => {
     const line = { width: 2, color: solid('#00ff00') };
     const stroke = { ...line, dash: 'custom', dashes: [8, 3] };

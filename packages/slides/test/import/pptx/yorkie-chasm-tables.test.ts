@@ -54,8 +54,6 @@ function ctx(report = new ImportReport()): SlideParseContext {
     rels: new Map(),
     scale: emuScale(DEFAULT_WIDESCREEN_EMU),
     report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
   };
 }

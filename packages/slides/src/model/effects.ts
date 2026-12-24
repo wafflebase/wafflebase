@@ -1,5 +1,6 @@
 import type { BoxAnchor, DropShadow, Effects, Glow, InnerShadow, Reflection, ShapeElement } from './element';
 import { isColor } from './paint';
+import { readThreeD } from './three-d';
 
 /**
  * Stored effects, checked, and where a shadow falls. Shared by the canvas and
@@ -40,12 +41,6 @@ function readShade(value: unknown): InnerShadow | undefined {
   };
 }
 
-function readReflection(value: unknown): Reflection | undefined {
-  const r = value as Partial<Reflection> | null | undefined;
-  if (!r || typeof r !== 'object') return undefined;
-  return { opacity: clamp(r.opacity, 0, 1, 0), distance: length(r.distance), size: clamp(r.size, 0, 1, 1) };
-}
-
 function readShadow(value: unknown): DropShadow | undefined {
   const base = readShade(value);
   if (!base) return undefined;
@@ -73,35 +68,51 @@ function readGlow(value: unknown): Glow | undefined {
  * `undefined` when there are none, or just a drop shadow or a reflection as
  * the app makes them, which the canvas paints by its own means.
  */
-export function readEffects(value: unknown): Omit<Effects, 'reflection'> | undefined {
+export function readEffects(value: unknown): Omit<Effects, 'reflection' | 'threeD'> | undefined {
+  const { reflection: _, threeD: _3d, ...e } = checkedEffects(value) ?? {};
+  const imported = typeof (value as Effects | null | undefined)?.shadow?.rotWithShape === 'boolean';
+  if (!e.glow && !e.innerShadow && !e.softEdge && !(e.shadow && imported)) return undefined;
+  return e;
+}
+
+function readReflection(value: unknown): Reflection | undefined {
+  const r = value as Partial<Reflection> | null | undefined;
+  if (!r || typeof r !== 'object') return undefined;
+  return { opacity: clamp(r.opacity, 0, 1, 1), distance: length(r.distance), size: clamp(r.size, 0, 1, 1) };
+}
+
+/** All stored effects, checked; `undefined` when there are none. */
+export function checkedEffects(value: unknown): Effects | undefined {
   const e = value as Effects | null | undefined;
   if (!e || typeof e !== 'object') return undefined;
+  const shadow = readShadow(e.shadow);
   const glow = readGlow(e.glow);
   const innerShadow = readShade(e.innerShadow);
   const radius = length(e.softEdge?.radius);
-  const imported = typeof e.shadow?.rotWithShape === 'boolean';
-  if (!glow && !innerShadow && !radius && !imported) return undefined;
-  const shadow = readShadow(e.shadow);
-  if (!glow && !innerShadow && !radius && !shadow) return undefined;
+  const reflection = readReflection(e.reflection);
+  const threeD = readThreeD(e.threeD);
+  if (!shadow && !glow && !innerShadow && !radius && !reflection && !threeD) return undefined;
   return {
     ...(shadow ? { shadow } : {}),
     ...(glow ? { glow } : {}),
     ...(innerShadow ? { innerShadow } : {}),
     ...(radius ? { softEdge: { radius } } : {}),
+    ...(reflection ? { reflection } : {}),
+    ...(threeD ? { threeD } : {}),
   };
 }
 
-/** Every stored effect, checked: also those {@link readEffects} leaves to the canvas. */
-export function readAllEffects(value: unknown): Effects {
-  const e = value as Effects | null | undefined;
-  if (!e || typeof e !== 'object') return {};
-  const radius = length(e.softEdge?.radius);
+/**
+ * `effects` for an element whose box no longer has the `rotation` they turned
+ * with: a line keeps only its ends, an imported group only its members.
+ */
+export function turnEffects(effects: Effects, rotation: number): Effects {
+  const { shadow, innerShadow } = effects;
+  if (!rotation) return effects;
   return {
-    shadow: readShadow(e.shadow),
-    reflection: readReflection(e.reflection),
-    innerShadow: readShade(e.innerShadow),
-    glow: readGlow(e.glow),
-    softEdge: radius ? { radius } : undefined,
+    ...effects,
+    ...(shadow?.rotWithShape ? { shadow: { ...shadow, angle: shadow.angle + rotation } } : {}),
+    ...(innerShadow ? { innerShadow: { ...innerShadow, angle: innerShadow.angle + rotation } } : {}),
   };
 }
 

@@ -1,14 +1,51 @@
 import type { ConnectorElement } from '../../model/connector.js';
 import { PRESET_SLACK, movePresetLeg, presetBox } from '../../model/connector-preset.js';
-import type { Element, Frame } from '../../model/element.js';
+import type { Element, Frame, GroupElement } from '../../model/element.js';
 import { pathCurves, type Point } from '../../view/canvas/routing.js';
-import type { ConnectorBox } from './connector.js';
+import { applyInverseMatrix, composeAncestorTransform, findElementPath } from '../../model/group.js';
+import { exportedSiteIndex } from '../../view/canvas/connection-sites/index.js';
+import type { ConnectorBox, ConnectorGlueRefs } from './connector.js';
 import {
   activeConnectorPreset,
   buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from '../../view/canvas/connector-frame.js';
+
+/**
+ * The elements `el` is attached to, by id, placed in the coordinates its free
+ * ends and `<a:xfrm>` are in: those of its group. `world` has every element of
+ * `elements` where it stands on the slide.
+ */
+export function connectorTargets(
+  el: ConnectorElement,
+  elements: Element[],
+  world: ReadonlyMap<string, Element>,
+): ReadonlyMap<string, Element> {
+  const groups = (findElementPath(elements, el.id) ?? []).slice(0, -1) as GroupElement[];
+  if (groups.length === 0 || (el.start.kind === 'free' && el.end.kind === 'free')) return world;
+  const transform = composeAncestorTransform(groups);
+  const targets = new Map<string, Element>();
+  for (const end of [el.start, el.end]) {
+    const target = end.kind === 'attached' ? world.get(end.elementId) : undefined;
+    if (!target) continue;
+    // A group without a width or height shows nothing of the connector.
+    const flat = Math.abs(transform.a * transform.d - transform.b * transform.c) < 1e-9;
+    targets.set(target.id, flat ? target : { ...target, frame: applyInverseMatrix(target.frame, transform) });
+  }
+  return targets;
+}
+
+export function connectorGlue(el: ConnectorElement, targets: ReadonlyMap<string, Element>): ConnectorGlueRefs {
+  const glue: ConnectorGlueRefs = {};
+  for (const side of ['start', 'end'] as const) {
+    const end = el[side];
+    const target = end.kind === 'attached' ? targets.get(end.elementId) : undefined;
+    const idx = target && end.kind === 'attached' ? exportedSiteIndex(target, end.siteIndex) : undefined;
+    if (idx !== undefined) glue[side] = { elementId: target!.id, idx };
+  }
+  return glue;
+}
 
 /**
  * The `<a:xfrm>` box of a connector for PPTX export: the rendered path's

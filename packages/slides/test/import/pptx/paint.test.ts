@@ -33,8 +33,6 @@ function makeCtx(styles?: string): SlideParseContext {
     uploadImage: async () => 'up',
     scale: emuScale({ cx: 1_920_000, cy: 1_080_000 }),
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
     themeColors: defaultLight.colors,
     ...(styles ? { tableStyles: parseTableStyleList(`<a:tblStyleLst ${NS}>${styles}</a:tblStyleLst>`) } : {}),

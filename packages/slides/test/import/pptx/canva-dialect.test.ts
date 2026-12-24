@@ -24,8 +24,6 @@ function makeCtx(): SlideParseContext {
     rels: new Map(),
     scale: emuScale({ cx: 18_288_000, cy: 10_287_000 }),
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
   };
 }

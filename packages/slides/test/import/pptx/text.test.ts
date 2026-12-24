@@ -557,8 +557,6 @@ describe('PPTX import — verticalAnchor wiring', () => {
       rels: new Map(),
       scale: { kx: 1 / 9525, ky: 1 / 9525 },
       report: new ImportReport(),
-      idMap: new Map(),
-      shapeKindByPptxId: new Map(),
       clrMap: new Map(),
     } as unknown as SlideParseContext;
   }

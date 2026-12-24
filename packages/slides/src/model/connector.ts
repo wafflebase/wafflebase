@@ -1,4 +1,4 @@
-import type { ElementBase, ShapeStroke, TextBody } from './element';
+import type { Effects, ElementBase, ShapeStroke, TextBody } from './element';
 
 export type Endpoint =
   | { kind: 'free'; x: number; y: number }
@@ -65,6 +65,8 @@ export type ConnectorElement = ElementBase & {
   end: Endpoint;
   arrowheads: ArrowheadPair;
   stroke?: ShapeStroke;
+  /** As on shapes; angles count in the slide, as the ends do. Read through `readEffects`. */
+  effects?: Effects;
   /** Present only when the user manually dragged the elbow handle. */
   elbowBend?: number;
   /**

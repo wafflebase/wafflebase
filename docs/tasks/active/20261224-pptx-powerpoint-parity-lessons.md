@@ -148,3 +148,15 @@
   nesting, not only the count.
 - Even-odd filling was checked against PowerPoint's own pictures: five slides
   of one deck came closer, none moved away.
+
+## Connectors and round trips
+
+- Two "group transform" helpers disagreed on flips, one for painting and one for
+  hit tests and editing. A test that compares where text paints with where its
+  edit box sits found it for every turn and flip at once.
+- Resolve references between shapes after the tree is built. Ids assigned ahead
+  of parsing point at shapes that are then skipped.
+- `strokePasses` clips to the inside of an outline. An open line has no inside:
+  the same clip gave a `thickThin` line nothing to draw.
+- Both Yorkie stores list a connector's and a group's fields one by one. A new
+  field needs a store test, or it is lost on the first read. Group effects were.

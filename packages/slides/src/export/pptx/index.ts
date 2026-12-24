@@ -69,7 +69,8 @@ import { readLink } from '../../model/links.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
 import { buildElementWorldLookup } from '../../model/group.js';
-import { connectorExportFrame } from './connector-frame.js';
+import type { ConnectorElement } from '../../model/connector.js';
+import { connectorExportFrame, connectorGlue, connectorTargets } from './connector-frame.js';
 import { chartToPart } from './chart.js';
 import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
@@ -248,8 +249,9 @@ export async function exportPptx(
   // Builds the serializer context of one slide, layout or master part. Image and
   // hyperlink rels are part-local (each part has its own .rels file), so they
   // are deduped per part.
-  const elementContext = (partPath: string, elements: readonly Element[]): ElementXmlCtx => {
+  const elementContext = (partPath: string, elements: Element[]): ElementXmlCtx => {
     const worldLookup = buildElementWorldLookup(elements);
+    const targets = (el: ConnectorElement) => connectorTargets(el, elements, worldLookup);
     const rIds = new Map<string, string>();
     const once = (key: string, add: () => string): string => {
       const rId = rIds.get(key) ?? add();
@@ -274,8 +276,9 @@ export async function exportPptx(
         return rId ? { rId, size: srcToSize.get(src) ?? null } : null;
       },
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
-      connectorFrame: (el) => connectorExportFrame(el, worldLookup),
-      connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
+      connectorFrame: (el) => connectorExportFrame(el, targets(el)),
+      connectorGlue: (el) => connectorGlue(el, targets(el)),
+      connectorLabel: (el) => connectorLabelTextBox(el, targets(el)),
       addChart: (el) => {
         const part = chartToPart(el.data, textScale);
         return part && writer.addRel(partPath, REL_TYPES.chart, `../${writer.addChart(part.xml, part.workbook)}`);

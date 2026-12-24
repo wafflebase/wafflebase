@@ -6,6 +6,7 @@ import type {
   Reflection,
 } from '../../model/element';
 import { isBoxAnchor } from '../../model/effects';
+import { readThreeD, type ThreeD } from '../../model/three-d';
 import { SEPIA_TONES } from '../../model/image-tones';
 import type { ColorChange } from '../../model/picture';
 import type { ThemeColor } from '../../model/theme';
@@ -32,8 +33,8 @@ export interface EffectContext {
  * style. Returns `undefined` when nothing is left to paint, so callers keep
  * `data.effects` absent (no schema noise).
  *
- * 3-D (`<a:scene3d>`, `<a:sp3d>`) is not drawn. It is counted, like the effects
- * and settings we have no counterpart for.
+ * 3-D (`<a:scene3d>`, `<a:sp3d>`) is kept but not drawn. It is counted, like the
+ * effects and settings we have no counterpart for.
  */
 export function parseEffects(
   spPr: Element | undefined,
@@ -42,8 +43,9 @@ export function parseEffects(
 ): Effects | undefined {
   const own = spPr && (child(spPr, 'effectLst') ?? child(spPr, 'effectDag'));
   const list = own ?? (style && (child(style, 'effectLst') ?? child(style, 'effectDag')));
-  let lossy = is3d(spPr) || (!own && is3d(style));
-  const effects: Effects = {};
+  const solid = [spPr, own ? undefined : style].find(is3d);
+  let lossy = !!solid;
+  const effects: Effects = solid ? { threeD: parseThreeD(solid, scale, clrMap) } : {};
   for (const el of list ? effectElements(list) : []) {
     switch (el.localName) {
       case 'outerShdw':
@@ -117,6 +119,58 @@ function is3d(host: Element | undefined): boolean {
     (attrInt(shape, 'extrusionH') ?? 0) > 0 ||
     (attrInt(shape, 'contourW') ?? 0) > 0
   );
+}
+
+/** The 3-D settings of `host` that {@link readThreeD} knows. */
+function parseThreeD(host: Element, scale: EmuScale, clrMap?: ClrMap): ThreeD | undefined {
+  const scene = child(host, 'scene3d');
+  const shape = child(host, 'sp3d');
+  const camera = scene && child(scene, 'camera');
+  const light = scene && child(scene, 'lightRig');
+  const angle = (el: Element, name: string): number | undefined => {
+    const v = attrInt(el, name);
+    return v == null ? undefined : rotEmuToRad(v);
+  };
+  const px = (el: Element, name: string, absent = 0) => {
+    const v = attrInt(el, name) ?? absent;
+    return Math.sign(v) * emuToStrokePx(Math.abs(v), scale);
+  };
+  const turned = (el: Element) => {
+    const rot = child(el, 'rot');
+    return rot && { lat: angle(rot, 'lat'), lon: angle(rot, 'lon'), rev: angle(rot, 'rev') };
+  };
+  const bevel = (name: string) => {
+    const el = shape && child(shape, name);
+    // Without a size it is 6 pt each way.
+    return el && { w: px(el, 'w', 76_200), h: px(el, 'h', 76_200), preset: attr(el, 'prst') };
+  };
+  const color = (name: string) => {
+    const el = shape && child(shape, name);
+    return el && parseColorFromContainer(el, clrMap);
+  };
+  const zoom = camera && parseFloat(attr(camera, 'zoom') ?? '');
+  return readThreeD({
+    scene: camera && light && {
+      camera: {
+        preset: attr(camera, 'prst'),
+        fov: angle(camera, 'fov'),
+        // Thousandths of a percent, or "50%" in the strict dialect.
+        zoom: zoom && zoom / (attr(camera, 'zoom')!.endsWith('%') ? 100 : 100_000),
+        rot: turned(camera),
+      },
+      light: { rig: attr(light, 'rig'), dir: attr(light, 'dir'), rot: turned(light) },
+    },
+    shape: shape && {
+      bevelTop: bevel('bevelT'),
+      bevelBottom: bevel('bevelB'),
+      z: px(shape, 'z'),
+      depth: px(shape, 'extrusionH'),
+      depthColor: color('extrusionClr'),
+      contour: px(shape, 'contourW'),
+      contourColor: color('contourClr'),
+      material: attr(shape, 'prstMaterial'),
+    },
+  });
 }
 
 /**

@@ -6,6 +6,7 @@ import type { ImageParseContext } from '../../../src/import/pptx/image';
 import { ImportReport } from '../../../src/import/pptx/report';
 import { parseSlide } from '../../../src/import/pptx/slide';
 import { parseThemePart } from '../../../src/import/pptx/theme';
+import type { ConnectorElement } from '../../../src/model/connector';
 import type { Element as SlideElement, GroupElement, ShapeElement, TextElement } from '../../../src/model/element';
 
 const NS = `xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -30,7 +31,7 @@ const THEME = `<a:theme ${NS} name="T"><a:themeElements>
 </a:themeElements></a:theme>`;
 
 /** 1 px = 1 EMU, so that lengths read as they are written. */
-async function parse(inner: string, theme = false) {
+async function parse(inner: string, theme = false, scale = 1) {
   const files: Record<string, string> = {
     's.xml': `<p:sld ${NS}><p:cSld><p:spTree>
       <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
@@ -41,7 +42,7 @@ async function parse(inner: string, theme = false) {
     archive: { readText: async (path) => files[path], readBytes: async () => undefined, list: () => [] },
     partPath: 's.xml',
     layoutMap: new Map(),
-    scale: { sx: 1, sy: 1 },
+    scale: { sx: scale, sy: scale },
     report,
     clrMap: new Map(),
     ...(theme ? { theme: parseThemePart(THEME, { slidePartPath: 't.xml' } as ImageParseContext) } : {}),
@@ -140,12 +141,13 @@ describe('lines on import', () => {
     expect((await kind('rect')).data.arrowheads).toBeUndefined();
   });
 
-  it('counts the compound line of a connector', async () => {
-    const { report } = await parse(`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="c"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>
+  it('keeps the compound line and the effects of a connector', async () => {
+    const { elements, report } = await parse(`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="c"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>
       <p:spPr>${XFRM}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="6" cmpd="dbl">${RED}</a:ln>
       <a:effectLst><a:glow rad="7"><a:srgbClr val="000000"/></a:glow></a:effectLst></p:spPr></p:cxnSp>`);
-    expect(report.linesApproximated).toBe(1);
-    expect(report.effectsApproximated).toBe(1);
+    expect((elements[0] as ConnectorElement).stroke?.compound).toBe('double');
+    expect((elements[0] as ConnectorElement).effects?.glow?.radius).toBe(7);
+    expect(report.effectsApproximated).toBe(0);
   });
 });
 
@@ -230,6 +232,47 @@ describe('round trip through PPTX', () => {
     for (const xml of [shapeToXml(shape), textElementToXml(text), groupToXml(group, {} as Parameters<typeof groupToXml>[1])]) {
       const el = await again(xml);
       expect(near((el as ShapeElement).data.effects)).toEqual(near(effects));
+    }
+  });
+
+  it('keeps bevels, depth and the camera, though not drawn', async () => {
+    const solid = `<a:scene3d><a:camera prst="perspectiveLeft" fov="2700000" zoom="50000"><a:rot lat="60000" lon="21540000" rev="0"/></a:camera>
+      <a:lightRig rig="sunset" dir="tl"><a:rot lat="0" lon="0" rev="1200000"/></a:lightRig></a:scene3d>
+      <a:sp3d z="-6350" extrusionH="63500" contourW="12700" prstMaterial="metal"><a:bevelT/><a:bevelB w="12700" h="6350" prst="artDeco"/>
+      <a:extrusionClr><a:srgbClr val="112233"/></a:extrusionClr><a:contourClr><a:schemeClr val="accent2"/></a:contourClr></a:sp3d>`;
+    // As the exporter writes them: longer than a slide is cut.
+    const read = async (xml: string) => ((await parse(xml, false, 1 / SCALE)).elements[0] as ShapeElement).data.effects?.threeD;
+    const threeD = await read(sp(RED + solid));
+    expect(near(threeD)).toEqual({
+      scene: {
+        camera: { preset: 'perspectiveLeft', fov: 0.785, zoom: 0.5, rot: { lat: 0.017, lon: 6.266, rev: 0 } },
+        light: { rig: 'sunset', dir: 'tl', rot: { lat: 0, lon: 0, rev: 0.349 } },
+      },
+      shape: {
+        bevelTop: { w: 12, h: 12, preset: 'circle' }, bevelBottom: { w: 2, h: 1, preset: 'artDeco' },
+        z: -1, depth: 10, contour: 2, material: 'metal',
+        depthColor: { kind: 'srgb', value: '#112233' }, contourColor: { kind: 'role', role: 'accent2' },
+      },
+    });
+    const frame = { x: 0, y: 0, w: 200, h: 100, rotation: 0 };
+    const shape: ShapeElement = { id: 'a', type: 'shape', frame, data: { kind: 'rect', effects: { threeD } } };
+    expect(near(await read(shapeToXml(shape)))).toEqual(near(threeD));
+    // A group takes the scene only.
+    const group: GroupElement = { id: 'g', type: 'group', frame, data: { children: [shape], refSize: { w: 200, h: 100 }, effects: { threeD } } };
+    const xml = groupToXml(group, {} as Parameters<typeof groupToXml>[1]);
+    expect(xml.match(/<a:scene3d>/g)).toHaveLength(2);
+    expect(xml.match(/<a:sp3d/g)).toHaveLength(1);
+  });
+
+  it('writes no 3-D setting that the schema does not know', () => {
+    const junk = [
+      1, 'x', { scene: 1, shape: [] },
+      { scene: { camera: { preset: '"/><x' }, light: { rig: 'flat', dir: 't' } } },
+      { scene: { camera: { preset: 'constructor' }, light: {} }, shape: { bevelTop: { w: 'x', h: 1 }, depth: NaN, material: '"', z: Infinity, depthColor: '#fff' } },
+    ];
+    for (const threeD of junk) {
+      const xml = shapeToXml({ id: 'a', type: 'shape', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 }, data: { kind: 'rect', effects: { threeD } as never } });
+      expect(xml).not.toMatch(/3d/);
     }
   });
 

@@ -8,13 +8,13 @@ import type {
   PlaceholderRef,
   PlaceholderType,
   ShapeElement,
-  ShapeKind,
   ShapeStroke,
   TextBody,
   TextElement,
 } from '../../model/element';
 import { generateId } from '../../model/element';
 import { OPEN_KIND_ENDS } from '../../model/arrowhead';
+import { turnEffects } from '../../model/effects';
 import { combinedBoundingBox } from '../../model/frame';
 import { freeformParts, freeformSubpaths } from '../../model/freeform-parts';
 import { orientPaint } from '../../model/paint';
@@ -60,8 +60,8 @@ import { parseCustGeomPath, shapeExtent } from './freeform';
 import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
 import type { RasterizeSvg } from './media';
-import { presetSiteIndex } from '../../view/canvas/connection-sites';
 import { averageColor, parsePatternFill } from './paint-blend';
+import { ConnectorGlue } from './connector-glue';
 import { DIAGRAM_URI, parseDiagramFrame } from './diagram';
 import { OLE_URI, parseOleFrame } from './ole';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
@@ -105,30 +105,10 @@ export interface SlideParseContext {
   rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
-  /**
-   * Maps PPTX shape ids (the `<p:cNvPr id>` numbers within this slide)
-   * to the element ids we generated for them. Connectors use this to
-   * resolve `<a:stCxn id idx>` / `<a:endCxn id idx>` to attached
-   * endpoints.
-   */
-  idMap: Map<number, string>;
-  /**
-   * `<p:cNvPr id>` → the element it became, for animations: unlike `idMap` it
-   * has groups, tables and charts, and nothing that was not imported.
-   */
+  /** `<p:cNvPr id>` → the element it became, for animations. */
   animTargets?: Map<string, string>;
-  /**
-   * Parallel to `idMap`: the resolved `ShapeKind` for each `<p:sp>`
-   * with a `<a:prstGeom>` we recognise. Connector endpoint resolution
-   * uses this to pick a shape-specific OOXML `cxnLst → site index`
-   * remap (e.g. ellipse uses 8-point CCW-from-top; rect family uses
-   * `[T,L,B,R]`). Unknown / non-shape targets fall back to the rect
-   * remap, matching the prior behavior. Required so a forgotten
-   * initialization at a new call site fails TypeScript loudly rather
-   * than silently degrading every ellipse connector to the wrong
-   * cardinal site (the exact bug this map was added to fix).
-   */
-  shapeKindByPptxId: Map<number, ShapeKind>;
+  /** The connectors of the tree being read, set by {@link parseSpTree}. */
+  glue?: ConnectorGlue;
   /**
    * What this part's shapes inherit from: the layout's and master's
    * placeholders and the default text styles. Every PPTX slide has it; it is
@@ -258,10 +238,8 @@ export function hasFillElement(parent: Element): boolean {
 }
 
 /**
- * Walk a `<p:spTree>` (or `<p:grpSp>` children) in two passes:
- *   Pass 1: assign element ids to every shape so connectors can resolve
- *           attached endpoints regardless of source order.
- *   Pass 2: parse each child, preserving `<p:grpSp>` as `GroupElement`.
+ * Walk a `<p:spTree>`, preserving `<p:grpSp>` as `GroupElement`, and attach
+ * its connectors.
  *
  * Each `<p:grpSp>` becomes a `GroupElement` whose frame is the
  * rotation-aware AABB of its children's world frames (matching the
@@ -280,13 +258,10 @@ export async function parseSpTree(
   ctx: SlideParseContext,
   transform: GroupTransform = IDENTITY_TRANSFORM,
 ): Promise<SlideElement[]> {
-  // Pass 1: id assignment for `<p:sp>` / `<p:pic>` / `<p:cxnSp>`,
-  // recursing through `<p:grpSp>` so nested ids land in the same map
-  // and connectors can resolve attached endpoints regardless of depth.
-  preassignIds(spTree, ctx.idMap, ctx.shapeKindByPptxId);
-
-  // Pass 2: parse each child element, preserving groups as GroupElement.
-  return parseSpTreeChildren(spTree, ctx, transform);
+  const glue = new ConnectorGlue();
+  const elements = await parseSpTreeChildren(spTree, { ...ctx, glue }, transform);
+  glue.attach(elements);
+  return elements;
 }
 
 /** `cNvPr` of a shape-tree node (`<p:nvSpPr>`, `<p:nvPicPr>`, …). */
@@ -409,9 +384,6 @@ async function parseGrpSp(
   );
 
   const effects = parseEffects(grpSpPr, ctx.scale, { clrMap: ctx.clrMap, report: ctx.report });
-  // The group's rotation is in its members' frames, not in its own.
-  if (effects?.shadow?.rotWithShape) effects.shadow.angle += childWorldTransform.rotation;
-  if (effects?.innerShadow) effects.innerShadow.angle += childWorldTransform.rotation;
 
   // Fall back to <a:off>/<a:ext> for empty groups so they still have a position.
   const localFrame = parseXfrm(xfrm, ctx.scale);
@@ -420,7 +392,8 @@ async function parseGrpSp(
     parentTransform === IDENTITY_TRANSFORM
       ? localFrame
       : applyGroupTransform(localFrame, parentTransform),
-    effects,
+    // The group's rotation is in its members' frames, not in its own.
+    effects && turnEffects(effects, childWorldTransform.rotation),
   );
 }
 
@@ -487,11 +460,7 @@ function worldToGroupLocal(
   return { ...elem, frame: localFrame };
 }
 
-/**
- * Walk the immediate children of `spTree` (or a `<p:grpSp>`) without the
- * pre-assignment pass, which covers nested groups from the top-level
- * `parseSpTree` call.
- */
+/** Walk the immediate children of `spTree` (or a `<p:grpSp>`). */
 async function parseSpTreeChildren(
   spTree: Element,
   ctx: SlideParseContext,
@@ -503,14 +472,14 @@ async function parseSpTreeChildren(
     if (el.localName === 'grpSp') {
       const group = await parseGrpSp(el, ctx, transform);
       if (!group) continue;
-      setAnimTarget(el, group, ctx);
+      addTarget(el, group, ctx);
       out.push(attachLink(group, el, ctx));
       continue;
     }
 
     const parsed = await parseChild(el, ctx, transform);
     if (!parsed?.length) continue;
-    setAnimTarget(el, parsed[0], ctx);
+    addTarget(el, parsed[0], ctx);
     for (const elem of parsed) {
       out.push(applyTransformToElement(attachLink(elem, el, ctx), transform));
     }
@@ -518,10 +487,12 @@ async function parseSpTreeChildren(
   return out;
 }
 
-function setAnimTarget(source: Element, { id }: SlideElement, ctx: SlideParseContext): void {
+/** Note what the shape `source` became, for the animations and connectors that name it. */
+function addTarget(source: Element, { id }: SlideElement, ctx: SlideParseContext): void {
   const spid = pptxIdOf(source);
-  if (spid === undefined || ctx.animTargets?.has(String(spid))) return;
-  ctx.animTargets?.set(String(spid), id);
+  if (spid === undefined) return;
+  ctx.glue?.addTarget(spid, id, source);
+  if (!ctx.animTargets?.has(String(spid))) ctx.animTargets?.set(String(spid), id);
 }
 
 function applyTransformToElement(
@@ -530,9 +501,6 @@ function applyTransformToElement(
 ): SlideElement {
   if (transform === IDENTITY_TRANSFORM) return elem;
   if (elem.type === 'connector') {
-    // Connectors with `attached` endpoints inherit positions from the
-    // referenced element — only the `free` corners + arrowhead frame
-    // need a transform pass.
     const start =
       elem.start.kind === 'free'
         ? {
@@ -552,38 +520,11 @@ function applyTransformToElement(
       frame: applyGroupTransform(elem.frame, transform),
       start,
       end,
+      ...(elem.effects ? { effects: turnEffects(elem.effects, transform.rotation) } : {}),
       ...mapConnectorPreset(elem, (p) => applyGroupTransformToPoint(p.x, p.y, transform)),
     };
   }
   return { ...elem, frame: applyGroupTransform(elem.frame, transform) };
-}
-
-function preassignIds(
-  parent: Element,
-  idMap: Map<number, string>,
-  shapeKindMap: Map<number, ShapeKind>,
-): void {
-  for (const el of shapeNodes(parent)) {
-    switch (el.localName) {
-      case 'sp':
-      case 'pic':
-      case 'cxnSp': {
-        const id = pptxIdOf(el);
-        if (id != null && !idMap.has(id)) idMap.set(id, generateId());
-        if (id != null && el.localName === 'sp') {
-          const spPr = child(el, 'spPr');
-          const prstGeom = spPr ? child(spPr, 'prstGeom') : undefined;
-          const prst = prstGeom ? attr(prstGeom, 'prst') : undefined;
-          const kind = prst ? prstToShapeKind(prst) : undefined;
-          if (kind) shapeKindMap.set(id, kind);
-        }
-        break;
-      }
-      case 'grpSp':
-        preassignIds(el, idMap, shapeKindMap);
-        break;
-    }
-  }
 }
 
 async function parseChild(
@@ -600,7 +541,7 @@ async function parseChild(
       const inherited = ph ? resolvePlaceholder(ph, ctx.inherit).sources.map((d) => d.spPr) : [];
       const effects = parseEffects(mergeProps([child(el, 'spPr'), ...inherited]), ctx.scale, effectContext(el, ctx));
       const alt = readAltText(el);
-      if (effects || alt) attachEffectsAndAlt(sps[0], effects, alt, ctx);
+      if (effects || alt) attachEffectsAndAlt(sps[0], effects, alt);
       return sps;
     }
     case 'pic': {
@@ -617,15 +558,13 @@ async function parseChild(
       if (stroke) img.data.stroke = stroke;
       const effects = parseEffects(spPr, ctx.scale, effectContext(el, ctx));
       if (effects) img.data.effects = effects;
-      return [withId(img, ctx, el)];
+      return [img];
     }
     case 'cxnSp': {
       const cxn = parseCxnSp(el, ctx);
-      // A connector has no effects in the model.
-      const lost = { effectsApproximated: 0 };
-      const effects = parseEffects(child(el, 'spPr'), ctx.scale, { ...effectContext(el, ctx), report: lost });
-      if (effects || lost.effectsApproximated) ctx.report.effectsApproximated += 1;
-      return cxn ? [cxn] : undefined;
+      const effects = parseEffects(child(el, 'spPr'), ctx.scale, effectContext(el, ctx));
+      if (effects) attachEffectsAndAlt(cxn, effects, undefined);
+      return [cxn];
     }
     case 'graphicFrame': {
       const gd = descendant(el, 'graphicData');
@@ -686,31 +625,21 @@ function effectContext(el: Element, ctx: SlideParseContext): EffectContext {
 
 /**
  * Attach the host `<p:sp>`'s parsed effects / alt text to the element it
- * produced. Connectors (no effects/alt in the model) and groups (no `alt`)
- * are excluded by type.
+ * produced. Connectors and groups have no `alt`. A connector's angles count in
+ * the slide: its box's rotation, which `frame` has no use for, goes into them.
  */
 function attachEffectsAndAlt(
   el: SlideElement,
   effects: Effects | undefined,
   alt: string | undefined,
-  ctx: SlideParseContext,
 ): void {
-  if (effects) {
-    if (el.type === 'connector') ctx.report.effectsApproximated += 1;
-    else (el.data as { effects?: Effects }).effects = effects;
-  }
+  if (el.type === 'connector') {
+    if (effects) el.effects = turnEffects(effects, el.preset ? (el.preset.angle ?? 0) : el.frame.rotation);
+  } else if (effects) (el.data as { effects?: Effects }).effects = effects;
+
   if (alt && el.type !== 'connector' && el.type !== 'group') {
     (el.data as { alt?: string }).alt = alt;
   }
-}
-
-function withId(elem: SlideElement, ctx: SlideParseContext, sourceEl: Element): SlideElement {
-  const pid = pptxIdOf(sourceEl);
-  if (pid != null) {
-    const mapped = ctx.idMap.get(pid);
-    if (mapped) return { ...elem, id: mapped };
-  }
-  return elem;
 }
 
 async function parseSp(
@@ -724,7 +653,7 @@ async function parseSp(
 
   const txBody = child(sp, 'txBody');
   const hasText = !!txBody && hasVisibleText(txBody);
-  const elementId = idForSp(sp, ctx);
+  const elementId = generateId();
   const ph = placeholderOf(sp);
   const placeholder = ph ? resolvePlaceholder(ph, ctx.inherit) : undefined;
   const placeholderRef = placeholder ? placeholderRefOf(placeholder) : undefined;
@@ -808,8 +737,7 @@ async function parseSp(
   // A line is legal as a plain `<p:sp>` too, and that is how Canva writes
   // every rule and divider. It has no area to fill, so it is a connector.
   if (prstGeom && !hasText && isLinePreset(attr(prstGeom, 'prst'))) {
-    const line = parseCxnSp(sp, ctx);
-    return line ? [line] : [];
+    return [parseCxnSp(sp, ctx)];
   }
   if (prstGeom) {
     const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx, refs);
@@ -930,15 +858,6 @@ function placeholderRefOf(p: ResolvedPlaceholder): PlaceholderRef | undefined {
   if (!type) return undefined;
   const index = Number(p.idx);
   return { type, index: Number.isFinite(index) ? index : 0 };
-}
-
-function idForSp(sp: Element, ctx: SlideParseContext): string {
-  const pid = pptxIdOf(sp);
-  if (pid != null) {
-    const existing = ctx.idMap.get(pid);
-    if (existing) return existing;
-  }
-  return generateId();
 }
 
 function buildTextElement(
@@ -1303,8 +1222,8 @@ function isLinePreset(prst: string | undefined): boolean {
 }
 
 /** Parse a `<p:cxnSp>`, or a `<p:sp>` whose preset is a line. */
-function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | undefined {
-  const elementId = idForSp(cxn, ctx);
+function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement {
+  const elementId = generateId();
   const spPr = child(cxn, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
   const frame = parseXfrm(xfrm, ctx.scale);
@@ -1319,18 +1238,14 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
       ? 'elbow'
       : 'straight';
 
-  const nvCxnSpPr = child(cxn, 'nvCxnSpPr');
-  const cNvCxnSpPr = nvCxnSpPr ? child(nvCxnSpPr, 'cNvCxnSpPr') : undefined;
-  const stCxn = cNvCxnSpPr ? child(cNvCxnSpPr, 'stCxn') : undefined;
-  const endCxn = cNvCxnSpPr ? child(cNvCxnSpPr, 'endCxn') : undefined;
-
-  const start = resolveEndpoint(stCxn, frame, 'start', ctx, flipH, flipV);
-  const end = resolveEndpoint(endCxn, frame, 'end', ctx, flipH, flipV);
+  // Free for now; see `ConnectorGlue`.
+  ctx.glue?.addConnector(elementId, child(cxn, 'nvCxnSpPr'));
+  const start = frameCornerEndpoint(frame, 'start', flipH, flipV);
+  const end = frameCornerEndpoint(frame, 'end', flipH, flipV);
   const preset = connectorPreset(prst, prstGeom, frame);
 
   const ln = spPr ? child(spPr, 'ln') : undefined;
   const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(cxn, ctx));
-  if (stroke?.compound) ctx.report.linesApproximated += 1;
   if (stroke) stroke.color = orientPaint(stroke.color, { flipH, flipV, rotation: frame.rotation });
   const arrowheads = ln
     ? {
@@ -1353,8 +1268,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
   if (preset) {
     // The path leaves the file's box and is already turned, so the cached
     // frame is its bounds, taken where the file drew it.
-    const corner = (which: 'start' | 'end') => frameCornerEndpoint(frame, which, flipH, flipV);
-    connector.frame = computeConnectorFrame({ ...connector, start: corner('start'), end: corner('end') }, new Map());
+    connector.frame = computeConnectorFrame(connector, new Map());
   }
   return connector;
 }
@@ -1382,34 +1296,8 @@ function connectorPreset(prst: string, geom: Element | undefined, frame: Frame):
   };
 }
 
-function resolveEndpoint(
-  cxn: Element | undefined,
-  frame: SlideElement['frame'],
-  which: 'start' | 'end',
-  ctx: SlideParseContext,
-  flipH: boolean,
-  flipV: boolean,
-): Endpoint {
-  if (cxn) {
-    const idAttr = attrInt(cxn, 'id');
-    const idxAttr = attrInt(cxn, 'idx');
-    if (idAttr != null) {
-      const mapped = ctx.idMap.get(idAttr);
-      if (mapped) {
-        const targetKind = ctx.shapeKindByPptxId.get(idAttr);
-        return {
-          kind: 'attached',
-          elementId: mapped,
-          siteIndex: presetSiteIndex(idxAttr ?? 0, targetKind),
-        };
-      }
-    }
-  }
-  return frameCornerEndpoint(frame, which, flipH, flipV);
-}
-
 /**
- * The free endpoint a connector with no (resolvable) attachment draws from.
+ * The free endpoint a connector draws from, as far as its box tells.
  * The default `straightConnector1` routes the box top-left → bottom-right;
  * `start` is the top-left corner, `end` the bottom-right. `flipH`/`flipV`/
  * `rot` then transform those corners about the frame centre. Connectors

@@ -63,6 +63,25 @@ describe.each([
     expect(read().frame.h).toBeCloseTo(401);
   });
 
+  it('keeps effects beside it, and those of a group', () => {
+    const { store, slideId, id, read } = setup();
+    const black = { kind: 'srgb' as const, value: '#000000' };
+    const effects = { shadow: { color: black, opacity: 1, angle: 0, distance: 1, blur: 2, rotWithShape: true } };
+    let [line, group] = ['', ''];
+    store.batch(() => {
+      line = store.addElement(slideId, { ...init(), effects } as ElementInit);
+      group = store.addElement(slideId, {
+        type: 'group',
+        frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 },
+        data: { children: [{ ...read(), id: 'inner', effects }], refSize: { w: 9, h: 9 }, effects },
+      } as ElementInit);
+    });
+    const find = (of: string) => store.read().slides[0].elements.find((e) => e.id === of);
+    expect(find(line)).toMatchObject({ effects });
+    expect(find(group)).toMatchObject({ data: { effects, children: [{ effects }] } });
+    expect(find(id)).not.toHaveProperty('effects');
+  });
+
   it('is dropped by a routing change and by an auto-route bend', () => {
     const a = setup();
     a.store.batch(() => a.store.updateConnectorRouting(a.slideId, a.id, 'curved'));

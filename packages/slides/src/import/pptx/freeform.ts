@@ -1,3 +1,4 @@
+import type { ConnectionSite } from '../../model/connection-site';
 import type { FreeformCommand, FreeformPart, FreeformPath } from '../../model/element';
 import { builtinGuides, evaluateFormula } from '../../view/canvas/shapes/preset';
 import { elementChildren } from './style-matrix';
@@ -133,6 +134,22 @@ function parseTextRect(custGeom: Element, size: Extent, guides: Guides): Freefor
   if (l === undefined || t === undefined || r === undefined || b === undefined || l > r || t > b) return undefined;
   const full = Math.max(Math.abs(l), Math.abs(t), Math.abs(r - 1), Math.abs(b - 1)) < 1e-4;
   return full ? undefined : { l, t, r, b };
+}
+
+/**
+ * Site `idx` of the `<a:cxnLst>`, in fractions of the shape. `undefined` when
+ * the list lacks it or it cannot be placed.
+ */
+export function parseCustGeomSite(custGeom: Element, size: Extent, idx: number): ConnectionSite | undefined {
+  const cxnLst = child(custGeom, 'cxnLst');
+  const cxn = cxnLst && children(cxnLst, 'cxn')[idx];
+  const pos = cxn && child(cxn, 'pos');
+  if (!pos || !(size.w > 0) || !(size.h > 0)) return undefined;
+  const guides = parseGuides(custGeom, size);
+  const [x, y, ang] = [guides(attr(pos, 'x')), guides(attr(pos, 'y')), guides(attr(cxn, 'ang')) ?? 0];
+  if (x === undefined || y === undefined) return undefined;
+  const angle = angToRad(ang);
+  return { x: x / size.w, y: y / size.h, angle: Math.atan2(Math.sin(angle), Math.cos(angle)) };
 }
 
 function parsePath(path: Element, size: Extent, guides: Guides): FreeformCommand[] {

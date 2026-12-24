@@ -96,6 +96,9 @@ export function backgroundToXml(bg: Partial<Background> | undefined, ctx: Elemen
  * - `<p:cTn id="0">` elements inside timing XML use a SEPARATE counter and
  *   are NOT matched here (cTn has no `name` attribute).
  *
+ * Then every `<a:stCxn>` / `<a:endCxn>`, which names its shape by element id,
+ * gets that shape's number; one whose shape was not written is dropped.
+ *
  * Returns the renumbered spTree body and the name→id map.
  */
 function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<string, number> } {
@@ -111,7 +114,12 @@ function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<stri
     },
   );
 
-  return { renumbered, spidMap };
+  const glued = renumbered.replace(
+    /<a:(stCxn|endCxn) id="([^"]*)" idx="(\d+)"\/>/g,
+    (_match, tag: string, name: string, idx: string) =>
+      spidMap.has(name) ? `<a:${tag} id="${spidMap.get(name)}" idx="${idx}"/>` : '',
+  );
+  return { renumbered: glued, spidMap };
 }
 
 // ---------------------------------------------------------------------------

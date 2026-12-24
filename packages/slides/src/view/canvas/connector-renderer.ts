@@ -1,10 +1,16 @@
 import type { ConnectorElement } from '../../model/connector';
-import type { Element, ShapeStroke } from '../../model/element';
+import type { Rect } from '@wafflebase/core/geometry';
+import { lineBounds, pointBounds } from '../../model/arrowhead';
+import { checkedEffects } from '../../model/effects';
+import type { Effects, Element, ShapeStroke } from '../../model/element';
 import { type Theme } from '../../model/theme';
-import { applyStroke, resetStroke, resolveFillStyle, type PaintBox } from './render-context';
+import { resolveFillStyle } from './render-context';
 import { drawLineWithHeads } from './arrowhead-renderer';
 import { buildConnectorPath } from './connector-frame';
-import { connectorEnds, pathCurves, type SegmentPath } from './routing';
+import { applyShadow, clearShadow, paintReflection } from './effects-renderer';
+import { connectorEnds, pathCurves, pathPoints, type ConnectorPath, type SegmentPath } from './routing';
+import { paintWithEffects } from './silhouette-effects';
+import { strokeLine } from './stroke-renderer';
 
 /**
  * What a connector is painted with when it carries no `stroke` of its
@@ -44,47 +50,69 @@ export function drawConnector(
 
   const stroke = el.stroke ?? DEFAULT_CONNECTOR_STROKE;
   const box = pathBox(path);
-  const drawLine = () => {
-    applyStroke(ctx, stroke, theme, box);
-    ctx.beginPath();
+  const trace = (target: CanvasRenderingContext2D) => {
     const curves = pathCurves(path);
     if (curves) {
-      ctx.moveTo(curves[0].p0.x, curves[0].p0.y);
-      for (const { c1, c2, p1 } of curves) ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
+      target.moveTo(curves[0].p0.x, curves[0].p0.y);
+      for (const { c1, c2, p1 } of curves) target.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
     } else {
-      const { points } = path as SegmentPath;
-      ctx.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i++) {
-        ctx.lineTo(points[i].x, points[i].y);
-      }
+      (path as SegmentPath).points.forEach((p, i) => (i === 0 ? target.moveTo(p.x, p.y) : target.lineTo(p.x, p.y)));
     }
-    ctx.stroke();
-    // Reset before the arrowheads: they are solid regardless of the line's
-    // dash, and `element-renderer` calls us with no surrounding
-    // save()/restore(), so a leaked pattern would reach every element
-    // painted after this connector.
-    resetStroke(ctx);
   };
 
   // Arrowheads use the path-local tangent at each endpoint, pointing AWAY
   // from the connector body so the tip lands on the endpoint and the base
-  // extends back along the path.
-  drawLineWithHeads(
-    ctx,
-    connectorEnds(path),
-    el.arrowheads,
-    stroke.width,
-    () => resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y),
-    drawLine,
-  );
+  // extends back along the path. They are solid whatever the line is.
+  const ends = connectorEnds(path);
+  const points = pathPoints(path);
+  const paint = (target: CanvasRenderingContext2D) =>
+    drawLineWithHeads(
+      target,
+      ends,
+      el.arrowheads,
+      stroke.width,
+      () => resolveFillStyle(target, stroke.color, theme, box.w, box.h, box.x, box.y),
+      () => strokeLine(target, stroke, trace, points, theme, box),
+    );
+  const effects = checkedEffects(el.effects);
+  if (effects) {
+    paintLineEffects(ctx, effects, theme, lineBounds(points, ends, el.arrowheads, stroke.width), paint);
+  } else {
+    paint(ctx);
+  }
+}
+
+/**
+ * Paint `body`, which draws in the coordinates of `ctx`, with effects. Those
+ * are made for a box at the origin.
+ */
+function paintLineEffects(
+  ctx: CanvasRenderingContext2D,
+  effects: Effects,
+  theme: Theme,
+  { x, y, ...size }: Rect,
+  body: (target: CanvasRenderingContext2D) => void,
+): void {
+  const inBox = (target: CanvasRenderingContext2D) => {
+    target.save();
+    target.translate(-x, -y);
+    body(target);
+    target.restore();
+  };
+  // The bounds are those of the paint; half a pixel of it may be beyond.
+  const paint = (target: CanvasRenderingContext2D) => paintWithEffects(target, size, effects, theme, inBox, { overhang: 1 });
+  ctx.save();
+  ctx.translate(x, y);
+  if (!paint(ctx)) {
+    if (effects.shadow) applyShadow(ctx, effects.shadow, theme);
+    inBox(ctx);
+    clearShadow(ctx);
+  }
+  if (effects.reflection) paintReflection(ctx, size, effects.reflection, inBox);
+  ctx.restore();
 }
 
 /** What a gradient spans: the box of the line's points, as PowerPoint's frame. */
-function pathBox(path: ReturnType<typeof buildConnectorPath>): PaintBox {
-  const pts = pathCurves(path)?.flatMap((c) => [c.p0, c.p1]) ?? (path as SegmentPath).points;
-  const xs = pts.map((p) => p.x);
-  const ys = pts.map((p) => p.y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+function pathBox(path: ConnectorPath): Rect {
+  return pointBounds(pathCurves(path)?.flatMap((c) => [c.p0, c.p1]) ?? (path as SegmentPath).points);
 }

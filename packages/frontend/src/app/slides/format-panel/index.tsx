@@ -232,7 +232,7 @@ export function FormatPanel({
             else merged[k] = v;
           }
           const next = merged as Effects;
-          const effects = next.shadow || next.reflection ? next : undefined;
+          const effects = Object.keys(next).length > 0 ? next : undefined;
           store.updateElementData(selection.slideId, id, { effects });
         }
       });

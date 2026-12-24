@@ -37,8 +37,6 @@ async function table(tblPr: string, rows: string[][], styles?: string): Promise<
     rels: new Map(),
     scale: SCALE,
     report: new ImportReport(),
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
     ...(styles ? { tableStyles: parseTableStyleList(`<a:tblStyleLst ${NS}>${styles}</a:tblStyleLst>`) } : {}),
   };

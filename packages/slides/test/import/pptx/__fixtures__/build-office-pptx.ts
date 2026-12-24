@@ -197,7 +197,10 @@ export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuf
     );
     zip.file(
       `ppt/slides/_rels/slide${i + 1}.xml.rels`,
-      rels([['rL', 'slideLayout', `../slideLayouts/slideLayout${s.master ?? 1}.xml`]]),
+      rels([
+        ['rL', 'slideLayout', `../slideLayouts/slideLayout${s.master ?? 1}.xml`],
+        ['rImg', 'image', '../media/logo.png'],
+      ]),
     );
   });
   return zip.generateAsync({ type: 'arraybuffer' });

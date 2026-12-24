@@ -23,8 +23,6 @@ function ctx(report = new ImportReport()): SlideParseContext {
     rels: new Map(),
     scale: SCALE,
     report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
     clrMap: new Map(),
   };
 }

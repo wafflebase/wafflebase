@@ -1,5 +1,7 @@
-import { isBoxAnchor, readAllEffects } from '../../model/effects.js';
+import { checkedEffects } from '../../model/effects.js';
 import type { DropShadow, Effects, Glow, InnerShadow } from '../../model/element.js';
+import type { ThemeColor } from '../../model/theme.js';
+import type { Bevel, SphereAngles, ThreeD } from '../../model/three-d.js';
 import { pxToEmu } from './units.js';
 import { colorChildXml, colorFromStringOrTheme } from './color.js';
 
@@ -18,31 +20,58 @@ const tint = ({ color, opacity }: Pick<Glow, 'color' | 'opacity'>): string =>
 const shadeAttrs = (s: InnerShadow): string =>
   `blurRad="${pxToEmu(s.blur)}" dist="${pxToEmu(s.distance)}" dir="${direction(s.angle)}"`;
 
-/** `s` is checked; of `stored` it matters which parts it has. */
-function shadowXml(s: DropShadow, stored: DropShadow): string {
-  const numbers: Array<[string, number | undefined]> = [
-    ['sx', stored.scaleX === undefined ? undefined : Math.round(s.scaleX! * 100_000)],
-    ['sy', stored.scaleY === undefined ? undefined : Math.round(s.scaleY! * 100_000)],
-    ['kx', stored.skewX === undefined ? undefined : angle60k(s.skewX!)],
-    ['ky', stored.skewY === undefined ? undefined : angle60k(s.skewY!)],
+function shadowXml(s: DropShadow): string {
+  const { scaleX = 1, scaleY = 1, skewX = 0, skewY = 0 } = s;
+  const numbers: Array<[name: string, value: number, absent: number]> = [
+    ['sx', Math.round(scaleX * 100_000), 100_000],
+    ['sy', Math.round(scaleY * 100_000), 100_000],
+    ['kx', angle60k(skewX), 0],
+    ['ky', angle60k(skewY), 0],
   ];
-  const attrs = numbers.map(([name, v]) => (v !== undefined ? ` ${name}="${v}"` : '')).join('');
-  const align = isBoxAnchor(stored.align) ? ` algn="${stored.align}"` : '';
+  const attrs = numbers.map(([name, v, absent]) => (v !== absent ? ` ${name}="${v}"` : '')).join('');
+  const align = s.align && s.align !== 'b' ? ` algn="${s.align}"` : '';
   const turn = s.rotWithShape === false ? ' rotWithShape="0"' : '';
   return `<a:outerShdw ${shadeAttrs(s)}${attrs}${align}${turn}>${tint(s)}</a:outerShdw>`;
 }
 
+const anglesXml = (rot: SphereAngles | undefined): string =>
+  rot ? `<a:rot lat="${direction(rot.lat)}" lon="${direction(rot.lon)}" rev="${direction(rot.rev)}"/>` : '';
+
+function sceneXml({ camera, light }: NonNullable<ThreeD['scene']>): string {
+  const fov = camera.fov === undefined ? '' : ` fov="${angle60k(camera.fov)}"`;
+  const zoom = camera.zoom === undefined ? '' : ` zoom="${Math.round(camera.zoom * 100_000)}"`;
+  return (
+    `<a:scene3d><a:camera prst="${camera.preset}"${fov}${zoom}>${anglesXml(camera.rot)}</a:camera>` +
+    `<a:lightRig rig="${light.rig}" dir="${light.dir}">${anglesXml(light.rot)}</a:lightRig></a:scene3d>`
+  );
+}
+
+function solidXml(s: NonNullable<ThreeD['shape']>): string {
+  const lengths = [['z', s.z], ['extrusionH', s.depth], ['contourW', s.contour]] as const;
+  const attrs = lengths.map(([name, v]) => (v ? ` ${name}="${pxToEmu(v)}"` : '')).join('');
+  const bevel = (name: string, b: Bevel | undefined) =>
+    b ? `<a:${name} w="${pxToEmu(b.w)}" h="${pxToEmu(b.h)}" prst="${b.preset}"/>` : '';
+  const color = (name: string, c: ThemeColor | undefined) => (c ? `<a:${name}>${colorChildXml(c)}</a:${name}>` : '');
+  return (
+    `<a:sp3d${attrs}${s.material ? ` prstMaterial="${s.material}"` : ''}>` +
+    bevel('bevelT', s.bevelTop) + bevel('bevelB', s.bevelBottom) +
+    color('extrusionClr', s.depthColor) + color('contourClr', s.contourColor) +
+    `</a:sp3d>`
+  );
+}
+
 /**
- * Serialize paint-time effects to `<a:effectLst>`, in the order
- * `CT_EffectList` declares. Returns an empty string when there are none.
+ * Serialize effects to `<a:effectLst>`, in the order `CT_EffectList` declares,
+ * and the `<a:scene3d>` and `<a:sp3d>` that follow it. A group has no `sp3d`.
+ * Returns an empty string when there are none.
  */
-export function effectsToXml(stored: Effects | undefined): string {
-  if (!stored) return '';
-  const e = readAllEffects(stored);
+export function effectsToXml(effects: Effects | undefined, { group = false } = {}): string {
+  const e = checkedEffects(effects);
+  if (!e) return '';
   const parts: string[] = [];
   if (e.glow) parts.push(`<a:glow rad="${pxToEmu(e.glow.radius)}">${tint(e.glow)}</a:glow>`);
   if (e.innerShadow) parts.push(`<a:innerShdw ${shadeAttrs(e.innerShadow)}>${tint(e.innerShadow)}</a:innerShdw>`);
-  if (e.shadow) parts.push(shadowXml(e.shadow, stored.shadow!));
+  if (e.shadow) parts.push(shadowXml(e.shadow));
   if (e.reflection) {
     const r = e.reflection;
     // `endPos` (thousandths-of-percent) maps to `Reflection.size` in the
@@ -55,5 +84,10 @@ export function effectsToXml(stored: Effects | undefined): string {
     );
   }
   if (e.softEdge) parts.push(`<a:softEdge rad="${pxToEmu(e.softEdge.radius)}"/>`);
-  return parts.length > 0 ? `<a:effectLst>${parts.join('')}</a:effectLst>` : '';
+  const { scene, shape } = e.threeD ?? {};
+  return (
+    (parts.length > 0 ? `<a:effectLst>${parts.join('')}</a:effectLst>` : '') +
+    (scene ? sceneXml(scene) : '') +
+    (shape && !group ? solidXml(shape) : '')
+  );
 }

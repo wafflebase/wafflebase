@@ -39,20 +39,20 @@ export function isLayerContext(ctx: CanvasRenderingContext2D): boolean {
 }
 
 /**
- * A layer that holds the `w × h` box at the origin of `ctx` and `pad` around
- * it. `undefined` when it cannot be made or there is nothing to see.
+ * A layer that holds the `w × h` box, at the origin of `ctx` unless it says
+ * where, and `pad` around it. `undefined` when it cannot be made or there is nothing to see.
  */
 export function createLayer(
   ctx: CanvasRenderingContext2D,
-  { w, h }: { w: number; h: number },
+  { x: left = 0, y: top = 0, w, h }: { x?: number; y?: number; w: number; h: number },
   pad: number,
 ): PaintLayer | undefined {
   const toDevice = ctx.getTransform?.();
   if (!toDevice || !invert(toDevice)) return undefined;
   const { a, b, c, d, e, f } = toDevice;
-  const corners = [[-pad, -pad], [w + pad, -pad], [-pad, h + pad], [w + pad, h + pad]].map(
-    ([x, y]) => [a * x + c * y + e, b * x + d * y + f],
-  );
+  const corners = [[-pad, -pad], [w + pad, -pad], [-pad, h + pad], [w + pad, h + pad]]
+    .map(([x, y]) => [left + x, top + y])
+    .map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
   const [xs, ys] = [corners.map((p) => p[0]), corners.map((p) => p[1])];
   // Whole pixels, so that a layer put back in place is not resampled.
   const [x0, y0] = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys))];

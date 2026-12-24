@@ -9,7 +9,7 @@ import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../mo
 import { aliasBlockFonts, type FontAliases } from '../../model/deck-fonts';
 import { layoutSlideText, scaleBlocks } from '../../model/autofit';
 import { buildConnectorPath } from './connector-frame';
-import { type ConnectorPath, type Point, type SegmentPath, pathCurves } from './routing';
+import { pathPoints, type ConnectorPath, type Point } from './routing';
 
 /**
  * Connector label geometry, Node-safe (no Canvas): the caller supplies
@@ -42,7 +42,7 @@ export function isLabelEmpty(label: TextBody | undefined): boolean {
  * elbow's label on the line rather than in the empty corner.
  */
 export function pathMidpoint(path: ConnectorPath): Point {
-  const pts = pathCurves(path)?.flatMap((c) => sampleBezier(c, 32)) ?? (path as SegmentPath).points;
+  const pts = pathPoints(path);
   if (pts.length === 0) return { x: 0, y: 0 };
   if (pts.length === 1) return { ...pts[0] };
   let total = 0;
@@ -64,26 +64,6 @@ export function pathMidpoint(path: ConnectorPath): Point {
     remaining -= seg[i];
   }
   return { ...pts[pts.length - 1] };
-}
-
-function sampleBezier(
-  b: { p0: Point; c1: Point; c2: Point; p1: Point },
-  n: number,
-): Point[] {
-  const out: Point[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const u = 1 - t;
-    const k0 = u * u * u;
-    const k1 = 3 * u * u * t;
-    const k2 = 3 * u * t * t;
-    const k3 = t * t * t;
-    out.push({
-      x: k0 * b.p0.x + k1 * b.c1.x + k2 * b.c2.x + k3 * b.p1.x,
-      y: k0 * b.p0.y + k1 * b.c1.y + k2 * b.c2.y + k3 * b.p1.y,
-    });
-  }
-  return out;
 }
 
 export interface ConnectorLabelLayout {

@@ -1,3 +1,4 @@
+import type { ConnectionSite } from './connection-site';
 import type { FreeformCommand, FreeformPart, FreeformPath } from './element';
 
 /** One `<a:path>` of a freeform, as it is painted. */
@@ -55,6 +56,14 @@ export function freeformTextRect(
   const { l, t, r, b } = rect;
   const valid = [l, t, r, b].every((v) => typeof v === 'number' && Math.abs(v) <= 100);
   return valid && l <= r && t <= b ? { l, t, r, b } : undefined;
+}
+
+/** The stored connection sites of a freeform; none unless all are valid, as their order counts. */
+export function freeformSites(path: FreeformPath | undefined): readonly ConnectionSite[] {
+  const sites: unknown = path?.sites;
+  const valid = (s: Partial<ConnectionSite> | null) =>
+    [s?.x, s?.y, s?.angle].every((v) => typeof v === 'number' && Math.abs(v) <= 100);
+  return Array.isArray(sites) && sites.every(valid) ? (sites as ConnectionSite[]) : [];
 }
 
 /** The commands of each subpath, and whether it ends where it began. */

@@ -96,6 +96,7 @@ export type ConnectorElement = ElementBase & {
   end: Endpoint;
   arrowheads: { start?: ArrowheadStyle; end?: ArrowheadStyle };
   stroke?: ShapeStroke;
+  effects?: Effects;   // imported; see slides-format-effects.md
   elbowBend?: number;  // [0, 1]; only present when user manually adjusted
   curveBend?: number;  // [0.1, 3]; only present when user manually adjusted
   preset?: ConnectorPreset;  // imported elbow / curve; see "Imported presets"
@@ -140,24 +141,34 @@ Math.PI / 2`, `DIR_W = Math.PI`.
 
 ```text
 index.ts       getConnectionSites(element), connectionSitesForKind(kind, size, adj),
-               presetSiteIndex(idx, kind)
+               elementSiteIndex(element, idx), exportedSiteIndex(element, site)
 defaults.ts    fourCardinal(): ConnectionSite[]  // N/E/S/W midpoints
 ```
 
 `siteIndex` is stored, so what an index means is fixed:
 
-1. Whatever is not a preset shape (text, image, table, chart, freeform) has
-   the four cardinals, N/E/S/W.
+1. Text, tables and charts have the four cardinals, N/E/S/W. So does a
+   freeform, followed by its `path.sites`, and a picture, followed by the sites
+   of the preset it is clipped to.
 2. `ellipse` has its eight points, counterclockwise from the top.
 3. Every other preset has the frame's cardinals at 0-3, as all kinds had at
    first, and then, if its definition has sites elsewhere, all of the
    definition's (`<a:cxnLst>`) from 4 on, at the shape's real size and
    adjustments. `parallelogram` has its 0 and 2 at the middles of its edges.
 
-`presetSiteIndex` turns the `idx` of a file's `<a:stCxn>` / `<a:endCxn>` into
-that index. An older client does not know the sites from 4 on and attaches
-such an end to N. The same goes the other way: a deck imported before kept
-some `idx` of 4 and more unmapped, which drew at N and now reach a site.
+`elementSiteIndex` turns the `idx` of a file's `<a:stCxn>` / `<a:endCxn>` into
+that index, and `exportedSiteIndex` turns it back. A file counts the
+`<a:cxnLst>` of the preset's definition in order; a test compares both ways for
+every preset. An imported freeform keeps only the sites a connector uses, and
+is exported with a `<a:cxnLst>` of the four cardinals and those.
+
+The importer (`connector-glue.ts`) reads both ends as free and attaches them
+once the whole tree is built, so an end whose target is missing, or has no such
+site, stays where the file draws it.
+
+An older client does not know the sites from 4 on and attaches such an end to
+N. The same goes the other way: a deck imported before kept some `idx` of 4 and
+more unmapped, which drew at N and now reach a site.
 
 **World coordinate transform** (pure function in
 `connection-sites/index.ts`):

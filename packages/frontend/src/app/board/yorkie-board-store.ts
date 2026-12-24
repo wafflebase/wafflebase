@@ -5,6 +5,7 @@ import {
   type ConnectorPreset,
   type ConnectorRouting,
   type DeckFont,
+  type Effects,
   type Element as ModelElement,
   type ElementInit,
   type Endpoint,
@@ -438,6 +439,7 @@ export class YorkieBoardStore implements SlidesStore {
         elbowBend?: number;
         curveBend?: number;
         preset?: ConnectorPreset;
+        effects?: Effects;
       };
       return {
         id: el.id,
@@ -454,6 +456,7 @@ export class YorkieBoardStore implements SlidesStore {
         elbowBend: c.elbowBend,
         curveBend: c.curveBend,
         ...(c.preset ? { preset: yorkieToPlain<ConnectorPreset>(c.preset) } : {}),
+        ...(c.effects ? { effects: yorkieToPlain<Effects>(c.effects) } : {}),
         ...withConnectorLabel(el),
       } as ModelElement;
     }
@@ -478,7 +481,7 @@ export class YorkieBoardStore implements SlidesStore {
           children,
           ...(refSize && { refSize }),
           ...(typeof rawData.link === 'string' && { link: rawData.link }),
-          ...(rawData.effects ? { effects: yorkieToPlain<GroupElement['data']['effects']>(rawData.effects) } : {}),
+          ...(rawData.effects ? { effects: yorkieToPlain<Effects>(rawData.effects) } : {}),
         },
       } as ModelElement;
     }

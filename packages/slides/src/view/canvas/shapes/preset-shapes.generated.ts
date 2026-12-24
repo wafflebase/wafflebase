@@ -134,10 +134,14 @@ export const PRESET_SHAPES = {
     'adj1 25000,adj2 50000,adj3 12500|a1 pin 0 adj1 100000,a2 pin 25000 adj2 75000,q10 +- 100000 0 a1,q11 */ q10 1 2,q12 +- a1 0 q11,minAdj3 max 0 q12,a3 pin minAdj3 adj3 a1,dx2 */ w a2 200000,x2 +- hc 0 dx2,x3 +- x2 wd8 0,x4 +- r 0 x3,x5 +- r 0 x2,x6 +- r 0 wd8,dy1 */ h a3 100000,f1 */ 4 dy1 w,q1 */ x3 x3 w,q2 +- x3 0 q1,y1 */ f1 q2 1,cx1 */ x3 1 2,cy1 */ f1 cx1 1,cx2 +- r 0 cx1,q1 */ h a1 100000,dy3 +- q1 0 dy1,q3 */ x2 x2 w,q4 +- x2 0 q3,q5 */ f1 q4 1,y3 +- q5 dy3 0,q6 +- dy1 dy3 y3,q7 +- q6 dy1 0,cy3 +- q7 dy3 0,rh +- b 0 q1,q8 */ dy1 14 16,y2 +/ q8 rh 2,y5 +- q5 rh 0,y6 +- y3 rh 0,cx4 */ x2 1 2,q9 */ f1 cx4 1,cy4 +- q9 rh 0,cx5 +- r 0 cx4,cy6 +- cy3 rh 0,y7 +- y1 dy3 0,cy7 +- q1 q1 y7,y8 +- b 0 dy1|x - - - adj1 0 100000 hc q1,x adj2 25000 75000 - - - x2 b,x - - - adj3 minAdj3 a1 l y8|3cd4 hc q1,cd2 wd8 y2,cd4 hc b,0 x6 y2|x2 q1 x5 y6|norm 0 0 0,M l t,Q cx1 cy1 x3 y1,L x2 y3,Q hc cy3 x5 y3,L x4 y1,Q cx2 cy1 r t,L x6 y2,L r rh,Q cx5 cy4 x5 y5,L x5 y6,Q hc cy6 x2 y6,L x2 y5,Q cx4 cy4 l rh,L wd8 y2,Z;darkenLess 0 0 0,M x3 y7,L x3 y1,L x2 y3,Q hc cy3 x5 y3,L x4 y1,L x4 y7,Q hc cy7 x3 y7,Z;none 1 0 0,M l t,Q cx1 cy1 x3 y1,L x2 y3,Q hc cy3 x5 y3,L x4 y1,Q cx2 cy1 r t,L x6 y2,L r rh,Q cx5 cy4 x5 y5,L x5 y6,Q hc cy6 x2 y6,L x2 y5,Q cx4 cy4 l rh,L wd8 y2,Z,M x2 y5,L x2 y3,M x5 y3,L x5 y5,M x3 y1,L x3 y7,M x4 y7,L x4 y1',
   ellipseRibbon2:
     'adj1 25000,adj2 50000,adj3 12500|a1 pin 0 adj1 100000,a2 pin 25000 adj2 75000,q10 +- 100000 0 a1,q11 */ q10 1 2,q12 +- a1 0 q11,minAdj3 max 0 q12,a3 pin minAdj3 adj3 a1,dx2 */ w a2 200000,x2 +- hc 0 dx2,x3 +- x2 wd8 0,x4 +- r 0 x3,x5 +- r 0 x2,x6 +- r 0 wd8,dy1 */ h a3 100000,f1 */ 4 dy1 w,q1 */ x3 x3 w,q2 +- x3 0 q1,u1 */ f1 q2 1,y1 +- b 0 u1,cx1 */ x3 1 2,cu1 */ f1 cx1 1,cy1 +- b 0 cu1,cx2 +- r 0 cx1,q1 */ h a1 100000,dy3 +- q1 0 dy1,q3 */ x2 x2 w,q4 +- x2 0 q3,q5 */ f1 q4 1,u3 +- q5 dy3 0,y3 +- b 0 u3,q6 +- dy1 dy3 u3,q7 +- q6 dy1 0,cu3 +- q7 dy3 0,cy3 +- b 0 cu3,rh +- b 0 q1,q8 */ dy1 14 16,u2 +/ q8 rh 2,y2 +- b 0 u2,u5 +- q5 rh 0,y5 +- b 0 u5,u6 +- u3 rh 0,y6 +- b 0 u6,cx4 */ x2 1 2,q9 */ f1 cx4 1,cu4 +- q9 rh 0,cy4 +- b 0 cu4,cx5 +- r 0 cx4,cu6 +- cu3 rh 0,cy6 +- b 0 cu6,u7 +- u1 dy3 0,y7 +- b 0 u7,cu7 +- q1 q1 u7,cy7 +- b 0 cu7|x - - - adj1 0 100000 hc rh,x adj2 25000 100000 - - - x2 t,x - - - adj3 minAdj3 a1 l dy1|3cd4 hc t,cd2 wd8 y2,cd4 hc rh,0 x6 y2|x2 y6 x5 rh|norm 0 0 0,M l b,Q cx1 cy1 x3 y1,L x2 y3,Q hc cy3 x5 y3,L x4 y1,Q cx2 cy1 r b,L x6 y2,L r q1,Q cx5 cy4 x5 y5,L x5 y6,Q hc cy6 x2 y6,L x2 y5,Q cx4 cy4 l q1,L wd8 y2,Z;darkenLess 0 0 0,M x3 y7,L x3 y1,L x2 y3,Q hc cy3 x5 y3,L x4 y1,L x4 y7,Q hc cy7 x3 y7,Z;none 1 0 0,M l b,L wd8 y2,L l q1,Q cx4 cy4 x2 y5,L x2 y6,Q hc cy6 x5 y6,L x5 y5,Q cx5 cy4 r q1,L x6 y2,L r b,Q cx2 cy1 x4 y1,L x5 y3,Q hc cy3 x2 y3,L x3 y1,Q cx1 cy1 l b,Z,M x2 y3,L x2 y5,M x5 y5,L x5 y3,M x3 y7,L x3 y1,M x4 y1,L x4 y7',
+  flowChartAlternateProcess:
+    '|x2 +- r 0 ssd6,y2 +- b 0 ssd6,il */ ssd6 29289 100000,ir +- r 0 il,ib +- b 0 il||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|il il ir ib|norm 1 0 0,M l ssd6,A ssd6 ssd6 cd2 cd4,L x2 t,A ssd6 ssd6 3cd4 cd4,L r y2,A ssd6 ssd6 0 cd4,L ssd6 b,A ssd6 ssd6 cd4 cd4,Z',
   flowChartCollate:
     '|ir */ w 3 4,ib */ h 3 4||3cd4 hc t,3cd4 hc vc,cd4 hc b|wd4 hd4 ir ib|norm 1 2 2,M 0 0,L 2 0,L 1 1,L 2 2,L 0 2,L 1 1,Z',
   flowChartConnector:
     '|idx cos wd2 2700000,idy sin hd2 2700000,il +- hc 0 idx,ir +- hc idx 0,it +- vc 0 idy,ib +- vc idy 0||3cd4 hc t,3cd4 il it,cd2 l vc,cd4 il ib,cd4 hc b,cd4 ir ib,0 r vc,3cd4 ir it|il it ir ib|norm 1 0 0,M l vc,A wd2 hd2 cd2 cd4,A wd2 hd2 3cd4 cd4,A wd2 hd2 0 cd4,A wd2 hd2 cd4 cd4,Z',
+  flowChartDecision:
+    '|ir */ w 3 4,ib */ h 3 4||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|wd4 hd4 ir ib|norm 1 2 2,M 0 1,L 1 0,L 2 1,L 1 2,Z',
   flowChartDelay:
     '|idx cos wd2 2700000,idy sin hd2 2700000,ir +- hc idx 0,it +- vc 0 idy,ib +- vc idy 0||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|l it ir ib|norm 1 0 0,M l t,L hc t,A wd2 hd2 3cd4 cd2,L l b,Z',
   flowChartDisplay:
@@ -176,6 +180,8 @@ export const PRESET_SHAPES = {
     '|x2 */ w 7 8||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|wd8 t x2 b|norm 0 1 1,M 0 0,L 1 0,L 1 1,L 0 1,Z;none 1 8 8,M 1 0,L 1 8,M 7 0,L 7 8;none 1 1 1,M 0 0,L 1 0,L 1 1,L 0 1,Z',
   flowChartPreparation:
     '|x2 */ w 4 5||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|wd5 t x2 b|norm 1 10 10,M 0 5,L 2 0,L 8 0,L 10 5,L 8 10,L 2 10,Z',
+  flowChartProcess:
+    '|||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|l t r b|norm 1 1 1,M 0 0,L 1 0,L 1 1,L 0 1,Z',
   flowChartPunchedCard:
     '|||3cd4 hc t,cd2 l vc,cd4 hc b,0 r vc|l hd5 r b|norm 1 5 5,M 0 1,L 1 0,L 5 0,L 5 5,L 0 5,Z',
   flowChartPunchedTape:
