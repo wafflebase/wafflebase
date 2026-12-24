@@ -39,7 +39,11 @@ export function inspectSfnt(bytes: Uint8Array): SfntInfo | null {
     const offset = view.getUint32(record + 8);
     const length = view.getUint32(record + 12);
     if (offset + length > bytes.length) return null;
-    if (view.getUint32(record) === TAG_OS2 && length >= OS2_MIN_LENGTH) os2 = offset;
+    if (view.getUint32(record) === TAG_OS2) {
+      // Exactly one: with two, another reader may pick the one not checked here.
+      if (os2 >= 0 || length < OS2_MIN_LENGTH) return null;
+      os2 = offset;
+    }
   }
   if (os2 < 0) return null;
   return {

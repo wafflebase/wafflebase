@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { importPptx } from '../../../src/import/pptx/index';
 import { extractFont } from '../../../src/import/pptx/embedded-fonts';
+import { wrapEot } from '../../../src/export/pptx/embedded-fonts';
 import { inspectSfnt, isEmbeddableFsType } from '../../../src/model/sfnt';
 import { buildMinimalPptx } from './__fixtures__/build-minimal-pptx';
 import { buildEot, buildSfnt } from './__fixtures__/synthetic-font';
@@ -62,6 +63,24 @@ describe('inspectSfnt', () => {
     const huge = buildSfnt();
     new DataView(huge.buffer).setUint32(20, 0xffffffff);
     expect(inspectSfnt(huge)).toBeNull();
+  });
+
+  // Readers that look tables up by name could take either record, so a second
+  // one may hide a forbidding `fsType` or send a reader out of the file.
+  it.each([['a short', 4], ['a full', 96]])('rejects %s second OS/2 record', (_, length) => {
+    const font = buildSfnt();
+    const out = new Uint8Array(font.length + 16);
+    out.set(font.subarray(0, 12));
+    out.set(font.subarray(12, 28), 12);
+    out.set(font.subarray(12, 28), 28);
+    out.set(font.subarray(28), 44);
+    const v = new DataView(out.buffer);
+    v.setUint16(4, 2);
+    v.setUint32(20, out.length - length);
+    v.setUint32(24, length);
+    v.setUint32(36, 44);
+    expect(inspectSfnt(out)).toBeNull();
+    expect(wrapEot(out, 'X', 'Regular')).toBeNull();
   });
 
   it('allows installable, editable and no-subsetting fonts only', () => {

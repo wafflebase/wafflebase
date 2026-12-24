@@ -409,7 +409,7 @@ choice is **reuse existing**.
 | `<p:cxnSp>` | ShapeElement (line/arrow) | ✅ |
 | `<p:grpSp>` | Preserved as a first-class `GroupElement` (children carry group-local coords) | ✅ |
 | `<p:graphicFrame><a:tbl>` | First-class `TableElement` (rows × cols, per-cell text bodies) | ✅ |
-| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame); full-bleed template visuals built as `custGeom`/`prstGeom` + blip | ✅ (non-rect freeform clip path lost) |
+| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame); full-bleed template visuals built as `custGeom`/`prstGeom` + blip | ✅ (clipped to the shape through `data.clip`) |
 | `<a:blipFill>` `<a:srcRect>` | source crop → `ImageElement.data.crop` | ✅ |
 | `<a:blipFill>` `<a:stretch><a:fillRect>` (negative insets) | "Fill" / cover crop → equivalent `data.crop`. Cover case only; positive-inset letterbox falls back to full stretch; not composed with `srcRect` | ✅ |
 | `<a:blip>` `alphaModFix` | `amt / 100_000` → `ImageElement.data.opacity` (clamped to `[0, 1]`; dropped at 1) | ✅ |
@@ -988,6 +988,14 @@ Coverage:
 There is intentionally no separate node-canvas golden lane for the
 slides package: the harness Docker run is the single source of truth
 for visual regression.
+
+### Fidelity against PowerPoint (local only)
+
+`pnpm frontend compare:pptx <corpus> --out <dir>` imports each deck of a local
+corpus, renders its slides with the real canvas code and reports the share of
+pixels that differ from a PDF PowerPoint exported from the same file. The
+corpus holds third-party decks and stays out of the repository, so no CI lane
+runs this; regressions it finds are pinned by synthetic unit fixtures.
 
 ### Integration (frontend, in `packages/frontend/tests/app/slides/`)
 

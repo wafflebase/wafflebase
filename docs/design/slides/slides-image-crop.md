@@ -319,8 +319,7 @@ compositions use `contain` for photo grids).
 
 ## Future work (P1+, out of scope here)
 
-- **Crop-to-shape / masking** — add `data.maskShape?: ShapeKind`, clip
-  the bitmap to the shape path (reuse the 55-shape path-builder
-  registry), preserve PPTX `prstGeom`. Cross-links: `slides-shapes.md`.
+- **Crop-to-shape UI** — a control that sets `data.clip`, which PPTX import
+  already fills and the canvas, export and MCP preview already honor.
 - **Aspect-ratio presets + Fill/Fit** menu on the Crop split-button.
 - **Presence** — a lightweight "cropping" indicator for collaborators.

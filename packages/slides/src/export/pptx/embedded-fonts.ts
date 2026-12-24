@@ -114,7 +114,8 @@ const MAX_NAME_LENGTH = 255;
 export function wrapEot(font: Uint8Array, family: string, style: string): Uint8Array | null {
   const info = inspectSfnt(font);
   if (!info || !isEmbeddableFsType(info.fsType)) return null;
-  // `inspectSfnt` checked that every table lies inside the file.
+  // `inspectSfnt` checked that every table lies inside the file, and that the
+  // one OS/2 table holds every field read here.
   const input = new DataView(font.buffer, font.byteOffset, font.byteLength);
   const os2 = findTable(input, 'OS/2')!;
   const head = findTable(input, 'head');

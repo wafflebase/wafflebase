@@ -695,10 +695,13 @@ configured in `packages/backend/src/app.module.ts`:
     doc create, content import, share-link create, invite, api-key
     rotation, datasource CRUD, etc. without needing per-endpoint
     instrumentation.
-  - Two high-volume paths drop to `debug` regardless of method:
-    image upload/fetch (`/images/*`) and cell-level CRUD
-    (`/cells/*`) — both are bursty and not individually
-    audit-worthy.
+  - High-volume paths drop to `debug` regardless of method: image and font
+    upload/fetch (`/images`, `/fonts`), document previews (`/thumbnail`) and
+    cell-level CRUD (`/cells`). They are bursty and not individually
+    audit-worthy. `isHighVolumePath`
+    (`packages/backend/src/logging/high-volume-path.ts`) matches the path
+    only, never the query string or a workspace slug: both are the caller's
+    to choose, and would let a mutation drop out of the audit log.
   - Reads (`GET`/`HEAD`/`OPTIONS`) → `debug`.
 - Set `LOG_LEVEL=debug` in incident response when full access logs
   are needed temporarily.

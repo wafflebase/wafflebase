@@ -689,6 +689,16 @@ describe('ApiV1SlidesController', () => {
       );
     });
 
+    it('re-skins the slides of every other master too', async () => {
+      const { controller, root } = harness();
+      const masters = root.masters as { id: string; themeId: string }[];
+      masters.push({ ...masters[0], id: 'second', themeId: 'its-own' });
+      await controller.setTheme(WS, DOC, { colors: { accent1: '#112233' } });
+      expect(masters[1].themeId).toBe('its-own');
+      await controller.setTheme(WS, DOC, { themeId: 'coral' });
+      expect(masters[1].themeId).toBe('coral');
+    });
+
     it('patches colour slots and fonts of the active theme', async () => {
       const { controller, root } = harness();
       const res = await controller.setTheme(WS, DOC, {

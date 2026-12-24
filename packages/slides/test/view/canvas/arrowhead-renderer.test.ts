@@ -74,3 +74,14 @@ describe('drawArrowhead', () => {
     },
   );
 });
+
+describe('an open head', () => {
+  it('leaves the line width of the context as it was', () => {
+    const spy = createCtxSpy();
+    const ctx = asCtx(spy);
+    ctx.lineWidth = 7;
+    drawArrowhead(ctx, { x: 0, y: 0, angle: 0 }, { kind: 'triangle-open', size: 'md' }, 'red');
+    expect(spy.stroke).toHaveBeenCalled();
+    expect(ctx.lineWidth).toBe(7);
+  });
+});

@@ -300,7 +300,8 @@ export async function exportPptx(
       const ctx = elementContext(layoutPath, layout.staticElements ?? []);
       writer.addPart(layoutPath, layoutToXml(withInheritedBackground(layout, master), n, ctx), CT_SLIDE_LAYOUT);
       writer.addRel(layoutPath, REL_TYPES.slideMaster, `../${masterFile}`);
-      byId.set(layout.id, layoutPath);
+      // The first of a repeated id wins, as in the canvas's lookup.
+      if (!byId.has(layout.id)) byId.set(layout.id, layoutPath);
       return {
         id: nextId++,
         rId: writer.addRel(masterPath, REL_TYPES.slideLayout, `../${layoutFile}`),

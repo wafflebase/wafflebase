@@ -3,6 +3,8 @@ import { clone } from '../../model/clone';
 import {
   DEFAULT_BACKGROUND,
   isInheritableFill,
+  SLIDE_HEIGHT,
+  SLIDE_WIDTH,
   type Background,
 } from '../../model/presentation';
 import { parseColorFromContainer, type ClrMap } from './color';
@@ -66,7 +68,7 @@ async function readFill(
   // leave us with a missing background entirely.
   const blipFill = child(host, 'blipFill');
   if (blipFill) {
-    const blip = await parseBlipFill(blipFill, imageCtx);
+    const blip = await parseBlipFill(blipFill, imageCtx, { w: SLIDE_WIDTH, h: SLIDE_HEIGHT });
     if (blip) {
       return { fill: clone(DEFAULT_BACKGROUND).fill, image: toBackgroundImage(blip) };
     }

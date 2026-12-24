@@ -6,6 +6,7 @@ describe('isHighVolumePath', () => {
     '/images/a.png?v=1',
     '/fonts',
     '/fonts/a.ttf',
+    '/api/v1/workspaces/fonts/fonts',
     '/documents/1/thumbnail?t=2',
     '/api/v1/documents/1/tabs/2/cells/A1',
   ])('matches %s', (url) => expect(isHighVolumePath(url)).toBe(true));
@@ -16,6 +17,9 @@ describe('isHighVolumePath', () => {
     '/api-keys?/cells',
     '/documents/1?a=/thumbnail',
     '/fontsize',
+    // A workspace may be called anything.
+    '/workspaces/fonts/documents',
+    '/api/v1/workspaces/images/documents/1',
     undefined,
   ])('does not match %s', (url) => expect(isHighVolumePath(url)).toBe(false));
 });

@@ -5,6 +5,7 @@ import { shapeToXml } from '../../../src/export/pptx/shape';
 import { imageToXml } from '../../../src/export/pptx/image';
 import { emuScale } from '../../../src/import/pptx/geometry';
 import type { RasterizeSvg } from '../../../src/import/pptx/media';
+import { readBackground } from '../../../src/import/pptx/background';
 import { ImportReport } from '../../../src/import/pptx/report';
 import { parseSpTree, type SlideParseContext } from '../../../src/import/pptx/shape';
 import { parseXml } from '../../../src/import/pptx/xml';
@@ -123,6 +124,16 @@ describe('svgBlip', () => {
     expect(rasterizeSvg.mock.calls[0][0]).toMatchObject({ width: 400, height: 200 });
     const img = (g as GroupElement).data.children[0];
     expect(img.type === 'image' && img.data.src).toBe('up:image/x-raster');
+  });
+
+  it('is drawn for a slide background, at the size of the slide', async () => {
+    const rasterizeSvg = raster();
+    const bg = parseXml(
+      `<p:bg ${NS}><p:bgPr><a:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg>`,
+    ).documentElement;
+    const out = await readBackground(bg, new Map(), makeCtx({ rasterizeSvg }));
+    expect(rasterizeSvg.mock.calls[0][0]).toMatchObject({ width: 3840, height: 2160 });
+    expect(out?.image?.src).toBe('up:image/x-raster');
   });
 
   it('reuses a raster that is already large enough', async () => {

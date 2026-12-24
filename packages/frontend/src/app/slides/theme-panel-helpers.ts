@@ -1,5 +1,6 @@
 import {
   BUILT_IN_THEMES,
+  isInheritableFill,
   type SlidesStore,
   type Theme,
   type Master,
@@ -76,17 +77,7 @@ function sameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boo
 
 /** True when the active master background differs from the pristine default. */
 function isMasterBackgroundModified(master: Master): boolean {
-  const f = master.background.fill;
-  const isDefaultFill =
-    f.kind === "role" &&
-    f.role === "background" &&
-    f.lumMod === undefined &&
-    f.lumOff === undefined &&
-    f.tint === undefined &&
-    f.shade === undefined &&
-    f.mods === undefined &&
-    f.alpha === undefined;
-  return !isDefaultFill || master.background.image != null;
+  return !isInheritableFill(master.background.fill) || master.background.image != null;
 }
 
 /**

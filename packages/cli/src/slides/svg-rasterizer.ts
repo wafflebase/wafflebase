@@ -7,6 +7,8 @@ const MAX_SVG_BYTES = 8 * 1024 * 1024;
 const MAX_SIDE = 4096;
 /** Pixels of all bitmaps inside one SVG, which are decoded in full. */
 const MAX_INNER_PIXELS = 64_000_000;
+/** Filter steps in one SVG; each may touch every pixel. */
+const MAX_FILTER_STEPS = 64;
 /** Filters whose cost per pixel the file chooses freely. */
 const COSTLY_FILTERS = new Set(['feTurbulence', 'feMorphology', 'feConvolveMatrix']);
 
@@ -33,9 +35,11 @@ export function safeSvg(source: Uint8Array): string | undefined {
   if (root?.localName !== 'svg') return undefined;
 
   let pixels = 0;
+  let filterSteps = 0;
   for (const el of Array.from(doc.getElementsByTagName('*'))) {
     const name = el.localName ?? '';
     if (COSTLY_FILTERS.has(name)) return undefined;
+    if (name.startsWith('fe') && ++filterSteps > MAX_FILTER_STEPS) return undefined;
     if (name !== 'image' && name !== 'feImage') continue;
     for (const attr of Array.from(el.attributes)) {
       // By local name: any prefix may be bound to the XLink namespace.

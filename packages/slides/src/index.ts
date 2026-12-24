@@ -39,6 +39,7 @@ export {
   MAX_DECK_SLIDE_HEIGHT,
   MAX_RECENT_COLORS,
   pushRecent,
+  isInheritableFill,
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideStaticElements,

@@ -42,6 +42,12 @@ describe('rasterizeSvg', () => {
 });
 
 describe('safeSvg', () => {
+  it('refuses more filter steps than a drawing needs', () => {
+    const steps = (n: number) => svg(`<filter id="f">${'<feOffset dx="1"/>'.repeat(n)}</filter>${red}`);
+    expect(safeSvg(steps(20))).toBeDefined();
+    expect(safeSvg(steps(1000))).toBeUndefined();
+  });
+
   const inline = `data:image/png;base64,${png(4, 4).toString('base64')}`;
 
   it('keeps inline bitmaps, gradients and local references', () => {

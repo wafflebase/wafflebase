@@ -54,7 +54,7 @@
   table edges agree on one border, and a word next to an empty image is safe.
 - Round 3, the last allowed, blocked on two: `postFont` had no test, and board
   export kept the new font hold. Both fixed, with the behaviour defects from its
-  minor list. The fixes were not reviewed by a fourth round. A real MinIO round
+  minor list. A real MinIO round
   trip confirmed upload, serving and the storage prefix.
 - `tsc --noEmit` in the backend reads slides' source, `nest build` read its
   browser typings: a Node-only export passed one and broke the other. Run
@@ -62,3 +62,11 @@
 - A rasterizer is not a browser `<img>`: resvg opened a local file named by an
   `<image>` in a test. Check what a library loads before giving it untrusted
   input, and pass it the tree that was checked, not the original text.
+- Round 4 (`--force`, because the branch had grown by a third since round 3):
+  blocked on `wrapEot` reading past the file through a second OS/2 record, and
+  on the untested `masters[*].staticElements` walk. Both fixed. Two checks that
+  each accept "a valid table" can still disagree on *which* one; refuse the
+  ambiguous file instead. Also fixed from the non-blocking list: SVG slide
+  backgrounds, a workspace slug that muted its audit log, a leaked line width,
+  filter count in CLI SVGs. Its claim that `POST /fonts` and the new report
+  counters do not exist was wrong; both are in the branch.

@@ -5672,7 +5672,7 @@ export class TextEditor {
             const runEnd = run.x + run.width;
             if (localX <= runEnd) {
               // Binary search within run for exact character
-              const font = resolveInlineFont(run.inline.style);
+              const font = resolveInlineFont(run.inline.style, run.vertical);
               let bestOffset = 0;
               for (let c = 0; c <= run.text.length; c++) {
                 const w = measureDrawnText(measurer, run.text.slice(0, c), font);
@@ -5788,7 +5788,7 @@ export class TextEditor {
     if (targetLine) {
       const measurer = this.getMeasurer();
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
           if (measureDrawnText(measurer, run.text.slice(0, i), font) + run.x >= cellLocalX) {
             return { blockId: targetBlock.id, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
@@ -6085,7 +6085,7 @@ export class TextEditor {
 
     if (targetLine) {
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
           const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= localX) {
@@ -6237,7 +6237,7 @@ export class TextEditor {
     if (targetLine) {
       const measurer = this.getMeasurer();
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
           const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= cellLocalX) {

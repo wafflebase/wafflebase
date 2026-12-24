@@ -1069,6 +1069,35 @@ describe('ApiV1DocsContentController', () => {
         );
       });
 
+      it('rejects a bad block style inside a master static element', async () => {
+        await expectReject(
+          withSlides({
+            masters: [
+              {
+                id: 'm1',
+                themeId: 't1',
+                placeholderStyles: {},
+                staticElements: [
+                  {
+                    id: 'se1',
+                    type: 'shape',
+                    frame: {},
+                    data: {
+                      text: {
+                        blocks: [
+                          { id: 'b1', type: 'paragraph', style: { lineHeight: 'x' }, inlines: [] },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            ] as unknown as [],
+          }),
+          /masters\[0\]\.staticElements\[0\]\.data\.text\.blocks\[0\].*'style\.lineHeight'/,
+        );
+      });
+
       it('accepts null style values in a slide text body', async () => {
         // `null` is how JSON spells "no value", and the CRDT codec already
         // skips it, so a stored `lineHeight: null` must survive a
@@ -1952,6 +1981,25 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     );
     // OOXML's own ceiling for an exact pitch.
     expect((block.style as Record<string, unknown>).lineHeightPt).toBe(1584);
+  });
+
+  it('keeps known caps and drops any other value', () => {
+    const deck = deckWith({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'paragraph',
+          style: {},
+          inlines: [
+            { text: 'x', style: { caps: 'small' } },
+            { text: 'y', style: { caps: 'loud' } },
+          ],
+        },
+      ],
+    });
+    assertValidSlidesBody(deck);
+    const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
+    expect(inlines.map((i) => i.style)).toEqual([{ caps: 'small' }, {}]);
   });
 
   it('refuses a charScale that is not a number', () => {

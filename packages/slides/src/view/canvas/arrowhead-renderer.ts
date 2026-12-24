@@ -69,9 +69,11 @@ function paintHead(
     ctx.fill();
     return;
   }
+  const { lineWidth: before } = ctx;
   ctx.strokeStyle = paint;
   ctx.lineWidth = lineWidth;
   ctx.stroke();
+  ctx.lineWidth = before;
 }
 
 function trace(ctx: CanvasRenderingContext2D, points: ArrowheadGeometry['points'], closed: boolean): void {
