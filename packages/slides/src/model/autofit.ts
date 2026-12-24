@@ -1,3 +1,4 @@
+import { scaleReflection } from './effects';
 import {
   computeLayout,
   DEFAULT_INLINE_STYLE,
@@ -94,7 +95,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
 
 /** `effects` for text `scale` times as large. */
 export function scaleTextEffects(effects: TextEffects, scale: number): TextEffects {
-  const { outline, shadow, glow, innerShadow, reflection, ...rest } = effects;
+  const { outline, shadow, glow, innerShadow, softEdge, reflection, ...rest } = effects;
   const scaleShadow = (s: NonNullable<TextEffects['shadow']>) => ({
     ...s,
     blur: s.blur * scale,
@@ -106,7 +107,8 @@ export function scaleTextEffects(effects: TextEffects, scale: number): TextEffec
     ...(outline && { outline: { ...outline, width: outline.width * scale } }),
     ...(shadow && { shadow: scaleShadow(shadow) }),
     ...(innerShadow && { innerShadow: scaleShadow(innerShadow) }),
-    ...(reflection && { reflection: { ...reflection, distance: reflection.distance * scale } }),
+    ...(softEdge && { softEdge: { radius: softEdge.radius * scale } }),
+    ...(reflection && { reflection: scaleReflection(reflection, scale) }),
     ...(glow && { glow: { ...glow, radius: glow.radius * scale } }),
   };
 }

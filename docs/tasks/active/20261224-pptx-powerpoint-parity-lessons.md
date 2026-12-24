@@ -179,6 +179,26 @@
 - A copy of a line per run with an effect is quadratic. Make one per distinct
   effect, and still cap them: every run may have its own.
 
+## 3-D
+
+- ECMA-376 only names light rigs and materials; [MS-OI29500] has their numbers.
+  Look there before calling something unspecified.
+- The light turned the wrong way for a rig with a rotation, and no test noticed:
+  the tests had been written from the code. Sides of the reference pictures
+  settled it. Compare pictures by number, over all of them, and search the
+  settings nobody wrote down (here a rig turned by 50°) before blaming the code.
+- A line one device pixel wide is heavy in a thumbnail and thin in a PDF. Sizes
+  belong in slide pixels.
+- A canvas does not blur by less than about a pixel, so a soft edge vanished in
+  thumbnails. Rendering one next to the slide showed it at once.
+- Validate what the exporter writes against the schema too, not only the input.
+- An array per sample made a bake four times slower than the arithmetic in it.
+- `screen` is not `lighter`: SVG has no additive blend mode, so highlights in the
+  preview were darker than on the canvas until divided by what is left to white.
+  Compare pixels of the two, not impressions.
+- jest takes ten times as long as the built server for the same preview. Measure
+  a bundle, by CPU time when the machine is busy.
+
 ## Checks and budgets
 
 - The editor chunk went over its cap, and the guess that PPTX code filled it was

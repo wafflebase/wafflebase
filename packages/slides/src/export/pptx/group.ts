@@ -103,7 +103,7 @@ function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
       // element disappears, the rest of the slide still exports.
       const rId = ctx.resolveImageRId(el);
       if (!rId) return '';
-      const pic = imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el));
+      const pic = imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el), ctx.resolvePicture);
       const object = ctx.addObject && canFrameObject(el) ? readEmbeddedObject(el.data.object) : undefined;
       return object ? objectFrameXml(el, pic, object, ctx.addObject!(object)) : pic;
     }

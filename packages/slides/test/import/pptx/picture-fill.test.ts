@@ -14,6 +14,7 @@ import { parseXml } from '../../../src/import/pptx/xml';
 import type { Element as El, ImageElement, ShapeElement, TableElement, TextElement } from '../../../src/model/element';
 import { DEFAULT_MASTER } from '../../../src/model/master';
 import type { Slide, SlidesDocument } from '../../../src/model/presentation';
+import { picturesOf } from '../../../src/model/picture';
 import type { PaintedColor } from '../../../src/model/theme';
 import { defaultLight } from '../../../src/themes/default-light';
 
@@ -281,7 +282,49 @@ describe('color change and black-and-white', () => {
     }
   });
 
+  it('round-trips recolorings in the order they apply', async () => {
+    const ctx = makeCtx();
+    const xml = blip('<a:hsl hue="5400000" sat="50000" lum="-20000"/><a:clrRepl><a:srgbClr val="112233"/></a:clrRepl>' +
+      '<a:fillOverlay blend="mult"><a:solidFill><a:srgbClr val="FF8000"/></a:solidFill></a:fillOverlay>' +
+      '<a:alphaBiLevel thresh="50000"/><a:alphaCeiling/><a:alphaFloor/><a:alphaInv/><a:alphaRepl a="40000"/>');
+    const image = await parse<ImageElement>(xml, ctx);
+    expect(ctx.report.pictureEffectsDropped).toBe(0);
+    expect(image.data.filters).toEqual([
+      { kind: 'hsl', hue: 90, sat: 0.5, lum: -0.2 },
+      { kind: 'replace', color: { kind: 'srgb', value: '#112233' } },
+      { kind: 'overlay', color: { kind: 'srgb', value: '#FF8000' }, blend: 'mult' },
+      { kind: 'alpha', op: 'cut', value: 0.5 },
+      { kind: 'alpha', op: 'ceil' }, { kind: 'alpha', op: 'floor' }, { kind: 'alpha', op: 'invert' },
+      { kind: 'alpha', op: 'set', value: 0.4 },
+    ]);
+    expect((await reparse<ImageElement>(image)).data.filters).toEqual(image.data.filters);
+  });
+
+  it('round-trips a blur, a paint laid over, and a mask', async () => {
+    const ctx = makeCtx();
+    const stops = '<a:gsLst><a:gs pos="0"><a:srgbClr val="000000"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:gs></a:gsLst>';
+    const gradient = `<a:gradFill>${stops}<a:lin ang="0"/></a:gradFill>`;
+    const image = await parse<ImageElement>(blip(
+      `<a:alphaMod><a:cont type="tree"><a:fill>${gradient}</a:fill></a:cont></a:alphaMod><a:blur rad="63500" grow="1"/>` +
+      `<a:fillOverlay blend="screen">${gradient}</a:fillOverlay>` +
+      '<a:fillOverlay blend="over"><a:blipFill><a:blip r:embed="r1"/><a:stretch/></a:blipFill></a:fillOverlay>'), ctx);
+    expect(ctx.report.pictureEffectsDropped).toBe(0);
+    const paint = { kind: 'gradient', type: 'linear' };
+    expect(image.data.filters).toMatchObject([
+      { kind: 'alphaMod', by: [{ kind: 'fill', color: { paint } }] },
+      { kind: 'blur' },
+      { kind: 'overlay', blend: 'screen', color: { paint } },
+      { kind: 'overlay', blend: 'over', color: { paint: { kind: 'picture', src: image.data.src } } },
+    ]);
+    // Whatever loads, moves or exports the pictures of a deck finds it.
+    expect(picturesOf([image])).toHaveLength(2);
+    expect((await reparse<ImageElement>(image)).data.filters).toEqual(image.data.filters);
+  });
+
   it('counts the effects it leaves out', async () => {
+    const both = makeCtx();
+    await parse(blip('<a:alphaMod><a:cont type="sib"><a:alphaCeiling/><a:alphaFloor/></a:cont></a:alphaMod>'), both);
+    expect(both.report.pictureEffectsDropped).toBe(1);
     const ctx = makeCtx();
     await parse(blip('<a:hsl hue="100"/><a:tint amt="5000"/>'), ctx);
     await parse(blip('<a:grayscl/><a:extLst/>'), ctx);

@@ -1,7 +1,8 @@
 import { checkedEffects } from '../../model/effects.js';
-import type { DropShadow, Effects, Glow, InnerShadow } from '../../model/element.js';
+import type { DropShadow, Effects, Glow, InnerShadow, Reflection } from '../../model/element.js';
+import { readThreeD } from '../../model/three-d.js';
 import type { ThemeColor } from '../../model/theme.js';
-import type { Bevel, SphereAngles, ThreeD } from '../../model/three-d.js';
+import type { Backdrop, Bevel, SphereAngles, ThreeD } from '../../model/three-d.js';
 import { pxToEmu } from './units.js';
 import { colorChildXml, colorFromStringOrTheme } from './color.js';
 
@@ -34,27 +35,41 @@ function shadowXml(s: DropShadow): string {
   return `<a:outerShdw ${shadeAttrs(s)}${attrs}${align}${turn}>${tint(s)}</a:outerShdw>`;
 }
 
+const lightXml = ({ rig, dir, rot }: NonNullable<ThreeD['scene']>['light']): string =>
+  `<a:lightRig rig="${rig}" dir="${dir}">${anglesXml(rot)}</a:lightRig>`;
+
 const anglesXml = (rot: SphereAngles | undefined): string =>
   rot ? `<a:rot lat="${direction(rot.lat)}" lon="${direction(rot.lon)}" rev="${direction(rot.rev)}"/>` : '';
 
-function sceneXml({ camera, light }: NonNullable<ThreeD['scene']>): string {
+function backdropXml({ anchor, norm, up }: Backdrop): string {
+  const [x, y, z] = anchor.map(pxToEmu);
+  const vector = (name: string, v: readonly number[]) => {
+    const [dx, dy, dz] = v.map(Math.round);
+    return `<a:${name} dx="${dx}" dy="${dy}" dz="${dz}"/>`;
+  };
+  return `<a:backdrop><a:anchor x="${x}" y="${y}" z="${z}"/>${vector('norm', norm)}${vector('up', up)}</a:backdrop>`;
+}
+
+function sceneXml({ camera, light, backdrop }: NonNullable<ThreeD['scene']>): string {
   const fov = camera.fov === undefined ? '' : ` fov="${angle60k(camera.fov)}"`;
   const zoom = camera.zoom === undefined ? '' : ` zoom="${Math.round(camera.zoom * 100_000)}"`;
   return (
     `<a:scene3d><a:camera prst="${camera.preset}"${fov}${zoom}>${anglesXml(camera.rot)}</a:camera>` +
-    `<a:lightRig rig="${light.rig}" dir="${light.dir}">${anglesXml(light.rot)}</a:lightRig></a:scene3d>`
+    lightXml(light) +
+    (backdrop ? backdropXml(backdrop) : '') + `</a:scene3d>`
   );
 }
+
+const bevelXml = (name: string, b: Bevel | undefined): string =>
+  b ? `<a:${name} w="${pxToEmu(b.w)}" h="${pxToEmu(b.h)}" prst="${b.preset}"/>` : '';
 
 function solidXml(s: NonNullable<ThreeD['shape']>): string {
   const lengths = [['z', s.z], ['extrusionH', s.depth], ['contourW', s.contour]] as const;
   const attrs = lengths.map(([name, v]) => (v ? ` ${name}="${pxToEmu(v)}"` : '')).join('');
-  const bevel = (name: string, b: Bevel | undefined) =>
-    b ? `<a:${name} w="${pxToEmu(b.w)}" h="${pxToEmu(b.h)}" prst="${b.preset}"/>` : '';
   const color = (name: string, c: ThemeColor | undefined) => (c ? `<a:${name}>${colorChildXml(c)}</a:${name}>` : '');
   return (
     `<a:sp3d${attrs}${s.material ? ` prstMaterial="${s.material}"` : ''}>` +
-    bevel('bevelT', s.bevelTop) + bevel('bevelB', s.bevelBottom) +
+    bevelXml('bevelT', s.bevelTop) + bevelXml('bevelB', s.bevelBottom) +
     color('extrusionClr', s.depthColor) + color('contourClr', s.contourColor) +
     `</a:sp3d>`
   );
@@ -73,21 +88,53 @@ export function effectsToXml(effects: Effects | undefined, { group = false } = {
   if (e.innerShadow) parts.push(`<a:innerShdw ${shadeAttrs(e.innerShadow)}>${tint(e.innerShadow)}</a:innerShdw>`);
   if (e.shadow) parts.push(shadowXml(e.shadow));
   if (e.reflection) {
-    const r = e.reflection;
-    // `endPos` (thousandths-of-percent) maps to `Reflection.size` in the
-    // importer (`parseReflection` reads `endPos`, not `endA`). Emitting
-    // only `endA` caused the size to always round-trip as 1 (the absent-
-    // `endPos` default). Fix: emit `endPos` so the size survives.
-    parts.push(
-      `<a:reflection blurRad="0" stA="${Math.round(r.opacity * 100_000)}" endA="0"` +
-      ` endPos="${Math.round(r.size * 100_000)}" dist="${pxToEmu(r.distance)}"/>`,
-    );
+    parts.push(reflectionXml(e.reflection, pxToEmu));
   }
   if (e.softEdge) parts.push(`<a:softEdge rad="${pxToEmu(e.softEdge.radius)}"/>`);
-  const { scene, shape } = e.threeD ?? {};
+  return (parts.length > 0 ? `<a:effectLst>${parts.join('')}</a:effectLst>` : '') + threeDXml(e.threeD, group);
+}
+
+/**
+ * `<a:reflection>`, its lengths through `toEmu`. What a plain one leaves out has
+ * other defaults in the schema: no mirroring, and moved to the right.
+ */
+export function reflectionXml(r: Reflection, toEmu: (length: number) => number): string {
+  const share = (v: number) => Math.round(v * 100_000);
+  const at: Array<[string, string | number | undefined]> = [
+    ['blurRad', toEmu(r.blur ?? 0)],
+    ['stA', share(r.opacity)],
+    ['stPos', r.start && share(r.start)],
+    ['endA', share(r.endOpacity ?? 0)],
+    // Not `endA`: the length of the reflection.
+    ['endPos', share(r.size)],
+    ['dist', toEmu(r.distance)],
+    ['dir', direction(r.angle ?? Math.PI / 2)],
+    ['fadeDir', r.fadeAngle === undefined ? undefined : direction(r.fadeAngle)],
+    ['sx', r.scaleX === undefined ? undefined : share(r.scaleX)],
+    ['sy', share(r.scaleY ?? -1)],
+    ['kx', r.skewX && angle60k(r.skewX)],
+    ['ky', r.skewY && angle60k(r.skewY)],
+    ['algn', r.align ?? 'bl'],
+    ['rotWithShape', r.rotWithShape === false ? 0 : 1],
+  ];
+  return `<a:reflection ${at.filter(([, v]) => v !== undefined).map(([k, v]) => `${k}="${v}"`).join(' ')}/>`;
+}
+
+/** The `<a:scene3d>` and `<a:sp3d>` or `<a:flatTx>` of checked settings. */
+export function threeDXml({ scene, shape, flat }: ThreeD = {}, group = false): string {
+  return (scene ? sceneXml(scene) : '') + (group ? '' : shape ? solidXml(shape) : flat ? flatXml(flat) : '');
+}
+
+const flatXml = ({ z }: NonNullable<ThreeD['flat']>): string => `<a:flatTx${z ? ` z="${pxToEmu(z)}"` : ''}/>`;
+
+/** `<a:cell3D>` of a table cell, which has a bevel and a light, no camera. */
+export function cellThreeDXml(value: unknown): string {
+  const { scene, shape } = readThreeD(value) ?? {};
+  const b = shape?.bevelTop;
+  if (!b) return '';
+  const { light } = scene ?? {};
   return (
-    (parts.length > 0 ? `<a:effectLst>${parts.join('')}</a:effectLst>` : '') +
-    (scene ? sceneXml(scene) : '') +
-    (shape && !group ? solidXml(shape) : '')
+    `<a:cell3D${shape.material ? ` prstMaterial="${shape.material}"` : ''}>${bevelXml('bevel', b)}` +
+    (light ? lightXml(light) : '') + `</a:cell3D>`
   );
 }

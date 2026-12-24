@@ -113,6 +113,19 @@ describe('paintWithEffects', () => {
     expect(ops.filter((o) => o.canvas === 'screen').map((o) => o.op)).toEqual(['drawImage']);
   });
 
+  it('fades a small soft edge on a finer layer, as in a thumbnail', () => {
+    const widthOf = (zoom: number, effects: Effects) => {
+      ops = [];
+      const ctx = screen();
+      ctx.scale(zoom, zoom);
+      paint(ctx, effects);
+      return (ops.find((o) => o.canvas === 'screen')!.args[0] as HTMLCanvasElement).width;
+    };
+    // Layers of 200 slide pixels either way, instead of a quarter of them.
+    expect(widthOf(0.25, { softEdge: { radius: 8 } })).toBe(widthOf(1, { softEdge: { radius: 8 } }));
+    expect(widthOf(0.01, { softEdge: { radius: 8 } })).toBeLessThan(20);
+  });
+
   it('keeps layers within bounds, whatever the size and zoom', () => {
     const ctx = screen();
     ctx.scale(1e4, 1e4);

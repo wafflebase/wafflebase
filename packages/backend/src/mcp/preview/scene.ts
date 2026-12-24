@@ -13,6 +13,7 @@ import type {
 import {
   OPEN_KIND_ENDS,
   TEXT_OVERHANG,
+  addSolidCell,
   arrowheadGeometry,
   buildConnectorPath,
   connectorEnds,
@@ -22,14 +23,18 @@ import {
   pointBounds,
   buildElementWorldLookup,
   compoundGaps,
+  compoundLines,
   effectsOfText,
   dashArray,
   flowAnchor,
   freeformEnds,
   freeformParts,
   freeformSubpaths,
+  isTurned,
+  isWire,
   layoutChart,
   lineBounds,
+  lineOutline,
   liftTextEffects,
   paintOverhang,
   presetTextInset,
@@ -38,9 +43,11 @@ import {
   readEffects,
   readPicture,
   readTextWarp,
+  readThreeD,
   readTile,
   scaleBlocks,
   shadeFill,
+  solidCellsOutline,
   strokePasses,
   textBodyFrame,
   textLayoutOptions,
@@ -54,6 +61,7 @@ import type {
   Frame,
   ImageClip,
   LineEnds,
+  SolidCells,
   Stroke,
   TextBody,
   TextWarp,
@@ -65,6 +73,7 @@ import {
   reflected,
   spendRaster,
   withEffects,
+  withReflection,
 } from './effects';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
 import {
@@ -77,6 +86,13 @@ import {
   type Defs,
 } from './paint';
 import { freeformPathData, shapeLayers, type ShapeLayer } from './path';
+import {
+  solidElement,
+  solidPaint,
+  solidText,
+  turnedGroup,
+  type StandingText,
+} from './solid';
 import { attrs, esc, fontStack, n } from './svg';
 import {
   estimatedInk,
@@ -96,7 +112,7 @@ import {
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders, and so are charts that do not say how they look
  * (`data.format`, which a PPTX import writes). Of the effects, those a PPTX
- * import brings are drawn (`effects.ts`), reflections only of text; shadows
+ * import brings are drawn (`effects.ts`, `solid.ts`), and reflections; shadows
  * made in the app and image brightness and contrast are not.
  */
 
@@ -122,6 +138,8 @@ export interface SceneStats {
   rasterCost: number;
   /** Effects and outlines drawn plainly for want of that. */
   effectsSkipped: number;
+  /** Pixels of light worked out so far for solid elements. */
+  solidCells: number;
 }
 
 export interface SceneContext {
@@ -142,6 +160,8 @@ export interface SceneContext {
    * level would multiply what the rasterizer has to paint.
    */
   grouped?: boolean;
+  /** Where a turned group collects the text that faces the viewer. */
+  standing?: StandingText[];
 }
 
 export function newStats(): SceneStats {
@@ -155,6 +175,7 @@ export function newStats(): SceneStats {
     chartMarks: 0,
     rasterCost: 0,
     effectsSkipped: 0,
+    solidCells: 0,
   };
 }
 
@@ -218,7 +239,12 @@ function renderElement(
     switch (el.type) {
       case 'group': {
         const effects = ctx.grouped ? undefined : el.data?.effects;
-        const inner = readEffects(effects) ? { ...ctx, grouped: true } : ctx;
+        const texts: StandingText[] = [];
+        const turns = isTurned(readThreeD(effects?.threeD)?.scene);
+        const inner =
+          readEffects(effects) || effects?.threeD || effects?.reflection
+            ? { ...ctx, grouped: true, ...(turns && { standing: texts }) }
+            : ctx;
         const body = (el.data?.children ?? [])
           .filter(isElement)
           .map((child) =>
@@ -226,7 +252,23 @@ function renderElement(
           )
           .join('');
         const frame = world.get(el.id)?.frame ?? el.frame;
-        return withEffects(body, effects, frame, TEXT_OVERHANG, ctx);
+        const shown = turnedGroup(
+          body,
+          frame,
+          effects,
+          TEXT_OVERHANG,
+          ctx,
+          texts,
+        ) ?? {
+          markup: body + texts.map((t) => t.markup).join(''),
+          overhang: TEXT_OVERHANG,
+        };
+        return withReflection(
+          withEffects(shown.markup, effects, frame, shown.overhang, ctx),
+          effects,
+          frame,
+          ctx,
+        );
       }
       case 'connector':
         return renderConnector(el, world, ctx);
@@ -244,7 +286,17 @@ function renderFramed(
   el: Exclude<Element, { type: 'connector' }>,
   ctx: SceneContext,
 ): string {
-  const { body, text } = renderLocal(el, ctx);
+  const { body, text: letters } = renderLocal(el, ctx);
+  let flat = letters;
+  const own =
+    el.type === 'text' ? el.data : el.type === 'shape' && el.data.text;
+  const stands = flat && own ? readThreeD(own.threeD)?.flat : undefined;
+  if (stands && ctx.standing) {
+    const markup = framed(el.frame, flat);
+    ctx.standing.push({ markup, frame: el.frame, z: stands.z });
+    flat = '';
+  }
+  const text = own ? solidText(flat, own, el.frame, TEXT_OVERHANG, ctx) : flat;
   const data = el.data as {
     effects?: unknown;
     fill?: unknown;
@@ -254,11 +306,22 @@ function renderFramed(
   const overhang = bare
     ? TEXT_OVERHANG
     : paintOverhang(el.frame, data as Parameters<typeof paintOverhang>[1]);
-  const affected = framed(el.frame, bare ? text : body);
-  return (
-    withEffects(affected, data?.effects, el.frame, overhang, ctx) +
-    (bare ? '' : framed(el.frame, text))
-  );
+  const single =
+    el.type === 'shape' || el.type === 'text' || el.type === 'image';
+  const solid = single
+    ? solidElement(el, body, text, overhang, ctx)
+    : undefined;
+  let drawn: string;
+  if (solid) {
+    const markup = framed(el.frame, solid.markup);
+    drawn = withEffects(markup, data?.effects, el.frame, solid.overhang, ctx);
+  } else {
+    const affected = framed(el.frame, bare ? text : body);
+    drawn =
+      withEffects(affected, data?.effects, el.frame, overhang, ctx) +
+      (bare ? '' : framed(el.frame, text));
+  }
+  return single ? withReflection(drawn, el.data.effects, el.frame, ctx) : drawn;
 }
 
 /** Wrap element-local markup in the frame's translate + rotation. */
@@ -441,8 +504,9 @@ function pictureFill(
 ): string | undefined {
   const picture = readPicture(fill);
   if (!picture) return undefined;
-  const href = ctx.images.href(picture.src);
-  if (href) return pictureServer(picture, href, box, ctx.theme, ctx.defs);
+  const href = (src: string) => ctx.images.href(src);
+  const server = pictureServer(picture, href, box, ctx.theme, ctx.defs);
+  if (server) return server;
   ctx.stats.pictureFillsMissing += 1;
   return undefined;
 }
@@ -721,7 +785,7 @@ export function textPaint(ctx: SceneContext, backdrop?: string): TextPaint {
         : undefined,
     effect: (body, effect, box) => {
       const { reflection, ...rest } = effectsOfText(effect);
-      if (reflection) return reflected(body, reflection, box, ctx.defs);
+      if (reflection) return reflected(body, reflection, box, ctx);
       // Room for glyphs that lean out of the box.
       return withEffects(body, rest, { ...box, rotation: 0 }, box.h / 2, ctx);
     },
@@ -872,7 +936,7 @@ function warpedText(
     const frame = { x: 0, y: 0, w: box.w, h: box.h, rotation: 0 };
     body = withEffects(body, rest, frame, TEXT_OVERHANG, ctx);
     if (reflection) {
-      body = reflected(body, reflection, frame, ctx.defs) + body;
+      body = reflected(body, reflection, frame, ctx) + body;
     }
   }
   return `<g ${attrs({ transform: `translate(${n(box.x)} ${n(box.y)})` })}>${body}</g>`;
@@ -935,7 +999,8 @@ function image(
   if (href && readTile(data.tile)) {
     ctx.stats.imagesEmbedded += 1;
     const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
-    const fill = pictureServer(data, href, frame, ctx.theme, ctx.defs);
+    const hrefs = (from: string) => ctx.images.href(from);
+    const fill = pictureServer(data, hrefs, frame, ctx.theme, ctx.defs);
     const rule = evenodd ? 'evenodd' : undefined;
     picture = `<path ${attrs({ transform, d, fill, 'fill-rule': rule })}/>`;
   } else if (href) {
@@ -951,7 +1016,12 @@ function image(
       data.alt,
       cropped ? 'fill' : (data.fit ?? 'fill'),
       ctx,
-      pictureEffects(data, ctx.theme, ctx.defs),
+      pictureEffects(data, ctx.theme, ctx.defs, {
+        w: box.w,
+        h: box.h,
+        unit: { x: 1, y: 1 },
+        href: (src) => ctx.images.href(src),
+      }),
     );
     if (outline || cropped) {
       const shape = outline
@@ -1138,6 +1208,10 @@ function table(
   );
 
   const out: string[] = [];
+  const fills: string[] = [];
+  // Cells with one bevel and color are one solid.
+  const solids = new Map<string, SolidCells>();
+  const raised = new Map<Box, string>();
   const covered = new Set<string>();
   // Two cells share an edge; as on the canvas the heavier border, then the
   // darker one, is drawn, over every fill and text.
@@ -1176,10 +1250,15 @@ function table(
       const cw = spanW(c, gs);
       const ch = heights.slice(r, r + rs).reduce((a, b) => a + b, 0);
       const box = { x, y, w: cw, h: ch };
-      const fill = resolvePaint(cell.style?.fill, ctx.theme);
-      out.push(
-        `<rect ${attrs({ x, y, width: cw, height: ch, ...fillAttrs(fill, cell.style?.fill, ctx, box) })}/>`,
+      const own = cell.style?.fill;
+      const fill = resolvePaint(own, ctx.theme);
+      fills.push(
+        `<rect ${attrs({ x, y, width: cw, height: ch, ...fillAttrs(fill, own, ctx, box) })}/>`,
       );
+      const threeD = own ? readThreeD(cell.style?.threeD) : undefined;
+      if (threeD && addSolidCell(solids, threeD, own!, box)) {
+        raised.set(box, fills.pop()!);
+      }
       const border = cell.style?.border ?? {};
       const [x2, y2] = [x + cw, y + ch];
       addEdge(border.top, x, y, x2, y);
@@ -1213,6 +1292,15 @@ function table(
     })),
     ...diagonals,
   ];
+  const size = { w, h: heights.reduce((a, b) => a + b, 0) };
+  for (const cells of solids.values()) {
+    const { threeD, fill } = cells;
+    const body = cells.boxes.map((box) => raised.get(box)).join('');
+    const outline = solidCellsOutline(cells);
+    const solid = solidPaint({ threeD, size, outline, fill }, body, '', 0, ctx);
+    fills.push(solid?.markup ?? body);
+  }
+  out.unshift(...fills);
   for (const { border, ...line } of lines) {
     const s = strokeAttrs(border, ctx, {
       x: Math.min(line.x1, line.x2),
@@ -1220,7 +1308,22 @@ function table(
       w: Math.abs(line.x2 - line.x1),
       h: Math.abs(line.y2 - line.y1),
     });
-    if (s.stroke !== 'none') out.push(`<line ${attrs({ ...line, ...s })}/>`);
+    if (!border || s.stroke === 'none') continue;
+    const [from, to] = [
+      { x: line.x1, y: line.y1 },
+      { x: line.x2, y: line.y2 },
+    ];
+    for (const part of compoundLines(border, from, to)) {
+      const ends = {
+        x1: part.from.x,
+        y1: part.from.y,
+        x2: part.to.x,
+        y2: part.to.y,
+      };
+      out.push(
+        `<line ${attrs({ ...ends, ...s, 'stroke-width': part.width })}/>`,
+      );
+    }
   }
   return out.join('');
 }
@@ -1263,8 +1366,16 @@ function renderConnector(
     ctx,
   );
   const bounds = lineBounds(points, ends, el.arrowheads, stroke.width);
+  const frame = { ...bounds, rotation: 0 };
+  const solid = solidLine(line, el, points, ends, bounds, stroke, ctx);
   const out = [
-    withEffects(line, el.effects, { ...bounds, rotation: 0 }, 1, ctx),
+    withEffects(
+      solid?.markup ?? line,
+      el.effects,
+      frame,
+      solid?.overhang ?? 1,
+      ctx,
+    ),
   ];
   if (el.label && hasText(el.label.blocks)) {
     const lay = layoutBlocks(el.label.blocks, 360, ctx);
@@ -1283,6 +1394,42 @@ function renderConnector(
     );
   }
   return out.join('');
+}
+
+/** `line` as a solid, still in the coordinates of the slide. */
+function solidLine(
+  line: string,
+  el: ConnectorElement,
+  points: { x: number; y: number }[],
+  ends: LineEnds,
+  { x, y, w, h }: Box,
+  stroke: StoredLine,
+  ctx: SceneContext,
+) {
+  const threeD = readThreeD(el.effects?.threeD);
+  if (!threeD || isWire(threeD)) return undefined;
+  const move = (dx: number, dy: number, markup: string) =>
+    `<g transform="translate(${n(dx)} ${n(dy)})">${markup}</g>`;
+  const at = (p: { x: number; y: number }) => ({ x: p.x - x, y: p.y - y });
+  const [start, end] = [ends.start, ends.end].map(
+    (e) => e && { ...e, ...at(e) },
+  );
+  const outline = lineOutline(
+    points.map(at),
+    { start, end },
+    el.arrowheads,
+    stroke.width,
+  );
+  if (!outline) return undefined;
+  const { color } = stroke;
+  const solid = solidPaint(
+    { threeD, size: { w, h }, outline, side: color, fill: color },
+    move(-x, -y, line),
+    '',
+    1,
+    ctx,
+  );
+  return solid && { ...solid, markup: move(x, y, solid.markup) };
 }
 
 /**

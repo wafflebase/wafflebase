@@ -9,7 +9,9 @@ import { isBoxAnchor } from '../../model/effects';
 import { readThreeD, type ThreeD } from '../../model/three-d';
 import { SEPIA_TONES } from '../../model/image-tones';
 import type { ColorChange } from '../../model/picture';
-import type { ThemeColor } from '../../model/theme';
+import { isOverlayBlend, type PictureFilter } from '../../model/picture-filters';
+import { isWire } from '../../model/three-d-wire';
+import type { PaintedColor, ThemeColor } from '../../model/theme';
 import { parseColorElement, parseColorFromContainer, type ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { emuToStrokePx, rotEmuToRad } from './geometry';
@@ -24,6 +26,8 @@ export interface EffectContext {
   report?: { effectsApproximated: number };
   /** The theme's effect style the element refers to, for an element without effects. */
   style?: Element;
+  /** A line, whose 3-D settings are drawn unless they are a wireframe. */
+  line?: boolean;
 }
 
 /**
@@ -33,19 +37,20 @@ export interface EffectContext {
  * style. Returns `undefined` when nothing is left to paint, so callers keep
  * `data.effects` absent (no schema noise).
  *
- * 3-D (`<a:scene3d>`, `<a:sp3d>`) is kept but not drawn. It is counted, like the
- * effects and settings we have no counterpart for.
+ * Effects and settings we have no counterpart for are counted.
  */
 export function parseEffects(
   spPr: Element | undefined,
   scale: EmuScale,
-  { clrMap, report, style }: EffectContext = {},
+  { clrMap, report, style, line }: EffectContext = {},
 ): Effects | undefined {
   const own = spPr && (child(spPr, 'effectLst') ?? child(spPr, 'effectDag'));
   const list = own ?? (style && (child(style, 'effectLst') ?? child(style, 'effectDag')));
   const solid = [spPr, own ? undefined : style].find(is3d);
-  let lossy = !!solid;
-  const effects: Effects = solid ? { threeD: parseThreeD(solid, scale, clrMap) } : {};
+  const threeD = solid && parseThreeD(solid, scale, clrMap);
+  // Lines are drawn from their paint, which has no edges for a wireframe.
+  let lossy = (!!solid && (!threeD || (!!line && isWire(threeD)))) || !![spPr, style].some(hasBackdrop);
+  const effects: Effects = threeD ? { threeD } : {};
   for (const el of list ? effectElements(list) : []) {
     switch (el.localName) {
       case 'outerShdw':
@@ -71,7 +76,6 @@ export function parseEffects(
       }
       case 'reflection':
         effects.reflection = parseReflection(el, scale);
-        if (!isPlainReflection(el)) lossy = true;
         break;
       default:
         lossy = true;
@@ -83,7 +87,7 @@ export function parseEffects(
 }
 
 /** The effects in a list, or in a graph and the containers it may nest them in. */
-function effectElements(list: Element, depth = 0): Element[] {
+export function effectElements(list: Element, depth = 0): Element[] {
   return elementChildren(list).flatMap((el) =>
     el.localName === 'cont' && depth < 8 ? effectElements(el, depth + 1) : [el],
   );
@@ -95,13 +99,57 @@ function effectElements(list: Element, depth = 0): Element[] {
  */
 const PLAIN_PRESET_SHADOWS = new Set(['shdw1', 'shdw2', 'shdw5', 'shdw6', 'shdw9', 'shdw10', 'shdw14']);
 
-/** A reflection straight down and full size, the only one we draw. */
-export function isPlainReflection(el: Element): boolean {
-  const is = (name: string, ...values: number[]) => values.includes(attrInt(el, name) ?? values[0]);
-  return (
-    is('sx', 100_000) && is('sy', -100_000) && is('kx', 0) && is('ky', 0) &&
-    ((attrInt(el, 'dist') ?? 0) === 0 || is('dir', 5_400_000))
-  );
+/** A plane for shadows, which are drawn on the slide. */
+const hasBackdrop = (host: Element | undefined): boolean => {
+  const scene = host && child(host, 'scene3d');
+  return !!scene && !!child(scene, 'backdrop');
+};
+
+/** The 3-D settings of a `<a:bodyPr>`, where they show. */
+export function parseTextThreeD(
+  bodyPr: Element,
+  scale: EmuScale,
+  clrMap: ClrMap | undefined,
+  report: { textApproximated: number },
+): ThreeD | undefined {
+  if (hasBackdrop(bodyPr)) report.textApproximated += 1;
+  if (child(bodyPr, 'flatTx')) return parseThreeD(bodyPr, scale, clrMap);
+  if (!is3d(bodyPr)) return undefined;
+  const threeD = parseThreeD(bodyPr, scale, clrMap);
+  // The edges of letters are not known, so those of a wireframe are not drawn.
+  if (!threeD || isWire(threeD)) report.textApproximated += 1;
+  return threeD;
+}
+
+/** `<a:cell3D>` of a table cell: a bevel in a light, `flood` and `dkEdge` unless it says so ([MS-OI29500]). */
+export function parseCellThreeD(host: Element, scale: EmuScale): ThreeD | undefined {
+  const el = child(host, 'cell3D');
+  const bevel = el && child(el, 'bevel');
+  if (!bevel) return undefined;
+  const light = child(el, 'lightRig');
+  const size = (name: string) => emuToStrokePx(attrInt(bevel, name) ?? 76_200, scale);
+  return readThreeD({
+    scene: {
+      camera: { preset: 'orthographicFront' },
+      light: light ? parseLight(light) : { rig: 'flood', dir: 't' },
+    },
+    shape: {
+      bevelTop: { w: size('w'), h: size('h'), preset: attr(bevel, 'prst') },
+      material: attr(el, 'prstMaterial') ?? 'dkEdge',
+    },
+  });
+}
+
+const parseLight = (light: Element) =>
+  ({ rig: attr(light, 'rig'), dir: attr(light, 'dir'), rot: parseAngles(light) });
+
+function parseAngles(el: Element) {
+  const rot = child(el, 'rot');
+  const angle = (name: string) => {
+    const v = rot && attrInt(rot, name);
+    return v == null ? undefined : rotEmuToRad(v);
+  };
+  return rot && { lat: angle('lat'), lon: angle('lon'), rev: angle('rev') };
 }
 
 /** Whether 3-D settings show: a turned camera, a bevel, depth or a contour. */
@@ -113,9 +161,10 @@ function is3d(host: Element | undefined): boolean {
   }
   const shape = host && child(host, 'sp3d');
   if (!shape) return false;
-  const bevel = child(shape, 'bevelT');
+  const bevels = [child(shape, 'bevelT'), child(shape, 'bevelB')];
   return (
-    (!!bevel && attrInt(bevel, 'w') !== 0 && attrInt(bevel, 'h') !== 0) ||
+    attr(shape, 'prstMaterial') === 'legacyWireframe' ||
+    bevels.some((b) => b && attrInt(b, 'w') !== 0 && attrInt(b, 'h') !== 0) ||
     (attrInt(shape, 'extrusionH') ?? 0) > 0 ||
     (attrInt(shape, 'contourW') ?? 0) > 0
   );
@@ -135,10 +184,14 @@ function parseThreeD(host: Element, scale: EmuScale, clrMap?: ClrMap): ThreeD | 
     const v = attrInt(el, name) ?? absent;
     return Math.sign(v) * emuToStrokePx(Math.abs(v), scale);
   };
-  const turned = (el: Element) => {
-    const rot = child(el, 'rot');
-    return rot && { lat: angle(rot, 'lat'), lon: angle(rot, 'lon'), rev: angle(rot, 'rev') };
+  const backdrop = scene && child(scene, 'backdrop');
+  const flat = child(host, 'flatTx');
+  const vector = (name: string, axes: string[], read: (el: Element, axis: string) => number) => {
+    const el = backdrop && child(backdrop, name);
+    return el && axes.map((axis) => read(el, axis));
   };
+  const directions = ['dx', 'dy', 'dz'];
+  const plain = (el: Element, axis: string) => attrInt(el, axis) ?? 0;
   const bevel = (name: string) => {
     const el = shape && child(shape, name);
     // Without a size it is 6 pt each way.
@@ -156,9 +209,14 @@ function parseThreeD(host: Element, scale: EmuScale, clrMap?: ClrMap): ThreeD | 
         fov: angle(camera, 'fov'),
         // Thousandths of a percent, or "50%" in the strict dialect.
         zoom: zoom && zoom / (attr(camera, 'zoom')!.endsWith('%') ? 100 : 100_000),
-        rot: turned(camera),
+        rot: parseAngles(camera),
       },
-      light: { rig: attr(light, 'rig'), dir: attr(light, 'dir'), rot: turned(light) },
+      light: parseLight(light),
+      backdrop: backdrop && {
+        anchor: vector('anchor', ['x', 'y', 'z'], px),
+        norm: vector('norm', directions, plain),
+        up: vector('up', directions, plain),
+      },
     },
     shape: shape && {
       bevelTop: bevel('bevelT'),
@@ -170,6 +228,7 @@ function parseThreeD(host: Element, scale: EmuScale, clrMap?: ClrMap): ThreeD | 
       contourColor: color('contourClr'),
       material: attr(shape, 'prstMaterial'),
     },
+    flat: flat && { z: px(flat, 'z') },
   });
 }
 
@@ -232,23 +291,44 @@ function parseShadowColor(
 }
 
 /**
- * `<a:reflection stA dist endPos>` → {@link Reflection}. `stA` (start
- * alpha) and `endPos` (fade length) are OOXML thousandths-of-a-percent;
- * `dist` is EMU. Missing attributes fall back to the OOXML schema
- * defaults (`stA`/`endPos` = 100000 ⇒ `1`, `dist` = 0).
+ * `<a:reflection>` → {@link Reflection}. Percentages are thousandths, lengths
+ * EMU, angles 60000ths of a degree; a missing attribute has the default of the
+ * schema, but one without any scale is an older export of ours, which meant a
+ * mirror image straight down. What a plain reflection has is left out.
  */
-export function parseReflection(
-  reflection: Element,
-  scale: EmuScale,
-): Reflection {
-  const stA = attrInt(reflection, 'stA');
-  const endPos = attrInt(reflection, 'endPos');
+export function parseReflection(el: Element, scale: EmuScale): Reflection {
+  const share = (name: string, absent: number) => (attrInt(el, name) ?? absent) / 100_000;
+  const angle = (name: string, absent = 0) => rotEmuToRad(attrInt(el, name) ?? absent);
+  const old = attr(el, 'sy') == null && attr(el, 'dir') == null;
+  const blur = emuToStrokePx(attrInt(el, 'blurRad') ?? 0, scale);
+  const [endOpacity, start] = [clamp01(share('endA', 0)), clamp01(share('stPos', 0))];
+  const distance = emuToStrokePx(attrInt(el, 'dist') ?? 0, scale);
+  const [scaleX, scaleY] = [share('sx', 100_000), old ? -1 : share('sy', 100_000)];
+  const [skewX, skewY] = [angle('kx'), angle('ky')];
+  const align = attr(el, 'algn') ?? 'b';
+  const mirrored = scaleX === 1 && scaleY === -1 && !skewX && !skewY;
+  const anchored = !old && !(mirrored && ['bl', 'b', 'br'].includes(align)) && isBoxAnchor(align);
+  const dir = attrInt(el, 'dir') ?? 0;
+  const fadeDir = attrInt(el, 'fadeDir') ?? DOWN;
   return {
-    opacity: stA != null ? clamp01(stA / 100_000) : 1,
-    distance: emuToStrokePx(attrInt(reflection, 'dist') ?? 0, scale),
-    size: endPos != null ? clamp01(endPos / 100_000) : 1,
+    opacity: clamp01(share('stA', 100_000)),
+    distance,
+    size: clamp01(share('endPos', 100_000)),
+    ...(endOpacity && { endOpacity }),
+    ...(start && { start }),
+    ...(blur > 0 && { blur }),
+    ...(!old && distance > 0 && dir !== DOWN && { angle: rotEmuToRad(dir) }),
+    ...(fadeDir !== DOWN && { fadeAngle: rotEmuToRad(fadeDir) }),
+    ...(scaleX !== 1 && { scaleX }),
+    ...(scaleY !== -1 && { scaleY }),
+    ...(skewX && { skewX }),
+    ...(skewY && { skewY }),
+    ...(anchored && { align: align as Reflection['align'] }),
+    ...(attrBool(el, 'rotWithShape') === false && { rotWithShape: false }),
   };
 }
+
+const DOWN = 5_400_000;
 
 /**
  * Read the screen-reader description from a shape / pic / table /
@@ -274,6 +354,7 @@ export function readAltText(el: Element): string | undefined {
 export type ImageAdjustments = {
   recolor?: ImageRecolor;
   colorChange?: ColorChange;
+  filters?: PictureFilter[];
   brightness?: number;
   contrast?: number;
 };
@@ -288,12 +369,13 @@ export type ImageAdjustments = {
  *
  *  - `<a:clrChange>` → `colorChange`, `<a:biLevel>` → that recolor.
  *
- * The others ({@link UNAPPLIED_EFFECTS}) are counted on `report`. Returns `undefined` when nothing maps.
+ * {@link parseFilter} has the others; what it leaves is counted on `report`. Returns `undefined` when nothing maps.
  */
 export function parseImageAdjustments(
   blip: Element | undefined,
   clrMap?: ClrMap,
   report?: ImportReport,
+  known: FilterContext = {},
 ): ImageAdjustments | undefined {
   if (!blip) return undefined;
   const out: ImageAdjustments = {};
@@ -313,7 +395,9 @@ export function parseImageAdjustments(
   }
   const colorChange = parseColorChange(child(blip, 'clrChange'), clrMap);
   if (colorChange) out.colorChange = colorChange;
-  if (report && elementChildren(blip).some((el) => UNAPPLIED_EFFECTS.has(el.localName))) {
+  const filters = elementChildren(blip).flatMap((el) => parseFilter(el, clrMap, known) ?? []);
+  if (filters.length > 0) out.filters = filters;
+  if (report && elementChildren(blip).some((el) => !APPLIED_EFFECTS.has(el.localName) && isLossy(el, clrMap, known))) {
     report.pictureEffectsDropped += 1;
   }
 
@@ -332,14 +416,73 @@ export function parseImageAdjustments(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/**
- * Effects of `CT_Blip` left out. The standard names what `hsl` and `tint` do
- * but gives no formula; the rest PowerPoint has no command for.
- */
-const UNAPPLIED_EFFECTS = new Set([
-  'hsl', 'tint', 'blur', 'clrRepl', 'fillOverlay',
-  'alphaBiLevel', 'alphaCeiling', 'alphaFloor', 'alphaInv', 'alphaMod', 'alphaRepl',
+/** Children of `<a:blip>` read elsewhere, or that say nothing about its look. */
+const APPLIED_EFFECTS = new Set([
+  'alphaModFix', 'biLevel', 'clrChange', 'duotone', 'grayscl', 'lum', 'extLst',
 ]);
+
+/** What lies over a picture, or masks it: the elements that hold a fill. */
+export const overlayFills = (blip: Element): Element[] =>
+  elementChildren(blip).flatMap((el) =>
+    el.localName === 'fillOverlay' ? [el]
+      : el.localName === 'alphaMod' ? effectElements(el).filter((e) => e.localName === 'fill' || e.localName === 'fillOverlay')
+        : []);
+
+/** What the filters of a picture need: the scale of the deck and the fills of {@link overlayFills}. */
+type FilterContext = { scale?: EmuScale; fills?: ReadonlyMap<Element, PaintedColor> };
+
+/** Whether an effect is left out, or the picture in it has effects that are. */
+function isLossy(el: Element, clrMap: ClrMap | undefined, known: FilterContext): boolean {
+  const filter = parseFilter(el, clrMap, known);
+  if (!filter) return true;
+  return (filter.kind === 'alphaMod' ? filter.by : [filter]).some(
+    (f) => 'color' in f && f.color && 'paint' in f.color && f.color.paint?.kind === 'picture' && !!f.color.paint.filters);
+}
+
+/**
+ * The other effects of a `<a:blip>`, but for `tint`, which has no published
+ * formula, and an `alphaMod` by several effects side by side.
+ */
+function parseFilter(el: Element, clrMap: ClrMap | undefined, known: FilterContext, nested = false): PictureFilter | undefined {
+  const share = (name: string, absent: number): number => {
+    const text = attr(el, name);
+    const v = text == null ? absent : parseFloat(text) / (text.endsWith('%') ? 100 : 100_000);
+    return Number.isFinite(v) ? v : absent;
+  };
+  const color = parseColorFromContainer(el, clrMap);
+  const solid = child(el, 'solidFill');
+  const fill = known.fills?.get(el) ?? (solid && parseColorFromContainer(solid, clrMap));
+  switch (el.localName) {
+    case 'hsl':
+      return { kind: 'hsl', hue: (attrInt(el, 'hue') ?? 0) / 60_000, sat: share('sat', 0), lum: share('lum', 0) };
+    case 'clrRepl':
+      return color && { kind: 'replace', color };
+    case 'fillOverlay': {
+      const blend = attr(el, 'blend');
+      return fill && isOverlayBlend(blend) ? { kind: 'overlay', color: fill, blend } : undefined;
+    }
+    case 'blur': {
+      const radius = known.scale && emuToStrokePx(attrInt(el, 'rad') ?? 0, known.scale);
+      return radius === undefined ? undefined : { kind: 'blur', radius };
+    }
+    case 'alphaMod': {
+      const cont = !nested && child(el, 'cont');
+      const inner = cont ? elementChildren(cont) : [];
+      if (!cont || (inner.length > 1 && attr(cont, 'type') !== 'tree')) return undefined;
+      const by = inner.map((e) => parseFilter(e, clrMap, known, true));
+      return by.length > 0 && by.every((f) => f !== undefined) ? { kind: 'alphaMod', by } : undefined;
+    }
+    // On their own these are the picture's opacity, and no effect of it.
+    case 'fill': return nested && fill ? { kind: 'fill', color: fill } : undefined;
+    case 'alphaModFix': return nested ? { kind: 'alpha', op: 'scale', value: share('amt', 1) } : undefined;
+    case 'alphaBiLevel': return { kind: 'alpha', op: 'cut', value: share('thresh', 1) };
+    case 'alphaCeiling': return { kind: 'alpha', op: 'ceil' };
+    case 'alphaFloor': return { kind: 'alpha', op: 'floor' };
+    case 'alphaInv': return { kind: 'alpha', op: 'invert', ...(color && { color }) };
+    case 'alphaRepl': return { kind: 'alpha', op: 'set', value: share('a', 1) };
+    default: return undefined;
+  }
+}
 
 /** `<a:clrChange useA><a:clrFrom/><a:clrTo/>`; `useA="0"` leaves alpha alone. */
 function parseColorChange(el: Element | undefined, clrMap?: ClrMap): ColorChange | undefined {

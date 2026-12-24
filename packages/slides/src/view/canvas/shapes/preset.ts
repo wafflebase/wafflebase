@@ -266,13 +266,25 @@ export function presetPath(
   adjustments?: number[],
 ): Path2D {
   const path = new Path2D();
+  drawPreset(path, kind, part, size, adjustments);
+  return path;
+}
+
+/** {@link presetPath} with any pen; `false` for a kind that is not a preset. */
+export function drawPreset(
+  pen: Pen,
+  kind: string,
+  part: 'fill' | 'stroke',
+  size: FrameSize,
+  adjustments?: number[],
+): boolean {
   const def = presetDefinition(kind);
-  if (!def) return path;
+  if (!def) return false;
   const env = evaluate(def, size, adjustments);
   for (const p of def.paths) {
-    if (part === 'fill' ? p.fill !== 'none' : p.stroke) drawPath(path, p, env, size);
+    if (part === 'fill' ? p.fill !== 'none' : p.stroke) drawPath(pen, p, env, size);
   }
-  return path;
+  return true;
 }
 
 /** Where a shape's text goes, in px; the whole frame when nothing is left of it. */

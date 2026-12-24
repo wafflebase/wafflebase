@@ -315,17 +315,37 @@ describe('dashed table borders', () => {
     expect(styleOf(await reparse<TableElement>(tableToXml(t))).border).toEqual(styleOf(t).border);
   });
 
-  it('counts one of several lines', async () => {
+  it('round-trip lines of several and bevelled cells', async () => {
     const ctx = makeCtx();
-    await parse<TableElement>(tbl(`<a:tcPr><a:lnL w="1000" cmpd="dbl">${solid}</a:lnL><a:lnR w="1000" cmpd="sng">${solid}</a:lnR></a:tcPr>`), ctx);
-    expect(ctx.report.linesApproximated).toBe(1);
+    const t = await parse<TableElement>(tbl(
+      `<a:tcPr><a:lnL w="1000" cmpd="thickThin">${solid}</a:lnL><a:lnR w="1000" cmpd="sng">${solid}</a:lnR><a:cell3D><a:bevel w="9000" prst="slope"/></a:cell3D></a:tcPr>`,
+    ), ctx);
+    expect(ctx.report.effectsApproximated).toBe(0);
+    // Without them it is lit and made as Office does it.
+    expect(styleOf(t).threeD).toMatchObject({
+      scene: { light: { rig: 'flood', dir: 't' } }, shape: { material: 'dkEdge', bevelTop: { preset: 'slope' } },
+    });
+    expect(styleOf(await reparse<TableElement>(tableToXml(t))).threeD).toEqual(styleOf(t).threeD);
+    expect(styleOf(t).border).toEqual({
+      left: { width: 1, color: red, compound: 'thickThin' }, right: { width: 1, color: red },
+    });
+    expect(styleOf(await reparse<TableElement>(tableToXml(t))).border).toEqual(styleOf(t).border);
   });
 
   const ID = '{11111111-2222-3333-4444-555555555555}';
   const styled = (tcStyle: string) => `<a:tblStyle styleId="${ID}"><a:wholeTbl><a:tcStyle>${tcStyle}</a:tcStyle></a:wholeTbl></a:tblStyle>`;
   const tblPr = `<a:tblPr><a:tableStyleId>${ID}</a:tableStyleId></a:tblPr>`;
 
+  it('a bevel is written back before the fill, where the schema has it', async () => {
+    const cell = '<a:tcPr><a:cell3D><a:bevel w="9000" prst="slope"/></a:cell3D><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:tcPr>';
+    const xml = tableToXml(await parse<TableElement>(tbl(cell)));
+    expect(xml).toMatch(/<\/a:cell3D><a:solidFill>.*<\/a:tcPr>/);
+  });
+
   it('come from table styles', async () => {
+    const bevel = '<a:cell3D prstMaterial="matte"><a:bevel/><a:lightRig rig="soft" dir="l"/></a:cell3D>';
+    const raised = await parse<TableElement>(tbl('<a:tcPr/>', tblPr), makeCtx(styled(bevel)));
+    expect(styleOf(raised).threeD).toMatchObject({ scene: { light: { rig: 'soft' } }, shape: { material: 'matte' } });
     const ctx = makeCtx(styled(`<a:tcBdr><a:left><a:ln w="1000">${solid}<a:prstDash val="dash"/></a:ln></a:left></a:tcBdr>`));
     expect(styleOf(await parse<TableElement>(tbl('<a:tcPr/>', tblPr), ctx)).border).toEqual({
       left: { width: 1, color: red, dash: 'dash' },

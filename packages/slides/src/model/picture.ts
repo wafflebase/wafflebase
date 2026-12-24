@@ -1,6 +1,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { Crop, Element, ImageRecolor } from './element';
 import { isColor } from './paint';
+import { readPictureFilters, rgbOf, type PictureFilter, type Rgb } from './picture-filters';
 import { resolveColor, type Theme, type ThemeColor } from './theme';
 
 /**
@@ -54,6 +55,8 @@ export type Picture = {
   opacity?: number;
   recolor?: ImageRecolor;
   colorChange?: ColorChange;
+  /** Read through `readPictureFilters`. */
+  filters?: PictureFilter[];
   brightness?: number;
   contrast?: number;
   /** Absent ⇒ stretched over the box. */
@@ -136,6 +139,7 @@ export function readPicture(color: unknown): PictureFill | undefined {
   const recolor =
     raw.recolor === 'grayscale' || raw.recolor === 'sepia' ? raw.recolor : (readDuotone(raw.recolor) ?? readBiLevel(raw.recolor));
   const colorChange = readColorChange(raw.colorChange);
+  const filters = readPictureFilters(raw.filters);
   const tile = readTile(raw.tile);
   return {
     kind: 'picture',
@@ -144,6 +148,7 @@ export function readPicture(color: unknown): PictureFill | undefined {
     ...(finite(opacity) ? { opacity: Math.max(0, Math.min(1, opacity)) } : {}),
     ...(recolor ? { recolor } : {}),
     ...(colorChange ? { colorChange } : {}),
+    ...(filters ? { filters } : {}),
     ...(finite(brightness) ? { brightness } : {}),
     ...(finite(contrast) ? { contrast } : {}),
     ...(tile ? { tile } : {}),
@@ -163,12 +168,21 @@ export function tileOrigin(tile: PictureTile, w: number, h: number): { x: number
  */
 export function picturesOf(elements: readonly Element[]): Array<{ src: string }> {
   const out: Array<{ src: string }> = [];
+  const addPicture = (picture: { src: string; filters?: unknown }, nested = false) => {
+    out.push(picture);
+    if (!nested) for (const laid of overlaidPictures(picture.filters)) addPicture(laid, true);
+  };
   const add = (fill: unknown) => {
-    if (readPicture(fill)) out.push((fill as { paint: PictureFill }).paint);
+    if (readPicture(fill)) addPicture((fill as { paint: PictureFill }).paint);
   };
   const addText = (body: { blocks?: Block[] } | undefined) => {
     for (const block of body?.blocks ?? []) {
-      for (const inline of block?.inlines ?? []) add(inline?.style?.color);
+      for (const inline of block?.inlines ?? []) {
+        const style = inline?.style;
+        add(style?.color);
+        add(style?.underlineColor);
+        add(style?.textEffects?.outline?.color);
+      }
       const image = block?.marker?.image;
       if (typeof image?.src === 'string' && image.src) out.push(image);
     }
@@ -176,7 +190,7 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
   for (const el of elements) {
     if (!el || el.type === 'connector' || !el.data) continue;
     if (el.type === 'image') {
-      if (el.data.src) out.push(el.data);
+      if (el.data.src) addPicture(el.data);
     } else if (el.type === 'group') out.push(...picturesOf(el.data.children ?? []));
     else if (el.type === 'shape' || el.type === 'text') {
       add(el.data.fill);
@@ -194,10 +208,16 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
   return out;
 }
 
+/** The pictures laid over one by its stored filters. */
+export function overlaidPictures(filters: unknown): PictureFill[] {
+  if (!readPictureFilters(filters)) return [];
+  return (filters as PictureFilter[]).slice(0, 16).flatMap((f) =>
+    f?.kind === 'alphaMod' ? overlaidPictures(Array.isArray(f.by) ? f.by.filter((g) => g?.kind !== 'alphaMod') : undefined)
+      : (f?.kind === 'overlay' || f?.kind === 'fill') && readPicture(f.color) ? [f.color.paint as PictureFill] : []);
+}
+
 /** Weights of R, G and B in the luminance a duotone maps to its colors. */
 export const LUMA = [0.2126, 0.7152, 0.0722] as const;
-
-type Rgb = readonly [number, number, number];
 
 /** The two ends of a duotone as sRGB bytes. A canvas and an SVG filter share it. */
 export function duotoneRgb({ dark, light }: Duotone, theme: Theme): { dark: Rgb; light: Rgb } {
@@ -211,13 +231,4 @@ export function colorChangeRgb({ from, to }: ColorChange, theme: Theme): { from:
     to: rgbOf(resolveColor(to, theme)),
     alpha: Math.max(0, Math.min(1, to.alpha ?? 1)),
   };
-}
-
-/** A resolved color without its alpha; black for one that is not a color. */
-function rgbOf(css: string): Rgb {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(css);
-  const [r, g, b] = hex
-    ? hex.slice(1).map((v) => parseInt(v, 16))
-    : (/^rgba?\(([^)]+)\)/.exec(css)?.[1].split(',').map(Number) ?? []);
-  return [r, g, b].every(finite) ? [r, g, b] : [0, 0, 0];
 }

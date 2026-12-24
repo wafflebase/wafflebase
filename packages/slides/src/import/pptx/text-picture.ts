@@ -1,4 +1,5 @@
-import type { BlockMarker, InlineStyle } from '@wafflebase/docs';
+import type { BlockMarker } from '@wafflebase/docs';
+import type { PaintedColor } from '../../model/theme';
 import { embedPath, parseBlipFill, PART_ATTR, type ImageParseContext } from './image';
 import { EXT_TO_MIME, extensionOf, uploadPicture } from './media';
 import { toPictureColor } from './shape';
@@ -22,7 +23,7 @@ export function tagTextPictures(root: Element, ctx: ImageParseContext): void {
 /** List markers and runs waiting for their picture, with the element that names it. */
 export type PendingPictures = Array<
   | { marker: BlockMarker; buBlip: Element }
-  | { style: InlineStyle; blipFill: Element }
+  | { place: (color: PaintedColor) => void; blipFill: Element }
 >;
 
 /** What a metafile bullet is drawn for, in slide px: the em of a large title. */
@@ -34,9 +35,9 @@ export async function placeTextPictures(
   ctx: ImageParseContext,
 ): Promise<void> {
   for (const item of pending) {
-    if ('style' in item) {
+    if ('place' in item) {
       const picture = await parseBlipFill(item.blipFill, ctx);
-      if (picture) item.style.color = toPictureColor(picture);
+      if (picture) item.place(toPictureColor(picture));
       continue;
     }
     const { marker, buBlip } = item;

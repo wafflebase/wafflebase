@@ -130,17 +130,35 @@ export {
 } from './model/arrowhead';
 export {
   effectsOfText,
+  invert,
+  isPlainReflection,
   isPlainShadow,
   liftTextEffects,
   multiply,
   paintOverhang,
   readEffects,
+  readReflection,
+  reflectionPlace,
   shadowMatrix,
   TEXT_OVERHANG,
   type Affine,
 } from './model/effects';
+export { readThreeD, type ThreeD } from './model/three-d';
+export {
+  bakeSolid,
+  isSolid,
+  isTurned,
+  MAX_LIGHT,
+  projection,
+  type Projection,
+  type SolidBake,
+  type SolidOutline,
+} from './model/three-d-bake';
+export { isWire, wireLines } from './model/three-d-wire';
+export { addSolidCell, solidCellsOutline, type SolidCells } from './model/table-solids';
+export { lineOutline, pictureOutline, sideColor, solidOutline } from './view/canvas/shapes/outline';
 export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
-export { compoundGaps, strokePasses } from './model/stroke-compound';
+export { compoundGaps, compoundLines, strokePasses } from './model/stroke-compound';
 export type {
   Master,
   PlaceholderStyle,
@@ -487,3 +505,5 @@ export type {
   LintRuleId,
   LintSeverity,
 } from './lint/index';
+export { blurSigma, filterColor, opacityAfter, readPictureFilters } from './model/picture-filters';
+export type { PictureFilter } from './model/picture-filters';

@@ -2097,7 +2097,11 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
               style: {
                 eaFontFamily: 5,
                 field: { type: 'slidenum', extra: 1 },
-                textEffects: { glow: { color: '#fff', radius: 1e9 }, x: 1 },
+                textEffects: {
+                  glow: { color: '#fff', radius: 1e9 },
+                  softEdge: { radius: 2, x: 1 },
+                  x: 1,
+                },
               },
             },
           ],
@@ -2108,7 +2112,10 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
     expect(inlines[0].style).toEqual({
       field: { type: 'slidenum' },
-      textEffects: { glow: { color: '#fff', radius: 1584 } },
+      textEffects: {
+        glow: { color: '#fff', radius: 1584 },
+        softEdge: { radius: 2 },
+      },
     });
   });
 

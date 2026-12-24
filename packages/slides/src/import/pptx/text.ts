@@ -638,15 +638,12 @@ function parseRunStyle(
       if (uLn && child(uLn, 'prstDash') && attr(child(uLn, 'prstDash')!, 'val') !== 'solid') {
         report.textApproximated += 1;
       }
-      // Lines are drawn in one color: that of a gradient is its average.
       const host = child(rPr, 'uFillTx') ? undefined : child(rPr, 'uFill') ?? uLn;
       const fill = host && parseRunFill(host, { ...ctx, report });
-      if (fill) {
-        const { paint, ...color } = fill;
-        if (paint) report.textApproximated += 1;
-        style.underlineColor = color as ThemeColor;
-      } else if (host && child(host, 'blipFill')) {
-        report.textApproximated += 1;
+      if (fill) style.underlineColor = fill;
+      const blipFill = host && child(host, 'blipFill');
+      if (blipFill && text.trim()) {
+        ctx.pictures?.push({ blipFill, place: (color) => (style.underlineColor = color) });
       }
     }
     const strike = attr(rPr, 'strike');
@@ -691,7 +688,7 @@ function parseRunStyle(
       const color = parseRunFill(rPr, text ? ctx : { ...ctx, report: new ImportReport() });
       if (color) style.color = color;
       const blipFill = child(rPr, 'blipFill');
-      if (blipFill && text.trim()) ctx.pictures?.push({ style, blipFill });
+      if (blipFill && text.trim()) ctx.pictures?.push({ blipFill, place: (color) => (style.color = color) });
     }
     if (ctx.tableText?.color && !(own && hasOwnFill(own))) {
       style.color = ctx.tableText.color;

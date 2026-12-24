@@ -2,7 +2,7 @@ import type { Frame, ImageClip, ImageElement } from '../../model/element.js';
 import type { SlideMedia } from '../../model/media.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
 import { readCrop, readTile } from '../../model/picture.js';
-import { blipFillBody, pictureFillXml, type MediaSize } from './picture.js';
+import { blipFillBody, pictureFillXml, type MediaSize, type PictureResolver } from './picture.js';
 import { freeformToCustGeom } from './freeform.js';
 import { kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
@@ -55,6 +55,7 @@ export function imageToXml(
   embedRId: string,
   natural?: MediaSize | null,
   mediaRIds?: MediaRIds | null,
+  resolvePicture?: PictureResolver,
 ): string {
   const { data } = el;
   let { frame } = el;
@@ -85,7 +86,7 @@ export function imageToXml(
     `<p:spPr>` +
     xfrmXml(frame) +
     clipGeomXml(data.clip, frame) +
-    (tiled ? pictureFillXml(data, { rId: embedRId, size: natural! }) : '') +
+    (tiled ? pictureFillXml(data, { rId: embedRId, size: natural! }, resolvePicture) : '') +
     lineXml(data.stroke) +
     effectsToXml(data.effects) +
     `</p:spPr>`;
@@ -97,7 +98,7 @@ export function imageToXml(
   return (
     `<p:pic>` +
     nv +
-    `<p:blipFill>${blipFillBody({ ...data, crop }, embedRId)}</p:blipFill>` +
+    `<p:blipFill>${blipFillBody({ ...data, crop }, embedRId, undefined, resolvePicture)}</p:blipFill>` +
     spPr +
     `</p:pic>`
   );

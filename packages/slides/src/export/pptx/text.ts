@@ -25,8 +25,10 @@ import { hlinkClickXml, type HyperlinkRIdResolver } from './link.js';
 import { isLiveField } from '../../model/fields.js';
 import { readPaint } from '../../model/paint.js';
 import { readPicture } from '../../model/picture.js';
-import type { Fill } from '../../model/theme.js';
+import type { Fill, PaintedColor } from '../../model/theme.js';
 import { textWarpAdjustments } from '../../view/canvas/shapes/preset.js';
+import { readThreeD } from '../../model/three-d.js';
+import { reflectionXml, threeDXml } from './effects.js';
 import { readTextWarp } from '../../view/canvas/shapes/text-warp.js';
 
 /**
@@ -102,7 +104,7 @@ function bodyPrXml(body: TextBody): string {
   const placeAttrs =
     (body.anchorCenter === true ? ' anchorCtr="1"' : '') +
     (body.upright === true ? ' upright="1"' : '');
-  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${warpXml(body.warp)}${fit}</a:bodyPr>`;
+  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${warpXml(body.warp)}${fit}${threeDXml(readThreeD(body.threeD))}</a:bodyPr>`;
 }
 
 function warpXml(stored: TextBody['warp']): string {
@@ -400,7 +402,7 @@ function rPrXml(
   if (s.field?.lang) attrs.push(`lang="${escapeXmlAttr(s.field.lang)}"`);
   if (s.bold) attrs.push('b="1"');
   if (s.italic) attrs.push('i="1"');
-  const { underlineKind: kind, underlineWidth, baselineShift } = readRunExtras({ ...s });
+  const { underlineKind: kind, underlineWidth, baselineShift, textEffects } = readRunExtras({ ...s });
   const exact = s.underline ? exactUnderline({ ...s, underlineKind: kind, underlineWidth }) : undefined;
   if (exact) attrs.push(`u="${exact}"`);
   else if (s.underline) attrs.push(`u="${UNDERLINE_STYLE_TO_U.get(s.underlineStyle ?? 'single') ?? 'sng'}"`);
@@ -418,9 +420,9 @@ function rPrXml(
   // Letter spacing → `@spc` (points → hundredths of a point; may be negative).
   if (s.letterSpacing) attrs.push(`spc="${Math.round(s.letterSpacing * 100)}"`);
   const children: string[] = [];
-  children.push(effectsLineXml(s.textEffects));
-  children.push(s.textEffects?.hollow ? '<a:noFill/>' : textFillXml(s.color, resolvePicture));
-  children.push(effectsListXml(s.textEffects));
+  children.push(effectsLineXml(textEffects));
+  children.push(textEffects?.hollow ? '<a:noFill/>' : textFillXml(s.color, resolvePicture));
+  children.push(effectsListXml(textEffects));
   // backgroundColor → <a:highlight> — importer reads parseColorFromContainer(highlight, clrMap)
   // → style.backgroundColor. Use the same colorChildXml bridge already used for style.color.
   const highlight = storedColorToThemeColor(s.backgroundColor);
@@ -430,12 +432,8 @@ function rPrXml(
   // underlineColor → <a:uFill>. Per CT_TextCharacterProperties child order,
   // uLn and uFill precede the typeface children, so push them before <a:latin>.
   if (s.underline && underlineWidth) children.push(`<a:uLn w="${ptToEmu(underlineWidth)}"/>`);
-  const uFill = s.underline ? storedColorToThemeColor(s.underlineColor) : undefined;
-  if (uFill) {
-    children.push(
-      `<a:uFill><a:solidFill>${colorChildXml(uFill)}</a:solidFill></a:uFill>`,
-    );
-  }
+  const uFill = s.underline ? textFillXml(s.underlineColor, resolvePicture) : '';
+  if (uFill) children.push(`<a:uFill>${uFill}</a:uFill>`);
   if (s.fontFamily) {
     children.push(`<a:latin typeface="${escapeXmlAttr(s.fontFamily)}"/>`);
   }
@@ -466,10 +464,13 @@ function textFillXml(color: StoredColor | undefined, resolvePicture?: PictureRes
 
 const ptToEmu = (pt: number): number => Math.round((Number(pt) || 0) * 12_700);
 
+const withoutPaint = ({ paint: _, ...color }: PaintedColor): StoredColor => color;
+
 function effectsLineXml(effects: TextEffects | undefined): string {
-  const color = storedColorToThemeColor(effects?.outline?.color);
-  if (!effects?.outline || !color) return '';
-  return `<a:ln w="${ptToEmu(effects.outline.width)}"><a:solidFill>${colorChildXml(color)}</a:solidFill></a:ln>`;
+  const { color, width } = effects?.outline ?? {};
+  // A line takes no picture.
+  const fill = textFillXml(readPicture(color) ? withoutPaint(color as PaintedColor) : color);
+  return width && fill ? `<a:ln w="${ptToEmu(width)}">${fill}</a:ln>` : '';
 }
 
 /** `<a:effectLst>`, in the order the schema has them. */
@@ -481,17 +482,10 @@ function effectsListXml(effects: TextEffects | undefined): string {
   }
   // `rotWithShape` absent means it turns with the text, as we paint it.
   xml += shadeXml('innerShdw', effects?.innerShadow) + shadeXml('outerShdw', effects?.shadow);
-  const mirrored = effects?.reflection;
-  if (mirrored) {
-    xml +=
-      `<a:reflection blurRad="0" stA="${share(mirrored.opacity)}" endA="0" endPos="${share(mirrored.size)}"` +
-      ` dist="${ptToEmu(mirrored.distance)}" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>`;
-  }
+  if (effects?.reflection) xml += reflectionXml({ ...effects.reflection, rotWithShape: false }, ptToEmu);
+  if (effects?.softEdge) xml += `<a:softEdge rad="${ptToEmu(effects.softEdge.radius)}"/>`;
   return xml && `<a:effectLst>${xml}</a:effectLst>`;
 }
-
-/** A share of one in 1000ths of a percent. */
-const share = (value: number): number => Math.round(Math.min(1, Math.max(0, Number(value) || 0)) * 100_000);
 
 function shadeXml(name: 'innerShdw' | 'outerShdw', shadow: TextEffects['shadow']): string {
   const color = storedColorToThemeColor(shadow?.color);

@@ -238,9 +238,16 @@ codec ignores them, and `readRunExtras` bounds what peers and
   triangles, once, and kept (`warped-text.ts`). On a single path whole glyphs are
   turned. Effects that all runs share are applied to the bent text; an
   outline is bent with the glyphs. In-place editing and link areas stay flat.
-- **Counted, not drawn** (`ImportReport.textApproximated`): preset shadows, soft
-  edges, slanted reflections, gradient outlines and underlines, and a dash on
-  `uLn`.
+- **Soft edges** go through the same silhouette painter. **Slanted, scaled and
+  blurred reflections** store what differs from a plain one (`ReflectionCopy`),
+  so an older client mirrors the text straight down.
+- **Gradient and picture outlines and underlines** are paints on their own
+  colors (`RunPaints`), spanning the same neighbours as a gradient fill.
+- **3-D text** (`TextBody.threeD`) is described in
+  [slides-format-effects.md](slides-format-effects.md).
+- **Counted** (`ImportReport.textApproximated`): preset shadows with a
+  perspective, `blur` and `fillOverlay`, wireframes, and a dash on `uLn`, which
+  no rule combines with the kind of underline in `u`.
 
 ### Phase D — round-trip fidelity
 

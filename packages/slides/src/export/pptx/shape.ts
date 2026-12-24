@@ -181,6 +181,7 @@ export function textElementToXml(
       rotation: data.rotation,
       upright: data.upright,
       warp: data.warp,
+      threeD: data.threeD,
     },
     'p:txBody',
     resolveHyperlinkRId,

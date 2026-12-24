@@ -128,13 +128,59 @@ A compound line (`stroke.compound`) on a connector has no inside to clip to.
 path, cleared from one plain stroke. The outer line is on the left of the way
 the connector runs, as on an outline drawn clockwise. No specification says so.
 
-Preset shadows (`prstShdw`) import as plain ones. `effects.threeD` holds bevels,
-depth and the camera (`<a:scene3d>`, `<a:sp3d>`). They are not drawn, since the
-standard names light rigs and materials without saying how they shade, but an
-export writes them back. They are typed values, not markup: `readThreeD`
-(`model/three-d.ts`) knows the enumerations and bounds the numbers. A scene's
-`<a:backdrop>` is dropped. 3-D, and whatever is drawn in a simpler form, is
-counted in `effectsApproximated`.
+Preset shadows (`prstShdw`) import as plain ones, those with a perspective
+counted. An imported reflection keeps what a plain one has not (`ReflectionCopy`:
+blur, angle, scale, slant, both ends of its fade); the panel changes only the
+fields it shows.
+
+### Bevels, depth and cameras
+
+`effects.threeD` holds `<a:scene3d>` and `<a:sp3d>`; `TextBody.threeD` those of
+`<a:bodyPr>`. They are typed values, not markup: `readThreeD`
+(`model/three-d.ts`) knows the enumerations and bounds the numbers, and an
+export writes them back whatever else was edited. Older clients draw the flat
+shape.
+
+ECMA-376 only names the cameras, light rigs, materials and bevels. Their numbers
+are tables of [MS-OI29500], in `model/three-d-presets.ts`. No mesh is built:
+
+- `model/distance-field.ts` gives the distance of every point to the outline of
+  the shape, or to the ink of text. A bevel is a function of that distance, so
+  the field is a height map.
+- `bakeSolid` (`model/three-d-bake.ts`) lights the height map. Seen from the
+  front, each cell is one lookup; for a turned camera, or depth seen aslant, a
+  ray is marched through the solid. The result is maps of what to multiply the
+  color by, what to add, and the masks of front, sides and contour. The number
+  of cells is capped, so the cost is bounded: about 10 ms from the front and
+  up to 150 ms turned.
+- `view/canvas/solid-renderer.ts` lays the maps over the element with blend
+  modes. The element's own pixels are not read, so pictures from other origins
+  work. Text is the exception: its outline is read from a canvas of its own.
+- Bakes are kept by outline, size and settings (`pixel-cache.ts`), so dragging
+  or recoloring repaints a picture (0.1 ms). Resizing takes a bake per frame,
+  so what is painted inside `drafting()` (the ghosts of a drag, and a shape whose
+  adjustments are dragged) is baked coarsely when it is not in the cache: 15–45 ms
+  instead of 35–200. The repaint after the drop bakes in full.
+- The light rig stands with the viewer, not with the shape. Its `rot` turns the
+  light the other way round than the same angles turn the camera.
+- Sides have the color of the front unless `extrusionClr` says otherwise.
+- A bevel is on the shape and not on its text. A turned shape takes its text
+  with it. A turned group is one plane; text with `flatTx` in it faces the viewer,
+  at the place where the camera shows its middle.
+- Lines are solids of their stroke and heads. `lineOutline` (`shapes/outline.ts`)
+  makes the outline; a dashed or compound line is read back from a canvas.
+- `cell3D` is `CellStyle.threeD`. The cells of a table with the same bevel and
+  fill share a bake (`model/table-solids.ts`), as a table can have thousands.
+- `legacyWireframe` draws no faces: `wireLines` (`model/three-d-wire.ts`) gives
+  the two outlines and the lines between them. Bevels are left out.
+- `backdrop` is kept and counted: shadows are drawn on the slide, not on it.
+- PDF and thumbnails go through the canvas. The server preview uses `bakeSolid`
+  too ([mcp-preview.md](../mcp-preview.md)).
+
+Without a source: `SLANT_GAIN`, set by eye against the images of the standard,
+and how many lines a wireframe has around a curve (one per 11.25°, counted in one
+of them) and how wide they are. Counted in `effectsApproximated`: `backdrop`,
+wireframes of lines and table cells, and `blur` and `fillOverlay` of a shape.
 
 ## Panel
 

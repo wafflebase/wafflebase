@@ -3,6 +3,7 @@ import type { Rect } from '@wafflebase/core/geometry';
 import { lineBounds, pointBounds } from '../../model/arrowhead';
 import { checkedEffects } from '../../model/effects';
 import type { Effects, Element, ShapeStroke } from '../../model/element';
+import { isWire } from '../../model/three-d-wire';
 import { type Theme } from '../../model/theme';
 import { resolveFillStyle } from './render-context';
 import { drawLineWithHeads } from './arrowhead-renderer';
@@ -10,6 +11,8 @@ import { buildConnectorPath } from './connector-frame';
 import { applyShadow, clearShadow, paintReflection } from './effects-renderer';
 import { connectorEnds, pathCurves, pathPoints, type ConnectorPath, type SegmentPath } from './routing';
 import { paintWithEffects } from './silhouette-effects';
+import { lineOutline, sideColor } from './shapes/outline';
+import { solidBody, type SolidSource } from './solid-renderer';
 import { strokeLine } from './stroke-renderer';
 
 /**
@@ -45,6 +48,7 @@ export function drawConnector(
   el: ConnectorElement,
   elements: ReadonlyMap<string, Element>,
   theme: Theme,
+  pxPerInch = 96,
 ): void {
   const path = buildConnectorPath(el, elements);
 
@@ -76,7 +80,19 @@ export function drawConnector(
     );
   const effects = checkedEffects(el.effects);
   if (effects) {
-    paintLineEffects(ctx, effects, theme, lineBounds(points, ends, el.arrowheads, stroke.width), paint);
+    const bounds = lineBounds(points, ends, el.arrowheads, stroke.width);
+    // Dashes and lines of several have more edges than the line itself.
+    const { dash, compound } = stroke;
+    const plain = (!dash || dash === 'solid') && !compound && !isWire(effects.threeD);
+    const at = <P extends { x: number; y: number }>(p: P): P => ({ ...p, x: p.x - bounds.x, y: p.y - bounds.y });
+    paintLineEffects(ctx, effects, theme, bounds, paint, {
+      outline: plain
+        ? lineOutline(points.map(at), { start: ends.start && at(ends.start), end: ends.end && at(ends.end) }, el.arrowheads, stroke.width)
+        : 'painted',
+      pxPerInch,
+      key: JSON.stringify([points.map((p) => [p.x - bounds.x, p.y - bounds.y]), stroke, el.arrowheads]),
+      color: sideColor({ stroke }),
+    });
   } else {
     paint(ctx);
   }
@@ -84,7 +100,7 @@ export function drawConnector(
 
 /**
  * Paint `body`, which draws in the coordinates of `ctx`, with effects. Those
- * are made for a box at the origin.
+ * are made for a box at the origin, and so is a solid line.
  */
 function paintLineEffects(
   ctx: CanvasRenderingContext2D,
@@ -92,6 +108,7 @@ function paintLineEffects(
   theme: Theme,
   { x, y, ...size }: Rect,
   body: (target: CanvasRenderingContext2D) => void,
+  scene: Pick<SolidSource, 'outline' | 'pxPerInch' | 'key' | 'color'>,
 ): void {
   const inBox = (target: CanvasRenderingContext2D) => {
     target.save();
@@ -99,18 +116,26 @@ function paintLineEffects(
     body(target);
     target.restore();
   };
-  // The bounds are those of the paint; half a pixel of it may be beyond.
-  const paint = (target: CanvasRenderingContext2D) => paintWithEffects(target, size, effects, theme, inBox, { overhang: 1 });
   ctx.save();
   ctx.translate(x, y);
+  const solid = effects.threeD && solidBody(ctx, size, effects.threeD, {
+    ...scene, overhang: SOLID_OVERHANG, mirror: { h: false, v: false }, body: inBox, paintKey: () => '',
+  }, theme);
+  const shown = solid?.body ?? inBox;
+  // The bounds are those of the paint; half a pixel of it may be beyond.
+  const options = { overhang: solid?.overhang ?? 1 };
+  const paint = (target: CanvasRenderingContext2D) => paintWithEffects(target, size, effects, theme, shown, options);
   if (!paint(ctx)) {
     if (effects.shadow) applyShadow(ctx, effects.shadow, theme);
-    inBox(ctx);
+    shown(ctx);
     clearShadow(ctx);
   }
-  if (effects.reflection) paintReflection(ctx, size, effects.reflection, inBox);
+  if (effects.reflection) paintReflection(ctx, size, effects.reflection, shown);
   ctx.restore();
 }
+
+/** Room for the edge of a painted line to be found in. */
+const SOLID_OVERHANG = 4;
 
 /** What a gradient spans: the box of the line's points, as PowerPoint's frame. */
 function pathBox(path: ConnectorPath): Rect {

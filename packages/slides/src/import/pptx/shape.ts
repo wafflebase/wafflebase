@@ -46,7 +46,7 @@ import type { ThemeScriptFonts } from './font';
 import { linkSound } from './sounds';
 import { parseLink } from './link';
 import { parseColorFromContainer, type ClrMap } from './color';
-import { parseEffects, readAltText, type EffectContext } from './effects';
+import { parseEffects, parseTextThreeD, readAltText, type EffectContext } from './effects';
 import type { EmuScale } from './geometry';
 import { emuToStrokePx, parseXfrm, prstToShapeKind } from './geometry';
 import {
@@ -573,7 +573,7 @@ async function parseChild(
     }
     case 'cxnSp': {
       const cxn = parseCxnSp(el, ctx);
-      const effects = parseEffects(child(el, 'spPr'), ctx.scale, effectContext(el, ctx));
+      const effects = parseEffects(child(el, 'spPr'), ctx.scale, { ...effectContext(el, ctx), line: true });
       if (effects) attachEffectsAndAlt(cxn, effects, undefined);
       return [cxn];
     }
@@ -828,6 +828,7 @@ export function imageContext(
     scale: ctx.scale,
     report: ctx.report,
     clrMap: ctx.clrMap,
+    readFill: (host, images) => parseCellFill(host, ctx, images),
   };
 }
 
@@ -942,6 +943,7 @@ async function buildTextBody(
   await placeTextPictures(pictures, imageContext(ctx));
   const bodyPr = child(props, 'bodyPr');
   const warp = bodyPr && parseTextWarp(bodyPr, ctx.report);
+  const threeD = bodyPr && parseTextThreeD(bodyPr, ctx.scale, ctx.clrMap, ctx.report);
   const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'));
   const wrap = detectTextWrap(props);
   return {
@@ -952,6 +954,7 @@ async function buildTextBody(
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),
     ...(inset !== undefined ? { inset } : {}),
     ...(warp ? { warp } : {}),
+    ...(threeD ? { threeD } : {}),
     blocks,
   };
 }
@@ -1152,7 +1155,8 @@ export function parsePaintedColor(host: Element, ctx: SlideParseContext): Painte
   const color = gradient
     ? toPaintedColor(gradient, ctx)
     : patt && parsePatternFill(patt, ctx.clrMap, ctx.themeColors);
-  if (color && !color.paint) ctx.report.paintsApproximated += 1;
+  // A gradient of one stop is no more than its color.
+  if (patt && color && !color.paint) ctx.report.paintsApproximated += 1;
   return color;
 }
 

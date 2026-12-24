@@ -47,10 +47,10 @@ export interface TextPaint {
    * `undefined` when the scene cannot afford it.
    */
   blur?: (px: number, size: { w: number; h: number }) => string | undefined;
-  /** Shade `body` inside with an inner shadow, or give its reflection alone. */
+  /** Shade `body` inside with an inner shadow and fade its edges, or give its reflection alone. */
   effect?: (
     body: string,
-    effect: Pick<TextEffects, 'innerShadow' | 'reflection'>,
+    effect: Pick<TextEffects, 'innerShadow' | 'softEdge' | 'reflection'>,
     box: Box,
   ) => string;
   /** Draw underlines in the style, width and color a run states for its own. */
@@ -154,6 +154,8 @@ interface Ink {
   paint: TextPaint;
   /** Whether lines through and under the text are drawn as well. */
   face?: boolean;
+  /** What a gradient of a run spans. */
+  box?: (run: LayoutRun) => Box;
   glyphs: (run: LayoutRun) => Record<string, string | number | undefined>;
 }
 
@@ -164,6 +166,7 @@ function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
   return {
     paint,
     face: true,
+    box,
     glyphs: (run) => {
       const { color, textEffects } = run.inline.style ?? {};
       const plain = paint.color(color) ?? paint.defaultColor;
@@ -171,15 +174,16 @@ function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
         fill: textEffects?.hollow
           ? 'none'
           : ((box && paint.fill?.(color, box(run))) ?? plain),
-        ...outline(run, paint, textEffects?.outline?.color),
+        ...outline(run, paint, textEffects?.outline?.color, box?.(run)),
       };
     },
   };
 }
 
-function outline(run: LayoutRun, paint: TextPaint, color: unknown) {
+function outline(run: LayoutRun, paint: TextPaint, color: unknown, box?: Box) {
   const line = run.inline.style?.textEffects?.outline;
-  const stroke = line && paint.color(color);
+  const stroke =
+    line && ((box && paint.fill?.(color, box)) ?? paint.color(color));
   return stroke
     ? {
         stroke,
@@ -247,12 +251,12 @@ function inked(
     ...glowsAndShadows(runs, paint, (own, ink) => draw(only(own, ink))),
   );
   if (effect) {
-    for (const own of sharing(runs, 'innerShadow')) {
+    for (const own of sharing(runs, 'innerShadow', 'softEdge')) {
       const box = inkBox(own, lineX, y);
       const copy = box && copyOf(paint, () => draw(only(own, face)));
       if (!box || copy === undefined) continue;
-      const { innerShadow } = effectsOf([...own][0])!;
-      over.push(effect(copy, { innerShadow }, box));
+      const { innerShadow, softEdge } = effectsOf([...own][0])!;
+      over.push(effect(copy, { innerShadow, softEdge }, box));
       own.forEach((run) => alone.add(run));
     }
   }
@@ -264,13 +268,16 @@ function inked(
 const effectsOf = (run: LayoutRun): TextEffects | undefined =>
   run.inline.style?.textEffects;
 
-/** The runs that have an effect, in one set for each distinct value of it. */
-function sharing(runs: LayoutRun[], name: keyof TextEffects): Set<LayoutRun>[] {
+/** The runs that have one of some effects, in one set for each distinct value of them. */
+function sharing(
+  runs: LayoutRun[],
+  ...names: Array<keyof TextEffects>
+): Set<LayoutRun>[] {
   const sets = new Map<string, Set<LayoutRun>>();
   for (const run of runs) {
-    const value = effectsOf(run)?.[name];
-    if (!value) continue;
-    const key = JSON.stringify(value);
+    const values = names.map((name) => effectsOf(run)?.[name]);
+    if (!values.some(Boolean)) continue;
+    const key = JSON.stringify(values);
     const set = sets.get(key);
     if (set) set.add(run);
     else sets.set(key, new Set([run]));
@@ -354,6 +361,7 @@ function underlineMarkup(
   const glyphs = ink.glyphs(run);
   if (!ink.face || glyphs === NO_INK) return '';
   const stroke =
+    (ink.box && ink.paint.fill?.(style.underlineColor, ink.box(run))) ??
     ink.paint.color(style.underlineColor) ??
     ink.paint.color(style.color) ??
     ink.paint.defaultColor;
@@ -648,12 +656,18 @@ export function paintLine(
     out.push(inked(line.runs, y, lineX, paint, faceInk(paint), draw));
     return out.join('');
   }
-  const box = (run: LayoutRun): Box => ({
-    x: lineX + run.x,
-    y: lineY,
-    w: run.width,
-    h: line.height,
-  });
+  const box = (run: LayoutRun): Box => {
+    // A word is painted as part of its run.
+    const end = run.x + run.width - 0.5;
+    const { x, width } =
+      runs.find(
+        (r) =>
+          r.inlineIndex === run.inlineIndex &&
+          r.x <= run.x &&
+          r.x + r.width >= end,
+      ) ?? run;
+    return { x: lineX + x, y: lineY, w: width, h: line.height };
+  };
   if (line.bidi) {
     const draw = (ink: Ink) =>
       runs.map((r) => bidiLineRun(r, lineX, y, ink)).join('');

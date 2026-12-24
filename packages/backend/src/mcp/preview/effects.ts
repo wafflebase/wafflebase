@@ -1,6 +1,9 @@
 import {
+  isPlainReflection,
   isPlainShadow,
   readEffects,
+  readReflection,
+  reflectionPlace,
   shadowMatrix,
   type Affine,
 } from '@wafflebase/slides';
@@ -45,6 +48,8 @@ export function spendRaster(
 }
 
 const PREFIX = 'fx';
+
+type Box = Pick<Frame, 'x' | 'y' | 'w' | 'h'> & { rotation?: number };
 
 export interface EffectContext {
   theme: Theme;
@@ -137,16 +142,7 @@ export function withEffects(
   if (!(w >= 0) || !(h >= 0)) return body;
   const { shadow, glow, innerShadow, softEdge } = e;
   const rotation = frame.rotation ?? 0;
-  const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
-  // The element's own coordinates → those of the markup: about its center.
-  const place: Affine = {
-    a: cos,
-    b: sin,
-    c: -sin,
-    d: cos,
-    e: frame.x + w / 2 - (cos * w) / 2 + (sin * h) / 2,
-    f: frame.y + h / 2 - (sin * w) / 2 - (cos * h) / 2,
-  };
+  const place = placeOf(frame);
   const local = grow({ x0: 0, y0: 0, x1: w, y1: h }, overhang);
   const box = through(place, local);
   const reach = Math.max(
@@ -232,16 +228,53 @@ export function withEffects(
   return behind + main;
 }
 
+/** The element's own coordinates → those of the markup: about its center. */
+export function placeOf({ x, y, w, h, rotation = 0 }: Frame): Affine {
+  const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
+  return {
+    a: cos,
+    b: sin,
+    c: -sin,
+    d: cos,
+    e: x + w / 2 - (cos * w) / 2 + (sin * h) / 2,
+    f: y + h / 2 - (sin * w) / 2 - (cos * h) / 2,
+  };
+}
+
+/** `body`, an element placed at `frame`, over its reflection, if it has one. */
+export function withReflection(
+  body: string,
+  effects: { reflection?: unknown } | undefined,
+  frame: Frame,
+  ctx: EffectContext,
+): string {
+  const reflection = body && readReflection(effects?.reflection);
+  if (!reflection) return body;
+  if (!spendRaster(ctx, MASK_COST, frame)) return body;
+  const used = [...ctx.defs.keys()].filter((k) =>
+    k.startsWith('mirror'),
+  ).length;
+  const id = `mirror${used}`;
+  ctx.defs.set(id, `<g ${attrs({ id })}>${body}</g>`);
+  const copy = `<use ${attrs({ href: `#${id}` })}/>`;
+  return reflected(copy, reflection, frame, ctx) + copy;
+}
+
 /**
  * `body` mirrored about the bottom of `box` and faded, as `paintReflection`
  * does on the canvas. Goes behind the body itself.
  */
 export function reflected(
   body: string,
-  { opacity, size, distance }: Reflection,
-  box: { x: number; y: number; w: number; h: number },
-  defs: Defs,
+  reflection: Reflection,
+  box: Box,
+  ctx: EffectContext,
 ): string {
+  const { opacity, size, distance } = reflection;
+  if (!isPlainReflection(reflection) || box.rotation) {
+    return copied(body, reflection, box, ctx);
+  }
+  const { defs } = ctx;
   const top = box.y + box.h + distance;
   const fade = Math.min(1, size) * box.h;
   if (!body || !(fade > 0)) return '';
@@ -263,4 +296,66 @@ export function reflected(
   );
   const flip = { a: 1, b: 0, c: 0, d: -1, e: 0, f: top + box.y + box.h };
   return `<g ${attrs({ mask })}><g ${attrs({ transform: matrix(flip) })}>${body}</g></g>`;
+}
+
+/** A reflection that is blurred, slanted or turned: a copy, faded where it falls. */
+function copied(
+  body: string,
+  reflection: Reflection,
+  box: Box,
+  ctx: EffectContext,
+): string {
+  const { w, h } = box;
+  if (!body || !(w > 0) || !(h > 0)) return '';
+  const { defs } = ctx;
+  const place = placeOf({ rotation: 0, ...box });
+  const { matrix: m, fade } = reflectionPlace(reflection, { w, h }, place);
+  const { stops, ...axis } = fade;
+  const blur = reflection.blur ?? 0;
+  // Glyphs lean out of the box on either side.
+  const lean = box.rotation ? 0 : h / 4;
+  const corner = through(place, { x0: -lean, y0: 0, x1: w + lean, y1: h });
+  const cut = addDef(
+    defs,
+    (id) =>
+      `<clipPath ${attrs({ id })}><rect ${attrs({ x: -lean, y: 0, width: w + 2 * lean, height: h, transform: matrix(place) })}/></clipPath>`,
+  );
+  let copy = `<g ${attrs({ 'clip-path': cut })}>${body}</g>`;
+  if (blur > 0) {
+    const region = grow(corner, 2 * blur);
+    const size = { w: region.x1 - region.x0, h: region.y1 - region.y0 };
+    if (spendRaster(ctx, 1, size)) {
+      copy = filterOn(
+        copy,
+        region,
+        blurred(blur / 2, 'SourceGraphic', 'soft'),
+        ctx,
+      );
+    }
+  }
+  const fill = addDef(
+    defs,
+    (id) =>
+      `<linearGradient ${attrs({ id, gradientUnits: 'userSpaceOnUse', ...axis })}>` +
+      stops
+        .map(
+          ([offset, alpha]) =>
+            `<stop ${attrs({ offset, 'stop-color': '#ffffff', 'stop-opacity': alpha })}/>`,
+        )
+        .join('') +
+      '</linearGradient>',
+  );
+  const to = grow(through(m, corner), 2 * blur);
+  const area = {
+    x: to.x0,
+    y: to.y0,
+    width: to.x1 - to.x0,
+    height: to.y1 - to.y0,
+  };
+  const mask = addDef(
+    defs,
+    (id) =>
+      `<mask ${attrs({ id, maskUnits: 'userSpaceOnUse', ...area })}><rect ${attrs({ ...area, fill })}/></mask>`,
+  );
+  return `<g ${attrs({ mask })}><g ${attrs({ transform: matrix(m) })}>${copy}</g></g>`;
 }

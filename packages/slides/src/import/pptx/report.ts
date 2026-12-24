@@ -23,7 +23,6 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'textApproximated',
   'linksDropped',
   'effectsApproximated',
-  'linesApproximated',
   'transitionsApproximated',
   'importedCharts',
   'chartsSimplified',
@@ -62,22 +61,23 @@ export class ImportReport {
   svgFallbacks = 0;
   /** Embedded fonts the deck uses that were unusable, not permitted, or not stored. */
   skippedFonts = 0;
-  /** Paints drawn as something simpler: an unknown pattern, `path="shape"` on a shape with shaded faces. */
+  /** Paints drawn as something simpler: a pattern that is none of the presets. */
   paintsApproximated = 0;
   /** Tiled pictures stretched because their size could not be read. */
   picturesApproximated = 0;
   /**
-   * Text formatting drawn as something simpler or left out: soft edges, a
-   * slanted reflection, a gradient outline or underline, an unknown WordArt
-   * warp, a symbol-font character Unicode lacks.
+   * Text formatting drawn as something simpler or left out: a wireframe, `flatTx`, a dash
+   * of its own on an underline, a blur or fill overlay, an unknown WordArt warp,
+   * a symbol-font character Unicode lacks.
    */
   textApproximated = 0;
   /** Links to something we cannot follow, or on something that cannot have one. */
   linksDropped = 0;
-  /** Elements with an effect left out or simplified, such as bevels and other 3-D. */
+  /**
+   * Elements with an effect left out or simplified: a 3-D backdrop, wireframes
+   * of lines and table cells, perspective preset shadows, a blur or fill overlay.
+   */
   effectsApproximated = 0;
-  /** Table borders whose parallel lines are drawn as one. */
-  linesApproximated = 0;
   /** Transitions played as something near: see `approximate` in `transition-effects.ts`. */
   transitionsApproximated = 0;
 
@@ -104,7 +104,10 @@ export class ImportReport {
   objectsAsPictures = 0;
   /** EMF and WMF pictures with parts we could not draw. */
   metafilesApproximated = 0;
-  /** Recolorings of a picture (`<a:tint>`, `<a:hsl>`, …) that are not applied. */
+  /**
+   * Pictures with a `<a:tint>`, an `<a:alphaMod>` by several effects, or an
+   * overlay that cannot be painted there, which are not applied.
+   */
   pictureEffectsDropped = 0;
 
   // Note: `tablesFlattened`, `tableMergesIgnored`, and

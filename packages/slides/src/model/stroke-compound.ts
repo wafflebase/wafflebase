@@ -69,6 +69,29 @@ export function compoundGaps(stroke: Stroke, points: readonly Point[]): Array<{ 
   return gaps.map(([a, b]) => ({ width: (b - a) * width, points: beside(line, (1 / 2 - (a + b) / 2) * width) }));
 }
 
+/**
+ * The lines a straight one from `from` to `to` is made of, itself when it is
+ * single. The outer one is above a level line and left of an upright one.
+ */
+export function compoundLines(
+  { compound, width }: Pick<Stroke, 'compound' | 'width'>,
+  from: Point,
+  to: Point,
+): Array<{ from: Point; to: Point; width: number }> {
+  const gaps = GAPS.get(compound);
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  if (!gaps || !(length > 0)) return [{ from, to, width }];
+  const edges = [0, ...gaps.flat(), 1];
+  let [nx, ny] = [(to.y - from.y) / length, (from.x - to.x) / length];
+  if (ny > 1e-9 || (Math.abs(ny) <= 1e-9 && nx > 0)) [nx, ny] = [-nx, -ny];
+  return Array.from({ length: edges.length / 2 }, (_, i) => {
+    const [a, b] = [edges[2 * i], edges[2 * i + 1]];
+    const by = (1 / 2 - (a + b) / 2) * width;
+    const beside = (p: Point): Point => ({ x: p.x + nx * by, y: p.y + ny * by });
+    return { from: beside(from), to: beside(to), width: (b - a) * width };
+  });
+}
+
 /** The point `by` past `to`, coming from `from`. */
 function beyond(from: Point, to: Point, by: number): Point {
   const length = Math.hypot(to.x - from.x, to.y - from.y);

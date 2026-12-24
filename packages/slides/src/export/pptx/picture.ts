@@ -2,8 +2,9 @@ import type { Crop } from '../../model/element.js';
 import { SEPIA_TONES } from '../../model/image-tones.js';
 import { readBiLevel, readColorChange, readCrop, readDuotone, readPicture, readTile, type Picture, type PictureTile } from '../../model/picture.js';
 import type { Fill } from '../../model/theme.js';
+import { readPictureFilters, type PictureFilter } from '../../model/picture-filters.js';
 import { colorChildXml, fillXml } from './color.js';
-import { pxToEmuX, pxToEmuY } from './units.js';
+import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
 
 /** Natural size of a bitmap, and the density its file states. */
 export interface MediaSize {
@@ -23,29 +24,29 @@ export type PictureResolver = (src: string) => { rId: string; size: MediaSize | 
 export function areaFillXml(fill: Fill | string, resolve: PictureResolver | undefined): string {
   const picture = readPicture(fill);
   const media = picture && resolve?.(picture.src);
-  return picture && media ? pictureFillXml(picture, media) : fillXml(fill);
+  return picture && media ? pictureFillXml(picture, media, resolve) : fillXml(fill);
 }
 
 /** `<a:blipFill>` for a shape, a cell or a background. */
-export function pictureFillXml(picture: Picture, media: NonNullable<ReturnType<PictureResolver>>): string {
-  return `<a:blipFill dpi="0" rotWithShape="1">${blipFillBody(picture, media.rId, media.size)}</a:blipFill>`;
+export function pictureFillXml(picture: Picture, media: NonNullable<ReturnType<PictureResolver>>, resolve?: PictureResolver): string {
+  return `<a:blipFill dpi="0" rotWithShape="1">${blipFillBody(picture, media.rId, media.size, resolve)}</a:blipFill>`;
 }
 
 /**
  * What a `CT_BlipFillProperties` holds: the inverse of the importer's
  * `parseBlipFill`. Without a readable `size` a tiled picture is stretched.
  */
-export function blipFillBody(picture: Picture, rId: string, size?: MediaSize | null): string {
+export function blipFillBody(picture: Picture, rId: string, size?: MediaSize | null, resolve?: PictureResolver): string {
   const tile = size && readTile(picture.tile);
   const crop = readCrop(picture.crop);
   return (
-    `<a:blip r:embed="${rId}">${blipEffects(picture)}</a:blip>` +
+    `<a:blip r:embed="${rId}">${blipEffects(picture, resolve)}</a:blip>` +
     (crop ? srcRectXml(crop) : '') +
     (tile ? tileXml(tile, crop, size) : '<a:stretch><a:fillRect/></a:stretch>')
   );
 }
 
-function blipEffects({ opacity, recolor, colorChange, brightness, contrast }: Picture): string {
+function blipEffects({ opacity, recolor, colorChange, filters, brightness, contrast }: Picture, resolve?: PictureResolver): string {
   let xml = '';
   if (opacity !== undefined && opacity < 1) {
     xml += `<a:alphaModFix amt="${Math.round(Math.max(0, Number(opacity)) * 100_000)}"/>`;
@@ -66,12 +67,41 @@ function blipEffects({ opacity, recolor, colorChange, brightness, contrast }: Pi
   } else if (duotone) {
     xml += `<a:duotone>${colorChildXml(duotone.dark)}${colorChildXml(duotone.light)}</a:duotone>`;
   }
+  xml += (readPictureFilters(filters) ?? []).map((f) => filterXml(f, resolve)).join('');
   if (brightness !== undefined || contrast !== undefined) {
     const lum = (name: string, v: number | undefined): string =>
       v !== undefined ? ` ${name}="${Math.round(v * 100_000)}"` : '';
     xml += `<a:lum${lum('bright', brightness)}${lum('contrast', contrast)}/>`;
   }
   return xml;
+}
+
+const percent = (v: number): number => Math.round(v * 100_000);
+
+function filterXml(f: PictureFilter, resolve?: PictureResolver): string {
+  switch (f.kind) {
+    case 'hsl':
+      return `<a:hsl hue="${Math.round((((f.hue % 360) + 360) % 360) * 60_000)}" sat="${percent(f.sat)}" lum="${percent(f.lum)}"/>`;
+    case 'replace':
+      return `<a:clrRepl>${colorChildXml(f.color)}</a:clrRepl>`;
+    case 'overlay':
+      return `<a:fillOverlay blend="${f.blend}">${areaFillXml(f.color, resolve)}</a:fillOverlay>`;
+    case 'fill':
+      return `<a:fill>${areaFillXml(f.color, resolve)}</a:fill>`;
+    case 'blur':
+      return `<a:blur rad="${pxToEmu(f.radius)}" grow="0"/>`;
+    case 'alphaMod':
+      return `<a:alphaMod><a:cont type="tree">${f.by.map((g) => filterXml(g, resolve)).join('')}</a:cont></a:alphaMod>`;
+    case 'alpha':
+      switch (f.op) {
+        case 'cut': return `<a:alphaBiLevel thresh="${percent(f.value ?? 1)}"/>`;
+        case 'ceil': return '<a:alphaCeiling/>';
+        case 'floor': return '<a:alphaFloor/>';
+        case 'invert': return f.color ? `<a:alphaInv>${colorChildXml(f.color)}</a:alphaInv>` : '<a:alphaInv/>';
+        case 'scale': return `<a:alphaModFix amt="${percent(f.value ?? 1)}"/>`;
+        case 'set': return `<a:alphaRepl a="${percent(f.value ?? 1)}"/>`;
+      }
+  }
 }
 
 /** `sx` / `sy` relate the tile to the physical size of what `crop` leaves. */

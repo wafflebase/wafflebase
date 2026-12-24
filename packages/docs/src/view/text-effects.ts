@@ -6,6 +6,9 @@ import { ptToPx } from './theme.js';
 /** Draws a run's glyphs: filled, or stroked along their edges. */
 export type GlyphPainter = (mode: 'fill' | 'stroke') => void;
 
+/** What a color standing for more than a solid paints with. */
+export type RunPaint = CanvasGradient | CanvasPattern;
+
 /** Far enough to push the caster of a shadow off any canvas. */
 const OFFSCREEN_SHIFT = 20_000;
 
@@ -29,11 +32,15 @@ export function paintGlyphs(
   effects: TextEffects | undefined,
   resolve: ColorResolver,
   draw: GlyphPainter,
+  outlinePaint?: RunPaint,
 ): void {
   if (!effects?.hollow) draw('fill');
   if (!effects?.outline) return;
   ctx.save();
-  if (setOutline(ctx, effects, resolve)) draw('stroke');
+  if (setOutline(ctx, effects, resolve)) {
+    if (outlinePaint) ctx.strokeStyle = outlinePaint;
+    draw('stroke');
+  }
   ctx.restore();
 }
 

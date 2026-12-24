@@ -12,7 +12,7 @@ import type { Section } from './sections';
  * region after `fill`; transparent regions of the image reveal the
  * solid color underneath. Stretched over the region unless it has a `tile`.
  */
-export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'tile'>;
+export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'filters' | 'tile'>;
 
 export type Background = {
   /**

@@ -9,8 +9,9 @@ import type {
   VerticalAnchorMode,
 } from '../../model/element';
 import { generateId } from '../../model/element';
+import { isWire } from '../../model/three-d-wire';
 import type { ThemeColor } from '../../model/theme';
-import { readAltText } from './effects';
+import { parseCellThreeD, readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
 import {
   COMPOUND_LINES,
@@ -264,9 +265,14 @@ async function parseCellStyle(
     bottom: margin('marB') * ctx.scale.sy,
   };
   if (!tcPr) {
+    if (tableStyle?.threeD) style.threeD = tableStyle.threeD;
     if (Object.keys(border).length > 0) style.border = border;
     return style;
   }
+
+  const threeD = parseCellThreeD(tcPr, ctx.scale) ?? tableStyle?.threeD;
+  if (threeD) style.threeD = threeD;
+  if (isWire(threeD)) ctx.report.effectsApproximated += 1;
 
   const fill = await parseCellFill(tcPr, ctx, imageContext(ctx), size);
   if (fill && !isInvisible(fill)) style.fill = fill;
@@ -299,10 +305,10 @@ function parseCellBorder(
   // unstyled-looking table without dropping the four `<a:lnX>`
   // elements). Treat it as no border on that side.
   if (isInvisible(color)) return undefined;
-  if (COMPOUND_LINES.has(attr(ln, 'cmpd') ?? '')) ctx.report.linesApproximated += 1;
   const wEmu = attrInt(ln, 'w');
   const width = wEmu != null ? emuToStrokePx(wEmu, ctx.scale) : 1;
-  return { color, width, ...parseDash(ln) };
+  const compound = COMPOUND_LINES.get(attr(ln, 'cmpd') ?? '');
+  return { color, width, ...parseDash(ln), ...(compound && { compound }) };
 }
 
 function mapAnchor(a: string | undefined): VerticalAnchorMode | undefined {

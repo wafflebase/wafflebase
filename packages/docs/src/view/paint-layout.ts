@@ -1,4 +1,4 @@
-import type { Block } from '../model/types.js';
+import type { Block, InlineStyle } from '../model/types.js';
 import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
@@ -15,7 +15,7 @@ import type { TextEffects } from '../model/run-extras.js';
 import {
   exactUnderline, scriptShift, underlineSpans, underlineStrokes, wavePoints, type UnderlineKind,
 } from '../model/underline.js';
-import { paintGlyphs, paintUnderGlyphs } from './text-effects.js';
+import { paintGlyphs, paintUnderGlyphs, type RunPaint } from './text-effects.js';
 
 /**
  * Render-time options passed through `paintLayout`. Slides text-boxes
@@ -112,7 +112,7 @@ export type TextPaintResolver = (
 
 /**
  * Paint `body`, text whose ink lies in or near `box`, with an effect made from
- * its silhouette: shaded by an inner shadow in place of painting it plainly, or
+ * its silhouette: shaded by an inner shadow or faded at its edges in place of painting it plainly, or
  * only its reflection, mirrored about the bottom of `box`. `body` can paint on
  * any context set up in the same coordinates. Returns `false`, having painted
  * nothing, when it cannot.
@@ -120,7 +120,7 @@ export type TextPaintResolver = (
 export type SilhouettePainter = (
   ctx: CanvasRenderingContext2D,
   box: { x: number; y: number; w: number; h: number },
-  effect: Pick<TextEffects, 'innerShadow'> | Pick<TextEffects, 'reflection'>,
+  effect: Pick<TextEffects, 'innerShadow' | 'softEdge'> | Pick<TextEffects, 'reflection'>,
   body: (target: CanvasRenderingContext2D) => void,
 ) => boolean;
 
@@ -227,7 +227,7 @@ function paintUnderBlock(
     if (common.silhouette) {
       const paints = linePaints(line.runs, x, y, line.height, textPaint);
       paintReflections(ctx, line, x, y, common.silhouette, (target, run) => {
-        render(target, run, { glyphFill: paints?.get(run) });
+        render(target, run, { paints: paints?.get(run) });
       });
     }
     for (const run of line.runs) {
@@ -269,8 +269,22 @@ function paintReflections(
   }
 }
 
+/** What the glyphs of a run, their outline and its underline are painted with. */
+export interface RunPaints {
+  fill?: RunPaint;
+  outline?: RunPaint;
+  underline?: RunPaint;
+}
+
+/** Where each of {@link RunPaints} has its color. */
+const PAINTED: Record<keyof RunPaints, (style: InlineStyle) => StoredColor | undefined> = {
+  fill: (style) => style.color,
+  outline: (style) => style.textEffects?.outline?.color,
+  underline: (style) => (style.underline ? style.underlineColor : undefined),
+};
+
 /**
- * The paint of each run of a line whose color carries one. Neighbours of the
+ * The paints of each run of a line whose colors carry one. Neighbours of the
  * same color share it, so a gradient runs through the words rather than
  * starting over in each.
  */
@@ -280,27 +294,29 @@ function linePaints(
   y: number,
   h: number,
   textPaint: TextPaintResolver | undefined,
-): Map<LayoutRun, CanvasGradient | CanvasPattern> | undefined {
+): Map<LayoutRun, RunPaints> | undefined {
   if (!textPaint) return undefined;
-  const out = new Map<LayoutRun, CanvasGradient | CanvasPattern>();
-  const painted = (run: LayoutRun | undefined): StoredColor | undefined => {
-    const color = run?.inline.style.color;
-    return typeof color === 'object' && color && 'paint' in color ? color : undefined;
-  };
-  for (let i = 0; i < runs.length; i++) {
-    const color = painted(runs[i]);
-    if (!color) continue;
-    const first = i;
-    while (storedColorsEqual(painted(runs[i + 1]), color)) i++;
-    // Runs of a right-to-left line do not ascend.
-    const span = runs.slice(first, i + 1);
-    const left = Math.min(...span.map((run) => run.x));
-    const right = Math.max(...span.map((run) => run.x + run.width));
-    const paint = textPaint(color, { x: x + left, y, w: right - left, h });
-    // A turned or stretched glyph is drawn in coordinates of its own.
-    if (paint) {
-      for (const run of span) {
-        if (!run.vertical && (run.inline.style.charScale ?? 1) === 1) out.set(run, paint);
+  const out = new Map<LayoutRun, RunPaints>();
+  for (const part of Object.keys(PAINTED) as Array<keyof RunPaints>) {
+    const painted = (run: LayoutRun | undefined): StoredColor | undefined => {
+      const color = run && PAINTED[part](run.inline.style);
+      return typeof color === 'object' && color && 'paint' in color ? color : undefined;
+    };
+    for (let i = 0; i < runs.length; i++) {
+      const color = painted(runs[i]);
+      if (!color) continue;
+      const first = i;
+      while (storedColorsEqual(painted(runs[i + 1]), color)) i++;
+      // Runs of a right-to-left line do not ascend.
+      const span = runs.slice(first, i + 1);
+      const left = Math.min(...span.map((run) => run.x));
+      const right = Math.max(...span.map((run) => run.x + run.width));
+      const paint = textPaint(color, { x: x + left, y, w: right - left, h });
+      // A turned or stretched glyph is drawn in coordinates of its own.
+      if (paint) {
+        for (const run of span) {
+          if (!run.vertical && (run.inline.style.charScale ?? 1) === 1) out.set(run, { ...out.get(run), [part]: paint });
+        }
       }
     }
   }
@@ -350,7 +366,7 @@ function paintBlock(
         skipBackground: true,
         requestRender,
         colorResolver: resolveColor,
-        glyphFill: paints?.get(run),
+        paints: paints?.get(run),
         silhouette,
       });
     }
@@ -548,8 +564,8 @@ export interface RenderRunOpts {
    * fall back to the theme's `defaultColor`).
    */
   colorResolver?: ColorResolver;
-  /** Fills the glyphs in place of the run's color. */
-  glyphFill?: CanvasGradient | CanvasPattern;
+  /** Take the place of the run's colors. */
+  paints?: RunPaints;
   /** Paint only what lies under the glyphs: their shadow and glow. */
   underGlyphs?: boolean;
   /** Paints an inner shadow. */
@@ -825,17 +841,18 @@ export function renderRun(
     }
   }
 
-  if (opts.glyphFill) ctx.fillStyle = opts.glyphFill;
+  const { paints } = opts;
+  if (paints?.fill) ctx.fillStyle = paints.fill;
   const { font, fillStyle } = ctx;
-  const innerShadow = !run.tab && style.textEffects?.innerShadow;
-  const shaded = innerShadow && opts.silhouette?.(
-    ctx, { x, y: baselineY - fontPx, w: run.width, h: 1.3 * fontPx }, { innerShadow },
+  const { innerShadow, softEdge } = (!run.tab && style.textEffects) || {};
+  const shaded = (innerShadow || softEdge) && opts.silhouette?.(
+    ctx, { x, y: baselineY - fontPx, w: run.width, h: 1.3 * fontPx }, { innerShadow, softEdge },
     (target) => {
       Object.assign(target, { font, fillStyle, textBaseline: 'alphabetic' });
-      paintGlyphs(target, style.textEffects, resolveColor, glyphsOn(target));
+      paintGlyphs(target, style.textEffects, resolveColor, glyphsOn(target), paints?.outline);
     },
   );
-  if (!shaded) paintGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
+  if (!shaded) paintGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs, paints?.outline);
 
   const kind = showUnderline ? exactUnderline(style) : undefined;
   // Asked only for a color there is: a resolver may have one for none at all.
@@ -844,7 +861,7 @@ export function renderRun(
     : textColor;
   if (kind) {
     ctx.save();
-    ctx.strokeStyle = underlineColor;
+    ctx.strokeStyle = paints?.underline ?? underlineColor;
     strokeUnderline(ctx, run, kind, x, baselineY, fontPx);
     ctx.restore();
   } else if (showUnderline) {
@@ -852,7 +869,7 @@ export function renderRun(
     const uStyle = style.underlineStyle;
     ctx.save();
     ctx.beginPath();
-    ctx.strokeStyle = underlineColor;
+    ctx.strokeStyle = paints?.underline ?? underlineColor;
     ctx.lineWidth = uStyle === 'heavy' ? 2 : 1;
     if (uStyle === 'dotted') ctx.setLineDash([1, 2]);
     else if (uStyle === 'dashed') ctx.setLineDash([3, 2]);

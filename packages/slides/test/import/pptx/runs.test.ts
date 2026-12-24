@@ -194,10 +194,35 @@ describe('text fill and effects', () => {
     expect(again({ text: 'A', style: { ...style, superscript: undefined, subscript: true } }).xml).toContain('baseline="-25000"');
   });
 
+  it('round-trips a soft edge, a slanted reflection and painted lines', () => {
+    const { text, style, report } = one('A', `<a:ln w="25400">${gradient}</a:ln><a:effectDag><a:cont>
+      <a:softEdge rad="12700"/>
+      <a:reflection blurRad="25400" stA="60000" stPos="10000" endA="5000" endPos="90000" dist="12700" dir="0" fadeDir="10800000"
+        sx="50000" sy="-70000" kx="1200000" ky="600000" algn="ctr" rotWithShape="0"/></a:cont></a:effectDag>
+      <a:uFill>${gradient}</a:uFill>`, 'u="sng"');
+    expect(report.textApproximated).toBe(0);
+    const { outline, softEdge, reflection } = style.textEffects!;
+    expect(outline).toMatchObject({ width: 2, color: { paint: { kind: 'gradient' } } });
+    expect(style.underlineColor).toMatchObject({ paint: { kind: 'gradient' } });
+    expect(softEdge).toEqual({ radius: 1 });
+    expect(reflection).toEqual({
+      opacity: 0.6, start: 0.1, endOpacity: 0.05, size: 0.9, distance: 1, blur: 2, angle: 0, fadeAngle: Math.PI,
+      scaleX: 0.5, scaleY: -0.7, skewX: Math.PI / 9, skewY: Math.PI / 18, align: 'ctr',
+    });
+    const back = again({ text, style }).inline.style;
+    expect(back.textEffects!.outline).toEqual(outline);
+    expect(back.underlineColor).toEqual(style.underlineColor);
+    expect(back.textEffects!.softEdge).toEqual(softEdge);
+    for (const [key, v] of Object.entries(reflection!)) {
+      const now = back.textEffects!.reflection![key as 'opacity'];
+      if (typeof v === 'number') expect(now, key).toBeCloseTo(v);
+      else expect(now, key).toBe(v);
+    }
+  });
+
   it('counts what it simplifies', () => {
-    expect(one('A', '<a:effectLst><a:reflection kx="60000"/></a:effectLst>').report.textApproximated).toBe(1);
-    expect(one('A', '<a:effectLst><a:softEdge rad="12700"/></a:effectLst>').report.textApproximated).toBe(1);
-    expect(one('A', `<a:uFill>${gradient}</a:uFill>`, 'u="sng"').report.textApproximated).toBe(1);
+    expect(one('A', '<a:effectLst><a:blur rad="12700"/></a:effectLst>').report.textApproximated).toBe(1);
+    expect(one('A', '<a:uLn><a:prstDash val="dash"/></a:uLn>', 'u="sng"').report.textApproximated).toBe(1);
     expect(one('A', '', 'u="sng" baseline="30000"').report.textApproximated).toBe(0);
   });
 });

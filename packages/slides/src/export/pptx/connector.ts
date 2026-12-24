@@ -139,11 +139,15 @@ const COMPOUND_VAL = new Map<string | undefined, string>([
   ['triple', 'tri'],
 ]);
 
+export function compoundAttr(compound: Stroke['compound']): string {
+  const value = COMPOUND_VAL.get(compound);
+  return value ? ` cmpd="${value}"` : '';
+}
+
 /** The ` cap`, ` cmpd` and ` algn` of `<a:ln>`, each left out for its default. */
 export function capAttr(stroke: Stroke | undefined): string {
   const cap = stroke?.cap === 'round' ? ' cap="rnd"' : stroke?.cap === 'square' ? ' cap="sq"' : '';
-  const compound = COMPOUND_VAL.get(stroke?.compound);
-  return `${cap}${compound ? ` cmpd="${compound}"` : ''}${stroke?.align === 'inside' ? ' algn="in"' : ''}`;
+  return `${cap}${compoundAttr(stroke?.compound)}${stroke?.align === 'inside' ? ' algn="in"' : ''}`;
 }
 
 /** `<a:miter>` / `<a:bevel>`, or `''` for the default join. Follows the dash. */

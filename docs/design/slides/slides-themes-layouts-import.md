@@ -418,7 +418,9 @@ choice is **reuse existing**.
 | `<a:blip>` `alphaModFix` | `amt / 100_000` → `ImageElement.data.opacity` (clamped to `[0, 1]`; dropped at 1) | ✅ |
 | `<a:blip>` `grayscl` / `duotone` / `biLevel` | `recolor`, on elements, fills and backgrounds | ✅ |
 | `<a:blip>` `clrChange` ("Set Transparent Color") | `colorChange`: pixels of exactly that color, before the recolor | ✅ |
-| `<a:blip>` `tint` / `hsl` and other effects | counted in `pictureEffectsDropped`; the standard gives no formula | ⚠️ |
+| `<a:blip>` `hsl` / `clrRepl` / `fillOverlay` / `blur` / `alpha*` | `filters`, applied in order after the recolor (`model/picture-filters.ts`, at most 16). An overlay is any fill. `blur` stays within the picture and its standard deviation is half the radius, which no document says. `alphaMod` holds the effects whose alpha it multiplies by | ✅ |
+| `<a:blip>` `tint`, `alphaMod` by several effects side by side, a gradient, pattern or picture overlay on a background | counted in `pictureEffectsDropped`: no formula for `tint`, no rule for how the several combine | ⚠️ |
+| `<a:lnL cmpd>` and the other cell borders | `CellBorder.compound`, the same shares as `Stroke.compound`; the first line is above or left | ⚠️ |
 | TIFF, BMP, EMF, WMF, PICT pictures | converted to PNG, see "Picture formats" below | ✅ |
 | `<p:graphicFrame>` SmartArt | a group: of the drawing part PowerPoint saved with it, or else laid out by us, see "SmartArt" below. A grey box when neither works, counted in `smartArtPlaceholders` | ⚠️ |
 | `<p:graphicFrame><p:oleObj>` | its preview picture, with the object's file in `ImageElement.data.object`, see "Embedded objects" below. One we do not keep is counted in `objectsAsPictures` | ✅ |

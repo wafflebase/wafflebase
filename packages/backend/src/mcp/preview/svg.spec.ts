@@ -559,11 +559,18 @@ describe('paints, clips and outlines', () => {
     );
   });
 
+  const shown = {
+    w: 3,
+    h: 1,
+    unit: { x: 1, y: 1 },
+    href: () => undefined,
+  };
+
   it('changes one color of a picture and cuts it to black and white', () => {
     // White, a near white and dark blue, a pixel each.
     const draw3 = (more: object) => {
       const defs = new Map<string, string>();
-      const { filter } = pictureEffects(more, defaultLight, defs);
+      const { filter } = pictureEffects(more, defaultLight, defs, shown);
       const svg =
         `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="1"><defs>${[...defs.values()].join('')}</defs>` +
         `<g filter="${filter}"><path fill="#fff" d="M0 0h1v1H0Z"/><path fill="#fffffe" d="M1 0h1v1H1Z"/>` +
@@ -587,6 +594,254 @@ describe('paints, clips and outlines', () => {
       [255, 255, 255, 255],
       [0, 0, 0, 255],
     ]);
+  });
+
+  it('recolors a picture step by step', () => {
+    const defs = new Map<string, string>();
+    const { filter } = pictureEffects(
+      {
+        filters: [
+          { kind: 'replace', color: solid('#FF8000') },
+          { kind: 'overlay', color: solid('#808080'), blend: 'mult' },
+          { kind: 'alpha', op: 'cut', value: 0.5 },
+          { kind: 'nonsense' },
+        ],
+      } as never,
+      defaultLight,
+      defs,
+      shown,
+    );
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="2" height="1"><defs>${[...defs.values()].join('')}</defs>` +
+      `<g filter="${filter}"><path fill="#fff" d="M0 0h1v1H0Z"/>` +
+      '<path fill="#000" fill-opacity=".2" d="M1 0h1v1H1Z"/></g></svg>';
+    const px = [
+      ...new Resvg(svg, { shapeRendering: 0 }).render().pixels.subarray(0, 8),
+    ];
+    expect(px[0]).toBeCloseTo(128, -1);
+    expect(px[1]).toBeCloseTo(64, -1);
+    expect(px.slice(2, 4)).toEqual([0, 255]);
+    expect(px[7]).toBe(0);
+  });
+
+  it('lays paints over a picture, masks it by one and blurs it', () => {
+    const stop = (pos: number, value: string, alpha = 1) => ({
+      pos,
+      color: { ...solid(value), alpha },
+    });
+    const gradient = (...stops: object[]) => ({
+      ...solid('#808080'),
+      paint: { kind: 'gradient', type: 'linear', angle: 0, stops },
+    });
+    /** A gray box of 40 by 10, moved and enlarged; pixels along its middle. */
+    const row = (filter: object) => {
+      const defs = new Map<string, string>();
+      const box = { ...shown, w: 80, h: 5, unit: { x: 0.5, y: 2 } };
+      const effects = pictureEffects(
+        { filters: [filter] } as never,
+        defaultLight,
+        defs,
+        box,
+      );
+      const rects =
+        '<rect width="40" height="5" fill="#808080"/><rect x="40" width="40" height="5" fill="#fff"/>';
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><defs>${[...defs.values()].join('')}</defs>` +
+        `<g transform="translate(10 10) scale(.5 2)"><g filter="${effects.filter}">${rects}</g></g></svg>`;
+      const px = new Resvg(svg).render().pixels;
+      return (x: number) => {
+        const i = 4 * (15 * 60 + x);
+        return [...px.subarray(i, i + 4)];
+      };
+    };
+    const over = row({
+      kind: 'overlay',
+      blend: 'mult',
+      color: gradient(stop(0, '#FF0000'), stop(1, '#0000FF')),
+    });
+    expect(over(11)[0]).toBeGreaterThan(115);
+    expect(over(11)[2]).toBeLessThan(12);
+    expect(over(48)[2]).toBeGreaterThan(235);
+    expect(over(5)).toEqual([0, 0, 0, 0]);
+    const mask = row({
+      kind: 'alphaMod',
+      by: [
+        {
+          kind: 'fill',
+          color: gradient(stop(0, '#000000'), stop(1, '#000000', 0)),
+        },
+      ],
+    });
+    expect(mask(11)[3]).toBeGreaterThan(240);
+    expect(mask(30)[3]).toBeCloseTo(125, -1);
+    expect(mask(48)[3]).toBeLessThan(15);
+    const soft = row({ kind: 'blur', radius: 4 });
+    // Between the two at the seam, and opaque up to the edge.
+    expect(soft(28)[0]).toBeGreaterThan(140);
+    expect(soft(28)[0]).toBeLessThan(180);
+    expect(soft(31)[0]).toBeGreaterThan(205);
+    expect([soft(11), soft(48)].map((p) => p[3])).toEqual([255, 255]);
+    expect(soft(48)[0]).toBeGreaterThan(245);
+  });
+
+  describe('3-D settings', () => {
+    const scene = {
+      camera: { preset: 'orthographicFront' },
+      light: { rig: 'threePt', dir: 't' },
+    };
+    const bevel = { bevelTop: { w: 12, h: 12, preset: 'circle' } };
+    const solidShape = (threeD: object) =>
+      shape({ fill: solid('#4F81BD'), effects: { threeD } });
+
+    it('lights a bevel and leaves a flat shape as it was', () => {
+      const plain = draw(shape({ fill: solid('#4F81BD') }));
+      expect(draw(solidShape({ scene }))).toBe(plain);
+      const lit = draw(solidShape({ scene, shape: bevel }));
+      expect(lit).toContain('mix-blend-mode');
+      expect(lit).toContain('data:image/png;base64,');
+    });
+
+    it('turns a shape with its sides', () => {
+      const turned = draw(
+        solidShape({
+          scene: { ...scene, camera: { preset: 'isometricLeftDown' } },
+          shape: { depth: 30 },
+        }),
+      );
+      expect(turned).toContain('matrix(');
+      expect(turned).toContain('data:image/png;base64,');
+    });
+
+    it('draws the edges of a wireframe', () => {
+      const wire = draw(
+        solidShape({
+          scene: { ...scene, camera: { preset: 'obliqueTopRight' } },
+          shape: { material: 'legacyWireframe', depth: 30 },
+        }),
+      );
+      expect(wire).toMatch(/fill="none" stroke="#000000" stroke-width="1"/);
+      expect(wire).not.toContain('#4F81BD');
+    });
+
+    it('lights lines, and the cells of a table together', () => {
+      const line = {
+        id: 'c',
+        type: 'connector',
+        routing: 'straight',
+        arrowheads: { end: { kind: 'triangle', size: 'lg' } },
+        frame,
+        start: { kind: 'free', x: 100, y: 90 },
+        end: { kind: 'free', x: 400, y: 90 },
+        stroke: { width: 10, color: solid('#ff0000') },
+        effects: { threeD: { scene, shape: bevel } },
+      };
+      expect(draw(line)).toContain('mix-blend-mode:multiply');
+      const cell = {
+        body: { blocks: [] },
+        style: { fill: solid('#4F81BD'), threeD: { scene, shape: bevel } },
+      };
+      const table = draw({
+        id: 't',
+        type: 'table',
+        frame,
+        data: {
+          columnWidths: [100, 100],
+          rows: [{ height: 100, cells: [cell, cell] }],
+        },
+      });
+      expect(table.match(/mix-blend-mode:multiply/g)).toHaveLength(1);
+    });
+
+    it('lets text face the viewer in a turned group', () => {
+      const group = (threeD?: object) =>
+        draw({
+          id: 'g',
+          type: 'group',
+          frame,
+          data: {
+            children: [
+              {
+                ...shape({
+                  text: {
+                    threeD,
+                    blocks: [
+                      {
+                        id: 'b',
+                        type: 'paragraph',
+                        style: {},
+                        inlines: [{ text: 'Hi', style: {} }],
+                      },
+                    ],
+                  },
+                }),
+                id: 'x',
+                frame: { x: 0, y: 0, w: 200, h: 100, rotation: 0 },
+              },
+            ],
+            effects: {
+              threeD: {
+                scene: { ...scene, camera: { preset: 'isometricLeftDown' } },
+              },
+            },
+          },
+        });
+      const own = /<g transform="translate\(0 0\)"><g transform/;
+      expect(group()).not.toMatch(own);
+      expect(group({ flat: { z: 0 } })).toMatch(own);
+    });
+
+    it('survives settings no file has', () => {
+      const wild = { w: 1e300, h: NaN, preset: '__proto__' };
+      for (const threeD of [
+        7,
+        { scene: 'x', shape: [] },
+        { scene, shape: { bevelTop: wild, depth: 1e300, contour: -1 } },
+        {
+          scene: { ...scene, camera: { preset: 'constructor', fov: 1e9 } },
+          shape: { depth: 1e9 },
+        },
+      ]) {
+        expect(draw(solidShape(threeD as object))).not.toMatch(/NaN|Infinity/);
+      }
+    });
+
+    it('works through a slide full of them, up to a bound', () => {
+      const many = Array.from({ length: 200 }, (_, i) =>
+        solidShape({
+          scene,
+          shape: { bevelTop: { w: 5 + i / 50, h: 9, preset: 'circle' } },
+        }),
+      );
+      const maps = draw(...many).match(/data:image\/png/g) ?? [];
+      expect(maps.length).toBeGreaterThan(0);
+      expect(maps.length).toBeLessThan(200);
+    });
+  });
+
+  it('reflects a shape, straight down or slanted', () => {
+    const reflection = { opacity: 0.5, distance: 4, size: 0.5 };
+    const fill = solid('#4F81BD');
+    const down = draw(shape({ fill, effects: { reflection } }));
+    expect(down).toMatch(/<mask /);
+    const slanted = draw(
+      shape({ fill, effects: { reflection: { ...reflection, skewX: 0.4 } } }),
+    );
+    expect(slanted).toMatch(/<mask /);
+    expect(slanted).not.toBe(down);
+  });
+
+  it('draws the several lines of a cell border', () => {
+    const line = { width: 9, color: '#ff0000', compound: 'double' };
+    const cell = { body: { blocks: [] }, style: { border: { top: line } } };
+    const svg = draw({
+      id: 't',
+      type: 'table',
+      frame,
+      data: { columnWidths: [200], rows: [{ height: 100, cells: [cell] }] },
+    });
+    expect(
+      svg.match(/<line [^>]*stroke="#ff0000" stroke-width="3"/g),
+    ).toHaveLength(2);
   });
 
   it('draws a background picture with its crop, tile and opacity', () => {

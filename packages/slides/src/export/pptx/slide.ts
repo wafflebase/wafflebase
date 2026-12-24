@@ -80,7 +80,7 @@ const SPTREE_ROOT =
 export function backgroundToXml(bg: Partial<Background> | undefined, ctx: ElementXmlCtx | undefined): string {
   const image = bg?.image;
   const media = image && ctx?.resolvePicture?.(image.src);
-  const body = image && media ? pictureFillXml(image, media) : bg?.fill ? fillXml(bg.fill) : '';
+  const body = image && media ? pictureFillXml(image, media, ctx?.resolvePicture) : bg?.fill ? fillXml(bg.fill) : '';
   return body && `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
 }
 

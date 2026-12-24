@@ -17,6 +17,7 @@ import type { AnimState } from '../../anim/state';
 import { drawElement, type ElementPaintOptions } from './element-renderer';
 import { drawImage, drawCropPreview, type CropPreview, type LivePicture } from './image-renderer';
 import { getSlideTheme, resolveFillStyle } from './render-context';
+import { drafting } from './solid-renderer';
 import { screenToWorld, type Viewport } from './viewport';
 
 /** Global alpha applied to the hover-ghost element so the user can see
@@ -425,10 +426,10 @@ export function drawSlide(
     for (const ghost of live(ghosts)) {
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
-      drawElement(
+      drafting(() => drawElement(
         ctx, ghost, doc, theme, onAssetLoad, elementsLookup,
         undefined, undefined, undefined, paintOpts,
-      );
+      ));
       ctx.restore();
     }
   }

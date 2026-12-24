@@ -100,7 +100,7 @@ describe('what needs a silhouette', () => {
     const seen: Array<[string[], number]> = [];
     const calls = paint([run, ['CD', { bold: true, textEffects: { reflection: mirror } }]], {
       silhouette: (target, box, effect, body) => {
-        seen.push([Object.keys(effect), box.w]);
+        seen.push([Object.entries(effect).flatMap(([key, v]) => (v ? [key] : [])), box.w]);
         if ('innerShadow' in effect) body(target);
         return true;
       },
@@ -112,6 +112,26 @@ describe('what needs a silhouette', () => {
 });
 
 describe('gradient text', () => {
+  it('paints outlines and underlines of their own, and soft edges through the caller', () => {
+    const paintOf = (kind: string) => ({ kind: 'srgb', value: '#808080', paint: { kind } }) as unknown as StoredColor;
+    const style: InlineStyle = {
+      color: '#0000ff', underline: true, underlineColor: paintOf('under'),
+      textEffects: { outline: { color: paintOf('around'), width: 3 }, softEdge: { radius: 2 } },
+    };
+    let soft: unknown;
+    const calls = paint([['A', style]], {
+      textPaint: (c) => (c as unknown as { paint: { kind: string } }).paint.kind as unknown as CanvasGradient,
+      silhouette: (target, _box, effect, body) => {
+        soft = effect;
+        body(target);
+        return true;
+      },
+    });
+    expect(calls.map((c) => [c.op, c.ink])).toEqual([['fill', '#0000ff'], ['stroke', 'around']]);
+    expect(lines).toContain('under');
+    expect(soft).toMatchObject({ softEdge: { radius: 2 } });
+  });
+
   const color = { kind: 'srgb', value: '#808080', paint: { kind: 'gradient' } } as unknown as StoredColor;
 
   it('spans the neighbouring runs of the same color', () => {
@@ -173,6 +193,17 @@ describe('reading stored extras', () => {
       },
       baselineShift: 10,
     });
+  });
+
+  it('bounds how a reflection is moved and slanted', () => {
+    const reflection = { opacity: 1, size: 1, distance: 0 };
+    const read = (more: object) => readRunExtras({ textEffects: { reflection: { ...reflection, ...more } } }).textEffects!.reflection!;
+    expect(read({ blur: -1, angle: NaN, scaleX: 1e9, scaleY: '2', align: 'nowhere', rotWithShape: 'no', skewY: 'x' }))
+      .toEqual({ ...reflection, blur: 0, scaleX: 10 });
+    expect(Math.tan(read({ skewX: Math.PI / 2 }).skewX!)).toBeLessThan(12);
+    expect(read({ align: 'ctr', rotWithShape: false, start: 2 })).toEqual({ ...reflection, align: 'ctr', rotWithShape: false, start: 1 });
+    expect(readRunExtras({ textEffects: { softEdge: { radius: 1e9 } } })).toEqual({ textEffects: { softEdge: { radius: 1584 } } });
+    expect(readRunExtras({ textEffects: { softEdge: { radius: -1 } } })).toEqual({});
   });
 
   it('leaves other styles alone', () => {

@@ -1,6 +1,8 @@
 import type { CellBorder } from '../../model/element';
 import type { PaintedColor, ThemeColor } from '../../model/theme';
+import type { ThreeD } from '../../model/three-d';
 import { parseColorFromContainer } from './color';
+import { parseCellThreeD } from './effects';
 import { emuToStrokePx } from './geometry';
 import type { ImageParseContext } from './image';
 import {
@@ -39,6 +41,7 @@ export interface TableStyleCell {
   color?: ThemeColor;
   bold?: boolean;
   italic?: boolean;
+  threeD?: ThreeD;
 }
 
 /** One `<a:tc>` as the style layering sees it. */
@@ -61,6 +64,7 @@ interface StylePart {
   color?: ThemeColor;
   bold?: boolean;
   italic?: boolean;
+  threeD?: ThreeD;
 }
 
 /** A part that applies to a cell, with the grid range it covers. */
@@ -176,6 +180,7 @@ export async function resolveTableStyle(
         if (part.color) cell.color = part.color;
         if (part.bold !== undefined) cell.bold = part.bold;
         if (part.italic !== undefined) cell.italic = part.italic;
+        if (part.threeD) cell.threeD = part.threeD;
       }
       if (fill) cell.fill = fill;
       // Unset text already follows the theme's text colour.
@@ -286,6 +291,7 @@ async function parsePart(
 
   const tcStyle = child(el, 'tcStyle');
   if (!tcStyle) return part;
+  part.threeD = parseCellThreeD(tcStyle, ctx.scale);
   part.fill = await parseFill(tcStyle, ctx, images);
   const tcBdr = child(tcStyle, 'tcBdr');
   if (tcBdr) {
@@ -326,8 +332,9 @@ function parseBorder(side: Element, ctx: SlideParseContext): CellBorder | null |
     if (child(ln, 'noFill')) return null;
     const color = parsePaintedColor(ln, ctx);
     if (!color) return undefined;
-    if (COMPOUND_LINES.has(attr(ln, 'cmpd') ?? '')) ctx.report.linesApproximated += 1;
-    return { color, width: emuToStrokePx(attrInt(ln, 'w') ?? 9525, ctx.scale), ...parseDash(ln) };
+    const compound = COMPOUND_LINES.get(attr(ln, 'cmpd') ?? '');
+    const width = emuToStrokePx(attrInt(ln, 'w') ?? 9525, ctx.scale);
+    return { color, width, ...parseDash(ln), ...(compound && { compound }) };
   }
   const ref = child(side, 'lnRef');
   if (!ref) return undefined;

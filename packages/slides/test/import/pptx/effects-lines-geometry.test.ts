@@ -82,6 +82,37 @@ describe('effects on import', () => {
     expect(report.effectsApproximated).toBe(0);
   });
 
+  it('keeps a reflection an older export of ours wrote plain, and reads the preset ones whole', async () => {
+    const read = async (attrs: string) =>
+      (await shapeOf(sp(`${RED}<a:effectLst><a:reflection ${attrs}/></a:effectLst>`))).data.effects!.reflection!;
+    const old = { opacity: 0.5, distance: 9, size: 0.4 };
+    expect(await read('blurRad="0" stA="50000" endA="0" endPos="40000" dist="9"')).toEqual(old);
+    expect(await read('stA="50000" endPos="40000" dist="9" dir="5400000" sy="-100000" algn="bl"')).toEqual(old);
+    expect(await read('blurRad="8" stA="50000" endA="300" endPos="40000" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"'))
+      .toEqual({ ...old, distance: 0, blur: 8, endOpacity: 0.003, rotWithShape: false });
+  });
+
+  it('round-trips the 3-D settings of text', async () => {
+    const solid = '<a:scene3d><a:camera prst="isometricLeftDown"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>' +
+      '<a:sp3d extrusionH="40"><a:bevelT w="9" h="8" prst="angle"/></a:sp3d>';
+    const text = (body: string) => sp(RED).replace('</p:sp>', `<p:txBody><a:bodyPr>${body}</a:bodyPr><a:p><a:r><a:t>A</a:t></a:r></a:p></p:txBody></p:sp>`);
+    const { data, report } = await shapeOf(text(solid));
+    expect(report.textApproximated).toBe(0);
+    expect(data.text!.threeD).toMatchObject({
+      scene: { camera: { preset: 'isometricLeftDown' } }, shape: { depth: 40, bevelTop: { w: 9, h: 8, preset: 'angle' } },
+    });
+    const xml = shapeToXml({ id: 'a', type: 'shape', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 }, data });
+    expect(xml).toMatch(/<a:bodyPr.*<a:camera prst="isometricLeftDown".*<a:bevelT[^>]*prst="angle".*<\/a:bodyPr>/s);
+    // It stands in front of a 3-D group, and is an ordinary text anywhere else.
+    const flat = await shapeOf(text('<a:flatTx z="30"/>'));
+    expect(flat.report.textApproximated).toBe(0);
+    expect(flat.data.text!.threeD).toEqual({ flat: { z: 30 } });
+    expect(shapeToXml({ id: 'a', type: 'shape', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 }, data: flat.data }))
+      .toContain('<a:flatTx z=');
+    // Turned face on and without depth there is nothing to see.
+    expect((await shapeOf(text('<a:sp3d/>'))).data.text!.threeD).toBeUndefined();
+  });
+
   it('takes the theme effect of effectRef, unless the shape has a list of its own', async () => {
     const styled = await shapeOf(sp(RED, undefined, refs(0, 2)), true);
     expect(styled.data.effects?.shadow).toMatchObject({ color: { kind: 'srgb', value: '#0000FF' }, opacity: 0.4, distance: 12700 });
@@ -89,10 +120,25 @@ describe('effects on import', () => {
     expect(own.data.effects).toBeUndefined();
   });
 
-  it('counts bevels and other 3-D, its own or the theme’s, and preset shadows without a plain form', async () => {
+  it('counts 3-D it draws flat, and preset shadows without a plain form', async () => {
     const bevel = '<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d><a:bevelT/></a:sp3d>';
-    expect((await shapeOf(sp(RED + bevel))).report.effectsApproximated).toBe(1);
-    expect((await shapeOf(sp(RED, undefined, refs(0, 3)), true)).report.effectsApproximated).toBe(1);
+    expect((await shapeOf(sp(RED + bevel))).report.effectsApproximated).toBe(0);
+    expect((await shapeOf(sp(RED, undefined, refs(0, 3)), true)).report.effectsApproximated).toBe(0);
+    const wire = bevel.replace('<a:sp3d>', '<a:sp3d prstMaterial="legacyWireframe">');
+    expect((await shapeOf(sp(RED + wire))).report.effectsApproximated).toBe(0);
+    const line = (rest: string) => parse(`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="3" name="l"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>
+      <p:spPr>${XFRM}<a:prstGeom prst="line"/><a:ln w="9">${RED}</a:ln>${rest}</p:spPr></p:cxnSp>`);
+    const { elements, report } = await line(bevel);
+    expect(report.effectsApproximated).toBe(0);
+    expect((elements[0] as ConnectorElement).effects?.threeD?.shape?.bevelTop).toBeDefined();
+    expect((await line(wire)).report.effectsApproximated).toBe(1);
+    // A plane for the shadows is kept and counted, as they are drawn on the slide.
+    const plane = '<a:backdrop><a:anchor x="1" y="2" z="3"/><a:norm dx="0" dy="0" dz="914400"/><a:up dx="0" dy="914400" dz="0"/></a:backdrop>';
+    const placed = await shapeOf(sp(RED + bevel.replace('</a:scene3d>', `${plane}</a:scene3d>`)));
+    expect(placed.report.effectsApproximated).toBe(1);
+    expect(placed.data.effects!.threeD!.scene!.backdrop).toEqual({ anchor: [1, 2, 3], norm: [0, 0, 914400], up: [0, 914400, 0] });
+    expect(shapeToXml({ id: 'a', type: 'shape', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 }, data: placed.data }))
+      .toMatch(/<a:backdrop><a:anchor[^>]*\/><a:norm dx="0" dy="0" dz="914400"\/><a:up dx="0" dy="914400" dz="0"\/><\/a:backdrop><\/a:scene3d>/);
     const flat = '<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>';
     expect((await shapeOf(sp(RED + flat))).report.effectsApproximated).toBe(0);
     const preset = (name: string) =>

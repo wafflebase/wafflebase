@@ -37,6 +37,8 @@ export interface RunExtras {
 export interface TextEffects {
   /** A line along the glyphs' edges, `width` thick and centred on them. */
   outline?: { color: StoredColor; width: number };
+  /** The glyphs fade to nothing from `radius` inside their edges outwards. */
+  softEdge?: { radius: number };
   /** Leave the inside of the glyphs unpainted (`<a:noFill>`). */
   hollow?: boolean;
   shadow?: { color: StoredColor; blur: number; dx: number; dy: number };
@@ -47,7 +49,30 @@ export interface TextEffects {
    * A mirror image under the text, `distance` below it, as opaque as `opacity`
    * at its edge and faded out after `size` (0..1) of the height.
    */
-  reflection?: { opacity: number; size: number; distance: number };
+  reflection?: { opacity: number; size: number; distance: number } & ReflectionCopy;
+}
+
+/**
+ * How a reflection differs from one straight down, sharp and fading to nothing
+ * (`<a:reflection>`). Angles are in radians, clockwise.
+ */
+export interface ReflectionCopy {
+  /** How opaque it is at its far end, and where (0..1) it starts to fade. */
+  endOpacity?: number;
+  start?: number;
+  blur?: number;
+  /** The way it is moved, and the way it fades; absent = down. */
+  angle?: number;
+  fadeAngle?: number;
+  /** Absent = 1 and -1, a mirror image. */
+  scaleX?: number;
+  scaleY?: number;
+  skewX?: number;
+  skewY?: number;
+  /** The point of the box that stays in place; absent = the bottom left. */
+  align?: 'tl' | 't' | 'tr' | 'l' | 'ctr' | 'r' | 'bl' | 'b' | 'br';
+  /** `false`: straight down the slide, however its object is turned. */
+  rotWithShape?: boolean;
 }
 
 export interface TextField {
@@ -92,6 +117,32 @@ const length = (v: unknown, min = 0): number | undefined =>
 const share = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : undefined;
 
+const between = (v: unknown, min: number, max: number): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : undefined;
+
+const ALIGNS = new Set<unknown>(['tl', 't', 'tr', 'l', 'ctr', 'r', 'bl', 'b', 'br']);
+/** Short of a right angle, where a slant has no end. */
+const MAX_SKEW = (85 * Math.PI) / 180;
+
+/** The readable part of a stored {@link ReflectionCopy}, no length over `longest`. */
+export function readReflectionCopy(raw: unknown, longest: number): ReflectionCopy {
+  const from = record(raw) ?? {};
+  const read = {
+    endOpacity: share(from.endOpacity),
+    start: share(from.start),
+    blur: between(from.blur, 0, longest),
+    angle: between(from.angle, -100, 100),
+    fadeAngle: between(from.fadeAngle, -100, 100),
+    scaleX: between(from.scaleX, -10, 10),
+    scaleY: between(from.scaleY, -10, 10),
+    skewX: between(from.skewX, -MAX_SKEW, MAX_SKEW),
+    skewY: between(from.skewY, -MAX_SKEW, MAX_SKEW),
+    align: ALIGNS.has(from.align) ? (from.align as ReflectionCopy['align']) : undefined,
+    rotWithShape: typeof from.rotWithShape === 'boolean' ? from.rotWithShape : undefined,
+  };
+  return Object.fromEntries(Object.entries(read).filter(([, v]) => v !== undefined));
+}
+
 const color = (v: unknown): StoredColor | undefined =>
   typeof v === 'string' || record(v) ? (v as StoredColor) : undefined;
 
@@ -129,7 +180,14 @@ function normalizeTextEffects(raw: unknown): TextEffects | undefined {
   if (innerShadow) out.innerShadow = innerShadow;
   const reflection = record(from.reflection);
   const [opacity, size] = [share(reflection?.opacity), share(reflection?.size)];
-  if (opacity && size) out.reflection = { opacity, size, distance: length(reflection?.distance) ?? 0 };
+  if (opacity && size) {
+    out.reflection = {
+      opacity, size, distance: length(reflection?.distance) ?? 0,
+      ...readReflectionCopy(reflection, MAX_EFFECT_PT),
+    };
+  }
+  const soft = length(record(from.softEdge)?.radius);
+  if (soft) out.softEdge = { radius: soft };
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -208,12 +266,17 @@ function effectsEqual(a: TextEffects | undefined, b: TextEffects | undefined): b
     storedColorsEqual(a.outline?.color, b.outline?.color) &&
     shadowsEqual(a.shadow, b.shadow) &&
     shadowsEqual(a.innerShadow, b.innerShadow) &&
-    a.reflection?.opacity === b.reflection?.opacity &&
-    a.reflection?.size === b.reflection?.size &&
-    a.reflection?.distance === b.reflection?.distance &&
+    a.softEdge?.radius === b.softEdge?.radius &&
+    reflectionsEqual(a.reflection, b.reflection) &&
     a.glow?.radius === b.glow?.radius &&
     storedColorsEqual(a.glow?.color, b.glow?.color)
   );
+}
+
+function reflectionsEqual(a: TextEffects['reflection'], b: TextEffects['reflection']): boolean {
+  if (!a || !b) return a === b;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof typeof a>;
+  return [...keys].every((key) => a[key] === b[key]);
 }
 
 function shadowsEqual(a: TextEffects['shadow'], b: TextEffects['shadow']): boolean {

@@ -46,6 +46,8 @@ export function createLayer(
   ctx: CanvasRenderingContext2D,
   { x: left = 0, y: top = 0, w, h }: { x?: number; y?: number; w: number; h: number },
   pad: number,
+  /** Layer pixels per pixel of the target, where there is room for them. */
+  density = 1,
 ): PaintLayer | undefined {
   const toDevice = ctx.getTransform?.();
   if (!toDevice || !invert(toDevice)) return undefined;
@@ -58,7 +60,7 @@ export function createLayer(
   const [x0, y0] = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys))];
   const [dw, dh] = [Math.ceil(Math.max(...xs)) - x0, Math.ceil(Math.max(...ys)) - y0];
   if (!(dw > 0) || !(dh > 0) || !Number.isFinite(dw * dh)) return undefined;
-  const scale = Math.min(1, MAX_LAYER_SIDE / dw, MAX_LAYER_SIDE / dh, Math.sqrt(MAX_LAYER_PIXELS / (dw * dh)));
+  const scale = Math.min(density, MAX_LAYER_SIDE / dw, MAX_LAYER_SIDE / dh, Math.sqrt(MAX_LAYER_PIXELS / (dw * dh)));
   const blank = blankCanvas(dw * scale, dh * scale);
   if (!blank?.ctx.setTransform) return undefined;
   const fromDevice = { a: scale, b: 0, c: 0, d: scale, e: -x0 * scale, f: -y0 * scale };

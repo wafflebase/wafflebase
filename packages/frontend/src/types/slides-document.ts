@@ -167,6 +167,7 @@ export interface YorkieTextElement {
     rotation?: number;
     upright?: boolean;
     warp?: TextBody['warp'];
+    threeD?: TextBody['threeD'];
   };
 }
 

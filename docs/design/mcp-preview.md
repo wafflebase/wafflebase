@@ -59,9 +59,15 @@ Some things are approximated:
   (no `data.format`, see [slides-charts.md](slides/slides-charts.md)), are drawn
   as labelled placeholders.
 - Imported effects are SVG filters, at most 100 per picture and only on the
-  outermost of nested groups. App-made shadows, reflections of anything but
-  text, image brightness and contrast, and docs headers and footers are not
-  drawn.
+  outermost of nested groups. App-made shadows, image brightness and contrast,
+  and docs headers and footers are not drawn. `hsl` recolorings are SVG's
+  `hueRotate` and `saturate`, which keep other luminances than HSL does.
+- 3-D (`preview/solid.ts`) is baked by the same `bakeSolid` as on the canvas,
+  into PNG light maps blended over the flat shape, but coarser: 40,000 cells an
+  element, 300,000 a picture, after which elements stay flat and are counted in
+  `notes`. The last 32 bakes are kept between requests. Turned text has one plain
+  dark side and no bevels: its outline is not known here. For the same reason a
+  dashed line is bevelled as if it were solid, without an end at each dash.
 - Each distinct glow, shadow, inner shadow or reflection on a line of text is one
   more copy of the line. A picture has at most 100 of them and about 150 kB of
   their markup (`TextBudget`); text past that is drawn without.

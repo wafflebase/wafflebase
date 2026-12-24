@@ -4,6 +4,7 @@ import {
   colorChangeRgb,
   duotoneRgb,
   LUMA,
+  overlaidPictures,
   readBiLevel,
   readColorChange,
   readDuotone,
@@ -13,8 +14,9 @@ import {
   type Picture,
   type PictureTile,
 } from '../../model/picture';
+import { blurSigma, filterPixels, readPictureFilters } from '../../model/picture-filters';
 import { shadeFill } from '../../model/paint';
-import type { Fill, Theme } from '../../model/theme';
+import type { Fill, PaintedColor, Theme } from '../../model/theme';
 import { clearShadow, paintShadowOnly } from './effects-renderer';
 import { getOrLoadImage } from './image-cache';
 import { resolveFillStyle, type PaintBox } from './render-context';
@@ -99,6 +101,8 @@ export function drawPicture(
   data: Omit<Picture, 'src'> & Pick<ImageElement['data'], 'fit'>,
   theme?: Theme,
   reach = 0,
+  /** Pixels of the bitmap per deck px, where the box is not in those. */
+  density?: Density,
 ): void {
   // `opacity < 1` comes from PPTX `<a:alphaModFix>`. Multiplying
   // into the existing `globalAlpha` (instead of replacing it) keeps
@@ -113,7 +117,7 @@ export function drawPicture(
     if (useAlpha) ctx.globalAlpha = ctx.globalAlpha * opacity;
     if (useFilter) ctx.filter = filter;
   }
-  const bitmap = (theme && recoloredBitmap(img, data, theme)) ?? img;
+  const bitmap = (theme && recoloredBitmap(img, data, theme, density ?? densityOf(img, data, { w, h }))) ?? img;
   const tile = readTile(data.tile);
   const style = tile && tileStyle(ctx, bitmap, tile, data.crop, { w, h });
   if (style) {
@@ -228,28 +232,66 @@ function derive(
   return canvas;
 }
 
+type Density = { x: number; y: number };
+
+/** Standard deviation, in pixels, below which a blur is not worth more of them. */
+const FINEST_BLUR = 4;
+
+/** Pixels of the whole bitmap per deck px, in steps: a box being resized would remake it for every frame. */
+function densityOf(img: Bitmap, { crop, tile, fit }: Pick<ImageElement['data'], 'crop' | 'fit'> & { tile?: unknown }, box: FrameSize): Density {
+  const { w, h } = bitmapSize(img);
+  const step = (v: number) => (v > 0 && Number.isFinite(v) ? 2 ** (Math.round(Math.log2(v) * 8) / 8) : 1);
+  const at = readTile(tile) ?? box;
+  const [x, y] = [((crop?.w ?? 1) * w) / at.w, ((crop?.h ?? 1) * h) / at.h];
+  const even = crop || tile ? undefined : fit === 'contain' ? Math.max(x, y, 1) : fit === 'cover' ? Math.min(x, y) : undefined;
+  return { x: step(even ?? x), y: step(even ?? y) };
+}
+
+/** The pixels of `color` painted over a bitmap; `undefined` where a picture in it cannot be read. */
+function paintedPixels(color: PaintedColor, { w, h }: FrameSize, { x, y }: Density, theme: Theme): Uint8ClampedArray | undefined {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.scale(x, y);
+  paintFill(ctx, color, theme, { w: w / x, h: h / y });
+  try {
+    return ctx.getImageData(0, 0, w, h).data;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * `img` with one color changed and its luminance mapped onto two, as `data`
- * says; `undefined` when it says neither. Also where the pixels cannot be read
+ * `img` with one color changed, its luminance mapped onto two and its filters
+ * applied, as `data` says; `undefined` when it says none of these. Also where the pixels cannot be read
  * (no canvas, or a host that does not allow it), which leaves the picture in
  * its own colors.
  */
 function recoloredBitmap(
   img: HTMLImageElement,
-  { recolor, colorChange }: Pick<Picture, 'recolor' | 'colorChange'>,
+  { recolor, colorChange, filters: listed }: Pick<Picture, 'recolor' | 'colorChange' | 'filters'>,
   theme: Theme,
+  density: Density,
 ): HTMLCanvasElement | undefined {
   const [duotone, biLevel, stored] = [readDuotone(recolor), readBiLevel(recolor), readColorChange(colorChange)];
-  if (!duotone && !biLevel && !stored) return undefined;
+  const filters = readPictureFilters(listed);
+  if (!duotone && !biLevel && !stored && !filters) return undefined;
   const ends = duotone && duotoneRgb(duotone, theme);
   const cut = biLevel && biLevel.threshold * 255;
   const change = stored && colorChangeRgb(stored, theme);
   const { w, h } = bitmapSize(img);
+  // What follows depends on how large the picture is shown, and is made again for every size.
+  const pictures = overlaidPictures(filters);
+  const scaled = filters?.some((f) => f.kind === 'blur' || f.kind === 'alphaMod' || ('color' in f && f.color && 'paint' in f.color));
+  // Nothing as sharp as a full-size bitmap is left of a blurred one.
+  const blur = Math.max(0, ...(filters ?? []).map((f) => (f.kind === 'blur' ? blurSigma(f.radius) * Math.min(density.x, density.y) : 0)));
   // Shrinking blends colors, and the one to change must be met exactly.
-  const shrink = Math.min(1, (change ? MAX_SIDE : MAX_RECOLORED_SIDE) / Math.max(w, h));
+  const shrink = Math.min(1, (change ? MAX_SIDE : MAX_RECOLORED_SIDE) / Math.max(w, h), change || !blur ? 1 : FINEST_BLUR / blur);
   const size = { w: Math.max(1, Math.round(w * shrink)), h: Math.max(1, Math.round(h * shrink)) };
   try {
-    return derive(img, `recolor|${JSON.stringify([change, ends, cut])}`, size, (ctx) => {
+    return derive(img, `recolor|${JSON.stringify([change, ends, cut, ...(filters ? [filters, theme.colors] : []),
+      ...(scaled ? [density, pictures.map(({ src }) => !!getOrLoadImage(src, SUBSCRIBED))] : [])])}`, size, (ctx) => {
       ctx.drawImage(img, 0, 0, size.w, size.h);
       const image = ctx.getImageData(0, 0, size.w, size.h);
       const px = image.data;
@@ -265,6 +307,11 @@ function recoloredBitmap(
           // Rounded, since the weights leave white a hair under 255.
           else px[i + c] = Math.round(luma) >= cut! ? 255 : 0;
         }
+      }
+      if (filters) {
+        const shown = { x: density.x * shrink, y: density.y * shrink };
+        const paint = (color: PaintedColor) => paintedPixels(color, size, shown, theme);
+        filterPixels(px, filters, theme, { ...size, density: shown, paint });
       }
       ctx.putImageData(image, 0, 0);
     });
@@ -334,8 +381,10 @@ export function pictureStyle(
     const { w, h } = bitmapSize(img);
     const shrink = Math.min(1, MAX_RECOLORED_SIDE / Math.max(w, h));
     const size = { w: Math.max(1, Math.round(w * shrink)), h: Math.max(1, Math.round(h * shrink)) };
-    const key = `look|${JSON.stringify(look)}|${JSON.stringify(theme.colors)}`;
-    bitmap = derive(img, key, size, (c) => drawPicture(c, img, size, look, theme));
+    const density = densityOf(img, { crop, tile }, box);
+    const loaded = overlaidPictures(look.filters).map(({ src }) => !!getOrLoadImage(src, SUBSCRIBED));
+    const key = `look|${JSON.stringify([look, theme.colors, ...(look.filters ? [density, loaded] : [])])}`;
+    bitmap = derive(img, key, size, (c) => drawPicture(c, img, size, look, theme, 0, density));
   }
   return bitmap && tileStyle(ctx, bitmap, tile ?? { x: 0, y: 0, w: box.w, h: box.h }, crop, box);
 }

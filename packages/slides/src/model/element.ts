@@ -1,11 +1,12 @@
 import type { EmbeddedObject } from './embedded-object';
 import type { ConnectionSite } from './connection-site';
 import type { SlideMedia } from './media';
-import type { Block } from '@wafflebase/docs';
+import type { Block, ReflectionCopy } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { ThreeD } from './three-d';
 import type { StrokeDash } from './stroke-dash';
 import type { BiLevel, ColorChange, Duotone, Picture, PictureTile } from './picture';
+import type { PictureFilter } from './picture-filters';
 import type { Fill, PaintedColor, ThemeColor } from './theme';
 
 export type Frame = {
@@ -306,7 +307,7 @@ export type Reflection = {
   distance: number;
   /** Reflection length as a fraction `[0, 1]` of frame height ↔ `endPos`. */
   size: number;
-};
+} & ReflectionCopy;
 
 /**
  * Paint-time effects shared by shape / image / text / table / group
@@ -322,7 +323,7 @@ export type Effects = {
   glow?: Glow;
   /** The outline fades to nothing over `radius` px ↔ `<a:softEdge>`. */
   softEdge?: { radius: number };
-  /** Kept for a PPTX export, not drawn. Read through `readThreeD`. */
+  /** Bevels, depth and the camera ↔ `<a:sp3d>`, `<a:scene3d>`. Read through `readThreeD`. */
   threeD?: ThreeD;
 };
 
@@ -460,6 +461,8 @@ export type TextBody = {
   upright?: boolean;
   /** WordArt: the text fills its box, bent. Read it with `readTextWarp`. */
   warp?: TextWarp;
+  /** Bevels, depth and the camera of the text alone ↔ `<a:bodyPr>`'s `sp3d` / `scene3d`. Read through `readThreeD`. */
+  threeD?: ThreeD;
 };
 
 /**
@@ -562,6 +565,8 @@ export type ImageElement = ElementBase & {
     recolor?: ImageRecolor;
     /** One color of the bitmap shown as another ↔ `<a:clrChange>`. */
     colorChange?: ColorChange;
+    /** What the import has the bitmap go through after that. */
+    filters?: PictureFilter[];
     /**
      * Brightness adjustment, range `[-1, 1]` (0 = unchanged). Applied as
      * `ctx.filter = brightness(1 + value)`. Mirrors OOXML `<a:lum bright>`.
@@ -697,6 +702,8 @@ export type CellBorder = {
   width: number;
   dash?: Stroke['dash'];
   dashes?: Stroke['dashes'];
+  /** A line of several; the first of them is the upper or left one. */
+  compound?: Stroke['compound'];
 };
 
 /** Whether a stored border can be drawn; diagonals are read through this. */
@@ -732,6 +739,8 @@ export type CellStyle = {
   };
   /** Defaults to `'top'`. */
   verticalAlign?: VerticalAnchorMode;
+  /** A bevel and its light ↔ `<a:cell3D>`. Read through `readThreeD`. */
+  threeD?: ThreeD;
 };
 
 /**

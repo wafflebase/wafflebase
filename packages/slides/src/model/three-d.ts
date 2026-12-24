@@ -2,15 +2,16 @@ import type { ThemeColor } from './theme';
 import { isColor } from './paint';
 
 /**
- * Bevels, depth and the camera of an imported element. Nothing here is drawn:
- * no specification says how a light rig or a material shades. It is kept, as
- * values this module knows, so that a PPTX export gives it back.
+ * Bevels, depth and the camera of an imported element, as values this module
+ * knows. `three-d-bake.ts` turns them into light; a PPTX export gives them back.
  */
 export type ThreeD = {
   /** ↔ `<a:scene3d>`, which has both or is not there. */
   scene?: {
     camera: { preset: string; fov?: number; zoom?: number; rot?: SphereAngles };
     light: { rig: string; dir: string; rot?: SphereAngles };
+    /** The plane that shadows fall on ↔ `<a:backdrop>`. Kept, not drawn. */
+    backdrop?: Backdrop;
   };
   /** ↔ `<a:sp3d>`. Lengths in px. */
   shape?: {
@@ -24,7 +25,16 @@ export type ThreeD = {
     contourColor?: ThemeColor;
     material?: string;
   };
+  /**
+   * Of a text: it faces the viewer, `z` px above the scene, where a 3-D group
+   * turns its shape ↔ `<a:flatTx>`. In place of `shape`.
+   */
+  flat?: { z: number };
 };
+
+type Vector = readonly [x: number, y: number, z: number];
+/** `anchor` in px; `norm` and `up` are directions of any length. */
+export type Backdrop = { anchor: Vector; norm: Vector; up: Vector };
 
 /** Latitude, longitude and revolution in radians ↔ `CT_SphereCoords`. */
 export type SphereAngles = { lat: number; lon: number; rev: number };
@@ -93,11 +103,19 @@ function readBevel(value: unknown): Bevel | undefined {
   return w && h ? { w, h, preset: known(BEVELS, b.preset) ?? 'circle' } : undefined;
 }
 
+function readVector(value: unknown, most: number): Vector | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const [x, y, z] = value.map((v) => between(v, -most, most));
+  return x !== undefined && y !== undefined && z !== undefined ? [x, y, z] : undefined;
+}
+
 function readScene(value: unknown): ThreeD['scene'] {
   const [camera, light] = [fields(fields(value).camera), fields(fields(value).light)];
   const preset = known(CAMERAS, camera.preset);
   const [rig, dir] = [known(RIGS, light.rig), known(DIRECTIONS, light.dir)];
   if (!preset || !rig || !dir) return undefined;
+  const { anchor, norm, up } = fields(fields(value).backdrop);
+  const backdrop = [readVector(anchor, MAX_LENGTH), readVector(norm, 0x7fffffff), readVector(up, 0x7fffffff)];
   return {
     camera: present({
       preset,
@@ -106,12 +124,14 @@ function readScene(value: unknown): ThreeD['scene'] {
       rot: readAngles(camera.rot),
     })!,
     light: present({ rig, dir, rot: readAngles(light.rot) })!,
+    ...(backdrop.every((v) => v) && { backdrop: { anchor: backdrop[0]!, norm: backdrop[1]!, up: backdrop[2]! } }),
   };
 }
 
 /** Stored or just imported 3-D settings, checked; `undefined` when none are left. */
 export function readThreeD(value: unknown): ThreeD | undefined {
   const s = fields(fields(value).shape);
+  const { flat } = fields(value);
   return present({
     scene: readScene(fields(value).scene),
     shape: present({
@@ -124,5 +144,6 @@ export function readThreeD(value: unknown): ThreeD | undefined {
       contourColor: color(s.contourColor),
       material: known(MATERIALS, s.material),
     }),
+    flat: flat && !fields(value).shape ? { z: between(fields(flat).z, -MAX_LENGTH, MAX_LENGTH) ?? 0 } : undefined,
   });
 }

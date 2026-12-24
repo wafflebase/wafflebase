@@ -94,7 +94,7 @@ function statNotes(stats: SceneStats): string[] {
   }
   if (stats.effectsSkipped > 0) {
     out.push(
-      `${stats.effectsSkipped} shadow(s), glow(s) or compound outline(s) left out: too many to draw.`,
+      `${stats.effectsSkipped} shadow(s), glow(s), bevel(s) or compound outline(s) left out: too much to draw.`,
     );
   }
   if (stats.charts > 0) {
@@ -171,7 +171,13 @@ export function slideScene(
       const href = images.href(bgImage.src);
       if (href) {
         stats.imagesEmbedded += 1;
-        const fill = pictureServer(bgImage, href, box, theme, ctx.defs);
+        const fill = pictureServer(
+          bgImage,
+          (src) => images.href(src),
+          box,
+          theme,
+          ctx.defs,
+        );
         parts.push(`<rect ${attrs({ x: 0, y: 0, width, height, fill })}/>`);
       } else {
         parts.push(imageMarkup(box, bgImage.src, 'background', 'fill', ctx));

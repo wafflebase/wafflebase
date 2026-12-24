@@ -4,18 +4,29 @@ import {
   gradientAxis,
   gradientFocus,
   LUMA,
+  blurSigma,
   colorChangeRgb,
   duotoneRgb,
   outlineLevels,
   patternBitmap,
   readBiLevel,
   readColorChange,
+  filterColor,
+  opacityAfter,
   readDuotone,
+  readPictureFilters,
   readPaint,
+  readPicture,
   readTile,
   tileOrigin,
 } from '@wafflebase/slides';
-import type { GradientFill, Picture, Theme } from '@wafflebase/slides';
+import type {
+  GradientFill,
+  PaintedColor,
+  Picture,
+  PictureFilter,
+  Theme,
+} from '@wafflebase/slides';
 import { resolvePaint } from './color';
 import { attrs, n } from './svg';
 
@@ -266,15 +277,17 @@ const IMAGE_UNIT = 1000;
 
 /**
  * A pattern showing `picture` over `box`, stretched or tiled as the canvas
- * does. `href` holds the bytes of its `src`.
+ * does. `hrefs` finds the bytes of a `src`; `undefined` without its own.
  */
 export function pictureServer(
   picture: Picture,
-  href: string,
+  hrefs: (src: string) => string | undefined,
   box: Box,
   theme: Theme,
   defs: Defs,
-): string {
+): string | undefined {
+  const href = hrefs(picture.src);
+  if (!href) return undefined;
   const image = addDef(
     defs,
     (id) =>
@@ -283,13 +296,17 @@ export function pictureServer(
   const tile = readTile(picture.tile);
   const cell = tile ?? box;
   const { x: cx, y: cy, w: cw, h: ch } = readCrop(picture.crop);
-  const scale = [cell.w / cw, cell.h / ch].map((v) =>
-    (v / IMAGE_UNIT).toFixed(6),
-  );
+  const [sx, sy] = [cell.w / cw / IMAGE_UNIT, cell.h / ch / IMAGE_UNIT];
+  const scale = [sx, sy].map((v) => v.toFixed(6));
   const use = `<use ${attrs({
     transform: `translate(${n((-cx / cw) * cell.w)} ${n((-cy / ch) * cell.h)}) scale(${scale.join(' ')})`,
     href: image,
-    ...pictureEffects(picture, theme, defs),
+    ...pictureEffects(picture, theme, defs, {
+      w: IMAGE_UNIT,
+      h: IMAGE_UNIT,
+      unit: { x: sx, y: sy },
+      href: hrefs,
+    }),
   })}/>`;
   const columns = tile?.flip?.includes('x') ? 2 : 1;
   const rows = tile?.flip?.includes('y') ? 2 : 1;
@@ -336,11 +353,21 @@ export function readCrop(crop: Picture['crop']): Box {
   return valid ? crop : { x: 0, y: 0, w: 1, h: 1 };
 }
 
+/** The box a picture is drawn in, for what its filters lay over it. */
+type Shown = {
+  w: number;
+  h: number;
+  /** Deck px per unit of `w` and `h`. */
+  unit: { x: number; y: number };
+  href: (src: string) => string | undefined;
+};
+
 /** The `opacity` and `filter` of a picture. Brightness and contrast are left out. */
 export function pictureEffects(
-  { opacity, recolor, colorChange }: Omit<Picture, 'src'>,
+  { opacity, recolor, colorChange, filters }: Omit<Picture, 'src'>,
   theme: Theme,
   defs: Defs,
+  shown: Shown,
 ): { opacity?: number; filter?: string } {
   const out: { opacity?: number; filter?: string } = {};
   if (typeof opacity === 'number' && opacity < 1) {
@@ -374,17 +401,115 @@ export function pictureEffects(
     const cut = biLevel.threshold * 255;
     steps += transfer(() => (value) => value >= cut);
   }
+  const listed = readPictureFilters(filters) ?? [];
+  for (const f of listed) steps += filterSteps(f, theme, defs, shown);
+  // Some paint where there is no picture.
+  const area = listed.length && { x: 0, y: 0, width: '100%', height: '100%' };
   if (steps) {
     out.filter = addDef(
       defs,
       (id) =>
-        `<filter ${attrs({ id, 'color-interpolation-filters': 'sRGB' })}>${steps}</filter>`,
+        `<filter ${attrs({ id, ...area, 'color-interpolation-filters': 'sRGB' })}>${steps}</filter>`,
     );
   }
   return out;
 }
 
 /** `rows` give R, G and B; alpha stays unless `alpha` gives it too. */
+const IDENTITY = [0, 1, 2].map((i) => [0, 1, 2, 3, 4].map((j) => +(i === j)));
+
+/**
+ * One of the filters the canvas runs the pixels through (`filterPixels`). SVG
+ * has no HSL: turning the hue keeps the luminance here, not the lightness.
+ */
+function filterSteps(
+  f: PictureFilter,
+  theme: Theme,
+  defs: Defs,
+  shown: Shown,
+): string {
+  if (f.kind === 'blur') {
+    const { x, y } = shown.unit;
+    const sigma = [x, y]
+      .map((v) => n(blurSigma(f.radius) / (v || 1)))
+      .join(' ');
+    // At the edges, what the blur lets fade is made up from the picture.
+    return (
+      `${keep('sharp')}<feGaussianBlur ${attrs({ stdDeviation: sigma, result: 'soft' })}/>` +
+      `<feFlood flood-color="#000"/><feGaussianBlur ${attrs({ stdDeviation: sigma, result: 'weight' })}/>` +
+      `<feComposite in="sharp" in2="weight" operator="out" result="rest"/>` +
+      `<feComposite in="soft" in2="rest" operator="arithmetic" k2="1" k3="1"/>`
+    );
+  }
+  if (f.kind === 'alphaMod') {
+    const by = f.by.map((g) => filterSteps(g, theme, defs, shown)).join('');
+    return `${keep('kept')}${by}${keep('mask')}<feComposite in="kept" in2="mask" operator="in"/>`;
+  }
+  if (f.kind === 'fill') return laid(f.color, theme, defs, shown, 'fill');
+  const rgb =
+    'color' in f && f.color ? filterColor(f.color, theme).rgb : undefined;
+  if (f.kind === 'hsl') {
+    const lum = IDENTITY.map((row) => row.map((v) => v * (1 + f.lum)));
+    return (
+      `<feColorMatrix ${attrs({ type: 'hueRotate', values: f.hue })}/>` +
+      `<feColorMatrix ${attrs({ type: 'saturate', values: 1 + f.sat })}/>` +
+      (f.lum ? colorMatrix(lum) : '')
+    );
+  }
+  if (f.kind === 'overlay') {
+    const mode = { over: 'normal', mult: 'multiply' }[f.blend as string];
+    return (
+      keep('base') +
+      laid(f.color, theme, defs, shown, 'over') +
+      `<feComposite in="over" in2="base" operator="in" result="ink"/>` +
+      `<feBlend ${attrs({ in: 'ink', in2: 'base', mode: mode ?? f.blend, result: 'mixed' })}/>` +
+      // Where the picture is translucent it stays so.
+      `<feComposite in="mixed" in2="base" operator="in"/>`
+    );
+  }
+  let steps = rgb ? colorMatrix(rgb.map((v) => [0, 0, 0, 0, v / 255])) : '';
+  if (f.kind === 'alpha') {
+    const table = Array.from({ length: 256 }, (_, a) =>
+      n(opacityAfter(f, a / 255)),
+    );
+    steps += `<feComponentTransfer><feFuncA ${attrs({ type: 'discrete', tableValues: table.join(' ') })}/></feComponentTransfer>`;
+  }
+  return steps;
+}
+
+/** What the steps so far made, under a name. */
+const keep = (result: string) =>
+  `<feColorMatrix ${attrs({ values: '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0', result })}/>`;
+
+/** A color or paint all over the picture, as a step called `result`. */
+function laid(
+  color: PaintedColor,
+  theme: Theme,
+  defs: Defs,
+  { w, h, unit, href }: Shown,
+  result: string,
+): string {
+  const box = { x: 0, y: 0, w: w * unit.x, h: h * unit.y };
+  const picture = readPicture(color);
+  const fill = picture
+    ? pictureServer(picture, href, box, theme, defs)
+    : paintServer(color, box, theme, defs);
+  if (!fill) {
+    const { rgb, alpha } = filterColor(color, theme);
+    return `<feFlood ${attrs({ 'flood-color': `rgb(${rgb.join(',')})`, 'flood-opacity': alpha, result })}/>`;
+  }
+  const scale = [unit.x, unit.y]
+    .map((v) => (1 / (v || 1)).toFixed(6))
+    .join(' ');
+  const sheet = addDef(
+    defs,
+    (id) =>
+      `<g ${attrs({ id, transform: `scale(${scale})` })}><rect ${attrs({ width: box.w, height: box.h, fill })}/></g>`,
+  );
+  // Placed at the corner of the filter's region, which is the picture's box.
+  return `<feImage ${attrs({ href: sheet.slice(4, -1), result })}/>`;
+}
+
 function colorMatrix(rows: number[][], alpha = [0, 0, 0, 1, 0]): string {
   const values = [...rows, alpha]
     .flat()

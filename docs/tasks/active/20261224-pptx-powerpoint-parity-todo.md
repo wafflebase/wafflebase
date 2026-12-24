@@ -177,8 +177,16 @@ J. Graphics, picture formats and motion
 - [x] Compound lines, custom dashes, `algn="in"`, arrowheads on open shapes
 - [x] `custGeom` guides, fill modes, `stroke="0"`, text box, even-odd holes
 - [x] Canvas, server preview and PPTX round trip
-- [x] Bevels and 3-D rotation: kept as typed values and exported again; still
-      counted in `effectsApproximated`, not drawn
+- [x] Bevels, depth, contours, materials, light rigs and cameras, on shapes,
+      pictures, groups and WordArt; canvas, PDF, thumbnails and server preview
+- [x] Soft edges, slanted reflections and painted outlines and underlines of text
+- [x] `hsl`, `clrRepl`, `fillOverlay` and `alpha*` of pictures
+- [x] Compound table borders
+- [x] Wireframes, `flatTx`, 3-D on lines and in table cells, blip `blur` and
+      `alphaMod`, gradient, pattern and picture `fillOverlay`
+- [x] Coarse bakes while a solid is resized
+- [ ] Still counted: `tint`, `backdrop`, a dash on `uLn`, wireframes of lines,
+      cells and text, shadows with a perspective
 - [x] Compound lines and effects of connectors
 - [x] Glued connector ends exported and kept on a round trip, freeform and
       clipped-picture sites included

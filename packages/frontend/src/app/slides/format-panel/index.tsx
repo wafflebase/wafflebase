@@ -306,7 +306,7 @@ export function FormatPanel({
           <RecolorSection
             key={id}
             elements={selection.elements as readonly ImageElement[]}
-            onCommit={(ids, recolor) => commitElementData(ids, { recolor })}
+            onCommit={(ids, recolor) => commitElementData(ids, { recolor, filters: undefined })}
           />
         );
       case 'image-adjustments':

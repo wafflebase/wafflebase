@@ -1,4 +1,4 @@
-import type { Block, TextEffects } from '@wafflebase/docs';
+import { readReflectionCopy, type Block, type TextEffects } from '@wafflebase/docs';
 import type { BoxAnchor, DropShadow, Effects, Glow, InnerShadow, Reflection, ShapeElement } from './element';
 import { isColor } from './paint';
 import { readThreeD } from './three-d';
@@ -76,10 +76,55 @@ export function readEffects(value: unknown): Omit<Effects, 'reflection' | 'three
   return e;
 }
 
-function readReflection(value: unknown): Reflection | undefined {
+export function readReflection(value: unknown): Reflection | undefined {
   const r = value as Partial<Reflection> | null | undefined;
   if (!r || typeof r !== 'object') return undefined;
-  return { opacity: clamp(r.opacity, 0, 1, 1), distance: length(r.distance), size: clamp(r.size, 0, 1, 1) };
+  return {
+    opacity: clamp(r.opacity, 0, 1, 1),
+    distance: length(r.distance),
+    size: clamp(r.size, 0, 1, 1),
+    ...readReflectionCopy(r, MAX_LENGTH),
+  };
+}
+
+/** Whether a reflection is the mirror image straight down the app makes, sharp and fading to nothing. */
+export function isPlainReflection({ opacity: _o, distance: _d, size: _s, ...copy }: Reflection): boolean {
+  return Object.keys(copy).length === 0;
+}
+
+const DOWN = Math.PI / 2;
+
+/**
+ * Where the reflection of a `w × h` box falls, as {@link shadowMatrix} has it,
+ * and the line it fades along in the space `m` leads to: `stops` are places
+ * (0..1) on it with the opacity there.
+ */
+export function reflectionPlace(
+  r: Reflection,
+  size: { w: number; h: number },
+  m: Affine,
+  mirror?: { h: boolean; v: boolean },
+): { matrix: Affine; fade: { x1: number; y1: number; x2: number; y2: number; stops: Array<[number, number]> } } {
+  const { angle = DOWN, fadeAngle = DOWN, scaleX = 1, scaleY = -1, align = 'bl', rotWithShape = true, start = 0 } = r;
+  const matrix = shadowMatrix(
+    { ...r, color: '#000000', blur: 0, angle, scaleX, scaleY, align, rotWithShape },
+    size, m, mirror,
+  );
+  const placed = multiply(matrix, m);
+  const turn = rotWithShape ? Math.atan2(m.b * (mirror?.h ? -1 : 1), m.a * (mirror?.h ? -1 : 1)) : 0;
+  const [ux, uy] = [Math.cos(fadeAngle + turn), Math.sin(fadeAngle + turn)];
+  const along = [[0, 0], [size.w, 0], [0, size.h], [size.w, size.h]].map(
+    ([x, y]) => (placed.a * x + placed.c * y + placed.e) * ux + (placed.b * x + placed.d * y + placed.f) * uy,
+  );
+  const [from, to] = [Math.min(...along), Math.max(...along)];
+  const end = Math.max(start, r.size);
+  return {
+    matrix,
+    fade: {
+      x1: from * ux, y1: from * uy, x2: to * ux, y2: to * uy,
+      stops: [[start, r.opacity], [end, r.endOpacity ?? 0]],
+    },
+  };
 }
 
 /** All stored effects, checked; `undefined` when there are none. */
@@ -215,8 +260,13 @@ export function paintOverhang(
 
 const PX_PER_PT = 96 / 72;
 
+/** A reflection with its lengths `scale` times as long. */
+export function scaleReflection<T extends { distance: number; blur?: number }>(r: T, scale: number): T {
+  return { ...r, distance: r.distance * scale, ...(r.blur && { blur: r.blur * scale }) };
+}
+
 /** Effects of a run, in points, as those of an element, in px. */
-export function effectsOfText({ shadow, glow, innerShadow, reflection }: TextEffects): Effects {
+export function effectsOfText({ shadow, glow, innerShadow, softEdge, reflection }: TextEffects): Effects {
   // An element's effect has its opacity beside the color.
   const tint = (stored: NonNullable<TextEffects['shadow']>['color']) => {
     if (typeof stored === 'string') return { color: stored, opacity: 1 };
@@ -233,7 +283,8 @@ export function effectsOfText({ shadow, glow, innerShadow, reflection }: TextEff
     ...(shadow && { shadow: { ...shade(shadow), rotWithShape: true } }),
     ...(glow && { glow: { ...tint(glow.color), radius: glow.radius * PX_PER_PT } }),
     ...(innerShadow && { innerShadow: shade(innerShadow) }),
-    ...(reflection && { reflection: { ...reflection, distance: reflection.distance * PX_PER_PT } }),
+    ...(softEdge && { softEdge: { radius: softEdge.radius * PX_PER_PT } }),
+    ...(reflection && { reflection: scaleReflection(reflection, PX_PER_PT) }),
   };
 }
 
@@ -244,8 +295,8 @@ export function effectsOfText({ shadow, glow, innerShadow, reflection }: TextEff
  */
 export function liftTextEffects(blocks: Block[]): { blocks: Block[]; effects?: Effects } {
   const lifted = blocks.flatMap((b) => b.inlines.filter((i) => i.text.trim()).map((i) => {
-    const { shadow, glow, innerShadow, reflection } = i.style.textEffects ?? {};
-    return { shadow, glow, innerShadow, reflection };
+    const { shadow, glow, innerShadow, softEdge, reflection } = i.style.textEffects ?? {};
+    return { shadow, glow, innerShadow, softEdge, reflection };
   }));
   const [first] = lifted;
   const key = JSON.stringify(first);

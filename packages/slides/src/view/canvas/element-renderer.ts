@@ -1,5 +1,5 @@
-import type { Effects, Element } from '../../model/element';
-import { paintOverhang, readEffects, TEXT_OVERHANG } from '../../model/effects';
+import type { Effects, Element, GroupElement, TextBody } from '../../model/element';
+import { paintOverhang, readEffects, readReflection, TEXT_OVERHANG } from '../../model/effects';
 import type { AnimState } from '../../anim/state';
 import type { Master, PlaceholderStyle } from '../../model/master';
 import { placeholderHintFor } from '../../model/placeholder-hints';
@@ -15,6 +15,7 @@ import {
   type GroupTransform,
 } from '../../model/group';
 import { boundingBox } from '../../model/frame';
+import { readThreeD, type ThreeD } from '../../model/three-d';
 import { withAnimState } from './anim-paint';
 import { withLook } from './anim-look';
 import { relativeTo } from '../../anim/state';
@@ -24,6 +25,8 @@ import { drawConnectorLabel } from './connector-label';
 import { drawShape, isSingleDraw, paintShapeText } from './shape-renderer';
 import { createLayer, drawLayer, isLayerContext } from './paint-layer';
 import { paintWithEffects } from './silhouette-effects';
+import { planeBody, solidBody, type SolidSource, type StandingText } from './solid-renderer';
+import { pictureOutline, sideColor, solidOutline } from './shapes/outline';
 import { drawTable } from './table-renderer';
 import { drawText, paintTextBoxDecorations } from './text-renderer';
 import { getOrLoadImage } from './image-cache';
@@ -46,6 +49,8 @@ export interface ElementPaintOptions {
   master?: Master;
   /** What shows in place of an image element's bitmap; see `SlideRendererOptions`. */
   livePicture?: (elementId: string) => LivePicture | undefined;
+  /** Inside a turned group: where to put text that is not to turn with it. */
+  standing?: { from: GroupTransform; texts: StandingText[] };
 }
 const NO_PAINT_OPTIONS: ElementPaintOptions = {};
 
@@ -193,12 +198,12 @@ function drawElementBody(
       const worldEl = (elementsLookup.get(element.id) ?? element) as typeof element;
       ctx.save();
       ctx.transform(inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty);
-      drawConnector(ctx, worldEl, elementsLookup, theme);
+      drawConnector(ctx, worldEl, elementsLookup, theme, PX_PER_INCH * deckFontScale(doc.meta));
       noteConnectorLink(ctx, worldEl);
       drawConnectorLabel(ctx, worldEl, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
       ctx.restore();
     } else {
-      drawConnector(ctx, element, elementsLookup, theme);
+      drawConnector(ctx, element, elementsLookup, theme, PX_PER_INCH * deckFontScale(doc.meta));
       noteConnectorLink(ctx, element);
       drawConnectorLabel(ctx, element, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
     }
@@ -271,16 +276,18 @@ function drawElementBody(
         parentTransform,
         groupToTransform(element),
       );
-      const paintChildren = (target: CanvasRenderingContext2D) => {
+      const paintChildren = (target: CanvasRenderingContext2D, texts?: StandingText[]) => {
+        const options = texts ? { ...paintOpts, standing: { from: childTransform, texts } } : paintOpts;
         for (const child of element.data.children) {
           drawElement(
             target, child, doc, theme, onAssetLoad,
-            elementsLookup, totalFlip, childTransform, undefined, paintOpts,
+            elementsLookup, totalFlip, childTransform, undefined, options,
           );
         }
       };
       noteElementLink(ctx, element, size, () => {
-        paintGroup(ctx, size, element.data.effects, theme, totalFlip, paintChildren);
+        const pxPerInch = PX_PER_INCH * deckFontScale(doc.meta);
+        paintGroup(ctx, size, element.data.effects, theme, totalFlip, pxPerInch, paintChildren);
       });
     } else {
       // Resolved per-deck so PPTX decks authored at a non-default
@@ -298,13 +305,44 @@ function drawElementBody(
       const shadow = effects?.shadow;
       // Reflection is a separate faded mirror painted below the element
       // (single-silhouette leaves only — shape / image / text).
-      const reflection = element.data.effects?.reflection;
+      const reflection = readReflection(element.data.effects?.reflection);
       // Repaint once the picture of a fill arrives; the painters, which only
       // know the context, show its base color until then.
-      if (element.type !== 'image') {
-        for (const { src } of picturesOf([element])) getOrLoadImage(src, onAssetLoad);
+      for (const picture of picturesOf([element])) {
+        // An image element sees to its own.
+        if (picture !== element.data) getOrLoadImage(picture.src, onAssetLoad);
       }
       noteElementLink(ctx, element, size);
+      const scene = {
+        mirror: totalFlip,
+        pxPerInch: PX_PER_INCH * fontScale,
+        // Not while a paragraph moves, a picture is still on its way, or text is noted.
+        paintKey: () => (paragraphs?.size || paintOpts.standing || !picturesOf([element]).every(({ src }) => getOrLoadImage(src, onAssetLoad))
+          ? undefined
+          : JSON.stringify([element.data, fontScale, fonts && [...fonts], totalFlip, frame.rotation])),
+      };
+      // Text with bevels and depth of its own (`TextBody.threeD`).
+      const solidText = (text: TextBody | undefined, paint: (t: CanvasRenderingContext2D) => void) => {
+        const threeD = text?.threeD && readThreeD(text.threeD);
+        if (!threeD) return paint;
+        const { standing } = paintOpts;
+        if (threeD.flat && standing) {
+          const out = invertGroupTransform(standing.from);
+          const place = out && composeGroupMatrix({ ...IDENTITY_GROUP_TRANSFORM, ...out },
+            composeGroupMatrix(parentTransform, groupToTransform({ frame, data: {} } as GroupElement)));
+          let noted = !place;
+          return () => {
+            if (!noted) standing.texts.push({ place: place!, size, z: threeD.flat!.z, paint });
+            noted = true;
+          };
+        }
+        return (t: CanvasRenderingContext2D) => {
+          const key = paragraphs?.size ? undefined : JSON.stringify([text, fontScale, totalFlip, frame.rotation]);
+          const color = text!.blocks[0]?.inlines[0]?.style.color as SolidSource['color'];
+          const source: SolidSource = { ...scene, outline: 'painted', key, overhang: TEXT_OVERHANG, color, body: paint };
+          (solidBody(t, size, threeD, source, theme)?.body ?? paint)(t);
+        };
+      };
       switch (element.type) {
         case 'shape': {
           const textFlip = { flipH: totalFlip.h, flipV: totalFlip.v };
@@ -314,36 +352,49 @@ function drawElementBody(
           // glyphs stay readable (PowerPoint / Google Slides behavior).
           const { data } = element;
           const paintGeometry = (t: CanvasRenderingContext2D) => drawShape(t, size, data, theme);
-          const paintText = (t: CanvasRenderingContext2D) =>
+          const paintText = solidText(data.text, (t) =>
             withCounterFlip(t, size, totalFlip, () => {
               paintShapeText(t, size, data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
-            });
+            }));
           // The effects of a shape that shows nothing else are its text's.
           const hollow = !data.fill && !data.stroke && !!data.text;
+          const overhang = hollow ? TEXT_OVERHANG : paintOverhang(size, data);
+          const solid = solidOf(ctx, size, effects, theme, {
+            ...scene, overhang,
+            outline: solidOutline(data, size),
+            key: JSON.stringify([data.kind, data.adjustments, data.path, !!data.fill, data.stroke?.width, data.stroke?.align]),
+            color: sideColor(data),
+            body: hollow ? paintText : paintGeometry,
+            text: hollow ? undefined : paintText,
+          });
           const options = {
-            overhang: hollow ? TEXT_OVERHANG : paintOverhang(size, data),
+            overhang: solid?.overhang ?? overhang,
             mirror: totalFlip,
-            single: !hollow && isSingleDraw(data),
+            single: !solid && !hollow && isSingleDraw(data),
           };
-          const paintBody = hollow ? paintText : paintGeometry;
+          const paintBody = solid?.body ?? (hollow ? paintText : paintGeometry);
           const painted = paintWithEffects(ctx, size, effects, theme, paintBody, options);
           if (!painted) {
             if (shadow) applyShadow(ctx, shadow, theme);
-            paintGeometry(ctx);
+            (solid?.body ?? paintGeometry)(ctx);
             // Clear before the text pass so glyphs aren't double-shadowed
             // on top of the already-shadowed fill.
             if (shadow) clearShadow(ctx);
           }
-          if (!painted || !hollow) paintText(ctx);
+          if (!solid && (!painted || !hollow)) paintText(ctx);
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
+              if (solid) {
+                if (!paintWithEffects(t, size, innerEffects(effects), theme, solid.body, options)) solid.body(t);
+                return;
+              }
               // Match the main pass: geometry mirrors with the element's
               // flip (applied when the mirror is blitted), text stays
               // readable via counter-flip. No-op when the element isn't
               // flipped.
               if (!paintWithEffects(t, size, innerEffects(effects), theme, paintGeometry, options)) paintGeometry(t);
               paintText(t);
-            });
+            }, totalFlip);
           }
           break;
         }
@@ -373,16 +424,33 @@ function drawElementBody(
           // flip so the box position still mirrors (via the surrounding
           // transform) but the text inside reads left-to-right.
           const { data } = element;
-          const paintText = (t: CanvasRenderingContext2D, what = data) =>
-            withCounterFlip(t, size, totalFlip, () => {
+          const paintText = (target: CanvasRenderingContext2D, all = data): void => {
+            let what = all;
+            // Only the glyphs are solid, not the box behind them.
+            if (what.threeD && (what.fill || what.stroke)) {
+              paintTextBoxDecorations(target, size, what, theme);
+              what = { ...what, fill: undefined, stroke: undefined };
+            }
+            solidText(what, (t) => withCounterFlip(t, size, totalFlip, () => {
               const rotation = frame.rotation;
               drawText(t, size, what, theme, { placeholderHint, fontScale, fonts, rotation, paragraphs });
-            });
+            }))(target);
+          };
           // A box casts the effects itself, and its text stands on it.
           const boxed = !!data.fill || !!data.stroke;
           const paintBox = (t: CanvasRenderingContext2D) => paintTextBoxDecorations(t, size, data, theme);
-          const options = { mirror: totalFlip, overhang: boxed ? paintOverhang(size, data) : TEXT_OVERHANG };
+          const overhang = boxed ? paintOverhang(size, data) : TEXT_OVERHANG;
+          const solid = placeholderHint ? undefined : solidOf(ctx, size, effects, theme, {
+            ...scene, overhang,
+            outline: solidOutline({ ...data, kind: 'rect' }, size),
+            key: JSON.stringify(['rect', !!data.fill, data.stroke?.width, data.stroke?.align]),
+            color: sideColor(data),
+            body: boxed ? paintBox : (t) => paintText(t),
+            text: boxed ? (t) => paintText(t, { ...data, fill: undefined, stroke: undefined }) : undefined,
+          });
+          const options = { mirror: totalFlip, overhang: solid?.overhang ?? overhang };
           const paintAll = (t: CanvasRenderingContext2D, applied: typeof effects): boolean => {
+            if (solid) return paintWithEffects(t, size, applied, theme, solid.body, options);
             if (!boxed) return paintWithEffects(t, size, applied, theme, (to) => paintText(to), options);
             if (!paintWithEffects(t, size, applied, theme, paintBox, options)) return false;
             paintText(t, { ...data, fill: undefined, stroke: undefined });
@@ -391,14 +459,15 @@ function drawElementBody(
           const hint = placeholderHint !== undefined && !boxed;
           if (hint || !paintAll(ctx, effects)) {
             if (shadow) applyShadow(ctx, shadow, theme);
-            paintText(ctx);
+            if (solid) solid.body(ctx);
+            else paintText(ctx);
           }
           if (reflection) {
             // Mirror the main pass's counter-flip so reflected text keeps
             // the same orientation as the element under flipH / flipV.
             paintReflection(ctx, size, reflection, (t) => {
-              if (!paintAll(t, innerEffects(effects))) paintText(t);
-            });
+              if (!paintAll(t, innerEffects(effects))) (solid?.body ?? paintText)(t);
+            }, totalFlip);
           }
           break;
         }
@@ -408,17 +477,27 @@ function drawElementBody(
           const { data } = element;
           const live = paintOpts.livePicture?.(element.id);
           if (live === 'hidden') break;
-          const paintImage = (t: CanvasRenderingContext2D) => {
+          const paintFlat = (t: CanvasRenderingContext2D) => {
             drawImageElement(t, size, data, theme, onAssetLoad, live);
           };
+          const overhang = paintOverhang(size, data);
+          // A solid keeps what it baked, which would freeze a playing video.
+          const solid = live ? undefined : solidOf(ctx, size, effects, theme, {
+            ...scene, overhang,
+            outline: pictureOutline(data, size),
+            key: JSON.stringify([data.clip, data.stroke?.width, data.stroke?.align]),
+            color: data.stroke?.color,
+            body: paintFlat,
+          });
+          const paintImage = solid?.body ?? paintFlat;
           const options = {
-            overhang: paintOverhang(size, data),
+            overhang: solid?.overhang ?? overhang,
             mirror: totalFlip,
-            single: !data.clip && !data.stroke,
+            single: !solid && !data.clip && !data.stroke,
           };
           if (!paintWithEffects(ctx, size, effects, theme, paintImage, options)) {
             if (shadow) applyShadow(ctx, shadow, theme);
-            if (shadow && (data.clip || data.stroke)) {
+            if (shadow && !solid && (data.clip || data.stroke)) {
               // One silhouette: the outline must not shade the picture.
               if (paintShadowOnly(ctx, size, paintImage, (data.stroke?.width ?? 0) / 2)) clearShadow(ctx);
             }
@@ -427,7 +506,7 @@ function drawElementBody(
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
               if (!paintWithEffects(t, size, innerEffects(effects), theme, paintImage, options)) paintImage(t);
-            });
+            }, totalFlip);
           }
           break;
         }
@@ -464,6 +543,22 @@ function drawElementBody(
   void doc;
 }
 
+/** At which a deck of the default size is shown. */
+const PX_PER_INCH = 96;
+
+/** The element as a solid, where its 3-D settings show; a hollow one is only turned. */
+function solidOf(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  effects: Effects | undefined,
+  theme: Theme,
+  source: SolidSource,
+) {
+  const threeD: ThreeD | undefined = effects?.threeD && readThreeD(effects.threeD);
+  if (!threeD) return undefined;
+  return solidBody(ctx, size, threeD, source, theme) ?? (source.outline ? undefined : planeBody(ctx, size, threeD, source));
+}
+
 /** The effects a reflection shows too; the others lie outside what it mirrors. */
 function innerEffects(effects: Effects | undefined): Effects {
   return { softEdge: effects?.softEdge, innerShadow: effects?.innerShadow };
@@ -479,11 +574,16 @@ function paintGroup(
   effects: Effects | undefined,
   theme: Theme,
   mirror: FlipState,
-  paintChildren: (target: CanvasRenderingContext2D) => void,
+  pxPerInch: number,
+  paintMembers: (target: CanvasRenderingContext2D, standing?: StandingText[]) => void,
 ): void {
-  const reflection = effects?.reflection;
+  const threeD = effects?.threeD && readThreeD(effects.threeD);
+  const turned = threeD && planeBody(ctx, size, threeD, { body: paintMembers, overhang: TEXT_OVERHANG, mirror, pxPerInch });
+  const paintChildren = turned?.body ?? paintMembers;
+  const overhang = turned?.overhang ?? TEXT_OVERHANG;
+  const reflection = readReflection(effects?.reflection);
   const wanted = !recordsLinks(ctx) && (readEffects(effects) || reflection);
-  const layer = wanted ? createLayer(ctx, size, TEXT_OVERHANG) : undefined;
+  const layer = wanted ? createLayer(ctx, size, overhang) : undefined;
   if (!layer) {
     paintChildren(ctx);
     return;
@@ -494,8 +594,8 @@ function paintGroup(
     if (target === ctx && !isLayerContext(ctx)) paintChildren(ctx);
     else drawLayer(target, layer);
   };
-  if (!paintWithEffects(ctx, size, effects, theme, paint, { overhang: TEXT_OVERHANG, mirror })) paint(ctx);
-  if (reflection) paintReflection(ctx, size, reflection, (t) => drawLayer(t, layer));
+  if (!paintWithEffects(ctx, size, effects, theme, paint, { overhang, mirror })) paint(ctx);
+  if (reflection) paintReflection(ctx, size, reflection, (t) => drawLayer(t, layer), mirror);
 }
 
 /**

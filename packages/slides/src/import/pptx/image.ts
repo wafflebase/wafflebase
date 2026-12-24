@@ -4,12 +4,12 @@ import { generateId } from '../../model/element';
 import { imageDpi } from '../../model/image-dpi';
 import { readTile, type Picture, type PictureTile } from '../../model/picture';
 import type { BackgroundImage } from '../../model/presentation';
-import type { ColorScheme } from '../../model/theme';
+import type { ColorScheme, PaintedColor } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { EMU_PER_INCH, parseXfrm } from './geometry';
 import { parseImageClip } from './image-clip';
-import { parseImageAdjustments, readAltText } from './effects';
+import { overlayFills, parseImageAdjustments, readAltText } from './effects';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
@@ -44,6 +44,8 @@ export interface ImageParseContext {
    * duotones. Optional; the context of a part that is not a slide lacks it.
    */
   clrMap?: ClrMap;
+  /** Reads the gradient, pattern or picture that lies over a picture; without it those are counted. */
+  readFill?: (host: Element, images: ImageParseContext) => Promise<PaintedColor | undefined>;
   /** Deck palette, to average the paint of a slide background. */
   themeColors?: ColorScheme;
 }
@@ -79,7 +81,12 @@ export async function parseBlipFill(
   const opacity = blip ? parseAlphaModFix(child(blip, 'alphaModFix')) : undefined;
   // Recolor / brightness / contrast live on `<a:blip>` itself, so both
   // `<p:pic>` and shape-`blipFill` images inherit them through here.
-  const adjustments = parseImageAdjustments(blip, ctx.clrMap, ctx.report);
+  const fills = new Map<Element, PaintedColor>();
+  for (const host of blip && ctx.readFill ? overlayFills(blip) : []) {
+    const fill = await ctx.readFill!(host, ctx);
+    if (fill) fills.set(host, fill);
+  }
+  const adjustments = parseImageAdjustments(blip, ctx.clrMap, ctx.report, { scale: ctx.scale, fills });
   return {
     src,
     ...(crop ? { crop } : {}),

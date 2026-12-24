@@ -12,7 +12,7 @@
  *   - `gridSpan === 1` or absent → omit the attribute
  *   - `rowSpan === 1` or absent → omit the attribute
  *
- * Border ordering in `<a:tcPr>`: lnL → lnR → lnT → lnB → lnTlToBr → lnBlToTr → fill.
+ * Border ordering in `<a:tcPr>`: lnL → lnR → lnT → lnB → lnTlToBr → lnBlToTr → cell3D → fill.
  * This is the order CT_TableCellProperties declares.
  */
 import {
@@ -28,7 +28,8 @@ import { textBodyToXml, textDirectionAttr } from './text.js';
 import type { HyperlinkRIdResolver } from './link.js';
 import { fillXml } from './color.js';
 import { areaFillXml, type PictureResolver } from './picture.js';
-import { dashXml } from './connector.js';
+import { cellThreeDXml } from './effects.js';
+import { compoundAttr, dashXml } from './connector.js';
 
 export function tableToXml(
   el: TableElement,
@@ -133,7 +134,7 @@ function tcPrXml(cell: TableCell, resolvePicture?: PictureResolver): string {
   const ln = (side: 'L' | 'R' | 'T' | 'B' | 'TlToBr' | 'BlToTr', border: CellBorder | undefined): string => {
     if (!border) return '';
     const w = pxToEmu(border.width);
-    return `<a:ln${side} w="${w}">${fillXml(border.color)}${dashXml(border.dash, border.dashes)}</a:ln${side}>`;
+    return `<a:ln${side} w="${w}"${compoundAttr(border.compound)}>${fillXml(border.color)}${dashXml(border.dash, border.dashes)}</a:ln${side}>`;
   };
 
   const borders = b
@@ -144,7 +145,7 @@ function tcPrXml(cell: TableCell, resolvePicture?: PictureResolver): string {
 
   const fill = cell.style.fill ? areaFillXml(cell.style.fill, resolvePicture) : '';
 
-  return `<a:tcPr${marginAttrs(cell)}${textDirectionAttr(cell.body.direction)}${anchorAttr(cell)}>${borders}${fill}</a:tcPr>`;
+  return `<a:tcPr${marginAttrs(cell)}${textDirectionAttr(cell.body.direction)}${anchorAttr(cell)}>${borders}${cellThreeDXml(cell.style.threeD)}${fill}</a:tcPr>`;
 }
 
 /** Always written: our default padding is not the one OOXML assumes. */

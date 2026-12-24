@@ -60,6 +60,7 @@ import type { SlidesStore } from '../../store/store';
 import type { Endpoint } from '../../model/connector';
 import { resolveEndpoint } from '../canvas/connector-frame';
 import { SlideRenderer, type SlideRendererOptions } from '../canvas/slide-renderer';
+import { drafting } from '../canvas/solid-renderer';
 import { screenToWorld, type Viewport } from '../canvas/viewport';
 import {
   alignFrames,
@@ -7176,7 +7177,7 @@ class SlidesEditorImpl implements SlidesEditor {
         adjustments,
       ),
     };
-    this.renderer.forceRender(synthetic, this.options.store.read());
+    drafting(() => this.renderer.forceRender(synthetic, this.options.store.read()));
     // Repaint overlay so adjustment handles follow the live shape.
     // `buildElementWorldLookup` resolves the live element (with the new
     // adjustments) AND composes ancestor group transforms into its

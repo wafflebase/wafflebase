@@ -1,11 +1,11 @@
 import type { TextEffects } from '@wafflebase/docs';
-import type { ColorScheme, PaintedColor, ThemeColor } from '../../model/theme';
+import type { ColorScheme, PaintedColor } from '../../model/theme';
 import { parseColorFromContainer, type ClrMap } from './color';
-import { isPlainReflection, parseReflection } from './effects';
+import { effectElements, parseReflection } from './effects';
 import { parsePatternFill } from './paint-blend';
 import type { ImportReport } from './report';
 import { parseGradientFill, toPaintedColor } from './shape';
-import { attrInt, child, children } from './xml';
+import { attrInt, child } from './xml';
 
 export interface RunPaintContext {
   clrMap?: ClrMap;
@@ -35,8 +35,8 @@ export function parseRunFill(host: Element, ctx: RunPaintContext): PaintedColor 
 }
 
 /**
- * `<a:ln>`, `<a:noFill>` and `<a:effectLst>` of a run. Effects we do not paint
- * (a soft edge, a slanted reflection, ...) are counted.
+ * `<a:ln>`, `<a:noFill>` and `<a:effectLst>` (or `<a:effectDag>`) of a run.
+ * Effects we do not paint are counted.
  */
 export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffects | undefined {
   const effects: TextEffects = {};
@@ -45,16 +45,15 @@ export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffect
   const ln = child(rPr, 'ln');
   const lineFill = ln && parseRunFill(ln, ctx);
   if (ln && lineFill) {
-    const { paint, ...color } = lineFill;
-    if (paint) ctx.report.textApproximated += 1;
     // PowerPoint writes `w` on every line it draws; 9525 is its thinnest preset.
-    effects.outline = { color: color as ThemeColor, width: (attrInt(ln, 'w') ?? 9525) / EMU_PER_PT };
+    effects.outline = { color: lineFill, width: (attrInt(ln, 'w') ?? 9525) / EMU_PER_PT };
   }
 
+  // Not in the schema, which gives lines no picture.
   if (ln && child(ln, 'blipFill')) ctx.report.textApproximated += 1;
 
-  const list = child(rPr, 'effectLst');
-  for (const effect of list ? children(list) : []) {
+  const list = child(rPr, 'effectLst') ?? child(rPr, 'effectDag');
+  for (const effect of list ? effectElements(list) : []) {
     const color = parseColorFromContainer(effect, ctx.clrMap);
     if ((effect.localName === 'outerShdw' || effect.localName === 'innerShdw') && color) {
       const dist = (attrInt(effect, 'dist') ?? 0) / EMU_PER_PT;
@@ -68,12 +67,15 @@ export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffect
     } else if (effect.localName === 'glow' && color) {
       effects.glow = { color, radius: (attrInt(effect, 'rad') ?? 0) / EMU_PER_PT };
     } else if (effect.localName === 'reflection') {
-      effects.reflection = parseReflection(effect, { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT });
-      if (!isPlainReflection(effect)) ctx.report.textApproximated += 1;
+      // It turns with the text, as ours does: each line has its own.
+      const { rotWithShape: _, ...reflection } = parseReflection(effect, { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT });
+      effects.reflection = reflection;
+    } else if (effect.localName === 'softEdge') {
+      const radius = (attrInt(effect, 'rad') ?? 0) / EMU_PER_PT;
+      if (radius > 0) effects.softEdge = { radius };
     } else {
       ctx.report.textApproximated += 1;
     }
   }
-  if (child(rPr, 'effectDag')) ctx.report.textApproximated += 1;
   return Object.keys(effects).length > 0 ? effects : undefined;
 }

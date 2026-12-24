@@ -55,6 +55,7 @@ const shadeColor = (s: Pick<Shade, 'color' | 'opacity'>, theme: Theme): string =
 
 /** A blur this wide in pixels hides that its source was drawn coarser. */
 const SOFT_PIXELS = 8;
+const MAX_DENSITY = 4;
 /** Doublings that make a silhouette opaque: 5% opacity becomes 96%. */
 const SOLID_STEPS = 6;
 type Mask = { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; scale: number };
@@ -161,7 +162,11 @@ export function paintWithEffects(
     softEdge?.radius ?? 0,
     innerShadow ? innerShadow.distance + 2 * innerShadow.blur : 0,
   );
-  const layer = createLayer(ctx, size, overhang + reach);
+  // A canvas has no way to fade over a pixel or two, as in a thumbnail, but
+  // on a finer layer it is more of them.
+  const soft = softEdge ? softEdge.radius * scale : SOFT_PIXELS;
+  const density = soft > 0 ? Math.max(1, Math.min(MAX_DENSITY, SOFT_PIXELS / soft)) : 1;
+  const layer = createLayer(ctx, size, overhang + reach, density);
   if (!layer) return false;
   body(layer.ctx);
   const place = invert(layer.fromDevice)!;

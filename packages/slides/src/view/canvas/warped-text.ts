@@ -3,6 +3,7 @@ import { runInk } from '@wafflebase/docs';
 import type { Affine } from '../../model/effects';
 import type { TextWarp } from '../../model/element';
 import { blankCanvas } from './paint-layer';
+import { fontsReady, PixelCache } from './pixel-cache';
 import type { FrameSize, Point } from './shapes/builder';
 import { warpText, type WarpTriangle, type WarpedText } from './shapes/text-warp';
 
@@ -17,24 +18,9 @@ import { warpText, type WarpTriangle, type WarpedText } from './shapes/text-warp
 /** Fine enough: a column of a slide-wide text is 20 px. */
 const MESH = { columns: 96, rows: 4 };
 const MAX_SIDE = 4096;
-/** Bitmaps kept, and the pixels they may have in all: about 130 MB. */
-const MAX_CACHED = 64;
-const MAX_CACHED_PIXELS = 32e6;
 
 type Warped = { canvas: HTMLCanvasElement; x: number; y: number; w: number; h: number };
-const cache = new Map<string, Warped>();
-
-let watching = false;
-/** A face that arrives late changes the text without changing its key. */
-function watchFonts(): boolean {
-  const fonts = typeof document === 'undefined' ? undefined : document.fonts;
-  if (!fonts) return true;
-  if (!watching) {
-    watching = true;
-    fonts.addEventListener?.('loadingdone', () => cache.clear());
-  }
-  return fonts.status !== 'loading';
-}
+const cache = new PixelCache<Warped>(({ canvas }) => canvas.width * canvas.height);
 
 export interface WarpSource {
   layout: DocumentLayout;
@@ -62,7 +48,7 @@ export function warpedText(
   const m = ctx.getTransform?.();
   const scale = m ? Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 0;
   if (!(scale > 0)) return undefined;
-  const key = watchFonts() && source.key ? `${scale.toFixed(4)}|${source.key}` : undefined;
+  const key = fontsReady(cache) && source.key ? `${scale.toFixed(4)}|${source.key}` : undefined;
   let done = key === undefined ? undefined : cache.get(key);
   if (!done) {
     const measuring = blankCanvas(1, 1)?.ctx;
@@ -74,22 +60,9 @@ export function warpedText(
     done = bend(text, size, scale, source);
     if (!done) return undefined;
   }
-  if (key !== undefined) keep(key, done);
+  if (key !== undefined) cache.keep(key, done);
   const { canvas, x, y, w, h } = done;
   return (target) => target.drawImage(canvas, x, y, w, h);
-}
-
-/** Most recently used last. */
-function keep(key: string, value: Warped): void {
-  cache.delete(key);
-  cache.set(key, value);
-  let pixels = 0;
-  for (const { canvas } of cache.values()) pixels += canvas.width * canvas.height;
-  for (const [old, { canvas }] of cache) {
-    if (old === key || (cache.size <= MAX_CACHED && pixels <= MAX_CACHED_PIXELS)) break;
-    pixels -= canvas.width * canvas.height;
-    cache.delete(old);
-  }
 }
 
 function paintGlyphs(
