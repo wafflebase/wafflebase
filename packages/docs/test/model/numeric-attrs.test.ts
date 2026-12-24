@@ -107,6 +107,15 @@ describe('the CRDT read boundary bands them', () => {
     expect(inlineStyle({ fontSize: '1e9' }).fontSize).toBe(MAX_FONT_SIZE);
   });
 
+  test('charScale', () => {
+    expect(inlineStyle({ charScale: '0.9' }).charScale).toBe(0.9);
+    expect(inlineStyle({ charScale: '1e308' }).charScale).toBe(6);
+    expect(inlineStyle({ charScale: '1e-9' }).charScale).toBe(0.01);
+    for (const bad of ['0', '-1', 'x', 'Infinity', '1']) {
+      expect('charScale' in inlineStyle({ charScale: bad })).toBe(false);
+    }
+  });
+
   test('letterSpacing and wordSpacing', () => {
     const style = inlineStyle({ letterSpacing: '-1.82', wordSpacing: '4.03' });
     expect(style.letterSpacing).toBe(-1.82);
@@ -576,5 +585,18 @@ describe('bandBlockNumerics — the codec-free bodies', () => {
     ] as unknown as Block[];
 
     expect(bandBlockNumerics(structuredClone(blocks))).toEqual(blocks);
+  });
+});
+
+describe('bandBlockNumerics — charScale', () => {
+  test('drops what is not a scale and clamps the rest', () => {
+    const band = (charScale: unknown) => {
+      const blocks = [{ id: 'b', type: 'paragraph', style: {}, inlines: [{ text: 'x', style: { charScale } }] }];
+      const out = bandBlockNumerics(blocks as unknown as Block[]);
+      return out[0].inlines[0].style;
+    };
+    expect(band(0.9).charScale).toBe(0.9);
+    expect(band(1e9).charScale).toBe(6);
+    for (const bad of [0, -1, NaN, '0.9', null]) expect('charScale' in band(bad)).toBe(false);
   });
 });

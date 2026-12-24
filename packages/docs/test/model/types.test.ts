@@ -254,6 +254,11 @@ describe('inlineStylesEqual', () => {
     expect(inlineStylesEqual({ subscript: true }, { subscript: true })).toBe(true);
   });
 
+  it('should detect charScale difference', () => {
+    expect(inlineStylesEqual({ charScale: 0.9 }, {})).toBe(false);
+    expect(inlineStylesEqual({ charScale: 0.9 }, { charScale: 0.9 })).toBe(true);
+  });
+
   it('should detect href difference', () => {
     expect(inlineStylesEqual({ href: 'https://example.com' }, {})).toBe(false);
     expect(

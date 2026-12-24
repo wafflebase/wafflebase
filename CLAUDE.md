@@ -53,6 +53,11 @@ Integration/e2e tests need `docker compose up -d` first.
   in the background with a long timeout.
 - `.githooks/commit-msg` enforces the commit format below.
 
+## Language
+
+Write code comments, docs, commit messages, and PRs in English.
+Localized UI strings are the exception.
+
 ## Commit messages
 
 - Subject ≤70 chars, says what changed. Line 2 blank. Body lines ≤80 chars,

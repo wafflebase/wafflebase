@@ -68,7 +68,11 @@ export interface ScriptSegment {
 export function splitMixedScript(text: string): ScriptSegment[] {
   if (!text) return [];
   // eslint-disable-next-line no-control-regex
-  const cleaned = text.replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
+  const cleaned = text
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    // Hangul types ranges ("6∼8만원") with U+223C, which the embedded Noto KR
+    // subset has no glyph for; it drew a box. ASCII tilde looks the same.
+    .replace(/\u223C/g, '~');
   if (!cleaned) return [];
   const segments: ScriptSegment[] = [];
   for (const match of cleaned.matchAll(SCRIPT_SPLIT)) {

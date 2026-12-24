@@ -12,6 +12,7 @@ import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
   computeCellLineLayouts,
   getBlockIndexForLine,
+  isLineInBand,
 } from './table-geometry.js';
 import { drawInlineRunBackgroundsForLine, fillSpacedText } from './paint-layout.js';
 
@@ -26,8 +27,10 @@ export {
   cellOriginPx,
   computeTableRangeForPageLine,
   isCellCovered,
+  isLineInBand,
 } from './table-geometry.js';
 export type { MergedCellLineLayout } from './table-geometry.js';
+import type { TableBand } from './table-geometry.js';
 
 /**
  * Compute the absolute Y coordinate of every line in a cell so the
@@ -50,11 +53,14 @@ function computeCellLineAbsoluteYs(
   tableY: number,
   rowYOffsets: number[],
   rowHeights: number[],
+  earlier: TableBand[],
 ): Array<number | null> {
   return computeCellLineLayouts(
     layoutCell.lines, cell, r, rowYOffsets, rowHeights,
-  ).map((ll) =>
-    ll.ownerRow < pageStart || ll.ownerRow >= rowEnd ? null : tableY + ll.runLineY,
+  ).map((ll, li) =>
+    isLineInBand(ll, layoutCell.lines[li].height, cell, rowYOffsets, pageStart, rowEnd, earlier)
+      ? tableY + ll.runLineY
+      : null,
   );
 }
 
@@ -98,6 +104,8 @@ export function renderTableBackgrounds(
   pageStartRow?: number,
   rowSplitOffset?: number,
   rowSplitHeight?: number,
+  /** The table's earlier passes, from `tableBandsBefore`. */
+  earlier: TableBand[] = [],
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -171,6 +179,7 @@ export function renderTableBackgrounds(
       const cellX = tableX + columnXOffsets[c];
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
         layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
+        earlier,
       );
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
@@ -251,6 +260,10 @@ export function renderTableContent(
    * fields are not supported.
    */
   pageNumber?: number,
+  /** The table's earlier passes, from `tableBandsBefore`. */
+  earlier: TableBand[] = [],
+  /** From `tableExtentOnPage`: where a merged cell's box closes. */
+  extent?: { top: number; bottom: number },
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -306,14 +319,7 @@ export function renderTableContent(
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
         const ll = lineLayouts[li];
-        // A middle/bottom-aligned merged cell ignores row boundaries, so a
-        // line can straddle the page break. The canvas clips to the page's
-        // content area: paint it on both pages so each shows its slice.
-        const straddles =
-          (cell.style?.verticalAlign ?? 'top') !== 'top' &&
-          ll.runLineY < (rowYOffsets[rowEnd] ?? Infinity) &&
-          ll.runLineY + line.height > rowYOffsets[pageStart];
-        if ((ll.ownerRow < pageStart || ll.ownerRow >= rowEnd) && !straddles) continue;
+        if (!isLineInBand(ll, line.height, cell, rowYOffsets, pageStart, rowEnd, earlier)) continue;
         const lineAbsoluteY = tableY + ll.runLineY;
         // Render nested table if this line contains one.
         // Backgrounds were already drawn in the first pass
@@ -496,7 +502,9 @@ export function renderTableContent(
           // first line of this list-item block, and anchor it to the
           // same Y used by the text run above.
           const markerLayout = lineLayouts[firstLineIdx];
-          if (markerLayout.ownerRow < pageStart || markerLayout.ownerRow >= rowEnd) continue;
+          if (!isLineInBand(
+            markerLayout, firstLine.height, cell, rowYOffsets, pageStart, rowEnd, earlier,
+          )) continue;
           const markerLineY = tableY + markerLayout.runLineY;
 
           const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
@@ -523,8 +531,9 @@ export function renderTableContent(
   }
 
   // 3. Borders. Clip each cell to the rows physically rendered on this
-  // page so a merged cell split by a page break draws a full 4-sided
-  // rectangle on each page instead of one half-open shape per page.
+  // page (`extent`, which can take several passes) so a merged cell split
+  // by a page break draws a full 4-sided rectangle on each page instead of
+  // one half-open shape per page.
   for (let r = startRow; r < rowEnd; r++) {
     for (let c = 0; c < numCols; c++) {
       const layoutCell = cells[r][c];
@@ -545,13 +554,20 @@ export function renderTableContent(
         cellWidth += columnPixelWidths[c + s];
       }
 
+      let top = rowYOffsets[visibleStart];
       let visibleHeight = 0;
-      for (let rr = visibleStart; rr < visibleEnd; rr++) {
-        visibleHeight += rowHeights[rr];
+      if (rowSpan > 1 && extent) {
+        const last = Math.min(r + rowSpan, numRows) - 1;
+        top = Math.max(rowYOffsets[r], extent.top);
+        visibleHeight = Math.min(rowYOffsets[last] + rowHeights[last], extent.bottom) - top;
+      } else {
+        for (let rr = visibleStart; rr < visibleEnd; rr++) {
+          visibleHeight += rowHeights[rr];
+        }
       }
 
       const x = tableX + columnXOffsets[c];
-      const y = tableY + rowYOffsets[visibleStart];
+      const y = tableY + top;
 
       // Use theme-aware default border color so borders adapt to dark mode
       const themeBorder: BorderStyle = { ...DEFAULT_BORDER_STYLE, color: Theme.defaultColor };

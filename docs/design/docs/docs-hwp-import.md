@@ -186,7 +186,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
 | Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
 | char spacing (%) | `letterSpacing` (pt, percent × size) + `wordSpacing` (pt) for Hangul's half-em space (see [Character and space advance](#character-and-space-advance)) |
-| char ratio (장평) | dropped, reported once |
+| char ratio (장평) | `charScale` (1 = normal) |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
@@ -491,8 +491,9 @@ The model's `letterSpacing` is one constant per character, so the mapper
 solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
 in `map-style.ts`):
 
-- `letterSpacing = size × 자간` — exact for a 1 em syllable (unchanged).
-- `wordSpacing = size × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
+- `charScale = 장평` — every glyph, spaces included.
+- `letterSpacing = size × 장평 × 자간` — exact for a 1 em syllable.
+- `wordSpacing = size × 장평 × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
   added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
   space lands on Hangul's width. `spaceEm` is the mapped web face's space
   (Noto Serif KR 0.256, Gothic A1 0.244, Noto Sans KR 0.224, Nanum
@@ -532,13 +533,17 @@ embedded two-byte Korean fonts).
 
 The half-em space is Hangul's layout rule for every face, Arial included,
 unless the run turns on 글꼴에 어울리는 빈칸 (HWP5 char-shape bit 25, HWPX
-`useFontSpace`). Such a run keeps the face's own space and gets just the
-자간 correction.
+`useFontSpace`). Such a run takes the space of its
+**Latin-slot** face, as Hangul does: a few known faces have their width in
+`SOURCE_SPACE_EM`, and any other keeps the web face's own space.
 
-장평 stays dropped: the only way to approximate it is a negative
-`letterSpacing`, which narrows the pitch without narrowing the glyph, so
-a 90 % 장평 at −11 % 자간 would overlap syllables. The sample's only
-장평 run (`또는`, 90 %) fits without it.
+장평 is `InlineStyle.charScale`, a horizontal glyph scale. `advanceWidth`
+in `view/measurer.ts` multiplies the face's advance by it and then adds the
+two spacings, which stay absolute points. Canvas paints it with
+`ctx.scale`, the PDF painter with `Tz`; both divide the letter spacing by
+the scale, because the transform would shrink it too. DOCX round-trips it
+as `w:w`. Like 자간, only the Hangul slot's ratio is used for a run. No
+editor control sets it.
 
 ### Equations
 
@@ -580,7 +585,7 @@ count converted to text.
   afford: `ImageData.crop*` is not persisted to Yorkie, painted or
   exported, so a model crop would show the whole image. A crop that cannot
   be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
-  whose header size is unreadable or over `maxCropPixels` /
+  whose header size is unreadable or over `maxDecodePixels` /
   `maxTotalCropPixels`)
   falls back to the uncropped upload with the model fields set.
   HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible

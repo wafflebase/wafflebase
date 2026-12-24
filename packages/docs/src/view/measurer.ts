@@ -27,11 +27,13 @@ export interface ResolvedFont {
    * `letterSpacing`; absent / `0` = normal.
    */
   wordSpacing?: number;
+  /** Horizontal glyph scale (`InlineStyle.charScale`); absent = 1. */
+  charScale?: number;
 }
 
 /**
  * The width `letterSpacing` and `wordSpacing` add to `text`, in px. Every
- * `TextMeasurer` adds this to the face's own advance so measured widths
+ * `TextMeasurer` adds this (through `advanceWidth`) to the face's own advance so measured widths
  * stay slice-additive and match what Canvas paints with `ctx.letterSpacing`
  * and `ctx.wordSpacing`.
  */
@@ -49,6 +51,19 @@ export function spacingWidth(
     extra += font.wordSpacing * spaces;
   }
   return extra;
+}
+
+/**
+ * Width of `text` given the face's own advance for it: glyphs scaled by
+ * `charScale`, then the absolute spacings. Every `TextMeasurer` returns
+ * this, so all of them agree with the painters.
+ */
+export function advanceWidth(
+  glyphWidth: number,
+  text: string,
+  font: Pick<ResolvedFont, 'letterSpacing' | 'wordSpacing' | 'charScale'>,
+): number {
+  return glyphWidth * (font.charScale ?? 1) + spacingWidth(text, font);
 }
 
 /**

@@ -25,6 +25,9 @@ export const BMP_BYTES = (() => {
   const b = new Uint8Array(40);
   b[0] = 0x42;
   b[1] = 0x4d;
+  b[14] = 40; // BITMAPINFOHEADER, 2 × 1 px
+  b[18] = 2;
+  b[22] = 1;
   return b;
 })();
 export const WMF_BYTES = new Uint8Array([0xd7, 0xcd, 0xc6, 0x9a, 0, 0, 0, 0]);

@@ -15,6 +15,7 @@ import {
   normalizeCellPadding,
   normalizeFontSize,
   clampSpacing,
+  normalizeCharScale,
   normalizeLineHeight,
 } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
@@ -161,6 +162,8 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   if (letterSpacing !== undefined) style.letterSpacing = clampSpacing(letterSpacing);
   const wordSpacing = asNumber(value.wordSpacing);
   if (wordSpacing !== undefined) style.wordSpacing = clampSpacing(wordSpacing);
+  const charScale = normalizeCharScale(asNumber(value.charScale));
+  if (charScale !== undefined) style.charScale = charScale;
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
   // paginator splits an oversized row one page per iteration. Banded exactly

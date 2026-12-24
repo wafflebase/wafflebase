@@ -138,16 +138,30 @@ export function normalizeFontSize(raw: number | undefined): number | undefined {
 export const clampSpacing = (v: number): number =>
   Math.max(-MAX_FONT_SIZE, Math.min(MAX_FONT_SIZE, v));
 
+/** Bounds of `InlineStyle.charScale`: OOXML `ST_TextScale`'s 1–600 %. */
+const MIN_CHAR_SCALE = 0.01;
+const MAX_CHAR_SCALE = 6;
+
 /**
- * The `letterSpacing` / `wordSpacing` run attributes (points), each kept only
- * when finite and clamped to ±`MAX_FONT_SIZE`, so a corrupt value cannot
- * overflow a line's measured width. Shared by the editor's Yorkie reader and the
- * snapshot reader so both decode a run the same way.
+ * A `charScale` every reader can trust: positive, clamped to 1–600 %, or
+ * `undefined` for normal width (absent, malformed, non-positive, or 1).
+ */
+export function normalizeCharScale(raw: number | undefined): number | undefined {
+  if (raw === undefined || !Number.isFinite(raw) || raw <= 0 || raw === 1) return undefined;
+  return Math.max(MIN_CHAR_SCALE, Math.min(MAX_CHAR_SCALE, raw));
+}
+
+/**
+ * The `letterSpacing` / `wordSpacing` / `charScale` run attributes. The
+ * spacings (points) are kept only when finite and clamped to
+ * ±`MAX_FONT_SIZE`, so a corrupt value cannot overflow a line's measured
+ * width; `charScale` goes through `normalizeCharScale`. Shared by the
+ * editor's Yorkie reader and the snapshot reader so both decode a run the same way.
  */
 export function parseSpacingAttrs(
   attrs: Record<string, string>,
-): { letterSpacing?: number; wordSpacing?: number } {
-  const out: { letterSpacing?: number; wordSpacing?: number } = {};
+): { letterSpacing?: number; wordSpacing?: number; charScale?: number } {
+  const out: { letterSpacing?: number; wordSpacing?: number; charScale?: number } = {};
   if ('letterSpacing' in attrs) {
     const v = Number(attrs.letterSpacing);
     if (Number.isFinite(v) && v !== 0) out.letterSpacing = clampSpacing(v);
@@ -155,6 +169,10 @@ export function parseSpacingAttrs(
   if ('wordSpacing' in attrs) {
     const v = Number(attrs.wordSpacing);
     if (Number.isFinite(v) && v !== 0) out.wordSpacing = clampSpacing(v);
+  }
+  if ('charScale' in attrs) {
+    const v = normalizeCharScale(Number(attrs.charScale));
+    if (v !== undefined) out.charScale = v;
   }
   return out;
 }
@@ -378,6 +396,9 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       const fontSize = normalizeFontSize(asFiniteNumber(inlineStyle.fontSize));
       if (fontSize === undefined) delete inlineStyle.fontSize;
       else inlineStyle.fontSize = fontSize;
+      const charScale = normalizeCharScale(asFiniteNumber(inlineStyle.charScale));
+      if (charScale === undefined) delete inlineStyle.charScale;
+      else inlineStyle.charScale = charScale;
       const image = asRecord(inlineStyle.image);
       if (
         image

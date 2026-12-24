@@ -127,6 +127,114 @@ export function computeCellLineLayouts(
 }
 
 /**
+ * The part of a table that sits on a page, from the first of its lines there
+ * to the last, in table-logical px. A merged cell's box is cut to this, not
+ * to one pass: it closes at the page break, but no rule crosses the cell
+ * where a split row starts a new pass in the middle of the page.
+ */
+export function tableExtentOnPage(
+  page: LayoutPage,
+  plIndex: number,
+  layoutTable: Pick<LayoutTable, 'rowYOffsets' | 'rowHeights'>,
+): { top: number; bottom: number } {
+  const { blockIndex } = page.lines[plIndex];
+  let first = plIndex;
+  let last = plIndex;
+  while (page.lines[first - 1]?.blockIndex === blockIndex) first--;
+  while (page.lines[last + 1]?.blockIndex === blockIndex) last++;
+  const topOf = (pl: PageLine) => layoutTable.rowYOffsets[pl.lineIndex] + (pl.rowSplitOffset ?? 0);
+  const end = page.lines[last];
+  return {
+    top: topOf(page.lines[first]),
+    bottom: topOf(end) + (end.rowSplitHeight ?? layoutTable.rowHeights[end.lineIndex]),
+  };
+}
+
+/**
+ * What one table pass could show: it paints rows up to `rowEnd` (exclusive),
+ * and nothing below `reach` (table-logical px), where its clip ends.
+ */
+export interface TableBand {
+  rowEnd: number;
+  reach: number;
+}
+
+/**
+ * The passes of this table painted before the one that starts at
+ * `pages[pageIndex].lines[plIndex]`, on this page and earlier ones, back to
+ * the last that could hold a cell this pass paints (`renderStartRow`). All
+ * of them count, not just the nearest: a line can fit whole below an unsplit
+ * row and still hang past the split fragment that follows on the same page.
+ *
+ * A split fragment is clipped to its own height. Any other pass shows
+ * content down to `marginBottom` above the page edge: the page's margin on
+ * canvas, 0 for a PDF page, which only the paper's edge cuts.
+ */
+export function tableBandsBefore(
+  pages: LayoutPage[],
+  pageIndex: number,
+  plIndex: number,
+  rowYOffsets: number[],
+  renderStartRow: number,
+  marginBottom: number,
+): TableBand[] {
+  const bands: TableBand[] = [];
+  const blockIndex = pages[pageIndex].lines[plIndex].blockIndex;
+  for (let p = pageIndex; p >= 0; p--) {
+    const page = pages[p];
+    let i = p === pageIndex ? plIndex - 1 : page.lines.length - 1;
+    while (i >= 0) {
+      const pl = page.lines[i];
+      const rowEnd = pl.lineIndex + 1;
+      if (pl.blockIndex !== blockIndex || rowEnd <= renderStartRow) return bands;
+      const rowTop = rowYOffsets[pl.lineIndex];
+      i--;
+      if (pl.rowSplitOffset !== undefined) {
+        bands.push({ rowEnd, reach: rowTop + pl.rowSplitOffset + (pl.rowSplitHeight ?? 0) });
+        continue;
+      }
+      bands.push({
+        rowEnd,
+        reach: rowTop + (page.height - marginBottom - pl.y),
+      });
+      // The unsplit rows above it on this page belong to the same pass.
+      while (
+        i >= 0
+        && page.lines[i].blockIndex === blockIndex
+        && page.lines[i].rowSplitOffset === undefined
+      ) i--;
+    }
+  }
+  return bands;
+}
+
+/**
+ * Whether a table pass over rows `[pageStart, rowEnd)` paints this line: the
+ * rows own it, or it straddles into them from a row above and no `earlier`
+ * pass had room to show it to its end. Only a middle/bottom-aligned merged
+ * cell can straddle; a top-aligned one flows its lines row by row. Every
+ * layer of a line (run background, text, nested table, list marker) must ask
+ * this, so a slice is never half painted.
+ */
+export function isLineInBand(
+  placed: MergedCellLineLayout,
+  lineHeight: number,
+  cell: Pick<TableCell, 'style'> | undefined,
+  rowYOffsets: number[],
+  pageStart: number,
+  rowEnd: number,
+  earlier: TableBand[],
+): boolean {
+  if (placed.ownerRow >= rowEnd) return false;
+  if (placed.ownerRow >= pageStart) return true;
+  if ((cell?.style?.verticalAlign ?? 'top') === 'top') return false;
+  const bottom = placed.runLineY + lineHeight;
+  if (bottom <= rowYOffsets[pageStart]) return false;
+  // Under half a pixel is not a visible cut, but repeating it would be.
+  return !earlier.some((b) => b.rowEnd > placed.ownerRow && bottom <= b.reach + 0.5);
+}
+
+/**
  * Return the block index that owns the given line index, using the
  * pre-computed `blockBoundaries` array (each entry is the first line
  * index of the corresponding block).

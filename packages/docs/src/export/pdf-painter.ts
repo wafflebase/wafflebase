@@ -1,7 +1,8 @@
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
-  setCharacterSpacing,
+  rectangle, clip, endPath,
+  setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Document, PageSetup, TableCell } from '../model/types.js';
@@ -13,8 +14,12 @@ import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
   computeCellLineLayouts,
   getBlockIndexForLine,
+  isLineInBand,
+  computeTableRangeForPageLine,
+  tableBandsBefore,
+  type TableBand,
 } from '../view/table-geometry.js';
-import { spacingWidth } from '../view/measurer.js';
+import { advanceWidth } from '../view/measurer.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -42,9 +47,10 @@ const ITALIC_SHIM_SKEW = Math.tan((12 * Math.PI) / 180);
 const WORD_WITH_SPACE_RE = /[^ \u00a0]*[ \u00a0]|[^ \u00a0]+/g;
 
 /**
- * `page.drawText` with letter and word spacing (points), advancing exactly
- * as the measurers' `spacingWidth` does. Letter spacing is the PDF `Tc`
- * operator. Word spacing cannot be `Tw`: that only applies to single-byte
+ * `page.drawText` with letter and word spacing (points) and a horizontal
+ * glyph scale, advancing exactly as the measurers' `advanceWidth` does.
+ * The scale is the PDF `Tz` operator and letter spacing is `Tc`, which `Tz`
+ * scales as well. Word spacing cannot be `Tw`: that only applies to single-byte
  * code 32, never to the embedded (two-byte) Korean fonts, so each word is
  * drawn at its own x instead.
  */
@@ -54,16 +60,18 @@ function drawSpacedText(
   opts: { x: number; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> },
   letterPt: number,
   wordPt: number,
+  charScale: number,
 ): void {
-  if (!letterPt && !wordPt) {
+  if (!letterPt && !wordPt && charScale === 1) {
     page.drawText(text, opts);
     return;
   }
-  page.pushOperators(pushGraphicsState(), setCharacterSpacing(letterPt));
+  page.pushOperators(pushGraphicsState(), setCharacterSpacing(letterPt / charScale));
+  if (charScale !== 1) page.pushOperators(setCharacterSqueeze(charScale * 100));
   let x = opts.x;
   for (const chunk of wordPt ? text.match(WORD_WITH_SPACE_RE) ?? [] : [text]) {
     page.drawText(chunk, { ...opts, x });
-    x += opts.font.widthOfTextAtSize(chunk, opts.size) + letterPt * chunk.length;
+    x += opts.font.widthOfTextAtSize(chunk, opts.size) * charScale + letterPt * chunk.length;
     if (/[ \u00a0]$/.test(chunk)) x += wordPt;
   }
   page.pushOperators(popGraphicsState());
@@ -123,6 +131,10 @@ export interface PaintContext {
    * family here and the run falls back to the standard faces.
    */
   embeddableFamilies?: ReadonlySet<string>;
+  /** Every page, to tell which table lines earlier pages cut off. */
+  pages?: LayoutPage[];
+  /** Page-local px where a table's content starts; bounds its links. */
+  clipTopPx?: number;
 }
 
 export class PdfPainter {
@@ -257,6 +269,16 @@ export class PdfPainter {
   ): void {
     const pageHeightPt = page.getHeight();
 
+    // Table backgrounds first, for the whole page: a later pass of a table
+    // repaints the background of a cell merged into it, which would cover a
+    // line an earlier pass drew across the row boundary.
+    layoutPage.lines.forEach((pl, li) => {
+      const lb = ctx.layoutBlocks?.[pl.blockIndex];
+      if (lb?.block.type === 'table' && shouldStartTableRender(layoutPage, li)) {
+        paintTablePageRange(page, layoutPage, pl, li, lb, pageHeightPt, 'backgrounds');
+      }
+    });
+
     // Body lines. Table blocks can span multiple PageLines. A plain run
     // of rows is painted from the first PageLine only, but split-row
     // fragments each need their own pass because their clip rectangles
@@ -267,12 +289,20 @@ export class PdfPainter {
       const lb = ctx.layoutBlocks?.[pl.blockIndex];
       if (lb && lb.block.type === 'table' && lb.layoutTable) {
         if (shouldStartTableRender(layoutPage, i)) {
+          const range = computeTableRangeForPageLine(layoutPage, lb, pl, i);
+          const pages = ctx.pages ?? [layoutPage];
+          // No content clip here: an unsplit pass shows down to the paper's edge.
+          const earlier = tableBandsBefore(
+            pages, pages.indexOf(layoutPage), i, lb.layoutTable.rowYOffsets,
+            range.renderStartRow, 0,
+          );
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,
             (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex) => {
               PdfPainter.paintCellContent(
                 page, cell, layoutCell, layoutTable, r, rect,
-                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx,
+                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx, earlier,
+                pageSetup.margins.top,
               );
             },
           );
@@ -504,6 +534,10 @@ export class PdfPainter {
     pageHeightPt: number,
     fonts: EmbeddedFonts,
     ctx: PaintContext,
+    /** The table's earlier passes, from `tableBandsBefore`. */
+    earlier: TableBand[] = [],
+    /** Page-local px; a line carried over from an earlier pass starts here. */
+    contentTopPx = 0,
   ): void {
     const padding = cell.style?.padding ?? 4;
     const cellX = rect.x;
@@ -524,17 +558,23 @@ export class PdfPainter {
     // page-local coordinates, and rect.y - rowYOffsets[row] === tableY).
     const tableY = cellY - layoutTable.rowYOffsets[row];
 
+    // Split fragments hide their overhang by a clip too, so this holds for
+    // every line. A nested cell keeps the bound of the line it is in.
+    const lineCtx = contentTopPx > 0 ? { ...ctx, clipTopPx: contentTopPx } : ctx;
+
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
       const line = layoutCell.lines[li];
       const lineLayout = lineLayouts[li];
-      if (
-        lineLayout.ownerRow < pageStartRow ||
-        lineLayout.ownerRow >= endRowIndex
-      ) {
+      if (!isLineInBand(
+        lineLayout, line.height, cell, layoutTable.rowYOffsets,
+        pageStartRow, endRowIndex, earlier,
+      )) {
         continue;
       }
       const lineYpx = tableY + lineLayout.runLineY;
+      const carried = lineLayout.ownerRow < pageStartRow;
+      if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
       if (line.nestedTable) {
         const nestedTable = line.nestedTable;
         const blockIndex = getBlockIndexForLine(layoutCell.blockBoundaries, li);
@@ -571,11 +611,12 @@ export class PdfPainter {
                 nestedTable.rowHeights.length,
                 pageHeightPt,
                 fonts,
-                ctx,
+                lineCtx,
               );
             },
           );
         }
+        if (carried) page.pushOperators(popGraphicsState());
         continue;
       }
 
@@ -589,7 +630,8 @@ export class PdfPainter {
         // a future reader can't silently treat this as a real page index.
         pageIndex: NaN,
       };
-      PdfPainter.paintLine(page, pseudoPl, pageHeightPt, fonts, ctx);
+      PdfPainter.paintLine(page, pseudoPl, pageHeightPt, fonts, lineCtx);
+      if (carried) page.pushOperators(popGraphicsState());
     }
 
     // 2. List markers for list-item blocks inside the cell. Tracks an
@@ -623,10 +665,10 @@ export class PdfPainter {
         const firstLine = layoutCell.lines[firstLineIdx];
 
         const markerLayout = lineLayouts[firstLineIdx];
-        if (
-          markerLayout.ownerRow < pageStartRow ||
-          markerLayout.ownerRow >= endRowIndex
-        ) {
+        if (!isLineInBand(
+          markerLayout, firstLine.height, cell, layoutTable.rowYOffsets,
+          pageStartRow, endRowIndex, earlier,
+        )) {
           continue;
         }
         const markerLineY = tableY + markerLayout.runLineY;
@@ -653,6 +695,8 @@ export class PdfPainter {
         const font = cellBlock.listKind === 'unordered'
           ? fonts['kr-sans-regular']
           : fonts['sans-regular'];
+        const carried = markerLayout.ownerRow < pageStartRow;
+        if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
         page.drawText(marker, {
           x: px2pt(markerXpx),
           y: pageHeightPt - px2pt(baselineYpx),
@@ -660,8 +704,22 @@ export class PdfPainter {
           font,
           color: rgb(c.r, c.g, c.b),
         });
+        if (carried) page.pushOperators(popGraphicsState());
       }
     }
+  }
+
+  /**
+   * Open a graphics state that hides everything above `topPx`, so the part of
+   * a carried line the page before already showed stays out of the margin.
+   */
+  private static clipAbove(page: PDFPage, topPx: number, pageHeightPt: number): void {
+    page.pushOperators(
+      pushGraphicsState(),
+      rectangle(0, 0, page.getWidth(), pageHeightPt - px2pt(topPx)),
+      clip(),
+      endPath(),
+    );
   }
 
   /**
@@ -756,6 +814,7 @@ export class PdfPainter {
     const spacingScale = style.superscript || style.subscript ? 0.6 : 1;
     const letterPt = (style.letterSpacing ?? 0) * spacingScale;
     const wordPt = (style.wordSpacing ?? 0) * spacingScale;
+    const charScale = style.charScale ?? 1;
     const drawBaselineYpx = baselineYpx + yOffsetPx;
 
     // Approximate font metrics derived from the *effective* draw size so
@@ -771,8 +830,11 @@ export class PdfPainter {
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
-      const segWidthPt = font.widthOfTextAtSize(seg.text, drawSizePt)
-        + spacingWidth(seg.text, { letterSpacing: letterPt, wordSpacing: wordPt });
+      const segWidthPt = advanceWidth(
+        font.widthOfTextAtSize(seg.text, drawSizePt),
+        seg.text,
+        { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
+      );
 
       // Background must be drawn first so the text and decorations
       // appear on top of it. PDF rectangles are anchored at the bottom
@@ -808,7 +870,7 @@ export class PdfPainter {
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt);
+        }, letterPt, wordPt, charScale);
         page.pushOperators(popGraphicsState());
       } else {
         drawSpacedText(page, seg.text, {
@@ -817,7 +879,7 @@ export class PdfPainter {
           size: drawSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt);
+        }, letterPt, wordPt, charScale);
       }
 
       // Underline sits ~1px below the baseline (matching the canvas
@@ -878,8 +940,10 @@ export class PdfPainter {
         const x1Pt = px2pt(xpx);
         const y1Pt = pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx);
         const x2Pt = px2pt(xpx) + segWidthPt;
-        const y2Pt = pageHeightPt - px2pt(drawBaselineYpx - drawAscentPx);
-        addLinkAnnotation(page, [x1Pt, y1Pt, x2Pt, y2Pt], href);
+        // An annotation ignores the graphics clip, so cut it by hand.
+        const topPx = Math.max(drawBaselineYpx - drawAscentPx, ctx.clipTopPx ?? -Infinity);
+        const y2Pt = pageHeightPt - px2pt(topPx);
+        if (y2Pt > y1Pt) addLinkAnnotation(page, [x1Pt, y1Pt, x2Pt, y2Pt], href);
       }
 
       // Advance by the glyph width in the embedded font, converted

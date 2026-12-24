@@ -744,6 +744,23 @@ describe('renderTableContent run styling', () => {
     expect((ctx as unknown as { wordSpacing?: string }).wordSpacing).toBe('0px');
   });
 
+  it('squeezes glyphs by charScale around the run origin only', () => {
+    const { ctx, fillText } = makeRecordingCtx();
+    const translate = vi.fn();
+    const scale = vi.fn();
+    Object.assign(ctx, { translate, scale });
+    const spacing: string[] = [];
+    fillText.mockImplementation(() => {
+      spacing.push((ctx as unknown as { letterSpacing?: string }).letterSpacing ?? '0px');
+    });
+    const { tableData, layout } = styledTable({ charScale: 0.8, letterSpacing: -1.5 });
+    renderTableContent(ctx, tableData, layout, 0, 0);
+    expect(scale.mock.calls).toEqual([[0.8, 1]]);
+    expect(fillText.mock.calls[0].slice(1)).toEqual([0, 0]);
+    // -2 px on the page: the transform scales the ctx value back down.
+    expect(spacing[0]).toBe('-2.5px');
+  });
+
   it('paints superscript at 0.6× size above the baseline', () => {
     const plain = makeRecordingCtx();
     const fonts: string[] = [];

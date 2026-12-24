@@ -1,3 +1,4 @@
+import { normalizeCharScale } from '../model/numeric-attrs.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import type { InlineStyle, BlockStyle, BorderStyle, CellStyle } from '../model/types.js';
 import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
@@ -118,6 +119,11 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   if (style.italic) parts.push('<w:i/>');
   if (style.underline) parts.push('<w:u w:val="single"/>');
   if (style.strikethrough) parts.push('<w:strike/>');
+  // ST_TextScale: a whole percent, 1..600.
+  const charScale = normalizeCharScale(style.charScale);
+  if (charScale !== undefined) {
+    parts.push(`<w:w w:val="${Math.max(1, Math.round(charScale * 100))}"/>`);
+  }
   if (style.fontSize) {
     const hp = pointsToHalfPoints(style.fontSize);
     parts.push(`<w:sz w:val="${hp}"/>`);
