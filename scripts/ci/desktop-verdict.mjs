@@ -7,22 +7,34 @@
 // `continue-on-error` and this script decides from the jobs API instead.
 //
 // Fails closed: a missing job, an unreadable API, or anything that ran and did
-// not succeed is a failure. Only a job that never reached a machine passes.
+// not succeed is a failure. Only a job GitHub says it found no runner for passes.
 
 import { pathToFileURL } from "node:url";
 
 export const LABELS = ["macOS", "Windows"];
 
-/** `passed`, `no-runner`, `pending`, or `failed` for one jobs-API record. */
+/** A finished job that never got a machine: no runner and no steps. */
+export function neverStarted(job) {
+  return job.status === "completed" && !job.runner_id && (job.steps ?? []).length === 0;
+}
+
+/**
+ * `passed`, `no-runner`, `pending`, or `failed` for one jobs-API record.
+ * `job.annotations` holds its check run's messages, read only if it never started.
+ */
 export function classify(job) {
   if (!job) return "failed";
   if (job.status !== "completed") return "pending";
-  if (job.conclusion === "success") return "passed";
-  // A job that never got a machine has no runner and no steps. One that hit
-  // `timeout-minutes` is `cancelled` too, but it has both.
-  const neverStarted = !job.runner_id && (job.steps ?? []).length === 0;
-  const gaveUp = ["cancelled", "failure"].includes(job.conclusion);
-  return neverStarted && gaveUp ? "no-runner" : "failed";
+  if (job.conclusion === "success") {
+    // The steps too, so `continue-on-error` can never launder a failed one.
+    const bad = (job.steps ?? []).some((s) => !["success", "skipped"].includes(s.conclusion));
+    return bad ? "failed" : "passed";
+  }
+  // GitHub's own words, because a retired image or a bad `runs-on` label never
+  // starts either, and must not turn this lane off quietly. If the wording
+  // changes, a shortage fails CI again, which is the safe direction.
+  const shortage = (job.annotations ?? []).some((m) => /not acquired by Runner/i.test(m));
+  return neverStarted(job) && shortage ? "no-runner" : "failed";
 }
 
 /** One `{ name, state, conclusion }` per expected matrix leg. */
@@ -34,28 +46,37 @@ export function verdict(jobs) {
   });
 }
 
+async function get(url) {
+  const response = await fetch(url, {
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+    },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return response.json();
+}
+
 async function fetchJobs() {
-  const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_TOKEN } = process.env;
+  const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
   const jobs = [];
   for (let page = 1; ; page++) {
     // `filter=latest` keeps a "re-run failed jobs" attempt complete: jobs that
     // were not re-run still report their earlier result.
-    const response = await fetch(
+    const { jobs: batch } = await get(
       `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs` +
         `?filter=latest&per_page=100&page=${page}`,
-      {
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${GITHUB_TOKEN}`,
-        },
-        signal: AbortSignal.timeout(15_000),
-      },
     );
-    if (!response.ok) throw new Error(`jobs API answered ${response.status}`);
-    const batch = (await response.json()).jobs;
     jobs.push(...batch);
-    if (batch.length < 100) return jobs;
+    if (batch.length < 100) break;
   }
+  for (const job of jobs) {
+    if (job.name.startsWith("verify-desktop (") && neverStarted(job)) {
+      job.annotations = (await get(`${job.check_run_url}/annotations`)).map((a) => a.message);
+    }
+  }
+  return jobs;
 }
 
 async function main() {

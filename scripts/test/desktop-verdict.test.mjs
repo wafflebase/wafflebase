@@ -8,21 +8,34 @@ const done = (conclusion, extra = {}) => ({
   status: "completed",
   conclusion,
   runner_id: 7,
-  steps: [{ name: "Test" }],
+  steps: [{ name: "Test", conclusion }],
   ...extra,
 });
 // As the API returned job 159017267337, which waited 15 minutes for a Mac.
-const noRunner = done("cancelled", { runner_id: 0, runner_name: "", steps: [] });
+const noRunner = done("cancelled", {
+  runner_id: 0,
+  runner_name: "",
+  steps: [],
+  annotations: [
+    "The job was not acquired by Runner of type hosted even after multiple attempts",
+    "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+  ],
+});
 
 test("only a job that never got a runner is excused", () => {
   assert.equal(classify(done("success")), "passed");
   assert.equal(classify(noRunner), "no-runner");
-  assert.equal(classify({ ...noRunner, conclusion: "failure" }), "no-runner");
 
   assert.equal(classify(done("failure")), "failed");
   assert.equal(classify(done("cancelled")), "failed", "timeout-minutes on a real runner");
   assert.equal(classify(done("cancelled", { steps: [] })), "failed", "runner lost before its first step");
-  assert.equal(classify({ ...noRunner, conclusion: "skipped" }), "failed");
+  assert.equal(classify({ ...noRunner, annotations: ["The run was canceled by @someone."] }), "failed");
+  assert.equal(classify({ ...noRunner, annotations: undefined }), "failed", "bad label, retired image");
+  assert.equal(
+    classify(done("success", { steps: [{ name: "Test", conclusion: "failure" }] })),
+    "failed",
+    "continue-on-error must not launder a failed step",
+  );
   assert.equal(classify({ status: "queued", conclusion: null }), "pending");
 });
 
@@ -48,6 +61,7 @@ test("ci.yml wires the verdict to verify-desktop", () => {
   // `continue-on-error` hides a real failure unless the verdict always runs.
   assert.match(lanes, /^ {4}continue-on-error: true$/m);
   assert.match(gate, /needs: verify-desktop$/m);
+  for (const scope of ["actions", "checks"]) assert.match(gate, new RegExp(`^ {6}${scope}: read\\b`, "m"));
   assert.match(gate, /^ {4}if: \$\{\{ always\(\) \}\}$/m);
   assert.match(gate, /run: node \.\/scripts\/ci\/desktop-verdict\.mjs/);
 
