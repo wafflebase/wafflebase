@@ -64,6 +64,14 @@ describe('colors that carry a paint', () => {
     expect(withAlpha(withAlpha(gradient, 0.5), 1)).toEqual(gradient);
   });
 
+  it('fades a picture through its own opacity', () => {
+    const picture = { ...average, paint: { kind: 'picture' as const, src: 'a' } };
+    expect(withAlpha(picture, 0.5)).toEqual({
+      ...average, alpha: 0.5, paint: { kind: 'picture', src: 'a', opacity: 0.5 },
+    });
+    expect(withAlpha(withAlpha(picture, 0.5), 1)).toMatchObject({ paint: { opacity: 1 } });
+  });
+
   it('seeds a gradient with the plain color', () => {
     expect(seedGradient(pattern, getBuiltInTheme('default-light')).stops[0].color).toEqual(average);
   });

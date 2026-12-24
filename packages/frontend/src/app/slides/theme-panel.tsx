@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { IconX } from "@tabler/icons-react";
-import { BUILT_IN_THEMES, type SlidesStore } from "@wafflebase/slides";
+import {
+  BUILT_IN_THEMES,
+  deckFontAliases,
+  slideMaster,
+  slideTheme,
+  type SlidesStore,
+} from "@wafflebase/slides";
 import { applyBuiltInTheme, isThemeModified } from "./theme-panel-helpers";
 import { ThemeThumbnail } from "./theme-thumbnail";
 import { ThemeBuilderPanel } from "./theme-builder-panel";
@@ -8,7 +14,8 @@ import { slidesMessages } from "./slides.messages";
 
 interface ThemePanelProps {
   store: SlidesStore;
-  currentThemeId: string;
+  /** The current slide's master; the deck's own when absent. */
+  currentMasterId: string | undefined;
   onClose: () => void;
   /**
    * `drawer` (default) docks as a fixed-width column on the right of the
@@ -38,7 +45,7 @@ type View = "themes" | "customize";
  */
 export function ThemePanel({
   store,
-  currentThemeId,
+  currentMasterId,
   onClose,
   variant = "drawer",
   onEditLayouts,
@@ -48,16 +55,16 @@ export function ThemePanel({
 
   // Re-render on any store change so the live "In this presentation"
   // thumbnail and modified state track customizations (which change theme
-  // colors without changing meta.themeId, so the parent's currentThemeId
+  // colors without changing any id, so the parent's currentMasterId
   // sync alone wouldn't refresh this panel).
   const [tick, setTick] = useState(0);
   useEffect(() => store.onChange?.(() => setTick((t) => t + 1)), [store]);
   void tick;
 
   const doc = store.read();
-  const active = doc.themes.find((t) => t.id === currentThemeId);
-  const master =
-    doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
+  // What the current slide is painted with; the Customize tab edits the same.
+  const active = slideTheme({ masterId: currentMasterId }, doc);
+  const master = slideMaster({ masterId: currentMasterId }, doc) ?? doc.masters[0];
   const activeIsBuiltin =
     !!active && BUILT_IN_THEMES.some((t) => t.id === active.id);
   // The active theme gets its own "In this presentation" entry when it is
@@ -104,6 +111,7 @@ export function ThemePanel({
                 edit it (reset/switch happens via the built-ins below). */}
             <ThemeThumbnail
               theme={active}
+              fonts={deckFontAliases(doc.meta.fonts)}
               selected
               onClick={() => setView("customize")}
             />
@@ -119,7 +127,7 @@ export function ThemePanel({
             <ThemeThumbnail
               key={t.id}
               theme={t}
-              selected={!showInPresentation && t.id === currentThemeId}
+              selected={!showInPresentation && t.id === active?.id}
               onClick={() => applyBuiltInTheme(store, t.id)}
             />
           ))}
@@ -128,7 +136,7 @@ export function ThemePanel({
     ) : (
       <ThemeBuilderPanel
         store={store}
-        currentThemeId={currentThemeId}
+        currentMasterId={currentMasterId}
         onEditLayouts={onEditLayouts}
       />
     );

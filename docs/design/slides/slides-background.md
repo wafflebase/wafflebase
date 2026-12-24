@@ -12,8 +12,9 @@ target-version: 0.6.0
 > gradient round-trip described below. The panel lives at
 > `packages/frontend/src/app/slides/background-side-panel.tsx` (state in
 > `use-slide-background.ts`). This document is retained as the design record;
-> the sections below describe the shipped implementation. Image tile/repeat
-> and background-image crop editing remain the only deferred items.
+> the sections below describe the shipped implementation. A PPTX
+> import can now tile and recolor the image; editing either, or the crop,
+> remains deferred.
 
 ## Summary
 
@@ -58,8 +59,9 @@ image backgrounds, and adds **Reset to theme** and **Apply to all slides**.
 
 **Non-Goals**
 
-- **Image tile / repeat modes** — the renderer stretches the image to the
-  slide box (1920×1080); tiling stays a future item.
+- **Editing image tiles** — a tiled background comes from PPTX only
+  (`BackgroundImage.tile`, see [slides-gradient-fill.md](slides-gradient-fill.md));
+  the panel offers no control for it.
 - **Background image crop editing** — needs a pasteboard crop-session UI
   (distinct from the element crop session); deferred.
 - **New rendering or model primitives** — every capability reuses an existing
@@ -210,7 +212,8 @@ clrMap)` from `shape.ts`), and `solidFill` (color).
 
 `packages/slides/src/export/pptx/slide.ts` — `backgroundToXml` (L83) calls
 `fillXml(fill)` (L70-72, from `export/pptx/color.ts`), which emits `gradFill`
-for gradients else solid, or an `<a:blipFill>` for a picture.
+for gradients else solid, or an `<a:blipFill>` for a picture. See
+[slides-pptx-export.md](slides-pptx-export.md) for a translucent picture.
 
 ## Phasing (shipped)
 

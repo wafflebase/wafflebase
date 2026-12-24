@@ -120,11 +120,21 @@ describe('parseImageAdjustments', () => {
     });
   });
 
-  it('maps a warm <a:duotone> to sepia and a neutral one to grayscale', () => {
+  it('keeps the two colors of <a:duotone>, and knows the pairs that are presets', () => {
     const sepia = frag(
-      `<a:blip><a:duotone><a:prstClr val="black"/><a:srgbClr val="C0A060"/></a:duotone></a:blip>`,
+      `<a:blip><a:duotone><a:srgbClr val="4C2B1E"/><a:srgbClr val="C8A882"/></a:duotone></a:blip>`,
     );
     expect(parseImageAdjustments(sepia)).toEqual({ recolor: 'sepia' });
+    const warm = frag(
+      `<a:blip><a:duotone><a:prstClr val="black"/><a:schemeClr val="accent2"/></a:duotone></a:blip>`,
+    );
+    expect(parseImageAdjustments(warm)).toEqual({
+      recolor: {
+        kind: 'duotone',
+        dark: { kind: 'srgb', value: '#000000' },
+        light: { kind: 'role', role: 'accent2' },
+      },
+    });
     const neutral = frag(
       `<a:blip><a:duotone><a:srgbClr val="000000"/><a:srgbClr val="FFFFFF"/></a:duotone></a:blip>`,
     );
@@ -177,7 +187,7 @@ describe('parsePic — effects, adjustments, alt', () => {
 });
 
 describe('toBackgroundImage', () => {
-  it('keeps src/opacity/crop and drops foreground-only adjustments', () => {
+  it('keeps what a background has and drops the rest', () => {
     expect(
       toBackgroundImage({
         src: 'u',
@@ -187,7 +197,7 @@ describe('toBackgroundImage', () => {
         brightness: 0.3,
         contrast: -0.2,
       }),
-    ).toEqual({ src: 'u', opacity: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 } });
+    ).toEqual({ src: 'u', opacity: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, recolor: 'grayscale' });
   });
 
   it('omits absent optional fields', () => {

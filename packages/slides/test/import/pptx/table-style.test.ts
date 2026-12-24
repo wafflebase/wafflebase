@@ -24,7 +24,7 @@ function scheme(val: string, mods = '') {
 const tc = (text = 'x', tcPr = '<a:tcPr/>', rPr = '', attrs = '') =>
   `<a:tc ${attrs}><a:txBody><a:bodyPr/><a:p><a:r>${rPr}<a:t>${text}</a:t></a:r></a:p></a:txBody>${tcPr}</a:tc>`;
 
-function table(tblPr: string, rows: string[][], styles?: string): TableCell[][] {
+async function table(tblPr: string, rows: string[][], styles?: string): Promise<TableCell[][]> {
   const xml = `<p:graphicFrame ${NS}>
     <p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm>
     <a:graphic><a:graphicData><a:tbl>${tblPr}
@@ -42,7 +42,7 @@ function table(tblPr: string, rows: string[][], styles?: string): TableCell[][] 
     clrMap: new Map(),
     ...(styles ? { tableStyles: parseTableStyleList(`<a:tblStyleLst ${NS}>${styles}</a:tblStyleLst>`) } : {}),
   };
-  const [el] = parseTable(parseXml(xml).documentElement, ctx) as TableElement[];
+  const [el] = (await parseTable(parseXml(xml).documentElement, ctx)) as TableElement[];
   return el.data.rows.map((r) => r.cells);
 }
 
@@ -57,8 +57,8 @@ const ln = (side: string, hex: string, w = 12700) =>
   `<a:${side}><a:ln w="${w}">${solid(hex)}</a:ln></a:${side}>`;
 
 describe('built-in table styles', () => {
-  it('bakes Medium Style 2 header, bands and grid without a definition in the file', () => {
-    const cells = table(tblPr(MEDIUM_2_ACCENT_1, 'firstRow="1" bandRow="true"'), grid(4, 2));
+  it('bakes Medium Style 2 header, bands and grid without a definition in the file', async () => {
+    const cells = await table(tblPr(MEDIUM_2_ACCENT_1, 'firstRow="1" bandRow="true"'), grid(4, 2));
     expect(cells[0][0].style.fill).toEqual(scheme('accent1'));
     expect(run(cells[0][0])).toMatchObject({ bold: true, color: scheme('lt1') });
     expect(cells[1][0].style.fill).toEqual(scheme('accent1', '<a:tint val="40000"/>'));
@@ -72,39 +72,39 @@ describe('built-in table styles', () => {
     expect(cells[1][0].style.border?.right).toEqual({ color: scheme('lt1'), width: 12700 * SCALE.sx });
   });
 
-  it('leaves the flagged parts out when their flag is off', () => {
-    const cells = table(tblPr(MEDIUM_2_ACCENT_1), grid(2, 1));
+  it('leaves the flagged parts out when their flag is off', async () => {
+    const cells = await table(tblPr(MEDIUM_2_ACCENT_1), grid(2, 1));
     expect(cells[0][0].style.fill).toEqual(scheme('accent1', '<a:tint val="20000"/>'));
     expect(run(cells[0][0]).bold).toBeUndefined();
   });
 
-  it('does not store a colour for text in the theme text colour', () => {
-    const cells = table(tblPr(MEDIUM_2_ACCENT_1), grid(1, 1));
+  it('does not store a colour for text in the theme text colour', async () => {
+    const cells = await table(tblPr(MEDIUM_2_ACCENT_1), grid(1, 1));
     expect(run(cells[0][0]).color).toBeUndefined();
   });
 
-  it('uses the dark theme colour for the neutral Medium Style 2', () => {
-    const cells = table(tblPr('{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}', 'firstRow="1"'), grid(2, 1));
+  it('uses the dark theme colour for the neutral Medium Style 2', async () => {
+    const cells = await table(tblPr('{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}', 'firstRow="1"'), grid(2, 1));
     expect(cells[0][0].style.fill).toEqual(scheme('dk1'));
   });
 
-  it('draws only a grid for No Style, Table Grid and nothing for No Style, No Grid', () => {
-    const [[g]] = table(tblPr('{5940675A-B579-460E-94D1-54222C63F5DA}'), grid(1, 1));
+  it('draws only a grid for No Style, Table Grid and nothing for No Style, No Grid', async () => {
+    const [[g]] = await table(tblPr('{5940675A-B579-460E-94D1-54222C63F5DA}'), grid(1, 1));
     expect(g.style.fill).toBeUndefined();
     expect(Object.keys(g.style.border ?? {}).sort()).toEqual(['bottom', 'left', 'right', 'top']);
-    const [[n]] = table(tblPr('{2D5ABB26-0587-4C30-8999-92F81FD0307C}'), grid(1, 1));
+    const [[n]] = await table(tblPr('{2D5ABB26-0587-4C30-8999-92F81FD0307C}'), grid(1, 1));
     expect(Object.keys(n.style)).toEqual(['padding']);
   });
 
-  it('ignores an unknown style id', () => {
-    const [[c]] = table(tblPr(CUSTOM, 'firstRow="1"'), grid(1, 1));
+  it('ignores an unknown style id', async () => {
+    const [[c]] = await table(tblPr(CUSTOM, 'firstRow="1"'), grid(1, 1));
     expect(Object.keys(c.style)).toEqual(['padding']);
   });
 });
 
 describe('explicit formatting over the table style', () => {
-  it('keeps an explicit fill, noFill and run properties', () => {
-    const cells = table(tblPr(MEDIUM_2_ACCENT_1, 'firstRow="1"'), [
+  it('keeps an explicit fill, noFill and run properties', async () => {
+    const cells = await table(tblPr(MEDIUM_2_ACCENT_1, 'firstRow="1"'), [
       [
         tc('a', `<a:tcPr>${solid('FF0000')}</a:tcPr>`),
         tc('b', '<a:tcPr><a:noFill/></a:tcPr>'),
@@ -117,8 +117,8 @@ describe('explicit formatting over the table style', () => {
     expect(run(cells[0][2]).color).toEqual(srgb('00FF00'));
   });
 
-  it('lets one explicit side decide the whole shared edge', () => {
-    const cells = table(tblPr(MEDIUM_2_ACCENT_1), [
+  it('lets one explicit side decide the whole shared edge', async () => {
+    const cells = await table(tblPr(MEDIUM_2_ACCENT_1), [
       [tc('a', '<a:tcPr><a:lnR><a:noFill/></a:lnR></a:tcPr>'), tc('b')],
     ]);
     expect(cells[0][0].style.border?.right).toBeUndefined();
@@ -135,8 +135,8 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
   const fills = (cells: TableCell[][]) =>
     cells.map((r) => r.map((c) => (c.style.fill as { value: string } | undefined)?.value.slice(1, 3)));
 
-  it('layers whole table, bands, columns, rows and corners', () => {
-    const cells = table(
+  it('layers whole table, bands, columns, rows and corners', async () => {
+    const cells = await table(
       tblPr(CUSTOM, 'firstRow="1" lastRow="1" firstCol="1" lastCol="1" bandRow="1"'),
       grid(5, 3),
       style(
@@ -155,8 +155,8 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
     ]);
   });
 
-  it('bands columns after the first column', () => {
-    const cells = table(
+  it('bands columns after the first column', async () => {
+    const cells = await table(
       tblPr(CUSTOM, 'firstCol="1" bandCol="1"'),
       grid(1, 4),
       style(part('band1V', fill('110000')) + part('band2V', fill('220000')) + part('firstCol', fill('330000'))),
@@ -164,8 +164,8 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
     expect(fills(cells)).toEqual([['33', '11', '22', '11']]);
   });
 
-  it('tells outer borders from inside ones, across a merge', () => {
-    const cells = table(
+  it('tells outer borders from inside ones, across a merge', async () => {
+    const cells = await table(
       tblPr(CUSTOM),
       [
         [tc('a', '<a:tcPr/>', '', 'gridSpan="2"'), tc('', '<a:tcPr/>', '', 'hMerge="1"')],
@@ -179,8 +179,8 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
     expect((['left', 'right', 'top', 'bottom'] as const).map((s) => side(cells[1][0], s))).toEqual(['1', '6', '5', '4']);
   });
 
-  it('reads fillRef, lnRef and italic, and a part turning a border off', () => {
-    const cells = table(
+  it('reads fillRef, lnRef and italic, and a part turning a border off', async () => {
+    const cells = await table(
       tblPr(CUSTOM, 'firstRow="1"'),
       grid(2, 1),
       style(
@@ -201,7 +201,7 @@ describe('table styles defined in ppt/tableStyles.xml', () => {
 });
 
 describe('inner edges', () => {
-  it('gives both cells the border of the stronger part', () => {
+  it('gives both cells the border of the stronger part', async () => {
     // The first-column cell has as many parts as its neighbour has, so a
     // per-cell position could not tell the two apart.
     const styles = `<a:tblStyle styleId="${CUSTOM}" styleName="c">
@@ -210,7 +210,7 @@ describe('inner edges', () => {
       <a:band1V><a:tcStyle><a:tcBdr/></a:tcStyle></a:band1V>
       <a:firstCol><a:tcStyle><a:tcBdr>${ln('right', 'FF0000')}</a:tcBdr></a:tcStyle></a:firstCol>
     </a:tblStyle>`;
-    const cells = table(tblPr(CUSTOM, 'firstCol="1" bandRow="1" bandCol="1"'), grid(2, 3), styles);
+    const cells = await table(tblPr(CUSTOM, 'firstCol="1" bandRow="1" bandCol="1"'), grid(2, 3), styles);
     expect(cells[0][0].style.border?.right?.color).toEqual(srgb('FF0000'));
     expect(cells[0][1].style.border?.left).toEqual(cells[0][0].style.border?.right);
   });

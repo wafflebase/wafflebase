@@ -2,11 +2,13 @@ import {
   type SlidesDocument,
   type Slide,
   type Meta,
+  type DeckFont,
   type Element,
   BUILT_IN_LAYOUTS,
   DEFAULT_BACKGROUND,
   DEFAULT_MASTER,
   defaultLight,
+  normalizeDeckFonts,
 } from '@wafflebase/slides';
 
 /** Slide id for the single synthetic slide a board is presented as. */
@@ -17,13 +19,15 @@ export const SYNTHETIC_SLIDE_ID = 'board';
  * there is no per-slide structure — so this is intentionally flatter
  * than {@link SlidesDocument}: no slides/layouts/masters/themes, just
  * the element array plus the handful of meta fields the board UI needs
- * (title, display unit, recent colors).
+ * (title, display unit, recent colors, embedded fonts).
  */
 export interface BoardModel {
   meta: {
     title: string;
     unit?: 'in' | 'cm';
     recentColors?: string[];
+    /** Fonts embedded in decks that elements were pasted from. */
+    fonts?: DeckFont[];
   };
   elements: Element[];
 }
@@ -55,12 +59,15 @@ export function boardToSlidesDocument(model: BoardModel): SlidesDocument {
     notes: [],
   };
 
+  // Written by peers and by `PUT .../content`, as a deck's are.
+  const fonts = normalizeDeckFonts(model.meta.fonts);
   const meta: Meta = {
     title: model.meta.title,
     themeId: theme.id,
     masterId: master.id,
     unit: model.meta.unit,
     recentColors: model.meta.recentColors,
+    ...(fonts.length > 0 && { fonts }),
   };
 
   return {

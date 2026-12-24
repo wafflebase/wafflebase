@@ -2,12 +2,14 @@
 // system fallback UI (broken/loading image) and don't follow the deck theme.
 import type { ImageClip, ImageElement } from '../../model/element';
 import type { Theme } from '../../model/theme';
-import { containRect, coverCrop } from '../../model/image-fit';
 import { getOrLoadImage, isImageFailed } from './image-cache';
+import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
-import { EVENODD_KINDS, strokeShapePath, type FrameSize } from './shape-renderer';
+import { EVENODD_KINDS, shapeOutline, strokeShapePath, type FrameSize } from './shape-renderer';
 import { PATH_BUILDERS } from './shapes';
 import { buildFreeformPath } from './shapes/freeform';
+
+export { imageFilter } from './picture-renderer';
 
 /**
  * Draw an image element into element-local coordinates (top-left at
@@ -16,13 +18,14 @@ import { buildFreeformPath } from './shapes/freeform';
  * loading. Callers schedule a re-render once `onLoad` fires.
  *
  * The caller still owns the frame transform; this routine only knows
- * about (w, h).
+ * about (w, h). Without a `theme` a duotone is left out.
  */
 export function drawImage(
   ctx: CanvasRenderingContext2D,
   { w, h }: FrameSize,
   data: ImageElement['data'],
   onLoad: () => void,
+  theme?: Theme,
 ): boolean {
   const img = getOrLoadImage(data.src, onLoad);
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
@@ -30,38 +33,13 @@ export function drawImage(
     ctx.save();
     ctx.clip(outline.path, outline.rule);
     try {
-      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad);
+      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme);
     } finally {
       ctx.restore();
     }
   }
   if (img) {
-    // `opacity < 1` comes from PPTX `<a:alphaModFix>`. Multiplying
-    // into the existing `globalAlpha` (instead of replacing it) keeps
-    // outer ghost/selection passes composing correctly.
-    const opacity = data.opacity;
-    const useAlpha = typeof opacity === 'number' && opacity < 1;
-    // Recolor + brightness/contrast compose into a single `ctx.filter`.
-    const filter = imageFilter(data);
-    const useFilter = filter !== 'none';
-    if (useAlpha || useFilter) {
-      ctx.save();
-      if (useAlpha) ctx.globalAlpha = ctx.globalAlpha * (opacity as number);
-      if (useFilter) ctx.filter = filter;
-    }
-    if (data.crop) {
-      // `crop` takes precedence over `fit` (documented on `ImageFit`):
-      // an explicit crop rect is drawn stretched to the frame exactly as
-      // before, so cropping behavior is unchanged when both are set.
-      const sx = data.crop.x * img.naturalWidth;
-      const sy = data.crop.y * img.naturalHeight;
-      const sw = data.crop.w * img.naturalWidth;
-      const sh = data.crop.h * img.naturalHeight;
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-    } else {
-      drawFitted(ctx, img, w, h, data.fit);
-    }
-    if (useAlpha || useFilter) ctx.restore();
+    drawPicture(ctx, img, { w, h }, data, theme);
     return true;
   }
   // Image failed to load — paint a placeholder so the user can see the
@@ -86,14 +64,13 @@ export function drawImageElement(
   theme: Theme,
   onLoad: () => void,
 ): boolean {
-  const painted = drawImage(ctx, size, data, onLoad);
+  const painted = drawImage(ctx, size, data, onLoad, theme);
   if (painted && data.stroke && data.stroke.width > 0) {
-    let path = data.clip && clipOutline(size, data.clip)?.path;
-    if (!path) {
-      path = new Path2D();
-      path.rect(0, 0, size.w, size.h);
-    }
-    strokeShapePath(ctx, data.stroke, path, theme, size);
+    const clip = data.clip && clipOutline(size, data.clip)?.path;
+    const path = clip ?? new Path2D();
+    if (!clip) path.rect(0, 0, size.w, size.h);
+    const outline = clip && shapeOutline(data.clip!, clip);
+    strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline });
   }
   return painted;
 }
@@ -108,67 +85,6 @@ function clipOutline(
   }
   const path = PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
   return path && { path, rule: EVENODD_KINDS.has(clip.kind) ? 'evenodd' : 'nonzero' };
-}
-
-/**
- * Paint a loaded bitmap into the `w × h` frame honoring its `fit` mode
- * (see {@link ImageFit}). Only reached on the non-cropped path.
- *
- * - `'fill'` / absent — stretch to the frame (historical behavior), one
- *   4-arg `drawImage(img, 0, 0, w, h)`.
- * - `'contain'` — scale by `min(w/nw, h/nh, 1)` (the `1` clamp is the
- *   no-upscale rule) and center. A bitmap smaller than the frame is drawn
- *   at natural size rather than upscaled/pixelated.
- * - `'cover'` — crop a frame-aspect-ratio rect from the center of the
- *   bitmap (source rect) and stretch it to the frame, so the frame is
- *   always filled. No-upscale does not apply: covering requires filling.
- *
- * Falls back to `'fill'` if natural dimensions are unavailable (0), which
- * would otherwise divide by zero.
- */
-function drawFitted(
-  ctx: CanvasRenderingContext2D,
-  img: CanvasImageSource & { naturalWidth: number; naturalHeight: number },
-  w: number,
-  h: number,
-  fit: ImageElement['data']['fit'],
-): void {
-  const nw = img.naturalWidth;
-  const nh = img.naturalHeight;
-  if (fit === 'contain') {
-    const r = containRect(nw, nh, w, h);
-    if (r) {
-      ctx.drawImage(img, r.x, r.y, r.w, r.h);
-      return;
-    }
-  } else if (fit === 'cover') {
-    const c = coverCrop(nw, nh, w, h);
-    if (c) {
-      ctx.drawImage(img, c.x * nw, c.y * nh, c.w * nw, c.h * nh, 0, 0, w, h);
-      return;
-    }
-  }
-  ctx.drawImage(img, 0, 0, w, h);
-}
-
-/**
- * Build the CSS `ctx.filter` string for an image's recolor + brightness
- * + contrast adjustments, or `'none'` when no adjustment applies.
- * Brightness / contrast are stored as `[-1, 1]` deltas; CSS expects a
- * multiplier where `1` is unchanged, so each maps to `1 + clamp(v)`.
- */
-export function imageFilter(data: ImageElement['data']): string {
-  const parts: string[] = [];
-  if (data.recolor === 'grayscale') parts.push('grayscale(1)');
-  else if (data.recolor === 'sepia') parts.push('sepia(1)');
-  const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
-  if (typeof data.brightness === 'number' && data.brightness !== 0) {
-    parts.push(`brightness(${(1 + clamp(data.brightness)).toFixed(3)})`);
-  }
-  if (typeof data.contrast === 'number' && data.contrast !== 0) {
-    parts.push(`contrast(${(1 + clamp(data.contrast)).toFixed(3)})`);
-  }
-  return parts.length > 0 ? parts.join(' ') : 'none';
 }
 
 /**

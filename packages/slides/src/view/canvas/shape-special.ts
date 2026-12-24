@@ -1,7 +1,8 @@
 // packages/slides/src/view/canvas/shape-special.ts
 import type { ShapeElement } from '../../model/element';
 import { representativeColor, resolveColor, type Theme, type ThemeColor } from '../../model/theme';
-import { applyStroke, resetStroke, resolveFillStyle, resolveStrokeColor } from './render-context';
+import { applyStroke, resetStroke, resolveStrokeColor } from './render-context';
+import { paintFill } from './picture-renderer';
 import type { FrameSize } from './shapes/builder';
 import { ACTION_BUTTON_GLYPHS } from './shapes/action-buttons';
 
@@ -27,8 +28,7 @@ export function drawActionButton(
 ): void {
   // Body fill.
   if (data.fill) {
-    ctx.fillStyle = resolveFillStyle(ctx, data.fill, theme, w, h);
-    ctx.fillRect(0, 0, w, h);
+    paintFill(ctx, data.fill, theme, { w, h });
   }
   // Outer + inner bevel outline.
   if (data.stroke) {

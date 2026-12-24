@@ -521,6 +521,10 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
   vertical glyphs, so `、。` and small kana are moved to their vertical corner,
   and brackets and `ー` are the ordinary glyph turned. Clicks, caret and
   selection need nothing extra: they read the run's `charOffsets`.
+- **Columns from the left.** `LayoutOptions.reverseLines` stacks a text box's
+  lines bottom to top, which turned 90° is left to right. Blocks and lines keep
+  reading order in the layout and only their `y` is mirrored
+  (`DocumentLayout.reversed`), so ArrowDown still means the next line.
 
 ### Editor UI
 

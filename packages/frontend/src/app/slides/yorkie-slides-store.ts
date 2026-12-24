@@ -3,6 +3,7 @@ import {
   withConnectorLabel,
   writeConnectorLabel,
 } from './connector-label-yorkie';
+import { appendDeckFonts } from './deck-fonts-yorkie';
 import { removeIdsFromYorkieArray } from './yorkie-array-remove';
 import type { DeckFont, TextBody } from '@wafflebase/slides';
 import {
@@ -62,8 +63,6 @@ import {
   groupToTransform,
   migrateDocument,
   migrateMeta,
-  newDeckFonts,
-  normalizeDeckFonts,
   normalizeToGroupLocal,
   pushRecent,
   masterIdForLayout,
@@ -1585,20 +1584,7 @@ export class YorkieSlidesStore implements SlidesStore {
 
   addDeckFonts(fonts: readonly DeckFont[]): void {
     this.requireBatch();
-    this.withUpdate((r) => {
-      const meta = r.meta as { fonts?: DeckFont[] };
-      // Read by index, as in `pushRecentColor`.
-      const stored: unknown[] = [];
-      for (let i = 0; i < (meta.fonts?.length ?? 0); i++) {
-        const { family, src, weight, style } = meta.fonts![i] ?? {};
-        stored.push({ family, src, weight, style });
-      }
-      const added = newDeckFonts(normalizeDeckFonts(stored), fonts);
-      if (added.length === 0) return;
-      // Pushed, so entries two peers add at once both survive.
-      if (meta.fonts) for (const font of added) meta.fonts.push(font);
-      else meta.fonts = added;
-    });
+    this.withUpdate((r) => appendDeckFonts(r.meta, fonts));
   }
 
   applyLayout(slideId: string, layoutId: string): void {

@@ -31,6 +31,7 @@ import type { ConnectorElement } from '../../model/connector.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
 import { imageToXml } from './image.js';
+import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
 import { connectorToXml } from './connector.js';
 import { escapeXmlAttr } from './xml.js';
@@ -43,15 +44,15 @@ export interface ElementXmlCtx {
    */
   resolveImageRId(el: ImageElement): string | null;
   /**
-   * The same for the picture of a background, by its `src`. Optional: absent ⇒
-   * backgrounds export their fill alone.
+   * The same for the picture of a background or a fill, by its `src`.
+   * Optional: absent ⇒ those export their color alone.
    */
-  resolveBackgroundRId?(src: string): string | null;
+  resolvePicture?: PictureResolver;
   /**
    * The image's natural pixel size, read from its fetched bytes, so
    * `imageToXml` can bake `data.fit` into OOXML. `null` when unknown.
    */
-  resolveImageSize?(el: ImageElement): { w: number; h: number } | null;
+  resolveImageSize?(el: ImageElement): MediaSize | null;
   /** Compute the bounding frame for a connector (from its start/end endpoints). */
   connectorFrame(el: ConnectorElement): Frame;
   /**
@@ -77,9 +78,9 @@ export interface ElementXmlCtx {
 export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
   switch (el.type) {
     case 'text':
-      return textElementToXml(el, ctx.resolveHyperlinkRId);
+      return textElementToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'shape':
-      return shapeToXml(el, ctx.resolveHyperlinkRId);
+      return shapeToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'image': {
       // A dropped image is skipped the way an unserializable chart is: the
       // element disappears, the rest of the slide still exports.
@@ -87,7 +88,7 @@ export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
       return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el)) : '';
     }
     case 'table':
-      return tableToXml(el, ctx.resolveHyperlinkRId);
+      return tableToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'connector': {
       const label = ctx.connectorLabel?.(el) ?? null;
       return (

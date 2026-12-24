@@ -1,5 +1,7 @@
+import { WAFFLEDOCS_MIME, deserializeClipboard as deserializeDocsClipboard } from '@wafflebase/docs';
 import type { Element } from '../../../model/element';
-import { normalizeDeckFonts, type DeckFont } from '../../../model/deck-fonts';
+import { deckFontsFor, normalizeDeckFonts, type DeckFont } from '../../../model/deck-fonts';
+import { collectBlockFontFamilies } from '../../../model/font-usage';
 
 /**
  * Custom MIME type used for slides element clipboard payloads. Phase 4's
@@ -76,4 +78,32 @@ function isPayload(v: unknown): v is Payload {
     (v as { magic?: unknown }).magic === MAGIC &&
     Array.isArray((v as { elements?: unknown }).elements)
   );
+}
+
+/** Embedded fonts beside the docs payload of text copied inside a text box. */
+export const FONTS_MIME = 'application/x-wafflebase-fonts+json';
+
+/** The entries of `fonts` that the docs text payload in `data` uses. */
+function fontsOfDocsPayload(data: DataTransfer, fonts: readonly DeckFont[]): DeckFont[] {
+  const json = data.getData(WAFFLEDOCS_MIME);
+  if (!json || fonts.length === 0) return [];
+  return deckFontsFor(fonts, collectBlockFontFamilies(deserializeDocsClipboard(json).blocks));
+}
+
+/** Add the embedded fonts of the text docs just put in `data` to it. */
+export function writeTextFonts(data: DataTransfer, fonts: readonly DeckFont[]): void {
+  const used = fontsOfDocsPayload(data, fonts);
+  if (used.length > 0) data.setData(FONTS_MIME, JSON.stringify(used));
+}
+
+/**
+ * The embedded fonts that came with the text in `data`. As untrusted as
+ * {@link deserializeClipboard}'s: valid entries the text itself uses.
+ */
+export function readTextFonts(data: DataTransfer): DeckFont[] {
+  try {
+    return fontsOfDocsPayload(data, normalizeDeckFonts(JSON.parse(data.getData(FONTS_MIME))));
+  } catch {
+    return []; // none, or not JSON
+  }
 }

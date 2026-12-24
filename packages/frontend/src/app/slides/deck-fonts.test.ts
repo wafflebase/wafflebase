@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Meta, SlidesDocument } from "@wafflebase/slides";
+import { deckFontAliases, type DeckFont, type Meta, type SlidesDocument } from "@wafflebase/slides";
 import { fontUrl } from "@/api/fonts";
-import {
-  embeddedFontReady,
-  holdEmbeddedFonts,
-} from "@/components/text-formatting/embedded-fonts";
 import { ensureFontLink } from "@/components/text-formatting/font-catalog";
 import { ensureDeckFonts, loadDeckFonts, onFontsLoaded, trackDeckFonts } from "./deck-fonts";
 
@@ -12,31 +8,49 @@ const ID = (n: number) => `/fonts/0b9f3f0e-1111-4222-8333-44445555666${n}.ttf`;
 
 class FakeFace {
   status = "unloaded";
+  settle!: () => void;
+  loaded: Promise<unknown>;
   constructor(
     readonly family: string,
     readonly source: string,
     readonly descriptors: { weight?: string; style?: string },
-  ) {}
-  load = vi.fn(async () => {
-    if (this.source.includes("broken")) {
-      this.status = "error";
-      throw new Error("bad font");
-    }
-    this.status = "loaded";
-    return this;
-  });
+  ) {
+    if (descriptors.weight === "9999") throw new SyntaxError("bad weight");
+    this.loaded = new Promise((resolve, reject) => {
+      this.settle = () => {
+        const ok = !this.source.includes(ID(9));
+        this.status = ok ? "loaded" : "error";
+        if (ok) resolve(this);
+        else reject(new Error("bad font"));
+      };
+    });
+  }
 }
 
+/** Loads like the browser: a face downloads when `load` matches its family. */
 class FakeFontSet extends EventTarget {
   faces = new Set<FakeFace>();
-  load = vi.fn<(font: string, text?: string) => Promise<unknown[]>>(async () => []);
+  /** Requested font files, in order. */
+  fetched: string[] = [];
+  auto = true;
+  load = vi.fn<(font: string, text?: string) => Promise<unknown[]>>(async (font) => {
+    const hit = [...this.faces].filter((f) => font.includes(`'${f.family}'`));
+    for (const f of hit) {
+      if (f.status !== "unloaded") continue;
+      f.status = "loading";
+      this.fetched.push(f.source.match(/\/fonts\/[^"]+/)![0]);
+      if (this.auto) f.settle();
+    }
+    return Promise.all(hit.map((f) => f.loaded));
+  });
   add(f: FakeFace) { this.faces.add(f); }
   delete(f: FakeFace) { return this.faces.delete(f); }
 }
 
 let fonts: FakeFontSet;
-const families = () => [...fonts.faces].map((f) => f.family);
+const sources = () => [...fonts.faces].map((f) => f.source.match(/\/fonts\/[^"]+/)![0]);
 const links = () => [...document.head.querySelectorAll("link")];
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   fonts = new FakeFontSet();
@@ -79,15 +93,12 @@ describe("fontUrl", () => {
 });
 
 describe("ensureDeckFonts", () => {
-  it("registers each face once and removes it with the last holder", async () => {
+  it("registers each face once and removes it with the last holder", () => {
     const meta = { fonts: [{ family: "Brand Bold", src: ID(1), weight: "1 1000" }] };
     const a = ensureDeckFonts(meta);
     const b = ensureDeckFonts(meta);
-    await Promise.all([a.ready, b.ready]);
     expect(fonts.faces.size).toBe(1);
-    const [face] = fonts.faces;
-    expect(face.descriptors).toEqual({ weight: "1 1000" });
-    expect(face.load).toHaveBeenCalledTimes(1);
+    expect([...fonts.faces][0].descriptors).toEqual({ weight: "1 1000" });
     a.release();
     a.release();
     expect(fonts.faces.size).toBe(1);
@@ -95,28 +106,33 @@ describe("ensureDeckFonts", () => {
     expect(fonts.faces.size).toBe(0);
   });
 
-  it("keeps two decks' files for one family apart, the newest last", () => {
-    const a = ensureDeckFonts({ fonts: [{ family: "Brand", src: ID(1) }] });
-    const b = ensureDeckFonts({ fonts: [{ family: "Brand", src: ID(2) }] });
-    expect([...fonts.faces].map((f) => f.source.includes(ID(2)))).toEqual([false, true]);
-    b.release();
-    expect(fonts.faces.size).toBe(1);
+  it("registers no face under a name the page or another document could use", () => {
+    const list = (n: number): DeckFont[] => [{ family: "Inter", src: ID(n) }];
+    const a = ensureDeckFonts({ fonts: list(1) });
+    const b = ensureDeckFonts({ fonts: list(2) });
+    const names = [...fonts.faces].map((f) => f.family);
+    expect(names).toEqual([
+      deckFontAliases(list(1)).get("inter"), deckFontAliases(list(2)).get("inter"),
+    ]);
+    expect(new Set(names).size).toBe(2);
+    expect(names).not.toContain("Inter");
     a.release();
+    b.release();
   });
 
-  it("skips a family the browser refuses and keeps the rest", () => {
-    vi.stubGlobal("FontFace", class extends FakeFace {
-      constructor(family: string, source: string, descriptors: object) {
-        if (family.includes(";")) throw new SyntaxError("bad family");
-        super(family, source, descriptors);
-      }
-    });
-    const hold = ensureDeckFonts({
-      fonts: [{ family: "a;b}", src: ID(1) }, { family: "Brand", src: ID(2) }],
-    });
-    expect(families()).toEqual(["Brand"]);
+  it("leaves the web catalog alone", async () => {
+    const hold = ensureDeckFonts({ fonts: [{ family: "Montserrat", src: ID(1) }] });
+    await ensureFontLink("Montserrat");
+    expect(links()).toHaveLength(1);
     hold.release();
-    expect(fonts.faces.size).toBe(0);
+  });
+
+  it("skips descriptors the browser refuses and keeps the rest", () => {
+    const hold = ensureDeckFonts({
+      fonts: [{ family: "A", src: ID(1), weight: "9999" }, { family: "B", src: ID(2) }],
+    });
+    expect(sources()).toEqual([ID(2)]);
+    hold.release();
   });
 
   it("never fetches a src a collaborator pointed elsewhere", () => {
@@ -125,42 +141,87 @@ describe("ensureDeckFonts", () => {
     hold.release();
   });
 
-  it("drops a face that fails to load, without rejecting", async () => {
-    const hold = holdEmbeddedFonts([{ family: "Bad", src: "broken" }], (s) => s);
-    await hold.ready;
-    expect(fonts.faces.size).toBe(0);
-    expect(embeddedFontReady("Bad")).toBeNull();
+  it("announces each face as it arrives, and drops one that fails", async () => {
+    const hold = ensureDeckFonts({ fonts: [{ family: "A", src: ID(1) }, { family: "B", src: ID(9) }] });
+    const repaint = vi.fn();
+    const off = onFontsLoaded(repaint);
+    const [a, b] = fonts.faces;
+    a.settle();
+    await tick();
+    expect(repaint).toHaveBeenCalledTimes(1);
+    b.settle();
+    await tick();
+    expect(sources()).toEqual([ID(1)]);
+    off();
     hold.release();
-  });
-
-  it("puts an embedded family above the web catalog", async () => {
-    const hold = ensureDeckFonts({ fonts: [{ family: "Montserrat", src: ID(1) }] });
-    await ensureFontLink("Montserrat");
-    expect(links()).toHaveLength(0);
-    hold.release();
-    await ensureFontLink("Montserrat");
-    expect(links()).toHaveLength(1);
   });
 });
 
 describe("trackDeckFonts", () => {
-  it("follows meta.fonts until torn down", () => {
-    const meta = { title: "", themeId: "", masterId: "" } as Meta;
-    let notify = () => {};
-    const off = vi.fn();
-    const stop = trackDeckFonts({
-      readMeta: () => meta,
-      onChange: (cb) => { notify = cb; return off; },
-    });
-    expect(families()).toEqual([]);
-    meta.fonts = [{ family: "A", src: ID(1) }];
-    notify();
-    meta.fonts = [{ family: "B", src: ID(2) }];
-    notify();
-    expect(families()).toEqual(["B"]);
+  /** One slide per family. */
+  const slidesOf = (families: string[], list: DeckFont[]) => {
+    const doc = deck({ fonts: list });
+    doc.slides = families.map((family, i) => ({
+      ...doc.slides[0], id: `s${i}`,
+      elements: [{ id: "e", type: "text", data: { blocks: [{
+        id: "b", type: "paragraph", inlines: [{ text: "x", style: { fontFamily: family } }],
+      }] } }],
+    })) as never;
+    return doc;
+  };
+  const track = (doc: SlidesDocument, currentId?: string) => {
+    const state = { currentId, change: () => {}, move: () => {} };
+    const stop = trackDeckFonts(
+      {
+        read: () => doc, readMeta: () => doc.meta,
+        onChange: (cb) => { state.change = cb; return () => {}; },
+      },
+      {
+        getCurrentSlideId: () => state.currentId,
+        onCurrentSlideChange: (cb) => { state.move = cb; return () => {}; },
+      },
+    );
+    return { state, stop };
+  };
+  const list = ["A", "B", "C", "D", "E", "Unused"].map((family, i) => ({ family, src: ID(i) }));
+
+  it("loads the current slide and its neighbours, then outwards, never the unused", async () => {
+    fonts.auto = false;
+    const { stop } = track(slidesOf(["A", "B", "C", "D", "E"], list), "s3");
+    expect(fonts.fetched).toEqual([ID(2), ID(3), ID(4)]);
+    // Not even connected: thumbnails painting them would request them.
+    expect(sources()).toEqual([ID(2), ID(3), ID(4)]);
+    fonts.auto = true;
+    fonts.faces.forEach((f) => f.settle());
+    await tick();
+    expect(fonts.fetched).toEqual([ID(2), ID(3), ID(4), ID(1), ID(0)]);
+    // Connected all the same: typed text may start using it.
+    expect(sources()).toContain(ID(5));
     stop();
-    expect(families()).toEqual([]);
-    expect(off).toHaveBeenCalled();
+    expect(fonts.faces.size).toBe(0);
+  });
+
+  it("fetches for the slide the user moves to without waiting its turn", () => {
+    fonts.auto = false;
+    const { state, stop } = track(slidesOf(["A", "B", "C", "D", "E"], list), "s0");
+    expect(fonts.fetched).toEqual([ID(0), ID(1)]);
+    state.currentId = "s4";
+    state.move();
+    expect(fonts.fetched).toEqual([ID(0), ID(1), ID(3), ID(4)]);
+    stop();
+  });
+
+  it("follows meta.fonts until torn down", () => {
+    const doc = slidesOf(["A", "B"], []);
+    const { state, stop } = track(doc);
+    expect(sources()).toEqual([]);
+    doc.meta.fonts = [{ family: "A", src: ID(1) }];
+    state.change();
+    doc.meta.fonts = [{ family: "B", src: ID(2) }];
+    state.change();
+    expect(sources()).toEqual([ID(2)]);
+    stop();
+    expect(sources()).toEqual([]);
   });
 });
 
@@ -197,11 +258,21 @@ describe("loadDeckFonts", () => {
     }
   });
 
-  it("holds the deck's embedded fonts until released", async () => {
-    const release = await loadDeckFonts(deck({ fonts: [{ family: "Brand", src: ID(1) }] }));
-    expect(families()).toEqual(["Brand"]);
-    release();
-    expect(families()).toEqual([]);
+  it("waits for the embedded faces the deck paints with, and holds them until released", async () => {
+    fonts.auto = false;
+    const done = vi.fn();
+    const run = loadDeckFonts(deck(
+      { fonts: [{ family: "Montserrat", src: ID(1) }, { family: "Unused", src: ID(2) }] },
+      [{ text: "a", style: { fontFamily: "Montserrat" } }],
+    )).then((release) => { done(); return release; });
+    await tick();
+    expect(done).not.toHaveBeenCalled();
+    expect(fonts.fetched).toEqual([ID(1)]);
+    // The deck has the font, so the catalog's is not requested.
+    expect(links().some((l) => l.href.includes("Montserrat"))).toBe(false);
+    fonts.faces.forEach((f) => f.settle());
+    (await run)();
+    expect(fonts.faces.size).toBe(0);
   });
 });
 

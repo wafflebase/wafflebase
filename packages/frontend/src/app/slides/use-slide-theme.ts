@@ -1,28 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
-import { slideTheme, type SlidesEditor, type SlidesStore, type Theme } from "@wafflebase/slides";
+import {
+  slideMaster,
+  slideTheme,
+  type SlidesEditor,
+  type SlidesStore,
+  type Theme,
+} from "@wafflebase/slides";
 
 /**
- * The themes the slides chrome shows, kept current across local and remote
- * changes: the deck's active theme id (the Theme panel's selection), and the
- * theme the current slide is painted with, which the color and font pickers
- * resolve against. They differ only on a slide of a secondary master in an
- * imported deck. `activeTheme` is null while the store loads.
+ * The master the current slide is on and the theme it is painted with, kept
+ * current across local and remote changes. The Theme panel edits these two
+ * and the color and font pickers resolve against the theme. They are not the
+ * deck's own only on a slide of a secondary master in an imported deck. The
+ * theme is null while the store loads.
  */
 export function useSlideTheme(
   store: SlidesStore | null,
   editor: SlidesEditor | null,
-): { currentThemeId: string; activeTheme: Theme | null } {
-  const [ids, setIds] = useState({ deck: "default-light", slide: "default-light" });
+): { currentMasterId: string | undefined; activeTheme: Theme | null } {
+  const [ids, setIds] = useState<{ master?: string; theme: string }>({ theme: "default-light" });
 
   useEffect(() => {
     if (!store) return;
     const refresh = () => {
       const doc = store.read();
       const currentId = editor?.getCurrentSlideId();
-      const slide = doc.slides.find((s) => s.id === currentId);
-      const deck = doc.meta.themeId;
-      const own = slideTheme(slide ?? {}, doc)?.id ?? deck;
-      setIds((prev) => (prev.deck === deck && prev.slide === own ? prev : { deck, slide: own }));
+      const slide = doc.slides.find((s) => s.id === currentId) ?? {};
+      const master = slideMaster(slide, doc)?.id;
+      const theme = slideTheme(slide, doc)?.id ?? doc.meta.themeId;
+      setIds((prev) => (prev.master === master && prev.theme === theme ? prev : { master, theme }));
     };
     refresh();
     const offs = [store.onChange?.(refresh), editor?.onCurrentSlideChange(refresh)];
@@ -30,8 +36,8 @@ export function useSlideTheme(
   }, [store, editor]);
 
   const activeTheme = useMemo(
-    () => store?.read().themes.find((t) => t.id === ids.slide) ?? null,
-    [store, ids.slide],
+    () => store?.read().themes.find((t) => t.id === ids.theme) ?? null,
+    [store, ids.theme],
   );
-  return { currentThemeId: ids.deck, activeTheme };
+  return { currentMasterId: ids.master, activeTheme };
 }

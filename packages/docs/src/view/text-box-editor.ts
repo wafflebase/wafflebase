@@ -39,6 +39,7 @@ import { findLinkRunAt, rewriteLinkHrefInPlace } from './link-run.js';
 import { visitStyledRunsInRange } from '../model/range-runs.js';
 import { caretInlineStyle, isAtLinkTrailingEdge } from '../model/caret-style.js';
 import {
+  clearMeasureCache,
   computeLayout,
   type ComposingContext,
   type DocumentLayout,
@@ -392,6 +393,9 @@ function buildShimPaginatedLayout(
     }
   }
 
+  // Pixel lookups take a page's lines from the top down.
+  if (layout.reversed) lines.reverse();
+
   const page: LayoutPage = {
     pageIndex: 0,
     lines,
@@ -660,6 +664,18 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       queueMicrotask(renderNow);
     }
   };
+
+  // Same listener as the full docs editor: widths are cached without the
+  // font's load state, so a face that arrives mid-edit needs a new layout.
+  const handleFontsLoaded = (): void => {
+    clearMeasureCache();
+    layoutCache = undefined;
+    recomputeLayout();
+    requestRender();
+  };
+  const fontsTarget: EventTarget | undefined =
+    typeof document !== 'undefined' ? document.fonts : undefined;
+  fontsTarget?.addEventListener('loadingdone', handleFontsLoaded);
 
   // Fire the cursor-move callback after a style mutation. The caret and
   // selection didn't move, but the styles under them did — toolbar pickers
@@ -1028,6 +1044,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         }
       }
       detached = true;
+      fontsTarget?.removeEventListener('loadingdone', handleFontsLoaded);
       cursor.stopBlink();
       cursor.dispose();
       if (renderRAF != null && renderRAF >= 0 && typeof cancelAnimationFrame === 'function') {

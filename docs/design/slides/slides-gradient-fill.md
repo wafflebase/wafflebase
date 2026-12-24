@@ -32,7 +32,7 @@ export inherits it for free (it rasterizes `drawSlide()`).
 export type GradientStop = { pos: number; color: ThemeColor }; // pos 0..1
 export type GradientFill = {
   kind: 'gradient';
-  type: 'linear' | 'radial' | 'rect';
+  type: 'linear' | 'radial' | 'rect' | 'shape';
   angle: number;                       // linear only
   center?: { x: number; y: number };   // radial / rect: origin, 0..1 of the box
   size?: { w: number; h: number };     // radial / rect: what the first stop fills
@@ -86,7 +86,7 @@ Everything that stores one colour (`Stroke.color`, a text box or cell `fill`,
 
 ```ts
 export type PatternFill = { kind: 'pattern'; preset: string; fg: ThemeColor; bg: ThemeColor };
-export type Paint = GradientFill | PatternFill;
+export type Paint = GradientFill | PatternFill | PictureFill; // PictureFill: see below
 export type PaintedColor = ThemeColor & { paint?: Paint }; // the colour is the paint's average
 ```
 
@@ -108,7 +108,8 @@ export type PaintedColor = ThemeColor & { paint?: Paint }; // the colour is the 
 
 ### Path gradients
 
-`<a:path path="circle|rect">` with `<a:fillToRect>` becomes `radial` / `rect`.
+`<a:path path="circle|rect|shape">` with `<a:fillToRect>` becomes `radial` /
+`rect` / `shape`.
 They are always stored as `paint` on their average, shape fills and backgrounds
 included, because a client that knows only `linear` would paint a plain
 `GradientFill` sideways. The average weighs stops by the area of their ring.
@@ -118,8 +119,17 @@ included, because a client that knows only `linear` would paint a plain
   the box's farthest corner. That radius is our reading, not documented.
 - Canvas has no rectangular gradient, so `rect` is a 256 px tile stretched over
   the box and cached; the SVG preview builds it from four linear ones.
-- `path="shape"` is drawn as `rect`, and counted in `paintsApproximated` unless
-  the shape is a rectangle.
+- `shape` follows the outline: copies of it whose box shrinks steadily from the
+  element's box (last stop) to `fillToRect` (first stop), clipped to the shape.
+  [MS-OI29500] 2.1.1296 fixes the two ends; the steady steps between them are
+  our reading. `outlineLevels` is the shared geometry. Canvas paints 128 grey
+  copies into a cached 256 px tile and maps them through the stops, so
+  translucent stops do not add up. The SVG preview does the same with 64
+  `<use>` copies and a filter, up to 300 definitions per drawing, then `rect`.
+- Table cells, text boxes and slide backgrounds are rectangles, where `shape`
+  is `rect`. A connector has no closed outline and uses `rect` too. 3D
+  shaded presets (`can`, `cube`) still use one colour per face; a `shape` fill
+  on one is counted in `paintsApproximated`.
 
 ### Patterns at small sizes
 
@@ -127,6 +137,46 @@ A pattern cell scales with the slide, so it shrinks in thumbnails. Below two
 device px per cell the tile is first blended down to device size, because
 sampling the full one shows a false, coarser pattern. Below half a px (the
 slide strip) the average colour is painted.
+
+### Pictures
+
+`<a:blipFill>` on a shape or text box with text, or on a table cell, is a
+`PictureFill` paint (`model/picture.ts`). A shape without text stays an
+`ImageElement` with a `clip`, which the editor can crop and replace. Image
+elements, backgrounds and picture fills share one set of fields:
+
+```ts
+type Picture = {
+  src: string; crop?: Crop; opacity?: number; recolor?: ImageRecolor;
+  brightness?: number; contrast?: number; tile?: PictureTile;
+};
+type PictureTile = { w: number; h: number; x: number; y: number; flip?; align? };
+type Duotone = { kind: 'duotone'; dark: ThemeColor; light: ThemeColor };
+```
+
+- **Base colour.** The importer does not decode pictures, so it is not an
+  average: the theme's reference colour for a `fillRef`, else a neutral gray.
+  Older clients, a picture still loading and one that fails show it.
+- **`readPicture`, not `readPaint`.** Only a fill can hold a picture. A stroke
+  or picker that asks `readPaint` gets none and uses the base colour.
+- **`picturesOf(elements)`** lists every picture a tree shows. Preloading, PDF
+  and PPTX export ask it, so a new place for pictures is added there once.
+  Document copy walks any `src` string and needs no change. Fills load through
+  the same cache and URL resolver as images.
+- **A tile's size is stored in deck px.** OOXML relates it to the picture's
+  physical size (pixels, density, `srcRect`, `sx`/`sy`). Resolving that at
+  import keeps the canvas and the SVG preview independent of the file, and
+  export computes `sx`/`sy` back. A picture whose size cannot be read is
+  stretched and counted in `picturesApproximated`.
+- **Rendering** (`picture-renderer.ts`). A tile is a canvas pattern of a bitmap
+  halved until it nears its device size; mirrored tiles are a 2 × 2 cell. A
+  duotone maps luminance to the line between two colours, in sRGB, on a copy of
+  at most 2048 px. It needs readable pixels, so an image from a host without
+  CORS keeps its own colours. 3D faces lay their light or shade over the
+  picture.
+
+Not kept: `rotWithShape="0"`, a picture filling a whole group (`grpFill`), and
+the group's scale on a tile. Text on a picture is skipped by the contrast lint.
 
 Still approximated: an unknown pattern preset becomes one colour, counted in
 `paintsApproximated`. Theme style-matrix gradients (`<a:fillRef>`,

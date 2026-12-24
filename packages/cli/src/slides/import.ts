@@ -303,8 +303,7 @@ function summariseReport(report: ImportReport): Record<string, number> {
     svgFallbacks: report.svgFallbacks,
     skippedFonts: report.skippedFonts,
     paintsApproximated: report.paintsApproximated,
-    textColumnsReversed: report.textColumnsReversed,
-    themePicturesApproximated: report.themePicturesApproximated,
+    picturesApproximated: report.picturesApproximated,
   };
 }
 

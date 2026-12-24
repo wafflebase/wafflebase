@@ -1,5 +1,6 @@
 import { CanvasTextMeasurer, paintLayout, type TextMeasurer } from '@wafflebase/docs';
 import type { ConnectorElement } from '../../model/connector';
+import type { FontAliases } from '../../model/deck-fonts';
 import type { Element } from '../../model/element';
 import { resolveColor, type Theme } from '../../model/theme';
 import {
@@ -33,13 +34,14 @@ const defaultMeasurer = new CanvasTextMeasurer();
 export function layoutConnectorLabel(
   connector: ConnectorElement,
   elements: ReadonlyMap<string, Element>,
-  opts: { measurer?: TextMeasurer; fontScale?: number } = {},
+  opts: { measurer?: TextMeasurer; fontScale?: number; fonts?: FontAliases } = {},
 ): ConnectorLabelLayout | null {
   return placeConnectorLabel(
     connector,
     elements,
     opts.measurer ?? defaultMeasurer,
     opts.fontScale ?? 1,
+    opts.fonts,
   );
 }
 
@@ -58,8 +60,9 @@ export function drawConnectorLabel(
   elements: ReadonlyMap<string, Element>,
   theme: Theme,
   fontScale = 1,
+  fonts?: FontAliases,
 ): void {
-  const placed = layoutConnectorLabel(connector, elements, { fontScale });
+  const placed = layoutConnectorLabel(connector, elements, { fontScale, fonts });
   if (!placed) return;
   const { frame, layout } = placed;
   ctx.save();

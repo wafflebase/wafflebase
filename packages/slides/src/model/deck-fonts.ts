@@ -1,8 +1,8 @@
-import { typography } from '@wafflebase/core/tokens';
+import { DEFAULT_INLINE_STYLE, withFontFace, type Block } from '@wafflebase/docs';
 
 /**
- * A font file that travels with the deck (PPTX `<p:embeddedFont>`), registered
- * under the family name its text runs use.
+ * A font file that travels with the deck (PPTX `<p:embeddedFont>`), used for
+ * the text runs that name its family.
  */
 export type DeckFont = {
   family: string;
@@ -20,30 +20,17 @@ const MAX_FAMILY_LENGTH = 200;
 const STORED_FONT_SRC =
   /^\/fonts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:ttf|otf)$/i;
 
-const foldName = (name: string) =>
-  name.trim().replace(/\s+/g, ' ').toUpperCase().toLowerCase();
-
-/** Families the app's own menus and dialogs are drawn in. */
-const UI_FAMILIES = new Set(
-  Object.values(typography).flatMap((stack) =>
-    stack.split(',').map((name) => foldName(name.replace(/"/g, ''))),
-  ),
-);
-
 /**
- * Whether a deck may register a font under `family`. Registered faces are
- * page-wide and beat stylesheet ones, so a deck that brought its own "Inter"
- * would redraw the app's menus and dialogs, with any glyphs it liked. CSS
- * syntax characters are refused too: escapes and quotes spell the same name
- * another way.
+ * Whether a deck may bring a font for `family`. The name only labels the font
+ * (see {@link deckFontAliases}), so any will do, the app's own UI families
+ * included. CSS syntax characters never occur in a real one.
  */
 export function isDeckFontFamily(family: string): boolean {
   return (
     family.trim() !== '' &&
     family.length <= MAX_FAMILY_LENGTH &&
     // eslint-disable-next-line no-control-regex
-    !/["'\\/*;{}\u0000-\u001f]/.test(family) &&
-    !UI_FAMILIES.has(foldName(family))
+    !/["'\\/*;{}\u0000-\u001f]/.test(family)
   );
 }
 
@@ -113,4 +100,72 @@ export function newDeckFonts(
     out.push(...faces.values());
   }
   return out;
+}
+
+/** Lower-cased family → the private name its faces are registered under. */
+export type FontAliases = ReadonlyMap<string, string>;
+
+const NO_ALIASES: FontAliases = new Map();
+/** Private name per distinct set of faces, for the life of the page. */
+const aliasNames = new Map<string, string>();
+const aliasesByList = new WeakMap<readonly unknown[], FontAliases>();
+
+/**
+ * The private names a deck's `meta.fonts` are registered and drawn under.
+ *
+ * `document.fonts` is shared by the whole page while a family name is unique
+ * only within its deck: registered as "Inter", a deck's font would redraw the
+ * app's menus and every other document. The name stands for the files, so
+ * decks with the same files share a registration and any other two never meet.
+ * The stored family does not change.
+ */
+export function deckFontAliases(fonts: unknown): FontAliases {
+  if (!Array.isArray(fonts) || fonts.length === 0) return NO_ALIASES;
+  const memo = aliasesByList.get(fonts);
+  if (memo) return memo;
+  const faces = new Map<string, Set<string>>();
+  // Any `src` will do here: one the loader refuses is never registered, and
+  // its text falls through to the family's usual stack.
+  for (const { family, src, weight, style } of normalizeDeckFonts(fonts, () => true)) {
+    const key = family.toLowerCase();
+    const own = faces.get(key) ?? new Set<string>();
+    faces.set(key, own.add(JSON.stringify([src, weight, style])));
+  }
+  const aliases = new Map<string, string>();
+  for (const [family, own] of faces) {
+    const key = [...own].sort().join();
+    let name = aliasNames.get(key);
+    if (!name) aliasNames.set(key, (name = `wafflebase-deck-font-${aliasNames.size + 1}`));
+    aliases.set(family, name);
+  }
+  aliasesByList.set(fonts, aliases);
+  return aliases;
+}
+
+/** `family` as drawn in a deck with `aliases`. A layout input, never stored. */
+export function aliasFontFamily(family: string, aliases: FontAliases | undefined): string {
+  const face = aliases?.get(family.toLowerCase());
+  return face ? withFontFace(family, face) : family;
+}
+
+/**
+ * `blocks` with every family the deck embeds pointed at the deck's own faces.
+ * Like `scaleBlocks`, a step between the stored blocks and their layout.
+ */
+export function aliasBlockFonts(blocks: Block[], aliases: FontAliases | undefined): Block[] {
+  if (!aliases?.size) return blocks;
+  const base = DEFAULT_INLINE_STYLE.fontFamily ?? '';
+  return blocks.map((block) => ({
+    ...block,
+    ...(block.marker?.fontFamily && {
+      marker: { ...block.marker, fontFamily: aliasFontFamily(block.marker.fontFamily, aliases) },
+    }),
+    inlines: block.inlines.map((inline) => {
+      const family = inline.style.fontFamily ?? base;
+      const drawn = aliasFontFamily(family, aliases);
+      return drawn === family
+        ? inline
+        : { ...inline, style: { ...inline.style, fontFamily: drawn } };
+    }),
+  }));
 }

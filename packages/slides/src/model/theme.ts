@@ -1,3 +1,5 @@
+import type { PictureFill } from './picture';
+
 export type ColorScheme = {
   text: string;            // OOXML dk1
   background: string;      // OOXML lt1
@@ -81,11 +83,13 @@ export type GradientStop = { pos: number; color: ThemeColor };
  *  - `radial` / `rect`: circles or rectangles growing from `center` (0..1 of
  *    the box, default `{0.5,0.5}`) to the box's farthest corner / its sides.
  *    `size` (0..1 of the box) is what the first stop fills. `angle` is ignored.
- * Maps to OOXML `<a:lin>` / `<a:path path="circle">` / `<a:path path="rect">`.
+ *  - `shape`: like `rect`, but growing as the outline of the painted shape.
+ *    Whatever has no outline of its own is a rectangle.
+ * Maps to OOXML `<a:lin>` / `<a:path path="circle">` / `"rect"` / `"shape"`.
  */
 export type GradientFill = {
   kind: 'gradient';
-  type: 'linear' | 'radial' | 'rect';
+  type: 'linear' | 'radial' | 'rect' | 'shape';
   angle: number;
   center?: { x: number; y: number };
   size?: { w: number; h: number };
@@ -103,13 +107,15 @@ export type PatternFill = {
   bg: ThemeColor;
 };
 
-export type Paint = GradientFill | PatternFill;
+export type Paint = GradientFill | PatternFill | PictureFill;
 
 /**
  * A solid color that may stand for a richer paint. The color itself is the
- * paint's average, so a client that does not know `paint` draws a sensible
+ * paint's average (for a picture, whose pixels the importer does not decode,
+ * the theme's color for it or a neutral gray), so a client that does not know `paint` draws a sensible
  * solid, and replacing the color drops the paint with it. Read `paint` through
- * `readPaint` (`model/paint.ts`), which checks what a peer wrote.
+ * `readPaint` (`model/paint.ts`) or `readPicture` (`model/picture.ts`), which
+ * check what a peer wrote.
  */
 export type PaintedColor = ThemeColor & { paint?: Paint };
 
@@ -314,6 +320,12 @@ const linear =
   (rgb: Rgb, val: number): Rgb =>
     rgb.map((c) => fromLinear(f(toLinear(c), unit(val / 100_000)))) as Rgb;
 
+/** One channel in linear light, like `<a:scrgbClr>`'s own values. */
+const channel =
+  (i: 0 | 1 | 2, f: (c: number, v: number) => number) =>
+  (rgb: Rgb, val: number): Rgb =>
+    rgb.map((c, j) => (i === j ? fromLinear(f(toLinear(c), val / 100_000)) : c)) as Rgb;
+
 /** Hue values are 60000ths of a degree; {@link hsl} divides by 100 000. */
 const TURN = 100_000 / (360 * 60_000);
 
@@ -322,6 +334,11 @@ const TURN = 100_000 / (360 * 60_000);
  * `shade` keep that share of the color, in linear light: PowerPoint shows
  * `shade 50000` of `#4472C4` as `#2F528F`. A `Map`, since names come from
  * stored data.
+ *
+ * `red`, `green` and `blue` are percentages too, taken of linear light like
+ * `tint`: the standard does not say which light it means. `gamma` and
+ * `invGamma` are the sRGB transfer curve and its inverse, so that Office's
+ * `gamma, shade, invGamma` is a plain multiple of the stored channels.
  */
 const TRANSFORMS = new Map<string, (rgb: Rgb, val: number) => Rgb>([
   ['tint', linear((c, v) => c * v + 1 - v)],
@@ -336,12 +353,26 @@ const TRANSFORMS = new Map<string, (rgb: Rgb, val: number) => Rgb>([
   ['hueMod', hsl((h, s, l, v) => [h * v, s, l])],
   ['hueOff', hsl((h, s, l, v) => [h + v * TURN, s, l])],
   ['comp', hsl((h, s, l) => [h + 0.5, s, l])],
+  ['red', channel(0, (_c, v) => v)],
+  ['redMod', channel(0, (c, v) => c * v)],
+  ['redOff', channel(0, (c, v) => c + v)],
+  ['green', channel(1, (_c, v) => v)],
+  ['greenMod', channel(1, (c, v) => c * v)],
+  ['greenOff', channel(1, (c, v) => c + v)],
+  ['blue', channel(2, (_c, v) => v)],
+  ['blueMod', channel(2, (c, v) => c * v)],
+  ['blueOff', channel(2, (c, v) => c + v)],
+  ['gamma', (rgb) => rgb.map((c) => fromLinear(c / 255)) as Rgb],
+  ['invGamma', (rgb) => rgb.map((c) => 255 * toLinear(c)) as Rgb],
   ['inv', (rgb) => rgb.map((c) => 255 - c) as Rgb],
   ['gray', ([r, g, b]) => {
     const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     return [y, y, y];
   }],
 ]);
+
+/** Transforms written without a `val`. */
+export const VALUELESS_TRANSFORMS: ReadonlySet<string> = new Set(['comp', 'inv', 'gray', 'gamma', 'invGamma']);
 
 export function isColorTransform(name: string): boolean {
   return TRANSFORMS.has(name);

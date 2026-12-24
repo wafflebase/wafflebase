@@ -3,6 +3,7 @@ import { focusInsets, fillPaint } from '../../model/paint';
 import {
   parseColorTransforms,
   representativeColor,
+  VALUELESS_TRANSFORMS,
   type ColorRole,
   type Fill,
   type GradientFill,
@@ -74,8 +75,7 @@ export function colorChildXml(c: ThemeColor): string {
   // Names out of a closed set and finite numbers, so injection-free as well.
   if ('mods' in c) {
     for (const { name, val } of parseColorTransforms(c.mods)) {
-      const valueless = name === 'comp' || name === 'inv' || name === 'gray';
-      mods.push(valueless ? `<a:${name}/>` : `<a:${name} val="${Math.round(val)}"/>`);
+      mods.push(VALUELESS_TRANSFORMS.has(name) ? `<a:${name}/>` : `<a:${name} val="${Math.round(val)}"/>`);
     }
   }
   mods.push(modifierXml('alpha', c.alpha));
@@ -104,6 +104,9 @@ export function solidFillXml(c: ThemeColor): string {
   return `<a:solidFill>${colorChildXml(c)}</a:solidFill>`;
 }
 
+/** `<a:path path>` of the gradients that have one. */
+const PATHS = new Map<string, string>([['radial', 'circle'], ['rect', 'rect'], ['shape', 'shape']]);
+
 /**
  * Serialize a {@link GradientFill} to `<a:gradFill>` — inverse of the
  * importer's `parseGradientFill`. Stop `pos` (0..1) → 1000ths-of-a-percent;
@@ -117,11 +120,12 @@ export function gradFillXml(g: GradientFill): string {
       return `<a:gs pos="${pos}">${colorChildXml(s.color)}</a:gs>`;
     })
     .join('');
-  if (g.type === 'radial' || g.type === 'rect') {
+  const path = PATHS.get(g.type);
+  if (path) {
     const { l, t, r, b } = focusInsets(g);
     const inset = (name: string, v: number) => ` ${name}="${Math.round(v * 100_000)}"`;
     return (
-      `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:path path="${g.type === 'radial' ? 'circle' : 'rect'}">` +
+      `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:path path="${path}">` +
       `<a:fillToRect${inset('l', l)}${inset('t', t)}${inset('r', r)}${inset('b', b)}/></a:path></a:gradFill>`
     );
   }

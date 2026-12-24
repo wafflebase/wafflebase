@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { migrateDocument } from '../../src/model/migrate';
 import {
   gradientAxis,
-  gradientFocus,
+  gradientFocus, outlineLevels,
   orientPaint,
   PATTERN_PRESETS,
   patternBitmap,
@@ -128,6 +128,17 @@ describe('path gradient geometry', () => {
     const f = gradientFocus(g(o), 80, 60)!;
     expect(Object.values(f).every(Number.isFinite)).toBe(true);
     expect(readPaint({ kind: 'srgb', value: '#000000', paint: g(o) })).toMatchObject({ type: 'radial' });
+  });
+
+  it('nests an outline from the whole box down to the focus', () => {
+    const g: GradientFill = { ...gradient, type: 'shape', center: { x: 0.25, y: 0.5 }, size: { w: 0.1, h: 0.2 } };
+    const levels = outlineLevels(g, 200, 100, 4);
+    expect(levels.map((l) => l.level)).toEqual([0.875, 0.625, 0.375, 0.125, 0]);
+    expect(levels[0]).toMatchObject({ a: 1, d: 1, e: 0, f: 0 });
+    const last = levels[4];
+    expect([last.a, last.d, last.e, last.f].map((v) => +v.toFixed(6))).toEqual([0.1, 0.2, 40, 40]);
+    // A point has nothing to paint.
+    expect(outlineLevels({ ...gradient, type: 'shape' }, 200, 100, 4)).toHaveLength(4);
   });
 
   it('has none without an extent', () => {

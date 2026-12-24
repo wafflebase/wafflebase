@@ -1,5 +1,6 @@
 import type { Block } from '@wafflebase/docs';
-import type { AnimDirection, Crop, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
+import type { AnimDirection, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
+import type { Picture } from './picture';
 import type { Fill, Theme } from './theme';
 import type { Master } from './master';
 import type { DeckFont } from './deck-fonts';
@@ -7,16 +8,9 @@ import type { DeckFont } from './deck-fonts';
 /**
  * Image fill behind a slide. Painted inside the logical 1920×1080
  * region after `fill`; transparent regions of the image reveal the
- * solid color underneath. Stretch mode only — there is no tile/repeat
- * variant yet.
+ * solid color underneath. Stretched over the region unless it has a `tile`.
  */
-export type BackgroundImage = {
-  src: string;
-  /** `[0, 1]`. Imported from OOXML `<a:blip><a:alphaModFix>`. */
-  opacity?: number;
-  /** `<a:srcRect>` sub-rectangle of the source image, in 0..1 coords. */
-  crop?: Crop;
-};
+export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'tile'>;
 
 export type Background = {
   /**

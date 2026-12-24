@@ -4,6 +4,7 @@
  * Shared by every layout, painter, caret and exporter so the gutter the text
  * is laid out with is the gutter the marker is drawn in.
  */
+import { splitFontFace } from './font-face.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block } from './types.js';
 import { normalizeListLevel } from './list-level.js';
 
@@ -106,7 +107,7 @@ export function listMarkerText(block: Block, orderedLabel?: string): string {
   if (block.listKind !== 'unordered') return orderedLabel ?? '1.';
   const char = block.marker?.char;
   if (typeof char === 'string' && char !== '') {
-    const font = block.marker?.fontFamily?.toLowerCase() ?? '';
+    const font = splitFontFace(block.marker?.fontFamily ?? '').family.toLowerCase();
     // Office also stores symbol-font characters at U+F000 + code.
     const code = char.charCodeAt(0);
     const plain = code >= 0xf000 && code <= 0xf0ff ? String.fromCharCode(code - 0xf000) : char;

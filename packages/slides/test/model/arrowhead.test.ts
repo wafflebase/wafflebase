@@ -22,6 +22,22 @@ describe('arrowhead size', () => {
     expect(extent({ kind: 'triangle', size, width }, line)).toEqual(expected);
   });
 
+  it('notches a stealth head, which an unaware client reads as a triangle', () => {
+    const style: ArrowheadStyle = { kind: 'triangle', stealth: true, size: 'md', width: 'md' };
+    const { points, cut, closed, open } = arrowheadGeometry(at, style, 10)!;
+    expect(points.map((p) => [p.x + 0, p.y + 0])).toEqual([[0, 0], [-30, 15], [-18, 0], [-30, -15]]);
+    expect([closed, open]).toEqual([true, false]);
+    // The line must reach into the notch, or a gap shows there.
+    expect(Math.min(...cut!.map((p) => p.x))).toBeGreaterThan(-18);
+    expect(extent(style, 10)).toEqual(extent({ ...style, stealth: undefined }, 10));
+  });
+
+  it('takes no other stored value or kind for a stealth head', () => {
+    const count = (style: object) => arrowheadGeometry(at, style as ArrowheadStyle, 10)!.points.length;
+    expect(count({ kind: 'triangle', stealth: 'yes', size: 'md' })).toBe(3);
+    expect(count({ kind: 'triangle-open', stealth: true, size: 'md' })).toBe(3);
+  });
+
   it('a native head keeps its fixed size', () => {
     expect(extent({ kind: 'triangle', size: 'md' }, 2)).toEqual([12, 10]);
     expect(extent({ kind: 'triangle', size: 'md' }, 5)).toEqual([12, 10]);

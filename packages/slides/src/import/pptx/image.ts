@@ -1,9 +1,13 @@
-import type { Crop, Effects, Frame, ImageElement, ImageRecolor } from '../../model/element';
+import { imageNaturalSize } from '@wafflebase/core/image-size';
+import type { Crop, Effects, Frame, ImageElement } from '../../model/element';
 import { generateId } from '../../model/element';
+import { imageDpi } from '../../model/image-dpi';
+import { readTile, type Picture, type PictureTile } from '../../model/picture';
+import type { BackgroundImage } from '../../model/presentation';
 import type { ColorScheme } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
-import { parseXfrm } from './geometry';
+import { EMU_PER_INCH, parseXfrm } from './geometry';
 import { parseImageClip } from './image-clip';
 import { parseEffects, parseImageAdjustments, readAltText } from './effects';
 import type { PptxArchive } from './unzip';
@@ -12,7 +16,7 @@ import { resolveRelsTarget } from './rels';
 import { ImportReport } from './report';
 import type { UploadImage } from './index';
 import { extensionOf, uploadPart, uploadSvgRaster, type RasterizeSvg } from './media';
-import { attrInt, child, descendant, NS } from './xml';
+import { attr, attrInt, child, descendant, NS } from './xml';
 
 export interface ImageParseContext {
   archive: PptxArchive;
@@ -27,9 +31,8 @@ export interface ImageParseContext {
   scale: EmuScale;
   report: ImportReport;
   /**
-   * Master `<p:clrMap>` for resolving `<a:schemeClr>` shadow colors on
-   * `<p:pic>` effects. Optional — background blip parsing (slide /
-   * master) builds this context without it and never reads effects.
+   * Master `<p:clrMap>` for resolving the `<a:schemeClr>`s of shadows and
+   * duotones. Optional; the context of a part that is not a slide lacks it.
    */
   clrMap?: ClrMap;
   /** Deck palette, to average the paint of a slide background. */
@@ -37,20 +40,7 @@ export interface ImageParseContext {
 }
 
 /**
- * Resolved `<a:blipFill>` data, shared by `<p:pic>` (foreground image)
- * and `<p:bgPr>` (slide / master background) parsing.
- */
-export type ParsedBlip = {
-  src: string;
-  opacity?: number;
-  crop?: Crop;
-  recolor?: ImageRecolor;
-  brightness?: number;
-  contrast?: number;
-};
-
-/**
- * Resolve `<a:blipFill>` → uploaded src + optional opacity/crop.
+ * Resolve `<a:blipFill>` → uploaded src + how the picture is shown.
  * Returns `undefined` and bumps `report.skippedImages` when the blip
  * is missing, the rel doesn't resolve, or no `uploadImage` callback
  * is configured. Soft-fails on upload errors (logs and counts skip)
@@ -61,7 +51,7 @@ export async function parseBlipFill(
   ctx: ImageParseContext,
   /** Frame the picture is drawn in; sizes the raster of an SVG blip. */
   frame?: { w: number; h: number },
-): Promise<ParsedBlip | undefined> {
+): Promise<Picture | undefined> {
   const blip = blipFill ? child(blipFill, 'blip') : undefined;
   // Prefer `<a:srcRect>` (source crop); fall back to `<a:stretch><a:fillRect>`
   // (destination cover crop). PowerPoint expresses "Fill" cropping either way.
@@ -69,7 +59,9 @@ export async function parseBlipFill(
     ? parseSrcRect(child(blipFill, 'srcRect')) ?? parseStretchFillRect(blipFill)
     : undefined;
 
-  const src = blip ? await resolveBlipSrc(blip, ctx, frame, crop) : undefined;
+  const tile = blip && blipFill && (await parseTile(blipFill, blip, crop, ctx));
+  // A tile is as large as its bitmap, so an SVG's own size would not do.
+  const src = blip ? await resolveBlipSrc(blip, ctx, tile ? undefined : frame, crop) : undefined;
   if (!src) {
     ctx.report.skippedImages += 1;
     return undefined;
@@ -78,10 +70,11 @@ export async function parseBlipFill(
   const opacity = blip ? parseAlphaModFix(child(blip, 'alphaModFix')) : undefined;
   // Recolor / brightness / contrast live on `<a:blip>` itself, so both
   // `<p:pic>` and shape-`blipFill` images inherit them through here.
-  const adjustments = parseImageAdjustments(blip);
+  const adjustments = parseImageAdjustments(blip, ctx.clrMap);
   return {
     src,
     ...(crop ? { crop } : {}),
+    ...(tile ? { tile } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
     ...(adjustments ?? {}),
   };
@@ -127,6 +120,43 @@ async function resolveBlipSrc(
   }
 }
 
+/**
+ * `<a:tile sx sy tx ty flip algn>`. At 100% a tile is the picture (what
+ * `srcRect` leaves of it) at its physical size, from the density `<a:blipFill
+ * dpi>` or the file states. Without a readable size the picture is stretched
+ * and the report says so.
+ */
+async function parseTile(
+  blipFill: Element,
+  blip: Element,
+  crop: Crop | undefined,
+  ctx: ImageParseContext,
+): Promise<PictureTile | undefined> {
+  const el = child(blipFill, 'tile');
+  if (!el) return undefined;
+  const path = embedPath(blip, ctx);
+  const bytes = path ? await ctx.archive.readBytes(path) : undefined;
+  const size = bytes && imageNaturalSize(bytes);
+  const [sx, sy] = ['sx', 'sy'].map((n) => Math.abs(attrInt(el, n) ?? 100_000) / 100_000);
+  if (!bytes || !size || !sx || !sy) {
+    ctx.report.picturesApproximated += 1;
+    return undefined;
+  }
+  const own = attrInt(blipFill, 'dpi');
+  const dpi = own ? { x: own, y: own } : imageDpi(bytes);
+  const flip = attr(el, 'flip');
+  const algn = attr(el, 'algn');
+  // `readTile` drops a `flip` or `algn` that is not one of the schema's.
+  return readTile({
+    w: (size.w * (crop?.w ?? 1) * sx * EMU_PER_INCH * ctx.scale.sx) / dpi.x,
+    h: (size.h * (crop?.h ?? 1) * sy * EMU_PER_INCH * ctx.scale.sy) / dpi.y,
+    x: (attrInt(el, 'tx') ?? 0) * ctx.scale.sx,
+    y: (attrInt(el, 'ty') ?? 0) * ctx.scale.sy,
+    flip,
+    align: algn === 'tl' ? undefined : algn,
+  });
+}
+
 /** Archive path behind an element's `r:embed`. */
 function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
   const rid = el ? el.getAttributeNS(NS.R, 'embed') || el.getAttribute('r:embed') : null;
@@ -135,20 +165,11 @@ function embedPath(el: Element | undefined, ctx: ImageParseContext): string | un
 }
 
 /**
- * Project a {@link ParsedBlip} down to the fields a slide / master
- * background image carries (`src` / `opacity` / `crop`). Backgrounds
- * deliberately drop the foreground-only recolor / brightness / contrast
- * adjustments: they aren't in the `BackgroundImage` model, and the shared
- * `drawImage` renderer would otherwise filter the whole-slide background.
+ * What a slide / master background keeps of a picture. Brightness and
+ * contrast are not in the `BackgroundImage` model and are left out.
  */
-export function toBackgroundImage(
-  blip: ParsedBlip,
-): { src: string; opacity?: number; crop?: Crop } {
-  return {
-    src: blip.src,
-    ...(blip.opacity !== undefined ? { opacity: blip.opacity } : {}),
-    ...(blip.crop ? { crop: blip.crop } : {}),
-  };
+export function toBackgroundImage({ brightness: _b, contrast: _c, ...image }: Picture): BackgroundImage {
+  return image;
 }
 
 /**

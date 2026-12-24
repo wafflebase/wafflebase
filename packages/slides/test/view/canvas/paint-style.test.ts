@@ -89,6 +89,7 @@ describe('rectangular gradients', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       createLinearGradient: () => ({ addColorStop: () => {} }),
       fillRect: () => {},
+      clearRect: () => {},
       putImageData: () => {},
       getImageData: (_x: number, _y: number, iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
       createImageData: (iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
@@ -194,5 +195,47 @@ describe('patterns too small to see', () => {
     drawShape(asCtx(r.ctx), { w: 100, h: 40 }, { kind: 'rect', fill: pattern }, defaultLight);
     expect(r.createPattern).not.toHaveBeenCalled();
     expect(r.fills).toEqual(['#800080']);
+  });
+});
+
+describe('gradients that follow the outline', () => {
+  const follow: PaintedColor = { ...average, paint: { kind: 'gradient', type: 'shape', angle: 0, stops: [{ pos: 0, color: red }, { pos: 1, color: blue }] } };
+
+  /** A tile whose fills are recorded by grey level. */
+  function stubLevels() {
+    const greys: string[] = [];
+    const t = {
+      fillStyle: '' as unknown, strokeStyle: '', lineWidth: 1, lineJoin: '',
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
+      fillRect: vi.fn(), clearRect: vi.fn(), putImageData: vi.fn(),
+      stroke: vi.fn(),
+      fill: () => greys.push(t.fillStyle as string),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h) }),
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h) }),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(t as never);
+    return { greys, t };
+  }
+
+  it('nest copies of it, once for each shape', () => {
+    const { greys, t } = stubLevels();
+    const { fills, tile } = shape({ kind: 'ellipse', fill: follow, stroke: { color: follow, width: 2 } });
+    expect(fills).toEqual([tile]);
+    expect(greys).toHaveLength(128);
+    expect(greys[0]).toBe('rgb(254, 254, 254)');
+    expect(greys.at(-1)).toBe('rgb(1, 1, 1)');
+    expect(t.stroke).not.toHaveBeenCalled();
+    shape({ kind: 'ellipse', fill: follow });
+    expect(greys).toHaveLength(128);
+    shape({ kind: 'star5', fill: follow });
+    expect(greys).toHaveLength(256);
+  });
+
+  it('are rectangular on a rectangle, and solid without a canvas', () => {
+    const { greys } = stubLevels();
+    expect(shape({ fill: follow }).createPattern).toHaveBeenCalled();
+    expect(greys).toEqual([]);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    expect(shape({ kind: 'heart', fill: follow }).fills).toEqual(['#800080']);
   });
 });

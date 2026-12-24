@@ -5,7 +5,7 @@ import type { SlidesEditor, SlidesStore } from "@wafflebase/slides";
 import { useSlideTheme } from "@/app/slides/use-slide-theme";
 
 describe("useSlideTheme", () => {
-  it("follows the current slide to the theme of its own master", () => {
+  it("follows the current slide to the master and its theme", () => {
     const doc = {
       meta: { themeId: "a", masterId: "m1" },
       themes: ["a", "b"].map((id) => ({ id, colors: {}, fonts: {} })),
@@ -22,9 +22,10 @@ describe("useSlideTheme", () => {
 
     const { result } = renderHook(() => useSlideTheme(store, editor));
     expect(result.current.activeTheme?.id).toBe("a");
+    expect(result.current.currentMasterId).toBe("m1");
     current = "s2";
     act(() => moved());
     expect(result.current.activeTheme?.id).toBe("b");
-    expect(result.current.currentThemeId).toBe("a");
+    expect(result.current.currentMasterId).toBe("m2");
   });
 });

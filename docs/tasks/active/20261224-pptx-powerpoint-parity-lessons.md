@@ -38,6 +38,12 @@
 - Render a paint at several scales before calling it done. A canvas pattern
   looked right at 100% and turned into a different, coarser one at 34%.
 
+- `document.fonts` fires `loadingdone` when nothing is loading any more, not per
+  font. Measured in Chromium: a face ready after 0.1 s was announced after 1.6 s
+  because another was slow. Announce each face yourself.
+- Laid-out blocks are not document content. Copying them put layout-only font
+  names (and, before that, autofit-scaled sizes) on the clipboard.
+
 ## Self-review rounds
 
 - Round 1 blocked on two: `ImageService.putFont` had no test (added), and a
@@ -73,3 +79,13 @@
 - `YorkieSlidesStore` also runs in Node, in the Yorkie integration tests, which
   resolve `@wafflebase/slides` to `node.ts`. An export the store needs goes in
   both entries; only the CI integration lane catches a missing one.
+- A tile's size depends on the file's density, which only import and export can
+  read. Storing the resolved size, not `sx`/`sy`, kept every renderer free of
+  it, the server preview included.
+
+## Shapes, colours and vertical text
+
+- Stacked translucent copies add up. To paint a gradient as nested outlines,
+  paint opaque greys first and map them through the stops afterwards.
+- Reversing columns by mirroring only `y` kept every "next line" and offset
+  lookup working; only code that compares `y` or steps by pixels had to change.

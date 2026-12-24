@@ -3,6 +3,8 @@
  * and handles on-demand font loading via the CSS Font Loading API.
  */
 
+import { splitFontFace } from '../model/font-face.js';
+
 const FONT_MAP: Record<string, string> = {
   // Korean families — every chain ends with a Noto KR safety net before
   // the generic so missing-glyph coverage is uniform (some catalog
@@ -221,10 +223,17 @@ export function resolveFontFamily(family: string): string {
   // does (CSS doesn't permit unescaped commas in identifiers). If the
   // caller already passed a resolved chain, return it verbatim so the
   // escape path doesn't re-wrap the inner quotes into garbage.
-  if (family.includes(',')) return family;
+  if (family.includes(',') && splitFontFace(family).face === undefined) return family;
 
   const memoed = RESOLVE_CACHE.get(family);
   if (memoed !== undefined) return memoed;
+
+  const split = splitFontFace(family);
+  if (split.face !== undefined) {
+    const stack = `'${escapeFontFamily(split.face)}', ${resolveFontFamily(split.family)}`;
+    RESOLVE_CACHE.set(family, stack);
+    return stack;
+  }
 
   // PPTX/DOCX often serialize per-weight families as separate names
   // ("NanumSquare Neo OTF Bold"). Try the verbatim name first so a
@@ -278,7 +287,8 @@ export function resolveFontFamily(family: string): string {
  * consumer (line sizing) walks this to the first family it knows, which is
  * deterministic where the face the browser finally paints is not.
  */
-export function fontFamilyCandidates(family: string): string[] {
+export function fontFamilyCandidates(stored: string): string[] {
+  const { family } = splitFontFace(stored);
   const direct = FONT_MAP_INDEX.get(family.toLowerCase());
   const normalized = direct ? family : stripTypefaceSuffixes(family);
   const mapped = direct ?? FONT_MAP_INDEX.get(normalized.toLowerCase());

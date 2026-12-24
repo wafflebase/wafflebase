@@ -24,7 +24,7 @@ import {
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
 import { resolveFill, resolvePaint } from './color';
-import { paintServer } from './paint';
+import { paintServer, pictureServer } from './paint';
 import {
   defsMarkup,
   imageMarkup,
@@ -65,8 +65,7 @@ export const NO_IMAGES: SceneImages = { href: () => undefined };
 
 const TEXT_NOTE =
   'Approximate render: text is laid out with estimated glyph widths, so ' +
-  'line breaks can differ slightly from the editor; shadows and image ' +
-  'crops are not drawn.';
+  'line breaks can differ slightly from the editor; shadows are not drawn.';
 
 function statNotes(stats: SceneStats): string[] {
   const out: string[] = [];
@@ -79,6 +78,11 @@ function statNotes(stats: SceneStats): string[] {
   if (stats.imagePlaceholders > 0) {
     out.push(
       `${stats.imagePlaceholders} image(s) drawn as labelled placeholders (not fetchable server-side).`,
+    );
+  }
+  if (stats.pictureFillsMissing > 0) {
+    out.push(
+      `${stats.pictureFillsMissing} picture fill(s) drawn as a plain colour (not fetchable server-side).`,
     );
   }
   if (stats.charts > 0) {
@@ -149,15 +153,15 @@ export function slideScene(
   try {
     const bgImage = resolveBackgroundImage(current, deck);
     if (bgImage?.src) {
-      parts.push(
-        imageMarkup(
-          { x: 0, y: 0, w: width, h: height },
-          bgImage.src,
-          'background',
-          'cover',
-          ctx,
-        ),
-      );
+      const box = { x: 0, y: 0, w: width, h: height };
+      const href = images.href(bgImage.src);
+      if (href) {
+        stats.imagesEmbedded += 1;
+        const fill = pictureServer(bgImage, href, box, theme, ctx.defs);
+        parts.push(`<rect ${attrs({ x: 0, y: 0, width, height, fill })}/>`);
+      } else {
+        parts.push(imageMarkup(box, bgImage.src, 'background', 'fill', ctx));
+      }
     }
   } catch {
     // A deck missing layouts/masters has no inherited background image.

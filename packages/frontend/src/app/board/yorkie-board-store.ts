@@ -3,6 +3,7 @@ import {
   type ArrowheadStyle,
   type ConnectorElement,
   type ConnectorRouting,
+  type DeckFont,
   type Element as ModelElement,
   type ElementInit,
   type Endpoint,
@@ -50,6 +51,7 @@ import {
 } from '../slides/connector-label-yorkie';
 import type { YorkieElement, YorkieGroupElement } from '@/types/slides-document';
 import { pruneRitualsOnDelete } from './rituals/prune-on-delete';
+import { appendDeckFonts } from '../slides/deck-fonts-yorkie';
 import { removeIdsFromYorkieArray } from '../slides/yorkie-array-remove';
 import {
   MAX_GROUP_DEPTH,
@@ -341,6 +343,7 @@ export class YorkieBoardStore implements SlidesStore {
       title?: string;
       unit?: 'in' | 'cm';
       recentColors?: string[];
+      fonts?: DeckFont[];
     }>(root.meta) ?? {};
     const elements = (root.elements ?? []).map((e) => this.readElement(e));
     this.cachedDoc = boardToSlidesDocument({
@@ -348,6 +351,7 @@ export class YorkieBoardStore implements SlidesStore {
         title: meta.title ?? 'Untitled board',
         unit: meta.unit,
         recentColors: meta.recentColors,
+        fonts: meta.fonts,
       },
       elements,
     });
@@ -358,7 +362,7 @@ export class YorkieBoardStore implements SlidesStore {
     // Skip `read()`'s full walk (which recursively unwraps every
     // element via `readElement` — expensive when called per overlay
     // render, e.g. once per drag frame). `boardToSlidesDocument`'s
-    // synthesized `meta` (title/themeId/masterId/unit/recentColors)
+    // synthesized `meta` (title/themeId/masterId/unit/recentColors/fonts)
     // never depends on `elements`, so an empty array is enough to get
     // the same `Meta` shape cheaply. Mirrors YorkieSlidesStore.readMeta,
     // which likewise skips the slide/element walk.
@@ -367,12 +371,14 @@ export class YorkieBoardStore implements SlidesStore {
       title?: string;
       unit?: 'in' | 'cm';
       recentColors?: string[];
+      fonts?: DeckFont[];
     }>(root.meta) ?? {};
     return boardToSlidesDocument({
       meta: {
         title: meta.title ?? 'Untitled board',
         unit: meta.unit,
         recentColors: meta.recentColors,
+        fonts: meta.fonts,
       },
       elements: [],
     }).meta;
@@ -604,8 +610,10 @@ export class YorkieBoardStore implements SlidesStore {
     });
   }
 
-  /** A board has no embedded fonts; text pasted from a deck keeps its family. */
-  addDeckFonts(): void {}
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    this.withUpdate((r) => appendDeckFonts(r.meta, fonts));
+  }
 
   // --- presence ---
 

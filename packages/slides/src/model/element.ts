@@ -1,6 +1,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { StrokeDash } from './stroke-dash';
+import type { Duotone, PictureTile } from './picture';
 import type { Fill, PaintedColor, ThemeColor } from './theme';
 
 export type Frame = {
@@ -269,8 +270,8 @@ export type AutofitMode = 'none' | 'shrink' | 'grow';
  * `'eaVert'` / `'mongolianVert'`, all of them, one per row, for
  * `'wordArtVert'` / `'wordArtVertRtl'`.
  *
- * `'mongolianVert'` and `'wordArtVert'` stack their columns left to right in
- * PowerPoint; here every kind stacks them right to left.
+ * `'mongolianVert'` and `'wordArtVert'` stack their columns left to right, the
+ * others right to left (`'vert270'` left to right, as it turns the other way).
  */
 export type TextDirection =
   | 'vert' | 'vert270'
@@ -351,11 +352,11 @@ export type TextElement = ElementBase & {
 
 /**
  * Preset recolor applied to an image via `ctx.filter`. Mirrors the
- * common Google Slides Recolor presets. `'duotone'` (theme-tinted) is a
- * follow-up — it needs offscreen color compositing, not a CSS filter.
+ * common Google Slides Recolor presets. A {@link Duotone} comes from PPTX
+ * import; a client that does not know it draws the original colors.
  * Absent / `'none'` ⇒ original colors.
  */
-export type ImageRecolor = 'none' | 'grayscale' | 'sepia';
+export type ImageRecolor = 'none' | 'grayscale' | 'sepia' | Duotone;
 
 /**
  * How an image bitmap is sized into its element frame. Named after the CSS
@@ -430,6 +431,8 @@ export type ImageElement = ElementBase & {
      * `ctx.filter = contrast(1 + value)`. Mirrors OOXML `<a:lum contrast>`.
      */
     contrast?: number;
+    /** Repeat the bitmap instead of stretching it; `fit` is then ignored. */
+    tile?: PictureTile;
     /** Paint-time effects (drop shadow / reflection). See {@link Effects}. */
     effects?: Effects;
   };

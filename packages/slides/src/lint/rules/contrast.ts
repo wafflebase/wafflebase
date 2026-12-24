@@ -20,7 +20,8 @@ import {
   slideTheme,
 } from '../../model/presentation';
 import type { Slide, SlidesDocument } from '../../model/presentation';
-import { readPaint } from '../../model/paint';
+import { fillPaint } from '../../model/paint';
+import { readPicture } from '../../model/picture';
 import {
   representativeColor,
   resolveColor,
@@ -117,7 +118,7 @@ function fillColors(fill: Fill | string | undefined, theme: Theme): Rgba[] | und
     return c ? [c] : undefined;
   }
   // A pattern reads as its average color, which is the fill's own.
-  const paint = fill.kind === 'gradient' ? fill : readPaint(fill);
+  const paint = fillPaint(fill);
   if (paint?.kind === 'gradient') {
     const stops = paint.stops
       .map((s) => parseCssColor(resolveColor(s.color, theme)))
@@ -130,7 +131,7 @@ function fillColors(fill: Fill | string | undefined, theme: Theme): Rgba[] | und
 
 /**
  * The opaque color(s) behind point (x, y) under `target`, or undefined when
- * something whose pixels we cannot know (an image, table, chart or
+ * something whose pixels we cannot know (an image, picture fill, table, chart or
  * background image) is in the way.
  */
 function backdropAt(
@@ -174,9 +175,10 @@ function resolveLayers(
     const { el, box } = layers[i];
     if (!contains(box, x, y)) continue;
     let colors: Rgba[] | undefined;
-    if (el.type === 'shape') colors = fillColors(el.data.fill, theme);
-    else if (el.type === 'text') colors = fillColors(el.data.fill, theme);
-    else if (el.type === 'image') {
+    if (el.type === 'shape' || el.type === 'text') {
+      if (readPicture(el.data.fill)) return undefined;
+      colors = fillColors(el.data.fill, theme);
+    } else if (el.type === 'image') {
       if ((el.data.opacity ?? 1) <= 0) continue;
       return undefined;
     } else if (el.type === 'table' || el.type === 'chart') return undefined;

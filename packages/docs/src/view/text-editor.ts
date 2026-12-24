@@ -4703,7 +4703,12 @@ export class TextEditor {
       return this.sliceBlockRange(cell.blocks, start, end);
     }
 
-    return this.sliceBlockRange(layout.blocks.map((lb) => lb.block), start, end);
+    // The laid-out blocks give the order, the document the content: a text box
+    // lays out transformed copies (scaled sizes, private font names), which
+    // must not reach the clipboard.
+    const stored = new Map(this.doc.getContextBlocks().map((b) => [b.id, b]));
+    const blocks = layout.blocks.map((lb) => stored.get(lb.block.id) ?? lb.block);
+    return this.sliceBlockRange(blocks, start, end);
   }
 
   /**
@@ -5387,7 +5392,8 @@ export class TextEditor {
     const layout = this.getLayout();
     const canvasWidth = this.getCanvasWidth();
 
-    const newY = pixel.y + pixel.height * direction + pixel.height / 2;
+    const step = layout.reversed ? -direction : direction;
+    const newY = pixel.y + pixel.height * step + pixel.height / 2;
     const result = paginatedPixelToPosition(
       paginatedLayout, layout, pixel.x, newY, canvasWidth,
     );

@@ -36,7 +36,7 @@ import {
   seedEmptyDeck,
 } from "./yorkie-slides-store";
 import { setupSlidesImagePaths } from "./slides-image-input";
-import { trackDeckFonts } from "./deck-fonts";
+import { holdPastedFonts, trackDeckFonts } from "./deck-fonts";
 import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
@@ -190,7 +190,8 @@ function computeFitSize(
  * style tag.
  *
  * Fonts embedded in an imported deck are registered while this view is
- * mounted (`trackDeckFonts`); the editor repaints as they arrive.
+ * mounted (`trackDeckFonts`), the current slide's first; the editor repaints
+ * as they arrive.
  *
  * CJK fonts: the slides text renderer routes inline `fontFamily`
  * values through the docs font registry (see
@@ -784,7 +785,6 @@ export function SlidesView({
 
     const store = new YorkieSlidesStore(doc);
     storeRef.current = store;
-    const untrackFonts = trackDeckFonts(store);
     // Brand-new presentations land here with `slides: []`; seed the
     // Title slide Google Slides opens a new deck with (see
     // `seedEmptyDeck`). Skipped when this mount is read-only —
@@ -834,6 +834,7 @@ export function SlidesView({
       // main canvas; we also repaint already-painted thumbnails so
       // their pre-font-load fallback widths stop showing through.
       onFontsLoaded: () => thumbHandle?.refreshContent(),
+      holdFonts: holdPastedFonts,
       hostCanvasMenuItems: () => chatItems(),
       hostElementMenuItems: () => chatItems(),
       // onLinkRequest is still intentionally unwired — the link popover
@@ -855,6 +856,8 @@ export function SlidesView({
     // phone layout before a fold crossed the breakpoint — left off on.
     // Before the thumbnail panel mounts, so it highlights that slide.
     restoreEditorView(editor, store, viewMemoryRef.current);
+    // After the restore, so the fonts of the slide on screen load first.
+    const untrackFonts = trackDeckFonts(store, editor);
     setLiveEditor(editor);
     onEditorReady?.(editor);
     onStoreReady?.(store);

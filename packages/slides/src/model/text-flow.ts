@@ -29,6 +29,11 @@ export function flowRectToBox(rect: Rect, box: Rect, direction: TextDirection | 
   return { x: box.x + box.w - rect.y - rect.h, y: box.y + rect.x, w: rect.h, h: rect.w };
 }
 
+/** Kinds whose columns run left to right, so up the flow box. */
+function columnsFromLeft(direction: TextDirection | undefined): boolean {
+  return direction === 'mongolianVert' || direction === 'wordArtVert';
+}
+
 /**
  * The side of the flow box a turned body's `verticalAnchor` means. Its top is
  * where the first column starts; for the kinds whose columns run left to right
@@ -38,7 +43,7 @@ export function flowAnchor(
   anchor: VerticalAnchorMode,
   direction: TextDirection | undefined,
 ): VerticalAnchorMode {
-  if (direction !== 'mongolianVert' && direction !== 'wordArtVert') return anchor;
+  if (!columnsFromLeft(direction)) return anchor;
   return anchor === 'top' ? 'bottom' : anchor === 'bottom' ? 'top' : 'middle';
 }
 
@@ -63,5 +68,6 @@ export function textLayoutOptions(body: Pick<TextBody, 'wrap' | 'direction'>): L
     ...SLIDES_LAYOUT_OPTIONS,
     ...(body.wrap && { wrap: body.wrap }),
     ...(vertical && { vertical }),
+    ...(columnsFromLeft(body.direction) && { reverseLines: true }),
   };
 }

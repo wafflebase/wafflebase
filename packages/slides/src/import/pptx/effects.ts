@@ -4,10 +4,12 @@ import type {
   ImageRecolor,
   Reflection,
 } from '../../model/element';
+import { SEPIA_TONES } from '../../model/image-tones';
 import type { ThemeColor } from '../../model/theme';
-import { parseColorFromContainer, type ClrMap } from './color';
+import { parseColorElement, parseColorFromContainer, type ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { emuToStrokePx, rotEmuToRad } from './geometry';
+import { elementChildren } from './style-matrix';
 import { attr, attrInt, child } from './xml';
 
 /**
@@ -131,9 +133,7 @@ export type ImageAdjustments = {
  * Parse the recolor / brightness / contrast effects PowerPoint nests
  * inside `<a:blip>`:
  *  - `<a:grayscl>` → `'grayscale'`.
- *  - `<a:duotone>` → `'sepia'` when it carries a warm (brown) `srgbClr`
- *    accent, else `'grayscale'`. Theme-tinted duotone is deferred (the
- *    model only has the three CSS-filter presets).
+ *  - `<a:duotone>` → a `Duotone`, or the preset it is; see `parseDuotone`.
  *  - `<a:lum bright contrast>` → `brightness` / `contrast`, OOXML
  *    thousandths-of-a-percent (`-100000..100000`) → `[-1, 1]`.
  *
@@ -142,13 +142,17 @@ export type ImageAdjustments = {
  */
 export function parseImageAdjustments(
   blip: Element | undefined,
+  clrMap?: ClrMap,
 ): ImageAdjustments | undefined {
   if (!blip) return undefined;
   const out: ImageAdjustments = {};
 
   if (child(blip, 'grayscl')) out.recolor = 'grayscale';
   const duotone = child(blip, 'duotone');
-  if (duotone) out.recolor = isSepiaDuotone(duotone) ? 'sepia' : 'grayscale';
+  if (duotone) {
+    const recolor = parseDuotone(duotone, clrMap);
+    if (recolor) out.recolor = recolor;
+  }
 
   const lum = child(blip, 'lum');
   if (lum) {
@@ -166,27 +170,18 @@ export function parseImageAdjustments(
 }
 
 /**
- * A duotone reads as "sepia" when one of its literal `srgbClr` tones is a
- * warm brown (`R > G ≥ B` with a real red→blue spread). A neutral
- * black→white duotone — the grayscale form — fails this and maps to
- * `'grayscale'`. `schemeClr` tones are ignored (can't resolve to a
- * concrete hue without the theme here); such duotones fall to grayscale.
+ * `<a:duotone>`: two colors, for the dark and the light end. The pair our own
+ * sepia exports as reads back as that preset, and black to white is plain
+ * grayscale.
  */
-function isSepiaDuotone(duotone: Element): boolean {
-  for (let i = 0; i < duotone.childNodes.length; i++) {
-    const n = duotone.childNodes[i];
-    if (n.nodeType !== 1) continue;
-    const el = n as Element;
-    if (el.localName !== 'srgbClr') continue;
-    const val = attr(el, 'val');
-    if (!val || val.length < 6) continue;
-    const r = parseInt(val.slice(0, 2), 16);
-    const g = parseInt(val.slice(2, 4), 16);
-    const b = parseInt(val.slice(4, 6), 16);
-    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) continue;
-    if (r > g && g >= b && r - b > 24) return true;
-  }
-  return false;
+function parseDuotone(duotone: Element, clrMap?: ClrMap): ImageRecolor | undefined {
+  const [dark, light] = elementChildren(duotone).flatMap((c) => parseColorElement(c, clrMap) ?? []);
+  if (!dark || !light) return undefined;
+  const isPair = (a: string, b: string): boolean =>
+    dark.kind === 'srgb' && light.kind === 'srgb' && dark.value === a && light.value === b;
+  if (isPair(...SEPIA_TONES)) return 'sepia';
+  if (isPair('#000000', '#FFFFFF')) return 'grayscale';
+  return { kind: 'duotone', dark, light };
 }
 
 function clamp01(v: number): number {

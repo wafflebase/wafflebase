@@ -1,5 +1,6 @@
 import {
   readPaint,
+  readPicture,
   representativeColor,
   type ColorRole,
   type Element,
@@ -92,8 +93,8 @@ export function colorTransparencyPercent(
  * Return `color` with its `alpha` (opacity, 0–1) set, clamping into range.
  * A fully-opaque result drops the field entirely so `resolveColor` keeps
  * taking its no-alpha fast path (and exports stay clean) — opaque is the
- * absence of alpha, not `alpha: 1`. A gradient or pattern the color carries
- * fades with it.
+ * absence of alpha, not `alpha: 1`. A gradient, pattern or picture the color
+ * carries fades with it.
  */
 export function withAlpha(color: PaintedColor, alpha: number): PaintedColor {
   const clamped = Math.max(0, Math.min(1, alpha));
@@ -110,6 +111,9 @@ export function withAlpha(color: PaintedColor, alpha: number): PaintedColor {
     next.paint = { ...paint, stops };
   } else if (paint) {
     next.paint = { ...paint, fg: withAlpha(paint.fg, alpha), bg: withAlpha(paint.bg, alpha) };
+  } else {
+    const picture = readPicture(color);
+    if (picture) next.paint = { ...picture, opacity: clamped };
   }
   return next;
 }

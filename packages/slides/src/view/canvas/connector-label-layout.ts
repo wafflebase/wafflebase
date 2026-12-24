@@ -6,6 +6,7 @@ import {
 } from '@wafflebase/docs';
 import type { ConnectorElement } from '../../model/connector';
 import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../model/element';
+import { aliasBlockFonts, type FontAliases } from '../../model/deck-fonts';
 import { layoutSlideText, scaleBlocks } from '../../model/autofit';
 import { buildConnectorPath } from './connector-frame';
 import { type ConnectorPath, type Point, isBezierPath } from './routing';
@@ -107,9 +108,10 @@ export function placeConnectorLabel(
   elements: ReadonlyMap<string, Element>,
   measurer: TextMeasurer,
   fontScale = 1,
+  fonts?: FontAliases,
 ): ConnectorLabelLayout | null {
   if (isLabelEmpty(connector.label)) return null;
-  const blocks = prepareLabelBlocks(connector.label!.blocks, fontScale);
+  const blocks = prepareLabelBlocks(aliasBlockFonts(connector.label!.blocks, fonts), fontScale);
   const wrapped = layoutSlideText(blocks, measurer, LABEL_MAX_WIDTH);
   const contentW = Math.min(LABEL_MAX_WIDTH, Math.ceil(widestLine(wrapped)));
   const layout =

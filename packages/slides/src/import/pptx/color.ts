@@ -3,6 +3,7 @@ import {
   fromLinear,
   hslHex,
   isColorTransform,
+  VALUELESS_TRANSFORMS,
   type ColorRole,
   type ColorTransform,
   type ThemeColor,
@@ -164,9 +165,9 @@ function applyModifiers(base: ThemeColor, el: Element): ThemeColor {
       const next = name === 'alpha' ? v : name === 'alphaMod' ? now * v : now + v;
       alpha = Math.max(0, Math.min(1, next));
     } else if (isColorTransform(name)) {
-      // `comp`, `inv` and `gray` take no value; the others need theirs.
+      // Some take no value; the others need theirs.
       if (val !== undefined) transforms.push({ name, val });
-      else if (name === 'comp' || name === 'inv' || name === 'gray') transforms.push({ name, val: 0 });
+      else if (VALUELESS_TRANSFORMS.has(name)) transforms.push({ name, val: 0 });
     }
   }
   // Only the modifiers that were present: an `alpha: undefined` key would

@@ -323,16 +323,15 @@ export function drawSlide(
   // Image-fill background (PPTX `<p:bg><p:bgPr><a:blipFill>`). Painted
   // *after* the full-canvas color fill so the surrounding strip stays
   // background-color and transparent regions of the image still show
-  // the color underneath. Stretch to the logical 1920×1080 region
-  // because that's what OOXML `<a:stretch><a:fillRect/></a:stretch>`
-  // means; tile mode is a v3 problem.
+  // the color underneath. Stretched to the logical 1920×1080 region, as
+  // OOXML `<a:stretch><a:fillRect/></a:stretch>` means, unless tiled.
   //
   // Skipped in `viewport` (board) mode, mirroring the slide-rect
   // background fill above: a board is an unbounded plane, not a single
   // fitted slide, so it has no slide-sized background to paint.
   const bgImage = options.viewport ? undefined : pickBackgroundImage(slide, doc);
   if (bgImage) {
-    drawImage(ctx, { w: SLIDE_WIDTH, h: slideH }, bgImage, onAssetLoad);
+    drawImage(ctx, { w: SLIDE_WIDTH, h: slideH }, bgImage, onAssetLoad, theme);
   }
 
   // Board mode + culling: the visible world-rect, computed once from the

@@ -1,6 +1,7 @@
 import type { Frame, ShapeElement, ShapeKind, Stroke, TextElement } from '../../model/element.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { fillXml } from './color.js';
+import { areaFillXml, type PictureResolver } from './picture.js';
 import { textBodyToXml, type HyperlinkRIdResolver } from './text.js';
 import { effectsToXml } from './effects.js';
 import { freeformToCustGeom } from './freeform.js';
@@ -153,6 +154,7 @@ export function lineXml(
 export function shapeToXml(
   el: ShapeElement,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
   const { data, frame } = el;
 
@@ -167,7 +169,7 @@ export function shapeToXml(
           // escape is belt-and-braces at the attribute sink itself.
           `<a:prstGeom prst="${escapeXmlAttr(kindToPrst(data.kind))}">${avLstXml(data.adjustments)}</a:prstGeom>`;
 
-  const fill = data.fill ? fillXml(data.fill) : '<a:noFill/>';
+  const fill = data.fill ? areaFillXml(data.fill, resolvePicture) : '<a:noFill/>';
 
   const spPr =
     `<p:spPr>` +
@@ -218,10 +220,11 @@ export function shapeToXml(
 export function textElementToXml(
   el: TextElement,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
   const { data, frame } = el;
 
-  const fill = data.fill ? fillXml(data.fill) : '<a:noFill/>';
+  const fill = data.fill ? areaFillXml(data.fill, resolvePicture) : '<a:noFill/>';
 
   const spPr =
     `<p:spPr>` +

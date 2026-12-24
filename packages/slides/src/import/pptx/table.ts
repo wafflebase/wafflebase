@@ -12,7 +12,14 @@ import { generateId } from '../../model/element';
 import type { ThemeColor } from '../../model/theme';
 import { readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
-import { hasFillElement, parseDash, parsePaintedColor, type SlideParseContext } from './shape';
+import {
+  hasFillElement,
+  imageContext,
+  parseCellFill,
+  parseDash,
+  parsePaintedColor,
+  type SlideParseContext,
+} from './shape';
 import {
   resolveTableStyle,
   type BorderSlot,
@@ -44,10 +51,10 @@ import { attr, attrBool, attrInt, child, children, descendant } from './xml';
  *    then dropped: on export it would restyle cells edited since. An id we
  *    have no definition for is kept verbatim.
  */
-export function parseTable(
+export async function parseTable(
   graphicFrame: Element,
   ctx: SlideParseContext,
-): SlideElement[] {
+): Promise<SlideElement[]> {
   const xfrm = child(graphicFrame, 'xfrm');
   const xfrmFrame = parseXfrm(xfrm, ctx.scale);
 
@@ -66,23 +73,31 @@ export function parseTable(
 
   const trs = children(tbl, 'tr');
   const grid = trs.map((tr) => children(tr, 'tc'));
-  const styled = resolveTableStyle(
+  const styled = await resolveTableStyle(
     tblPr,
     grid.map((tcs) => tcs.map(styleSlot)),
     ctx,
   );
-  const rows: TableRow[] = trs.map((tr, r) => {
-    const height = (attrInt(tr, 'h') ?? 0) * ctx.scale.sy;
-    const cells = grid[r].map((tc, c) => parseCell(tc, ctx, styled?.[r][c]));
-    return { height, cells };
-  });
+  const heights = trs.map((tr) => (attrInt(tr, 'h') ?? 0) * ctx.scale.sy);
+  const rows: TableRow[] = [];
+  for (const [r, tcs] of grid.entries()) {
+    const cells: TableCell[] = [];
+    for (const [c, tc] of tcs.entries()) {
+      const size = {
+        w: sum(columnWidths.slice(c, c + (attrInt(tc, 'gridSpan') ?? 1))),
+        h: sum(heights.slice(r, r + (attrInt(tc, 'rowSpan') ?? 1))),
+      };
+      cells.push(await parseCell(tc, ctx, styled?.[r][c], size));
+    }
+    rows.push({ height: heights[r], cells });
+  }
 
   // The renderer's frame-sync invariant requires
   // `frame.w == sum(columnWidths)` and `frame.h == sum(row.height)`,
   // so the grid is canonical even when xfrm.ext disagrees by a few EMU
   // (some authoring tools round). Position still comes from xfrm.off.
-  const tableW = columnWidths.reduce((a, b) => a + b, 0);
-  const tableH = rows.reduce((a, r) => a + r.height, 0);
+  const tableW = sum(columnWidths);
+  const tableH = sum(heights);
 
   // Tables render as multi-draw grids, so drop shadow / reflection are not
   // imported (they'd shadow every border) — the panel routes only alt text
@@ -107,6 +122,8 @@ export function parseTable(
 
   return [table];
 }
+
+const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
 
 /** What `resolveTableStyle` needs to know about a cell. */
 function styleSlot(tc: Element): TableStyleSlot {
@@ -133,11 +150,12 @@ const BORDER_ELEMENTS: ReadonlyArray<readonly [BorderSlot, string]> = [
   ['blToTr', 'lnBlToTr'],
 ];
 
-function parseCell(
+async function parseCell(
   tc: Element,
   ctx: SlideParseContext,
   tableStyle: TableStyleCell | undefined,
-): TableCell {
+  size: { w: number; h: number },
+): Promise<TableCell> {
   const tcPr = child(tc, 'tcPr');
   const txBody = child(tc, 'txBody');
 
@@ -157,7 +175,7 @@ function parseCell(
   if (vMerge) rowSpan = 0;
   else if (rowSpanAttr !== undefined && rowSpanAttr !== 1) rowSpan = rowSpanAttr;
 
-  const direction = tcPr && mapTextDirection(attr(tcPr, 'vert'), txBody, ctx.report);
+  const direction = tcPr && mapTextDirection(attr(tcPr, 'vert'));
   const body: TextBody = txBody
     ? {
         ...(direction ? { direction } : {}),
@@ -178,7 +196,7 @@ function parseCell(
   // a body-set anchor would silently override the toolbar's edit. PPTX
   // gives no semantic to having both, so picking one (style) keeps the
   // toolbar authoritative.
-  const style = parseCellStyle(tcPr, ctx, tableStyle);
+  const style = await parseCellStyle(tcPr, ctx, tableStyle, size);
   if (style.verticalAlign === undefined && txBody) {
     const bodyAnchor = detectVerticalAnchor(txBody);
     if (bodyAnchor !== undefined) {
@@ -196,11 +214,12 @@ function parseCell(
 
 const DEFAULT_MARGIN_EMU = { marL: 91_440, marR: 91_440, marT: 45_720, marB: 45_720 } as const;
 
-function parseCellStyle(
+async function parseCellStyle(
   tcPr: Element | undefined,
   ctx: SlideParseContext,
   tableStyle: TableStyleCell | undefined,
-): CellStyle {
+  size: { w: number; h: number },
+): Promise<CellStyle> {
   const style: CellStyle = {};
   if (tableStyle?.fill && !(tcPr && hasFillElement(tcPr))) style.fill = tableStyle.fill;
   const border: NonNullable<CellStyle['border']> = { ...tableStyle?.border };
@@ -220,9 +239,7 @@ function parseCellStyle(
     return style;
   }
 
-  // Fill: solid, gradient or pattern. A cell cannot hold a picture.
-  if (child(tcPr, 'blipFill')) ctx.report.skippedImages += 1;
-  const fill = parsePaintedColor(tcPr, ctx);
+  const fill = await parseCellFill(tcPr, ctx, imageContext(ctx), size);
   if (fill && !isInvisible(fill)) style.fill = fill;
 
   // Vertical anchor: <a:tcPr anchor="t|ctr|b">.

@@ -18,12 +18,14 @@
  */
 import type { SlidesElement } from './yorkie.types';
 import { unwrapJson } from './yorkie-json';
-import { decodeFreeformElements } from '@wafflebase/slides';
+import { decodeFreeformElements, normalizeDeckFonts, type DeckFont } from '@wafflebase/slides';
 
 export interface BoardMeta {
   title: string;
   unit?: 'in' | 'cm';
   recentColors?: string[];
+  /** Embedded fonts of elements pasted from a deck. */
+  fonts?: DeckFont[];
 }
 
 /** The canonical board content JSON exchanged with the content endpoint. */
@@ -70,6 +72,8 @@ export function readBoardRoot(root: BoardYorkieRoot): BoardDocument {
   if (meta?.recentColors !== undefined) {
     out.meta.recentColors = meta.recentColors;
   }
+  const fonts = normalizeDeckFonts(meta?.fonts);
+  if (fonts.length > 0) out.meta.fonts = fonts;
   return out;
 }
 
@@ -89,7 +93,9 @@ const CONTENT_META_KEYS: ReadonlySet<string> = new Set([
  * Any other `meta` field is board state the content JSON does not carry —
  * `anonymous`, which hides sticky authors — and is kept as it is: a content
  * PUT that rebuilt `meta` from the owned fields alone would silently turn
- * anonymous mode off.
+ * anonymous mode off. So are the embedded `fonts` when the content has none,
+ * because older clients drop the field. Given ones replace them, less any
+ * entry that is not a font of ours.
  *
  * Must be called inside `doc.update`.
  */
@@ -109,6 +115,8 @@ export function writeBoardRoot(
   if (document.meta.recentColors !== undefined) {
     meta.recentColors = document.meta.recentColors;
   }
+  const fonts = normalizeDeckFonts(document.meta.fonts);
+  if (fonts.length > 0) meta.fonts = fonts;
   root.meta = meta;
   root.elements = document.elements;
 }

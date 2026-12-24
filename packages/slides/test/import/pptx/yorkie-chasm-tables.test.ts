@@ -78,8 +78,8 @@ describe('parseTable on Yorkie 캐즘 deck fixtures', () => {
   });
 
   for (const fixture of FIXTURES) {
-    it(`${fixture} → single TableElement with non-empty content`, () => {
-      const out = parseTable(loadGraphicFrame(fixture), ctx());
+    it(`${fixture} → single TableElement with non-empty content`, async () => {
+      const out = await parseTable(loadGraphicFrame(fixture), ctx());
       expect(out).toHaveLength(1);
       expect(out[0].type).toBe('table');
       const t = out[0] as TableElement;
@@ -106,12 +106,12 @@ describe('parseTable on Yorkie 캐즘 deck fixtures', () => {
     });
   }
 
-  it('emits no fallback-counter bumps on a clean structured import', () => {
+  it('emits no fallback-counter bumps on a clean structured import', async () => {
     // Confirms the retired counters stay at zero and no other lossy
     // path fires for these benchmark tables.
     const report = new ImportReport();
     for (const fixture of FIXTURES) {
-      parseTable(loadGraphicFrame(fixture), ctx(report));
+      await parseTable(loadGraphicFrame(fixture), ctx(report));
     }
     expect(report.summary()).toBe('Imported with no fallbacks.');
   });

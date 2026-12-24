@@ -6,7 +6,7 @@ import { MAX_DECK_FONTS } from '../../../../src/model/deck-fonts';
 import type { Element } from '../../../../src/model/element';
 import { MemSlidesStore } from '../../../../src/store/memory';
 import {
-  deserializeClipboard, deserializeElements, serializeElements,
+  FONTS_MIME, deserializeClipboard, deserializeElements, serializeElements,
 } from '../../../../src/view/editor/interactions/clipboard';
 import { initialize, type SlidesEditor } from '../../../../src/view/editor/editor';
 import { isMac } from '@wafflebase/core/keymap';
@@ -49,7 +49,7 @@ describe('MemSlidesStore.addDeckFonts', () => {
 
   it('drops entries that are not stored fonts', () => {
     expect(add(storeWith(), [
-      { family: 'Evil', src: 'https://attacker.example/x.ttf' }, font('Inter', 1), null as never, font('Ok', 2),
+      { family: 'Evil', src: 'https://attacker.example/x.ttf' }, font('a;b', 1), null as never, font('Ok', 2),
     ])).toEqual([font('Ok', 2)]);
   });
 
@@ -100,12 +100,12 @@ describe('copy and paste between decks', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key, ...MOD, bubbles: true }));
     await new Promise((r) => setTimeout(r, 0));
   };
-  const open = (store: MemSlidesStore) => {
+  const open = (store: MemSlidesStore, options = {}) => {
     editors.splice(0).forEach((e) => e.detach());
     document.body.innerHTML = '';
     const canvas = document.body.appendChild(document.createElement('canvas'));
     const overlay = document.body.appendChild(document.createElement('div'));
-    const editor = initialize({ canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1 });
+    const editor = initialize({ canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1, ...options });
     editors.push(editor);
     return editor;
   };
@@ -125,6 +125,75 @@ describe('copy and paste between decks', () => {
     expect(to.read().meta.fonts).toEqual([font('Brand', 1), font('Brand', 2, { weight: '700' })]);
     to.undo();
     expect(to.read().slides[0].elements).toHaveLength(0);
+    expect(to.read().meta.fonts).toBeUndefined();
+  });
+
+  /** A copy or paste event over `data`, as the browser's clipboard carries it. */
+  const fire = (type: string, data: Map<string, string>) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      clipboardData: {
+        items: [],
+        getData: (t: string) => data.get(t) ?? '',
+        setData: (t: string, v: string) => void data.set(t, v),
+      },
+    });
+    document.querySelector('textarea')!.dispatchEvent(event);
+  };
+  const edit = async (store: MemSlidesStore, el: Element, options = {}) => {
+    let id = '';
+    store.batch(() => { id = store.addElement(store.read().slides[0].id, el); });
+    const editor = open(store, options);
+    editor.setSelection([id]);
+    editor.enterTextEditing(id);
+    await new Promise((r) => setTimeout(r, 0));
+    return editor;
+  };
+  const copyText = async () => {
+    const from = storeWith([font('Brand', 1), font('Brand', 2, { weight: '700' }), font('Unused', 3)]);
+    const editor = await edit(from, text('Brand'));
+    const data = new Map<string, string>();
+    editor.getActiveTextEditor()!.focus();
+    document.querySelector('textarea')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'a', ...MOD, bubbles: true }),
+    );
+    fire('copy', data);
+    return data;
+  };
+
+  it('brings the fonts of text copied inside a text box, in one undo step', async () => {
+    const data = await copyText();
+    expect(JSON.parse(data.get(FONTS_MIME)!)).toEqual([font('Brand', 1), font('Brand', 2, { weight: '700' })]);
+
+    const to = storeWith();
+    const held: string[] = [];
+    const release = vi.fn();
+    const editor = await edit(to, text('Arial'), {
+      holdFonts: (fonts: DeckFont[]) => { held.push(...fonts.map((f) => f.family)); return release; },
+    });
+    fire('paste', data);
+    expect(held).toEqual(['Brand', 'Brand']);
+    expect(to.read().meta.fonts).toBeUndefined();
+    editor.getActiveTextEditor()!.commit();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(to.read().slides[0].elements)).toContain('Brand');
+    expect(to.read().meta.fonts).toEqual([font('Brand', 1), font('Brand', 2, { weight: '700' })]);
+    to.undo();
+    expect(JSON.stringify(to.read().slides[0].elements)).not.toContain('Brand');
+    expect(to.read().meta.fonts).toBeUndefined();
+  });
+
+  it('takes no forged or unused font with pasted text', async () => {
+    const data = await copyText();
+    data.set(FONTS_MIME, JSON.stringify([
+      { family: 'Brand', src: 'https://attacker.example/x.ttf' }, font('Smuggled', 9),
+    ]));
+    const to = storeWith();
+    const holdFonts = vi.fn();
+    const editor = await edit(to, text('Arial'), { holdFonts });
+    fire('paste', data);
+    editor.getActiveTextEditor()!.commit();
+    expect(holdFonts).not.toHaveBeenCalled();
     expect(to.read().meta.fonts).toBeUndefined();
   });
 

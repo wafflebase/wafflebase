@@ -13,14 +13,13 @@ export interface ImportNotice {
 const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'groupsFlattened',
   'textBoxesPreScaled',
-  'textColumnsReversed',
   'unknownShapes',
   'unknownLayoutTypes',
   'skippedImages',
   'svgFallbacks',
   'skippedFonts',
   'paintsApproximated',
-  'themePicturesApproximated',
+  'picturesApproximated',
   'transitionsApproximated',
   'importedCharts',
   'unsupportedCharts',
@@ -43,7 +42,6 @@ export class ImportReport {
   groupsFlattened = 0;
   textBoxesPreScaled = 0;
   /** Vertical text whose columns start at the left, which we start at the right. */
-  textColumnsReversed = 0;
   unknownShapes = 0;
   unknownLayoutTypes = 0;
   skippedImages = 0;
@@ -51,10 +49,10 @@ export class ImportReport {
   svgFallbacks = 0;
   /** Embedded fonts the deck uses that were unusable, not permitted, or not stored. */
   skippedFonts = 0;
-  /** Paints drawn as something simpler: an unknown pattern, `path="shape"`. */
+  /** Paints drawn as something simpler: an unknown pattern, `path="shape"` on a shape with shaded faces. */
   paintsApproximated = 0;
-  /** Theme picture fills shown as a color, or stretched where the theme tiles or recolors them. */
-  themePicturesApproximated = 0;
+  /** Tiled pictures stretched because their size could not be read. */
+  picturesApproximated = 0;
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */

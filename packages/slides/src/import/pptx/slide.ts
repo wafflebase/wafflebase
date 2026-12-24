@@ -89,6 +89,8 @@ export interface ParseSlideOptions {
   theme?: ThemePart;
   /** Definitions in `ppt/tableStyles.xml`. Optional. */
   tableStyles?: TableStyleMap;
+  /** Resolves the pictures of `tableStyles`. */
+  tableStyleImages?: ImageParseContext;
 }
 
 export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undefined> {
@@ -159,6 +161,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     ...themeContext(theme),
     rasterizeSvg: opts.rasterizeSvg,
     tableStyles: opts.tableStyles,
+    tableStyleImages: opts.tableStyleImages,
   };
   const elements = spTree ? await parseSpTree(spTree, ctx) : [];
 

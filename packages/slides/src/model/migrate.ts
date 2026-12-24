@@ -284,7 +284,7 @@ function wrapColor(c: unknown): ThemeColor {
 export function migrateGradientFill(raw: any): GradientFill {
   return {
     kind: 'gradient',
-    type: raw?.type === 'radial' || raw?.type === 'rect' ? raw.type : 'linear',
+    type: raw?.type === 'radial' || raw?.type === 'rect' || raw?.type === 'shape' ? raw.type : 'linear',
     angle: typeof raw?.angle === 'number' ? raw.angle : 0,
     center: raw?.center,
     ...(raw?.size ? { size: raw.size } : {}),

@@ -69,8 +69,9 @@ is added to the `data` of shape / text / table (image already had
 
 All fields optional ⇒ no migration; absent ⇒ no effect.
 
-Image-only (shipped): `image.recolor?: 'none' | 'grayscale' | 'sepia'`
-(preset presets via `ctx.filter`; theme-tinted duotone deferred),
+Image-only (shipped): `image.recolor?: 'none' | 'grayscale' | 'sepia' | Duotone`
+(the presets via `ctx.filter`; a `Duotone` comes from PPTX import and has no
+control, but picking a preset replaces it),
 `image.brightness?: number` (-1..1), `image.contrast?: number` (-1..1).
 
 ## Rendering
@@ -84,8 +85,8 @@ Image-only (shipped): `image.recolor?: 'none' | 'grayscale' | 'sepia'`
 - **Reflection**: after the element paints, draw a vertically-mirrored
   copy below it with a top-down alpha gradient mask (offscreen
   canvas), `globalAlpha = reflection.opacity`.
-- **Recolor / brightness / contrast**: `ctx.filter` +
-  duotone composite in `image-renderer.ts`.
+- **Recolor / brightness / contrast**: `ctx.filter`, and a recolored copy of
+  the bitmap for a duotone, in `picture-renderer.ts`.
 
 ## Panel
 

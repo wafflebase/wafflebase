@@ -4,9 +4,10 @@
  * Content-only: it renders the editing sections (colors / fonts / master
  * background) and is embedded inside the Theme panel's "Customize" tab,
  * which owns the panel chrome. Edits go through updateTheme / updateMaster
- * in place; role-bound colors and fonts resolve at render and slide
+ * in place, on the master and theme of the current slide (an imported deck
+ * can have several); role-bound colors and fonts resolve at render and slide
  * backgrounds inherit from the master, so every edit cascades to all
- * slides on the next repaint — no per-slide writes. Each change is one
+ * slides on them on the next repaint — no per-slide writes. Each change is one
  * undo step (wrapped in store.batch).
  *
  * v1 surface: theme color roles, theme heading/body fonts, master
@@ -18,6 +19,8 @@ import { useEffect, useState } from "react";
 import {
   representativeColor,
   resolveColor,
+  slideMaster,
+  slideTheme,
   type ColorRole,
   type SlidesStore,
   type Theme,
@@ -35,8 +38,8 @@ import { slidesMessages } from "./slides.messages";
 
 interface ThemeBuilderPanelProps {
   store: SlidesStore;
-  /** Active theme id, kept in sync by the parent via store.onChange. */
-  currentThemeId: string;
+  /** The current slide's master; the deck's own when absent. */
+  currentMasterId: string | undefined;
   /**
    * Enter canvas layout-editing mode (drag layout placeholders). When
    * omitted the Layouts section is hidden — e.g. the mobile sheet, which
@@ -61,11 +64,6 @@ const COLOR_ROLES: ReadonlyArray<ColorRole> = [
   "visitedHyperlink",
 ];
 
-function activeMaster(store: SlidesStore): Master | undefined {
-  const doc = store.read();
-  return doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
-}
-
 /**
  * Normalize a hex color for `<input type="color">`, whose value must be a
  * "valid lowercase simple color" (`#rrggbb`). Theme palettes store
@@ -79,7 +77,7 @@ function toColorInputValue(hex: string): string {
 
 export function ThemeBuilderPanel({
   store,
-  currentThemeId,
+  currentMasterId,
   onEditLayouts,
 }: ThemeBuilderPanelProps) {
   // Re-render on any store change (local commit or remote peer edit) so
@@ -92,9 +90,9 @@ export function ThemeBuilderPanel({
   const msg = slidesMessages().theme;
   const roleLabels = pickersMessages().colorRoles;
   const doc = store.read();
-  const theme: Theme | undefined =
-    doc.themes.find((t) => t.id === currentThemeId) ?? doc.themes[0];
-  const master = activeMaster(store);
+  const on = { masterId: currentMasterId };
+  const theme: Theme | undefined = slideTheme(on, doc) ?? doc.themes[0];
+  const master: Master | undefined = slideMaster(on, doc) ?? doc.masters[0];
 
   if (!theme || !master) {
     return null;

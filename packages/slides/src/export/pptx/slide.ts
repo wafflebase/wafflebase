@@ -24,7 +24,7 @@ import type { Background, Slide } from '../../model/presentation.js';
 import type { Element, TextBody } from '../../model/element.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
-import { srcRectXml } from './image.js';
+import { pictureFillXml } from './picture.js';
 import { animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
 
@@ -68,25 +68,15 @@ const SPTREE_ROOT =
  * Serialize the background of a slide, layout or master to a `<p:bg>`; empty
  * when it has neither a fill nor a picture, so that the part inherits.
  *
- * `<p:bgPr>` holds one fill, so a picture stands without the color under it,
- * which only shows through a translucent picture. Without its media (`ctx`
- * knows no relationship for it) the color is written instead. The model always
- * stretches the picture over the slide, cropped by `crop`.
+ * `<p:bgPr>` holds one fill, so a picture stands without the color under it.
+ * Where that would show, `liftBackgroundPicture` has moved the picture out of
+ * a slide's background. Without its media (`ctx` knows no relationship for it)
+ * the color is written instead.
  */
 export function backgroundToXml(bg: Partial<Background> | undefined, ctx: ElementXmlCtx | undefined): string {
   const image = bg?.image;
-  const rId = image ? ctx?.resolveBackgroundRId?.(image.src) : undefined;
-  let body = '';
-  if (image && rId) {
-    const opacity = Number(image.opacity ?? 1);
-    const alpha = opacity < 1 ? `<a:alphaModFix amt="${Math.round(Math.max(0, opacity) * 100_000)}"/>` : '';
-    body =
-      `<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="${rId}">${alpha}</a:blip>` +
-      (image.crop ? srcRectXml(image.crop) : '') +
-      `<a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
-  } else if (bg?.fill) {
-    body = fillXml(bg.fill);
-  }
+  const media = image && ctx?.resolvePicture?.(image.src);
+  const body = image && media ? pictureFillXml(image, media) : bg?.fill ? fillXml(bg.fill) : '';
   return body && `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
 }
 

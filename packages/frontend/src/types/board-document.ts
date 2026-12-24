@@ -1,3 +1,4 @@
+import type { DeckFont } from '@wafflebase/slides';
 import type { YorkieElement } from './slides-document';
 import type { BoardAnchor, Thread } from './comments';
 import type { BoardStamps, BoardVoting } from '@/app/board/rituals/types';
@@ -7,6 +8,8 @@ export interface YorkieBoardRoot {
     title: string;
     unit?: 'in' | 'cm';
     recentColors?: string[];
+    /** Embedded fonts of elements pasted from a deck; same as `Meta.fonts`. */
+    fonts?: DeckFont[];
     /**
      * Anonymous mode: hide every sticky author name on the board and
      * record none on new stickies. Absent ⇒ off.

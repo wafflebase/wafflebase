@@ -212,7 +212,7 @@ expects to resolve them.
 | Text        | `<p:sp>` + `<a:txBody>` | `<a:prstGeom prst="rect">`; placeholder via `<p:ph>` when `placeholderRef` set |
 | Shape       | `<p:sp>`                | `kind`→`prstGeom prst` (inverse of importer's `prst`→`kind`); `adjustments`→`<a:avLst><a:gd>`; fill/stroke; optional `text` body |
 | Freeform    | `<p:sp>` + `<a:custGeom>` | normalized path → `<a:pathLst>` with moveTo/lnTo/cubicBezTo/close      |
-| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>` |
+| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>`. A tiled one is a `<p:sp>` with `<a:blipFill><a:tile>`, since a `<p:pic>` always stretches |
 | Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>` |
 | Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; `<a:ext>` is the path's unpadded bounds and `flipH`/`flipV` carry the drawing direction (`connectorExportFrame`). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners, and an elbow's routed bends collapse to `bentConnector3`'s default |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
@@ -247,10 +247,20 @@ become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
   same built-in layout id on re-import (round-trip stability — §6).
 - **Backgrounds** (`backgroundToXml`): a slide without a background of its own
   writes no `<p:bg>` and inherits. Otherwise the part writes what it shows, a
-  `<a:blipFill>` (stretched, with `alphaModFix` and `srcRect`) or a fill. The
-  model lets the two inherit separately and paints the fill under the picture;
-  OOXML has one property, so the fill under a translucent picture is lost.
-  A picture that cannot be fetched leaves the fill.
+  `<a:blipFill>` or a fill. The model lets the two inherit separately and paints
+  the fill under the picture; OOXML has one property.
+  - Where the fill would show (opacity below 1, or a crop reaching outside the
+    picture), the slide's `<p:bg>` holds the fill and the picture becomes its
+    lowest shape (`liftBackgroundPicture`). The decoration of the layout and
+    master belongs above it, so the slide takes a copy, with
+    `showMasterSp="0"`. Such a picture re-imports as an element.
+  - A white fill keeps the plain translucent `<a:blipFill>`: PowerPoint paints
+    the same.
+  - Compositing the two into one bitmap was rejected. The exporter also runs in
+    Node without a canvas, and the picture would lose its link to the theme.
+  - Not covered: transparent pixels in the file itself, and the `<p:bg>` of the
+    master and layout parts, which new slides in PowerPoint would inherit.
+  - A picture that cannot be fetched leaves the fill.
 - **Animations / transitions (`animation.ts`)**: best-effort. The
   importer preserves OOXML preset ids on `SlideAnimation`/
   `SlideTransition` (`pptxPreset`-style fields); the exporter writes them

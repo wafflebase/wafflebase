@@ -1,4 +1,4 @@
-import type { Fill, GradientFill, GradientStop, Paint, PaintedColor, PatternFill, ThemeColor } from './theme';
+import type { Fill, GradientFill, GradientStop, PaintedColor, PatternFill, ThemeColor } from './theme';
 
 /**
  * Reading the paint a {@link PaintedColor} carries, and the geometry every
@@ -68,7 +68,7 @@ const ROLES: ReadonlySet<unknown> = new Set([
 const MAX_STOPS = 64;
 
 /** Strict, because `addColorStop` throws where `fillStyle` ignores. */
-function isColor(value: unknown): value is ThemeColor {
+export function isColor(value: unknown): value is ThemeColor {
   const c = value as Record<string, unknown> | null;
   if (!c || typeof c !== 'object') return false;
   const named =
@@ -84,8 +84,9 @@ type StoredPaint = { kind?: unknown } & Partial<Omit<GradientFill, 'kind'> & Omi
 /**
  * The paint a stored color carries, checked: peers and `PUT .../content` can
  * write anything. `undefined` ⇒ paint the color itself, as older clients do.
+ * A picture is read by `readPicture` (`model/picture.ts`) instead.
  */
-export function readPaint(color: unknown): Paint | undefined {
+export function readPaint(color: unknown): GradientFill | PatternFill | undefined {
   const raw = (color as { paint?: StoredPaint | null } | null | undefined)?.paint;
   if (raw?.kind === 'gradient') {
     if (!Array.isArray(raw.stops)) return undefined;
@@ -94,7 +95,7 @@ export function readPaint(color: unknown): Paint | undefined {
       .filter((s) => Number.isFinite(s?.pos) && isColor(s.color))
       .map((s) => ({ pos: Math.max(0, Math.min(1, s.pos)), color: s.color }));
     if (stops.length < 2) return undefined;
-    if (raw.type === 'radial' || raw.type === 'rect') {
+    if (raw.type === 'radial' || raw.type === 'rect' || raw.type === 'shape') {
       return { kind: 'gradient', type: raw.type, angle: 0, ...readFocus(raw), stops };
     }
     return { kind: 'gradient', type: 'linear', angle: Number.isFinite(raw.angle) ? raw.angle! : 0, stops };
@@ -114,7 +115,7 @@ export function readPaint(color: unknown): Paint | undefined {
  * checked here too, but only for shape: old decks may hold any CSS color.
  * `undefined` ⇒ paint {@link representativeColor}.
  */
-export function fillPaint(fill: Fill): Paint | undefined {
+export function fillPaint(fill: Fill): GradientFill | PatternFill | undefined {
   if (fill.kind !== 'gradient') return readPaint(fill);
   const { type, angle }: Partial<GradientFill> = fill;
   const stops = (Array.isArray(fill.stops) ? fill.stops : [])
@@ -123,7 +124,7 @@ export function fillPaint(fill: Fill): Paint | undefined {
   if (stops.length < 2) return undefined;
   return {
     ...fill,
-    type: type === 'radial' || type === 'rect' ? type : 'linear',
+    type: type === 'radial' || type === 'rect' || type === 'shape' ? type : 'linear',
     angle: Number.isFinite(angle) ? angle! : 0,
     stops,
   };
@@ -132,7 +133,7 @@ export function fillPaint(fill: Fill): Paint | undefined {
 const unit = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : fallback;
 
-/** Where a radial or rectangular gradient starts, whatever is stored there. */
+/** Where a path gradient starts, whatever is stored there. */
 function readFocus(g: Partial<Pick<GradientFill, 'center' | 'size'>>): Pick<GradientFill, 'center' | 'size'> {
   const size = { w: unit(g.size?.w, 0), h: unit(g.size?.h, 0) };
   return {
@@ -169,6 +170,35 @@ export function gradientFocus(g: GradientFill, w: number, h: number, x = 0, y = 
   const r = Math.hypot(Math.max(cx - x, x + w - cx), Math.max(cy - y, y + h - cy));
   if (!(r > 1e-6)) return undefined;
   return { ...f, cx, cy, r, inner: Math.min(f.right - f.left, f.bottom - f.top) / 2 / r };
+}
+
+/**
+ * The copies of an outline that make up a `shape` gradient in a `w × h` box,
+ * largest first, each to be painted over the ones before it: `x' = a*x + e`,
+ * `y' = d*y + f`. `level` is how far along the stops a copy's color is.
+ *
+ * ECMA-376 only says that the gradient "follows the shape". Per [MS-OI29500]
+ * 2.1.1296 its first stop fills the gradient path *inscribed* in `fillToRect`,
+ * which is the outline scaled into that rectangle; in between, the outline's
+ * box shrinks steadily from the one to the other, as a `rect` gradient does.
+ */
+export function outlineLevels(
+  g: GradientFill,
+  w: number,
+  h: number,
+  steps: number,
+): { level: number; a: number; d: number; e: number; f: number }[] {
+  const { l, t, r, b } = focusInsets(g);
+  const copy = (s: number, level: number) => ({
+    level,
+    a: 1 - (l + r) * (1 - s),
+    d: 1 - (t + b) * (1 - s),
+    e: l * (1 - s) * w,
+    f: t * (1 - s) * h,
+  });
+  const copies = Array.from({ length: steps }, (_, i) => copy((steps - i) / steps, (steps - i - 0.5) / steps));
+  const focus = copy(0, 0);
+  return focus.a > 1e-6 && focus.d > 1e-6 ? [...copies, focus] : copies;
 }
 
 /**

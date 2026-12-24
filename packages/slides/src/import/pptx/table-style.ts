@@ -2,7 +2,16 @@ import type { CellBorder } from '../../model/element';
 import type { PaintedColor, ThemeColor } from '../../model/theme';
 import { parseColorFromContainer } from './color';
 import { emuToStrokePx } from './geometry';
-import { parseDash, parsePaintedColor, styleLineWidthEmu, type SlideParseContext } from './shape';
+import type { ImageParseContext } from './image';
+import {
+  imageContext,
+  parseCellFill,
+  parseDash,
+  parsePaintedColor,
+  styleLineWidthEmu,
+  type SlideParseContext,
+} from './shape';
+import { styledFill } from './style-matrix';
 import { attr, attrBool, attrInt, child, children, NS, parseXml } from './xml';
 
 /**
@@ -76,23 +85,25 @@ export function parseTableStyleList(xml: string): TableStyleMap {
  * Resolve the table's style for every cell, or `undefined` when it names no
  * style we have a definition for.
  */
-export function resolveTableStyle(
+export async function resolveTableStyle(
   tblPr: Element | undefined,
   slots: ReadonlyArray<ReadonlyArray<TableStyleSlot>>,
   ctx: SlideParseContext,
-): TableStyleCell[][] | undefined {
+): Promise<TableStyleCell[][] | undefined> {
   const style = tblPr && findStyle(tblPr, ctx);
   if (!style) return undefined;
 
   const flag = (name: string): boolean => attrBool(tblPr, name) === true;
-  const parts = new Map<string, StylePart | undefined>();
-  const partOf = (name: string): StylePart | undefined => {
-    if (!parts.has(name)) {
-      const el = child(style, name);
-      parts.set(name, el && parsePart(el, ctx));
-    }
-    return parts.get(name);
-  };
+  // The pictures of an inline style are the slide's.
+  const images =
+    style.parentNode === tblPr
+      ? imageContext(ctx)
+      : (ctx.tableStyleImages ?? { ...imageContext(ctx), rels: new Map() });
+  const parts = new Map<string, StylePart>();
+  for (const name of PART_ORDER) {
+    const el = SWITCHES[name]?.every(flag) === false ? undefined : child(style, name);
+    if (el) parts.set(name, await parsePart(el, ctx, images));
+  }
 
   const lastR = slots.length - 1;
   const lastC = slots.reduce((max, row) => Math.max(max, row.length), 0) - 1;
@@ -103,13 +114,13 @@ export function resolveTableStyle(
   const bandRow = flag('bandRow');
   const bandCol = flag('bandCol');
   const tblBg = child(style, 'tblBg');
-  const background = tblBg && parseFill(tblBg, ctx);
+  const background = tblBg && (await parseFill(tblBg, ctx, images));
 
   /** Applicable parts, weakest first. */
   const layersAt = (r: number, c: number): Layer[] => {
     const out: Layer[] = [];
     const add = (name: string, r0: number, r1: number, c0: number, c1: number): void => {
-      const part = partOf(name);
+      const part = parts.get(name);
       if (part) out.push({ part, rank: PART_ORDER.indexOf(name), r0, r1, c0, c1 });
     };
     const inFirstRow = firstRow && r === 0;
@@ -205,6 +216,14 @@ const PART_ORDER = [
   'firstRow', 'lastRow', 'nwCell', 'neCell', 'swCell', 'seCell',
 ];
 
+/** The `<a:tblPr>` flags a part needs, so that an unused one loads nothing. */
+const SWITCHES: Record<string, readonly string[]> = {
+  band1V: ['bandCol'], band2V: ['bandCol'], band1H: ['bandRow'], band2H: ['bandRow'],
+  firstCol: ['firstCol'], lastCol: ['lastCol'], firstRow: ['firstRow'], lastRow: ['lastRow'],
+  nwCell: ['firstRow', 'firstCol'], neCell: ['firstRow', 'lastCol'],
+  swCell: ['lastRow', 'firstCol'], seCell: ['lastRow', 'lastCol'],
+};
+
 const OPPOSITE: Record<CellSide, CellSide> = {
   left: 'right',
   right: 'left',
@@ -247,7 +266,11 @@ const BORDER_ELEMENTS: ReadonlyArray<readonly [BorderKey, string]> = [
   ['tlToBr', 'tl2br'], ['blToTr', 'tr2bl'],
 ];
 
-function parsePart(el: Element, ctx: SlideParseContext): StylePart {
+async function parsePart(
+  el: Element,
+  ctx: SlideParseContext,
+  images: ImageParseContext,
+): Promise<StylePart> {
   const part: StylePart = { borders: {} };
 
   const tx = child(el, 'tcTxStyle');
@@ -262,7 +285,7 @@ function parsePart(el: Element, ctx: SlideParseContext): StylePart {
 
   const tcStyle = child(el, 'tcStyle');
   if (!tcStyle) return part;
-  part.fill = parseFill(tcStyle, ctx);
+  part.fill = await parseFill(tcStyle, ctx, images);
   const tcBdr = child(tcStyle, 'tcBdr');
   if (tcBdr) {
     for (const [key, name] of BORDER_ELEMENTS) {
@@ -278,15 +301,22 @@ function parseOnOff(v: string | undefined): boolean | undefined {
   return v === 'on' ? true : v === 'off' ? false : undefined;
 }
 
-/** `<a:fill>` or `<a:fillRef>`. Fills a cell cannot hold are left unset. */
-function parseFill(host: Element, ctx: SlideParseContext): PaintedColor | null | undefined {
+/** `<a:fill>`, or `<a:fillRef>` into the theme's fill styles. */
+async function parseFill(
+  host: Element,
+  ctx: SlideParseContext,
+  images: ImageParseContext,
+): Promise<PaintedColor | null | undefined> {
   const fill = child(host, 'fill');
-  if (fill && child(fill, 'blipFill')) ctx.report.skippedImages += 1;
-  if (fill) return child(fill, 'noFill') ? null : parsePaintedColor(fill, ctx);
+  if (fill) return child(fill, 'noFill') ? null : parseCellFill(fill, ctx, images);
   const ref = child(host, 'fillRef');
   if (!ref) return undefined;
   if (attrInt(ref, 'idx') === 0) return null;
-  return parseColorFromContainer(ref, ctx.clrMap);
+  const color = parseColorFromContainer(ref, ctx.clrMap);
+  const styled = styledFill(ref, ctx.fillStyles);
+  return styled && child(styled, 'blipFill') && ctx.fillStyles
+    ? parseCellFill(styled, ctx, ctx.fillStyles.imageCtx, undefined, color)
+    : color;
 }
 
 function parseBorder(side: Element, ctx: SlideParseContext): CellBorder | null | undefined {

@@ -8,8 +8,10 @@ import {
   type TableElement,
 } from '../../model/element';
 import type { Theme } from '../../model/theme';
+import { paintFill } from './picture-renderer';
 import { dashArray, resolveFillStyle, resolveStrokeColor } from './render-context';
 import type { FrameSize } from './shapes/builder';
+import type { FontAliases } from '../../model/deck-fonts';
 import { measureTextBodyHeight, paintTextBody } from './text-renderer';
 
 type Data = TableElement['data'];
@@ -36,7 +38,7 @@ export function drawTable(
   size: FrameSize,
   data: Data,
   theme: Theme,
-  options?: { fontScale?: number },
+  options?: { fontScale?: number; fonts?: FontAliases },
 ): void {
   const { rows } = data;
   const nCols = data.columnWidths.length;
@@ -85,7 +87,7 @@ export interface TableLayout {
  */
 export function computeTableLayout(
   data: Data,
-  options?: { fontScale?: number },
+  options?: { fontScale?: number; fonts?: FontAliases },
 ): TableLayout {
   const { columnWidths, rows } = data;
   const nCols = columnWidths.length;
@@ -95,7 +97,7 @@ export function computeTableLayout(
   colX[0] = 0;
   for (let c = 0; c < nCols; c++) colX[c + 1] = colX[c] + columnWidths[c];
 
-  const measureOpts = { fontScale: options?.fontScale };
+  const measureOpts = { fontScale: options?.fontScale, fonts: options?.fonts };
   const rowH: number[] = new Array(nRows);
   for (let r = 0; r < nRows; r++) {
     let maxContent = 0;
@@ -210,8 +212,7 @@ function paintCellFills(
       const y = rowY[span.row];
       const w = colX[span.col + span.gridSpan] - x;
       const h = rowY[span.row + span.rowSpan] - y;
-      ctx.fillStyle = resolveFillStyle(ctx, cell.style.fill, theme, w, h, x, y);
-      ctx.fillRect(x, y, w, h);
+      paintFill(ctx, cell.style.fill, theme, { x, y, w, h });
     }
   }
 }
@@ -223,7 +224,7 @@ function paintCellContents(
   colX: readonly number[],
   rowY: readonly number[],
   theme: Theme,
-  options: { fontScale?: number } | undefined,
+  options: { fontScale?: number; fonts?: FontAliases } | undefined,
 ): void {
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
@@ -262,6 +263,7 @@ function paintCellContents(
         theme,
         {
           fontScale: options?.fontScale,
+          fonts: options?.fonts,
           defaultVerticalAnchor: cell.style.verticalAlign,
         },
       );

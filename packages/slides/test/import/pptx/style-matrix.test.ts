@@ -99,16 +99,12 @@ describe('<a:fillRef> into the theme fill styles', () => {
     ]);
   });
 
-  it('keeps the reference color for a picture the model cannot hold, and reports it', async () => {
-    const { document, report } = await importPptx(
-      await buildOfficePptx({ fmtScheme: FMT, slides: [{ shapes: styled(5) }] }),
-      { uploadImage: async () => 'cdn://texture.png' },
-    );
-    expect((document.slides[0].elements[0] as ShapeElement).data.fill).toEqual({
-      kind: 'role',
-      role: 'accent2',
-    });
-    expect(report.notices()).toContainEqual({ kind: 'themePicturesApproximated', count: 1 });
+  it('tiles a tiled picture entry', async () => {
+    const doc = await load({ slides: [{ shapes: styled(5) }] });
+    // One pixel at 96 dpi on a 144 dpi canvas.
+    expect(doc.slides[0].elements).toMatchObject([
+      { type: 'image', data: { src: 'cdn://texture.png', tile: { w: 1.5, h: 1.5, x: 0, y: 0 } } },
+    ]);
   });
 
   it('falls back to the reference color for an entry the theme lacks', async () => {

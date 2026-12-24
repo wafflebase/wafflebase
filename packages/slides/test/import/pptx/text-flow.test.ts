@@ -55,17 +55,6 @@ describe('bodyPr vert and wrap', () => {
     }
   });
 
-  it('reports only the kinds whose columns start at the other side', async () => {
-    const report = new ImportReport();
-    await parse(sp('vert="eaVert"', '세로'), report);
-    await parse(sp('vert="wordArtVertRtl"', 'Latin'), report);
-    await parse(sp('vert="wordArtVert"', ' '), report);
-    expect(report.notices()).toEqual([]);
-    await parse(sp('vert="mongolianVert"', '세로'), report);
-    await parse(sp('vert="wordArtVert"', 'Latin'), report);
-    expect(report.notices()).toEqual([{ kind: 'textColumnsReversed', count: 2 }]);
-  });
-
   it('takes the direction from the layout', async () => {
     const xml = sp('', '세로').replace('<p:nvPr/>', '<p:nvPr><p:ph type="body" idx="1"/></p:nvPr>');
     const el = (await parse(xml, new ImportReport(), { inherit: INHERITED_VERT })) as TextElement;

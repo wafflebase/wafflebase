@@ -693,7 +693,8 @@ function buildRects(
         for (const pl of page.lines) {
           if (pl.blockIndex !== bi) continue;
           const lineY = pageY + pl.y;
-          if (lineY <= startPixel.y || lineY >= endPixel.y) continue;
+          // The first line is the lower one when the layout is reversed.
+          if (lineY <= Math.min(startPixel.y, endPixel.y) || lineY >= Math.max(startPixel.y, endPixel.y)) continue;
           const lineStartX = getLineStartX(pl.line, pageX + pl.x);
           const lineEndX = getLineEndX(pl.line, pageX + pl.x);
           rects.push({

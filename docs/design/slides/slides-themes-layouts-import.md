@@ -397,8 +397,8 @@ choice is **reuse existing**.
 | `<asvg:svgBlip>` | drawn to a PNG of at least 2x the frame (longest side 4096) through the optional `rasterizeSvg` hook, unless the deck's own PNG is already that large. The frontend's hook loads the untrusted SVG only through an `<img>`; the SVG is never uploaded. The CLI's hook uses `@resvg/resvg-js`, an optional native dependency (see [cli.md](../cli.md)). When there is no hook, or it fails, the PNG is used and counted as `svgFallbacks` | ✅ |
 | `<a:ln>` on pictures | `ImageElement.data.stroke`, along the clip or the frame | ✅ |
 | `<a:prstDash>` / `cap` / `<a:miter>` / `<a:bevel>` | `Stroke.dash` keeps the preset name and PowerPoint's pattern (`stroke-dash.ts`), next to the toolbar's `dashed` / `dotted`; `cap`, `join` | ✅ |
-| `<a:headEnd>` / `<a:tailEnd>` | `ArrowheadStyle`: `len` → `size`, `w` → `width`. A head with `width` is 2 / 3 / 5 line widths (`sm` / `med` / `lg`), counting the line as at least 2pt. Heads drawn in the app have none and keep fixed px sizes, but never narrower than twice the line. `stealth` is drawn as `triangle`. See `model/arrowhead.ts` | ✅ |
-| `<a:ln>` with `gradFill` / `pattFill`, `<a:pattFill>` | `PaintedColor` ([slides-gradient-fill.md](slides-gradient-fill.md)); an unknown preset becomes one color, `path="shape"` a rectangular gradient, both counted in `paintsApproximated` | ✅ |
+| `<a:headEnd>` / `<a:tailEnd>` | `ArrowheadStyle`: `len` → `size`, `w` → `width`. A head with `width` is 2 / 3 / 5 line widths (`sm` / `med` / `lg`), counting the line as at least 2pt. Heads drawn in the app have none and keep fixed px sizes, but never narrower than twice the line. `stealth` is a `triangle` with `stealth: true`, which older clients draw as a plain triangle. See `model/arrowhead.ts` | ✅ |
+| `<a:ln>` with `gradFill` / `pattFill`, `<a:pattFill>` | `PaintedColor` ([slides-gradient-fill.md](slides-gradient-fill.md)); an unknown preset becomes one color, counted in `paintsApproximated` | ✅ |
 | `<a:grpFill>` | the enclosing group's fill, copied onto the shape | ✅ |
 | `<mc:AlternateContent>` | the first `Choice` made of shapes we draw, else `Fallback` | ✅ |
 | `cNvPr hidden="1"` | not imported | ✅ |
@@ -409,15 +409,16 @@ choice is **reuse existing**.
 | `<p:cxnSp>` | ShapeElement (line/arrow) | ✅ |
 | `<p:grpSp>` | Preserved as a first-class `GroupElement` (children carry group-local coords) | ✅ |
 | `<p:graphicFrame><a:tbl>` | First-class `TableElement` (rows × cols, per-cell text bodies) | ✅ |
-| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame); full-bleed template visuals built as `custGeom`/`prstGeom` + blip | ✅ (clipped to the shape through `data.clip`) |
+| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame), clipped to the shape through `data.clip`; with text, a shape or text box with a picture fill ([slides-gradient-fill.md](slides-gradient-fill.md)) | ✅ |
 | `<a:blipFill>` `<a:srcRect>` | source crop → `ImageElement.data.crop` | ✅ |
 | `<a:blipFill>` `<a:stretch><a:fillRect>` (negative insets) | "Fill" / cover crop → equivalent `data.crop`. Cover case only; positive-inset letterbox falls back to full stretch; not composed with `srcRect` | ✅ |
 | `<a:blip>` `alphaModFix` | `amt / 100_000` → `ImageElement.data.opacity` (clamped to `[0, 1]`; dropped at 1) | ✅ |
-| `<a:blip>` recolor / duotone | dropped | ❌ |
+| `<a:blip>` `grayscl` / `duotone` | `recolor`, on elements, fills and backgrounds | ✅ |
+| `<a:blipFill>` `<a:tile>` | `tile`, sized in deck px | ✅ |
 | `frame.rotation` (`rot`) | EMU degrees → radians | ✅ |
 | `<a:schemeClr>` | `ThemeColor { kind: 'role' }` | ✅ |
 | `<a:srgbClr>` | `ThemeColor { kind: 'srgb' }` | ✅ |
-| `<a:tint>`, `<a:shade>`, `<a:lumMod>`, `<a:satMod>`, … | applied in document order; kept live on a role (`ThemeColor.mods`). `red*` / `green*` / `blue*` / `gamma` are ignored | ✅ |
+| `<a:tint>`, `<a:shade>`, `<a:lumMod>`, `<a:satMod>`, … | applied in document order; kept live on a role (`ThemeColor.mods`). `red*` / `green*` / `blue*` work in linear light, like `scrgbClr`; `gamma` / `invGamma` are the sRGB curve and its inverse | ✅ |
 | `<a:prstClr>`, `<a:hslClr>`, `<a:scrgbClr>`, `<a:sysClr>` | `ThemeColor { kind: 'srgb' }` | ✅ |
 | `<a:fontScheme>` | FontScheme | ✅ |
 | `<a:clrScheme>` | ColorScheme | ✅ |
@@ -461,7 +462,10 @@ theme.
   layout keeps the slide's (`masterIdForLayout`).
 - `applyTheme` re-skins the whole deck: it points the other masters at the new
   theme too.
-- The theme builder still edits only the deck's own master and theme.
+- The Theme panel's Customize tab edits the master and theme of the current
+  slide, and the Themes tab marks that theme. A change reaches every slide on
+  that master or theme and no other. Picking a theme still re-skins the whole
+  deck.
 
 PPTX background inheritance is **slide → layout → master**. The runtime
 already resolves this at paint time (`resolveBackgroundFill` /
@@ -490,10 +494,7 @@ entry's color transforms go after those of the reference.
 
 - A picture entry, read through the theme part's own rels, becomes the
   background image, or turns the shape into an `ImageElement` as its own
-  `<a:blipFill>` would. Text boxes cannot hold a picture, and no element tiles
-  or recolors one (`<a:tile>`, `<a:duotone>`): a shape then keeps the reference
-  color, a background shows the plain stretched picture, and
-  `themePicturesApproximated` counts both.
+  `<a:blipFill>` would, or its picture fill when it has text.
 - An entry the theme lacks leaves the reference color.
 - The result is stored as concrete stops or a role color. The link to the style
   matrix itself is not kept, and export does not write one.
@@ -621,7 +622,7 @@ significantly smaller than the original mapping table assumed.
 | Slide-level background | ✅ `Slide.background` | direct |
 | `<a:normAutofit>` (shrink-to-fit) | ❌ `TextElement.data` has only `blocks` — no autoFit field | **lossy:** pre-apply `fontScale` to each run's stored `fontSize` at parse time; the original is approximated, no live re-fit. Acceptable: shrink-to-fit only affects display, not content. |
 | `<a:bodyPr anchor>` (vertical text anchor) | ✅ `TextElement.data.verticalAnchor` (`packages/slides/src/import/pptx/text.ts:detectVerticalAnchor`) | **paint offset:** rendered via `packages/slides/src/view/canvas/text-renderer.ts:computeVerticalOriginY` (mirrored in `packages/docs/src/view/text-box-editor.ts` for in-place edit parity). `t/ctr/b` map to `top/middle/bottom`; `just`/`dist` collapse to `top`; empty / absent → undefined (inherit). **Overflow:** middle/bottom keep the anchor relationship (text extends above the frame top) to match PowerPoint / Google Slides; use `<a:normAutofit>` (`autofit: 'shrink'`) to keep oversized content inside the frame. |
-| `<a:bodyPr vert>` (text direction) | ✅ `TextBody.direction`, the OOXML name | `textFlowFrame` (`packages/slides/src/model/text-flow.ts`) swaps the inset box's sides and turns it about its centre. The renderer paints through that box and the in-place editor mounts on it, so the caret, clicks (`TextEditor.containerPoint` takes the rotation out) and the committed paint agree. Insets stay on the box's own sides; the anchor acts across the turned lines. Turned text never auto-grows. `eaVert` / `mongolianVert` turn like `vert` but stand East-Asian glyphs up, `wordArtVert*` stand every glyph up (`LayoutOptions.vertical`, see [slides.md](slides.md)). `mongolianVert` and `wordArtVert` start their columns at the left in PowerPoint: `flowAnchor` puts the text on that side, but several columns still run right to left (**approximated**, counted in `textColumnsReversed`). |
+| `<a:bodyPr vert>` (text direction) | ✅ `TextBody.direction`, the OOXML name | `textFlowFrame` (`packages/slides/src/model/text-flow.ts`) swaps the inset box's sides and turns it about its centre. The renderer paints through that box and the in-place editor mounts on it, so the caret, clicks (`TextEditor.containerPoint` takes the rotation out) and the committed paint agree. Insets stay on the box's own sides; the anchor acts across the turned lines. Turned text never auto-grows. `eaVert` / `mongolianVert` turn like `vert` but stand East-Asian glyphs up, `wordArtVert*` stand every glyph up (`LayoutOptions.vertical`, see [slides.md](slides.md)). `mongolianVert` and `wordArtVert` run their columns left to right: `flowAnchor` puts the text on that side and `LayoutOptions.reverseLines` stacks the lines the other way. |
 | `<a:bodyPr wrap="none">` | ✅ `TextBody.wrap: 'none'` | Docs `LayoutOptions.wrap`: lines break only at soft breaks, while alignment still uses the box width, so text runs out opposite the aligned side. |
 | `<a:outerShdw>` shape effects | ❌ `ShapeElement.data` has only `{kind, adjustments, fill, stroke}` | **drop**, 7 cases only; toast counts |
 | Slide canvas size flexibility | ❌ `SLIDE_WIDTH/HEIGHT` are module constants in `presentation.ts` (`SLIDE_WIDTH` L238 / `SLIDE_HEIGHT` L243); `SlidesDocument` has no `canvasSize` field | **rescale** EMU→px using deck's own `<p:sldSz>` so geometry preserves at the deck's aspect; if aspect ≠ 16:9, fit + toast warning |
@@ -798,7 +799,7 @@ browser lane (enter mode, drag a placeholder).
 
 #### Customization + theme-switching UX (model A — in-place edit, re-pick resets)
 
-Decided 2026-06-26. The theme builder edits the deck's active theme **in
+Decided 2026-06-26. The theme builder edits the current slide's theme **in
 place**; there is no fork/override copy. The flows that make this
 predictable:
 

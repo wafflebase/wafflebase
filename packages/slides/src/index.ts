@@ -73,7 +73,18 @@ export {
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  outlineLevels,
 } from './model/paint';
+export {
+  duotoneRgb,
+  LUMA,
+  picturesOf,
+  readDuotone,
+  readPicture,
+  readTile,
+  tileOrigin,
+} from './model/picture';
+export type { Duotone, Picture, PictureFill, PictureTile } from './model/picture';
 export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type {
   Master,
@@ -248,7 +259,15 @@ export type {
 
 export { migrateDocument, migrateMeta } from './model/migrate';
 export { collectFontFamilies, collectFontUsage, type FontUsage } from './model/font-usage';
-export { isStoredFontSrc, newDeckFonts, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
+export {
+  aliasFontFamily,
+  deckFontAliases,
+  isStoredFontSrc,
+  newDeckFonts,
+  normalizeDeckFonts,
+  type DeckFont,
+  type FontAliases,
+} from './model/deck-fonts';
 export { defaultPresentationTitle } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)

@@ -1,5 +1,5 @@
 import type { Stroke } from '../../model/element';
-import { fillPaint, focusInsets, gradientAxis, gradientFocus, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
+import { fillPaint, focusInsets, gradientAxis, gradientFocus, outlineLevels, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
 import { presetDashPattern } from '../../model/stroke-dash';
 import { slideTheme, type Slide, type SlidesDocument } from '../../model/presentation';
 import {
@@ -14,7 +14,13 @@ import {
 } from '../../model/theme';
 
 /** The box a gradient spans, in the coordinates being painted in. */
-export type PaintBox = { x?: number; y?: number; w: number; h: number };
+export type PaintBox = { x?: number; y?: number; w: number; h: number; outline?: Outline };
+
+/**
+ * What a `shape` gradient follows, in a box at the origin. `key` names the
+ * geometry, for the cache. Left out for a rectangle, which needs none.
+ */
+export type Outline = { path: Path2D; rule?: CanvasFillRule; key: () => string };
 
 /**
  * Resolve a fill, stroke or cell color to a canvas `fillStyle` /
@@ -33,12 +39,13 @@ export function resolveFillStyle(
   h: number,
   x = 0,
   y = 0,
+  outline?: Outline,
 ): string | CanvasGradient | CanvasPattern {
   if (typeof fill === 'string') return fill;
   const paint = fillPaint(fill);
   const style =
     paint?.kind === 'gradient'
-      ? gradientStyle(ctx, paint, theme, { x, y, w, h })
+      ? gradientStyle(ctx, paint, theme, { x, y, w, h, outline })
       : paint && patternStyle(ctx, paint, theme);
   return style ?? resolveColor(representativeColor(fill), theme);
 }
@@ -74,7 +81,7 @@ function pathGradientStyle(
   ctx: CanvasRenderingContext2D,
   gradient: GradientFill,
   theme: Theme,
-  { x = 0, y = 0, w, h }: PaintBox,
+  { x = 0, y = 0, w, h, outline }: PaintBox,
 ): CanvasGradient | CanvasPattern | undefined {
   const f = gradientFocus(gradient, w, h, x, y);
   if (!f) return undefined;
@@ -83,16 +90,20 @@ function pathGradientStyle(
     addStops(grad, gradient.stops, theme, f.inner);
     return grad;
   }
-  // Canvas has no rectangular gradient, so it is a picture stretched over the
-  // box. The picture is the same whatever the box, and smooth enough to scale.
+  // Canvas has no such gradients, so they are a picture stretched over the
+  // box. The rectangular one is the same whatever the size of the box.
   const { l, t, r, b } = focusInsets(gradient);
   // Without height (a level line) there is no way up or down to take, only
   // along, as `gradientFocus` has it.
   const insets = { l: w > 0 ? l : 0, r: w > 0 ? r : 0, t: h > 0 ? t : 0, b: h > 0 ? b : 0 };
-  const margins = [rectMargin(w, h), rectMargin(h, w)] as const;
+  const margins = [tileMargin(w, h), tileMargin(h, w)] as const;
   const colors = gradient.stops.map((s) => `${s.pos}:${resolveColor(s.color, theme)}`);
-  const tile = cachedTile(['rect', ...margins, ...Object.values(insets), ...colors].join('|'), () =>
-    rectGradientTile(insets, margins, gradient.stops, theme),
+  const follow = gradient.type === 'shape' ? outline : undefined;
+  const kind = follow ? `${w}x${h} ${follow.key()}` : 'rect';
+  const tile = cachedTile([kind, ...margins, ...Object.values(insets), ...colors].join('|'), () =>
+    follow
+      ? outlineGradientTile(follow, gradient, margins, theme, w, h)
+      : rectGradientTile(insets, margins, gradient.stops, theme),
   );
   const pattern = tile && ctx.createPattern(tile, 'repeat');
   if (!pattern) return undefined;
@@ -112,7 +123,7 @@ const RECT_TILE = 256;
  * plenty until the box is thin beside its `other` side; from there it doubles,
  * in steps so that resizing a box does not make a tile per frame.
  */
-function rectMargin(side: number, other: number): number {
+function tileMargin(side: number, other: number): number {
   const thinness = Math.max(other, 1) / Math.max(side, 1) / 4;
   return 0.25 * Math.max(1, 2 ** Math.ceil(Math.log2(thinness)));
 }
@@ -125,12 +136,7 @@ function rectGradientTile(
 ): HTMLCanvasElement | undefined {
   const [tile, ctx] = tileCanvas(RECT_TILE);
   if (!ctx) return undefined;
-  // Let the canvas blend the stops, along the top row.
-  const ramp = ctx.createLinearGradient(0, 0, RECT_TILE, 0);
-  addStops(ramp, stops, theme);
-  ctx.fillStyle = ramp;
-  ctx.fillRect(0, 0, RECT_TILE, 1);
-  const colors = new Uint32Array(ctx.getImageData(0, 0, RECT_TILE, 1).data.buffer);
+  const colors = rampColors(ctx, stops, theme);
   const image = ctx.createImageData(RECT_TILE, RECT_TILE);
   const pixels = new Uint32Array(image.data.buffer);
   /**
@@ -153,6 +159,65 @@ function rectGradientTile(
   return tile;
 }
 
+/** The gradient's colors from its first stop to its last, one per tile px. */
+function rampColors(ctx: CanvasRenderingContext2D, stops: GradientStop[], theme: Theme): Uint32Array {
+  // Let the canvas blend the stops, along the top row.
+  const ramp = ctx.createLinearGradient(0, 0, RECT_TILE, 0);
+  addStops(ramp, stops, theme);
+  ctx.fillStyle = ramp;
+  ctx.fillRect(0, 0, RECT_TILE, 1);
+  const colors = new Uint32Array(ctx.getImageData(0, 0, RECT_TILE, 1).data.buffer);
+  ctx.clearRect(0, 0, RECT_TILE, 1);
+  return colors;
+}
+
+/** One per tile px between the edge and a focus in the middle, or fewer. */
+const OUTLINE_STEPS = 128;
+/** Tile px a copy is widened by where all of them share an edge. */
+const OUTLINE_BLEED = 2;
+
+/**
+ * The outline's copies ({@link outlineLevels}) painted in the grey of their
+ * level, then every grey replaced by its color. Painting the colors themselves
+ * would pile up the opacity of translucent stops.
+ */
+function outlineGradientTile(
+  { path, rule }: Outline,
+  gradient: GradientFill,
+  margins: readonly [number, number],
+  theme: Theme,
+  w: number,
+  h: number,
+): HTMLCanvasElement | undefined {
+  const [tile, ctx] = tileCanvas(RECT_TILE);
+  if (!ctx) return undefined;
+  const colors = rampColors(ctx, gradient.stops, theme);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, RECT_TILE, RECT_TILE);
+  const [sx, sy] = [w, h].map((side, i) => RECT_TILE / (Math.max(side, 1) * (1 + 2 * margins[i])));
+  const [mx, my] = margins.map((m) => (RECT_TILE * m) / (1 + 2 * m));
+  // On a side the focus touches the copies all end in the same place, where
+  // smoothing would mix in what lies outside: let the inner ones cover it.
+  const bleed = Object.values(focusInsets(gradient)).some((v) => v < 1e-6);
+  ctx.lineWidth = 2 * OUTLINE_BLEED;
+  ctx.lineJoin = 'round';
+  for (const { level, a, d, e, f } of outlineLevels(gradient, w, h, OUTLINE_STEPS)) {
+    const copy = new Path2D();
+    copy.addPath(path, { a: a * sx, b: 0, c: 0, d: d * sy, e: e * sx + mx, f: f * sy + my });
+    const v = Math.round(level * 255);
+    ctx.fillStyle = ctx.strokeStyle = `rgb(${v}, ${v}, ${v})`;
+    ctx.fill(copy, rule ?? 'nonzero');
+    if (bleed) ctx.stroke(copy);
+  }
+  const image = ctx.getImageData(0, 0, RECT_TILE, RECT_TILE);
+  const pixels = new Uint32Array(image.data.buffer);
+  for (let i = 0; i < pixels.length; i++) {
+    pixels[i] = colors[Math.round((image.data[4 * i] / 255) * (RECT_TILE - 1))];
+  }
+  ctx.putImageData(image, 0, 0);
+  return tile;
+}
+
 /** Bitmap px per pattern pixel: enough to stay crisp when zoomed in. */
 const TILE_SCALE = 8;
 /**
@@ -160,7 +225,8 @@ const TILE_SCALE = 8;
  * thumbnail in the slide strip), so its average color is painted instead.
  */
 const MIN_PATTERN_PIXEL = 0.5;
-const MAX_TILES = 64;
+/** Enough for the outline gradients of one busy slide; at most 64 MB. */
+const MAX_TILES = 256;
 const tiles = new Map<string, HTMLCanvasElement>();
 
 function cachedTile(key: string, make: () => HTMLCanvasElement | undefined): HTMLCanvasElement | undefined {
@@ -304,7 +370,7 @@ export function applyStroke(
   box: PaintBox,
   join: CanvasLineJoin = 'miter',
 ): void {
-  ctx.strokeStyle = resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y);
+  ctx.strokeStyle = resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y, box.outline);
   ctx.lineWidth = stroke.width;
   ctx.lineJoin = stroke.join ?? join;
   ctx.lineCap = stroke.cap ?? 'butt';

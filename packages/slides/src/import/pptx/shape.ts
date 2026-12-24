@@ -16,6 +16,7 @@ import type {
 import { generateId } from '../../model/element';
 import { combinedBoundingBox } from '../../model/frame';
 import { orientPaint } from '../../model/paint';
+import type { Picture } from '../../model/picture';
 import { isPresetDash, type PresetDash } from '../../model/stroke-dash';
 import type {
   ArrowheadKind,
@@ -25,6 +26,7 @@ import type {
   Endpoint,
 } from '../../model/connector';
 import {
+  representativeColor,
   type ColorScheme,
   type Fill,
   type FontScheme,
@@ -51,6 +53,7 @@ import { parseCustGeomPath } from './freeform';
 import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
 import type { RasterizeSvg } from './media';
+import { FACE_BUILDERS } from '../../view/canvas/shapes';
 import { averageColor, parsePatternFill } from './paint-blend';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
 import {
@@ -144,6 +147,8 @@ export interface SlideParseContext {
   groupFill?: Fill;
   /** Definitions in `ppt/tableStyles.xml`. Optional; absent ⇒ built-ins only. */
   tableStyles?: TableStyleMap;
+  /** Resolves the pictures of `tableStyles`, a part with its own rels. */
+  tableStyleImages?: ImageParseContext;
 }
 
 /** The part of a {@link SlideParseContext} that comes from the theme. */
@@ -170,6 +175,8 @@ interface StyleRefs {
   fill?: Fill;
   /** A picture entry of the theme, behind the same `<a:fillRef>`. */
   picture?: Element;
+  /** The shape's picture fill, once it is uploaded; see `parseSp`. */
+  pictureFill?: PaintedColor;
   /** `<a:lnRef idx ≥ 1>` color + width; `undefined` for idx 0 (no line). */
   line?: { color: ThemeColor; widthEmu: number };
 }
@@ -190,8 +197,8 @@ function parseStyleRefs(host: Element, ctx: SlideParseContext): StyleRefs | unde
   if (!style) return undefined;
   const refs: StyleRefs = {};
   // `idx` 0 means "no style" for fill and line, and 1000 "no fill". An entry
-  // the theme lacks leaves the reference color as a solid, which also stands in
-  // for a picture one where `parseSp` cannot use the picture.
+  // the theme lacks leaves the reference color as a solid, which is also what a
+  // picture one paints on.
   const fillRef = child(style, 'fillRef');
   const fillIdx = fillRef ? (attrInt(fillRef, 'idx') ?? 0) : 0;
   if (fillRef && fillIdx >= 1 && fillIdx !== 1000) {
@@ -573,11 +580,8 @@ function pptxIdOf(el: Element): number | undefined {
 
 /**
  * Attach the host `<p:sp>`'s parsed effects / alt text to the element it
- * produced. Applied to the first emitted element only: a `<p:sp>` is one
- * element in every case but blip-fill-with-text, where the picture (first)
- * is the silhouette that should carry the shadow / reflection / alt and the
- * caption text overlay must NOT re-cast a duplicate effect. Connectors (no
- * effects/alt in the model) and groups (no `alt`) are excluded by type.
+ * produced. Connectors (no effects/alt in the model) and groups (no `alt`)
+ * are excluded by type.
  */
 function attachEffectsAndAlt(
   el: SlideElement,
@@ -620,14 +624,22 @@ async function parseSp(
   const spPr = child(sp, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
   const frame = resolveFrame(xfrm, placeholder, ctx.scale);
-  const refs = parseStyleRefs(sp, ctx);
+  const styleRefs = parseStyleRefs(sp, ctx);
   const ownBlipFill = spPr ? child(spPr, 'blipFill') : undefined;
-  const picture = spPr && !hasFillElement(spPr) ? refs?.picture : undefined;
-  // Only an image element holds a picture, always stretched and in its own
-  // colors. Elsewhere the reference color stands in, and the report says so.
-  const usesPicture =
-    picture && !isTextBox && hasOutline(spPr!) && !child(picture, 'tile') && !descendant(picture, 'duotone');
-  if (picture && !usesPicture) ctx.report.themePicturesApproximated += 1;
+  const blipFill = ownBlipFill ?? (spPr && !hasFillElement(spPr) ? styleRefs?.picture : undefined);
+  const context = blipFill && imageContext(ctx, transform);
+  const blip =
+    context &&
+    (await parseBlipFill(
+      blipFill,
+      // A theme entry's image is a part of the theme.
+      ownBlipFill ? context : { ...context, ...ctx.fillStyles?.imageCtx, worldScale: context.worldScale },
+      frame,
+    ));
+  const pictureFill = blip && toPictureColor(blip, ownBlipFill ? undefined : styleRefs?.fill);
+  const refs: StyleRefs | undefined = pictureFill
+    ? { ...styleRefs, fill: pictureFill, pictureFill }
+    : styleRefs;
   const textBody = (body: Element, inShape = false): TextBody =>
     buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape);
 
@@ -651,36 +663,26 @@ async function parseSp(
     ];
   }
 
-  // Shape with `<a:blipFill>` — treat as picture, regardless of geometry.
+  // Shape with `<a:blipFill>` and no text — a picture, whatever the geometry.
+  // With text it stays a shape or text box whose fill paints the picture.
   // PowerPoint exports routinely build full-bleed visuals (e.g. doodle
   // template backgrounds) as `<p:sp>` wrapping `<a:custGeom>` (or
   // `<a:prstGeom prst="rect">`) + `<a:blipFill>`, which is semantically
   // equivalent to a `<p:pic>`. Treating it as an `ImageElement` preserves
   // the visible result; a non-rectangular outline becomes its `clip`.
-  const blipFill = ownBlipFill ?? (usesPicture ? picture : undefined);
-  if (blipFill) {
-    const context = imageContext(ctx, transform);
-    const blip = await parseBlipFill(
-      blipFill,
-      // A theme entry's image is a part of the theme.
-      ownBlipFill ? context : { ...context, ...ctx.fillStyles?.imageCtx, worldScale: context.worldScale },
+  //
+  // Without a `blip` (its upload failed) the shape still contributes whatever
+  // geometry / text it has rather than vanishing.
+  if (blip && !hasText && (ownBlipFill || hasOutline(spPr!))) {
+    const clip = parseImageClip(spPr);
+    const stroke = parseShapeStroke(spPr, ctx, refs);
+    const image: ImageElement = {
+      id: elementId,
+      type: 'image',
       frame,
-    );
-    if (blip) {
-      const clip = parseImageClip(spPr);
-      const stroke = parseShapeStroke(spPr, ctx, refs);
-      const image: ImageElement = {
-        id: elementId,
-        type: 'image',
-        frame,
-        data: { ...blip, ...(clip ? { clip } : {}), ...(stroke ? { stroke } : {}) },
-      };
-      if (!hasText) return [image];
-      const text = buildTextElement(generateId(), frame, textBody(txBody!), placeholderRef);
-      return [image, text];
-    }
-    // Blip upload failed / unresolved — fall through so the shape still
-    // contributes whatever geometry / text it has rather than vanishing.
+      data: { ...blip, ...(clip ? { clip } : {}), ...(stroke ? { stroke } : {}) },
+    };
+    return [image];
   }
 
   // Shape with `prstGeom` — emit a single ShapeElement. If the OOXML
@@ -734,7 +736,7 @@ async function parseSp(
   // takes the fill and outline its layout or master gives it.
   if (txBody) {
     const props = mergeProps([spPr, ...(placeholder?.sources ?? []).map((d) => d.spPr)]);
-    const fill = placeholder ? parseShapeFill(props, ctx, refs) : undefined;
+    const fill = placeholder ? parseShapeFill(props, ctx, refs) : pictureFill;
     const stroke = placeholder ? parseShapeStroke(props, ctx, refs) : undefined;
     return [
       buildTextElement(
@@ -757,7 +759,10 @@ function hasOutline(spPr: Element): boolean {
   return prst ? !isLinePreset(attr(prst, 'prst')) : child(spPr, 'custGeom') !== undefined;
 }
 
-function imageContext(ctx: SlideParseContext, transform: GroupTransform): ImageParseContext {
+export function imageContext(
+  ctx: SlideParseContext,
+  transform: GroupTransform = IDENTITY_TRANSFORM,
+): ImageParseContext {
   return {
     archive: ctx.archive,
     slidePartPath: ctx.slidePartPath,
@@ -887,7 +892,7 @@ function buildTextBody(
   const firstPPr = firstP && child(firstP, 'pPr');
   if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
   const bodyPr = child(props, 'bodyPr');
-  const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'), txBody, ctx.report);
+  const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'));
   const wrap = detectTextWrap(props);
   return {
     ...(direction ? { direction } : {}),
@@ -1000,23 +1005,30 @@ function parseShapeFill(
     return color;
   }
   if (child(spPr, 'grpFill')) return ctx.groupFill;
-  // Blip fills are handled by the `<a:blipFill>` branch in `parseSp`, which
-  // short-circuits to an `ImageElement` before we get here.
-  return undefined;
+  return child(spPr, 'blipFill') ? refs?.pictureFill : undefined;
 }
 
-/**
- * `path="shape"` follows the outline; we draw it as a rectangle, which is the
- * same thing only on one.
- */
+/** What a client that does not know picture fills paints in place of one. */
+const UNKNOWN_PICTURE: ThemeColor = { kind: 'srgb', value: '#A6A6A6' };
+
+/** A picture as a {@link PaintedColor}, on the theme's color for it if any. */
+function toPictureColor(picture: Picture, base?: Fill): PaintedColor {
+  return {
+    ...(base ? representativeColor(base) : UNKNOWN_PICTURE),
+    paint: { kind: 'picture', ...picture },
+  };
+}
+
+/** A shape shaded face by face takes one color, so it cannot follow `path="shape"`. */
 function countShapePath(grad: Element, spPr: Element, ctx: SlideParseContext): void {
   const path = child(grad, 'path');
   if (!path || attr(path, 'path') !== 'shape') return;
   const geom = child(spPr, 'prstGeom');
-  if (child(spPr, 'custGeom') || (geom && attr(geom, 'prst') !== 'rect')) {
-    ctx.report.paintsApproximated += 1;
-  }
+  const kind = geom && prstToShapeKind(attr(geom, 'prst') ?? '');
+  if (kind && FACE_BUILDERS.has(kind)) ctx.report.paintsApproximated += 1;
 }
+
+const PATH_GRADIENTS = new Map<string | undefined, GradientFill['type']>([['circle', 'radial'], ['shape', 'shape']]);
 
 /**
  * Parse an OOXML `<a:gradFill>` into a {@link GradientFill}. Reads
@@ -1044,7 +1056,7 @@ export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill |
   if (path) {
     return {
       kind: 'gradient',
-      type: attr(path, 'path') === 'circle' ? 'radial' : 'rect',
+      type: PATH_GRADIENTS.get(attr(path, 'path')) ?? 'rect',
       angle: 0,
       ...parseFillToRect(child(path, 'fillToRect')),
       stops,
@@ -1103,6 +1115,24 @@ export function parsePaintedColor(host: Element, ctx: SlideParseContext): Painte
 }
 
 /**
+ * The fill of a table cell under `host`: {@link parsePaintedColor} or a
+ * picture. `images` resolves the pictures of the part `host` is in, `frame` is
+ * the cell, and `ref` is the color of the reference `host` stands for.
+ */
+export async function parseCellFill(
+  host: Element,
+  ctx: SlideParseContext,
+  images: ImageParseContext,
+  frame?: { w: number; h: number },
+  ref?: ThemeColor,
+): Promise<PaintedColor | undefined> {
+  const blipFill = child(host, 'blipFill');
+  if (!blipFill) return parsePaintedColor(host, ctx);
+  const picture = await parseBlipFill(blipFill, { ...images, clrMap: ctx.clrMap }, frame);
+  return picture ? toPictureColor(picture, ref) : ref;
+}
+
+/**
  * `<a:prstDash>` of a line. Absent, `val="solid"` or an unknown value leave
  * the key off: the exporter writes nothing for a continuous line, so
  * recording `'solid'` would not survive a round trip.
@@ -1132,8 +1162,6 @@ function parseShapeStroke(
   const color = ln && !styleLine ? parsePaintedColor(ln, ctx) : styleLine?.color;
   if (!color) return undefined;
   if (!ln) return { color, width };
-  const grad = child(ln, 'gradFill');
-  if (grad) countShapePath(grad, spPr!, ctx);
   const stroke: ShapeStroke = { color, width };
   Object.assign(stroke, parseDash(ln));
   const cap = attr(ln, 'cap');
@@ -1303,7 +1331,7 @@ function parseArrowhead(end: Element | undefined): ArrowheadStyle | undefined {
     const v = attr(end, name);
     return v === 'sm' || v === 'lg' ? v : 'md';
   };
-  return { kind, size: size('len'), width: size('w') };
+  return { kind, size: size('len'), width: size('w'), ...(type === 'stealth' ? { stealth: true } : {}) };
 }
 
 // Re-export the shared parser for slide.ts so a one-time test fixture can

@@ -17,6 +17,8 @@ import {
   dashArray,
   flowAnchor,
   freeformEnds,
+  readPicture,
+  readTile,
   textFlowFrame,
   textLayoutOptions,
 } from '@wafflebase/slides';
@@ -32,7 +34,15 @@ import type {
   Theme,
 } from '@wafflebase/slides';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
-import { addDef, paintServer, type Box, type Defs } from './paint';
+import {
+  addDef,
+  paintServer,
+  pictureEffects,
+  pictureServer,
+  readCrop,
+  type Box,
+  type Defs,
+} from './paint';
 import { freeformPathData, shapePathData } from './path';
 import { attrs, esc, fontStack, n } from './svg';
 import { paintLayout, type TextPaint } from './text';
@@ -46,7 +56,7 @@ import { paintLayout, type TextPaint } from './text';
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders; charts are placeholders. Effects (shadows,
- * reflections) and image recolor are not drawn.
+ * reflections) and image brightness and contrast are not drawn.
  */
 
 export interface SceneImages {
@@ -61,6 +71,8 @@ export interface SceneStats {
   elementsSkipped: number;
   imagesEmbedded: number;
   imagePlaceholders: number;
+  /** Picture fills drawn as their base colour. */
+  pictureFillsMissing: number;
   charts: number;
 }
 
@@ -81,6 +93,7 @@ export function newStats(): SceneStats {
     elementsSkipped: 0,
     imagesEmbedded: 0,
     imagePlaceholders: 0,
+    pictureFillsMissing: 0,
     charts: 0,
   };
 }
@@ -217,6 +230,20 @@ function strokeAttrs(
   };
 }
 
+/** The picture a fill carries, or undefined to paint its base colour. */
+function pictureFill(
+  fill: unknown,
+  box: Box,
+  ctx: SceneContext,
+): string | undefined {
+  const picture = readPicture(fill);
+  if (!picture) return undefined;
+  const href = ctx.images.href(picture.src);
+  if (href) return pictureServer(picture, href, box, ctx.theme, ctx.defs);
+  ctx.stats.pictureFillsMissing += 1;
+  return undefined;
+}
+
 /** `paint` is `fill` already resolved to a solid (for its text to contrast with). */
 function fillAttrs(
   paint: Paint | undefined,
@@ -224,7 +251,10 @@ function fillAttrs(
   ctx: SceneContext,
   box: Box,
 ) {
-  const server = paint && paintServer(fill, box, ctx.theme, ctx.defs);
+  const server =
+    paint &&
+    (pictureFill(fill, box, ctx) ??
+      paintServer(fill, box, ctx.theme, ctx.defs));
   if (server) return { fill: server };
   return paint
     ? {
@@ -261,6 +291,17 @@ function outlinePath(
     : undefined;
 }
 
+/** The box of a preset or freeform, with the outline its gradients follow. */
+function outlinedBox(
+  kind: string,
+  d: string | undefined,
+  w: number,
+  h: number,
+): Box {
+  // A rectangle's own gradient is exact, and lighter.
+  return { x: 0, y: 0, w, h, outline: kind === 'rect' ? undefined : d };
+}
+
 /** The mirror transform of a flipped frame, about its own box. */
 function flipTransform({ w, h, flipH, flipV }: Frame): string | undefined {
   if (!flipH && !flipV) return undefined;
@@ -275,7 +316,7 @@ function shape(
   const data = el.data;
   const d = outlinePath(data, w, h);
   const paint = resolveFill(data.fill, ctx.theme);
-  const box = { x: 0, y: 0, w, h };
+  const box = outlinedBox(data.kind, d, w, h);
   const stroke = strokeAttrs(data.stroke, ctx, box);
   let outline = d
     ? `<path ${attrs({ transform: flipTransform(el.frame), d, ...fillAttrs(paint, data.fill, ctx, box), ...stroke })}/>`
@@ -465,6 +506,7 @@ export function imageMarkup(
   alt: string | undefined,
   fit: string | undefined,
   ctx: SceneContext,
+  effects: { opacity?: number; filter?: string } = {},
 ): string {
   const href = src ? ctx.images.href(src) : undefined;
   if (href) {
@@ -475,7 +517,7 @@ export function imageMarkup(
         : fit === 'cover'
           ? 'xMidYMid slice'
           : 'xMidYMid meet';
-    return `<image ${attrs({ x: box.x, y: box.y, width: box.w, height: box.h, preserveAspectRatio: ratio, href })}/>`;
+    return `<image ${attrs({ x: box.x, y: box.y, width: box.w, height: box.h, preserveAspectRatio: ratio, href, ...effects })}/>`;
   }
   ctx.stats.imagePlaceholders += 1;
   return placeholder(box, `image${alt ? `: ${alt}` : ''}`);
@@ -508,10 +550,15 @@ function image(
   const src = data.src ?? '';
   const outline = data.clip && outlinePath(data.clip, w, h);
   let picture: string;
-  if (src && ctx.images.href(src)) {
-    const c = data.crop;
-    const cropped =
-      !!c && [c.x, c.y].every(Number.isFinite) && c.w > 0 && c.h > 0;
+  const href = src ? ctx.images.href(src) : undefined;
+  if (href && readTile(data.tile)) {
+    ctx.stats.imagesEmbedded += 1;
+    const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
+    const fill = pictureServer(data, href, frame, ctx.theme, ctx.defs);
+    picture = `<path ${attrs({ transform, d, fill })}/>`;
+  } else if (href) {
+    const c = readCrop(data.crop);
+    const cropped = c === data.crop;
     // A crop is the whole bitmap drawn so large that its part fills the frame.
     const box = cropped
       ? { x: (-c.x / c.w) * w, y: (-c.y / c.h) * h, w: w / c.w, h: h / c.h }
@@ -522,6 +569,7 @@ function image(
       data.alt,
       cropped ? 'fill' : (data.fit ?? 'fill'),
       ctx,
+      pictureEffects(data, ctx.theme, ctx.defs),
     );
     if (outline || cropped) {
       const shape = outline
@@ -538,7 +586,11 @@ function image(
     // Neither cut nor mirrored: the label has to stay readable.
     picture = imageMarkup(frame, src, data.alt, data.fit, ctx);
   }
-  const stroke = strokeAttrs(data.stroke, ctx, frame);
+  const stroke = strokeAttrs(
+    data.stroke,
+    ctx,
+    data.clip ? outlinedBox(data.clip.kind, outline, w, h) : frame,
+  );
   if (stroke.stroke === 'none') return picture;
   const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
   return `${picture}<path ${attrs({ transform, d, fill: 'none', ...stroke, 'stroke-linejoin': 'round' })}/>`;

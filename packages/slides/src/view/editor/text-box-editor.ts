@@ -38,7 +38,16 @@ import {
 } from '@wafflebase/docs';
 import type { AutofitMode, Element, Frame, TextDirection, VerticalAnchorMode } from '../../model/element';
 import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
+import {
+  aliasBlockFonts,
+  deckFontAliases,
+  deckFontsFor,
+  newDeckFonts,
+  type DeckFont,
+} from '../../model/deck-fonts';
+import { collectBlockFontFamilies } from '../../model/font-usage';
 import { textLayoutOptions } from '../../model/text-flow';
+import { readTextFonts, writeTextFonts } from './interactions/clipboard';
 import { resizeFrameToSize } from './interactions/resize';
 
 /** Docs chords swallowed and prevented inside a slides text box. */
@@ -116,7 +125,7 @@ export interface MountSlidesTextBoxOptions {
   /** Initial content. */
   blocks: Block[];
   /** Called on blur with the new Block[]. The editor commits via store.withTextElement. */
-  onCommit: (blocks: Block[]) => void;
+  onCommit: (blocks: Block[], fonts?: readonly DeckFont[]) => void;
   /**
    * Called when Escape is pressed, BEFORE onCommit fires via the blur path.
    * The slides editor keeps the edit on Escape, so it ignores this.
@@ -188,6 +197,14 @@ export interface MountSlidesTextBoxOptions {
    * default 96-DPI conversion only.
    */
   fontScale?: number;
+  /** The deck's embedded fonts (`meta.fonts`). */
+  deckFonts?: readonly DeckFont[];
+  /**
+   * Text pasted into the box brought embedded fonts the deck lacks. The host
+   * loads them while the box is open; the ones the text still uses are
+   * handed to `onCommit`.
+   */
+  onPasteFonts?: (fonts: readonly DeckFont[]) => void;
   /**
    * P2.6 — Optional text to insert at the caret on the first `focus()`
    * call. Used by the type-to-edit keyboard rule so the printable key
@@ -327,8 +344,10 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // font size the committed canvas paints. Defaults to `1` so existing
   // call sites that don't pass this opt keep the prior behavior.
   const fontScale = opts.fontScale ?? 1;
-  const needsDeckScale = fontScale !== 1;
   const layoutOptions = textLayoutOptions({ wrap, direction });
+  // The deck's embedded fonts plus those text pasted into this box brought.
+  let deckFonts: readonly DeckFont[] = opts.deckFonts ?? [];
+  let pastedFonts: readonly DeckFont[] = [];
 
   // Two related but separate flags:
   // - allowEditorGrow: the editing canvas grows to fit content while the
@@ -454,7 +473,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   const handleCommit = (next: Block[]): void => {
     if (committedAlready) return;
     committedAlready = true;
-    onCommit(next);
+    onCommit(next, deckFontsFor(pastedFonts, collectBlockFontFamilies(next)));
   };
 
   const handleCancel = (): void => {
@@ -541,28 +560,27 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     //   2. Then, for `shrink` autofit, scale fonts further to fit the
     //      fixed box. Same composition runs in `paintTextBody`, keeping
     //      the editing surface pixel-identical to the committed paint.
-    transformLayoutBlocks:
-      needsDeckScale || isShrink
-        ? (bs): Block[] => {
-            const deckScaled = needsDeckScale ? scaleBlocks(bs, fontScale) : bs;
-            if (!isShrink) return deckScaled;
-            try {
-              const s = computeAutofitScale(
-                deckScaled,
-                autofitMeasurer,
-                frame.w,
-                frame.h,
-                0,
-                layoutOptions,
-              );
-              return s === 1 ? deckScaled : scaleBlocks(deckScaled, s);
-            } catch {
-              // Measurement unavailable (e.g. a canvas-less headless env);
-              // fall back to deck-scaled blocks rather than failing the mount.
-              return deckScaled;
-            }
-          }
-        : undefined,
+    // Embedded fonts are pointed at the deck's own faces first, so both
+    // steps measure with them.
+    transformLayoutBlocks: (bs): Block[] => {
+      const deckScaled = scaleBlocks(aliasBlockFonts(bs, deckFontAliases(deckFonts)), fontScale);
+      if (!isShrink) return deckScaled;
+      try {
+        const s = computeAutofitScale(
+          deckScaled,
+          autofitMeasurer,
+          frame.w,
+          frame.h,
+          0,
+          layoutOptions,
+        );
+        return s === 1 ? deckScaled : scaleBlocks(deckScaled, s);
+      } catch {
+        // Measurement unavailable (e.g. a canvas-less headless env);
+        // fall back to deck-scaled blocks rather than failing the mount.
+        return deckScaled;
+      }
+    },
     colorResolver,
     verticalAnchor,
     rotation: frame.rotation,
@@ -597,6 +615,21 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   };
   if (textareaEl) {
     textareaEl.addEventListener('keydown', swallowDocsShortcut, true);
+    // After docs' own copy and cut handlers, which write the text; before its
+    // paste handler, whose first layout then already has the fonts.
+    const copyFonts = (e: ClipboardEvent): void => {
+      if (e.clipboardData) writeTextFonts(e.clipboardData, deckFonts);
+    };
+    textareaEl.addEventListener('copy', copyFonts);
+    textareaEl.addEventListener('cut', copyFonts);
+    textareaEl.addEventListener('paste', (e) => {
+      if (!e.clipboardData) return;
+      const added = newDeckFonts(deckFonts, readTextFonts(e.clipboardData));
+      if (added.length === 0) return;
+      deckFonts = [...deckFonts, ...added];
+      pastedFonts = [...pastedFonts, ...added];
+      opts.onPasteFonts?.(added);
+    }, true);
   }
 
   return {

@@ -37,6 +37,7 @@ import {
   resolveBackgroundImage,
   slideStaticElements,
 } from '../model/presentation';
+import { picturesOf } from '../model/picture';
 import { drawSlide } from '../view/canvas/slide-renderer';
 import {
   evictImageSrcs,
@@ -193,19 +194,6 @@ export async function exportSlidesPdf(
 // Exported for `./region` (the board's PNG / PDF export), not from the
 // package index.
 
-/** Flatten the element tree, recursing into groups, into a single list. */
-function flattenElements(elements: readonly Element[]): Element[] {
-  const out: Element[] = [];
-  const walk = (list: readonly Element[]): void => {
-    for (const el of list) {
-      out.push(el);
-      if (el.type === 'group') walk(el.data.children);
-    }
-  };
-  walk(elements);
-  return out;
-}
-
 /**
  * Pull every cross-origin image in the deck into a taint-free object
  * URL, returning a `src → usableSrc` map plus the temp URLs to revoke.
@@ -218,8 +206,8 @@ export async function resolveDeckImages(
 ): Promise<{ map: Map<string, string>; temp: string[] }> {
   const originals = new Set<string>();
   for (const slide of doc.slides) {
-    for (const el of flattenElements([...slideStaticElements(slide, doc), ...slide.elements])) {
-      if (el.type === 'image' && el.data.src) originals.add(el.data.src);
+    for (const { src } of picturesOf([...slideStaticElements(slide, doc), ...slide.elements])) {
+      originals.add(src);
     }
     const bg = resolveBackgroundImage(slide, doc)?.src;
     if (bg) originals.add(bg);
@@ -291,10 +279,8 @@ export function prepareExportSlide(
 }
 
 function rewriteImageSrcs(elements: readonly Element[], map: Map<string, string>): void {
-  for (const el of flattenElements(elements)) {
-    if (el.type === 'image' && el.data.src) {
-      el.data.src = map.get(el.data.src) ?? el.data.src;
-    }
+  for (const picture of picturesOf(elements)) {
+    picture.src = map.get(picture.src) ?? picture.src;
   }
 }
 
@@ -321,11 +307,8 @@ export function imageSrcsToPreload(
   slide: Slide,
   doc?: Pick<SlidesDocument, 'meta' | 'masters' | 'layouts'>,
 ): string[] {
-  const srcs: string[] = [];
   const statics = doc ? slideStaticElements(slide, doc) : [];
-  for (const el of flattenElements([...statics, ...slide.elements])) {
-    if (el.type === 'image' && el.data.src) srcs.push(el.data.src);
-  }
+  const srcs = picturesOf([...statics, ...slide.elements]).map((p) => p.src);
   if (slide.background.image?.src) srcs.push(slide.background.image.src);
   return srcs;
 }

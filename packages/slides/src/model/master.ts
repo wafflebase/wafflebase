@@ -1,4 +1,5 @@
-import type { Crop, Element } from './element';
+import type { Element } from './element';
+import type { Picture } from './picture';
 import type { ColorRole, Fill, FontRole } from './theme';
 
 export type PlaceholderStyle = {
@@ -11,11 +12,7 @@ export type PlaceholderStyle = {
 
 /** Same shape as `BackgroundImage` in `presentation.ts`; kept inline
  *  here to avoid a circular dependency between master and presentation. */
-export type MasterBackgroundImage = {
-  src: string;
-  opacity?: number;
-  crop?: Crop;
-};
+export type MasterBackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'tile'>;
 
 export type MasterBackground = {
   fill: Fill;

@@ -1,9 +1,12 @@
 import { freeformEnds } from '../../model/arrowhead';
-import type { ShapeElement, ShapeKind, Stroke, TextInset } from '../../model/element';
+import type { FontAliases } from '../../model/deck-fonts';
+import type { ImageClip, ShapeElement, ShapeKind, Stroke, TextInset } from '../../model/element';
 import { applyShade, representativeColor, resolveColor, type Theme } from '../../model/theme';
+import { readPicture } from '../../model/picture';
+import { paintFill } from './picture-renderer';
 import { drawActionButton } from './shape-special';
 import { drawLineWithHeads } from './arrowhead-renderer';
-import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
+import { applyStroke, resetStroke, resolveFillStyle, type Outline, type PaintBox } from './render-context';
 import {
   FACE_BUILDERS,
   LEADER_BUILDERS,
@@ -186,12 +189,14 @@ export function drawShape(
       return;
     }
     const { path, stroke } = data;
-    const draw = () => paintFillStroke(ctx, buildFreeformPath(size, path), data, theme, size);
+    const outlinePath = buildFreeformPath(size, path);
+    const outline = shapeOutline(data, outlinePath);
+    const draw = () => paintFillStroke(ctx, outlinePath, data, theme, size);
     // Line ends of an open path (`<a:headEnd>` / `<a:tailEnd>`), as on connectors.
     if (data.arrowheads && stroke) {
       drawLineWithHeads(
         ctx, freeformEnds(path, size), data.arrowheads, stroke.width,
-        () => resolveFillStyle(ctx, stroke.color, theme, size.w, size.h), draw,
+        () => resolveFillStyle(ctx, stroke.color, theme, size.w, size.h, 0, 0, outline), draw,
       );
     } else {
       draw();
@@ -216,9 +221,10 @@ export function drawShape(
   // stroke the union silhouette once.
   const faceBuilder = FACE_BUILDERS.get(data.kind);
   if (faceBuilder) {
-    paintFaces(ctx, faceBuilder(size, data.adjustments), data, theme);
+    paintFaces(ctx, faceBuilder(size, data.adjustments), data, theme, size);
     if (data.stroke) {
-      strokeShapePath(ctx, data.stroke, builder(size, data.adjustments), theme, size);
+      const path = builder(size, data.adjustments);
+      strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline: shapeOutline(data, path) });
     }
     return;
   }
@@ -237,6 +243,16 @@ export function drawShape(
   }
 }
 
+/** What a `shape` gradient on this geometry follows; nothing for a rectangle. */
+export function shapeOutline(geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>, path: Path2D): Outline | undefined {
+  if (geom.kind === 'rect') return undefined;
+  return {
+    path,
+    rule: EVENODD_KINDS.has(geom.kind) ? 'evenodd' : 'nonzero',
+    key: () => JSON.stringify([geom.kind, geom.adjustments, geom.kind === 'freeform' && geom.path]),
+  };
+}
+
 /**
  * Stroke `path` with a shape's {@link Stroke}. Joins default to round (they
  * keep concave corners — plus / mathPlus inner notches — from sprouting
@@ -252,9 +268,9 @@ export function strokeShapePath(
   stroke: Stroke,
   path: Path2D,
   theme: Theme,
-  size: FrameSize,
+  box: PaintBox,
 ): void {
-  applyStroke(ctx, stroke, theme, size, 'round');
+  applyStroke(ctx, stroke, theme, box, 'round');
   ctx.stroke(path);
   resetStroke(ctx);
 }
@@ -270,8 +286,15 @@ function paintFaces(
   faces: ReadonlyArray<{ path: Path2D; shade?: number }>,
   data: ShapeElement['data'],
   theme: Theme,
+  size: FrameSize,
 ): void {
   if (!data.fill) return;
+  if (readPicture(data.fill)) {
+    for (const { path, shade } of faces) {
+      paintFill(ctx, data.fill, theme, size, path, 'nonzero', shade);
+    }
+    return;
+  }
   // 3D faces are lightened/darkened from ONE base color, so a gradient fill
   // collapses to its representative solid here (gradient-shaded 3D shapes
   // are out of scope).
@@ -306,12 +329,12 @@ function paintFillStroke(
     strokePath?: Path2D;
   },
 ): void {
+  const outline = shapeOutline(data, path);
   if (data.fill && !opts?.skipFill) {
-    ctx.fillStyle = resolveFillStyle(ctx, data.fill, theme, size.w, size.h);
-    ctx.fill(path, opts?.fillRule ?? 'nonzero');
+    paintFill(ctx, data.fill, theme, { ...size, outline }, path, opts?.fillRule);
   }
   if (data.stroke) {
-    strokeShapePath(ctx, data.stroke, opts?.strokePath ?? path, theme, size);
+    strokeShapePath(ctx, data.stroke, opts?.strokePath ?? path, theme, { ...size, outline });
   }
 }
 
@@ -322,8 +345,7 @@ function drawPlaceholderRect(
   theme: Theme,
 ): void {
   if (data.fill) {
-    ctx.fillStyle = resolveFillStyle(ctx, data.fill, theme, w, h);
-    ctx.fillRect(0, 0, w, h);
+    paintFill(ctx, data.fill, theme, { w, h });
   }
   if (data.stroke) {
     applyStroke(ctx, data.stroke, theme, { w, h });
@@ -348,6 +370,7 @@ export function paintShapeText(
   data: ShapeElement['data'],
   theme: Theme,
   fontScale?: number,
+  fonts?: FontAliases,
 ): void {
   if (!data.text) return;
   paintTextBody(ctx, size, data.text, theme, {
@@ -356,5 +379,6 @@ export function paintShapeText(
     inset: shapeTextInset(data.kind, size.w, size.h, data.text.inset),
     defaultVerticalAnchor: 'middle',
     fontScale,
+    fonts,
   });
 }

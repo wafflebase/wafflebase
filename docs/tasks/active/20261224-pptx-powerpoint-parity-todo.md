@@ -56,6 +56,11 @@ C. Shapes and pictures
 - [x] C14 gradient outlines and pattern fills kept, not averaged
 - [x] C15 radial and rectangular gradients, pattern slide backgrounds
 - [x] C16 line ends scale with the line; open, diamond and oval ends drawn
+- [x] C17 notched `stealth` heads, `path="shape"` gradients along the outline
+- [x] C18 `<a:tile>` and `<a:duotone>` on shapes, cells, backgrounds and theme
+      entries
+- [x] C19 text and picture fill kept in one shape
+- [x] C20 the fill under a translucent background picture on export
 
 D. Tables and text direction
 - [x] D1 table styles (`tableStyles.xml`, built-in Medium Style 2)
@@ -64,7 +69,9 @@ D. Tables and text direction
 - [x] D4 list markers survive a paste into Docs (`marker.*` attributes)
 - [x] D5 crop mode keeps crops that reach outside the picture
 - [x] D6 gradient and pattern cell fills and borders, diagonal borders
-- [x] D7 dashed cell borders; picture cell fills counted as skipped
+- [x] D7 dashed cell borders
+- [x] D8 `mongolianVert` / `wordArtVert` columns run left to right
+- [x] D9 picture fills in cells and table styles
 
 E. Fonts
 - [x] E1 embedded fonts (`embeddedFontLst`)
@@ -78,6 +85,7 @@ F. Masters and themes
 - [x] F5 color transforms in document order, on roles and literals
 - [x] F6 slide, layout and master background pictures on export
 - [x] F7 theme picture fills behind `fillRef`
+- [x] F8 `red*` / `green*` / `blue*` / `gamma` / `invGamma` color transforms
 
 ## Font and SVG gaps closed after the first review
 
@@ -86,3 +94,9 @@ F. Masters and themes
 - [x] PPTX export embeds `meta.fonts` again; 13 corpus decks round-trip with
       identical font bytes and EOT headers
 - [x] Elements pasted into another deck bring their fonts
+- [x] So does text copied inside a text box, and anything pasted onto a board
+      (`meta.fonts` on boards, with loading, thumbnail and export)
+- [x] Embedded faces are registered under private names, so no family is refused
+      or drawn in another document
+- [x] The faces of the slides on screen load first; unused ones never do
+- [x] The theme builder edits the master of the current slide

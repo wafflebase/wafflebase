@@ -50,6 +50,7 @@ import {
   SLIDE_WIDTH,
   deckFontScale,
   deckSlideHeight,
+  type Meta,
   type Slide,
   type SlidesDocument,
 } from '../../model/presentation';
@@ -180,6 +181,7 @@ import {
   type PeerOverlays,
 } from './peers';
 import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space';
+import { deckFontAliases, type DeckFont, type FontAliases } from '../../model/deck-fonts';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
 import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
 import { makeColorResolver } from '../canvas/text-renderer';
@@ -362,6 +364,13 @@ export interface SlidesEditorOptions extends SlideRendererOptions {
    * (headless tests, mounts without a thumbnail strip).
    */
   onFontsLoaded?: () => void;
+  /**
+   * Load embedded fonts that text pasted into an open text box brought, until
+   * the returned release is called when the box closes. The deck itself gets
+   * them with the text, on commit. Without it such text shows in a fallback
+   * until then.
+   */
+  holdFonts?: (fonts: readonly DeckFont[]) => () => void;
   /**
    * When true, omit every slide-scoped item from the empty-canvas
    * context menu (`canvasContextItems()`) — today just "Change
@@ -1272,6 +1281,8 @@ class SlidesEditorImpl implements SlidesEditor {
    * `SlidesEditorOptions.mountTextBox` to avoid driving the real docs
    * TextEditor inside jsdom (where the Canvas 2D context is a stub).
    */
+  /** Releases for the fonts `holdFonts` loaded for the open text box. */
+  private readonly editingFontHolds: Array<() => void> = [];
   private readonly mountTextBox: typeof mountSlidesTextBox;
   // Explicit declaration + body assignment so this file stays parseable
   // by Node's `--experimental-strip-types` (used by the frontend test
@@ -1492,6 +1503,7 @@ class SlidesEditorImpl implements SlidesEditor {
       if (tableEl?.type === 'table') {
         const layout = computeTableLayout(tableEl.data, {
           fontScale: deckFontScale(doc.meta),
+          fonts: deckFontAliases(doc.meta.fonts),
         });
         cellRangeRects = projectCellRangeRects(
           tableEl,
@@ -1539,7 +1551,7 @@ class SlidesEditorImpl implements SlidesEditor {
       scale: this.scale(),
       slideWidth: SLIDE_WIDTH,
       slideHeight: slideH,
-      peerOverlays: this.currentPeerOverlays(slide, deckFontScale(doc.meta)),
+      peerOverlays: this.currentPeerOverlays(slide, doc.meta),
       // Pass the full slide so connector endpoint handles can resolve
       // `attached` endpoints to world positions via the host element's
       // frame. Free endpoints don't need this map but it's cheap to
@@ -2802,6 +2814,8 @@ class SlidesEditorImpl implements SlidesEditor {
     // projection yet, so a flip would crop against the wrong visual edge.
     // Reject until flip support lands (P1).
     if (el.frame.flipH || el.frame.flipV) return;
+    // A tiled picture shows many copies, so there is no one window to drag.
+    if (el.data.tile) return;
     // Mutually exclusive with text edit — commit any in-flight text.
     if (this.editingElementId !== null) this.exitEditMode('commit');
     if (this.cropSession !== null) this.exitImageCrop(true);
@@ -3189,6 +3203,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.editingTextBox = null;
       this.editingElementId = null;
     }
+    for (const release of this.editingFontHolds.splice(0)) release();
     // A press still being timed for a long-press would otherwise fire
     // its menu after teardown, and its disarm listeners would outlive
     // the editor that installed them.
@@ -4364,6 +4379,7 @@ class SlidesEditorImpl implements SlidesEditor {
           const doc = this.options.store.read();
           const layout = computeTableLayout(hitEl.data, {
             fontScale: deckFontScale(doc.meta),
+            fonts: deckFontAliases(doc.meta.fonts),
           });
           const localX = x - hitEl.frame.x;
           const localY = y - hitEl.frame.y;
@@ -4604,6 +4620,7 @@ class SlidesEditorImpl implements SlidesEditor {
       const doc = this.options.store.read();
       const layout = computeTableLayout(el.data, {
         fontScale: deckFontScale(doc.meta),
+        fonts: deckFontAliases(doc.meta.fonts),
       });
       const cell = tableCellAtPoint(el.data, layout, localX, localY);
       if (!cell) return;
@@ -4698,6 +4715,7 @@ class SlidesEditorImpl implements SlidesEditor {
         cellCoord.col,
         worldElement.frame,
         deckFontScale(doc.meta),
+        deckFontAliases(doc.meta.fonts),
       );
       // null means rotated table / covered cell / out-of-bounds —
       // dblclick should silently fall through rather than mount on a
@@ -4710,6 +4728,7 @@ class SlidesEditorImpl implements SlidesEditor {
           worldElement,
           worldLookup,
           deckFontScale(doc.meta),
+          deckFontAliases(doc.meta.fonts),
         ),
       };
     } else {
@@ -4817,6 +4836,11 @@ class SlidesEditorImpl implements SlidesEditor {
       // editing canvas paints at the same px size the committed slide
       // renderer does. Decks without `meta.pxPerPt` get `1`.
       fontScale: deckFontScale(doc.meta),
+      deckFonts: doc.meta.fonts,
+      onPasteFonts: (fonts) => {
+        const release = this.options.holdFonts?.(fonts);
+        if (release) this.editingFontHolds.push(release);
+      },
       onLinkRequest: this.options.onLinkRequest,
       // P2.6 — forward the printable key that triggered text-edit entry
       // so the wrapper can inject it on first focus(). Absent for every
@@ -4855,7 +4879,7 @@ class SlidesEditorImpl implements SlidesEditor {
           this.render();
         }
       },
-      onCommit: (next) => {
+      onCommit: (next, fonts = []) => {
         // Persist via the kind-appropriate bridge and exit edit mode.
         // We snapshot the slide id at enter-time because the user could
         // have switched slides during editing.
@@ -4918,6 +4942,8 @@ class SlidesEditorImpl implements SlidesEditor {
               } else {
                 this.options.store.withShapeText(slideId, elementId, () => next);
               }
+              // Same batch: one undo step takes the text and its fonts back.
+              if (fonts.length > 0) this.options.store.addDeckFonts(fonts);
             });
           } catch {
             // The element may have been removed during editing; swallow
@@ -5151,8 +5177,10 @@ class SlidesEditorImpl implements SlidesEditor {
     if (table.frame.rotation !== 0) return null;
     if (!slide.elements.some((el) => el.id === table.id)) return null;
     const { x, y } = this.clientToLogical(clientX, clientY);
+    const { meta } = this.options.store.read();
     const layout = computeTableLayout(table.data, {
-      fontScale: deckFontScale(this.options.store.read().meta),
+      fontScale: deckFontScale(meta),
+      fonts: deckFontAliases(meta.fonts),
     });
     // The hover tolerance in slide-logical coords is 4 host-pixels
     // divided by the current zoom — keeps the grab band the same
@@ -5383,6 +5411,8 @@ class SlidesEditorImpl implements SlidesEditor {
     if (tb !== null) {
       tb.detach();
     }
+    // After the commit, so a font the deck took over stays registered.
+    for (const release of this.editingFontHolds.splice(0)) release();
     this.renderer.markDirty();
     this.render();
     this.repaintOverlay();
@@ -6577,7 +6607,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // Keep peer rings / name tags visible through the gesture preview —
       // this path rebuilds the overlay DOM, so omitting peers would drop
       // them on the first drag/resize/rotate repaint until the gesture ends.
-      peerOverlays: this.currentPeerOverlays(slide, deckFontScale(doc.meta)),
+      peerOverlays: this.currentPeerOverlays(slide, doc.meta),
       guides,
       allElements: slide.elements,
       connectorAffordance: this.connectorAffordance(),
@@ -6599,13 +6629,13 @@ class SlidesEditorImpl implements SlidesEditor {
    * over the static selection ring. Shared by `repaintOverlay` and
    * `paintGhostPreview` so peers render in every overlay path.
    *
-   * `fontScale` (deck pt→px) is threaded in so the cell-range projector
-   * lays out a peer's selected table on the same grid the renderer used;
-   * callers pass `deckFontScale(doc.meta)` from the doc they already hold.
+   * `meta` (font scale, embedded fonts) lets the cell-range projector lay out
+   * a peer's selected table on the same grid the renderer used; callers pass
+   * it from the doc they already hold.
    */
   private currentPeerOverlays(
     slide: Slide,
-    fontScale: number,
+    meta: Meta,
   ): PeerOverlays | undefined {
     if (this.peers.length === 0) return undefined;
     const peerLookup = buildElementWorldLookup(slide.elements);
@@ -6619,7 +6649,10 @@ class SlidesEditorImpl implements SlidesEditor {
       (elementId, range) => {
         const el = findElement(slide.elements, elementId);
         if (el?.type !== 'table') return undefined;
-        const layout = computeTableLayout(el.data, { fontScale });
+        const layout = computeTableLayout(el.data, {
+          fontScale: deckFontScale(meta),
+          fonts: deckFontAliases(meta.fonts),
+        });
         return projectCellRangeRects(el, range, layout);
       },
     );
@@ -8343,6 +8376,7 @@ function buildCellEditTarget(
   col: number,
   worldFrame: Frame,
   fontScale: number,
+  fonts: FontAliases,
 ): EditTarget | null {
   if (worldFrame.rotation !== 0) return null;
   const cellRow = table.data.rows[row];
@@ -8350,7 +8384,7 @@ function buildCellEditTarget(
   if (!cell) return null;
   if (cell.gridSpan === 0 || cell.rowSpan === 0) return null;
 
-  const layout = computeTableLayout(table.data, { fontScale });
+  const layout = computeTableLayout(table.data, { fontScale, fonts });
   const gridSpan = Math.min(
     Math.max(cell.gridSpan ?? 1, 1),
     table.data.columnWidths.length - col,

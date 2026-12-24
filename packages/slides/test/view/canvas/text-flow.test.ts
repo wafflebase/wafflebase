@@ -92,6 +92,26 @@ describe('turned text', () => {
     expect(right[0].x).toBeGreaterThan(40);
   });
 
+  it.each(['mongolianVert', 'wordArtVert'] as const)('%s runs its columns left to right', (direction) => {
+    const cols = [para('ab'), para('cd'), para('ef')];
+    const size = { w: 200, h: 300 };
+    const left = paint({ direction }, cols, size);
+    const right = paint({ direction: direction === 'wordArtVert' ? 'wordArtVertRtl' : 'eaVert' }, cols, size);
+    const xs = (ps: typeof left) => ps.filter((p) => 'ace'.includes(p.text[0])).map((p) => p.x);
+    const [a, c, e] = xs(left);
+    expect(a).toBeLessThan(c);
+    expect(c).toBeLessThan(e);
+    expect(e).toBeLessThan(100);
+    const [ra, rc] = xs(right);
+    expect(rc).toBeLessThan(ra);
+    expect(c - a).toBeCloseTo(ra - rc, 6);
+  });
+
+  it('wraps into columns on the right', () => {
+    const [one, two] = paint({ direction: 'mongolianVert' }, [para('one two')], { w: 200, h: 40 });
+    expect(two.x).toBeGreaterThan(one.x);
+  });
+
   it('does not grow a table row', () => {
     const cell = (body: TextBody) => ({ body, style: {} });
     const data = (direction?: 'vert'): TableElement['data'] => ({

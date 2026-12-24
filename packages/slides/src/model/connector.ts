@@ -24,6 +24,11 @@ export type ArrowheadStyle = {
    * Absent ⇒ the app's fixed px sizes.
    */
   width?: ArrowheadSize;
+  /**
+   * Notched at the back ↔ `type="stealth"`. On `kind: 'triangle'` only, rather
+   * than a kind of its own: a client that does not know it draws a triangle.
+   */
+  stealth?: boolean;
 };
 
 /**

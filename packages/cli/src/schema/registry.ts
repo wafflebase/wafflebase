@@ -480,7 +480,7 @@ const registry: CommandSchema[] = [
     parameters: {
       'doc-id': { type: 'string', required: true, description: 'Document ID' },
     },
-    response: { meta: '{ title, unit?, recentColors? }', elements: 'array of canvas elements in world coordinates' },
+    response: { meta: '{ title, unit?, recentColors?, fonts? }', elements: 'array of canvas elements in world coordinates' },
     aliases: ['boards.content'],
   },
   {

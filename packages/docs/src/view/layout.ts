@@ -322,6 +322,26 @@ export interface DocumentLayout {
   blocks: LayoutBlock[];
   totalHeight: number;
   blockParentMap: Map<string, BlockCellInfo>;
+  /**
+   * Set by `LayoutOptions.reverseLines`. Blocks and lines are still listed in
+   * reading order, but their `y` goes down along it, not up.
+   */
+  reversed?: true;
+}
+
+/** Mirror every block, and every line in its block, top to bottom. */
+function reverseLayout(layout: DocumentLayout): DocumentLayout {
+  const { blocks, totalHeight } = layout;
+  return {
+    ...layout,
+    reversed: true,
+    // Copies: the layout cache holds on to the originals.
+    blocks: blocks.map((lb) => ({
+      ...lb,
+      y: totalHeight - lb.y - lb.height,
+      lines: lb.lines.map((line) => ({ ...line, y: lb.height - line.y - line.height })),
+    })),
+  };
 }
 
 /**
@@ -500,6 +520,12 @@ export interface LayoutOptions {
    * Slides text bodies only (OOXML `<a:bodyPr vert="eaVert">` and kin).
    */
   vertical?: VerticalGlyphs;
+  /**
+   * Stack the lines from the bottom up: turned 90° clockwise they are columns
+   * that run left to right. Slides text bodies only (`mongolianVert`,
+   * `wordArtVert`). See `DocumentLayout.reversed`.
+   */
+  reverseLines?: boolean;
 }
 
 /** Line width under `wrap: 'none'`: finite, so indents still subtract from it. */
@@ -693,8 +719,9 @@ export function computeLayout(
     y += blockHeight + spacing.marginBottom;
   }
 
+  const layout: DocumentLayout = { blocks: layoutBlocks, totalHeight: y, blockParentMap };
   return {
-    layout: { blocks: layoutBlocks, totalHeight: y, blockParentMap },
+    layout: opts?.reverseLines ? reverseLayout(layout) : layout,
     cache: { blocks: newCacheBlocks, contentWidth, docStylesKey },
   };
 }

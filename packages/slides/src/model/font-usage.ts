@@ -1,6 +1,6 @@
 import type { Element, TextBody } from './element';
 import { flattenElements } from './group';
-import type { SlidesDocument } from './presentation';
+import { slideMaster, type Slide, type SlidesDocument } from './presentation';
 
 /** The characters a deck draws in one family at one weight and style. */
 export interface FontUsage {
@@ -38,6 +38,13 @@ export function collectElementFontFamilies(elements: readonly Element[]): string
   return Array.from(families);
 }
 
+/** The explicit font families `blocks` paint with. */
+export function collectBlockFontFamilies(blocks: TextBody['blocks']): string[] {
+  const families = new Set<string>();
+  addFamilies(families, [{ blocks }]);
+  return Array.from(families);
+}
+
 function addFamilies(families: Set<string>, bodies: Iterable<TextBody>): void {
   for (const body of bodies) {
     for (const block of body.blocks ?? []) {
@@ -55,8 +62,9 @@ function addFamilies(families: Set<string>, bodies: Iterable<TextBody>): void {
  * The deck's text grouped by (family, bold, italic), each group with its
  * unique characters. Web fonts are split into `unicode-range` subsets, so
  * loading a family completely enough to measure needs the real characters.
+ * With `slides`, only what those slides paint, their decoration included.
  */
-export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
+export function collectFontUsage(doc: SlidesDocument, slides?: readonly Slide[]): FontUsage[] {
   const groups = new Map<string, { usage: FontUsage; chars: Set<string> }>();
   const add = (family: string | undefined, bold: boolean, italic: boolean, text: string) => {
     const key = JSON.stringify([family ?? null, bold, italic]);
@@ -67,7 +75,7 @@ export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
     }
     for (const ch of text) group.chars.add(ch);
   };
-  for (const body of textBodies(doc)) {
+  for (const body of textBodies(doc, slides)) {
     for (const block of body.blocks ?? []) {
       for (const inline of block.inlines ?? []) {
         const { fontFamily, bold, italic, caps } = inline.style;
@@ -83,11 +91,20 @@ export function collectFontUsage(doc: SlidesDocument): FontUsage[] {
   return [...groups.values()].map(({ usage, chars }) => ({ ...usage, text: [...chars].join('') }));
 }
 
-/** Every text body the deck can paint: slides, then layout and master decoration. */
-function* textBodies(doc: SlidesDocument): Generator<TextBody> {
-  for (const { elements } of doc.slides) yield* bodiesIn(elements);
-  for (const layout of doc.layouts ?? []) yield* bodiesIn(layout.staticElements ?? []);
-  for (const master of doc.masters ?? []) yield* bodiesIn(master.staticElements ?? []);
+/**
+ * Every text body the deck can paint: slides, then layout and master
+ * decoration. With `slides`, theirs only.
+ */
+function* textBodies(doc: SlidesDocument, slides?: readonly Slide[]): Generator<TextBody> {
+  for (const { elements } of slides ?? doc.slides) yield* bodiesIn(elements);
+  const layoutIds = slides && new Set(slides.map((s) => s.layoutId));
+  const masters = slides && new Set(slides.map((s) => slideMaster(s, doc)));
+  for (const layout of doc.layouts ?? []) {
+    if (!layoutIds || layoutIds.has(layout.id)) yield* bodiesIn(layout.staticElements ?? []);
+  }
+  for (const master of doc.masters ?? []) {
+    if (!masters || masters.has(master)) yield* bodiesIn(master.staticElements ?? []);
+  }
 }
 
 /** Every text body carried by `elements`: text box, shape, table cell, label. */

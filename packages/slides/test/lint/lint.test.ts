@@ -108,6 +108,16 @@ describe('lintSlides', () => {
 });
 
 describe('contrast', () => {
+  it('leaves text on a picture fill alone, whatever the base color', () => {
+    const d = (fill: Fill) => deck([[
+      rect('r', frame(0, 0, 1920, 1080), fill),
+      text('t', frame(100, 100, 600, 100), [para('White on it', 24, '#FFFFFF')]),
+    ]]);
+    const white = { kind: 'srgb' as const, value: '#FFFFFF' };
+    expect(rules(d(white), 'contrast')).toHaveLength(1);
+    expect(rules(d({ ...white, paint: { kind: 'picture', src: 'a' } }), 'contrast')).toEqual([]);
+  });
+
   it('flags light text on a light background with the measured ratio', () => {
     const d = deck([[text('t', frame(200, 200, 600, 100), [para('pale', 24, '#bbbbbb')])]]);
     const [f] = rules(d, 'contrast');

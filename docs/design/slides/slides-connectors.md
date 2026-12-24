@@ -82,6 +82,8 @@ export type ArrowheadKind =
 
 export type ArrowheadStyle = {
   kind: ArrowheadKind;
+  /** Notched back (`stealth`), on `kind: 'triangle'` only. */
+  stealth?: boolean;
   size: 'sm' | 'md' | 'lg';
   // Imported heads only: breadth. Both are then multiples of the line width.
   width?: 'sm' | 'md' | 'lg';
@@ -391,7 +393,8 @@ loop. Routing change away from `'curved'` clears the field in both
 **Right-click menu** (selected connector):
 
 - Routing: `Straight` / `Elbow` / `Curved` radio.
-- Arrowhead start / Arrowhead end: `none` + 8 kinds, current marked.
+- Arrowhead start / Arrowhead end: `none` + 8 kinds, current marked. (Not built
+  yet. When it is, it must show and keep `stealth` on an imported head.)
 - Stroke options (shared with existing shape menu).
 
 **Keyboard**: `Delete` deletes; `Esc` clears selection. No special

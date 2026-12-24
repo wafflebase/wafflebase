@@ -210,7 +210,7 @@ describe('tables', () => {
 const pathGrad = (path: string, rect = 'l="50000" t="50000" r="50000" b="50000"') =>
   grad(0).replace(/<a:lin [^>]*>/, `<a:path path="${path}"><a:fillToRect ${rect}/></a:path>`);
 /** Path gradients read inside out, so most of the area is near the last stop. */
-const radial = (type: 'radial' | 'rect', focus: object) => ({
+const radial = (type: 'radial' | 'rect' | 'shape', focus: object) => ({
   kind: 'srgb', value: '#4000BF',
   paint: { kind: 'gradient', type, angle: 0, ...focus, stops: [{ pos: 0, color: red }, { pos: 1, color: blue }] },
 });
@@ -247,13 +247,17 @@ describe('path gradients', () => {
     expect((await reparse<ShapeElement>(shapeToXml(s))).data.fill).toEqual(s.data.fill);
   });
 
-  it('draw "shape" as a rectangle, and say so unless it is one', async () => {
+  it('keep "shape", and report it only on shapes painted face by face', async () => {
     const ctx = makeCtx();
-    const box = await parse<ShapeElement>(sp(pathGrad('shape')), ctx);
-    expect(box.data.fill).toEqual(radial('rect', center));
+    const s = await parse<ShapeElement>(sp(`${pathGrad('shape')}<a:ln w="2000">${pathGrad('shape')}</a:ln>`, { prst: 'ellipse' }), ctx);
+    expect(s.data.fill).toEqual(radial('shape', center));
+    expect(s.data.stroke?.color).toEqual(radial('shape', center));
     expect(ctx.report.paintsApproximated).toBe(0);
-    await parse(sp(`${pathGrad('shape')}<a:ln>${pathGrad('shape')}</a:ln>`, { prst: 'ellipse' }), ctx);
-    expect(ctx.report.paintsApproximated).toBe(2);
+    const xml = shapeToXml(s);
+    expect(xml).toContain('<a:path path="shape">');
+    expect((await reparse<ShapeElement>(xml)).data).toEqual(s.data);
+    await parse(sp(pathGrad('shape'), { prst: 'can' }), ctx);
+    expect(ctx.report.paintsApproximated).toBe(1);
   });
 
   it('move their focus with a mirrored line', async () => {
@@ -323,12 +327,12 @@ describe('dashed table borders', () => {
     });
   });
 
-  it('a picture fill in a cell or a style is counted, not dropped silently', async () => {
+  it('a picture fill that cannot be stored is counted, not dropped silently', async () => {
     const blip = '<a:blipFill><a:blip r:embed="r1"/></a:blipFill>';
-    const own = makeCtx();
+    const own = { ...makeCtx(), uploadImage: undefined };
     await parse(tbl(`<a:tcPr>${blip}</a:tcPr>`), own);
     expect(own.report.skippedImages).toBe(1);
-    const ctx = makeCtx(styled(`<a:fill>${blip}</a:fill>`));
+    const ctx = { ...makeCtx(styled(`<a:fill>${blip}</a:fill>`)), uploadImage: undefined };
     await parse(tbl('<a:tcPr/>', tblPr), ctx);
     expect(ctx.report.skippedImages).toBe(1);
   });

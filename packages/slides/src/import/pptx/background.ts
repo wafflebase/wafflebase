@@ -12,7 +12,7 @@ import { parsePatternFill } from './paint-blend';
 import { parseGradientFill, toPaintedColor } from './shape';
 import { parseBlipFill, toBackgroundImage, type ImageParseContext } from './image';
 import { styledFill, type FillStyles } from './style-matrix';
-import { child, descendant } from './xml';
+import { child } from './xml';
 
 /**
  * The model reads a bare `background` role as "inherit". Where a part names
@@ -45,9 +45,6 @@ export async function readBackground(
   if (bgRef) {
     const styled = styledFill(bgRef, fillStyles);
     const fill = styled && fillStyles && (await readFill(styled, clrMap, fillStyles.imageCtx));
-    if (styled && fill?.image && (descendant(styled, 'tile') || descendant(styled, 'duotone'))) {
-      imageCtx.report.themePicturesApproximated += 1;
-    }
     if (fill) return fill;
     const color = parseColorFromContainer(bgRef, clrMap);
     return color && { fill: color };
@@ -68,7 +65,7 @@ async function readFill(
   // leave us with a missing background entirely.
   const blipFill = child(host, 'blipFill');
   if (blipFill) {
-    const blip = await parseBlipFill(blipFill, imageCtx, { w: SLIDE_WIDTH, h: SLIDE_HEIGHT });
+    const blip = await parseBlipFill(blipFill, { ...imageCtx, clrMap }, { w: SLIDE_WIDTH, h: SLIDE_HEIGHT });
     if (blip) {
       return { fill: clone(DEFAULT_BACKGROUND).fill, image: toBackgroundImage(blip) };
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   BUILT_IN_LAYOUTS,
   BUILT_IN_THEMES,
@@ -1798,12 +1798,11 @@ function SlidesToolbarMultiSelectScenario() {
 
 function SlidesThemePanelScenario() {
   const store = useMemo(() => new MemSlidesStore(), []);
-  const [currentThemeId] = useState("default-light");
   return (
     <div className="flex justify-center bg-background">
       <ThemePanel
         store={store}
-        currentThemeId={currentThemeId}
+        currentMasterId={undefined}
         onClose={() => undefined}
       />
     </div>

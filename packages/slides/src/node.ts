@@ -73,7 +73,18 @@ export {
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  outlineLevels,
 } from './model/paint';
+export {
+  duotoneRgb,
+  LUMA,
+  picturesOf,
+  readDuotone,
+  readPicture,
+  readTile,
+  tileOrigin,
+} from './model/picture';
+export type { Duotone, Picture, PictureFill, PictureTile } from './model/picture';
 export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type { Master, MasterBackground, MasterBackgroundImage } from './model/master';
 // Default master + placeholder-block seeding — pure data-model helpers
@@ -201,7 +212,15 @@ export {
 } from './view/canvas/routing';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
-export { isStoredFontSrc, newDeckFonts, normalizeDeckFonts, type DeckFont } from './model/deck-fonts';
+export {
+  aliasFontFamily,
+  deckFontAliases,
+  isStoredFontSrc,
+  newDeckFonts,
+  normalizeDeckFonts,
+  type DeckFont,
+  type FontAliases,
+} from './model/deck-fonts';
 export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
 export { defaultPresentationTitle } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the

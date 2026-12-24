@@ -314,21 +314,45 @@ bytes: sfnt magic, table bounds, `fsType`, and a 10 MB cap. It serves only
 **Loading** (`packages/frontend/src/app/slides/deck-fonts.ts`). `src` is
 peer-writable, so `migrateMeta` drops, and `fontUrl` refuses, anything but that
 exact path. Otherwise a collaborator could make every viewer request a URL of
-their choice. The editor, mobile view, shared view, revision preview, PDF
+their choice. The editor, mobile view, shared view, board, revision preview, PDF
 export, thumbnail and `slides render` hook all use it. Presentation mode runs
 over a mounted view and repaints on `loadingdone`.
 
-`document.fonts` is one global set while family names are unique only per
-deck. A face is therefore held: it stays while a surface shows its deck and
-goes with the last holder, so one deck's "Inter" does not restyle the next
-document. If two decks are held at once, the latest wins for both. An embedded
-family takes precedence over the web catalog, and `ensureFontLink` requests no
-stylesheet for it.
+**Private names.** `document.fonts` is one global set, while family names are
+unique only per deck: a deck's "Inter" must not redraw the app's menus, nor its
+"Montserrat" another document. So a face is registered under a private name,
+`wafflebase-deck-font-N`, one per distinct set of files (`deckFontAliases`), and
+the stored family never changes. Text is matched to it at layout time only:
+
+- The painters, connector labels, tables and the in-place editor already copy
+  blocks before layout to scale fonts. The same step (`aliasBlockFonts`) turns a
+  family into `family + U+0001 + private name` (`withFontFace`).
+- Docs' `resolveFontFamily`, which every canvas font string goes through, puts
+  the private name first and the family's usual stack behind it, so a glyph the
+  embedded file lacks still comes from the catalog face or the Noto fallback.
+  Metrics and symbol bullets look at the family alone.
+- PDF export matches faces by stored family and never sees the private name.
+  The clipboard copies stored blocks, not laid-out ones, for the same reason.
+
+A face is held: it stays while a surface shows its document and goes with the
+last holder.
+
+**Order.** A deck may embed 64 files of 10 MB. `trackDeckFonts` loads the faces
+of the current slide and its neighbours (decoration included), then slide by
+slide outwards. The other faces are not connected to `document.fonts` until the
+first ones are in, or the thumbnail strip would request them all; after that,
+the browser fetches a face as soon as text painted with it appears. Moving to
+another slide loads its faces at once. Faces nothing uses are never fetched.
+The browser fires `loadingdone` only when *no* load is pending, so one slow file
+would hold back the repaint for all: each face announces its own arrival with
+the same event. The editors, the text box being edited, the presenter, the
+thumbnails and the board minimap drop their measurements and repaint on it.
 
 **Rasters measure once.** `loadDeckFonts` loads the *resolved* stack
 (including the injected Noto KR) with the deck's own characters, weights and
 styles, then clears the width cache. Loading only the declared family, without
 sample text, let `unicode-range` subsets arrive after the first measurement.
+It waits for the embedded faces the pages paint with, and only those.
 
 **PPTX export** (`packages/slides/src/export/pptx/embedded-fonts.ts`). The
 faces of `meta.fonts` that the deck uses are written back as `.fntdata`:
@@ -339,14 +363,17 @@ injected `fetchFont`, which is only ever called with a `/fonts/<id>` path. The
 export checks `fsType` again. A font that cannot be fetched or embedded goes to
 `onFontError` and is left out; it never fails the export.
 
-**Copying between decks.** The slides clipboard payload carries the `meta.fonts`
-entries its elements use. Any page can write the clipboard, so a paste keeps
+**Copying between decks and boards.** The slides clipboard payload carries the
+`meta.fonts` entries its elements use. Text copied from inside a text box carries
+them under a MIME type of its own (`FONTS_MIME`), next to the docs payload. Any page can write the clipboard, so a paste keeps
 only entries that pass `normalizeDeckFonts` and whose family the pasted
 elements use. `SlidesStore.addDeckFonts` appends them in the paste's own batch,
 one undo step. A family the target already has is left alone, because another
 file under that name would redraw its existing text; the rest are added as
 whole families within the cap of 64. Only the entries are copied: both decks
-then point at one stored file.
+then point at one stored file. Boards store the same `meta.fonts` and use the
+same loader, exports included. Fonts pasted into an open text box load at once
+(`holdFonts`) and are stored when the text is committed, in the same undo step.
 
 #### Licensing policy
 
@@ -366,8 +393,9 @@ then point at one stored file.
 - Copying a document keeps its `/fonts/` URLs, as it does `/images/` ones.
   Nothing deletes a font when its deck is deleted, also as for `/images/`.
 - A paste between two servers keeps the family name only: the font's path does
-  not exist on the other one. Text copied from inside a text box, and elements
-  pasted onto a board, do not bring fonts along either.
+  not exist on the other one. Text pasted into a word document or a sheet keeps
+  its family name only as well.
+- The font menus preview a family with its catalog face, not the embedded one.
 - An embedded font may be a subset: characters typed later that it lacks fall
   back.
 

@@ -14,7 +14,6 @@
  * `ensurePreviewFontLink`, which requests only that row's glyphs and lasts
  * only as long as the list that asked for it (`releasePreviewFontLinks`).
  */
-import { embeddedFontReady } from './embedded-fonts';
 import { useEffect } from 'react';
 import { MAX_FONT_SIZE } from '@wafflebase/docs';
 import { FONT_CATALOG_DATA } from './font-catalog.data';
@@ -181,7 +180,6 @@ const fullLinkSettled = new WeakMap<HTMLLinkElement, Promise<void>>();
  *
  * No-ops when:
  *   - running under SSR (no `document`);
- *   - a deck on screen embeds the family itself: its own faces are awaited;
  *   - the family is a known SYSTEM font (`webFont: false`) — there is no
  *     web face to fetch;
  *   - the family is an `eager` web font — it waits on the bootstrap link
@@ -194,8 +192,6 @@ const fullLinkSettled = new WeakMap<HTMLLinkElement, Promise<void>>();
  */
 export function ensureFontLink(family: string, weights?: string): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
-  const embedded = embeddedFontReady(family);
-  if (embedded) return embedded;
   const entry = CATALOG_INDEX.get(family);
   if (entry && !entry.webFont) return Promise.resolve(); // system font: nothing to fetch
   // An eager face rides the bootstrap link. Callers that await this (a PDF
@@ -371,7 +367,6 @@ export function ensurePreviewFontLink(
   weights?: string,
 ): void {
   if (typeof document === 'undefined') return;
-  if (embeddedFontReady(family)) return; // the deck's own face paints the row
   const entry = CATALOG_INDEX.get(family);
   if (entry && !entry.webFont) return; // system font: nothing to fetch
   if (entry && entry.eager) return; // already in bootstrap link

@@ -8,6 +8,7 @@ import {
   type DocumentLayout,
   type StoredColor,
 } from '@wafflebase/docs';
+import { aliasBlockFonts, aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
 import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
 import {
   isBlocksEmpty,
@@ -19,7 +20,8 @@ import type { PlaceholderStyle } from '../../model/master';
 import type { Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
+import { applyStroke, resetStroke } from './render-context';
+import { paintFill } from './picture-renderer';
 import { flowAnchor, textFlowFrame, textLayoutOptions } from '../../model/text-flow';
 
 /**
@@ -100,6 +102,8 @@ export function drawText(
      * to docs. Comes from the deck's `pxPerPt`; absent ⇒ no scaling.
      */
     fontScale?: number;
+    /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
+    fonts?: FontAliases;
   },
 ): void {
   // Box decorations (background fill + border) paint first and
@@ -124,11 +128,12 @@ export function drawText(
         theme,
         options.placeholderHint.style,
         options.fontScale,
+        options.fonts,
       );
     }
     return;
   }
-  paintTextBody(ctx, size, data, theme, { fontScale: options?.fontScale });
+  paintTextBody(ctx, size, data, theme, { fontScale: options?.fontScale, fonts: options?.fonts });
 }
 
 /**
@@ -145,8 +150,7 @@ function paintTextBoxDecorations(
   theme: Theme,
 ): void {
   if (data.fill) {
-    ctx.fillStyle = resolveFillStyle(ctx, data.fill, theme, w, h);
-    ctx.fillRect(0, 0, w, h);
+    paintFill(ctx, data.fill, theme, { w, h });
   }
   if (data.stroke) {
     applyStroke(ctx, data.stroke, theme, { w, h });
@@ -205,6 +209,8 @@ export function paintTextBody(
      * Absent / `1` ⇒ docs default 96-DPI conversion only.
      */
     fontScale?: number;
+    /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
+    fonts?: FontAliases;
   } = {},
 ): void {
   if (isTextBodyEmpty(body)) return;
@@ -238,7 +244,7 @@ export function paintTextBody(
   // blocks; the editor wires the same composition through
   // `transformLayoutBlocks` so committed canvas and in-place edit stay
   // pixel-identical.
-  let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1);
+  let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
   if (toLayout === null) return;
   if (body.autofit === 'shrink') {
     const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body));
@@ -279,9 +285,10 @@ function layoutBody(blocks: Block[], width: number, body: TextBody): DocumentLay
 function prepareBlocksForLayout(
   body: TextBody,
   fontScale: number,
+  fonts?: FontAliases,
 ): Block[] | null {
   if (isTextBodyEmpty(body)) return null;
-  const normalized: Block[] = body.blocks.map((b) => ({
+  const normalized: Block[] = aliasBlockFonts(body.blocks, fonts).map((b) => ({
     ...b,
     style: normalizeBlockStyle(b.style),
   }));
@@ -311,9 +318,9 @@ function prepareBlocksForLayout(
 export function measureTextBodyHeight(
   body: TextBody,
   innerW: number,
-  opts: { fontScale?: number } = {},
+  opts: { fontScale?: number; fonts?: FontAliases } = {},
 ): number {
-  const toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1);
+  const toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
   if (toLayout === null) return 0;
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
@@ -364,6 +371,7 @@ function drawHint(
   theme: Theme,
   style: PlaceholderStyle,
   fontScale: number = 1,
+  fonts?: FontAliases,
 ): void {
   ctx.save();
   const color = resolveColor({ kind: 'role', role: style.colorRole }, theme);
@@ -379,7 +387,7 @@ function drawHint(
   // hint ("제목을 추가하려면 클릭하세요") on a Latin-themed deck would
   // fall back to the browser default while real text in the same
   // placeholder rendered through Noto Sans KR.
-  ctx.font = `${style.fontSize * fontScale}px ${resolveFontFamily(family)}`;
+  ctx.font = `${style.fontSize * fontScale}px ${resolveFontFamily(aliasFontFamily(family, fonts))}`;
   ctx.textBaseline = 'top';
   ctx.textAlign = style.align;
   const padding = 8;

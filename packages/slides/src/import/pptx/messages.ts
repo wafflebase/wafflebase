@@ -7,14 +7,13 @@ import { defineMessages } from '@wafflebase/core/i18n';
 export type ImportNoticeKind =
   | 'groupsFlattened'
   | 'textBoxesPreScaled'
-  | 'textColumnsReversed'
   | 'unknownShapes'
   | 'unknownLayoutTypes'
   | 'skippedImages'
   | 'svgFallbacks'
   | 'skippedFonts'
   | 'paintsApproximated'
-  | 'themePicturesApproximated'
+  | 'picturesApproximated'
   | 'transitionsApproximated'
   | 'importedCharts'
   | 'unsupportedCharts'
@@ -36,14 +35,13 @@ export const pptxImportMessages = defineMessages<{
     notices: {
       groupsFlattened: (n) => `${n} group(s) expanded`,
       textBoxesPreScaled: (n) => `${n} text box(es) pre-scaled`,
-      textColumnsReversed: (n) => `${n} vertical text box(es) with columns from the left → from the right`,
       unknownShapes: (n) => `${n} unknown shape(s) → rect`,
       unknownLayoutTypes: (n) => `${n} unknown layout type(s)`,
       skippedImages: (n) => `${n} image(s) skipped`,
       svgFallbacks: (n) => `${n} SVG picture(s) → lower-resolution image`,
       skippedFonts: (n) => `${n} embedded font(s) skipped`,
       paintsApproximated: (n) => `${n} pattern/gradient paint(s) simplified`,
-      themePicturesApproximated: (n) => `${n} theme picture fill(s) approximated`,
+      picturesApproximated: (n) => `${n} tiled picture(s) stretched`,
       transitionsApproximated: (n) => `${n} transition(s) approximated`,
       importedCharts: (n) => `${n} chart(s) imported`,
       unsupportedCharts: (n) =>
@@ -60,14 +58,13 @@ export const pptxImportMessages = defineMessages<{
     notices: {
       groupsFlattened: (n) => `그룹 ${n}개 펼침`,
       textBoxesPreScaled: (n) => `텍스트 상자 ${n}개 크기 미리 조정`,
-      textColumnsReversed: (n) => `단이 왼쪽에서 시작하는 세로쓰기 텍스트 ${n}개 → 오른쪽에서 시작`,
       unknownShapes: (n) => `알 수 없는 도형 ${n}개 → 사각형`,
       unknownLayoutTypes: (n) => `알 수 없는 레이아웃 유형 ${n}개`,
       skippedImages: (n) => `이미지 ${n}개 건너뜀`,
       svgFallbacks: (n) => `SVG 그림 ${n}개 → 저해상도 이미지`,
       skippedFonts: (n) => `포함된 글꼴 ${n}개 건너뜀`,
       paintsApproximated: (n) => `패턴/그라데이션 ${n}개 단순화`,
-      themePicturesApproximated: (n) => `테마 그림 채우기 ${n}개 근사 처리`,
+      picturesApproximated: (n) => `바둑판식 그림 ${n}개를 늘여서 표시`,
       transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
       importedCharts: (n) => `차트 ${n}개 가져옴`,
       unsupportedCharts: (n) =>

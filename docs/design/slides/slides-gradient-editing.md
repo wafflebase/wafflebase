@@ -50,8 +50,9 @@ facto standard.
 
 **Non-Goals**
 
-- **Path / shape gradients** (`<a:path path="shape">`). Collapsed to their
-  representative solid on import, as today. (The `circle` / radial case was
+- **Editing path / shape gradients** (`<a:path path="shape">`). They import and
+  draw (see [slides-gradient-fill.md](slides-gradient-fill.md)), but the editor
+  does not offer them. (The `circle` / radial case was
   intended to be preserved but that work has not shipped — see the Import
   section.)
 - **On-canvas gradient handles** (drag the axis / center directly on the
@@ -230,8 +231,8 @@ stop. The deferred upgrade would preserve the `circle` case:
 - `<a:path path="circle">` → `type: 'radial'`; read `<a:fillToRect l/t/r/b>`
   (1000ths-of-a-percent insets) and derive `center` (e.g. `x = l/(l+r)`,
   `y = t/(t+b)`, defaulting to `{0.5, 0.5}` when absent).
-- `<a:path path="rect">` and `path="shape"` stay collapsed to the
-  representative solid (still a documented non-goal).
+- `<a:path path="rect">` and `path="shape"` import as `rect` / `shape`
+  ([slides-gradient-fill.md](slides-gradient-fill.md)).
 - Linear (`<a:lin ang>` / absent → 90°) is unchanged except it now sets
   `type: 'linear'` explicitly.
 

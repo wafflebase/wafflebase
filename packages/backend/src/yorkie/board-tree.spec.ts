@@ -77,6 +77,32 @@ describe('writeBoardRoot', () => {
     expect(root.meta).toEqual({ title: 'Roadmap' });
   });
 
+  const FONT = {
+    family: 'Brand',
+    src: '/fonts/00000000-0000-4000-8000-000000000001.ttf',
+  };
+  const FOREIGN = { family: 'Evil', src: 'https://attacker.example/x.ttf' };
+
+  it('round-trips embedded fonts, less any that are not ours', () => {
+    const root: BoardYorkieRoot = {};
+    writeBoardRoot(root, {
+      meta: { title: 'B', fonts: [FOREIGN, FONT] },
+      elements: [],
+    });
+    expect(root.meta?.fonts).toEqual([FONT]);
+    root.meta!.fonts = [FONT, FOREIGN];
+    expect(readBoardRoot(root).meta.fonts).toEqual([FONT]);
+  });
+
+  it('keeps the embedded fonts when the content has none', () => {
+    const root: BoardYorkieRoot = {
+      meta: { title: 'B', fonts: [FONT] },
+      elements: [],
+    };
+    writeBoardRoot(root, { meta: { title: 'B2' }, elements: [] });
+    expect(root.meta?.fonts).toEqual([FONT]);
+  });
+
   it('keeps meta fields the content JSON does not carry, like anonymous mode', () => {
     const root: BoardYorkieRoot = {
       meta: { title: 'Retro', unit: 'cm', anonymous: true } as never,

@@ -274,7 +274,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     docType: "slides",
     docId: documentId,
   });
-  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
   // `presentingFrom` is the present-mode state machine: null while
   // editing, 'current' | 'first' while a session is mounted. Flipping
   // to a non-null value mounts <SlidesPresentationMode>; the presenter's
@@ -565,7 +565,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             {rightPanel === "theme" && store && (
               <ThemePanel
                 store={store}
-                currentThemeId={currentThemeId}
+                currentMasterId={currentMasterId}
                 onClose={() => setRightPanel(null)}
                 onEditLayouts={handleEditLayouts}
               />
@@ -701,7 +701,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   // (shape fill, text color, font family) get a non-null Theme to
   // resolve against. Without this they are gated behind a `!theme`
   // disabled state and silently no-op for mobile users.
-  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
 
   useEffect(() => {
     if (!store) {
@@ -904,7 +904,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
               <ThemePanel
                 variant="sheet"
                 store={store}
-                currentThemeId={currentThemeId}
+                currentMasterId={currentMasterId}
                 onClose={() => setRightPanel(null)}
               />
             )}

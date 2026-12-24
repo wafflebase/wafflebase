@@ -44,7 +44,7 @@ import {
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
-import { onFontsLoaded, trackDeckFonts } from "./deck-fonts";
+import { holdPastedFonts, onFontsLoaded, trackDeckFonts } from "./deck-fonts";
 import { slidesHostSize } from "./slides-zoom";
 import {
   attachDoubleTap,
@@ -426,7 +426,21 @@ export function MobileSlidesView({
   usePointerSwipe(canvasHostRef, swipeOptions);
 
   // Fonts embedded in an imported deck, for the canvas and the strip.
-  useEffect(() => (store ? trackDeckFonts(store) : undefined), [store]);
+  const slideListenersRef = useRef(new Set<() => void>());
+  useEffect(() => {
+    if (!store) return;
+    const listeners = slideListenersRef.current;
+    return trackDeckFonts(store, {
+      getCurrentSlideId: () => currentSlideIdRef.current,
+      onCurrentSlideChange: (cb) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    });
+  }, [store]);
+  useEffect(() => {
+    slideListenersRef.current.forEach((cb) => cb());
+  }, [currentSlideId]);
 
   // View mode — read-only SlideRenderer (Phase A). A single
   // SlideRenderer is bound to the current host size; on resize it's
@@ -599,6 +613,7 @@ export function MobileSlidesView({
       hostHeight: hostH,
       dpr,
       touchHandleTolerance: TOUCH_HANDLE_TOLERANCE,
+      holdFonts: holdPastedFonts,
       hostCanvasMenuItems: () => chatItems(),
       hostElementMenuItems: () => chatItems(),
     });

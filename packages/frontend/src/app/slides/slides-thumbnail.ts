@@ -25,8 +25,10 @@ const ASSET_SETTLE_MS = 300;
 export async function renderDeckThumbnail(
   doc: SlidesDocument,
 ): Promise<HTMLCanvasElement | null> {
-  const releaseFonts = await loadDeckFonts(doc);
-  return renderSlideCanvas(doc, 0).finally(releaseFonts);
+  // Only the slide that is drawn: a deck can embed hundreds of MB of fonts.
+  const cover = { ...doc, slides: doc.slides.slice(0, 1) };
+  const releaseFonts = await loadDeckFonts(cover);
+  return renderSlideCanvas(cover, 0).finally(releaseFonts);
 }
 
 /**

@@ -172,7 +172,12 @@ export interface SlideOpResult {
  * the same scene shapes rather than a format of its own.
  */
 export interface BoardContent {
-  meta: { title: string; unit?: 'in' | 'cm'; recentColors?: string[] };
+  meta: {
+    title: string;
+    unit?: 'in' | 'cm';
+    recentColors?: string[];
+    fonts?: { family: string; src: string; weight?: string; style?: 'italic' }[];
+  };
   elements: Record<string, unknown>[];
 }
 

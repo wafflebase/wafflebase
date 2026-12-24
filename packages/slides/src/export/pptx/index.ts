@@ -43,20 +43,26 @@
  *   - slides/notesN.xml:   presentationml.notesSlide+xml
  */
 
-import type { Layout, Slide, SlidesDocument } from '../../model/presentation.js';
+import type { BackgroundImage, Layout, Slide, SlidesDocument } from '../../model/presentation.js';
 import type { Master } from '../../model/master.js';
-import type { Theme } from '../../model/theme.js';
+import { representativeColor, resolveColor, type Fill, type Theme } from '../../model/theme.js';
+import { imageDpi } from '../../model/image-dpi.js';
+import { readPaint } from '../../model/paint.js';
+import { picturesOf } from '../../model/picture.js';
 import {
+  deckSlideHeight,
   isInheritableFill,
   resolveBackgroundFill,
   resolveBackgroundImage,
   slideMaster,
+  slideStaticElements,
   slideTheme,
+  SLIDE_WIDTH,
 } from '../../model/presentation.js';
 import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
-import { flattenElements, buildElementWorldLookup } from '../../model/group.js';
+import { buildElementWorldLookup } from '../../model/group.js';
 import { connectorExportFrame } from './connector-frame.js';
 import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
@@ -68,6 +74,7 @@ import { slideToXml, notesSlideToXml } from './slide.js';
 import { presentationToXml } from './presentation.js';
 import { embedFonts } from './embedded-fonts.js';
 import type { ElementXmlCtx } from './group.js';
+import type { MediaSize } from './picture.js';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import { toExportScale, withPaintedDefaults } from './physical-scale.js';
 
@@ -174,8 +181,8 @@ export async function exportPptx(
   const writer = new PptxWriter();
 
   // -------------------------------------------------------------------------
-  // Step 1: Pre-scan all image elements across all slides and the masters and
-  // layouts to emit (dedup by src).
+  // Step 1: Pre-scan the pictures of all slides and of the masters and layouts
+  // to emit (dedup by src).
   // -------------------------------------------------------------------------
   const mastersToEmit = selectMasters(deck);
   const allImageSrcs = new Set<string>();
@@ -185,11 +192,7 @@ export async function exportPptx(
     ),
     ...deck.slides.map((s) => s.elements),
   ]) {
-    for (const el of flattenElements(elements)) {
-      if (el.type === 'image') {
-        allImageSrcs.add(el.data.src);
-      }
-    }
+    for (const { src } of picturesOf(elements)) allImageSrcs.add(src);
   }
   for (const owner of [
     ...mastersToEmit.flatMap(({ master, layouts }) => [master, ...layouts]),
@@ -203,8 +206,8 @@ export async function exportPptx(
   // -------------------------------------------------------------------------
   // src → the relative path under ppt/ (e.g. "media/image1.png")
   const srcToMediaPath = new Map<string, string>();
-  // src → natural pixel size, for baking `data.fit` (null when unreadable)
-  const srcToSize = new Map<string, { w: number; h: number } | null>();
+  // src → natural size, for baking `data.fit` and tiles (null when unreadable)
+  const srcToSize = new Map<string, MediaSize | null>();
 
   if (allImageSrcs.size > 0) {
     if (!opts.fetchImage) {
@@ -228,7 +231,8 @@ export async function exportPptx(
       const ext = extFromMime(fetched.mime);
       const mediaPath = writer.addMedia(fetched.bytes, ext);
       srcToMediaPath.set(src, mediaPath);
-      srcToSize.set(src, imageNaturalSize(fetched.bytes));
+      const size = imageNaturalSize(fetched.bytes);
+      srcToSize.set(src, size && { ...size, dpi: imageDpi(fetched.bytes) });
     }
   }
 
@@ -256,7 +260,10 @@ export async function exportPptx(
     };
     return {
       resolveImageRId: (el: ImageElement) => imageRId(el.data.src),
-      resolveBackgroundRId: imageRId,
+      resolvePicture: (src) => {
+        const rId = imageRId(src);
+        return rId ? { rId, size: srcToSize.get(src) ?? null } : null;
+      },
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
       connectorFrame: (el) => connectorExportFrame(el, worldLookup),
       connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
@@ -332,20 +339,15 @@ export async function exportPptx(
     const slide = deck.slides[i];
     const slidePath = `ppt/slides/slide${i + 1}.xml`;
 
-    const ctx = elementContext(slidePath, slide.elements);
-
     // A slide with no background of its own (a bare `background` role fill,
     // the legacy default, counts as none) writes none, and inherits from the
     // layout and master parts. Otherwise write what it shows: a fill and a
     // picture inherit separately in the model but are one property in OOXML.
-    const { fill, image } = slide.background;
-    const inherits = !image && (!fill || isInheritableFill(fill));
-    const slideForXml: Slide = {
-      ...slide,
-      background: inherits
-        ? {}
-        : { fill: resolveBackgroundFill(slide, deck), image: resolveBackgroundImage(slide, deck) },
-    };
+    const shown = { fill: resolveBackgroundFill(slide, deck), image: resolveBackgroundImage(slide, deck) };
+    const inherits = !slide.background.image && (!slide.background.fill || isInheritableFill(slide.background.fill));
+    const slideForXml =
+      liftBackgroundPicture(slide, shown, deck) ?? { ...slide, background: inherits ? {} : shown };
+    const ctx = elementContext(slidePath, slideForXml.elements);
 
     // Emit slide XML.
     writer.addPart(slidePath, slideToXml(slideForXml, ctx), CT_SLIDE);
@@ -408,6 +410,43 @@ export async function exportPptx(
   // Step 8: Build and return the zip.
   // -------------------------------------------------------------------------
   return writer.build();
+}
+
+/**
+ * `slide` with the picture of its background as its lowest element, when the
+ * fill under that picture shows through it: `<p:bgPr>` holds only one of the
+ * two. The decoration of the layout and master belongs above the picture, so
+ * the slide takes it over. `undefined` when nothing would be lost, which
+ * includes a white fill: that is what PowerPoint has under a background.
+ *
+ * Only a picture made translucent by the deck is noticed, not one whose file
+ * has transparent pixels.
+ */
+function liftBackgroundPicture(
+  slide: Slide,
+  { fill, image }: { fill: Fill; image?: BackgroundImage },
+  deck: SlidesDocument,
+): Slide | undefined {
+  if (!image) return undefined;
+  const { x, y, w, h } = image.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const covers = x >= 0 && y >= 0 && x + w <= 1.0001 && y + h <= 1.0001;
+  if (covers && (image.opacity ?? 1) >= 1) return undefined;
+  const theme = slideTheme(slide, deck);
+  const isPlain = fill.kind !== 'gradient' && !readPaint(fill);
+  if (isPlain && theme && /^#f{6}$/i.test(resolveColor(representativeColor(fill), theme))) return undefined;
+  const decoration = slideStaticElements(slide, deck);
+  const picture: ImageElement = {
+    id: `${slide.id}-background`,
+    type: 'image',
+    frame: { x: 0, y: 0, w: SLIDE_WIDTH, h: deckSlideHeight(deck.meta), rotation: 0 },
+    data: { ...image },
+  };
+  return {
+    ...slide,
+    background: { fill },
+    elements: [picture, ...decoration, ...slide.elements],
+    ...(decoration.length ? { hideMasterShapes: true } : {}),
+  };
 }
 
 const hasBackground = (l: Layout): boolean => !!(l.background?.fill || l.background?.image);

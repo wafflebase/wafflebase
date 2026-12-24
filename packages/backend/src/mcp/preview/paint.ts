@@ -3,10 +3,16 @@ import {
   PATTERN_PIXEL,
   gradientAxis,
   gradientFocus,
+  LUMA,
+  duotoneRgb,
+  outlineLevels,
   patternBitmap,
+  readDuotone,
   readPaint,
+  readTile,
+  tileOrigin,
 } from '@wafflebase/slides';
-import type { GradientFill, Theme } from '@wafflebase/slides';
+import type { GradientFill, Picture, Theme } from '@wafflebase/slides';
 import { resolvePaint } from './color';
 import { attrs, n } from './svg';
 
@@ -18,6 +24,8 @@ export interface Box {
   y: number;
   w: number;
   h: number;
+  /** Path data a `shape` gradient follows, for a box at the origin. */
+  outline?: string;
 }
 
 /** Register `body(id)` under an id derived from it and return `url(#id)`. */
@@ -87,15 +95,97 @@ function linearGradient(
   );
 }
 
-/** A radial gradient, or a rectangular one as a tile of four linear ones. */
+/** Copies of the outline in a `shape` gradient: enough not to show in a preview. */
+const OUTLINE_STEPS = 64;
+/** Definitions past which a drawing gets rectangular gradients instead. */
+const MAX_OUTLINE_DEFS = 300;
+
+/** The gradient's colours at even distances, as `feFunc` tables for r, g, b, a. */
+function rampTables(gradient: GradientFill, theme: Theme): string[][] {
+  const stops = [...gradient.stops]
+    .sort((a, b) => a.pos - b.pos)
+    .map(({ pos, color }) => {
+      const c = resolvePaint(color, theme) ?? { color: '#000000', opacity: 0 };
+      const rgb = [1, 3, 5].map(
+        (i) => parseInt(c.color.slice(i, i + 2), 16) / 255,
+      );
+      return { pos, value: [...rgb, c.opacity] };
+    });
+  const at = (t: number, i: number) => {
+    const next = stops.findIndex((s) => s.pos > t);
+    if (next === 0) return stops[0].value[i];
+    if (next < 0) return stops[stops.length - 1].value[i];
+    const [a, b] = [stops[next - 1], stops[next]];
+    return (
+      a.value[i] + ((b.value[i] - a.value[i]) * (t - a.pos)) / (b.pos - a.pos)
+    );
+  };
+  return [0, 1, 2, 3].map((i) =>
+    Array.from({ length: 2 * OUTLINE_STEPS + 1 }, (_, k) =>
+      n(at(k / (2 * OUTLINE_STEPS), i)),
+    ),
+  );
+}
+
+/**
+ * A gradient that follows an outline: the outline's copies in the grey of
+ * their level, which a filter then replaces by the gradient's colours (opacity
+ * included, which would pile up if the copies had it themselves).
+ */
+function outlineGradient(
+  gradient: GradientFill,
+  { w, h }: Box,
+  d: string,
+  theme: Theme,
+  defs: Defs,
+): string {
+  const m = Math.max(w, h, 1) / 4;
+  const area = { x: -m, y: -m, width: w + 2 * m, height: h + 2 * m };
+  const [r, g, b, a] = rampTables(gradient, theme).map(
+    (values) => `type="table" tableValues="${values.join(' ')}"`,
+  );
+  // The colours first, opaque; then the opacity, made of the grey as well.
+  const filter = addDef(
+    defs,
+    (id) =>
+      `<filter ${attrs({ id, filterUnits: 'userSpaceOnUse', ...area, 'color-interpolation-filters': 'sRGB' })}>` +
+      `<feComponentTransfer in="SourceGraphic" result="c"><feFuncR ${r}/><feFuncG ${g}/><feFuncB ${b}/></feComponentTransfer>` +
+      `<feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0"/>` +
+      `<feComponentTransfer result="a"><feFuncA ${a}/></feComponentTransfer>` +
+      `<feComposite in="c" in2="a" operator="in"/></filter>`,
+  );
+  const outline = addDef(defs, (id) => `<path ${attrs({ id, d })}/>`);
+  const href = outline.slice('url('.length, -1);
+  const copies = outlineLevels(gradient, w, h, OUTLINE_STEPS)
+    .map(({ level, ...t }) => {
+      const v = Math.round(level * 255);
+      return `<use ${attrs({ href, transform: `matrix(${t.a} 0 0 ${t.d} ${t.e} ${t.f})`, fill: `rgb(${v},${v},${v})` })}/>`;
+    })
+    .join('');
+  return addDef(
+    defs,
+    (id) =>
+      `<pattern ${attrs({ id, patternUnits: 'userSpaceOnUse', ...area, viewBox: [-m, -m, area.width, area.height].map(n).join(' ') })}>` +
+      `<g ${attrs({ filter })}><rect ${attrs({ ...area, fill: '#ffffff' })}/>${copies}</g></pattern>`,
+  );
+}
+
+/**
+ * A radial gradient, one that follows the box's outline, or a rectangular one
+ * as a tile of four linear ones.
+ */
 function pathGradient(
   gradient: GradientFill,
-  { x, y, w, h }: Box,
+  box: Box,
   theme: Theme,
   defs: Defs,
 ): string | undefined {
+  const { x, y, w, h, outline } = box;
   const f = gradientFocus(gradient, w, h, x, y);
   if (!f) return undefined;
+  if (gradient.type === 'shape' && outline && defs.size < MAX_OUTLINE_DEFS) {
+    return outlineGradient(gradient, box, outline, theme, defs);
+  }
   if (gradient.type === 'radial') {
     const stops = stopsMarkup(gradient, theme, f.inner);
     return addDef(
@@ -166,4 +256,121 @@ function pathGradient(
       `<pattern ${attrs({ id, patternUnits: 'userSpaceOnUse', x: x - m, y: y - m, width: pw, height: ph, viewBox: [x - m, y - m, pw, ph].map(n).join(' ') })}>` +
       `<g shape-rendering="crispEdges">${body}</g></pattern>`,
   );
+}
+
+/** The bitmap once per drawing, however many places show it. */
+const IMAGE_UNIT = 1000;
+
+/**
+ * A pattern showing `picture` over `box`, stretched or tiled as the canvas
+ * does. `href` holds the bytes of its `src`.
+ */
+export function pictureServer(
+  picture: Picture,
+  href: string,
+  box: Box,
+  theme: Theme,
+  defs: Defs,
+): string {
+  const image = addDef(
+    defs,
+    (id) =>
+      `<image ${attrs({ id, width: IMAGE_UNIT, height: IMAGE_UNIT, preserveAspectRatio: 'none', href })}/>`,
+  ).slice(4, -1);
+  const tile = readTile(picture.tile);
+  const cell = tile ?? box;
+  const { x: cx, y: cy, w: cw, h: ch } = readCrop(picture.crop);
+  const scale = [cell.w / cw, cell.h / ch].map((v) =>
+    (v / IMAGE_UNIT).toFixed(6),
+  );
+  const use = `<use ${attrs({
+    transform: `translate(${n((-cx / cw) * cell.w)} ${n((-cy / ch) * cell.h)}) scale(${scale.join(' ')})`,
+    href: image,
+    ...pictureEffects(picture, theme, defs),
+  })}/>`;
+  const columns = tile?.flip?.includes('x') ? 2 : 1;
+  const rows = tile?.flip?.includes('y') ? 2 : 1;
+  let body = use;
+  if (columns * rows > 1) {
+    // A crop is the whole bitmap drawn too large: keep it off its neighbours.
+    const clip = addDef(
+      defs,
+      (id) =>
+        `<clipPath ${attrs({ id })}><rect ${attrs({ width: cell.w, height: cell.h })}/></clipPath>`,
+    );
+    const copies: string[] = [];
+    for (let i = 0; i < columns; i++) {
+      for (let j = 0; j < rows; j++) {
+        const transform = `translate(${n(i * 2 * cell.w)} ${n(j * 2 * cell.h)}) scale(${i ? -1 : 1} ${j ? -1 : 1})`;
+        copies.push(
+          `<g ${attrs({ transform })}><g ${attrs({ 'clip-path': clip })}>${use}</g></g>`,
+        );
+      }
+    }
+    body = copies.join('');
+  }
+  const at = tile ? tileOrigin(tile, box.w, box.h) : { x: 0, y: 0 };
+  const place = {
+    x: box.x + at.x,
+    y: box.y + at.y,
+    width: cell.w * columns,
+    height: cell.h * rows,
+  };
+  return addDef(
+    defs,
+    (id) =>
+      `<pattern ${attrs({ id, patternUnits: 'userSpaceOnUse', ...place })}>${body}</pattern>`,
+  );
+}
+
+/** The part of a bitmap a stored crop shows; all of it for a malformed one. */
+export function readCrop(crop: Picture['crop']): Box {
+  const valid =
+    !!crop &&
+    [crop.x, crop.y, crop.w, crop.h].every(Number.isFinite) &&
+    crop.w > 0 &&
+    crop.h > 0;
+  return valid ? crop : { x: 0, y: 0, w: 1, h: 1 };
+}
+
+/** The `opacity` and `filter` of a picture. Brightness and contrast are left out. */
+export function pictureEffects(
+  { opacity, recolor }: Omit<Picture, 'src'>,
+  theme: Theme,
+  defs: Defs,
+): { opacity?: number; filter?: string } {
+  const out: { opacity?: number; filter?: string } = {};
+  if (typeof opacity === 'number' && opacity < 1) {
+    out.opacity = Math.max(0, opacity);
+  }
+  const duotone = readDuotone(recolor);
+  let rows: number[][] | undefined;
+  if (duotone) {
+    const { dark, light } = duotoneRgb(duotone, theme);
+    rows = dark.map((from, c) => {
+      const span = (light[c] - from) / 255;
+      return [...LUMA.map((l) => l * span), 0, from / 255];
+    });
+  } else if (recolor === 'grayscale') {
+    rows = [0, 1, 2].map(() => [...LUMA, 0, 0]);
+  } else if (recolor === 'sepia') {
+    // The matrix of the CSS `sepia(1)` the canvas uses.
+    rows = [
+      [0.393, 0.769, 0.189, 0, 0],
+      [0.349, 0.686, 0.168, 0, 0],
+      [0.272, 0.534, 0.131, 0, 0],
+    ];
+  }
+  if (rows) {
+    const values = [...rows, [0, 0, 0, 1, 0]]
+      .flat()
+      .map((v) => (Number.isInteger(v) ? String(v) : v.toFixed(4)))
+      .join(' ');
+    out.filter = addDef(
+      defs,
+      (id) =>
+        `<filter ${attrs({ id, 'color-interpolation-filters': 'sRGB' })}><feColorMatrix ${attrs({ type: 'matrix', values })}/></filter>`,
+    );
+  }
+  return out;
 }

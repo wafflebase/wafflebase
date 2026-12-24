@@ -251,6 +251,32 @@ describe('color transforms', () => {
     expect(back).toEqual(role);
   });
 
+  it.each([
+    // The example of ECMA-376: full red on top of pure green.
+    ['00FF00', '<a:red val="100000"/>', '#FFFF00'],
+    ['FFFFFF', '<a:green val="0"/><a:blue val="0"/>', '#FF0000'],
+    // Percentages are of linear light, as in `scrgbClr`: half of it is #BC.
+    ['FF8040', '<a:redMod val="50000"/>', '#BC8040'],
+    ['008040', '<a:redOff val="50000"/>', '#BC8040'],
+    ['FFFFFF', '<a:greenOff val="-50000"/><a:blueMod val="0"/>', '#FFBC00'],
+    ['808080', '<a:blueOff val="100000"/><a:blueOff val="-50000"/>', '#8080BC'],
+    // sRGB's own transfer curve, each the inverse of the other.
+    ['808080', '<a:gamma/>', '#BCBCBC'],
+    ['808080', '<a:invGamma/>', '#373737'],
+    ['336699', '<a:gamma/><a:invGamma/>', '#336699'],
+    // How Office writes the shade of a PowerPoint 97 file: a plain multiple.
+    ['808080', '<a:gamma/><a:shade val="50000"/><a:invGamma/>', '#404040'],
+  ])('changes channels: %s %s', (hex, xml, expected) => {
+    expect(parseColorElement(colorEl(`<a:srgbClr val="${hex}">${xml}</a:srgbClr>`))).toEqual({ kind: 'srgb', value: expected });
+  });
+
+  it('keeps channel and gamma transforms on a role through an export', () => {
+    const xml = '<a:schemeClr val="accent1"><a:gamma/><a:redMod val="50000"/><a:blue val="0"/><a:invGamma/></a:schemeClr>';
+    const color = parseColorElement(colorEl(xml))!;
+    expect(color).toEqual({ kind: 'role', role: 'accent1', mods: 'gamma;redMod 50000;blue;invGamma' });
+    expect(colorChildXml(color)).toBe(xml);
+  });
+
   it('combines the alpha transforms', () => {
     expect(srgb(t('alpha', 80000) + t('alphaMod', 50000) + t('alphaOff', 10000))).toMatchObject({
       alpha: 0.5,

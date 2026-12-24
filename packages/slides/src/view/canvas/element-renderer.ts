@@ -3,7 +3,9 @@ import type { AnimState } from '../../anim/state';
 import type { Master, PlaceholderStyle } from '../../model/master';
 import { placeholderHintFor } from '../../model/placeholder-hints';
 import type { SlidesDocument } from '../../model/presentation';
+import { deckFontAliases } from '../../model/deck-fonts';
 import { deckFontScale, slideMaster } from '../../model/presentation';
+import { picturesOf } from '../../model/picture';
 import type { Theme } from '../../model/theme';
 import {
   IDENTITY_GROUP_TRANSFORM,
@@ -17,6 +19,7 @@ import { drawConnectorLabel } from './connector-label';
 import { drawShape, paintShapeText } from './shape-renderer';
 import { drawTable } from './table-renderer';
 import { drawText } from './text-renderer';
+import { getOrLoadImage } from './image-cache';
 import { drawImageElement } from './image-renderer';
 import { applyShadow, clearShadow, paintReflection, paintShadowOnly } from './effects-renderer';
 
@@ -202,11 +205,11 @@ function drawElementBody(
       ctx.save();
       ctx.transform(inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty);
       drawConnector(ctx, worldEl, elementsLookup, theme);
-      drawConnectorLabel(ctx, worldEl, elementsLookup, theme, deckFontScale(doc.meta));
+      drawConnectorLabel(ctx, worldEl, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
       ctx.restore();
     } else {
       drawConnector(ctx, element, elementsLookup, theme);
-      drawConnectorLabel(ctx, element, elementsLookup, theme, deckFontScale(doc.meta));
+      drawConnectorLabel(ctx, element, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
     }
     return;
   }
@@ -289,6 +292,7 @@ function drawElementBody(
       // expects. Decks without `meta.pxPerPt` (everything in-app
       // authored before this change) keep `1` here — no regression.
       const fontScale = deckFontScale(doc.meta);
+      const fonts = deckFontAliases(doc.meta.fonts);
       // Drop shadow is applied to single-silhouette leaves only
       // (shape / image / text). Multi-draw elements (table, group) would
       // cast a separate shadow per cell / child with `ctx.shadow*`, so
@@ -297,6 +301,11 @@ function drawElementBody(
       // Reflection is a separate faded mirror painted below the element
       // (single-silhouette leaves only — shape / image / text).
       const reflection = element.data.effects?.reflection;
+      // Repaint once the picture of a fill arrives; the painters, which only
+      // know the context, show its base color until then.
+      if (element.type !== 'image') {
+        for (const { src } of picturesOf([element])) getOrLoadImage(src, onAssetLoad);
+      }
       switch (element.type) {
         case 'shape':
           // Geometry paints under the accumulated flip transform — fills,
@@ -309,7 +318,7 @@ function drawElementBody(
           // on top of the already-shadowed fill.
           if (shadow) clearShadow(ctx);
           withCounterFlip(ctx, size, totalFlip, () => {
-            paintShapeText(ctx, size, element.data, theme, fontScale);
+            paintShapeText(ctx, size, element.data, theme, fontScale, fonts);
           });
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
@@ -319,7 +328,7 @@ function drawElementBody(
               // readable via counter-flip. No-op when the element isn't
               // flipped.
               withCounterFlip(t, size, totalFlip, () => {
-                paintShapeText(t, size, element.data, theme, fontScale);
+                paintShapeText(t, size, element.data, theme, fontScale, fonts);
               });
             });
           }
@@ -354,6 +363,7 @@ function drawElementBody(
             drawText(ctx, size, element.data, theme, {
               placeholderHint,
               fontScale,
+              fonts,
             });
           });
           if (reflection) {
@@ -364,6 +374,7 @@ function drawElementBody(
                 drawText(t, size, element.data, theme, {
                   placeholderHint,
                   fontScale,
+                  fonts,
                 });
               });
             });
@@ -398,7 +409,7 @@ function drawElementBody(
           // same way it does on `<p:sp>` shapes. Tracked as a follow-up
           // in `docs/design/slides/slides-tables.md` (Known limitations).
           withCounterFlip(ctx, size, totalFlip, () => {
-            drawTable(ctx, size, element.data, theme, { fontScale });
+            drawTable(ctx, size, element.data, theme, { fontScale, fonts });
           });
           break;
         case 'chart':

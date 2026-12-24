@@ -7,12 +7,12 @@ describe('deck font families', () => {
   const src = '/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf';
   const kept = (family: string) => normalizeDeckFonts([{ family, src }]).length === 1;
 
-  it.each(['Inter', ' INTER ', '"Inter"', '\\49nter', 'JetBrains  Mono', 'Fraunces', 'system-ui', 'a;b', '  '])(
-    'refuses %j, which could redraw the app',
+  it.each(['"Inter"', '\\49nter', 'a;b', '  '])(
+    'refuses %j, which is not a family name',
     (family) => expect(kept(family)).toBe(false),
   );
 
-  it.each(['Canva Sans', 'Inter Tight', '나눔고딕', 'TT Norms (Bold)', 'Inter Bold'])('keeps %j', (family) =>
+  it.each(['Canva Sans', 'Inter', 'JetBrains Mono', 'Fraunces', '나눔고딕', 'TT Norms (Bold)', 'Inter Bold'])('keeps %j', (family) =>
     expect(kept(family)).toBe(true),
   );
 });

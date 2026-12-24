@@ -27,6 +27,7 @@ import {
   TOUCH_HANDLE_TOLERANCE,
 } from "@/hooks/use-coarse-pointer";
 import type { BoardPresence, YorkieBoardRoot } from "@/types/board-document";
+import { holdPastedFonts, trackDeckFonts } from "../slides/deck-fonts";
 import { YorkieBoardStore } from "./yorkie-board-store";
 import { applyWheelToViewport } from "./board-wheel";
 import { attachBoardTouchGestures } from "./board-touch-gestures";
@@ -460,6 +461,8 @@ export function BoardView({
 
     const store = new YorkieBoardStore(doc);
     setStore(store);
+    // Fonts that came with elements pasted from a deck.
+    const untrackFonts = trackDeckFonts(store);
     // The name a new sticky records as its author; none on an anonymous
     // board. Read at creation time, so a rename mid-session is picked up.
     const stickyAuthor = (): string | undefined =>
@@ -510,6 +513,8 @@ export function BoardView({
     const editor = initializeEditor({
       ...sections.editorOptions,
       ...drawing.editorOptions,
+      holdFonts: holdPastedFonts,
+      onFontsLoaded: () => minimapRef.current?.repaintScene(),
       canvas,
       overlay,
       store,
@@ -1386,6 +1391,7 @@ export function BoardView({
       minimap.dispose();
       minimapRef.current = null;
       editor.detach();
+      untrackFonts();
       store.dispose();
       editorRef.current = null;
       setEditor(null);

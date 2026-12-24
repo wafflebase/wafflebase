@@ -322,4 +322,5 @@ export type {
   MarkdownImportOptions,
   MarkdownImageOptions,
 } from './import/markdown-importer.js';
+export { withFontFace } from './model/font-face.js';
 export { authoredMarginLeft, listMarkerText, listMarkerX } from './model/list-geometry.js';

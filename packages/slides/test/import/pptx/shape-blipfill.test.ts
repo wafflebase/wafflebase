@@ -160,7 +160,7 @@ describe('parseSp — <p:sp> with <a:blipFill>', () => {
     expect((out[0] as ImageElement).data.src).toBe('cdn://rect.png');
   });
 
-  it('layers a TextElement on top when the shape also carries visible text', async () => {
+  it('keeps text and picture in one element when the shape carries both', async () => {
     const tree = spTreeFrom(SP_BLIPFILL_WITH_TEXT);
     const c = ctx({
       archive: archive({ 'ppt/media/image1.png': PNG_BYTES }),
@@ -170,13 +170,10 @@ describe('parseSp — <p:sp> with <a:blipFill>', () => {
 
     const out = await parseSpTree(tree, c);
 
-    expect(out).toHaveLength(2);
-    expect(out[0].type).toBe('image');
-    expect(out[1].type).toBe('text');
-    const text = out[1] as TextElement;
+    expect(out).toHaveLength(1);
+    const text = out[0] as TextElement;
     expect(text.data.blocks.length).toBeGreaterThan(0);
-    // Image and text share the same frame (coincident overlay).
-    expect(out[1].frame).toEqual(out[0].frame);
+    expect(text.data.fill).toMatchObject({ paint: { kind: 'picture', src: 'cdn://captioned.png' } });
   });
 
   it('falls through to existing path when blip upload fails', async () => {

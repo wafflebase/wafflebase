@@ -52,6 +52,16 @@ function headSize(style: ArrowheadStyle, line: number): { len: number; breadth: 
 }
 
 const CIRCLE_POINTS = 48;
+/**
+ * How far behind the tip a stealth head's notch lies, in head lengths. No
+ * public specification gives it; this is LibreOffice's (`lineproperties.cxx`).
+ */
+const STEALTH_NOTCH = 0.6;
+
+/** Whether a stored head is the notched kind. */
+export function isStealth(style: ArrowheadStyle): boolean {
+  return style.kind === 'triangle' && style.stealth === true;
+}
 
 /** The head at `end` of a line `lineWidth` px wide, or `undefined` for no known kind. */
 export function arrowheadGeometry(
@@ -77,11 +87,17 @@ export function arrowheadGeometry(
   switch (style.kind) {
     case 'triangle':
       return {
-        points: [at(0, 0), at(-len, b), at(-len, -b)],
+        points: [
+          at(0, 0),
+          at(-len, b),
+          ...(isStealth(style) ? [at(-len * STEALTH_NOTCH, 0)] : []),
+          at(-len, -b),
+        ],
         open: false,
         closed: true,
         // Back to where the triangle is as broad as the line. A thin line
-        // ending in a native head keeps its pixels.
+        // ending in a native head keeps its pixels. That is at most half its
+        // length, so a stealth head's notch never shows a gap.
         ...(blunt ? { cut: cutBack((len * line) / breadth) } : {}),
       };
     case 'triangle-open': {

@@ -474,6 +474,104 @@ describe('paints, clips and outlines', () => {
     );
   });
 
+  const duotone = {
+    kind: 'duotone',
+    dark: solid('#000080'),
+    light: solid('#FFFF00'),
+  };
+  const picture = (more: object = {}) => ({
+    ...solid('#A6A6A6'),
+    paint: { kind: 'picture', src: 'ok', ...more },
+  });
+
+  it('fills a shape, a text box and a cell with a picture', () => {
+    const table = {
+      id: 't',
+      type: 'table',
+      frame,
+      data: {
+        columnWidths: [100, 100],
+        rows: [
+          {
+            height: 100,
+            cells: [
+              { body: { blocks: [] }, style: { fill: picture() } },
+              { body: { blocks: [] }, style: { fill: picture() } },
+            ],
+          },
+        ],
+      },
+    };
+    const text = {
+      id: 'b',
+      type: 'text',
+      frame,
+      data: { blocks: [], fill: picture() },
+    };
+    const svg = draw(shape({ kind: 'ellipse', fill: picture() }), text, table);
+    expect(svg).toMatch(/<path d="M[^"]*A[^"]*" fill="url\(#\w+\)"/);
+    expect(svg).toMatch(/<rect [^>]*width="200" height="100" fill="url/);
+    expect(svg).toMatch(/<rect x="100" y="0" [^>]*fill="url/);
+    // The bytes are in the drawing once.
+    expect(svg.match(/data:image/g)).toHaveLength(1);
+    expect(svg).toMatch(
+      /<pattern id="\w+" patternUnits="userSpaceOnUse" x="100" y="0" width="100" height="100">/,
+    );
+  });
+
+  it('paints the base colour of a picture fill it cannot fetch, and says so', () => {
+    expect(draw(shape({ fill: picture({ src: 'missing' }) }))).toContain(
+      'fill="#a6a6a6"',
+    );
+  });
+
+  it('tiles a picture from its origin, mirroring every second one', () => {
+    const tile = { w: 40, h: 20, x: 5, y: 0, align: 'ctr', flip: 'x' };
+    const svg = draw(image({ tile }));
+    expect(svg).toContain('x="85" y="40" width="80" height="20">');
+    expect(svg.match(/<use /g)).toHaveLength(2);
+    expect(svg).toMatch(/translate\(80 0\) scale\(-1 1\)/);
+  });
+
+  it('fades and recolors a picture', () => {
+    const svg = draw(image({ opacity: 0.4, recolor: duotone }));
+    expect(svg).toMatch(/<image [^>]*opacity="0.4" filter="url\(#\w+\)"/);
+    // Red goes from 0 to 255 with the luminance, blue from 128 to 0.
+    expect(svg).toContain(
+      'values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 ' +
+        '-0.1067 -0.3590 -0.0362 0 0.5020 0 0 0 1 0"',
+    );
+  });
+
+  it('draws a background picture with its crop, tile and opacity', () => {
+    const withImage = (img: object) =>
+      renderPreviewSvg(
+        'slides',
+        {
+          meta: { title: 'Deck', themeId: defaultLight.id },
+          themes: [defaultLight],
+          masters: [],
+          layouts: [],
+          slides: [
+            {
+              id: 's',
+              layoutId: 'none',
+              background: { image: { src: 'ok', ...img } },
+              elements: [],
+              notes: [],
+            },
+          ],
+        } as unknown as SlidesDocument,
+        { format: 'svg' },
+        { images: { href: () => 'data:image/png;base64,AA' } },
+      ).svg!;
+    expect(withImage({ opacity: 0.5 })).toMatch(/<use [^>]*opacity="0.5"/);
+    expect(withImage({ tile: { w: 64, h: 32, x: 0, y: 0 } })).toContain(
+      'width="64" height="32">',
+    );
+    assertWellFormed(withImage({ crop: { x: 0.5, y: 0, w: 0.5, h: 1 } }));
+  });
+
   it('outlines a placeholder without cutting its label', () => {
     const svg = draw(
       image({
@@ -549,6 +647,32 @@ describe('paints, clips and outlines', () => {
     );
     const cut = /<pattern (?:(?!<\/pattern>).)*<\/pattern>/.exec(corner)![0];
     expect(cut.match(/fill="url\(#/g)).toHaveLength(2);
+  });
+
+  it('follows the outline of a shape, and stays rectangular on a rectangle', () => {
+    const ellipse = draw(shape({ kind: 'ellipse', fill: path('shape') }));
+    // One copy per step on a common outline, coloured by a filter.
+    expect(ellipse.match(/<use href="#d\w+"/g)).toHaveLength(64);
+    expect(ellipse).toMatch(/<pattern [^>]*><g filter="url\(#d\w+\)">/);
+    expect(ellipse).not.toMatch(/NaN|undefined/);
+    const box = draw(shape({ fill: path('shape') }));
+    expect(box).toBe(draw(shape({ fill: path('rect') })));
+  });
+
+  it('draws the notch of a stealth head', () => {
+    const svg = draw({
+      id: 'c',
+      type: 'connector',
+      routing: 'straight',
+      arrowheads: {
+        end: { kind: 'triangle', stealth: true, size: 'lg', width: 'lg' },
+      },
+      frame,
+      start: { kind: 'free', x: 100, y: 90 },
+      end: { kind: 'free', x: 400, y: 90 },
+      stroke: { width: 10, color: solid('#ff0000') },
+    });
+    expect(svg).toContain('d="M400 90L350 115L370 90L350 65Z"');
   });
 
   it('dashes table borders', () => {

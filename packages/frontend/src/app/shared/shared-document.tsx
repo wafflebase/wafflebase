@@ -554,7 +554,7 @@ function SharedDesktopSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
   // Which right-side editing panel is docked. Mirrors the owner route
   // (`slides-detail.tsx`) so editor share links get the same theme /
   // format / motion panels. Stays null (unused) for read-only viewers.
@@ -623,7 +623,7 @@ function SharedDesktopSlidesLayout({
             {rightPanel === "theme" && store && (
               <ThemePanel
                 store={store}
-                currentThemeId={currentThemeId}
+                currentMasterId={currentMasterId}
                 onClose={() => setRightPanel(null)}
               />
             )}
@@ -667,7 +667,7 @@ function SharedMobileSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const { currentThemeId, activeTheme } = useSlideTheme(store, editor);
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
   // Which editing panel is open as a bottom sheet — mirrors the owner
   // mobile route so editor share links get theme / format / motion.
   type RightPanel = "theme" | "format" | "motion" | null;
@@ -749,7 +749,7 @@ function SharedMobileSlidesLayout({
                 <ThemePanel
                   variant="sheet"
                   store={store}
-                  currentThemeId={currentThemeId}
+                  currentMasterId={currentMasterId}
                   onClose={() => setRightPanel(null)}
                 />
               )}

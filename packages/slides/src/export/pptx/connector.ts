@@ -1,4 +1,5 @@
 import type { Frame } from '../../model/element.js';
+import { isStealth } from '../../model/arrowhead.js';
 import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../model/connector.js';
 import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
 import { fillXml } from './color.js';
@@ -26,7 +27,7 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
  *
  * Inverse of the importer's `OOXML_ARROW_TO_KIND` in import/pptx/shape.ts:
  *   triangle  → 'triangle'
- *   stealth   → 'triangle'   (the model has no notched head)
+ *   stealth   → 'triangle' with `stealth`, checked first
  *   arrow     → 'triangle-open'
  *   diamond   → 'diamond'
  *   oval      → 'circle'
@@ -67,7 +68,7 @@ const SIZE_TO_OOXML = new Map<string, string>([
 
 export function arrowXml(tag: 'headEnd' | 'tailEnd', a: ArrowheadStyle | undefined): string {
   if (!a) return '';
-  const type = KIND_TO_OOXML.get(a.kind) ?? 'triangle';
+  const type = isStealth(a) ? 'stealth' : (KIND_TO_OOXML.get(a.kind) ?? 'triangle');
   const len = SIZE_TO_OOXML.get(a.size) ?? 'med';
   const w = SIZE_TO_OOXML.get(a.width ?? a.size) ?? 'med';
   return `<a:${tag} type="${type}" w="${w}" len="${len}"/>`;

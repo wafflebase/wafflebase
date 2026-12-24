@@ -201,6 +201,7 @@ export async function importPptx(
   const slides: Slide[] = [];
   const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
   const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
+  const tableStyleImages = tableStyles && (await partContext('ppt/tableStyles.xml'));
   for (const path of slidePartPaths) {
     const slide = await parseSlide({
       archive,
@@ -214,6 +215,7 @@ export async function importPptx(
       theme: primary?.theme ?? defaultTheme,
       rasterizeSvg: opts.rasterizeSvg,
       tableStyles,
+      tableStyleImages,
     });
     if (slide) slides.push(slide);
   }

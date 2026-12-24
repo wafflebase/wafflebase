@@ -1,24 +1,14 @@
 import type { TextDirection } from '../../model/element';
-import type { ImportReport } from './report';
-import { attr, child, textOf } from './xml';
+import { attr, child } from './xml';
 
-/**
- * Map an `ST_TextVerticalType`. The two kinds PowerPoint fills with columns
- * from the left are reported when there is text: ours run from the right.
- */
-export function mapTextDirection(
-  vert: string | undefined,
-  txBody: Element | undefined,
-  report: ImportReport,
-): TextDirection | undefined {
+/** Map an `ST_TextVerticalType`; `undefined` for horizontal text. */
+export function mapTextDirection(vert: string | undefined): TextDirection | undefined {
   switch (vert) {
-    case 'mongolianVert':
-    case 'wordArtVert':
-      if (txBody && textOf(txBody).trim()) report.textColumnsReversed += 1;
-      return vert;
     case 'vert':
     case 'vert270':
     case 'eaVert':
+    case 'mongolianVert':
+    case 'wordArtVert':
     case 'wordArtVertRtl':
       return vert;
     default:
