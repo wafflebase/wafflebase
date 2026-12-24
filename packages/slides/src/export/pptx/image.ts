@@ -3,9 +3,9 @@ import { containRect, coverCrop } from '../../model/image-fit.js';
 import { readCrop, readTile } from '../../model/picture.js';
 import { blipFillBody, pictureFillXml, type MediaSize } from './picture.js';
 import { freeformToCustGeom } from './freeform.js';
-import { avLstXml, kindToPrst, lineXml, xfrmXml } from './shape.js';
+import { kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
-import { attr, escapeXmlAttr } from './xml.js';
+import { avLstXml, attr, escapeXmlAttr } from './xml.js';
 
 /**
  * Serialize an {@link ImageElement} to a `<p:pic>` element.

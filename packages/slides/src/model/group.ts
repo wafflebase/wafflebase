@@ -1,4 +1,5 @@
 import type { Element, Frame, GroupElement } from './element';
+import { mapConnectorPreset } from './connector-preset';
 import {
   applyGroupTransform as applyMatrix,
   applyGroupTransformToPoint,
@@ -457,6 +458,7 @@ function walkWorld(
         frame: applyMatrix(el.frame, accum),
         start,
         end,
+        ...mapConnectorPreset(el, (p) => applyGroupTransformToPoint(p.x, p.y, accum)),
       });
       continue;
     }
@@ -518,7 +520,8 @@ export function bakeGroupScale(group: GroupElement): {
         child.end.kind === 'free'
           ? { kind: 'free' as const, x: child.end.x * sx, y: child.end.y * sy }
           : child.end;
-      return { ...child, frame: scaleFrame(child.frame), start, end };
+      const preset = mapConnectorPreset(child, (p) => ({ x: p.x * sx, y: p.y * sy }));
+      return { ...child, frame: scaleFrame(child.frame), start, end, ...preset };
     }
     return { ...child, frame: scaleFrame(child.frame) } as Element;
   });

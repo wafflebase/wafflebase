@@ -38,6 +38,26 @@ export type ArrowheadStyle = {
  */
 export type ArrowheadPair = { start?: ArrowheadStyle; end?: ArrowheadStyle };
 
+/**
+ * The OOXML preset an imported elbow or curve was drawn with
+ * (`bentConnector2..5`, `curvedConnector2..5`; `routing` says which family).
+ * It is laid out between the two current ends, so it needs no frame of its own.
+ * See `model/connector-preset.ts`; read it through `readConnectorPreset`.
+ */
+export type ConnectorPreset = {
+  bends: 2 | 3 | 4 | 5;
+  /** `adj1..` as in the file: 100000 is the whole box. Absent ⇒ 50000 each. */
+  adj?: number[];
+  /** Turn of the frame (radians): the line leaves along this axis. */
+  angle?: number;
+  /**
+   * End minus start when the adjustments were written. It turns the ones
+   * outside the box into a distance, and tells an untouched connector from one
+   * whose ends moved since.
+   */
+  span: { x: number; y: number };
+};
+
 export type ConnectorElement = ElementBase & {
   type: 'connector';
   routing: ConnectorRouting;
@@ -54,6 +74,11 @@ export type ConnectorElement = ElementBase & {
    * curved-connector yellow-diamond handle.
    */
   curveBend?: number;
+  /**
+   * Stored preset geometry. Absent ⇒ routed from the ends' exit directions,
+   * as a client that does not know the field does. Never beside a bend.
+   */
+  preset?: ConnectorPreset;
   /**
    * Optional text label, centred on the path midpoint over a knockout of
    * the theme background (FigJam / Miro / Visio). The same `TextBody`

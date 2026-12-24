@@ -6,7 +6,7 @@ import { textBodyToXml, type HyperlinkRIdResolver } from './text.js';
 import { effectsToXml } from './effects.js';
 import { freeformToCustGeom } from './freeform.js';
 import { arrowXml, capAttr, dashXml, joinXml } from './connector.js';
-import { attr, escapeXmlAttr } from './xml.js';
+import { avLstXml, attr, escapeXmlAttr } from './xml.js';
 
 /**
  * Every {@link ShapeKind} that exports as an OOXML preset geometry, i.e. the
@@ -255,18 +255,4 @@ export function textElementToXml(
     `</p:nvSpPr>`;
 
   return `<p:sp>${nv}${spPr}${txBody}</p:sp>`;
-}
-
-/**
- * Serialize OOXML-style adjustments into an `<a:avLst>`.
- *
- * Each entry becomes a `<a:gd name="adjN" fmla="val NNN"/>` where N
- * is 1-based.  An empty or absent array emits `<a:avLst/>`.
- */
-export function avLstXml(adj: number[] | undefined): string {
-  if (!adj || adj.length === 0) return '<a:avLst/>';
-  const gds = adj
-    .map((v, i) => `<a:gd name="adj${i + 1}" fmla="val ${Math.round(v)}"/>`)
-    .join('');
-  return `<a:avLst>${gds}</a:avLst>`;
 }

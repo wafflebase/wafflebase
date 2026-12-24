@@ -22,7 +22,6 @@
  */
 import type {
   Element,
-  Frame,
   GroupElement,
   ImageElement,
   TextElement,
@@ -33,7 +32,7 @@ import { shapeToXml, textElementToXml } from './shape.js';
 import { imageToXml } from './image.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
-import { connectorToXml } from './connector.js';
+import { connectorToXml, type ConnectorBox } from './connector.js';
 import { escapeXmlAttr } from './xml.js';
 
 export interface ElementXmlCtx {
@@ -54,7 +53,7 @@ export interface ElementXmlCtx {
    */
   resolveImageSize?(el: ImageElement): MediaSize | null;
   /** Compute the bounding frame for a connector (from its start/end endpoints). */
-  connectorFrame(el: ConnectorElement): Frame;
+  connectorFrame(el: ConnectorElement): ConnectorBox;
   /**
    * The text box a labelled connector exports alongside itself (PPTX
    * connectors carry no text), or null. Optional: absent ⇒ labels drop.

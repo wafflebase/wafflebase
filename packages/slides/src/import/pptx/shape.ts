@@ -22,9 +22,12 @@ import type {
   ArrowheadKind,
   ArrowheadStyle,
   ConnectorElement,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from '../../model/connector';
+import { mapConnectorPreset } from '../../model/connector-preset';
+import { computeConnectorFrame } from '../../view/canvas/connector-frame';
 import {
   representativeColor,
   type ColorScheme,
@@ -483,6 +486,7 @@ function applyTransformToElement(
       frame: applyGroupTransform(elem.frame, transform),
       start,
       end,
+      ...mapConnectorPreset(elem, (p) => applyGroupTransformToPoint(p.x, p.y, transform)),
     };
   }
   return { ...elem, frame: applyGroupTransform(elem.frame, transform) };
@@ -1201,6 +1205,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
 
   const start = resolveEndpoint(stCxn, frame, 'start', ctx, flipH, flipV);
   const end = resolveEndpoint(endCxn, frame, 'end', ctx, flipH, flipV);
+  const preset = connectorPreset(prst, prstGeom, frame);
 
   const ln = spPr ? child(spPr, 'ln') : undefined;
   const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(cxn, ctx));
@@ -1212,7 +1217,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
       }
     : {};
 
-  return {
+  const connector: ConnectorElement = {
     id: elementId,
     type: 'connector',
     frame,
@@ -1221,6 +1226,37 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
     end,
     arrowheads,
     ...(stroke ? { stroke } : {}),
+    ...(preset ? { preset } : {}),
+  };
+  if (preset) {
+    // The path leaves the file's box and is already turned, so the cached
+    // frame is its bounds, taken where the file drew it.
+    const corner = (which: 'start' | 'end') => frameCornerEndpoint(frame, which, flipH, flipV);
+    connector.frame = computeConnectorFrame({ ...connector, start: corner('start'), end: corner('end') }, new Map());
+  }
+  return connector;
+}
+
+/** The geometry of `bentConnectorN` / `curvedConnectorN` in its `<a:xfrm>`. */
+function connectorPreset(prst: string, geom: Element | undefined, frame: Frame): ConnectorPreset | undefined {
+  const bends = Number(/^(?:bent|curved)Connector([2-5])$/.exec(prst)?.[1]) as ConnectorPreset['bends'];
+  if (!bends) return undefined;
+  const avLst = geom && child(geom, 'avLst');
+  const adj: number[] = [];
+  for (const gd of avLst ? children(avLst, 'gd') : []) {
+    // By name: a file may write only `adj3`.
+    const i = Number(/^adj([1-3])$/.exec(attr(gd, 'name') ?? '')?.[1]) - 1;
+    const v = /^val\s+(-?\d+(?:\.\d+)?)/.exec(attr(gd, 'fmla') ?? '')?.[1];
+    if (i < bends - 2 && v !== undefined) adj[i] = Number(v);
+  }
+  const at = (which: 'start' | 'end') =>
+    frameCornerEndpoint(frame, which, !!frame.flipH, !!frame.flipV) as Extract<Endpoint, { kind: 'free' }>;
+  const [a, b] = [at('start'), at('end')];
+  return {
+    bends,
+    ...(adj.length > 0 ? { adj: Array.from(adj, (v) => v ?? 50000) } : {}),
+    ...(frame.rotation ? { angle: frame.rotation } : {}),
+    span: { x: b.x - a.x, y: b.y - a.y },
   };
 }
 

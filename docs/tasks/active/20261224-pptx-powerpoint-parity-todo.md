@@ -61,6 +61,7 @@ C. Shapes and pictures
       entries
 - [x] C19 text and picture fill kept in one shape
 - [x] C20 the fill under a translucent background picture on export
+- [x] C21 `bentConnector2..5` / `curvedConnector2..5` with adjustments and turns
 
 D. Tables and text direction
 - [x] D1 table styles (`tableStyles.xml`, built-in Medium Style 2)

@@ -616,7 +616,7 @@ significantly smaller than the original mapping table assumed.
 | `<a:hlinkClick>` on text | ✅ `Inline.style.href` (`packages/docs/src/model/types.ts:126`) | resolve via slide `_rels` |
 | `<a:schemeClr>` / `<a:srgbClr>` | ✅ `ThemeColor { kind: 'role' \| 'srgb' }` | direct |
 | Connectors with shape anchors | ✅ `ConnectorElement` endpoint (`packages/slides/src/model/connector.ts`) | `stCxn id/idx` → `attached` endpoint |
-| `curvedConnector2/3` | ✅ routing `'curved'` | direct |
+| `bentConnector2..5`, `curvedConnector2..5` | ✅ routing `'elbow'` / `'curved'` + `ConnectorElement.preset` | `prst`, `avLst`, `rot` and flips kept; see [slides-connectors.md](slides-connectors.md) |
 | `straightConnector1` | ✅ routing `'straight'` | direct |
 | Triangle arrowheads | ✅ 8 arrowhead kinds | direct |
 | Slide-level background | ✅ `Slide.background` | direct |

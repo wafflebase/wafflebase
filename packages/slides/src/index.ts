@@ -177,6 +177,7 @@ export type {
   ArrowheadPair,
   ArrowheadStyle,
   ConnectorElement,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from './model/connector';
@@ -185,10 +186,14 @@ export {
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';
+export { mapConnectorPreset } from './model/connector-preset';
+export { pathMidpoint } from './view/canvas/connector-label-layout';
 export {
   CURVE_BEND_DEFAULT,
   CURVE_BEND_MAX,
   CURVE_BEND_MIN,
+  connectorEnds,
+  pathCurves,
 } from './view/canvas/routing';
 // Importers pick a `siteIndex` while building `ElementInit`s, before any
 // `Element` exists — so they need the site list by shape kind, and the same

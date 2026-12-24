@@ -89,3 +89,7 @@
   paint opaque greys first and map them through the stops afterwards.
 - Reversing columns by mirroring only `y` kept every "next line" and offset
   lookup working; only code that compares `y` or steps by pixels had to change.
+- A ratio is a bad thing to store against a box that can be one point wide. Keep
+  the box it was measured in next to it, and what lies outside becomes a length.
+- "Is this still sensible?" is better answered on read than stored on write when
+  shapes move one at a time inside a batch: the half-moved state looks broken.

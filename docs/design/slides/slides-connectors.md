@@ -98,6 +98,7 @@ export type ConnectorElement = ElementBase & {
   stroke?: ShapeStroke;
   elbowBend?: number;  // [0, 1]; only present when user manually adjusted
   curveBend?: number;  // [0.1, 3]; only present when user manually adjusted
+  preset?: ConnectorPreset;  // imported elbow / curve; see "Imported presets"
 };
 ```
 
@@ -267,7 +268,47 @@ const c2 = { x: b.x + cos(bDir) * k, y: b.y + sin(bDir) * k };
 
 **Free endpoint exit direction**: when an endpoint is `kind: 'free'`,
 its exit direction for routing is `atan2(other.y - self.y, other.x -
-self.x)` — pointing at the opposite endpoint.
+self.x)` — pointing at the opposite endpoint. A curve with **two** free
+ends would then be the straight chord, so it leaves along the longer axis
+instead and draws an S. That changes how existing free curves look (they were
+straight lines); a curve with one attached end is untouched.
+
+### 3b. Imported presets
+
+PowerPoint draws the preset stored in the file, glued or not, until something
+moves. Routing it again from the ends gives other shapes, so import keeps it:
+
+```ts
+preset?: {
+  bends: 2 | 3 | 4 | 5;         // bentConnectorN / curvedConnectorN by `routing`
+  adj?: number[];               // adj1.. as in the file, 100000 = the whole box
+  angle?: number;               // the frame's turn, radians
+  span: { x: number; y: number }; // end minus start when adj was written
+};
+```
+
+`model/connector-preset.ts` lays the path of `presetShapeDefinitions.xml` out
+between the two current ends. Mirroring needs no field: it is which corner each
+end lies on. A curve is the same corners, one cubic each, joined mid-leg.
+
+- **Ends that move.** An adjustment inside the box stays a share of it. One
+  outside keeps its distance and side: a U-turn is stored as a box one point
+  wide with an adjustment of 1800%, which must not grow with the box.
+- **Routed again when it stops making sense.** If the ends moved more than 2 px
+  against each other, and the line no longer leaves an attached end within 45°
+  of its site's direction, `buildConnectorPath` auto-routes. This is decided on
+  read, never stored: moving the shape back restores the preset, and concurrent
+  moves cannot disagree. PowerPoint re-routes on every move; we keep the shape
+  while it still works.
+- **Handles.** One per adjustment (`bendHandles` / `dragBend`), committed with
+  `updateConnectorPreset`. Dragging the auto-route's handle stores a bend and
+  drops the preset, as does changing the routing. A bend beside a preset was
+  written by an older client and wins.
+- **Groups and rotation** map the angle and span with the ends
+  (`mapConnectorPreset`).
+- **Older clients** ignore the field and auto-route.
+- **Untrusted.** `readConnectorPreset` drops malformed presets and defaults bad
+  adjustments; a leg reaches at most 10000 px past the ends (our bound).
 
 ### 4. Rendering Pipeline
 

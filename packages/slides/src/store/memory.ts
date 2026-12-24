@@ -4,6 +4,7 @@ import type {
   SlidesStore,
   ThemePatch,
 } from './store';
+import { mapConnectorPreset } from '../model/connector-preset';
 import type {
   Background,
   Guide,
@@ -19,6 +20,7 @@ import { newDeckFonts, type DeckFont } from '../model/deck-fonts';
 import type { Block } from '@wafflebase/docs';
 import type {
   ArrowheadStyle,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from '../model/connector';
@@ -884,6 +886,7 @@ export class MemSlidesStore implements SlidesStore {
     // routing starts from the default.
     if (routing !== 'elbow') delete e.elbowBend;
     if (routing !== 'curved') delete e.curveBend;
+    delete e.preset;
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
 
@@ -906,6 +909,7 @@ export class MemSlidesStore implements SlidesStore {
     } else {
       // Round to 0.01 so the CRDT payload stays tidy under drag updates.
       e.elbowBend = Math.round(bend * 100) / 100;
+      delete e.preset;
     }
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
@@ -928,6 +932,26 @@ export class MemSlidesStore implements SlidesStore {
       // Round to 0.01 so the CRDT payload stays tidy under drag updates.
       const rounded = Math.round(bend * 100) / 100;
       e.curveBend = Math.min(CURVE_BEND_MAX, Math.max(CURVE_BEND_MIN, rounded));
+      delete e.preset;
+    }
+    e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
+  }
+
+  updateConnectorPreset(
+    slideId: string, elementId: string, preset: ConnectorPreset | undefined,
+  ): void {
+    this.requireBatch();
+    const slide = this.requireSlide(slideId);
+    const e = this.requireElement(slide, elementId);
+    if (e.type !== 'connector') {
+      throw new Error(`Element ${elementId} is not a connector`);
+    }
+    if (preset === undefined) {
+      delete e.preset;
+    } else {
+      e.preset = clone(preset);
+      delete e.elbowBend;
+      delete e.curveBend;
     }
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
@@ -1141,6 +1165,10 @@ export class MemSlidesStore implements SlidesStore {
       const localFrame = normalizeToGroupLocal(worldFrames[i], tempGroup);
       if (cloned.type === 'connector') {
         // Normalize free endpoint coordinates from world space to group-local.
+        Object.assign(cloned, mapConnectorPreset(cloned, (p) => {
+          const w = applyGroupTransformToPoint(p.x, p.y, ancestorTransform);
+          return applyInversePoint(w.x, w.y, groupSelfTransform);
+        }));
         for (const side of ['start', 'end'] as const) {
           const ep = cloned[side];
           if (ep.kind === 'free') {
@@ -1256,6 +1284,7 @@ export class MemSlidesStore implements SlidesStore {
       const cloned = clone(child);
       cloned.frame = applyGroupTransform(child.frame, group as GroupElement);
       if (cloned.type === 'connector') {
+        Object.assign(cloned, mapConnectorPreset(cloned, (p) => applyGroupTransformToPoint(p.x, p.y, groupTx)));
         for (const side of ['start', 'end'] as const) {
           const ep = cloned[side];
           if (ep.kind === 'free') {
@@ -2074,6 +2103,7 @@ function bakeGroupTree(group: GroupElement): void {
       if (cur.type === 'connector' && next.type === 'connector') {
         cur.start = next.start;
         cur.end = next.end;
+        if (next.preset) cur.preset = next.preset;
       }
     }
   }

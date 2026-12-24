@@ -89,7 +89,8 @@ import {
 import { LiveInkLayer, type LiveStroke } from './live-ink-layer';
 import { captureFreeLasso, polygonBounds, selectInPolygon } from './interactions/free-lasso';
 import { makeDefaultSlidesTextBlock } from './default-text';
-import { bendFromCursor } from '../canvas/connector-bend';
+import { dragBend } from '../canvas/connector-bend';
+import { mapConnectorPreset } from '../../model/connector-preset';
 import { commitBend } from './interactions/bend-drag';
 import {
   dragEndpoint,
@@ -6759,8 +6760,8 @@ class SlidesEditorImpl implements SlidesEditor {
       this.startConnectorEndpointDrag(handle, clientX, clientY);
       return;
     }
-    if (handle === 'bend') {
-      this.startBendDrag(clientX, clientY);
+    if (handle.startsWith('bend')) {
+      this.startBendDrag(Number(handle.slice('bend-'.length)), clientX, clientY);
       return;
     }
     if (handle.startsWith('adjust-')) {
@@ -7028,13 +7029,13 @@ class SlidesEditorImpl implements SlidesEditor {
 
   /**
    * Drag the yellow-diamond bend handle on a selected connector.
-   * `bendFromCursor` computes the per-routing value from the cursor
+   * `dragBend` computes the changed field from the cursor
    * each move; we ghost-paint a synthetic connector through
    * `renderer.forceRender` so the canvas previews the new path
    * without touching the store, then commit a single batched
    * `commitBend` on mouseup so undo treats the whole drag as one op.
    */
-  private startBendDrag(clientX: number, clientY: number): void {
+  private startBendDrag(handleIndex: number, clientX: number, clientY: number): void {
     const startSlide = this.currentSlide();
     if (!startSlide) return;
     const selectedIds = this.selection.get();
@@ -7046,16 +7047,13 @@ class SlidesEditorImpl implements SlidesEditor {
     const slideId = startSlide.id;
 
     const lookup = buildElementWorldLookup(startSlide.elements);
-    let liveBend: number | null = null;
+    let liveBend: ReturnType<typeof dragBend> = null;
     let moved = false;
     const startCursor = this.clientToLogical(clientX, clientY);
 
     const paintLive = () => {
       if (liveBend === null) return;
-      const ghost =
-        startConnector.routing === 'elbow'
-          ? { ...startConnector, elbowBend: liveBend }
-          : { ...startConnector, curveBend: liveBend };
+      const ghost = { ...startConnector, ...liveBend };
       this.renderer.forceRender(
         startSlide,
         this.options.store.read(),
@@ -7082,7 +7080,7 @@ class SlidesEditorImpl implements SlidesEditor {
         if (dx * dx + dy * dy < threshold * threshold) return;
         moved = true;
       }
-      const next = bendFromCursor(startConnector, cur, lookup);
+      const next = dragBend(startConnector, handleIndex, cur, lookup);
       if (next === null) return;
       liveBend = next;
       paintLive();
@@ -7093,7 +7091,7 @@ class SlidesEditorImpl implements SlidesEditor {
       if (!moved || liveBend === null) return;
       const value = liveBend;
       this.options.store.batch(() => {
-        commitBend(this.options.store, slideId, startConnector, value);
+        commitBend(this.options.store, slideId, elementId, value);
       });
       this.renderer.markDirty();
       this.render();
@@ -7251,6 +7249,9 @@ class SlidesEditorImpl implements SlidesEditor {
             ...c,
             start: rotateEp(c.start),
             end: rotateEp(c.end),
+            ...(c.start.kind === 'free' && c.end.kind === 'free'
+              ? mapConnectorPreset(c, (p) => rotatePoint(p.x, p.y, cosT, sinT))
+              : {}),
             frame: liveWorld,
           });
           continue;
@@ -7440,6 +7441,12 @@ class SlidesEditorImpl implements SlidesEditor {
         y: ny,
       });
     }
+    if (connector.start.kind !== 'free' || connector.end.kind !== 'free') return;
+    const { preset } = mapConnectorPreset(connector, (p) => ({
+      x: p.x * cosT - p.y * sinT,
+      y: p.x * sinT + p.y * cosT,
+    }));
+    if (preset) this.options.store.updateConnectorPreset(slideId, connector.id, preset);
   }
 
   /**

@@ -10,6 +10,7 @@ import type {
 } from '../model/presentation';
 import type {
   ArrowheadStyle,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from '../model/connector';
@@ -245,6 +246,11 @@ export class LayoutEditStore implements SlidesStore {
     _slideId: string,
     _elementId: string,
     _bend: number | undefined,
+  ): void {}
+  updateConnectorPreset(
+    _slideId: string,
+    _elementId: string,
+    _preset: ConnectorPreset | undefined,
   ): void {}
   updateConnectorLabel(
     _slideId: string,

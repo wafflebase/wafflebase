@@ -391,6 +391,20 @@ describe('paints, clips and outlines', () => {
     data: { src: 'ok', ...data },
   });
 
+  it('draws every piece of a stored curve preset', () => {
+    const svg = draw({
+      id: 'c',
+      type: 'connector',
+      routing: 'curved',
+      frame,
+      start: { kind: 'free', x: 0, y: 0 },
+      end: { kind: 'free', x: 200, y: 100 },
+      arrowheads: {},
+      preset: { bends: 3, adj: [25000], span: { x: 200, y: 100 } },
+    });
+    expect(svg).toContain('d="M0 0C25 0 50 25 50 50C50 75 125 100 200 100"');
+  });
+
   it('strokes with a gradient over the shape box', () => {
     const svg = draw(shape({ stroke: { width: 4, color: gradient } }));
     const id = /stroke="url\(#(\w+)\)"/.exec(svg)?.[1];

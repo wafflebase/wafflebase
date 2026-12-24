@@ -13,6 +13,9 @@ import {
   SHAPE_TEXT_RECT_FRACTIONS,
   arrowheadGeometry,
   buildConnectorPath,
+  connectorEnds,
+  pathCurves,
+  pathMidpoint,
   buildElementWorldLookup,
   dashArray,
   flowAnchor,
@@ -749,45 +752,20 @@ function renderConnector(
   ctx: SceneContext,
 ): string {
   const path = buildConnectorPath(el, world);
-  let d: string;
-  let end: { x: number; y: number };
-  let beforeEnd: { x: number; y: number };
-  let start: { x: number; y: number };
-  let afterStart: { x: number; y: number };
-  let mid: { x: number; y: number };
-  let points: readonly { x: number; y: number }[];
-  if ('p0' in path) {
-    d = `M${n(path.p0.x)} ${n(path.p0.y)}C${n(path.c1.x)} ${n(path.c1.y)} ${n(path.c2.x)} ${n(path.c2.y)} ${n(path.p1.x)} ${n(path.p1.y)}`;
-    points = [path.p0, path.p1];
-    start = path.p0;
-    afterStart = path.c1;
-    end = path.p1;
-    beforeEnd = path.c2;
-    const t = 0.5;
-    const u = 1 - t;
-    mid = {
-      x:
-        u ** 3 * path.p0.x +
-        3 * u * u * t * path.c1.x +
-        3 * u * t * t * path.c2.x +
-        t ** 3 * path.p1.x,
-      y:
-        u ** 3 * path.p0.y +
-        3 * u * u * t * path.c1.y +
-        3 * u * t * t * path.c2.y +
-        t ** 3 * path.p1.y,
-    };
-  } else {
-    const pts = path.points;
-    if (pts.length < 2) return '';
-    d = pts.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('');
-    points = pts;
-    start = pts[0];
-    afterStart = pts[1];
-    end = pts[pts.length - 1];
-    beforeEnd = pts[pts.length - 2];
-    mid = midpoint(pts);
-  }
+  const curves = pathCurves(path);
+  const pts = 'points' in path ? path.points : [];
+  if (!curves && pts.length < 2) return '';
+  const d = curves
+    ? `M${n(curves[0].p0.x)} ${n(curves[0].p0.y)}` +
+      curves
+        .map(
+          ({ c1, c2, p1 }) =>
+            `C${n(c1.x)} ${n(c1.y)} ${n(c2.x)} ${n(c2.y)} ${n(p1.x)} ${n(p1.y)}`,
+        )
+        .join('')
+    : pts.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('');
+  const points = curves ? curves.flatMap((c) => [c.p0, c.p1]) : pts;
+  const mid = pathMidpoint(path);
   const stroke = el.stroke ?? {
     color: { kind: 'role', role: 'text' },
     width: 2,
@@ -802,18 +780,10 @@ function renderConnector(
     w: Math.max(...xs) - x0,
     h: Math.max(...ys) - y0,
   });
-  const pose = (
-    from: { x: number; y: number },
-    to: { x: number; y: number },
-  ): ArrowheadEndpoint => ({
-    x: to.x,
-    y: to.y,
-    angle: Math.atan2(to.y - from.y, to.x - from.x),
-  });
   const out = [
     lineWithHeads(
       `<path ${attrs({ d, fill: 'none', ...s })}/>`,
-      { start: pose(afterStart, start), end: pose(beforeEnd, end) },
+      connectorEnds(path),
       el.arrowheads,
       s,
       ctx,
@@ -836,24 +806,6 @@ function renderConnector(
     );
   }
   return out.join('');
-}
-
-function midpoint(pts: { x: number; y: number }[]) {
-  const segs = pts
-    .slice(1)
-    .map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
-  let half = segs.reduce((a, b) => a + b, 0) / 2;
-  for (let i = 0; i < segs.length; i++) {
-    if (half <= segs[i] && segs[i] > 0) {
-      const t = half / segs[i];
-      return {
-        x: pts[i].x + (pts[i + 1].x - pts[i].x) * t,
-        y: pts[i].y + (pts[i + 1].y - pts[i].y) * t,
-      };
-    }
-    half -= segs[i];
-  }
-  return pts[0];
 }
 
 /**

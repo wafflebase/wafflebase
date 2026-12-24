@@ -4,7 +4,7 @@ import { type Theme } from '../../model/theme';
 import { applyStroke, resetStroke, resolveFillStyle, type PaintBox } from './render-context';
 import { drawLineWithHeads } from './arrowhead-renderer';
 import { buildConnectorPath } from './connector-frame';
-import { type BezierPath, type Point, isBezierPath } from './routing';
+import { connectorEnds, pathCurves, type SegmentPath } from './routing';
 
 /**
  * What a connector is painted with when it carries no `stroke` of its
@@ -47,13 +47,15 @@ export function drawConnector(
   const drawLine = () => {
     applyStroke(ctx, stroke, theme, box);
     ctx.beginPath();
-    if (isBezierPath(path)) {
-      ctx.moveTo(path.p0.x, path.p0.y);
-      ctx.bezierCurveTo(path.c1.x, path.c1.y, path.c2.x, path.c2.y, path.p1.x, path.p1.y);
+    const curves = pathCurves(path);
+    if (curves) {
+      ctx.moveTo(curves[0].p0.x, curves[0].p0.y);
+      for (const { c1, c2, p1 } of curves) ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
     } else {
-      ctx.moveTo(path.points[0].x, path.points[0].y);
-      for (let i = 1; i < path.points.length; i++) {
-        ctx.lineTo(path.points[i].x, path.points[i].y);
+      const { points } = path as SegmentPath;
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
       }
     }
     ctx.stroke();
@@ -66,11 +68,10 @@ export function drawConnector(
 
   // Arrowheads use the path-local tangent at each endpoint, pointing AWAY
   // from the connector body so the tip lands on the endpoint and the base
-  // extends back along the path. For a polyline the tangent is the first /
-  // last segment's direction; for a bezier we differentiate at t=0 / t=1.
+  // extends back along the path.
   drawLineWithHeads(
     ctx,
-    { start: endpointPose(path, 'start'), end: endpointPose(path, 'end') },
+    connectorEnds(path),
     el.arrowheads,
     stroke.width,
     () => resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y),
@@ -80,76 +81,10 @@ export function drawConnector(
 
 /** What a gradient spans: the box of the line's points, as PowerPoint's frame. */
 function pathBox(path: ReturnType<typeof buildConnectorPath>): PaintBox {
-  const pts = isBezierPath(path) ? [path.p0, path.p1] : path.points;
+  const pts = pathCurves(path)?.flatMap((c) => [c.p0, c.p1]) ?? (path as SegmentPath).points;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const x = Math.min(...xs);
   const y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-}
-
-/**
- * World position + outgoing-from-path-body tangent at the requested
- * endpoint. For arrowhead rendering: tangent points AWAY from the
- * connector body so the arrowhead base lies along the path.
- */
-function endpointPose(
-  path: ReturnType<typeof buildConnectorPath>,
-  which: 'start' | 'end',
-): { x: number; y: number; angle: number } {
-  if (isBezierPath(path)) {
-    return bezierEndpointPose(path, which);
-  }
-  const pts = path.points;
-  if (which === 'start') {
-    const p0 = pts[0];
-    const p1 = nextDistinct(pts, 0, 1) ?? pts[pts.length - 1];
-    // Arrowhead points away from body → reverse the path tangent.
-    return { x: p0.x, y: p0.y, angle: Math.atan2(p0.y - p1.y, p0.x - p1.x) };
-  }
-  const pEnd = pts[pts.length - 1];
-  const pPrev = nextDistinct(pts, pts.length - 1, -1) ?? pts[0];
-  return { x: pEnd.x, y: pEnd.y, angle: Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x) };
-}
-
-function bezierEndpointPose(
-  b: BezierPath,
-  which: 'start' | 'end',
-): { x: number; y: number; angle: number } {
-  if (which === 'start') {
-    // B'(0) = 3 * (c1 - p0); reversed for "away from body".
-    const tx = 3 * (b.c1.x - b.p0.x);
-    const ty = 3 * (b.c1.y - b.p0.y);
-    const angle =
-      tx === 0 && ty === 0
-        ? Math.atan2(b.p0.y - b.p1.y, b.p0.x - b.p1.x)
-        : Math.atan2(-ty, -tx);
-    return { x: b.p0.x, y: b.p0.y, angle };
-  }
-  // B'(1) = 3 * (p1 - c2).
-  const tx = 3 * (b.p1.x - b.c2.x);
-  const ty = 3 * (b.p1.y - b.c2.y);
-  const angle =
-    tx === 0 && ty === 0
-      ? Math.atan2(b.p1.y - b.p0.y, b.p1.x - b.p0.x)
-      : Math.atan2(ty, tx);
-  return { x: b.p1.x, y: b.p1.y, angle };
-}
-
-/**
- * Walk the polyline from `from` in `step` direction (±1) and return the
- * first point whose coordinates differ from `points[from]`. Skips the
- * duplicate corner points that some routings emit.
- */
-function nextDistinct(
-  points: readonly Point[],
-  from: number,
-  step: 1 | -1,
-): Point | undefined {
-  const anchor = points[from];
-  for (let i = from + step; i >= 0 && i < points.length; i += step) {
-    const p = points[i];
-    if (p.x !== anchor.x || p.y !== anchor.y) return p;
-  }
-  return undefined;
 }

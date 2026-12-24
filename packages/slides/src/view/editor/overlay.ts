@@ -15,7 +15,7 @@ import {
   siteWorldPos,
 } from '../canvas/connection-sites';
 import { resolveEndpoint } from '../canvas/connector-frame';
-import { bendHandlePosition } from '../canvas/connector-bend';
+import { bendHandles } from '../canvas/connector-bend';
 import { buildElementWorldLookup } from '../../model/group';
 import type { SnapGuide } from './snap';
 import type { SmartGuide, Span } from './smart-guides';
@@ -512,16 +512,13 @@ function renderConnectorEndpointHandles(
     makeEndpointHandle('end', connector.end, b.x * scale + px, b.y * scale + py),
   );
 
-  // Yellow-diamond bend handle for routings that expose an adjustable
-  // bend. `bendHandlePosition` returns null for straight + elbow
-  // topologies without a bend parameter (L / U / C), so the handle
-  // simply doesn't paint there.
-  const bend = bendHandlePosition(connector, map);
-  if (bend) {
+  // Yellow-diamond bend handles: none for straight lines and for
+  // topologies without a bend parameter.
+  bendHandles(connector, map).forEach((bend, i) => {
     overlay.appendChild(
-      makeBendHandle(bend.x * scale + px, bend.y * scale + py),
+      makeBendHandle(i, bend.x * scale + px, bend.y * scale + py),
     );
-  }
+  });
 }
 
 /**
@@ -1394,9 +1391,9 @@ function makeAdjustmentHandle(kind: string, cx: number, cy: number): HTMLDivElem
   return el;
 }
 
-function makeBendHandle(cx: number, cy: number): HTMLDivElement {
+function makeBendHandle(index: number, cx: number, cy: number): HTMLDivElement {
   const el = document.createElement('div');
-  el.dataset.handle = 'bend';
+  el.dataset.handle = index === 0 ? 'bend' : `bend-${index}`;
   styleHandleInteraction(el);
   el.className = 'wfb-slides-handle wfb-slides-bend';
   el.style.position = 'absolute';

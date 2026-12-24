@@ -183,6 +183,8 @@ export {
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';
+export { mapConnectorPreset } from './model/connector-preset';
+export { pathMidpoint } from './view/canvas/connector-label-layout';
 // Connection sites and the per-kind shape text rectangles — pure data and
 // geometry (no DOM), used by the backend's slide composition builders to
 // attach connectors to the right side of a shape and to size the text a
@@ -197,6 +199,7 @@ export type {
   ArrowheadPair,
   ArrowheadStyle,
   ConnectorElement,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from './model/connector';
@@ -209,6 +212,8 @@ export {
   CURVE_BEND_DEFAULT,
   CURVE_BEND_MAX,
   CURVE_BEND_MIN,
+  connectorEnds,
+  pathCurves,
 } from './view/canvas/routing';
 
 export { migrateDocument, migrateMeta } from './model/migrate';

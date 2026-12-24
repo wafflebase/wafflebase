@@ -2,6 +2,7 @@ import type { Document as YorkieDocument, Presence } from '@yorkie-js/sdk';
 import {
   type ArrowheadStyle,
   type ConnectorElement,
+  type ConnectorPreset,
   type ConnectorRouting,
   type DeckFont,
   type Element as ModelElement,
@@ -28,6 +29,7 @@ import {
   buildElementWorldLookup,
   composeAncestorTransform,
   computeConnectorFrame,
+  mapConnectorPreset,
   generateId,
   groupToTransform,
   isBlocksEmpty,
@@ -435,6 +437,7 @@ export class YorkieBoardStore implements SlidesStore {
         stroke?: ConnectorElement['stroke'];
         elbowBend?: number;
         curveBend?: number;
+        preset?: ConnectorPreset;
       };
       return {
         id: el.id,
@@ -450,6 +453,7 @@ export class YorkieBoardStore implements SlidesStore {
           : undefined,
         elbowBend: c.elbowBend,
         curveBend: c.curveBend,
+        ...(c.preset ? { preset: yorkieToPlain<ConnectorPreset>(c.preset) } : {}),
         ...withConnectorLabel(el),
       } as ModelElement;
     }
@@ -1032,6 +1036,10 @@ export class YorkieBoardStore implements SlidesStore {
         const localFrame = normalizeToGroupLocal(worldFrames[i], tempGroup);
         if ((plain as { type: string }).type === 'connector') {
           const plainConnector = plain as unknown as { start: Endpoint; end: Endpoint; frame: Frame };
+          Object.assign(plain, mapConnectorPreset(plain as unknown as ConnectorElement, (p) => {
+            const w = applyGroupTransformToPoint(p.x, p.y, ancestorTransform);
+            return applyInversePoint(w.x, w.y, groupSelfTransform);
+          }));
           for (const side of ['start', 'end'] as const) {
             const ep = plainConnector[side];
             if (ep.kind === 'free') {
@@ -1114,6 +1122,7 @@ export class YorkieBoardStore implements SlidesStore {
           frame: applyGroupTransform(child.frame, plainGroup),
         } as YorkieElement;
         if (next.type === 'connector') {
+          Object.assign(next, mapConnectorPreset(child as ConnectorElement, (p) => applyGroupTransformToPoint(p.x, p.y, groupTx)));
           const c = next as unknown as { start: { kind: string; x: number; y: number }; end: { kind: string; x: number; y: number } };
           for (const side of ['start', 'end'] as const) {
             const ep = c[side];
@@ -1246,6 +1255,7 @@ export class YorkieBoardStore implements SlidesStore {
         if (next.type === 'connector') {
           (chAny as unknown as Record<'start' | 'end', Endpoint>).start = next.start;
           (chAny as unknown as Record<'start' | 'end', Endpoint>).end = next.end;
+          if (next.preset) (chAny as { preset?: ConnectorPreset }).preset = next.preset;
         }
       });
     }
@@ -1373,12 +1383,14 @@ export class YorkieBoardStore implements SlidesStore {
         routing: ConnectorRouting;
         elbowBend?: number;
         curveBend?: number;
+        preset?: ConnectorPreset;
         frame: Frame;
       };
       if (c.routing === routing) return;
       c.routing = routing;
       if (routing !== 'elbow') delete c.elbowBend;
       if (routing !== 'curved') delete c.curveBend;
+      delete c.preset;
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
     });
@@ -1398,12 +1410,13 @@ export class YorkieBoardStore implements SlidesStore {
       if (e.type !== 'connector') {
         throw new Error(`Element ${elementId} is not a connector`);
       }
-      const c = e as unknown as { routing: ConnectorRouting; elbowBend?: number; frame: Frame };
+      const c = e as unknown as { routing: ConnectorRouting; elbowBend?: number; preset?: ConnectorPreset; frame: Frame };
       if (c.routing !== 'elbow') return;
       if (bend === undefined || !Number.isFinite(bend)) {
         delete c.elbowBend;
       } else {
         c.elbowBend = Math.round(bend * 100) / 100;
+        delete c.preset;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
@@ -1424,13 +1437,46 @@ export class YorkieBoardStore implements SlidesStore {
       if (e.type !== 'connector') {
         throw new Error(`Element ${elementId} is not a connector`);
       }
-      const c = e as unknown as { routing: ConnectorRouting; curveBend?: number; frame: Frame };
+      const c = e as unknown as { routing: ConnectorRouting; curveBend?: number; preset?: ConnectorPreset; frame: Frame };
       if (c.routing !== 'curved') return;
       if (bend === undefined || !Number.isFinite(bend)) {
         delete c.curveBend;
       } else {
         const rounded = Math.round(bend * 100) / 100;
         c.curveBend = Math.min(CURVE_BEND_MAX, Math.max(CURVE_BEND_MIN, rounded));
+        delete c.preset;
+      }
+      const plain = unwrapElement(e) as unknown as ConnectorElement;
+      c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
+    });
+  }
+
+  updateConnectorPreset(
+    _slideId: string,
+    elementId: string,
+    preset: ConnectorPreset | undefined,
+  ): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const rootElements = r.elements as unknown as ProxyArray;
+      const path = yorkieFindElementPath(rootElements, elementId);
+      if (!path) throw new Error(`Element not found: ${elementId}`);
+      const e = path[path.length - 1];
+      if (e.type !== 'connector') {
+        throw new Error(`Element ${elementId} is not a connector`);
+      }
+      const c = e as unknown as {
+        preset?: ConnectorPreset;
+        elbowBend?: number;
+        curveBend?: number;
+        frame: Frame;
+      };
+      if (preset === undefined) {
+        delete c.preset;
+      } else {
+        c.preset = clone(preset);
+        delete c.elbowBend;
+        delete c.curveBend;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));

@@ -9,7 +9,7 @@ import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../mo
 import { aliasBlockFonts, type FontAliases } from '../../model/deck-fonts';
 import { layoutSlideText, scaleBlocks } from '../../model/autofit';
 import { buildConnectorPath } from './connector-frame';
-import { type ConnectorPath, type Point, isBezierPath } from './routing';
+import { type ConnectorPath, type Point, type SegmentPath, pathCurves } from './routing';
 
 /**
  * Connector label geometry, Node-safe (no Canvas): the caller supplies
@@ -42,7 +42,7 @@ export function isLabelEmpty(label: TextBody | undefined): boolean {
  * elbow's label on the line rather than in the empty corner.
  */
 export function pathMidpoint(path: ConnectorPath): Point {
-  const pts = isBezierPath(path) ? sampleBezier(path, 32) : path.points;
+  const pts = pathCurves(path)?.flatMap((c) => sampleBezier(c, 32)) ?? (path as SegmentPath).points;
   if (pts.length === 0) return { x: 0, y: 0 };
   if (pts.length === 1) return { ...pts[0] };
   let total = 0;

@@ -1,6 +1,11 @@
 import type { ConnectorElement } from '../../model/connector.js';
+import { PRESET_SLACK, movePresetLeg, presetBox } from '../../model/connector-preset.js';
 import type { Element, Frame } from '../../model/element.js';
+import { pathCurves, type Point } from '../../view/canvas/routing.js';
+import type { ConnectorBox } from './connector.js';
 import {
+  activeConnectorPreset,
+  buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from '../../view/canvas/connector-frame.js';
@@ -15,11 +20,16 @@ import {
  * way (`resolveEndpoint` in `import/pptx/shape.ts`). The bbox alone loses
  * the direction, so an arrow drawn right-to-left came back pointing
  * left-to-right.
+ *
+ * An elbow or curve gets the frame of the preset it was imported with, or of
+ * the one its route looks like, turned when it leaves up or down.
  */
 export function connectorExportFrame(
   el: ConnectorElement,
   lookup: ReadonlyMap<string, Element>,
-): Frame {
+): ConnectorBox {
+  const bent = bentBox(el, lookup);
+  if (bent) return bent;
   const padded = computeConnectorFrame(el, lookup);
   // `computeConnectorFrame` pads the box by half the stroke width so the
   // canvas stroke stays inside the cached frame. OOXML draws the line
@@ -44,4 +54,50 @@ export function connectorExportFrame(
     ...(flipH ? { flipH: true } : {}),
     ...(flipV ? { flipV: true } : {}),
   };
+}
+
+type Preset = Parameters<typeof presetBox>[0];
+
+function bentBox(el: ConnectorElement, lookup: ReadonlyMap<string, Element>): ConnectorBox | undefined {
+  if (el.routing !== 'elbow' && el.routing !== 'curved') return undefined;
+  const stored = activeConnectorPreset(el, lookup);
+  if (stored) {
+    const glued = el.start.kind === 'attached' || el.end.kind === 'attached';
+    return presetBox(stored.preset, stored.start, stored.end, glued ? PRESET_SLACK : undefined);
+  }
+
+  const path = buildConnectorPath(el, lookup);
+  const curve = pathCurves(path)?.[0];
+  if (curve) {
+    const { p0, c1, c2, p1 } = curve;
+    const flat = (from: Point, to: Point) => Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
+    const across = flat(p0, c1);
+    if (across !== flat(p1, c2)) return routed(2, across, p0, p1, []);
+    // The far point of the curve is where the preset's middle leg goes.
+    return routed(3, across, p0, p1, [
+      { x: (p0.x + 3 * c1.x + 3 * c2.x + p1.x) / 8, y: (p0.y + 3 * c1.y + 3 * c2.y + p1.y) / 8 },
+    ]);
+  }
+  if (!('points' in path)) return undefined;
+  const pts = path.points;
+  const [a, b] = [pts[0], pts[pts.length - 1]];
+  if (pts.length === 3) return routed(2, pts[1].y === a.y, a, b, []);
+  const across = pts[1].x === pts[2].x;
+  // `routeElbow`'s 5-point U runs past the end and back: a bentConnector5
+  // whose last leg has no length.
+  return routed(pts.length === 5 ? 5 : 3, across, a, b, pts.slice(1, pts.length - 1));
+}
+
+/** The box of a preset leaving along x (`across`) or y, one point per leg. */
+function routed(bends: Preset['bends'], across: boolean, a: Point, b: Point, legs: Point[]): ConnectorBox {
+  let preset: Preset = {
+    bends,
+    adj: Array.from({ length: bends - 2 }, () => 50000),
+    angle: across ? 0 : Math.PI / 2,
+    span: { x: b.x - a.x, y: b.y - a.y },
+  };
+  preset.adj.forEach((_, i) => {
+    preset = { ...preset, ...movePresetLeg(preset, a, b, i, legs[i]) } as Preset;
+  });
+  return presetBox(preset, a, b);
 }

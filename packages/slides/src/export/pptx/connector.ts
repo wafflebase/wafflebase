@@ -1,10 +1,10 @@
 import type { Frame } from '../../model/element.js';
 import { isStealth } from '../../model/arrowhead.js';
 import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../model/connector.js';
-import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
+import { pxToEmu, pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { fillXml } from './color.js';
 import { orientPaint } from '../../model/paint.js';
-import { escapeXmlAttr } from './xml.js';
+import { avLstXml, escapeXmlAttr } from './xml.js';
 import type { Stroke } from '../../model/element.js';
 import { isPresetDash } from '../../model/stroke-dash.js';
 
@@ -21,6 +21,14 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
   ['elbow', 'bentConnector3'],
   ['curved', 'curvedConnector3'],
 ]);
+
+const PRESET_FAMILY = new Map<ConnectorRouting, string>([
+  ['elbow', 'bentConnector'],
+  ['curved', 'curvedConnector'],
+]);
+
+/** A connector's `<a:xfrm>` box, with the preset drawn in it if it bends. */
+export type ConnectorBox = Frame & { bends?: number; adj?: number[] };
 
 /**
  * Map ArrowheadKind to the OOXML `type` attribute for `<a:headEnd>`/`<a:tailEnd>`.
@@ -129,8 +137,9 @@ export function joinXml(stroke: Stroke | undefined): string {
  * - `arrowheads.start` → `<a:headEnd>`, `arrowheads.end` → `<a:tailEnd>`
  * - arrowhead `type` inverts `OOXML_ARROW_TO_KIND` from the importer
  */
-export function connectorToXml(el: ConnectorElement, frame: Frame): string {
-  const prst = ROUTING_PRST.get(el.routing) ?? 'line';
+export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): string {
+  const family = PRESET_FAMILY.get(el.routing);
+  const prst = family && frame.bends ? `${family}${frame.bends}` : (ROUTING_PRST.get(el.routing) ?? 'line');
   const name = escapeXmlAttr(el.id);
 
   // `flipH`/`flipV` carry the drawing direction: OOXML routes a connector
@@ -138,10 +147,11 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   // corner pair by the flips. Without them a connector drawn right-to-left
   // or bottom-to-top re-imports (and opens in PowerPoint) reversed, its
   // arrowhead on the wrong end.
+  const rot = frame.rotation ? ` rot="${radToRot60k(frame.rotation)}"` : '';
   const fh = frame.flipH ? ' flipH="1"' : '';
   const fv = frame.flipV ? ' flipV="1"' : '';
   const xfrm =
-    `<a:xfrm${fh}${fv}>` +
+    `<a:xfrm${rot}${fh}${fv}>` +
     `<a:off x="${pxToEmuX(frame.x)}" y="${pxToEmuY(frame.y)}"/>` +
     `<a:ext cx="${pxToEmuX(frame.w)}" cy="${pxToEmuY(frame.h)}"/>` +
     `</a:xfrm>`;
@@ -153,8 +163,8 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   // `CT_LineProperties` declares them in.
   const stroke = el.stroke;
   const lnW = stroke ? pxToEmu(stroke.width) : pxToEmu(1);
-  // The importer turns a gradient by the flips, so undo them here.
-  const color = stroke ? fillXml(orientPaint(stroke.color, { flipH: frame.flipH, flipV: frame.flipV })) : '';
+  // The importer mirrors a gradient and then turns it with the box: undo both.
+  const color = stroke ? fillXml(orientPaint(orientPaint(stroke.color, { rotation: -frame.rotation }), { flipH: frame.flipH, flipV: frame.flipV })) : '';
   const dash = dashXml(stroke?.dash);
   const headXml = arrowXml('headEnd', el.arrowheads.start);
   const tailXml = arrowXml('tailEnd', el.arrowheads.end);
@@ -170,7 +180,7 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   const spPr =
     `<p:spPr>` +
     xfrm +
-    `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
+    `<a:prstGeom prst="${prst}">${avLstXml(frame.adj)}</a:prstGeom>` +
     ln +
     `</p:spPr>`;
 

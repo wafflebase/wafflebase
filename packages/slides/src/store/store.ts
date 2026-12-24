@@ -311,6 +311,17 @@ export interface SlidesStore {
   ): void;
 
   /**
+   * Replace an imported connector's stored preset geometry (a dragged handle,
+   * a rotation), clearing any bend. Pass `undefined` to auto-route. Changing
+   * the routing or storing a bend drops the preset too.
+   */
+  updateConnectorPreset(
+    slideId: string,
+    elementId: string,
+    preset: import('../model/connector').ConnectorPreset | undefined,
+  ): void;
+
+  /**
    * Replace a connector's text label (whole-body last-writer-wins, like
    * a shape's text body). Pass `undefined` to remove it; callers pass
    * `undefined` rather than an empty body.

@@ -1,6 +1,8 @@
 import type { ConnectorElement } from '../../model/connector';
+import { movePresetLeg } from '../../model/connector-preset';
 import type { Element } from '../../model/element';
 import {
+  activeConnectorPreset,
   buildConnectorPath,
   resolveEndpoint,
   resolveEndpointWithDir,
@@ -12,6 +14,43 @@ import {
   type Point,
   isBezierPath,
 } from './routing';
+
+/**
+ * Every yellow handle of a selected connector: one per adjustment of a stored
+ * preset, in the middle of the leg it moves, else the auto-route's one.
+ */
+export function bendHandles(connector: ConnectorElement, elements: ReadonlyMap<string, Element>): Point[] {
+  const stored = activeConnectorPreset(connector, elements);
+  if (stored) {
+    const { corners } = stored;
+    return stored.preset.adj.map((_, i) => ({
+      x: (corners[i + 1].x + corners[i + 2].x) / 2,
+      y: (corners[i + 1].y + corners[i + 2].y) / 2,
+    }));
+  }
+  const bend = bendHandlePosition(connector, elements);
+  return bend ? [bend] : [];
+}
+
+/**
+ * What dragging handle `index` to `cursor` changes, or `null`. A bend replaces
+ * a preset that no longer applies: the user is now shaping the auto-route.
+ */
+export function dragBend(
+  connector: ConnectorElement,
+  index: number,
+  cursor: Point,
+  elements: ReadonlyMap<string, Element>,
+): Pick<ConnectorElement, 'preset' | 'elbowBend' | 'curveBend'> | null {
+  const stored = activeConnectorPreset(connector, elements);
+  if (stored) {
+    if (index >= stored.preset.adj.length) return null;
+    return { preset: movePresetLeg(stored.preset, stored.start, stored.end, index, cursor) };
+  }
+  const bend = bendFromCursor(connector, cursor, elements);
+  if (bend === null) return null;
+  return connector.routing === 'elbow' ? { elbowBend: bend } : { curveBend: bend };
+}
 
 /**
  * World-space position of the yellow-diamond bend handle for a
@@ -37,7 +76,7 @@ export function bendHandlePosition(
   }
   // SegmentPath. The Z topology is exactly 4 points: [a, p1, p2, b];
   // its cross-leg midpoint is (p1 + p2) / 2.
-  if (path.points.length !== 4) return null;
+  if (!('points' in path) || path.points.length !== 4) return null;
   const [, p1, p2] = path.points;
   return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
 }
@@ -72,7 +111,7 @@ export function bendFromCursor(
     // path. Anything other than 4 points is L / U / C / degenerate —
     // no bend to compute.
     const path = buildConnectorPath(connector, elements);
-    if (isBezierPath(path) || path.points.length !== 4) return null;
+    if (!('points' in path) || path.points.length !== 4) return null;
     const [, p1, p2] = path.points;
     // Parallel axis is the one shared between p1 and p2.
     const par: 'x' | 'y' =

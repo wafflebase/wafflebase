@@ -4,6 +4,7 @@ import type {
   AutofitMode,
   TextDirection,
   Background,
+  ConnectorPreset,
   ConnectorRouting,
   DeckFont,
   Element as SlideElement,
@@ -194,6 +195,8 @@ export interface YorkieConnectorElement {
   arrowheads: { start?: ArrowheadStyle; end?: ArrowheadStyle };
   stroke?: { color: ThemeColor; width: number };
   elbowBend?: number;
+  curveBend?: number;
+  preset?: ConnectorPreset;
 }
 
 /**
