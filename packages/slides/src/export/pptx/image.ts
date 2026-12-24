@@ -1,6 +1,6 @@
 import type { Frame, ImageClip, ImageElement } from '../../model/element.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
-import { readTile } from '../../model/picture.js';
+import { readCrop, readTile } from '../../model/picture.js';
 import { blipFillBody, pictureFillXml, type MediaSize } from './picture.js';
 import { freeformToCustGeom } from './freeform.js';
 import { avLstXml, kindToPrst, lineXml, xfrmXml } from './shape.js';
@@ -53,7 +53,7 @@ export function imageToXml(
 ): string {
   const { data } = el;
   let { frame } = el;
-  let crop = data.crop;
+  let crop = readCrop(data.crop);
   // A `<p:pic>` is always stretched, so a tiled picture is a shape's fill.
   const tiled = !!natural && !!readTile(data.tile);
   if (tiled) {

@@ -331,7 +331,7 @@ function paintFillStroke(
 ): void {
   const outline = shapeOutline(data, path);
   if (data.fill && !opts?.skipFill) {
-    paintFill(ctx, data.fill, theme, { ...size, outline }, path, opts?.fillRule);
+    paintFill(ctx, data.fill, theme, { ...size, outline, overhang: /^(wedge\w*|cloud)Callout$/.test(data.kind) }, path, opts?.fillRule);
   }
   if (data.stroke) {
     strokeShapePath(ctx, data.stroke, opts?.strokePath ?? path, theme, { ...size, outline });

@@ -1,6 +1,6 @@
 import type { Crop } from '../../model/element.js';
 import { SEPIA_TONES } from '../../model/image-tones.js';
-import { readDuotone, readPicture, readTile, type Picture, type PictureTile } from '../../model/picture.js';
+import { readCrop, readDuotone, readPicture, readTile, type Picture, type PictureTile } from '../../model/picture.js';
 import type { Fill } from '../../model/theme.js';
 import { colorChildXml, fillXml } from './color.js';
 import { pxToEmuX, pxToEmuY } from './units.js';
@@ -37,10 +37,11 @@ export function pictureFillXml(picture: Picture, media: NonNullable<ReturnType<P
  */
 export function blipFillBody(picture: Picture, rId: string, size?: MediaSize | null): string {
   const tile = size && readTile(picture.tile);
+  const crop = readCrop(picture.crop);
   return (
     `<a:blip r:embed="${rId}">${blipEffects(picture)}</a:blip>` +
-    (picture.crop ? srcRectXml(picture.crop) : '') +
-    (tile ? tileXml(tile, picture.crop, size) : '<a:stretch><a:fillRect/></a:stretch>')
+    (crop ? srcRectXml(crop) : '') +
+    (tile ? tileXml(tile, crop, size) : '<a:stretch><a:fillRect/></a:stretch>')
   );
 }
 
@@ -67,7 +68,7 @@ function blipEffects({ opacity, recolor, brightness, contrast }: Picture): strin
 /** `sx` / `sy` relate the tile to the physical size of what `crop` leaves. */
 function tileXml(tile: PictureTile, crop: Crop | undefined, size: MediaSize): string {
   const scale = (emu: number, px: number, part: number, dpi: number): number =>
-    Math.round((emu / ((px * part * 914_400) / dpi)) * 100_000);
+    Math.min(0x7fffffff, Math.round((emu / ((px * part * 914_400) / dpi)) * 100_000));
   const sx = scale(pxToEmuX(tile.w), size.w, crop?.w ?? 1, size.dpi?.x ?? 96);
   const sy = scale(pxToEmuY(tile.h), size.h, crop?.h ?? 1, size.dpi?.y ?? 96);
   return (

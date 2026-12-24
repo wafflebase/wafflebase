@@ -31,13 +31,16 @@ const SUBSCRIBED = (): void => {};
  * or picture. A picture spans the box. Its base color stands in while it loads
  * and when it cannot be loaded.
  *
+ * `overhang`: the path leaves the box (a callout's tail). The picture goes on
+ * out there by repeating, as in the server's preview.
+ *
  * `shade` lightens (> 0) or darkens the picture, as `applyShade` does a color.
  */
 export function paintFill(
   ctx: CanvasRenderingContext2D,
   fill: Fill | string,
   theme: Theme,
-  box: PaintBox,
+  box: PaintBox & { overhang?: boolean },
   path?: Path2D,
   rule: CanvasFillRule = 'nonzero',
   shade = 0,
@@ -55,7 +58,15 @@ export function paintFill(
     target.save();
     if (path) target.clip(path, rule);
     target.translate(x, y);
-    drawPicture(target, img, { w, h }, picture, theme);
+    if (box.overhang && !picture.tile) {
+      for (const [i, j] of AROUND) {
+        target.save();
+        target.translate(i * w, j * h);
+        drawPicture(target, img, { w, h }, picture, theme);
+        target.restore();
+      }
+    }
+    drawPicture(target, img, { w, h }, picture, theme, box.overhang ? 1 : 0);
     if (shade) {
       target.globalAlpha *= Math.abs(shade) * (picture.opacity ?? 1);
       target.fillStyle = shade > 0 ? '#ffffff' : '#000000';
@@ -66,18 +77,25 @@ export function paintFill(
   ctx.save();
   // The clip would cut the shadow of the picture away.
   const hasShadow = ctx.shadowBlur || ctx.shadowOffsetX || ctx.shadowOffsetY;
-  if (path && hasShadow && paintShadowOnly(ctx, { w, h }, paint)) clearShadow(ctx);
+  if (path && hasShadow && paintShadowOnly(ctx, { w, h }, paint, box.overhang ? Math.max(w, h) : 0)) clearShadow(ctx);
   paint(ctx);
   ctx.restore();
 }
 
-/** Paint a loaded picture into the `w × h` box at the origin. */
+/** The boxes surrounding a box, in units of its size. */
+const AROUND = [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => [i, j])).filter(([i, j]) => i || j);
+
+/**
+ * Paint a loaded picture into the `w × h` box at the origin. Tiles go on
+ * `reach` boxes beyond it.
+ */
 export function drawPicture(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   { w, h }: FrameSize,
   data: Omit<Picture, 'src'> & Pick<ImageElement['data'], 'fit'>,
   theme?: Theme,
+  reach = 0,
 ): void {
   // `opacity < 1` comes from PPTX `<a:alphaModFix>`. Multiplying
   // into the existing `globalAlpha` (instead of replacing it) keeps
@@ -99,7 +117,7 @@ export function drawPicture(
   if (style) {
     ctx.save();
     ctx.fillStyle = style;
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0 - reach * w, 0 - reach * h, (1 + 2 * reach) * w, (1 + 2 * reach) * h);
     ctx.restore();
   } else if (data.crop) {
     // `crop` takes precedence over `fit` (documented on `ImageFit`):

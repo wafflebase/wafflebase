@@ -142,9 +142,10 @@ export function representativeColor(fill: Fill): ThemeColor {
 export function resolveColor(color: ThemeColor, theme: Theme): string {
   let hex: string;
   if (color.kind === 'srgb') {
-    hex = color.value;
+    // Peers can store anything here, and a missing color would throw below.
+    hex = typeof color.value === 'string' ? color.value : '#000000';
   } else {
-    let base = theme.colors[color.role];
+    let base = theme.colors[color.role] ?? '#000000';
     if (color.lumMod != null || color.lumOff != null) {
       base = applyLumModOff(base, color.lumMod, color.lumOff);
     }

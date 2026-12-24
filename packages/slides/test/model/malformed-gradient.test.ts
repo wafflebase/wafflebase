@@ -54,6 +54,16 @@ describe('a malformed plain gradient', () => {
     expect(fillPaint({ kind: 'gradient', stops } as unknown as Fill)).toMatchObject({ type: 'linear', angle: 0, stops });
   });
 
+  it('resolves an unknown role or a color without a value to black', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    for (const color of [{ kind: 'role', role: 'zz', alpha: 0.5 }, { kind: 'srgb', value: 3, alpha: 0.5 }]) {
+      expect(paint(color).style).toBe('rgba(0, 0, 0, 0.5)');
+      for (const type of ['rect', 'shape']) {
+        expect(() => paint({ ...linear, type, stops: [{ pos: 0, color }, { pos: 1, color: blue }] })).not.toThrow();
+      }
+    }
+  });
+
   it('keeps colors a strict paint would refuse, as old decks may hold them', () => {
     const rgb = { kind: 'srgb', value: 'rgb(1, 2, 3)' };
     expect(paint({ ...linear, stops: [{ pos: 0, color: rgb }, { pos: 1, color: blue }] }).stops).toEqual(['rgb(1, 2, 3)', '#0000FF']);

@@ -100,6 +100,15 @@ describe('a picture fill', () => {
     expect(after.fillRect).toHaveBeenCalled();
   });
 
+  it("goes on into a callout's tail, outside the box", async () => {
+    const { after } = await paint(shape(picture(), 'wedgeRectCallout'));
+    expect(after.drawImage).toHaveBeenCalledTimes(9);
+    expect(after.translate).toHaveBeenCalledWith(-200, 100);
+    const tile = { w: 20, h: 10, x: 0, y: 0 };
+    const tiled = await paint(shape(picture({ tile }), 'wedgeRectCallout'));
+    expect(tiled.after.fillRect).toHaveBeenCalledWith(-200, -100, 600, 300);
+  });
+
   it('casts the shadow of the shape, not of the clipped picture', async () => {
     const shadow = { color: srgb('#000000'), opacity: 1, blur: 4, distance: 5, angle: 0 };
     const { after } = await paint(el('shape', { kind: 'ellipse', fill: picture(), effects: { shadow } }));

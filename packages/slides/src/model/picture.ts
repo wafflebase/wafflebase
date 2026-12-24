@@ -56,11 +56,18 @@ type Stored = Record<string, unknown> | null | undefined;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-function readCrop(value: unknown): Crop | undefined {
+/** Past these a stored crop or tile is junk that would overflow an exporter. */
+const MAX_CROP = 1000;
+const MIN_CROP = 1e-5;
+const MAX_TILE = 100_000;
+
+/** A stored crop, checked. `undefined` ⇒ the whole picture. */
+export function readCrop(value: unknown): Crop | undefined {
   const c = value as Stored;
   if (!c || ![c.x, c.y, c.w, c.h].every(finite)) return undefined;
   const { x, y, w, h } = c as Crop;
-  return w > 0 && h > 0 ? { x, y, w, h } : undefined;
+  if (w < MIN_CROP || h < MIN_CROP) return undefined;
+  return [x, y, w, h].every((v) => Math.abs(v) <= MAX_CROP) ? { x, y, w, h } : undefined;
 }
 
 /** Smaller tiles than this many deck px show nothing but noise. */
@@ -70,11 +77,12 @@ const MIN_TILE = 0.1;
 export function readTile(value: unknown): PictureTile | undefined {
   const t = value as Stored;
   if (!t || !finite(t.w) || !finite(t.h) || t.w < MIN_TILE || t.h < MIN_TILE) return undefined;
+  const bound = (v: number) => Math.max(-MAX_TILE, Math.min(MAX_TILE, v));
   return {
-    w: t.w,
-    h: t.h,
-    x: finite(t.x) ? t.x : 0,
-    y: finite(t.y) ? t.y : 0,
+    w: bound(t.w),
+    h: bound(t.h),
+    x: finite(t.x) ? bound(t.x) : 0,
+    y: finite(t.y) ? bound(t.y) : 0,
     ...(t.flip === 'x' || t.flip === 'y' || t.flip === 'xy' ? { flip: t.flip } : {}),
     ...(typeof t.align === 'string' && Object.hasOwn(ALIGN, t.align)
       ? { align: t.align as PictureTile['align'] }

@@ -48,7 +48,7 @@ import type { Master } from '../../model/master.js';
 import { representativeColor, resolveColor, type Fill, type Theme } from '../../model/theme.js';
 import { imageDpi } from '../../model/image-dpi.js';
 import { readPaint } from '../../model/paint.js';
-import { picturesOf } from '../../model/picture.js';
+import { picturesOf, readCrop } from '../../model/picture.js';
 import {
   deckSlideHeight,
   isInheritableFill,
@@ -428,7 +428,7 @@ function liftBackgroundPicture(
   deck: SlidesDocument,
 ): Slide | undefined {
   if (!image) return undefined;
-  const { x, y, w, h } = image.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const { x, y, w, h } = readCrop(image.crop) ?? { x: 0, y: 0, w: 1, h: 1 };
   const covers = x >= 0 && y >= 0 && x + w <= 1.0001 && y + h <= 1.0001;
   if (covers && (image.opacity ?? 1) >= 1) return undefined;
   const theme = slideTheme(slide, deck);
