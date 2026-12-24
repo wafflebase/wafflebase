@@ -18,6 +18,7 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import {
+  ensureWorksheetExtent,
   getWorksheetCell,
   getWorksheetEntries,
   initialSpreadsheetDocument,
@@ -237,10 +238,16 @@ export class ApiV1CellsController {
     const parsedRefs: Record<string, Ref> = {};
     const styles: Record<string, ReturnType<typeof parseCellStyle>> = {};
     const entries: Array<[string, BatchCell | null]> = [];
+    // The corner the writes reach. Deletes never grow the sheet.
+    const extent: Ref = { r: 0, c: 0 };
     for (const [ref, raw] of rawEntries) {
       parsedRefs[ref] = parseCellRef(ref);
       const cellData = parseBatchCell(ref, raw);
       entries.push([ref, cellData]);
+      if (cellData) {
+        extent.r = Math.max(extent.r, parsedRefs[ref].r);
+        extent.c = Math.max(extent.c, parsedRefs[ref].c);
+      }
       if (cellData && cellData.style !== undefined) {
         styles[ref] = parseCellStyle(cellData.style);
       }
@@ -250,6 +257,11 @@ export class ApiV1CellsController {
       (doc) => {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
+
+          // Grow the axes once. Left to each cell, every new row rescans the
+          // whole axis through the Yorkie proxy, and a large append holds the
+          // event loop long enough for Yorkie's auth webhook to time out.
+          if (extent.r > 0) ensureWorksheetExtent(worksheet, extent);
 
           for (const [ref, cellData] of entries) {
             const parsedRef = parsedRefs[ref];

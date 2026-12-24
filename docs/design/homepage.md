@@ -246,8 +246,11 @@ once a day:
   so a deploy never wipes a demo mid-day. Production runs one replica; with
   more, each restores the same revision to the same result.
 - The restore attaches with the document-scoped service token and calls
-  `restoreRevision`; connected visitors see the content swap live. One
-  document failing never stops the others.
+  `RestoreRevision` through `YorkieService.withRevisions`, which never loads
+  the document: every reset adds a full rewrite to its history, and replaying
+  that through the SDK blocked the backend for seconds a night. Connected
+  visitors see the content swap live. One document failing never stops the
+  others.
 - Measured on a local Yorkie server, a restore reaches an up-to-date client
   as an ordinary `remote-change`, even after 600 changes of graffiti. A
   client that has fallen past the server's snapshot threshold gets a
