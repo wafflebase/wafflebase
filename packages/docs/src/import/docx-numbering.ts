@@ -44,7 +44,8 @@ function repeated(n: number, alphabet: readonly string[]): string {
 
 function formatNumber(n: number, format: string): string {
   if (format === 'none') return '';
-  if (n < 1) return String(n);
+  // Past what a list can hold, a file is only asking for a very long numeral.
+  if (n < 1 || n > MAX_LIST_START) return String(n);
   switch (format) {
     case 'lowerLetter': return repeated(n, [...'abcdefghijklmnopqrstuvwxyz']);
     case 'upperLetter': return repeated(n, [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']);
@@ -156,7 +157,7 @@ export class DocxNumbering {
     }
 
     const format = childVal(lvl, 'numFmt') ?? 'decimal';
-    const template = childVal(lvl, 'lvlText') ?? '';
+    const template = (childVal(lvl, 'lvlText') ?? '').slice(0, MAX_LABEL_LENGTH);
     const suff = childVal(lvl, 'suff') ?? 'tab';
     const rPr = childNamed(lvl, 'rPr');
     const common = {

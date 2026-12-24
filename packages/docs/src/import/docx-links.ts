@@ -10,7 +10,8 @@ export function externalHref(target: string, anchor?: string | null): string | u
   const href = anchor && !target.includes('#') ? `${target}#${anchor}` : target;
   if (!isSafeUrl(href)) return undefined;
   // Store the string the URL parser judged, not one it would rewrite.
-  return hasUrlAlteringChars(href) ? new URL(href).href : href;
+  // It also reads a backslash as a slash, which other URL readers do not.
+  return hasUrlAlteringChars(href) || href.includes('\\') ? new URL(href).href : href;
 }
 
 /** Target of a `HYPERLINK "url" \\l "anchor"` field instruction. */

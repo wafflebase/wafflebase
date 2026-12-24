@@ -32,6 +32,9 @@ const EXT_TO_IMAGE_MIME: Record<string, string> = {
 
 export type ImageUploader = (blob: Blob, filename: string) => Promise<string>;
 
+/** Extensions of the formats `convertImage` is asked to re-encode. */
+const CONVERTIBLE_EXT = new Set(['wmf', 'emf', 'bmp', 'tif', 'tiff']);
+
 export interface DocxImportOptions {
   /**
    * Re-encode an image the editor cannot show (WMF, EMF, BMP, TIFF) as one it
@@ -43,6 +46,12 @@ export interface DocxImportOptions {
 }
 
 type ResolvedImage = { src: string; width: number; height: number };
+
+/** What the body, header and footer are all read with. */
+interface SharedParts {
+  styles: DocxStyles;
+  numberingXml: string | undefined;
+}
 
 /** What the blocks of one part (body, header, footer) are converted with. */
 interface PartContext {
@@ -117,7 +126,7 @@ export class DocxImporter {
       zip.forEach((path, file) => {
         if (file.dir || !path.startsWith('word/media/')) return;
         const ext = (path.split('.').pop() || '').toLowerCase();
-        if (EXT_TO_IMAGE_MIME[ext]) total += 1;
+        if (EXT_TO_IMAGE_MIME[ext] || (options.convertImage && CONVERTIBLE_EXT.has(ext))) total += 1;
       });
       emit(0, total);
       if (imageUploader) {
@@ -149,7 +158,7 @@ export class DocxImporter {
     // scoped per rels file, so header/footer parts keep their own maps.
     const imageUrls = new Map<string, ResolvedImage>();
     if (uploader) {
-      await DocxImporter.uploadImages(zip, rels, 'word/', uploader, imageUrls, options);
+      await DocxImporter.uploadImages(zip, docXml, rels, 'word/', uploader, imageUrls, options);
     }
 
     const read = async (path: string) => zip.file(path)?.async('string');
@@ -160,11 +169,9 @@ export class DocxImporter {
         theme: await read(themePath.startsWith('/') ? themePath.slice(1) : `word/${themePath}`),
         settings: await read('word/settings.xml'),
       }),
-      numbering: new DocxNumbering(await read('word/numbering.xml')),
-      labels: new Map(),
-      contextual: new Map(),
+      numberingXml: await read('word/numbering.xml'),
     };
-    const part: PartContext = { ...shared, images: imageUrls, rels };
+    const part = DocxImporter.partContext(shared, imageUrls, rels);
 
     // Walk body children
     const blocks: Block[] = [];
@@ -233,6 +240,22 @@ export class DocxImporter {
     if (!rel || rel.type !== type) return undefined;
     // document.xml's rels are scoped to word/, so header1.xml lives at word/header1.xml.
     return `word/${rel.target}`;
+  }
+
+  /** Each part counts its lists on its own: a header does not go on from the body. */
+  private static partContext(
+    shared: SharedParts,
+    images: Map<string, ResolvedImage>,
+    rels: Map<string, RelEntry>,
+  ): PartContext {
+    return {
+      styles: shared.styles,
+      numbering: new DocxNumbering(shared.numberingXml),
+      images,
+      rels,
+      labels: new Map(),
+      contextual: new Map(),
+    };
   }
 
   /**
@@ -819,6 +842,7 @@ export class DocxImporter {
    */
   private static async uploadImages(
     zip: JSZip,
+    partXml: string,
     rels: Map<string, RelEntry>,
     baseDir: string,
     uploader: ImageUploader,
@@ -830,6 +854,8 @@ export class DocxImporter {
       const path = `${baseDir}${rel.target}`;
       const file = zip.file(path);
       if (!file) continue;
+      // Word leaves relationships of deleted pictures behind.
+      if (!partXml.includes(`"${rId}"`) && !partXml.includes(`'${rId}'`)) continue;
 
       const image = await DocxImporter.displayableImage(
         await file.async('uint8array'), rel.target, options,
@@ -877,10 +903,14 @@ export class DocxImporter {
       const size = imagePixelSize(bytes, kind);
       if (!size || size.width * size.height > DEFAULT_HWP_LIMITS.maxDecodePixels) return undefined;
     }
-    const converted = await options.convertImage?.(bytes, mime).catch(() => undefined);
-    const shown = converted && sniffImage(converted.bytes);
-    if (!converted || !shown || !DISPLAYABLE_MIME[shown]) return undefined;
-    return { bytes: converted.bytes, mime: DISPLAYABLE_MIME[shown]!, ext: shown };
+    try {
+      const converted = await options.convertImage?.(bytes, mime);
+      const shown = converted && sniffImage(converted.bytes);
+      if (!converted || !shown || !DISPLAYABLE_MIME[shown]) return undefined;
+      return { bytes: converted.bytes, mime: DISPLAYABLE_MIME[shown]!, ext: shown };
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -899,7 +929,7 @@ export class DocxImporter {
     type: 'header' | 'footer',
     targetFile: string | undefined,
     imageUploader: ImageUploader | undefined,
-    shared: Omit<PartContext, 'images' | 'rels'>,
+    shared: SharedParts,
     options: DocxImportOptions,
   ): Promise<HeaderFooter | undefined> {
     if (!targetFile) return undefined;
@@ -918,9 +948,9 @@ export class DocxImporter {
 
     const partImageUrls = new Map<string, ResolvedImage>();
     if (imageUploader) {
-      await DocxImporter.uploadImages(zip, partRels, baseDir, imageUploader, partImageUrls, options);
+      await DocxImporter.uploadImages(zip, xml, partRels, baseDir, imageUploader, partImageUrls, options);
     }
-    const part: PartContext = { ...shared, images: partImageUrls, rels: partRels };
+    const part = DocxImporter.partContext(shared, partImageUrls, partRels);
 
     const xmlDoc = new DOMParser().parseFromString(xml, 'text/xml');
     const rootTag = type === 'header' ? 'hdr' : 'ftr';

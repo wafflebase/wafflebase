@@ -203,9 +203,9 @@ export function mapParagraphProperties(pPr: Element): {
     const twips = (attr: string) => parseInt(getWAttr(ind, attr) ?? '', 10);
     const firstLine = twips('firstLine');
     if (Number.isFinite(firstLine)) blockStyle.textIndent = twipsToPx(firstLine);
-    // A hanging indent wins over a first-line one (ECMA-376 §17.3.1.12).
+    // A hanging indent wins over a first-line one, unless it is 0 (ECMA-376 §17.3.1.12).
     const hanging = twips('hanging');
-    if (Number.isFinite(hanging)) blockStyle.textIndent = 0 - twipsToPx(hanging);
+    if (hanging > 0) blockStyle.textIndent = 0 - twipsToPx(hanging);
     const left = getWAttr(ind, 'left') ? twips('left') : twips('start');
     if (Number.isFinite(left)) blockStyle.marginLeft = twipsToPx(left);
   }

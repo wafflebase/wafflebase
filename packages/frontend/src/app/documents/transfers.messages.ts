@@ -8,7 +8,7 @@ export const transfersMessages = defineMessages({
       chunkStale: "Couldn't load the importer. Reload the page, then retry.",
       tooLarge: (mb: number) => `File is larger than the ${mb} MB limit`,
       truncated: (rows: string) => `Only the first ${rows} rows were imported.`,
-      imagesSkipped: (n: number) =>
+      unsupportedImages: (n: number) =>
         `${n} image(s) in an unsupported format skipped`,
       /** Titles of documents an import creates (persisted). */
       importedDocument: "Imported Document",
@@ -68,7 +68,7 @@ export const transfersMessages = defineMessages({
         "가져오기 도구를 불러오지 못했습니다. 페이지를 새로고침한 뒤 다시 시도하세요.",
       tooLarge: (mb: number) => `파일이 ${mb}MB 한도보다 큽니다`,
       truncated: (rows: string) => `처음 ${rows}개 행만 가져왔습니다.`,
-      imagesSkipped: (n: number) =>
+      unsupportedImages: (n: number) =>
         `지원하지 않는 형식의 이미지 ${n}개 건너뜀`,
       importedDocument: "가져온 문서",
       importedPresentation: "가져온 프레젠테이션",

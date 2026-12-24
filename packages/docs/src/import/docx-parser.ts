@@ -1,5 +1,5 @@
 import type { Inline, InlineStyle, BlockStyle, PageSetup, PageMargins, PaperSize } from '../model/types.js';
-import { inlineStylesEqual, resolvePageSetup } from '../model/types.js';
+import { inlineStylesEqual, isStructuralInline, resolvePageSetup } from '../model/types.js';
 import { mapParagraphProperties } from './docx-style-map.js';
 import type { DocxNumbering } from './docx-numbering.js';
 import { DocxStyles, type NumberingRef } from './docx-styles.js';
@@ -168,18 +168,16 @@ const EXCLUDED_RUN_ANCESTORS = new Set(['del', 'moveFrom', 'rt']);
  *   - a removed/alternate wrapper (EXCLUDED_RUN_ANCESTORS: w:del, w:moveFrom,
  *     w:rt) whose text should not import.
  */
-function runBelongsToParagraph(r: Element, pEl: Element): boolean {
-  let node: Element | null = r.parentElement;
-  while (node) {
-    if (node === pEl) return true;
-    if (node.namespaceURI === W) {
-      const ln = node.localName;
-      if (ln === 'p' || ln === 'tbl') return false;
-      if (EXCLUDED_RUN_ANCESTORS.has(ln)) return false;
-    }
-    node = node.parentElement;
+/** Whether a run is the paragraph's own, and if so whether its text imports. */
+function runOwnership(r: Element, pEl: Element): 'imported' | 'excluded' | 'foreign' {
+  let excluded = false;
+  for (let node = r.parentElement; node; node = node.parentElement) {
+    if (node === pEl) return excluded ? 'excluded' : 'imported';
+    if (node.namespaceURI !== W) continue;
+    if (node.localName === 'p' || node.localName === 'tbl') return 'foreign';
+    if (EXCLUDED_RUN_ANCESTORS.has(node.localName)) excluded = true;
   }
-  return false;
+  return 'foreign';
 }
 
 /** Track complex-field boundaries carried by a run. */
@@ -211,7 +209,8 @@ function linkAround(
     }
     if (node.localName !== 'hyperlink') continue;
     const rel = rels?.get(node.getAttributeNS(R_NS, 'id') || node.getAttribute('r:id') || '');
-    return rel?.type === 'hyperlink' ? externalHref(rel.target, wAttr(node, 'anchor')) : undefined;
+    const href = rel?.type === 'hyperlink' && externalHref(rel.target, wAttr(node, 'anchor'));
+    if (href) return href;
   }
   return undefined;
 }
@@ -273,11 +272,10 @@ export function parseParagraph(
     // control keeps its position relative to the paragraph's direct-child runs.
     // Google Docs wraps most exported body text in <w:sdt>, so the earlier
     // "direct child or hyperlink only" guard dropped the majority of the text.
-    if (!runBelongsToParagraph(r, pEl)) {
-      continue;
-    }
-
-    readFieldMarks(r, fields);
+    const ownership = runOwnership(r, pEl);
+    // A deleted run can still open or close a field around text that stays.
+    if (ownership !== 'foreign') readFieldMarks(r, fields);
+    if (ownership !== 'imported') continue;
 
     const rPr = firstDirectChildNS(r, 'rPr');
     const style = runStyle(rPr, r.textContent ?? '');
@@ -334,7 +332,7 @@ export function parseParagraph(
     if (text) {
       // Word splits runs at every edit; one style is one inline here.
       const prev = inlines[inlines.length - 1];
-      if (prev && !prev.style.image && inlineStylesEqual(prev.style, style)) prev.text += text;
+      if (prev && !isStructuralInline(prev) && inlineStylesEqual(prev.style, style)) prev.text += text;
       else inlines.push({ text, style });
     }
   }

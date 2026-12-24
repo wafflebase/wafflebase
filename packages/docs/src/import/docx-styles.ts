@@ -51,12 +51,12 @@ function overlay(base: Element, over: Element | null): void {
     if (NOT_FORMATTING.has(prop.localName)) continue;
     const lower = childNamed(base, prop.localName);
     if (lower && ATTRIBUTE_MERGED.has(prop.localName)) {
-      for (let i = 0; i < prop.attributes.length; i++) {
-        const { localName, value } = prop.attributes[i];
-        const loser = SUPERSEDES[localName];
-        if (loser) lower.removeAttributeNS(W, loser);
-        lower.setAttributeNS(W, `w:${localName}`, value);
+      const attrs = Array.from({ length: prop.attributes.length }, (_, i) => prop.attributes[i]);
+      // All removals first: one element may well carry both of a pair.
+      for (const { localName } of attrs) {
+        if (SUPERSEDES[localName]) lower.removeAttributeNS(W, SUPERSEDES[localName]);
       }
+      for (const { localName, value } of attrs) lower.setAttributeNS(W, `w:${localName}`, value);
       continue;
     }
     const copy = base.ownerDocument!.importNode(prop, true);
@@ -97,6 +97,8 @@ export class DocxStyles {
   private readonly eastAsianScript?: string;
   private readonly blank: Document;
   private readonly bases = new Map<string, { pPr: Element; rPr: Element }>();
+  /** Toggles each run base owes to its paragraph style, not to a lower layer. */
+  private readonly styleToggles = new WeakMap<Element, readonly string[]>();
   private readonly plainRuns = new WeakMap<Element, { style: InlineStyle; eastAsian?: string }>();
 
   constructor(parts: { styles?: string; theme?: string; settings?: string }) {
@@ -154,12 +156,17 @@ export class DocxStyles {
       ? { rFonts: { ascii: 'Times New Roman' }, sz: { val: '20' } } : {});
     overlay(pPr, childNamed(childNamed(this.docDefaults, 'pPrDefault'), 'pPr'));
     overlay(rPr, childNamed(childNamed(this.docDefaults, 'rPrDefault'), 'rPr'));
-    for (const id of [tableStyleId, styleId]) {
+    const overlayStyle = (id: string | undefined) => {
       for (const el of this.chain(id).reverse()) {
         overlay(pPr, childNamed(el, 'pPr'));
         overlay(rPr, childNamed(el, 'rPr'));
       }
-    }
+    };
+    overlayStyle(tableStyleId);
+    const isSet = (name: string) => isOn(childNamed(rPr, name));
+    const lower = TOGGLES.filter(isSet);
+    overlayStyle(styleId);
+    this.styleToggles.set(rPr, TOGGLES.filter((name) => isSet(name) && !lower.includes(name)));
     const made = { pPr, rPr };
     this.bases.set(key, made);
     return made;
@@ -211,14 +218,17 @@ export class DocxStyles {
     };
   }
 
-  /** Block type by built-in style name; ids are localized and arbitrary. */
+  /**
+   * Block type by built-in style name; Word localizes the ids. Some writers
+   * localize the name instead and keep the English id, so that counts too.
+   */
   private kindOf(styleId: string, pPr: Element): ResolvedParagraph['kind'] {
     // Level 9 is "body text": how a style based on a heading opts out.
     if (childVal(pPr, 'outlineLvl') !== '9') {
       for (const el of this.chain(styleId)) {
         const name = (childVal(el, 'name') ?? '').toLowerCase();
         if (name === 'title' || name === 'subtitle') return { type: name };
-        const m = /^heading ([1-9])$/.exec(name);
+        const m = /^heading ([1-9])$/.exec(name) ?? /^heading([1-9])$/i.exec(wAttr(el, 'styleId') ?? '');
         if (m) return { type: 'heading', headingLevel: Math.min(6, Number(m[1])) as HeadingLevel };
       }
     }
@@ -246,9 +256,9 @@ export class DocxStyles {
       const rPr = runBase.cloneNode(true) as Element;
       const character = this.chain(childVal(direct, 'rStyle')).reverse();
       for (const el of character) overlay(rPr, childNamed(el, 'rPr'));
-      for (const name of TOGGLES) {
+      for (const name of this.styleToggles.get(runBase) ?? []) {
         const set = [...character].reverse().map((el) => childNamed(childNamed(el, 'rPr'), name)).find(Boolean);
-        if (set && isOn(set) && isOn(childNamed(runBase, name))) rPr.removeChild(childNamed(rPr, name)!);
+        if (set && isOn(set)) rPr.removeChild(childNamed(rPr, name)!);
       }
       overlay(rPr, direct);
       const fonts = childNamed(rPr, 'rFonts');

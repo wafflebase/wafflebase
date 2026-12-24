@@ -17,7 +17,7 @@ interface Parts {
   theme?: string;
   settings?: string;
   rels?: string;
-  files?: Record<string, Uint8Array>;
+  files?: Record<string, Uint8Array | string>;
 }
 
 async function load(
@@ -129,6 +129,35 @@ describe('DOCX import: styles.xml', () => {
     expect(doc.blocks[0].style).toMatchObject({ marginLeft: 40, textIndent: -20, lineHeightPt: 20 });
   });
 
+  it('reads a first-line indent beside hanging="0", within one element and across layers', async () => {
+    const styles = DEFAULTS + style('a', 'A', '<w:pPr><w:ind w:hanging="300"/></w:pPr>');
+    const doc = await load(p('x', '<w:pStyle w:val="a"/><w:ind w:hanging="0" w:firstLine="300"/>')
+      + p('y', '<w:pStyle w:val="a"/><w:ind w:firstLine="300" w:hanging="0"/>'), { styles });
+    expect(doc.blocks.map((b) => b.style.textIndent)).toEqual([20, 20]);
+  });
+
+  it('maps character spacing, logical alignments and w:start, and joins equal runs', async () => {
+    const doc = await load(p('a', '<w:jc w:val="end"/><w:ind w:start="300"/>', '<w:spacing w:val="20"/>')
+      + p('b', '<w:jc w:val="distribute"/>') + '<w:p><w:r><w:t>c</w:t></w:r><w:r><w:t>d</w:t></w:r></w:p>');
+    expect(doc.blocks[0].style).toMatchObject({ alignment: 'right', marginLeft: 20 });
+    expect(doc.blocks[0].inlines[0].style.letterSpacing).toBe(1);
+    expect(doc.blocks[1].style.alignment).toBe('justify');
+    expect(doc.blocks[2].inlines.map((i) => i.text)).toEqual(['cd']);
+  });
+
+  it('keeps text bold when the document default, not the paragraph style, is bold', async () => {
+    const doc = await load(p('x', '', '<w:rStyle w:val="s"/>'), {
+      styles: '<w:docDefaults><w:rPrDefault><w:rPr><w:b/></w:rPr></w:rPrDefault></w:docDefaults>'
+        + style('s', 'Strong', '<w:rPr><w:b/></w:rPr>', 'character'),
+    });
+    expect(doc.blocks[0].inlines[0].style.bold).toBe(true);
+  });
+
+  it('accepts an English heading id under a localized name', async () => {
+    const doc = await load(p('x', '<w:pStyle w:val="Heading2"/>'), { styles: DEFAULTS + style('Heading2', '제목 2', '') });
+    expect(doc.blocks[0]).toMatchObject({ type: 'heading', headingLevel: 2 });
+  });
+
   it('honours contextualSpacing between paragraphs of one style', async () => {
     const cs = '<w:pStyle w:val="L"/>';
     const doc = await load(p('a', cs) + p('b', cs) + p('c'), {
@@ -211,6 +240,37 @@ describe('DOCX import: lists', () => {
     expect(doc.blocks.map((b) => [b.type, text(b).replace(/\s/, ' ')])).toEqual([['heading', '1. Intro'], ['heading', '2. Next']]);
   });
 
+  it('bounds the label an oversized start or level text would make', async () => {
+    const doc = await load(p('a', np(1)) + p('b', np(2)), {
+      numbering: abs(0, lvl(0, 'upperRoman', '%1.').replace('<w:start w:val="1"/>', '<w:start w:val="2000000000"/>'))
+        + abs(1, lvl(0, 'decimal', '%1'.repeat(50_000))) + num(1, 0) + num(2, 1),
+    });
+    expect(text(doc.blocks[0])).toBe('2000000000.\ta');
+    expect(text(doc.blocks[1]).length).toBeLessThan(200);
+  });
+
+  it('follows legal numbering, level restarts, suffixes, styled lists and other formats', async () => {
+    const doc = await load(
+      p('a', np(1)) + p('b', np(1, 1)) + p('c', np(1)) + p('d', np(1, 1)) + p('e', np(2)) + p('f', np(3)) + p('g', np(4)), {
+        numbering: abs(0, lvl(0, 'upperRoman', '%1', '<w:suff w:val="space"/>')
+          + lvl(1, 'decimal', '%1.%2', '<w:lvlRestart w:val="0"/><w:isLgl/><w:suff w:val="nothing"/>'))
+          + abs(1, '<w:numStyleLink w:val="ls"/>') + abs(2, '<w:styleLink w:val="ls"/>' + lvl(0, 'chosung', '%1)'))
+          + abs(3, lvl(0, 'decimalZero', '%1.')) + abs(4, lvl(0, 'decimalEnclosedCircle', '%1 ', ''))
+          + num(1, 0) + num(2, 1) + num(3, 3) + num(4, 4),
+      });
+    expect(doc.blocks.map(text)).toEqual(['I a', '1.1b', 'II c', '2.2d', 'ㄱ)\te', '01.\tf', '① \tg']);
+  });
+
+  it('counts a header list apart from the body', async () => {
+    const doc = await load(p('a', np(1)) + '<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>', {
+      numbering: abs(0, lvl(0, 'ganada', '%1.')) + num(1, 0),
+      rels: `<Relationship Id="h" Type="${REL}/header" Target="header1.xml"/>`,
+      files: { 'word/header1.xml': `<w:hdr ${NS}>${p('h', np(1))}</w:hdr>` },
+    });
+    expect(text(doc.blocks[0])).toBe('가.\ta');
+    expect(text(doc.header!.blocks[0])).toBe('가.\th');
+  });
+
   it('treats numId 0 and an undefined num as no list', async () => {
     const doc = await load(p('a', np(0)) + p('b', np(77)), { numbering: abs(0, lvl(0, 'decimal', '%1.')) + num(1, 0) });
     expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'paragraph']);
@@ -238,6 +298,19 @@ describe('DOCX import: hyperlinks', () => {
     const doc = await load(h('r:id="r1"', 'go') + h('r:id="r1" w:anchor="top"', 'go'), { rels: link('r1', 'https://example.com/a?b=1&amp;c=2') });
     expect(doc.blocks[0].inlines.map((i) => [i.text, i.style.href])).toEqual([['go', 'https://example.com/a?b=1&c=2'], ['after', undefined]]);
     expect(doc.blocks[1].inlines[0].style.href).toBe('https://example.com/a?b=1&c=2#top');
+  });
+
+  it('normalizes a target other URL readers would resolve elsewhere', async () => {
+    const doc = await load('<w:p><w:hyperlink r:id="r1"><w:r><w:t>x</w:t></w:r></w:hyperlink></w:p>',
+      { rels: link('r1', 'https://good.example\\@evil.example/') });
+    expect(doc.blocks[0].inlines[0].style.href).toBe('https://good.example/@evil.example/');
+  });
+
+  it('closes a field whose end mark sits in a tracked deletion', async () => {
+    const mark = (t: string) => `<w:r><w:fldChar w:fldCharType="${t}"/></w:r>`;
+    const doc = await load(`<w:p>${mark('begin')}<w:r><w:instrText>HYPERLINK "https://a.example/"</w:instrText></w:r>`
+      + `${mark('separate')}<w:r><w:t>in</w:t></w:r><w:del>${mark('end')}</w:del><w:r><w:t>out</w:t></w:r></w:p>`);
+    expect(doc.blocks[0].inlines.map((i) => [i.text, i.style.href])).toEqual([['in', 'https://a.example/'], ['out', undefined]]);
   });
 
   it('drops unsafe and internal targets but keeps the text', async () => {
@@ -294,6 +367,33 @@ describe('DOCX import: images the editor cannot show', () => {
   it('skips an image whose conversion throws', async () => {
     const doc = await load(img('r1') + p('t'), parts, strict, { convertImage: async () => { throw new Error('bad'); } });
     expect(srcs(doc.blocks)).toEqual([]);
+  });
+
+  it('leaves alone a picture no paragraph refers to any more', async () => {
+    const onImageSkipped = vi.fn();
+    const uploader = vi.fn(strict);
+    await load(p('text'), parts, uploader, { onImageSkipped });
+    expect(onImageSkipped).not.toHaveBeenCalled();
+    expect(uploader).not.toHaveBeenCalled();
+  });
+
+  it('does not hand the converter a bitmap too large to decode', async () => {
+    const bmp = new Uint8Array(64);
+    bmp.set([0x42, 0x4d]);
+    const view = new DataView(bmp.buffer);
+    view.setUint32(14, 40, true);
+    view.setInt32(18, 100_000, true);
+    view.setInt32(22, 100_000, true);
+    const convertImage = vi.fn(async () => ({ bytes: PNG, mime: 'image/png' }));
+    const onImageSkipped = vi.fn();
+    const huge = { rels: rel('r1', 'a.bmp'), files: { 'word/media/a.bmp': bmp } };
+    await load(img('r1'), huge, strict, { convertImage, onImageSkipped });
+    expect(convertImage).not.toHaveBeenCalled();
+    expect(onImageSkipped).toHaveBeenCalledTimes(1);
+    view.setInt32(18, 10, true);
+    view.setInt32(22, 10, true);
+    await load(img('r1'), huge, strict, { convertImage });
+    expect(convertImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/bmp');
   });
 
   it('still fails when a supported image cannot be uploaded', async () => {

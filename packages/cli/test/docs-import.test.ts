@@ -193,6 +193,8 @@ describe('runDocsImport (new doc)', () => {
     const xml = await zip.file(rels)!.async('string');
     zip.file(rels, xml.replace('</Relationships>',
       '<Relationship Id="rIdWmf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.wmf"/></Relationships>'));
+    const body = await zip.file('word/document.xml')!.async('string');
+    zip.file('word/document.xml', body.replace('</w:p>', '<w:r><w:object r:id="rIdWmf"/></w:r></w:p>'));
     zip.file('word/media/a.wmf', new Uint8Array([0xd7, 0xcd, 0xc6, 0x9a, ...new Array(40).fill(0)]));
     const withWmf = await zip.generateAsync({ type: 'uint8array' });
 
@@ -202,6 +204,9 @@ describe('runDocsImport (new doc)', () => {
       const result = await runDocsImport({ file: 'sample.docx', quiet }, client, cap.io);
       expect(result.exitCode).toBe(0);
       expect(client.putCalls).toHaveLength(1);
+      expect(JSON.parse(cap.stdoutLines.join(''))).toMatchObject({
+        format: 'docx', notices: [{ kind: 'unsupportedImages', count: 1 }],
+      });
       expect(cap.stderrLines).toEqual(quiet ? [] : ['Imported docx with notices: unsupportedImages=1']);
     }
   });

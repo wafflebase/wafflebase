@@ -308,6 +308,7 @@ so. Otherwise the label is written into the text: multi-level numbers (`1.1`),
 templates (`제1조`), formats without a scheme (`가.`), numbered headings, and in
 table cells anything but `1.` counted from the start of the cell (the cell
 painter knows no other). Such a label is right at import but does not renumber.
+Each header and footer counts on its own.
 
 #### Links and images
 
@@ -326,7 +327,8 @@ retried.
 | OOXML Property | Docs BlockStyle Field |
 |----------------|-----------------------|
 | `<w:jc w:val="center">` | `alignment: 'center'` |
-| `<w:jc w:val="both">` | `alignment: 'justify'` |
+| `<w:jc w:val="both">`, `"distribute"` | `alignment: 'justify'` |
+| `<w:jc w:val="right">`, `"end"` | `alignment: 'right'` |
 | `<w:spacing w:line="360">` | `lineHeight: 1.5` (line/240 = multiplier) |
 | `<w:spacing w:before="120">` | `marginTop` (twips → px: value / 20 × 96/72) |
 | `<w:spacing w:after="120">` | `marginBottom` (twips → px) |
@@ -346,6 +348,7 @@ retried.
 | `<w:strike/>` | `strikethrough: true` |
 | `<w:sz w:val="24"/>` | `fontSize: 12` (half-points → points) |
 | `<w:rFonts w:ascii="Arial"/>` | `fontFamily: 'Arial'` |
+| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points) |
 | `<w:color w:val="FF0000"/>` | `color: '#FF0000'` |
 | `<w:highlight w:val="yellow"/>` | `backgroundColor: '#FFFF00'` |
 | `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` |
