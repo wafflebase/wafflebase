@@ -781,6 +781,29 @@ test("desktopChanged answers on a full run too, and says yes when it cannot tell
   }
 });
 
+test("the CLI writes `desktop` to GITHUB_OUTPUT", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "wb-areas-cli-"));
+  try {
+    const event = path.join(dir, "event.json");
+    const output = path.join(dir, "output");
+    writeFileSync(event, JSON.stringify({ before: "0".repeat(40) }));
+    execFileSync(process.execPath, [path.join(REPO_ROOT, "scripts/changed-areas.mjs")], {
+      env: {
+        ...process.env,
+        WAFFLEBASE_CHANGED_AREAS: "",
+        GITHUB_EVENT_NAME: "push",
+        GITHUB_REF_NAME: "main",
+        GITHUB_EVENT_PATH: event,
+        GITHUB_OUTPUT: output,
+      },
+      stdio: "ignore",
+    });
+    assert.match(readFileSync(output, "utf8"), /^desktop=true$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("laneSelected", async (t) => {
   const resolved = { full: false, packages: ["notes", "frontend"], tags: ["agent"] };
 

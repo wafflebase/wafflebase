@@ -769,9 +769,19 @@ test("verify-desktop asks for a real runner exactly when it has work", () => {
   assert.ok(runsOn && gate, "verify-desktop's runs-on or RUN_DESKTOP changed shape");
   assert.equal(runsOn[1], gate[1]);
 
+  // The whole chain from the resolver's output to the gate. A missing link reads
+  // as an empty string, which turns the macOS leg off without failing anything.
+  assert.match(gate[1], /\|\| needs\.changes\.outputs\.desktop == 'true' \|\|/);
+  const changes = readJobs().find((j) => j.name === "changes").lines.join("\n");
+  assert.ok(
+    changes.includes(
+      "\n      desktop: ${{ steps.resolve.outputs.desktop || steps.unresolved.outputs.desktop }}\n",
+    ),
+    "the changes job no longer publishes the resolver's `desktop` output",
+  );
+
   // A full run alone must not claim a Mac, and an unreadable one must.
   assert.match(gate[1], /\(matrix\.label == 'Windows' && needs\.changes\.outputs\.full == 'true'\)/);
   assert.match(gate[1], /needs\.changes\.result != 'success'/);
-  const fallback = readJobs().find((j) => j.name === "changes").lines.join("\n");
-  assert.match(fallback, /echo "desktop=true"/);
+  assert.match(changes, /echo "desktop=true"/);
 });
