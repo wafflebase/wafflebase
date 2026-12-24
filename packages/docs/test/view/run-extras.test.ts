@@ -9,9 +9,13 @@ import { stubMeasurer } from './_stub-measurer';
 
 type Call = { op: 'fill' | 'stroke'; text: string; x: number; font: string; ink: unknown; width: number; shadow: string };
 
+/** Colors of the lines through and under the text last painted. */
+let lines: unknown[] = [];
+
 /** Paint one line of `runs`; what reached the canvas, in order. */
 function paint(runs: Array<[string, InlineStyle]>, opts: PaintLayoutOpts = {}, rtl?: true): Call[] {
   const calls: Call[] = [];
+  lines = [];
   const saved: object[] = [];
   const noop = () => {};
   const ctx: Record<string, unknown> = {
@@ -19,7 +23,7 @@ function paint(runs: Array<[string, InlineStyle]>, opts: PaintLayoutOpts = {}, r
     save: () => saved.push({ ...ctx }),
     restore: () => Object.assign(ctx, saved.pop()),
     measureText: (t: string) => ({ width: t.length * 8 }),
-    setTransform: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop, setLineDash: noop, fillRect: noop,
+    setTransform: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: () => lines.push(ctx.strokeStyle), setLineDash: noop, fillRect: noop,
     getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
   };
   const draw = (op: Call['op']) => (text: string, x: number) =>
@@ -39,6 +43,16 @@ function paint(runs: Array<[string, InlineStyle]>, opts: PaintLayoutOpts = {}, r
   paintLayout(ctx as unknown as CanvasRenderingContext2D, layout, 0, 0, opts);
   return calls;
 }
+
+it('underlines in the color of the text, whatever the resolver takes no color for', () => {
+  const colorResolver: PaintLayoutOpts['colorResolver'] = (c) => (typeof c === 'string' ? c : '#000000');
+  paint([['a', { color: '#ff0000', underline: true }]], { colorResolver });
+  expect(lines).toEqual(['#ff0000']);
+  paint([['a', { color: '#ff0000', underline: true, underlineKind: 'wavy', underlineStyle: 'wavy' }]], { colorResolver });
+  expect(lines).toEqual(['#ff0000']);
+  paint([['a', { color: '#ff0000', underline: true, underlineColor: '#00ff00' }]], { colorResolver });
+  expect(lines).toEqual(['#00ff00']);
+});
 
 describe('a face per script', () => {
   it('draws each character in the face of its script', () => {
@@ -73,6 +87,27 @@ describe('text effects', () => {
     const shadow = { color: red, blur: 2, dx: 1, dy: 1 };
     const calls = paint([['A', {}], ['B', { textEffects: { shadow } }]]);
     expect(calls.map((c) => [c.text, c.shadow])).toEqual([['B', '#FF0000'], ['A', ''], ['B', '']]);
+  });
+});
+
+describe('what needs a silhouette', () => {
+  const inner = { color: '#000', blur: 1, dx: 1, dy: 1 };
+  const mirror = { opacity: 0.5, size: 0.5, distance: 2 };
+
+  it('leaves it to the caller, and paints plainly without one', () => {
+    const run: [string, InlineStyle] = ['AB', { textEffects: { innerShadow: inner, reflection: mirror } }];
+    expect(paint([run])).toHaveLength(1);
+    const seen: Array<[string[], number]> = [];
+    const calls = paint([run, ['CD', { bold: true, textEffects: { reflection: mirror } }]], {
+      silhouette: (target, box, effect, body) => {
+        seen.push([Object.keys(effect), box.w]);
+        if ('innerShadow' in effect) body(target);
+        return true;
+      },
+    });
+    // One reflection for the two neighbours, under everything.
+    expect(seen).toEqual([[['reflection'], 32], [['innerShadow'], 16]]);
+    expect(calls.map((c) => c.text)).toEqual(['AB', 'CD']);
   });
 });
 
@@ -121,14 +156,22 @@ describe('reading stored extras', () => {
         outline: { color: '#000', width: 1e9 },
         shadow: { color: '#000', blur: Infinity, dx: -1e9, dy: 'x' },
         glow: { radius: 3 },
+        innerShadow: { color: '#000', dx: 2 },
+        reflection: { opacity: 7, size: 0.5, distance: -4 },
       },
+      underlineKind: 'constructor',
+      underlineWidth: -1,
+      baselineShift: 1e9,
     })).toEqual({
       csFontFamily: 'Amiri',
       field: { type: 'slidenum' },
       textEffects: {
         outline: { color: '#000', width: 1584 },
         shadow: { color: '#000', blur: 0, dx: -1584, dy: 0 },
+        innerShadow: { color: '#000', blur: 0, dx: 2, dy: 0 },
+        reflection: { opacity: 1, size: 0.5, distance: 0 },
       },
+      baselineShift: 10,
     });
   });
 

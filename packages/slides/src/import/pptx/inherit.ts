@@ -27,6 +27,7 @@ const EXCLUSIVE_CHILDREN: readonly (readonly string[])[] = [
   ['noAutofit', 'normAutofit', 'spAutoFit'],
   ['effectLst', 'effectDag'],
   ['uFill', 'uFillTx'],
+  ['uLn', 'uLnTx'],
 ];
 
 /** Children merged property by property instead of being replaced whole. */

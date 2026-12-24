@@ -157,8 +157,8 @@ export function tileOrigin(tile: PictureTile, w: number, h: number): { x: number
 }
 
 /**
- * Every picture `elements` show, in groups too: image elements, picture fills
- * and picture bullets. The stored objects, so that an exporter can load or swap each `src`.
+ * Every picture `elements` show, in groups too: image elements, picture fills,
+ * those of text among them, and picture bullets. The stored objects, so that an exporter can load or swap each `src`.
  * Whatever has to know a deck's images asks here (backgrounds aside).
  */
 export function picturesOf(elements: readonly Element[]): Array<{ src: string }> {
@@ -166,8 +166,9 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
   const add = (fill: unknown) => {
     if (readPicture(fill)) out.push((fill as { paint: PictureFill }).paint);
   };
-  const addBullets = (body: { blocks?: Block[] } | undefined) => {
+  const addText = (body: { blocks?: Block[] } | undefined) => {
     for (const block of body?.blocks ?? []) {
+      for (const inline of block?.inlines ?? []) add(inline?.style?.color);
       const image = block?.marker?.image;
       if (typeof image?.src === 'string' && image.src) out.push(image);
     }
@@ -179,11 +180,11 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
     } else if (el.type === 'group') out.push(...picturesOf(el.data.children ?? []));
     else if (el.type === 'shape' || el.type === 'text') {
       add(el.data.fill);
-      addBullets(el.type === 'text' ? el.data : el.data.text);
+      addText(el.type === 'text' ? el.data : el.data.text);
     } else if (el.type === 'table') {
       for (const row of el.data.rows ?? []) for (const cell of row?.cells ?? []) {
         add(cell?.style?.fill);
-        addBullets(cell?.body);
+        addText(cell?.body);
       }
     }
   }

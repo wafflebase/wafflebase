@@ -39,7 +39,12 @@ import {
   type SceneStats,
 } from './scene';
 import { attrs, svgDocument } from './svg';
-import { horizontalRule, paintListMarker, paintLine } from './text';
+import {
+  horizontalRule,
+  newTextBudget,
+  paintListMarker,
+  paintLine,
+} from './text';
 
 /**
  * What to render, as SVG in the model's own coordinates (slide px, board
@@ -141,6 +146,7 @@ export function slideScene(
     images,
     stats,
     defs: new Map(),
+    textBudget: newTextBudget(),
   };
 
   const parts: string[] = [];
@@ -273,6 +279,7 @@ export function boardScene(
     images,
     stats,
     defs: new Map(),
+    textBudget: newTextBudget(),
   };
   const drawn =
     `<rect ${attrs({ x: view.x, y: view.y, width: view.w, height: view.h, fill: '#ffffff' })}/>` +
@@ -432,9 +439,11 @@ export function docsPageScene(
     images,
     stats,
     defs: new Map(),
+    textBudget: newTextBudget(),
   };
   const paint = {
     ...textPaint(ctx),
+    ownUnderlines: false,
     defaultColor: '#000000',
     defaultFont: undefined,
   };

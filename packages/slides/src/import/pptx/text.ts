@@ -8,8 +8,9 @@ import {
   normalizeListStart,
   readDefaultTab,
   readTabStops,
+  coarseUnderline,
+  isUnderlineKind,
 } from '@wafflebase/docs';
-import { bulletPicturePart, type PendingBullets } from './bullet-picture';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parsePrimaryTypeface, resolveScriptFace, resolveTypeface, type ThemeScriptFonts } from './font';
 import { levelProps, mergeProps } from './inherit';
@@ -18,6 +19,7 @@ import { ImportReport } from './report';
 import type { PptxRel } from './rels';
 import { parseRunFill, parseTextEffects } from './run-effects';
 import { isSymbolFont, readSymbolText } from './symbol-fonts';
+import type { PendingPictures } from './text-picture';
 import { attr, attrBool, attrInt, child, children, textOf } from './xml';
 import { isLiveField } from '../../model/fields';
 import type { AutofitMode, VerticalAnchorMode } from '../../model/element';
@@ -62,10 +64,10 @@ export interface TextParseContext {
    */
   tableText?: { color?: ThemeColor; bold?: boolean; italic?: boolean };
   /**
-   * Collects list markers whose picture has yet to be uploaded
-   * (`placeBulletPictures`). Absent ⇒ they keep the built-in bullet.
+   * Collects list markers and runs whose picture has yet to be uploaded
+   * (`placeTextPictures`). Absent ⇒ they do without.
    */
-  bullets?: PendingBullets;
+  pictures?: PendingPictures;
 }
 
 /** Map an OOXML `<a:pPr algn>` token to a docs `BlockStyle['alignment']`. */
@@ -282,7 +284,7 @@ function parseParagraph(
   const pPr = mergeProps([ownPPr, inherited]);
   const runDefaults = inherited && child(inherited, 'defRPr');
   const defaultSize = runDefaults && attrInt(runDefaults, 'sz');
-  const { style, list, marker, picture } = parseParagraphProperties(
+  const { style, list, marker, buBlip } = parseParagraphProperties(
     pPr,
     level,
     (defaultSize != null ? defaultSize / 100 : (ctx.defaultFontSize ?? 18)) * fontScale,
@@ -384,7 +386,7 @@ function parseParagraph(
   // through Yorkie/snapshots.
   if (list && marker) {
     block.marker = marker;
-    if (picture !== undefined) ctx.bullets?.push({ marker, part: picture });
+    if (buBlip) ctx.pictures?.push({ marker, buBlip });
   }
   return block;
 }
@@ -405,8 +407,8 @@ function parseParagraphProperties(
   style: BlockStyle;
   list: ListInfo | undefined;
   marker: BlockMarker | undefined;
-  /** Media part of a picture bullet; `''` when the deck names none. */
-  picture?: string;
+  /** The element that names the picture of a picture bullet. */
+  buBlip?: Element;
 } {
   // PPTX paragraphs carry no implicit inter-paragraph gap, and their
   // default line spacing is PowerPoint "single" — which renders at ~1.2×
@@ -489,7 +491,7 @@ function parseParagraphProperties(
   if (list && (marL != null || indent != null)) marker = { ...marker, marginLevel: level };
 
   const buBlip = child(pPr, 'buBlip');
-  if (buBlip) return { style, list, marker: marker ?? {}, picture: bulletPicturePart(buBlip) };
+  if (buBlip) return { style, list, marker: marker ?? {}, buBlip };
   return { style, list, marker };
 }
 
@@ -580,23 +582,6 @@ function parseRun(
  * 11 pt next to 8 pt body text is what makes an imported `<a:br>` drop
  * visibly too far.
  */
-/**
- * Collapse an OOXML `@u` underline value (17 possible) to the
- * representative `InlineStyle.underlineStyle` set. `sng` (and anything
- * unrecognised) returns `undefined` so it renders as the default single
- * line without storing a redundant value.
- */
-function mapUnderlineStyle(u: string): InlineStyle['underlineStyle'] {
-  if (u === 'dbl') return 'double';
-  if (u === 'heavy') return 'heavy';
-  if (u.startsWith('dotted')) return 'dotted';
-  if (u.startsWith('wavy')) return 'wavy';
-  if (u.startsWith('dash') || u.startsWith('dotDash') || u.startsWith('dotDotDash')) {
-    return 'dashed';
-  }
-  return undefined; // sng, or an unmapped value → default single
-}
-
 function parseRunStyle(
   own: Element | undefined,
   inherited: Element | undefined,
@@ -622,15 +607,29 @@ function parseRunStyle(
     const u = attr(rPr, 'u');
     if (u && u !== 'none') {
       style.underline = true;
-      const us = mapUnderlineStyle(u);
-      if (us) style.underlineStyle = us;
-      if (text && !EXACT_UNDERLINES.has(u)) ctx.report.textApproximated += 1;
-      // <a:uFill><a:solidFill>… → underlineColor.
-      const uFill = child(rPr, 'uFill');
-      const uSolid = uFill ? child(uFill, 'solidFill') : undefined;
-      if (uSolid) {
-        const uc = parseColorFromContainer(uSolid, ctx.clrMap);
-        if (uc) style.underlineColor = uc;
+      // A plain single line, or a value we do not know, is the default one.
+      if (isUnderlineKind(u) && u !== 'sng') {
+        style.underlineKind = u;
+        const coarse = coarseUnderline(u);
+        if (coarse !== 'single') style.underlineStyle = coarse;
+      }
+      const report = text ? ctx.report : new ImportReport();
+      const uLn = child(rPr, 'uLn');
+      const width = uLn && attrInt(uLn, 'w');
+      if (width != null && width > 0) style.underlineWidth = width / 12_700;
+      // The line's own dash would come on top of the kind's.
+      if (uLn && child(uLn, 'prstDash') && attr(child(uLn, 'prstDash')!, 'val') !== 'solid') {
+        report.textApproximated += 1;
+      }
+      // Lines are drawn in one color: that of a gradient is its average.
+      const host = child(rPr, 'uFillTx') ? undefined : child(rPr, 'uFill') ?? uLn;
+      const fill = host && parseRunFill(host, { ...ctx, report });
+      if (fill) {
+        const { paint, ...color } = fill;
+        if (paint) report.textApproximated += 1;
+        style.underlineColor = color as ThemeColor;
+      } else if (host && child(host, 'blipFill')) {
+        report.textApproximated += 1;
       }
     }
     const strike = attr(rPr, 'strike');
@@ -645,7 +644,7 @@ function parseRunStyle(
     if (baseline != null) {
       if (baseline > 0) style.superscript = true;
       else if (baseline < 0) style.subscript = true;
-      if (text && ![0, 30_000, -25_000].includes(baseline)) ctx.report.textApproximated += 1;
+      if (baseline) style.baselineShift = baseline / 100_000;
     }
 
     const sz = attrInt(rPr, 'sz');
@@ -674,6 +673,8 @@ function parseRunStyle(
     } else {
       const color = parseRunFill(rPr, text ? ctx : { ...ctx, report: new ImportReport() });
       if (color) style.color = color;
+      const blipFill = child(rPr, 'blipFill');
+      if (blipFill && text.trim()) ctx.pictures?.push({ style, blipFill });
     }
     if (ctx.tableText?.color && !(own && hasOwnFill(own))) {
       style.color = ctx.tableText.color;
@@ -713,13 +714,8 @@ function isThemeText(color: ThemeColor): boolean {
 
 /** Whether a run says itself what it is filled with. */
 function hasOwnFill(rPr: Element): boolean {
-  return ['solidFill', 'gradFill', 'pattFill', 'noFill'].some((name) => child(rPr, name));
+  return ['solidFill', 'gradFill', 'pattFill', 'blipFill', 'noFill'].some((name) => child(rPr, name));
 }
-
-/** The `u` values {@link mapUnderlineStyle} has a line of its own for. */
-const EXACT_UNDERLINES: ReadonlySet<string> = new Set([
-  'sng', 'words', 'dbl', 'heavy', 'dotted', 'dash', 'wavy',
-]);
 
 function emptyBlock(): Block {
   return {

@@ -1,3 +1,4 @@
+import type { Block, TextEffects } from '@wafflebase/docs';
 import type { BoxAnchor, DropShadow, Effects, Glow, InnerShadow, Reflection, ShapeElement } from './element';
 import { isColor } from './paint';
 import { readThreeD } from './three-d';
@@ -210,4 +211,51 @@ export function paintOverhang(
   // The largest head is five line widths of at least four px.
   const line = arrowheads ? 5 * Math.max(width, 4) : 2 * width;
   return line + (kind && LOOSE_KINDS.test(kind) ? Math.max(w, h) : 0);
+}
+
+const PX_PER_PT = 96 / 72;
+
+/** Effects of a run, in points, as those of an element, in px. */
+export function effectsOfText({ shadow, glow, innerShadow, reflection }: TextEffects): Effects {
+  // An element's effect has its opacity beside the color.
+  const tint = (stored: NonNullable<TextEffects['shadow']>['color']) => {
+    if (typeof stored === 'string') return { color: stored, opacity: 1 };
+    const { alpha = 1, ...color } = stored;
+    return { color: color as Glow['color'], opacity: alpha };
+  };
+  const shade = ({ color, blur, dx, dy }: NonNullable<TextEffects['shadow']>): InnerShadow => ({
+    ...tint(color),
+    blur: blur * PX_PER_PT,
+    distance: Math.hypot(dx, dy) * PX_PER_PT,
+    angle: Math.atan2(dy, dx),
+  });
+  return {
+    ...(shadow && { shadow: { ...shade(shadow), rotWithShape: true } }),
+    ...(glow && { glow: { ...tint(glow.color), radius: glow.radius * PX_PER_PT } }),
+    ...(innerShadow && { innerShadow: shade(innerShadow) }),
+    ...(reflection && { reflection: { ...reflection, distance: reflection.distance * PX_PER_PT } }),
+  };
+}
+
+/**
+ * Take the effects off text whose every run has the same ones, to paint them
+ * for the whole of it instead. `effects` is absent where runs differ, which
+ * keep theirs.
+ */
+export function liftTextEffects(blocks: Block[]): { blocks: Block[]; effects?: Effects } {
+  const lifted = blocks.flatMap((b) => b.inlines.filter((i) => i.text.trim()).map((i) => {
+    const { shadow, glow, innerShadow, reflection } = i.style.textEffects ?? {};
+    return { shadow, glow, innerShadow, reflection };
+  }));
+  const [first] = lifted;
+  const key = JSON.stringify(first);
+  if (!first || key === '{}' || lifted.some((e) => JSON.stringify(e) !== key)) return { blocks };
+  const rest = blocks.map((b) => ({
+    ...b,
+    inlines: b.inlines.map((i) => {
+      const { outline, hollow } = i.style.textEffects ?? {};
+      return { ...i, style: { ...i.style, textEffects: { ...(outline && { outline }), ...(hollow && { hollow }) } } };
+    }),
+  }));
+  return { blocks: rest, effects: effectsOfText(first) };
 }

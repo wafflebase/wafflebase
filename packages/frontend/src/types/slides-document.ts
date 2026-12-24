@@ -152,6 +152,7 @@ export interface YorkieTextElement {
     anchorCenter?: boolean;
     rotation?: number;
     upright?: boolean;
+    warp?: TextBody['warp'];
   };
 }
 

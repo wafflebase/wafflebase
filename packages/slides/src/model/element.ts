@@ -441,7 +441,15 @@ export type TextBody = {
   rotation?: number;
   /** `<a:bodyPr upright>`: the text does not turn with its shape. */
   upright?: boolean;
+  /** WordArt: the text fills its box, bent. Read it with `readTextWarp`. */
+  warp?: TextWarp;
 };
+
+/**
+ * `<a:prstTxWarp>`: an ECMA-376 `text…` preset and its adjustments in the
+ * definition's order, each absent one at its default.
+ */
+export type TextWarp = { preset: string; adjustments?: number[] };
 
 export type TextElement = ElementBase & {
   type: 'text';

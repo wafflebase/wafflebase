@@ -1,20 +1,27 @@
 import {
   computeListCounters,
   drawnPieces,
+  exactUnderline,
   listMarkerText,
   lineTextX,
   listMarkerX,
   markerFontSize,
+  scriptShift,
+  underlineSpans,
+  underlineStrokes,
   uprightPlacement,
+  wavePoints,
 } from '@wafflebase/docs';
 import type {
   Block,
   DocumentLayout,
   LayoutLine,
   LayoutRun,
+  TextEffects,
+  UnderlineKind,
 } from '@wafflebase/docs';
 import type { Box } from './paint';
-import { attrs, esc, fontStack } from './svg';
+import { attrs, esc, fontStack, n } from './svg';
 
 /**
  * Laid-out docs text as SVG `<text>`. Layout comes from the docs engine's
@@ -33,8 +40,26 @@ export interface TextPaint {
   color: (stored: unknown) => string | undefined;
   /** The gradient or pattern a stored colour stands for, spanning `box`. */
   fill?: (stored: unknown, box: Box) => string | undefined;
-  /** A blur filter of `px` standard deviation. */
-  blur?: (px: number) => string;
+  /** Shared by every text of a scene; without one, effects are not limited. */
+  budget?: TextBudget;
+  /**
+   * A blur filter of `px` standard deviation over a box of this size, or
+   * `undefined` when the scene cannot afford it.
+   */
+  blur?: (px: number, size: { w: number; h: number }) => string | undefined;
+  /** Shade `body` inside with an inner shadow, or give its reflection alone. */
+  effect?: (
+    body: string,
+    effect: Pick<TextEffects, 'innerShadow' | 'reflection'>,
+    box: Box,
+  ) => string;
+  /** Draw underlines in the style, width and color a run states for its own. */
+  ownUnderlines?: boolean;
+  /**
+   * Keep every run to its laid-out box, for text whose box is then bent:
+   * stretched to its width, or a single glyph centered in it.
+   */
+  place?: 'fit' | 'center';
   /** Colour of a run with no colour of its own. */
   defaultColor: string;
   /** Font family of a run with none of its own. */
@@ -53,11 +78,15 @@ function baselineY(line: LayoutLine, lineY: number, fontPx: number): number {
   return lineY + (line.height + (line.maxFontSizePx ?? fontPx) * 0.8) / 2;
 }
 
+/** The size a run states, which super- and subscripts are drawn smaller than. */
+function ownFontPx(run: LayoutRun): number {
+  return (run.inline.style?.fontSize ?? DEFAULT_FONT_PT) * PX_PER_PT;
+}
+
 function runFontPx(run: LayoutRun): number {
   const style = run.inline.style ?? {};
-  const pt = style.fontSize ?? DEFAULT_FONT_PT;
   const shrink = style.superscript || style.subscript ? 0.6 : 1;
-  return pt * PX_PER_PT * shrink;
+  return ownFontPx(run) * shrink;
 }
 
 /**
@@ -123,6 +152,8 @@ function letterSpacingPx(run: LayoutRun): number {
 /** How the glyphs of a run are coloured, in one of the passes over a line. */
 interface Ink {
   paint: TextPaint;
+  /** Whether lines through and under the text are drawn as well. */
+  face?: boolean;
   glyphs: (run: LayoutRun) => Record<string, string | number | undefined>;
 }
 
@@ -132,6 +163,7 @@ const NO_INK = { fill: 'none' };
 function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
   return {
     paint,
+    face: true,
     glyphs: (run) => {
       const { color, textEffects } = run.inline.style ?? {};
       const plain = paint.color(color) ?? paint.defaultColor;
@@ -158,55 +190,294 @@ function outline(run: LayoutRun, paint: TextPaint, color: unknown) {
 }
 
 /**
- * What lies under a line's text: a blurred copy of it per glow and shadow.
- * The runs without that effect stay in the copy, unpainted, so that the ones
- * with it flow to the same place.
+ * What the glyphs of a run fill, estimated: the server cannot measure them.
+ * `baseline` is that of the line; `undefined` for a run without ink.
  */
-function underLine(
+export function estimatedInk(run: LayoutRun, baseline: number) {
+  const style = run.inline.style ?? {};
+  if (run.tab || style.image || !run.text.trim()) return undefined;
+  const text = style.caps ? run.text.toUpperCase() : run.text;
+  const px = runFontPx(run);
+  const y = baseline - scriptShift(style) * ownFontPx(run);
+  // Shares of the em, about those of Arial and of Hangul and Han faces.
+  const wide = /[\u1100-\u11ff\u2e80-\ud7af\uf900-\ufaff\uff00-\uffef]/.test(
+    text,
+  );
+  const top = wide ? 0.85 : /[^\sacegmnopqrsuvwxyz.,]/.test(text) ? 0.72 : 0.53;
+  const bottom = /[gjpqyQ,;()[\]{}|]/.test(text) ? 0.21 : wide ? 0.1 : 0.01;
+  return {
+    left: run.x,
+    right: inkRight(run),
+    top: y - top * px,
+    bottom: y + bottom * px,
+  };
+}
+
+/**
+ * Everything the text of a line is painted as: reflections, glows and shadows
+ * under it, then the text, with the runs that have an inner shadow on their own.
+ */
+function inked(
   runs: LayoutRun[],
+  y: number,
+  lineX: number,
   paint: TextPaint,
+  face: Ink,
   draw: (ink: Ink) => string,
 ): string {
-  const out: string[] = [];
-  const seen = new Set<unknown>();
-  for (const { inline } of runs) {
-    const effects = inline.style?.textEffects;
-    if (!effects || seen.has(inline)) continue;
-    seen.add(inline);
-    const only = (glyphs: Ink['glyphs']): Ink => ({
-      paint,
-      glyphs: (run) => (run.inline === inline ? glyphs(run) : NO_INK),
-    });
-    const { glow, shadow } = effects;
-    const glowColor = glow && paint.color(glow.color);
-    if (glow && glowColor) {
-      const px = glow.radius * PX_PER_PT;
-      const ink = only(() => ({
-        fill: glowColor,
-        stroke: glowColor,
-        'stroke-width': px,
-        'stroke-linejoin': 'round',
-      }));
-      // A canvas `shadowBlur` is twice the standard deviation.
-      out.push(
-        `<g ${attrs({ filter: paint.blur?.(px / 2) })}>${draw(ink)}</g>`,
-      );
-    }
-    const cast = shadow && paint.color(shadow.color);
-    if (shadow && cast) {
-      const ink = only((run) => ({
-        fill: effects.hollow ? 'none' : cast,
-        ...outline(run, paint, shadow.color),
-      }));
-      const transform = `translate(${shadow.dx * PX_PER_PT} ${shadow.dy * PX_PER_PT})`;
-      const filter =
-        shadow.blur > 0
-          ? paint.blur?.((shadow.blur * PX_PER_PT) / 2)
-          : undefined;
-      out.push(`<g ${attrs({ transform, filter })}>${draw(ink)}</g>`);
+  const { effect } = paint;
+  if (!runs.some(effectsOf)) return draw(face);
+  const only = (own: Set<LayoutRun>, ink: Ink): Ink => ({
+    ...ink,
+    glyphs: (run) => (own.has(run) ? ink.glyphs(run) : NO_INK),
+  });
+  const under: string[] = [];
+  const over: string[] = [];
+  const alone = new Set<LayoutRun>();
+  if (effect) {
+    for (const own of sharing(runs, 'reflection')) {
+      const box = inkBox(own, lineX, y);
+      const copy = box && copyOf(paint, () => draw(only(own, face)));
+      if (!box || copy === undefined) continue;
+      const { reflection } = effectsOf([...own][0])!;
+      under.push(effect(copy, { reflection }, box));
     }
   }
-  return out.join('');
+  under.push(
+    ...glowsAndShadows(runs, paint, (own, ink) => draw(only(own, ink))),
+  );
+  if (effect) {
+    for (const own of sharing(runs, 'innerShadow')) {
+      const box = inkBox(own, lineX, y);
+      const copy = box && copyOf(paint, () => draw(only(own, face)));
+      if (!box || copy === undefined) continue;
+      const { innerShadow } = effectsOf([...own][0])!;
+      over.push(effect(copy, { innerShadow }, box));
+      own.forEach((run) => alone.add(run));
+    }
+  }
+  const rest = new Set(runs.filter((run) => !alone.has(run)));
+  const plain = rest.size > 0 ? draw(alone.size ? only(rest, face) : face) : '';
+  return under.join('') + plain + over.join('');
+}
+
+const effectsOf = (run: LayoutRun): TextEffects | undefined =>
+  run.inline.style?.textEffects;
+
+/** The runs that have an effect, in one set for each distinct value of it. */
+function sharing(runs: LayoutRun[], name: keyof TextEffects): Set<LayoutRun>[] {
+  const sets = new Map<string, Set<LayoutRun>>();
+  for (const run of runs) {
+    const value = effectsOf(run)?.[name];
+    if (!value) continue;
+    const key = JSON.stringify(value);
+    const set = sets.get(key);
+    if (set) set.add(run);
+    else sets.set(key, new Set([run]));
+  }
+  return [...sets.values()];
+}
+
+/**
+ * What the effects of a scene's text may still take. Each is a copy of its
+ * line, for the runs to flow to the same place, and work for the rasterizer.
+ */
+export interface TextBudget {
+  copies: number;
+  /** Characters of markup. The copy that uses them up is still drawn. */
+  markup: number;
+}
+
+/**
+ * resvg takes about 15 ms for each run of text it draws. This much markup is
+ * some 800 runs, less than what a page of a thousand plain ones takes.
+ */
+export function newTextBudget(): TextBudget {
+  return { copies: 100, markup: 150_000 };
+}
+
+/** One more copy of a line, or `undefined` when the scene has had enough. */
+function copyOf({ budget }: TextPaint, draw: () => string): string | undefined {
+  if (!budget) return draw();
+  if (budget.copies <= 0 || budget.markup <= 0) return undefined;
+  const copy = draw();
+  budget.copies -= 1;
+  budget.markup -= copy.length;
+  return copy;
+}
+
+/** The box around the ink of some runs of a line. */
+function inkBox(
+  runs: Set<LayoutRun>,
+  lineX: number,
+  y: number,
+): Box | undefined {
+  const inks = [...runs]
+    .map((run) => estimatedInk(run, y))
+    .filter((ink) => ink !== undefined);
+  if (inks.length === 0) return undefined;
+  const left = Math.min(...inks.map((ink) => ink.left));
+  const top = Math.min(...inks.map((ink) => ink.top));
+  return {
+    x: lineX + left,
+    y: top,
+    w: Math.max(...inks.map((ink) => ink.right)) - left,
+    h: Math.max(...inks.map((ink) => ink.bottom)) - top,
+  };
+}
+
+/** The underline to draw for a run rather than leave to `text-decoration`. */
+function underlineOf(
+  run: LayoutRun,
+  paint: TextPaint,
+): UnderlineKind | undefined {
+  const style = run.inline.style ?? {};
+  if (!paint.ownUnderlines || !style.underline) return undefined;
+  const exact = exactUnderline(style);
+  if (exact) return exact;
+  const { underlineStyle, underlineColor, underlineWidth } = style;
+  // Any width tells the kind that goes with a style alone.
+  return underlineColor || (underlineStyle ?? 'single') !== 'single'
+    ? exactUnderline({ ...style, underlineWidth: underlineWidth ?? 1 })
+    : undefined;
+}
+
+/** The underline of a run at `x` whose line has its baseline at `y`. */
+function underlineMarkup(
+  run: LayoutRun,
+  kind: UnderlineKind,
+  x: number,
+  y: number,
+  ink: Ink,
+): string {
+  const style = run.inline.style ?? {};
+  const glyphs = ink.glyphs(run);
+  if (!ink.face || glyphs === NO_INK) return '';
+  const stroke =
+    ink.paint.color(style.underlineColor) ??
+    ink.paint.color(style.color) ??
+    ink.paint.defaultColor;
+  const base = y - scriptShift(style) * ownFontPx(run);
+  const width = style.underlineWidth && style.underlineWidth * PX_PER_PT;
+  const offsets = run.rtl ? undefined : run.charOffsets;
+  const spans = underlineSpans(kind, run.text, run.width, offsets);
+  return underlineStrokes(kind, runFontPx(run), width)
+    .map((line) => {
+      const d = spans.map(([from, to]) =>
+        line.wave
+          ? `M${wavePoints(x + from, x + to, base + line.y, line.wave)
+              .map((p) => `${n(p.x)} ${n(p.y)}`)
+              .join('L')}`
+          : `M${n(x + from)} ${n(base + line.y)}H${n(x + to)}`,
+      );
+      return `<path ${attrs({
+        d: d.join(''),
+        fill: 'none',
+        stroke,
+        'stroke-width': line.width,
+        'stroke-dasharray': line.dash?.map(n).join(' '),
+        // Dashes keep step from one word to the next.
+        'stroke-dashoffset': line.dash && x + (spans[0]?.[0] ?? 0),
+      })}/>`;
+    })
+    .join('');
+}
+
+/** A run on its own, kept to its laid-out box; see {@link TextPaint.place}. */
+function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
+  if (run.tab || run.inline.style?.image || run.text === '\n') return '';
+  const x = lineX + run.x;
+  const kind = underlineOf(run, ink.paint);
+  const line = kind ? underlineMarkup(run, kind, x, y, ink) : '';
+  if (!run.text || !(run.width > 0)) return line;
+  if (ink.paint.place === 'center') {
+    const middle = { x: x + run.width / 2, y, 'text-anchor': 'middle' };
+    return `<text ${attrs(middle)} xml:space="preserve">${tspan(run, run.text, ink, false)}</text>${line}`;
+  }
+  // Rasterizers stretch only the first piece of a text right.
+  const pieces = drawnPieces(run.text, run.inline.style ?? {}) ?? [
+    { text: run.text, start: 0, scale: 1, family: undefined },
+  ];
+  const from = (i: number) =>
+    i < pieces.length
+      ? (run.charOffsets?.[pieces[i].start - 1] ?? 0)
+      : run.width;
+  const text = pieces.map((p, i) => {
+    const width = from(i + 1) - from(i);
+    const span = pieceTspan(
+      run,
+      p.text,
+      p.scale,
+      ink,
+      false,
+      false,
+      p.family,
+      width,
+    );
+    return `<text ${attrs({ x: x + from(i), y })} xml:space="preserve">${span}</text>`;
+  });
+  return text.join('') + line;
+}
+
+/**
+ * A blurred copy of a line's text per distinct glow and shadow. The runs
+ * without that effect stay in the copy, unpainted, so that the ones with it
+ * flow to the same place.
+ */
+function glowsAndShadows(
+  runs: LayoutRun[],
+  paint: TextPaint,
+  draw: (own: Set<LayoutRun>, ink: Ink) => string,
+): string[] {
+  const out: string[] = [];
+  const last = runs[runs.length - 1];
+  const size = {
+    w: last.x + last.width - runs[0].x,
+    h: Math.max(...runs.map(runFontPx)),
+  };
+  const add = (
+    own: Set<LayoutRun>,
+    glyphs: Ink['glyphs'],
+    blur: number,
+    transform?: string,
+  ) => {
+    const copy = copyOf(paint, () => draw(own, { paint, glyphs }));
+    if (copy === undefined) return;
+    const filter = blur > 0 ? paint.blur?.(blur, size) : undefined;
+    // Not sharp instead: that would hide what is behind the text.
+    if (blur > 0 && paint.blur && !filter) return;
+    out.push(`<g ${attrs({ transform, filter })}>${copy}</g>`);
+  };
+  for (const own of sharing(runs, 'glow')) {
+    const { glow } = effectsOf([...own][0])!;
+    const color = paint.color(glow!.color);
+    if (!color) continue;
+    const px = glow!.radius * PX_PER_PT;
+    const ink = {
+      fill: color,
+      stroke: color,
+      'stroke-width': px,
+      'stroke-linejoin': 'round',
+    };
+    // A canvas `shadowBlur` is twice the standard deviation.
+    add(own, () => ink, px / 2);
+  }
+  for (const own of sharing(runs, 'shadow')) {
+    const { shadow } = effectsOf([...own][0])!;
+    const { color, blur, dx, dy } = shadow!;
+    const cast = paint.color(color);
+    if (!cast) continue;
+    add(
+      own,
+      (run) => ({
+        fill: effectsOf(run)?.hollow ? 'none' : cast,
+        ...outline(run, paint, color),
+      }),
+      (blur * PX_PER_PT) / 2,
+      `translate(${dx * PX_PER_PT} ${dy * PX_PER_PT})`,
+    );
+  }
+  return out;
 }
 
 /**
@@ -271,6 +542,8 @@ function pieceTspan(
   approximateScale: boolean,
   spaced = false,
   family?: string,
+  /** Stretch the piece to this width. */
+  width?: number,
 ): string {
   const style = run.inline.style ?? {};
   const scale = approximateScale ? charScaleOf(run) : 1;
@@ -279,7 +552,9 @@ function pieceTspan(
   const widen = scale > 1 ? (scale - 1) * fontPx * 0.5 : 0;
   const spacing = spaced ? letterSpacingPx(run) : 0;
   const decoration = [
-    !run.vertical && (style.underline || style.href) ? 'underline' : '',
+    !run.vertical && (style.underline || style.href) && !underlineOf(run, paint)
+      ? 'underline'
+      : '',
     !run.vertical && style.strikethrough ? 'line-through' : '',
   ]
     .filter(Boolean)
@@ -287,15 +562,20 @@ function pieceTspan(
   return `<tspan ${attrs({
     'font-size': fontPx * pieceScale * Math.min(scale, 1),
     'letter-spacing': widen + spacing || undefined,
+    textLength: width,
+    lengthAdjust: width && 'spacingAndGlyphs',
     'font-family': fontStack(family ?? style.fontFamily ?? paint.defaultFont),
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
     'text-decoration': decoration || undefined,
-    'baseline-shift': style.superscript
-      ? 'super'
-      : style.subscript
-        ? 'sub'
-        : undefined,
+    'baseline-shift':
+      style.baselineShift !== undefined
+        ? scriptShift(style) * ownFontPx(run)
+        : style.superscript
+          ? 'super'
+          : style.subscript
+            ? 'sub'
+            : undefined,
     ...glyphs(run),
   })}>${esc(text)}</tspan>`;
 }
@@ -365,19 +645,26 @@ export function paintLine(
   if (runs.some((r) => r.vertical)) {
     const draw = (ink: Ink) =>
       line.runs.map((r) => verticalRun(r, lineX, y, ink)).join('');
-    out.push(underLine(line.runs, paint, draw), draw(faceInk(paint)));
+    out.push(inked(line.runs, y, lineX, paint, faceInk(paint), draw));
     return out.join('');
   }
+  const box = (run: LayoutRun): Box => ({
+    x: lineX + run.x,
+    y: lineY,
+    w: run.width,
+    h: line.height,
+  });
   if (line.bidi) {
     const draw = (ink: Ink) =>
       runs.map((r) => bidiLineRun(r, lineX, y, ink)).join('');
-    const box = (run: LayoutRun): Box => ({
-      x: lineX + run.x,
-      y: lineY,
-      w: run.width,
-      h: line.height,
-    });
-    out.push(underLine(runs, paint, draw), draw(faceInk(paint, box)));
+    out.push(inked(runs, y, lineX, paint, faceInk(paint, box), draw));
+    return out.join('');
+  }
+  // An underline we draw goes where the layout has its text, so the text has to.
+  if (paint.place || runs.some((r) => underlineOf(r, paint))) {
+    const draw = (ink: Ink) =>
+      line.runs.map((r) => placedRun(r, lineX, y, ink)).join('');
+    out.push(inked(line.runs, y, lineX, paint, faceInk(paint, box), draw));
     return out.join('');
   }
   const filled = segments.filter((seg) => seg.length > 0);
@@ -428,16 +715,8 @@ export function paintLine(
         .join('') +
       '</text>';
     // A narrowed segment has its own coordinates, so it keeps a plain colour.
-    const box = (run: LayoutRun): Box => ({
-      x: lineX + run.x,
-      y: lineY,
-      w: run.width,
-      h: line.height,
-    });
-    out.push(
-      underLine(seg, paint, draw),
-      draw(faceInk(paint, scale === 1 ? box : undefined)),
-    );
+    const face = faceInk(paint, scale === 1 ? box : undefined);
+    out.push(inked(seg, y, lineX, paint, face, draw));
   }
   return out.join('');
 }
@@ -484,7 +763,9 @@ function verticalRun(
   const stroke = paint.color(style.color) ?? paint.defaultColor;
   const rule = (ly: number) =>
     `<line ${attrs({ x1: x, y1: ly, x2: x + run.width, y2: ly, stroke, 'stroke-width': 1 })}/>`;
-  if (style.underline || style.href) out.push(rule(y + 2));
+  const kind = underlineOf(run, paint);
+  if (kind) out.push(underlineMarkup(run, kind, x, y, ink));
+  else if (style.underline || style.href) out.push(rule(y + 2));
   if (style.strikethrough) out.push(rule(y - fontPx * 0.3));
   return out.join('');
 }
@@ -507,7 +788,18 @@ function bidiLineRun(
     // Marks around it turn punctuation at the edge of the word as well.
     if (/^[^\p{L}]|[^\p{L}\p{M}]$/u.test(text)) text = `\u200F${text}\u200F`;
   }
-  return `<text ${attrs({ x, y, 'text-anchor': run.rtl ? 'end' : undefined })} xml:space="preserve">${tspan(run, text, ink, true)}</text>`;
+  const kind = underlineOf(run, ink.paint);
+  const at = { x, y, 'text-anchor': run.rtl ? 'end' : undefined };
+  if (!kind && ink.paint.place !== 'fit') {
+    return `<text ${attrs(at)} xml:space="preserve">${tspan(run, text, ink, true)}</text>`;
+  }
+  if (!run.rtl) return placedRun(run, lineX, y, ink);
+  const width = inkRight(run) - run.x;
+  const span = pieceTspan(run, text, 1, ink, false, false, undefined, width);
+  return (
+    `<text ${attrs(at)} xml:space="preserve">${span}</text>` +
+    (kind ? underlineMarkup(run, kind, lineX + run.x, y, ink) : '')
+  );
 }
 
 /** The bullet or number of a list item's first line. */

@@ -50,7 +50,7 @@ import type { LayoutPage, PaginatedLayout, PageLine } from './pagination.js';
 import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects } from './selection.js';
 import { TextEditor } from './text-editor.js';
-import { paintLayout, type ImageProvider, type TextPaintResolver } from './paint-layout.js';
+import { paintLayout, type ImageProvider, type SilhouettePainter, type TextPaintResolver } from './paint-layout.js';
 import { Theme } from './theme.js';
 
 export interface TextBoxEditorOptions {
@@ -193,6 +193,8 @@ export interface TextBoxEditorOptions {
   colorResolver?: ColorResolver;
   /** Paints colors that stand for a gradient or pattern; see `PaintLayoutOpts`. */
   textPaint?: (ctx: CanvasRenderingContext2D) => TextPaintResolver;
+  /** Paints inner shadows and reflections; see `PaintLayoutOpts`. */
+  silhouette?: SilhouettePainter;
 
   /** Loads the pictures of bullets; see `PaintLayoutOpts.getImage`. */
   getImage?: ImageProvider;
@@ -645,6 +647,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       colorResolver,
       getImage,
       textPaint: opts.textPaint?.(ctx),
+      silhouette: opts.silhouette,
     });
     ctx.restore();
 

@@ -99,7 +99,9 @@ export {
   type LineEnds,
 } from './model/arrowhead';
 export {
+  effectsOfText,
   isPlainShadow,
+  liftTextEffects,
   multiply,
   paintOverhang,
   readEffects,
@@ -138,12 +140,14 @@ export type {
   ImageClip,
   ImageElement,
   PlaceholderRef,
+  Reflection,
   PlaceholderType,
   ShapeElement,
   ShapeKind,
   ShapeStroke,
   Stroke,
   TextBody,
+  TextWarp,
   TextElement,
 } from './model/element';
 export { generateId, isBlocksEmpty, isElementEmpty } from './model/element';
@@ -221,6 +225,8 @@ export {
   siteWorldPos,
 } from './view/canvas/connection-sites';
 export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
+export { scaleTextEffects } from './model/autofit';
+export { readTextWarp, warpText, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
 export type {
   ArrowheadKind,
   ArrowheadPair,

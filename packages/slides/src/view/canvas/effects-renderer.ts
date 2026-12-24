@@ -1,5 +1,6 @@
 import type { DropShadow, Reflection } from '../../model/element';
 import type { Theme } from '../../model/theme';
+import { createLayer, drawLayer } from './paint-layer';
 import { resolveStrokeColor } from './render-context';
 
 /**
@@ -125,8 +126,8 @@ export function paintShadowOnly(
  * `reflection.size × h`, offset down by `reflection.distance`.
  *
  * The body is rendered to an offscreen canvas in element-local
- * coordinates, faded with a `destination-out` gradient, then drawn
- * vertically flipped beneath the element. No-op when the offscreen
+ * coordinates at the resolution of `ctx`, faded with a `destination-out`
+ * gradient, then drawn vertically flipped beneath the element. No-op when the offscreen
  * canvas is unavailable (Node / jsdom).
  */
 export function paintReflection(
@@ -140,7 +141,8 @@ export function paintReflection(
   const fade = Math.max(0, Math.min(1, reflection.size)) * h;
   if (fade <= 0) return;
 
-  const off = createOffscreen(w, h);
+  const layer = createLayer(ctx, size, 0);
+  const off = layer ?? createOffscreen(w, h);
   if (!off) return;
 
   // 1) Render the element body into the offscreen, in local coords.
@@ -155,7 +157,8 @@ export function paintReflection(
   grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 1)');
   off.ctx.fillStyle = grad;
-  off.ctx.fillRect(0, 0, w, h);
+  // And the row that antialiasing puts just outside.
+  off.ctx.fillRect(-1, -1, w + 2, h + 2);
 
   // 3) Draw the faded copy vertically flipped, just below the element.
   ctx.save();
@@ -169,6 +172,7 @@ export function paintReflection(
   ctx.translate(0, h + reflection.distance);
   ctx.scale(1, -1);
   ctx.translate(0, -h);
-  ctx.drawImage(off.canvas, 0, 0, w, h);
+  if (layer) drawLayer(ctx, layer);
+  else ctx.drawImage(off.canvas, 0, 0, w, h);
   ctx.restore();
 }

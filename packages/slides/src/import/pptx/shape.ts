@@ -79,8 +79,8 @@ import {
 import { ImportReport } from './report';
 import { parseTable } from './table';
 import type { TableStyleMap } from './table-style';
-import { placeBulletPictures, type PendingBullets } from './bullet-picture';
-import { detectTextPlacement, detectTextWrap, mapTextDirection } from './text-flow';
+import { placeTextPictures, type PendingPictures } from './text-picture';
+import { detectTextPlacement, detectTextWrap, mapTextDirection, parseTextWarp } from './text-flow';
 import {
   parseTextBody,
   detectAutofitMode,
@@ -904,9 +904,9 @@ async function buildTextBody(
     detectBodyInset(props, ctx.scale) ?? (ctx.inherit ? defaultBodyInset(ctx.scale) : undefined);
   const type = placeholder && OOXML_PH_TO_TYPE[placeholder.type];
   const inherited = textInheritance(ctx, placeholder);
-  const bullets: PendingBullets = [];
+  const pictures: PendingPictures = [];
   const blocks = parseTextBody(txBody, {
-    bullets,
+    pictures,
     rels: ctx.rels,
     report: ctx.report,
     clrMap: ctx.clrMap,
@@ -920,10 +920,9 @@ async function buildTextBody(
   const firstP = child(txBody, 'p');
   const firstPPr = firstP && child(firstP, 'pPr');
   if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
-  await placeBulletPictures(bullets, ctx);
+  await placeTextPictures(pictures, imageContext(ctx));
   const bodyPr = child(props, 'bodyPr');
-  const warp = bodyPr && child(bodyPr, 'prstTxWarp');
-  if (warp && attr(warp, 'prst') !== 'textNoShape') ctx.report.textApproximated += 1;
+  const warp = bodyPr && parseTextWarp(bodyPr, ctx.report);
   const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'));
   const wrap = detectTextWrap(props);
   return {
@@ -933,6 +932,7 @@ async function buildTextBody(
     autofit: detectAutofitMode(props),
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),
     ...(inset !== undefined ? { inset } : {}),
+    ...(warp ? { warp } : {}),
     blocks,
   };
 }
@@ -1044,7 +1044,7 @@ export function parseShapeFill(
 const UNKNOWN_PICTURE: ThemeColor = { kind: 'srgb', value: '#A6A6A6' };
 
 /** A picture as a {@link PaintedColor}, on the theme's color for it if any. */
-function toPictureColor(picture: Picture, base?: Fill): PaintedColor {
+export function toPictureColor(picture: Picture, base?: Fill): PaintedColor {
   return {
     ...(base ? representativeColor(base) : UNKNOWN_PICTURE),
     paint: { kind: 'picture', ...picture },

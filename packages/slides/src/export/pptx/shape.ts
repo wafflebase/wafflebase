@@ -180,6 +180,7 @@ export function textElementToXml(
       anchorCenter: data.anchorCenter,
       rotation: data.rotation,
       upright: data.upright,
+      warp: data.warp,
     },
     'p:txBody',
     resolveHyperlinkRId,

@@ -1,4 +1,5 @@
 import {
+  bandRunExtras,
   computeLayout,
   normalizeBlockStyle,
   SLIDES_LAYOUT_OPTIONS,
@@ -21,6 +22,7 @@ import {
   pointBounds,
   buildElementWorldLookup,
   compoundGaps,
+  effectsOfText,
   dashArray,
   flowAnchor,
   freeformEnds,
@@ -28,18 +30,21 @@ import {
   freeformSubpaths,
   layoutChart,
   lineBounds,
+  liftTextEffects,
   paintOverhang,
   presetTextInset,
   readChartData,
   chartLook,
   readEffects,
   readPicture,
+  readTextWarp,
   readTile,
   scaleBlocks,
   shadeFill,
   strokePasses,
   textBodyFrame,
   textLayoutOptions,
+  warpText,
 } from '@wafflebase/slides';
 import type {
   ArrowheadPair,
@@ -51,9 +56,16 @@ import type {
   LineEnds,
   Stroke,
   TextBody,
+  TextWarp,
   Theme,
 } from '@wafflebase/slides';
-import { MASK_COST, spendRaster, withEffects } from './effects';
+import {
+  MASK_COST,
+  matrix,
+  reflected,
+  spendRaster,
+  withEffects,
+} from './effects';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
 import {
   addDef,
@@ -66,7 +78,13 @@ import {
 } from './paint';
 import { freeformPathData, shapeLayers, type ShapeLayer } from './path';
 import { attrs, esc, fontStack, n } from './svg';
-import { paintLayout, PX_PER_PT, type TextPaint } from './text';
+import {
+  estimatedInk,
+  paintLayout,
+  PX_PER_PT,
+  type TextBudget,
+  type TextPaint,
+} from './text';
 
 /**
  * The slides scene model (slides and boards share it) painted as SVG.
@@ -78,8 +96,8 @@ import { paintLayout, PX_PER_PT, type TextPaint } from './text';
  * are embedded when the caller can fetch their bytes, else drawn as
  * labelled placeholders, and so are charts that do not say how they look
  * (`data.format`, which a PPTX import writes). Of the effects, those a PPTX
- * import brings are drawn (`effects.ts`); shadows made in the app,
- * reflections and image brightness and contrast are not.
+ * import brings are drawn (`effects.ts`), reflections only of text; shadows
+ * made in the app and image brightness and contrast are not.
  */
 
 export interface SceneImages {
@@ -117,6 +135,8 @@ export interface SceneContext {
   view: { w: number; h: number };
   /** Gradients, patterns and clips the markup refers to; see {@link defsMarkup}. */
   defs: Defs;
+  /** What the text effects of the scene may still take. */
+  textBudget: TextBudget;
   /**
    * Set within a group with effects. Those of a group in it are left out: each
    * level would multiply what the rasterizer has to paint.
@@ -636,7 +656,11 @@ export function layoutBlocks(
     );
   let prepared: Block[] = blocks.map((b) => ({
     ...b,
-    inlines: b.inlines ?? [],
+    inlines: (b.inlines ?? []).map((inline) => {
+      const style = { ...inline.style };
+      bandRunExtras(style);
+      return { ...inline, style };
+    }),
     style: normalizeBlockStyle(b.style ?? {}),
   }));
   prepared = scaleBlocks(prepared, ctx.fontScale);
@@ -676,13 +700,32 @@ export function textPaint(ctx: SceneContext, backdrop?: string): TextPaint {
       }
       return resolvePaint(stored, ctx.theme)?.color;
     },
-    fill: (stored, box) => paintServer(stored, box, ctx.theme, ctx.defs),
-    blur: (px) =>
-      addDef(
-        ctx.defs,
-        (id) =>
-          `<filter ${attrs({ id, x: '-50%', y: '-50%', width: '200%', height: '200%' })}><feGaussianBlur ${attrs({ stdDeviation: px })}/></filter>`,
-      ),
+    budget: ctx.textBudget,
+    fill: (stored, box) => {
+      if (!readPicture(stored)) {
+        return paintServer(stored, box, ctx.theme, ctx.defs);
+      }
+      // Each is a pattern with the picture in it.
+      if (ctx.textBudget.copies <= 0) return undefined;
+      ctx.textBudget.copies -= 1;
+      return pictureFill(stored, box, ctx);
+    },
+    blur: (px, { w, h }) =>
+      // The filter reaches half a box further on every side.
+      spendRaster(ctx, 1, { w: 2 * w, h: 2 * h })
+        ? addDef(
+            ctx.defs,
+            (id) =>
+              `<filter ${attrs({ id, x: '-50%', y: '-50%', width: '200%', height: '200%' })}><feGaussianBlur ${attrs({ stdDeviation: px })}/></filter>`,
+          )
+        : undefined,
+    effect: (body, effect, box) => {
+      const { reflection, ...rest } = effectsOfText(effect);
+      if (reflection) return reflected(body, reflection, box, ctx.defs);
+      // Room for glyphs that lean out of the box.
+      return withEffects(body, rest, { ...box, rotation: 0 }, box.h / 2, ctx);
+    },
+    ownUnderlines: true,
     defaultColor: fallback,
     defaultFont: ctx.theme.fonts?.body,
     image: (box, src, alt) => imageMarkup(box, src, alt, 'contain', ctx),
@@ -726,10 +769,109 @@ function textBody(
   const slack = box.h - layout.totalHeight;
   const originY =
     box.y + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
-  const text = paintLayout(layout, box.x, originY, textPaint(ctx, backdrop));
+  const paint = textPaint(ctx, backdrop);
+  const warp = readTextWarp(body.warp);
+  const text =
+    (warp && warpedText(layout, warp, box, originY - box.y, paint, ctx)) ??
+    paintLayout(layout, box.x, originY, paint);
   if (box.rotation === 0) return text;
   const angle = (box.rotation * 180) / Math.PI;
   return `<g transform="rotate(${n(angle)} ${n(box.x + box.w / 2)} ${n(box.y + box.h / 2)})">${text}</g>`;
+}
+
+/** The mesh text is bent over: coarse, as each triangle has the text painted again. */
+const WARP_MESH = { columns: 16, rows: 1 };
+/** Most texts one scene bends; the others stay flat. */
+const MAX_WARPS = 12;
+const WARP_PREFIX = 'warp';
+/** Longest markup of a text that is bent: many times what a WordArt has. */
+const MAX_WARPED_MARKUP = 50_000;
+
+/**
+ * WordArt, as `warped-text.ts` of the slides package paints it: the flat text
+ * once per triangle of a mesh, clipped to it, or whole glyphs on a path.
+ * `undefined` when there is nothing to bend.
+ */
+function warpedText(
+  flat: DocumentLayout,
+  warp: TextWarp,
+  box: Frame,
+  originY: number,
+  paint: TextPaint,
+  ctx: SceneContext,
+): string | undefined {
+  const used = [...ctx.defs.keys()].filter((k) => k.startsWith(WARP_PREFIX));
+  if (used.length >= MAX_WARPS) return undefined;
+  const { blocks, effects } = liftTextEffects(flat.blocks.map((b) => b.block));
+  // Of the same size: effects take no room.
+  const layout: DocumentLayout = {
+    ...flat,
+    blocks: flat.blocks.map((b, i) => ({
+      ...b,
+      block: blocks[i],
+      lines: b.lines.map((line) => ({
+        ...line,
+        runs: line.runs.map((run) => ({
+          ...run,
+          inline: blocks[i].inlines[run.inlineIndex] ?? run.inline,
+        })),
+      })),
+    })),
+  };
+  const warped = warpText(
+    warp,
+    box,
+    layout,
+    { x: 0, y: originY },
+    (run, line) =>
+      estimatedInk(
+        run,
+        line.baseline ?? (line.height + (line.maxFontSizePx ?? 0) * 0.8) / 2,
+      ),
+    WARP_MESH,
+  );
+  if (!warped) return undefined;
+  let body: string;
+  if (warped.kind === 'glyphs') {
+    body = warped.glyphs
+      .map(({ layout: glyph, m, line }) => {
+        const { fill } = paint;
+        const across = { x: line.x, w: line.width };
+        const own: TextPaint = {
+          ...paint,
+          place: 'center',
+          fill: fill && ((color, at) => fill(color, { ...at, ...across })),
+        };
+        return `<g ${attrs({ transform: matrix(m) })}>${paintLayout(glyph, 0, 0, own)}</g>`;
+      })
+      .join('');
+  } else {
+    const id = `${WARP_PREFIX}${used.length}`;
+    const text = paintLayout(layout, 0, originY, { ...paint, place: 'fit' });
+    if (text.length > MAX_WARPED_MARKUP) return undefined;
+    ctx.defs.set(id, `<g ${attrs({ id })}>${text}</g>`);
+    body = warped.triangles
+      .map(({ from, m }) => {
+        const d = `M${from.map((p) => `${n(p.x)} ${n(p.y)}`).join('L')}Z`;
+        // Without anti-aliasing: the triangles meet in hairlines otherwise.
+        const clip = addDef(
+          ctx.defs,
+          (clipId) =>
+            `<clipPath ${attrs({ id: clipId })}><path ${attrs({ d, 'shape-rendering': 'crispEdges' })}/></clipPath>`,
+        );
+        return `<g ${attrs({ transform: matrix(m) })}><g ${attrs({ 'clip-path': clip })}><use ${attrs({ href: `#${id}` })}/></g></g>`;
+      })
+      .join('');
+  }
+  if (effects) {
+    const { reflection, ...rest } = effects;
+    const frame = { x: 0, y: 0, w: box.w, h: box.h, rotation: 0 };
+    body = withEffects(body, rest, frame, TEXT_OVERHANG, ctx);
+    if (reflection) {
+      body = reflected(body, reflection, frame, ctx.defs) + body;
+    }
+  }
+  return `<g ${attrs({ transform: `translate(${n(box.x)} ${n(box.y)})` })}>${body}</g>`;
 }
 
 // ------------------------------------------------------------------ media

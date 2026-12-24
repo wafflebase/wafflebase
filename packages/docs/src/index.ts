@@ -158,13 +158,23 @@ export {
   type TextBoxEditorAPI,
   type TextBoxEditorOptions,
 } from './view/text-box-editor.js';
-export { paintLayout, type PaintLayoutOpts, type TextPaintResolver } from './view/paint-layout.js';
+export { paintLayout, runInk, type PaintLayoutOpts, type SilhouettePainter, type TextPaintResolver } from './view/paint-layout.js';
 export { findPositionAtPixel, type PixelPosition } from './view/find-position-at-pixel.js';
 export type { TableMergeContext } from './view/table-merge-context.js';
 export { mapSymbolChars } from './import/hwp/symbol-chars.js';
 export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
 export { bandRunExtras, readRunExtras } from './model/run-extras.js';
 export type { RunExtras, TextEffects, TextField } from './model/run-extras.js';
+export {
+  coarseUnderline,
+  exactUnderline,
+  isUnderlineKind,
+  scriptShift,
+  underlineSpans,
+  underlineStrokes,
+  wavePoints,
+} from './model/underline.js';
+export type { UnderlineKind, UnderlineStroke } from './model/underline.js';
 export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from './view/layout.js';
 export type {

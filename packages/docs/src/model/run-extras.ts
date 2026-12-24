@@ -1,4 +1,5 @@
 import { storedColorsEqual, type StoredColor } from './color.js';
+import { isUnderlineKind, type UnderlineKind } from './underline.js';
 
 /**
  * Run formatting only presentations author (imported from DrawingML). The
@@ -11,6 +12,18 @@ export interface RunExtras {
   /** Face of complex-script characters (`<a:cs>`); absent = `fontFamily`. */
   csFontFamily?: string;
   textEffects?: TextEffects;
+  /**
+   * The exact underline (`@u`) behind the coarser `underlineStyle`, and its
+   * thickness in points (`<a:uLn w>`). Read them with `exactUnderline`.
+   */
+  underlineKind?: UnderlineKind;
+  underlineWidth?: number;
+  /**
+   * How far above (> 0) or below the baseline a super- or subscript stands, as
+   * a share of the font size (`@baseline`). Read it with `scriptShift`; absent =
+   * the editor's own shift.
+   */
+  baselineShift?: number;
   /** The run's text is computed (`<a:fld>`); `text` is what it last said. */
   field?: TextField;
 }
@@ -23,6 +36,13 @@ export interface TextEffects {
   hollow?: boolean;
   shadow?: { color: StoredColor; blur: number; dx: number; dy: number };
   glow?: { color: StoredColor; radius: number };
+  /** A shadow the surroundings of the glyphs cast onto them. */
+  innerShadow?: TextEffects['shadow'];
+  /**
+   * A mirror image under the text, `distance` below it, as opaque as `opacity`
+   * at its edge and faded out after `size` (0..1) of the height.
+   */
+  reflection?: { opacity: number; size: number; distance: number };
 }
 
 export interface TextField {
@@ -37,11 +57,16 @@ export const CLEAR_RUN_EXTRAS = {
   eaFontFamily: undefined,
   csFontFamily: undefined,
   textEffects: undefined,
+  underlineKind: undefined,
+  underlineWidth: undefined,
+  baselineShift: undefined,
 } as const;
 
 /** DrawingML's widest line (`ST_LineWidth`), used to bound every length here. */
 const MAX_EFFECT_PT = 20116800 / 12700;
 const MAX_NAME = 200;
+/** DrawingML does not bound `@baseline`; ten times the font size leaves any slide. */
+const MAX_SHIFT = 10;
 
 const record = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -51,11 +76,26 @@ const length = (v: unknown, min = 0): number | undefined =>
     ? Math.max(min, Math.min(MAX_EFFECT_PT, v))
     : undefined;
 
+const share = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : undefined;
+
 const color = (v: unknown): StoredColor | undefined =>
   typeof v === 'string' || record(v) ? (v as StoredColor) : undefined;
 
 const name = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' && v.length <= MAX_NAME ? v : undefined;
+
+function normalizeShadow(raw: unknown): TextEffects['shadow'] {
+  const from = record(raw);
+  const shade = color(from?.color);
+  if (!from || !shade) return undefined;
+  return {
+    color: shade,
+    blur: length(from.blur) ?? 0,
+    dx: length(from.dx, -MAX_EFFECT_PT) ?? 0,
+    dy: length(from.dy, -MAX_EFFECT_PT) ?? 0,
+  };
+}
 
 function normalizeTextEffects(raw: unknown): TextEffects | undefined {
   const from = record(raw);
@@ -66,20 +106,17 @@ function normalizeTextEffects(raw: unknown): TextEffects | undefined {
   const lineColor = color(outline?.color);
   if (width && lineColor) out.outline = { color: lineColor, width };
   if (from.hollow === true) out.hollow = true;
-  const shadow = record(from.shadow);
-  const shadowColor = color(shadow?.color);
-  if (shadow && shadowColor) {
-    out.shadow = {
-      color: shadowColor,
-      blur: length(shadow.blur) ?? 0,
-      dx: length(shadow.dx, -MAX_EFFECT_PT) ?? 0,
-      dy: length(shadow.dy, -MAX_EFFECT_PT) ?? 0,
-    };
-  }
+  const shadow = normalizeShadow(from.shadow);
+  if (shadow) out.shadow = shadow;
   const glow = record(from.glow);
   const radius = length(glow?.radius);
   const glowColor = color(glow?.color);
   if (radius && glowColor) out.glow = { color: glowColor, radius };
+  const innerShadow = normalizeShadow(from.innerShadow);
+  if (innerShadow) out.innerShadow = innerShadow;
+  const reflection = record(from.reflection);
+  const [opacity, size] = [share(reflection?.opacity), share(reflection?.size)];
+  if (opacity && size) out.reflection = { opacity, size, distance: length(reflection?.distance) ?? 0 };
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -97,15 +134,23 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
   const csFontFamily = name(style.csFontFamily);
   const textEffects = normalizeTextEffects(style.textEffects);
   const field = normalizeField(style.field);
+  const { underlineKind, baselineShift } = style;
+  const underlineWidth = length(style.underlineWidth);
+  const shifted = typeof baselineShift === 'number' && Number.isFinite(baselineShift) && baselineShift !== 0;
   return {
     ...(eaFontFamily && { eaFontFamily }),
     ...(csFontFamily && { csFontFamily }),
     ...(textEffects && { textEffects }),
+    ...(isUnderlineKind(underlineKind) && { underlineKind }),
+    ...(underlineWidth && { underlineWidth }),
+    ...(shifted && { baselineShift: Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, baselineShift)) }),
     ...(field && { field }),
   };
 }
 
-const KEYS = ['eaFontFamily', 'csFontFamily', 'textEffects', 'field'] as const;
+const KEYS = [
+  'eaFontFamily', 'csFontFamily', 'textEffects', 'underlineKind', 'underlineWidth', 'baselineShift', 'field',
+] as const;
 
 /** {@link readRunExtras} in place, dropping what cannot be read. */
 export function bandRunExtras(style: Record<string, unknown>): void {
@@ -121,6 +166,9 @@ export function runExtrasEqual(a: RunExtras, b: RunExtras): boolean {
   return (
     a.eaFontFamily === b.eaFontFamily &&
     a.csFontFamily === b.csFontFamily &&
+    a.underlineKind === b.underlineKind &&
+    a.underlineWidth === b.underlineWidth &&
+    a.baselineShift === b.baselineShift &&
     a.field?.type === b.field?.type &&
     a.field?.lang === b.field?.lang &&
     effectsEqual(a.textEffects, b.textEffects)
@@ -134,11 +182,18 @@ function effectsEqual(a: TextEffects | undefined, b: TextEffects | undefined): b
     !!a.hollow === !!b.hollow &&
     a.outline?.width === b.outline?.width &&
     storedColorsEqual(a.outline?.color, b.outline?.color) &&
-    a.shadow?.blur === b.shadow?.blur &&
-    a.shadow?.dx === b.shadow?.dx &&
-    a.shadow?.dy === b.shadow?.dy &&
-    storedColorsEqual(a.shadow?.color, b.shadow?.color) &&
+    shadowsEqual(a.shadow, b.shadow) &&
+    shadowsEqual(a.innerShadow, b.innerShadow) &&
+    a.reflection?.opacity === b.reflection?.opacity &&
+    a.reflection?.size === b.reflection?.size &&
+    a.reflection?.distance === b.reflection?.distance &&
     a.glow?.radius === b.glow?.radius &&
     storedColorsEqual(a.glow?.color, b.glow?.color)
+  );
+}
+
+function shadowsEqual(a: TextEffects['shadow'], b: TextEffects['shadow']): boolean {
+  return (
+    a?.blur === b?.blur && a?.dx === b?.dx && a?.dy === b?.dy && storedColorsEqual(a?.color, b?.color)
   );
 }

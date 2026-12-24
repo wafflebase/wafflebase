@@ -8,7 +8,7 @@ import { ImportReport } from '../../../src/import/pptx/report';
 import { parseSlide } from '../../../src/import/pptx/slide';
 import { parseTable } from '../../../src/import/pptx/table';
 import { parseTextBody } from '../../../src/import/pptx/text';
-import { detectTextPlacement } from '../../../src/import/pptx/text-flow';
+import { detectTextPlacement, parseTextWarp } from '../../../src/import/pptx/text-flow';
 import { parseXml } from '../../../src/import/pptx/xml';
 import { picturesOf } from '../../../src/model/picture';
 import type { TableElement, TextElement } from '../../../src/model/element';
@@ -124,17 +124,43 @@ describe('body placement', () => {
   });
 });
 
-describe('picture bullets', () => {
+describe('WordArt warps', () => {
+  const read = (xml: string) => {
+    const report = new ImportReport();
+    return { warp: parseTextWarp(el(`<a:bodyPr>${xml}</a:bodyPr>`), report), count: report.textApproximated };
+  };
+
+  it('keeps preset and adjustments, there and back', () => {
+    const xml = '<a:prstTxWarp prst="textWave1"><a:avLst><a:gd name="adj2" fmla="val 5000"/></a:avLst></a:prstTxWarp>';
+    const { warp, count } = read(xml);
+    expect(warp).toEqual({ preset: 'textWave1', adjustments: [12500, 5000] });
+    expect(count).toBe(0);
+    const out = textBodyToXml({ blocks: [], autofit: 'none', warp });
+    // Ahead of the autofit, as the schema has it.
+    expect(out).toContain(
+      '<a:prstTxWarp prst="textWave1"><a:avLst><a:gd name="adj1" fmla="val 12500"/>'
+      + '<a:gd name="adj2" fmla="val 5000"/></a:avLst></a:prstTxWarp><a:noAutofit/></a:bodyPr>',
+    );
+    expect(textBodyToXml({ blocks: [], warp: { preset: '"/><x' } })).not.toContain('prstTxWarp');
+  });
+
+  it('takes `textNoShape` for none, and counts one it does not know', () => {
+    expect(read('<a:prstTxWarp prst="textNoShape"/>')).toEqual({ warp: undefined, count: 0 });
+    expect(read('<a:prstTxWarp prst="textStar"/>')).toEqual({ warp: undefined, count: 1 });
+  });
+});
+
+describe('pictures in text', () => {
   const PNG = new Uint8Array([137, 80, 78, 71]);
-  const slide = (id: string) => `<p:sld ${NS}><p:cSld><p:spTree><p:sp>
+  const slide = (id: string, run = '<a:r><a:t>x</a:t></a:r>') => `<p:sld ${NS}><p:cSld><p:spTree><p:sp>
     <p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
     <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr>
-    <p:txBody><a:bodyPr/><a:p><a:pPr><a:buBlip><a:blip r:embed="${id}"/></a:buBlip></a:pPr><a:r><a:t>x</a:t></a:r></a:p></p:txBody>
+    <p:txBody><a:bodyPr/><a:p><a:pPr><a:buBlip><a:blip r:embed="${id}"/></a:buBlip></a:pPr>${run}</a:p></p:txBody>
   </p:sp></p:spTree></p:cSld></p:sld>`;
-  const load = async (id: string) => {
+  const load = async (id: string, run?: string) => {
     const report = new ImportReport();
     const files: Record<string, string> = {
-      'ppt/slides/slide1.xml': slide(id),
+      'ppt/slides/slide1.xml': slide(id, run),
       'ppt/slides/_rels/slide1.xml.rels':
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         + '<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/dot.png"/></Relationships>',
@@ -157,6 +183,21 @@ describe('picture bullets', () => {
     expect(block).toMatchObject({ type: 'list-item', listKind: 'unordered', marker: { image: { src: 'https://cdn/dot.png' } } });
     expect(report.skippedImages).toBe(0);
     expect(picturesOf(s.elements).map((p) => p.src)).toEqual(['https://cdn/dot.png']);
+  });
+
+  it('fills a run with its picture, cropped, there and back', async () => {
+    const { slide: s, report } = await load(
+      'rId5',
+      '<a:r><a:rPr><a:blipFill><a:blip r:embed="rId5"/><a:srcRect l="25000"/><a:stretch/></a:blipFill></a:rPr><a:t>x</a:t></a:r>',
+    );
+    const [inline] = s.elements[0].data.blocks[0].inlines;
+    expect(inline.style.color).toMatchObject({
+      kind: 'srgb', paint: { kind: 'picture', src: 'https://cdn/dot.png', crop: { x: 0.25, y: 0, w: 0.75, h: 1 } },
+    });
+    expect([report.textApproximated, report.skippedImages]).toEqual([0, 0]);
+    expect(picturesOf(s.elements)).toHaveLength(2);
+    const xml = textBodyToXml(s.elements[0].data, 'p:txBody', undefined, () => ({ rId: 'rId7', size: null }));
+    expect(xml).toMatch(/<a:rPr[^>]*><a:blipFill [^>]*><a:blip r:embed="rId7"><\/a:blip><a:srcRect l="25000"/);
   });
 
   it('counts one it cannot load and keeps the list', async () => {

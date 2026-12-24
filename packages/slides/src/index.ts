@@ -99,7 +99,9 @@ export {
   type LineEnds,
 } from './model/arrowhead';
 export {
+  effectsOfText,
   isPlainShadow,
+  liftTextEffects,
   multiply,
   paintOverhang,
   readEffects,
@@ -161,6 +163,7 @@ export type {
   TableElement,
   TableRow,
   TextBody,
+  TextWarp,
   TextElement,
   VerticalAnchorMode,
 } from './model/element';
@@ -243,6 +246,8 @@ export {
   siteWorldPos,
 } from './view/canvas/connection-sites';
 export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
+export { scaleTextEffects } from './model/autofit';
+export { readTextWarp, warpText, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
 
 export type { Point } from './model/frame';
 export { flowAnchor, readTextColumns, textBodyFrame, textFlowFrame, textLayoutOptions } from './model/text-flow';

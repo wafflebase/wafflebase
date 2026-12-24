@@ -10,13 +10,20 @@ import { attr, child, children } from './xml';
  * them; the others get their default. `undefined` when it sets none.
  */
 export function parseAdjustments(prstGeom: Element, kind: ShapeKind): number[] | undefined {
-  const avLst = child(prstGeom, 'avLst');
+  return readAdjustments(prstGeom, presetDefinition(kind)?.adjustments ?? []);
+}
+
+/** The values the `<a:avLst>` of `host` gives `slots`; `undefined` when none. */
+export function readAdjustments(
+  host: Element,
+  slots: ReadonlyArray<{ name: string; value: number }>,
+): number[] | undefined {
+  const avLst = child(host, 'avLst');
   const values = new Map<string | undefined, number>();
   for (const gd of avLst ? children(avLst, 'gd') : []) {
     const m = /^val\s+(-?\d+(?:\.\d+)?)/.exec(attr(gd, 'fmla') ?? '');
     if (m) values.set(attr(gd, 'name'), Number(m[1]));
   }
-  const slots = presetDefinition(kind)?.adjustments ?? [];
   if (!slots.some((s) => values.has(s.name))) return undefined;
   return slots.map((s) => values.get(s.name) ?? s.value);
 }

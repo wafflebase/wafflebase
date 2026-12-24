@@ -1,6 +1,7 @@
 import type { TextEffects } from '@wafflebase/docs';
 import type { ColorScheme, PaintedColor, ThemeColor } from '../../model/theme';
 import { parseColorFromContainer, type ClrMap } from './color';
+import { isPlainReflection, parseReflection } from './effects';
 import { parsePatternFill } from './paint-blend';
 import type { ImportReport } from './report';
 import { parseGradientFill, toPaintedColor } from './shape';
@@ -18,8 +19,8 @@ const NO_MAP: ClrMap = new Map();
 
 /**
  * The fill of `host` (a run's `<a:rPr>` or its `<a:ln>`): a color, or one
- * standing for a gradient or pattern. A picture is not painted in text; the run
- * keeps the color it would otherwise have and is counted.
+ * standing for a gradient or pattern. A picture has to be uploaded first, which
+ * is up to the caller.
  */
 export function parseRunFill(host: Element, ctx: RunPaintContext): PaintedColor | undefined {
   const solid = child(host, 'solidFill');
@@ -29,13 +30,13 @@ export function parseRunFill(host: Element, ctx: RunPaintContext): PaintedColor 
   if (gradient) return toPaintedColor(gradient, ctx);
   const patt = child(host, 'pattFill');
   const pattern = patt && parsePatternFill(patt, ctx.clrMap ?? NO_MAP, ctx.themeColors);
-  if ((pattern && !pattern.paint) || child(host, 'blipFill')) ctx.report.textApproximated += 1;
+  if (pattern && !pattern.paint) ctx.report.textApproximated += 1;
   return pattern;
 }
 
 /**
  * `<a:ln>`, `<a:noFill>` and `<a:effectLst>` of a run. Effects we do not paint
- * (reflection, inner shadow, soft edge, ...) are counted.
+ * (a soft edge, a slanted reflection, ...) are counted.
  */
 export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffects | undefined {
   const effects: TextEffects = {};
@@ -50,13 +51,15 @@ export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffect
     effects.outline = { color: color as ThemeColor, width: (attrInt(ln, 'w') ?? 9525) / EMU_PER_PT };
   }
 
+  if (ln && child(ln, 'blipFill')) ctx.report.textApproximated += 1;
+
   const list = child(rPr, 'effectLst');
   for (const effect of list ? children(list) : []) {
     const color = parseColorFromContainer(effect, ctx.clrMap);
-    if (effect.localName === 'outerShdw' && color) {
+    if ((effect.localName === 'outerShdw' || effect.localName === 'innerShdw') && color) {
       const dist = (attrInt(effect, 'dist') ?? 0) / EMU_PER_PT;
       const dir = ((attrInt(effect, 'dir') ?? 0) / 60_000 / 180) * Math.PI;
-      effects.shadow = {
+      effects[effect.localName === 'innerShdw' ? 'innerShadow' : 'shadow'] = {
         color,
         blur: (attrInt(effect, 'blurRad') ?? 0) / EMU_PER_PT,
         dx: dist * Math.cos(dir),
@@ -64,6 +67,9 @@ export function parseTextEffects(rPr: Element, ctx: RunPaintContext): TextEffect
       };
     } else if (effect.localName === 'glow' && color) {
       effects.glow = { color, radius: (attrInt(effect, 'rad') ?? 0) / EMU_PER_PT };
+    } else if (effect.localName === 'reflection') {
+      effects.reflection = parseReflection(effect, { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT });
+      if (!isPlainReflection(effect)) ctx.report.textApproximated += 1;
     } else {
       ctx.report.textApproximated += 1;
     }

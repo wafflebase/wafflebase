@@ -133,11 +133,66 @@ describe('text fill and effects', () => {
     expect(back.shadow!.dx).toBeCloseTo(0);
   });
 
+  it('round-trips an inner shadow and a reflection', () => {
+    const { text, style, report } = one(
+      'A',
+      `<a:effectLst><a:innerShdw blurRad="63500" dist="50800" dir="10800000">${red}</a:innerShdw>` +
+        '<a:reflection blurRad="6350" stA="55000" endPos="45500" dist="12700" dir="5400000" sy="-100000"/></a:effectLst>',
+    );
+    expect(report.textApproximated).toBe(0);
+    expect(style.textEffects).toMatchObject({
+      innerShadow: { blur: 5, dx: -4 },
+      reflection: { opacity: 0.55, size: 0.455, distance: 1 },
+    });
+    const back = again({ text, style });
+    // The order `CT_EffectList` has them in.
+    expect(back.xml).toMatch(/<a:innerShdw.*<a:reflection/);
+    expect(back.inline.style.textEffects!.reflection).toEqual(style.textEffects!.reflection);
+    expect(back.inline.style.textEffects!.innerShadow!.dx).toBeCloseTo(-4);
+  });
+
+  it('round-trips every kind of underline, on a line older clients know', () => {
+    const coarse = {
+      sng: undefined, words: undefined, dbl: 'double', heavy: 'heavy', dotted: 'dotted', dottedHeavy: 'dotted',
+      dash: 'dashed', dashHeavy: 'dashed', dashLong: 'dashed', dashLongHeavy: 'dashed', dotDash: 'dashed',
+      dotDashHeavy: 'dashed', dotDotDash: 'dashed', dotDotDashHeavy: 'dashed', wavy: 'wavy', wavyHeavy: 'wavy', wavyDbl: 'wavy',
+    };
+    for (const [u, underlineStyle] of Object.entries(coarse)) {
+      const { text, style, report } = one('A', '', `u="${u}"`);
+      expect(style.underlineStyle, u).toBe(underlineStyle);
+      expect(report.textApproximated, u).toBe(0);
+      const back = again({ text, style });
+      expect(back.xml).toContain(` u="${u}"`);
+      expect(back.inline.style).toEqual(style);
+    }
+  });
+
+  it('keeps the color and width of an underline', () => {
+    const { text, style } = one('A', `<a:uLn w="38100"><a:solidFill>${red}</a:solidFill></a:uLn>`, 'u="wavy"');
+    expect(style).toMatchObject({ underlineWidth: 3, underlineColor: { kind: 'srgb', value: '#FF0000' } });
+    expect(again({ text, style }).inline.style).toEqual(style);
+    // `uFill` is the one that says what fills the line.
+    const both = one('A', `<a:uLn><a:solidFill>${red}</a:solidFill></a:uLn><a:uFill><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:uFill>`, 'u="sng"');
+    expect(both.style.underlineColor).toEqual({ kind: 'srgb', value: '#00FF00' });
+  });
+
+  it('round-trips any raised or lowered position', () => {
+    for (const [baseline, shift] of [[30000, 0.3], [60000, 0.6], [-10000, -0.1]]) {
+      const { text, style, report } = one('A', '', `baseline="${baseline}"`);
+      expect(style.baselineShift).toBe(shift);
+      expect(style.superscript).toBe(shift > 0 || undefined);
+      expect(report.textApproximated).toBe(0);
+      expect(again({ text, style }).xml).toContain(`baseline="${baseline}"`);
+    }
+    // Changed by a client that knows only two positions.
+    const { style } = one('A', '', 'baseline="60000"');
+    expect(again({ text: 'A', style: { ...style, superscript: undefined, subscript: true } }).xml).toContain('baseline="-25000"');
+  });
+
   it('counts what it simplifies', () => {
-    expect(one('A', '<a:effectLst><a:reflection/></a:effectLst>').report.textApproximated).toBe(1);
-    expect(one('A', '<a:blipFill/>').report.textApproximated).toBe(1);
-    expect(one('A', '', 'u="dotDash"').report.textApproximated).toBe(1);
-    expect(one('A', '', 'baseline="60000"').report.textApproximated).toBe(1);
+    expect(one('A', '<a:effectLst><a:reflection kx="60000"/></a:effectLst>').report.textApproximated).toBe(1);
+    expect(one('A', '<a:effectLst><a:softEdge rad="12700"/></a:effectLst>').report.textApproximated).toBe(1);
+    expect(one('A', `<a:uFill>${gradient}</a:uFill>`, 'u="sng"').report.textApproximated).toBe(1);
     expect(one('A', '', 'u="sng" baseline="30000"').report.textApproximated).toBe(0);
   });
 });

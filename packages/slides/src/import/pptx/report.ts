@@ -65,9 +65,9 @@ export class ImportReport {
   /** Tiled pictures stretched because their size could not be read. */
   picturesApproximated = 0;
   /**
-   * Text formatting drawn as something simpler or left out: a picture fill, a
-   * WordArt warp, a reflection, an unusual underline or raised position, a
-   * symbol-font character Unicode lacks.
+   * Text formatting drawn as something simpler or left out: soft edges, a
+   * slanted reflection, a gradient outline or underline, an unknown WordArt
+   * warp, a symbol-font character Unicode lacks.
    */
   textApproximated = 0;
   /** Links to something we cannot follow, or on something that cannot have one. */

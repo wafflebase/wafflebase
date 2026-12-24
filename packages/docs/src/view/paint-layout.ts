@@ -2,7 +2,7 @@ import type { Block } from '../model/types.js';
 import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
-import type { DocumentLayout, LayoutBlock, LayoutRun } from './layout.js';
+import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
 import { computeListCounters } from './layout.js';
 import type { LayoutPage } from './pagination.js';
 import { Theme as DefaultTheme, type DocTheme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
@@ -11,6 +11,10 @@ import { bulletPictureBox } from './bullet-picture.js';
 import { getOrLoadImage } from './image-cache.js';
 import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
 import { advanceWidth } from './measurer.js';
+import type { TextEffects } from '../model/run-extras.js';
+import {
+  exactUnderline, scriptShift, underlineSpans, underlineStrokes, wavePoints, type UnderlineKind,
+} from '../model/underline.js';
 import { paintGlyphs, paintUnderGlyphs } from './text-effects.js';
 
 /**
@@ -90,6 +94,9 @@ export interface PaintLayoutOpts {
    * color ⇒ the solid.
    */
   textPaint?: TextPaintResolver;
+
+  /** Paints the effects that need text as a picture of its own. Absent ⇒ none. */
+  silhouette?: SilhouettePainter;
 }
 
 /** An image ready to draw, or `null` while it loads; `onLoad` asks to repaint. */
@@ -102,6 +109,20 @@ export type TextPaintResolver = (
   color: StoredColor,
   box: { x: number; y: number; w: number; h: number },
 ) => CanvasGradient | CanvasPattern | undefined;
+
+/**
+ * Paint `body`, text whose ink lies in or near `box`, with an effect made from
+ * its silhouette: shaded by an inner shadow in place of painting it plainly, or
+ * only its reflection, mirrored about the bottom of `box`. `body` can paint on
+ * any context set up in the same coordinates. Returns `false`, having painted
+ * nothing, when it cannot.
+ */
+export type SilhouettePainter = (
+  ctx: CanvasRenderingContext2D,
+  box: { x: number; y: number; w: number; h: number },
+  effect: Pick<TextEffects, 'innerShadow'> | Pick<TextEffects, 'reflection'>,
+  body: (target: CanvasRenderingContext2D) => void,
+) => boolean;
 
 /**
  * Walk a `DocumentLayout` and emit the same per-line / per-run paint
@@ -162,14 +183,17 @@ export function paintLayout(
 
   // 3. Per-block content — runs, list markers, list counters.
   const listCounters = computeListCounters(layout.blocks.map((b) => b.block));
-  for (const lb of blocks) paintUnderBlock(ctx, lb, originX, originY, theme, resolveColor);
+  const { silhouette, textPaint } = opts;
+  for (const lb of blocks) {
+    paintUnderBlock(ctx, lb, originX, originY, { theme, colorResolver: resolveColor, silhouette }, textPaint);
+  }
   for (const lb of blocks) {
     // `renderRun` always skips its own fill here: either the caller
     // painted the backgrounds (skipRunBackgrounds) or step 1 above just
     // did, over exactly the same blocks. Letting it repaint per-run
     // rects on top of a coalesced band would re-band a translucent
     // highlight (words painted twice, inter-word gaps once).
-    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, opts.textPaint, opts.getImage);
+    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette);
   }
 
   // 4. Cursor caret — drawn last so it sits on top of every run.
@@ -184,27 +208,64 @@ export function paintLayout(
   }
 }
 
-/** The shadows and glows of a block's text, which lie under all of it. */
+/** The reflections, shadows and glows of a block's text, which lie under all of it. */
 function paintUnderBlock(
   ctx: CanvasRenderingContext2D,
   lb: LayoutBlock,
   originX: number,
   originY: number,
-  theme: DocTheme,
-  colorResolver: ColorResolver,
+  common: Pick<RenderRunOpts, 'theme' | 'colorResolver' | 'silhouette'>,
+  textPaint: TextPaintResolver | undefined,
 ): void {
   for (const line of lb.lines) {
-    for (const run of line.runs) {
-      const effects = run.inline.style.textEffects;
-      if (!effects?.shadow && !effects?.glow) continue;
-      renderRun(ctx, run, originX + lb.x + (line.x ?? 0), originY + lb.y + line.y, line.height, line.maxFontSizePx, {
-        baseline: line.baseline,
-        textHeight: line.textHeight,
-        theme,
-        colorResolver,
-        underGlyphs: true,
+    if (!line.runs.some((run) => run.inline.style.textEffects)) continue;
+    const x = originX + lb.x + (line.x ?? 0);
+    const y = originY + lb.y + line.y;
+    const opts: RenderRunOpts = { ...common, baseline: line.baseline, textHeight: line.textHeight, skipBackground: true };
+    const render = (target: CanvasRenderingContext2D, run: LayoutRun, extra: RenderRunOpts) =>
+      renderRun(target, run, x, y, line.height, line.maxFontSizePx, { ...opts, ...extra });
+    if (common.silhouette) {
+      const paints = linePaints(line.runs, x, y, line.height, textPaint);
+      paintReflections(ctx, line, x, y, common.silhouette, (target, run) => {
+        render(target, run, { glyphFill: paints?.get(run) });
       });
     }
+    for (const run of line.runs) {
+      const effects = run.inline.style.textEffects;
+      if (effects?.shadow || effects?.glow) render(ctx, run, { underGlyphs: true });
+    }
+  }
+}
+
+/**
+ * The reflections of a line, those of neighbouring runs in one, mirrored about
+ * the lowest ink among them.
+ */
+function paintReflections(
+  ctx: CanvasRenderingContext2D,
+  line: LayoutLine,
+  x: number,
+  y: number,
+  silhouette: SilhouettePainter,
+  render: (target: CanvasRenderingContext2D, run: LayoutRun) => void,
+): void {
+  const { runs } = line;
+  const mirror = (run: LayoutRun | undefined) => run?.inline.style.textEffects?.reflection;
+  for (let i = 0; i < runs.length; i++) {
+    const reflection = mirror(runs[i]);
+    if (!reflection) continue;
+    const first = i;
+    while (JSON.stringify(mirror(runs[i + 1])) === JSON.stringify(reflection)) i++;
+    const span = runs.slice(first, i + 1);
+    const left = Math.min(...span.map((run) => run.x));
+    const right = Math.max(...span.map((run) => run.x + run.width));
+    const inks = span.map((run) => runInk(ctx, run, line, y)).filter((ink) => ink !== undefined);
+    if (inks.length === 0) continue;
+    const top = Math.min(...inks.map((ink) => ink.top));
+    const bottom = Math.max(...inks.map((ink) => ink.bottom));
+    silhouette(ctx, { x: x + left, y: top, w: right - left, h: bottom - top }, { reflection }, (target) => {
+      for (const run of span) render(target, run);
+    });
   }
 }
 
@@ -262,6 +323,7 @@ function paintBlock(
   resolveColor: ColorResolver,
   textPaint: TextPaintResolver | undefined,
   getImage: ImageProvider = getOrLoadImage,
+  silhouette?: SilhouettePainter,
 ): void {
   const block = lb.block;
   if (
@@ -289,6 +351,7 @@ function paintBlock(
         requestRender,
         colorResolver: resolveColor,
         glyphFill: paints?.get(run),
+        silhouette,
       });
     }
 
@@ -489,6 +552,72 @@ export interface RenderRunOpts {
   glyphFill?: CanvasGradient | CanvasPattern;
   /** Paint only what lies under the glyphs: their shadow and glow. */
   underGlyphs?: boolean;
+  /** Paints an inner shadow. */
+  silhouette?: SilhouettePainter;
+}
+
+/**
+ * The box a run's glyphs fill, in the coordinates `lineY` is in and `x` from
+ * the line's start; `undefined` for a run without ink. Sets the font of `ctx`.
+ */
+export function runInk(
+  ctx: CanvasRenderingContext2D,
+  run: LayoutRun,
+  line: Pick<LayoutLine, 'height' | 'maxFontSizePx' | 'baseline'>,
+  lineY: number,
+): { left: number; right: number; top: number; bottom: number } | undefined {
+  const { style } = run.inline;
+  if (run.tab || style.image || !run.text.trim()) return undefined;
+  const { fontPx, baselineY } = placeRun(ctx, run, lineY, line.height, line.maxFontSizePx, line.baseline);
+  const text = style.caps ? run.text.toUpperCase() : run.text;
+  const m = ctx.measureText(text);
+  // Bearings are a side's only difference from the laid-out width.
+  const scale = style.charScale ?? 1;
+  const {
+    actualBoundingBoxLeft: left = 0,
+    actualBoundingBoxRight: right = m.width,
+    // Where the context does not say, about what a Latin face has.
+    actualBoundingBoxAscent: ascent = 0.72 * fontPx,
+    actualBoundingBoxDescent: descent = 0.21 * fontPx,
+  } = m;
+  return {
+    left: run.x - left * scale,
+    right: run.x + run.width - (m.width - right) * scale,
+    top: baselineY - ascent,
+    bottom: baselineY + descent,
+  };
+}
+
+/** Set the font of `ctx` to a run's, and tell its size as drawn and its baseline. */
+function placeRun(
+  ctx: CanvasRenderingContext2D,
+  run: LayoutRun,
+  lineY: number,
+  lineHeight: number,
+  lineMaxFontSizePx: number | undefined,
+  baseline: number | undefined,
+  theme: DocTheme = DefaultTheme,
+): { fontPx: number; baselineY: number } {
+  const { style } = run.inline;
+  const originalFontSizePx = ptToPx(style.fontSize ?? theme.defaultFontSize);
+  // Superscript/subscript: reduce font size to 60% and shift baseline
+  const script = style.superscript === true || style.subscript === true;
+  const fontSize = script ? (style.fontSize ?? theme.defaultFontSize) * 0.6 : style.fontSize;
+  ctx.font = buildFont(fontSize, style.fontFamily, style.bold, style.italic);
+  // Base baseline is derived from the line's tallest run so every run on
+  // the line shares one baseline (matching Google Docs). Falling back to
+  // the run's own size preserves prior behaviour for non-text lines that
+  // never passed through `assignLineHeights`. The super/subscript shifts
+  // below intentionally stay keyed to the run's OWN size — they move a run
+  // relative to itself.
+  const lineBaseline = Math.round(
+    lineBaselineY(lineY, lineHeight, lineMaxFontSizePx ?? originalFontSizePx, baseline),
+  );
+  const shift = originalFontSizePx * scriptShift(style);
+  return {
+    fontPx: ptToPx(fontSize ?? theme.defaultFontSize),
+    baselineY: lineBaseline - Math.sign(shift) * Math.round(Math.abs(shift)),
+  };
 }
 
 /**
@@ -641,15 +770,6 @@ export function renderRun(
     return;
   }
 
-  const originalFontSizePx = ptToPx(style.fontSize ?? theme.defaultFontSize);
-
-  // Superscript/subscript: reduce font size to 60% and shift baseline
-  const isSuperscript = style.superscript === true;
-  const isSubscript = style.subscript === true;
-  const renderFontSize = (isSuperscript || isSubscript)
-    ? (style.fontSize ?? theme.defaultFontSize) * 0.6
-    : style.fontSize;
-
   // Link defaults: blue text + underline (user-set values take precedence).
   //
   // On an `href` run the *absence* of `underline` therefore means "underlined"
@@ -669,39 +789,20 @@ export function renderRun(
     if (style.underline === undefined) showUnderline = true;
   }
 
-  ctx.font = buildFont(
-    renderFontSize,
-    style.fontFamily,
-    style.bold,
-    style.italic,
-  );
+  const { fontPx, baselineY } = placeRun(ctx, run, lineY, lineHeight, lineMaxFontSizePx, opts.baseline, theme);
   ctx.fillStyle = textColor;
   ctx.textBaseline = 'alphabetic';
-
-  // Base baseline is derived from the line's tallest run so every run on
-  // the line shares one baseline (matching Google Docs). Falling back to
-  // the run's own size preserves prior behaviour for non-text lines that
-  // never passed through `assignLineHeights`. The super/subscript shifts
-  // below intentionally stay keyed to the run's OWN size — they move a run
-  // relative to itself.
-  let baselineY = Math.round(
-    lineBaselineY(lineY, lineHeight, lineMaxFontSizePx ?? originalFontSizePx, opts.baseline),
-  );
-  if (isSuperscript) {
-    baselineY -= Math.round(originalFontSizePx * 0.4);
-  } else if (isSubscript) {
-    baselineY += Math.round(originalFontSizePx * 0.2);
-  }
   const x = Math.round(lineX + run.x);
 
-  const drawGlyphs = (mode: 'fill' | 'stroke') => {
+  const glyphsOn = (target: CanvasRenderingContext2D) => (mode: 'fill' | 'stroke') => {
     // A tab has a width but no glyph; only its decorations are drawn.
     if (run.tab) return;
-    if (run.rtl) ctx.direction = 'rtl';
-    if (run.rtl) ctx.textAlign = 'left';
-    fillSpacedText(ctx, run.text, x, baselineY, style, run.vertical, mode);
-    if (run.rtl) ctx.direction = 'ltr';
+    if (run.rtl) target.direction = 'rtl';
+    if (run.rtl) target.textAlign = 'left';
+    fillSpacedText(target, run.text, x, baselineY, style, run.vertical, mode);
+    if (run.rtl) target.direction = 'ltr';
   };
+  const drawGlyphs = glyphsOn(ctx);
   if (opts.underGlyphs) {
     if (style.textEffects) paintUnderGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
     return;
@@ -725,14 +826,33 @@ export function renderRun(
   }
 
   if (opts.glyphFill) ctx.fillStyle = opts.glyphFill;
-  paintGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
+  const { font, fillStyle } = ctx;
+  const innerShadow = !run.tab && style.textEffects?.innerShadow;
+  const shaded = innerShadow && opts.silhouette?.(
+    ctx, { x, y: baselineY - fontPx, w: run.width, h: 1.3 * fontPx }, { innerShadow },
+    (target) => {
+      Object.assign(target, { font, fillStyle, textBaseline: 'alphabetic' });
+      paintGlyphs(target, style.textEffects, resolveColor, glyphsOn(target));
+    },
+  );
+  if (!shaded) paintGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
 
-  if (showUnderline) {
+  const kind = showUnderline ? exactUnderline(style) : undefined;
+  // Asked only for a color there is: a resolver may have one for none at all.
+  const underlineColor = style.underlineColor
+    ? resolveStoredColor(resolveColor, style.underlineColor) ?? textColor
+    : textColor;
+  if (kind) {
+    ctx.save();
+    ctx.strokeStyle = underlineColor;
+    strokeUnderline(ctx, run, kind, x, baselineY, fontPx);
+    ctx.restore();
+  } else if (showUnderline) {
     const underlineY = baselineY + 2;
     const uStyle = style.underlineStyle;
     ctx.save();
     ctx.beginPath();
-    ctx.strokeStyle = resolveStoredColor(resolveColor, style.underlineColor) ?? textColor;
+    ctx.strokeStyle = underlineColor;
     ctx.lineWidth = uStyle === 'heavy' ? 2 : 1;
     if (uStyle === 'dotted') ctx.setLineDash([1, 2]);
     else if (uStyle === 'dashed') ctx.setLineDash([3, 2]);
@@ -775,12 +895,7 @@ export function renderRun(
   }
 
   if (style.strikethrough) {
-    const renderFontSizePx = ptToPx(
-      (isSuperscript || isSubscript)
-        ? (style.fontSize ?? theme.defaultFontSize) * 0.6
-        : (style.fontSize ?? theme.defaultFontSize),
-    );
-    const strikeY = Math.round(baselineY - renderFontSizePx * 0.3);
+    const strikeY = Math.round(baselineY - fontPx * 0.3);
     ctx.beginPath();
     ctx.strokeStyle = textColor;
     ctx.lineWidth = 1;
@@ -793,6 +908,37 @@ export function renderRun(
     } else {
       ctx.moveTo(x, strikeY);
       ctx.lineTo(x + run.width, strikeY);
+    }
+    ctx.stroke();
+  }
+}
+
+/** Every kind of underline DrawingML has, in the stroke style set on `ctx`. */
+function strokeUnderline(
+  ctx: CanvasRenderingContext2D,
+  run: LayoutRun,
+  kind: UnderlineKind,
+  x: number,
+  baselineY: number,
+  fontPx: number,
+): void {
+  const { underlineWidth } = run.inline.style;
+  // The offsets of a right-to-left run count from its other edge.
+  const spans = underlineSpans(kind, run.text, run.width, run.rtl ? undefined : run.charOffsets);
+  for (const line of underlineStrokes(kind, fontPx, underlineWidth && ptToPx(underlineWidth))) {
+    const y = baselineY + line.y;
+    ctx.lineWidth = line.width;
+    ctx.setLineDash(line.dash ?? []);
+    ctx.beginPath();
+    for (const [from, to] of spans) {
+      if (line.wave) {
+        wavePoints(x + from, x + to, y, line.wave).forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        continue;
+      }
+      // Words are runs of their own: dashes keep step from one to the next.
+      ctx.lineDashOffset = x + from;
+      ctx.moveTo(x + from, y);
+      ctx.lineTo(x + to, y);
     }
     ctx.stroke();
   }

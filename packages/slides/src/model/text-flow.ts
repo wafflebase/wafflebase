@@ -74,9 +74,9 @@ export function textBodyFrame(
   return textFlowFrame(box, body.direction);
 }
 
-/** Whether a body's box may follow the height of its text. */
-export function growsWithText(body: TextPlacement & Pick<TextBody, 'columns'>): boolean {
-  return !body.direction && !body.rotation && !body.upright && !readTextColumns(body.columns);
+/** Whether a body's box may follow the height of its text. Warped text follows its box. */
+export function growsWithText(body: TextPlacement & Pick<TextBody, 'columns' | 'warp'>): boolean {
+  return !body.warp && !body.direction && !body.rotation && !body.upright && !readTextColumns(body.columns);
 }
 
 /** The bounding box of a rect in `flow`'s own coordinates, in those `flow` sits in. */

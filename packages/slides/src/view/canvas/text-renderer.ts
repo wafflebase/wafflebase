@@ -8,6 +8,7 @@ import {
   type Block,
   type ColorResolver,
   type DocumentLayout,
+  type SilhouettePainter,
   type StoredColor,
   type TextPaintResolver,
 } from '@wafflebase/docs';
@@ -23,9 +24,15 @@ import type { PlaceholderStyle } from '../../model/master';
 import type { PaintedColor, Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { noteTextLinks } from './link-recorder';
+import { noteTextLinks, recordsLinks } from './link-recorder';
 import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
-import { paintFill } from './picture-renderer';
+import { paintFill, pictureStyle } from './picture-renderer';
+import { paintReflection } from './effects-renderer';
+import { paintWithEffects } from './silhouette-effects';
+import { readTextWarp } from './shapes/text-warp';
+import { paintAcrossLine, warpedText } from './warped-text';
+import { effectsOfText, liftTextEffects, TEXT_OVERHANG } from '../../model/effects';
+import { readPicture } from '../../model/picture';
 import { strokeShapePath } from './stroke-renderer';
 import { flowAnchor, textBodyFrame, textLayoutOptions } from '../../model/text-flow';
 import { getOrLoadImage } from './image-cache';
@@ -277,15 +284,21 @@ export function paintTextBody(
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
+  // Bent text is one picture: its effects follow the bent glyphs, not the flat ones.
+  const warp = recordsLinks(ctx) ? undefined : readTextWarp(body.warp);
+  const lifted = warp && liftTextEffects(toLayout);
+  if (lifted) toLayout = lifted.blocks;
+
   const layout = layoutBody(toLayout, innerW, innerH, body);
   const paintOpts = {
     colorResolver: makeColorResolver(theme),
     textPaint: makeTextPaint(ctx, theme),
     getImage: bulletImage,
+    silhouette: makeSilhouettePainter(theme),
   };
   const anchor = flowAnchor(body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top', body.direction);
   const originY = computeVerticalOriginY(anchor, innerH, layout.totalHeight);
-  const paint = (x: number, y: number): void => {
+  const paintOn = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
     const { paragraphs } = opts;
     const rest = paragraphs?.size ? (i: number) => !paragraphs.has(i) : undefined;
     paintLayout(ctx, layout, x, y, { ...paintOpts, paintsBlock: rest });
@@ -302,21 +315,79 @@ export function paintTextBody(
       });
     }
   };
-  if (textBox.rotation === 0) return paint(textBox.x, textBox.y + originY);
+  const paint = (x: number, y: number): void => {
+    const box = { w: innerW, h: innerH };
+    const bent = warp && warpedText(ctx, box, warp, {
+      layout,
+      origin: { x: 0, y: originY },
+      paint: (target) => paintOn(target, 0, originY),
+      paintGlyph: (target, glyph, line) =>
+        paintLayout(target, glyph, 0, 0, { ...paintOpts, textPaint: paintAcrossLine(paintOpts.textPaint, line) }),
+      key: opts.paragraphs?.size ? undefined : warpKey([warp, box, originY, theme.colors, body.direction], toLayout),
+    });
+    if (!bent) return paintOn(ctx, x, y + originY);
+    ctx.save();
+    ctx.translate(x, y);
+    const { reflection, ...effects } = lifted?.effects ?? {};
+    const show = (target: CanvasRenderingContext2D) => {
+      if (!paintWithEffects(target, box, effects, theme, bent, { overhang: TEXT_OVERHANG })) bent(target);
+    };
+    if (reflection) paintReflection(ctx, box, reflection, show);
+    show(ctx);
+    ctx.restore();
+  };
+  if (textBox.rotation === 0) return paint(textBox.x, textBox.y);
   ctx.save();
   ctx.translate(textBox.x + textBox.w / 2, textBox.y + textBox.h / 2);
   ctx.rotate(textBox.rotation);
   ctx.translate(-textBox.w / 2, -textBox.h / 2);
-  paint(0, originY);
+  paint(0, 0);
   ctx.restore();
+}
+
+/** What warped text is kept under; `undefined` while a picture in it is not there yet. */
+function warpKey(parts: unknown[], blocks: Block[]): string | undefined {
+  const pictures = blocks.flatMap((b) => [
+    b.marker?.image?.src,
+    ...b.inlines.map((i) => readPicture(i.style.color)?.src),
+  ]).filter((src) => typeof src === 'string' && src !== '');
+  if (pictures.some((src) => !bulletImage(src as string))) return undefined;
+  return JSON.stringify([parts, blocks]);
+}
+
+/** Paints the inner shadows and the reflections of runs, as those of elements are. */
+export function makeSilhouettePainter(theme: Theme): SilhouettePainter {
+  return (ctx, box, effect, body) => {
+    // Glyphs lean out of their box on either side.
+    const lean = box.h / 4;
+    const size = { w: box.w + 2 * lean, h: box.h };
+    const [x, y] = [box.x - lean, box.y];
+    const { reflection, ...effects } = effectsOfText(effect);
+    const paintBody = (target: CanvasRenderingContext2D) => {
+      target.save();
+      target.translate(-x, -y);
+      body(target);
+      target.restore();
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    let painted = true;
+    if (reflection) paintReflection(ctx, size, reflection, paintBody);
+    else painted = paintWithEffects(ctx, size, effects, theme, paintBody, { overhang: lean });
+    ctx.restore();
+    return painted;
+  };
 }
 
 /** Element painting asks for a repaint once a bullet's picture is in (`picturesOf`). */
 const bulletImage = (src: string) => getOrLoadImage(src, () => {});
 
-/** Paints text whose color carries a gradient or pattern with it. */
+/** Paints text whose color carries a gradient, pattern or picture with it. */
 export function makeTextPaint(ctx: CanvasRenderingContext2D, theme: Theme): TextPaintResolver {
-  return (color, { x, y, w, h }) => {
+  return (color, box) => {
+    const picture = pictureStyle(ctx, color, theme, box);
+    if (picture) return picture;
+    const { x, y, w, h } = box;
     const style = resolveFillStyle(ctx, color as PaintedColor, theme, w, h, x, y);
     return typeof style === 'string' ? undefined : style;
   };

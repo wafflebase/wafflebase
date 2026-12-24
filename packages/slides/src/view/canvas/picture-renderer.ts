@@ -274,7 +274,7 @@ function recoloredBitmap(
 }
 
 /**
- * A canvas pattern that repeats `img` as `tile` says over a box at the origin.
+ * A canvas pattern that repeats `img` as `tile` says over `box`.
  * A tile shown smaller than its bitmap is shrunk first, since sampling the full
  * one would turn a fine texture into noise.
  */
@@ -283,7 +283,7 @@ function tileStyle(
   img: Bitmap,
   tile: PictureTile,
   crop: Crop = { x: 0, y: 0, w: 1, h: 1 },
-  box: FrameSize,
+  box: PaintBox,
 ): CanvasPattern | undefined {
   const { w: nw, h: nh } = bitmapSize(img);
   const flipX = tile.flip === 'x' || tile.flip === 'xy';
@@ -310,6 +310,32 @@ function tileStyle(
   const pattern = bitmap && ctx.createPattern(bitmap, 'repeat');
   if (!pattern) return undefined;
   const { x, y } = tileOrigin(tile, box.w, box.h);
-  pattern.setTransform({ a: tile.w / cw, b: 0, c: 0, d: tile.h / ch, e: x, f: y });
+  pattern.setTransform({ a: tile.w / cw, b: 0, c: 0, d: tile.h / ch, e: x + (box.x ?? 0), f: y + (box.y ?? 0) });
   return pattern;
+}
+
+/**
+ * The picture a color carries as a style to fill text with, stretched over
+ * `box` or tiled in it. `undefined` when there is none, or not yet.
+ */
+export function pictureStyle(
+  ctx: CanvasRenderingContext2D,
+  color: unknown,
+  theme: Theme,
+  box: PaintBox,
+): CanvasPattern | undefined {
+  const picture = readPicture(color);
+  const img = picture && getOrLoadImage(picture.src, SUBSCRIBED);
+  if (!img || !(box.w > 0 && box.h > 0)) return undefined;
+  const { tile, crop, src: _, kind: __, ...look } = picture;
+  // A pattern has neither opacity nor filter, so those go into its bitmap.
+  let bitmap: Bitmap | undefined = img;
+  if (Object.keys(look).length > 0) {
+    const { w, h } = bitmapSize(img);
+    const shrink = Math.min(1, MAX_RECOLORED_SIDE / Math.max(w, h));
+    const size = { w: Math.max(1, Math.round(w * shrink)), h: Math.max(1, Math.round(h * shrink)) };
+    const key = `look|${JSON.stringify(look)}|${JSON.stringify(theme.colors)}`;
+    bitmap = derive(img, key, size, (c) => drawPicture(c, img, size, look, theme));
+  }
+  return bitmap && tileStyle(ctx, bitmap, tile ?? { x: 0, y: 0, w: box.w, h: box.h }, crop, box);
 }

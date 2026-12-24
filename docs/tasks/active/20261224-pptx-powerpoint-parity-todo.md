@@ -112,7 +112,11 @@ I. Runs and links
 - [x] I3 gradient, pattern and outline-only text, outline, shadow, glow
 - [x] I4 links between slides, and on shapes, pictures, groups and tables
 - [x] I5 live slide numbers and dates
-- Not drawn, counted: reflection, WordArt warps, picture text fill
+- [x] I6 reflection, inner shadow and picture fill of text
+- [x] I7 the 40 WordArt warps
+- [x] I8 every underline kind with its width and color, any `baseline`
+- [ ] I9 compare `text-effects.pptx` with real PowerPoint: where text lies in a
+      warp follows measurements of Word
 
 J. Graphics, picture formats and motion
 - [x] J1 SmartArt from its saved drawing

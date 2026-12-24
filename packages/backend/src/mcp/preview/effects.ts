@@ -4,7 +4,7 @@ import {
   shadowMatrix,
   type Affine,
 } from '@wafflebase/slides';
-import type { Frame, Theme } from '@wafflebase/slides';
+import type { Frame, Reflection, Theme } from '@wafflebase/slides';
 import { resolvePaint } from './color';
 import { addDef, type Defs } from './paint';
 import { attrs } from './svg';
@@ -80,7 +80,7 @@ function through(m: Affine, { x0, y0, x1, y1 }: Rect): Rect {
 }
 
 /** Coordinates multiply these, so {@link attrs}' two decimals will not do. */
-const matrix = ({ a, b, c, d, e, f }: Affine) =>
+export const matrix = ({ a, b, c, d, e, f }: Affine) =>
   `matrix(${[a, b, c, d, e, f].map((v) => Number(v.toFixed(6))).join(' ')})`;
 
 const blurred = (px: number, from: string, result: string) =>
@@ -230,4 +230,37 @@ export function withEffects(
     main = filterOn(main, grow(box, reach), steps, ctx);
   }
   return behind + main;
+}
+
+/**
+ * `body` mirrored about the bottom of `box` and faded, as `paintReflection`
+ * does on the canvas. Goes behind the body itself.
+ */
+export function reflected(
+  body: string,
+  { opacity, size, distance }: Reflection,
+  box: { x: number; y: number; w: number; h: number },
+  defs: Defs,
+): string {
+  const top = box.y + box.h + distance;
+  const fade = Math.min(1, size) * box.h;
+  if (!body || !(fade > 0)) return '';
+  const stop = (offset: number, alpha: number) =>
+    `<stop ${attrs({ offset, 'stop-color': '#ffffff', 'stop-opacity': alpha })}/>`;
+  const axis = { x1: 0, y1: top, x2: 0, y2: top + fade };
+  const fill = addDef(
+    defs,
+    (id) =>
+      `<linearGradient ${attrs({ id, gradientUnits: 'userSpaceOnUse', ...axis })}>${stop(0, opacity)}${stop(1, 0)}</linearGradient>`,
+  );
+  // Glyphs lean out of the box on either side.
+  const area = { x: box.x - box.h, y: top, width: box.w + 2 * box.h };
+  const mask = addDef(
+    defs,
+    (id) =>
+      `<mask ${attrs({ id, maskUnits: 'userSpaceOnUse', ...area, height: fade })}>` +
+      `<rect ${attrs({ ...area, height: fade, fill })}/></mask>`,
+  );
+  const flip = { a: 1, b: 0, c: 0, d: -1, e: 0, f: top + box.y + box.h };
+  return `<g ${attrs({ mask })}><g ${attrs({ transform: matrix(flip) })}>${body}</g></g>`;
 }

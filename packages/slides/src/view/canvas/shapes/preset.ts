@@ -2,6 +2,7 @@ import type { FreeformPath, Frame, ShapeKind, TextInset } from '../../../model/e
 import { freeformTextRect } from '../../../model/freeform-parts';
 import type { FrameSize, Point } from './builder';
 import { PRESET_SHAPES } from './preset-shapes.generated';
+import { PRESET_TEXT_WARPS } from './preset-text-warps.generated';
 
 /**
  * Evaluates the ECMA-376 preset shape definitions (Part 1, §20.1.9). Every
@@ -187,10 +188,13 @@ function evaluate(def: Definition, size: FrameSize, adjustments: unknown): Env {
 }
 
 /** The part of `Path2D` a preset needs. */
-type Pen = Pick<Path2D, 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'bezierCurveTo' | 'ellipse' | 'closePath'>;
+export type Pen = Pick<Path2D, 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'bezierCurveTo' | 'ellipse' | 'closePath'>;
 
-/** Points are in the path's own `w × h`, which `sx` / `sy` stretch to the shape. */
-function drawPath(pen: Pen, path: Definition['paths'][number], env: Env, size: FrameSize): void {
+/**
+ * Points are in the path's own `w × h`, which `sx` / `sy` stretch to the shape.
+ * An arc without a radius is left out, or drawn with `minRadius`.
+ */
+function drawPath(pen: Pen, path: Definition['paths'][number], env: Env, size: FrameSize, minRadius = 0): void {
   const sx = path.w ? finite(size.w) / path.w : 1;
   const sy = path.h ? finite(size.h) / path.h : 1;
   let cur: Point = { x: 0, y: 0 };
@@ -203,7 +207,7 @@ function drawPath(pen: Pen, path: Definition['paths'][number], env: Env, size: F
       continue;
     }
     if (op === 'A') {
-      const arc = arcTo(cur, Math.abs(v[0]), Math.abs(v[1]), v[2] / RADIAN, v[3] / RADIAN);
+      const arc = arcTo(cur, Math.abs(v[0]) || minRadius, Math.abs(v[1]) || minRadius, v[2] / RADIAN, v[3] / RADIAN);
       if (!arc) continue;
       // `ellipse` throws on the radius a negative stored size would give.
       pen.ellipse(arc.cx * sx, arc.cy * sy, Math.abs(arc.rx * sx), Math.abs(arc.ry * sy), 0, arc.from, arc.to, arc.to < arc.from);
@@ -393,4 +397,32 @@ export function dragPresetHandle(
     if (distance(found) < distance(out[index])) out[index] = found;
   }
   return out;
+}
+
+const warps = new Map<string, Definition | string>(Object.entries(PRESET_TEXT_WARPS));
+
+function warpDefinition(preset: string): Definition | undefined {
+  const known = warps.get(preset);
+  if (typeof known !== 'string') return known;
+  const def = parse(known);
+  warps.set(preset, def);
+  return def;
+}
+
+export const TEXT_WARP_PRESETS: readonly string[] = [...warps.keys()];
+
+/** The adjustments of a text warp at their defaults; `undefined` when `preset` is not one. */
+export function textWarpAdjustments(preset: string): Definition['adjustments'] | undefined {
+  return warpDefinition(preset)?.adjustments;
+}
+
+/**
+ * Draw each path of a text warp on a pen of its own. A flat arc is still a
+ * path there: it is the straight edge an adjustment of 0 leaves.
+ */
+export function drawTextWarp(preset: string, size: FrameSize, adjustments: unknown, newPen: () => Pen): void {
+  const def = warpDefinition(preset);
+  if (!def) return;
+  const env = evaluate(def, size, adjustments);
+  for (const p of def.paths) drawPath(newPen(), p, env, size, 1e-6);
 }

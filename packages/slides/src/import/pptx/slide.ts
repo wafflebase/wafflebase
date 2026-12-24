@@ -14,7 +14,7 @@ import { ImportReport } from './report';
 import { parseSpTree, themeContext, type SlideParseContext } from './shape';
 import type { FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
-import { tagBulletPictures } from './bullet-picture';
+import { tagTextPictures } from './text-picture';
 import { parseTextBody } from './text';
 import { parseTiming } from './timing';
 import { slideTransition } from './transition-map';
@@ -135,7 +135,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     report: opts.report,
     themeColors: theme?.theme.colors,
   };
-  tagBulletPictures(slideEl, imageCtx);
+  tagTextPictures(slideEl, imageCtx);
   const background = await resolveSlideBackground(
     bgEl ? { el: bgEl, imageCtx } : undefined,
     layoutInfo,

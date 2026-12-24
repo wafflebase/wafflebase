@@ -8,12 +8,15 @@ import { prstToShapeKind } from '../../../../src/import/pptx/geometry';
 import { connectionSitesForKind, presetSiteIndex } from '../../../../src/view/canvas/connection-sites';
 import { adjustmentHandles, adjustmentSpecs, PATH_BUILDERS } from '../../../../src/view/canvas/shapes';
 import {
+  drawTextWarp,
   PRESET_KINDS,
   presetDefinition,
   presetHandlePosition,
   presetLayers,
   presetSites,
   presetTextRect,
+  TEXT_WARP_PRESETS,
+  textWarpAdjustments,
 } from '../../../../src/view/canvas/shapes/preset';
 
 /**
@@ -28,6 +31,8 @@ const xml = readFileSync(join(SCRIPTS, 'presetShapeDefinitions.xml'), 'utf8')
   .replaceAll('minY="0" maxY="ssd2"', 'minY="0" maxY="50000"');
 const root = new DOMParser().parseFromString(xml, 'application/xml').documentElement;
 const presets = new Map([...root.children].map((el) => [el.localName, el]));
+const warpXml = readFileSync(join(SCRIPTS, 'presetTextWarpDefinitions.xml'), 'utf8');
+const warps = [...new DOMParser().parseFromString(warpXml, 'application/xml').documentElement.children];
 // Mixed up with `upDownArrow` in the file; a test of its own covers it.
 presets.delete('upArrow');
 
@@ -40,7 +45,10 @@ const kids = (el: Element | undefined, tag: string) => [...(el?.children ?? [])]
 const section = (el: Element, tag: string) => kids(el, tag)[0];
 
 function defaults(def: Element): number[] {
-  return kids(section(def, 'avLst'), 'gd').map((g) => Number(g.getAttribute('fmla')!.split(' ')[1]));
+  return kids(section(def, 'avLst'), 'gd').map((g) => {
+    const value = g.getAttribute('fmla')!.split(' ')[1];
+    return value === 'cd2' ? 180 * 6e4 : Number(value);
+  });
 }
 
 function evaluate(def: Element, { w, h }: { w: number; h: number }, adj: number[]): (name: string) => number {
@@ -86,7 +94,7 @@ function evaluate(def: Element, { w, h }: { w: number; h: number }, adj: number[
 }
 
 /** Where every segment ends, with the points a third and two thirds into an arc. */
-function expectedPoints(path: Element, size: { w: number; h: number }, at: (n: string) => number): Pt[] {
+function expectedPoints(path: Element, size: { w: number; h: number }, at: (n: string) => number, minRadius = 0): Pt[] {
   const scale: Pt = [
     size.w / Number(path.getAttribute('w') ?? size.w),
     size.h / Number(path.getAttribute('h') ?? size.h),
@@ -99,7 +107,7 @@ function expectedPoints(path: Element, size: { w: number; h: number }, at: (n: s
     if (c.localName === 'close') {
       cur = start;
     } else if (c.localName === 'arcTo') {
-      const [wR, hR, st, sw] = ['wR', 'hR', 'stAng', 'swAng'].map((a) => at(c.getAttribute(a)!));
+      const [wR, hR, st, sw] = ['wR', 'hR', 'stAng', 'swAng'].map((a, i) => at(c.getAttribute(a)!) || (i < 2 ? minRadius : 0));
       if (!(wR > 0 && hR > 0) || !sw) continue;
       const ray = (deg60k: number): Pt => {
         const [cos, sin] = [Math.cos(deg60k * RAD), Math.sin(deg60k * RAD)];
@@ -257,6 +265,29 @@ describe('preset shape definitions', { timeout: 30_000 }, () => {
           const next = handles[i].apply(size, others, want);
           const back = presetHandlePosition(def, def.handles[i], size, next);
           expect(Math.hypot(back.x - want.x, back.y - want.y), what).toBeLessThan(1);
+        });
+      }
+    }
+  });
+
+  it('follows every path of a text warp', () => {
+    // `ST_TextShapeType` has these and `textNoShape`.
+    expect(TEXT_WARP_PRESETS).toEqual(warps.map((def) => def.localName));
+    expect(warps).toHaveLength(40);
+    for (const def of warps) {
+      const preset = def.localName;
+      expect(textWarpAdjustments(preset)!.map((a) => a.value), preset).toEqual(defaults(def));
+      const paths = kids(section(def, 'pathLst'), 'path');
+      for (const { size, adj } of cases(def)) {
+        const at = evaluate(def, size, adj);
+        const pens: RecordingPath[] = [];
+        drawTextWarp(preset, size, adj, () => {
+          pens.push(new RecordingPath());
+          return pens[pens.length - 1];
+        });
+        expect(pens.length, preset).toBe(paths.length);
+        paths.forEach((path, i) => {
+          expectPoints(`${preset}[${i}] ${size.w}x${size.h} ${adj}`, pens[i].points, expectedPoints(path, size, at, 1e-6));
         });
       }
     }

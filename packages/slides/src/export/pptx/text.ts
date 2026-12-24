@@ -4,25 +4,30 @@ import {
   authoredMarginLeft,
   isListNumbering,
   drawnPieces,
+  exactUnderline,
   normalizeLineHeightPt,
   normalizeListLevel,
   normalizeListStart,
   readDefaultTab,
+  readRunExtras,
   readTabStops,
   toRgbHexColor,
 } from '@wafflebase/docs';
 import type { TextBody, TextDirection } from '../../model/element.js';
 import type { ColorRole, ThemeColor } from '../../model/theme.js';
 import { readTextColumns } from '../../model/text-flow.js';
-import type { PictureResolver } from './picture.js';
-import { escapeXmlText, escapeXmlAttr } from './xml.js';
+import { areaFillXml, type PictureResolver } from './picture.js';
+import { avLstXml, escapeXmlText, escapeXmlAttr } from './xml.js';
 import { PPTX_SINGLE_LINE_HEIGHT } from '../../import/pptx/text.js';
 import { pxToEmu, ptToHundredths, radToRot60k } from './units.js';
 import { ROLE_TO_SCHEME, colorChildXml, fillXml } from './color.js';
 import { hlinkClickXml, type HyperlinkRIdResolver } from './link.js';
 import { isLiveField } from '../../model/fields.js';
 import { readPaint } from '../../model/paint.js';
+import { readPicture } from '../../model/picture.js';
 import type { Fill } from '../../model/theme.js';
+import { textWarpAdjustments } from '../../view/canvas/shapes/preset.js';
+import { readTextWarp } from '../../view/canvas/shapes/text-warp.js';
 
 /**
  * Serialize a `TextBody` to an OOXML `<a:txBody>` or `<p:txBody>` element.
@@ -97,7 +102,14 @@ function bodyPrXml(body: TextBody): string {
   const placeAttrs =
     (body.anchorCenter === true ? ' anchorCtr="1"' : '') +
     (body.upright === true ? ' upright="1"' : '');
-  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${fit}</a:bodyPr>`;
+  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${warpXml(body.warp)}${fit}</a:bodyPr>`;
+}
+
+function warpXml(stored: TextBody['warp']): string {
+  const warp = readTextWarp(stored);
+  if (!warp) return '';
+  const names = textWarpAdjustments(warp.preset)?.map((a) => a.name) ?? [];
+  return `<a:prstTxWarp prst="${warp.preset}">${avLstXml(warp.adjustments, names)}</a:prstTxWarp>`;
 }
 
 const TEXT_DIRECTIONS: ReadonlySet<TextDirection> = new Set([
@@ -244,7 +256,7 @@ function blockToXml(
 
   const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}${defTabAttr}${rtlAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}${tabLst}</a:pPr>`;
   const runs = block.inlines
-    .map((inline) => runToXml(inline, resolveHyperlinkRId))
+    .map((inline) => runToXml(inline, resolveHyperlinkRId, resolvePicture))
     .join('');
   return `<a:p>${pPr}${runs}</a:p>`;
 }
@@ -339,8 +351,9 @@ const FIELD_ID = '{6B1D2B5C-7B0F-4C55-9C5E-3B8F0B7A2E11}';
 function runToXml(
   inline: Inline,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
-  const rPr = rPrXml(inline.style, inline.text, resolveHyperlinkRId);
+  const rPr = rPrXml(inline.style, inline.text, resolveHyperlinkRId, resolvePicture);
   const type = inline.style.field?.type;
   if (type && isLiveField(type)) {
     return `<a:fld id="${FIELD_ID}" type="${type}">${rPr}<a:t>${escapeXmlText(inline.text)}</a:t></a:fld>`;
@@ -381,12 +394,16 @@ function rPrXml(
   s: Inline['style'],
   text: string,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
   const attrs: string[] = [];
   if (s.field?.lang) attrs.push(`lang="${escapeXmlAttr(s.field.lang)}"`);
   if (s.bold) attrs.push('b="1"');
   if (s.italic) attrs.push('i="1"');
-  if (s.underline) attrs.push(`u="${UNDERLINE_STYLE_TO_U.get(s.underlineStyle ?? 'single') ?? 'sng'}"`);
+  const { underlineKind: kind, underlineWidth, baselineShift } = readRunExtras({ ...s });
+  const exact = s.underline ? exactUnderline({ ...s, underlineKind: kind, underlineWidth }) : undefined;
+  if (exact) attrs.push(`u="${exact}"`);
+  else if (s.underline) attrs.push(`u="${UNDERLINE_STYLE_TO_U.get(s.underlineStyle ?? 'single') ?? 'sng'}"`);
   if (s.strikethrough) {
     attrs.push(s.strikeStyle === 'double' ? 'strike="dblStrike"' : 'strike="sngStrike"');
   }
@@ -394,14 +411,15 @@ function rPrXml(
   // baseline — inverse of the importer's sign test (baseline > 0 →
   // superscript, < 0 → subscript). PPTX stores 1000ths of a percent;
   // 30000 / -25000 match PowerPoint's default super/subscript offsets.
-  if (s.superscript) attrs.push('baseline="30000"');
-  else if (s.subscript) attrs.push('baseline="-25000"');
+  const shift = Math.round((baselineShift ?? 0) * 100_000);
+  if (s.superscript) attrs.push(`baseline="${shift > 0 ? shift : 30_000}"`);
+  else if (s.subscript) attrs.push(`baseline="${shift < 0 ? shift : -25_000}"`);
   if (s.fontSize != null) attrs.push(`sz="${ptToHundredths(s.fontSize)}"`);
   // Letter spacing → `@spc` (points → hundredths of a point; may be negative).
   if (s.letterSpacing) attrs.push(`spc="${Math.round(s.letterSpacing * 100)}"`);
   const children: string[] = [];
   children.push(effectsLineXml(s.textEffects));
-  children.push(s.textEffects?.hollow ? '<a:noFill/>' : textFillXml(s.color));
+  children.push(s.textEffects?.hollow ? '<a:noFill/>' : textFillXml(s.color, resolvePicture));
   children.push(effectsListXml(s.textEffects));
   // backgroundColor → <a:highlight> — importer reads parseColorFromContainer(highlight, clrMap)
   // → style.backgroundColor. Use the same colorChildXml bridge already used for style.color.
@@ -410,7 +428,8 @@ function rPrXml(
     children.push(`<a:highlight>${colorChildXml(highlight)}</a:highlight>`);
   }
   // underlineColor → <a:uFill>. Per CT_TextCharacterProperties child order,
-  // uFill precedes the typeface children, so push it before <a:latin>.
+  // uLn and uFill precede the typeface children, so push them before <a:latin>.
+  if (s.underline && underlineWidth) children.push(`<a:uLn w="${ptToEmu(underlineWidth)}"/>`);
   const uFill = s.underline ? storedColorToThemeColor(s.underlineColor) : undefined;
   if (uFill) {
     children.push(
@@ -434,12 +453,13 @@ function rPrXml(
     : `<a:rPr/>`;
 }
 
-/** The fill of a run: its color, or the gradient or pattern that stands for. */
-function textFillXml(color: StoredColor | undefined): string {
+/** The fill of a run: its color, or the gradient, pattern or picture that stands for. */
+function textFillXml(color: StoredColor | undefined, resolvePicture?: PictureResolver): string {
   const solid = storedColorToThemeColor(color);
   if (!solid) return '';
   const kind = readPaint(color as Fill)?.kind;
   if (kind === 'gradient' || kind === 'pattern') return fillXml(color as Fill);
+  if (readPicture(color)) return areaFillXml(color as Fill, resolvePicture);
   return `<a:solidFill>${colorChildXml(solid)}</a:solidFill>`;
 }
 
@@ -451,21 +471,34 @@ function effectsLineXml(effects: TextEffects | undefined): string {
   return `<a:ln w="${ptToEmu(effects.outline.width)}"><a:solidFill>${colorChildXml(color)}</a:solidFill></a:ln>`;
 }
 
-/** `<a:effectLst>`: the glow, then the shadow, as the schema has them. */
+/** `<a:effectLst>`, in the order the schema has them. */
 function effectsListXml(effects: TextEffects | undefined): string {
   let xml = '';
   const glow = storedColorToThemeColor(effects?.glow?.color);
   if (effects?.glow && glow) {
     xml += `<a:glow rad="${ptToEmu(effects.glow.radius)}">${colorChildXml(glow)}</a:glow>`;
   }
-  const cast = storedColorToThemeColor(effects?.shadow?.color);
-  if (effects?.shadow && cast) {
-    const { blur, dx, dy } = effects.shadow;
-    const degrees = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-    // `rotWithShape` absent means it turns with the text, as we paint it.
+  // `rotWithShape` absent means it turns with the text, as we paint it.
+  xml += shadeXml('innerShdw', effects?.innerShadow) + shadeXml('outerShdw', effects?.shadow);
+  const mirrored = effects?.reflection;
+  if (mirrored) {
     xml +=
-      `<a:outerShdw blurRad="${ptToEmu(blur)}" dist="${ptToEmu(Math.hypot(dx, dy))}"` +
-      ` dir="${Math.round(degrees * 60_000) % 21_600_000}">${colorChildXml(cast)}</a:outerShdw>`;
+      `<a:reflection blurRad="0" stA="${share(mirrored.opacity)}" endA="0" endPos="${share(mirrored.size)}"` +
+      ` dist="${ptToEmu(mirrored.distance)}" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>`;
   }
   return xml && `<a:effectLst>${xml}</a:effectLst>`;
+}
+
+/** A share of one in 1000ths of a percent. */
+const share = (value: number): number => Math.round(Math.min(1, Math.max(0, Number(value) || 0)) * 100_000);
+
+function shadeXml(name: 'innerShdw' | 'outerShdw', shadow: TextEffects['shadow']): string {
+  const color = storedColorToThemeColor(shadow?.color);
+  if (!shadow || !color) return '';
+  const { blur, dx, dy } = shadow;
+  const degrees = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+  return (
+    `<a:${name} blurRad="${ptToEmu(blur)}" dist="${ptToEmu(Math.hypot(dx, dy))}"` +
+    ` dir="${Math.round(degrees * 60_000) % 21_600_000}">${colorChildXml(color)}</a:${name}>`
+  );
 }

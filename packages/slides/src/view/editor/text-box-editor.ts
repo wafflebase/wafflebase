@@ -34,6 +34,7 @@ import {
   type BlockType,
   type HeadingLevel,
   type ColorResolver,
+  type SilhouettePainter,
   type TextPaintResolver,
   type DocsKeyCommand,
 } from '@wafflebase/docs';
@@ -207,6 +208,8 @@ export interface MountSlidesTextBoxOptions {
   colorResolver?: ColorResolver;
   /** Paints colors that stand for a gradient or pattern. */
   textPaint?: (ctx: CanvasRenderingContext2D) => TextPaintResolver;
+  /** Paints inner shadows and reflections of runs. */
+  silhouette?: SilhouettePainter;
   /**
    * Deck-level pre-scale (from `deckFontScale(meta)`). Composed into
    * `transformLayoutBlocks` so the in-place editor renders text at the
@@ -537,6 +540,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     onLinkRequest,
     onFollowLink: opts.onFollowLink,
     textPaint: opts.textPaint,
+    silhouette: opts.silhouette,
     // Grow the editor surface for both 'grow' and 'none' modes so the
     // text the user is typing never gets clipped. 'shrink' keeps the
     // surface fixed because it scales fonts instead (transformLayoutBlocks

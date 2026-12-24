@@ -29,7 +29,7 @@ import {
 } from './table-style';
 import { textInheritance } from './inherit';
 import { detectVerticalAnchor, parseTextBody } from './text';
-import { placeBulletPictures, type PendingBullets } from './bullet-picture';
+import { placeTextPictures, type PendingPictures } from './text-picture';
 import { mapTextDirection } from './text-flow';
 import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
@@ -202,12 +202,12 @@ async function parseCell(
   else if (rowSpanAttr !== undefined && rowSpanAttr !== 1) rowSpan = rowSpanAttr;
 
   const direction = tcPr && mapTextDirection(attr(tcPr, 'vert'));
-  const bullets: PendingBullets = [];
+  const pictures: PendingPictures = [];
   const body: TextBody = txBody
     ? {
         ...(direction ? { direction } : {}),
         blocks: parseTextBody(txBody, {
-          bullets,
+          pictures,
           rels: ctx.rels,
           report: ctx.report,
           clrMap: ctx.clrMap,
@@ -216,7 +216,7 @@ async function parseCell(
         }),
       }
     : { blocks: [] };
-  await placeBulletPictures(bullets, ctx);
+  await placeTextPictures(pictures, imageContext(ctx));
 
   // Fold bodyPr's anchor into `style.verticalAlign` when tcPr's anchor
   // is absent. Two sources of vertical anchor on a single cell — body

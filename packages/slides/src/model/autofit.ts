@@ -76,6 +76,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
         ...inl.style,
         fontSize: (inl.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
         ...(inl.style?.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
+        ...(inl.style?.underlineWidth ? { underlineWidth: inl.style.underlineWidth * scale } : {}),
         ...(inl.style?.textEffects ? { textEffects: scaleTextEffects(inl.style.textEffects, scale) } : {}),
       },
     })),
@@ -91,18 +92,21 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
   }));
 }
 
-function scaleTextEffects({ outline, shadow, glow, ...rest }: TextEffects, scale: number): TextEffects {
+/** `effects` for text `scale` times as large. */
+export function scaleTextEffects(effects: TextEffects, scale: number): TextEffects {
+  const { outline, shadow, glow, innerShadow, reflection, ...rest } = effects;
+  const scaleShadow = (s: NonNullable<TextEffects['shadow']>) => ({
+    ...s,
+    blur: s.blur * scale,
+    dx: s.dx * scale,
+    dy: s.dy * scale,
+  });
   return {
     ...rest,
     ...(outline && { outline: { ...outline, width: outline.width * scale } }),
-    ...(shadow && {
-      shadow: {
-        ...shadow,
-        blur: shadow.blur * scale,
-        dx: shadow.dx * scale,
-        dy: shadow.dy * scale,
-      },
-    }),
+    ...(shadow && { shadow: scaleShadow(shadow) }),
+    ...(innerShadow && { innerShadow: scaleShadow(innerShadow) }),
+    ...(reflection && { reflection: { ...reflection, distance: reflection.distance * scale } }),
     ...(glow && { glow: { ...glow, radius: glow.radius * scale } }),
   };
 }

@@ -239,6 +239,16 @@ export { mapSymbolChars } from './import/hwp/symbol-chars.js';
 export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
 export { bandRunExtras, readRunExtras } from './model/run-extras.js';
 export type { RunExtras, TextEffects, TextField } from './model/run-extras.js';
+export {
+  coarseUnderline,
+  exactUnderline,
+  isUnderlineKind,
+  scriptShift,
+  underlineSpans,
+  underlineStrokes,
+  wavePoints,
+} from './model/underline.js';
+export type { UnderlineKind, UnderlineStroke } from './model/underline.js';
 export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export {
   computeLayout,

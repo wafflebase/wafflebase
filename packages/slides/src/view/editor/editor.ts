@@ -187,7 +187,7 @@ import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space'
 import { deckFontAliases, type DeckFont, type FontAliases } from '../../model/deck-fonts';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
 import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
-import { makeColorResolver, makeTextPaint } from '../canvas/text-renderer';
+import { makeColorResolver, makeSilhouettePainter, makeTextPaint } from '../canvas/text-renderer';
 import {
   buildElementWorldLookup,
   findElementPath,
@@ -4884,6 +4884,7 @@ class SlidesEditorImpl implements SlidesEditor {
       anchorCenter: target.anchorCenter,
       colorResolver: makeColorResolver(getSlideTheme(doc, slide)),
       textPaint: (ctx) => makeTextPaint(ctx, getSlideTheme(doc, slide)),
+      silhouette: makeSilhouettePainter(getSlideTheme(doc, slide)),
       // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
       // into the in-place editor's `transformLayoutBlocks` so the
       // editing canvas paints at the same px size the committed slide

@@ -96,7 +96,7 @@ function effectElements(list: Element, depth = 0): Element[] {
 const PLAIN_PRESET_SHADOWS = new Set(['shdw1', 'shdw2', 'shdw5', 'shdw6', 'shdw9', 'shdw10', 'shdw14']);
 
 /** A reflection straight down and full size, the only one we draw. */
-function isPlainReflection(el: Element): boolean {
+export function isPlainReflection(el: Element): boolean {
   const is = (name: string, ...values: number[]) => values.includes(attrInt(el, name) ?? values[0]);
   return (
     is('sx', 100_000) && is('sy', -100_000) && is('kx', 0) && is('ky', 0) &&
@@ -237,7 +237,7 @@ function parseShadowColor(
  * `dist` is EMU. Missing attributes fall back to the OOXML schema
  * defaults (`stA`/`endPos` = 100000 ⇒ `1`, `dist` = 0).
  */
-function parseReflection(
+export function parseReflection(
   reflection: Element,
   scale: EmuScale,
 ): Reflection {

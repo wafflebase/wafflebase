@@ -286,6 +286,144 @@ describe('render_preview SVG renderer', () => {
       expect(svg(run('9', { field: { type: 'slidenum' } }))).toContain('>2<');
     });
 
+    describe('text formatting of a PPTX import', () => {
+      const RED = { kind: 'srgb', value: '#ff0000' };
+      const box = (inlines: object[], body: object = {}): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 1200, 300),
+          data: { blocks: [{ ...para(''), inlines }], ...body },
+        }) as Element;
+      const svg = (el: Element, images?: { href: () => string }) =>
+        renderPreviewSvg(
+          'slides',
+          deck([[el]]),
+          { format: 'svg', slide: '1' },
+          { ...svgOnly, ...(images && { images }) },
+        ).svg!;
+      const one = (style: object, body?: object) =>
+        svg(box([{ text: 'Word gy', style }], body));
+
+      it('mirrors a reflection and shades an inner shadow', () => {
+        const mirrored = one({
+          textEffects: { reflection: { opacity: 0.5, size: 1, distance: 3 } },
+        });
+        expect(mirrored).toMatch(
+          /<g mask="url\(#d\w+\)"><g transform="matrix\(1 0 0 -1 0 /,
+        );
+        expect(mirrored.match(/>Word gy</g)).toHaveLength(2);
+        const shaded = one({
+          textEffects: { innerShadow: { color: RED, blur: 3, dx: 2, dy: 2 } },
+        });
+        expect(shaded).toContain('operator="atop"');
+        expect(shaded.match(/>Word gy</g)).toHaveLength(1);
+      });
+
+      it('fills text with a picture, and asks for it', () => {
+        const el = box([
+          {
+            text: 'Hi',
+            style: {
+              color: { ...RED, paint: { kind: 'picture', src: '/p.png' } },
+            },
+          },
+        ]);
+        expect(
+          imageSources('slides', deck([[el]]), { format: 'svg', slide: '1' }),
+        ).toEqual(['/p.png']);
+        expect(svg(el, { href: () => 'data:image/png;base64,AA' })).toMatch(
+          /<tspan [^>]*fill="url\(#d/,
+        );
+        expect(svg(el)).toMatch(/<tspan [^>]*fill="#ff0000"/);
+      });
+
+      it('draws an underline of any kind under text kept to its width', () => {
+        const dotted = one({
+          underline: true,
+          underlineStyle: 'dotted',
+          underlineKind: 'dottedHeavy',
+          underlineColor: RED,
+        });
+        expect(dotted).toContain('lengthAdjust="spacingAndGlyphs"');
+        expect(dotted).toMatch(
+          /<path [^>]*stroke="#ff0000"[^>]*stroke-dasharray=/,
+        );
+        expect(dotted).not.toContain('text-decoration');
+        expect(one({ underline: true })).toContain(
+          'text-decoration="underline"',
+        );
+      });
+
+      it('raises text by the share it states', () => {
+        // 0.5 em of 11pt.
+        expect(one({ superscript: true, baselineShift: 0.5 })).toContain(
+          'baseline-shift="7.33"',
+        );
+        expect(one({ superscript: true })).toContain('baseline-shift="super"');
+      });
+
+      it('bends text over a mesh, or turns its glyphs on a path', () => {
+        const wave = one({}, { warp: { preset: 'textWave1' } });
+        expect(wave.match(/<use href="#warp0"\/>/g)!.length).toBeGreaterThan(
+          50,
+        );
+        const arch = one({}, { warp: { preset: 'textArchUp' } });
+        expect(arch.match(/text-anchor="middle"/g)).toHaveLength(6);
+        expect(one({}, { warp: { preset: 'toString' } })).toBe(one({}));
+      });
+
+      it('copies a line once per distinct effect', () => {
+        const shadow = { color: RED, blur: 1, dx: 1, dy: 1 };
+        const same = svg(
+          box(
+            ['a', 'b', 'c'].map((text) => ({
+              text,
+              style: { textEffects: { shadow: { ...shadow } } },
+            })),
+          ),
+        );
+        expect(same.match(/>b</g)).toHaveLength(2);
+      });
+
+      it('stops adding effects where they would pile up', () => {
+        const runs = (effects: (i: number) => object) =>
+          Array.from({ length: 1000 }, (_, i) => ({
+            text: 'x',
+            style: { fontSize: 1, textEffects: effects(i) },
+          }));
+        const cast = (i: number) => ({
+          color: RED,
+          blur: 1,
+          dx: 1 + i / 100,
+          dy: 1,
+        });
+        const plain = svg(
+          box(
+            runs(() => ({})),
+            { autofit: 'none' },
+          ),
+        ).length;
+        const looks: Array<(i: number) => object> = [
+          (i) => ({
+            shadow: cast(i),
+            glow: { color: RED, radius: 1 + i / 100 },
+          }),
+          (i) => ({ innerShadow: cast(i) }),
+          (i) => ({ reflection: { opacity: 0.5, size: 1, distance: i / 100 } }),
+        ];
+        for (const effects of looks) {
+          const all = svg(box(runs(effects)));
+          expect(all.length).toBeLessThan(3 * plain + 1_500_000);
+          // The text itself is all there.
+          expect(all.match(/>x</g)!.length).toBeGreaterThanOrEqual(1000);
+          const bent = svg(
+            box(runs(effects), { warp: { preset: 'textWave1' } }),
+          );
+          expect(bent.length).toBeLessThan(3 * plain + 1_500_000);
+        }
+      });
+    });
+
     it('embeds fetched images and lists the sources it needs', () => {
       expect(
         imageSources('slides', doc, { format: 'svg', slide: '1' }),

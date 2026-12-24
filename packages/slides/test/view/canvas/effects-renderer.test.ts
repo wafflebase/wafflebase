@@ -165,7 +165,7 @@ describe('paintReflection', () => {
       // Faded with a destination-out linear gradient.
       expect(offCtx.globalCompositeOperation).toBe('destination-out');
       expect(offCtx.createLinearGradient).toHaveBeenCalled();
-      expect(offCtx.fillRect).toHaveBeenCalledWith(0, 0, 100, 60);
+      expect(offCtx.fillRect).toHaveBeenCalledWith(-1, -1, 102, 62);
       // Mirror drawn below, vertically flipped.
       expect(ctx.globalAlpha).toBeCloseTo(0.4);
       expect(ctx.scale).toHaveBeenCalledWith(1, -1);

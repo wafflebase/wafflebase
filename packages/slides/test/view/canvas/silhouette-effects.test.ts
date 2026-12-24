@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../src/view/canvas/test-canvas-env';
 import { multiply, type Affine } from '../../../src/model/effects';
 import type { ConnectorElement } from '../../../src/model/connector';
-import type { Effects, GroupElement, ShapeElement, Stroke } from '../../../src/model/element';
+import type { Effects, GroupElement, ShapeElement, Stroke, TextElement } from '../../../src/model/element';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { defaultLight } from '../../../src/themes/default-light';
 import { drawConnector } from '../../../src/view/canvas/connector-renderer';
 import { drawElement } from '../../../src/view/canvas/element-renderer';
 import { drawShape } from '../../../src/view/canvas/shape-renderer';
+import { drawText } from '../../../src/view/canvas/text-renderer';
 import { paintWithEffects } from '../../../src/view/canvas/silhouette-effects';
 import { strokeShapePath } from '../../../src/view/canvas/stroke-renderer';
 
@@ -36,15 +37,19 @@ function fakeCanvas(name: string, width = 0, height = 0): HTMLCanvasElement {
     scale: (a: number, d: number) => move({ a, d }),
     rotate: (r: number) => move({ a: Math.cos(r), b: Math.sin(r), c: -Math.sin(r), d: Math.cos(r) }),
     setLineDash: (dash: number[]) => void (s.dash = dash),
-    measureText: () => ({ width: 0 }),
+    transform: (a: number, b: number, c: number, d: number, e: number, f: number) => move({ a, b, c, d, e, f }),
     createLinearGradient: () => ({ addColorStop: () => undefined }),
+    measureText: (text: string) => ({
+      width: 10 * text.length, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 10 * text.length,
+      actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0,
+    }),
   };
   const canvas = { name, width, height } as unknown as HTMLCanvasElement;
   const ctx = new Proxy({}, {
     get: (_, prop: string) => {
       if (prop in methods) return methods[prop];
       if (prop === 'canvas') return canvas;
-      if (['fill', 'stroke', 'fillRect', 'drawImage', 'clip'].includes(prop)) {
+      if (['fill', 'stroke', 'fillRect', 'fillText', 'drawImage', 'clip'].includes(prop)) {
         return (...args: unknown[]) => {
           const { m, ...state } = s;
           ops.push({ op: prop, canvas: name, m, state, args });
@@ -249,5 +254,67 @@ describe('connectors', () => {
       ops = [];
       expect(draw({ effects: junk as never })).toContainEqual(['stroke', 'screen']);
     }
+  });
+});
+
+describe('effects on text', () => {
+  const RED = { kind: 'srgb', value: '#ff0000' } as const;
+  const INNER = { color: BLACK, blur: 1, dx: 1, dy: 1 };
+  const text = (style: object, body: object = {}): TextElement['data'] => ({
+    blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text: 'word', style: { color: RED, ...style } }], style: {} } as never],
+    inset: { left: 0, top: 0, right: 0, bottom: 0 },
+    ...body,
+  });
+  const draw = (data: TextElement['data']) => drawText(screen(), SIZE, data, defaultLight);
+  const on = (canvas: string, op: string) => ops.filter((o) => o.canvas === canvas && o.op === op);
+
+  it('mirrors a reflected run below its ink', () => {
+    draw(text({ textEffects: { reflection: { opacity: 0.5, size: 1, distance: 0 } } }));
+    const [image] = on('screen', 'drawImage');
+    expect(on('screen', 'fillText')).toHaveLength(1);
+    expect(image.m.d).toBeLessThan(0);
+    expect(ops.indexOf(image)).toBeLessThan(ops.indexOf(on('screen', 'fillText')[0]));
+  });
+
+  it('shades a run inside its glyphs', () => {
+    draw(text({ textEffects: { innerShadow: INNER } }));
+    expect(on('screen', 'drawImage').length).toBeGreaterThan(0);
+    expect(ops.filter((o) => o.op === 'fillText' && o.canvas !== 'screen').length).toBeGreaterThan(0);
+  });
+
+  it('bends text over a mesh once, and keeps the picture', () => {
+    const data = text({}, { warp: { preset: 'textWave1' } });
+    draw(data);
+    expect(on('screen', 'fillText')).toEqual([]);
+    expect(on('screen', 'drawImage')).toHaveLength(1);
+    expect(ops.filter((o) => o.op === 'clip').length).toBeGreaterThan(100);
+    ops = [];
+    draw(data);
+    expect(ops.map((o) => `${o.canvas}.${o.op}`)).toEqual(['screen.drawImage']);
+    // Another text is another picture.
+    draw(text({ bold: true }, { warp: { preset: 'textWave1' } }));
+    expect(ops.some((o) => o.op === 'clip')).toBe(true);
+  });
+
+  it('turns the glyphs of text on a path one by one', () => {
+    draw(text({}, { warp: { preset: 'textArchUp' } }));
+    const glyphs = on('screen', 'fillText');
+    expect(glyphs.map((o) => o.args[0]).join('')).toBe('word');
+    expect(new Set(glyphs.map((o) => o.m.b.toFixed(3))).size).toBe(4);
+  });
+
+  it('casts the shadow of the bent text, not of the flat one', () => {
+    draw(text({ textEffects: { shadow: INNER } }, { warp: { preset: 'textChevron' } }));
+    expect(ops.filter((o) => o.op === 'fillText').every((o) => !o.state.shadowBlur)).toBe(true);
+    expect(ops.some((o) => o.op === 'drawImage' && o.state.shadowBlur)).toBe(true);
+  });
+
+  it('paints text as it is when the warp makes no sense, or there is no canvas for it', () => {
+    draw(text({}, { warp: { preset: 'nonsense' } }));
+    expect(on('screen', 'fillText')).toHaveLength(1);
+    ops = [];
+    vi.stubGlobal('document', undefined);
+    draw(text({ italic: true }, { warp: { preset: 'textWave2' } }));
+    expect(on('screen', 'fillText')).toHaveLength(1);
   });
 });

@@ -160,3 +160,25 @@
   the same clip gave a `thickThin` line nothing to draw.
 - Both Yorkie stores list a connector's and a group's fields one by one. A new
   field needs a store test, or it is lost on the first read. Group effects were.
+
+## Text effects and WordArt
+
+- Triangles of a mesh meet without a seam when added up (`lighter`) on an empty
+  layer. Where the mesh lies on itself that adds up colors, so split it there.
+- A bitmap shrunk one way and kept the other is blurred both ways. Paint the
+  flat text at the proportions it ends up with.
+- resvg applies `textLength` only on the element that holds the text, and only
+  right for the first piece of a `<text>`. Its underline always has the paint
+  of the glyphs.
+- A copy of a line per run with an effect is quadratic. Make one per distinct
+  effect, and still cap them: every run may have its own.
+
+## Checks and budgets
+
+- The editor chunk went over its cap, and the guess that PPTX code filled it was
+  wrong. A listing of what is in the chunk took minutes; the guess cost a
+  refactor that changed nothing.
+- Measure a slow path on `main` too. A preview of 1000 plain runs already took 15 s
+  there, so the effects only had to be kept from multiplying it.
+- Two lanes fixed the same bug in different words more than once. After a merge,
+  look for two helpers that do one thing, not only for conflict markers.

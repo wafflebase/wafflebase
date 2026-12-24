@@ -1,6 +1,9 @@
-import type { TextBody, TextDirection } from '../../model/element';
+import type { TextBody, TextDirection, TextWarp } from '../../model/element';
 import { readTextColumns } from '../../model/text-flow';
+import { textWarpAdjustments } from '../../view/canvas/shapes/preset';
 import { rotEmuToRad } from './geometry';
+import { readAdjustments } from './image-clip';
+import type { ImportReport } from './report';
 import { attr, attrBool, attrInt, child } from './xml';
 
 /** Map an `ST_TextVerticalType`; `undefined` for horizontal text. */
@@ -45,4 +48,18 @@ export function detectTextPlacement(
     ...(rot && { rotation: rotEmuToRad(rot) }),
     ...(attrBool(bodyPr, 'upright') && { upright: true as const }),
   };
+}
+
+/** The `<a:prstTxWarp>` of a `<a:bodyPr>`; one we do not know is counted. */
+export function parseTextWarp(bodyPr: Element, report: ImportReport): TextWarp | undefined {
+  const warp = child(bodyPr, 'prstTxWarp');
+  const preset = warp && attr(warp, 'prst');
+  if (!warp || !preset || preset === 'textNoShape') return undefined;
+  const slots = textWarpAdjustments(preset);
+  if (!slots) {
+    report.textApproximated += 1;
+    return undefined;
+  }
+  const adjustments = readAdjustments(warp, slots);
+  return { preset, ...(adjustments ? { adjustments } : {}) };
 }

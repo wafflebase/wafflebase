@@ -59,8 +59,16 @@ Some things are approximated:
   (no `data.format`, see [slides-charts.md](slides/slides-charts.md)), are drawn
   as labelled placeholders.
 - Imported effects are SVG filters, at most 100 per picture and only on the
-  outermost of nested groups. App-made shadows, reflections, image brightness
-  and contrast, and docs headers and footers are not drawn.
+  outermost of nested groups. App-made shadows, reflections of anything but
+  text, image brightness and contrast, and docs headers and footers are not
+  drawn.
+- Each distinct glow, shadow, inner shadow or reflection on a line of text is one
+  more copy of the line. A picture has at most 100 of them and about 150 kB of
+  their markup (`TextBudget`); text past that is drawn without.
+- A line with an underline of its own style, width or color has its words
+  stretched to their estimated widths, for the underline to meet them.
+- WordArt is the flat text once per triangle of a coarse mesh. A picture bends at
+  most 12 such texts and leaves the others flat.
 - Gradients, patterns and picture clips are `<defs>` entries named by a hash of
   their content (`preview/paint.ts`), so repeats share one definition.
 

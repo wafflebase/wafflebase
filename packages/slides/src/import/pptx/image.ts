@@ -18,6 +18,12 @@ import type { UploadImage } from './index';
 import { extensionOf, uploadPicture, uploadSvgRaster, type RasterizeSvg } from './media';
 import { attr, attrInt, child, descendant, NS } from './xml';
 
+/**
+ * Where `tagTextPictures` leaves the media part a blip names, for blips that
+ * are read outside the part they come from.
+ */
+export const PART_ATTR = 'wafflebasePart';
+
 export interface ImageParseContext {
   archive: PptxArchive;
   /** The slide part path, used to resolve relative rels targets. */
@@ -175,6 +181,8 @@ async function parseTile(
 
 /** Archive path behind an element's `r:embed`. */
 export function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
+  const tagged = el?.getAttribute(PART_ATTR);
+  if (tagged != null) return tagged || undefined;
   const rid = el ? el.getAttributeNS(NS.R, 'embed') || el.getAttribute('r:embed') : null;
   const rel = rid ? ctx.rels.get(rid) : undefined;
   return rel ? resolveRelsTarget(ctx.slidePartPath, rel.target) : undefined;

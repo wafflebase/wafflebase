@@ -197,7 +197,13 @@ Every new field is added to `CLEAR_INLINE_STYLE` and both
   'dashed' | 'wavy'`) + **`underlineColor?: StoredColor`** — map the
   OOXML `@u` enum (17 values collapsed to this representative set) and
   `<a:uFill>`. `underline: true` with no style = single (today's
-  behavior).
+  behavior). A PPTX import adds **`underlineKind`**, the exact `@u` value, and
+  **`underlineWidth`** (points, `uLn w`). They count only while they agree with
+  `underlineStyle`, which an older client may have changed since; without them
+  Docs' own lines are drawn (`model/underline.ts`).
+- **`baselineShift?: number`** (share of the font size, `@baseline`) says how far
+  a super- or subscript run is moved. Absent, Docs' own two positions apply.
+  The glyphs shrink to 60 % at any shift.
 - **`letterSpacing?: number`** (points; negative = condensed) — map
   `@spc` (hundredths of a point in OOXML); affects measure + paint.
 
@@ -209,7 +215,7 @@ shared engine paints them. The word processor never writes them, its Yorkie
 codec ignores them, and `readRunExtras` bounds what peers and
 `PUT .../content` send.
 
-- **Gradient and pattern fill** is a `PaintedColor`
+- **Gradient, pattern and picture fill** is a `PaintedColor`
   ([slides-gradient-fill.md](slides-gradient-fill.md)): an older client shows
   its average color. Docs asks the host for the paint
   (`PaintLayoutOpts.textPaint`). The gradient spans the line box across
@@ -220,10 +226,21 @@ codec ignores them, and `readRunExtras` bounds what peers and
 - **Shadow and glow** are painted for the whole line before any glyph, so one
   run's shadow never falls on its neighbour. The canvas has no glow: it is
   half solid outline and half blur, which is an approximation.
-- **Counted, not drawn** (`ImportReport.textApproximated`): reflection, inner
-  and preset shadows, soft edges, picture fills, WordArt warps (`prstTxWarp`),
-  underline styles we fold together, and baselines other than PowerPoint's own
-  +30% / -25%. A warp bends glyph outlines, which canvas text does not expose.
+- **Inner shadow and reflection** need the text as a picture of its own. Docs
+  asks the host for them (`PaintLayoutOpts.silhouette`), and Slides paints them
+  as it does those of elements. A reflection is mirrored about the lowest ink of
+  neighbouring runs that share it.
+- **WordArt warps** (`TextBody.warp`, `<a:prstTxWarp>`) take their paths from
+  the ECMA-376 definitions (`shapes/preset-text-warps.generated.ts`). How text
+  lies between or on them is not in the standard; `shapes/text-warp.ts` ports
+  what docx4j measured of Word. Canvas text exposes no glyph outlines, so
+  text between two paths is painted flat and its bitmap laid over a mesh of
+  triangles, once, and kept (`warped-text.ts`). On a single path whole glyphs are
+  turned. Effects that all runs share are applied to the bent text; an
+  outline is bent with the glyphs. In-place editing and link areas stay flat.
+- **Counted, not drawn** (`ImportReport.textApproximated`): preset shadows, soft
+  edges, slanted reflections, gradient outlines and underlines, and a dash on
+  `uLn`.
 
 ### Phase D — round-trip fidelity
 
