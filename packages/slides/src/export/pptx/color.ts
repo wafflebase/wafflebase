@@ -1,5 +1,5 @@
 import { toRgbHexColor } from '@wafflebase/docs';
-import { focusInsets, readPaint } from '../../model/paint';
+import { focusInsets, fillPaint } from '../../model/paint';
 import {
   parseColorTransforms,
   representativeColor,
@@ -130,7 +130,7 @@ export function gradFillXml(g: GradientFill): string {
   return `<a:gradFill><a:gsLst>${stops}</a:gsLst><a:lin ang="${ang}" scaled="1"/></a:gradFill>`;
 }
 
-/** Inverse of the importer's `parsePatternFill`. `readPaint` checked `preset`. */
+/** Inverse of the importer's `parsePatternFill`. `fillPaint` checked `preset`. */
 function pattFillXml(p: PatternFill): string {
   return (
     `<a:pattFill prst="${p.preset}"><a:fgClr>${colorChildXml(p.fg)}</a:fgClr>` +
@@ -146,8 +146,7 @@ function pattFillXml(p: PatternFill): string {
  */
 export function fillXml(fill: Fill | string): string {
   if (typeof fill === 'string') return solidFillXml(colorFromStringOrTheme(fill));
-  const paint = readPaint(fill);
+  const paint = fillPaint(fill);
   if (paint) return paint.kind === 'gradient' ? gradFillXml(paint) : pattFillXml(paint);
-  if (fill.kind === 'gradient' && fill.stops.length >= 2) return gradFillXml(fill);
   return solidFillXml(representativeColor(fill));
 }

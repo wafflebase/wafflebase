@@ -66,6 +66,7 @@ export {
   isBlockAlignment,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  MARKER_ATTRS,
   serializeMarkerAttrs,
   parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,

@@ -217,6 +217,11 @@ export function serializeMarkerAttrs(marker: BlockMarker | undefined): Record<st
   return attrs;
 }
 
+/** Every attribute {@link serializeMarkerAttrs} may write. */
+export const MARKER_ATTRS: readonly string[] = [
+  'marker.fontFamily', 'marker.fontSize', 'marker.color', 'marker.char', 'marker.marginLevel',
+];
+
 /**
  * Invert {@link serializeMarkerAttrs}, banding like the block's own
  * `fontSize` and `listLevel`. A block without the attributes has no marker.

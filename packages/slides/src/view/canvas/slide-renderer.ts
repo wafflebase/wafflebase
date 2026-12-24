@@ -10,7 +10,8 @@ import {
 } from '../../model/presentation';
 import { buildElementWorldLookup } from '../../model/group';
 import { boundingBox } from '../../model/frame';
-import type { Fill, Theme } from '../../model/theme';
+import { fillPaint } from '../../model/paint';
+import { representativeColor, type Fill, type Theme } from '../../model/theme';
 import type { AnimState } from '../../anim/state';
 import { drawElement, type ElementPaintOptions } from './element-renderer';
 import { drawImage, drawCropPreview, type CropPreview } from './image-renderer';
@@ -435,7 +436,8 @@ function paintBackgroundFill(
   rect: { x: number; y: number; w: number; h: number },
   axis: { w: number; h: number },
 ): void {
-  const colors = fill.kind === 'gradient' ? fill.stops.map((s) => s.color) : [fill];
+  const paint = fill.kind === 'gradient' ? fillPaint(fill) : undefined;
+  const colors = paint?.kind === 'gradient' ? paint.stops.map((s) => s.color) : [representativeColor(fill)];
   if (colors.some((c) => c.alpha != null && c.alpha < 1)) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);

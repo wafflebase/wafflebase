@@ -1,4 +1,4 @@
-import type { GradientFill, GradientStop, Paint, PaintedColor, PatternFill, ThemeColor } from './theme';
+import type { Fill, GradientFill, GradientStop, Paint, PaintedColor, PatternFill, ThemeColor } from './theme';
 
 /**
  * Reading the paint a {@link PaintedColor} carries, and the geometry every
@@ -106,6 +106,27 @@ export function readPaint(color: unknown): Paint | undefined {
       : undefined;
   }
   return undefined;
+}
+
+/**
+ * What a fill paints beyond a solid: the gradient it is, or the paint it
+ * carries. A plain gradient sits in many fields no migration reads, so it is
+ * checked here too, but only for shape: old decks may hold any CSS color.
+ * `undefined` ⇒ paint {@link representativeColor}.
+ */
+export function fillPaint(fill: Fill): Paint | undefined {
+  if (fill.kind !== 'gradient') return readPaint(fill);
+  const { type, angle }: Partial<GradientFill> = fill;
+  const stops = (Array.isArray(fill.stops) ? fill.stops : [])
+    .slice(0, MAX_STOPS)
+    .filter((s) => Number.isFinite(s?.pos) && Boolean(s.color?.kind));
+  if (stops.length < 2) return undefined;
+  return {
+    ...fill,
+    type: type === 'radial' || type === 'rect' ? type : 'linear',
+    angle: Number.isFinite(angle) ? angle! : 0,
+    stops,
+  };
 }
 
 const unit = (v: unknown, fallback: number): number =>

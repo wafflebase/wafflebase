@@ -2596,6 +2596,24 @@ describe('YorkieDocStore', () => {
       expect(new YorkieDocStore(doc).getBlock(block.id)!.headingLevel).toBe(undefined);
     });
 
+    it('should drop an authored bullet when the block leaves its list', () => {
+      const block: Block = {
+        id: generateBlockId(),
+        type: 'list-item',
+        inlines: [{ text: 'Item', style: {} }],
+        style: { ...DEFAULT_BLOCK_STYLE },
+        listKind: 'unordered',
+        listLevel: 0,
+        marker: { char: '▶', marginLevel: 3, color: '#FF0000' },
+      };
+      store.setDocument({ blocks: [block] });
+      store.setBlockType(block.id, 'paragraph');
+      expect(store.getBlock(block.id)!.marker).toBe(undefined);
+      store.setBlockType(block.id, 'list-item', { listKind: 'unordered', listLevel: 0 });
+      // Re-read from the tree, not the cache.
+      expect(new YorkieDocStore(doc).getBlock(block.id)!.marker).toBe(undefined);
+    });
+
     it('should remove stale listKind/listLevel from tree when changing to paragraph', () => {
       const block: Block = {
         id: generateBlockId(),

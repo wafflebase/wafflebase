@@ -1,7 +1,7 @@
 import type { UploadFont, UploadImage } from '@wafflebase/slides/node';
 import type { CliPptxImportOptions } from './pptx-import.js';
 import { inlineBase64SlidesUploader } from './pptx-import.js';
-import { rasterizeSvg } from './svg-rasterizer.js';
+import { createSvgRasterizer } from './svg-rasterizer.js';
 
 type Upload = (
   bytes: Uint8Array,
@@ -26,6 +26,7 @@ const DRY_RUN_FONT = '/fonts/00000000-0000-0000-0000-000000000000';
  */
 export function importHooks(client: ImportUploadClient, dryRun: boolean): CliPptxImportOptions {
   const fontExt = (mime: string) => (mime === 'font/otf' ? 'otf' : 'ttf');
+  const rasterizeSvg = createSvgRasterizer();
   if (dryRun) {
     return { uploadFont: async (_, mime) => `${DRY_RUN_FONT}.${fontExt(mime)}`, rasterizeSvg };
   }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { describe, expect, it } from 'vitest';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
-import { rasterizeSvg, safeSvg } from '../src/slides/svg-rasterizer.js';
+import { createSvgRasterizer, safeSvg } from '../src/slides/svg-rasterizer.js';
 
 const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -14,7 +14,9 @@ const png = (w: number, h: number) =>
   new Resvg(`<svg ${NS} width="${w}" height="${h}"/>`).render().asPng();
 const image = (href: string) => `<image width="10" height="20" xlink:href="${href}"/>`;
 
-describe('rasterizeSvg', () => {
+const rasterizeSvg = createSvgRasterizer();
+
+describe('createSvgRasterizer', () => {
   it('covers the asked size at the drawing\'s own aspect ratio', async () => {
     const out = await rasterizeSvg({ svg: svg(red), width: 100, height: 100 });
     expect(out?.mime).toBe('image/png');
@@ -25,6 +27,16 @@ describe('rasterizeSvg', () => {
     const out = await rasterizeSvg({ svg: svg(red), width: 4096, height: 4096 });
     expect(imageNaturalSize(out!.bytes)?.h).toBe(4096);
   });
+
+  it('stops an SVG that takes too long, and draws no other after it', async () => {
+    const blurs = '<rect width="10" height="20" filter="url(#f)"/>'.repeat(300);
+    const slow = svg(`<filter id="f"><feGaussianBlur stdDeviation="3"/></filter>${blurs}`);
+    const draw = createSvgRasterizer(1500);
+    const start = Date.now();
+    await expect(draw({ svg: slow, width: 2000, height: 4000 })).rejects.toThrow();
+    expect(Date.now() - start).toBeLessThan(10_000);
+    expect(await draw({ svg: svg(red), width: 10, height: 20 })).toBeUndefined();
+  }, 30_000);
 
   it('never draws a file from this machine', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'wfb-svg-'));

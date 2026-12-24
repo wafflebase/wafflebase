@@ -3,9 +3,10 @@ import '../../../src/view/canvas/test-canvas-env';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectorElement } from '../../../src/model/connector';
 import type { ShapeElement, TableElement } from '../../../src/model/element';
-import type { PaintedColor } from '../../../src/model/theme';
+import type { GradientFill, PaintedColor } from '../../../src/model/theme';
 import { defaultLight } from '../../../src/themes/default-light';
 import { drawConnector } from '../../../src/view/canvas/connector-renderer';
+import { resolveFillStyle } from '../../../src/view/canvas/render-context';
 import { asCtx, createCtxSpy } from '../../../src/view/canvas/ctx-spy';
 import { drawShape } from '../../../src/view/canvas/shape-renderer';
 import { drawTable } from '../../../src/view/canvas/table-renderer';
@@ -74,6 +75,36 @@ describe('gradient outlines', () => {
     expect(ctx.gradientCoords[0]).toEqual([10, 30, 210, 30]);
     expect(strokes[0]).toHaveProperty('addColorStop');
     expect(fills[0]).toHaveProperty('addColorStop');
+  });
+});
+
+describe('rectangular gradients', () => {
+  // The tile repeats, so an outline reaching past it would start the colors over.
+  it.each([
+    ['a level line', 600, 0],
+    ['a thin box', 600, 4],
+    ['an upright line', 0, 600],
+    ['an ordinary box', 300, 200],
+  ])('leave room for the outline of %s', (_, w, h) => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      fillRect: () => {},
+      putImageData: () => {},
+      getImageData: (_x: number, _y: number, iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
+      createImageData: (iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
+    } as never);
+    const { ctx, tile, createPattern } = record();
+    // Colors of its own: tiles are cached across tests.
+    const green = { kind: 'srgb', value: '#00FF00' } as const;
+    const paint: GradientFill = { kind: 'gradient', type: 'rect', angle: 0, stops: [{ pos: 0, color: green }, { pos: 1, color: blue }] };
+    resolveFillStyle(asCtx(ctx), { ...average, paint }, defaultLight, w, h);
+    expect(createPattern).toHaveBeenCalled();
+    const { a, d, e, f } = tile.setTransform.mock.calls[0][0];
+    const room = Math.max(w, h) / 16;
+    for (const [scale, origin, side] of [[a, e, w], [d, f, h]]) {
+      expect(origin).toBeLessThanOrEqual(-room);
+      expect(origin + scale * 256).toBeGreaterThanOrEqual(side + room);
+    }
   });
 });
 

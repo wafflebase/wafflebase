@@ -43,6 +43,7 @@ import {
   normalizeStyleClears,
   normalizeCellStyleClears,
   serializeBlockStyleAttrs,
+  MARKER_ATTRS,
   serializeMarkerAttrs,
   parseBlockStyleAttrs,
   parseMarkerAttrs,
@@ -1973,7 +1974,7 @@ export class YorkieDocStore implements DocStore {
     // Determine stale attributes to remove (styleByPath merges, not replaces)
     const toRemove: string[] = [];
     if (type !== 'heading' && !keepHeadingLevel) toRemove.push('headingLevel');
-    if (type !== 'list-item') toRemove.push('listKind', 'listLevel');
+    if (type !== 'list-item') toRemove.push('listKind', 'listLevel', ...MARKER_ATTRS);
 
     const cursorForHistory = this.consumePendingCursor();
     this.withUpdate((root, p) => {
@@ -2018,6 +2019,7 @@ export class YorkieDocStore implements DocStore {
     delete block.listKind;
     delete block.listLevel;
     if (type === 'heading') block.headingLevel = opts?.headingLevel ?? 1;
+    if (type !== 'list-item') delete block.marker;
     if (type === 'list-item') {
       if (keepHeadingLevel) block.headingLevel = prevHeadingLevel;
       block.listKind = opts?.listKind ?? 'unordered';

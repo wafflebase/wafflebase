@@ -124,7 +124,9 @@ export type Fill = PaintedColor | GradientFill;
  */
 export function representativeColor(fill: Fill): ThemeColor {
   if (fill.kind === 'gradient') {
-    return fill.stops[0]?.color ?? { kind: 'srgb', value: '#000000' };
+    // Stored by peers, so `stops` may be anything.
+    const stop = Array.isArray(fill.stops) ? fill.stops.find((s) => s?.color?.kind) : undefined;
+    return stop?.color ?? { kind: 'srgb', value: '#000000' };
   }
   if (!fill.paint) return fill;
   const { paint: _, ...solid } = fill;

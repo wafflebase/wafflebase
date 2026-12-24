@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import type { RasterizeSvg } from '@wafflebase/slides/node';
@@ -58,23 +60,56 @@ function inlineBitmapSize(href: string): { w: number; h: number } | null {
   return m ? imageNaturalSize(new Uint8Array(Buffer.from(m[1], 'base64'))) : null;
 }
 
+/** Long enough for any slide illustration on a slow machine. */
+const DRAW_TIMEOUT_MS = 20_000;
+
+/** Run by `node -e`; stdin is the SVG, stdout the PNG. */
+const DRAW = `
+const [resvg, width, height, maxSide] = process.argv.slice(1);
+const { Resvg } = require(resvg);
+const svg = require('node:fs').readFileSync(0, 'utf8');
+// Reading the system fonts takes longer than drawing.
+const font = { loadSystemFonts: /<(?:\\w+:)?text\\b/.test(svg) };
+const natural = new Resvg(svg, { font });
+const scale = Math.min(
+  Math.max(width / natural.width, height / natural.height),
+  maxSide / Math.max(natural.width, natural.height),
+);
+if (scale > 0 && Number.isFinite(scale)) {
+  process.stdout.write(new Resvg(svg, { font, fitTo: { mode: 'zoom', value: scale } }).render().asPng());
+}
+`;
+
 /**
- * Draw a deck's SVG picture to a PNG with `@resvg/resvg-js`, a native module
+ * Draws a deck's SVG pictures to PNG with `@resvg/resvg-js`, a native module
  * installed only where a prebuilt binary exists. `undefined`, or a rejection,
  * keeps the deck's own PNG.
+ *
+ * SECURITY: {@link safeSvg} cannot bound the time an SVG takes, since a small
+ * one may reuse a filter or a mask any number of times, and native code cannot
+ * be interrupted. So each is drawn in a process of its own that is killed when
+ * it is late, and after one was, the rest of the import is not drawn.
  */
-export const rasterizeSvg: RasterizeSvg = async ({ svg, width, height }) => {
-  const safe = safeSvg(svg);
-  if (!safe) return undefined;
-  const { Resvg } = await import('@resvg/resvg-js');
-  // Reading the system fonts takes longer than drawing.
-  const font = { loadSystemFonts: /<(?:\w+:)?text\b/.test(safe) };
-  const natural = new Resvg(safe, { font });
-  const scale = Math.min(
-    Math.max(width / natural.width, height / natural.height),
-    MAX_SIDE / Math.max(natural.width, natural.height),
-  );
-  if (!(scale > 0 && Number.isFinite(scale))) return undefined;
-  const png = new Resvg(safe, { font, fitTo: { mode: 'zoom', value: scale } }).render().asPng();
-  return { bytes: new Uint8Array(png), mime: 'image/png' };
-};
+export function createSvgRasterizer(timeout = DRAW_TIMEOUT_MS): RasterizeSvg {
+  let late = false;
+  return async ({ svg, width, height }) => {
+    const safe = late ? undefined : safeSvg(svg);
+    if (!safe) return undefined;
+    const resvg = createRequire(import.meta.url).resolve('@resvg/resvg-js');
+    const png = await new Promise<Buffer>((resolve, reject) => {
+      const child = execFile(
+        process.execPath,
+        ['-e', DRAW, resvg, String(width), String(height), String(MAX_SIDE)],
+        { encoding: 'buffer', timeout, killSignal: 'SIGKILL', maxBuffer: 5 * MAX_SIDE * MAX_SIDE },
+        (error, stdout) => {
+          if (error?.killed) late = true;
+          if (error) reject(error);
+          else resolve(stdout);
+        },
+      );
+      // A process that failed early is reported above, not by its closed pipe.
+      child.stdin!.on('error', () => {}).end(safe);
+    });
+    return png.length > 0 ? { bytes: new Uint8Array(png), mime: 'image/png' } : undefined;
+  };
+}

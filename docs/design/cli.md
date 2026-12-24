@@ -1366,7 +1366,7 @@ it on the way back in.
 
 `slides import` draws a deck's SVG pictures with `@resvg/resvg-js` (MPL-2.0,
 already used by the backend's previews). It is a native module, so it is an
-`optionalDependencies` entry, stays outside the bundle and is imported on
+`optionalDependencies` entry, stays outside the bundle and is loaded on
 first use. Where it is missing, the deck's PNG fallback is used and counted as
 `svgFallbacks`.
 
@@ -1374,7 +1374,10 @@ The SVG is untrusted, and resvg opens a local file when an `<image>` names a
 path. `safeSvg` therefore refuses an SVG whose images are anything but inline
 bitmaps, along with entities, filters of unbounded cost, more than 8 MB of
 source or 64 megapixels of inner bitmaps. The output side is capped at 4096 px.
-What is drawn is serialized from the checked tree. The PNG is uploaded to the
+What is drawn is serialized from the checked tree. Reused filters and masks
+can still make a small SVG take minutes, and native code cannot be interrupted,
+so `createSvgRasterizer` draws each in a child process killed after 20 seconds;
+after one was, the rest of that import keeps the deck's PNGs. The PNG is uploaded to the
 workspace; other pictures stay inline `data:` URLs.
 
 ##### Export image fetching

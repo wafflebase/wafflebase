@@ -1,5 +1,5 @@
 import type { Stroke } from '../../model/element';
-import { focusInsets, gradientAxis, gradientFocus, PATTERN_PIXEL, patternBitmap, readPaint } from '../../model/paint';
+import { fillPaint, focusInsets, gradientAxis, gradientFocus, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
 import { presetDashPattern } from '../../model/stroke-dash';
 import { slideTheme, type Slide, type SlidesDocument } from '../../model/presentation';
 import {
@@ -35,7 +35,7 @@ export function resolveFillStyle(
   y = 0,
 ): string | CanvasGradient | CanvasPattern {
   if (typeof fill === 'string') return fill;
-  const paint = fill.kind === 'gradient' ? fill : readPaint(fill);
+  const paint = fillPaint(fill);
   const style =
     paint?.kind === 'gradient'
       ? gradientStyle(ctx, paint, theme, { x, y, w, h })
@@ -51,7 +51,7 @@ function gradientStyle(
 ): CanvasGradient | CanvasPattern | undefined {
   const { angle, stops } = gradient;
   if (gradient.type !== 'linear') return pathGradientStyle(ctx, gradient, theme, box);
-  const axis = stops.length < 2 ? undefined : gradientAxis(angle, box.w, box.h, box.x, box.y);
+  const axis = gradientAxis(angle, box.w, box.h, box.x, box.y);
   if (!axis) return undefined;
   const grad = ctx.createLinearGradient(axis.x1, axis.y1, axis.x2, axis.y2);
   addStops(grad, stops, theme);
@@ -62,7 +62,11 @@ function gradientStyle(
 function addStops(grad: CanvasGradient, stops: GradientStop[], theme: Theme, inner = 0): void {
   for (const s of stops) {
     const pos = Math.max(0, Math.min(1, s.pos));
-    grad.addColorStop(Math.min(1, inner + pos * (1 - inner)), resolveColor(s.color, theme));
+    try {
+      grad.addColorStop(Math.min(1, inner + pos * (1 - inner)), resolveColor(s.color, theme));
+    } catch {
+      // Unlike `fillStyle`, this throws for a color it cannot parse.
+    }
   }
 }
 
@@ -72,7 +76,7 @@ function pathGradientStyle(
   theme: Theme,
   { x = 0, y = 0, w, h }: PaintBox,
 ): CanvasGradient | CanvasPattern | undefined {
-  const f = gradient.stops.length < 2 ? undefined : gradientFocus(gradient, w, h, x, y);
+  const f = gradientFocus(gradient, w, h, x, y);
   if (!f) return undefined;
   if (gradient.type === 'radial') {
     const grad = ctx.createRadialGradient(f.cx, f.cy, 0, f.cx, f.cy, f.r);
@@ -81,30 +85,41 @@ function pathGradientStyle(
   }
   // Canvas has no rectangular gradient, so it is a picture stretched over the
   // box. The picture is the same whatever the box, and smooth enough to scale.
-  const insets = focusInsets(gradient);
+  const { l, t, r, b } = focusInsets(gradient);
+  // Without height (a level line) there is no way up or down to take, only
+  // along, as `gradientFocus` has it.
+  const insets = { l: w > 0 ? l : 0, r: w > 0 ? r : 0, t: h > 0 ? t : 0, b: h > 0 ? b : 0 };
+  const margins = [rectMargin(w, h), rectMargin(h, w)] as const;
   const colors = gradient.stops.map((s) => `${s.pos}:${resolveColor(s.color, theme)}`);
-  const tile = cachedTile(['rect', ...Object.values(insets), ...colors].join('|'), () =>
-    rectGradientTile(insets, gradient.stops, theme),
+  const tile = cachedTile(['rect', ...margins, ...Object.values(insets), ...colors].join('|'), () =>
+    rectGradientTile(insets, margins, gradient.stops, theme),
   );
   const pattern = tile && ctx.createPattern(tile, 'repeat');
   if (!pattern) return undefined;
-  const span = 1 + 2 * RECT_MARGIN;
-  // A box without height (a level line) still has colors along it.
-  const [sx, sy] = [w, h].map((side) => (Math.max(side, 1) * span) / RECT_TILE);
+  const [sx, sy] = [w, h].map((side, i) => (Math.max(side, 1) * (1 + 2 * margins[i])) / RECT_TILE);
   pattern.setTransform({
     a: sx, b: 0, c: 0, d: sy,
-    e: x - Math.max(w, 1) * RECT_MARGIN,
-    f: y - Math.max(h, 1) * RECT_MARGIN,
+    e: x - Math.max(w, 1) * margins[0],
+    f: y - Math.max(h, 1) * margins[1],
   });
   return pattern;
 }
 
 const RECT_TILE = 256;
-/** Around the box, in its own size, for outlines reaching outside it. */
-const RECT_MARGIN = 0.25;
+/**
+ * Room around the box, in shares of `side`, for the outline reaching outside
+ * it: past the tile the pattern would start over. A quarter of the side is
+ * plenty until the box is thin beside its `other` side; from there it doubles,
+ * in steps so that resizing a box does not make a tile per frame.
+ */
+function rectMargin(side: number, other: number): number {
+  const thinness = Math.max(other, 1) / Math.max(side, 1) / 4;
+  return 0.25 * Math.max(1, 2 ** Math.ceil(Math.log2(thinness)));
+}
 
 function rectGradientTile(
   { l, t, r, b }: { l: number; t: number; r: number; b: number },
+  [mx, my]: readonly [number, number],
   stops: GradientStop[],
   theme: Theme,
 ): HTMLCanvasElement | undefined {
@@ -126,11 +141,11 @@ function rectGradientTile(
     before > 0 && v < before ? (before - v) / before
     : after > 0 && v > 1 - after ? (v - 1 + after) / after
     : 0;
-  const at = (i: number) => ((i + 0.5) / RECT_TILE) * (1 + 2 * RECT_MARGIN) - RECT_MARGIN;
+  const at = (i: number, margin: number) => ((i + 0.5) / RECT_TILE) * (1 + 2 * margin) - margin;
   for (let j = 0; j < RECT_TILE; j++) {
-    const dy = along(at(j), t, b);
+    const dy = along(at(j, my), t, b);
     for (let i = 0; i < RECT_TILE; i++) {
-      const d = Math.min(1, Math.max(dy, along(at(i), l, r)));
+      const d = Math.min(1, Math.max(dy, along(at(i, mx), l, r)));
       pixels[j * RECT_TILE + i] = colors[Math.round(d * (RECT_TILE - 1))];
     }
   }
