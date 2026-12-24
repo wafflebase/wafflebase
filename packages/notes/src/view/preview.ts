@@ -425,6 +425,15 @@ export class NotePreview {
     if (this.onToggleTask) this.el.addEventListener('click', this.onTaskClick);
   }
 
+  /** Whether the preview shows a task from this source line (0-based). */
+  hasTaskAt(line: number): boolean {
+    return (
+      this.el.querySelector(
+        `.${TASK_ITEM_CLASS}[${TASK_LINE_ATTR}="${line}"]`,
+      ) !== null
+    );
+  }
+
   /**
    * Toggle the task item a click landed in. Clicks on a link or button inside
    * the item belong to that control, not to the checkbox.

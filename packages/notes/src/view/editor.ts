@@ -368,6 +368,9 @@ export interface NoteEditorOptions {
   zoom?: number;
 }
 
+/** A task's checkbox and the space after it; the first match is the task's. */
+const TASK_BOX_RE = /\[[ x]\]\s*/i;
+
 /** A zoom `setZoom` accepts. */
 const isZoom = (z: number | undefined): z is number =>
   typeof z === 'number' && Number.isFinite(z) && z > 0;
@@ -411,9 +414,12 @@ export function initialize(
       ? undefined
       : (line, checked) => {
           const current = currentLineOf(line);
-          if (current !== null) setTaskChecked(view, current, checked);
-          // Answer the click at once, whether it ticked the box or found the
-          // task gone: either way what was clicked on is out of date.
+          // Catch up before writing. The line may have survived without being
+          // a task any more (a fence opened above it), which only a render
+          // can tell; and if the task is gone, this is the click's answer.
+          scheduler.flush();
+          if (current === null || !preview.hasTaskAt(current - 1)) return;
+          setTaskChecked(view, current, checked);
           scheduler.flush();
         },
   });
@@ -484,33 +490,39 @@ export function initialize(
    * start: a position at the start of a replaced range maps to the start of
    * the replacement, which may be a line pasted before the task. The checkbox
    * is not followed either, since indenting or ticking rewrites it and Enter
-   * right after it leaves it behind on an empty item. The exception is a line
-   * kept whole, line breaks included: it is still that task, even when all of
-   * its text is on the lines below.
+   * right after it leaves it behind on an empty item.
    */
   const currentLineOf = (line: number): number | null => {
-    if (line >= rendered.doc.lines) return null;
-    const { from, to, text } = rendered.doc.line(line + 1);
-    const box = /\[[ x]\]\s*/i.exec(text);
-    const start = box ? from + box.index + box[0].length : from;
-    const wholeFrom = Math.max(0, from - 1);
-    const wholeTo = Math.min(rendered.doc.length, to + 1);
+    const { doc, changes } = rendered;
+    if (line >= doc.lines) return null;
+    const first = doc.line(line + 1);
+    const box = TASK_BOX_RE.exec(first.text);
+    if (!box) return null;
+    // The box can have its line to itself, with the text on the next one.
+    const wrapped = box.index + box[0].length === first.length;
+    if (wrapped && line + 2 > doc.lines) return null;
+    const { from, to, text } = wrapped ? doc.line(line + 2) : first;
+    const start =
+      from + (wrapped ? text.search(/[^\s>]|$/) : box.index + box[0].length);
     let pos: number | null = null;
-    rendered.changes.iterGaps((posA, posB, length) => {
-      if (pos !== null) return;
-      const end = posA + length;
+    changes.iterGaps((posA, posB, length) => {
       const kept = Math.max(posA, start);
-      if (kept < Math.min(end, to)) {
+      if (pos === null && kept < Math.min(posA + length, to)) {
         pos = posB + (kept - posA);
-      } else if (posA <= wholeFrom && wholeTo <= end) {
-        pos = posB + (from - posA);
       }
     });
     if (pos === null) return null;
-    const current = view.state.doc.lineAt(pos);
+    let current = view.state.doc.lineAt(pos);
+    if (wrapped) {
+      if (current.number === 1) return null;
+      current = view.state.doc.line(current.number - 1);
+      // The line above the text must still be a box and nothing else.
+      const now = TASK_BOX_RE.exec(current.text);
+      if (!now || now.index + now[0].length !== current.length) return null;
+    }
     // Joined onto the end of the line above, whose own checkbox is the one a
     // toggle would now find.
-    if (line > 0 && rendered.changes.mapPos(from - 1, -1) > current.from) {
+    if (line > 0 && changes.mapPos(first.from - 1, -1) > current.from) {
       return null;
     }
     return current.number;
@@ -1005,6 +1017,8 @@ export function initialize(
     followPeer: (clientID: string) => {
       // Nothing to scroll to while the preview is not on screen.
       if (currentViewMode === 'edit') return false;
+      // The peer may be in a block a pending render has yet to add.
+      scheduler.flush();
       return cursors.scrollToPeer(clientID);
     },
     canFollowPeer: (clientID: string) =>

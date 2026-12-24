@@ -725,7 +725,9 @@ While a render is pending, the preview shows an older document than the editor
 holds. `editor.ts` keeps that document and the changes since, and maps between
 the two: a task click follows the task's own text to its current line (or is
 ignored if that text is gone), and peer cursors are placed on the block the
-reader sees.
+reader sees. Where that is not enough the pending render runs first: before a
+tick is written, to check the line is still a task and not, say, inside a new
+fence, and before jumping to a peer, whose block may not be on screen yet.
 
 #### Mermaid diagrams — shipped (issue #625)
 

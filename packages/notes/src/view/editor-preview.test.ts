@@ -207,10 +207,10 @@ describe('preview rendering', () => {
       m.clickTask(1); // "two", rendered from line 1 (offsets 10..19)
       // Whatever became of the click, the preview is current at once, and the
       // delayed render it replaced does not follow.
-      expect(render).toHaveBeenCalledTimes(1);
       expect(render).toHaveBeenLastCalledWith(m.api.getText());
+      render.mockClear();
       settle();
-      expect(render).toHaveBeenCalledTimes(1);
+      expect(render).not.toHaveBeenCalled();
       return m;
     }
 
@@ -299,8 +299,7 @@ describe('preview rendering', () => {
       expect(head(mountEdited(...edits).api)).toBe(expected);
     });
 
-    // Only the checkbox is on the task's first line, so there is no text there
-    // to follow.
+    // Only the checkbox is on the task's first line.
     const WRAPPED = '- [ ] one\n- [ ] \n  two';
     it.each<[string, [number, number, string][], string]>([
       ['no pending change', [], '- [ ] one\n- [x] \n  two'],
@@ -312,18 +311,38 @@ describe('preview rendering', () => {
       [
         'Enter right after the checkbox',
         [[16, 16, '\n- [ ] ']],
-        '- [ ] one\n- [ ] \n- [ ] \n  two',
+        '- [ ] one\n- [ ] \n- [x] \n  two',
+      ],
+      [
+        'a line inserted right before it',
+        [[10, 10, 'new\n']],
+        '- [ ] one\nnew\n- [x] \n  two',
+      ],
+      ["a peer's tick", [[10, 16, '- [x] ']], '- [ ] one\n- [x] \n  two'],
+      ['its text replaced', [[19, 22, 'new']], '- [ ] one\n- [ ] \n  new'],
+      [
+        'text typed after the checkbox',
+        [[16, 16, 'new']],
+        '- [ ] one\n- [ ] new\n  two',
       ],
       [
         'the task joined onto the line above',
         [[9, 10, ' ']],
         '- [ ] one - [ ] \n  two',
       ],
-    ])('handles a task whose text starts a line below: %s', (_, edits, want) => {
-      const m = mount(large(WRAPPED));
-      for (const e of edits) m.edit(...e);
-      m.clickTask(1);
-      expect(head(m.api)).toBe(want);
+    ])(
+      'handles a task whose text starts a line below: %s',
+      (_, edits, want) => {
+        const m = mount(large(WRAPPED));
+        for (const e of edits) m.edit(...e);
+        m.clickTask(1);
+        expect(head(m.api)).toBe(want);
+      },
+    );
+
+    it('leaves a task alone that became literal text in a fence', () => {
+      const m = mountEdited([0, 0, '```\n']);
+      expect(head(m.api)).toBe('```\n' + TASKS);
     });
 
     it('ticks a small note with a single render', () => {
@@ -378,6 +397,18 @@ describe('preview rendering', () => {
       m.setPeers([peer(20)]);
       expect(m.cursorLines()).toEqual(['2']);
       settle();
+      expect(m.cursorLines()).toEqual(['4']);
+    });
+
+    it('catches up before jumping to a peer', () => {
+      const m = mount(DOC, 'both', [peer(0)]);
+      m.remoteEdit(13, 13, '\n\nThird');
+      m.setPeers([peer(20)]);
+      m.preview.scrollTo = vi.fn(); // jsdom has none
+      expect(m.api.followPeer('c1')).toBe(true);
+      expect(
+        m.preview.querySelector('[data-source-line="4"]')?.textContent,
+      ).toBe('Third');
       expect(m.cursorLines()).toEqual(['4']);
     });
 
