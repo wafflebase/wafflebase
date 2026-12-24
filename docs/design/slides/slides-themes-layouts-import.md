@@ -76,8 +76,7 @@ PR3 is deferrable to v1.5 if the five built-in themes prove sufficient.
   backend importer in v1.
 - **Shape library expansion beyond rect/ellipse/line/arrow/roundRect** —
   originally deferred, but the shape library has since grown to a large
-  `ShapeKind` registry (~150 kinds: chevron, donut, blockArc, can,
-  uturnArrow, flowchart/arrow/callout/star/banner families, …) in
+  `ShapeKind` union of every OOXML preset in
   `packages/slides/src/model/element.ts`. Only a genuinely unknown
   `prst` falls back to a placeholder rect. See `slides-shapes.md`.
 
@@ -405,7 +404,7 @@ choice is **reuse existing**.
 | `<p:sld show="0">` | `Slide.hidden`: skipped by the slideshow, dimmed in the rail | ✅ |
 | `<p:sp>` `prst="rect"\|"ellipse"\|"line"` | ShapeElement | ✅ |
 | `<p:sp>` `prst="roundRect"` | ShapeElement (kind: 'roundRect') | ✅ (new shape kind) |
-| `<p:sp>` other `prst` (chevron, donut, blockArc, can, uturnArrow, …) | ShapeElement rect placeholder; toast warns. v2 expands shape library | ⚠️ |
+| `<p:sp>` other `prst` | ShapeElement of that preset, drawn from its ECMA-376 definition ([slides-shapes.md](slides-shapes.md)); `<a:avLst>` matched by name. A name outside `ST_ShapeType` is a rectangle and counted | ✅ |
 | `<p:cxnSp>` | ShapeElement (line/arrow) | ✅ |
 | `<p:grpSp>` | Preserved as a first-class `GroupElement` (children carry group-local coords) | ✅ |
 | `<p:graphicFrame><a:tbl>` | First-class `TableElement` (rows × cols, per-cell text bodies) | ✅ |
@@ -413,7 +412,13 @@ choice is **reuse existing**.
 | `<a:blipFill>` `<a:srcRect>` | source crop → `ImageElement.data.crop` | ✅ |
 | `<a:blipFill>` `<a:stretch><a:fillRect>` (negative insets) | "Fill" / cover crop → equivalent `data.crop`. Cover case only; positive-inset letterbox falls back to full stretch; not composed with `srcRect` | ✅ |
 | `<a:blip>` `alphaModFix` | `amt / 100_000` → `ImageElement.data.opacity` (clamped to `[0, 1]`; dropped at 1) | ✅ |
-| `<a:blip>` `grayscl` / `duotone` | `recolor`, on elements, fills and backgrounds | ✅ |
+| `<a:blip>` `grayscl` / `duotone` / `biLevel` | `recolor`, on elements, fills and backgrounds | ✅ |
+| `<a:blip>` `clrChange` ("Set Transparent Color") | `colorChange`: pixels of exactly that color, before the recolor | ✅ |
+| `<a:blip>` `tint` / `hsl` and other effects | counted in `pictureEffectsDropped`; the standard gives no formula | ⚠️ |
+| TIFF, BMP, EMF, WMF pictures | converted to PNG, see "Picture formats" below | ✅ |
+| `<p:graphicFrame>` SmartArt | the drawing part PowerPoint saved with it, as a group. Without one a grey box, counted in `smartArtPlaceholders` | ✅ |
+| `<p:graphicFrame><p:oleObj>` | its preview picture; the object is dropped and counted in `objectsAsPictures` | ✅ |
+| Comments, sections | no place in the model: counted in `commentsDropped` / `sectionsDropped` | ⚠️ |
 | `<a:blipFill>` `<a:tile>` | `tile`, sized in deck px | ✅ |
 | `frame.rotation` (`rot`) | EMU degrees → radians | ✅ |
 | `<a:schemeClr>` | `ThemeColor { kind: 'role' }` | ✅ |
@@ -422,13 +427,36 @@ choice is **reuse existing**.
 | `<a:prstClr>`, `<a:hslClr>`, `<a:scrgbClr>`, `<a:sysClr>` | `ThemeColor { kind: 'srgb' }` | ✅ |
 | `<a:fontScheme>` | FontScheme | ✅ |
 | `<a:clrScheme>` | ColorScheme | ✅ |
+| `<a:ea>`, `<a:cs>`, `<a:sym>`, text fill, outline and effects, `<a:fld>`, `<a:hlinkClick>` on text and elements | see [slides-font-ooxml-parity.md](slides-font-ooxml-parity.md) | ✅ |
 | Slide master + layouts | Imported as a *new* Theme + Master + Layouts in the document. `meta.themeId` and `meta.masterId` switch to the imported pair so the deck renders with the original look. The five built-in themes remain available in the picker for re-skinning. | ✅ |
 | `notesSlide*.xml` | Slide.notes (rich text) | ✅ |
-| Slide transitions / animations | dropped silently | n/a |
+| Slide transitions / animations | [slides-animation.md](slides-animation.md) | ✅ |
 | Embedded fonts (`ppt/fonts/*.fntdata`) | `meta.fonts`, see [slides-fonts.md](slides-fonts.md) | ✅ |
 
 A single toast summarizes lossy elements: "Imported with N tables
 flattened, M groups expanded, K shapes simplified."
+
+#### Picture formats
+
+The image store takes PNG, JPEG, GIF and WebP. `import/pptx/picture/` turns the
+other formats PowerPoint writes into PNG, chosen by content, not by extension.
+It has no dependency and is `import()`ed on first use (17 kB gzipped).
+
+- **TIFF** (`tiff.ts`): gray, palette, RGB(A) and CMYK, 1 to 16 bits, strips or
+  tiles, plain, PackBits, LZW or Deflate. JPEG and fax compression are not read.
+  **BMP** and the bitmaps inside metafiles: `dib.ts`.
+- **EMF / WMF** (`emf.ts`, `wmf.ts`): a player that writes SVG through one GDI
+  device context (`gdi.ts`), which the host's `rasterizeSvg` draws at the size
+  the picture is shown. So a metafile needs that hook, as an SVG does. Records
+  it does not draw are counted in `metafilesApproximated`: regions, flood fill,
+  glyph-index and symbol-font text, triangle gradients, and most raster
+  operations. A file with only EMF+ records is skipped.
+
+Files are untrusted. Limits: 64 MB per file unpacked, 32 million pixels decoded
+per picture (all bitmaps of a metafile together), 200,000 records, a million
+points, 7 million characters of SVG, 1,000 clips nested at most 32 deep. The SVG
+is made of our own markup with escaped text and inline PNGs, and still passes the
+CLI's `safeSvg`. A picture that fails is counted in `skippedImages`.
 
 #### Multi-master decks and layout-background inheritance (2026-07-10)
 
@@ -613,7 +641,7 @@ significantly smaller than the original mapping table assumed.
 |---|---|---|
 | 13 distinct `prstGeom` kinds | ✅ all 13 in `ShapeKind` (`packages/slides/src/model/element.ts`) | direct preset → `kind` |
 | `<a:highlight>` text bg | ✅ `Inline.style.backgroundColor` (`packages/docs/src/model/types.ts:123`) | direct |
-| `<a:hlinkClick>` on text | ✅ `Inline.style.href` (`packages/docs/src/model/types.ts:126`) | resolve via slide `_rels` |
+| `<a:hlinkClick>` on text | ✅ `Inline.style.href` (`packages/docs/src/model/types.ts:126`) | resolve via slide `_rels`; links to slides too |
 | `<a:schemeClr>` / `<a:srgbClr>` | ✅ `ThemeColor { kind: 'role' \| 'srgb' }` | direct |
 | Connectors with shape anchors | ✅ `ConnectorElement` endpoint (`packages/slides/src/model/connector.ts`) | `stCxn id/idx` → `attached` endpoint |
 | `bentConnector2..5`, `curvedConnector2..5` | ✅ routing `'elbow'` / `'curved'` + `ConnectorElement.preset` | `prst`, `avLst`, `rot` and flips kept; see [slides-connectors.md](slides-connectors.md) |
@@ -624,6 +652,14 @@ significantly smaller than the original mapping table assumed.
 | `<a:bodyPr anchor>` (vertical text anchor) | ✅ `TextElement.data.verticalAnchor` (`packages/slides/src/import/pptx/text.ts:detectVerticalAnchor`) | **paint offset:** rendered via `packages/slides/src/view/canvas/text-renderer.ts:computeVerticalOriginY` (mirrored in `packages/docs/src/view/text-box-editor.ts` for in-place edit parity). `t/ctr/b` map to `top/middle/bottom`; `just`/`dist` collapse to `top`; empty / absent → undefined (inherit). **Overflow:** middle/bottom keep the anchor relationship (text extends above the frame top) to match PowerPoint / Google Slides; use `<a:normAutofit>` (`autofit: 'shrink'`) to keep oversized content inside the frame. |
 | `<a:bodyPr vert>` (text direction) | ✅ `TextBody.direction`, the OOXML name | `textFlowFrame` (`packages/slides/src/model/text-flow.ts`) swaps the inset box's sides and turns it about its centre. The renderer paints through that box and the in-place editor mounts on it, so the caret, clicks (`TextEditor.containerPoint` takes the rotation out) and the committed paint agree. Insets stay on the box's own sides; the anchor acts across the turned lines. Turned text never auto-grows. `eaVert` / `mongolianVert` turn like `vert` but stand East-Asian glyphs up, `wordArtVert*` stand every glyph up (`LayoutOptions.vertical`, see [slides.md](slides.md)). `mongolianVert` and `wordArtVert` run their columns left to right: `flowAnchor` puts the text on that side and `LayoutOptions.reverseLines` stacks the lines the other way. |
 | `<a:bodyPr wrap="none">` | ✅ `TextBody.wrap: 'none'` | Docs `LayoutOptions.wrap`: lines break only at soft breaks, while alignment still uses the box width, so text runs out opposite the aligned side. |
+| `<a:bodyPr numCol spcCol rtlCol>` | ✅ `TextBody.columns` | Docs `LayoutOptions.columns`: lines wrap at the column width and fill the columns to the box's height; the last one overflows. |
+| `<a:bodyPr anchorCtr rot upright>` | ✅ `TextBody.anchorCenter` / `rotation` / `upright` | `textBodyFrame` turns the text box about its centre; `upright` undoes the shape's own rotation (not its groups') and swaps the sides from 45° on. `anchorCenter` is ignored with columns. Text in columns, turned or upright never auto-grows. |
+| `<a:buAutoNum>`, `<a:buBlip>`, `<a:buSzPct>` | ✅ `BlockMarker.numbering` / `startAt` / `image` / `sizeShare` | see [slides.md](slides.md). `buClrTx`, `buSzTx` and `buFontTx` drop the inherited value. A picture that cannot be uploaded counts as a skipped image and leaves the built-in bullet. |
+| `<a:tabLst>`, `defTabSz` | ✅ `BlockStyle.tabStops` / `defaultTab` | kept on paragraphs that author stops or hold a tab |
+| `algn="dist\|thaiDist\|justLow"` | ✅ `justify` plus `BlockStyle.justifyKind` | an older client justifies |
+| `<a:pPr rtl>` | ✅ `BlockStyle.rtl` | right-aligned when `algn` is stated nowhere. Right-to-left words inside a left-to-right paragraph are ordered by the text engine (`LayoutOptions.bidi`). |
+| `<a:tblPr rtl>` | ✅ stored mirrored | columns, merges and side borders are reversed on import, so export writes a left-to-right table that looks the same |
+| `<a:normAutofit lnSpcReduction>` | baked | subtracted from percentage line spacing, 100% when none is stated; exact spacing is left alone |
 | `<a:outerShdw>` shape effects | ❌ `ShapeElement.data` has only `{kind, adjustments, fill, stroke}` | **drop**, 7 cases only; toast counts |
 | Slide canvas size flexibility | ❌ `SLIDE_WIDTH/HEIGHT` are module constants in `presentation.ts` (`SLIDE_WIDTH` L238 / `SLIDE_HEIGHT` L243); `SlidesDocument` has no `canvasSize` field | **rescale** EMU→px using deck's own `<p:sldSz>` so geometry preserves at the deck's aspect; if aspect ≠ 16:9, fit + toast warning |
 

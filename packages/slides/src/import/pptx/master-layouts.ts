@@ -3,6 +3,7 @@ import type { Element as SlideElement } from '../../model/element';
 import { importedLayoutId, scaleLayoutsToHeight } from '../../model/layout';
 import type { Master } from '../../model/master';
 import type { Layout } from '../../model/presentation';
+import { tagBulletPictures } from './bullet-picture';
 import type { ClrMap } from './color';
 import { parseDecoration, type DecorationContext } from './decoration';
 import type { ImageParseContext } from './image';
@@ -106,6 +107,7 @@ export async function loadMasterAndLayouts(
     const layoutCtx = await partContext(layoutPath);
     layoutCtx.themeColors = theme?.theme.colors;
     const layoutRoot = descendant(parseXml(layoutXml), 'sldLayout');
+    if (layoutRoot) tagBulletPictures(layoutRoot, layoutCtx);
     const clrMapOvr = layoutRoot ? parseClrMapOverride(layoutRoot) : undefined;
     const clrMap = clrMapOvr ?? inheritance.clrMap;
     const imported = await parseLayout(layoutXml, layoutPath, report, {

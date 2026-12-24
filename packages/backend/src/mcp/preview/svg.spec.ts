@@ -2,6 +2,8 @@ import { createRequire } from 'node:module';
 import type { Block } from '@wafflebase/docs';
 import type { SlidesDocument } from '@wafflebase/slides';
 import { defaultLight } from '@wafflebase/slides';
+import { Resvg } from '@resvg/resvg-js';
+import { pictureEffects } from './paint';
 import { renderPreviewSvg } from './render-preview';
 import { attrs, esc, FALLBACK_FONTS, fontStack } from './svg';
 import { paintLine } from './text';
@@ -555,6 +557,36 @@ describe('paints, clips and outlines', () => {
       'values="0.2126 0.7152 0.0722 0 0 0.2126 0.7152 0.0722 0 0 ' +
         '-0.1067 -0.3590 -0.0362 0 0.5020 0 0 0 1 0"',
     );
+  });
+
+  it('changes one color of a picture and cuts it to black and white', () => {
+    // White, a near white and dark blue, a pixel each.
+    const draw3 = (more: object) => {
+      const defs = new Map<string, string>();
+      const { filter } = pictureEffects(more, defaultLight, defs);
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="1"><defs>${[...defs.values()].join('')}</defs>` +
+        `<g filter="${filter}"><path fill="#fff" d="M0 0h1v1H0Z"/><path fill="#fffffe" d="M1 0h1v1H1Z"/>` +
+        '<path fill="#000080" d="M2 0h1v1H2Z"/></g></svg>';
+      const px = new Resvg(svg, { shapeRendering: 0 }).render().pixels;
+      return [0, 4, 8].map((i) => [...px.subarray(i, i + 4)]);
+    };
+    const white = solid('#FFFFFF');
+    expect(
+      draw3({ colorChange: { from: white, to: { ...white, alpha: 0 } } }),
+    ).toEqual([
+      [0, 0, 0, 0],
+      [255, 255, 254, 255],
+      [0, 0, 128, 255],
+    ]);
+    expect(
+      draw3({ colorChange: { from: white, to: solid('#FF0000') } })[0],
+    ).toEqual([255, 0, 0, 255]);
+    expect(draw3({ recolor: { kind: 'biLevel', threshold: 0.5 } })).toEqual([
+      [255, 255, 255, 255],
+      [255, 255, 255, 255],
+      [0, 0, 0, 255],
+    ]);
   });
 
   it('draws a background picture with its crop, tile and opacity', () => {

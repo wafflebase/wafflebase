@@ -1,3 +1,4 @@
+import type { Block } from '@wafflebase/docs';
 import type { Crop, Element, ImageRecolor } from './element';
 import { isColor } from './paint';
 import { resolveColor, type Theme, type ThemeColor } from './theme';
@@ -12,6 +13,15 @@ import { resolveColor, type Theme, type ThemeColor } from './theme';
  * is black in it turns `dark`, what is white turns `light` ↔ `<a:duotone>`.
  */
 export type Duotone = { kind: 'duotone'; dark: ThemeColor; light: ThemeColor };
+
+/** Black below a luminance of `threshold` (0..1), white from it on ↔ `<a:biLevel>`. */
+export type BiLevel = { kind: 'biLevel'; threshold: number };
+
+/**
+ * Show one exact color of the bitmap as another, before any recolor ↔
+ * `<a:clrChange>`. PowerPoint's "Set Transparent Color" is a `to` without alpha.
+ */
+export type ColorChange = { from: ThemeColor; to: ThemeColor };
 
 const ALIGN = {
   tl: [0, 0], t: [0.5, 0], tr: [1, 0],
@@ -43,6 +53,7 @@ export type Picture = {
   crop?: Crop;
   opacity?: number;
   recolor?: ImageRecolor;
+  colorChange?: ColorChange;
   brightness?: number;
   contrast?: number;
   /** Absent ⇒ stretched over the box. */
@@ -98,6 +109,20 @@ export function readDuotone(value: unknown): Duotone | undefined {
     : undefined;
 }
 
+/** The black-and-white cut a stored `recolor` is, checked. */
+export function readBiLevel(value: unknown): BiLevel | undefined {
+  const b = value as Stored;
+  return b && b.kind === 'biLevel' && finite(b.threshold)
+    ? { kind: 'biLevel', threshold: Math.max(0, Math.min(1, b.threshold)) }
+    : undefined;
+}
+
+/** A stored color change, checked. */
+export function readColorChange(value: unknown): ColorChange | undefined {
+  const c = value as Stored;
+  return c && isColor(c.from) && isColor(c.to) ? { from: c.from, to: c.to } : undefined;
+}
+
 /**
  * The picture a stored color carries, checked like `readPaint`, which leaves
  * pictures out: only a fill can hold one, a line cannot. `undefined` ⇒ paint
@@ -109,7 +134,8 @@ export function readPicture(color: unknown): PictureFill | undefined {
   const { src, opacity, brightness, contrast } = raw;
   const crop = readCrop(raw.crop);
   const recolor =
-    raw.recolor === 'grayscale' || raw.recolor === 'sepia' ? raw.recolor : readDuotone(raw.recolor);
+    raw.recolor === 'grayscale' || raw.recolor === 'sepia' ? raw.recolor : (readDuotone(raw.recolor) ?? readBiLevel(raw.recolor));
+  const colorChange = readColorChange(raw.colorChange);
   const tile = readTile(raw.tile);
   return {
     kind: 'picture',
@@ -117,6 +143,7 @@ export function readPicture(color: unknown): PictureFill | undefined {
     ...(crop ? { crop } : {}),
     ...(finite(opacity) ? { opacity: Math.max(0, Math.min(1, opacity)) } : {}),
     ...(recolor ? { recolor } : {}),
+    ...(colorChange ? { colorChange } : {}),
     ...(finite(brightness) ? { brightness } : {}),
     ...(finite(contrast) ? { contrast } : {}),
     ...(tile ? { tile } : {}),
@@ -130,8 +157,8 @@ export function tileOrigin(tile: PictureTile, w: number, h: number): { x: number
 }
 
 /**
- * Every picture `elements` show, in groups too: image elements and picture
- * fills. The stored objects, so that an exporter can load or swap each `src`.
+ * Every picture `elements` show, in groups too: image elements, picture fills
+ * and picture bullets. The stored objects, so that an exporter can load or swap each `src`.
  * Whatever has to know a deck's images asks here (backgrounds aside).
  */
 export function picturesOf(elements: readonly Element[]): Array<{ src: string }> {
@@ -139,14 +166,25 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
   const add = (fill: unknown) => {
     if (readPicture(fill)) out.push((fill as { paint: PictureFill }).paint);
   };
+  const addBullets = (body: { blocks?: Block[] } | undefined) => {
+    for (const block of body?.blocks ?? []) {
+      const image = block?.marker?.image;
+      if (typeof image?.src === 'string' && image.src) out.push(image);
+    }
+  };
   for (const el of elements) {
     if (!el || el.type === 'connector' || !el.data) continue;
     if (el.type === 'image') {
       if (el.data.src) out.push(el.data);
     } else if (el.type === 'group') out.push(...picturesOf(el.data.children ?? []));
-    else if (el.type === 'shape' || el.type === 'text') add(el.data.fill);
-    else if (el.type === 'table') {
-      for (const row of el.data.rows ?? []) for (const cell of row?.cells ?? []) add(cell?.style?.fill);
+    else if (el.type === 'shape' || el.type === 'text') {
+      add(el.data.fill);
+      addBullets(el.type === 'text' ? el.data : el.data.text);
+    } else if (el.type === 'table') {
+      for (const row of el.data.rows ?? []) for (const cell of row?.cells ?? []) {
+        add(cell?.style?.fill);
+        addBullets(cell?.body);
+      }
     }
   }
   return out;
@@ -160,6 +198,15 @@ type Rgb = readonly [number, number, number];
 /** The two ends of a duotone as sRGB bytes. A canvas and an SVG filter share it. */
 export function duotoneRgb({ dark, light }: Duotone, theme: Theme): { dark: Rgb; light: Rgb } {
   return { dark: rgbOf(resolveColor(dark, theme)), light: rgbOf(resolveColor(light, theme)) };
+}
+
+/** The colors of a change as sRGB bytes, and the opacity (0..1) it leaves. */
+export function colorChangeRgb({ from, to }: ColorChange, theme: Theme): { from: Rgb; to: Rgb; alpha: number } {
+  return {
+    from: rgbOf(resolveColor(from, theme)),
+    to: rgbOf(resolveColor(to, theme)),
+    alpha: Math.max(0, Math.min(1, to.alpha ?? 1)),
+  };
 }
 
 /** A resolved color without its alpha; black for one that is not a color. */

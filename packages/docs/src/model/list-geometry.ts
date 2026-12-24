@@ -11,6 +11,20 @@ import { normalizeListLevel } from './list-level.js';
 const PX_PER_PT = 96 / 72;
 const DEFAULT_FONT_PT = 11;
 
+/** Marker size over text size (`BlockMarker.sizeShare`), bounded; 1 when unset. */
+export function markerShare(block: Block): number {
+  const share = block.marker?.sizeShare;
+  return typeof share === 'number' && share > 0 ? Math.min(4, Math.max(0.25, share)) : 1;
+}
+
+/**
+ * Size of a list item's marker, in points: its own, or its share of the
+ * item's text.
+ */
+export function markerFontSize(block: Block, defaultPt = DEFAULT_FONT_PT): number {
+  return block.marker?.fontSize ?? (block.inlines?.[0]?.style.fontSize ?? defaultPt) * markerShare(block);
+}
+
 /**
  * How far a block whose margins were authored (`BlockMarker.marginLevel`) has
  * been moved since by indent / outdent, in px. `undefined` when the block
@@ -43,7 +57,7 @@ export function blockTextIndents(block: Block): { marginLeft: number; textIndent
       textIndent,
     };
   }
-  const em = (block.marker?.fontSize ?? block.inlines?.[0]?.style.fontSize ?? DEFAULT_FONT_PT) * PX_PER_PT;
+  const em = markerFontSize(block) * PX_PER_PT;
   return {
     marginLeft: Math.max(0, marginLeft + shift),
     textIndent: textIndent < 0 ? 0 : textIndent + em,

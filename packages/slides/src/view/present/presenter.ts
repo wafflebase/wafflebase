@@ -2,9 +2,12 @@ import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
 import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
-import { AnimationPlayer, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
+import { AnimationPlayer, autoAdvanceMs, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
 import { flattenElements } from '../../model/group';
 import { clearMeasureCache } from '@wafflebase/docs';
+import { linkedSlideIndex, type SlideLinkTarget } from '../../model/links';
+import { linkAt, slideLinkAreas } from '../canvas/link-areas';
+import type { LinkArea } from '../canvas/link-recorder';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 /**
@@ -464,9 +467,61 @@ export function startPresenter(options: PresenterOptions): Presenter {
       } else {
         // Step has settled — stop the loop until next advance().
         rafHandle = null;
+        autoNext();
       }
     }
     rafHandle = requestAnimationFrame(frame);
+  }
+
+  // "Advance after" (`SlideTransition.advanceAfterMs`): the delay in force on
+  // this slide, its timer while it runs, and whether it ran out. Once it has,
+  // the steps left play one after the other and the slideshow moves on.
+  let autoMs: number | undefined;
+  let autoTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoDue = false;
+  /** The black / white screen, while one is up. */
+  let blank: HTMLDivElement | null = null;
+
+  function cancelAutoAdvance(): void {
+    if (autoTimer !== null) clearTimeout(autoTimer);
+    autoTimer = null;
+    autoDue = false;
+    autoMs = undefined;
+  }
+
+  function armAutoAdvance(slide: Slide): void {
+    const ms = autoAdvanceMs(slide.transition);
+    // A peer's edit re-enters the slide; it must not start the wait over.
+    if (ms === autoMs) return autoNext();
+    cancelAutoAdvance();
+    if (ms === undefined) return;
+    autoMs = ms;
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      autoDue = true;
+      autoNext();
+    }, ms);
+  }
+
+  /** Go on, unless a running step or a black / white screen holds the slide. */
+  function autoNext(): void {
+    if (autoDue && !disposed && !blank && !animPlayer?.isAnimating) next();
+  }
+
+  /** Stop everything that belongs to the slide being left. */
+  function leaveSlide(): void {
+    cancelRaf();
+    cancelTransitionRaf();
+    cancelAutoAdvance();
+    animPlayer = null;
+  }
+
+  /** Show `slide` before its first step, and play that step if it waits for no click. */
+  function enterSlide(slide: Slide): void {
+    animPlayer = buildPlayerFor(slide);
+    paint();
+    if (animPlayer.startsOnEntry && animPlayer.advance()) startRafLoop();
+    armAutoAdvance(slide);
   }
 
   function indexOfCurrent(): number {
@@ -509,9 +564,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       const fromSlide = state.slides[idx];
       const nextSlide = state.slides[nextIdx];
       state.currentSlideId = nextSlide.id;
-      cancelRaf();
-      cancelTransitionRaf();
-      animPlayer = null;
+      leaveSlide();
 
       const t = nextSlide.transition;
       // Reduced motion turns every transition into the cut below: a push
@@ -523,39 +576,29 @@ export function startPresenter(options: PresenterOptions): Presenter {
         // and arm its object-animation player.
         playTransition(fromSlide, nextSlide, t, () => {
           if (disposed) return;
-          animPlayer = buildPlayerFor(nextSlide);
-          paint();
+          enterSlide(nextSlide);
         });
       } else {
         // No transition (or reduced motion) — instant cut.
-        animPlayer = buildPlayerFor(nextSlide);
-        paint();
+        enterSlide(nextSlide);
       }
     } else {
       state.atEndScreen = true;
       state.currentSlideId = null;
-      cancelRaf();
-      cancelTransitionRaf();
-      animPlayer = null;
+      leaveSlide();
       paint();
     }
   }
 
   function prev(): void {
     if (disposed) return;
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
     if (state.atEndScreen) {
       state.atEndScreen = false;
       const last = state.slides.length - 1;
       const targetSlide = state.slides[Math.max(visibleIndex(last, -1), 0)];
       state.currentSlideId = targetSlide.id;
-      // Going backward: build the player but don't auto-play animations.
-      // The slide is painted in its static final state. The player is
-      // ready so a subsequent next() can advance its steps normally
-      // (though going back and then forward is an unusual path).
-      animPlayer = buildPlayerFor(targetSlide);
-      paint();
+      enterSlide(targetSlide);
       return;
     }
     const idx = indexOfCurrent();
@@ -563,37 +606,36 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const prevIdx = visibleIndex(idx - 1, -1);
     const targetSlide = state.slides[prevIdx === -1 ? idx : prevIdx];
     state.currentSlideId = targetSlide.id;
-    // Build player for the target slide in its initial state (not yet
-    // played). Going backward does NOT replay forward animations — we
-    // simply render the slide statically. If the user presses next from
-    // here, they'll advance through steps in order.
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    // The slide starts over: going forward from here plays its steps in order.
+    enterSlide(targetSlide);
   }
 
   function goToFirst(): void {
     if (disposed) return;
     if (state.slides.length === 0) return;
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
     const targetSlide = state.slides[Math.max(visibleIndex(0, 1), 0)];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    enterSlide(targetSlide);
   }
 
   function goToLast(): void {
     if (disposed) return;
     if (state.slides.length === 0) return;
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
     const last = state.slides.length - 1;
     const targetSlide = state.slides[Math.max(visibleIndex(last, -1), 0)];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    enterSlide(targetSlide);
+  }
+
+  /** A click or a tap: a slide may take it for its own steps only. */
+  function nextByClick(): void {
+    const slide = state.slides[indexOfCurrent()];
+    if (slide?.transition?.advanceOnClick === false && (animPlayer?.done ?? true)) return;
+    next();
   }
 
   function setDocument(doc: SlidesDocument): void {
@@ -651,8 +693,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       cancelRaf();
       cancelTransitionRaf();
       const currentSlide = state.slides.find((s) => s.id === state.currentSlideId)!;
-      animPlayer = buildPlayerFor(currentSlide);
-      paint();
+      enterSlide(currentSlide);
       return;
     }
 
@@ -665,11 +706,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
       state.slides.length - 1,
     );
     state.currentSlideId = state.slides[targetIndex].id;
-    cancelRaf();
-    cancelTransitionRaf();
-    const fallbackSlide = state.slides[targetIndex];
-    animPlayer = buildPlayerFor(fallbackSlide);
-    paint();
+    leaveSlide();
+    enterSlide(state.slides[targetIndex]);
   }
 
   function getCurrentSlideId(): string | null {
@@ -698,7 +736,6 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   // A black / white screen over the slide (B / W), for pausing a talk.
   // Any navigation key, or a click, brings the slide back.
-  let blank: HTMLDivElement | null = null;
   function clearBlank(): void {
     blank?.remove();
     blank = null;
@@ -706,7 +743,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
   function toggleBlank(color: 'black' | 'white'): void {
     const same = blank?.dataset.blank === color;
     clearBlank();
-    if (same) return;
+    if (same) return autoNext();
     blank = document.createElement('div');
     blank.dataset.blank = color;
     blank.style.cssText =
@@ -715,19 +752,23 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // the container's touch navigation and change slide.
     blank.addEventListener('pointerdown', (e) => e.stopPropagation());
     blank.addEventListener('pointerup', (e) => e.stopPropagation());
-    blank.addEventListener('click', clearBlank);
+    blank.addEventListener('click', () => {
+      clearBlank();
+      autoNext();
+    });
     container.appendChild(blank);
   }
 
   function goToNumber(n: number): void {
     if (disposed || state.slides.length === 0) return;
-    const target = state.slides[Math.min(Math.max(n, 1), state.slides.length) - 1];
-    cancelRaf();
-    cancelTransitionRaf();
+    goToSlide(state.slides[Math.min(Math.max(n, 1), state.slides.length) - 1]);
+  }
+
+  function goToSlide(target: Slide): void {
+    leaveSlide();
     state.currentSlideId = target.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(target);
-    paint();
+    enterSlide(target);
   }
 
   function onKeyDown(ev: KeyboardEvent): void {
@@ -773,7 +814,38 @@ export function startPresenter(options: PresenterOptions): Presenter {
    */
   let touchHandledClick = false;
 
-  function onCanvasClick(): void {
+  /** What the current slide shows is what it links to: worked out per state. */
+  let linkCache: { slide: Slide; doc: SlidesDocument; states: unknown; areas: LinkArea[] } | null = null;
+
+  /** The link under a pointer, or `undefined` on the end screen or mid-transition. */
+  function linkUnder(ev: { clientX: number; clientY: number }): SlideLinkTarget | undefined {
+    if (state.atEndScreen || transitionRafHandle !== null) return undefined;
+    const slide = state.slides[indexOfCurrent()];
+    const rect = canvas.getBoundingClientRect();
+    if (!slide || rect.width === 0) return undefined;
+    const states = animPlayer?.hasSteps ? animPlayer.restingState() : undefined;
+    const key = states && JSON.stringify([...states]);
+    if (linkCache?.slide !== slide || linkCache.doc !== state.doc || linkCache.states !== key) {
+      linkCache = { slide, doc: state.doc, states: key, areas: slideLinkAreas(slide, state.doc, states) };
+    }
+    const scale = SLIDE_WIDTH / rect.width;
+    return linkAt(linkCache.areas, {
+      x: (ev.clientX - rect.left) * scale,
+      y: (ev.clientY - rect.top) * scale,
+    });
+  }
+
+  function follow(target: SlideLinkTarget): void {
+    if (target.kind === 'url') {
+      // `readLink` has let only safe schemes through.
+      window.open(target.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const to = state.slides[linkedSlideIndex(target, state.slides, indexOfCurrent())];
+    if (to) goToSlide(to);
+  }
+
+  function onCanvasClick(ev: MouseEvent): void {
     if (disposed) return;
     if (touchHandledClick) {
       touchHandledClick = false;
@@ -783,7 +855,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
       options.onExit();
       return;
     }
-    next();
+    const link = linkUnder(ev);
+    if (link) follow(link);
+    else nextByClick();
   }
   canvas.addEventListener('click', onCanvasClick);
 
@@ -862,6 +936,11 @@ export function startPresenter(options: PresenterOptions): Presenter {
       options.onExit();
       return;
     }
+    const link = linkUnder(e);
+    if (link) {
+      follow(link);
+      return;
+    }
     // Tap zones. The back zone is deliberately the smaller share: going
     // forward is the gesture a presenter makes hundreds of times, and
     // it should be reachable anywhere the thumb lands.
@@ -869,7 +948,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const relative =
       rect.width > 0 ? (e.clientX - rect.left) / rect.width : 1;
     if (relative < BACK_TAP_ZONE_RATIO) prev();
-    else next();
+    else nextByClick();
   }
 
   function onTouchCancel(e: PointerEvent): void {
@@ -894,11 +973,13 @@ export function startPresenter(options: PresenterOptions): Presenter {
     cursorHideTimer = setTimeout(() => {
       if (disposed) return;
       container.style.cursor = 'none';
+      canvas.style.cursor = '';
     }, CURSOR_HIDE_DELAY_MS);
   }
-  function onMouseMove(): void {
+  function onMouseMove(ev: MouseEvent): void {
     if (disposed) return;
     container.style.cursor = '';
+    canvas.style.cursor = linkUnder(ev) ? 'pointer' : '';
     armCursorHide();
   }
   container.addEventListener('mousemove', onMouseMove);
@@ -976,13 +1057,11 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // Cancel any in-flight animation RAF before cleaning up other
     // resources. The disposed flag guards in frame() and transitionFrame()
     // ensure no further ticks fire even if cancelAnimationFrame races.
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
     if (repaintRafHandle !== null) {
       cancelAnimationFrame(repaintRafHandle);
       repaintRafHandle = null;
     }
-    animPlayer = null;
     fontSet?.removeEventListener('loadingdone', onFontsLoaded);
 
     // Detach the fullscreenchange listener FIRST so the
@@ -1025,10 +1104,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
   // next() is already wired up. The starting slide is always a real slide
   // (the empty-deck guard above ensures this).
   const startSlide = state.slides.find((s) => s.id === state.currentSlideId);
-  if (startSlide) {
-    animPlayer = buildPlayerFor(startSlide);
-  }
+  if (startSlide) animPlayer = buildPlayerFor(startSlide);
   applyFit();
+  if (startSlide) enterSlide(startSlide);
 
   const presenter: Presenter = {
     setDocument,

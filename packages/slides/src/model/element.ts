@@ -1,7 +1,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { StrokeDash } from './stroke-dash';
-import type { Duotone, PictureTile } from './picture';
+import type { BiLevel, ColorChange, Duotone, PictureTile } from './picture';
 import type { Fill, PaintedColor, ThemeColor } from './theme';
 
 export type Frame = {
@@ -47,9 +47,20 @@ export type ObjectAnimation = {
   delayMs?: number;
   easing?: AnimEasing;                // absent ⇒ easeInOut
   byParagraph?: boolean;              // text elements only
-  /** PPTX round-trip preservation; present ⇒ effect may be preview-only. */
-  pptxPreset?: { class: string; id: number; subtype?: number };
-  /** Normalized <p:animMotion> path. Preserved on import; not played in v1. */
+  /**
+   * With `byParagraph`: the paragraphs that play, in order, and when each one
+   * after the first starts (the first has the animation's own `start`). A
+   * paragraph left out is simply there. Absent ⇒ all, one after the other.
+   */
+  paragraphs?: Array<{ index: number; start: AnimStart }>;
+  /**
+   * The PowerPoint preset this is, when `effect` alone does not say. It plays
+   * as that preset where the engine can; `effect` is what older clients play.
+   * Read it through `animationPreset`. `filter` is the `<p:animEffect>` one of
+   * a preset the engine only approximates, kept for export.
+   */
+  pptxPreset?: { class: string; id: number; subtype?: number; filter?: string };
+  /** `<p:animMotion>` path, in fractions of the slide. */
   motionPath?: string;
 };
 
@@ -113,14 +124,26 @@ export type ShapeKind =
   | 'flowChartExtract' | 'flowChartMerge'
   | 'flowChartOnlineStorage' | 'flowChartMagneticDisk'
   | 'flowChartMagneticDrum' | 'flowChartMagneticTape'
-  // Action buttons (12 — P3-B T7) — special-cased renderer
-  // (drawActionButton); not entered in PATH_BUILDERS.
+  // Action buttons (12 — P3-B T7)
   | 'actionButtonBlank' | 'actionButtonBackPrevious'
   | 'actionButtonForwardNext' | 'actionButtonBeginning'
   | 'actionButtonEnd' | 'actionButtonHome'
   | 'actionButtonInformation' | 'actionButtonReturn'
   | 'actionButtonMovie' | 'actionButtonSound'
   | 'actionButtonDocument' | 'actionButtonHelp'
+  // The remaining presets, which arrive only by import: no picker lists them
+  | 'callout1' | 'callout2' | 'callout3'
+  | 'accentCallout1' | 'accentCallout2' | 'accentCallout3'
+  | 'accentBorderCallout1' | 'accentBorderCallout2' | 'accentBorderCallout3'
+  | 'funnel' | 'gear6' | 'gear9' | 'pieWedge' | 'nonIsoscelesTrapezoid'
+  | 'leftUpArrow' | 'leftCircularArrow' | 'leftRightCircularArrow'
+  | 'cornerTabs' | 'squareTabs' | 'plaqueTabs'
+  | 'chartX' | 'chartStar' | 'chartPlus'
+  | 'flowChartInputOutput' | 'flowChartOfflineStorage'
+  // Lines, as shapes only when they carry text; else they are connectors
+  | 'line' | 'lineInv' | 'straightConnector1'
+  | 'bentConnector2' | 'bentConnector3' | 'bentConnector4' | 'bentConnector5'
+  | 'curvedConnector2' | 'curvedConnector3' | 'curvedConnector4' | 'curvedConnector5'
   // Freeform — arbitrary vector path imported from OOXML `<a:custGeom>`.
   // Unlike every other kind it has no parametric `PathBuilder`; its
   // geometry lives in `ShapeElement.data.path` (see {@link FreeformPath}).
@@ -336,6 +359,22 @@ export type TextBody = {
    * **Absent ⇒ wrap at the box.**
    */
   wrap?: 'none';
+  /**
+   * Text columns (`<a:bodyPr numCol spcCol rtlCol>`), filled one after the
+   * other to the box's height; the last one overflows. `gap` is in deck px.
+   * Read it with `readTextColumns`. Text in columns never auto-grows its box.
+   * **Absent ⇒ one column.**
+   */
+  columns?: { count: number; gap: number; rtl?: boolean };
+  /**
+   * `<a:bodyPr anchorCtr>`: the text is centred across the box as one block,
+   * its lines keeping their own alignment inside it. Ignored with `columns`.
+   */
+  anchorCenter?: boolean;
+  /** `<a:bodyPr rot>`: extra turn of the text about its box's centre, in radians. */
+  rotation?: number;
+  /** `<a:bodyPr upright>`: the text does not turn with its shape. */
+  upright?: boolean;
 };
 
 export type TextElement = ElementBase & {
@@ -345,6 +384,8 @@ export type TextElement = ElementBase & {
     fill?: PaintedColor;
     /** Paint-time effects (drop shadow / reflection). See {@link Effects}. */
     effects?: Effects;
+    /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
+    link?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -356,7 +397,7 @@ export type TextElement = ElementBase & {
  * import; a client that does not know it draws the original colors.
  * Absent / `'none'` ⇒ original colors.
  */
-export type ImageRecolor = 'none' | 'grayscale' | 'sepia' | Duotone;
+export type ImageRecolor = 'none' | 'grayscale' | 'sepia' | Duotone | BiLevel;
 
 /**
  * How an image bitmap is sized into its element frame. Named after the CSS
@@ -421,6 +462,8 @@ export type ImageElement = ElementBase & {
     opacity?: number;
     /** Preset recolor filter ↔ `<a:duotone>` / `<a:grayscl>`. */
     recolor?: ImageRecolor;
+    /** One color of the bitmap shown as another ↔ `<a:clrChange>`. */
+    colorChange?: ColorChange;
     /**
      * Brightness adjustment, range `[-1, 1]` (0 = unchanged). Applied as
      * `ctx.filter = brightness(1 + value)`. Mirrors OOXML `<a:lum bright>`.
@@ -435,6 +478,8 @@ export type ImageElement = ElementBase & {
     tile?: PictureTile;
     /** Paint-time effects (drop shadow / reflection). See {@link Effects}. */
     effects?: Effects;
+    /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
+    link?: string;
   };
 };
 
@@ -487,6 +532,8 @@ export type ShapeElement = ElementBase & {
     text?: TextBody;
     /** Paint-time effects (drop shadow / reflection). See {@link Effects}. */
     effects?: Effects;
+    /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
+    link?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -513,6 +560,8 @@ export type GroupElement = ElementBase & {
      * See {@link Effects}.
      */
     effects?: Effects;
+    /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
+    link?: string;
   };
   // Note: `placeholderRef` (inherited from ElementBase) is invalid on groups
   // and will be rejected at runtime by MemSlidesStore.group(). Placeholders
@@ -666,6 +715,8 @@ export type TableElement = ElementBase & {
     tableStyleId?: string;
     /** Paint-time effects (drop shadow). See {@link Effects}. */
     effects?: Effects;
+    /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
+    link?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -695,7 +746,7 @@ export type ChartSeries = {
  * Data-driven chart imported from a PPTX `<p:graphicFrame>/<c:chart>`.
  * Self-contained (values live on the element) because a slide has no
  * backing workbook — the numbers are PowerPoint's last cached render.
- * Phase 1 is import + paint + PDF only; not editable in-app.
+ * Not editable in-app.
  */
 export type ChartElement = ElementBase & {
   type: 'chart';
@@ -710,6 +761,14 @@ export type ChartElement = ElementBase & {
     /** Absent ⇒ painter default ('bottom' when >1 series, else 'none'). */
     legend?: ChartLegendPos;
     showGridlines?: boolean;
+    /**
+     * Everything else about how the chart looks, as the JSON of a
+     * `ChartFormat` (`model/chart.ts`, which says why it is a string and how
+     * to read it). When present it decides the plots, and `kind`, `grouping`
+     * and `showGridlines` are the closest a client that does not know it can
+     * draw. Absent ⇒ a chart imported before it existed, painted as then.
+     */
+    format?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. */
     alt?: string;
     /** Paint-time effects (drop shadow / reflection). */

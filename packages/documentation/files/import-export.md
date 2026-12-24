@@ -65,9 +65,9 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
 | `.docx` | Paragraphs, headings, lists, tables, images, inline formatting, headers and footers, and page size and margins |
 | `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
-| `.pptx` | Slides, text boxes, shapes, images, tables, charts, groups, theme colors, transitions, and animations |
+| `.pptx` | Slides, text boxes, shapes, images, tables, charts, SmartArt, groups, theme colors, transitions, and animations |
 
-When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders.
+When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, becomes a picture. TIFF, EMF, and WMF pictures are converted. Comments and sections are left out.
 
 Excel font family, font size, hyperlinks, and conditional formatting are not imported.
 

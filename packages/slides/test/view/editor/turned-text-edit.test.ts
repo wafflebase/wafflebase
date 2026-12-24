@@ -67,6 +67,27 @@ describe('clicks in a turned text box', () => {
   });
 });
 
+describe('clicks in tabbed and columned text', () => {
+  const at = (opts: Partial<MountSlidesTextBoxOptions>, x: number, y = 10) =>
+    clickOffset(
+      { frame: { x: 0, y: 0, w: 200, h: 40, rotation: 0 }, ...opts },
+      { left: 0, top: 0, width: 200, height: 40 },
+      [x, y],
+    );
+
+  it('lands after the tab in text that a stop placed', async () => {
+    const tabbed = block('ab\tcdef');
+    tabbed.style = { ...tabbed.style, tabStops: [{ pos: 100, align: 'left' }] };
+    expect(await at({ blocks: [tabbed] }, 100 + 17)).toBe(5);
+  });
+
+  it('lands in the second column', async () => {
+    // One 22 px line fits in 40 px, so the second starts the second column.
+    const text = block('aaaa\nbbbb');
+    expect(await at({ blocks: [text], columns: { count: 2, gap: 20 } }, 110 + 17)).toBe(7);
+  });
+});
+
 describe('clicking upright text', () => {
   it('reads one em per glyph along the column', async () => {
     const offset = await clickOffset(
@@ -129,6 +150,18 @@ describe('editing turned text on a slide', () => {
       direction: 'wordArtVert',
       blocks: [{ inlines: [{ text: expect.stringMatching(/^(큰세로|세로큰)$/) }] }],
     });
+  });
+
+  it('mounts text with its own turn, columns or upright where it is painted', () => {
+    const frame = { x: 100, y: 100, w: 300, h: 60, rotation: 0 };
+    const data = { blocks: [block('hi')], autofit: 'grow' as const };
+    const columns = open({ type: 'text', frame, data: { ...data, columns: { count: 2, gap: 20 } } });
+    expect(columns).toMatchObject({ frame, columns: { count: 2, gap: 20 }, growMode: 'never' });
+    expect(open({ type: 'text', frame, data: { ...data, rotation: 1 } }).frame.rotation).toBe(1);
+    const upright = open({
+      type: 'text', frame: { ...frame, rotation: Math.PI / 2 }, data: { ...data, upright: true },
+    });
+    expect(upright.frame).toEqual({ x: 220, y: -20, w: 60, h: 300, rotation: 0 });
   });
 
   it('passes wrap through and gives long lines room sideways', () => {

@@ -69,4 +69,14 @@ describe('graphicFrame dispatch — chartex/diagram vs table', () => {
     expect(out[0].type).toBe('table');
     expect(report.unsupportedCharts).toBe(0);
   });
+
+  it('counts a chartex drawn as the shapes of its fallback, once', async () => {
+    const report = new ImportReport();
+    const shape = `<p:sp><p:nvSpPr><p:cNvPr id="1" name="s"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp>`;
+    const alternate =
+      `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="cx1">${CHARTEX_FRAME}</mc:Choice><mc:Fallback>${shape}${shape}</mc:Fallback></mc:AlternateContent>`;
+    const out = await parseSpTree(spTree(alternate), ctx(report));
+    expect(out).toHaveLength(2);
+    expect(report.unsupportedCharts).toBe(1);
+  });
 });

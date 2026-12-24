@@ -18,15 +18,15 @@ export function attr(name: string, value: string | number | undefined): string {
 }
 
 /**
- * Serialize OOXML-style adjustments into an `<a:avLst>`.
- *
- * Each entry becomes a `<a:gd name="adjN" fmla="val NNN"/>` where N
- * is 1-based.  An empty or absent array emits `<a:avLst/>`.
+ * Serialize OOXML-style adjustments into an `<a:avLst>`, under the `names` the
+ * preset gives them: PowerPoint ignores `adj1` where it calls its only one
+ * `adj`. An empty or absent array emits `<a:avLst/>`.
  */
-export function avLstXml(adj: number[] | undefined): string {
-  if (!adj || adj.length === 0) return '<a:avLst/>';
-  const gds = adj
-    .map((v, i) => `<a:gd name="adj${i + 1}" fmla="val ${Math.round(v)}"/>`)
+export function avLstXml(adj: number[] | undefined, names: readonly string[]): string {
+  const gds = names
+    .map((name, i) => ({ name, value: adj?.[i] }))
+    .filter(({ value }) => Number.isFinite(value))
+    .map(({ name, value }) => `<a:gd name="${name}" fmla="val ${Math.round(value!)}"/>`)
     .join('');
-  return `<a:avLst>${gds}</a:avLst>`;
+  return gds ? `<a:avLst>${gds}</a:avLst>` : '<a:avLst/>';
 }

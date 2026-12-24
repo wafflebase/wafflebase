@@ -70,7 +70,7 @@ PowerPoint files keep your speaker notes. PDF files have one page per slide. See
 - Speaker notes aren't available on a phone.
 - If two people type in the same notes box at once, one person's typing can overwrite the other's.
 - Each PDF page is an image of the slide, so its text can't be selected or searched, and notes aren't included.
-- A PowerPoint export leaves out charts that came from an imported PowerPoint file, without a warning. Keep the original file if you need them.
+- Charts export to PowerPoint as charts you can edit there. A chart that was imported in a simpler form, such as a 3-D one, exports in that form.
 
 ## Related
 

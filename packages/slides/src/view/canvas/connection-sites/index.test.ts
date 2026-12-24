@@ -15,9 +15,9 @@ describe('connectionSitesForKind', () => {
   // while building `ElementInit`s and so have no `Element` to pass. It must
   // agree with the element-addressed one or an imported connector attaches
   // somewhere the renderer never draws.
-  it('agrees with getConnectionSites for every kind that overrides', () => {
+  it('agrees with getConnectionSites for every kind at its defaults', () => {
     for (const kind of ['ellipse', 'diamond', 'parallelogram', 'trapezoid', 'rect']) {
-      expect(connectionSitesForKind(kind as never)).toBe(getConnectionSites(shape(kind)));
+      expect(connectionSitesForKind(kind as never)).toEqual(getConnectionSites(shape(kind)));
     }
   });
 

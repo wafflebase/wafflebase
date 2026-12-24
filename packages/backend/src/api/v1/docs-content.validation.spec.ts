@@ -247,3 +247,49 @@ describe('assertValidSlidesBody bands master placeholder typography', () => {
     expect(() => assertValidSlidesBody(deck)).not.toThrow();
   });
 });
+
+describe('assertValidSlidesBody bands presentation paragraphs', () => {
+  it('keeps what the readers understand and drops the rest', () => {
+    const data = {
+      columns: { count: 1e9, gap: 'x' },
+      rotation: 'x',
+      blocks: [
+        {
+          id: 'b',
+          inlines: [],
+          style: {
+            tabStops: Array.from({ length: 100 }, () => ({ pos: 5 })),
+            defaultTab: 0,
+          },
+          marker: { numbering: '"/>', startAt: 1e99, sizeShare: 'big' },
+        },
+      ],
+    };
+    assertValidSlidesBody(deckWithTextBody(data));
+    expect(data.columns).toEqual({ count: 16, gap: 0 });
+    expect(data).not.toHaveProperty('rotation');
+    const { style, marker } = data.blocks[0];
+    expect(style.tabStops).toHaveLength(32);
+    expect(style.tabStops[0]).toEqual({ pos: 5, align: 'left' });
+    expect(style).not.toHaveProperty('defaultTab');
+    expect(marker).toEqual({ startAt: 32767 });
+  });
+
+  it('leaves a valid body as it was', () => {
+    const data = {
+      columns: { count: 2, gap: 10, rtl: true },
+      rotation: 1,
+      blocks: [
+        {
+          id: 'b',
+          inlines: [],
+          style: { tabStops: [{ pos: 5, align: 'decimal' }], defaultTab: 48 },
+          marker: { numbering: 'circleNumDbPlain', startAt: 2, sizeShare: 0.5 },
+        },
+      ],
+    };
+    const before = structuredClone(data);
+    assertValidSlidesBody(deckWithTextBody(data));
+    expect(data).toEqual(before);
+  });
+});

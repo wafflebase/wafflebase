@@ -28,6 +28,7 @@ import {
 } from './table-style';
 import { textInheritance } from './inherit';
 import { detectVerticalAnchor, parseTextBody } from './text';
+import { placeBulletPictures, type PendingBullets } from './bullet-picture';
 import { mapTextDirection } from './text-flow';
 import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
@@ -91,6 +92,12 @@ export async function parseTable(
     }
     rows.push({ height: heights[r], cells });
   }
+  // The model's columns run left to right, so a right-to-left table is
+  // stored, and exported, as the mirrored one it looks like.
+  if (tblPr && attrBool(tblPr, 'rtl')) {
+    columnWidths.reverse();
+    for (const row of rows) row.cells = mirrorCells(row.cells);
+  }
 
   // The renderer's frame-sync invariant requires
   // `frame.w == sum(columnWidths)` and `frame.h == sum(row.height)`,
@@ -124,6 +131,24 @@ export async function parseTable(
 }
 
 const sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
+
+/**
+ * A row of a right-to-left table from left to right. A merged cell stays in
+ * front of the cells it covers, and its first side is now its right one.
+ */
+function mirrorCells(cells: readonly TableCell[]): TableCell[] {
+  const merges: TableCell[][] = [];
+  for (const cell of cells) {
+    if (cell.gridSpan === 0 && merges.length > 0) merges[merges.length - 1].push(cell);
+    else merges.push([cell]);
+  }
+  return merges.reverse().flat().map((cell) => {
+    const { left, right, ...others } = cell.style.border ?? {};
+    if (!left && !right) return cell;
+    const border = { ...others, ...(right && { left: right }), ...(left && { right: left }) };
+    return { ...cell, style: { ...cell.style, border } };
+  });
+}
 
 /** What `resolveTableStyle` needs to know about a cell. */
 function styleSlot(tc: Element): TableStyleSlot {
@@ -176,10 +201,12 @@ async function parseCell(
   else if (rowSpanAttr !== undefined && rowSpanAttr !== 1) rowSpan = rowSpanAttr;
 
   const direction = tcPr && mapTextDirection(attr(tcPr, 'vert'));
+  const bullets: PendingBullets = [];
   const body: TextBody = txBody
     ? {
         ...(direction ? { direction } : {}),
         blocks: parseTextBody(txBody, {
+          bullets,
           rels: ctx.rels,
           report: ctx.report,
           clrMap: ctx.clrMap,
@@ -188,6 +215,7 @@ async function parseCell(
         }),
       }
     : { blocks: [] };
+  await placeBulletPictures(bullets, ctx);
 
   // Fold bodyPr's anchor into `style.verticalAlign` when tcPr's anchor
   // is absent. Two sources of vertical anchor on a single cell — body

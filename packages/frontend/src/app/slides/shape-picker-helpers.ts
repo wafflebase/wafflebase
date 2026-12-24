@@ -47,8 +47,7 @@ export type CatalogueCategory = {
  * Shapes, Block arrows, Banners, Flowchart, Callouts, Equation,
  * Stars, Action buttons — and the ordering inside each category
  * matches Google Slides so habits transfer. Each `kind` MUST be a
- * `ShapeKind` registered in `PATH_BUILDERS` (or, for action buttons,
- * an `ACTION_BUTTON_GLYPHS` entry) and have a label in
+ * `ShapeKind` registered in `PATH_BUILDERS` and have a label in
  * `shapes.messages.ts` (the type checker enforces the latter). Line
  * connectors live in `<LinePicker />`, not here.
  *

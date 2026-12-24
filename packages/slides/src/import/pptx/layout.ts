@@ -3,6 +3,7 @@ import type { MasterBackground } from '../../model/master';
 import type { Background, Layout } from '../../model/presentation';
 import { isInheritableFill } from '../../model/presentation';
 import type { ClrMap } from './color';
+import { tagBulletPictures } from './bullet-picture';
 import type { ImageParseContext } from './image';
 import { collectPlaceholders, type PlaceholderDef } from './inherit';
 import { ImportReport } from './report';
@@ -84,6 +85,7 @@ export async function parseLayout(
 ): Promise<ImportedLayout> {
   const doc = parseXml(xml);
   const sldLayout = descendant(doc, 'sldLayout');
+  if (sldLayout && bgCtx) tagBulletPictures(sldLayout, bgCtx.imageCtx);
   const rawType = sldLayout ? attr(sldLayout, 'type') : undefined;
   const builtInId = rawType ? TYPE_TO_BUILT_IN[rawType] : undefined;
 

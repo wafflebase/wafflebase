@@ -6,6 +6,7 @@ import { freeformToCustGeom } from './freeform.js';
 import { kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
 import { avLstXml, attr, escapeXmlAttr } from './xml.js';
+import { presetAdjustmentNames } from '../../view/canvas/shapes/preset.js';
 
 /**
  * Serialize an {@link ImageElement} to a `<p:pic>` element.
@@ -31,6 +32,8 @@ import { avLstXml, attr, escapeXmlAttr } from './xml.js';
  *   - `'sepia'` → `<a:duotone>` with the two `SEPIA_TONES`, which the importer
  *     reads back as `'sepia'`.
  *   - a `Duotone` → `<a:duotone>` with its own two colors.
+ *   - a `BiLevel` → `<a:biLevel>`.
+ * `colorChange` → `<a:clrChange>`.
  *
  * **Brightness / contrast** (`<a:lum>`): stored as `[-1, 1]`, emitted as
  *   `Math.round(v * 100_000)`. Exact inverse of `bright / 100_000` in importer.
@@ -104,6 +107,7 @@ function clipGeomXml(clip: ImageClip | undefined, frame: Frame): string {
     if (clip.path) return freeformToCustGeom(clip.path, frame);
     clip = undefined;
   }
-  const prst = escapeXmlAttr(kindToPrst(clip?.kind ?? 'rect'));
-  return `<a:prstGeom prst="${prst}">${avLstXml(clip?.adjustments)}</a:prstGeom>`;
+  const kind = clip?.kind ?? 'rect';
+  const avLst = avLstXml(clip?.adjustments, presetAdjustmentNames(kind));
+  return `<a:prstGeom prst="${escapeXmlAttr(kindToPrst(kind))}">${avLst}</a:prstGeom>`;
 }

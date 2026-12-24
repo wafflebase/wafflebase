@@ -93,3 +93,47 @@
   the box it was measured in next to it, and what lies outside becomes a length.
 - "Is this still sensible?" is better answered on read than stored on write when
   shapes move one at a time inside a batch: the half-moved state looks broken.
+
+## Charts
+
+- A chart has hundreds of formatting values. One JSON string beside the fields
+  old clients read keeps the Yorkie node count flat and gives "no string" the
+  clear meaning "draw as before".
+- One layout that returns paths and texts, painted by thin canvas and SVG
+  adapters, gave the server preview charts almost for free and made geometry
+  testable without a canvas.
+- `Number.prototype.toFixed` rounds the binary neighbor: 1.005 shows as 1.00
+  where Excel shows 1.01. Round the decimal digits instead.
+
+## Runs, links and fields
+
+- Ask the painter where a link is instead of computing it again: painting into a
+  context that records its transform handled turned boxes, groups, tables and
+  vertical text with no geometry of its own.
+- Code that walks stored elements needs the painter's tolerance. The live-field
+  walk ran before the painter's guards, and one element without `data` broke the
+  whole server preview.
+- An edit box that shows computed text must take it back on commit. Otherwise
+  opening and closing a slide number writes to the document.
+
+## Graphics and motion
+
+- An importer and exporter that share a mistake pass every round-trip test. Our
+  two-level click trees did; only a file shaped like PowerPoint's shows it.
+- A fallback for a missing reference ("the only drawing on the slide") must also
+  check that only one thing asks. Two diagrams, one drawing: the second borrowed
+  the first's. A rendered deck showed it; the unit test had a single diagram.
+- `import/` may use `view/canvas/shapes/*` data but not `shape-renderer`: that
+  pulls the browser text renderer into the Node entry. Backend `tsc` caught it.
+- Test decoders against another implementation (Pillow) and real files. The
+  real EMF icons had alpha behind a mask header no synthetic file of ours had.
+
+## Preset geometry
+
+- `arcTo` angles are ray angles, and a path's own `w` / `h` scales it after
+  its arcs are worked out. `cloud` closes only when both are right, so it is
+  the shape to test an evaluator with.
+- Vendored reference data has defects too. Closed outlines, sites on the
+  outline and symmetric twins (`upArrow` against `downArrow`) found four.
+- Inverting a handle by hand per shape is what drifted. Searching for the value
+  that brings the handle to the pointer needs no inverse.

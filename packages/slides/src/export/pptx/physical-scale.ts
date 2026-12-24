@@ -27,7 +27,7 @@ import {
  * Returns a copy; the input is not modified.
  */
 export function toExportScale(deck: SlidesDocument): SlidesDocument {
-  const factor = (deckFontScale(deck.meta) * DOCS_PX_PER_PT) / SLIDE_PX_PER_PT;
+  const factor = exportTextScale(deck);
   if (Math.abs(factor - 1) < 1e-9) return deck;
   const scaled = structuredClone(deck);
   forEachTextBody(scaled, (body) => {
@@ -38,6 +38,11 @@ export function toExportScale(deck: SlidesDocument): SlidesDocument {
   });
   scaled.meta = { ...scaled.meta, pxPerPt: SLIDE_PX_PER_PT };
   return scaled;
+}
+
+/** Points on the exported page per point stored in `deck`. */
+export function exportTextScale(deck: SlidesDocument): number {
+  return (deckFontScale(deck.meta) * DOCS_PX_PER_PT) / SLIDE_PX_PER_PT;
 }
 
 const ZERO_INSET: TextInset = { left: 0, top: 0, right: 0, bottom: 0 };

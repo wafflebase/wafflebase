@@ -23,6 +23,9 @@
  *   ppt/slides/_rels/slideN.xml.rels
  *     → ppt/slideLayouts/slideLayoutM.xml  (slideLayout — the slide's layout)
  *     → ppt/media/imageK.{ext}             (image, one per image element)
+ *     → ppt/charts/chartK.xml              (chart, one per chart element)
+ *   ppt/charts/_rels/chartK.xml.rels
+ *     → ppt/embeddings/…K.xlsx             (its data, for "Edit Data")
  *
  * ## Image handling
  *   If `opts.fetchImage` is absent and a slide has image elements whose `src`
@@ -40,6 +43,7 @@
  *   - slideMasters/…:      presentationml.slideMaster+xml
  *   - slideLayouts/…:      presentationml.slideLayout+xml
  *   - slides/slideN.xml:   presentationml.slide+xml
+ *   - charts/chartN.xml:   drawingml.chart+xml
  *   - slides/notesN.xml:   presentationml.notesSlide+xml
  */
 
@@ -60,10 +64,13 @@ import {
   SLIDE_WIDTH,
 } from '../../model/presentation.js';
 import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
+import { fieldContext, withLiveFields } from '../../model/fields.js';
+import { readLink } from '../../model/links.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
 import { buildElementWorldLookup } from '../../model/group.js';
 import { connectorExportFrame } from './connector-frame.js';
+import { chartToPart } from './chart.js';
 import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
 import { REL_TYPES } from './templates.js';
@@ -76,7 +83,7 @@ import { embedFonts } from './embedded-fonts.js';
 import type { ElementXmlCtx } from './group.js';
 import type { MediaSize } from './picture.js';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
-import { toExportScale, withPaintedDefaults } from './physical-scale.js';
+import { exportTextScale, toExportScale, withPaintedDefaults } from './physical-scale.js';
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -178,6 +185,8 @@ export async function exportPptx(
   // Write the page at its physical scale, spelling out the font and insets
   // wafflebase paints with — see `toExportScale` and `withPaintedDefaults`.
   const deck = toExportScale(withPaintedDefaults(input));
+  // Chart text is not in a text body, so it is scaled as it is written.
+  const textScale = exportTextScale(input);
   const writer = new PptxWriter();
 
   // -------------------------------------------------------------------------
@@ -267,9 +276,22 @@ export async function exportPptx(
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
       connectorFrame: (el) => connectorExportFrame(el, worldLookup),
       connectorLabel: (el) => connectorLabelTextBox(el, worldLookup),
-      // The target is an external URL (`TargetMode="External"`).
-      resolveHyperlinkRId: (href) =>
-        once(`link:${href}`, () => writer.addRel(partPath, REL_TYPES.hyperlink, href, true)),
+      addChart: (el) => {
+        const part = chartToPart(el.data, textScale);
+        return part && writer.addRel(partPath, REL_TYPES.chart, `../${writer.addChart(part.xml, part.workbook)}`);
+      },
+      resolveHyperlinkRId: (href) => {
+        const target = readLink(href);
+        if (target?.kind !== 'slide') {
+          // An external URL (`TargetMode="External"`).
+          return once(`link:${href}`, () => writer.addRel(partPath, REL_TYPES.hyperlink, href, true));
+        }
+        const to = deck.slides.findIndex((s) => s.id === target.slideId);
+        if (to < 0) return null;
+        return once(`link:${href}`, () =>
+          writer.addRel(partPath, REL_TYPES.slide, `../slides/slide${to + 1}.xml`),
+        );
+      },
     };
   };
 
@@ -336,7 +358,12 @@ export async function exportPptx(
   onProgress?.(0, slideTotal, 'slides');
 
   for (let i = 0; i < slideTotal; i++) {
-    const slide = deck.slides[i];
+    const stored = deck.slides[i];
+    // A field is written with the text it shows now.
+    const slide = {
+      ...stored,
+      elements: [...withLiveFields(stored.elements, fieldContext(stored, deck))],
+    };
     const slidePath = `ppt/slides/slide${i + 1}.xml`;
 
     // A slide with no background of its own (a bare `background` role fill,

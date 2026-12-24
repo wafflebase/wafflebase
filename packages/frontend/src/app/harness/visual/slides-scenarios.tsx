@@ -486,7 +486,7 @@ function makeAdjustmentsPilotDoc(): SlidesDocument {
 }
 
 /**
- * Renders the 24 shapes that P3-A.2 added to ADJUSTMENT_HANDLES at
+ * Renders the 24 shapes that P3-A.2 added handles to at
  * their OOXML default adjustments. Catches path-builder regressions
  * on the sweep shapes; the pilot 9 keep their own scenario above.
  *

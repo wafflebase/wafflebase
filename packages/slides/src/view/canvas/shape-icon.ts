@@ -1,7 +1,6 @@
 import type { ShapeKind } from '../../model/element';
 import type { FrameSize } from './shapes/builder';
-import { OUTLINE_BUILDERS, PATH_BUILDERS } from './shapes';
-import { ACTION_BUTTON_GLYPHS, isActionButton } from './shapes/action-buttons';
+import { presetPath } from './shapes/preset';
 
 const STROKE_WIDTH = 1.0;
 const PADDING = 1;
@@ -23,8 +22,8 @@ const CALLOUT_BUBBLE_PROXY: Partial<Record<ShapeKind, ShapeKind>> = {
 
 /**
  * Paint a shape outline at icon size into the supplied context. Used
- * by the toolbar's Shape ▾ picker so previews track geometry from
- * `PATH_BUILDERS` without a separate icon asset. Caller is expected to
+ * by the toolbar's Shape ▾ picker so previews track the preset
+ * definitions without a separate icon asset. Caller is expected to
  * have set `ctx.strokeStyle` to currentColor (or the desired colour)
  * before calling.
  */
@@ -41,41 +40,8 @@ export function renderShapeIcon(
     ctx.translate(inset, inset);
     ctx.lineWidth = STROKE_WIDTH;
     ctx.lineJoin = 'round';
-    if (isActionButton(kind)) {
-      // Action buttons aren't in PATH_BUILDERS — `drawActionButton`
-      // handles the slide-canvas paint via the body + glyph pair.
-      // For the picker icon we stroke a small body rectangle and
-      // overlay the per-kind glyph (when one exists) so each
-      // button is visually distinguishable at 24 × 24 px. Use
-      // moveTo/lineTo (instead of `ctx.rect`) because the harness
-      // shim doesn't implement `rect` directly.
-      const inset = Math.min(w, h) * 0.06;
-      const x0 = inset;
-      const y0 = inset;
-      const x1 = w - inset;
-      const y1 = h - inset;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y0);
-      ctx.lineTo(x1, y1);
-      ctx.lineTo(x0, y1);
-      ctx.lineTo(x0, y0);
-      ctx.stroke();
-      const glyphBuilder = ACTION_BUTTON_GLYPHS.get(kind);
-      if (glyphBuilder) {
-        const glyph = glyphBuilder({ w, h });
-        ctx.stroke(glyph);
-      }
-      return;
-    }
     const iconKind = CALLOUT_BUBBLE_PROXY[kind] ?? kind;
-    const builder = PATH_BUILDERS.get(iconKind);
-    if (!builder) return;
-    // Stroke the dedicated perimeter outline when a kind has one (the
-    // curved arrows): their `PATH_BUILDERS` path is a multi-sub-path
-    // fill union whose internal seam would otherwise show in the icon.
-    const outline = OUTLINE_BUILDERS.get(iconKind);
-    ctx.stroke((outline ?? builder)({ w, h }, undefined));
+    ctx.stroke(presetPath(iconKind, 'stroke', { w, h }));
   } finally {
     ctx.restore();
   }

@@ -45,7 +45,7 @@ describe('capitals', () => {
   });
 
   it('leaves text without the attribute on the plain path', () => {
-    expect(drawnPieces('abc', undefined)).toBeUndefined();
+    expect(drawnPieces('abc', {})).toBeUndefined();
     expect(lines('abc', {})[0].runs[0]).not.toHaveProperty('vertical');
   });
 });
@@ -61,7 +61,7 @@ describe('vertical orientation', () => {
   });
 
   it('keeps marks, jamo and joined emoji with their character', () => {
-    const texts = (s: string) => drawnPieces(s, undefined, 'mixed')!.map((p) => p.text);
+    const texts = (s: string) => drawnPieces(s, {}, 'mixed')!.map((p) => p.text);
     expect(texts('か\u3099き')).toEqual(['か\u3099', 'き']);
     expect(texts('\u1112\u1161\u11AB글')).toEqual(['\u1112\u1161\u11AB', '글']);
     expect(texts('👩\u200D💻🇰🇷')).toEqual(['👩\u200D💻', '🇰🇷']);
@@ -83,7 +83,7 @@ describe('vertical orientation', () => {
 
   it('stacks every letter of stacked text', () => {
     const stacked: LayoutOptions = { ...VERTICAL, vertical: 'upright' };
-    expect(drawnPieces('Hi 1', undefined, 'upright')!.map((p) => [p.text, p.upright]))
+    expect(drawnPieces('Hi 1', {}, 'upright')!.map((p) => [p.text, p.upright]))
       .toEqual([['H', true], ['i', true], [' ', false], ['1', true]]);
     expect(lines('Hi', {}, 1000, stacked)[0].runs[0].width).toBe(2 * EM);
   });

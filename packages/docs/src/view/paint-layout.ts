@@ -1,14 +1,17 @@
 import type { Block } from '../model/types.js';
-import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
-import type { ColorResolver } from '../model/color.js';
-import { defaultColorResolver, resolveStoredColor } from '../model/color.js';
+import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
+import type { ColorResolver, StoredColor } from '../model/color.js';
+import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
 import type { DocumentLayout, LayoutBlock, LayoutRun } from './layout.js';
 import { computeListCounters } from './layout.js';
 import type { LayoutPage } from './pagination.js';
 import { Theme as DefaultTheme, type DocTheme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
+import { lineTextX } from './bidi-line.js';
+import { bulletPictureBox } from './bullet-picture.js';
 import { getOrLoadImage } from './image-cache.js';
 import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
 import { advanceWidth } from './measurer.js';
+import { paintGlyphs, paintUnderGlyphs } from './text-effects.js';
 
 /**
  * Render-time options passed through `paintLayout`. Slides text-boxes
@@ -66,6 +69,9 @@ export interface PaintLayoutOpts {
    */
   requestRender?: () => void;
 
+  /** Paint only the blocks this accepts. The others still count in lists. */
+  paintsBlock?: (index: number) => boolean;
+
   /**
    * Resolves a `StoredColor` (string or theme-bound object) to a hex
    * string at paint time. Slides supplies a theme-aware resolver so
@@ -74,7 +80,28 @@ export interface PaintLayoutOpts {
    * resolver, which returns strings verbatim.
    */
   colorResolver?: ColorResolver;
+
+  /** Loads the pictures of bullets. Defaults to the docs image cache. */
+  getImage?: ImageProvider;
+
+  /**
+   * What a run color that stands for more than a solid paints with inside
+   * `box`, in the coordinates being painted in. Absent, or `undefined` for a
+   * color ⇒ the solid.
+   */
+  textPaint?: TextPaintResolver;
 }
+
+/** An image ready to draw, or `null` while it loads; `onLoad` asks to repaint. */
+export type ImageProvider = (
+  src: string,
+  onLoad: () => void,
+) => (CanvasImageSource & { width: number; height: number }) | null | undefined;
+
+export type TextPaintResolver = (
+  color: StoredColor,
+  box: { x: number; y: number; w: number; h: number },
+) => CanvasGradient | CanvasPattern | undefined;
 
 /**
  * Walk a `DocumentLayout` and emit the same per-line / per-run paint
@@ -109,6 +136,8 @@ export function paintLayout(
   opts: PaintLayoutOpts = {},
 ): void {
   const theme = opts.theme ?? DefaultTheme;
+  const { paintsBlock } = opts;
+  const blocks = paintsBlock ? layout.blocks.filter((_, i) => paintsBlock(i)) : layout.blocks;
   const skipRunBackgrounds = opts.skipRunBackgrounds === true;
   const focused = opts.selectionFocused !== false;
   const resolveColor = opts.colorResolver ?? defaultColorResolver;
@@ -119,7 +148,7 @@ export function paintLayout(
   //    (page-line shaped) and passes `skipRunBackgrounds: true` to
   //    avoid painting them twice.
   if (!skipRunBackgrounds) {
-    drawInlineRunBackgroundsForLayout(ctx, layout, originX, originY, resolveColor);
+    drawInlineRunBackgroundsForLayout(ctx, blocks, originX, originY, resolveColor);
   }
 
   // 2. Selection rectangles. Translated by (originX, originY) so the
@@ -133,13 +162,14 @@ export function paintLayout(
 
   // 3. Per-block content — runs, list markers, list counters.
   const listCounters = computeListCounters(layout.blocks.map((b) => b.block));
-  for (const lb of layout.blocks) {
+  for (const lb of blocks) paintUnderBlock(ctx, lb, originX, originY, theme, resolveColor);
+  for (const lb of blocks) {
     // `renderRun` always skips its own fill here: either the caller
     // painted the backgrounds (skipRunBackgrounds) or step 1 above just
     // did, over exactly the same blocks. Letting it repaint per-run
     // rects on top of a coalesced band would re-band a translucent
     // highlight (words painted twice, inter-word gaps once).
-    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor);
+    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, opts.textPaint, opts.getImage);
   }
 
   // 4. Cursor caret — drawn last so it sits on top of every run.
@@ -152,6 +182,68 @@ export function paintLayout(
       opts.cursor.height,
     );
   }
+}
+
+/** The shadows and glows of a block's text, which lie under all of it. */
+function paintUnderBlock(
+  ctx: CanvasRenderingContext2D,
+  lb: LayoutBlock,
+  originX: number,
+  originY: number,
+  theme: DocTheme,
+  colorResolver: ColorResolver,
+): void {
+  for (const line of lb.lines) {
+    for (const run of line.runs) {
+      const effects = run.inline.style.textEffects;
+      if (!effects?.shadow && !effects?.glow) continue;
+      renderRun(ctx, run, originX + lb.x + (line.x ?? 0), originY + lb.y + line.y, line.height, line.maxFontSizePx, {
+        baseline: line.baseline,
+        textHeight: line.textHeight,
+        theme,
+        colorResolver,
+        underGlyphs: true,
+      });
+    }
+  }
+}
+
+/**
+ * The paint of each run of a line whose color carries one. Neighbours of the
+ * same color share it, so a gradient runs through the words rather than
+ * starting over in each.
+ */
+function linePaints(
+  runs: readonly LayoutRun[],
+  x: number,
+  y: number,
+  h: number,
+  textPaint: TextPaintResolver | undefined,
+): Map<LayoutRun, CanvasGradient | CanvasPattern> | undefined {
+  if (!textPaint) return undefined;
+  const out = new Map<LayoutRun, CanvasGradient | CanvasPattern>();
+  const painted = (run: LayoutRun | undefined): StoredColor | undefined => {
+    const color = run?.inline.style.color;
+    return typeof color === 'object' && color && 'paint' in color ? color : undefined;
+  };
+  for (let i = 0; i < runs.length; i++) {
+    const color = painted(runs[i]);
+    if (!color) continue;
+    const first = i;
+    while (storedColorsEqual(painted(runs[i + 1]), color)) i++;
+    // Runs of a right-to-left line do not ascend.
+    const span = runs.slice(first, i + 1);
+    const left = Math.min(...span.map((run) => run.x));
+    const right = Math.max(...span.map((run) => run.x + run.width));
+    const paint = textPaint(color, { x: x + left, y, w: right - left, h });
+    // A turned or stretched glyph is drawn in coordinates of its own.
+    if (paint) {
+      for (const run of span) {
+        if (!run.vertical && (run.inline.style.charScale ?? 1) === 1) out.set(run, paint);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -168,6 +260,8 @@ function paintBlock(
   theme: DocTheme,
   requestRender: (() => void) | undefined,
   resolveColor: ColorResolver,
+  textPaint: TextPaintResolver | undefined,
+  getImage: ImageProvider = getOrLoadImage,
 ): void {
   const block = lb.block;
   if (
@@ -183,8 +277,9 @@ function paintBlock(
 
   for (let li = 0; li < lb.lines.length; li++) {
     const line = lb.lines[li];
-    const lineX = blockX;
+    const lineX = blockX + (line.x ?? 0);
     const lineY = blockY + line.y;
+    const paints = linePaints(line.runs, lineX, lineY, line.height, textPaint);
     for (const run of line.runs) {
       renderRun(ctx, run, lineX, lineY, line.height, line.maxFontSizePx, {
         baseline: line.baseline,
@@ -193,15 +288,25 @@ function paintBlock(
         skipBackground: true,
         requestRender,
         colorResolver: resolveColor,
+        glyphFill: paints?.get(run),
       });
     }
 
     // List markers paint on the first line of each list-item block,
     // mirroring DocCanvas's body loop.
     if (li === 0 && block.type === 'list-item') {
-      const markerX = blockX + listMarkerX(block, line.runs[0]?.x);
+      const right = line.markerRight;
+      const markerX = right !== undefined
+        ? lineX + right
+        : lineX + listMarkerX(block, lineTextX(line));
       const marker = listMarkerText(block, listCounters.get(block.id));
-      renderListMarker(ctx, block, lineY, line.height, line.maxFontSizePx, markerX, marker, theme, resolveColor, line.baseline);
+      const src = block.listKind === 'unordered' ? block.marker?.image?.src : undefined;
+      renderListMarker(ctx, block, lineY, line.height, line.maxFontSizePx, markerX, marker, theme, resolveColor, line.baseline, {
+        fromRight: right !== undefined,
+        ...(typeof src === 'string' && src !== '' && {
+          image: getImage(src, () => requestRender?.()) ?? null,
+        }),
+      });
     }
   }
 }
@@ -257,7 +362,9 @@ export function drawInlineRunBackgroundsForLine(
     color = undefined;
   };
 
-  for (const run of runs) {
+  // Bands grow to the right; only lines with right-to-left text list runs otherwise.
+  const ordered = runs.some((run) => run.rtl) ? [...runs].sort((a, b) => a.x - b.x) : runs;
+  for (const run of ordered) {
     if (run.text === '\n') continue;
     const style = run.inline.style;
     const bg = style.image || !style.backgroundColor
@@ -278,20 +385,20 @@ export function drawInlineRunBackgroundsForLine(
 }
 
 /**
- * Paint inline `style.backgroundColor` for every body run in a
- * `DocumentLayout`. Used by the slides single-pass path. DocCanvas
+ * Paint inline `style.backgroundColor` for every body run of a
+ * `DocumentLayout`'s blocks. Used by the slides single-pass path. DocCanvas
  * has its own page-shaped twin (`drawInlineRunBackgroundsForPage`)
  * because pagination has already sliced the layout into per-page
  * lines and walking blocks would re-paint cross-page runs.
  */
 function drawInlineRunBackgroundsForLayout(
   ctx: CanvasRenderingContext2D,
-  layout: DocumentLayout,
+  blocks: readonly LayoutBlock[],
   originX: number,
   originY: number,
   resolveColor: ColorResolver,
 ): void {
-  for (const lb of layout.blocks) {
+  for (const lb of blocks) {
     const block = lb.block;
     if (
       block.type === 'table' ||
@@ -304,7 +411,7 @@ function drawInlineRunBackgroundsForLayout(
     const blockY = originY + lb.y;
     for (const line of lb.lines) {
       drawInlineRunBackgroundsForLine(
-        ctx, line.runs, blockX, blockY + line.y, line.height, resolveColor,
+        ctx, line.runs, blockX + (line.x ?? 0), blockY + line.y, line.height, resolveColor,
       );
     }
   }
@@ -378,6 +485,10 @@ export interface RenderRunOpts {
    * fall back to the theme's `defaultColor`).
    */
   colorResolver?: ColorResolver;
+  /** Fills the glyphs in place of the run's color. */
+  glyphFill?: CanvasGradient | CanvasPattern;
+  /** Paint only what lies under the glyphs: their shadow and glow. */
+  underGlyphs?: boolean;
 }
 
 /**
@@ -406,36 +517,38 @@ export function fillSpacedText(
   y: number,
   style: Block['inlines'][number]['style'],
   vertical?: VerticalGlyphs,
+  mode: 'fill' | 'stroke' = 'fill',
 ): void {
   const scale = style.superscript || style.subscript ? 0.6 : 1;
   const letterPx = style.letterSpacing ? ptToPx(style.letterSpacing * scale) : 0;
   const wordPx = style.wordSpacing ? ptToPx(style.wordSpacing * scale) : 0;
   const charScale = style.charScale ?? 1;
-  const pieces = drawnPieces(text, style.caps, vertical);
+  const pieces = drawnPieces(text, style, vertical);
   if (!pieces) {
-    fillTextSpaced(ctx, text, x, y, letterPx, wordPx, charScale);
+    fillTextSpaced(ctx, text, x, y, letterPx, wordPx, charScale, mode);
     return;
   }
   const fontPt = (style.fontSize ?? DefaultTheme.defaultFontSize) * scale;
-  const setFont = (share: number) => {
-    ctx.font = buildFont(fontPt * share, style.fontFamily, style.bold, style.italic);
+  const setFont = (share: number, family = style.fontFamily) => {
+    ctx.font = buildFont(fontPt * share, family, style.bold, style.italic);
   };
   const spacing = { letterSpacing: letterPx, wordSpacing: wordPx, charScale };
   let penX = x;
   pieces.forEach((piece, i) => {
-    if (piece.scale !== 1) setFont(piece.scale);
+    const ownFont = piece.scale !== 1 || piece.family !== undefined;
+    if (ownFont) setFont(piece.scale, piece.family);
     const sizePx = ptToPx(fontPt * piece.scale);
     if (piece.upright) {
-      fillUpright(ctx, piece.text, penX, y, sizePx, charScale);
+      fillUpright(ctx, piece.text, penX, y, sizePx, charScale, mode);
       penX += uprightAdvance(sizePx, spacing);
     } else {
       // Measured before drawing: the spacings are not on the context here.
       const last = i === pieces.length - 1;
       const advance = last ? 0 : advanceWidth(ctx.measureText(piece.text).width, piece.text, spacing);
-      fillTextSpaced(ctx, piece.text, penX, y, letterPx, wordPx, charScale);
+      fillTextSpaced(ctx, piece.text, penX, y, letterPx, wordPx, charScale, mode);
       penX += advance;
     }
-    if (piece.scale !== 1) setFont(1);
+    if (ownFont) setFont(1);
   });
 }
 
@@ -447,13 +560,14 @@ function fillUpright(
   baselineY: number,
   sizePx: number,
   charScale: number,
+  mode: 'fill' | 'stroke',
 ): void {
   const { cx, cy, dx, dy } = uprightPlacement(glyph, x, baselineY, sizePx, charScale);
   const width = ctx.measureText(glyph).width;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText(glyph, dx - width / 2, dy);
+  ctx[`${mode}Text`](glyph, dx - width / 2, dy);
   ctx.restore();
 }
 
@@ -466,18 +580,19 @@ function fillTextSpaced(
   letterPx: number,
   wordPx: number,
   charScale: number,
+  mode: 'fill' | 'stroke',
 ): void {
   const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
   // The transform scales the spacings too; they are absolute, so undo it.
   if (letterPx) spaced.letterSpacing = `${letterPx / charScale}px`;
   if (wordPx) spaced.wordSpacing = `${wordPx / charScale}px`;
   if (charScale === 1) {
-    ctx.fillText(text, x, y);
+    ctx[`${mode}Text`](text, x, y);
   } else {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(charScale, 1);
-    ctx.fillText(text, 0, 0);
+    ctx[`${mode}Text`](text, 0, 0);
     ctx.restore();
   }
   if (letterPx) spaced.letterSpacing = '0px';
@@ -577,6 +692,19 @@ export function renderRun(
   }
   const x = Math.round(lineX + run.x);
 
+  const drawGlyphs = (mode: 'fill' | 'stroke') => {
+    // A tab has a width but no glyph; only its decorations are drawn.
+    if (run.tab) return;
+    if (run.rtl) ctx.direction = 'rtl';
+    if (run.rtl) ctx.textAlign = 'left';
+    fillSpacedText(ctx, run.text, x, baselineY, style, run.vertical, mode);
+    if (run.rtl) ctx.direction = 'ltr';
+  };
+  if (opts.underGlyphs) {
+    if (style.textEffects) paintUnderGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
+    return;
+  }
+
   if (style.backgroundColor && !skipBackground) {
     const bg = resolveColor(style.backgroundColor);
     if (bg) {
@@ -594,7 +722,8 @@ export function renderRun(
     }
   }
 
-  fillSpacedText(ctx, run.text, x, baselineY, style, run.vertical);
+  if (opts.glyphFill) ctx.fillStyle = opts.glyphFill;
+  paintGlyphs(ctx, style.textEffects, resolveColor, drawGlyphs);
 
   if (showUnderline) {
     const underlineY = baselineY + 2;
@@ -684,6 +813,12 @@ export function renderListMarker(
   theme: DocTheme = DefaultTheme,
   resolveColor: ColorResolver = defaultColorResolver,
   lineBaseline?: number,
+  opts: {
+    /** `markerX` is the marker's right edge: a right-to-left paragraph. */
+    fromRight?: boolean;
+    /** The bullet picture, `null` while it loads. */
+    image?: ReturnType<ImageProvider>;
+  } = {},
 ): void {
   // `block.marker` carries authored marker style (PPTX `<a:buFont>` /
   // `<a:buSzPts>` / `<a:buClr>`) when available. Otherwise fall back to
@@ -691,7 +826,7 @@ export function renderListMarker(
   // docs and DOCX-imported decks that don't set `marker`.
   const m = block.marker;
   const firstInline = block.inlines[0]?.style;
-  const fontSize = m?.fontSize ?? firstInline?.fontSize ?? theme.defaultFontSize;
+  const fontSize = markerFontSize(block, theme.defaultFontSize);
   const fontFamily = m?.fontFamily ?? firstInline?.fontFamily;
   // `??` picks the marker's own color over the inline's, matching the axes
   // above; a cleared color still reaches here as '' (issue #728), which
@@ -703,7 +838,22 @@ export function renderListMarker(
   const baselineY = Math.round(
     lineBaselineY(lineY, lineHeight, lineMaxFontSizePx ?? fontSizePx, lineBaseline),
   );
+  if (opts.image !== undefined) {
+    if (!opts.image?.width || !opts.image.height) return;
+    const box = bulletPictureBox(opts.image, fontSizePx);
+    const left = opts.fromRight ? markerX - box.width : markerX;
+    ctx.drawImage(opts.image, left, baselineY - box.height, box.width, box.height);
+    return;
+  }
   ctx.font = buildFont(fontSize, fontFamily, false, false);
   ctx.fillStyle = resolveStoredColor(resolveColor, colorSource) ?? theme.defaultColor;
+  if (!opts.fromRight) {
+    ctx.fillText(markerText, markerX, baselineY);
+    return;
+  }
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
   ctx.fillText(markerText, markerX, baselineY);
+  ctx.textAlign = 'left';
+  ctx.direction = 'ltr';
 }

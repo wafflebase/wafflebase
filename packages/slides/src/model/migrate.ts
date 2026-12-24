@@ -26,8 +26,8 @@ const LAYOUT_ID_MIGRATIONS = new Map<string, string>([
 
 /**
  * Migrate just the document metadata: fill defaults and preserve the
- * optional fields (`unit`, `pxPerPt`, `slideHeight`, `recentColors`, `fonts`) that
- * would otherwise be dropped on every read. Split out of
+ * optional fields (`unit`, `pxPerPt`, `slideHeight`, `firstSlideNumber`,
+ * `recentColors`, `fonts`) that would otherwise be dropped on every read. Split out of
  * {@link migrateDocument} so `SlidesStore.readMeta()` can migrate meta
  * without scaffolding a whole default document (themes / masters / …).
  */
@@ -63,6 +63,10 @@ export function migrateMeta(rawMeta: unknown): import('./presentation').Meta {
     // Clamped like {@link deckSlideHeight}: `meta` is written by peers and by
     // `PUT .../content` with no band of its own.
     meta.slideHeight = Math.min(MAX_DECK_SLIDE_HEIGHT, m.slideHeight);
+  }
+  if (Number.isInteger(m?.firstSlideNumber) && m.firstSlideNumber !== 1) {
+    // PowerPoint takes 0 to 9999.
+    meta.firstSlideNumber = Math.min(9999, Math.max(0, m.firstSlideNumber));
   }
   // Preserve recent colors. Re-enforce the same normalization `pushRecent`
   // applies on write (lower-case, de-dupe most-recent-first, cap at

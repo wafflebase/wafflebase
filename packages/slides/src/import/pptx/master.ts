@@ -2,6 +2,7 @@ import type { Master, PlaceholderStyle } from '../../model/master';
 import { DEFAULT_MASTER } from '../../model/master';
 import { clone } from '../../model/clone';
 import type { ClrMap } from './color';
+import { tagBulletPictures } from './bullet-picture';
 import type { ImageParseContext } from './image';
 import { collectPlaceholders, type MasterInheritance } from './inherit';
 import { readBackground } from './background';
@@ -75,6 +76,7 @@ export async function parseMaster(
 ): Promise<ImportedMaster> {
   const doc = parseXml(xml);
   const sldMaster = descendant(doc, 'sldMaster');
+  if (sldMaster) tagBulletPictures(sldMaster, imageCtx);
   const cSld = sldMaster ? child(sldMaster, 'cSld') : undefined;
   const bg = cSld ? child(cSld, 'bg') : undefined;
   const clrMapEl = sldMaster ? child(sldMaster, 'clrMap') : undefined;

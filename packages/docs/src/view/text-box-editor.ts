@@ -50,7 +50,7 @@ import type { LayoutPage, PaginatedLayout, PageLine } from './pagination.js';
 import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects } from './selection.js';
 import { TextEditor } from './text-editor.js';
-import { paintLayout } from './paint-layout.js';
+import { paintLayout, type ImageProvider, type TextPaintResolver } from './paint-layout.js';
 import { Theme } from './theme.js';
 
 export interface TextBoxEditorOptions {
@@ -151,6 +151,8 @@ export interface TextBoxEditorOptions {
    * `onLinkRequest(cb)` API.
    */
   onLinkRequest?: () => void;
+  /** Offered every link the user follows; `true` when the host took it. */
+  onFollowLink?: (href: string) => boolean;
 
   /**
    * Fired after layout when the laid-out content height changes (logical
@@ -189,6 +191,11 @@ export interface TextBoxEditorOptions {
    * omitted — docs/sheets callers are unaffected.
    */
   colorResolver?: ColorResolver;
+  /** Paints colors that stand for a gradient or pattern; see `PaintLayoutOpts`. */
+  textPaint?: (ctx: CanvasRenderingContext2D) => TextPaintResolver;
+
+  /** Loads the pictures of bullets; see `PaintLayoutOpts.getImage`. */
+  getImage?: ImageProvider;
 
   /**
    * Translate the paint origin (and click hit-test) by this anchor so
@@ -386,7 +393,7 @@ function buildShimPaginatedLayout(
         blockIndex: bi,
         lineIndex: li,
         line: lb.lines[li],
-        x: 0,
+        x: lb.lines[li].x ?? 0,
         y: lb.y + lb.lines[li].y,
         pageIndex: 1,
       });
@@ -456,7 +463,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
   const scale = opts.scale ?? 1;
   const paintOriginX = opts.paintOriginX ?? 0;
   const paintOriginY = opts.paintOriginY ?? 0;
-  const colorResolver = opts.colorResolver;
+  const { colorResolver, getImage } = opts;
 
   // Seed an in-memory store with the supplied blocks. Empty input gets
   // a single empty paragraph so cursor placement and the very first
@@ -636,6 +643,8 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       selectionRects,
       requestRender,
       colorResolver,
+      getImage,
+      textPaint: opts.textPaint?.(ctx),
     });
     ctx.restore();
 
@@ -756,6 +765,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
   if (opts.onLinkRequest) {
     textEditor.onLinkRequest = opts.onLinkRequest;
   }
+  textEditor.onFollowLink = opts.onFollowLink;
 
   // Wire the composing-text bridge. Without this, partial Hangul jamo and
   // browser IME pre-edits commit silently — the user sees nothing in the
@@ -1159,7 +1169,9 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
     },
 
     applyStyle(style: Partial<InlineStyle>): void {
-      applyStyleImpl(style);
+      // A picked family is for all of the text, whatever its script.
+      const scripts = style.fontFamily && { eaFontFamily: undefined, csFontFamily: undefined };
+      applyStyleImpl({ ...scripts, ...style });
     },
 
     stepSelectionFontSize(delta: number, clamp: (n: number) => number): void {

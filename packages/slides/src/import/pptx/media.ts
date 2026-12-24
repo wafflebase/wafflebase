@@ -1,9 +1,11 @@
 import { imageNaturalSize } from '@wafflebase/core/image-size';
 import type { UploadImage } from './index';
 import type { ImportReport } from './report';
+import { sniffForeign } from './picture/sniff';
+import type { Converted } from './picture';
 import type { PptxArchive } from './unzip';
 
-/** Media the slides renderer can load, by file extension. */
+/** Media we import, by file extension; {@link uploadPicture} converts the last ones. */
 export const EXT_TO_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -11,6 +13,12 @@ export const EXT_TO_MIME: Record<string, string> = {
   gif: 'image/gif',
   webp: 'image/webp',
   bmp: 'image/bmp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  emf: 'image/x-emf',
+  wmf: 'image/x-wmf',
+  emz: 'image/x-emf',
+  wmz: 'image/x-wmf',
 };
 
 export interface RasterizeSvgRequest {
@@ -41,13 +49,57 @@ type Size = { width: number; height: number };
 interface MediaCache {
   parts: Map<string, Promise<string>>;
   rasters: Map<string, Array<Size & { src: Promise<string | undefined> }>>;
+  converted: Map<string, Promise<Converted | undefined>>;
 }
 const caches = new WeakMap<PptxArchive, MediaCache>();
 
 function cacheFor(archive: PptxArchive): MediaCache {
   let cache = caches.get(archive);
-  if (!cache) caches.set(archive, (cache = { parts: new Map(), rasters: new Map() }));
+  if (!cache) caches.set(archive, (cache = { parts: new Map(), rasters: new Map(), converted: new Map() }));
   return cache;
+}
+
+/**
+ * Upload the picture in a media part and return its URL. A format browsers do
+ * not show (TIFF, BMP, EMF, WMF) becomes a PNG first, a metafile at the size
+ * it is `drawn` in slide px. `undefined` when the part is missing or cannot be
+ * converted.
+ */
+export async function uploadPicture(
+  archive: PptxArchive,
+  path: string,
+  drawn: Size | undefined,
+  upload: UploadImage,
+  rasterize: RasterizeSvg | undefined,
+  report: ImportReport,
+): Promise<string | undefined> {
+  const file = await archive.readBytes(path);
+  const format = file && sniffForeign(file);
+  if (!format) return uploadPart(archive, path, upload);
+
+  const { converted } = cacheFor(archive);
+  let conversion = converted.get(path);
+  if (!conversion) {
+    // The decoders are loaded only by the decks that need them.
+    conversion = import('./picture').then((m) => m.convertPicture(file, format));
+    converted.set(path, conversion);
+    conversion.then((c) => {
+      if (c?.kind === 'svg' && c.partial) report.metafilesApproximated += 1;
+    }, () => {});
+  }
+  const picture = await conversion;
+  if (picture?.kind === 'png') return uploadPart(archive, path, () => upload(picture.bytes, 'image/png'));
+  const wanted = picture && rasterSize(drawn ?? imageSizeOfSvg(picture.bytes));
+  if (!wanted) return undefined;
+  const covers = (s: Size) => s.width >= wanted.width && s.height >= wanted.height;
+  return rasterSrc(archive, path, async () => picture.bytes, wanted, covers, upload, rasterize);
+}
+
+/** The size our own metafile player gave its SVG. */
+function imageSizeOfSvg(svg: Uint8Array): Size {
+  const head = new TextDecoder().decode(svg.subarray(0, 200));
+  const [width, height] = ['width', 'height'].map((n) => Number(new RegExp(` ${n}="([^"]+)"`).exec(head)?.[1]));
+  return { width, height };
 }
 
 /**
@@ -55,7 +107,7 @@ function cacheFor(archive: PptxArchive): MediaCache {
  * pictures use it. `undefined` when the part is missing. Rejects when the
  * upload fails, and forgets the failure so the next reference retries.
  */
-export async function uploadPart(
+async function uploadPart(
   archive: PptxArchive,
   path: string,
   upload: UploadImage,
@@ -98,7 +150,9 @@ export async function uploadSvgRaster(
     if (size && covers({ width: size.w, height: size.h })) return undefined;
   }
 
-  const src = await rasterSrc(archive, svgPath, wanted, covers, upload, rasterize);
+  const src = await rasterSrc(
+    archive, svgPath, () => archive.readBytes(svgPath), wanted, covers, upload, rasterize,
+  );
   if (!src && fallbackPath) report.svgFallbacks += 1;
   return src;
 }
@@ -106,7 +160,8 @@ export async function uploadSvgRaster(
 /** Rasterize and upload, or reuse; `undefined` when that is not possible. */
 async function rasterSrc(
   archive: PptxArchive,
-  svgPath: string,
+  path: string,
+  readSvg: () => Promise<Uint8Array | undefined>,
   wanted: Size,
   covers: (s: Size) => boolean,
   upload: UploadImage,
@@ -114,21 +169,21 @@ async function rasterSrc(
 ): Promise<string | undefined> {
   if (!rasterize) return undefined;
   const { rasters } = cacheFor(archive);
-  const known = rasters.get(svgPath) ?? [];
+  const known = rasters.get(path) ?? [];
   const reusable = known.find(covers);
   if (reusable) return reusable.src;
 
   const src = (async () => {
     try {
-      const svg = await archive.readBytes(svgPath);
+      const svg = await readSvg();
       const raster = svg && (await rasterize({ svg, ...wanted }));
       return raster ? await upload(raster.bytes, raster.mime) : undefined;
     } catch (err) {
-      console.warn(`pptx import: could not rasterize ${svgPath}:`, err);
+      console.warn(`pptx import: could not rasterize ${path}:`, err);
       return undefined;
     }
   })();
-  rasters.set(svgPath, [...known, { ...wanted, src }]);
+  rasters.set(path, [...known, { ...wanted, src }]);
   return src;
 }
 

@@ -885,6 +885,7 @@ export class YorkieSlidesStore implements SlidesStore {
       const rawData = (el.data ?? {}) as {
         children?: unknown[];
         refSize?: unknown;
+        link?: unknown;
       };
       const rawChildren = rawData.children ?? [];
       const children = rawChildren.map((c) => this.readElement(c));
@@ -895,7 +896,11 @@ export class YorkieSlidesStore implements SlidesStore {
         id: el.id,
         type: 'group',
         frame: this.readFrame(el.frame),
-        data: refSize ? { children, refSize } : { children },
+        data: {
+          children,
+          ...(refSize && { refSize }),
+          ...(typeof rawData.link === 'string' && { link: rawData.link }),
+        },
       } as ModelElement;
     }
     const data = yorkieToPlain<object>(el.data);
@@ -1259,11 +1264,11 @@ export class YorkieSlidesStore implements SlidesStore {
       const sAny = s as { animations?: Array<{ id: string; [k: string]: unknown }> };
       const a = sAny.animations?.find((x) => x.id === animId);
       if (!a) throw new Error(`[slides] animation '${animId}' not on slide '${slideId}'`);
-      const cloned = clone(patch) as { id?: string; [k: string]: unknown };
-      delete cloned.id;
-      const rest = cloned;
-      for (const [k, v] of Object.entries(rest)) {
-        a[k] = v;
+      // `clone` drops undefined, which here removes a field.
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === 'id') continue;
+        if (v === undefined) delete a[k];
+        else a[k] = clone(v);
       }
     });
   }

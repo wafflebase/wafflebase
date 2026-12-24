@@ -17,13 +17,10 @@ command wraps it, completing the Slides CLI's parity with the Docs CLI
 
 The fidelity target is **full round-trip**: every element type, theme,
 master, layout, effect, animation, and transition the importer reads is
-written back — with the single exception of `ChartElement`, whose PPTX
-serialization is deferred (see Non-Goals; the dispatch in
-`packages/slides/src/export/pptx/group.ts` skips `chart` elements). Success
+written back, charts included (see [slides-charts.md](slides-charts.md)). Success
 is defined by a **model-equivalence round-trip** —
 `import(.pptx) → export → re-import` yields a `SlidesDocument` that is
-deep-equal to the first import under a defined normalization (§6), over
-fixtures that contain no charts.
+deep-equal to the first import under a defined normalization (§6).
 
 **Status:** Shipped. The exporter lives in
 `packages/slides/src/export/pptx/` (the 20 modules below), is re-exported
@@ -59,11 +56,6 @@ export` CLI command; the round-trip and per-module tests live in
   job).
 - Exporting fields the importer never reads (no new model data is
   invented to satisfy OOXML completeness).
-- Chart round-trip. `ChartElement` is **not** serialized to PPTX; the
-  `chart` case in `packages/slides/src/export/pptx/group.ts` emits nothing
-  so a chart is silently dropped on export (import + render already ship —
-  see `docs/design/slides/slides-charts.md`). PPTX chart writing is a later
-  phase.
 - A separate PDF export (tracked separately; PDF needs Canvas raster).
 - Editing/streaming `.pptx` in place — export always writes a fresh deck.
 - Image *upload* — images already in the deck (`data:` URLs or server
@@ -180,11 +172,16 @@ expects to resolve them.
 - **Text (`text.ts`)**: `TextBody.blocks` → `<a:txBody>` with
   `<a:bodyPr>` (autofit: none→`noAutofit`, shrink→`normAutofit`,
   grow→`spAutoFit`; `verticalAnchor`→`anchor`; `direction`→`vert`,
-  on `<a:tcPr>` for a table cell; `wrap`→`wrap`). Each `Block` → `<a:p>`
-  with `<a:pPr>` (alignment, list level/bullet, indent); each `Inline`
+  on `<a:tcPr>` for a table cell; `wrap`→`wrap`;
+  `columns`, `anchorCenter`, `rotation`, `upright`→`numCol`/`spcCol`/`rtlCol`,
+  `anchorCtr`, `rot`, `upright`). Each `Block` → `<a:p>`
+  with `<a:pPr>` (alignment, list level, numbering scheme and start, bullet
+  character or picture, indent, tab stops, `rtl`); each `Inline`
   → `<a:r>` with `<a:rPr>` (bold/italic/underline/strike, size in
   hundredths of a point, color, font family via `<a:latin typeface>`),
-  link → `<a:hlinkClick>`. Reuses the docs `Block`/`Inline` types
+  link → `<a:hlinkClick>` (a slide link through a relationship to
+  `../slides/slideN.xml`, dropped when that slide is gone), field →
+  `<a:fld>` with its current text. Reuses the docs `Block`/`Inline` types
   already shared with slides.
   An explicit `TextBody.inset` is written as `lIns/tIns/rIns/bIns`
   (a non-finite side as `0`; negative sides are kept, as OOXML allows).
@@ -212,7 +209,7 @@ expects to resolve them.
 | Text        | `<p:sp>` + `<a:txBody>` | `<a:prstGeom prst="rect">`; placeholder via `<p:ph>` when `placeholderRef` set |
 | Shape       | `<p:sp>`                | `kind`→`prstGeom prst` (inverse of importer's `prst`→`kind`); `adjustments`→`<a:avLst><a:gd>`; fill/stroke; optional `text` body |
 | Freeform    | `<p:sp>` + `<a:custGeom>` | normalized path → `<a:pathLst>` with moveTo/lnTo/cubicBezTo/close      |
-| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>`. A tiled one is a `<p:sp>` with `<a:blipFill><a:tile>`, since a `<p:pic>` always stretches |
+| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`/`<a:biLevel>`; `colorChange`→`<a:clrChange>`; brightness/contrast→`<a:lum>`. A tiled one is a `<p:sp>` with `<a:blipFill><a:tile>`, since a `<p:pic>` always stretches |
 | Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>` |
 | Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; the frame spans the two ends, and `rot` / `flipH` / `flipV` carry the drawing direction (`connectorExportFrame`). An imported preset is written back with its `prst`, `avLst`, `rot` and flips; an app-made elbow or curve as the `bentConnectorN` / `curvedConnectorN` that looks like its route (exact for elbows, close for curves). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
@@ -261,7 +258,9 @@ become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
   - Not covered: transparent pixels in the file itself, and the `<p:bg>` of the
     master and layout parts, which new slides in PowerPoint would inherit.
   - A picture that cannot be fetched leaves the fill.
-- **Animations / transitions (`animation.ts`)**: best-effort. The
+- **Animations / transitions (`animation.ts`)**: three nested `par`s per click,
+  with `<p:bldLst>`, as PowerPoint writes them; durations and auto-advance go
+  into a `p14` `<mc:AlternateContent>` where they need it. The
   importer preserves OOXML preset ids on `SlideAnimation`/
   `SlideTransition` (`pptxPreset`-style fields); the exporter writes them
   straight back into `<p:timing>` / `<p:transition>`. Where the model

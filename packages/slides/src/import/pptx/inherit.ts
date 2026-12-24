@@ -1,7 +1,8 @@
 import { parseXfrm, type EmuScale } from './geometry';
 import { SCHEME_TO_ROLE, type ClrMap } from './color';
 import type { Frame } from '../../model/element';
-import type { FontScheme } from '../../model/theme';
+import type { ColorScheme, FontScheme } from '../../model/theme';
+import type { ThemeScriptFonts } from './font';
 import type { TextParseContext } from './text';
 import { attr, child, children, NS } from './xml';
 
@@ -285,9 +286,11 @@ export function fontRefListStyle(host: Element): Element | undefined {
   if (fill.childNodes.length > 0) defRPr.appendChild(fill);
   const idx = attr(fontRef, 'idx');
   if (idx === 'major' || idx === 'minor') {
-    const latin = make('latin');
-    latin.setAttribute('typeface', idx === 'major' ? '+mj-lt' : '+mn-lt');
-    defRPr.appendChild(latin);
+    for (const [name, slot] of [['latin', 'lt'], ['ea', 'ea'], ['cs', 'cs']]) {
+      const face = make(name);
+      face.setAttribute('typeface', `${idx === 'major' ? '+mj' : '+mn'}-${slot}`);
+      defRPr.appendChild(face);
+    }
   }
   if (defRPr.childNodes.length === 0) return undefined;
   const list = make('lstStyle');
@@ -324,9 +327,19 @@ const OOXML_DEFAULT_FONT_SIZE = 18;
  * and the last-resort size and color. Shared by shapes and table cells.
  */
 export function textInheritance(
-  ctx: { inherit?: Inheritance; themeFonts?: FontScheme; clrMap?: ClrMap },
+  ctx: {
+    inherit?: Inheritance;
+    themeFonts?: FontScheme;
+    scriptFonts?: ThemeScriptFonts;
+    themeColors?: ColorScheme;
+    slidePartPath?: string;
+    clrMap?: ClrMap;
+  },
   placeholder?: ResolvedPlaceholder,
-): Pick<TextParseContext, 'defaultFontSize' | 'defaultColor' | 'themeFonts'> & {
+): Pick<
+  TextParseContext,
+  'defaultFontSize' | 'defaultColor' | 'themeFonts' | 'scriptFonts' | 'themeColors' | 'partPath'
+> & {
   listStyles: Element[];
 } {
   const tx1 = ctx.clrMap?.get('tx1');
@@ -334,6 +347,9 @@ export function textInheritance(
   return {
     listStyles: inheritedListStyles(placeholder, ctx.inherit),
     ...(ctx.themeFonts ? { themeFonts: ctx.themeFonts } : {}),
+    scriptFonts: ctx.scriptFonts,
+    themeColors: ctx.themeColors,
+    partPath: ctx.slidePartPath,
     ...(ctx.inherit ? { defaultFontSize: OOXML_DEFAULT_FONT_SIZE } : {}),
     ...(role ? { defaultColor: { kind: 'role', role } } : {}),
   };

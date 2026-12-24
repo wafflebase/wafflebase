@@ -170,9 +170,10 @@ export function storedColorsEqual(
   if (a === b) return true;
   if (a == null || b == null) return false;
   if (typeof a === 'string' || typeof b === 'string') return a === b;
-  return COLOR_KEYS.every(
-    (key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key],
-  );
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  if (!COLOR_KEYS.every((key) => x[key] === y[key])) return false;
+  // A slides color can stand for a gradient or pattern, an object of its own.
+  return x.paint === y.paint || JSON.stringify(x.paint) === JSON.stringify(y.paint);
 }
 
 export function wrapLegacyColor(c: string | StoredColor): StoredColor {

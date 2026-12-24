@@ -173,6 +173,13 @@ shows the end screen). The end screen itself is a separate paint
 state of the same canvas — pure black with centered text — and any
 click while on it triggers `onExit`.
 
+### Links
+
+A click or tap on a link follows it instead of advancing: a slide link goes
+there, a URL opens in a new tab. An object still hidden by its entrance
+animation cannot be clicked. See
+[slides-font-ooxml-parity.md](slides-font-ooxml-parity.md#links).
+
 ### Cursor auto-hide
 
 A 3 s `setTimeout` armed on entry and re-armed on every `mousemove`.

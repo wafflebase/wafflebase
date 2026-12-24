@@ -33,6 +33,15 @@ export class AnimationPlayer {
   /** True when the slide has at least one animation step. */
   get hasSteps(): boolean { return this.steps.length > 0; }
 
+  /**
+   * True when the first step waits for no click ("with" or "after previous"),
+   * so that entering the slide plays it.
+   */
+  get startsOnEntry(): boolean {
+    const first = this.steps[0]?.items[0]?.anim.start;
+    return this.index === -1 && first !== undefined && first !== 'onClick';
+  }
+
   /** Next user input. Returns true if it consumed an animation step
    *  (so the caller should NOT also advance the slide). */
   advance(): boolean {

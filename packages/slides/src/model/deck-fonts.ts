@@ -161,11 +161,16 @@ export function aliasBlockFonts(blocks: Block[], aliases: FontAliases | undefine
       marker: { ...block.marker, fontFamily: aliasFontFamily(block.marker.fontFamily, aliases) },
     }),
     inlines: block.inlines.map((inline) => {
-      const family = inline.style.fontFamily ?? base;
+      const { fontFamily, eaFontFamily, csFontFamily } = inline.style;
+      const family = fontFamily ?? base;
+      const own = {
+        ...(eaFontFamily && { eaFontFamily: aliasFontFamily(eaFontFamily, aliases) }),
+        ...(csFontFamily && { csFontFamily: aliasFontFamily(csFontFamily, aliases) }),
+      };
       const drawn = aliasFontFamily(family, aliases);
-      return drawn === family
+      return drawn === family && own.eaFontFamily === eaFontFamily && own.csFontFamily === csFontFamily
         ? inline
-        : { ...inline, style: { ...inline.style, fontFamily: drawn } };
+        : { ...inline, style: { ...inline.style, fontFamily: drawn, ...own } };
     }),
   }));
 }

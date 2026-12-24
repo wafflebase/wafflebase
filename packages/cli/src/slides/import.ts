@@ -304,6 +304,8 @@ function summariseReport(report: ImportReport): Record<string, number> {
     skippedFonts: report.skippedFonts,
     paintsApproximated: report.paintsApproximated,
     picturesApproximated: report.picturesApproximated,
+    textApproximated: report.textApproximated,
+    linksDropped: report.linksDropped,
   };
 }
 

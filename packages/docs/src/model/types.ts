@@ -7,7 +7,9 @@
 
 import type { StoredColor } from './color.js';
 import { storedColorsEqual } from './color.js';
+import { CLEAR_RUN_EXTRAS, runExtrasEqual, type RunExtras } from './run-extras.js';
 import type { DocStyles } from './named-styles.js';
+import type { TabStop } from './tab-stops.js';
 
 /**
  * Top-level document container.
@@ -101,6 +103,22 @@ export interface BlockMarker {
    * later still moves it one step per level. See `model/list-geometry.ts`.
    */
   marginLevel?: number;
+  /**
+   * Numbering scheme of an ordered item, by its OOXML name (`alphaUcPeriod`;
+   * see `model/list-numbering.ts`). Items that have one also count as
+   * PowerPoint does: a deeper paragraph does not restart the list. Absent
+   * means the built-in number format of the item's level.
+   */
+  numbering?: string;
+  /** First number of the list under `numbering`. Absent = 1. */
+  startAt?: number;
+  /** Marker size as a share of the text's (PPTX `<a:buSzPct>`), 0.25 to 4. */
+  sizeShare?: number;
+  /**
+   * A picture drawn instead of the bullet character (PPTX `<a:buBlip>`).
+   * `char`, or the built-in glyph, stands in where pictures are not drawn.
+   */
+  image?: { src: string };
 }
 
 /**
@@ -159,6 +177,23 @@ export interface BlockStyle {
   authoredMarginTop?: boolean;
   authoredMarginBottom?: boolean;
   authoredLineHeight?: boolean;
+
+  // ── Presentation paragraphs only ──────────────────────────────────────────
+  // Slides persists these in its plain-JSON text bodies. The word processor
+  // has no control or CRDT attribute for them, and lays out as before without.
+
+  /** Tab stops; see `model/tab-stops.ts`, which every reader goes through. */
+  tabStops?: TabStop[];
+  /** Distance between the default stops after the last authored one, in px. */
+  defaultTab?: number;
+  /**
+   * Which kind of justification `alignment: 'justify'` is. `distribute`
+   * spreads the characters of every line, `thai` those of all but the last;
+   * `low` draws like plain justification. Absent = plain.
+   */
+  justifyKind?: 'distribute' | 'thai' | 'low';
+  /** Right-to-left paragraph: indents, marker, tabs and word order mirror. */
+  rtl?: boolean;
 }
 
 /**
@@ -196,7 +231,7 @@ export interface ImageData {
  * Character-level formatting applied to an Inline.
  * All properties are optional; undefined means "inherit default".
  */
-export interface InlineStyle {
+export interface InlineStyle extends RunExtras {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -350,6 +385,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   backgroundColor: undefined,
   superscript: undefined,
   subscript: undefined,
+  ...CLEAR_RUN_EXTRAS,
 };
 
 /**
@@ -593,6 +629,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.subscript === b.subscript &&
     a.href === b.href &&
     a.pageNumber === b.pageNumber &&
+    runExtrasEqual(a, b) &&
     imageDataEqual(a.image, b.image)
   );
 }

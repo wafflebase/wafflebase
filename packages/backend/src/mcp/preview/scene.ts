@@ -1,6 +1,7 @@
 import {
   computeLayout,
   normalizeBlockStyle,
+  scaleTabStops,
   SLIDES_LAYOUT_OPTIONS,
 } from '@wafflebase/docs';
 import type {
@@ -10,7 +11,6 @@ import type {
   TextMeasurer,
 } from '@wafflebase/docs';
 import {
-  SHAPE_TEXT_RECT_FRACTIONS,
   arrowheadGeometry,
   buildConnectorPath,
   connectorEnds,
@@ -20,14 +20,20 @@ import {
   dashArray,
   flowAnchor,
   freeformEnds,
+  layoutChart,
+  presetTextInset,
+  readChartData,
+  chartLook,
   readPicture,
   readTile,
-  textFlowFrame,
+  shadeFill,
+  textBodyFrame,
   textLayoutOptions,
 } from '@wafflebase/slides';
 import type {
   ArrowheadEndpoint,
   ArrowheadPair,
+  ChartMark,
   ConnectorElement,
   Element,
   Frame,
@@ -46,19 +52,20 @@ import {
   type Box,
   type Defs,
 } from './paint';
-import { freeformPathData, shapePathData } from './path';
+import { freeformPathData, shapeLayers, type ShapeLayer } from './path';
 import { attrs, esc, fontStack, n } from './svg';
-import { paintLayout, type TextPaint } from './text';
+import { paintLayout, PX_PER_PT, type TextPaint } from './text';
 
 /**
  * The slides scene model (slides and boards share it) painted as SVG.
  *
  * Geometry is exact: frames, rotation, the preset shape outlines (from the
- * slides `PATH_BUILDERS`), connector routes (`buildConnectorPath`), table
+ * slides preset definitions), connector routes (`buildConnectorPath`), table
  * grids. Text is laid out by the docs engine with an estimating measurer,
  * so line breaks are close to, not identical with, the browser's. Images
  * are embedded when the caller can fetch their bytes, else drawn as
- * labelled placeholders; charts are placeholders. Effects (shadows,
+ * labelled placeholders, and so are charts that do not say how they look
+ * (`data.format`, which a PPTX import writes). Effects (shadows,
  * reflections) and image brightness and contrast are not drawn.
  */
 
@@ -76,7 +83,10 @@ export interface SceneStats {
   imagePlaceholders: number;
   /** Picture fills drawn as their base colour. */
   pictureFillsMissing: number;
+  /** Charts drawn as placeholders. */
   charts: number;
+  /** Paths and texts of the other charts. */
+  chartMarks: number;
 }
 
 export interface SceneContext {
@@ -98,6 +108,7 @@ export function newStats(): SceneStats {
     imagePlaceholders: 0,
     pictureFillsMissing: 0,
     charts: 0,
+    chartMarks: 0,
   };
 }
 
@@ -112,6 +123,8 @@ export function defsMarkup(ctx: SceneContext): string {
  * a region long before this many elements are legible.
  */
 export const MAX_SCENE_ELEMENTS = 2000;
+/** Most paths and texts the charts of one scene take, for the same reason. */
+export const MAX_CHART_MARKS = 20_000;
 
 const SHAPE_PAD = { left: 14.4, top: 7.2, right: 14.4, bottom: 7.2 };
 const ZERO_INSET = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -191,7 +204,17 @@ function renderLocal(el: Element, ctx: SceneContext): string {
     case 'text': {
       const box = boxMarkup(w, h, el.data.fill, el.data.stroke, ctx);
       return (
-        box + textBody(el.data, w, h, el.data.inset ?? ZERO_INSET, 'top', ctx)
+        box +
+        textBody(
+          el.data,
+          w,
+          h,
+          el.data.inset ?? ZERO_INSET,
+          'top',
+          ctx,
+          undefined,
+          el.frame.rotation,
+        )
       );
     }
     case 'shape':
@@ -280,18 +303,24 @@ function boxMarkup(
   return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint, fill, ctx, box), ...strokeAttrs(stroke, ctx, box) })}/>`;
 }
 
-/** Path data of a preset or freeform outline, or undefined for neither. */
-function outlinePath(
+/** The paths of a preset or freeform, or undefined for neither. */
+function outlineLayers(
   geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>,
   w: number,
   h: number,
-): string | undefined {
+): ShapeLayer[] | undefined {
   if (geom.kind !== 'freeform') {
-    return shapePathData(geom.kind, w, h, geom.adjustments);
+    return shapeLayers(geom.kind, w, h, geom.adjustments);
   }
-  return geom.path?.commands
-    ? freeformPathData(geom.path.commands, w, h)
-    : undefined;
+  if (!geom.path?.commands) return undefined;
+  const d = freeformPathData(geom.path.commands, w, h);
+  return [{ d, fill: true, stroke: true, shade: 0 }];
+}
+
+/** The area of a preset or freeform: all that it fills. */
+function areaPath(layers: ShapeLayer[] | undefined): string | undefined {
+  const filled = layers?.filter((l) => l.fill).map((l) => l.d);
+  return filled?.join('') || undefined;
 }
 
 /** The box of a preset or freeform, with the outline its gradients follow. */
@@ -311,43 +340,67 @@ function flipTransform({ w, h, flipH, flipV }: Frame): string | undefined {
   return `translate(${flipH ? n(w) : 0} ${flipV ? n(h) : 0}) scale(${flipH ? -1 : 1} ${flipV ? -1 : 1})`;
 }
 
+/** One path of a shape. A picture fill is shaded by black or white over it. */
+function layerMarkup(
+  { d, fill, stroke, shade }: ShapeLayer,
+  data: Extract<Element, { type: 'shape' }>['data'],
+  ctx: SceneContext,
+  box: Box,
+  strokeStyle: ReturnType<typeof strokeAttrs>,
+): string {
+  const color = fill && data.fill ? data.fill : undefined;
+  const line = stroke ? strokeStyle : { stroke: 'none' };
+  if (!color) return `<path ${attrs({ d, fill: 'none', ...line })}/>`;
+  const picture = readPicture(color);
+  const shown = picture ? color : shadeFill(color, shade, ctx.theme);
+  const paint = resolveFill(shown as never, ctx.theme);
+  const body = { d, ...fillAttrs(paint, shown, ctx, box) };
+  if (!picture || !shade) return `<path ${attrs({ ...body, ...line })}/>`;
+  const veil = {
+    d,
+    fill: shade > 0 ? '#ffffff' : '#000000',
+    'fill-opacity': Math.abs(shade) * (picture.opacity ?? 1),
+  };
+  return `<path ${attrs(body)}/><path ${attrs({ ...veil, ...line })}/>`;
+}
+
 function shape(
   el: Extract<Element, { type: 'shape' }>,
   ctx: SceneContext,
 ): string {
   const { w, h } = el.frame;
   const data = el.data;
-  const d = outlinePath(data, w, h);
+  const layers = outlineLayers(data, w, h);
   const paint = resolveFill(data.fill, ctx.theme);
-  const box = outlinedBox(data.kind, d, w, h);
+  const box = outlinedBox(data.kind, areaPath(layers), w, h);
   const stroke = strokeAttrs(data.stroke, ctx, box);
-  let outline = d
-    ? `<path ${attrs({ transform: flipTransform(el.frame), d, ...fillAttrs(paint, data.fill, ctx, box), ...stroke })}/>`
+  let outline = layers
+    ? layers.map((l) => layerMarkup(l, data, ctx, box, stroke)).join('')
     : boxMarkup(w, h, data.fill, data.stroke, ctx);
-  if (d && data.path && data.arrowheads && stroke.stroke !== 'none') {
-    const transform = flipTransform(el.frame);
-    const line = `<path ${attrs({ d, ...fillAttrs(paint, data.fill, ctx, box), ...stroke })}/>`;
+  if (data.path && data.arrowheads && stroke.stroke !== 'none') {
     const ends = freeformEnds(data.path, box);
-    outline = lineWithHeads(line, ends, data.arrowheads, stroke, ctx);
-    if (transform) outline = `<g ${attrs({ transform })}>${outline}</g>`;
+    outline = lineWithHeads(outline, ends, data.arrowheads, stroke, ctx);
   }
-  let inset: Inset = data.text?.inset ?? SHAPE_PAD;
-  const rect = (
-    SHAPE_TEXT_RECT_FRACTIONS as Record<
-      string,
-      { l: number; t: number; r: number; b: number } | undefined
-    >
-  )[data.kind];
-  if (rect) {
-    inset = {
-      left: rect.l * w + inset.left,
-      top: rect.t * h + inset.top,
-      right: (1 - rect.r) * w + inset.right,
-      bottom: (1 - rect.b) * h + inset.bottom,
-    };
-  }
+  const transform = flipTransform(el.frame);
+  if (transform) outline = `<g ${attrs({ transform })}>${outline}</g>`;
+  const inset: Inset = presetTextInset(
+    data.kind,
+    { w, h },
+    data.text?.inset ?? SHAPE_PAD,
+    data.adjustments,
+    el.frame,
+  );
   const text = data.text
-    ? textBody(data.text, w, h, inset, 'middle', ctx, paint?.color)
+    ? textBody(
+        data.text,
+        w,
+        h,
+        inset,
+        'middle',
+        ctx,
+        paint?.color,
+        el.frame.rotation,
+      )
     : '';
   return outline + text;
 }
@@ -367,6 +420,7 @@ function scaleBlocks(blocks: Block[], scale: number): Block[] {
       marginBottom: b.style.marginBottom * scale,
       marginLeft: b.style.marginLeft * scale,
       textIndent: b.style.textIndent * scale,
+      ...scaleTabStops(b.style, scale),
     },
     inlines: (b.inlines ?? []).map((inl) => ({
       ...inl,
@@ -455,6 +509,13 @@ export function textPaint(ctx: SceneContext, backdrop?: string): TextPaint {
       }
       return resolvePaint(stored, ctx.theme)?.color;
     },
+    fill: (stored, box) => paintServer(stored, box, ctx.theme, ctx.defs),
+    blur: (px) =>
+      addDef(
+        ctx.defs,
+        (id) =>
+          `<filter ${attrs({ id, x: '-50%', y: '-50%', width: '200%', height: '200%' })}><feGaussianBlur ${attrs({ stdDeviation: px })}/></filter>`,
+      ),
     defaultColor: fallback,
     defaultFont: ctx.theme.fonts?.body,
     image: (box, src, alt) => imageMarkup(box, src, alt, 'contain', ctx),
@@ -469,9 +530,11 @@ function textBody(
   defaultAnchor: 'top' | 'middle' | 'bottom',
   ctx: SceneContext,
   backdrop?: string,
+  /** Rotation the element's group already has, for `upright` text. */
+  rotation = 0,
 ): string {
   if (!body || !hasText(body.blocks)) return '';
-  const box = textFlowFrame(
+  const box = textBodyFrame(
     {
       x: inset.left,
       y: inset.top,
@@ -479,14 +542,15 @@ function textBody(
       h: Math.max(0, h - inset.top - inset.bottom),
       rotation: 0,
     },
-    body.direction,
+    body,
+    rotation,
   );
   const layout = layoutBlocks(
     body.blocks,
     box.w,
     ctx,
     body.autofit === 'shrink' ? box.h : undefined,
-    textLayoutOptions(body),
+    textLayoutOptions(body, box.h),
   );
   const anchor = flowAnchor(
     body.verticalAnchor ?? defaultAnchor,
@@ -496,7 +560,7 @@ function textBody(
   const originY =
     box.y + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
   const text = paintLayout(layout, box.x, originY, textPaint(ctx, backdrop));
-  if (!body.direction) return text;
+  if (box.rotation === 0) return text;
   const angle = (box.rotation * 180) / Math.PI;
   return `<g transform="rotate(${n(angle)} ${n(box.x + box.w / 2)} ${n(box.y + box.h / 2)})">${text}</g>`;
 }
@@ -551,7 +615,7 @@ function image(
   const frame = { x: 0, y: 0, w, h };
   const transform = flipTransform(el.frame);
   const src = data.src ?? '';
-  const outline = data.clip && outlinePath(data.clip, w, h);
+  const outline = data.clip && areaPath(outlineLayers(data.clip, w, h));
   let picture: string;
   const href = src ? ctx.images.href(src) : undefined;
   if (href && readTile(data.tile)) {
@@ -603,6 +667,11 @@ function chart(
   el: Extract<Element, { type: 'chart' }>,
   ctx: SceneContext,
 ): string {
+  const marks = chartMarks(el, ctx);
+  if (marks) {
+    ctx.stats.chartMarks += marks.length;
+    return marks.map((mark) => chartMark(mark, ctx)).join('');
+  }
   ctx.stats.charts += 1;
   const d = el.data;
   const series = Array.isArray(d?.series) ? d.series.length : 0;
@@ -611,6 +680,76 @@ function chart(
     { x: 0, y: 0, w: el.frame.w, h: el.frame.h },
     `${d?.kind ?? ''} chart${d?.title ? ` "${d.title}"` : ''} (${series}×${cats})`,
   );
+}
+
+function chartMarks(
+  { data: stored, frame: { w, h } }: Extract<Element, { type: 'chart' }>,
+  ctx: SceneContext,
+): ChartMark[] | undefined {
+  const data = readChartData(stored);
+  const format = chartLook(data);
+  if (!format) return undefined;
+  const marks = layoutChart(
+    data,
+    format,
+    { w, h },
+    {
+      theme: ctx.theme,
+      pxPerPt: ctx.fontScale * PX_PER_PT,
+      measure: (text, { px, bold, italic, family }) =>
+        ctx.measurer.measureWidth(text, {
+          family,
+          size: px,
+          weight: bold ? 'bold' : 'normal',
+          style: italic ? 'italic' : 'normal',
+        }),
+    },
+  );
+  return ctx.stats.chartMarks + marks.length > MAX_CHART_MARKS
+    ? undefined
+    : marks;
+}
+
+/** From the middle of a line of text to its baseline, in ems. */
+const MIDDLE_TO_BASELINE = 0.35;
+
+function chartMark(mark: ChartMark, ctx: SceneContext): string {
+  if (mark.kind === 'text') {
+    const { px, bold, italic, family, color } = mark.style;
+    const paint = resolvePaint(color, ctx.theme);
+    if (!paint) return '';
+    const turn = mark.rotation
+      ? `rotate(${n(mark.rotation)} ${n(mark.x)} ${n(mark.y)})`
+      : undefined;
+    return `<text ${attrs({
+      x: mark.x,
+      y: mark.y + px * MIDDLE_TO_BASELINE,
+      transform: turn,
+      'font-family': fontStack(family),
+      'font-size': px,
+      'font-weight': bold ? 700 : undefined,
+      'font-style': italic ? 'italic' : undefined,
+      'text-anchor': { left: undefined, center: 'middle', right: 'end' }[
+        mark.align
+      ],
+      fill: paint.color,
+      'fill-opacity': paint.opacity < 1 ? paint.opacity : undefined,
+    })}>${esc(mark.text)}</text>`;
+  }
+  const { path, fill, line, box, clip } = mark;
+  const markup = `<path ${attrs({
+    d: freeformPathData(path, 1, 1),
+    ...fillAttrs(resolveFill(fill, ctx.theme), fill, ctx, box),
+    ...strokeAttrs(line, ctx, box),
+    'stroke-linejoin': line ? 'round' : undefined,
+  })}/>`;
+  if (!clip) return markup;
+  const rect = attrs({ x: clip.x, y: clip.y, width: clip.w, height: clip.h });
+  const url = addDef(
+    ctx.defs,
+    (id) => `<clipPath ${attrs({ id })}><rect ${rect}/></clipPath>`,
+  );
+  return `<g clip-path="${url}">${markup}</g>`;
 }
 
 // ------------------------------------------------------------------ table

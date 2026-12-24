@@ -88,6 +88,42 @@ F. Masters and themes
 - [x] F7 theme picture fills behind `fillRef`
 - [x] F8 `red*` / `green*` / `blue*` / `gamma` / `invGamma` color transforms
 
+G. Paragraphs and text bodies
+- [x] G1 numbering schemes, `startAt`, and counting past sub-items
+- [x] G2 tab stops and `defTabSz`
+- [x] G3 picture bullets, `buSzPct`, `bu*Tx`
+- [x] G4 text columns, `anchorCtr`, `rot`, `upright`
+- [x] G5 `dist` / `thaiDist` / `justLow`, right-to-left paragraphs and tables
+- [x] G6 `lnSpcReduction`
+- [x] G7 bidi word order inside left-to-right paragraphs
+
+H. Charts
+- [x] H1 horizontal bars, combinations, secondary axes, negative values,
+      stacked areas, date categories, no legend
+- [x] H2 colors, data labels, titles, axis scale, number formats, gridlines,
+      legend position, text style
+- [x] H3 doughnut, scatter, bubble, radar; 3-D kinds drawn flat
+- [x] H4 PPTX export with an embedded workbook; the server preview draws charts
+- [ ] H5 compare `charts.pptx` with real PowerPoint and tune the automatic layout
+
+I. Runs and links
+- [x] I1 a face per script: `ea`, `cs`, theme script fonts
+- [x] I2 Symbol, Wingdings and Webdings text to Unicode
+- [x] I3 gradient, pattern and outline-only text, outline, shadow, glow
+- [x] I4 links between slides, and on shapes, pictures, groups and tables
+- [x] I5 live slide numbers and dates
+- Not drawn, counted: reflection, WordArt warps, picture text fill
+
+J. Graphics, picture formats and motion
+- [x] J1 SmartArt from its saved drawing
+- [x] J2 preview pictures of embedded objects
+- [x] J3 TIFF, BMP, EMF and WMF pictures
+- [x] J4 `clrChange`, `biLevel`; `hsl` and `tint` counted
+- [x] J5 transitions in `mc:AlternateContent`, auto-advance
+- [x] J6 click animations at PowerPoint's depth, both ways; wipe, split, float,
+      zoom, spin and motion paths play
+- [x] J7 comments and sections counted (the model has neither)
+
 ## Font and SVG gaps closed after the first review
 
 - [x] CLI import stores embedded fonts (`POST /api/v1/workspaces/:wid/fonts`)
@@ -101,3 +137,12 @@ F. Masters and themes
       or drawn in another document
 - [x] The faces of the slides on screen load first; unused ones never do
 - [x] The theme builder edits the master of the current slide
+
+## Preset geometry
+
+- [x] All 187 presets drawn from their ECMA-376 definitions, one table
+      generated from the vendored XML; the hand-written builders are gone
+- [x] Text boxes, connection sites, handles, icons, hit tests, picture clips
+      and the MCP preview follow the same definitions at the real size
+- [x] Adjustments imported and exported by name
+- [x] A test evaluates the XML with a second evaluator and compares

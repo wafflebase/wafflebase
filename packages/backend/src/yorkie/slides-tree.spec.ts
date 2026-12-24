@@ -142,6 +142,7 @@ describe('slides-tree', () => {
         masterId: 'default',
         pxPerPt: 2.667,
         slideHeight: 1440,
+        firstSlideNumber: 5,
         unit: 'cm',
         recentColors: ['#ff0000'],
       },

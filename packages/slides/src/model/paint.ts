@@ -1,4 +1,5 @@
-import type { Fill, GradientFill, GradientStop, PaintedColor, PatternFill, ThemeColor } from './theme';
+import { applyShade, representativeColor, resolveColor } from './theme';
+import type { Fill, GradientFill, GradientStop, PaintedColor, PatternFill, Theme, ThemeColor } from './theme';
 
 /**
  * Reading the paint a {@link PaintedColor} carries, and the geometry every
@@ -127,6 +128,30 @@ export function fillPaint(fill: Fill): GradientFill | PatternFill | undefined {
     type: type === 'radial' || type === 'rect' || type === 'shape' ? type : 'linear',
     angle: Number.isFinite(angle) ? angle! : 0,
     stops,
+  };
+}
+
+/**
+ * `fill` with every color lightened (`shade` > 0) or darkened, opacity kept. A
+ * picture is left to its painter; only the color standing in for it changes.
+ */
+export function shadeFill(fill: Fill | string, shade: number, theme: Theme): Fill | string {
+  if (!shade) return fill;
+  if (typeof fill === 'string') return applyShade(fill, shade);
+  const shaded = (color: ThemeColor): ThemeColor => ({
+    kind: 'srgb',
+    value: applyShade(resolveColor({ ...color, alpha: undefined }, theme), shade),
+    ...(color.alpha == null ? {} : { alpha: color.alpha }),
+  });
+  const base = shaded(representativeColor(fill));
+  const paint = fillPaint(fill);
+  if (!paint) return base;
+  return {
+    ...base,
+    paint:
+      paint.kind === 'gradient'
+        ? { ...paint, stops: paint.stops.map((s) => ({ ...s, color: shaded(s.color) })) }
+        : { ...paint, fg: shaded(paint.fg), bg: shaded(paint.bg) },
   };
 }
 

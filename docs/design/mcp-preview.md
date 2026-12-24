@@ -42,7 +42,7 @@ each tied to a block id.
 
 The SVG reuses the engine wherever it can:
 
-- Shape outlines come from the slides `PATH_BUILDERS`. They return a `Path2D`,
+- Shape outlines come from the slides `presetLayers`. They are `Path2D`s,
   so for one synchronous call the renderer swaps in a recording `Path2D` and
   reads the commands back as SVG path data. The ~180 preset shapes therefore
   have exactly the editor's geometry.
@@ -55,9 +55,10 @@ Some things are approximated:
 
 - Glyph widths are estimated, so a line break can land one word differently
   from the editor. This is the same caveat `slides_lint` carries.
-- Charts and images that cannot be fetched are drawn as labelled
-  placeholders.
-- Effects, image recolor, and docs headers and footers are not drawn.
+- Images that cannot be fetched, and charts that do not say how they look
+  (no `data.format`, see [slides-charts.md](slides/slides-charts.md)), are drawn
+  as labelled placeholders.
+- Effects, image brightness and contrast, and docs headers and footers are not drawn.
 - Gradients, patterns and picture clips are `<defs>` entries named by a hash of
   their content (`preview/paint.ts`), so repeats share one definition.
 

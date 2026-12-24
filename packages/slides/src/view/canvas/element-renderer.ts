@@ -13,6 +13,8 @@ import {
   groupToTransform,
   type GroupTransform,
 } from '../../model/group';
+import { boundingBox } from '../../model/frame';
+import { withAnimState } from './anim-paint';
 import { drawChart } from './chart-renderer';
 import { drawConnector } from './connector-renderer';
 import { drawConnectorLabel } from './connector-label';
@@ -20,6 +22,7 @@ import { drawShape, paintShapeText } from './shape-renderer';
 import { drawTable } from './table-renderer';
 import { drawText } from './text-renderer';
 import { getOrLoadImage } from './image-cache';
+import { noteElementLink } from './link-recorder';
 import { drawImageElement } from './image-renderer';
 import { applyShadow, clearShadow, paintReflection, paintShadowOnly } from './effects-renderer';
 
@@ -131,41 +134,16 @@ export function drawElement(
   if (element.type !== 'connector' && (!element.frame || !element.data)) {
     return;
   }
-  const hasAnim =
-    !!anim &&
-    (anim.opacity !== 1 ||
-      anim.scale !== 1 ||
-      anim.dx !== 0 ||
-      anim.dy !== 0 ||
-      anim.rotation !== 0);
   // `!element.frame` can only still be true for a connector, which the
-  // guard above lets through — but the animation transform below needs a
-  // frame centre regardless of type. Paint it un-animated rather than
-  // throw; a connector is drawn from its endpoints either way.
-  if (!hasAnim || !element.frame) {
+  // guard above lets through — but the animation transform needs a frame
+  // centre regardless of type. Paint it un-animated rather than throw; a
+  // connector is drawn from its endpoints either way.
+  withAnimState(ctx, anim, element.frame && boundingBox(element.frame), () => {
     drawElementBody(
       ctx, element, doc, theme, onAssetLoad,
-      elementsLookup, parentFlip, parentTransform, paintOpts,
+      elementsLookup, parentFlip, parentTransform, paintOpts, anim?.paragraphs,
     );
-    return;
-  }
-  ctx.save();
-  try {
-    ctx.globalAlpha *= anim!.opacity;
-    ctx.translate(anim!.dx, anim!.dy);
-    const cx = element.frame.x + element.frame.w / 2;
-    const cy = element.frame.y + element.frame.h / 2;
-    ctx.translate(cx, cy);
-    ctx.scale(anim!.scale, anim!.scale);
-    ctx.rotate(anim!.rotation);
-    ctx.translate(-cx, -cy);
-    drawElementBody(
-      ctx, element, doc, theme, onAssetLoad,
-      elementsLookup, parentFlip, parentTransform, paintOpts,
-    );
-  } finally {
-    ctx.restore();
-  }
+  });
 }
 
 function drawElementBody(
@@ -178,6 +156,7 @@ function drawElementBody(
   parentFlip: FlipState = NO_FLIP,
   parentTransform: GroupTransform = IDENTITY_GROUP_TRANSFORM,
   paintOpts: ElementPaintOptions = NO_PAINT_OPTIONS,
+  paragraphs?: ReadonlyMap<number, AnimState>,
 ): void {
   // Connectors paint directly in world coordinates and need a lookup map
   // to resolve attached endpoints — skip the per-element frame transform.
@@ -280,12 +259,14 @@ function drawElementBody(
         parentTransform,
         groupToTransform(element),
       );
-      for (const child of element.data.children) {
-        drawElement(
-          ctx, child, doc, theme, onAssetLoad,
-          elementsLookup, totalFlip, childTransform, undefined, paintOpts,
-        );
-      }
+      noteElementLink(ctx, element, size, () => {
+        for (const child of element.data.children) {
+          drawElement(
+            ctx, child, doc, theme, onAssetLoad,
+            elementsLookup, totalFlip, childTransform, undefined, paintOpts,
+          );
+        }
+      });
     } else {
       // Resolved per-deck so PPTX decks authored at a non-default
       // physical size render text at the proportion their source
@@ -306,8 +287,10 @@ function drawElementBody(
       if (element.type !== 'image') {
         for (const { src } of picturesOf([element])) getOrLoadImage(src, onAssetLoad);
       }
+      noteElementLink(ctx, element, size);
       switch (element.type) {
-        case 'shape':
+        case 'shape': {
+          const textFlip = { flipH: totalFlip.h, flipV: totalFlip.v };
           // Geometry paints under the accumulated flip transform — fills,
           // strokes, and path outlines are supposed to mirror. Text inside
           // the shape is then painted under a centred counter-flip so
@@ -318,7 +301,7 @@ function drawElementBody(
           // on top of the already-shadowed fill.
           if (shadow) clearShadow(ctx);
           withCounterFlip(ctx, size, totalFlip, () => {
-            paintShapeText(ctx, size, element.data, theme, fontScale, fonts);
+            paintShapeText(ctx, size, element.data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
           });
           if (reflection) {
             paintReflection(ctx, size, reflection, (t) => {
@@ -328,11 +311,12 @@ function drawElementBody(
               // readable via counter-flip. No-op when the element isn't
               // flipped.
               withCounterFlip(t, size, totalFlip, () => {
-                paintShapeText(t, size, element.data, theme, fontScale, fonts);
+                paintShapeText(t, size, element.data, theme, fontScale, fonts, textFlip, frame.rotation, paragraphs);
               });
             });
           }
           break;
+        }
         case 'text': {
           // Only ref-bearing elements get a ghost hint — user-added text
           // boxes (no `placeholderRef`) must remain blank when empty —
@@ -364,6 +348,8 @@ function drawElementBody(
               placeholderHint,
               fontScale,
               fonts,
+              rotation: frame.rotation,
+              paragraphs,
             });
           });
           if (reflection) {
@@ -375,6 +361,8 @@ function drawElementBody(
                   placeholderHint,
                   fontScale,
                   fonts,
+                  rotation: frame.rotation,
+                  paragraphs,
                 });
               });
             });
@@ -418,7 +406,7 @@ function drawElementBody(
           // separately — the whole chart paints as one unit.
           if (shadow) applyShadow(ctx, shadow, theme);
           withCounterFlip(ctx, size, totalFlip, () => {
-            drawChart(ctx, size, element.data, theme, { fontScale });
+            drawChart(ctx, size, element.data, theme, { fontScale, fonts });
           });
           break;
       }

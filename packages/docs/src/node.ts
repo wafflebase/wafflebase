@@ -235,7 +235,10 @@ export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 // audit as anything else in this file.
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
 export { advanceWidth, spacingWidth } from './view/measurer.js';
+export { mapSymbolChars } from './import/hwp/symbol-chars.js';
 export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export { bandRunExtras, readRunExtras } from './model/run-extras.js';
+export type { RunExtras, TextEffects, TextField } from './model/run-extras.js';
 export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export {
   computeLayout,
@@ -323,4 +326,11 @@ export type {
   MarkdownImageOptions,
 } from './import/markdown-importer.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, listMarkerText, listMarkerX } from './model/list-geometry.js';
+export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
+export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
+export type { TabAlign, TabStop } from './model/tab-stops.js';
+export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
+export type { TextColumns } from './view/flow-lines.js';
+export { lineTextX } from './view/bidi-line.js';
+export { bulletPictureBox } from './view/bullet-picture.js';

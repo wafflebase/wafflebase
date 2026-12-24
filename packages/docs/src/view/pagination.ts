@@ -4,6 +4,7 @@ import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutLine, LayoutRun } from './layout.js';
 import { findRowSplitHeight } from './table-layout.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
+import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
 
 export interface PageLine {
@@ -591,7 +592,13 @@ export function paginatedPixelToPosition(
   // doesn't claim the space that belongs to the next line below it.
   let targetPL = targetPage.lines[0];
   let onLine = false;
-  for (const pl of targetPage.lines) {
+  const column = layout.columns && columnAt(layout.columns, localX);
+  const candidates = column === undefined
+    ? targetPage.lines
+    : targetPage.lines.filter((pl) => pl.line.column === column);
+  // A column the text does not reach leaves the end of the text.
+  if (column !== undefined) targetPL = candidates[0] ?? targetPage.lines[targetPage.lines.length - 1];
+  for (const pl of candidates) {
     const visibleHeight = pl.rowSplitHeight ?? pl.line.height;
     if (localY >= pl.y && localY < pl.y + visibleHeight) {
       targetPL = pl;
@@ -624,7 +631,10 @@ export function paginatedPixelToPosition(
   // returns `undefined` and crashes when reading `.y` — repros on any
   // click into a multi-row table.
   const line = targetPL.line;
-  const layoutX = localX;
+  // An empty column was clicked: the far edge of the one the text ends in.
+  const layoutX = layout.columns && line.column !== undefined && line.column !== column
+    ? layout.columns.lefts[line.column] + layout.columns.width
+    : localX;
   const layoutY = lb.y + line.y + line.height / 2;
 
   const result = findPositionAtPixel(layout, layoutX, layoutY);

@@ -1742,6 +1742,24 @@ describe('ApiV1DocsContentController', () => {
         );
       });
 
+      it("rejects a chart 'format' that is not a string, and drops null", async () => {
+        const chart = (format: unknown) => ({
+          id: 'e1',
+          type: 'chart',
+          frame: {},
+          data: { categories: [], series: [], format },
+        });
+        await expectReject(withElements([chart({})]), /'format'.*string/);
+        documentService.getDocumentOrThrow.mockRejectedValue(
+          new NotFoundException('sentinel'),
+        );
+        const empty = chart(null);
+        await expect(
+          controller.putContent('ws-1', 'd1', withElements([empty]) as never),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(empty.data).toEqual({ categories: [], series: [] });
+      });
+
       it('rejects an element tree nested past the depth limit', async () => {
         // The walk recurses through `data.children` with no bound, against a
         // 25 MB body limit — a compact payload can exhaust the stack on an
@@ -2000,6 +2018,34 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     assertValidSlidesBody(deck);
     const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
     expect(inlines.map((i) => i.style)).toEqual([{ caps: 'small' }, {}]);
+  });
+
+  it('bands run extras: effects, script faces and fields', () => {
+    const deck = deckWith({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'paragraph',
+          style: {},
+          inlines: [
+            {
+              text: 'x',
+              style: {
+                eaFontFamily: 5,
+                field: { type: 'slidenum', extra: 1 },
+                textEffects: { glow: { color: '#fff', radius: 1e9 }, x: 1 },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    assertValidSlidesBody(deck);
+    const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
+    expect(inlines[0].style).toEqual({
+      field: { type: 'slidenum' },
+      textEffects: { glow: { color: '#fff', radius: 1584 } },
+    });
   });
 
   it('refuses a charScale that is not a number', () => {

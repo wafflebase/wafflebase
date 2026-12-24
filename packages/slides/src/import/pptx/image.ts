@@ -15,7 +15,7 @@ import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
 import { ImportReport } from './report';
 import type { UploadImage } from './index';
-import { extensionOf, uploadPart, uploadSvgRaster, type RasterizeSvg } from './media';
+import { extensionOf, uploadPicture, uploadSvgRaster, type RasterizeSvg } from './media';
 import { attr, attrInt, child, descendant, NS } from './xml';
 
 export interface ImageParseContext {
@@ -70,7 +70,7 @@ export async function parseBlipFill(
   const opacity = blip ? parseAlphaModFix(child(blip, 'alphaModFix')) : undefined;
   // Recolor / brightness / contrast live on `<a:blip>` itself, so both
   // `<p:pic>` and shape-`blipFill` images inherit them through here.
-  const adjustments = parseImageAdjustments(blip, ctx.clrMap);
+  const adjustments = parseImageAdjustments(blip, ctx.clrMap, ctx.report);
   return {
     src,
     ...(crop ? { crop } : {}),
@@ -99,21 +99,37 @@ async function resolveBlipSrc(
     svgPath ??= path;
     path = undefined;
   }
-  if (svgPath && frame) {
-    const { x, y } = ctx.worldScale ?? { x: 1, y: 1 };
-    // Only `crop` of the picture spans the frame, so the whole is larger.
-    const drawn = {
-      width: (frame.w * x) / (crop?.w || 1),
-      height: (frame.h * y) / (crop?.h || 1),
-    };
+  const drawn = frame && drawnSize(frame, crop, ctx);
+  if (svgPath && drawn) {
     const raster = await uploadSvgRaster(
       ctx.archive, svgPath, path, drawn, upload, ctx.rasterizeSvg, ctx.report,
     );
     if (raster) return raster;
   }
-  if (!path) return undefined;
+  return path ? pictureSrc(path, ctx, frame, crop) : undefined;
+}
+
+/** Slide px the whole picture covers when `crop` of it spans `frame`. */
+function drawnSize(
+  frame: { w: number; h: number },
+  crop: Crop | undefined,
+  ctx: ImageParseContext,
+): { width: number; height: number } {
+  const { x, y } = ctx.worldScale ?? { x: 1, y: 1 };
+  return { width: (frame.w * x) / (crop?.w || 1), height: (frame.h * y) / (crop?.h || 1) };
+}
+
+/** URL of the picture part at `path`, or `undefined` when it cannot be shown. */
+export async function pictureSrc(
+  path: string,
+  ctx: ImageParseContext,
+  frame?: { w: number; h: number },
+  crop?: Crop,
+): Promise<string | undefined> {
+  if (!ctx.uploadImage) return undefined;
   try {
-    return await uploadPart(ctx.archive, path, upload);
+    const drawn = frame && drawnSize(frame, crop, ctx);
+    return await uploadPicture(ctx.archive, path, drawn, ctx.uploadImage, ctx.rasterizeSvg, ctx.report);
   } catch (err) {
     console.warn(`pptx import: image upload failed for ${path}:`, err);
     return undefined;
@@ -158,7 +174,7 @@ async function parseTile(
 }
 
 /** Archive path behind an element's `r:embed`. */
-function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
+export function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
   const rid = el ? el.getAttributeNS(NS.R, 'embed') || el.getAttribute('r:embed') : null;
   const rel = rid ? ctx.rels.get(rid) : undefined;
   return rel ? resolveRelsTarget(ctx.slidePartPath, rel.target) : undefined;

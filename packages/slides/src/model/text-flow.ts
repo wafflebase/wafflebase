@@ -1,4 +1,4 @@
-import { SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '@wafflebase/docs';
+import { MAX_TEXT_COLUMNS, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '@wafflebase/docs';
 import type { Frame, TextBody, TextDirection, VerticalAnchorMode } from './element';
 
 type Rect = Pick<Frame, 'x' | 'y' | 'w' | 'h'>;
@@ -20,13 +20,78 @@ export function textFlowFrame(frame: Frame, direction: TextDirection | undefined
   };
 }
 
-/** Map a rect from the flow box's own coordinates back into `box`'s space. */
-export function flowRectToBox(rect: Rect, box: Rect, direction: TextDirection | undefined): Rect {
-  if (!direction) return { ...rect, x: box.x + rect.x, y: box.y + rect.y };
-  if (direction === 'vert270') {
-    return { x: box.x + rect.y, y: box.y + box.h - rect.x - rect.w, w: rect.h, h: rect.w };
+/** How a body sits in its box, besides its direction. */
+export type TextPlacement = Pick<TextBody, 'direction' | 'rotation' | 'upright'>;
+
+/**
+ * `body.columns` when it can be laid out: 2 to 16 columns and a finite gap.
+ * The field may come from a peer or the content API.
+ */
+export function readTextColumns(raw: unknown): TextBody['columns'] {
+  const { count, gap, rtl } = (raw ?? {}) as Partial<NonNullable<TextBody['columns']>>;
+  if (typeof count !== 'number' || !(count >= 2)) return undefined;
+  return {
+    count: Math.min(MAX_TEXT_COLUMNS, Math.floor(count)),
+    gap: typeof gap === 'number' && gap >= 0 && gap < 1e6 ? gap : 0,
+    ...(rtl === true && { rtl: true }),
+  };
+}
+
+/** Whether a turn by `angle` leaves a box closer to lying on its side. */
+function sideways(angle: number): boolean {
+  const eighths = (((angle / (Math.PI / 4)) % 4) + 4) % 4;
+  return eighths >= 1 && eighths < 3;
+}
+
+/**
+ * The box `body` is laid out in when its shape gives it `frame`:
+ * {@link textFlowFrame}, plus the body's own turn. An `upright` body undoes
+ * `shapeRotation`, which `frame` is already painted under or carries itself,
+ * and takes the box as it then stands: with the sides swapped once the shape
+ * lies closer to its side.
+ */
+export function textBodyFrame(
+  frame: Frame,
+  body: TextPlacement,
+  shapeRotation: number = frame.rotation,
+): Frame {
+  let box = frame;
+  if (body.upright === true && shapeRotation) {
+    const rotation = frame.rotation - shapeRotation;
+    box = sideways(shapeRotation)
+      ? {
+          x: frame.x + (frame.w - frame.h) / 2,
+          y: frame.y + (frame.h - frame.w) / 2,
+          w: frame.h,
+          h: frame.w,
+          rotation,
+        }
+      : { ...frame, rotation };
   }
-  return { x: box.x + box.w - rect.y - rect.h, y: box.y + rect.x, w: rect.h, h: rect.w };
+  if (typeof body.rotation === 'number' && Number.isFinite(body.rotation) && body.rotation !== 0) {
+    box = { ...box, rotation: box.rotation + body.rotation };
+  }
+  return textFlowFrame(box, body.direction);
+}
+
+/** Whether a body's box may follow the height of its text. */
+export function growsWithText(body: TextPlacement & Pick<TextBody, 'columns'>): boolean {
+  return !body.direction && !body.rotation && !body.upright && !readTextColumns(body.columns);
+}
+
+/** The bounding box of a rect in `flow`'s own coordinates, in those `flow` sits in. */
+export function flowRectBounds(rect: Rect, flow: Frame): Rect {
+  const [cos, sin] = [Math.cos(flow.rotation), Math.sin(flow.rotation)];
+  const x = rect.x + rect.w / 2 - flow.w / 2;
+  const y = rect.y + rect.h / 2 - flow.h / 2;
+  const w = Math.abs(rect.w * cos) + Math.abs(rect.h * sin);
+  const h = Math.abs(rect.w * sin) + Math.abs(rect.h * cos);
+  return {
+    x: flow.x + flow.w / 2 + x * cos - y * sin - w / 2,
+    y: flow.y + flow.h / 2 + x * sin + y * cos - h / 2,
+    w,
+    h,
+  };
 }
 
 /** Kinds whose columns run left to right, so up the flow box. */
@@ -60,14 +125,24 @@ function uprightGlyphs(direction: TextDirection | undefined): LayoutOptions['ver
   }
 }
 
-/** Layout options every slides text body is laid out with, plus its own. */
-export function textLayoutOptions(body: Pick<TextBody, 'wrap' | 'direction'>): LayoutOptions {
+/**
+ * Layout options every slides text body is laid out with, plus its own.
+ * `height` is that of the box the lines go in, which columns are filled to.
+ */
+export function textLayoutOptions(
+  body: Pick<TextBody, 'wrap' | 'direction' | 'columns' | 'anchorCenter'>,
+  height: number,
+): LayoutOptions {
   const vertical = uprightGlyphs(body.direction);
-  if (!body.wrap && !vertical) return SLIDES_LAYOUT_OPTIONS;
+  const columns = readTextColumns(body.columns);
+  const centerText = body.anchorCenter === true;
+  if (!body.wrap && !vertical && !columns && !centerText) return SLIDES_LAYOUT_OPTIONS;
   return {
     ...SLIDES_LAYOUT_OPTIONS,
     ...(body.wrap && { wrap: body.wrap }),
     ...(vertical && { vertical }),
+    ...(columns && { columns: { ...columns, height } }),
+    ...(centerText && { centerText }),
     ...(columnsFromLeft(body.direction) && { reverseLines: true }),
   };
 }

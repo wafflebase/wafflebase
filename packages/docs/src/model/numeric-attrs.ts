@@ -1,6 +1,7 @@
 import type { Block, InlineStyle } from './types.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
+import { bandRunExtras } from './run-extras.js';
 
 /**
  * Bands for the numeric Tree attributes that feed a line's height.
@@ -428,6 +429,7 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       if (charScale === undefined) delete inlineStyle.charScale;
       else inlineStyle.charScale = charScale;
       if (normalizeCaps(inlineStyle.caps) === undefined) delete inlineStyle.caps;
+      bandRunExtras(inlineStyle);
       const image = asRecord(inlineStyle.image);
       if (
         image

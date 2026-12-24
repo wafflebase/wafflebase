@@ -47,7 +47,7 @@ const flushMicrotasks = (): Promise<void> =>
 
 describe('drawImage', () => {
   it('cuts the bitmap to its clip outline and leaves the ctx unclipped', async () => {
-    vi.stubGlobal('Path2D', class { ellipse(): void {} });
+    vi.stubGlobal('Path2D', class { moveTo(): void {} ellipse(): void {} closePath(): void {} });
     const ctx = createCtxSpy();
     const clipped = data({ clip: { kind: 'ellipse' } });
     drawImage(asCtx(ctx), size, clipped, () => undefined);

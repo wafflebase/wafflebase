@@ -20,6 +20,8 @@ import {
   resolveBackgroundImage,
   slideStaticElements,
   slideTheme,
+  fieldContext,
+  withLiveFields,
   SLIDE_WIDTH,
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
@@ -166,9 +168,11 @@ export function slideScene(
   } catch {
     // A deck missing layouts/masters has no inherited background image.
   }
-  const statics = slideStaticElements(current, deck);
+  const fields = fieldContext(current, { slides, meta });
+  const statics = withLiveFields(slideStaticElements(current, deck), fields);
   if (statics.length > 0) parts.push(renderElements([...statics], ctx));
-  parts.push(renderElements(current.elements ?? [], ctx));
+  const elements = withLiveFields(current.elements ?? [], fields);
+  parts.push(renderElements([...elements], ctx));
   // Anything painted outside the slide is clipped, as in presentation mode.
   const body =
     `<defs><clipPath id="slide"><rect ${attrs({ x: 0, y: 0, width, height })}/></clipPath>${defsMarkup(ctx)}</defs>` +

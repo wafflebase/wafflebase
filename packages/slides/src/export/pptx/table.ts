@@ -24,7 +24,8 @@ import {
 } from '../../model/element.js';
 import { attr, escapeXmlText } from './xml.js';
 import { pxToEmuX, pxToEmuY, pxToEmu } from './units.js';
-import { textBodyToXml, textDirectionAttr, type HyperlinkRIdResolver } from './text.js';
+import { textBodyToXml, textDirectionAttr } from './text.js';
+import type { HyperlinkRIdResolver } from './link.js';
 import { fillXml } from './color.js';
 import { areaFillXml, type PictureResolver } from './picture.js';
 import { dashXml } from './connector.js';
@@ -112,7 +113,12 @@ function cellToXml(
 
   // Table cells always use the default <a:txBody> tag (not <p:txBody>).
   // A cell's direction lives on `<a:tcPr>`, not on its `<a:bodyPr>`.
-  const txBody = textBodyToXml({ ...cell.body, direction: undefined }, 'a:txBody', resolveHyperlinkRId);
+  const txBody = textBodyToXml(
+    { ...cell.body, direction: undefined },
+    'a:txBody',
+    resolveHyperlinkRId,
+    resolvePicture,
+  );
 
   return `<a:tc${spanAttr}${rspanAttr}>${txBody}${tcPrXml(cell, resolvePicture)}</a:tc>`;
 }

@@ -21,6 +21,7 @@ import {
 } from './types.js';
 import { defaultColorResolver } from './color.js';
 import { normalizeListLevel } from './list-level.js';
+import { isListNumbering, normalizeListStart } from './list-numbering.js';
 import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from './numeric-attrs.js';
 
 /** The alignments a block style may carry. Mirrors `BlockStyle['alignment']`. */
@@ -214,12 +215,16 @@ export function serializeMarkerAttrs(marker: BlockMarker | undefined): Record<st
   if (typeof color === 'string') set('marker.color', color);
   set('marker.char', marker.char);
   set('marker.marginLevel', marker.marginLevel);
+  set('marker.numbering', marker.numbering);
+  set('marker.startAt', marker.startAt);
+  set('marker.sizeShare', marker.sizeShare);
   return attrs;
 }
 
 /** Every attribute {@link serializeMarkerAttrs} may write. */
 export const MARKER_ATTRS: readonly string[] = [
   'marker.fontFamily', 'marker.fontSize', 'marker.color', 'marker.char', 'marker.marginLevel',
+  'marker.numbering', 'marker.startAt', 'marker.sizeShare',
 ];
 
 /**
@@ -241,6 +246,11 @@ export function parseMarkerAttrs(
   // Its presence alone changes the list's geometry, so junk is dropped, not
   // read as level 0.
   if (level && Number.isFinite(Number(level))) marker.marginLevel = normalizeListLevel(Number(level));
+  const numbering = attrs['marker.numbering'];
+  if (isListNumbering(numbering)) marker.numbering = numbering;
+  if (attrs['marker.startAt']) marker.startAt = normalizeListStart(Number(attrs['marker.startAt']));
+  const share = Number(attrs['marker.sizeShare']);
+  if (share > 0 && Number.isFinite(share)) marker.sizeShare = share;
   return Object.keys(marker).length > 0 ? marker : undefined;
 }
 

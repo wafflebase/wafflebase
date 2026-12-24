@@ -1,5 +1,7 @@
 import type { SlidesStore, SlideTransition } from '@wafflebase/slides';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -34,6 +36,25 @@ export function TransitionSection(props: {
   const slide = props.store.read().slides.find((s) => s.id === props.slideId);
   const t = slide?.transition;
 
+  // Auto-advance stands on its own: a slide may have it without a transition.
+  const change = (patch: Partial<SlideTransition>) => {
+    const { advanceAfterMs, advanceOnClick, ...look }: SlideTransition = {
+      type: 'none',
+      durationMs: SPEED_MS.med,
+      ...t,
+      ...patch,
+    };
+    const advance = {
+      ...(advanceAfterMs !== undefined && { advanceAfterMs }),
+      ...(advanceOnClick === false && { advanceOnClick }),
+    };
+    const isEmpty = look.type === 'none' && Object.keys(advance).length === 0;
+    set(isEmpty ? undefined : { ...look, ...advance });
+  };
+
+  const durationMs = t?.durationMs ?? SPEED_MS.med;
+  const isPreset = Object.values<number>(SPEED_MS).includes(durationMs);
+
   const set = (next: SlideTransition | undefined) =>
     props.store.batch(() =>
       props.store.setSlideTransition(props.slideId, next),
@@ -52,14 +73,10 @@ export function TransitionSection(props: {
           <span className="w-20 shrink-0">{m.type}</span>
           <Select
             value={t?.type ?? 'none'}
-            onValueChange={(value) => {
-              const type = value as SlideTransition['type'] | 'none';
-              set(
-                type === 'none'
-                  ? undefined
-                  : { type, durationMs: t?.durationMs ?? SPEED_MS.med },
-              );
-            }}
+            onValueChange={(value) =>
+              // A direction belongs to the type it came with.
+              change({ type: value as SlideTransition['type'], direction: undefined })
+            }
           >
             <SelectTrigger
               size="sm"
@@ -80,10 +97,10 @@ export function TransitionSection(props: {
         <label className="flex items-center gap-2 text-xs">
           <span className="w-20 shrink-0">{m.speed}</span>
           <Select
-            value={String(t?.durationMs ?? SPEED_MS.med)}
-            disabled={!t}
+            value={String(durationMs)}
+            disabled={!t || t.type === 'none'}
             onValueChange={(value) =>
-              t && set({ ...t, durationMs: Number(value) })
+              t && change({ durationMs: Number(value) })
             }
           >
             <SelectTrigger
@@ -97,8 +114,42 @@ export function TransitionSection(props: {
               <SelectItem value={String(SPEED_MS.slow)}>{m.slow}</SelectItem>
               <SelectItem value={String(SPEED_MS.med)}>{m.medium}</SelectItem>
               <SelectItem value={String(SPEED_MS.fast)}>{m.fast}</SelectItem>
+              {!isPreset && (
+                <SelectItem value={String(durationMs)}>
+                  {m.seconds(String(durationMs / 1000))}
+                </SelectItem>
+              )}
             </SelectContent>
           </Select>
+        </label>
+        <label className="flex items-center gap-2 text-xs">
+          <Checkbox
+            checked={t?.advanceOnClick !== false}
+            onCheckedChange={(checked) =>
+              change({ advanceOnClick: checked === true ? undefined : false })
+            }
+            className="size-3.5"
+          />
+          <span>{m.advanceOnClick}</span>
+        </label>
+        <label className="flex items-center gap-2 text-xs">
+          <span className="w-20 shrink-0">{m.advanceAfter}</span>
+          <Input
+            type="number"
+            aria-label={m.advanceAfterLabel}
+            placeholder={m.off}
+            min={0}
+            step={0.5}
+            value={t?.advanceAfterMs === undefined ? '' : t.advanceAfterMs / 1000}
+            onChange={(e) => {
+              const seconds = Number(e.target.value);
+              const valid = e.target.value !== '' && seconds >= 0;
+              change({
+                advanceAfterMs: valid ? Math.round(seconds * 1000) : undefined,
+              });
+            }}
+            className="h-7 flex-1 px-2 text-xs"
+          />
         </label>
         <div className="pt-1">
           <Button

@@ -1,7 +1,7 @@
 import {
   buildElementWorldLookup,
   computeConnectorFrame,
-  connectionSitesForKind,
+  getConnectionSites,
   type ArrowheadKind,
   type ConnectorElement,
   type Element,
@@ -77,7 +77,7 @@ export function facingSiteIndex(el: Element, other: Frame): number {
   else if (Math.abs(dx) >= Math.abs(dy)) direction = dx > 0 ? 0 : Math.PI;
   else direction = dy > 0 ? Math.PI / 2 : -Math.PI / 2;
 
-  const sites = connectionSitesForKind(el.type === 'shape' ? el.data.kind : undefined);
+  const sites = getConnectionSites(el);
   let best = 0;
   let bestDelta = Infinity;
   for (let i = 0; i < sites.length; i++) {

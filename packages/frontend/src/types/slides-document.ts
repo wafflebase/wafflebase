@@ -58,6 +58,8 @@ export interface YorkieSlidesRoot {
      * docs default (96 DPI), preserving prior visuals.
      */
     pxPerPt?: number;
+    /** Number shown on the first slide; matches `Meta.firstSlideNumber`. */
+    firstSlideNumber?: number;
     /**
      * Recently used srgb colors (hex), most-recent-first, capped at
      * `MAX_RECENT_COLORS`. Matches `Meta.recentColors` in
@@ -146,6 +148,10 @@ export interface YorkieTextElement {
     wrap?: 'none';
     verticalAnchor?: TextBody['verticalAnchor'];
     inset?: TextBody['inset'];
+    columns?: TextBody['columns'];
+    anchorCenter?: boolean;
+    rotation?: number;
+    upright?: boolean;
   };
 }
 

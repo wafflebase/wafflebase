@@ -1,25 +1,28 @@
 import type { Block, BlockMarker, Inline } from '@wafflebase/docs';
-import type { StoredColor } from '@wafflebase/docs';
+import type { StoredColor, TextEffects } from '@wafflebase/docs';
 import {
   authoredMarginLeft,
+  isListNumbering,
+  drawnPieces,
   normalizeLineHeightPt,
   normalizeListLevel,
+  normalizeListStart,
+  readDefaultTab,
+  readTabStops,
   toRgbHexColor,
 } from '@wafflebase/docs';
 import type { TextBody, TextDirection } from '../../model/element.js';
 import type { ColorRole, ThemeColor } from '../../model/theme.js';
+import { readTextColumns } from '../../model/text-flow.js';
+import type { PictureResolver } from './picture.js';
 import { escapeXmlText, escapeXmlAttr } from './xml.js';
 import { PPTX_SINGLE_LINE_HEIGHT } from '../../import/pptx/text.js';
-import { pxToEmu, ptToHundredths } from './units.js';
-import { ROLE_TO_SCHEME, colorChildXml } from './color.js';
-
-/**
- * Resolve a run's `href` to a slide-local relationship ID for an
- * `<a:hlinkClick r:id>`, or `undefined` to drop the hyperlink (unsafe
- * scheme, or the caller — e.g. notes — has no relationship part to add
- * to). The orchestrator supplies a closure over the slide's `.rels`.
- */
-export type HyperlinkRIdResolver = (href: string) => string;
+import { pxToEmu, ptToHundredths, radToRot60k } from './units.js';
+import { ROLE_TO_SCHEME, colorChildXml, fillXml } from './color.js';
+import { hlinkClickXml, type HyperlinkRIdResolver } from './link.js';
+import { isLiveField } from '../../model/fields.js';
+import { readPaint } from '../../model/paint.js';
+import type { Fill } from '../../model/theme.js';
 
 /**
  * Serialize a `TextBody` to an OOXML `<a:txBody>` or `<p:txBody>` element.
@@ -31,14 +34,17 @@ export type HyperlinkRIdResolver = (href: string) => string;
  *               relationship ID. When omitted, hyperlinks are not emitted (the
  *               `href` is preserved in the model but no `<a:hlinkClick>` node
  *               is written — appropriate for callers with no `.rels` part).
+ * @param resolvePicture  Stores a bullet's picture; without it, or when it
+ *               fails, the list keeps a character bullet.
  */
 export function textBodyToXml(
   body: TextBody,
   tag: 'a:txBody' | 'p:txBody' = 'a:txBody',
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
   const paras = body.blocks
-    .map((block) => blockToXml(block, resolveHyperlinkRId))
+    .map((block) => blockToXml(block, resolveHyperlinkRId, resolvePicture))
     .join('');
   return `<${tag}>${bodyPrXml(body)}${paras || '<a:p/>'}</${tag}>`;
 }
@@ -54,7 +60,8 @@ function insetEmu(px: number): number {
   return Math.max(-2_147_483_648, Math.min(pxToEmu(px), 2_147_483_647));
 }
 
-function bodyPrXml({ autofit, verticalAnchor: anchor, inset, direction, wrap }: TextBody): string {
+function bodyPrXml(body: TextBody): string {
+  const { autofit, verticalAnchor: anchor, inset, direction, wrap } = body;
   // An explicit inset is written on all four sides — the importer reads
   // `lIns/tIns/rIns/bIns` back into `body.inset`. Without it the box keeps the
   // receiving app's default insets (OOXML: 0.1in / 0.05in), and the text
@@ -78,7 +85,19 @@ function bodyPrXml({ autofit, verticalAnchor: anchor, inset, direction, wrap }: 
         : '<a:spAutoFit/>';
   const vertAttr = textDirectionAttr(direction);
   const wrapAttr = wrap === 'none' ? ' wrap="none"' : '';
-  return `<a:bodyPr${vertAttr}${wrapAttr}${insetAttrs}${anchorAttr}>${fit}</a:bodyPr>`;
+  const { rotation } = body;
+  const rotAttr =
+    typeof rotation === 'number' && Number.isFinite(rotation) && rotation !== 0
+      ? ` rot="${radToRot60k(rotation)}"`
+      : '';
+  const columns = readTextColumns(body.columns);
+  const columnAttrs = columns
+    ? ` numCol="${columns.count}" spcCol="${insetEmu(columns.gap)}"${columns.rtl ? ' rtlCol="1"' : ''}`
+    : '';
+  const placeAttrs =
+    (body.anchorCenter === true ? ' anchorCtr="1"' : '') +
+    (body.upright === true ? ' upright="1"' : '');
+  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${fit}</a:bodyPr>`;
 }
 
 const TEXT_DIRECTIONS: ReadonlySet<TextDirection> = new Set([
@@ -107,6 +126,16 @@ const ALGN = new Map<string, string>([
   ['right', 'r'],
   ['justify', 'just'],
 ]);
+
+/** `BlockStyle.justifyKind` of a justified paragraph → `ST_TextAlignType`. */
+const JUSTIFY_ALGN = new Map<string | undefined, string>([
+  ['distribute', 'dist'],
+  ['thai', 'thaiDist'],
+  ['low', 'justLow'],
+]);
+
+/** `TabStop.align` → `ST_TextTabAlignType`. */
+const TAB_ALGN = { left: 'l', center: 'ctr', right: 'r', decimal: 'dec' } as const;
 
 /**
  * `<a:pPr lvl>` is `ST_TextIndentLevelType` — an integer in `[0, 8]`. The
@@ -148,8 +177,12 @@ const EMU_PER_PX = 9525;
 function blockToXml(
   block: Block,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
+  resolvePicture?: PictureResolver,
 ): string {
-  const algn = ALGN.get(block.style.alignment) ?? 'l';
+  const { style } = block;
+  const algn =
+    (style.alignment === 'justify' && JUSTIFY_ALGN.get(style.justifyKind)) ||
+    (ALGN.get(style.alignment) ?? 'l');
   const lvl = listLevelAttr(block.listLevel);
 
   // marL / indent — importer reads attrInt(pPr,'marL') / 'indent' then
@@ -187,13 +220,29 @@ function blockToXml(
   const markerXml = block.listKind ? markerToXml(block.marker) : '';
 
   let buType = '';
-  if (block.listKind === 'ordered') buType = '<a:buAutoNum type="arabicPeriod"/>';
-  else if (block.listKind === 'unordered') {
+  if (block.listKind === 'ordered') {
+    const { numbering, startAt } = block.marker ?? {};
+    const type = isListNumbering(numbering) ? numbering : 'arabicPeriod';
+    const start = normalizeListStart(startAt);
+    buType = `<a:buAutoNum type="${type}"${start !== 1 ? ` startAt="${start}"` : ''}/>`;
+  } else if (block.listKind === 'unordered') {
     const char = typeof block.marker?.char === 'string' ? block.marker.char : '';
-    buType = `<a:buChar char="${escapeXmlAttr(char || '•')}"/>`;
+    const src = block.marker?.image?.src;
+    const picture = typeof src === 'string' && src ? resolvePicture?.(src) : undefined;
+    buType = picture
+      ? `<a:buBlip><a:blip r:embed="${escapeXmlAttr(picture.rId)}"/></a:buBlip>`
+      : `<a:buChar char="${escapeXmlAttr(char || '•')}"/>`;
   }
 
-  const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}</a:pPr>`;
+  const every = readDefaultTab(style.defaultTab);
+  const defTabAttr = every ? ` defTabSz="${Math.round(every * EMU_PER_PX)}"` : '';
+  const rtlAttr = style.rtl === true ? ' rtl="1"' : '';
+  const stops = (readTabStops(style.tabStops) ?? []).map(
+    (stop) => `<a:tab pos="${Math.round(stop.pos * EMU_PER_PX)}" algn="${TAB_ALGN[stop.align]}"/>`,
+  );
+  const tabLst = stops.length ? `<a:tabLst>${stops.join('')}</a:tabLst>` : '';
+
+  const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}${defTabAttr}${rtlAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}${tabLst}</a:pPr>`;
   const runs = block.inlines
     .map((inline) => runToXml(inline, resolveHyperlinkRId))
     .join('');
@@ -203,7 +252,7 @@ function blockToXml(
 /**
  * Emit bullet marker styling children for `<a:pPr>`.
  *
- * OOXML pPr child order for bullet style: buClr → buSzPts → buFont.
+ * OOXML pPr child order for bullet style: buClr → buSzPct | buSzPts → buFont.
  * The importer reads:
  *   - `<a:buFont typeface>` → marker.fontFamily
  *   - `<a:buSzPts val>` / 100 → marker.fontSize (val is hundredths of a point)
@@ -223,6 +272,10 @@ function markerToXml(marker: BlockMarker | undefined): string {
   // Invert: multiply by 100 for hundredths-of-a-point.
   if (marker.fontSize != null && marker.fontSize > 0) {
     parts.push(`<a:buSzPts val="${Math.round(marker.fontSize * 100)}"/>`);
+  } else if (typeof marker.sizeShare === 'number' && marker.sizeShare > 0) {
+    // `ST_TextBulletSizePercent`: 25% to 400%.
+    const share = Math.min(4, Math.max(0.25, marker.sizeShare));
+    parts.push(`<a:buSzPct val="${Math.round(share * 100_000)}"/>`);
   }
 
   // buFont — importer reads attr(buFont,'typeface') → marker.fontFamily
@@ -280,11 +333,18 @@ function storedColorToThemeColor(
   return { kind: 'srgb', value: '#000000' };
 }
 
+/** `<a:fld>` needs a GUID; PowerPoint repeats one across copies of a field. */
+const FIELD_ID = '{6B1D2B5C-7B0F-4C55-9C5E-3B8F0B7A2E11}';
+
 function runToXml(
   inline: Inline,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
 ): string {
-  const rPr = rPrXml(inline.style, resolveHyperlinkRId);
+  const rPr = rPrXml(inline.style, inline.text, resolveHyperlinkRId);
+  const type = inline.style.field?.type;
+  if (type && isLiveField(type)) {
+    return `<a:fld id="${FIELD_ID}" type="${type}">${rPr}<a:t>${escapeXmlText(inline.text)}</a:t></a:fld>`;
+  }
   // Soft line breaks (`\n`, imported from `<a:br>`) must round-trip back to
   // `<a:br>`, not a literal newline in `<a:t>` — PowerPoint collapses raw
   // newlines as insignificant whitespace, losing the break. Split on `\n`
@@ -301,10 +361,6 @@ function runToXml(
   return `<a:r>${rPr}<a:t>${escapeXmlText(inline.text)}</a:t></a:r>`;
 }
 
-// Schemes that execute code or read local resources — never propagated
-// into an exported deck even if present in the model (defense-in-depth).
-const UNSAFE_HREF_SCHEMES = new Set(['javascript', 'data', 'vbscript', 'file']);
-
 /**
  * `InlineStyle.underlineStyle` → OOXML `@u` value (inverse of the import
  * map). A `Map` for the same reason as `ALGN`: an object lookup would let a
@@ -320,35 +376,14 @@ const UNDERLINE_STYLE_TO_U = new Map<string, string>([
   ['wavy', 'wavy'],
 ]);
 
-/**
- * Whether an `href` should be written as an `<a:hlinkClick>` **external**
- * relationship. Export semantics deliberately differ from the importer's
- * `isSafeHref` (`src/import/pptx/text.ts`), which is why this is not a
- * shared allowlist:
- *   - **Requires an explicit scheme.** A scheme-less / relative / fragment
- *     target (`www.example.com`, `#slide2`) would be written as a
- *     `TargetMode="External"` relative file path and resolve to a broken
- *     link in PowerPoint, so it is dropped rather than exported wrong.
- *     (The importer accepts these because they resolve under the web app's
- *     own origin — a meaning that does not survive into a `.pptx`.)
- *   - **Blocks executable / local schemes** (`javascript:`, `data:`,
- *     `vbscript:`, `file:`).
- *   - **Passes every other scheme** (`http(s)`, `mailto`, `tel`, `sms`,
- *     `ftp`, …) — all legitimate external hyperlink targets that the
- *     import-side allowlist would have silently dropped.
- */
-function isExportableHref(target: string): boolean {
-  const m = /^([a-z][a-z0-9+.-]*):/i.exec(target);
-  if (!m) return false; // scheme-less / relative / fragment
-  return !UNSAFE_HREF_SCHEMES.has(m[1].toLowerCase());
-}
-
 /** Build the `<a:rPr>` node for a run/break from an inline style. */
 function rPrXml(
   s: Inline['style'],
+  text: string,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
 ): string {
   const attrs: string[] = [];
+  if (s.field?.lang) attrs.push(`lang="${escapeXmlAttr(s.field.lang)}"`);
   if (s.bold) attrs.push('b="1"');
   if (s.italic) attrs.push('i="1"');
   if (s.underline) attrs.push(`u="${UNDERLINE_STYLE_TO_U.get(s.underlineStyle ?? 'single') ?? 'sng'}"`);
@@ -365,10 +400,9 @@ function rPrXml(
   // Letter spacing → `@spc` (points → hundredths of a point; may be negative).
   if (s.letterSpacing) attrs.push(`spc="${Math.round(s.letterSpacing * 100)}"`);
   const children: string[] = [];
-  const fill = storedColorToThemeColor(s.color);
-  if (fill) {
-    children.push(`<a:solidFill>${colorChildXml(fill)}</a:solidFill>`);
-  }
+  children.push(effectsLineXml(s.textEffects));
+  children.push(s.textEffects?.hollow ? '<a:noFill/>' : textFillXml(s.color));
+  children.push(effectsListXml(s.textEffects));
   // backgroundColor → <a:highlight> — importer reads parseColorFromContainer(highlight, clrMap)
   // → style.backgroundColor. Use the same colorChildXml bridge already used for style.color.
   const highlight = storedColorToThemeColor(s.backgroundColor);
@@ -386,17 +420,52 @@ function rPrXml(
   if (s.fontFamily) {
     children.push(`<a:latin typeface="${escapeXmlAttr(s.fontFamily)}"/>`);
   }
-  // Hyperlink → <a:hlinkClick r:id>. Per CT_TextCharacterProperties child
-  // order, hlinkClick follows the typeface children, so push it last. Only
-  // emitted when the caller supplies a resolver (which registers the
-  // slide-local external relationship) AND the scheme is safe — otherwise
-  // the href stays in the model but no node is written, avoiding an invalid
-  // empty r:id and matching the importer's safe-scheme policy.
-  if (s.href && resolveHyperlinkRId && isExportableHref(s.href)) {
-    const rId = resolveHyperlinkRId(s.href);
-    children.push(`<a:hlinkClick r:id="${escapeXmlAttr(rId)}"/>`);
+  // One family paints every script here, but not in PowerPoint, which would
+  // take the theme's face for the others: name it wherever the text needs it.
+  const pieces = drawnPieces(text, { eaFontFamily: 'ea', csFontFamily: 'cs' }) ?? [];
+  for (const [slot, own] of [['ea', s.eaFontFamily], ['cs', s.csFontFamily]] as const) {
+    const face = own ?? (pieces.some((p) => p.family === slot) ? s.fontFamily : undefined);
+    if (face) children.push(`<a:${slot} typeface="${escapeXmlAttr(face)}"/>`);
   }
-  return attrs.length || children.length
-    ? `<a:rPr${attrs.length ? ' ' + attrs.join(' ') : ''}>${children.join('')}</a:rPr>`
+  children.push(hlinkClickXml(s.href, resolveHyperlinkRId));
+  const inner = children.join('');
+  return attrs.length || inner
+    ? `<a:rPr${attrs.length ? ' ' + attrs.join(' ') : ''}>${inner}</a:rPr>`
     : `<a:rPr/>`;
+}
+
+/** The fill of a run: its color, or the gradient or pattern that stands for. */
+function textFillXml(color: StoredColor | undefined): string {
+  const solid = storedColorToThemeColor(color);
+  if (!solid) return '';
+  const kind = readPaint(color as Fill)?.kind;
+  if (kind === 'gradient' || kind === 'pattern') return fillXml(color as Fill);
+  return `<a:solidFill>${colorChildXml(solid)}</a:solidFill>`;
+}
+
+const ptToEmu = (pt: number): number => Math.round((Number(pt) || 0) * 12_700);
+
+function effectsLineXml(effects: TextEffects | undefined): string {
+  const color = storedColorToThemeColor(effects?.outline?.color);
+  if (!effects?.outline || !color) return '';
+  return `<a:ln w="${ptToEmu(effects.outline.width)}"><a:solidFill>${colorChildXml(color)}</a:solidFill></a:ln>`;
+}
+
+/** `<a:effectLst>`: the glow, then the shadow, as the schema has them. */
+function effectsListXml(effects: TextEffects | undefined): string {
+  let xml = '';
+  const glow = storedColorToThemeColor(effects?.glow?.color);
+  if (effects?.glow && glow) {
+    xml += `<a:glow rad="${ptToEmu(effects.glow.radius)}">${colorChildXml(glow)}</a:glow>`;
+  }
+  const cast = storedColorToThemeColor(effects?.shadow?.color);
+  if (effects?.shadow && cast) {
+    const { blur, dx, dy } = effects.shadow;
+    const degrees = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+    // `rotWithShape` absent means it turns with the text, as we paint it.
+    xml +=
+      `<a:outerShdw blurRad="${ptToEmu(blur)}" dist="${ptToEmu(Math.hypot(dx, dy))}"` +
+      ` dir="${Math.round(degrees * 60_000) % 21_600_000}">${colorChildXml(cast)}</a:outerShdw>`;
+  }
+  return xml && `<a:effectLst>${xml}</a:effectLst>`;
 }

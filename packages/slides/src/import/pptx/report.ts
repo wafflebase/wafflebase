@@ -20,13 +20,23 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'skippedFonts',
   'paintsApproximated',
   'picturesApproximated',
+  'textApproximated',
+  'linksDropped',
   'transitionsApproximated',
   'importedCharts',
+  'chartsSimplified',
   'unsupportedCharts',
+  'smartArtPlaceholders',
+  'objectsAsPictures',
+  'metafilesApproximated',
+  'pictureEffectsDropped',
   'animationPresetsUnmapped',
+  'animationsApproximated',
   'animationTargetsMissing',
   'animationTriggersDropped',
   'animationMediaDropped',
+  'commentsDropped',
+  'sectionsDropped',
 ];
 
 /**
@@ -53,18 +63,39 @@ export class ImportReport {
   paintsApproximated = 0;
   /** Tiled pictures stretched because their size could not be read. */
   picturesApproximated = 0;
+  /**
+   * Text formatting drawn as something simpler or left out: a picture fill, a
+   * WordArt warp, a reflection, an unusual underline or raised position, a
+   * symbol-font character Unicode lacks.
+   */
+  textApproximated = 0;
+  /** Links to something we cannot follow, or on something that cannot have one. */
+  linksDropped = 0;
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */
   importedCharts = 0;
   /**
-   * Graphic frames that became a grey placeholder box: an unsupported
-   * chart plot family (doughnut/scatter/…), a chart part that failed to
-   * load/parse, or a non-chart non-table frame (2014 `chartex`, diagram/
-   * SmartArt, OLE). Named `unsupportedCharts` for continuity — the
+   * Those of them drawn without some detail: 3-D ones drawn flat, trend lines,
+   * error bars, drop lines, data tables, minor gridlines, outer category levels.
+   */
+  chartsSimplified = 0;
+  /**
+   * Graphic frames that became a grey placeholder box, or the picture the file
+   * has for them: an unsupported chart plot family (stock/surface), a chart
+   * part that failed to load/parse, or a frame of another kind (2014 `chartex`,
+   * an embedded object without a preview picture). Named `unsupportedCharts` for continuity — the
    * user-facing summary says "unsupported chart/graphic".
    */
   unsupportedCharts = 0;
+  /** SmartArt saved without the shapes it was laid out as — a grey box. */
+  smartArtPlaceholders = 0;
+  /** Embedded objects (Excel, …) kept as their preview picture; the object is dropped. */
+  objectsAsPictures = 0;
+  /** EMF and WMF pictures with parts we could not draw. */
+  metafilesApproximated = 0;
+  /** Recolorings of a picture (`<a:tint>`, `<a:hsl>`, …) that are not applied. */
+  pictureEffectsDropped = 0;
 
   // Note: `tablesFlattened`, `tableMergesIgnored`, and
   // `tableBordersApproximated` were retired alongside the structured
@@ -74,12 +105,19 @@ export class ImportReport {
   // Object animation counters (populated by parseTiming).
   /** Animation presets with no known mapping — preserved as pptxPreset for round-trip. */
   animationPresetsUnmapped = 0;
+  /** Animations played as something near: a preset or a setting the engine has none for. */
+  animationsApproximated = 0;
   /** Effect targets whose spid could not be resolved to an element id — skipped. */
   animationTargetsMissing = 0;
   /** <p:seq nodeType="interactiveSeq"> trigger sequences — dropped entirely. */
   animationTriggersDropped = 0;
-  /** <p:audio>/<p:video> media time-nodes — dropped entirely. */
+  /** <p:audio>/<p:video> time-nodes and the effects that play media or run an object — dropped entirely. */
   animationMediaDropped = 0;
+
+  /** Review comments; Slides has none. */
+  commentsDropped = 0;
+  /** Named sections of the slide list; Slides has none. */
+  sectionsDropped = 0;
 
   /**
    * The non-zero counters worth telling the user about, in display order:

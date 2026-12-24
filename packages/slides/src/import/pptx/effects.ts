@@ -5,12 +5,14 @@ import type {
   Reflection,
 } from '../../model/element';
 import { SEPIA_TONES } from '../../model/image-tones';
+import type { ColorChange } from '../../model/picture';
 import type { ThemeColor } from '../../model/theme';
 import { parseColorElement, parseColorFromContainer, type ClrMap } from './color';
 import type { EmuScale } from './geometry';
 import { emuToStrokePx, rotEmuToRad } from './geometry';
 import { elementChildren } from './style-matrix';
-import { attr, attrInt, child } from './xml';
+import type { ImportReport } from './report';
+import { attr, attrBool, attrInt, child } from './xml';
 
 /**
  * Parse OOXML `<a:effectLst>` on a `<p:spPr>` / `<p:grpSpPr>` /
@@ -125,6 +127,7 @@ export function readAltText(el: Element): string | undefined {
 /** Image-only adjustments parsed from an `<a:blip>`'s effect children. */
 export type ImageAdjustments = {
   recolor?: ImageRecolor;
+  colorChange?: ColorChange;
   brightness?: number;
   contrast?: number;
 };
@@ -137,12 +140,14 @@ export type ImageAdjustments = {
  *  - `<a:lum bright contrast>` → `brightness` / `contrast`, OOXML
  *    thousandths-of-a-percent (`-100000..100000`) → `[-1, 1]`.
  *
- * `<a:clrChange>` (arbitrary one-color swap) has no preset analog and is
- * intentionally left unmapped. Returns `undefined` when nothing maps.
+ *  - `<a:clrChange>` → `colorChange`, `<a:biLevel>` → that recolor.
+ *
+ * The others ({@link UNAPPLIED_EFFECTS}) are counted on `report`. Returns `undefined` when nothing maps.
  */
 export function parseImageAdjustments(
   blip: Element | undefined,
   clrMap?: ClrMap,
+  report?: ImportReport,
 ): ImageAdjustments | undefined {
   if (!blip) return undefined;
   const out: ImageAdjustments = {};
@@ -152,6 +157,18 @@ export function parseImageAdjustments(
   if (duotone) {
     const recolor = parseDuotone(duotone, clrMap);
     if (recolor) out.recolor = recolor;
+  }
+  const biLevel = child(blip, 'biLevel');
+  if (biLevel) {
+    // A percentage: thousandths, or "50%" in the strict dialect.
+    const thresh = attr(biLevel, 'thresh') ?? '';
+    const value = parseFloat(thresh) / (thresh.endsWith('%') ? 100 : 100_000);
+    if (Number.isFinite(value)) out.recolor = { kind: 'biLevel', threshold: clamp01(value) };
+  }
+  const colorChange = parseColorChange(child(blip, 'clrChange'), clrMap);
+  if (colorChange) out.colorChange = colorChange;
+  if (report && elementChildren(blip).some((el) => UNAPPLIED_EFFECTS.has(el.localName))) {
+    report.pictureEffectsDropped += 1;
   }
 
   const lum = child(blip, 'lum');
@@ -167,6 +184,27 @@ export function parseImageAdjustments(
   }
 
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Effects of `CT_Blip` left out. The standard names what `hsl` and `tint` do
+ * but gives no formula; the rest PowerPoint has no command for.
+ */
+const UNAPPLIED_EFFECTS = new Set([
+  'hsl', 'tint', 'blur', 'clrRepl', 'fillOverlay',
+  'alphaBiLevel', 'alphaCeiling', 'alphaFloor', 'alphaInv', 'alphaMod', 'alphaRepl',
+]);
+
+/** `<a:clrChange useA><a:clrFrom/><a:clrTo/>`; `useA="0"` leaves alpha alone. */
+function parseColorChange(el: Element | undefined, clrMap?: ClrMap): ColorChange | undefined {
+  const [from, to] = ['clrFrom', 'clrTo'].map((name) => {
+    const host = el && child(el, name);
+    return host && parseColorFromContainer(host, clrMap);
+  });
+  if (!el || !from || !to) return undefined;
+  if (attrBool(el, 'useA') !== false) return { from, to };
+  const { alpha: _alpha, ...opaque } = to;
+  return { from, to: opaque };
 }
 
 /**

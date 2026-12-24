@@ -8,6 +8,7 @@ import {
   slideMaster,
   slideStaticElements,
 } from '../../model/presentation';
+import { fieldContext, withLiveFields } from '../../model/fields';
 import { buildElementWorldLookup } from '../../model/group';
 import { boundingBox } from '../../model/frame';
 import { fillPaint } from '../../model/paint';
@@ -233,7 +234,7 @@ export class SlideRenderer {
  */
 export function drawSlide(
   ctx: CanvasRenderingContext2D,
-  slide: Slide,
+  stored: Slide,
   doc: SlidesDocument,
   options: SlideRendererOptions,
   onAssetLoad: () => void = () => undefined,
@@ -241,6 +242,12 @@ export function drawSlide(
   animStates?: ReadonlyMap<string, AnimState>,
   cropPreview?: CropPreview,
 ): void {
+  // Slide numbers and dates say what they say now. A board has no slides.
+  const fields = options.viewport ? undefined : fieldContext(stored, doc);
+  const live = (elements: readonly Element[]): readonly Element[] =>
+    fields ? withLiveFields(elements, fields) : elements;
+  const elements = live(stored.elements) as Element[];
+  const slide: Slide = elements === stored.elements ? stored : { ...stored, elements };
   const theme = getSlideTheme(doc, slide);
   const slideH = deckSlideHeight(doc.meta);
   const { hostWidth, hostHeight, dpr } = options;
@@ -373,7 +380,7 @@ export function drawSlide(
   };
   // The master's and layout's decoration sits between the background and the
   // content. A board has neither.
-  const statics = options.viewport ? [] : slideStaticElements(slide, doc);
+  const statics = options.viewport ? [] : live(slideStaticElements(slide, doc));
   if (statics.length > 0) {
     const staticsLookup = buildElementWorldLookup(statics);
     for (const element of statics) {

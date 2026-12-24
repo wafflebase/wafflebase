@@ -19,9 +19,9 @@ import {
   type TextInset,
 } from '../model/element';
 import { boundingBox } from '../model/frame';
-import { flowAnchor, flowRectToBox, textFlowFrame, textLayoutOptions } from '../model/text-flow';
+import { flowAnchor, flowRectBounds, textBodyFrame, textLayoutOptions } from '../model/text-flow';
 import { buildElementWorldLookup } from '../model/group';
-import { GENERATED_SHAPE_TEXT_RECTS } from '../view/canvas/shapes/shape-text-rects.generated';
+import { presetTextInset } from '../view/canvas/shapes/preset';
 import {
   deckFontScale,
   deckSlideHeight,
@@ -163,7 +163,7 @@ export function textTarget(el: Element): TextTarget | undefined {
     return { body: el.data, inset: el.data.inset ?? ZERO_INSET };
   }
   if (el.type === 'shape' && el.data.text) {
-    return { body: el.data.text, inset: shapeInset(el, el.data.text.inset ?? SHAPE_PAD) };
+    return { body: el.data.text, inset: presetTextInset(el.data.kind, el.frame, el.data.text.inset ?? SHAPE_PAD, el.data.adjustments, el.frame) };
   }
   return undefined;
 }
@@ -176,23 +176,6 @@ export function elementText(el: Element): string {
     .map((b) => (b.inlines ?? []).map((i) => i.text).join(''))
     .join(' ')
     .trim();
-}
-
-/**
- * Mirrors the canvas `shapeTextInset`: a preset shape (ellipse, callouts,
- * round rect, …) lays its text out inside the OOXML preset text rectangle,
- * then inside the padding.
- */
-function shapeInset(el: Extract<Element, { type: 'shape' }>, pad: TextInset): TextInset {
-  const rect = GENERATED_SHAPE_TEXT_RECTS[el.data.kind];
-  if (!rect) return { ...pad };
-  const { w, h } = el.frame;
-  return {
-    left: rect.l * w + pad.left,
-    top: rect.t * h + pad.top,
-    right: (1 - rect.r) * w + pad.right,
-    bottom: (1 - rect.b) * h + pad.bottom,
-  };
 }
 
 export function hasText(el: Element): boolean {
@@ -248,8 +231,9 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
     rotation: 0,
   };
   // Turned text is measured along its own lines, like the renderer does.
-  const { w: innerW, h: innerH } = textFlowFrame(box, body.direction);
-  const layoutOptions = textLayoutOptions(body);
+  const flow = textBodyFrame(box, body, el.frame.rotation);
+  const { w: innerW, h: innerH } = flow;
+  const layoutOptions = textLayoutOptions(body, innerH);
 
   let blocks: Block[] = body.blocks.map((b) => ({
     ...b,
@@ -287,8 +271,8 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
       lineCount++;
       for (const run of line.runs) {
         if (run.text.trim() === '') continue;
-        minX = Math.min(minX, lb.x + run.x);
-        maxX = Math.max(maxX, lb.x + run.x + run.width);
+        minX = Math.min(minX, lb.x + (line.x ?? 0) + run.x);
+        maxX = Math.max(maxX, lb.x + (line.x ?? 0) + run.x + run.width);
       }
       const top = originY + lb.y + line.y;
       if (top >= innerH || top + line.height <= 0) linesOutside++;
@@ -303,11 +287,7 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   }
   const ink =
     lineCount > 0
-      ? flowRectToBox(
-          { x: minX, y: originY + minY, w: maxX - minX, h: maxY - minY },
-          box,
-          body.direction,
-        )
+      ? flowRectBounds({ x: minX, y: originY + minY, w: maxX - minX, h: maxY - minY }, flow)
       : undefined;
   return {
     layout,

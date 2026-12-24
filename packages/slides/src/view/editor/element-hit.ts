@@ -2,8 +2,8 @@ import type { Element, ShapeElement } from '../../model/element';
 import type { ConnectorElement } from '../../model/connector';
 import { containsPoint, toLocal } from '../../model/frame';
 import { PATH_BUILDERS } from '../canvas/shapes';
-import { isActionButton } from '../canvas/shapes/action-buttons';
-import { EVENODD_KINDS, OPEN_PATH_KINDS } from '../canvas/shape-renderer';
+import { presetPath } from '../canvas/shapes/preset';
+import { OPEN_PATH_KINDS } from '../canvas/shape-renderer';
 import { buildConnectorPath } from '../canvas/connector-frame';
 import { layoutConnectorLabel } from '../canvas/connector-label';
 import { type BezierPath, type SegmentPath, pathCurves } from '../canvas/routing';
@@ -54,10 +54,10 @@ const EMPTY_LOOKUP: ReadonlyMap<string, Element> = new Map();
  * True iff the slide-logical point `(px, py)` lies on the visible
  * drawn area of `el`. Used by selection and right-click hit-test.
  *
- * - text / image / action-button shapes → bbox (`containsPoint`).
+ * - text / image → bbox (`containsPoint`).
  * - freeform shapes → their painted body and stroke line (`hitFreeform`).
  * - shape with a registered path builder:
- *   - filled OR text-bearing, and not `OPEN_PATH_KINDS` → `isPointInPath`
+ *   - filled, or text-bearing and not `OPEN_PATH_KINDS` → `isPointInPath`
  *     against the local `Path2D`, with rotation + `flipH/flipV`
  *     inverted. Inline `data.text` painted over the body counts as
  *     visible interior, so PPTX placeholder rects (no fill / no
@@ -93,13 +93,6 @@ function hitShape(
   opts: HitTestOptions,
 ): boolean {
   const frame = el.frame;
-  // Action buttons paint via a dedicated renderer (`drawActionButton`)
-  // that is NOT in PATH_BUILDERS — they have a body + glyph and no
-  // path-based outline to widen. Selection stays strict bbox so the
-  // click region doesn't pick up the tolerance halo other shapes use
-  // for AA-fringe forgiveness.
-  if (isActionButton(el.data.kind)) return containsPoint(frame, px, py);
-
   const tol = opts.tolerance ?? DEFAULT_HIT_TOLERANCE;
   if (isFreeformShape(el)) return hitFreeform(el, px, py, ctx, tol);
   // Fast bbox reject with a tolerance pad so clicks just outside the
@@ -119,36 +112,23 @@ function hitShape(
   const ly = frame.flipV ? frame.h - local.y : local.y;
   const path = builder({ w: frame.w, h: frame.h }, el.data.adjustments);
 
-  // Visibility gate: the renderer paints `fill` (unless OPEN_PATH),
-  // `stroke`, and `data.text` (for shapes that carry inline text)
+  // Visibility gate: the renderer paints `fill`, `stroke`, and `data.text` (for shapes that carry inline text)
   // independently. A shape with none of these is invisible and not
   // clickable. `hasText` participates in the gate because PPTX
   // placeholder shapes routinely arrive as `kind:'rect'` with `data.text`
   // and no fill/stroke — the renderer paints their text on top of an
   // empty body, so the user-visible click target IS the bbox interior.
-  const hasFill =
-    el.data.fill !== undefined && !OPEN_PATH_KINDS.has(el.data.kind);
+  const hasFill = el.data.fill !== undefined;
   const hasStroke = el.data.stroke !== undefined;
   const hasText = el.data.text !== undefined;
   if (!hasFill && !hasStroke && !hasText) return false;
 
   // 1) Filled body → `isPointInPath` against the path's interior. Text
   //    occupies the same body region (painted over the fill), so a
-  //    text-only shape uses the same interior test. OPEN_PATH_KINDS
-  //    are excluded here for the same reason `hasFill` excludes them:
-  //    `isPointInPath` auto-closes an open path with a straight line,
-  //    producing a misleading C/U-shaped hit region (e.g. an open
-  //    `leftBracket` reads as a C-rect). Bracket / brace shapes with
-  //    text fall through to the stroke-band test below so only clicks
-  //    on / near the visible outline register.
-  if (
-    (hasFill || hasText) &&
-    !OPEN_PATH_KINDS.has(el.data.kind)
-  ) {
-    const fillRule: CanvasFillRule = EVENODD_KINDS.has(el.data.kind)
-      ? 'evenodd'
-      : 'nonzero';
-    if (ctx.isPointInPath(path, lx, ly, fillRule)) return true;
+  //    text-only shape uses the same interior test, except the open
+  //    brackets and braces, which only their line (below) selects.
+  if (hasFill || (hasText && !OPEN_PATH_KINDS.has(el.data.kind))) {
+    if (ctx.isPointInPath(path, lx, ly)) return true;
   }
 
   // 2) Stroke band — clicks on or near the visible outline. Catches
@@ -161,7 +141,8 @@ function hitShape(
     const prev = ctx.lineWidth;
     ctx.lineWidth = lineWidth;
     try {
-      if (ctx.isPointInStroke(path, lx, ly)) return true;
+      const lines = presetPath(el.data.kind, 'stroke', frame, el.data.adjustments);
+      if (ctx.isPointInStroke(lines, lx, ly)) return true;
     } finally {
       ctx.lineWidth = prev;
     }

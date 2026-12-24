@@ -73,18 +73,22 @@ export {
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  shadeFill,
   outlineLevels,
 } from './model/paint';
 export {
+  colorChangeRgb,
   duotoneRgb,
   LUMA,
   picturesOf,
+  readBiLevel,
+  readColorChange,
   readDuotone,
   readPicture,
   readTile,
   tileOrigin,
 } from './model/picture';
-export type { Duotone, Picture, PictureFill, PictureTile } from './model/picture';
+export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile } from './model/picture';
 export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type { Master, MasterBackground, MasterBackgroundImage } from './model/master';
 // Default master + placeholder-block seeding — pure data-model helpers
@@ -134,7 +138,7 @@ export {
 } from './view/editor/default-text';
 
 export type { Point } from './model/frame';
-export { flowAnchor, textFlowFrame, textLayoutOptions } from './model/text-flow';
+export { flowAnchor, readTextColumns, textBodyFrame, textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -147,6 +151,9 @@ export {
   encodeFreeformElements,
   isPackableFreeform,
 } from './model/freeform-codec';
+// One chart layout for the canvas and the server's SVG preview (no DOM).
+export { chartLook, readChartData, readChartFormat } from './model/chart';
+export { layoutChart, type ChartEnv, type ChartMark } from './view/canvas/chart-layout';
 export { MAX_GROUP_DEPTH } from './model/group-depth';
 
 // Group geometry / transform math — pure functions over the data model
@@ -191,9 +198,10 @@ export { pathMidpoint } from './view/canvas/connector-label-layout';
 // shape can hold. Kept in sync with `src/index.ts`.
 export {
   connectionSitesForKind,
+  getConnectionSites,
   siteWorldPos,
 } from './view/canvas/connection-sites';
-export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
+export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
 export type {
   ArrowheadKind,
   ArrowheadPair,
@@ -226,6 +234,8 @@ export {
   type DeckFont,
   type FontAliases,
 } from './model/deck-fonts';
+export { fieldContext, withLiveFields } from './model/fields';
+export { readLink, slideHref } from './model/links';
 export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
 export { defaultPresentationTitle } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the
@@ -279,12 +289,8 @@ export { MemSlidesStore } from './store/memory';
 // a builder is invoked, and the icon helper only runs when given a
 // real ctx. Backend code that does not invoke them stays runtime-clean.
 export { renderShapeIcon } from './view/canvas/shape-icon';
-export {
-  PATH_BUILDERS,
-  ADJUSTMENT_SPECS,
-  ADJUSTMENT_HANDLES,
-} from './view/canvas/shapes';
-export type { PathBuilder, AdjustmentSpec, FrameSize, AdjustmentHandle } from './view/canvas/shapes/builder';
+export { PATH_BUILDERS } from './view/canvas/shapes';
+export type { PathBuilder, FrameSize } from './view/canvas/shapes/builder';
 
 // PPTX import — best-effort. Reaches for `DOMParser` at runtime, so
 // Node consumers (the CLI) must install a polyfill before calling. The

@@ -150,3 +150,35 @@ describe('drawElement — anim injection', () => {
     expect(firstScaleOrder).toBeLessThan(frameRotateOrder);
   });
 });
+
+describe('drawElement — wipes and paragraphs', () => {
+  const still: AnimState = { opacity: 1, scale: 1, dx: 0, dy: 0, rotation: 0, hidden: false };
+  const draw = (el: Element, anim: AnimState) => {
+    const ctx = createCtxSpy();
+    drawElement(asCtx(ctx), el, DOC, THEME, () => undefined, undefined, undefined, undefined, anim);
+    return ctx;
+  };
+
+  it('clips to the uncovered band of the box', () => {
+    const ctx = draw(SHAPE, { ...still, clips: [{ axis: 'x', spans: [[-Infinity, 0.25]] }] });
+    const [x, , w] = ctx.rect.mock.calls[0];
+    expect(x + w).toBe(75);
+    expect(ctx.clip).toHaveBeenCalled();
+  });
+
+  it('paints the paragraphs that show, and only those', () => {
+    const block = (text: string) => ({
+      id: text, type: 'paragraph' as const, inlines: [{ text, style: {} }], style: {},
+    });
+    const text = {
+      id: 't', type: 'text', frame: { x: 0, y: 0, w: 400, h: 200, rotation: 0 },
+      data: { blocks: [block('one'), block('two'), block('three')] },
+    } as unknown as Element;
+    const painted = (anim: AnimState) =>
+      draw(text, anim).fillText.mock.calls.map((c: unknown[]) => String(c[0]).trim());
+    expect(painted(still)).toEqual(['one', 'two', 'three']);
+    expect(
+      painted({ ...still, paragraphs: new Map([[0, { ...still, opacity: 0.5 }], [1, { ...still, hidden: true }]]) }),
+    ).toEqual(['three', 'one']);
+  });
+});

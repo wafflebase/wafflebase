@@ -1,6 +1,6 @@
 import type { Crop } from '../../model/element.js';
 import { SEPIA_TONES } from '../../model/image-tones.js';
-import { readCrop, readDuotone, readPicture, readTile, type Picture, type PictureTile } from '../../model/picture.js';
+import { readBiLevel, readColorChange, readCrop, readDuotone, readPicture, readTile, type Picture, type PictureTile } from '../../model/picture.js';
 import type { Fill } from '../../model/theme.js';
 import { colorChildXml, fillXml } from './color.js';
 import { pxToEmuX, pxToEmuY } from './units.js';
@@ -45,15 +45,24 @@ export function blipFillBody(picture: Picture, rId: string, size?: MediaSize | n
   );
 }
 
-function blipEffects({ opacity, recolor, brightness, contrast }: Picture): string {
+function blipEffects({ opacity, recolor, colorChange, brightness, contrast }: Picture): string {
   let xml = '';
   if (opacity !== undefined && opacity < 1) {
     xml += `<a:alphaModFix amt="${Math.round(Math.max(0, Number(opacity)) * 100_000)}"/>`;
   }
+  const change = readColorChange(colorChange);
+  if (change) {
+    xml +=
+      `<a:clrChange><a:clrFrom>${colorChildXml(change.from)}</a:clrFrom>` +
+      `<a:clrTo>${colorChildXml(change.to)}</a:clrTo></a:clrChange>`;
+  }
   const duotone = readDuotone(recolor);
+  const biLevel = readBiLevel(recolor);
   if (recolor === 'grayscale') xml += '<a:grayscl/>';
   else if (recolor === 'sepia') {
     xml += `<a:duotone>${SEPIA_TONES.map((value) => colorChildXml({ kind: 'srgb', value })).join('')}</a:duotone>`;
+  } else if (biLevel) {
+    xml += `<a:biLevel thresh="${Math.round(biLevel.threshold * 100_000)}"/>`;
   } else if (duotone) {
     xml += `<a:duotone>${colorChildXml(duotone.dark)}${colorChildXml(duotone.light)}</a:duotone>`;
   }

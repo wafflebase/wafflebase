@@ -54,7 +54,6 @@ imports without dropping effect data; existing decks render unchanged.
   not user-authored in v1 (matches Google Slides).
 - **Animation triggers** (start a sequence by clicking a specific shape /
   OOXML `interactiveSeq`). Dropped on import with a report warning.
-- **Auto-advance / timed slideshow** (per-slide `advTm`). Out of scope.
 - **PPTX export.** *(No longer a non-goal — shipped.)* A full DrawingML
   PPTX serializer now lives in `packages/slides/src/export/pptx/`, including
   `packages/slides/src/export/pptx/animation.ts` (`transitionToXml` /
@@ -120,9 +119,11 @@ export type ObjectAnimation = {
   delayMs?: number;
   easing?: AnimEasing;                // absent ⇒ easeInOut
   byParagraph?: boolean;              // text elements only
-  // PPTX round-trip preservation (lossless even when unplayed):
-  pptxPreset?: { class: string; id: number; subtype?: number };
-  motionPath?: string;               // normalized <p:animMotion> path, preserved only
+  paragraphs?: number[];              // only these paragraphs, by index
+  // The PowerPoint preset. When known it says how the animation plays, and
+  // `effect` is the nearest thing for clients that do not know it.
+  pptxPreset?: { class: string; id: number; subtype?: number; filter?: string };
+  motionPath?: string;               // normalized <p:animMotion> path
 };
 ```
 
@@ -133,6 +134,8 @@ export type SlideTransition = {
   type: 'none'|'fade'|'dissolve'|'slide'|'flip'|'cube'|'wipe'|'push';
   direction?: AnimDirection;
   durationMs: number;
+  advanceAfterMs?: number;             // go on by itself ↔ advTm
+  advanceOnClick?: false;              // absent ⇒ a click goes on ↔ advClick
 };
 
 export type SlideAnimation = ObjectAnimation & { elementId: string };
@@ -317,17 +320,19 @@ to our effects and need not reproduce OOXML primitive tweens.
   types directly; p14 extensions (morph/cube/gallery/ripple) approximate
   (cube kept; others → fade fallback or none); unsupported → report.
 - **Object animations — `src/import/pptx/timing.ts` (new).** Flatten the
-  `<p:timing>` time-node tree: from each effect `par`'s `cTn` read
-  `presetClass` (entr/exit/emph/path) + `presetID` + `presetSubtype` →
-  `effect`/`category`/`direction` via `anim-preset-map.ts`;
-  `cTn.nodeType` (clickEffect/withEffect/afterEffect) + `cond`
-  (delay/evt) → `start`; `cTn.dur` → `durationMs`, `delay` → `delayMs`,
-  `accel`/`decel` → quantized `easing`. Target `tgtEl>spTgt spid` →
-  `elementId` via a spid↔id table kept during import; `txEl`/paragraph
-  conditions → `byParagraph:true`. **Unmapped preset** → preserve
-  `pptxPreset` (and `motionPath` from `<p:animMotion>`), skip playback,
-  report "preview only". `interactiveSeq` (triggers) and audio/video nodes
-  are dropped with warnings.
+  `<p:timing>` time-node tree at any depth. PowerPoint nests three `par`s (click,
+  sequence within it, effect); our own exports before 2026-12 nested two and are
+  recognized by their `evt="onNext"`. `src/anim/presets.ts` is the one table of
+  presets, read by import, export and the player: class, id and subtype give the
+  effect and its side, or a clip (wipe, split) or a motion. `cTn.nodeType` +
+  `cond` → `start`, `cTn.dur` → `durationMs`, `accel` / `decel` → a quantized
+  `easing`. `tgtEl > spTgt spid` → `elementId`; `txEl > pRg` → `paragraphs`, and
+  a run of one paragraph after another becomes one `byParagraph` animation. What
+  plays as something near is counted in `animationsApproximated`, an unknown
+  preset in `animationPresetsUnmapped`; both keep `pptxPreset`. Triggers and
+  media nodes are dropped with a count.
+- **Transitions inside `<mc:AlternateContent>`** are read from the first branch we
+  can play, with `p14:dur` as the exact duration.
 - **Report — `src/import/pptx/report.ts`.** New keys:
   `transition-approximated`, `animation-preset-unmapped`,
   `animation-trigger-dropped`, `animation-media-dropped`.
@@ -385,19 +390,19 @@ serializes transitions + object animations back to `<p:transition>` /
 
 Known limitations / deviations (tracked for follow-up):
 
-- **Unmapped imported presets** are preserved (`pptxPreset` + `motionPath`)
-  and play as `appear` (an instant show) rather than being skipped
-  "preview-only". The data round-trips; only the fallback playback differs
-  from the original intent.
-- **Transition direction** is honored by the engine (push/slide) and by
-  import, but the Motion panel does not yet expose a direction control
-  (in-app authored transitions use the default "from right"). `wipe`
-  ignores direction in the renderer.
-- **Motion paths** are preserved on import but not authored or played in
-  v1 (cross-fade/cut fallback).
+- **Unknown presets** play as `effect` says, usually `appear`, and round-trip.
+- **Transition direction** plays for push, slide and wipe on all four sides, and
+  the Motion panel exposes it. Corner directions are stored as left or right.
+- **Motion paths** play (`src/anim/motion-path.ts`, bounded) but are not
+  authored.
 - **Triggers** (`interactiveSeq`) and audio/video timeline nodes are
   dropped on import, surfaced via import-report counters.
-- `entr:3` (blinds) imports as `flyIn` (lossy — raw preset not preserved).
+- **Automatic start.** A slide whose first animation is "with" or "after
+  previous" starts by itself on entry, as in PowerPoint. `advanceAfterMs` counts
+  from the entry and waits for the animations.
+- **Transition directions of our exports before 2026-12** were written reversed.
+  Nothing marks such a file, so importing one again turns them around.
+- Grow (130%), pulse (120%) and zoom (from 30%) use this engine's own amounts.
 
 ## Risks and Mitigation
 
@@ -418,6 +423,6 @@ Known limitations / deviations (tracked for follow-up):
 - **RAF performance on large slides.** Dirty flag pins repaint only while
   animating; the engine samples a `Map` once per frame and reuses the
   existing single-paint path.
-- **Scope creep (triggers, motion-path authoring, auto-advance).**
+- **Scope creep (triggers, motion-path authoring).**
   Explicit non-goals; import preserves trigger/path *data* without building
   authoring or playback for them.

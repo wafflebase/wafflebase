@@ -40,10 +40,12 @@ import {
 } from '../../model/theme';
 import { styledFill, type FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
+import type { ThemeScriptFonts } from './font';
+import { parseLink } from './link';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parseEffects, readAltText } from './effects';
 import type { EmuScale } from './geometry';
-import { emuToStrokePx, parseXfrm, prstAliasAdjustments, prstToShapeKind } from './geometry';
+import { emuToStrokePx, parseXfrm, prstToShapeKind } from './geometry';
 import {
   applyGroupTransform,
   applyGroupTransformToPoint,
@@ -56,8 +58,10 @@ import { parseCustGeomPath } from './freeform';
 import { parseAdjustments, parseImageClip } from './image-clip';
 import { parseBlipFill, parsePic, type ImageParseContext } from './image';
 import type { RasterizeSvg } from './media';
-import { FACE_BUILDERS } from '../../view/canvas/shapes';
+import { presetSiteIndex } from '../../view/canvas/connection-sites';
 import { averageColor, parsePatternFill } from './paint-blend';
+import { DIAGRAM_URI, parseDiagramFrame } from './diagram';
+import { OLE_URI, parseOleFrame } from './ole';
 import { CHART_URI, graphicFramePlaceholder, parseChartFrame } from './chart';
 import {
   effectiveBody,
@@ -73,7 +77,8 @@ import {
 import { ImportReport } from './report';
 import { parseTable } from './table';
 import type { TableStyleMap } from './table-style';
-import { detectTextWrap, mapTextDirection } from './text-flow';
+import { placeBulletPictures, type PendingBullets } from './bullet-picture';
+import { detectTextPlacement, detectTextWrap, mapTextDirection } from './text-flow';
 import {
   parseTextBody,
   detectAutofitMode,
@@ -106,6 +111,11 @@ export interface SlideParseContext {
    */
   idMap: Map<number, string>;
   /**
+   * `<p:cNvPr id>` → the element it became, for animations: unlike `idMap` it
+   * has groups, tables and charts, and nothing that was not imported.
+   */
+  animTargets?: Map<string, string>;
+  /**
    * Parallel to `idMap`: the resolved `ShapeKind` for each `<p:sp>`
    * with a `<a:prstGeom>` we recognise. Connector endpoint resolution
    * uses this to pick a shape-specific OOXML `cxnLst → site index`
@@ -126,6 +136,8 @@ export interface SlideParseContext {
   inherit?: Inheritance;
   /** Theme fonts behind `+mj-lt` / `+mn-lt` references. */
   themeFonts?: FontScheme;
+  /** Its faces for other scripts, behind `+mn-ea` and the like. */
+  scriptFonts?: ThemeScriptFonts;
   /**
    * Leave placeholders out: set while reading a layout's or master's
    * decoration, whose placeholders only hold prompt text.
@@ -157,9 +169,10 @@ export interface SlideParseContext {
 /** The part of a {@link SlideParseContext} that comes from the theme. */
 export function themeContext(
   part: ThemePart | undefined,
-): Pick<SlideParseContext, 'themeFonts' | 'themeColors' | 'lineStyleWidths' | 'fillStyles'> {
+): Pick<SlideParseContext, 'themeFonts' | 'scriptFonts' | 'themeColors' | 'lineStyleWidths' | 'fillStyles'> {
   return {
     themeFonts: part?.theme.fonts,
+    scriptFonts: part?.scriptFonts,
     themeColors: part?.theme.colors,
     lineStyleWidths: part?.lineStyleWidths,
     fillStyles: part?.fillStyles,
@@ -323,6 +336,25 @@ function pickAlternate(alt: Element): Element | undefined {
   );
 }
 
+/** The `<mc:Fallback>` beside the `<mc:Choice>` that `el` is directly in. */
+function alternateFallback(el: Element): Element | undefined {
+  const choice = el.parentElement;
+  return choice?.localName === 'Choice' && choice.parentElement
+    ? child(choice.parentElement, 'Fallback')
+    : undefined;
+}
+
+const CHARTEX_URI = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
+
+/** Whether `el` is the first shape standing in for a 2014 chart. */
+function isChartexFallback(el: Element): boolean {
+  const fallback = el.parentElement;
+  if (fallback?.localName !== 'Fallback' || children(fallback)[0] !== el || !fallback.parentElement) return false;
+  return children(fallback.parentElement, 'Choice').some(
+    (choice) => descendant(choice, 'graphicData')?.getAttribute('uri') === CHARTEX_URI,
+  );
+}
+
 /**
  * Parse a `<p:grpSp>` element into a `GroupElement`.
  *
@@ -359,21 +391,25 @@ async function parseGrpSp(
     childWorldTransform,
   );
 
+  // Fall back to <a:off>/<a:ext> for empty groups so they still have a position.
+  const localFrame = parseXfrm(xfrm, ctx.scale);
+  return buildGroup(
+    worldChildren,
+    parentTransform === IDENTITY_TRANSFORM
+      ? localFrame
+      : applyGroupTransform(localFrame, parentTransform),
+  );
+}
+
+/**
+ * A group of elements given in world coordinates; `emptyFrame` is where it
+ * stands without any.
+ */
+export function buildGroup(worldChildren: SlideElement[], emptyFrame: Frame): GroupElement {
   // Compute the rotation-aware AABB of all children's world frames.
   // This is the canonical group frame: tightly bounds visible content.
   const aabb = combinedBoundingBox(worldChildren.map((c) => c.frame));
-
-  // Fall back to <a:off>/<a:ext> for empty groups so they still have a position.
-  let groupWorldFrame: GroupElement['frame'];
-  if (!aabb) {
-    const localFrame = parseXfrm(xfrm, ctx.scale);
-    groupWorldFrame =
-      parentTransform === IDENTITY_TRANSFORM
-        ? localFrame
-        : applyGroupTransform(localFrame, parentTransform);
-  } else {
-    groupWorldFrame = { ...aabb, rotation: 0 };
-  }
+  const groupWorldFrame: Frame = aabb ? { ...aabb, rotation: 0 } : emptyFrame;
 
   const groupId = generateId();
   // No group-level effects import: the renderer paints drop shadow /
@@ -443,19 +479,29 @@ async function parseSpTreeChildren(
 ): Promise<SlideElement[]> {
   const out: SlideElement[] = [];
   for (const el of shapeNodes(spTree)) {
+    if (isChartexFallback(el)) ctx.report.unsupportedCharts++;
     if (el.localName === 'grpSp') {
       const group = await parseGrpSp(el, ctx, transform);
-      if (group) out.push(group);
+      if (!group) continue;
+      setAnimTarget(el, group, ctx);
+      out.push(attachLink(group, el, ctx));
       continue;
     }
 
     const parsed = await parseChild(el, ctx, transform);
-    if (!parsed) continue;
+    if (!parsed?.length) continue;
+    setAnimTarget(el, parsed[0], ctx);
     for (const elem of parsed) {
-      out.push(applyTransformToElement(elem, transform));
+      out.push(applyTransformToElement(attachLink(elem, el, ctx), transform));
     }
   }
   return out;
+}
+
+function setAnimTarget(source: Element, { id }: SlideElement, ctx: SlideParseContext): void {
+  const spid = pptxIdOf(source);
+  if (spid === undefined || ctx.animTargets?.has(String(spid))) return;
+  ctx.animTargets?.set(String(spid), id);
 }
 
 function applyTransformToElement(
@@ -557,10 +603,15 @@ async function parseChild(
     case 'graphicFrame': {
       const gd = descendant(el, 'graphicData');
       const uri = gd ? (gd.getAttribute('uri') ?? '') : '';
-      if (uri === CHART_URI) return parseChartFrame(el, ctx);
+      if (uri === CHART_URI) {
+        const fallback = alternateFallback(el);
+        return parseChartFrame(el, ctx, fallback && (() => parseSpTreeChildren(fallback, ctx, IDENTITY_TRANSFORM)));
+      }
+      if (uri === DIAGRAM_URI) return parseDiagramFrame(el, ctx);
+      if (uri === OLE_URI) return parseOleFrame(el, ctx, transform);
       if (descendant(el, 'tbl')) return parseTable(el, ctx);
       // Anything else with a `<p:graphicFrame>` wrapper (chartex/2014
-      // chart extensions, diagram/SmartArt, OLE objects, …) has no
+      // chart extensions, media, …) has no
       // painter support yet. `parseTable` would silently return `[]`
       // for these (no `<a:tbl>` descendant) and never report it — emit
       // the same grey placeholder as an unsupported chart instead so
@@ -575,6 +626,23 @@ async function parseChild(
     default:
       return undefined;
   }
+}
+
+/** Give an element the link on the `<p:cNvPr>` of the shape it came from. */
+function attachLink(elem: SlideElement, el: Element, ctx: SlideParseContext): SlideElement {
+  const cNvPr = cNvPrOf(el);
+  const link = parseLink(cNvPr && child(cNvPr, 'hlinkClick'), {
+    rels: ctx.rels,
+    partPath: ctx.slidePartPath,
+    report: ctx.report,
+  });
+  if (cNvPr && child(cNvPr, 'hlinkHover')) ctx.report.linksDropped += 1;
+  if (!link) return elem;
+  if (elem.type === 'connector' || elem.type === 'chart') {
+    ctx.report.linksDropped += 1;
+    return elem;
+  }
+  return { ...elem, data: { ...elem.data, link } } as SlideElement;
 }
 
 function pptxIdOf(el: Element): number | undefined {
@@ -644,7 +712,7 @@ async function parseSp(
   const refs: StyleRefs | undefined = pictureFill
     ? { ...styleRefs, fill: pictureFill, pictureFill }
     : styleRefs;
-  const textBody = (body: Element, inShape = false): TextBody =>
+  const textBody = (body: Element, inShape = false): Promise<TextBody> =>
     buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape);
 
   // Drop shadow / reflection (effects) and alt text are attached to every
@@ -663,7 +731,7 @@ async function parseSp(
     const textFill = fill && toPaintedColor(fill, ctx);
     const stroke = parseShapeStroke(spPr, ctx, refs);
     return [
-      buildTextElement(elementId, frame, textBody(txBody), placeholderRef, textFill, stroke),
+      buildTextElement(elementId, frame, await textBody(txBody), placeholderRef, textFill, stroke),
     ];
   }
 
@@ -709,7 +777,7 @@ async function parseSp(
   }
   if (prstGeom) {
     const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx, refs);
-    if (hasText) shape.data.text = textBody(txBody!, true);
+    if (hasText) shape.data.text = await textBody(txBody!, true);
     if (placeholderRef) shape.placeholderRef = placeholderRef;
     return [shape];
   }
@@ -730,7 +798,7 @@ async function parseSp(
     const path = parseCustGeomPath(custGeom);
     if (path) {
       const shape = buildFreeformElement(elementId, frame, sp, path, ctx, refs);
-      if (hasText) shape.data.text = textBody(txBody!, true);
+      if (hasText) shape.data.text = await textBody(txBody!, true);
       if (placeholderRef) shape.placeholderRef = placeholderRef;
       return [shape];
     }
@@ -746,7 +814,7 @@ async function parseSp(
       buildTextElement(
         elementId,
         frame,
-        textBody(txBody),
+        await textBody(txBody),
         placeholderRef,
         fill && toPaintedColor(fill, ctx),
         stroke,
@@ -865,13 +933,13 @@ function buildTextElement(
  * prstGeom branch of `parseSp` (shape `<p:sp>` whose `<p:txBody>` now
  * folds into `ShapeElement.data.text`).
  */
-function buildTextBody(
+async function buildTextBody(
   txBody: Element,
   ctx: SlideParseContext,
   placeholder: ResolvedPlaceholder | undefined,
   fontRef: Element | undefined,
   inShape: boolean,
-): TextBody {
+): Promise<TextBody> {
   const props = effectiveBody(txBody, placeholder);
   // OOXML's defaults differ from the renderer's (no inset on a text box, a
   // centered anchor in a shape), so an imported body spells them out.
@@ -881,7 +949,9 @@ function buildTextBody(
     detectBodyInset(props, ctx.scale) ?? (ctx.inherit ? defaultBodyInset(ctx.scale) : undefined);
   const type = placeholder && OOXML_PH_TO_TYPE[placeholder.type];
   const inherited = textInheritance(ctx, placeholder);
+  const bullets: PendingBullets = [];
   const blocks = parseTextBody(txBody, {
+    bullets,
     rels: ctx.rels,
     report: ctx.report,
     clrMap: ctx.clrMap,
@@ -895,12 +965,16 @@ function buildTextBody(
   const firstP = child(txBody, 'p');
   const firstPPr = firstP && child(firstP, 'pPr');
   if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
+  await placeBulletPictures(bullets, ctx);
   const bodyPr = child(props, 'bodyPr');
+  const warp = bodyPr && child(bodyPr, 'prstTxWarp');
+  if (warp && attr(warp, 'prst') !== 'textNoShape') ctx.report.textApproximated += 1;
   const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'));
   const wrap = detectTextWrap(props);
   return {
     ...(direction ? { direction } : {}),
     ...(wrap ? { wrap } : {}),
+    ...detectTextPlacement(props, ctx.scale.sx),
     autofit: detectAutofitMode(props),
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),
     ...(inset !== undefined ? { inset } : {}),
@@ -921,7 +995,7 @@ function buildShapeElement(
   if (!known) ctx.report.unknownShapes += 1;
   const kind = known ?? 'rect';
 
-  const adjustments = parseAdjustments(prstGeom) ?? prstAliasAdjustments(prst);
+  const adjustments = parseAdjustments(prstGeom, kind);
 
   const spPr = child(sp, 'spPr');
   const fill = parseShapeFill(spPr, ctx, refs);
@@ -984,7 +1058,7 @@ function buildFreeformElement(
   };
 }
 
-function parseShapeFill(
+export function parseShapeFill(
   spPr: Element | undefined,
   ctx: SlideParseContext,
   refs?: StyleRefs,
@@ -996,7 +1070,6 @@ function parseShapeFill(
   if (solid) return parseColorFromContainer(solid, ctx.clrMap);
   const grad = child(spPr, 'gradFill');
   if (grad) {
-    countShapePath(grad, spPr, ctx);
     const gradient = parseGradientFill(grad, ctx.clrMap);
     // A path gradient goes on its average color: a client that knows only
     // linear ones would paint it sideways.
@@ -1021,15 +1094,6 @@ function toPictureColor(picture: Picture, base?: Fill): PaintedColor {
     ...(base ? representativeColor(base) : UNKNOWN_PICTURE),
     paint: { kind: 'picture', ...picture },
   };
-}
-
-/** A shape shaded face by face takes one color, so it cannot follow `path="shape"`. */
-function countShapePath(grad: Element, spPr: Element, ctx: SlideParseContext): void {
-  const path = child(grad, 'path');
-  if (!path || attr(path, 'path') !== 'shape') return;
-  const geom = child(spPr, 'prstGeom');
-  const kind = geom && prstToShapeKind(attr(geom, 'prst') ?? '');
-  if (kind && FACE_BUILDERS.has(kind)) ctx.report.paintsApproximated += 1;
 }
 
 const PATH_GRADIENTS = new Map<string | undefined, GradientFill['type']>([['circle', 'radial'], ['shape', 'shape']]);
@@ -1148,7 +1212,7 @@ export function parseDash(ln: Element): { dash?: PresetDash } {
 }
 
 /** `<a:ln>` → {@link ShapeStroke}. */
-function parseShapeStroke(
+export function parseShapeStroke(
   spPr: Element | undefined,
   ctx: SlideParseContext,
   refs?: StyleRefs,
@@ -1260,36 +1324,6 @@ function connectorPreset(prst: string, geom: Element | undefined, frame: Frame):
   };
 }
 
-/**
- * Translate an OOXML `cxnLst` index to a Waffle site index, picking the
- * remap based on the target shape's `ShapeKind`.
- *
- * - **Rect family** (`rect`, `roundRect`, the various `*Rect` variants,
- *   `plaque`, `bevel`, `flowChartTerminator`, …): OOXML `cxnLst` order
- *   is `T(0), L(1), B(2), R(3)`; Waffle `FOUR_CARDINAL` is
- *   `N(0), E(1), S(2), W(3)` — i.e. `T, R, B, L` — so indices 1 and 3
- *   swap; 0 and 2 are unchanged. This is the default for any target
- *   without a more specific remap registered below.
- * - **Ellipse / oval**: PPTX `cxnLst` is 8 points CCW from top
- *   (`N, NW, W, SW, S, SE, E, NE`). The matching `ELLIPSE_SITES`
- *   override in `connection-sites/overrides.ts` stores entries in the
- *   same order, so the OOXML idx is the Waffle site index verbatim
- *   (identity remap).
- *
- * Other multi-vertex presets (`triangle` / `rtTriangle`, n-gons,
- * arrows, callouts) still fall through to the rect-family remap.
- * That's a noted incomplete spot, deferred to a follow-up — see the
- * top-of-file comment in `connection-sites/overrides.ts`. Out-of-range
- * indices pass through unchanged and the renderer's
- * `sites[idx] ?? sites[0]` fallback (`connector-frame.ts`) lands on N.
- */
-const OOXML_TO_WAFFLE_RECT_SITE_INDEX: readonly number[] = [0, 3, 2, 1];
-
-function ooxmlToWaffleSiteIndex(idx: number, targetKind?: ShapeKind): number {
-  if (targetKind === 'ellipse') return idx;
-  return OOXML_TO_WAFFLE_RECT_SITE_INDEX[idx] ?? idx;
-}
-
 function resolveEndpoint(
   cxn: Element | undefined,
   frame: SlideElement['frame'],
@@ -1308,7 +1342,7 @@ function resolveEndpoint(
         return {
           kind: 'attached',
           elementId: mapped,
-          siteIndex: ooxmlToWaffleSiteIndex(idxAttr ?? 0, targetKind),
+          siteIndex: presetSiteIndex(idxAttr ?? 0, targetKind),
         };
       }
     }

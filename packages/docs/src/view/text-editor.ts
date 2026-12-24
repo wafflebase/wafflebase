@@ -18,11 +18,12 @@ import type { PaginatedLayout } from './pagination.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
+import { runExtrasEqual } from '../model/run-extras.js';
 import type { TextMeasurer } from './measurer.js';
 import { HangulAssembler, isJamo, type HangulResult } from './hangul.js';
 import { detectUrlBeforeCursor, isSafeUrl } from './url-detect.js';
 import { findNextWordBoundary, findPrevWordBoundary, getWordRange } from './word-boundary.js';
-import { findVisualLine, hitTestLineAffinity } from './visual-line.js';
+import { findVisualLine, hitTestLineAffinity, ownsCaret } from './visual-line.js';
 import { detectTableBorder, createDragState, type BorderDragState } from './table-resize.js';
 import { computeCellLineLayouts } from './table-renderer.js';
 import { resolveNestedTableLayout } from './table-layout.js';
@@ -187,6 +188,13 @@ type CellGestureTarget =
       focus: DocPosition;
     };
 
+/** Open a link in a new tab. False when its scheme is not a safe one. */
+function openUrl(href: string): boolean {
+  if (!isSafeUrl(href)) return false;
+  window.open(href, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
 /**
  * Input handling for the document editor.
  * Uses a hidden textarea for keyboard input capture.
@@ -341,6 +349,9 @@ export class TextEditor {
 
   /** Callback invoked when Cmd/Ctrl+K is pressed to request link insertion. */
   onLinkRequest?: () => void;
+
+  /** Offered every link that is followed; `true` when the host took it. */
+  onFollowLink?: (href: string) => boolean;
 
   /** Callback invoked when Cmd/Ctrl+F is pressed to open find bar. */
   onFindRequest?: () => void;
@@ -2151,9 +2162,8 @@ export class TextEditor {
     // Ctrl+Click (or Cmd+Click on Mac) on a link opens it in a new tab
     if (e.ctrlKey || e.metaKey) {
       const href = this.getLinkHrefAtMouse(e);
-      if (href && isSafeUrl(href)) {
+      if (href && (this.onFollowLink?.(href) || openUrl(href))) {
         e.preventDefault();
-        window.open(href, '_blank', 'noopener,noreferrer');
         return;
       }
     }
@@ -2529,9 +2539,7 @@ export class TextEditor {
         !range ||
         (range.anchor.blockId === range.focus.blockId &&
           range.anchor.offset === range.focus.offset);
-      if (collapsed && isSafeUrl(href)) {
-        window.open(href, '_blank', 'noopener,noreferrer');
-      }
+      if (collapsed && !this.onFollowLink?.(href)) openUrl(href);
     }
   };
 
@@ -5138,7 +5146,8 @@ export class TextEditor {
       a.backgroundColor === b.backgroundColor &&
       a.superscript === b.superscript &&
       a.subscript === b.subscript &&
-      a.href === b.href
+      a.href === b.href &&
+      runExtrasEqual(a, b)
     );
   }
 
@@ -5391,6 +5400,22 @@ export class TextEditor {
     const paginatedLayout = this.getPaginatedLayout();
     const layout = this.getLayout();
     const canvasWidth = this.getCanvasWidth();
+
+    // At the end of a column the next line is at the top of another one.
+    if (layout.columns) {
+      const lines = paginatedLayout.pages[0].lines;
+      const here = findPageForPosition(paginatedLayout, pos.blockId, pos.offset, layout, this.cursor.lineAffinity)?.pageLine;
+      const next = here && lines[lines.indexOf(here) + direction];
+      if (here && next && next.line.column !== here.line.column) {
+        const shift = layout.columns.lefts[next.line.column ?? 0] - layout.columns.lefts[here.line.column ?? 0];
+        const y = getPageYOffset(paginatedLayout, 0) + next.y + next.line.height / 2;
+        const moved = paginatedPixelToPosition(paginatedLayout, layout, pixel.x + shift, y, canvasWidth);
+        if (moved) {
+          this.cursor.lineAffinity = moved.lineAffinity;
+          return moved;
+        }
+      }
+    }
 
     const step = layout.reversed ? -direction : direction;
     const newY = pixel.y + pixel.height * step + pixel.height / 2;
@@ -6438,11 +6463,12 @@ export class TextEditor {
     const lineOffset = pos.offset - charsBeforeLine;
 
     let charCount = 0;
-    for (const run of pageLine.line.runs) {
+    for (const [ri, run] of pageLine.line.runs.entries()) {
       const runLength = run.charEnd - run.charStart;
-      if (lineOffset >= charCount && lineOffset <= charCount + runLength) {
+      if (ownsCaret(pageLine.line, ri, lineOffset - charCount, lineAffinity)) {
         const localOff = lineOffset - charCount;
-        const charX = localOff > 0 ? run.charOffsets[localOff - 1] : 0;
+        const fromStart = localOff > 0 ? run.charOffsets[localOff - 1] : 0;
+        const charX = run.rtl ? run.width - fromStart : fromStart;
         const x = pageX + pageLine.x + run.x + charX;
         return { x, y: pageY + pageLine.y, height: pageLine.line.height };
       }

@@ -369,3 +369,17 @@ describe('YorkieSlidesStore — imported slide and picture fields', () => {
     }
   });
 });
+
+describe('YorkieSlidesStore — imported animations', () => {
+  it('keeps nested preset data and removes a field set to undefined', () => {
+    const { store, slideId } = makeStore();
+    const paragraphs = [{ index: 1, start: 'onClick' as const }];
+    const pptxPreset = { class: 'entr', id: 22, subtype: 1 };
+    store.batch(() =>
+      store.addAnimation(slideId, { ...makeAnim('a1'), byParagraph: true, paragraphs, pptxPreset }),
+    );
+    expect(store.read().slides[0].animations![0]).toMatchObject({ paragraphs, pptxPreset });
+    store.batch(() => store.updateAnimation(slideId, 'a1', { pptxPreset: undefined, paragraphs: undefined }));
+    expect(store.read().slides[0].animations).toEqual([{ ...makeAnim('a1'), byParagraph: true }]);
+  });
+});

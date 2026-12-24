@@ -6,13 +6,12 @@ import {
   formatAdjustments,
   snapToDefaults,
 } from '../../../../src/view/editor/interactions/adjustment';
-import { STAR_5_HANDLES } from '../../../../src/view/canvas/shapes/stars/star5';
-import type { AdjustmentSpec } from '../../../../src/view/canvas/shapes/builder';
+import { adjustmentHandles } from '../../../../src/view/canvas/shapes';
 
 describe('defaultAdjustmentsFor', () => {
   it('returns the spec defaults for a registered kind', () => {
     expect(defaultAdjustmentsFor('roundRect')).toEqual([16667]);
-    expect(defaultAdjustmentsFor('star5')).toEqual([19098]);
+    expect(defaultAdjustmentsFor('star5')).toEqual([19098, 105146, 110557]);
     expect(defaultAdjustmentsFor('wedgeRectCallout')).toEqual([-20833, 62500]);
   });
 
@@ -22,8 +21,7 @@ describe('defaultAdjustmentsFor', () => {
 });
 
 describe('snapToDefaults', () => {
-  it('snaps when each adjustment is within 5% of (max - min) of default', () => {
-    // roundRect default 16667, range 0..50000 → 5% = 2500
+  it('snaps when each adjustment is within 5% of the whole', () => {
     expect(snapToDefaults('roundRect', [16000])).toEqual([16667]);
     expect(snapToDefaults('roundRect', [18000])).toEqual([16667]);
   });
@@ -33,7 +31,7 @@ describe('snapToDefaults', () => {
   });
 
   it('all adjustments must qualify (multi-index)', () => {
-    // wedgeRectCallout defaults [-20833, 62500], ranges 200000 each → 5% = 10000
+    // wedgeRectCallout defaults [-20833, 62500]
     // both close → snap
     expect(snapToDefaults('wedgeRectCallout', [-22000, 60000])).toEqual([-20833, 62500]);
     // first close, second far → no snap
@@ -104,8 +102,8 @@ describe('adjustmentLocalToWorld / adjustmentWorldToLocal', () => {
       h: 100,
       rotation: Math.PI / 6,
     };
-    const handle = STAR_5_HANDLES[0];
-    const adjustments = [25000];
+    const handle = adjustmentHandles('star5')[0];
+    const adjustments = [25000, 105146, 110557];
     const local = handle.position({ w: frame.w, h: frame.h }, adjustments);
     const world = adjustmentLocalToWorld(frame, local);
     const backLocal = adjustmentWorldToLocal(frame, world);
@@ -124,42 +122,14 @@ describe('adjustmentLocalToWorld / adjustmentWorldToLocal', () => {
 });
 
 describe('formatAdjustments', () => {
-  const SINGLE: AdjustmentSpec[] = [
-    {
-      name: 'Corner radius',
-      defaultValue: 16667,
-      min: 0,
-      max: 50000,
-      format: (v) => `${(v / 1000).toFixed(1)}%`,
-    },
-  ];
-
-  const TAIL_XY: AdjustmentSpec[] = [
-    { name: 'Tail x', defaultValue: 0, min: -100000, max: 100000 },
-    { name: 'Tail y', defaultValue: 0, min: -100000, max: 100000 },
-  ];
-
-  const COLLIDING: AdjustmentSpec[] = [
-    { name: 'Bar thickness', defaultValue: 0, min: 0, max: 50000, axisLabel: 'bar' },
-    { name: 'Gap', defaultValue: 0, min: 0, max: 50000 },
-    { name: 'Slash thickness', defaultValue: 0, min: 0, max: 50000, axisLabel: 'slash' },
-  ];
-
-  it('single-axis returns the formatted value with no label', () => {
-    expect(formatAdjustments(SINGLE, [25000])).toBe('25.0%');
+  it('gives the one value a handle drags, without a label', () => {
+    expect(formatAdjustments('roundRect', adjustmentHandles('roundRect')[0], [25000])).toBe('25.0%');
   });
 
-  it('multi-axis falls back to lastWord when axisLabel is absent', () => {
-    expect(formatAdjustments(TAIL_XY, [50000, -75000])).toBe(
-      'x: 50000 / y: -75000',
-    );
-  });
-
-  it('axisLabel overrides the lastWord heuristic when present', () => {
-    // Without axisLabel both "Bar thickness" and "Slash thickness"
-    // would collapse to "thickness". The explicit labels disambiguate.
-    expect(formatAdjustments(COLLIDING, [20000, 10000, 5000])).toBe(
-      'bar: 20000 / gap: 10000 / slash: 5000',
-    );
+  it('labels the two values of a handle by what they follow', () => {
+    const [tail] = adjustmentHandles('wedgeRectCallout');
+    expect(formatAdjustments('wedgeRectCallout', tail, [50000, -75000])).toBe('x: 50.0% / y: -75.0%');
+    const [, end] = adjustmentHandles('blockArc');
+    expect(formatAdjustments('blockArc', end, [10800000, 5400000, 25000])).toBe('angle: 90° / radius: 25.0%');
   });
 });

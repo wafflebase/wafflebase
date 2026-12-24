@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { contentTypesXml, rootRelsXml } from './templates.js';
+import { contentTypesXml, REL_TYPES, rootRelsXml } from './templates.js';
 import { escapeXmlAttr } from './xml.js';
 
 interface Rel { id: string; type: string; target: string; external?: boolean; }
@@ -10,8 +10,10 @@ export class PptxWriter {
   private rels = new Map<string, Rel[]>(); // ownerPartPath → rels
   private relCounters = new Map<string, number>();
   private media = new Map<string, Uint8Array>(); // path → bytes
+  private workbooks = new Map<string, () => Promise<Uint8Array>>();
   private mediaSeq = 0;
   private fontSeq = 0;
+  private chartSeq = 0;
 
   addPart(path: string, xml: string, contentType?: string): void {
     this.parts.set(path, xml);
@@ -31,6 +33,17 @@ export class PptxWriter {
   addFont(eot: Uint8Array): string {
     const path = `fonts/font${++this.fontSeq}.fntdata`;
     this.media.set(`ppt/${path}`, eot);
+    return path;
+  }
+
+  /** Add a chart part, which refers to its workbook as `rId1`; its path under `ppt/`. */
+  addChart(xml: string, workbook: () => Promise<Uint8Array>): string {
+    const n = ++this.chartSeq;
+    const path = `charts/chart${n}.xml`;
+    this.addPart(`ppt/${path}`, xml, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
+    const book = `embeddings/Microsoft_Excel_Sheet${n}.xlsx`;
+    this.workbooks.set(`ppt/${book}`, workbook);
+    this.addRel(`ppt/${path}`, REL_TYPES.package, `../${book}`);
     return path;
   }
 
@@ -55,6 +68,7 @@ export class PptxWriter {
     zip.file('_rels/.rels', rootRelsXml());
     for (const [path, xml] of this.parts) zip.file(path, xml);
     for (const [path, bytes] of this.media) zip.file(path, bytes);
+    for (const [path, build] of this.workbooks) zip.file(path, await build());
     for (const [owner, list] of this.rels) {
       const relsPath = relsPathFor(owner);
       const body = list

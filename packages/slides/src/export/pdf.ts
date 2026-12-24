@@ -44,6 +44,9 @@ import {
   getOrLoadImage,
   isImageFailed,
 } from '../view/canvas/image-cache';
+import { slideLinkAreas } from '../view/canvas/link-areas';
+import type { LinkArea } from '../view/canvas/link-recorder';
+import { addPdfLinks } from './pdf-links';
 import { yieldToPaint } from './yield';
 
 /**
@@ -113,7 +116,7 @@ export async function exportSlidesPdf(
 
   // Dynamic import keeps pdf-lib (~150 KB) out of the editor bundle —
   // it loads only when the user actually exports.
-  const { PDFDocument } = await import('pdf-lib');
+  const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   if (opts.title) pdf.setTitle(opts.title);
 
@@ -144,6 +147,7 @@ export async function exportSlidesPdf(
     let done = 0;
     onProgress?.(0, total, 'slides');
     const exportDoc = prepareExportLayouts(doc, map);
+    const links: LinkArea[][] = [];
     for (const slide of doc.slides) {
       const cloned = prepareExportSlide(slide, doc, map);
 
@@ -171,6 +175,7 @@ export async function exportSlidesPdf(
         format === 'jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
       const page = pdf.addPage([pageWidth, pageHeight]);
       page.drawImage(image, { x: 0, y: 0, width: pageWidth, height: pageHeight });
+      links.push(slideLinkAreas(cloned, exportDoc));
 
       done += 1;
       onProgress?.(done, total, 'slides');
@@ -179,6 +184,7 @@ export async function exportSlidesPdf(
       // event-loop turn.
       if (onProgress && done < total) await yieldToPaint();
     }
+    addPdfLinks({ PDFName, PDFString }, pdf, pdf.getPages(), doc.slides, links, pageWidth / SLIDE_WIDTH);
   } finally {
     if (temp.length > 0) {
       evictImageSrcs(temp);

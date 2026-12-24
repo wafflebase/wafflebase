@@ -12,7 +12,7 @@ export type PlaceholderStyle = {
 
 /** Same shape as `BackgroundImage` in `presentation.ts`; kept inline
  *  here to avoid a circular dependency between master and presentation. */
-export type MasterBackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'tile'>;
+export type MasterBackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'tile'>;
 
 export type MasterBackground = {
   fill: Fill;

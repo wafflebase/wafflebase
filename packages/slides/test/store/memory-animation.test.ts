@@ -130,3 +130,12 @@ describe('MemSlidesStore animation ops', () => {
     expect(animation?.effect).toBe('zoomIn');
   });
 });
+
+it('updateAnimation removes a field set to undefined', () => {
+  const { store, slideId } = newStore();
+  store.batch(() => {
+    store.addAnimation(slideId, { ...anim('a1', 'e1'), pptxPreset: { class: 'entr', id: 22 } });
+    store.updateAnimation(slideId, 'a1', { effect: 'appear', pptxPreset: undefined });
+  });
+  expect(store.read().slides[0].animations).toEqual([{ ...anim('a1', 'e1'), effect: 'appear' }]);
+});

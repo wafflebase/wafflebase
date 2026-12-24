@@ -49,7 +49,7 @@ describe('bullets', () => {
 
   it('marks autonumbered lists too, and only when margins were authored', () => {
     expect(importPara('<a:pPr marL="0" indent="0"><a:buAutoNum type="arabicPeriod"/></a:pPr>').marker)
-      .toEqual({ marginLevel: 0 });
+      .toEqual({ marginLevel: 0, numbering: 'arabicPeriod' });
     expect(importPara('<a:pPr><a:buChar char="–"/></a:pPr>').marker).toEqual({ char: '–' });
     expect(importPara('<a:pPr marL="9525"/>').marker).toBeUndefined();
   });

@@ -247,7 +247,7 @@ describe('path gradients', () => {
     expect((await reparse<ShapeElement>(shapeToXml(s))).data.fill).toEqual(s.data.fill);
   });
 
-  it('keep "shape", and report it only on shapes painted face by face', async () => {
+  it('keep "shape", also on shapes painted face by face', async () => {
     const ctx = makeCtx();
     const s = await parse<ShapeElement>(sp(`${pathGrad('shape')}<a:ln w="2000">${pathGrad('shape')}</a:ln>`, { prst: 'ellipse' }), ctx);
     expect(s.data.fill).toEqual(radial('shape', center));
@@ -256,8 +256,9 @@ describe('path gradients', () => {
     const xml = shapeToXml(s);
     expect(xml).toContain('<a:path path="shape">');
     expect((await reparse<ShapeElement>(xml)).data).toEqual(s.data);
-    await parse(sp(pathGrad('shape'), { prst: 'can' }), ctx);
-    expect(ctx.report.paintsApproximated).toBe(1);
+    const can = await parse<ShapeElement>(sp(pathGrad('shape'), { prst: 'can' }), ctx);
+    expect(can.data.fill).toEqual(radial('shape', center));
+    expect(ctx.report.paintsApproximated).toBe(0);
   });
 
   it('move their focus with a mirrored line', async () => {

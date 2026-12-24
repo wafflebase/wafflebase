@@ -194,17 +194,12 @@ describe('selectAt — precise shape geometry', () => {
     expect(selectAt(slide, 100, 10, {}, [], hitOpts)).toEqual([]);
   });
 
-  it('selects a filled leftBracket along the visible stroke even though OPEN_PATH skips fill', () => {
-    // Brackets/braces are OPEN_PATH_KINDS: the renderer ignores `fill`
-    // and only strokes the path. v1 fell back to bbox here; v2 uses
-    // the stroke band so empty regions inside the bracket bbox stop
-    // selecting.
-    const bracket: Element = {
+  it('selects a leftBracket along its line, and inside only when it is filled', () => {
+    const bracket: Extract<Element, { type: 'shape' }> = {
       id: 'br', type: 'shape',
       frame: { x: 0, y: 0, w: 100, h: 200, rotation: 0 },
       data: {
         kind: 'leftBracket',
-        fill: { kind: 'srgb' as const, value: '#000' },
         stroke: { color: '#000', width: 2 },
       },
     };
@@ -212,6 +207,8 @@ describe('selectAt — precise shape geometry', () => {
     // The middle of the bbox at (50, 100) is far from the visible
     // C-shape outline → no hit.
     expect(selectAt(slide, 50, 100, {}, [], hitOpts)).toEqual([]);
+    bracket.data.fill = { kind: 'srgb', value: '#000' };
+    expect(selectAt(slide, 50, 100, {}, [], hitOpts)).toEqual(['br']);
   });
 });
 

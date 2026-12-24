@@ -513,6 +513,32 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
   still moves the item one step. Without it a list keeps the built-in indent,
   which is why existing decks do not move. The rule lives in docs'
   `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+- **Numbering.** `BlockMarker.numbering` is an `ST_TextAutonumberScheme` name
+  (`model/list-numbering.ts`) and `startAt` its first number. Only items that
+  carry a scheme count as PowerPoint does: deeper paragraphs do not restart a
+  level, another scheme or start does, and so does a plain paragraph at the
+  same level, which is why plain paragraphs keep their `listLevel`. Lists made
+  in the app carry none and count as in Docs.
+- **Picture bullets.** `BlockMarker.image` is drawn whole in a square of one em
+  on the baseline. `picturesOf` lists it, so it preloads and exports with the
+  other pictures.
+- **Tabs.** A paragraph with `tabStops` or `defaultTab` gives each tab a run of
+  its own (`LayoutRun.tab`) as wide as its stop asks; the hanging indent is a
+  stop too. Any other paragraph, so every Docs one, measures a tab as text.
+  `scaleTabStops` scales them with the text.
+- **Mixed directions.** `LayoutOptions.bidi` (slides and board only; Docs keeps
+  every word after the one before it) and right-to-left paragraphs go through
+  `view/bidi-line.ts`: the Unicode bidirectional algorithm without its explicit
+  embeddings and isolates, which are treated as neutral. The line is laid out
+  left to right, then its runs are cut where the direction changes and moved to
+  where they are read; the canvas orders the letters of a run. Runs keep
+  logical order while their `x` does not, and `LayoutLine.bidi` tells caret,
+  clicks and selection. An offset at a change of direction has two places;
+  `lineAffinity: 'forward'` picks the character after it. Arrow keys still move
+  in logical order.
+- **Columns.** `LayoutOptions.columns` lays text out at the column width, then
+  `view/flow-lines.ts` moves lines to their column (`LayoutLine.x`, `column`).
+  Every reader of a run's `x` adds the line's.
 - **Vertical text.** `LayoutOptions.vertical` (from `TextBody.direction`)
   keeps the turned layout of `vert` and gives each upright glyph one em of the
   line; `fillSpacedText` turns it back about the centre of its cell. Which

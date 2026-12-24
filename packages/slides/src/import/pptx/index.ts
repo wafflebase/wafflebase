@@ -120,6 +120,9 @@ export async function importPptx(
   }
   const presentation = parseXml(presentationXml);
 
+  const sections = descendant(presentation, 'sectionLst');
+  if (sections) report.sectionsDropped = children(sections, 'section').length;
+
   const slideSizeEmu = readSlideSize(presentation);
   const scale = emuScale(slideSizeEmu);
   // Per-deck logical height (width fixed at 1920). Drives both the layout
@@ -248,6 +251,7 @@ export async function importPptx(
   // `logicalHeight` (computed above) records a taller/shorter canvas for
   // a non-16:9 deck; a 16:9 deck lands on 1080 and is left absent so
   // authored decks keep their existing JSON shape.
+  const firstSlideNumber = attrInt(presentation.documentElement, 'firstSlideNum') ?? 1;
   const document: SlidesDocument = {
     meta: {
       title: 'Imported deck',
@@ -255,6 +259,7 @@ export async function importPptx(
       masterId: masters[0].id,
       ...(pxPerPt != null ? { pxPerPt } : {}),
       ...(logicalHeight !== SLIDE_HEIGHT ? { slideHeight: logicalHeight } : {}),
+      ...(firstSlideNumber !== 1 ? { firstSlideNumber } : {}),
     },
     themes,
     masters,

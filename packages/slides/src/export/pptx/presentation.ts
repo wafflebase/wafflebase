@@ -65,12 +65,17 @@ export function presentationToXml(
   // Notes size (standard A4-portrait proportions matching PowerPoint default).
   const notesSz = `<p:notesSz cx="6858000" cy="9144000"/>`;
 
+  const first = deck.meta.firstSlideNumber;
+  const firstSlideNum =
+    Number.isInteger(first) && first !== 1 ? ` firstSlideNum="${Math.min(9999, Math.max(0, first!))}"` : '';
+
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<p:presentation` +
     ` xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"` +
     ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"` +
     ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"` +
+    firstSlideNum +
     (embeddedFontLst && ` embedTrueTypeFonts="1"`) +
     `>` +
     masterIdLst +

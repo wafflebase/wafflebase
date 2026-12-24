@@ -255,3 +255,38 @@ describe('a stroke', () => {
     expect(elementToXml(el, xmlCtx)).toContain('<a:ln w="6350"><a:solidFill><a:srgbClr val="112233"/>');
   });
 });
+
+describe('color change and black-and-white', () => {
+  const blip = (effects: string) =>
+    `<p:pic><p:nvPicPr><p:cNvPr id="3" name="p"/></p:nvPicPr><p:blipFill><a:blip r:embed="r1">${effects}</a:blip></p:blipFill>` +
+    '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/></a:xfrm></p:spPr></p:pic>';
+  const white = '<a:srgbClr val="FFFFFF"/>';
+  const clear = '<a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr>';
+
+  it('keeps Set Transparent Color through a round trip', async () => {
+    const xml = blip(`<a:clrChange><a:clrFrom>${white}</a:clrFrom><a:clrTo>${clear}</a:clrTo></a:clrChange>`);
+    const image = await parse<ImageElement>(xml);
+    expect(image.data.colorChange).toEqual({
+      from: { kind: 'srgb', value: '#FFFFFF' },
+      to: { kind: 'srgb', value: '#FFFFFF', alpha: 0 },
+    });
+    expect((await reparse<ImageElement>(image)).data.colorChange).toEqual(image.data.colorChange);
+    const opaque = await parse<ImageElement>(xml.replace('<a:clrChange>', '<a:clrChange useA="0">'));
+    expect(opaque.data.colorChange?.to).toEqual({ kind: 'srgb', value: '#FFFFFF' });
+  });
+
+  it('keeps biLevel, as thousandths or a percentage', async () => {
+    for (const thresh of ['25000', '25%']) {
+      const image = await parse<ImageElement>(blip(`<a:biLevel thresh="${thresh}"/>`));
+      expect(image.data.recolor).toEqual({ kind: 'biLevel', threshold: 0.25 });
+      expect((await reparse<ImageElement>(image)).data.recolor).toEqual(image.data.recolor);
+    }
+  });
+
+  it('counts the effects it leaves out', async () => {
+    const ctx = makeCtx();
+    await parse(blip('<a:hsl hue="100"/><a:tint amt="5000"/>'), ctx);
+    await parse(blip('<a:grayscl/><a:extLst/>'), ctx);
+    expect(ctx.report.pictureEffectsDropped).toBe(1);
+  });
+});

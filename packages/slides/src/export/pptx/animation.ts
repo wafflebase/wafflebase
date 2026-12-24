@@ -1,45 +1,20 @@
 /**
- * Serialize slide transitions and object animations to OOXML.
+ * Serialize slide transitions and object animations to OOXML; the inverse of
+ * `src/import/pptx/transition-map.ts` and `src/import/pptx/timing.ts`.
  *
- * Inverse of `src/import/pptx/transition-map.ts` and
- * `src/import/pptx/timing.ts`.
- *
- * Model fidelity:
- * - `SlideTransition` stores an abstract type + optional direction + durationMs.
- *   No raw OOXML node is preserved by the importer, so we emit the closest
- *   OOXML `<p:transition>` child element. The `spd` attribute encodes
- *   durationMs in three discrete buckets (slow/med/fast).
- * - `SlideAnimation` preserves `pptxPreset` for unmapped OOXML presets and
- *   `motionPath` for `<p:animMotion>` paths. Known presets are round-tripped
- *   via the same presetClass/presetID table the importer uses.
- *
- * Approximations (documented):
- * - Transition durationMs is bucketed to slow(1000)/med(500)/fast(250); any
- *   non-standard value rounds to the nearest bucket.
- * - The `'slide'` transition type has no single OOXML tag — it is emitted
- *   as `<p:push>` (the closest directional effect).
- * - `'dissolve'` is emitted as `<p:dissolve>` (OOXML has a dissolve element).
- * - For animations, click-group wrapping mirrors the importer's reading order:
- *   each `onClick` starts a new click group; `withPrev`/`afterPrev` continue
- *   the current group.
- * - `byParagraph` emits a `<p:txEl><p:pRg st="0" end="9999"/></p:txEl>`
- *   as a best-effort range to trigger by-paragraph behaviour.
- * - `motionPath` is round-tripped verbatim into `<p:animMotion path="...">`.
- *
- * OOXML timing tree shape (matches what `parseTiming` in timing.ts reads):
- *   p:timing > p:tnLst > p:par > p:cTn(nodeType="tmRoot") > p:childTnLst
- *     > p:seq > p:cTn(nodeType="mainSeq") > p:childTnLst
- *         > p:par (click group) > p:cTn > p:childTnLst
- *             > p:par (effect) > p:cTn[presetClass,presetID,nodeType,dur]
- *
- * NOTE: `nodeType="mainSeq"` belongs on the `<p:cTn>` *inside* `<p:seq>`,
- * not on `<p:seq>` itself. The importer checks `attr(cTn, 'nodeType')` on the
- * seq's child cTn, not on the seq element. Similarly click-group cTns carry
- * no nodeType — only the effect cTn carries `clickEffect`/`withEffect`/etc.
+ * `slide.transition` and `slide.animations` hold whatever JSON was persisted
+ * (an import, the content PUT API, an older schema), so nothing here
+ * interpolates one of their values raw: numbers go through `toXmlInt`, names
+ * through a closed `Map` (an object lookup would consult the prototype chain)
+ * and the two free strings, a preset's class and a motion path, are escaped.
  */
 
-import type { AnimEffect, AnimEasing } from '../../model/element.js';
+import type { AnimEasing } from '../../model/element.js';
 import type { SlideAnimation, SlideTransition } from '../../model/presentation.js';
+import { SIDE, animationPreset, effectPreset, type PresetInfo, type PresetRef } from '../../anim/presets.js';
+import { expandParagraphs } from '../../anim/timeline.js';
+import { autoAdvanceMs } from '../../anim/transition.js';
+import { FULL_TURN, GROW_SCALE } from '../../import/pptx/timing.js';
 import { escapeXmlAttr } from './xml.js';
 
 // ---------------------------------------------------------------------------
@@ -47,308 +22,330 @@ import { escapeXmlAttr } from './xml.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Maps `SlideTransition['type']` to the OOXML child element local name.
- * `'none'` emits `<p:cut/>` (instant cut), `'slide'` approximates to `<p:push>`.
- *
- * A `Map` (read with an explicit `?? 'cut'` fallback), not an object literal,
- * for the same reason as the connector/shape/layout lookups: `transition.type`
- * is persisted JSON the content PUT API lets a caller set to any string, and an
- * object lookup consults the prototype chain — a type of `constructor` would
- * resolve to an inherited `Object.prototype` member and be stringified into the
- * element *name*, while an unknown own key would emit `<p:undefined/>`.
+ * `SlideTransition['type']` → effect tag. `'none'` is an instant cut and
+ * `'slide'` the closest directional effect.
  */
 const TYPE_TO_TAG = new Map<string, string>([
   ['none', 'cut'],
   ['fade', 'fade'],
   ['dissolve', 'dissolve'],
-  ['slide', 'push'],   // approximation; closest OOXML directional effect
-  ['flip', 'flip'],
-  ['cube', 'cube'],
+  ['slide', 'push'],
   ['wipe', 'wipe'],
   ['push', 'push'],
 ]);
+/** Those PowerPoint has only since 2010, outside the `p:` namespace. */
+const TYPE_TO_P14_TAG = new Map<string, string>([
+  ['flip', 'flip'],
+  ['cube', 'prism'],
+]);
 
-/**
- * Coerce a persisted numeric field to the integer an OOXML attribute expects.
- *
- * `durationMs` / `delayMs` / `pptxPreset.id` / `pptxPreset.subtype` are typed
- * as numbers but hold whatever JSON was persisted (PPTX import, the content
- * PUT API, an older schema). Interpolated raw, a string there closes the
- * attribute and injects its own timing nodes into every exported `.pptx`.
- * Returning only `String(Math.round(n))` of a finite number — or the caller's
- * fallback — makes these attributes injection-free by construction rather than
- * by escaping.
- */
+/** The integer an attribute expects, or `fallback` for anything else. */
 function toXmlInt(value: unknown, fallback: number): string {
   const n = Number(value);
   return String(Number.isFinite(n) ? Math.round(n) : fallback);
 }
 
-/** Milliseconds → OOXML `spd` attribute (three-bucket). */
+/** What the importer reads each `spd` as. */
+const SPEEDS = new Map<number, string>([
+  [250, 'fast'],
+  [500, 'med'],
+  [1000, 'slow'],
+]);
+
+/** Milliseconds → the closest `spd`. */
 function msToSpd(ms: number): string {
-  if (ms <= 375) return 'fast';   // ≤375 ms → fast (midpoint 250–500)
-  if (ms <= 750) return 'med';    // ≤750 ms → med  (midpoint 500–1000)
+  if (ms <= 375) return 'fast';
+  if (ms <= 750) return 'med';
   return 'slow';
 }
 
-/**
- * `AnimDirection` → OOXML `dir` attribute (l/r/u/d).
- *
- * A `Map` for the same reason as {@link TYPE_TO_TAG}; an unknown direction
- * omits the attribute entirely rather than emitting `dir="undefined"`.
- */
+/** The side the next slide comes from → `dir`, the way it moves. */
 const DIR_TO_ATTR = new Map<string, string>([
-  ['left', 'l'],
-  ['right', 'r'],
-  ['up', 'u'],
-  ['down', 'd'],
+  ['left', 'r'],
+  ['right', 'l'],
+  ['up', 'd'],
+  ['down', 'u'],
 ]);
 
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const P14_NS = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
+
 /**
- * Serialize a `SlideTransition` to a `<p:transition>` XML string.
- *
- * The OOXML `spd` attribute encodes duration in three buckets.
- * Directional transitions (`push`, `wipe`) include a child element with
- * a `dir` attribute when a direction is specified.
+ * Serialize a `SlideTransition` to `<p:transition>`. What only PowerPoint 2010+
+ * knows, a duration `spd` has no word for or a 3-D effect, comes in
+ * `<mc:AlternateContent>` with the closest plain transition as its fallback.
  */
 export function transitionToXml(t: SlideTransition): string {
   const spd = msToSpd(t.durationMs);
-  const spdAttr = spd !== 'med' ? ` spd="${spd}"` : '';  // med is the default, omit for brevity
+  const advance = autoAdvanceMs(t);
+  const attrs =
+    (spd !== 'med' ? ` spd="${spd}"` : '') +
+    (t.advanceOnClick === false ? ' advClick="0"' : '') +
+    (advance !== undefined ? ` advTm="${toXmlInt(advance, 0)}"` : '');
 
-  const tag = TYPE_TO_TAG.get(t.type) ?? 'cut';
+  const p14 = TYPE_TO_P14_TAG.get(t.type);
+  const tag = p14 ? 'fade' : (TYPE_TO_TAG.get(t.type) ?? 'cut');
+  // Without a direction our wipe starts at the left, OOXML's at the right.
+  const direction = t.direction ?? (tag === 'wipe' ? 'left' : undefined);
+  const dir = tag === 'push' || tag === 'wipe' ? DIR_TO_ATTR.get(direction as string) : undefined;
+  const effect = `<p:${tag}${dir ? ` dir="${dir}"` : ''}/>`;
+  const plain = `<p:transition${attrs}>${effect}</p:transition>`;
 
-  // Direction attribute for push/wipe types.
-  const dir =
-    t.type === 'push' || t.type === 'wipe' || t.type === 'slide'
-      ? DIR_TO_ATTR.get(t.direction as string)
-      : undefined;
-  const dirAttr = dir ? ` dir="${dir}"` : '';
-
-  // 'none' / 'cut' and 'fade' / 'dissolve' have no direction; their child is self-closing.
-  const child = `<p:${tag}${dirAttr}/>`;
-
-  return `<p:transition${spdAttr}>${child}</p:transition>`;
+  const exact = tag !== 'cut' && t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
+  if (!p14 && !exact) return plain;
+  const duration = exact ? ` p14:dur="${toXmlInt(t.durationMs, 500)}"` : '';
+  return (
+    `<mc:AlternateContent xmlns:mc="${MC_NS}">` +
+    `<mc:Choice xmlns:p14="${P14_NS}" Requires="p14">` +
+    `<p:transition${attrs}${duration}>${p14 ? `<p14:${p14}/>` : effect}</p:transition>` +
+    `</mc:Choice><mc:Fallback>${plain}</mc:Fallback></mc:AlternateContent>`
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Animation (timing) serialization
 // ---------------------------------------------------------------------------
 
-/**
- * OOXML `presetClass` strings per `AnimCategory`. A `Map` with an explicit
- * `?? 'entr'` fallback — see {@link TYPE_TO_TAG}.
- */
+/** `AnimStart` → `nodeType`, defaulting to a click. */
+const START_TO_NODE_TYPE = new Map<string, string>([
+  ['onClick', 'clickEffect'],
+  ['withPrev', 'withEffect'],
+  ['afterPrev', 'afterEffect'],
+]);
+
+/** `AnimCategory` → `presetClass`, for an effect we do not know. */
 const CATEGORY_TO_CLASS = new Map<string, string>([
   ['entrance', 'entr'],
   ['exit', 'exit'],
   ['emphasis', 'emph'],
 ]);
 
-/**
- * `AnimEffect` → OOXML `{ presetClass, presetID }`.
- * Mirrors the PRESET_EFFECT table in `src/import/pptx/anim-preset-map.ts`.
- * A `Map` for the same prototype-chain reason as {@link TYPE_TO_TAG}.
- */
-const EFFECT_TO_PRESET = new Map<string, { cls: string; id: number }>([
-  // Entrance
-  ['appear',     { cls: 'entr', id: 1  }],
-  ['flyIn',      { cls: 'entr', id: 2  }],
-  ['spin',       { cls: 'entr', id: 8  }],
-  ['fadeIn',     { cls: 'entr', id: 10 }],
-  ['zoomIn',     { cls: 'entr', id: 23 }],
-  // Exit
-  ['disappear',  { cls: 'exit', id: 1  }],
-  ['flyOut',     { cls: 'exit', id: 2  }],
-  ['fadeOut',    { cls: 'exit', id: 10 }],
-  ['zoomOut',    { cls: 'exit', id: 23 }],
-  // Emphasis
-  ['grow',       { cls: 'emph', id: 6  }],
-  ['pulse',      { cls: 'emph', id: 18 }],
-]);
-
-/** `AnimDirection` → OOXML fly subtype (bitmask). Inverse of SUBTYPE_TO_DIRECTION. */
-const DIR_TO_SUBTYPE = new Map<string, number>([
-  ['right', 1],
-  ['left',  2],
-  ['up',    4],
-  ['down',  8],
-]);
-
-const FLY_EFFECTS = new Set<AnimEffect>(['flyIn', 'flyOut']);
-
-/** `AnimStart` → OOXML `nodeType` attribute. Closed, defaulting to a click. */
-const START_TO_NODE_TYPE = new Map<string, string>([
-  ['onClick',   'clickEffect'],
-  ['withPrev',  'withEffect'],
-  ['afterPrev', 'afterEffect'],
-]);
-
-/**
- * `AnimEasing` → OOXML `accel`/`decel` hundredths-of-percent values.
- * Absent easing (model default = easeInOut) emits both accel=50000 decel=50000.
- */
+/** Absent easing is the engine's default, `easeInOut`. */
 function easingAttrs(easing: AnimEasing | undefined): string {
   switch (easing) {
-    case 'easeIn':    return ' accel="100000"';
-    case 'easeOut':   return ' decel="100000"';
-    case 'linear':    return '';
-    case 'easeInOut':
+    case 'easeIn':
+      return ' accel="100000"';
+    case 'easeOut':
+      return ' decel="100000"';
+    case 'linear':
+      return '';
     default:
       return ' accel="50000" decel="50000"';
   }
 }
 
+/** Wipe direction by the side it starts at (`presetSubtype`). */
+const WIPE_FILTERS = new Map<number | undefined, string>([
+  [SIDE.top, 'wipe(up)'],
+  [SIDE.right, 'wipe(right)'],
+  [SIDE.bottom, 'wipe(down)'],
+  [SIDE.left, 'wipe(left)'],
+]);
+const SPLIT_FILTERS = new Map<number | undefined, string>([
+  [21, 'barn(inVertical)'],
+  [26, 'barn(inHorizontal)'],
+  [37, 'barn(outVertical)'],
+  [42, 'barn(outHorizontal)'],
+]);
+
+type Key = string | number;
+
 /**
- * Emit a single effect `<p:par>` block for one `SlideAnimation`.
- *
- * @param anim   - the animation model object
- * @param spid   - the integer shape ID for the element (from `elementIdToSpid`)
+ * The behaviors that make up an effect. PowerPoint plays these; the preset
+ * beside them only names the entry of its menu.
  */
-function effectParXml(anim: SlideAnimation, spid: number): string {
-  const nodeType = START_TO_NODE_TYPE.get(anim.start) ?? 'clickEffect';
+function behaviorsXml(
+  anim: SlideAnimation,
+  { category, motion, ref }: PresetInfo & { ref: PresetRef },
+  target: string,
+): string {
+  const ms = Math.max(0, Number(toXmlInt(anim.durationMs, 500)));
   const easing = easingAttrs(anim.easing);
+  const exit = category === 'exit';
+  const cBhvr = (attrName: string, timing: string, inner = ''): string =>
+    `<p:cBhvr><p:cTn id="0" ${timing}${inner ? `>${inner}</p:cTn>` : '/>'}${target}` +
+    (attrName && `<p:attrNameLst>${attrName.split(' ').map((n) => `<p:attrName>${n}</p:attrName>`).join('')}</p:attrNameLst>`) +
+    `</p:cBhvr>`;
+  const running = (attrName = '', dur = ms, more = ''): string =>
+    cBhvr(attrName, `dur="${dur}"${more}${easing} fill="hold"`);
+  const visibility = (value: string, delay: number): string =>
+    `<p:set>` +
+    cBhvr('style.visibility', 'dur="1" fill="hold"', `<p:stCondLst><p:cond delay="${delay}"/></p:stCondLst>`) +
+    `<p:to><p:strVal val="${value}"/></p:to></p:set>`;
+  const filtered = (filter: string): string =>
+    `<p:animEffect transition="${exit ? 'out' : 'in'}" filter="${escapeXmlAttr(filter)}">` +
+    `${running()}</p:animEffect>`;
+  const val = (v: Key): string =>
+    typeof v === 'number' ? `<p:fltVal val="${v}"/>` : `<p:strVal val="${v}"/>`;
+  /** From `away` to where the element belongs, or back on an exit. */
+  const moved = (attrName: string, away: Key, home: Key = `#${attrName}`): string => {
+    const [from, to] = exit ? [home, away] : [away, home];
+    return (
+      `<p:anim calcmode="lin" valueType="num">${running(attrName)}<p:tavLst>` +
+      `<p:tav tm="0"><p:val>${val(from)}</p:val></p:tav>` +
+      `<p:tav tm="100000"><p:val>${val(to)}</p:val></p:tav></p:tavLst></p:anim>`
+    );
+  };
+  const scaled = (by: number, timing: string): string =>
+    `<p:animScale>${timing}<p:by x="${by}" y="${by}"/></p:animScale>`;
 
-  let presetClass: string;
-  let presetID: string;
-  let presetSubtype: unknown;
-
-  if (anim.pptxPreset) {
-    // Preserved unknown preset — write back the raw class/id/subtype.
-    presetClass = anim.pptxPreset.class;
-    presetID = toXmlInt(anim.pptxPreset.id, 1);
-    presetSubtype = anim.pptxPreset.subtype;
-  } else {
-    const preset = EFFECT_TO_PRESET.get(anim.effect);
-    presetClass =
-      preset?.cls ?? CATEGORY_TO_CLASS.get(anim.category) ?? 'entr';
-    presetID = toXmlInt(preset?.id, 1);
-    if (FLY_EFFECTS.has(anim.effect) && anim.direction !== undefined) {
-      presetSubtype = DIR_TO_SUBTYPE.get(anim.direction);
+  const moves = (): string => {
+    switch (motion) {
+      case 'wipe':
+        return filtered(WIPE_FILTERS.get(ref.subtype) ?? 'wipe(left)');
+      case 'split':
+        return filtered(SPLIT_FILTERS.get(ref.subtype) ?? 'barn(inVertical)');
+      case 'float':
+        return filtered('fade') + moved('ppt_y', `#ppt_y${ref.id === 47 ? '-' : '+'}.1`);
+      case 'fly': {
+        const sides = ref.subtype ?? SIDE.left;
+        const away = (low: number, high: number, at: string, size: string): string =>
+          sides & low ? `0-#${size}/2` : sides & high ? `1+#${size}/2` : `#${at}`;
+        return (
+          moved('ppt_x', away(SIDE.left, SIDE.right, 'ppt_x', 'ppt_w')) +
+          moved('ppt_y', away(SIDE.top, SIDE.bottom, 'ppt_y', 'ppt_h'))
+        );
+      }
+      case 'spin':
+        return `<p:animRot by="${FULL_TURN}">${running('r')}</p:animRot>`;
+      case 'path':
+      case 'none':
+        return '';
+      case 'effect':
+        break;
     }
-  }
+    if (category === 'emphasis') {
+      if (ref.id === 6) return scaled(GROW_SCALE, running());
+      return scaled(PULSE_SCALE, running('', Math.round(ms / 2), ' autoRev="1"'));
+    }
+    if (ref.id === 1) return '';
+    if (ref.id === 23) return moved('ppt_w', 0) + moved('ppt_h', 0);
+    if (ref.id === 53) return moved('ppt_w', 0) + moved('ppt_h', 0) + filtered('fade');
+    if (ref.id === 49) return moved('style.rotation', 360, 0);
+    return filtered(ref.filter ?? 'fade');
+  };
 
-  const subtypeAttr =
-    presetSubtype === undefined || presetSubtype === null
-      ? ''
-      : ` presetSubtype="${toXmlInt(presetSubtype, 0)}"`;
-
-  // Build target element — spTgt with optional txEl for byParagraph.
-  const tgtEl = anim.byParagraph
-    ? `<p:tgtEl><p:spTgt spid="${spid}"><p:txEl><p:pRg st="0" end="9999"/></p:txEl></p:spTgt></p:tgtEl>`
-    : `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
-
-  // Build the innermost behavior element — use animEffect for known presets,
-  // animMotion for motion paths, otherwise a plain anim.
-  let behaviorEl: string;
-  if (anim.motionPath !== undefined) {
-    behaviorEl =
-      `<p:animMotion path="${escapeXmlAttr(anim.motionPath)}">` +
-      `<p:cBhvr>${tgtEl}</p:cBhvr>` +
-      `</p:animMotion>`;
-  } else {
-    behaviorEl =
-      `<p:animEffect transition="in">` +
-      `<p:cBhvr>${tgtEl}</p:cBhvr>` +
-      `</p:animEffect>`;
-  }
-
-  const cTn =
-    `<p:cTn id="0" dur="${toXmlInt(anim.durationMs, 500)}" nodeType="${nodeType}"` +
-    ` presetClass="${escapeXmlAttr(presetClass)}" presetID="${presetID}"${subtypeAttr}${easing}>` +
-    `<p:stCondLst><p:cond evt="onNext" delay="${toXmlInt(anim.delayMs ?? 0, 0)}"/></p:stCondLst>` +
-    `<p:childTnLst>${behaviorEl}</p:childTnLst>` +
-    `</p:cTn>`;
-
-  return `<p:par>${cTn}</p:par>`;
+  const path =
+    typeof anim.motionPath === 'string'
+      ? `<p:animMotion origin="layout" path="${escapeXmlAttr(anim.motionPath)}" pathEditMode="relative">` +
+        `${running('ppt_x ppt_y')}</p:animMotion>`
+      : '';
+  const body = moves() + path;
+  if (exit) return body + visibility('hidden', Math.max(0, body ? ms - 1 : 0));
+  // An emphasis we cannot tell PowerPoint how to play still needs a target.
+  return category === 'entrance' || !body ? visibility('visible', 0) + body : body;
 }
 
-/**
- * Group animations into click groups.
- * A new click group starts whenever `anim.start === 'onClick'`.
- */
-function groupByClick(anims: SlideAnimation[]): SlideAnimation[][] {
-  const groups: SlideAnimation[][] = [];
-  for (const anim of anims) {
-    if (anim.start === 'onClick' || groups.length === 0) {
-      groups.push([anim]);
-    } else {
-      groups[groups.length - 1].push(anim);
-    }
-  }
-  return groups;
+/** The engine's own pulse, in 1/1000 percent. */
+const PULSE_SCALE = 120_000;
+
+interface Effect {
+  anim: SlideAnimation;
+  paragraph?: number;
+  spid: number;
 }
 
+const delayOf = (anim: SlideAnimation): number =>
+  Math.max(0, Number(toXmlInt(anim.delayMs ?? 0, 0)));
+
+/** One effect, `<p:par>` and all. */
+function effectXml({ anim, paragraph, spid }: Effect): string {
+  const cls = CATEGORY_TO_CLASS.get(anim.category) ?? 'entr';
+  const appear: PresetRef = { class: cls, id: 1 };
+  const preset = animationPreset(anim) ??
+    effectPreset(anim.effect, anim.direction) ?? {
+      ref: appear,
+      category: cls === 'exit' ? ('exit' as const) : ('entrance' as const),
+      effect: 'appear' as const,
+      motion: 'effect' as const,
+    };
+  const { ref } = preset;
+  const byParagraph = paragraph !== undefined;
+  const target =
+    `<p:tgtEl><p:spTgt spid="${spid}"` +
+    (byParagraph
+      ? `><p:txEl><p:pRg st="${paragraph}" end="${paragraph}"/></p:txEl></p:spTgt>`
+      : '/>') +
+    `</p:tgtEl>`;
+  return (
+    `<p:par><p:cTn id="0" presetID="${toXmlInt(ref.id, 1)}" presetClass="${escapeXmlAttr(ref.class)}"` +
+    ` presetSubtype="${toXmlInt(ref.subtype, 0)}" fill="hold"${byParagraph ? ' grpId="0"' : ''}` +
+    ` nodeType="${START_TO_NODE_TYPE.get(anim.start) ?? 'clickEffect'}">` +
+    `<p:stCondLst><p:cond delay="${delayOf(anim)}"/></p:stCondLst>` +
+    `<p:childTnLst>${behaviorsXml(anim, preset, target)}</p:childTnLst></p:cTn></p:par>`
+  );
+}
+
+/** Split `list` before each item `starts` accepts. */
+function splitBefore<T>(list: readonly T[], starts: (item: T) => boolean): T[][] {
+  const out: T[][] = [];
+  for (const item of list) {
+    if (out.length === 0 || starts(item)) out.push([item]);
+    else out[out.length - 1].push(item);
+  }
+  return out;
+}
+
+/** The main sequence is the second node of the tree; see `renumberCTnIds`. */
+const MAIN_SEQUENCE_ID = 2;
+
+/** One click and what follows it without another. */
+function clickXml(effects: Effect[]): string {
+  let at = 0;
+  // "After previous" waits in a group of its own, for all that runs before it.
+  const groups = splitBefore(effects, (e) => e.anim.start === 'afterPrev').map((group) => {
+    const xml =
+      `<p:par><p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="${at}"/></p:stCondLst>` +
+      `<p:childTnLst>${group.map(effectXml).join('')}</p:childTnLst></p:cTn></p:par>`;
+    const ends = group.map((e) => delayOf(e.anim) + Math.max(0, Number(toXmlInt(e.anim.durationMs, 500))));
+    at += ends.reduce((a, b) => Math.max(a, b), 0);
+    return xml;
+  });
+  const start = effects[0].anim.start;
+  // The first effects of a slide may wait for the slide only.
+  const onEntry =
+    start === 'withPrev' || start === 'afterPrev'
+      ? `<p:cond evt="onBegin" delay="0"><p:tn val="${MAIN_SEQUENCE_ID}"/></p:cond>`
+      : '';
+  return (
+    `<p:par><p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${onEntry}</p:stCondLst>` +
+    `<p:childTnLst>${groups.join('')}</p:childTnLst></p:cTn></p:par>`
+  );
+}
+
+const onSlide = (event: string): string =>
+  `<p:cond evt="${event}" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond>`;
+
 /**
- * Serialize an array of `SlideAnimation` objects to a `<p:timing>` XML string.
+ * Serialize a slide's animations to `<p:timing>`, in the tree PowerPoint
+ * itself writes (see `parseTiming`). `''` when none has a target.
  *
- * Returns `''` for an empty array (no timing element in the slide XML).
- *
- * @param anims           - ordered animation list for the slide
- * @param elementIdToSpid - map from model element id → OOXML integer shape id;
- *                          elements not in the map are skipped (report-worthy
- *                          in the caller, not here)
- *
- * OOXML timing tree structure (mirrors what `parseTiming` in timing.ts reads):
- *
- *   p:timing
- *     p:tnLst
- *       p:par                              ← tmRoot wrapper
- *         p:cTn nodeType="tmRoot"
- *           p:childTnLst
- *             p:seq                        ← main sequence container
- *               p:cTn nodeType="mainSeq"  ← nodeType is on p:cTn, NOT p:seq
- *                 p:childTnLst
- *                   p:par                  ← one click-group (per onClick)
- *                     p:cTn               ← NO nodeType here
- *                       p:childTnLst
- *                         p:par            ← one effect par
- *                           p:cTn nodeType="clickEffect"|"withEffect"|"afterEffect"
+ * @param elementIdToSpid - model element id → shape id on the slide; effects on
+ *                          elements it lacks are left out
+ * @param paragraphCounts - `buildParagraphCounts` of the slide
  */
 export function animationsToTimingXml(
   anims: SlideAnimation[],
-  elementIdToSpid?: Map<string, number>,
+  elementIdToSpid: ReadonlyMap<string, number> = new Map(),
+  paragraphCounts?: ReadonlyMap<string, number>,
 ): string {
-  if (anims.length === 0) return '';
+  const effects = expandParagraphs(anims, paragraphCounts).flatMap(({ anim, paragraph }) => {
+    const spid = elementIdToSpid.get(anim.elementId);
+    return spid === undefined ? [] : [{ anim, paragraph, spid }];
+  });
+  if (effects.length === 0) return '';
 
-  const idToSpid = elementIdToSpid ?? new Map<string, number>();
-
-  const groups = groupByClick(anims);
-
-  const clickGroupXmls: string[] = [];
-  for (const group of groups) {
-    const effectPars: string[] = [];
-    for (const anim of group) {
-      const spid = idToSpid.get(anim.elementId);
-      if (spid === undefined) continue; // element not on slide — skip
-      effectPars.push(effectParXml(anim, spid));
-    }
-    if (effectPars.length === 0) continue;
-
-    // Click-group cTn has NO nodeType — the nodeType lives on each effect cTn.
-    const clickGroupCTn =
-      `<p:cTn id="0">` +
-      `<p:childTnLst>${effectPars.join('')}</p:childTnLst>` +
-      `</p:cTn>`;
-    clickGroupXmls.push(`<p:par>${clickGroupCTn}</p:par>`);
-  }
-
-  if (clickGroupXmls.length === 0) return '';
-
-  // `nodeType="mainSeq"` belongs on the p:cTn child of p:seq, NOT on p:seq
-  // itself. The importer checks `attr(child(seqEl, 'cTn'), 'nodeType')`.
-  const mainSeq =
-    `<p:seq>` +
-    `<p:cTn id="0" nodeType="mainSeq">` +
-    `<p:childTnLst>${clickGroupXmls.join('')}</p:childTnLst>` +
-    `</p:cTn>` +
-    `</p:seq>`;
-
-  const tmRoot =
-    `<p:par>` +
-    `<p:cTn id="0" nodeType="tmRoot">` +
-    `<p:childTnLst>${mainSeq}</p:childTnLst>` +
-    `</p:cTn>` +
-    `</p:par>`;
-
-  return `<p:timing><p:tnLst>${tmRoot}</p:tnLst></p:timing>`;
+  const starts = (e: Effect): boolean => e.anim.start !== 'withPrev' && e.anim.start !== 'afterPrev';
+  const clicks = splitBefore(effects, starts).map(clickXml).join('');
+  const built = new Set(effects.filter((e) => e.paragraph !== undefined).map((e) => e.spid));
+  const builds = [...built].map((spid) => `<p:bldP spid="${spid}" grpId="0" build="p"/>`).join('');
+  return (
+    `<p:timing><p:tnLst><p:par><p:cTn id="0" dur="indefinite" restart="never" nodeType="tmRoot">` +
+    `<p:childTnLst><p:seq concurrent="1" nextAc="seek">` +
+    `<p:cTn id="0" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>` +
+    `<p:prevCondLst>${onSlide('onPrev')}</p:prevCondLst>` +
+    `<p:nextCondLst>${onSlide('onNext')}</p:nextCondLst>` +
+    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>` +
+    `${builds && `<p:bldLst>${builds}</p:bldLst>`}</p:timing>`
+  );
 }

@@ -21,6 +21,7 @@
  * exporting only what the importer reads.
  */
 import type {
+  ChartElement,
   Element,
   GroupElement,
   ImageElement,
@@ -33,6 +34,8 @@ import { imageToXml } from './image.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
 import { connectorToXml, type ConnectorBox } from './connector.js';
+import { chartFrameToXml } from './chart.js';
+import { withElementLink } from './link.js';
 import { escapeXmlAttr } from './xml.js';
 
 export interface ElementXmlCtx {
@@ -60,11 +63,16 @@ export interface ElementXmlCtx {
    */
   connectorLabel?(el: ConnectorElement): TextElement | null;
   /**
-   * Resolve a text run's `href` to a slide-local external relationship ID
-   * for `<a:hlinkClick>`. Threaded into every text-bearing serializer
+   * Write the chart part of a chart element and return its relationship ID;
+   * `null` when it has no series. Optional: absent ⇒ charts drop.
+   */
+  addChart?(el: ChartElement): string | null;
+  /**
+   * Resolve the link of a text run or an element to a slide-local relationship
+   * ID for `<a:hlinkClick>`. Threaded into every text-bearing serializer
    * (shape, text box, table cell).
    */
-  resolveHyperlinkRId(href: string): string;
+  resolveHyperlinkRId(href: string): string | null;
 }
 
 /**
@@ -75,13 +83,18 @@ export interface ElementXmlCtx {
  * to reconstruct a `TextElement` (not a `ShapeElement`) on re-import.
  */
 export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
+  const link = el.type === 'connector' || el.type === 'chart' ? undefined : el.data.link;
+  return withElementLink(bareElementToXml(el, ctx), link, ctx.resolveHyperlinkRId);
+}
+
+function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
   switch (el.type) {
     case 'text':
       return textElementToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'shape':
       return shapeToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'image': {
-      // A dropped image is skipped the way an unserializable chart is: the
+      // A dropped image is skipped the way a chart without data is: the
       // element disappears, the rest of the slide still exports.
       const rId = ctx.resolveImageRId(el);
       return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el)) : '';
@@ -97,10 +110,10 @@ export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
     }
     case 'group':
       return groupToXml(el, ctx);
-    case 'chart':
-      // Chart PPTX serialization is Phase 2. Skip rather than abort the
-      // whole deck — omitting one element still lets the rest export.
-      return '';
+    case 'chart': {
+      const rId = ctx.addChart?.(el);
+      return rId ? chartFrameToXml(el, rId) : '';
+    }
   }
 }
 
@@ -140,7 +153,7 @@ export function groupToXml(el: GroupElement, ctx: ElementXmlCtx): string {
 
   const children = data.children.map((c) => elementToXml(c, ctx)).join('');
 
-  // Every child serialized away (dropped images, Phase-2 charts). A
+  // Every child serialized away (dropped images, charts without data). A
   // `<p:grpSp>` with no shape children is not valid OOXML — PowerPoint
   // rejects the part rather than ignoring the empty group. Drop the group
   // itself, the same way its children were dropped; a group that carries

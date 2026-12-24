@@ -6,7 +6,7 @@ import {
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Block, Document, PageSetup, TableCell } from '../model/types.js';
-import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
+import { listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
@@ -444,7 +444,7 @@ export class PdfPainter {
     const markerXpx = pl.x + listMarkerX(block, pl.line.runs[0]?.x);
 
     const firstRun = pl.line.runs[0];
-    const sizePt = block.marker?.fontSize ?? firstRun?.inline.style.fontSize ?? Theme.defaultFontSize;
+    const sizePt = block.marker?.fontSize ?? (firstRun?.inline.style.fontSize ?? Theme.defaultFontSize) * markerShare(block);
     const fontSizePx = ptToPx(sizePt);
     // Same baseline as `paintRun` so the marker sits on the body's baseline.
     const baselineYpx = lineBaselineY(
@@ -676,7 +676,8 @@ export class PdfPainter {
 
         const markerXpx = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
 
-        const sizePt = cellBlock.marker?.fontSize ?? cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize;
+        const sizePt = cellBlock.marker?.fontSize
+          ?? (cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize) * markerShare(cellBlock);
         const fontSizePx = ptToPx(sizePt);
         const baselineYpx = lineBaselineY(
           markerLineY,
@@ -787,7 +788,7 @@ export class PdfPainter {
       ? String(ctx.pageNumber)
       : run.text;
     // Capitals change the drawn text, and small ones its size (`drawnPieces`).
-    const segments = (drawnPieces(runText, style.caps) ?? [{ text: runText, scale: 1 }])
+    const segments = (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1 }])
       .flatMap((piece) => splitMixedScript(piece.text).map((s) => ({ ...s, scale: piece.scale })));
     let xpx = lineXpx + run.x;
 

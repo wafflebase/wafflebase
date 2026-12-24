@@ -1,7 +1,7 @@
 import type { Step } from './timeline';
 import { applyEasing } from './easing';
-import { sampleEffect } from './effects';
-import { composeAnimStates, type AnimState } from './state';
+import { sampleAnimation } from './effects';
+import { composeAnimStates, IDENTITY, type AnimState } from './state';
 
 export function stepDurationMs(step: Step): number {
   return step.items.reduce((m, it) => Math.max(m, it.endAtMs), 0);
@@ -17,9 +17,8 @@ export function sampleStep(step: Step, elapsedMs: number, slide: { w: number; h:
     else if (elapsedMs >= it.endAtMs) { phase = 'after'; progress = 1; }
     else { phase = 'active'; progress = dur > 0 ? (elapsedMs - it.startAtMs) / dur : 1; }
     const eased = applyEasing(it.anim.easing, progress);
-    const s = sampleEffect(it.anim.effect, {
-      progress: eased, phase, direction: it.anim.direction, slideW: slide.w, slideH: slide.h,
-    });
+    let s = sampleAnimation(it.anim, { progress: eased, phase, slideW: slide.w, slideH: slide.h });
+    if (it.paragraph !== undefined) s = { ...IDENTITY, paragraphs: new Map([[it.paragraph, s]]) };
     const arr = byEl.get(it.anim.elementId) ?? [];
     arr.push(s);
     byEl.set(it.anim.elementId, arr);

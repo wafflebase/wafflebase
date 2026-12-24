@@ -4,9 +4,12 @@ import {
   gradientAxis,
   gradientFocus,
   LUMA,
+  colorChangeRgb,
   duotoneRgb,
   outlineLevels,
   patternBitmap,
+  readBiLevel,
+  readColorChange,
   readDuotone,
   readPaint,
   readTile,
@@ -335,7 +338,7 @@ export function readCrop(crop: Picture['crop']): Box {
 
 /** The `opacity` and `filter` of a picture. Brightness and contrast are left out. */
 export function pictureEffects(
-  { opacity, recolor }: Omit<Picture, 'src'>,
+  { opacity, recolor, colorChange }: Omit<Picture, 'src'>,
   theme: Theme,
   defs: Defs,
 ): { opacity?: number; filter?: string } {
@@ -344,6 +347,8 @@ export function pictureEffects(
     out.opacity = Math.max(0, opacity);
   }
   const duotone = readDuotone(recolor);
+  const biLevel = readBiLevel(recolor);
+  let steps = '';
   let rows: number[][] | undefined;
   if (duotone) {
     const { dark, light } = duotoneRgb(duotone, theme);
@@ -351,7 +356,7 @@ export function pictureEffects(
       const span = (light[c] - from) / 255;
       return [...LUMA.map((l) => l * span), 0, from / 255];
     });
-  } else if (recolor === 'grayscale') {
+  } else if (biLevel || recolor === 'grayscale') {
     rows = [0, 1, 2].map(() => [...LUMA, 0, 0]);
   } else if (recolor === 'sepia') {
     // The matrix of the CSS `sepia(1)` the canvas uses.
@@ -361,16 +366,71 @@ export function pictureEffects(
       [0.272, 0.534, 0.131, 0, 0],
     ];
   }
-  if (rows) {
-    const values = [...rows, [0, 0, 0, 1, 0]]
-      .flat()
-      .map((v) => (Number.isInteger(v) ? String(v) : v.toFixed(4)))
-      .join(' ');
+  const change = readColorChange(colorChange);
+  if (change) steps += colorChangeSteps(colorChangeRgb(change, theme));
+  if (rows) steps += colorMatrix(rows);
+  if (biLevel) {
+    // Like the canvas: white from the threshold on.
+    const cut = biLevel.threshold * 255;
+    steps += transfer(() => (value) => value >= cut);
+  }
+  if (steps) {
     out.filter = addDef(
       defs,
       (id) =>
-        `<filter ${attrs({ id, 'color-interpolation-filters': 'sRGB' })}><feColorMatrix ${attrs({ type: 'matrix', values })}/></filter>`,
+        `<filter ${attrs({ id, 'color-interpolation-filters': 'sRGB' })}>${steps}</filter>`,
     );
   }
   return out;
+}
+
+/** `rows` give R, G and B; alpha stays unless `alpha` gives it too. */
+function colorMatrix(rows: number[][], alpha = [0, 0, 0, 1, 0]): string {
+  const values = [...rows, alpha]
+    .flat()
+    .map((v) => (Number.isInteger(v) ? String(v) : v.toFixed(4)))
+    .join(' ');
+  return `<feColorMatrix ${attrs({ type: 'matrix', values })}/>`;
+}
+
+/** Set each channel to 1 or 0, by its value (0..255). */
+function transfer(
+  test: (channel: number) => (value: number) => boolean,
+): string {
+  const table = (channel: number): string =>
+    Array.from({ length: 256 }, (_, v) => (test(channel)(v) ? 1 : 0)).join(' ');
+  const funcs = ['R', 'G', 'B'].map(
+    (name, i) =>
+      `<feFunc${name} ${attrs({ type: 'discrete', tableValues: table(i) })}/>`,
+  );
+  return `<feComponentTransfer>${funcs.join('')}</feComponentTransfer>`;
+}
+
+/** Cut out the pixels that are exactly `from` and put `to` in their place. */
+function colorChangeSteps({
+  from,
+  to,
+  alpha,
+}: ReturnType<typeof colorChangeRgb>): string {
+  const mask =
+    transfer((channel) => (value) => value === from[channel]) +
+    // Only a pixel that matches in all three channels stays opaque.
+    colorMatrix(
+      [0, 1, 2].map(() => [0, 0, 0, 0, 0]),
+      [1, 1, 1, 0, -2],
+    ).replace('/>', ' result="mask"/>');
+  const rest =
+    '<feComposite in="SourceGraphic" in2="mask" operator="out" result="rest"/>';
+  if (alpha === 0) return mask + rest;
+  const flood = attrs({
+    'flood-color': `rgb(${to.join(',')})`,
+    'flood-opacity': alpha,
+  });
+  return (
+    mask +
+    rest +
+    `<feFlood ${flood}/><feComposite in2="mask" operator="in"/>` +
+    '<feComposite in2="SourceAlpha" operator="in" result="new"/>' +
+    '<feMerge><feMergeNode in="rest"/><feMergeNode in="new"/></feMerge>'
+  );
 }

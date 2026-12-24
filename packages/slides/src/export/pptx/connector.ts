@@ -27,6 +27,9 @@ const PRESET_FAMILY = new Map<ConnectorRouting, string>([
   ['curved', 'curvedConnector'],
 ]);
 
+/** What the bent and curved connector presets call theirs. */
+const CONNECTOR_ADJUSTMENTS = ['adj1', 'adj2', 'adj3'];
+
 /** A connector's `<a:xfrm>` box, with the preset drawn in it if it bends. */
 export type ConnectorBox = Frame & { bends?: number; adj?: number[] };
 
@@ -180,7 +183,7 @@ export function connectorToXml(el: ConnectorElement, frame: ConnectorBox): strin
   const spPr =
     `<p:spPr>` +
     xfrm +
-    `<a:prstGeom prst="${prst}">${avLstXml(frame.adj)}</a:prstGeom>` +
+    `<a:prstGeom prst="${prst}">${avLstXml(frame.adj, CONNECTOR_ADJUSTMENTS)}</a:prstGeom>` +
     ln +
     `</p:spPr>`;
 

@@ -19,7 +19,7 @@ import { bendHandles } from '../canvas/connector-bend';
 import { buildElementWorldLookup } from '../../model/group';
 import type { SnapGuide } from './snap';
 import type { SmartGuide, Span } from './smart-guides';
-import { ADJUSTMENT_HANDLES } from '../canvas/shapes/index';
+import { adjustmentHandles } from '../canvas/shapes/index';
 import {
   adjustmentLocalToWorld,
   defaultAdjustmentsFor,
@@ -1351,8 +1351,8 @@ function renderAdjustmentHandles(
   options: OverlayOptions,
 ): void {
   if (el.type !== 'shape') return;
-  const handles = ADJUSTMENT_HANDLES.get(el.data.kind);
-  if (!handles || handles.length === 0) return;
+  const handles = adjustmentHandles(el.data.kind);
+  if (handles.length === 0) return;
 
   const { scale } = options;
   const px = options.panX ?? 0;

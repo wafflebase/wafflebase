@@ -567,8 +567,12 @@ export class MemSlidesStore implements SlidesStore {
     const slide = this.requireSlide(slideId);
     const a = slide.animations?.find((x) => x.id === animId);
     if (!a) throw new Error(`[slides] animation '${animId}' not on slide '${slideId}'`);
-    const { id: _ignoredId, ...rest } = clone(patch);
-    Object.assign(a, rest);
+    const target = a as Record<string, unknown>;
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'id') continue;
+      if (value === undefined) delete target[key];
+      else target[key] = clone(value);
+    }
   }
 
   removeAnimation(slideId: string, animId: string): void {

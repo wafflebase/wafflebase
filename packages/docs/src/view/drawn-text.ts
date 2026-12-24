@@ -25,6 +25,33 @@ export interface DrawnPiece {
   scale: number;
   /** One glyph that stands upright in a one-em cell along the line. */
   upright: boolean;
+  /** Face to draw it in where that is not the run's own. */
+  family?: string;
+}
+
+/** What makes a run draw differently from how it is stored. */
+export type DrawnTextStyle = Pick<InlineStyle, 'caps' | 'eaFontFamily' | 'csFontFamily'>;
+
+/**
+ * Which of a run's faces a character takes. DrawingML names the faces but not
+ * the characters, so the ranges are WordprocessingML's for `<w:rFonts>`
+ * (ECMA-376 17.3.2.26), without what it settles by language or by a hint.
+ * Private-use and surrogate code points stay with the Latin face, except the
+ * supplementary ideographs. Hebrew through Tai Tham are `<a:cs>` in full.
+ */
+const EAST_ASIAN =
+  /[\u1100-\u11FF\u2E80-\u2FDF\u2FF0-\uA4CF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
+const COMPLEX_SCRIPT =
+  /[\u0590-\u109F\u1780-\u17FF\u1980-\u19FF\u1A20-\u1AAF\uA9E0-\uA9FF\uAA60-\uAADF\uFB1D-\uFDFF\uFE70-\uFEFE]/;
+
+function hasScriptFace(text: string, { eaFontFamily, csFontFamily }: DrawnTextStyle): boolean {
+  return (!!eaFontFamily && EAST_ASIAN.test(text)) || (!!csFontFamily && COMPLEX_SCRIPT.test(text));
+}
+
+/** The face `cluster` takes when that is not the run's own. */
+function scriptFace(cluster: string, style: DrawnTextStyle): string | undefined {
+  if (EAST_ASIAN.test(cluster)) return style.eaFontFamily || undefined;
+  return COMPLEX_SCRIPT.test(cluster) ? style.csFontFamily || undefined : undefined;
 }
 
 /**
@@ -40,11 +67,13 @@ const CLUSTER =
  */
 export function drawnPieces(
   text: string,
-  caps: InlineStyle['caps'],
+  style: DrawnTextStyle,
   vertical?: VerticalGlyphs,
 ): DrawnPiece[] | undefined {
-  if (!caps && !vertical) return undefined;
-  if (caps === 'all' && !vertical) {
+  const { caps } = style;
+  const scripts = hasScriptFace(text, style);
+  if (!caps && !vertical && !scripts) return undefined;
+  if (caps === 'all' && !vertical && !scripts) {
     return [{ text: text.toUpperCase(), start: 0, scale: 1, upright: false }];
   }
   const pieces: DrawnPiece[] = [];
@@ -54,16 +83,21 @@ export function drawnPieces(
     const scale = caps === 'small' && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
     const upright =
       vertical === 'upright' ? /\S/.test(cluster) : vertical === 'mixed' && isUprightInVertical(cluster);
+    const family = scripts ? scriptFace(cluster, style) : undefined;
     const last = pieces[pieces.length - 1];
-    if (last && !upright && !last.upright && last.scale === scale) last.text += drawn;
-    else pieces.push({ text: drawn, start: match.index!, scale, upright });
+    if (last && !upright && !last.upright && last.scale === scale && last.family === family) {
+      last.text += drawn;
+    } else {
+      pieces.push({ text: drawn, start: match.index!, scale, upright, ...(family && { family }) });
+    }
   }
   return pieces;
 }
 
 /** Advance of one piece along its line, in px. */
 function pieceAdvance(piece: DrawnPiece, font: ResolvedFont, measurer: TextMeasurer): number {
-  const { caps: _caps, vertical: _vertical, ...plain } = font;
+  const { caps: _caps, vertical: _vertical, eaFontFamily: _ea, csFontFamily: _cs, ...own } = font;
+  const plain = piece.family ? { ...own, family: piece.family } : own;
   const size = font.size * piece.scale;
   return piece.upright
     ? uprightAdvance(size, font)
@@ -89,7 +123,7 @@ export function measureDrawnText(
   text: string,
   font: ResolvedFont,
 ): number {
-  const pieces = drawnPieces(text, font.caps, font.vertical);
+  const pieces = drawnPieces(text, font, font.vertical);
   if (!pieces) return measurer.measureWidth(text, font);
   let width = 0;
   for (const piece of pieces) width += pieceAdvance(piece, font, measurer);

@@ -38,6 +38,9 @@ export interface ResolvedFont {
    * text actually drawn first.
    */
   caps?: InlineStyle['caps'];
+  /** Likewise: the faces of East-Asian and complex-script characters. */
+  eaFontFamily?: string;
+  csFontFamily?: string;
   vertical?: VerticalGlyphs;
 }
 

@@ -139,23 +139,25 @@ Math.PI / 2`, `DIR_W = Math.PI`.
 **Registry** (`view/canvas/connection-sites/`):
 
 ```text
-index.ts       getConnectionSites(element): ConnectionSite[]
+index.ts       getConnectionSites(element), connectionSitesForKind(kind, size, adj),
+               presetSiteIndex(idx, kind)
 defaults.ts    fourCardinal(): ConnectionSite[]  // N/E/S/W midpoints
-overrides.ts   CONNECTION_SITES: Map<ShapeKind, ConnectionSite[]>
 ```
 
-Resolution order:
-1. If `element.type !== 'shape'` → `fourCardinal()` (text, image,
-   table, chart all share the default 4-point set).
-2. If `element.data.kind` is in `CONNECTION_SITES` → use that override.
-3. Otherwise → `fourCardinal()`.
+`siteIndex` is stored, so what an index means is fixed:
 
-Initial overrides target shapes whose 4-cardinal default is clearly
-wrong: `triangle`, `rightTriangle`, `diamond`, `parallelogram`,
-`trapezoid`, `pentagon`, `hexagon`, `octagon`, `star` family
-(outer-vertex anchors only), basic callouts (anchor on tail tip plus
-body cardinals). The full 100+ shape catalog reaches Google-Slides
-parity through incremental override additions in PR3.
+1. Whatever is not a preset shape (text, image, table, chart, freeform) has
+   the four cardinals, N/E/S/W.
+2. `ellipse` has its eight points, counterclockwise from the top.
+3. Every other preset has the frame's cardinals at 0-3, as all kinds had at
+   first, and then, if its definition has sites elsewhere, all of the
+   definition's (`<a:cxnLst>`) from 4 on, at the shape's real size and
+   adjustments. `parallelogram` has its 0 and 2 at the middles of its edges.
+
+`presetSiteIndex` turns the `idx` of a file's `<a:stCxn>` / `<a:endCxn>` into
+that index. An older client does not know the sites from 4 on and attaches
+such an end to N. The same goes the other way: a deck imported before kept
+some `idx` of 4 and more unmapped, which drew at N and now reach a site.
 
 **World coordinate transform** (pure function in
 `connection-sites/index.ts`):
@@ -543,8 +545,7 @@ packages/slides/src/
 │   ├── routing.ts                         NEW
 │   ├── connection-sites/
 │   │   ├── index.ts                       NEW
-│   │   ├── defaults.ts                    NEW
-│   │   └── overrides.ts                   NEW
+│   │   └── defaults.ts                    NEW
 │   ├── element-renderer.ts                MODIFY — dispatch connector
 │   ├── shape-renderer.ts                  MODIFY — drop line/arrow branches
 │   └── shape-special.ts                   MODIFY — drop drawLine/drawArrow
@@ -628,14 +629,8 @@ Three PRs sized for independent review and verification:
   for L-shape + bezier preview).
 - Right-click menu: routing change. ✅ Shipped (Straight / Elbow /
   Curved radio when selection is a single connector).
-- Per-`ShapeKind` overrides for the high-impact shapes. ✅ Shipped for
-  `diamond` / `parallelogram` / `trapezoid` / `ellipse` (the current
-  `CONNECTION_SITES` registry in
-  `packages/slides/src/view/canvas/connection-sites/overrides.ts`).
-  Polygon (`pentagon` / `hexagon` / `octagon`) and `star` overrides are
-  not shipped yet. `triangle` / `rtTriangle` remain excluded — the
-  3-site OOXML cxnLst doesn't match the importer's 4-site rect remap;
-  they need a per-shape ooxml→waffle index table first.
+- Sites per `ShapeKind`. ✅ Shipped for every preset, from its definition
+  (see Connection Sites).
 
 > Status (2026-06-12): elbow yellow-diamond bend handle shipped for
 > the Z (parallel-opposite-facing) topology. L / U / C topologies
@@ -646,8 +641,6 @@ Three PRs sized for independent review and verification:
 > Tracking: `docs/tasks/archive/2026/06/20260612-slides-connector-bend-handles-todo.md`.
 
 **PR3 — Polish + Coverage** (`feat/slides-connectors-polish`)
-- Per-`ShapeKind` overrides for the remaining shapes (callouts, block
-  arrows, flowchart shapes).
 - Arrowhead kinds beyond `triangle`: open variants, diamond, circle,
   square, sm/md/lg sizes. Inspector panel section for arrowhead
   selection.

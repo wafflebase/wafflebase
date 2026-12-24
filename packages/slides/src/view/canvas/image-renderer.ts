@@ -5,7 +5,7 @@ import type { Theme } from '../../model/theme';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
-import { EVENODD_KINDS, shapeOutline, strokeShapePath, type FrameSize } from './shape-renderer';
+import { shapeOutline, strokeShapePath, type FrameSize } from './shape-renderer';
 import { PATH_BUILDERS } from './shapes';
 import { buildFreeformPath } from './shapes/freeform';
 
@@ -31,7 +31,7 @@ export function drawImage(
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
   if (outline) {
     ctx.save();
-    ctx.clip(outline.path, outline.rule);
+    ctx.clip(outline);
     try {
       return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme);
     } finally {
@@ -66,7 +66,7 @@ export function drawImageElement(
 ): boolean {
   const painted = drawImage(ctx, size, data, onLoad, theme);
   if (painted && data.stroke && data.stroke.width > 0) {
-    const clip = data.clip && clipOutline(size, data.clip)?.path;
+    const clip = data.clip && clipOutline(size, data.clip);
     const path = clip ?? new Path2D();
     if (!clip) path.rect(0, 0, size.w, size.h);
     const outline = clip && shapeOutline(data.clip!, clip);
@@ -79,12 +79,11 @@ export function drawImageElement(
 function clipOutline(
   size: FrameSize,
   clip: ImageClip,
-): { path: Path2D; rule: CanvasFillRule } | undefined {
+): Path2D | undefined {
   if (clip.kind === 'freeform') {
-    return clip.path && { path: buildFreeformPath(size, clip.path), rule: 'nonzero' };
+    return clip.path && buildFreeformPath(size, clip.path);
   }
-  const path = PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
-  return path && { path, rule: EVENODD_KINDS.has(clip.kind) ? 'evenodd' : 'nonzero' };
+  return PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
 }
 
 /**

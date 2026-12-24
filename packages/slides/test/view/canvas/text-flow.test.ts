@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Block } from '@wafflebase/docs';
 import type { TableElement, TextBody } from '../../../src/model/element';
-import { flowRectToBox, textFlowFrame } from '../../../src/model/text-flow';
+import { flowRectBounds, growsWithText, textBodyFrame, textFlowFrame } from '../../../src/model/text-flow';
 import { defaultLight } from '../../../src/themes/default-light';
 import { asCtx, createCtxSpy, type CtxSpy } from '../../../src/view/canvas/ctx-spy';
 import '../../../src/view/canvas/test-canvas-env';
@@ -152,9 +152,59 @@ describe('text flow geometry', () => {
     const flow = textFlowFrame(box, 'vert');
     expect(flow).toMatchObject({ w: 300, h: 60, rotation: Math.PI / 2 });
     expect([flow.x + flow.w / 2, flow.y + flow.h / 2]).toEqual([40, 170]);
-    expect(flowRectToBox({ x: 0, y: 0, w: 300, h: 60 }, box, 'vert')).toEqual({ x: 10, y: 20, w: 60, h: 300 });
-    expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'vert')).toEqual({ x: 60, y: 20, w: 10, h: 50 });
-    expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'eaVert')).toEqual({ x: 60, y: 20, w: 10, h: 50 });
-    expect(flowRectToBox({ x: 0, y: 0, w: 50, h: 10 }, box, 'vert270')).toEqual({ x: 10, y: 270, w: 10, h: 50 });
+    const back = (direction: 'vert' | 'eaVert' | 'vert270', w: number, h: number) => {
+      const { x, y, w: bw, h: bh } = flowRectBounds({ x: 0, y: 0, w, h }, textFlowFrame(box, direction));
+      return [x, y, bw, bh].map((v) => Math.round(v * 1e6) / 1e6);
+    };
+    expect(back('vert', 300, 60)).toEqual([10, 20, 60, 300]);
+    expect(back('vert', 50, 10)).toEqual([60, 20, 10, 50]);
+    expect(back('eaVert', 50, 10)).toEqual([60, 20, 10, 50]);
+    expect(back('vert270', 50, 10)).toEqual([10, 270, 10, 50]);
+  });
+});
+
+describe('columns, anchorCtr, rot and upright', () => {
+  const box = { x: 0, y: 0, w: 200, h: 100, rotation: 0 };
+  const paint = (body: TextBody, opts = {}) => {
+    const ctx = createCtxSpy();
+    paintTextBody(asCtx(ctx), { w: 200, h: 100 }, body, defaultLight, opts);
+    return painted(ctx);
+  };
+  const lines = Array.from({ length: 6 }, (_, i) => para(`line${i}`));
+
+  it('fills the columns to the height of the box', () => {
+    const plain = paint({ blocks: lines });
+    const inColumns = paint({ blocks: lines, columns: { count: 2, gap: 20 } });
+    expect(new Set(plain.map((p) => p.x)).size).toBe(1);
+    expect([...new Set(inColumns.map((p) => p.x))]).toEqual([0, 110]);
+    expect(inColumns.at(-1)!.y).toBeLessThan(plain.at(-1)!.y);
+  });
+
+  it('centres the lines as one block', () => {
+    const at = paint({ blocks: [para('12345'), para('1234567890')], anchorCenter: true });
+    // 80 px of 200 are taken by the longer line, and both start there.
+    expect(at.map((p) => p.x)).toEqual([60, 60]);
+  });
+
+  it('turns the text about the middle of its box', () => {
+    expect(textBodyFrame(box, { rotation: Math.PI / 2 })).toEqual({ ...box, rotation: Math.PI / 2 });
+    const [p] = paint({ blocks: [para('ab')], rotation: Math.PI });
+    expect(p.x).toBeCloseTo(200);
+    expect(p.y).toBeGreaterThan(50);
+  });
+
+  it('keeps upright text level, in the box as it then stands', () => {
+    expect(textBodyFrame(box, { upright: true }, Math.PI / 6)).toEqual({ ...box, rotation: -Math.PI / 6 });
+    expect(textBodyFrame(box, { upright: true }, Math.PI / 2))
+      .toEqual({ x: 50, y: -50, w: 100, h: 200, rotation: -Math.PI / 2 });
+    expect(textBodyFrame({ ...box, rotation: 1 }, { upright: true }).rotation).toBe(0);
+  });
+
+  it('reads nothing into junk from a peer', () => {
+    const junk = { rotation: 'x', upright: 'yes', columns: { count: 1e9, gap: NaN }, anchorCenter: 1 };
+    expect(textBodyFrame(box, junk as never)).toEqual(box);
+    expect(growsWithText({ direction: undefined })).toBe(true);
+    expect(growsWithText({ columns: { count: 2, gap: 0 } })).toBe(false);
+    expect(() => paint({ blocks: lines, ...junk } as never)).not.toThrow();
   });
 });

@@ -14,9 +14,10 @@ import { ImportReport } from './report';
 import { parseSpTree, themeContext, type SlideParseContext } from './shape';
 import type { FillStyles } from './style-matrix';
 import type { ThemePart } from './theme';
+import { tagBulletPictures } from './bullet-picture';
 import { parseTextBody } from './text';
 import { parseTiming } from './timing';
-import { parseTransition } from './transition-map';
+import { slideTransition } from './transition-map';
 import type { PptxArchive } from './unzip';
 import type { UploadImage } from './index';
 import type { RasterizeSvg } from './media';
@@ -134,6 +135,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     report: opts.report,
     themeColors: theme?.theme.colors,
   };
+  tagBulletPictures(slideEl, imageCtx);
   const background = await resolveSlideBackground(
     bgEl ? { el: bgEl, imageCtx } : undefined,
     layoutInfo,
@@ -151,6 +153,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     scale: opts.scale,
     report: opts.report,
     idMap: new Map(),
+    animTargets: new Map(),
     shapeKindByPptxId: new Map(),
     clrMap,
     inherit: {
@@ -167,11 +170,14 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
 
   const notes = await parseNotes(opts.archive, opts.partPath, rels, opts.report);
 
-  const transition = parseTransition(child(slideEl, 'transition'), opts.report);
+  await countComments(opts.archive, opts.partPath, rels, opts.report);
 
-  const spidToElementId = new Map<string, string>();
-  for (const [pptxId, elId] of ctx.idMap) spidToElementId.set(String(pptxId), elId);
-  const animations = parseTiming(child(slideEl, 'timing'), { spidToElementId, report: opts.report });
+  const transition = slideTransition(slideEl, opts.report);
+
+  const animations = parseTiming(child(slideEl, 'timing'), {
+    spidToElementId: ctx.animTargets!,
+    report: opts.report,
+  });
 
   return {
     id: opts.partPath, // stable id keyed on source part path
@@ -228,6 +234,27 @@ async function resolveSlideBackground(
   }
   if (layout?.background) return clone(layout.background);
   return inherited;
+}
+
+/** Slides has no comments, so say how many there were, replies included. */
+async function countComments(
+  archive: PptxArchive,
+  slidePart: string,
+  rels: Map<string, PptxRel>,
+  report: ImportReport,
+): Promise<void> {
+  for (const rel of rels.values()) {
+    if (rel.type !== 'comments') continue;
+    try {
+      const xml = await archive.readText(resolveRelsTarget(slidePart, rel.target));
+      if (!xml) continue;
+      for (const el of Array.from(parseXml(xml).getElementsByTagName('*'))) {
+        if (el.localName === 'cm' || el.localName === 'reply') report.commentsDropped += 1;
+      }
+    } catch (err) {
+      console.warn(`pptx import: could not read the comments of ${slidePart}:`, err);
+    }
+  }
 }
 
 async function parseNotes(

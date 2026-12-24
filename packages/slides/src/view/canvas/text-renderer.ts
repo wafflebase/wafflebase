@@ -1,3 +1,5 @@
+import type { AnimState } from '../../anim/state';
+import { withAnimState } from './anim-paint';
 import {
   CanvasTextMeasurer,
   normalizeBlockStyle,
@@ -7,6 +9,7 @@ import {
   type ColorResolver,
   type DocumentLayout,
   type StoredColor,
+  type TextPaintResolver,
 } from '@wafflebase/docs';
 import { aliasBlockFonts, aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
 import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
@@ -17,12 +20,14 @@ import {
   type VerticalAnchorMode,
 } from '../../model/element';
 import type { PlaceholderStyle } from '../../model/master';
-import type { Theme, ThemeColor } from '../../model/theme';
+import type { PaintedColor, Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { applyStroke, resetStroke } from './render-context';
+import { noteTextLinks } from './link-recorder';
+import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 import { paintFill } from './picture-renderer';
-import { flowAnchor, textFlowFrame, textLayoutOptions } from '../../model/text-flow';
+import { flowAnchor, textBodyFrame, textLayoutOptions } from '../../model/text-flow';
+import { getOrLoadImage } from './image-cache';
 
 /**
  * Module-scope measurer reused across every text-element render. Owning
@@ -104,6 +109,10 @@ export function drawText(
     fontScale?: number;
     /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
     fonts?: FontAliases;
+    /** Rotation the context already has for this element (`upright`). */
+    rotation?: number;
+    /** See `paintTextBody`. */
+    paragraphs?: ReadonlyMap<number, AnimState>;
   },
 ): void {
   // Box decorations (background fill + border) paint first and
@@ -133,7 +142,12 @@ export function drawText(
     }
     return;
   }
-  paintTextBody(ctx, size, data, theme, { fontScale: options?.fontScale, fonts: options?.fonts });
+  paintTextBody(ctx, size, data, theme, {
+    fontScale: options?.fontScale,
+    fonts: options?.fonts,
+    rotation: options?.rotation,
+    paragraphs: options?.paragraphs,
+  });
 }
 
 /**
@@ -211,6 +225,10 @@ export function paintTextBody(
     fontScale?: number;
     /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
     fonts?: FontAliases;
+    /** Rotation the context already has for this element (`upright`). */
+    rotation?: number;
+    /** Animation states of single paragraphs, by index. */
+    paragraphs?: ReadonlyMap<number, AnimState>;
   } = {},
 ): void {
   if (isTextBodyEmpty(body)) return;
@@ -226,7 +244,7 @@ export function paintTextBody(
       bottom: opts.padding?.y ?? 0,
     };
   // Turned text lays out in a box with the sides swapped, painted rotated.
-  const textBox = textFlowFrame(
+  const textBox = textBodyFrame(
     {
       x: inset.left,
       y: inset.top,
@@ -234,7 +252,8 @@ export function paintTextBody(
       h: Math.max(0, size.h - inset.top - inset.bottom),
       rotation: 0,
     },
-    body.direction,
+    body,
+    opts.rotation ?? 0,
   );
   const { w: innerW, h: innerH } = textBox;
 
@@ -247,28 +266,57 @@ export function paintTextBody(
   let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
   if (toLayout === null) return;
   if (body.autofit === 'shrink') {
-    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body));
+    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body, innerH));
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
-  const layout = layoutBody(toLayout, innerW, body);
-  const colorResolver = makeColorResolver(theme);
+  const layout = layoutBody(toLayout, innerW, innerH, body);
+  const paintOpts = {
+    colorResolver: makeColorResolver(theme),
+    textPaint: makeTextPaint(ctx, theme),
+    getImage: bulletImage,
+  };
   const anchor = flowAnchor(body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top', body.direction);
   const originY = computeVerticalOriginY(anchor, innerH, layout.totalHeight);
-  if (!body.direction) {
-    paintLayout(ctx, layout, inset.left, inset.top + originY, { colorResolver });
-    return;
-  }
+  const paint = (x: number, y: number): void => {
+    const { paragraphs } = opts;
+    const rest = paragraphs?.size ? (i: number) => !paragraphs.has(i) : undefined;
+    paintLayout(ctx, layout, x, y, { ...paintOpts, paintsBlock: rest });
+    noteTextLinks(ctx, layout, x, y, rest);
+    if (!paragraphs) return;
+    for (const [index, state] of paragraphs) {
+      const block = layout.blocks[index];
+      if (!block) continue;
+      const box = { x: x + block.x, y: y + block.y, w: block.width, h: block.height };
+      const only = (i: number) => i === index;
+      withAnimState(ctx, state, box, () => {
+        paintLayout(ctx, layout, x, y, { ...paintOpts, paintsBlock: only });
+        noteTextLinks(ctx, layout, x, y, only);
+      });
+    }
+  };
+  if (textBox.rotation === 0) return paint(textBox.x, textBox.y + originY);
   ctx.save();
   ctx.translate(textBox.x + textBox.w / 2, textBox.y + textBox.h / 2);
   ctx.rotate(textBox.rotation);
   ctx.translate(-textBox.w / 2, -textBox.h / 2);
-  paintLayout(ctx, layout, 0, originY, { colorResolver });
+  paint(0, originY);
   ctx.restore();
 }
 
-function layoutBody(blocks: Block[], width: number, body: TextBody): DocumentLayout {
-  return layoutSlideText(blocks, measurer, width, textLayoutOptions(body));
+/** Element painting asks for a repaint once a bullet's picture is in (`picturesOf`). */
+const bulletImage = (src: string) => getOrLoadImage(src, () => {});
+
+/** Paints text whose color carries a gradient or pattern with it. */
+export function makeTextPaint(ctx: CanvasRenderingContext2D, theme: Theme): TextPaintResolver {
+  return (color, { x, y, w, h }) => {
+    const style = resolveFillStyle(ctx, color as PaintedColor, theme, w, h, x, y);
+    return typeof style === 'string' ? undefined : style;
+  };
+}
+
+function layoutBody(blocks: Block[], width: number, height: number, body: TextBody): DocumentLayout {
+  return layoutSlideText(blocks, measurer, width, textLayoutOptions(body, height));
 }
 
 /**
@@ -324,7 +372,7 @@ export function measureTextBodyHeight(
   if (toLayout === null) return 0;
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
-  return layoutBody(toLayout, innerW, body).totalHeight;
+  return layoutBody(toLayout, innerW, Infinity, body).totalHeight;
 }
 
 /**

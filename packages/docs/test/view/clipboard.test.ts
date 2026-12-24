@@ -210,6 +210,22 @@ describe('clipboard JSON serialization', () => {
     expect(bad.marker).toEqual({ marginLevel: normalizeListLevel(1e9) });
   });
 
+  it('keeps presentation paragraph fields and drops junk in them', () => {
+    const style = { tabStops: [{ pos: 9, align: 'right' }], defaultTab: 48, justifyKind: 'thai', rtl: true };
+    const marker = { numbering: 'alphaLcParenR', startAt: 2, sizeShare: 0.5, image: { src: 'u' } };
+    const item = (style: object, marker: object) =>
+      serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
+    const [good] = deserializeBlocks(item(style, marker));
+    expect(good.style).toMatchObject(style);
+    expect(good.marker).toEqual(marker);
+    const [bad] = deserializeBlocks(item(
+      { tabStops: 'x', defaultTab: -1, justifyKind: 'x', rtl: 'yes' },
+      { numbering: 'x', sizeShare: 'x', image: { src: 7 } },
+    ));
+    for (const key of Object.keys(style)) expect(bad.style).not.toHaveProperty(key);
+    expect(bad.marker ?? {}).toEqual({});
+  });
+
   it('leaves a marker-free payload marker-free, and rejects a non-boolean', () => {
     // Absence must survive: a payload written by an older client carries no
     // marker and has to keep falling back to the value sentinel. And the

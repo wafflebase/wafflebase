@@ -44,4 +44,16 @@ describe('collectFontUsage', () => {
     }]));
     expect(usage[0].text).toContain('Ÿ');
   });
+
+  it('counts the text of charts', () => {
+    const data = {
+      kind: 'bar', title: 'Ωmega', categories: ['한국'], series: [{ name: 's', values: [1] }],
+      format: JSON.stringify({ plots: [{ type: 'pie', series: [{ index: 0 }] }], text: { font: { kind: 'family', family: 'X' } } }),
+    };
+    const usage = collectFontUsage(deck([{ type: 'chart', data }]));
+    expect(usage.find((u) => u.family === 'X' && !u.bold)?.text).toContain('한국');
+    expect(usage.find((u) => u.family === 'X' && u.bold)?.text).toBe('Ωmega');
+    // One without a stated look is drawn as before, in no counted font.
+    expect(collectFontUsage(deck([{ type: 'chart', data: { ...data, format: undefined } }]))).toEqual([]);
+  });
 });

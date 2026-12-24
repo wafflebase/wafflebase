@@ -73,18 +73,22 @@ export {
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  shadeFill,
   outlineLevels,
 } from './model/paint';
 export {
+  colorChangeRgb,
   duotoneRgb,
   LUMA,
   picturesOf,
+  readBiLevel,
+  readColorChange,
   readDuotone,
   readPicture,
   readTile,
   tileOrigin,
 } from './model/picture';
-export type { Duotone, Picture, PictureFill, PictureTile } from './model/picture';
+export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile } from './model/picture';
 export { arrowheadGeometry, freeformEnds, type ArrowheadEndpoint } from './model/arrowhead';
 export type {
   Master,
@@ -215,12 +219,13 @@ export {
 } from './model/connection-site';
 export {
   connectionSitesForKind,
+  getConnectionSites,
   siteWorldPos,
 } from './view/canvas/connection-sites';
-export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
+export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
 
 export type { Point } from './model/frame';
-export { flowAnchor, textFlowFrame, textLayoutOptions } from './model/text-flow';
+export { flowAnchor, readTextColumns, textBodyFrame, textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -233,6 +238,9 @@ export {
   encodeFreeformElements,
   isPackableFreeform,
 } from './model/freeform-codec';
+// One chart layout for the canvas and the server's SVG preview (no DOM).
+export { chartLook, readChartData, readChartFormat } from './model/chart';
+export { layoutChart, type ChartEnv, type ChartMark } from './view/canvas/chart-layout';
 export { MAX_GROUP_DEPTH } from './model/group-depth';
 
 export {
@@ -273,6 +281,8 @@ export {
   type DeckFont,
   type FontAliases,
 } from './model/deck-fonts';
+export { fieldContext, withLiveFields } from './model/fields';
+export { readLink, slideHref } from './model/links';
 export { defaultPresentationTitle } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)
@@ -316,8 +326,8 @@ export {
   setImageUrlResolver,
 } from './view/canvas/image-cache';
 export { renderShapeIcon } from './view/canvas/shape-icon';
-export { PATH_BUILDERS, ADJUSTMENT_SPECS } from './view/canvas/shapes';
-export type { PathBuilder, AdjustmentSpec, FrameSize } from './view/canvas/shapes/builder';
+export { PATH_BUILDERS } from './view/canvas/shapes';
+export type { PathBuilder, FrameSize } from './view/canvas/shapes/builder';
 
 // View — Viewport (pan/zoom transform for infinite canvas)
 export { worldToScreen, screenToWorld, type Viewport } from './view/canvas/viewport';

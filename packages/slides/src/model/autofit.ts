@@ -1,10 +1,12 @@
 import {
   computeLayout,
   DEFAULT_INLINE_STYLE,
+  scaleTabStops,
   SLIDES_LAYOUT_OPTIONS,
   type Block,
   type DocumentLayout,
   type LayoutOptions,
+  type TextEffects,
   type TextMeasurer,
 } from '@wafflebase/docs';
 
@@ -65,6 +67,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
       marginBottom: b.style.marginBottom * scale,
       marginLeft: b.style.marginLeft * scale,
       textIndent: b.style.textIndent * scale,
+      ...scaleTabStops(b.style, scale),
     },
     inlines: b.inlines.map((inl) => ({
       ...inl,
@@ -72,6 +75,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
         ...inl.style,
         fontSize: (inl.style.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
         ...(inl.style.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
+        ...(inl.style.textEffects ? { textEffects: scaleTextEffects(inl.style.textEffects, scale) } : {}),
       },
     })),
     // Scale the marker font size in lockstep with inline runs so the
@@ -84,6 +88,22 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
       ? { marker: { ...b.marker, fontSize: b.marker.fontSize * scale } }
       : {}),
   }));
+}
+
+function scaleTextEffects({ outline, shadow, glow, ...rest }: TextEffects, scale: number): TextEffects {
+  return {
+    ...rest,
+    ...(outline && { outline: { ...outline, width: outline.width * scale } }),
+    ...(shadow && {
+      shadow: {
+        ...shadow,
+        blur: shadow.blur * scale,
+        dx: shadow.dx * scale,
+        dy: shadow.dy * scale,
+      },
+    }),
+    ...(glow && { glow: { ...glow, radius: glow.radius * scale } }),
+  };
 }
 
 /**

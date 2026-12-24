@@ -32,7 +32,12 @@ import { unwrapJson } from './yorkie-json';
 export interface SlidesYorkieRoot extends Record<string, unknown> {
   meta?: { title: string; themeId?: string; masterId?: string } & Pick<
     Meta,
-    'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors' | 'fonts'
+    | 'unit'
+    | 'pxPerPt'
+    | 'slideHeight'
+    | 'firstSlideNumber'
+    | 'recentColors'
+    | 'fonts'
   >;
   themes?: Theme[];
   masters?: Master[];
@@ -122,12 +127,22 @@ export function writeSlidesRoot(
  */
 function optionalMeta(
   src: unknown,
-): Pick<Meta, 'unit' | 'pxPerPt' | 'slideHeight' | 'recentColors' | 'fonts'> {
-  const { unit, pxPerPt, slideHeight, recentColors, fonts } = migrateMeta(src);
+): Pick<
+  Meta,
+  | 'unit'
+  | 'pxPerPt'
+  | 'slideHeight'
+  | 'firstSlideNumber'
+  | 'recentColors'
+  | 'fonts'
+> {
+  const { unit, pxPerPt, slideHeight, firstSlideNumber, recentColors, fonts } =
+    migrateMeta(src);
   return {
     ...(unit !== undefined && { unit }),
     ...(pxPerPt !== undefined && { pxPerPt }),
     ...(slideHeight !== undefined && { slideHeight }),
+    ...(firstSlideNumber !== undefined && { firstSlideNumber }),
     ...(recentColors !== undefined && { recentColors }),
     ...(fonts !== undefined && { fonts }),
   };

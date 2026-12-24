@@ -164,3 +164,31 @@ describe('a duotone', () => {
     expect(after.drawImage.mock.calls[0][0]).toBeInstanceOf(FakeImage);
   });
 });
+
+describe('a color change', () => {
+  const white = srgb('#FFFFFF');
+  const pixelsOf = async (data: object) => {
+    await paint(el('image', { src: 'a.png', ...data }));
+    const [image] = made[0].ctx.putImageData.mock.calls[0] as unknown as [{ data: Uint8ClampedArray }];
+    return [...image.data];
+  };
+
+  it('makes just that color transparent', async () => {
+    const colorChange = { from: white, to: { ...white, alpha: 0 } };
+    expect(await pixelsOf({ colorChange })).toEqual([0, 0, 0, 255, 255, 255, 255, 0]);
+  });
+
+  it('comes before the recolor', async () => {
+    const colorChange = { from: white, to: srgb('#000000') };
+    const recolor = { kind: 'duotone', dark: srgb('#102030'), light: white };
+    expect(await pixelsOf({ colorChange, recolor })).toEqual([0x10, 0x20, 0x30, 255, 0x10, 0x20, 0x30, 128]);
+  });
+});
+
+describe('black and white', () => {
+  it('cuts at the threshold, white included at 100%', async () => {
+    await paint(el('image', { src: 'a.png', recolor: { kind: 'biLevel', threshold: 1 } }));
+    const [image] = made[0].ctx.putImageData.mock.calls[0] as unknown as [{ data: Uint8ClampedArray }];
+    expect([...image.data]).toEqual([0, 0, 0, 255, 255, 255, 255, 128]);
+  });
+});

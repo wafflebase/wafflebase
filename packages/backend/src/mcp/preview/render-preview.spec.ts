@@ -9,7 +9,7 @@ import {
 } from './render-preview';
 import { MAX_SCENE_ELEMENTS } from './scene';
 import { MAX_DOCS_LAYOUT_BLOCKS, MAX_DOCS_LAYOUT_CHARS } from './targets';
-import { shapePathData } from './path';
+import { shapeLayers } from './path';
 import type { Rasterizer } from './rasterizer';
 
 function para(text: string, extra: Partial<Block> = {}): Block {
@@ -230,6 +230,48 @@ describe('render_preview SVG renderer', () => {
       expect(caps).toMatch(/>A<\/tspan><tspan [^>]*>SS</);
     });
 
+    it('paints text effects, gradient text and live slide numbers', () => {
+      const run = (text: string, style: object): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 600, 100),
+          data: { blocks: [{ ...para(''), inlines: [{ text, style }] }] },
+        }) as Element;
+      const svg = (el: Element) =>
+        renderPreviewSvg(
+          'slides',
+          deck([[], [el]]),
+          { format: 'svg', slide: '2' },
+          svgOnly,
+        ).svg!;
+      const red = { kind: 'srgb', value: '#ff0000' };
+      const blue = { kind: 'srgb', value: '#0000ff' };
+      const outlined = svg(
+        run('Hi', {
+          textEffects: {
+            hollow: true,
+            outline: { color: red, width: 3 },
+            shadow: { color: blue, blur: 3, dx: 3, dy: 0 },
+          },
+        }),
+      );
+      expect(outlined).toMatch(/fill="none" stroke="#ff0000" stroke-width="4"/);
+      expect(outlined).toMatch(
+        /<g transform="translate\(4 0\)" filter="url\(#/,
+      );
+      const stops = [red, blue].map((color, pos) => ({ pos, color }));
+      const gradient = svg(
+        run('Hi', {
+          color: {
+            ...red,
+            paint: { kind: 'gradient', type: 'linear', angle: 0, stops },
+          },
+        }),
+      );
+      expect(gradient).toMatch(/<tspan [^>]*fill="url\(#d/);
+      expect(svg(run('9', { field: { type: 'slidenum' } }))).toContain('>2<');
+    });
+
     it('embeds fetched images and lists the sources it needs', () => {
       expect(
         imageSources('slides', doc, { format: 'svg', slide: '1' }),
@@ -245,6 +287,76 @@ describe('render_preview SVG renderer', () => {
       ).svg!;
       expect(svg).toContain('href="data:image/png;base64,AAAA"');
       expect(svg).not.toContain('image: growth chart');
+    });
+
+    describe('charts', () => {
+      const chart = (data: object, id = 'ch') =>
+        ({
+          id,
+          type: 'chart',
+          frame: frame(100, 100, 800, 500),
+          data: {
+            kind: 'column',
+            categories: ['Q1', 'Q2 & <3'],
+            series: [
+              {
+                name: 'Sales',
+                values: [4, -2],
+                color: { kind: 'srgb', value: '#C00000' },
+              },
+            ],
+            ...data,
+          },
+        }) as unknown as Element;
+      const format = JSON.stringify({
+        plots: [
+          { type: 'bar', labels: { value: true }, series: [{ index: 0 }] },
+        ],
+        axes: [
+          {
+            category: { type: 'category', text: { rotation: -45 } },
+            value: { type: 'value', numberFormat: '"$"0' },
+          },
+        ],
+      });
+
+      it('draws one that says how it looks', () => {
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({ format })]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(svg!.match(/fill="#c00000"/gi)).toHaveLength(2);
+        expect(svg).toContain('>$4</text>');
+        expect(svg).toContain('Q2 &amp; &lt;3');
+        expect(svg).toMatch(/<text [^>]*rotate\(-45/);
+        expect(notes.join(' ')).not.toContain('chart');
+      });
+
+      it('draws a placeholder for one that does not, and for broken ones', () => {
+        const { notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({}), chart({ format: '{' }, 'b')]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(notes.join(' ')).toContain('2 chart(s) drawn as placeholders');
+      });
+
+      it('stops drawing charts past a number of marks', () => {
+        const values = new Array(15_000).fill(1);
+        const big = (id: string) =>
+          chart({ format, categories: [], series: [{ values }] }, id);
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[big('a'), big('b')]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(notes.join(' ')).toContain('1 chart(s) drawn as placeholders');
+        expect(svg!.length).toBeLessThan(10_000_000);
+      });
     });
 
     it('rasterizes through the injected rasterizer', async () => {
@@ -510,6 +622,124 @@ describe('render_preview SVG renderer', () => {
   });
 });
 
+describe('presentation paragraphs', () => {
+  const svgOf = (data: object, blocks: Block[]) => {
+    const el = {
+      id: 't',
+      type: 'text',
+      frame: frame(0, 0, 400, 200),
+      data: { blocks, ...data },
+    } as Element;
+    return renderPreviewSvg('slides', deck([[el]]), { format: 'svg' }, svgOnly)
+      .svg!;
+  };
+  /** `[text, x]` of every `<text>`. */
+  const texts = (svg: string) =>
+    [...svg.matchAll(/<text ([^>]*)>(.*?)<\/text>/g)].map(([, a, body]) => ({
+      text: body.replace(/<[^>]*>/g, ''),
+      x: Number(/(?:^| )x="([^"]*)"/.exec(a)?.[1]),
+      anchor: /text-anchor="([^"]*)"/.exec(a)?.[1],
+    }));
+
+  it('starts text after a tab at its stop', () => {
+    const block = para('a\tb', {
+      style: { tabStops: [{ pos: 200, align: 'left' }] } as Block['style'],
+    });
+    const [a, b] = texts(svgOf({}, [block])).slice(-2);
+    expect(a).toMatchObject({ text: 'a', x: 0 });
+    expect(b).toMatchObject({ text: 'b', x: 200 });
+  });
+
+  it('puts the second column beside the first', () => {
+    const blocks = Array.from({ length: 10 }, (_, i) => para(`line${i}`));
+    const xs = texts(svgOf({ columns: { count: 2, gap: 20 } }, blocks))
+      .filter((t) => t.text.startsWith('line'))
+      .map((t) => t.x);
+    expect([...new Set(xs)]).toEqual([0, 210]);
+  });
+
+  it('mirrors a right-to-left list item and numbers it by its scheme', () => {
+    const block = para('\u05d0\u05d1', {
+      type: 'list-item',
+      listKind: 'ordered',
+      listLevel: 0,
+      marker: { numbering: 'romanUcPeriod', startAt: 4 },
+      style: { rtl: true, alignment: 'right' } as Block['style'],
+    });
+    const drawn = texts(svgOf({}, [block]));
+    const marker = drawn.find((t) => t.text === 'IV.')!;
+    const word = drawn.find((t) => t.text === '\u05d0\u05d1')!;
+    expect(marker.anchor).toBe('end');
+    expect(word.anchor).toBe('end');
+    expect(marker.x).toBeGreaterThan(word.x);
+  });
+
+  it('puts the words of a mixed line in reading order', () => {
+    const drawn = texts(svgOf({}, [para('ab \u05d0\u05d1 (\u05d2) cd ef')]));
+    const at = (text: string) => drawn.find((t) => t.text.trim() === text)!;
+    expect(at('ab').x).toBe(0);
+    // The marks make a rasterizer turn the brackets with their letter.
+    expect(at('\u200f(\u05d2)\u200f').x).toBeLessThan(at('\u05d0\u05d1').x);
+    expect(at('\u05d0\u05d1').anchor).toBe('end');
+    // Left-to-right words still flow as one text.
+    expect(at('cd ef')).toBeDefined();
+  });
+
+  it('keeps both edges of a justified line and spaces its words', () => {
+    const block = para('aa bb cc '.repeat(20), {
+      style: { alignment: 'justify' } as Block['style'],
+    });
+    const drawn = texts(svgOf({}, [block]));
+    expect(drawn[0]).toMatchObject({ text: 'aa', x: 0, anchor: undefined });
+    expect(drawn[1].anchor).toBe('middle');
+    const end = drawn.find((t) => t.anchor === 'end')!;
+    expect(end.x).toBeCloseTo(400, 3);
+    // The last line is not stretched.
+    expect(drawn[drawn.length - 1].text.length).toBeGreaterThan(3);
+  });
+
+  it('spreads the characters of a distributed line', () => {
+    const block = para('ab cd', {
+      style: {
+        alignment: 'justify',
+        justifyKind: 'distribute',
+      } as Block['style'],
+    });
+    const svg = svgOf({}, [block]);
+    const drawn = texts(svg);
+    expect(drawn.map((t) => t.text.trim())).toEqual(['ab', 'cd']);
+    expect(drawn[0].x).toBe(0);
+    expect(drawn[1].anchor).toBe('end');
+    expect(drawn[1].x).toBeCloseTo(400, 3);
+    const spacing = Number(/letter-spacing="([^"]*)"/.exec(svg)![1]);
+    expect(spacing).toBeGreaterThan(50);
+  });
+
+  it('asks for the picture of a bullet', () => {
+    const block = para('x', {
+      type: 'list-item',
+      listKind: 'unordered',
+      listLevel: 0,
+      marker: { image: { src: '/dot.png' } },
+    });
+    const el = {
+      id: 't',
+      type: 'text',
+      frame: frame(0, 0, 400, 200),
+      data: { blocks: [block] },
+    } as Element;
+    expect(imageSources('slides', deck([[el]]), { format: 'svg' })).toEqual([
+      '/dot.png',
+    ]);
+  });
+
+  it('turns text by its own rotation', () => {
+    expect(svgOf({ rotation: Math.PI / 2 }, [para('x')])).toContain(
+      'rotate(90 200 100)',
+    );
+  });
+});
+
 describe('text painting', () => {
   const textEl = (blocks: Block[]): Element =>
     ({
@@ -582,12 +812,22 @@ describe('text painting', () => {
   });
 });
 
-describe('shapePathData', () => {
+describe('shapeLayers', () => {
   it('records preset shape geometry as SVG path data', () => {
-    expect(shapePathData('rect', 100, 50)).toBe('M0 0L100 0L100 50L0 50Z');
-    expect(shapePathData('ellipse', 100, 50)).toMatch(/A50 25/);
-    expect(shapePathData('star5', 100, 100)).toMatch(/^M.*Z$/);
-    expect(shapePathData('no-such-kind', 10, 10)).toBeUndefined();
+    expect(shapeLayers('rect', 100, 50)).toEqual([
+      { d: 'M0 0L100 0L100 50L0 50Z', fill: true, stroke: true, shade: 0 },
+    ]);
+    expect(shapeLayers('ellipse', 100, 50)![0].d).toMatch(/A50 25/);
+    expect(shapeLayers('no-such-kind', 10, 10)).toBeUndefined();
+    expect(shapeLayers('rect', 0, 0)).toBeUndefined();
+    // Body, lighter lid, then both outlines.
+    expect(
+      shapeLayers('can', 100, 50)!.map((l) => [l.fill, l.stroke, l.shade > 0]),
+    ).toEqual([
+      [true, false, false],
+      [true, false, true],
+      [false, true, false],
+    ]);
     expect((globalThis as Record<string, unknown>).Path2D).toBeUndefined();
   });
 });

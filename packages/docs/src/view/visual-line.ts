@@ -1,5 +1,5 @@
 import type { DocPosition } from '../model/types.js';
-import type { LayoutBlock } from './layout.js';
+import type { LayoutBlock, LayoutLine } from './layout.js';
 
 export interface VisualLineInfo {
   lineIndex: number;
@@ -23,6 +23,26 @@ export function hitTestLineAffinity(
   isFirstLineOfBlock: boolean,
 ): 'forward' | 'backward' {
   return !isFirstLineOfBlock && offset === lineStartOffset ? 'forward' : 'backward';
+}
+
+/**
+ * Whether the caret `localOffset` characters into run `index` of a line is
+ * drawn on that run. An offset between two runs belongs to the first, except
+ * that on a line of mixed directions, where the two edges are apart,
+ * `'forward'` gives it to the character after it.
+ */
+export function ownsCaret(
+  line: LayoutLine,
+  index: number,
+  localOffset: number,
+  affinity: 'forward' | 'backward',
+): boolean {
+  const run = line.runs[index];
+  const length = run.charEnd - run.charStart;
+  if (localOffset < 0 || localOffset > length) return false;
+  if (!line.bidi || affinity === 'backward' || localOffset < length) return true;
+  const next = line.runs[index + 1];
+  return !next || next.text === '\n';
 }
 
 /**

@@ -22,6 +22,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { Background, Slide } from '../../model/presentation.js';
 import type { Element, TextBody } from '../../model/element.js';
+import { buildParagraphCounts } from '../../anim/paragraph-counts.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
 import { pictureFillXml } from './picture.js';
@@ -165,7 +166,11 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
   const { xml: spTree, spidMap } = spTreeXml(slide.elements, ctx);
 
   // 2. Serialize timing; renumber the cTn ids inside it.
-  const rawTiming = animationsToTimingXml(slide.animations ?? [], spidMap);
+  const rawTiming = animationsToTimingXml(
+    slide.animations ?? [],
+    spidMap,
+    buildParagraphCounts(slide),
+  );
   const timing = rawTiming ? renumberCTnIds(rawTiming) : '';
 
   // 3. Transition.

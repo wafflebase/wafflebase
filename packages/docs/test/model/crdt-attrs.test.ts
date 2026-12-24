@@ -102,6 +102,9 @@ describe('marker attributes', () => {
     });
     // Level 0 is a value, not an absence.
     expect(parseMarkerAttrs(serializeMarkerAttrs({ marginLevel: 0 }))).toEqual({ marginLevel: 0 });
+    const numbered = { numbering: 'romanUcPeriod', startAt: 4, sizeShare: 0.5 } as const;
+    expect(parseMarkerAttrs(serializeMarkerAttrs(numbered))).toEqual(numbered);
+    expect(parseMarkerAttrs({ 'marker.numbering': 'constructor', 'marker.sizeShare': 'x' })).toBeUndefined();
   });
 
   it('writes and reads nothing for a block without one', () => {

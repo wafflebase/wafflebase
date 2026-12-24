@@ -10,7 +10,7 @@ import type { DeckFont } from './deck-fonts';
  * region after `fill`; transparent regions of the image reveal the
  * solid color underneath. Stretched over the region unless it has a `tile`.
  */
-export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'tile'>;
+export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'tile'>;
 
 export type Background = {
   /**
@@ -26,8 +26,17 @@ export type Background = {
 
 export type SlideTransition = {
   type: 'none' | 'fade' | 'dissolve' | 'slide' | 'flip' | 'cube' | 'wipe' | 'push';
+  /** The side the slide comes from, for the types that have one. */
   direction?: AnimDirection;
   durationMs: number;
+  /**
+   * The slideshow leaves the slide by itself this long after it is shown, once
+   * its animations have played ↔ `advTm`. Read it through `autoAdvanceMs`.
+   * Absent ⇒ it waits.
+   */
+  advanceAfterMs?: number;
+  /** A click does not leave the slide; keys still do ↔ `advClick="0"`. */
+  advanceOnClick?: false;
 };
 
 export type SlideAnimation = ObjectAnimation & { elementId: string };
@@ -110,6 +119,8 @@ export type Meta = {
    * Read everywhere via {@link deckSlideHeight}.
    */
   slideHeight?: number;
+  /** Number shown on the first slide ↔ `<p:presentation firstSlideNum>`. Absent ⇒ 1. */
+  firstSlideNumber?: number;
   /**
    * Recently used custom/standard colors as srgb hex strings, most
    * recent first, capped at {@link MAX_RECENT_COLORS}. Persisted per

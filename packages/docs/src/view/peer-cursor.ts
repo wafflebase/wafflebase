@@ -5,6 +5,7 @@ import type { PageLine, PaginatedLayout } from './pagination.js';
 import { findPageForPosition, getPageYOffset, getPageXOffset } from './pagination.js';
 import type { DocumentLayout } from './layout.js';
 import { caretOffsetX } from './layout.js';
+import { ownsCaret } from './visual-line.js';
 import type { TextMeasurer } from './measurer.js';
 import { computeCellLineLayouts } from './table-renderer.js';
 
@@ -381,9 +382,9 @@ export function resolvePositionPixel(
   const lineOffset = position.offset - charsBeforeLine;
 
   let charCount = 0;
-  for (const run of pageLine.line.runs) {
+  for (const [ri, run] of pageLine.line.runs.entries()) {
     const runLength = run.charEnd - run.charStart;
-    if (lineOffset >= charCount && lineOffset <= charCount + runLength) {
+    if (ownsCaret(pageLine.line, ri, lineOffset - charCount, affinity)) {
       const localOffset = lineOffset - charCount;
       let xOffset: number;
       if (run.imageHeight !== undefined) {

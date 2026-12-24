@@ -34,9 +34,17 @@ import {
   type BlockType,
   type HeadingLevel,
   type ColorResolver,
+  type TextPaintResolver,
   type DocsKeyCommand,
 } from '@wafflebase/docs';
-import type { AutofitMode, Element, Frame, TextDirection, VerticalAnchorMode } from '../../model/element';
+import type {
+  AutofitMode,
+  Element,
+  Frame,
+  TextBody,
+  TextDirection,
+  VerticalAnchorMode,
+} from '../../model/element';
 import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
 import {
   aliasBlockFonts,
@@ -47,6 +55,7 @@ import {
 } from '../../model/deck-fonts';
 import { collectBlockFontFamilies } from '../../model/font-usage';
 import { textLayoutOptions } from '../../model/text-flow';
+import { getOrLoadImage } from '../canvas/image-cache';
 import { readTextFonts, writeTextFonts } from './interactions/clipboard';
 import { resizeFrameToSize } from './interactions/resize';
 
@@ -137,6 +146,8 @@ export interface MountSlidesTextBoxOptions {
    * to the docs text-box, which wires it to the inner `TextEditor`.
    */
   onLinkRequest?: () => void;
+  /** Offered every link the user follows; `true` when the host took it. */
+  onFollowLink?: (href: string) => boolean;
   /**
    * Fired (logical px) when the docs editor's content height changes.
    * The wrapper has already resized its container/canvas and called
@@ -182,6 +193,10 @@ export interface MountSlidesTextBoxOptions {
   wrap?: 'none';
   /** `TextBody.direction`; `frame` is already turned, this picks the upright glyphs. */
   direction?: TextDirection;
+  /** `TextBody.columns`, filled to the height of `frame`. */
+  columns?: TextBody['columns'];
+  /** `TextBody.anchorCenter`. */
+  anchorCenter?: boolean;
   /**
    * Theme-aware color resolver built from the deck's active theme (see
    * `makeColorResolver` in the canvas text-renderer). Forwarded to the
@@ -190,6 +205,8 @@ export interface MountSlidesTextBoxOptions {
    * strings), which renders dark-theme text as black.
    */
   colorResolver?: ColorResolver;
+  /** Paints colors that stand for a gradient or pattern. */
+  textPaint?: (ctx: CanvasRenderingContext2D) => TextPaintResolver;
   /**
    * Deck-level pre-scale (from `deckFontScale(meta)`). Composed into
    * `transformLayoutBlocks` so the in-place editor renders text at the
@@ -334,7 +351,7 @@ export interface SlidesTextBoxEditor {
 }
 
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
-  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, wrap, direction, growMode, initialText, overflowBounds } = opts;
+  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
   // Absent for plain slides, where the overlay itself isn't panned.
   const panX = opts.panX ?? 0;
@@ -344,7 +361,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // font size the committed canvas paints. Defaults to `1` so existing
   // call sites that don't pass this opt keep the prior behavior.
   const fontScale = opts.fontScale ?? 1;
-  const layoutOptions = textLayoutOptions({ wrap, direction });
+  const layoutOptions = textLayoutOptions(opts, frame.h);
   // The deck's embedded fonts plus those text pasted into this box brought.
   let deckFonts: readonly DeckFont[] = opts.deckFonts ?? [];
   let pastedFonts: readonly DeckFont[] = [];
@@ -518,6 +535,8 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     onCommit: handleCommit,
     onCancel: handleCancel,
     onLinkRequest,
+    onFollowLink: opts.onFollowLink,
+    textPaint: opts.textPaint,
     // Grow the editor surface for both 'grow' and 'none' modes so the
     // text the user is typing never gets clipped. 'shrink' keeps the
     // surface fixed because it scales fonts instead (transformLayoutBlocks
@@ -582,6 +601,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
       }
     },
     colorResolver,
+    getImage: getOrLoadImage,
     verticalAnchor,
     rotation: frame.rotation,
   });

@@ -334,12 +334,6 @@ describe('preset aliases', () => {
     expect(dataOf(s).kind).toBe(kind);
     expect(ctx.report.unknownShapes).toBe(0);
   });
-
-  it('gives flowChartInputOutput its fixed one-fifth slant', async () => {
-    const [s] = await parse(sp(`${xfrm(0, 0, 200, 100)}<a:prstGeom prst="flowChartInputOutput"/>`));
-    // Our parallelogram measures its slant against the width.
-    expect(dataOf(s)).toMatchObject({ kind: 'parallelogram', adjustments: [20000] });
-  });
 });
 
 describe('fills', () => {
@@ -363,5 +357,23 @@ describe('fills', () => {
     expect(dataOf(a).fill).toMatchObject({ kind: 'srgb', value: '#BFBFBF' });
     expect(dataOf(b).fill).toMatchObject({ kind: 'srgb', value: '#BFBFBF' });
     expect(ctx.report.paintsApproximated).toBe(0);
+  });
+});
+
+describe('preset adjustments', () => {
+  const chevron = (avLst: string) => sp(`${xfrm(0, 0, 90, 60)}<a:prstGeom prst="${avLst}</a:prstGeom>`);
+
+  it('go by name: a file may write only some, or a name we do not know', async () => {
+    const [s] = await parse(chevron('rightArrow"><a:avLst><a:gd name="adj2" fmla="val 30000"/></a:avLst>'));
+    expect(dataOf(s).adjustments).toEqual([50000, 30000]);
+    const [t] = await parse(chevron('chevron"><a:avLst><a:gd name="other" fmla="val 1"/></a:avLst>'));
+    expect(dataOf(t).adjustments).toBeUndefined();
+  });
+
+  it('are written back under those names', async () => {
+    const [s] = await parse(chevron('chevron"><a:avLst><a:gd name="adj" fmla="val 30000"/></a:avLst>'));
+    expect(shapeToXml(s as ShapeElement)).toContain('<a:gd name="adj" fmla="val 30000"/>');
+    const [t] = await parse(chevron('star6"><a:avLst><a:gd name="hf" fmla="val 100000"/></a:avLst>'));
+    expect(shapeToXml(t as ShapeElement)).toContain('<a:gd name="adj" fmla="val 28868"/><a:gd name="hf" fmla="val 100000"/>');
   });
 });

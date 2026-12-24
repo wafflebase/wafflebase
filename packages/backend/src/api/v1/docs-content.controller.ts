@@ -48,9 +48,14 @@ import {
   MAX_TABLE_COLUMNS,
   MAX_TABLE_NESTING_DEPTH,
   isBlockAlignment,
+  isListNumbering,
+  normalizeListStart,
+  readDefaultTab,
+  readTabStops,
   isPaintableImageSize,
   normalizeCellPadding,
   normalizeColumnRatio,
+  bandRunExtras,
   normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
@@ -60,6 +65,7 @@ import {
   normalizeRowHeight,
   normalizeTableSpan,
 } from '@wafflebase/docs';
+import { readTextColumns } from '@wafflebase/slides';
 
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
 
@@ -904,6 +910,13 @@ function assertValidElementData(
         );
       }
     }
+    // Its content is checked by every reader (`readChartFormat`).
+    if (data.format === null) delete data.format;
+    else if (data.format !== undefined && typeof data.format !== 'string') {
+      throw new BadRequestException(
+        `Invalid element at ${path}.data: 'format' must be a string`,
+      );
+    }
   } else if (e.type === 'group') {
     const children = data.children;
     if (children === undefined || children === null) {
@@ -1093,6 +1106,8 @@ function assertValidTextBodyBlocks(
   path: string,
   depth = 0,
 ): void {
+  reread(body, 'columns', readTextColumns);
+  reread(body, 'rotation', asFiniteNumber);
   const blocks = body.blocks;
   if (blocks === undefined || blocks === null) {
     body.blocks = [];
@@ -1148,6 +1163,7 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
   if (block.listLevel !== undefined && block.listLevel !== null) {
     block.listLevel = normalizeListLevel(asFiniteNumber(block.listLevel));
   }
+  bandSlideParagraph(block);
   const tableData = block.tableData;
   if (!tableData || typeof tableData !== 'object' || Array.isArray(tableData)) {
     return;
@@ -1166,6 +1182,36 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
     table.columnWidths = (table.columnWidths as unknown[])
       .slice(0, MAX_TABLE_COLUMNS)
       .map((ratio) => normalizeColumnRatio(asFiniteNumber(ratio)) ?? 0);
+  }
+}
+
+/** Replace `record[key]` by what its reader makes of it, or drop it. */
+function reread(
+  record: Record<string, unknown>,
+  key: string,
+  read: (value: unknown) => unknown,
+): void {
+  if (record[key] === undefined) return;
+  const value = read(record[key]);
+  if (value === undefined) delete record[key];
+  else record[key] = value;
+}
+
+/**
+ * Tab stops and list numbering of a slide paragraph. Tab stops bound how many
+ * steps laying out a tab takes.
+ */
+function bandSlideParagraph(block: Record<string, unknown>): void {
+  const { style, marker } = block;
+  if (style && typeof style === 'object') {
+    reread(style as Record<string, unknown>, 'tabStops', readTabStops);
+    reread(style as Record<string, unknown>, 'defaultTab', readDefaultTab);
+  }
+  if (marker && typeof marker === 'object') {
+    const record = marker as Record<string, unknown>;
+    reread(record, 'numbering', (v) => (isListNumbering(v) ? v : undefined));
+    reread(record, 'startAt', normalizeListStart);
+    reread(record, 'sizeShare', asFiniteNumber);
   }
 }
 
@@ -1354,6 +1400,7 @@ function normalizeSlideInlines(
     if (charScale === undefined) delete style.charScale;
     else style.charScale = charScale;
     if (normalizeCaps(style.caps) === undefined) delete style.caps;
+    bandRunExtras(style);
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs
     // here as well — `bandBlockNumerics`, this walk's client-side twin, drops

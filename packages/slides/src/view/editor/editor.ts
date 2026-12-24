@@ -14,7 +14,7 @@ import type {
   TextDirection,
   VerticalAnchorMode,
 } from '../../model/element';
-import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING } from '../../model/element';
+import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING, type TextBody } from '../../model/element';
 import {
   cropToFull,
   windowToCrop,
@@ -33,7 +33,7 @@ import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
 import { clearMeasureCache } from '@wafflebase/docs';
 import { shapeTextFrame, type TextInset } from '../canvas/shape-renderer';
-import { flowAnchor, textFlowFrame } from '../../model/text-flow';
+import { flowAnchor, growsWithText, textBodyFrame } from '../../model/text-flow';
 import {
   computeTableLayout,
   nextCellInDirection,
@@ -54,6 +54,8 @@ import {
   type Slide,
   type SlidesDocument,
 } from '../../model/presentation';
+import { fieldContext, liveFieldBlocks, settleFields } from '../../model/fields';
+import { linkedSlideIndex, readLink } from '../../model/links';
 import type { SlidesStore } from '../../store/store';
 import type { Endpoint } from '../../model/connector';
 import { resolveEndpoint } from '../canvas/connector-frame';
@@ -67,7 +69,7 @@ import {
   type AlignReference,
   type DistributeAxis,
 } from './align';
-import { ADJUSTMENT_HANDLES, ADJUSTMENT_SPECS } from '../canvas/shapes';
+import { adjustmentHandles } from '../canvas/shapes';
 import { showContextMenu, type ContextMenuItem } from './context-menu';
 import {
   edgeZoneAt,
@@ -185,7 +187,7 @@ import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space'
 import { deckFontAliases, type DeckFont, type FontAliases } from '../../model/deck-fonts';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
 import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
-import { makeColorResolver } from '../canvas/text-renderer';
+import { makeColorResolver, makeTextPaint } from '../canvas/text-renderer';
 import {
   buildElementWorldLookup,
   findElementPath,
@@ -3690,6 +3692,8 @@ class SlidesEditorImpl implements SlidesEditor {
       }
     }
 
+    const linkItems = this.linkContextItems(slideId, selectedIds);
+
     return [
       { label: t.copy,  shortcut: 'Mod+C', run: () => this.dispatchKey('c', { mod: true }) },
       { label: t.cut,   shortcut: 'Mod+X', run: () => this.dispatchKey('x', { mod: true }) },
@@ -3703,6 +3707,7 @@ class SlidesEditorImpl implements SlidesEditor {
       ...textAlignItems,
       ...connectorItems,
       ...tableItems,
+      ...linkItems,
       { label: '---', run: () => undefined },
       { label: t.bringForward, shortcut: 'Mod+ArrowUp',   run: () => this.dispatchKey('ArrowUp',   { mod: true }) },
       { label: t.sendBackward, shortcut: 'Mod+ArrowDown', run: () => this.dispatchKey('ArrowDown', { mod: true }) },
@@ -3712,6 +3717,46 @@ class SlidesEditorImpl implements SlidesEditor {
         ? this.options.hostElementMenuItems({ ...hit, selectedIds })
         : []),
     ];
+  }
+
+  /** Open or remove the link of a single selected element. */
+  private linkContextItems(slideId: string, ids: readonly string[]): ContextMenuItem[] {
+    const { store, readOnly } = this.options;
+    const slide = store.read().slides.find((s) => s.id === slideId);
+    const el = ids.length === 1 && slide ? findElement(slide.elements, ids[0]) : undefined;
+    if (!el || el.type === 'connector' || el.type === 'chart') return [];
+    const href = el.data.link;
+    const target = readLink(href);
+    if (!href || !target) return [];
+    const t = slidesEditorMessages();
+    return [
+      { label: '---', run: () => undefined },
+      {
+        label: t.openLink,
+        run: () => {
+          if (this.goToLinkedSlide(href) || target.kind !== 'url') return;
+          window.open(target.url, '_blank', 'noopener,noreferrer');
+        },
+      },
+      {
+        label: t.removeLink,
+        disabled: readOnly,
+        run: () => store.batch(() => store.updateElementData(slideId, el.id, { link: undefined })),
+      },
+    ];
+  }
+
+  /** Follow a link to a slide of this deck. False for any other. */
+  private goToLinkedSlide(href: string): boolean {
+    const target = readLink(href);
+    if (!target || target.kind === 'url') return false;
+    const { slides } = this.options.store.read();
+    const to = slides[linkedSlideIndex(target, slides, slides.findIndex((s) => s.id === this.currentId))];
+    if (to) {
+      if (this.editingElementId !== null) this.exitEditMode('commit');
+      this.setCurrentSlide(to.id);
+    }
+    return true;
   }
 
   /**
@@ -4768,7 +4813,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // grown height back. Drives the live underlay re-render so the box
     // fill/border tracks the growing editor.
     const autoGrows =
-      (target.kind === 'text' || target.kind === 'connector-label') && !target.direction;
+      (target.kind === 'text' || target.kind === 'connector-label') && !target.fixedBox;
     this.editingGrowApplicable = target.kind === 'text' && autoGrows && !ancestorHasTransform;
 
     // Make sure the selection is on the editing element so the rest of
@@ -4798,6 +4843,10 @@ class SlidesEditorImpl implements SlidesEditor {
     // source of truth (Yorkie) is only ever touched on commit, so
     // "discard" is just "don't write" — no rollback needed.
     let cancelled = false;
+    // The box opens saying what the canvas says; the commit takes that back.
+    // A board has no slides to number.
+    const stored = target.blocks;
+    const shown = this.options.viewport ? stored : liveFieldBlocks(stored, fieldContext(slide, doc));
     const tb = this.mountTextBox({
       overlay: this.options.overlay,
       // Shapes inset the editing frame by the same padding the renderer
@@ -4810,7 +4859,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // aligned with the committed slide render when panned. `0,0` on
       // plain slides (no viewport) — identical to pre-board behavior.
       ...this.overlayPan(),
-      blocks: target.blocks,
+      blocks: shown,
       // Drives editor autofit: 'shrink' scales fonts to fit the fixed box,
       // 'grow' (and absent) tracks content height, 'none' is fixed. The
       // wrapper gates onContentHeightChange so shrink/none never auto-grow.
@@ -4831,7 +4880,10 @@ class SlidesEditorImpl implements SlidesEditor {
       verticalAnchor: flowAnchor(target.verticalAnchor ?? 'top', target.direction),
       direction: target.direction,
       wrap: target.wrap,
+      columns: target.columns,
+      anchorCenter: target.anchorCenter,
       colorResolver: makeColorResolver(getSlideTheme(doc, slide)),
+      textPaint: (ctx) => makeTextPaint(ctx, getSlideTheme(doc, slide)),
       // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
       // into the in-place editor's `transformLayoutBlocks` so the
       // editing canvas paints at the same px size the committed slide
@@ -4843,6 +4895,7 @@ class SlidesEditorImpl implements SlidesEditor {
         if (release) this.editingFontHolds.push(release);
       },
       onLinkRequest: this.options.onLinkRequest,
+      onFollowLink: (href) => this.goToLinkedSlide(href),
       // P2.6 — forward the printable key that triggered text-edit entry
       // so the wrapper can inject it on first focus(). Absent for every
       // other entry path (dblclick, F2/Enter, click on empty placeholder).
@@ -4859,7 +4912,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // Turned and non-wrapping text needs the room measured in the box's own
       // axes; a growing box only sideways, since its height follows the text.
       overflowBounds:
-        target.direction || target.wrap
+        target.fixedBox || target.direction || target.wrap
           ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
           : autoGrows
             ? undefined
@@ -4880,7 +4933,8 @@ class SlidesEditorImpl implements SlidesEditor {
           this.render();
         }
       },
-      onCommit: (next, fonts = []) => {
+      onCommit: (edited, fonts = []) => {
+        const next = settleFields(edited, stored, shown);
         // Persist via the kind-appropriate bridge and exit edit mode.
         // We snapshot the slide id at enter-time because the user could
         // have switched slides during editing.
@@ -5614,7 +5668,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // Mirror `buildEditTarget`: the editable area for shape inline text
       // is the world frame inset by the shape's text rectangle (preset
       // `<rect>` + default padding).
-      region = shapeTextFrame(el.data.kind, worldFrame);
+      region = shapeTextFrame(el.data.kind, worldFrame, undefined, el.data.adjustments);
     }
     if (region === null) return false;
     if (region.w === 0 || region.h === 0) return false;
@@ -6966,10 +7020,8 @@ class SlidesEditorImpl implements SlidesEditor {
     const startEl = buildElementWorldLookup(startSlide.elements).get(elementId);
     if (!startEl || startEl.type !== 'shape') return;
 
-    const handles = ADJUSTMENT_HANDLES.get(startEl.data.kind);
-    if (!handles || !handles[handleIndex]) return;
-    const handle = handles[handleIndex];
-    const specs = ADJUSTMENT_SPECS.get(startEl.data.kind) ?? [];
+    const handle = adjustmentHandles(startEl.data.kind)[handleIndex];
+    if (!handle) return;
     const startAdjustments =
       startEl.data.adjustments ?? defaultAdjustmentsFor(startEl.data.kind);
 
@@ -7007,7 +7059,7 @@ class SlidesEditorImpl implements SlidesEditor {
         handleWorld.x,
         handleWorld.y,
         this.scale(),
-        formatAdjustments(specs, live),
+        formatAdjustments(startEl.data.kind, handle, live),
       );
     };
     const onUp = () => {
@@ -8266,6 +8318,10 @@ type EditTarget = {
   /** Set for turned text; `editFrame` is then already the turned flow box. */
   direction?: TextDirection;
   wrap?: 'none';
+  columns?: TextBody['columns'];
+  anchorCenter?: boolean;
+  /** Set when the text is placed so that its height cannot drive the box's. */
+  fixedBox?: boolean;
   editFrame: Frame;
   /** Set when `kind === 'cell'` so `onCommit` can route to withTableCellBody. */
   cell?: { row: number; col: number };
@@ -8332,9 +8388,12 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
       verticalAnchor: element.data.verticalAnchor,
       direction: element.data.direction,
       wrap: element.data.wrap,
-      editFrame: textFlowFrame(
+      columns: element.data.columns,
+      anchorCenter: element.data.anchorCenter,
+      fixedBox: !growsWithText(element.data),
+      editFrame: textBodyFrame(
         insetFrame(element.frame, element.data.inset),
-        element.data.direction,
+        element.data,
       ),
     };
   }
@@ -8346,6 +8405,7 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     element.data.kind,
     element.frame,
     body?.inset,
+    element.data.adjustments,
   );
   return {
     kind: 'shape',
@@ -8354,7 +8414,10 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     verticalAnchor: body?.verticalAnchor ?? 'middle',
     direction: body?.direction,
     wrap: body?.wrap,
-    editFrame: textFlowFrame(innerFrame, body?.direction),
+    columns: body?.columns,
+    anchorCenter: body?.anchorCenter,
+    fixedBox: !growsWithText(body ?? {}),
+    editFrame: textBodyFrame(innerFrame, body ?? {}),
   };
 }
 
@@ -8424,7 +8487,7 @@ function buildCellEditTarget(
     verticalAnchor:
       cell.body.verticalAnchor ?? cell.style.verticalAlign ?? 'top',
     direction: cell.body.direction,
-    editFrame: textFlowFrame(innerFrame, cell.body.direction),
+    editFrame: textBodyFrame(innerFrame, cell.body, 0),
     cell: { row, col },
   };
 }

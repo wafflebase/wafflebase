@@ -125,17 +125,19 @@ describe('getConnectionSites overrides', () => {
     expect(sites[3]).toMatchObject({ x: 0, y: 0.5 });
   });
 
-  it('pentagon (n-gon) still falls back to cardinal — overrides held back', () => {
-    // Pentagon / hexagon / octagon / star_n overrides are deferred until
-    // a per-shape cxnLst→waffle index table exists. Until then the
-    // default 4-cardinal keeps PPTX round-trip correct for idx 1/3.
+  it('pentagon keeps the cardinals first, whose indices are stored, and then has its own', () => {
     const el: Element = {
       id: 'p',
       type: 'shape',
       frame: rectFrame,
       data: { kind: 'pentagon' },
     };
-    expect(getConnectionSites(el)).toEqual(fourCardinal());
+    const sites = getConnectionSites(el);
+    expect(sites.slice(0, 4)).toEqual(fourCardinal());
+    expect(sites).toHaveLength(10);
+    // The left tip, and the bottom left one.
+    expect(sites[5]).toMatchObject({ x: expect.closeTo(0, 3), y: expect.closeTo(0.382, 2) });
+    expect(sites[6]).toMatchObject({ x: expect.closeTo(0.191, 2), y: expect.closeTo(1, 2) });
   });
 
   it('non-shape elements always use cardinal', () => {

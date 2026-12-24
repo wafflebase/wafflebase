@@ -1,16 +1,19 @@
 import { containRect, coverCrop } from '../../model/image-fit';
 import type { Crop, ImageElement } from '../../model/element';
 import {
+  colorChangeRgb,
   duotoneRgb,
   LUMA,
+  readBiLevel,
+  readColorChange,
   readDuotone,
   readPicture,
   readTile,
   tileOrigin,
-  type Duotone,
   type Picture,
   type PictureTile,
 } from '../../model/picture';
+import { shadeFill } from '../../model/paint';
 import type { Fill, Theme } from '../../model/theme';
 import { clearShadow, paintShadowOnly } from './effects-renderer';
 import { getOrLoadImage } from './image-cache';
@@ -34,7 +37,7 @@ const SUBSCRIBED = (): void => {};
  * `overhang`: the path leaves the box (a callout's tail). The picture goes on
  * out there by repeating, as in the server's preview.
  *
- * `shade` lightens (> 0) or darkens the picture, as `applyShade` does a color.
+ * `shade` lightens (> 0) or darkens the paint, for the faces of a 3D look.
  */
 export function paintFill(
   ctx: CanvasRenderingContext2D,
@@ -49,7 +52,7 @@ export function paintFill(
   const picture = readPicture(fill);
   const img = picture && getOrLoadImage(picture.src, SUBSCRIBED);
   if (!picture || !img) {
-    ctx.fillStyle = resolveFillStyle(ctx, fill, theme, w, h, x, y, outline);
+    ctx.fillStyle = resolveFillStyle(ctx, shadeFill(fill, shade, theme), theme, w, h, x, y, outline);
     if (path) ctx.fill(path, rule);
     else ctx.fillRect(x, y, w, h);
     return;
@@ -110,8 +113,7 @@ export function drawPicture(
     if (useAlpha) ctx.globalAlpha = ctx.globalAlpha * opacity;
     if (useFilter) ctx.filter = filter;
   }
-  const duotone = theme && readDuotone(data.recolor);
-  const bitmap = (duotone && duotoneBitmap(img, duotone, theme)) ?? img;
+  const bitmap = (theme && recoloredBitmap(img, data, theme)) ?? img;
   const tile = readTile(data.tile);
   const style = tile && tileStyle(ctx, bitmap, tile, data.crop, { w, h });
   if (style) {
@@ -197,7 +199,7 @@ export function imageFilter(data: Omit<Picture, 'src'>): string {
 
 /** Largest side of a derived bitmap; a mirrored tile holds four copies. */
 const MAX_SIDE = 4096;
-const MAX_DUOTONE_SIDE = 2048;
+const MAX_RECOLORED_SIDE = 2048;
 /** Derived bitmaps kept per picture, so that zooming does not pile them up. */
 const MAX_DERIVED = 8;
 /** Recolored copies and tiles of a picture. They go when it does. */
@@ -227,23 +229,42 @@ function derive(
 }
 
 /**
- * `img` with its luminance mapped onto the line between the two colors.
- * `undefined` where the pixels cannot be read (no canvas, or a host that does
- * not allow it), which leaves the picture in its own colors.
+ * `img` with one color changed and its luminance mapped onto two, as `data`
+ * says; `undefined` when it says neither. Also where the pixels cannot be read
+ * (no canvas, or a host that does not allow it), which leaves the picture in
+ * its own colors.
  */
-function duotoneBitmap(img: HTMLImageElement, duotone: Duotone, theme: Theme): HTMLCanvasElement | undefined {
-  const { dark, light } = duotoneRgb(duotone, theme);
+function recoloredBitmap(
+  img: HTMLImageElement,
+  { recolor, colorChange }: Pick<Picture, 'recolor' | 'colorChange'>,
+  theme: Theme,
+): HTMLCanvasElement | undefined {
+  const [duotone, biLevel, stored] = [readDuotone(recolor), readBiLevel(recolor), readColorChange(colorChange)];
+  if (!duotone && !biLevel && !stored) return undefined;
+  const ends = duotone && duotoneRgb(duotone, theme);
+  const cut = biLevel && biLevel.threshold * 255;
+  const change = stored && colorChangeRgb(stored, theme);
   const { w, h } = bitmapSize(img);
-  const shrink = Math.min(1, MAX_DUOTONE_SIDE / Math.max(w, h));
+  // Shrinking blends colors, and the one to change must be met exactly.
+  const shrink = Math.min(1, (change ? MAX_SIDE : MAX_RECOLORED_SIDE) / Math.max(w, h));
   const size = { w: Math.max(1, Math.round(w * shrink)), h: Math.max(1, Math.round(h * shrink)) };
   try {
-    return derive(img, `duotone|${dark}|${light}`, size, (ctx) => {
+    return derive(img, `recolor|${JSON.stringify([change, ends, cut])}`, size, (ctx) => {
       ctx.drawImage(img, 0, 0, size.w, size.h);
       const image = ctx.getImageData(0, 0, size.w, size.h);
       const px = image.data;
       for (let i = 0; i < px.length; i += 4) {
-        const luma = (px[i] * LUMA[0] + px[i + 1] * LUMA[1] + px[i + 2] * LUMA[2]) / 255;
-        for (let c = 0; c < 3; c++) px[i + c] = dark[c] + (light[c] - dark[c]) * luma;
+        if (change && px[i] === change.from[0] && px[i + 1] === change.from[1] && px[i + 2] === change.from[2]) {
+          for (let c = 0; c < 3; c++) px[i + c] = change.to[c];
+          px[i + 3] *= change.alpha;
+        }
+        if (!ends && cut === undefined) continue;
+        const luma = px[i] * LUMA[0] + px[i + 1] * LUMA[1] + px[i + 2] * LUMA[2];
+        for (let c = 0; c < 3; c++) {
+          if (ends) px[i + c] = ends.dark[c] + ((ends.light[c] - ends.dark[c]) * luma) / 255;
+          // Rounded, since the weights leave white a hair under 255.
+          else px[i + c] = Math.round(luma) >= cut! ? 255 : 0;
+        }
       }
       ctx.putImageData(image, 0, 0);
     });

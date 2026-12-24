@@ -1,22 +1,24 @@
-import type { FreeformPath, ImageClip } from '../../model/element';
+import type { FreeformPath, ImageClip, ShapeKind } from '../../model/element';
 import { parseCustGeomPath } from './freeform';
-import { prstAliasAdjustments, prstToShapeKind } from './geometry';
+import { presetDefinition } from '../../view/canvas/shapes/preset';
+import { prstToShapeKind } from './geometry';
 import { attr, child, children } from './xml';
 
-export function parseAdjustments(prstGeom: Element): number[] | undefined {
+/**
+ * The `<a:avLst>` of a preset as our stored array, one entry per adjustment of
+ * `kind` in the order its definition lists them. A file may name only some of
+ * them; the others get their default. `undefined` when it sets none.
+ */
+export function parseAdjustments(prstGeom: Element, kind: ShapeKind): number[] | undefined {
   const avLst = child(prstGeom, 'avLst');
-  if (!avLst) return undefined;
-  const gds = children(avLst, 'gd');
-  if (gds.length === 0) return undefined;
-  const out: number[] = [];
-  for (const gd of gds) {
-    const fmla = attr(gd, 'fmla') ?? '';
-    // PPTX adjustment formulas are `val NNN` for direct values; we
-    // surface NNN and let the path builder interpret it.
-    const m = /^val\s+(-?\d+(?:\.\d+)?)/.exec(fmla);
-    if (m) out.push(Number(m[1]));
+  const values = new Map<string | undefined, number>();
+  for (const gd of avLst ? children(avLst, 'gd') : []) {
+    const m = /^val\s+(-?\d+(?:\.\d+)?)/.exec(attr(gd, 'fmla') ?? '');
+    if (m) values.set(attr(gd, 'name'), Number(m[1]));
   }
-  return out.length ? out : undefined;
+  const slots = presetDefinition(kind)?.adjustments ?? [];
+  if (!slots.some((s) => values.has(s.name))) return undefined;
+  return slots.map((s) => values.get(s.name) ?? s.value);
 }
 
 /**
@@ -33,9 +35,9 @@ export function parseImageClip(spPr: Element | undefined): ImageClip | undefined
   }
   const prstGeom = child(spPr, 'prstGeom');
   const kind = prstGeom ? prstToShapeKind(attr(prstGeom, 'prst') ?? '') : undefined;
-  if (!prstGeom || !kind || kind === 'rect') return undefined;
-  const adjustments =
-    parseAdjustments(prstGeom) ?? prstAliasAdjustments(attr(prstGeom, 'prst') ?? '');
+  // A line has no area to cut to.
+  if (!prstGeom || !kind || kind === 'rect' || /^line|Connector\d$/.test(kind)) return undefined;
+  const adjustments = parseAdjustments(prstGeom, kind);
   return { kind, ...(adjustments ? { adjustments } : {}) };
 }
 

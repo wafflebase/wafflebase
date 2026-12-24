@@ -7,10 +7,9 @@ target-version: 0.4.1
 
 ## Summary
 
-The `@wafflebase/slides` package ships an OOXML-aligned shape library:
-**136 closed-path `ShapeKind` builders** rendered through a single
-path-builder registry, plus special-cased dispatch for the 12 action
-buttons and the data-driven `freeform` (`<a:custGeom>` / scribble) kind.
+The `@wafflebase/slides` package draws every OOXML preset shape
+(`ST_ShapeType`, 187 names) from its ECMA-376 definition, plus the
+data-driven `freeform` (`<a:custGeom>` / scribble) kind.
 Lines and arrows are no longer `ShapeKind` values — they were extracted
 into a first-class `ConnectorElement` (see the `Connectors` note below and
 `slides-connectors.md`). Per-shape
@@ -29,25 +28,21 @@ task docs under `docs/tasks/`.
 
 ## Goals
 
-- One shared rendering contract across all shapes: each closed-path
-  shape is a pure `(size, adjustments) => Path2D` function, the
-  dispatcher applies fill / stroke / theme color resolution. Only
-  action buttons (body + glyph) and `freeform` (data-driven
-  `<a:custGeom>` path) are special-cased.
+- One source for a preset: outline, faces, text box, connection sites,
+  adjustment handles, icon, hit test and picture clip all come from its
+  definition at the shape's real size and adjustments. Only `freeform`
+  (data-driven `<a:custGeom>` path) is special-cased.
 - One storage contract for parametric shapes: `data.adjustments`
   mirrors OOXML `<a:avLst><a:gd>` so per-shape parameters round-trip
   to PPTX without an extra encoding layer.
-- One editing contract for adjustments: a single
-  `AdjustmentHandle` abstraction backs yellow-diamond drag handles
-  across four axis types (radial, linear, point, multi-axis).
+- One editing contract for adjustments: a single `AdjustmentHandle`
+  abstraction backs the yellow-diamond drag handles.
 - Naming aligned to OOXML preset names (`roundRect`, `chevron`,
   `flowChartDocument`, `wedgeRectCallout`, …) so the future PPTX
   importer is a `prst → ShapeKind` table lookup, not a per-shape
   translation layer.
-- Additive growth: adding a new shape registers one entry in each
-  of three maps (`PATH_BUILDERS`, optionally `ADJUSTMENT_SPECS`,
-  optionally `ADJUSTMENT_HANDLES`) — no dispatcher edits, no schema
-  migration.
+- No geometry written by hand, so there is nothing to disagree with
+  PowerPoint about.
 
 ## Non-Goals
 
@@ -221,134 +216,84 @@ imports of labelled shapes layered (`ShapeElement` + paired
 ### Renderer architecture
 
 ```
-packages/slides/src/view/canvas/
-├── shape-renderer.ts          # dispatcher
-├── shape-special.ts           # drawActionButton (line/arrow now render via connector-renderer.ts)
-└── shapes/
-    ├── builder.ts             # PathBuilder, AdjustmentSpec, AdjustmentHandle,
-    │                          # adj() helper, regularPolygonPath()
-    ├── curves.ts              # polylineArc / polylineEllipseArc — shared
-    │                          # polyline approximation for every curved shape
-    ├── handles.ts             # cross-family handle factories (incl. angular)
-    ├── index.ts               # PATH_BUILDERS, ADJUSTMENT_SPECS,
-    │                          # ADJUSTMENT_HANDLES — three Map registries
-    ├── basic/                 # closed-path builders (P1: 15, P3-B: +29)
-    ├── arrows/                # block-arrow builders (P1: 8, P3-B: +13)
-    ├── banners/               # banner builders (P3-B: 5)
-    ├── callouts/              # callout builders (P1: 4, P3-B: +3 line callouts)
-    ├── equation/              # 6 math-glyph builders
-    ├── stars/                 # 6 N-pointed-star builders
-    ├── flowchart/             # 14 flowchart-shape builders
-    └── action-buttons/        # 12 body + glyph pairs (P3-B)
+packages/slides/
+├── scripts/
+│   ├── presetShapeDefinitions.xml   # vendored, see PROVENANCE.md
+│   └── gen-preset-shapes.mjs        # `pnpm slides gen:shapes`
+└── src/view/canvas/
+    ├── shape-renderer.ts            # drawShape, shape text
+    ├── connection-sites/            # stored site indices → preset sites
+    └── shapes/
+        ├── preset-shapes.generated.ts  # every definition as one string
+        ├── preset.ts                # parses and evaluates them
+        ├── index.ts                 # PATH_BUILDERS, adjustmentSpecs(),
+        │                            # adjustmentHandles()
+        └── freeform.ts
 ```
 
-The dispatcher in `shape-renderer.ts`:
+The generator only shortens the XML: guides, paths, text rectangle, sites and
+handles stay formulas. `preset.ts` parses a kind's string on first use and
+evaluates it per call (about 5 µs), so nothing is cached per size. The table
+is some 27 KB gzipped, less than the hand-written builders it replaced
+(30 KB), which scaled adjustments by the width, laid text out on a unit
+square and lacked 40 presets.
 
-```ts
-export function drawShape(ctx, size, data, theme) {
-  if (isActionButton(data.kind)) {
-    return drawActionButton(ctx, size, data, theme);
-  }
-  // Freeform (`<a:custGeom>`) — geometry is data-driven, not parametric.
-  if (data.kind === 'freeform') {
-    // build path from data.path, paint fill/stroke, then optional arrowheads
-    return drawFreeform(ctx, size, data, theme);
-  }
+The vendored file has defects, which the generator repairs: `leftArrow`
+misspells a guide, `upArrow` carries the guides of `upDownArrow`, and the
+handles of `star24` / `star32` are limited by a length.
 
-  const builder = PATH_BUILDERS.get(data.kind);
-  if (!builder) return drawPlaceholderRect(ctx, size, data, theme);
+`drawShape` paints `presetLayers(kind, size, adjustments)`, one layer per
+`<a:path>`, in order: fill, then stroke. A path may be lines only (a callout's
+leader, a cube's edges), fill only, or a face lighter or darker than the
+shape's fill. `shadeFill` (`model/paint.ts`) shades solids, gradients and
+patterns; a picture gets white or black over it. ECMA-376 only names the four
+tones: 20% (`lightenLess`, `darkenLess`) and 40% (`lighten`, `darken`) towards
+white and black are our reading of how Office looks, not a published number.
 
-  const path = builder(size, data.adjustments);
-  if (data.fill) {
-    ctx.fillStyle = resolveColor(data.fill, theme);
-    ctx.fill(path);
-  }
-  if (data.stroke) {
-    ctx.strokeStyle = resolveColor(data.stroke.color, theme);
-    ctx.lineWidth = data.stroke.width;
-    ctx.stroke(path);
-  }
-}
-```
+Three rules matter in the evaluator:
 
-`isActionButton(kind)` is a string-prefix check
-(`kind.startsWith('actionButton')`). Action buttons are **not**
-entered in `PATH_BUILDERS` — their geometry is body + inner glyph
-(two distinct fills), which doesn't fit the
-`(size, adj) => Path2D` contract every other shape uses.
-`drawActionButton` paints in two passes: an outer bevel rectangle
-with a 4 px inset (single fill), then a per-kind glyph path
-(`role: 'text'` fill) scaled by `min(w, h)` so non-square frames
-don't distort the icon. The 12 glyph builders live in
-`shapes/action-buttons/<name>.ts` and aggregate into
-`ACTION_BUTTON_GLYPHS: Map<ShapeKind, GlyphBuilder>` consumed by
-the special renderer. Action buttons take no adjustments in V0 (every
-OOXML preset has `<a:avLst/>` empty); presentation-mode click
-semantics are a separate workstream (see Out-of-scope follow-ups).
+- `<a:arcTo>` angles are those of the ray from the center, not the ellipse's
+  parameter. `cloud` only closes and fills its box when read so.
+- A path with its own `w` / `h` is stretched after its arcs are worked out.
+- Size and adjustments are stored by peers: what cannot be computed is 0, only
+  declared adjustments are read, and handle searches are bounded.
 
-Each path builder is pure geometry:
+`PATH_BUILDERS` gives the silhouette (all filled paths) for hit tests, picture
+clips, gradients that follow the outline, and validation of a stored `kind`.
+Holes wind the other way, so the nonzero rule is right everywhere. The MCP
+preview reads the same layers through a recording `Path2D`.
 
-```ts
-export type PathBuilder = (
-  size: { w: number; h: number },
-  adjustments?: number[],
-) => Path2D;
-```
+`presetTextInset` is where text goes: the definition's rectangle at the shape's
+size and adjustments, mirrored with a flipped outline, plus the body's insets.
+The canvas, the in-place editor, the lint and the preview share it.
 
-Builders never touch `fillStyle` / `strokeStyle` — that is the
-dispatcher's job. This split keeps every shape file under ~30 lines,
-trivially unit-testable via `ctx.isPointInPath`, and lets the
-picker reuse the same builders to render its icon previews.
+An unknown kind (a newer client's) paints a placeholder rectangle.
 
-The unknown-kind fallback (`drawPlaceholderRect`) is a forward-
-compatibility shim for future kinds whose builder isn't registered
-yet — partial registration during development never crashes a
-slide.
+`test/view/canvas/shapes/preset-definitions.test.ts` evaluates the XML on its
+own, with a second parser and evaluator, and compares paths, text rectangles,
+sites and handles of every preset at three sizes and three sets of
+adjustments.
 
 ### Adjustments model
 
-Three orthogonal contracts, each backed by its own registry:
+`data.adjustments[i]` is the i-th `<a:gd>` of the definition's `avLst`, in
+OOXML units; missing or unusable entries take the default.
+`adjustmentSpecs(kind)` lists names, defaults and which are angles. Import
+matches the file's `<a:gd>` by name and export writes the names the preset
+declares (`adj`, `adj1`, `hf`, …).
 
-| Registry | Purpose | Required for shape? |
-|---|---|---|
-| `PATH_BUILDERS` | geometry | yes |
-| `ADJUSTMENT_SPECS` | adjustable parameter metadata (name, default, min, max, optional formatter) | only if parametric |
-| `ADJUSTMENT_HANDLES` | drag-handle position + inverse-apply | only if interactively editable |
+Two kinds stored theirs in another order before they were drawn from the
+definitions: `upDownArrow` (head length, head width; now shaft width, head
+length) and `mathDivide` (its dot and gap). Values dragged in an old deck
+read swapped; imported ones, stored in file order, are now right.
 
-A shape can have specs without handles (its parameter is stored and
-honoured by the path builder, but not yet editable on the canvas —
-typical when a new parametric shape lands ahead of its handle).
-The reverse cannot happen: a registry-consistency test asserts every
-`ADJUSTMENT_HANDLES` key has a matching `ADJUSTMENT_SPECS` entry, and
-both keys exist in `PATH_BUILDERS`.
-
-#### `AdjustmentSpec` — storage contract
-
-```ts
-export type AdjustmentSpec = {
-  name: string;             // human-readable, e.g. "Corner radius"
-  defaultValue: number;     // canonical OOXML default
-  min: number;
-  max: number;
-  format?: (value: number) => string;  // e.g. "50%" for the drag tooltip
-};
-```
-
-Each parametric shape exports a `*_ADJUSTMENTS: readonly AdjustmentSpec[]`
-constant. Defaults follow ECMA-376 Part 1 §20.1.9 preset definitions
-where one exists; otherwise the value is picked to match
-PowerPoint's visual default.
-
-#### `AdjustmentHandle` — editing contract
+`adjustmentHandles(kind)` are the definition's `<a:ahLst>`:
 
 ```ts
 export type AdjustmentHandle = {
+  controls: ReadonlyArray<{ index: number; axis: 'x' | 'y' | 'angle' | 'radius' }>;
   position: (frame: FrameSize, adjustments: number[]) => Point;
-  apply: (
-    frame: FrameSize,
-    startAdjustments: number[],
-    pointer: Point,
-  ) => number[];
+  apply: (frame: FrameSize, startAdjustments: number[], pointer: Point) => number[];
 };
 ```
 
@@ -357,38 +302,10 @@ top-left, axes = pre-rotation). The editor applies the rotation
 transform once at paint and inverse-rotates once at hit-test, so
 shapes never have to know about rotation.
 
-`apply` returns the **full** adjustments array, not a delta. This
-matters for point-axis handles (e.g. callout tail) where one drag
-writes two indices, and for shapes with cross-coupled parameters.
-Indices the handle does not control are passed through from
-`startAdjustments` unchanged. Each value is clamped to its
-`AdjustmentSpec`'s `min..max`.
-
-Pointer is **absolute**, not delta. Radial inverses need distance
-from centre, linear inverses need absolute projection, point-axis
-needs absolute coordinates — none of them naturally consumes a
-delta.
-
-#### Five axis types
-
-P3-A.1's pilot exercised four axes (radial, linear-corner,
-linear-edge, point). P3-B adds **angular** for circular-arc
-adjustments (`pie`, `arc`, `chord`, `blockArc`, `circularArrow`,
-`uturnArrow`, `bentArrow`, `bentUpArrow`, and the four
-`curved*Arrow` shapes). The five axes together cover every
-parametric shape in the GS-parity catalog:
-
-| Axis | Examples | `apply` math |
-|---|---|---|
-| Radial | 6 stars | project pointer onto handle-ray in unit-ellipse space |
-| Linear (corner) | `roundRect` | clamp `pointer.x` to `[0, min(w,h)/2]` |
-| Linear (edge) | `chevron` | clamp `pointer.x` to `[0, w]`, invert path-builder's inset formula |
-| Point (2D) | `wedgeRectCallout` | independent x / y signed fraction of frame, clamped per index |
-| Angular | `pie`, `arc`, `circularArrow` | `atan2(p − center)` → OOXML 60000ths (`60000 ⇒ 1°`), clamp; winding disambiguated against `startAdjustments` so dragging past 0°/360° doesn't snap |
-
-Adding a new parametric shape to the editable set is one new file
-exporting `*_HANDLES: readonly AdjustmentHandle[]` plus one
-`.set()` call in `shapes/index.ts`. No core changes.
+A definition says where a handle is for an adjustment, not the reverse. So
+`apply` searches: for each adjustment the handle controls, a grid over its
+range (which may depend on the size) and then a golden-section search for the
+value that brings the handle nearest the pointer. It returns the full array.
 
 #### Drag interaction
 
@@ -399,9 +316,9 @@ The editor's `startAdjustmentDrag` mirrors the existing
    hit area against an 8px visual diamond; adjustment handles are
    in the DOM overlay above resize handles).
 2. `pointermove` invokes `handle.apply(frame, startAdjustments, localPointer)`,
-   live-paints the new geometry, and updates a tooltip
-   (`AdjustmentSpec.format(value)` — defaults to `"x: 75.0% / y: 100.0%"`
-   for point-axis).
+   live-paints the new geometry, and updates a tooltip with what the handle
+   controls (`"25.0%"`, `"x: 75.0% / y: 100.0%"`, `"angle: 90° / radius: 25.0%"`).
+   Shift snaps to the defaults within 5% or 18 degrees.
 3. `pointerup` commits a single `store.batch` that writes
    `data.adjustments = live`.
 4. Pre-threshold drags (< 2px movement) commit nothing.
@@ -413,13 +330,8 @@ the use-case ever justifies it.
 
 #### Handle / resize collision
 
-If a parametric shape's handle position lands on top of a resize
-handle (e.g. `roundRect` at `r = 0` would paint the corner-radius
-handle on the NW resize corner), the `position` function applies
-an 8px element-local **inset guard** so the diamond never paints
-closer than 8px to a frame corner. The underlying data still
-reaches the boundary value — only the diamond's draw position is
-clamped.
+A handle inside the frame is drawn at least 8px from its edges, clear of the
+resize handles. The underlying data still reaches the boundary value.
 
 ### Picker UI
 
@@ -439,10 +351,9 @@ in `shape-picker-helpers.ts`) that opens a Radix `Popover`:
   no `lines` entry.
 - Each section is a 6-column grid of 32 × 32 px buttons with
   24 × 24 px previews.
-- Previews render through the same `PATH_BUILDERS` — a
-  `renderShapeIcon(kind, ctx, size)` helper paints an outline at
-  `2 × DPR` in `currentColor`. New shapes appear automatically; no
-  SVG icon assets to maintain.
+- Previews render from the same definitions — a
+  `renderShapeIcon(kind, ctx, size)` helper strokes the preset's lines at
+  `2 × DPR` in `currentColor`; no SVG icon assets to maintain.
 - Clicking calls `editor.setInsertMode(kind)`; the next pointer
   drag on the slide creates that shape (existing `dragAdd` flow
   in `insert.ts`).
@@ -450,7 +361,9 @@ in `shape-picker-helpers.ts`) that opens a Radix `Popover`:
 `SHAPE_PICKER_CATEGORIES` (in `shape-picker-helpers.ts`) is the
 source of truth for which kinds appear in which section with which
 labels. An invariant test (`shape-picker.test.ts`) asserts every
-category entry has a registered `PATH_BUILDERS` builder.
+category entry has a registered `PATH_BUILDERS` builder. Presets no
+reference menu offers (the plain and accent line callouts, gears, tabs, chart
+marks, lines as shapes) are drawn when imported but not listed.
 
 `InsertKind` (in `editor.ts`) is
 `ShapeKind | 'text' | ConnectorInsertKind` (connectors ride the same
@@ -464,7 +377,7 @@ for the initial fill / stroke. Conventions across all families:
 | Open-path shapes (`arc`, `bracketPair`) — `lineSpecial` | (none) | `role: 'text'`, width 2 |
 | Basic / Block Arrows / Banners / Equation / Stars | `role: 'accent1'` | `role: 'text'`, width 1 |
 | Callouts / Flowchart | `role: 'background'` | `role: 'text'`, width 2 |
-| Action buttons | `role: 'background'` | `role: 'text'`, width 1 — `drawActionButton` reuses `stroke.color` for the inner glyph fill, falling back to the `background` role on collision so the glyph stays legible against any body fill |
+| Action buttons | `role: 'background'` | `role: 'text'`, width 1 |
 
 ### Drag-move
 
@@ -506,7 +419,6 @@ their own entry:
 | `flowChartProcess` | `rect` | identical geometry |
 | `flowChartAlternateProcess` | `roundRect` | identical geometry |
 | `flowChartDecision` | `diamond` | identical geometry |
-| `flowChartInputOutput` | `parallelogram` | identical geometry at `adj` 20000 |
 | `homePlate` | `pentagonArrow` | historical synonym — same baseball-home-plate pentagon |
 
 The importer (when shipped — tracked under
@@ -515,38 +427,6 @@ The importer (when shipped — tracked under
 match OOXML units (typically thousandths) so
 `<a:avLst><a:gd fmla="val 25000"/>` round-trips through
 `data.adjustments[i] = 25000` without conversion.
-
-### Callout geometry fidelity
-
-The 14 callout builders are faithful ports of the ECMA-376
-`presetShapeDefinitions.xml` `gdLst`/`pathLst` rather than freehand
-approximations, so they read pixel-close to PowerPoint / Google Slides.
-The shared OOXML guide operators (`pin`, `?:`, `cat2`/`sat2`, `mod`,
-`arcTo`) live in `callouts/ooxml-math.ts` so each builder transcribes its
-preset almost line-for-line.
-
-- **Wedge callouts** (`wedgeRect`, `wedgeRoundRect`, `wedgeEllipse`) — the
-  tail is a fixed third-of-side wide wedge anchored in the quadrant the
-  tip points toward (`x1..x2` = `7..10` or `2..5` twelfths), with the exit
-  edge chosen by the diagonal-slope test (`dz = |dy| − |dq|`,
-  `dq = dxPos·h/w`). Shared in `callouts/wedge-common.ts`.
-- **Border callouts** (`borderCallout1/2/3`) — a **full-frame filled box
-  PLUS a separate `fill="none"` leader polyline** through 2/3/4 target
-  points, carrying **4/6/8 `(y,x)` adjustments**. The leader is registered
-  in `LEADER_BUILDERS` and stroked over the body by the renderer (a body
-  with no fill still shows its border + leader). This replaced an earlier
-  reduced-adjustment box+wedge approximation that broke PPTX import.
-- **Arrow callouts** (`right/left/up/down/leftRight/upDown/quad`) — head
-  depth is `ss·adj3/100000` (`ss = min(w,h)`), so heads stay shallow on
-  non-square frames; `quadArrowCallout`'s central body is rectangular
-  (`w`-based half-width, `h`-based half-height).
-- **Cloud callout** — body reuses `basic/cloud.ts`; the three trailing
-  bubbles use the OOXML radii (`ss·1800/1200/600 / 21600`) at the
-  tip-anchored offsets along the tip → cloud-edge vector.
-
-The shape-registry Path2D snapshot
-(`test/view/canvas/shapes/registry.snap.test.ts`) locks these geometries;
-per-builder `isPointInPath` tests cover the body + tail/leader/head.
 
 ### Phase roadmap
 
@@ -558,7 +438,7 @@ The library is delivered incrementally:
 | P2 — Practical | 55 | + 14 flowchart + 6 stars | defaults only | shipped |
 | P3 — Handles + GS parity | 128 | + 22 basic + 7 snip/round rects + 13 block arrows + 5 banners + 3 line callouts + 12 action buttons + 7 arrow callouts + 4 brackets/braces; `homePlate` import alias | drag handles for all parametric shapes (4 axis types incl. `angular` for arc-based shapes) | shipped |
 | P3.5 — PPT-parity catalog | 154 | + 2 explosions (`irregularSeal1/2`) + 2 waves (`wave`, `doubleWave`) + 2 curved ribbons (`ellipseRibbon/2`) + 4 high-point stars (`star12/16/24/32`) + 2 double brackets (`bracketPair`, `bracePair`) + 10 remaining flowchart shapes. Plain/accent line-callout variants deferred (duplicate geometry in the single-path model) | drag handles where parametric | shipped |
-| P4 — OOXML full | 187 | remaining presets via DrawingML formula evaluator | (no new UX) | planned |
+| P4 — OOXML full | 187 | every preset, old and new, drawn from its ECMA-376 definition | handles from the definitions | shipped |
 | P5 — Freeform drawing | — | promote import-only `freeform` to a user-authored Scribble tool (toolbar toggle → `startScribbleInsert` pointer-capture → normalized `FreeformPath`). Later: midpoint-quadratic smoothing stored as `Q` commands, screen-px decimation + coalesced events + RDP on commit, Shift = straight 15° line, a live-ink layer instead of a per-move scene re-render (`interactions/ink-capture.ts`, `live-ink-layer.ts`), and path-accurate hit-testing (`freeform-hit.ts`, so a stroke no longer swallows clicks across its bbox). Click-vertex polyline deferred | new insert interaction | shipped (scribble) |
 
 Gap analysis vs PowerPoint / Google Slides (which presets these phases
@@ -571,41 +451,10 @@ shape capability `freeform` currently covers for *import only*.
 
 Each phase is tracked as a task pair in `docs/tasks/` (search
 `slides-shapes` in the archive index). Architectural decisions
-locked at P1 — adjustment storage shape, builder signature, picker
-model, OOXML-aligned naming — propagate through every later
-phase without doc churn.
+locked at P1 — adjustment storage shape, picker model, OOXML-aligned
+naming — propagate through every later phase without doc churn.
 
 ## Risks and Mitigation
-
-### Geometry degenerates at small frames
-
-Some shapes (donut, callouts, plus) produce ill-formed paths at
-very small frames or extreme aspect ratios — a 5 × 5 px donut has
-hole > outer, a 1 × 100 frame collapses a `flowChartDocument`
-wave to sub-pixel amplitude.
-
-**Mitigation**: each builder clamps adjustment-derived parameters
-to a per-shape invariant (e.g. `r ≤ min(w, h) / 2` for round-rect
-corners, amplitude `≤ min(h/8, w/16)` for waveforms). The
-selection-handle minimum (30 × 30 px) prevents users from
-authoring frames in the worst regime.
-
-### Path2D shim limitations in tests
-
-Some JSDOM canvas implementations have incomplete `Path2D` support
-(notably `quadraticCurveTo`). Multi-period wave shapes and every
-curved P3-B shape (`pie`, `arc`, `chord`, `blockArc`,
-`circularArrow`, `uturnArrow`, `bentArrow`, `bentUpArrow`, the four
-`curved*Arrow` shapes) use polyline approximation rather than
-quadratic Bézier specifically to stay within shim coverage.
-
-**Mitigation**: `test-canvas-env.ts` pins a canvas version; the
-registry-snapshot test exercises every builder. P3-B routes all
-new curves through one shared helper, `polylineArc` in
-`shapes/curves.ts` (32-segment default, `DEFAULT_ARC_SEGMENTS`
-constant), so a single code path covers both production and JSDOM.
-If a primitive fails the builder falls back to manual `lineTo`
-polylines without changing the `PathBuilder` signature.
 
 ### Picker icon legibility at 24 px
 
@@ -632,12 +481,9 @@ adjustments are infrequent edits with small blast radius.
 A parametric handle whose position lands on a resize handle
 becomes unhittable.
 
-**Mitigation**: `position` functions apply an 8 px inset guard
-near edges and corners — the diamond never paints closer than
-8 px to a resize handle. Data still reaches the boundary value;
-only draw position is clamped. Adjustment handles are appended
-**after** resize handles in the DOM overlay so they win hit
-priority where they do overlap.
+**Mitigation**: a handle inside the frame is drawn at least 8 px from its
+edges. Adjustment handles are appended **after** resize handles in the DOM
+overlay so they win hit priority where they do overlap.
 
 ## Out-of-scope follow-ups
 
@@ -646,7 +492,6 @@ priority where they do overlap.
 | P3-A.3 | Optional: typed number-input popover fallback for users who prefer keyboard entry. Reads / writes the same `data.adjustments`. |
 | P3-C | Action-button click handlers in presentation mode (`data.action: { type: 'slide' \| 'url' \| 'sound', target: string }`), separate Insert > Action button menu entry. |
 | Theming | Beveled fill gradients on action buttons (and the `bevel` shape). Path data unchanged; renderer reads a per-shape style hint. |
-| P4 | DrawingML formula evaluator (`<a:avLst>` + guide formulas), enabling `kind: 'preset'` + `data.presetName` for unknown imports. |
 | Importer | `prst → ShapeKind` mapping table for the PPTX importer (tracked under `slides-themes-layouts-import.md`). |
 | Selection | Path-precise hit-testing via `ctx.isPointInPath`. Particularly relevant for stars (currently selects through the inner concave regions). |
 | Connectors | *Shipped* as a separate workstream: elbow / curved connectors that snap to two source elements are the first-class `ConnectorElement` type (`model/connector.ts`, `view/canvas/connector-renderer.ts`), not part of the static shape library — see `slides-connectors.md`. |

@@ -48,6 +48,9 @@ const EASINGS: AnimEasing[] = ['linear', 'easeIn', 'easeOut', 'easeInOut'];
 
 // Static option lists are hoisted so they aren't rebuilt per render/animation.
 // (Effect options stay inline since they depend on the row's category.)
+/** An imported animation is a PowerPoint preset until its effect is picked here. */
+const OWN_EFFECT = { pptxPreset: undefined, motionPath: undefined } as const;
+
 /** Select options for `values`, labelled from `labels` at render time. */
 function options<T extends string>(
   values: readonly T[],
@@ -225,6 +228,7 @@ export function AnimationSection(props: {
                           props.store.updateAnimation(props.slideId, a.id, {
                             category,
                             effect,
+                            ...OWN_EFFECT,
                           }),
                         );
                       }}
@@ -241,6 +245,7 @@ export function AnimationSection(props: {
                         props.store.batch(() =>
                           props.store.updateAnimation(props.slideId, a.id, {
                             effect,
+                            ...OWN_EFFECT,
                           }),
                         )
                       }
@@ -255,6 +260,7 @@ export function AnimationSection(props: {
                           props.store.batch(() =>
                             props.store.updateAnimation(props.slideId, a.id, {
                               direction,
+                              ...OWN_EFFECT,
                             }),
                           )
                         }
@@ -335,6 +341,7 @@ export function AnimationSection(props: {
                             props.store.batch(() =>
                               props.store.updateAnimation(props.slideId, a.id, {
                                 byParagraph: checked === true,
+                                paragraphs: undefined,
                               }),
                             )
                           }

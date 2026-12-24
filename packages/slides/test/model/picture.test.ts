@@ -12,6 +12,8 @@ describe('readPicture', () => {
     const recolor = { kind: 'duotone', dark: { kind: 'role', role: 'accent1' }, light: { kind: 'srgb', value: '#ffffff' } };
     const all = { crop: { x: 0, y: 0, w: 0.5, h: 1 }, opacity: 0.4, brightness: 0.1, contrast: -0.2, tile, recolor };
     expect(readPicture(paint(all))).toEqual({ kind: 'picture', src: 'a.png', ...all });
+    const more = { recolor: { kind: 'biLevel', threshold: 0.5 }, colorChange: { from: base, to: { ...base, alpha: 0 } } };
+    expect(readPicture(paint(more))).toEqual({ kind: 'picture', src: 'a.png', ...more });
   });
 
   it('is undefined for a plain color, another paint or no usable src', () => {
@@ -31,6 +33,9 @@ describe('readPicture', () => {
       { recolor: { kind: 'duotone', dark: { kind: 'srgb', value: 'url(#x)' }, light: base } },
       { recolor: { kind: 'duotone', dark: base } },
       { recolor: 'constructor' },
+      { recolor: { kind: 'biLevel', threshold: 'x' } },
+      { colorChange: { from: base } },
+      { colorChange: { from: base, to: { kind: 'srgb', value: 'url(#x)' } } },
       { brightness: NaN },
     ];
     for (const b of bad) expect(readPicture(paint(b)), JSON.stringify(b)).toEqual({ kind: 'picture', src: 'a.png' });

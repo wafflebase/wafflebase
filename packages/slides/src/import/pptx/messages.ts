@@ -14,13 +14,23 @@ export type ImportNoticeKind =
   | 'skippedFonts'
   | 'paintsApproximated'
   | 'picturesApproximated'
+  | 'textApproximated'
+  | 'linksDropped'
   | 'transitionsApproximated'
   | 'importedCharts'
+  | 'chartsSimplified'
   | 'unsupportedCharts'
+  | 'smartArtPlaceholders'
+  | 'objectsAsPictures'
+  | 'metafilesApproximated'
+  | 'pictureEffectsDropped'
   | 'animationPresetsUnmapped'
+  | 'animationsApproximated'
   | 'animationTargetsMissing'
   | 'animationTriggersDropped'
-  | 'animationMediaDropped';
+  | 'animationMediaDropped'
+  | 'commentsDropped'
+  | 'sectionsDropped';
 
 /**
  * The PPTX import summary shown after an upload. Each notice phrase is a
@@ -42,14 +52,24 @@ export const pptxImportMessages = defineMessages<{
       skippedFonts: (n) => `${n} embedded font(s) skipped`,
       paintsApproximated: (n) => `${n} pattern/gradient paint(s) simplified`,
       picturesApproximated: (n) => `${n} tiled picture(s) stretched`,
+      textApproximated: (n) => `${n} text effect(s) simplified`,
+      linksDropped: (n) => `${n} link(s) dropped`,
       transitionsApproximated: (n) => `${n} transition(s) approximated`,
       importedCharts: (n) => `${n} chart(s) imported`,
+      chartsSimplified: (n) => `${n} chart(s) drawn without some details`,
       unsupportedCharts: (n) =>
-        `${n} unsupported chart/graphic(s) → placeholder`,
+        `${n} unsupported chart/graphic(s) → placeholder or picture`,
+      smartArtPlaceholders: (n) => `${n} SmartArt graphic(s) → placeholder`,
+      objectsAsPictures: (n) => `${n} embedded object(s) → picture`,
+      metafilesApproximated: (n) => `${n} EMF/WMF picture(s) drawn in part`,
+      pictureEffectsDropped: (n) => `${n} picture recoloring(s) dropped`,
       animationPresetsUnmapped: (n) => `${n} animation preset(s) unmapped`,
+      animationsApproximated: (n) => `${n} animation(s) approximated`,
       animationTargetsMissing: (n) => `${n} animation target(s) missing`,
       animationTriggersDropped: (n) => `${n} animation trigger(s) dropped`,
       animationMediaDropped: (n) => `${n} animation media node(s) dropped`,
+      commentsDropped: (n) => `${n} comment(s) dropped`,
+      sectionsDropped: (n) => `${n} section(s) dropped`,
     },
     clean: 'Imported with no fallbacks.',
     summary: (notices) => `Imported with ${notices.join(', ')}.`,
@@ -65,14 +85,24 @@ export const pptxImportMessages = defineMessages<{
       skippedFonts: (n) => `포함된 글꼴 ${n}개 건너뜀`,
       paintsApproximated: (n) => `패턴/그라데이션 ${n}개 단순화`,
       picturesApproximated: (n) => `바둑판식 그림 ${n}개를 늘여서 표시`,
+      textApproximated: (n) => `텍스트 효과 ${n}개 단순화`,
+      linksDropped: (n) => `링크 ${n}개 제외`,
       transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
       importedCharts: (n) => `차트 ${n}개 가져옴`,
+      chartsSimplified: (n) => `차트 ${n}개의 일부 요소 생략`,
       unsupportedCharts: (n) =>
-        `지원되지 않는 차트/그래픽 ${n}개 → 자리표시자`,
+        `지원되지 않는 차트/그래픽 ${n}개 → 자리표시자 또는 그림`,
+      smartArtPlaceholders: (n) => `SmartArt ${n}개 → 자리표시자`,
+      objectsAsPictures: (n) => `포함된 개체 ${n}개 → 그림`,
+      metafilesApproximated: (n) => `EMF/WMF 그림 ${n}개 일부만 표시`,
+      pictureEffectsDropped: (n) => `그림 색 변경 ${n}개 제외`,
       animationPresetsUnmapped: (n) => `매핑되지 않은 애니메이션 프리셋 ${n}개`,
+      animationsApproximated: (n) => `애니메이션 ${n}개 근사 처리`,
       animationTargetsMissing: (n) => `대상을 찾지 못한 애니메이션 ${n}개`,
       animationTriggersDropped: (n) => `애니메이션 트리거 ${n}개 제외`,
       animationMediaDropped: (n) => `애니메이션 미디어 노드 ${n}개 제외`,
+      commentsDropped: (n) => `댓글 ${n}개 제외`,
+      sectionsDropped: (n) => `구역 ${n}개 제외`,
     },
     clean: '대체 처리 없이 가져왔습니다.',
     summary: (notices) => `가져오기 완료: ${notices.join(', ')}.`,

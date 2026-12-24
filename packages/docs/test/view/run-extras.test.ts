@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { storedColorsEqual, type StoredColor } from '../../src/model/color';
+import { bandRunExtras, readRunExtras } from '../../src/model/run-extras';
+import { createBlock, type InlineStyle } from '../../src/model/types';
+import { computeLayout } from '../../src/view/layout';
+import { paintLayout, type PaintLayoutOpts } from '../../src/view/paint-layout';
+import { stubMeasurer } from './_stub-measurer';
+
+type Call = { op: 'fill' | 'stroke'; text: string; x: number; font: string; ink: unknown; width: number; shadow: string };
+
+/** Paint one line of `runs`; what reached the canvas, in order. */
+function paint(runs: Array<[string, InlineStyle]>, opts: PaintLayoutOpts = {}, rtl?: true): Call[] {
+  const calls: Call[] = [];
+  const saved: object[] = [];
+  const noop = () => {};
+  const ctx: Record<string, unknown> = {
+    font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textBaseline: '', shadowColor: '',
+    save: () => saved.push({ ...ctx }),
+    restore: () => Object.assign(ctx, saved.pop()),
+    measureText: (t: string) => ({ width: t.length * 8 }),
+    setTransform: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop, setLineDash: noop, fillRect: noop,
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+  };
+  const draw = (op: Call['op']) => (text: string, x: number) =>
+    calls.push({
+      op, text, x,
+      font: ctx.font as string,
+      ink: op === 'fill' ? ctx.fillStyle : ctx.strokeStyle,
+      width: ctx.lineWidth as number,
+      shadow: ctx.shadowColor as string,
+    });
+  ctx.fillText = draw('fill');
+  ctx.strokeText = draw('stroke');
+  const block = createBlock('paragraph');
+  block.inlines = runs.map(([text, style]) => ({ text, style }));
+  if (rtl) block.style = { ...block.style, rtl };
+  const { layout } = computeLayout([block], stubMeasurer(), 600);
+  paintLayout(ctx as unknown as CanvasRenderingContext2D, layout, 0, 0, opts);
+  return calls;
+}
+
+describe('a face per script', () => {
+  it('draws each character in the face of its script', () => {
+    const calls = paint([['ab한글cd', { fontFamily: 'Lat', eaFontFamily: 'East' }]]);
+    expect(calls.map((c) => [c.text, /East/.test(c.font)])).toEqual([['ab', false], ['한글', true], ['cd', false]]);
+  });
+
+  it('draws a run without one in a single call, as before', () => {
+    expect(paint([['ab한글cd', { fontFamily: 'Lat' }]]).map((c) => c.text)).toEqual(['ab한글cd']);
+  });
+});
+
+describe('text effects', () => {
+  const red = { kind: 'srgb', value: '#FF0000' } as const;
+
+  it('strokes an outline over the fill, and alone on hollow text', () => {
+    const outline = { color: red, width: 3 };
+    const both = paint([['A', { color: '#0000ff', textEffects: { outline } }]]);
+    expect(both.map((c) => [c.op, c.ink])).toEqual([['fill', '#0000ff'], ['stroke', '#FF0000']]);
+    expect(both[1].width).toBe(4);
+    expect(paint([['A', { textEffects: { outline, hollow: true } }]]).map((c) => c.op)).toEqual(['stroke']);
+  });
+
+  it('casts the shadows of a line before any of its text', () => {
+    const shadow = { color: red, blur: 2, dx: 1, dy: 1 };
+    const calls = paint([['A', {}], ['B', { textEffects: { shadow } }]]);
+    expect(calls.map((c) => [c.text, c.shadow])).toEqual([['B', '#FF0000'], ['A', ''], ['B', '']]);
+  });
+});
+
+describe('gradient text', () => {
+  const color = { kind: 'srgb', value: '#808080', paint: { kind: 'gradient' } } as unknown as StoredColor;
+
+  it('spans the neighbouring runs of the same color', () => {
+    const boxes: number[] = [];
+    const grad = {} as CanvasGradient;
+    const calls = paint([['AB', { color }], ['CD', { color, bold: true }]], {
+      textPaint: (_, box) => { boxes.push(box.w); return grad; },
+    });
+    expect(calls.every((c) => c.ink === grad)).toBe(true);
+    expect(new Set(boxes).size).toBe(1);
+  });
+
+  it('spans a right-to-left line from its left edge to its right one', () => {
+    const boxes: Array<{ x: number; w: number }> = [];
+    paint([['אב ', { color }], ['גד', { color, bold: true }]], {
+      textPaint: (_, box) => { boxes.push(box); return {} as CanvasGradient; },
+    }, true);
+    expect(boxes).toHaveLength(1);
+    // Five characters of 8 px, the first of them rightmost.
+    expect(boxes[0]).toMatchObject({ x: 0, w: 40 });
+  });
+
+  it('falls back to the plain color', () => {
+    expect(paint([['A', { color }]])[0].ink).toBe('#808080');
+    expect(paint([['A', { color }]], { textPaint: () => undefined })[0].ink).toBe('#808080');
+  });
+
+  it('is not the same color as another gradient', () => {
+    const other = { ...(color as object), paint: { kind: 'pattern' } } as unknown as StoredColor;
+    expect(storedColorsEqual(color, other)).toBe(false);
+    expect(storedColorsEqual(color, structuredClone(color))).toBe(true);
+  });
+});
+
+describe('reading stored extras', () => {
+  it('bounds numbers and drops what it cannot read', () => {
+    expect(readRunExtras({
+      eaFontFamily: 7,
+      csFontFamily: 'Amiri',
+      field: { type: 'slidenum', lang: 3 },
+      textEffects: {
+        outline: { color: '#000', width: 1e9 },
+        shadow: { color: '#000', blur: Infinity, dx: -1e9, dy: 'x' },
+        glow: { radius: 3 },
+      },
+    })).toEqual({
+      csFontFamily: 'Amiri',
+      field: { type: 'slidenum' },
+      textEffects: {
+        outline: { color: '#000', width: 1584 },
+        shadow: { color: '#000', blur: 0, dx: -1584, dy: 0 },
+      },
+    });
+  });
+
+  it('leaves other styles alone', () => {
+    const style: Record<string, unknown> = { bold: true, textEffects: 'x' };
+    bandRunExtras(style);
+    expect(style).toEqual({ bold: true });
+  });
+});
