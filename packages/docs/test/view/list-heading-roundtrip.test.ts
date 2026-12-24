@@ -488,6 +488,25 @@ describe('paste does not move a heading memory onto foreign text', () => {
     editor.dispose();
   });
 
+  test('what only a presentation stores stays behind', () => {
+    const { editor, container } = setupEditor([makeParagraph('b1', '')]);
+    const slide = makeParagraph('p1', 'from a slide');
+    slide.style = {
+      ...slide.style, alignment: 'justify', justifyKind: 'thai', rtl: true, defaultTab: 40, tabStops: [{ pos: 9, align: 'left' }],
+    };
+    const bullet = makeParagraph('p2', 'pictured');
+    Object.assign(bullet, { type: 'list-item', listKind: 'unordered', listLevel: 0, marker: { image: { src: 'x.png' } } });
+
+    pasteBlocks(container, editor, { blockId: 'b1', offset: 0 }, [slide, bullet]);
+
+    const [first, second] = editor.getDoc().document.blocks;
+    expect(first.style.alignment).toBe('justify');
+    for (const key of ['justifyKind', 'rtl', 'defaultTab', 'tabStops']) expect(first.style).not.toHaveProperty(key);
+    expect(second.type).toBe('list-item');
+    expect(second.marker).toBeUndefined();
+    editor.dispose();
+  });
+
   test('a bulleted heading pasted into an empty block keeps the memory', () => {
     const { editor, container } = setupEditor([makeParagraph('b1', '')]);
 

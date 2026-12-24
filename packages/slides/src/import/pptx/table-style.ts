@@ -4,6 +4,7 @@ import { parseColorFromContainer } from './color';
 import { emuToStrokePx } from './geometry';
 import type { ImageParseContext } from './image';
 import {
+  COMPOUND_LINES,
   imageContext,
   parseCellFill,
   parseDash,
@@ -325,6 +326,7 @@ function parseBorder(side: Element, ctx: SlideParseContext): CellBorder | null |
     if (child(ln, 'noFill')) return null;
     const color = parsePaintedColor(ln, ctx);
     if (!color) return undefined;
+    if (COMPOUND_LINES.has(attr(ln, 'cmpd') ?? '')) ctx.report.linesApproximated += 1;
     return { color, width: emuToStrokePx(attrInt(ln, 'w') ?? 9525, ctx.scale), ...parseDash(ln) };
   }
   const ref = child(side, 'lnRef');

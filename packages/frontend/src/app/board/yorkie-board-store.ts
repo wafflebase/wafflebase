@@ -462,6 +462,7 @@ export class YorkieBoardStore implements SlidesStore {
         children?: unknown[];
         refSize?: unknown;
         link?: unknown;
+        effects?: unknown;
       };
       // A peer wrote this tree: stop at the shared group depth cap.
       const rawChildren = depth < MAX_GROUP_DEPTH ? rawData.children ?? [] : [];
@@ -477,6 +478,7 @@ export class YorkieBoardStore implements SlidesStore {
           children,
           ...(refSize && { refSize }),
           ...(typeof rawData.link === 'string' && { link: rawData.link }),
+          ...(rawData.effects ? { effects: yorkieToPlain<GroupElement['data']['effects']>(rawData.effects) } : {}),
         },
       } as ModelElement;
     }

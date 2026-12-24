@@ -67,7 +67,7 @@ export const NO_IMAGES: SceneImages = { href: () => undefined };
 
 const TEXT_NOTE =
   'Approximate render: text is laid out with estimated glyph widths, so ' +
-  'line breaks can differ slightly from the editor; shadows are not drawn.';
+  'line breaks can differ slightly from the editor.';
 
 function statNotes(stats: SceneStats): string[] {
   const out: string[] = [];
@@ -85,6 +85,11 @@ function statNotes(stats: SceneStats): string[] {
   if (stats.pictureFillsMissing > 0) {
     out.push(
       `${stats.pictureFillsMissing} picture fill(s) drawn as a plain colour (not fetchable server-side).`,
+    );
+  }
+  if (stats.effectsSkipped > 0) {
+    out.push(
+      `${stats.effectsSkipped} shadow(s), glow(s) or compound outline(s) left out: too many to draw.`,
     );
   }
   if (stats.charts > 0) {
@@ -131,6 +136,7 @@ export function slideScene(
   const ctx: SceneContext = {
     theme,
     fontScale: deckFontScale(meta.pxPerPt),
+    view: { w: width, h: height },
     measurer: estimateMeasurer(),
     images,
     stats,
@@ -262,6 +268,7 @@ export function boardScene(
   const ctx: SceneContext = {
     theme: defaultLight,
     fontScale: 1,
+    view,
     measurer: estimateMeasurer(),
     images,
     stats,
@@ -420,6 +427,7 @@ export function docsPageScene(
   const ctx: SceneContext = {
     theme: defaultLight,
     fontScale: 1,
+    view: { w: width, h: height },
     measurer,
     images,
     stats,

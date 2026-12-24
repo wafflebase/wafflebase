@@ -137,7 +137,7 @@ export function drawShape(
     for (const layer of layers) {
       const { path, shade, open } = layer;
       if (layer.fill && data.fill) paintFill(ctx, data.fill, theme, fillBox, path, 'nonzero', shade);
-      if (layer.stroke && stroke) strokeShapePath(ctx, stroke, path, theme, { ...size, outline }, { open });
+      if (layer.stroke && stroke) strokeShapePath(ctx, stroke, path, theme, { ...size, outline }, { open, kind: data.kind });
     }
   };
   const ends = OPEN_KIND_ENDS.get(data.kind);
@@ -186,7 +186,7 @@ function drawFreeform(
     const partPath = buildFreeformPath(size, { commands });
     const draw = () => {
       if (fill) paintFill(ctx, fill, theme, box, partPath, rule, part.shade);
-      if (stroke) strokeShapePath(ctx, stroke, partPath, theme, box, { open, rule });
+      if (stroke) strokeShapePath(ctx, stroke, partPath, theme, box, { open, rule, kind: data.kind });
     };
     // Line ends of an open path (`<a:headEnd>` / `<a:tailEnd>`), as on connectors.
     if (data.arrowheads && stroke) {

@@ -256,6 +256,20 @@ describe('render_preview SVG renderer', () => {
         }),
       );
       expect(outlined).toMatch(/fill="none" stroke="#ff0000" stroke-width="4"/);
+      const imported = {
+        ...deck([
+          [],
+          [run('Hi', { textEffects: { outline: { color: red, width: 3 } } })],
+        ]),
+        meta: { title: '', pxPerPt: 8 / 3 },
+      };
+      const scaled = renderPreviewSvg(
+        'slides',
+        imported as never,
+        { format: 'svg', slide: '2' },
+        svgOnly,
+      );
+      expect(scaled.svg).toMatch(/stroke="#ff0000" stroke-width="8"/);
       expect(outlined).toMatch(
         /<g transform="translate\(4 0\)" filter="url\(#/,
       );

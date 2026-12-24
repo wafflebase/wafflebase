@@ -317,6 +317,12 @@ describe('dashed table borders', () => {
     expect(styleOf(await reparse<TableElement>(tableToXml(t))).border).toEqual(styleOf(t).border);
   });
 
+  it('counts one of several lines', async () => {
+    const ctx = makeCtx();
+    await parse<TableElement>(tbl(`<a:tcPr><a:lnL w="1000" cmpd="dbl">${solid}</a:lnL><a:lnR w="1000" cmpd="sng">${solid}</a:lnR></a:tcPr>`), ctx);
+    expect(ctx.report.linesApproximated).toBe(1);
+  });
+
   const ID = '{11111111-2222-3333-4444-555555555555}';
   const styled = (tcStyle: string) => `<a:tblStyle styleId="${ID}"><a:wholeTbl><a:tcStyle>${tcStyle}</a:tcStyle></a:wholeTbl></a:tblStyle>`;
   const tblPr = `<a:tblPr><a:tableStyleId>${ID}</a:tableStyleId></a:tblPr>`;

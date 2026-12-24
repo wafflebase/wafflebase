@@ -337,12 +337,14 @@ function readSeries(v: unknown): ChartSeriesFormat | undefined {
 function readAxis(v: unknown): ChartAxis {
   const o = isObject(v) ? v : {};
   const title = isObject(o.title) ? { ...readTitle(o.title), content: str(o.title.content) ?? '' } : undefined;
+  const [min, max, majorUnit] = [num(o.min), num(o.max), num(o.majorUnit)];
+  const ordered = min === undefined || max === undefined || min < max;
   return compact<ChartAxis>({
     type: oneOf(o.type, ['category', 'date', 'value']) ?? 'value',
     hidden: bool(o.hidden),
-    min: num(o.min),
-    max: num(o.max),
-    majorUnit: num(o.majorUnit),
+    min: ordered ? min : undefined,
+    max: ordered ? max : undefined,
+    majorUnit: majorUnit !== undefined && majorUnit > 0 ? majorUnit : undefined,
     // `ST_LogBase`.
     logBase: num(o.logBase, 2, 1000),
     reversed: bool(o.reversed),
@@ -421,7 +423,7 @@ export function readChartFormat(raw: unknown): ChartFormat | undefined {
   const plots = list(v.plots, 16, readPlot);
   if (plots.length === 0) return undefined;
   const axes = list(v.axes, 2, (g) =>
-    isObject(g) ? { category: readAxis(g.category), value: readAxis(g.value) } : undefined,
+    isObject(g) ? { category: readAxis(g.category), value: { ...readAxis(g.value), type: 'value' as const } } : undefined,
   );
   // Each series is drawn once, so that painting stays in proportion to the data.
   const seen = new Set<number>();

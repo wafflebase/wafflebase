@@ -2,7 +2,7 @@ import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
 import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
-import { AnimationPlayer, autoAdvanceMs, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
+import { AnimationPlayer, autoAdvanceMs, buildParagraphCounts, compileTimeline, sampleTransition, type Step } from '../../anim';
 import { flattenElements } from '../../model/group';
 import { clearMeasureCache } from '@wafflebase/docs';
 import { linkedSlideIndex, type SlideLinkTarget } from '../../model/links';
@@ -161,6 +161,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   // Animation state — one player per slide, built fresh on slide entry.
   let animPlayer: AnimationPlayer | null = null;
+  /** What `animPlayer` was made for, as `playerKey` writes it. */
+  let playing = '';
   let rafHandle: number | null = null;
 
   // Transition RAF handle — separate from the object-animation handle so
@@ -429,15 +431,21 @@ export function startPresenter(options: PresenterOptions): Presenter {
    * Build an AnimationPlayer for the given slide and bind it to the
    * renderer's forceRender so each tick repaints with animStates.
    */
-  function buildPlayerFor(slide: Slide): AnimationPlayer {
+  function stepsOf(slide: Slide): Step[] {
     const existingElementIds = new Set(flattenElements(slide.elements).map((e) => e.id));
     const paragraphCounts = buildParagraphCounts(slide);
-    const steps = compileTimeline(slide, { existingElementIds, paragraphCounts });
+    return compileTimeline(slide, { existingElementIds, paragraphCounts });
+  }
+
+  const playerKey = (steps: Step[]): string => JSON.stringify([slideH, steps]);
+
+  function buildPlayerFor(steps: Step[]): AnimationPlayer {
     return new AnimationPlayer(
       steps,
       { w: SLIDE_WIDTH, h: slideH },
       (states) => {
-        if (disposed) return;
+        const slide = state.slides[indexOfCurrent()];
+        if (disposed || !slide) return;
         renderer.forceRender(slide, state.doc, undefined, states);
         lastPaintKind = 'slide';
       },
@@ -518,7 +526,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   /** Show `slide` before its first step, and play that step if it waits for no click. */
   function enterSlide(slide: Slide): void {
-    animPlayer = buildPlayerFor(slide);
+    const steps = stepsOf(slide);
+    playing = playerKey(steps);
+    animPlayer = buildPlayerFor(steps);
     paint();
     if (animPlayer.startsOnEntry && animPlayer.advance()) startRafLoop();
     armAutoAdvance(slide);
@@ -686,13 +696,18 @@ export function startPresenter(options: PresenterOptions): Presenter {
       state.currentSlideId !== null &&
       state.slides.some((s) => s.id === state.currentSlideId);
     if (stillThere) {
-      // Rebuild the player for the current slide since its elements may
-      // have changed (theme/element edits can affect animation targets).
-      // Cancel any in-flight RAF (including transition) first to avoid a
+      const currentSlide = state.slides.find((s) => s.id === state.currentSlideId)!;
+      // An edit that leaves the steps of this slide alone, on it or on another
+      // one, leaves the viewer at the step they are at.
+      if (animPlayer && playerKey(stepsOf(currentSlide)) === playing) {
+        if (!animPlayer.isAnimating) paint();
+        armAutoAdvance(currentSlide);
+        return;
+      }
+      // Otherwise start the slide over. Cancel any in-flight RAF (including transition) first to avoid a
       // stale-player tick or stale transition onDone firing.
       cancelRaf();
       cancelTransitionRaf();
-      const currentSlide = state.slides.find((s) => s.id === state.currentSlideId)!;
       enterSlide(currentSlide);
       return;
     }
@@ -824,7 +839,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const rect = canvas.getBoundingClientRect();
     if (!slide || rect.width === 0) return undefined;
     const states = animPlayer?.hasSteps ? animPlayer.restingState() : undefined;
-    const key = states && JSON.stringify([...states]);
+    const key = states && JSON.stringify([...states], (_, v) => (v instanceof Map ? [...v] : v));
     if (linkCache?.slide !== slide || linkCache.doc !== state.doc || linkCache.states !== key) {
       linkCache = { slide, doc: state.doc, states: key, areas: slideLinkAreas(slide, state.doc, states) };
     }
@@ -1104,7 +1119,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
   // next() is already wired up. The starting slide is always a real slide
   // (the empty-deck guard above ensures this).
   const startSlide = state.slides.find((s) => s.id === state.currentSlideId);
-  if (startSlide) animPlayer = buildPlayerFor(startSlide);
+  if (startSlide) animPlayer = buildPlayerFor(stepsOf(startSlide));
   applyFit();
   if (startSlide) enterSlide(startSlide);
 

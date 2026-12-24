@@ -411,7 +411,7 @@ export function drawSlide(
     // their semi-transparency reveals the underlying content. One
     // save/restore band per ghost keeps `globalAlpha` writes scoped
     // and isolates any future per-ghost style overrides.
-    for (const ghost of ghosts) {
+    for (const ghost of live(ghosts)) {
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
       drawElement(

@@ -759,6 +759,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       recomputeLayout();
     },
   );
+  textEditor.presentation = true;
   textEditor.setCursorTarget(canvas);
   textEditor.setContainerRotation(opts.rotation ?? 0);
   textEditor.setPendingStyle(pending);

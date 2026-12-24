@@ -38,7 +38,8 @@ const SEARCH_STEPS = 8;
  * exact line pitch (`lineHeightPt`) AND horizontal indent by `scale`. Pure: returns new objects but preserves block/inline
  * identity (id, type, text, ordering, counts) so a `Cursor`/`Selection`
  * keyed by (blockId, offset) stays valid against the scaled layout.
- * `lineHeight` is a ratio and is intentionally left unscaled.
+ * `lineHeight` is a ratio and is intentionally left unscaled. A stored block
+ * may lack inlines or styles; the server previews it all the same.
  *
  * Horizontal fields (`marginLeft`, `textIndent`) ride along so the
  * bullet → text hang indent stays proportional to font size in both
@@ -69,13 +70,13 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
       textIndent: b.style.textIndent * scale,
       ...scaleTabStops(b.style, scale),
     },
-    inlines: b.inlines.map((inl) => ({
+    inlines: (b.inlines ?? []).map((inl) => ({
       ...inl,
       style: {
         ...inl.style,
-        fontSize: (inl.style.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
-        ...(inl.style.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
-        ...(inl.style.textEffects ? { textEffects: scaleTextEffects(inl.style.textEffects, scale) } : {}),
+        fontSize: (inl.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
+        ...(inl.style?.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
+        ...(inl.style?.textEffects ? { textEffects: scaleTextEffects(inl.style.textEffects, scale) } : {}),
       },
     })),
     // Scale the marker font size in lockstep with inline runs so the

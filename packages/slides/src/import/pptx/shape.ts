@@ -1290,7 +1290,7 @@ export function parseShapeStroke(
   return stroke;
 }
 
-const COMPOUND_LINES = new Map<string, ShapeStroke['compound']>([
+export const COMPOUND_LINES = new Map<string, ShapeStroke['compound']>([
   ['dbl', 'double'],
   ['thickThin', 'thickThin'],
   ['thinThick', 'thinThick'],

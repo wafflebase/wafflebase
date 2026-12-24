@@ -3,7 +3,7 @@ import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, 
 import { Doc, type EditContext } from '../model/document.js';
 import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
-import { serializeClipboard, deserializeClipboard, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
+import { serializeClipboard, deserializeClipboard, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
 import {
   Selection,
@@ -263,6 +263,12 @@ export class TextEditor {
    * stay enabled so readers can review the document. See issue #482.
    */
   private readOnly = false;
+  /**
+   * Whether the host stores the paragraph fields only a presentation has. A
+   * document does not, so a paste into one leaves them behind; kept, they
+   * would show until the next read of the shared tree, and to no one else.
+   */
+  presentation = false;
   /**
    * Link href under the pointer at read-only `mousedown`, resolved back on
    * `mouseup` to open the link on a pure click (no drag). `null` when the
@@ -1799,6 +1805,7 @@ export class TextEditor {
         // Paste-as-plain (Mod+Shift+V) skips it like the HTML format.
         if (json && !this.shiftHeld) {
           const data = deserializeClipboard(json);
+          if (!this.presentation) dropPresentationFields(data);
           // `dropStaleStyleOff` on both: `cloneTableCells` carries each
           // block's `type`/`headingLevel`, so a same-document paste keeps its
           // overrides live and the sweep is a no-op — but a paste from a

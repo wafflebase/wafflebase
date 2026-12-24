@@ -1,4 +1,4 @@
-import { isBoxAnchor } from '../../model/effects.js';
+import { isBoxAnchor, readAllEffects } from '../../model/effects.js';
 import type { DropShadow, Effects, Glow, InnerShadow } from '../../model/element.js';
 import { pxToEmu } from './units.js';
 import { colorChildXml, colorFromStringOrTheme } from './color.js';
@@ -18,15 +18,16 @@ const tint = ({ color, opacity }: Pick<Glow, 'color' | 'opacity'>): string =>
 const shadeAttrs = (s: InnerShadow): string =>
   `blurRad="${pxToEmu(s.blur)}" dist="${pxToEmu(s.distance)}" dir="${direction(s.angle)}"`;
 
-function shadowXml(s: DropShadow): string {
+/** `s` is checked; of `stored` it matters which parts it has. */
+function shadowXml(s: DropShadow, stored: DropShadow): string {
   const numbers: Array<[string, number | undefined]> = [
-    ['sx', s.scaleX === undefined ? undefined : Math.round(s.scaleX * 100_000)],
-    ['sy', s.scaleY === undefined ? undefined : Math.round(s.scaleY * 100_000)],
-    ['kx', s.skewX === undefined ? undefined : angle60k(s.skewX)],
-    ['ky', s.skewY === undefined ? undefined : angle60k(s.skewY)],
+    ['sx', stored.scaleX === undefined ? undefined : Math.round(s.scaleX! * 100_000)],
+    ['sy', stored.scaleY === undefined ? undefined : Math.round(s.scaleY! * 100_000)],
+    ['kx', stored.skewX === undefined ? undefined : angle60k(s.skewX!)],
+    ['ky', stored.skewY === undefined ? undefined : angle60k(s.skewY!)],
   ];
-  const attrs = numbers.map(([name, v]) => (Number.isFinite(v) ? ` ${name}="${v}"` : '')).join('');
-  const align = isBoxAnchor(s.align) ? ` algn="${s.align}"` : '';
+  const attrs = numbers.map(([name, v]) => (v !== undefined ? ` ${name}="${v}"` : '')).join('');
+  const align = isBoxAnchor(stored.align) ? ` algn="${stored.align}"` : '';
   const turn = s.rotWithShape === false ? ' rotWithShape="0"' : '';
   return `<a:outerShdw ${shadeAttrs(s)}${attrs}${align}${turn}>${tint(s)}</a:outerShdw>`;
 }
@@ -35,12 +36,13 @@ function shadowXml(s: DropShadow): string {
  * Serialize paint-time effects to `<a:effectLst>`, in the order
  * `CT_EffectList` declares. Returns an empty string when there are none.
  */
-export function effectsToXml(e: Effects | undefined): string {
-  if (!e) return '';
+export function effectsToXml(stored: Effects | undefined): string {
+  if (!stored) return '';
+  const e = readAllEffects(stored);
   const parts: string[] = [];
   if (e.glow) parts.push(`<a:glow rad="${pxToEmu(e.glow.radius)}">${tint(e.glow)}</a:glow>`);
   if (e.innerShadow) parts.push(`<a:innerShdw ${shadeAttrs(e.innerShadow)}>${tint(e.innerShadow)}</a:innerShdw>`);
-  if (e.shadow) parts.push(shadowXml(e.shadow));
+  if (e.shadow) parts.push(shadowXml(e.shadow, stored.shadow!));
   if (e.reflection) {
     const r = e.reflection;
     // `endPos` (thousandths-of-percent) maps to `Reflection.size` in the

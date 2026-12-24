@@ -286,6 +286,7 @@ describe('runSlidesImport (new deck)', () => {
     );
     const out = JSON.parse(cap.stdoutLines.join(''));
     expect(out.report.skippedImages).toBe(5);
+    expect(out.report.smartArtPlaceholders).toBe(0);
   });
 });
 

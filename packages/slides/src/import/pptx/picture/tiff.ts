@@ -1,7 +1,9 @@
 import { createBitmap, inflate, MAX_PIXELS, type Bitmap } from './bitmap';
 
-/** Values one tag may hold; a strip list of the largest picture has fewer. */
-const MAX_VALUES = 1 << 20;
+/** Strips or tiles, in all planes: 64 thousand decode in moments. */
+const MAX_BOXES = 1 << 16;
+/** Values one tag may hold: a palette for 16 bits has the most. */
+const MAX_VALUES = 3 << 16;
 const TYPE_SIZES: Record<number, number> = { 1: 1, 3: 2, 4: 4, 6: 1, 8: 2, 9: 4 };
 
 const TAG = {
@@ -10,6 +12,7 @@ const TAG = {
   colorMap: 320, tileWidth: 322, tileHeight: 323, tileOffsets: 324, tileSizes: 325,
   extraSamples: 338, sampleFormat: 339,
 } as const;
+const KNOWN: ReadonlySet<number> = new Set(Object.values(TAG));
 
 /**
  * Decode the first picture of a TIFF 6.0 file: gray, palette, RGB(A) and CMYK
@@ -26,13 +29,16 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
   const tags = new Map<number, number[]>();
   for (let i = 0, n = u16(directory); i < n; i++) {
     const at = directory + 2 + i * 12;
+    const tag = u16(at);
+    // Only what is used, once: many tags may point at the same long list.
+    if (!KNOWN.has(tag) || tags.has(tag)) continue;
     const size = TYPE_SIZES[u16(at + 2)];
     const count = u32(at + 4);
     if (!size) continue;
     if (count > MAX_VALUES) throw new RangeError('TIFF tag too long');
     const start = size * count <= 4 ? at + 8 : u32(at + 8);
     const read = (p: number): number => (size === 1 ? view.getUint8(p) : size === 2 ? u16(p) : u32(p));
-    tags.set(u16(at), Array.from({ length: count }, (_, k) => read(start + k * size)));
+    tags.set(tag, Array.from({ length: count }, (_, k) => read(start + k * size)));
   }
   const list = (tag: number): number[] => tags.get(tag) ?? [];
   const one = (tag: number, absent: number): number => tags.get(tag)?.[0] ?? absent;
@@ -66,7 +72,7 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap> {
   const planes = planar ? samples : 1;
   // Tiles may reach over the edge, but not so far that they are the real cost.
   const work = across * boxW * down * boxH * samples;
-  if (boxes * planes > MAX_VALUES || work > MAX_PIXELS * 8) throw new RangeError('TIFF too large');
+  if (boxes * planes > MAX_BOXES || work > MAX_PIXELS * 8) throw new RangeError('TIFF too large');
   const perPixel = planar ? 1 : samples;
   const stride = Math.ceil((boxW * perPixel * bits) / 8);
 

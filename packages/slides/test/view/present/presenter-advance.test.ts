@@ -110,4 +110,26 @@ describe('effects that wait for no click', () => {
     click();
     expect(slide()).toBe(1);
   });
+
+  it('do not play again, nor undo a step, when a collaborator edits the deck', () => {
+    const { store, click, slide } = present({}, ['afterPrev', 'onClick']);
+    vi.advanceTimersByTime(300);
+    click();
+    vi.advanceTimersByTime(300);
+    presenter!.setDocument(store.read());
+    click();
+    expect(slide()).toBe(1);
+  });
+
+  it('start over when the edit changes the steps', () => {
+    const { store, click, slide } = present({}, ['onClick']);
+    click();
+    vi.advanceTimersByTime(300);
+    const { id, animations } = store.read().slides[0];
+    store.batch(() => store.addAnimation(id, { ...animations![0], id: 'late' }));
+    presenter!.setDocument(store.read());
+    click();
+    vi.advanceTimersByTime(300);
+    expect(slide()).toBe(0);
+  });
 });

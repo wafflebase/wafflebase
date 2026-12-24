@@ -13,6 +13,7 @@ import type { ThemeColor } from '../../model/theme';
 import { readAltText } from './effects';
 import { emuToStrokePx, parseXfrm } from './geometry';
 import {
+  COMPOUND_LINES,
   hasFillElement,
   imageContext,
   parseCellFill,
@@ -298,6 +299,7 @@ function parseCellBorder(
   // unstyled-looking table without dropping the four `<a:lnX>`
   // elements). Treat it as no border on that side.
   if (isInvisible(color)) return undefined;
+  if (COMPOUND_LINES.has(attr(ln, 'cmpd') ?? '')) ctx.report.linesApproximated += 1;
   const wEmu = attrInt(ln, 'w');
   const width = wEmu != null ? emuToStrokePx(wEmu, ctx.scale) : 1;
   return { color, width, ...parseDash(ln) };

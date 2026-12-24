@@ -351,3 +351,6 @@ export type {
   LintRuleId,
   LintSeverity,
 } from './lint/index';
+
+// Text sizes at the deck's scale — the server preview lays text out as the canvas does.
+export { scaleBlocks } from './model/autofit';

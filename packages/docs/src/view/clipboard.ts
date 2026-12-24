@@ -539,6 +539,24 @@ export function deserializeClipboard(json: string): ClipboardData {
   }
 }
 
+/** Take off `data` what `BlockStyle` and `BlockMarker` hold for presentations only. */
+export function dropPresentationFields({ blocks, tableCells }: ClipboardData): void {
+  for (const block of [...blocks, ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
+    const { style, marker, tableData } = block;
+    delete style.tabStops;
+    delete style.defaultTab;
+    delete style.justifyKind;
+    delete style.rtl;
+    if (marker?.image) {
+      delete marker.image;
+      if (Object.keys(marker).length === 0) delete block.marker;
+    }
+    if (tableData) {
+      dropPresentationFields({ blocks: [], tableCells: tableData.rows.map((row) => row.cells) });
+    }
+  }
+}
+
 export function cloneTableCells(cells: TableCell[][]): TableCell[][] {
   return cells.map(row =>
     row.map(cell => ({

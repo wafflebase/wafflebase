@@ -186,18 +186,21 @@ export class Gdi {
 
   // --- objects ---
 
+  /** No lower index is free. */
+  private free = 0;
+
   create(index: number, object: GdiObject): void {
     if (this.objects.size >= MAX_OBJECTS) throw new RangeError('too many objects');
     this.objects.set(index, object);
   }
   /** WMF gives an object the first index that is free. */
   add(object: GdiObject): void {
-    let index = 0;
-    while (this.objects.has(index)) index++;
-    this.create(index, object);
+    while (this.objects.has(this.free)) this.free++;
+    this.create(this.free, object);
   }
   remove(index: number): void {
     this.objects.delete(index);
+    this.free = Math.min(this.free, index);
   }
   select(index: number): void {
     const object = index >= 0x80000000 ? STOCK.get(index - 0x80000000) : this.objects.get(index);

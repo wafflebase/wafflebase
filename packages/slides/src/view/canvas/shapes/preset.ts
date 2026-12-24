@@ -205,7 +205,8 @@ function drawPath(pen: Pen, path: Definition['paths'][number], env: Env, size: F
     if (op === 'A') {
       const arc = arcTo(cur, Math.abs(v[0]), Math.abs(v[1]), v[2] / RADIAN, v[3] / RADIAN);
       if (!arc) continue;
-      pen.ellipse(arc.cx * sx, arc.cy * sy, arc.rx * sx, arc.ry * sy, 0, arc.from, arc.to, arc.to < arc.from);
+      // `ellipse` throws on the radius a negative stored size would give.
+      pen.ellipse(arc.cx * sx, arc.cy * sy, Math.abs(arc.rx * sx), Math.abs(arc.ry * sy), 0, arc.from, arc.to, arc.to < arc.from);
       cur = arc.end;
       continue;
     }

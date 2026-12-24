@@ -132,6 +132,7 @@ class RecordingPath {
   bezierCurveTo(...v: number[]) { this.add(v); }
   closePath() {}
   ellipse(cx: number, cy: number, rx: number, ry: number, _rot: number, _from: number, to: number) {
+    if (rx < 0 || ry < 0) throw new RangeError('IndexSizeError');
     this.add([cx + rx * Math.cos(to), cy + ry * Math.sin(to)]);
   }
   private add(v: number[]) {
@@ -158,6 +159,12 @@ beforeAll(() => void (globalThis.Path2D = RecordingPath as never));
 afterAll(() => void (globalThis.Path2D = original));
 
 describe('preset shape definitions', { timeout: 30_000 }, () => {
+  it('survives a negative size', () => {
+    for (const kind of PRESET_KINDS) {
+      expect(() => presetLayers(kind, { w: -100, h: -50 }, undefined), kind).not.toThrow();
+    }
+  });
+
   it('has an up-to-date generated table', () => {
     execFileSync('node', [join(SCRIPTS, 'gen-preset-shapes.mjs'), '--check']);
   });

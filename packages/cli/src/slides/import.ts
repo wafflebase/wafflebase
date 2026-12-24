@@ -194,7 +194,7 @@ export async function runSlidesImport(
             // preview has to be the path the live PUT would take.
             path: `/documents/${seg(replace)}/content`,
             body: deck,
-            report: summariseReport(report),
+            report: report.counters(),
           },
           null,
           2,
@@ -209,7 +209,7 @@ export async function runSlidesImport(
     }
     io.stdout(
       JSON.stringify(
-        { id: replace, replaced: true, report: summariseReport(report) },
+        { id: replace, replaced: true, report: report.counters() },
         null,
         2,
       ),
@@ -236,7 +236,7 @@ export async function runSlidesImport(
           path: '/documents',
           body: { title: inferredTitle, type: 'slides' },
           followUp: { method: 'PUT', path: '/documents/<new-id>/content' },
-          report: summariseReport(report),
+          report: report.counters(),
         },
         null,
         2,
@@ -269,7 +269,7 @@ export async function runSlidesImport(
 
   io.stdout(
     JSON.stringify(
-      { id: newId, title: inferredTitle, report: summariseReport(report) },
+      { id: newId, title: inferredTitle, report: report.counters() },
       null,
       2,
     ),
@@ -280,35 +280,6 @@ export async function runSlidesImport(
 function defaultTitleFor(file: string): string {
   if (file === '-') return 'Untitled';
   return basename(file, extname(file)) || 'Untitled';
-}
-
-/**
- * Collect the parser's `ImportReport` counters into a plain object so
- * the CLI can print them as JSON. We surface every counter rather than
- * the `.summary()` string so agentic callers can parse without
- * regex-matching prose.
- */
-function summariseReport(report: ImportReport): Record<string, number> {
-  // `tablesFlattened` / `tableMergesIgnored` / `tableBordersApproximated`
-  // were retired when the structured-TableElement importer landed
-  // (slides-tables P2). Tables now round-trip without lossy fallbacks,
-  // so there's no per-table counter to surface — a clean import shows
-  // empty parts and the standard "no fallbacks" line.
-  return {
-    groupsFlattened: report.groupsFlattened,
-    textBoxesPreScaled: report.textBoxesPreScaled,
-    unknownShapes: report.unknownShapes,
-    unknownLayoutTypes: report.unknownLayoutTypes,
-    skippedImages: report.skippedImages,
-    svgFallbacks: report.svgFallbacks,
-    skippedFonts: report.skippedFonts,
-    paintsApproximated: report.paintsApproximated,
-    picturesApproximated: report.picturesApproximated,
-    textApproximated: report.textApproximated,
-    linksDropped: report.linksDropped,
-    effectsApproximated: report.effectsApproximated,
-    linesApproximated: report.linesApproximated,
-  };
 }
 
 /**

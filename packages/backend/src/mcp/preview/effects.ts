@@ -15,14 +15,42 @@ import { attrs } from './svg';
  * package): shadows and halos are blurs of the silhouette.
  */
 
-/** Most elements with effects one scene draws: each is painted several times. */
-const MAX_EFFECTS = 100;
+/**
+ * What the filters and masks of one scene may cost the rasterizer, where 1 is
+ * a blur of the whole view: about 0.7 s in the largest preview.
+ */
+const MAX_RASTER_COST = 6;
+/** The smallest filter or mask is not free. */
+const MIN_AREA = 0.01;
+/** A mask, next to a blur. */
+export const MASK_COST = 0.15;
+
+/**
+ * Whether the scene can still afford a filter or mask over an area of `size`,
+ * and if so, takes it. The rasterizer cuts what lies outside the view.
+ */
+export function spendRaster(
+  { stats, view }: Pick<EffectContext, 'stats' | 'view'>,
+  weight: number,
+  { w, h }: { w: number; h: number },
+): boolean {
+  const share = (w * h) / (view.w * view.h);
+  const cost = weight * Math.min(1, Math.max(MIN_AREA, share || 0));
+  if (stats.rasterCost + cost > MAX_RASTER_COST) {
+    stats.effectsSkipped += 1;
+    return false;
+  }
+  stats.rasterCost += cost;
+  return true;
+}
 
 const PREFIX = 'fx';
 
 export interface EffectContext {
   theme: Theme;
   defs: Defs;
+  view: { w: number; h: number };
+  stats: { rasterCost: number; effectsSkipped: number };
 }
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
@@ -106,7 +134,7 @@ export function withEffects(
   if (!e) return body;
   const { w, h } = frame;
   const used = [...ctx.defs.keys()].filter((k) => k.startsWith(PREFIX)).length;
-  if (used >= MAX_EFFECTS || !(w >= 0) || !(h >= 0)) return body;
+  if (!(w >= 0) || !(h >= 0)) return body;
   const { shadow, glow, innerShadow, softEdge } = e;
   const rotation = frame.rotation ?? 0;
   const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
@@ -121,6 +149,16 @@ export function withEffects(
   };
   const local = grow({ x0: 0, y0: 0, x1: w, y1: h }, overhang);
   const box = through(place, local);
+  const reach = Math.max(
+    shadow ? shadow.distance + 1.5 * shadow.blur : 0,
+    glow ? 2 * glow.radius : 0,
+    softEdge ? 2 * softEdge.radius : 0,
+    innerShadow ? innerShadow.distance + 2 * innerShadow.blur : 0,
+  );
+  const area = grow(box, reach);
+  const blurs = [shadow, glow, innerShadow, softEdge].filter(Boolean).length;
+  const size = { w: area.x1 - area.x0, h: area.y1 - area.y0 };
+  if (!spendRaster(ctx, blurs, size)) return body;
   const tint = (
     { color, opacity }: { color: unknown; opacity: number },
     of: string,

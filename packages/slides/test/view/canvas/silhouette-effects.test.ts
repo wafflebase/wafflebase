@@ -176,6 +176,14 @@ describe('lines and freeforms', () => {
     expect(ops[1].state.lineWidth).toBe(12);
   });
 
+  it('has room for the tail of a callout', () => {
+    const width = (kind?: 'wedgeRectCallout') => {
+      strokeShapePath(screen(), { ...stroke, align: 'inside' }, path, defaultLight, box, { kind });
+      return (ops.at(-1)!.args[0] as HTMLCanvasElement).width;
+    };
+    expect(width('wedgeRectCallout')).toBeGreaterThanOrEqual(width() + 2 * Math.max(SIZE.w, SIZE.h));
+  });
+
   it('dashes in line widths', () => {
     strokeShapePath(screen(), { ...stroke, dash: 'custom', dashes: [8, 3] }, path, defaultLight, box);
     expect(ops[0].state.dash).toEqual([48, 18]);

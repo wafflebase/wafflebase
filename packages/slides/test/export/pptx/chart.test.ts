@@ -132,3 +132,11 @@ describe('chart export', () => {
     expect((await workbook()).length).toBeGreaterThan(0);
   });
 });
+
+describe('stored axes', () => {
+  it('lose what no file can hold', () => {
+    const axis = { type: 'category', min: 10, max: 2, majorUnit: 0 };
+    const { axes } = readChartFormat(JSON.stringify({ plots: [COMBO.plots[0]], axes: [{ category: axis, value: axis }] }))!;
+    expect(axes![0]).toEqual({ category: { type: 'category' }, value: { type: 'value' } });
+  });
+});

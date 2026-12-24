@@ -1,5 +1,6 @@
-import type { Stroke } from '../../model/element';
+import type { ShapeKind, Stroke } from '../../model/element';
 import { strokePasses } from '../../model/stroke-compound';
+import { paintOverhang } from '../../model/effects';
 import type { Theme } from '../../model/theme';
 import { createLayer, drawLayer } from './paint-layer';
 import { applyStroke, resetStroke, type PaintBox } from './render-context';
@@ -15,6 +16,8 @@ export type StrokeOptions = {
   rule?: CanvasFillRule;
   /** Corner style of a stroke that names none. */
   join?: CanvasLineJoin;
+  /** The kind of shape, when some reach out of their box. */
+  kind?: ShapeKind;
 };
 
 /**
@@ -33,10 +36,10 @@ export function strokeShapePath(
   path: Path2D,
   theme: Theme,
   box: PaintBox,
-  { open = false, rule = 'nonzero', join = 'round' }: StrokeOptions = {},
+  { open = false, rule = 'nonzero', join = 'round', kind }: StrokeOptions = {},
 ): void {
   const passes = strokePasses(stroke, !open);
-  const layer = passes && createLayer(ctx, box, 2 * stroke.width);
+  const layer = passes && createLayer(ctx, box, paintOverhang(box, { stroke, kind }));
   if (!layer) {
     applyStroke(ctx, stroke, theme, box, join);
     ctx.stroke(path);

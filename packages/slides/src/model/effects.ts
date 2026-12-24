@@ -1,4 +1,4 @@
-import type { BoxAnchor, DropShadow, Effects, Glow, InnerShadow, ShapeElement } from './element';
+import type { BoxAnchor, DropShadow, Effects, Glow, InnerShadow, Reflection, ShapeElement } from './element';
 import { isColor } from './paint';
 
 /**
@@ -38,6 +38,12 @@ function readShade(value: unknown): InnerShadow | undefined {
     distance: length(s.distance),
     blur: length(s.blur),
   };
+}
+
+function readReflection(value: unknown): Reflection | undefined {
+  const r = value as Partial<Reflection> | null | undefined;
+  if (!r || typeof r !== 'object') return undefined;
+  return { opacity: clamp(r.opacity, 0, 1, 0), distance: length(r.distance), size: clamp(r.size, 0, 1, 1) };
 }
 
 function readShadow(value: unknown): DropShadow | undefined {
@@ -82,6 +88,20 @@ export function readEffects(value: unknown): Omit<Effects, 'reflection'> | undef
     ...(glow ? { glow } : {}),
     ...(innerShadow ? { innerShadow } : {}),
     ...(radius ? { softEdge: { radius } } : {}),
+  };
+}
+
+/** Every stored effect, checked: also those {@link readEffects} leaves to the canvas. */
+export function readAllEffects(value: unknown): Effects {
+  const e = value as Effects | null | undefined;
+  if (!e || typeof e !== 'object') return {};
+  const radius = length(e.softEdge?.radius);
+  return {
+    shadow: readShadow(e.shadow),
+    reflection: readReflection(e.reflection),
+    innerShadow: readShade(e.innerShadow),
+    glow: readGlow(e.glow),
+    softEdge: radius ? { radius } : undefined,
   };
 }
 

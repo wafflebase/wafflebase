@@ -1,7 +1,6 @@
 import {
   computeLayout,
   normalizeBlockStyle,
-  scaleTabStops,
   SLIDES_LAYOUT_OPTIONS,
 } from '@wafflebase/docs';
 import type {
@@ -32,6 +31,7 @@ import {
   readEffects,
   readPicture,
   readTile,
+  scaleBlocks,
   shadeFill,
   strokePasses,
   textBodyFrame,
@@ -49,7 +49,7 @@ import type {
   TextBody,
   Theme,
 } from '@wafflebase/slides';
-import { withEffects } from './effects';
+import { MASK_COST, spendRaster, withEffects } from './effects';
 import { resolveFill, resolvePaint, luminance, type Paint } from './color';
 import {
   addDef,
@@ -96,6 +96,10 @@ export interface SceneStats {
   charts: number;
   /** Paths and texts of the other charts. */
   chartMarks: number;
+  /** What filters and masks take so far; see {@link spendRaster}. */
+  rasterCost: number;
+  /** Effects and outlines drawn plainly for want of that. */
+  effectsSkipped: number;
 }
 
 export interface SceneContext {
@@ -105,6 +109,8 @@ export interface SceneContext {
   measurer: TextMeasurer;
   images: SceneImages;
   stats: SceneStats;
+  /** Size of what is shown, in the units elements are placed in. */
+  view: { w: number; h: number };
   /** Gradients, patterns and clips the markup refers to; see {@link defsMarkup}. */
   defs: Defs;
   /**
@@ -123,6 +129,8 @@ export function newStats(): SceneStats {
     pictureFillsMissing: 0,
     charts: 0,
     chartMarks: 0,
+    rasterCost: 0,
+    effectsSkipped: 0,
   };
 }
 
@@ -332,13 +340,15 @@ function outlineMarkup(
   style: StrokeStyle,
   own: Record<string, string | number | undefined>,
   ctx: SceneContext,
+  box: { w: number; h: number },
   { open = false, evenodd = false }: { open?: boolean; evenodd?: boolean } = {},
 ): string {
   const passes =
     stored && style.stroke !== 'none'
       ? strokePasses(stored as Stroke, !open)
       : undefined;
-  if (!passes) return `<path ${attrs({ d, ...own, ...style })}/>`;
+  if (!passes || !spendRaster(ctx, MASK_COST, box))
+    return `<path ${attrs({ d, ...own, ...style })}/>`;
   const side = (at: 'in' | 'out' | 'both') =>
     at === 'in'
       ? clipTo(d, evenodd, ctx)
@@ -424,7 +434,7 @@ function boxMarkup(
   const style = strokeAttrs(stroke, ctx, box);
   if (stroke?.compound || stroke?.align) {
     const own = fillAttrs(paint, fill, ctx, box);
-    return outlineMarkup(rectPath(w, h), stroke, style, own, ctx);
+    return outlineMarkup(rectPath(w, h), stroke, style, own, ctx, box);
   }
   return `<rect ${attrs({ x: 0, y: 0, width: w, height: h, ...fillAttrs(paint, fill, ctx, box), ...style })}/>`;
 }
@@ -512,7 +522,8 @@ function layerMarkup(
     }
   }
   const line = { open, evenodd };
-  const drawn = under + outlineMarkup(d, data.stroke, style, own, ctx, line);
+  const drawn =
+    under + outlineMarkup(d, data.stroke, style, own, ctx, box, line);
   if (!ends || !data.arrowheads || style.stroke === 'none') return drawn;
   return lineWithHeads(drawn, ends, data.arrowheads, strokeStyle, ctx);
 }
@@ -565,37 +576,6 @@ function shape(
 }
 
 // ------------------------------------------------------------------- text
-
-function scaleBlocks(blocks: Block[], scale: number): Block[] {
-  if (scale === 1) return blocks;
-  return blocks.map((b) => ({
-    ...b,
-    style: {
-      ...b.style,
-      ...(b.style.lineHeightPt
-        ? { lineHeightPt: b.style.lineHeightPt * scale }
-        : {}),
-      marginTop: b.style.marginTop * scale,
-      marginBottom: b.style.marginBottom * scale,
-      marginLeft: b.style.marginLeft * scale,
-      textIndent: b.style.textIndent * scale,
-      ...scaleTabStops(b.style, scale),
-    },
-    inlines: (b.inlines ?? []).map((inl) => ({
-      ...inl,
-      style: {
-        ...inl.style,
-        fontSize: (inl.style?.fontSize ?? 11) * scale,
-        ...(inl.style?.letterSpacing
-          ? { letterSpacing: inl.style.letterSpacing * scale }
-          : {}),
-      },
-    })),
-    ...(b.marker?.fontSize != null
-      ? { marker: { ...b.marker, fontSize: b.marker.fontSize * scale } }
-      : {}),
-  }));
-}
 
 function hasText(blocks: Block[] | undefined): blocks is Block[] {
   return (
@@ -825,9 +805,17 @@ function image(
   if (!data.stroke?.compound && !data.stroke?.align) {
     return `${picture}<path ${attrs({ transform, d, fill: 'none', ...joined })}/>`;
   }
-  const line = outlineMarkup(d, data.stroke, stroke, { fill: 'none' }, ctx, {
-    evenodd,
-  });
+  const line = outlineMarkup(
+    d,
+    data.stroke,
+    stroke,
+    { fill: 'none' },
+    ctx,
+    frame,
+    {
+      evenodd,
+    },
+  );
   return `${picture}<g ${attrs({ transform })}>${line}</g>`;
 }
 

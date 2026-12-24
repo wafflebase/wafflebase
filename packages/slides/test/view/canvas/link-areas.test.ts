@@ -2,7 +2,7 @@
 import '../../../src/view/canvas/test-canvas-env';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Element } from '../../../src/model/element';
-import type { SlidesDocument } from '../../../src/model/presentation';
+import type { SlideAnimation, SlidesDocument } from '../../../src/model/presentation';
 import { MemSlidesStore } from '../../../src/store/memory';
 import { linkAt, slideLinkAreas } from '../../../src/view/canvas/link-areas';
 import { startPresenter } from '../../../src/view/present/presenter';
@@ -118,10 +118,11 @@ describe('slideLinkAreas', () => {
 });
 
 describe('in the slideshow', () => {
-  function present(elements: Element[]) {
+  function present(elements: Element[], animations?: SlideAnimation[]) {
     (HTMLElement.prototype as unknown as { requestFullscreen: unknown }).requestFullscreen = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     const doc = deck(elements);
+    doc.slides[0].animations = animations;
     const container = document.body.appendChild(document.createElement('div'));
     const presenter = startPresenter({ container, doc, startSlideId: doc.slides[0].id, onExit: vi.fn() });
     const canvas = container.querySelector('canvas')!;
@@ -139,6 +140,22 @@ describe('in the slideshow', () => {
     beside.click(500, 400);
     expect(beside.presenter.getCurrentSlideId()).toBe(beside.doc.slides[1].id);
     beside.presenter.dispose();
+  });
+
+  it('follows a link in a paragraph once that is shown', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const el = {
+      id: 't', type: 'text', frame: frame(0, 0, 400, 200),
+      data: { blocks: [{ id: 'p', type: 'paragraph', style: {}, inlines: [{ text: 'link', style: { fontSize: 24, href: 'https://a.b/' } }] }] },
+    } as unknown as Element;
+    const { presenter, click } = present([el], [{
+      id: 'a', elementId: 't', category: 'entrance', effect: 'appear', start: 'onClick', durationMs: 0, byParagraph: true,
+    }]);
+    click(8, 8); // Nothing is there yet, so this shows the paragraph.
+    expect(open).not.toHaveBeenCalled();
+    click(8, 8);
+    expect(open).toHaveBeenCalledWith('https://a.b/', '_blank', 'noopener,noreferrer');
+    presenter.dispose();
   });
 
   it('opens a URL in a tab of its own, and stays', () => {
@@ -167,5 +184,11 @@ describe('fields on the canvas', () => {
     };
     expect(paint()).toBe('5');
     expect(paint({ viewport: { panX: 0, panY: 0, zoom: 1 } })).toBe('‹#›');
+    const written: string[] = [];
+    drawSlide(
+      matrixCtx(written) as never, { ...doc.slides[0], elements: [] }, doc,
+      { hostWidth: 1920, hostHeight: 1080, dpr: 1 }, undefined, [el],
+    );
+    expect(written.join('')).toBe('5');
   });
 });

@@ -821,6 +821,27 @@ describe('paints, clips and outlines', () => {
     expect(resvgParses(svg)).not.toBe(false);
   });
 
+  it('stops at what the rasterizer can take', () => {
+    const large = { x: 0, y: 0, w: 1900, h: 1000, rotation: 0 };
+    const all = (data: object) =>
+      Array.from({ length: 300 }, (_, i) => ({
+        ...shape({ kind: 'rect', fill: solid('#ff0000'), ...data }),
+        id: `s${i}`,
+        frame: large,
+      }));
+    const effects = {
+      glow: { ...black, radius: 300 },
+      softEdge: { radius: 100 },
+    };
+    const glowing = draw(...all({ effects }));
+    expect(glowing.match(/<filter /g)!.length).toBeLessThanOrEqual(6);
+    expect(glowing.match(/fill="#ff0000"/g)).toHaveLength(300);
+    const stroke = { width: 9, color: solid('#00ff00'), compound: 'double' };
+    const lined = draw(...all({ stroke }));
+    expect(lined.match(/<mask /g)!.length).toBeLessThanOrEqual(43);
+    expect(lined.match(/stroke="#00ff00"/g)).toHaveLength(300);
+  });
+
   it('dashes a line by its custom lengths', () => {
     const line = { width: 2, color: solid('#00ff00') };
     const stroke = { ...line, dash: 'custom', dashes: [8, 3] };

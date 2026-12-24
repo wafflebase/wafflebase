@@ -81,6 +81,27 @@ describe('TIFF', () => {
     expect(await one({ samples: 4, photometric: 2, tags: [[338, 3, [1]]], data: [Uint8Array.of(51, 0, 0, 51)] })).toEqual([[255, 0, 0, 51]]);
   });
 
+  it('reads no tag it does not use, nor one twice', async () => {
+    // As many tags as a file can have, all with one long list.
+    const plain = buildTiff({ w: 1, h: 1, data: [new Uint8Array(190_000), new Uint8Array(1)] });
+    const count = 65_535;
+    const file = new Uint8Array(plain.length + 2 + count * 12);
+    file.set(plain);
+    const view = new DataView(file.buffer);
+    view.setUint32(4, plain.length, true);
+    view.setUint16(plain.length, count, true);
+    for (let i = 0; i < count; i++) {
+      const at = plain.length + 2 + i * 12;
+      view.setUint16(at, i % 2 ? 320 : 40_000, true);
+      view.setUint16(at + 2, 1, true);
+      view.setUint32(at + 4, 180_000, true);
+      view.setUint32(at + 8, 8, true);
+    }
+    const start = performance.now();
+    await expect(decodeTiff(file)).rejects.toThrow();
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('refuses what it cannot read or what costs too much', async () => {
     const data = [new Uint8Array(8)];
     const refused = [
@@ -255,6 +276,25 @@ describe('WMF', () => {
     );
     expect(drawing!.svg).toContain('fill="#00ff00"');
     expect(drawing!.unsupported).toBe(1);
+  });
+
+  it('takes the lowest index that is free', async () => {
+    const brush = (color: number) => wmr(0x2fc, i16(0), i32(color), i16(0));
+    const drawing = await playWmf(
+      buildWmf([
+        wmr(0x20c, i16(50, 100)), brush(1), brush(2), brush(3),
+        wmr(0x1f0, i16(1)), wmr(0x1f0, i16(0)), brush(0x0000ff), brush(0x00ff00),
+        wmr(0x12d, i16(1)), triangle,
+      ]),
+    );
+    expect(drawing!.svg).toContain('fill="#00ff00"');
+  });
+
+  it('makes no end of objects in moments', async () => {
+    const brush = wmr(0x2fc, i16(0), i32(0), i16(0));
+    const start = performance.now();
+    await playWmf(buildWmf([wmr(0x20c, i16(50, 100)), ...Array<Uint8Array>(190_000).fill(brush)]));
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('is nothing without a window', async () => {

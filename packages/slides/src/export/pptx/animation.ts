@@ -248,6 +248,9 @@ interface Effect {
 const delayOf = (anim: SlideAnimation): number =>
   Math.max(0, Number(toXmlInt(anim.delayMs ?? 0, 0)));
 
+/** `ST_TLTimeNodePresetClassType`; the stored class may be anything. */
+const PRESET_CLASSES: ReadonlySet<string> = new Set(['entr', 'exit', 'emph', 'path', 'verb', 'mediacall']);
+
 /** One effect, `<p:par>` and all. */
 function effectXml({ anim, paragraph, spid }: Effect): string {
   const cls = CATEGORY_TO_CLASS.get(anim.category) ?? 'entr';
@@ -268,7 +271,7 @@ function effectXml({ anim, paragraph, spid }: Effect): string {
       : '/>') +
     `</p:tgtEl>`;
   return (
-    `<p:par><p:cTn id="0" presetID="${toXmlInt(ref.id, 1)}" presetClass="${escapeXmlAttr(ref.class)}"` +
+    `<p:par><p:cTn id="0" presetID="${toXmlInt(ref.id, 1)}" presetClass="${PRESET_CLASSES.has(ref.class) ? ref.class : cls}"` +
     ` presetSubtype="${toXmlInt(ref.subtype, 0)}" fill="hold"${byParagraph ? ' grpId="0"' : ''}` +
     ` nodeType="${START_TO_NODE_TYPE.get(anim.start) ?? 'clickEffect'}">` +
     `<p:stCondLst><p:cond delay="${delayOf(anim)}"/></p:stCondLst>` +

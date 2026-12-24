@@ -886,6 +886,7 @@ export class YorkieSlidesStore implements SlidesStore {
         children?: unknown[];
         refSize?: unknown;
         link?: unknown;
+        effects?: unknown;
       };
       const rawChildren = rawData.children ?? [];
       const children = rawChildren.map((c) => this.readElement(c));
@@ -900,6 +901,7 @@ export class YorkieSlidesStore implements SlidesStore {
           children,
           ...(refSize && { refSize }),
           ...(typeof rawData.link === 'string' && { link: rawData.link }),
+          ...(rawData.effects ? { effects: yorkieToPlain<GroupElement['data']['effects']>(rawData.effects) } : {}),
         },
       } as ModelElement;
     }

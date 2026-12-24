@@ -53,7 +53,6 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
 export class ImportReport {
   groupsFlattened = 0;
   textBoxesPreScaled = 0;
-  /** Vertical text whose columns start at the left, which we start at the right. */
   unknownShapes = 0;
   unknownLayoutTypes = 0;
   skippedImages = 0;
@@ -75,7 +74,7 @@ export class ImportReport {
   linksDropped = 0;
   /** Elements with an effect left out or simplified: bevels and other 3-D, effects on connectors. */
   effectsApproximated = 0;
-  /** Connectors whose parallel lines are drawn as one. */
+  /** Connectors and table borders whose parallel lines are drawn as one. */
   linesApproximated = 0;
   transitionsApproximated = 0;
 
@@ -136,6 +135,11 @@ export class ImportReport {
       kind,
       count: this[kind],
     }));
+  }
+
+  /** Every counter {@link notices} can list, zeros included. */
+  counters(): Record<ImportNoticeKind, number> {
+    return Object.fromEntries(NOTICE_KINDS.map((kind) => [kind, this[kind]])) as Record<ImportNoticeKind, number>;
   }
 
   /** True when {@link notices} has anything to report. */
