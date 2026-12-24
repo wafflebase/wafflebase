@@ -6,7 +6,10 @@ import {
   EditorState,
   Prec,
   Transaction,
+  ChangeSet,
+  type ChangeDesc,
   type Extension,
+  type Text,
 } from '@codemirror/state';
 import { EditorView, keymap, placeholder, type KeyBinding } from '@codemirror/view';
 import { CodeMirror, vim } from '@replit/codemirror-vim';
@@ -23,6 +26,7 @@ import {
   PreviewCursors,
   type PreviewPeerCursor,
 } from './preview-cursors.js';
+import { PREVIEW_SYNC_MAX_CHARS, PreviewScheduler } from './preview-scheduler.js';
 import { noteCodeLanguage } from './code-languages.js';
 import {
   NOTE_SOURCE_SURFACE,
@@ -334,8 +338,9 @@ export interface NoteEditorAPI {
  *
  * Left pane: CodeMirror markdown source, synced to `store` (local edits →
  * store.editText; remote changes → CM transactions). Right pane: live
- * markdown preview re-rendered from the editor content on every change
- * (so both local and remote edits reflect).
+ * markdown preview re-rendered from the editor content as it changes
+ * (so both local and remote edits reflect), shortly after rather than on every
+ * change when the note is large, and not at all while hidden.
  */
 export interface NoteEditorOptions {
   /**
@@ -404,7 +409,13 @@ export function initialize(
     theme,
     onToggleTask: readOnly
       ? undefined
-      : (line, checked) => setTaskChecked(view, line + 1, checked),
+      : (line, checked) => {
+          const current = currentLineOf(line);
+          if (current !== null) setTaskChecked(view, current, checked);
+          // Answer the click at once, whether it ticked the box or found the
+          // task gone: either way what was clicked on is out of date.
+          scheduler.flush();
+        },
   });
   preview.el.style.flex = '1 1 50%';
   preview.el.style.overflow = 'auto';
@@ -456,16 +467,59 @@ export function initialize(
   let showCursors = options.showCursors ?? true;
   cursors.setEnabled(showCursors);
 
+  let currentViewMode: NoteViewMode = viewMode;
+
   /**
-   * Peer selections in the preview's terms: source lines rather than
-   * character offsets. Endpoints are clamped to the local document first, as
-   * the editor's own decorations are — a peer's recorded selection can point
-   * past the end after a concurrent delete.
+   * The document the preview shows and the changes made since. The preview can
+   * trail the editor, and its `data-source-line` values are lines of THIS
+   * document, so anything passing between the two maps through the changes.
+   */
+  let rendered: { doc: Text; changes: ChangeDesc };
+
+  /**
+   * The current line (1-based) of the task rendered from `line` (0-based), or
+   * null when it is gone or no longer has a line of its own.
+   *
+   * Followed by what is left of the task's own text, not by mapping its line
+   * start: a position at the start of a replaced range maps to the start of
+   * the replacement, which may be a line pasted before the task. The checkbox
+   * is not followed either, since indenting or ticking rewrites it and Enter
+   * right after it leaves it behind on an empty item.
+   */
+  const currentLineOf = (line: number): number | null => {
+    if (line >= rendered.doc.lines) return null;
+    const { from, to, text } = rendered.doc.line(line + 1);
+    const box = /\[[ x]\]\s*/i.exec(text);
+    const start = box ? from + box.index + box[0].length : from;
+    let pos: number | null = null;
+    rendered.changes.iterGaps((posA, posB, length) => {
+      const kept = Math.max(posA, start);
+      if (pos === null && kept < Math.min(posA + length, to)) {
+        pos = posB + (kept - posA);
+      }
+    });
+    if (pos === null) return null;
+    const current = view.state.doc.lineAt(pos);
+    // Joined onto the end of the line above, whose own checkbox is the one a
+    // toggle would now find.
+    if (line > 0 && rendered.changes.mapPos(from - 1, -1) > current.from) {
+      return null;
+    }
+    return current.number;
+  };
+
+  /**
+   * Peer selections in the preview's terms: lines of the rendered document
+   * rather than current character offsets. Endpoints are clamped to the local
+   * document first, as the editor's own decorations are — a peer's recorded
+   * selection can point past the end after a concurrent delete.
    */
   const peerCursors = (): PreviewPeerCursor[] => {
-    const doc = view.state.doc;
+    const toRendered = rendered.changes.invertedDesc;
     const lineOf = (pos: number) =>
-      doc.lineAt(Math.min(Math.max(0, pos), doc.length)).number - 1;
+      rendered.doc.lineAt(
+        toRendered.mapPos(Math.min(Math.max(0, pos), toRendered.length)),
+      ).number - 1;
     return store.getPeerSelections().map((peer) => {
       const from = lineOf(Math.min(peer.from, peer.to));
       const to = lineOf(Math.max(peer.from, peer.to));
@@ -482,13 +536,25 @@ export function initialize(
     });
   };
 
-  const currentDoc = () => view.state.doc.toString();
+  /** Render the preview now, in place of any render still pending. */
   const renderPreview = () => {
-    preview.render(currentDoc());
-    // `render()` replaces the preview's children, the cursor overlay
-    // included, so the markers are re-placed against the new blocks. A caret
+    scheduler.cancel();
+    const { doc } = view.state;
+    rendered = { doc, changes: ChangeSet.empty(doc.length) };
+    preview.render(doc.toString());
+    // Blocks were replaced or moved, so the markers are placed again. A caret
     // move takes the other path — `setPeers` alone, no markdown re-render.
     cursors.setPeers(peerCursors());
+  };
+  const scheduler = new PreviewScheduler(renderPreview);
+
+  /** Bring the preview up to date with a document change, now or shortly. */
+  const updatePreview = (changes: ChangeDesc) => {
+    rendered.changes = rendered.changes.composeDesc(changes);
+    // Hidden: `applyViewMode` renders the current text when it is shown.
+    if (currentViewMode === 'edit') return;
+    if (view.state.doc.length <= PREVIEW_SYNC_MAX_CHARS) renderPreview();
+    else scheduler.schedule();
   };
 
   // Notifies the host (toolbar) of the active inline formats as the selection
@@ -696,7 +762,7 @@ export function initialize(
       '.cm-scroller': { overflow: 'auto' },
     }),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged) renderPreview();
+      if (u.docChanged) updatePreview(u.changes);
       if (u.docChanged || u.selectionSet) {
         selectionCb?.(computeActiveFormats(u.state));
       }
@@ -718,24 +784,25 @@ export function initialize(
     extensions: buildExtensions(theme),
   });
 
+  // Nothing is rendered yet; `applyViewMode` below does it if the preview is
+  // visible at all.
+  rendered = { doc: state.doc, changes: ChangeSet.empty(state.doc.length) };
   const view = new EditorView({ state, parent: editorEl });
-  renderPreview();
 
   // The preview's markers ride the same presence events the editor's remote
   // selections do. Only the markers move: the rendered markdown is untouched,
   // which is what keeps a peer typing from re-rendering the note on every
   // viewer's screen.
   const unsubPresence = store.subscribePresence(() => {
-    cursors.setPeers(peerCursors());
+    // Hidden: showing the preview places the markers as part of its render.
+    if (currentViewMode !== 'edit') cursors.setPeers(peerCursors());
   });
 
   let currentTheme = theme;
 
   // Toggle which panes are visible for the current layout mode. The preview
-  // still receives updates while hidden (the updateListener fires regardless
-  // of display), so switching into it shows current content; we re-render and
-  // re-measure the editor defensively on show.
-  let currentViewMode: NoteViewMode = viewMode;
+  // is not rendered while hidden, so showing it renders the current text here;
+  // the editor is re-measured defensively on show.
   let splitRatio = 0.5; // editor's share of the width in split mode
   // The scroll sync's pending echoes (see the scroll sync below). Cleared on
   // every mode change: a pane hidden before its echo fired never fires it,
@@ -768,6 +835,7 @@ export function initialize(
       preview.el.style.flex = showPreview ? '1 1 100%' : '0 0 0';
     }
     if (showPreview) renderPreview();
+    else scheduler.cancel();
     if (showEditor) view.requestMeasure();
   };
   applyViewMode(viewMode);
@@ -979,6 +1047,7 @@ export function initialize(
     },
     focus: () => view.focus(),
     dispose: () => {
+      scheduler.cancel();
       endDrag?.(); // tear down window listeners if a divider drag is in flight
       editorScroller.removeEventListener('scroll', onEditorScroll);
       preview.el.removeEventListener('scroll', onPreviewScroll);

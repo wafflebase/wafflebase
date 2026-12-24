@@ -18,18 +18,21 @@ import {
   type MermaidTheme,
 } from './mermaid.js';
 import { notesEditorMessages } from './messages.js';
+import {
+  BLOCK_END_LINE_ATTR,
+  BLOCK_LINE_ATTR,
+  PreviewBlocks,
+} from './preview-blocks.js';
+
+export { BLOCK_END_LINE_ATTR, BLOCK_LINE_ATTR };
 
 /** Class `markdown-it-task-lists` puts on a task `<li>`. */
 const TASK_ITEM_CLASS = 'task-list-item';
-/** Attribute carrying a block's (or task item's) 0-based source line. */
-const TASK_LINE_ATTR = 'data-source-line';
 /**
- * The same attribute, under the name the presence overlay reads it by: there
- * it identifies a *block*, not a task (`preview-cursors.ts`).
+ * The block line attribute, under the name task items use it by: there it
+ * identifies the line a tick rewrites, not a block.
  */
-export const BLOCK_LINE_ATTR = TASK_LINE_ATTR;
-/** Attribute carrying a block's 0-based last source line (inclusive). */
-export const BLOCK_END_LINE_ATTR = 'data-source-line-end';
+const TASK_LINE_ATTR = BLOCK_LINE_ATTR;
 const TASK_CHECKBOX_SELECTOR = 'input.task-list-item-checkbox';
 
 const md: MarkdownIt = new MarkdownIt({
@@ -120,6 +123,18 @@ md.use(imgPlugin);
 md.use(listEmptyBulletPlugin);
 
 /**
+ * Highlighted code by language and source, from the previous render and the
+ * one under way. Highlighting is the largest single cost of rendering a long
+ * note, and typing leaves nearly every fence as it was. Holding exactly one
+ * render's worth bounds the cache by the note itself; a fixed size would miss
+ * on every fence as soon as a note had more of them than that.
+ */
+interface RenderEnv {
+  lastHighlights: ReadonlyMap<string, string>;
+  highlights: Map<string, string>;
+}
+
+/**
  * Code fences: reuses markdown-it's own `highlight` option (configured
  * above) but renders the block ourselves so we can guarantee the `hljs`
  * class (for the syntax palette in notes-preview.css) and inject a copy
@@ -135,17 +150,19 @@ md.use(listEmptyBulletPlugin);
  * placeholder that `NotePreview.render()` fills in asynchronously (see
  * `mermaid.ts`).
  */
-md.renderer.rules.fence = (tokens, idx, options) => {
+md.renderer.rules.fence = (tokens, idx, options, env: RenderEnv) => {
   const token = tokens[idx];
   const info = token.info ? md.utils.unescapeAll(token.info).trim() : '';
   const lang = info.split(/\s+/)[0] || '';
   if (lang.toLowerCase() === 'mermaid') {
     return mermaidFenceHtml(token.content, md.utils.escapeHtml);
   }
-  const highlighted = options.highlight
-    ? options.highlight(token.content, lang, '') ||
-      md.utils.escapeHtml(token.content)
-    : md.utils.escapeHtml(token.content);
+  const cacheKey = `${lang}\n${token.content}`;
+  const highlighted =
+    env.lastHighlights.get(cacheKey) ??
+    (options.highlight?.(token.content, lang, '') ||
+      md.utils.escapeHtml(token.content));
+  env.highlights.set(cacheKey, highlighted);
   const langClass = lang ? ` language-${md.utils.escapeHtml(lang)}` : '';
   // This rule builds its HTML by hand instead of going through
   // `renderToken`, so the source-line attributes the core rule above wrote
@@ -237,6 +254,37 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   return defaultImageRule(tokens, idx, options, env, self);
 };
 
+type Token = ReturnType<typeof md.parse>[number];
+
+/**
+ * Renders each top-level block to its own HTML string. Joined, they are what
+ * `md.render()` returns.
+ *
+ * The note is parsed whole, because a reference definition anywhere in it can
+ * change a link anywhere else. A block ends where the nesting depth is back to
+ * zero, so a `<details>` that is never closed takes the rest of the note into
+ * its block, as it does in the DOM.
+ */
+function renderBlocks(markdown: string, env: RenderEnv): string[] {
+  const htmls: string[] = [];
+  let group: Token[] = [];
+  let depth = 0;
+  const flush = () => {
+    htmls.push(md.renderer.render(group, md.options, env));
+    group = [];
+  };
+  for (const token of md.parse(markdown, env)) {
+    group.push(token);
+    depth += token.nesting;
+    if (depth === 0) flush();
+  }
+  if (group.length > 0) flush();
+  return htmls;
+}
+
+/** Finds the blocks holding a diagram, by the HTML `mermaidFenceHtml` emits. */
+const MERMAID_BLOCK_HTML = 'class="note-mermaid"';
+
 const COPY_BUTTON_SELECTOR = '.note-copy-btn';
 const COPY_RESET_DELAY_MS = 1500;
 
@@ -281,7 +329,8 @@ function taskItemText(checkbox: Element): string {
 
 /**
  * A lightweight, framework-free markdown preview pane. Renders `markdown-it`
- * HTML into a container element on demand.
+ * HTML into a container element on demand, keeping the DOM of the blocks that
+ * did not change since the previous render (`preview-blocks.ts`).
  *
  * SECURITY: `html: false` is deliberate. Enabling raw inline HTML in a
  * collaborator's note is a stored-XSS vector (any workspace member could
@@ -293,6 +342,11 @@ function taskItemText(checkbox: Element): string {
  */
 export class NotePreview {
   readonly el: HTMLDivElement;
+
+  private readonly blocks: PreviewBlocks;
+
+  /** Highlighted code of the previous render, for the next to reuse. */
+  private highlights: ReadonlyMap<string, string> = new Map();
 
   /** Mermaid palette, kept in step with the editor's light/dark theme. */
   private mermaidTheme: MermaidTheme;
@@ -328,8 +382,12 @@ export class NotePreview {
       this.onToggleTask ? ' note-tasks-interactive' : ''
     }`;
 
-    // One delegated listener survives `render()`'s innerHTML replacement, so
-    // copy buttons work without per-render listener churn/leaks.
+    this.blocks = new PreviewBlocks(this.el, (fragment) =>
+      this.prepareCheckboxes(fragment),
+    );
+
+    // One delegated listener survives `render()` replacing blocks, so copy
+    // buttons work without per-render listener churn/leaks.
     this.el.addEventListener('click', (e) => {
       const target = e.target;
       if (!(target instanceof Element)) return;
@@ -343,10 +401,11 @@ export class NotePreview {
       navigator.clipboard
         .writeText(text)
         .then(() => {
-          const original = button.textContent;
           button.textContent = notesEditorMessages().copied;
           setTimeout(() => {
-            button.textContent = original;
+            // Not the text read before the click: a second click would read
+            // "Copied", and the button outlives renders that would fix it.
+            button.textContent = notesEditorMessages().copy;
           }, COPY_RESET_DELAY_MS);
         })
         .catch(() => {
@@ -439,11 +498,13 @@ export class NotePreview {
    */
   setTheme(mode: 'light' | 'dark'): void {
     this.mermaidTheme = mode === 'dark' ? 'dark' : 'default';
+    // The palette is baked into a rendered diagram and its source is gone from
+    // the DOM, so the blocks holding one need fresh placeholders.
+    this.blocks.invalidate(MERMAID_BLOCK_HTML);
   }
 
-  render(markdown: string): void {
-    this.el.innerHTML = md.render(markdown);
-    for (const box of this.el.querySelectorAll(TASK_CHECKBOX_SELECTOR)) {
+  private prepareCheckboxes(root: DocumentFragment): void {
+    for (const box of root.querySelectorAll(TASK_CHECKBOX_SELECTOR)) {
       // Without a way to write the change back (a read-only mount), the
       // checkboxes are display only — disabled rather than clickable-looking.
       if (!this.onToggleTask) box.setAttribute('disabled', '');
@@ -453,15 +514,26 @@ export class NotePreview {
       const name = taskItemText(box);
       if (name) box.setAttribute('aria-label', name);
     }
+  }
+
+  render(markdown: string): void {
+    const env: RenderEnv = {
+      lastHighlights: this.highlights,
+      highlights: new Map(),
+    };
+    this.blocks.patch(renderBlocks(markdown, env));
+    this.highlights = env.highlights;
     // Mermaid diagrams render asynchronously (the engine is lazily imported);
     // cached ones land inside this call, the rest arrive shortly after.
     //
-    // This is called once per keystroke in split mode and needs no debounce
-    // here: `renderMermaidBlocks` bumps a per-root pass counter and runs every
-    // pass through one chain, so passes never overlap (at most one
+    // Safe to call on every keystroke, as the editor does for a small note:
+    // `renderMermaidBlocks` bumps a per-root pass counter and runs every pass
+    // through one chain, so passes never overlap (at most one
     // `mermaid.render()` in flight) and a pass this call supersedes abandons
-    // its remaining diagrams. Errors are reported on the block itself and the
-    // returned promise never rejects, so there is nothing to handle here.
+    // its remaining diagrams. Those keep their pending mark even when their
+    // block is kept, so the new pass collects them. Errors are reported on the
+    // block itself and the returned promise never rejects, so there is nothing
+    // to handle here.
     void renderMermaidBlocks(this.el, {
       theme: this.mermaidTheme,
       load: this.mermaidLoader,

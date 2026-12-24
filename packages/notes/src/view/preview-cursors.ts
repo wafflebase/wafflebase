@@ -49,11 +49,11 @@ function initialsOf(name: string): string {
 /**
  * Participant cursors drawn over the rendered markdown preview.
  *
- * The preview is plain HTML rebuilt wholesale by `NotePreview.render()`, so
- * presence cannot live inside it: an element written into the rendered
- * markdown is gone on the next keystroke. This is an overlay instead — one
- * absolutely-positioned layer, re-attached after each render, whose markers
- * are placed from the blocks' measured geometry. A caret move therefore
+ * The preview's blocks belong to `NotePreview.render()`, which replaces any
+ * whose HTML changed, so presence cannot live inside them: an element written
+ * into a block is gone the next time it is edited. This is an overlay instead
+ * — one absolutely-positioned layer beside the blocks, whose markers are
+ * placed from the blocks' measured geometry after each render. A caret move therefore
  * repositions markers (`setPeers`) and re-renders no markdown at all.
  *
  * Blocks are found by the `data-source-line` / `data-source-line-end`
@@ -188,8 +188,8 @@ export class PreviewCursors {
       this.overlay.remove();
       return;
     }
-    // `render()` wipes the preview's children, the overlay included, so it is
-    // re-attached here rather than once in the constructor.
+    // Attached here rather than once in the constructor: it is taken out of
+    // the preview whenever there is nothing to draw.
     if (this.overlay.parentElement !== this.root) {
       this.root.appendChild(this.overlay);
     }

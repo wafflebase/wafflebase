@@ -181,10 +181,9 @@ describe('PreviewCursors', () => {
     ).toHaveLength(1);
   });
 
-  it('re-attaches the overlay after the preview re-renders', () => {
+  it('places the markers again after the preview re-renders', () => {
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
     preview.render(MARKDOWN + '\n\nmore');
-    expect(overlay()).toBeNull(); // innerHTML replacement detached it
 
     // The editor re-places the markers after every render with `setPeers`.
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
