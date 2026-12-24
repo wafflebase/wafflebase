@@ -51,6 +51,9 @@ export interface UnderlineStroke {
 const UNDERLINE_DROP = 0.106;
 const UNDERLINE_WEIGHT = 0.049;
 
+/** The smallest amplitude of a wavy underline, in px. */
+const MIN_WAVE_HEIGHT = 0.5;
+
 /** In line widths, as DrawingML's preset line dashes of the same names. */
 const DASHES: Array<[prefix: string, dash: number[]]> = [
   ['dotted', [1, 1]],
@@ -70,9 +73,11 @@ export function underlineStrokes(kind: UnderlineKind, fontPx: number, widthPx?: 
   const width = widthPx ?? Math.max(1, fontPx * UNDERLINE_WEIGHT) * heavy;
   const y = Math.max(2, fontPx * UNDERLINE_DROP);
   if (kind.startsWith('wavy')) {
-    const wave = { amplitude: width, period: 6 * width };
-    const one = { y: y + width / 2, width, wave };
-    return kind === 'wavyDbl' ? [one, { ...one, y: one.y + 3 * width }] : [one];
+    // Waves too fine to see would still take a point each.
+    const height = Math.max(MIN_WAVE_HEIGHT, width);
+    const wave = { amplitude: height, period: 6 * height };
+    const one = { y: y + height / 2, width, wave };
+    return kind === 'wavyDbl' ? [one, { ...one, y: one.y + 3 * height }] : [one];
   }
   if (kind === 'dbl') return [{ y, width }, { y: y + 2 * width, width }];
   const dash = DASHES.find(([prefix]) => kind.startsWith(prefix))?.[1];

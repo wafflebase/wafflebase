@@ -5,7 +5,7 @@ import type { TableCell } from '../../src/model/types.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, type Block } from '../../src/model/types.js';
 import { MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
 import { MAX_ROW_HEIGHT } from '../../src/model/row-height.js';
-import { serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
+import { dropPresentationFields, serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
 
 describe('clipboard JSON serialization', () => {
   it('should round-trip blocks with formatting', () => {
@@ -958,4 +958,15 @@ describe('parseMarkdownWithTables', () => {
     const nonTableBlocks = blocks!.filter(b => b.type !== 'table');
     expect(nonTableBlocks.length).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('keeps from a document the run fields only presentations store', () => {
+  const inline = {
+    text: 'x',
+    style: { bold: true, underline: true, underlineKind: 'wavyDbl', baselineShift: 5, eaFontFamily: 'Batang', textEffects: { glow: { color: '#ff0000', radius: 3 } } },
+  };
+  const data = deserializeClipboard(JSON.stringify({ version: 1, blocks: [{ id: 'b', type: 'paragraph', style: {}, inlines: [inline] }] }));
+  expect(data.blocks[0].inlines[0].style.baselineShift).toBe(5);
+  dropPresentationFields(data);
+  expect(data.blocks[0].inlines[0].style).toEqual({ bold: true, underline: true });
 });

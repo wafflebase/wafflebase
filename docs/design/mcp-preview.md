@@ -67,8 +67,8 @@ Some things are approximated:
   their markup (`TextBudget`); text past that is drawn without.
 - A line with an underline of its own style, width or color has its words
   stretched to their estimated widths, for the underline to meet them.
-- WordArt is the flat text once per triangle of a coarse mesh. A picture bends at
-  most 12 such texts and leaves the others flat.
+- WordArt is the flat text once per triangle of a coarse mesh, or its glyphs one by
+  one on a path. Both count against the same budget; past it the text stays flat.
 - Gradients, patterns and picture clips are `<defs>` entries named by a hash of
   their content (`preview/paint.ts`), so repeats share one definition.
 

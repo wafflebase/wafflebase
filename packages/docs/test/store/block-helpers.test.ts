@@ -1,6 +1,6 @@
 // packages/docs/test/store/block-helpers.test.ts
 import { describe, it, expect } from 'vitest';
-import { resolveOffset, resolveDeleteRange, applyInsertText, applyDeleteText, resolveStyleRange, applyInlineStyle, applySplitBlock, applyMergeBlocks, resolveOffsetForSplit, normalizeInlines } from '../../src/store/block-helpers.js';
+import { resolveScriptExclusion, resolveOffset, resolveDeleteRange, applyInsertText, applyDeleteText, resolveStyleRange, applyInlineStyle, applySplitBlock, applyMergeBlocks, resolveOffsetForSplit, normalizeInlines } from '../../src/store/block-helpers.js';
 import type { Block, ImageData } from '../../src/model/types.js';
 import { DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 
@@ -569,4 +569,10 @@ describe('applyInsertText — structural inlines never absorb text', () => {
       { text: 'X', style: {} },
     ]);
   });
+});
+
+it('forgets how far a script was raised once it is turned off or on', () => {
+  expect(resolveScriptExclusion({ superscript: undefined })).toHaveProperty('baselineShift', undefined);
+  expect(resolveScriptExclusion({ subscript: true, baselineShift: -0.1 })).toMatchObject({ baselineShift: -0.1 });
+  expect(resolveScriptExclusion({ bold: true })).toEqual({ bold: true });
 });

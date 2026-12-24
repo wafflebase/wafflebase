@@ -70,7 +70,7 @@ import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
 import { buildElementWorldLookup } from '../../model/group.js';
 import type { ConnectorElement } from '../../model/connector.js';
-import { connectorExportFrame, connectorGlue, connectorTargets } from './connector-frame.js';
+import { connectorExportFrame, connectorGlue, connectorTargets, groupRotation } from './connector-frame.js';
 import { chartToPart } from './chart.js';
 import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
@@ -276,7 +276,7 @@ export async function exportPptx(
         return rId ? { rId, size: srcToSize.get(src) ?? null } : null;
       },
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
-      connectorFrame: (el) => connectorExportFrame(el, targets(el)),
+      connectorFrame: (el) => ({ ...connectorExportFrame(el, targets(el)), groupRotation: groupRotation(el, elements) }),
       connectorGlue: (el) => connectorGlue(el, targets(el)),
       connectorLabel: (el) => connectorLabelTextBox(el, targets(el)),
       addChart: (el) => {

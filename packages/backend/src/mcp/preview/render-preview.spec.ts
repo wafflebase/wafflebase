@@ -294,10 +294,11 @@ describe('render_preview SVG renderer', () => {
           frame: frame(100, 100, 1200, 300),
           data: { blocks: [{ ...para(''), inlines }], ...body },
         }) as Element;
-      const svg = (el: Element, images?: { href: () => string }) =>
+      const svg = (...els: Element[]) => draw(els);
+      const draw = (els: Element[], images?: { href: () => string }) =>
         renderPreviewSvg(
           'slides',
-          deck([[el]]),
+          deck([els]),
           { format: 'svg', slide: '1' },
           { ...svgOnly, ...(images && { images }) },
         ).svg!;
@@ -331,7 +332,7 @@ describe('render_preview SVG renderer', () => {
         expect(
           imageSources('slides', deck([[el]]), { format: 'svg', slide: '1' }),
         ).toEqual(['/p.png']);
-        expect(svg(el, { href: () => 'data:image/png;base64,AA' })).toMatch(
+        expect(draw([el], { href: () => 'data:image/png;base64,AA' })).toMatch(
           /<tspan [^>]*fill="url\(#d/,
         );
         expect(svg(el)).toMatch(/<tspan [^>]*fill="#ff0000"/);
@@ -370,6 +371,37 @@ describe('render_preview SVG renderer', () => {
         const arch = one({}, { warp: { preset: 'textArchUp' } });
         expect(arch.match(/text-anchor="middle"/g)).toHaveLength(6);
         expect(one({}, { warp: { preset: 'toString' } })).toBe(one({}));
+      });
+
+      it('leaves WordArt flat once the scene has had enough', () => {
+        const text = 'many words '.repeat(200);
+        for (const preset of ['textWave1', 'textArchUp']) {
+          const many = svg(
+            ...Array.from({ length: 20 }, () =>
+              box([{ text, style: {} }], { warp: { preset } }),
+            ),
+          );
+          expect(many.length).toBeLessThan(1_000_000);
+          expect(many).toContain('many');
+        }
+      });
+
+      it('does not draw waves too fine to see', () => {
+        const waves = svg(
+          box([
+            {
+              text: 'word '.repeat(300),
+              style: {
+                fontSize: 6,
+                underline: true,
+                underlineStyle: 'wavy',
+                underlineKind: 'wavyDbl',
+                underlineWidth: 0.001,
+              },
+            },
+          ]),
+        );
+        expect(waves.length).toBeLessThan(1_000_000);
       });
 
       it('copies a line once per distinct effect', () => {

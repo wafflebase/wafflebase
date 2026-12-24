@@ -178,7 +178,8 @@
 - The editor chunk went over its cap, and the guess that PPTX code filled it was
   wrong. A listing of what is in the chunk took minutes; the guess cost a
   refactor that changed nothing.
-- Measure a slow path on `main` too. A preview of 1000 plain runs already took 15 s
-  there, so the effects only had to be kept from multiplying it.
+- Measure a slow path on `main` too, and with the fonts a server has. A preview
+  of 1000 plain runs already took 15 s on `main`, but on a Mac only: with
+  Pretendard alone it is 0.7 s. resvg looks through every system font.
 - Two lanes fixed the same bug in different words more than once. After a merge,
   look for two helpers that do one thing, not only for conflict markers.

@@ -289,8 +289,8 @@ export interface TextBudget {
 }
 
 /**
- * resvg takes about 15 ms for each run of text it draws. This much markup is
- * some 800 runs, less than what a page of a thousand plain ones takes.
+ * resvg takes 0.7 ms for each run of text it draws with Pretendard alone, and
+ * 15 ms on a Mac with its many fonts. This much markup is some 800 runs.
  */
 export function newTextBudget(): TextBudget {
   return { copies: 100, markup: 150_000 };

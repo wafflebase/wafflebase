@@ -781,16 +781,15 @@ function textBody(
 
 /** The mesh text is bent over: coarse, as each triangle has the text painted again. */
 const WARP_MESH = { columns: 16, rows: 1 };
-/** Most texts one scene bends; the others stay flat. */
-const MAX_WARPS = 12;
 const WARP_PREFIX = 'warp';
-/** Longest markup of a text that is bent: many times what a WordArt has. */
-const MAX_WARPED_MARKUP = 50_000;
+/** About what the markup of one glyph takes. */
+const GLYPH_MARKUP = 250;
 
 /**
  * WordArt, as `warped-text.ts` of the slides package paints it: the flat text
  * once per triangle of a mesh, clipped to it, or whole glyphs on a path.
- * `undefined` when there is nothing to bend.
+ * `undefined` when there is nothing to bend, or when that takes more than is
+ * left of the text budget: the rasterizer draws the text anew each time.
  */
 function warpedText(
   flat: DocumentLayout,
@@ -800,8 +799,6 @@ function warpedText(
   paint: TextPaint,
   ctx: SceneContext,
 ): string | undefined {
-  const used = [...ctx.defs.keys()].filter((k) => k.startsWith(WARP_PREFIX));
-  if (used.length >= MAX_WARPS) return undefined;
   const { blocks, effects } = liftTextEffects(flat.blocks.map((b) => b.block));
   // Of the same size: effects take no room.
   const layout: DocumentLayout = {
@@ -832,7 +829,11 @@ function warpedText(
   );
   if (!warped) return undefined;
   let body: string;
+  const { textBudget } = ctx;
   if (warped.kind === 'glyphs') {
+    const cost = warped.glyphs.length * GLYPH_MARKUP;
+    if (cost > textBudget.markup) return undefined;
+    textBudget.markup -= cost;
     body = warped.glyphs
       .map(({ layout: glyph, m, line }) => {
         const { fill } = paint;
@@ -846,9 +847,12 @@ function warpedText(
       })
       .join('');
   } else {
-    const id = `${WARP_PREFIX}${used.length}`;
     const text = paintLayout(layout, 0, originY, { ...paint, place: 'fit' });
-    if (text.length > MAX_WARPED_MARKUP) return undefined;
+    const cost = text.length * warped.triangles.length;
+    if (cost > textBudget.markup) return undefined;
+    textBudget.markup -= cost;
+    const used = [...ctx.defs.keys()].filter((k) => k.startsWith(WARP_PREFIX));
+    const id = `${WARP_PREFIX}${used.length}`;
     ctx.defs.set(id, `<g ${attrs({ id })}>${text}</g>`);
     body = warped.triangles
       .map(({ from, m }) => {

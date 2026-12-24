@@ -65,6 +65,20 @@ async function trip(shapes: string) {
 }
 
 describe('glued connectors through PPTX', () => {
+  it('keeps the shadow of a connector where it falls, however its groups are turned', async () => {
+    const shadow = { color: { kind: 'srgb', value: '#000000' }, opacity: 0.5, angle: 0.3, distance: 8, blur: 4, rotWithShape: true } as const;
+    for (const turn of [{ rotation: Math.PI / 2 }, { rotation: 0.4, flipH: true }]) {
+      const doc = await read(group(box(100, 100, 400, 300).replace('</a:xfrm>', `<a:chOff x="${100 * E}" y="${100 * E}"/><a:chExt cx="${400 * E}" cy="${300 * E}"/></a:xfrm>`), glued(20, 77, 0) + shape(11, box(120, 120, 50, 50), prst('rect'))));
+      const outer = doc.slides[0].elements[0] as Extract<SlideElement, { type: 'group' }>;
+      Object.assign(outer.frame, turn);
+      const line = (d: SlidesDocument) =>
+        (d.slides[0].elements[0] as typeof outer).data.children.find((e) => e.type === 'connector') as ConnectorElement;
+      line(doc).effects = { shadow };
+      const { angle } = line(await again(doc)).effects!.shadow!;
+      expect([Math.cos(angle), Math.sin(angle)]).toEqual([expect.closeTo(Math.cos(0.3), 3), expect.closeTo(Math.sin(0.3), 3)]);
+    }
+  });
+
   it('keeps every site of a preset', async () => {
     // Its sites in the definition's order, as `preset-definitions.test.ts` holds them to it.
     const shapes: string[] = [];

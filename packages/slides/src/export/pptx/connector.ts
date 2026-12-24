@@ -33,7 +33,12 @@ const PRESET_FAMILY = new Map<ConnectorRouting, string>([
 const CONNECTOR_ADJUSTMENTS = ['adj1', 'adj2', 'adj3'];
 
 /** A connector's `<a:xfrm>` box, with the preset drawn in it if it bends. */
-export type ConnectorBox = Frame & { bends?: number; adj?: number[] };
+export type ConnectorBox = Frame & {
+  bends?: number;
+  adj?: number[];
+  /** How far its groups turn it. Its effects are stored as they show on the slide. */
+  groupRotation?: number;
+};
 
 /** The element each end is attached to, and the place of the site in its `<a:cxnLst>`. */
 export type ConnectorGlueRefs = Partial<Record<'start' | 'end', { elementId: string; idx: number }>>;
@@ -210,7 +215,7 @@ export function connectorToXml(el: ConnectorElement, frame: ConnectorBox, glue?:
     xfrm +
     `<a:prstGeom prst="${prst}">${avLstXml(frame.adj, CONNECTOR_ADJUSTMENTS)}</a:prstGeom>` +
     ln +
-    effectsToXml(turnEffects(checkedEffects(el.effects) ?? {}, -frame.rotation)) +
+    effectsToXml(turnEffects(checkedEffects(el.effects) ?? {}, -frame.rotation - (frame.groupRotation ?? 0))) +
     `</p:spPr>`;
 
   return `<p:cxnSp>${nv}${spPr}</p:cxnSp>`;

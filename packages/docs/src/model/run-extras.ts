@@ -62,6 +62,9 @@ export const CLEAR_RUN_EXTRAS = {
   baselineShift: undefined,
 } as const;
 
+/** Every key of {@link RunExtras}. */
+export const RUN_EXTRAS = [...(Object.keys(CLEAR_RUN_EXTRAS) as Array<keyof typeof CLEAR_RUN_EXTRAS>), 'field'] as const;
+
 /** DrawingML's widest line (`ST_LineWidth`), used to bound every length here. */
 const MAX_EFFECT_PT = 20116800 / 12700;
 const MAX_NAME = 200;

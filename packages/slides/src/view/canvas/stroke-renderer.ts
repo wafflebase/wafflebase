@@ -1,5 +1,6 @@
 import type { ShapeKind, Stroke } from '../../model/element';
 import type { Point } from '@wafflebase/core/geometry';
+import { pointBounds } from '../../model/arrowhead';
 import { paintOverhang } from '../../model/effects';
 import { compoundGaps, strokePasses } from '../../model/stroke-compound';
 import type { Theme } from '../../model/theme';
@@ -81,7 +82,8 @@ export function strokeLine(
   box: PaintBox,
 ): void {
   const gaps = compoundGaps(stroke, points);
-  const layer = gaps && createLayer(ctx, box, 2 * stroke.width);
+  // Not `box`, which has only the ends of a curve.
+  const layer = gaps && createLayer(ctx, pointBounds(points), 2 * stroke.width);
   const target = layer?.ctx ?? ctx;
   applyStroke(target, stroke, theme, box);
   target.beginPath();

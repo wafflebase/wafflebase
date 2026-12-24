@@ -233,6 +233,17 @@ describe('connectors', () => {
     expect((ops[4].args[0] as HTMLCanvasElement).width).toBe(200 + 4 * 12);
   });
 
+  it('has room for a curve that reaches past its ends', () => {
+    // From side to side of two boxes above each other: the ends share an x.
+    const rect = (id: string, y: number) =>
+      [id, { id, type: 'shape', frame: { x: 100, y, w: 200, h: 100, rotation: 0 }, data: { kind: 'rect' } } as ShapeElement] as const;
+    const end = (elementId: string) => ({ kind: 'attached', elementId, siteIndex: 1 }) as const;
+    const curve = connector({ routing: 'curved', start: end('a'), end: end('b'), stroke: { color: BLACK, width: 6, compound: 'double' } });
+    drawConnector(screen(), curve, new Map([rect('a', 0), rect('b', 400)]), defaultLight);
+    const [image] = ops.filter((o) => o.op === 'drawImage');
+    expect((image.args[0] as HTMLCanvasElement).width).toBeGreaterThan(60);
+  });
+
   it('casts the shadow and glow of a level line, which has no height', () => {
     draw({ effects: { shadow, glow: { color: BLACK, opacity: 1, radius: 8 } } });
     const casts = ops.filter((o) => o.canvas === 'screen' && o.op === 'drawImage');

@@ -36,6 +36,17 @@ export function connectorTargets(
   return targets;
 }
 
+/** How far the groups around `el` turn it, in radians. */
+export function groupRotation(el: ConnectorElement, elements: Element[]): number {
+  let sum = 0;
+  let sense = 1;
+  for (const { frame } of (findElementPath(elements, el.id) ?? []).slice(0, -1)) {
+    sum += sense * frame.rotation;
+    if (Boolean(frame.flipH) !== Boolean(frame.flipV)) sense = -sense;
+  }
+  return sum;
+}
+
 export function connectorGlue(el: ConnectorElement, targets: ReadonlyMap<string, Element>): ConnectorGlueRefs {
   const glue: ConnectorGlueRefs = {};
   for (const side of ['start', 'end'] as const) {
