@@ -65,10 +65,11 @@ import {
 } from '../../model/presentation.js';
 import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
 import { fieldContext, withLiveFields } from '../../model/fields.js';
-import { readLink } from '../../model/links.js';
+import { normalizeCustomShows, readLink } from '../../model/links.js';
+import { readMedia } from '../../model/media.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
-import { buildElementWorldLookup } from '../../model/group.js';
+import { buildElementWorldLookup, flattenElements } from '../../model/group.js';
 import type { ConnectorElement } from '../../model/connector.js';
 import { connectorExportFrame, connectorGlue, connectorTargets, groupRotation } from './connector-frame.js';
 import { chartToPart } from './chart.js';
@@ -122,6 +123,13 @@ export interface ExportPptxOptions {
    * The deck exports without it either way: its text keeps the family name.
    */
   onFontError?: (src: string, error: unknown) => void;
+  /**
+   * Called once per video or sound of the deck, always with a `/media/<id>`
+   * path on our own backend. Without it, or when it fails, only the poster is
+   * written.
+   */
+  fetchMedia?: (src: string) => Promise<Uint8Array>;
+  onMediaError?: (src: string, error: unknown) => void;
   /** Progress callback: `(done, total, 'slides')` once before work, then after each serialized slide. */
   onProgress?: (done: number, total: number, phase: string) => void;
 }
@@ -246,6 +254,20 @@ export async function exportPptx(
     }
   }
 
+  const mediaPaths = new Map<string, string>();
+  if (opts.fetchMedia) {
+    for (const el of deck.slides.flatMap((s) => flattenElements(s.elements))) {
+      const media = el.type === 'image' ? readMedia(el.data.media) : undefined;
+      if (!media || mediaPaths.has(media.src)) continue;
+      try {
+        const ext = media.src.slice(media.src.lastIndexOf('.') + 1).toLowerCase();
+        mediaPaths.set(media.src, writer.addMedia(await opts.fetchMedia(media.src), ext));
+      } catch (error) {
+        opts.onMediaError?.(media.src, error);
+      }
+    }
+  }
+
   // Builds the serializer context of one slide, layout or master part. Image and
   // hyperlink rels are part-local (each part has its own .rels file), so they
   // are deduped per part.
@@ -276,6 +298,16 @@ export async function exportPptx(
         return rId ? { rId, size: srcToSize.get(src) ?? null } : null;
       },
       resolveImageSize: (el) => srcToSize.get(el.data.src) ?? null,
+      resolveMediaRIds: (el) => {
+        const media = readMedia(el.data.media);
+        const path = media && mediaPaths.get(media.src);
+        if (!media || !path) return null;
+        return {
+          media,
+          embed: once(`media:${path}`, () => writer.addRel(partPath, REL_TYPES.media, `../${path}`)),
+          link: once(`${media.kind}:${path}`, () => writer.addRel(partPath, REL_TYPES[media.kind], `../${path}`)),
+        };
+      },
       connectorFrame: (el) => ({ ...connectorExportFrame(el, targets(el)), groupRotation: groupRotation(el, elements) }),
       connectorGlue: (el) => connectorGlue(el, targets(el)),
       connectorLabel: (el) => connectorLabelTextBox(el, targets(el)),
@@ -285,6 +317,10 @@ export async function exportPptx(
       },
       resolveHyperlinkRId: (href) => {
         const target = readLink(href);
+        if (target?.kind === 'show') {
+          const show = normalizeCustomShows(deck.meta.customShows).findIndex((s) => s.id === target.showId);
+          return show < 0 ? null : String(show);
+        }
         if (target?.kind !== 'slide') {
           // An external URL (`TargetMode="External"`).
           return once(`link:${href}`, () => writer.addRel(partPath, REL_TYPES.hyperlink, href, true));

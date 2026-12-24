@@ -5,6 +5,7 @@ import {
   type SlidesDocument,
   type UploadImage,
 } from "@wafflebase/slides";
+import { fetchMedia, uploadMedia } from "@/api/deck-media";
 import { fetchFont, postFont } from "@/api/fonts";
 import {
   docsImageFetcher,
@@ -63,6 +64,7 @@ export async function importPptxFile(
   const buffer = await file.arrayBuffer();
   const { document, report } = await importPptx(buffer, {
     uploadImage: slidesImageUploader,
+    uploadMedia,
     uploadFont: postFont,
     rasterizeSvg,
     onProgress: onProgress
@@ -83,6 +85,7 @@ export async function importPptxFile(
  * asks for each unique image `src`'s bytes through `fetchImage`, which we
  * satisfy with the same credentialed `docsImageFetcher` used by the docs and
  * slides PDF exporters (backend images are same-origin-fetched with cookies).
+ * Videos and sounds are read through the document they belong to.
  *
  * `exportPptx` is re-exported from the browser entry of `@wafflebase/slides`
  * and is DOM-free, so it is safe to call from the editor. `onProgress` is
@@ -93,6 +96,7 @@ export async function exportSlidesPptxAndDownload(
   doc: SlidesDocument,
   title: string,
   onProgress?: (done: number, total: number, phase: string) => void,
+  documentId?: string,
 ): Promise<void> {
   const bytes = await exportPptx(doc, {
     fetchImage: async (src) => {
@@ -104,6 +108,8 @@ export async function exportSlidesPptxAndDownload(
     },
     fetchFont,
     onFontError: (src, error) => console.warn(`PPTX export: font ${src} left out:`, error),
+    ...(documentId && { fetchMedia: (src: string) => fetchMedia(documentId, src) }),
+    onMediaError: (src, error) => console.warn(`PPTX export: medium ${src} left out:`, error),
     onProgress,
   });
   const blob = new Blob([bytes], { type: PPTX_MIME });

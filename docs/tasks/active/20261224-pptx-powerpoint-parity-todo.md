@@ -127,6 +127,12 @@ J. Graphics, picture formats and motion
 - [x] J6 click animations at PowerPoint's depth, both ways; wipe, split, float,
       zoom, spin and motion paths play
 - [x] J7 comments and sections counted (the model has neither)
+- [x] J8 trigger sequences, hover links, end show, last viewed, custom shows
+- [x] J9 effects play the behaviors of the timing tree, formulas included
+- [x] J10 embedded video and sound: import, slideshow, export, CLI
+- [x] J11 all `p14` and `p15` transitions and Morph
+- [ ] J12 compare the look of the counted transitions with real PowerPoint
+      (`interact.pptx`); no source gives their numbers
 
 ## Font and SVG gaps closed after the first review
 

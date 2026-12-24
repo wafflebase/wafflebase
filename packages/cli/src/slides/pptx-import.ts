@@ -5,6 +5,7 @@ import {
   type RasterizeSvg,
   type UploadFont,
   type UploadImage,
+  type UploadMedia,
 } from '@wafflebase/slides/node';
 
 /**
@@ -30,6 +31,8 @@ export interface CliPptxImportOptions {
   uploadImage?: UploadImage;
   /** Stores the deck's embedded fonts; without it they are skipped. */
   uploadFont?: UploadFont;
+  /** Stores the deck's videos and sounds; without it their posters stay. */
+  uploadMedia?: UploadMedia;
   /** Draws SVG pictures; without it the deck's PNG fallbacks are used. */
   rasterizeSvg?: RasterizeSvg;
 }
@@ -57,6 +60,7 @@ export async function importPptx(
     return await importPptxFromSlides(arrayBuf, {
       uploadImage: opts.uploadImage ?? inlineBase64SlidesUploader,
       uploadFont: opts.uploadFont,
+      uploadMedia: opts.uploadMedia,
       rasterizeSvg: opts.rasterizeSvg,
     });
   } catch (e) {

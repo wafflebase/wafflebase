@@ -1,3 +1,5 @@
+import { MEDIA_TYPES } from '../../model/media.js';
+
 export const REL_TYPES = {
   officeDocument: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument',
   slide: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide',
@@ -8,6 +10,9 @@ export const REL_TYPES = {
   hyperlink: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
   notesSlide: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide',
   chart: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart',
+  video: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/video',
+  audio: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio',
+  media: 'http://schemas.microsoft.com/office/2007/relationships/media',
   package: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/package',
   font: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/font',
   notesMaster: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster',
@@ -33,6 +38,7 @@ export function contentTypesXml(overrides: string[]): string {
   <Default Extension="bmp" ContentType="image/bmp"/>
   <Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
   <Default Extension="fntdata" ContentType="application/x-fontdata"/>
+${[...MEDIA_TYPES].map(([ext, type]) => `  <Default Extension="${ext}" ContentType="${type}"/>`).join('\n')}
 ${overrides.join('\n')}
 </Types>`;
 }

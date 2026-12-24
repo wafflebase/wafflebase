@@ -14,7 +14,8 @@ import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
 import { ImportReport } from './report';
-import type { UploadImage } from './index';
+import type { UploadImage, UploadMedia } from './index';
+import { parseSlideMedia } from './slide-media';
 import { extensionOf, uploadPicture, uploadSvgRaster, type RasterizeSvg } from './media';
 import { attr, attrInt, child, descendant, NS } from './xml';
 
@@ -30,6 +31,8 @@ export interface ImageParseContext {
   slidePartPath: string;
   rels: Map<string, PptxRel>;
   uploadImage?: UploadImage;
+  /** Absent ⇒ a video or a sound keeps only its poster. */
+  uploadMedia?: UploadMedia;
   /** Rasterizer for `<asvg:svgBlip>`; absent => the PNG fallback is used. */
   rasterizeSvg?: RasterizeSvg;
   /** Slide px per px of the picture's own frame (its groups' scale). */
@@ -218,6 +221,7 @@ export async function parsePic(
   // Alt text is on the `<p:nvPicPr><p:cNvPr descr>`, not on the blip itself.
   const alt = readAltText(pic);
   const clip = parseImageClip(spPr);
+  const media = await parseSlideMedia(pic, ctx);
 
   return {
     id: generateId(),
@@ -227,6 +231,7 @@ export async function parsePic(
       ...blip,
       ...(clip ? { clip } : {}),
       ...(alt ? { alt } : {}),
+      ...(media ? { media } : {}),
     },
   };
 }

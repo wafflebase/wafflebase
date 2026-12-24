@@ -1,3 +1,4 @@
+import { pruneMotion, remapMotion } from '../model/motion';
 import type {
   LayoutPatch,
   MasterPatch,
@@ -287,6 +288,9 @@ export class MemSlidesStore implements SlidesStore {
       }
       e.frame = computeConnectorFrame(e, lookup);
     }
+    delete copy.animations;
+    delete copy.triggers;
+    Object.assign(copy, remapMotion(source, idMap));
     this.doc.slides.splice(index + 1, 0, copy);
     return copy.id;
   }
@@ -641,6 +645,11 @@ export class MemSlidesStore implements SlidesStore {
    * becomes empty, mirroring the `removeAnimation` behaviour.
    */
   private pruneAnimationsFor(slide: Slide, removedIds: Set<string>): void {
+    if (slide.triggers) {
+      const { triggers } = pruneMotion(slide, (id) => removedIds.has(id));
+      if (triggers) slide.triggers = triggers;
+      else delete slide.triggers;
+    }
     if (!slide.animations) return;
     slide.animations = slide.animations.filter((a) => !removedIds.has(a.elementId));
     if (slide.animations.length === 0) delete slide.animations;

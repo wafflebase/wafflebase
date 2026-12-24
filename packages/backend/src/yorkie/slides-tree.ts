@@ -38,6 +38,7 @@ export interface SlidesYorkieRoot extends Record<string, unknown> {
     | 'firstSlideNumber'
     | 'recentColors'
     | 'fonts'
+    | 'customShows'
   >;
   themes?: Theme[];
   masters?: Master[];
@@ -135,9 +136,17 @@ function optionalMeta(
   | 'firstSlideNumber'
   | 'recentColors'
   | 'fonts'
+  | 'customShows'
 > {
-  const { unit, pxPerPt, slideHeight, firstSlideNumber, recentColors, fonts } =
-    migrateMeta(src);
+  const {
+    unit,
+    pxPerPt,
+    slideHeight,
+    firstSlideNumber,
+    recentColors,
+    fonts,
+    customShows,
+  } = migrateMeta(src);
   return {
     ...(unit !== undefined && { unit }),
     ...(pxPerPt !== undefined && { pxPerPt }),
@@ -145,5 +154,6 @@ function optionalMeta(
     ...(firstSlideNumber !== undefined && { firstSlideNumber }),
     ...(recentColors !== undefined && { recentColors }),
     ...(fonts !== undefined && { fonts }),
+    ...(customShows !== undefined && { customShows }),
   };
 }

@@ -23,6 +23,7 @@ import type { PendingPictures } from './text-picture';
 import { attr, attrBool, attrInt, child, children, textOf } from './xml';
 import { isLiveField } from '../../model/fields';
 import type { AutofitMode, VerticalAnchorMode } from '../../model/element';
+import type { CustomShow } from '../../model/links';
 import type { ColorScheme, FontScheme, ThemeColor } from '../../model/theme';
 
 /**
@@ -34,6 +35,7 @@ export interface TextParseContext {
   rels?: Map<string, PptxRel>;
   /** Path of the part those rels belong to, for links to other slides. */
   partPath?: string;
+  customShows?: readonly CustomShow[];
   report: ImportReport;
   /**
    * Size (points) of a run when nothing in its cascade sets `sz`. The PPTX
@@ -701,7 +703,8 @@ function parseRunStyle(
       // A link shows the theme's link color, not the inherited text color.
       if (!(own && hasOwnFill(own))) style.color = { kind: 'role', role: 'hyperlink' };
     }
-    if (child(rPr, 'hlinkMouseOver')) ctx.report.linksDropped += 1;
+    const hoverHref = parseLink(child(rPr, 'hlinkMouseOver'), ctx);
+    if (hoverHref) style.hoverHref = hoverHref;
   }
 
   return style;

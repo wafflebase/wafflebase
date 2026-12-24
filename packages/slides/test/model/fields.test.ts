@@ -94,9 +94,15 @@ describe('links', () => {
   });
 
   it('refuses anything else', () => {
-    for (const bad of ['javascript:alert(1)', '#slide:end', '#slide=', '#slide=%', '', 3, null]) {
+    for (const bad of ['javascript:alert(1)', '#slide:nowhere', '#slide=', '#slide=%', '', 3, null]) {
       expect(readLink(bad)).toBeUndefined();
     }
+  });
+
+  it('reads the end of the show, which is no slide', () => {
+    const end = readLink('#slide:end');
+    expect(end).toEqual({ kind: 'jump', jump: 'end' });
+    expect(linkedSlideIndex(end!, [{ id: 'a' }], 0)).toBe(-1);
   });
 
   it('jumps over hidden slides', () => {

@@ -434,7 +434,7 @@ choice is **reuse existing**.
 | `<a:ea>`, `<a:cs>`, `<a:sym>`, text fill, outline and effects, `<a:fld>`, `<a:hlinkClick>` on text and elements | see [slides-font-ooxml-parity.md](slides-font-ooxml-parity.md) | ✅ |
 | Slide master + layouts | Imported as a *new* Theme + Master + Layouts in the document. `meta.themeId` and `meta.masterId` switch to the imported pair so the deck renders with the original look. The five built-in themes remain available in the picker for re-skinning. | ✅ |
 | `notesSlide*.xml` | Slide.notes (rich text) | ✅ |
-| Slide transitions / animations | [slides-animation.md](slides-animation.md) | ✅ |
+| Slide transitions, animations, triggers, video and sound, hover links, custom shows | [slides-animation.md](slides-animation.md#imported-slideshows) | ✅ |
 | Embedded fonts (`ppt/fonts/*.fntdata`) | `meta.fonts`, see [slides-fonts.md](slides-fonts.md) | ✅ |
 
 A single toast summarizes lossy elements: "Imported with N tables

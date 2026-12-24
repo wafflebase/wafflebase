@@ -56,6 +56,9 @@ const CONNECTOR_ENDPOINT_NORMALIZED = { kind: '_normalized' } as const;
  *
  * **`animations[].elementId`** — references an element ID that is zeroed;
  *   replaced with `''`.
+ *
+ * **`animations[].timing`** — the behaviors an effect is written as come back
+ *   beside it; `import/pptx/timing.test.ts` compares them.
  */
 export function normalize(deck: SlidesDocument): unknown {
   // Build a layout-id → positional index map so we can replace layoutId
@@ -119,6 +122,7 @@ function normalizeSlide(
 function normalizeAnimation(anim: SlideAnimation): void {
   anim.id = '';
   anim.elementId = '';
+  delete anim.timing;
 }
 
 function normalizeElement(el: Element): void {

@@ -1,4 +1,4 @@
-import { exportPptx, type SlidesDocument } from '@wafflebase/slides/node';
+import { exportPptx, mediaFileId, type SlidesDocument } from '@wafflebase/slides/node';
 import { reportSkippedImage } from '../docs/image-fetcher.js';
 
 export interface CliPptxExportOptions {
@@ -7,6 +7,8 @@ export interface CliPptxExportOptions {
    * the deck's embedded fonts, whose `/fonts/<id>` paths are on the server.
    */
   imageFetcher?: (url: string) => Promise<Blob>;
+  /** Where on the server the deck's videos and sounds are, without a slash at the end. */
+  mediaBase?: string;
 }
 
 export async function exportPptxCli(
@@ -25,7 +27,15 @@ export async function exportPptxCli(
   const fetchFont = opts.imageFetcher
     ? async (src: string) => new Uint8Array(await (await opts.imageFetcher!(src)).arrayBuffer())
     : undefined;
+  const { imageFetcher, mediaBase } = opts;
+  const fetchMedia = imageFetcher && mediaBase !== undefined
+    ? async (src: string) =>
+        new Uint8Array(await (await imageFetcher(`${mediaBase}/${mediaFileId(src)}`)).arrayBuffer())
+    : undefined;
   return exportPptx(deck, {
+    fetchMedia,
+    onMediaError: (src, error) =>
+      console.warn(`Skipping medium ${src}: ${error instanceof Error ? error.message : String(error)}`),
     fetchImage,
     onImageError: reportSkippedImage,
     fetchFont,

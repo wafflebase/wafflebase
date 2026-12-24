@@ -183,3 +183,15 @@
   Pretendard alone it is 0.7 s. resvg looks through every system font.
 - Two lanes fixed the same bug in different words more than once. After a merge,
   look for two helpers that do one thing, not only for conflict markers.
+
+## Slideshow
+
+- Test an import option through its real caller. `uploadMedia` was handed on in
+  two of three places; the unit tests set it on the last one and passed, and the
+  CLI test found it.
+- A stubbed `crypto.randomUUID` that differs only at its end gives every element
+  the same id: `generateId` keeps the start. Every shape then moved at once.
+- A counter that two parsers bump for one lost thing reports it twice. Say in
+  the second which ones the first has counted.
+- A hidden `<video>` needs `crossOrigin`, or the canvas it is drawn on can no
+  longer be read back, and it sends the session cookie but cannot renew it.

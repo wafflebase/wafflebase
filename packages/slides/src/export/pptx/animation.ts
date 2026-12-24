@@ -11,9 +11,15 @@
 
 import type { AnimEasing } from '../../model/element.js';
 import type { SlideAnimation, SlideTransition } from '../../model/presentation.js';
-import { SIDE, animationPreset, effectPreset, type PresetInfo, type PresetRef } from '../../anim/presets.js';
-import { expandParagraphs } from '../../anim/timeline.js';
+import { SIDE, animationPreset, effectPreset, presetFilter, type PresetInfo, type PresetRef } from '../../anim/presets.js';
+import { animationTiming, withEasing } from '../../anim/behaviors.js';
+import type { UnitCounter } from '../../anim/paragraph-counts.js';
+import { expandParagraphs, scheduled, timingRate } from '../../anim/timeline.js';
+import type { SlideTrigger } from '../../model/presentation.js';
+import type { SlideMedia } from '../../model/media.js';
+import { timingXml } from './behaviors.js';
 import { autoAdvanceMs } from '../../anim/transition.js';
+import { transitionEffect, type TransitionEffect, type TransitionNamespace } from '../../anim/transition-effects.js';
 import { FULL_TURN, GROW_SCALE } from '../../import/pptx/timing.js';
 import { escapeXmlAttr } from './xml.js';
 
@@ -83,6 +89,9 @@ export function transitionToXml(t: SlideTransition): string {
     (t.advanceOnClick === false ? ' advClick="0"' : '') +
     (advance !== undefined ? ` advTm="${toXmlInt(advance, 0)}"` : '');
 
+  const exact = transitionEffect(t);
+  if (exact) return exactTransitionXml(t, exact, attrs);
+
   const p14 = TYPE_TO_P14_TAG.get(t.type);
   const tag = p14 ? 'fade' : (TYPE_TO_TAG.get(t.type) ?? 'cut');
   // Without a direction our wipe starts at the left, OOXML's at the right.
@@ -91,14 +100,38 @@ export function transitionToXml(t: SlideTransition): string {
   const effect = `<p:${tag}${dir ? ` dir="${dir}"` : ''}/>`;
   const plain = `<p:transition${attrs}>${effect}</p:transition>`;
 
-  const exact = tag !== 'cut' && t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
-  if (!p14 && !exact) return plain;
-  const duration = exact ? ` p14:dur="${toXmlInt(t.durationMs, 500)}"` : '';
+  const timed = tag !== 'cut' && t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
+  if (!p14 && !timed) return plain;
+  const duration = timed ? ` p14:dur="${toXmlInt(t.durationMs, 500)}"` : '';
   return (
     `<mc:AlternateContent xmlns:mc="${MC_NS}">` +
     `<mc:Choice xmlns:p14="${P14_NS}" Requires="p14">` +
     `<p:transition${attrs}${duration}>${p14 ? `<p14:${p14}/>` : effect}</p:transition>` +
     `</mc:Choice><mc:Fallback>${plain}</mc:Fallback></mc:AlternateContent>`
+  );
+}
+
+const NAMESPACES: Readonly<Record<TransitionNamespace, string>> = {
+  p: '',
+  p14: P14_NS,
+  p15: 'http://schemas.microsoft.com/office/powerpoint/2012/main',
+  p159: 'http://schemas.microsoft.com/office/powerpoint/2015/09/main',
+};
+
+/** One of PowerPoint's own effects, as it was read. A fade stands in for one it has since 2010. */
+function exactTransitionXml(t: SlideTransition, effect: TransitionEffect, attrs: string): string {
+  const { name, ns } = effect;
+  const own = [...effect.attrs].map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`).join('');
+  const tag = `<${ns}:${name}${own}/>`;
+  const timed = t.durationMs >= 0 && !SPEEDS.has(t.durationMs);
+  if (ns === 'p' && !timed) return `<p:transition${attrs}>${tag}</p:transition>`;
+  const required = ns === 'p' || ns === 'p14' ? 'p14' : ns;
+  const declared = [...new Set(['p14', required])] as Array<'p14' | 'p15' | 'p159'>;
+  return (
+    `<mc:AlternateContent xmlns:mc="${MC_NS}">` +
+    `<mc:Choice${declared.map((n) => ` xmlns:${n}="${NAMESPACES[n]}"`).join('')} Requires="${required}">` +
+    `<p:transition${attrs} p14:dur="${toXmlInt(t.durationMs, 500)}">${tag}</p:transition></mc:Choice>` +
+    `<mc:Fallback><p:transition${attrs}>${ns === 'p' ? tag : '<p:fade/>'}</p:transition></mc:Fallback></mc:AlternateContent>`
   );
 }
 
@@ -133,20 +166,6 @@ function easingAttrs(easing: AnimEasing | undefined): string {
       return ' accel="50000" decel="50000"';
   }
 }
-
-/** Wipe direction by the side it starts at (`presetSubtype`). */
-const WIPE_FILTERS = new Map<number | undefined, string>([
-  [SIDE.top, 'wipe(up)'],
-  [SIDE.right, 'wipe(right)'],
-  [SIDE.bottom, 'wipe(down)'],
-  [SIDE.left, 'wipe(left)'],
-]);
-const SPLIT_FILTERS = new Map<number | undefined, string>([
-  [21, 'barn(inVertical)'],
-  [26, 'barn(inHorizontal)'],
-  [37, 'barn(outVertical)'],
-  [42, 'barn(outHorizontal)'],
-]);
 
 type Key = string | number;
 
@@ -192,9 +211,9 @@ function behaviorsXml(
   const moves = (): string => {
     switch (motion) {
       case 'wipe':
-        return filtered(WIPE_FILTERS.get(ref.subtype) ?? 'wipe(left)');
+        return filtered(presetFilter(ref) ?? 'wipe(left)');
       case 'split':
-        return filtered(SPLIT_FILTERS.get(ref.subtype) ?? 'barn(inVertical)');
+        return filtered(presetFilter(ref) ?? 'barn(inVertical)');
       case 'float':
         return filtered('fade') + moved('ppt_y', `#ppt_y${ref.id === 47 ? '-' : '+'}.1`);
       case 'fly': {
@@ -243,6 +262,7 @@ interface Effect {
   anim: SlideAnimation;
   paragraph?: number;
   spid: number;
+  durationMs: number;
 }
 
 const delayOf = (anim: SlideAnimation): number =>
@@ -253,6 +273,7 @@ const PRESET_CLASSES: ReadonlySet<string> = new Set(['entr', 'exit', 'emph', 'pa
 
 /** One effect, `<p:par>` and all. */
 function effectXml({ anim, paragraph, spid }: Effect): string {
+  const stored = animationTiming(anim);
   const cls = CATEGORY_TO_CLASS.get(anim.category) ?? 'entr';
   const appear: PresetRef = { class: cls, id: 1 };
   const preset = animationPreset(anim) ??
@@ -270,12 +291,14 @@ function effectXml({ anim, paragraph, spid }: Effect): string {
       ? `><p:txEl><p:pRg st="${paragraph}" end="${paragraph}"/></p:txEl></p:spTgt>`
       : '/>') +
     `</p:tgtEl>`;
+  // What the file it came from had the effect do, at the speed it has now.
+  const written = stored && timingXml(withEasing(stored, anim.easing), target, timingRate(anim, stored.of.durationMs));
   return (
     `<p:par><p:cTn id="0" presetID="${toXmlInt(ref.id, 1)}" presetClass="${PRESET_CLASSES.has(ref.class) ? ref.class : cls}"` +
-    ` presetSubtype="${toXmlInt(ref.subtype, 0)}" fill="hold"${byParagraph ? ' grpId="0"' : ''}` +
+    ` presetSubtype="${toXmlInt(ref.subtype, 0)}"${written?.attrs ?? ''} fill="${written?.fill ?? 'hold'}"${byParagraph ? ' grpId="0"' : ''}` +
     ` nodeType="${START_TO_NODE_TYPE.get(anim.start) ?? 'clickEffect'}">` +
-    `<p:stCondLst><p:cond delay="${delayOf(anim)}"/></p:stCondLst>` +
-    `<p:childTnLst>${behaviorsXml(anim, preset, target)}</p:childTnLst></p:cTn></p:par>`
+    `<p:stCondLst><p:cond delay="${delayOf(anim)}"/></p:stCondLst>${written?.ends ?? ''}` +
+    `${written?.children ?? `<p:childTnLst>${behaviorsXml(anim, preset, target)}</p:childTnLst>`}</p:cTn></p:par>`
   );
 }
 
@@ -292,32 +315,60 @@ function splitBefore<T>(list: readonly T[], starts: (item: T) => boolean): T[][]
 /** The main sequence is the second node of the tree; see `renumberCTnIds`. */
 const MAIN_SEQUENCE_ID = 2;
 
-/** One click and what follows it without another. */
-function clickXml(effects: Effect[]): string {
+/**
+ * One click and what follows it without another. The first of a trigger runs
+ * with the click that starts its sequence.
+ */
+function clickXml(effects: Effect[], first: boolean, triggered: boolean): string {
   let at = 0;
   // "After previous" waits in a group of its own, for all that runs before it.
   const groups = splitBefore(effects, (e) => e.anim.start === 'afterPrev').map((group) => {
     const xml =
       `<p:par><p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="${at}"/></p:stCondLst>` +
       `<p:childTnLst>${group.map(effectXml).join('')}</p:childTnLst></p:cTn></p:par>`;
-    const ends = group.map((e) => delayOf(e.anim) + Math.max(0, Number(toXmlInt(e.anim.durationMs, 500))));
+    const ends = group.map((e) => delayOf(e.anim) + Math.max(0, Number(toXmlInt(e.durationMs, 500))));
     at += ends.reduce((a, b) => Math.max(a, b), 0);
     return xml;
   });
   const start = effects[0].anim.start;
   // The first effects of a slide may wait for the slide only.
   const onEntry =
-    start === 'withPrev' || start === 'afterPrev'
+    !triggered && (start === 'withPrev' || start === 'afterPrev')
       ? `<p:cond evt="onBegin" delay="0"><p:tn val="${MAIN_SEQUENCE_ID}"/></p:cond>`
       : '';
   return (
-    `<p:par><p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="indefinite"/>${onEntry}</p:stCondLst>` +
+    `<p:par><p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="${triggered && first ? 0 : 'indefinite'}"/>${onEntry}</p:stCondLst>` +
     `<p:childTnLst>${groups.join('')}</p:childTnLst></p:cTn></p:par>`
   );
 }
 
 const onSlide = (event: string): string =>
   `<p:cond evt="${event}" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond>`;
+
+/** What else than its main sequence a slide's timing holds. */
+export interface TimingExtras {
+  /** `buildUnitCounter` of the slide. */
+  unitCounter?: UnitCounter;
+  triggers?: readonly SlideTrigger[];
+  /** The videos and sounds written with the slide, by element. */
+  media?: ReadonlyMap<string, SlideMedia>;
+}
+
+/** How loud a medium plays, and whether over and over. */
+function mediaNodeXml(media: SlideMedia, spid: number): string {
+  const audio = media.kind === 'audio';
+  const end = audio
+    ? `<p:endCondLst><p:cond evt="onStopAudio" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:endCondLst>`
+    : '';
+  return (
+    `<p:${media.kind}${!audio && media.fullScreen ? ' fullScrn="1"' : ''}>` +
+    `<p:cMediaNode vol="${Math.round((media.volume ?? 0.5) * 100_000)}"${media.muted ? ' mute="1"' : ''}` +
+    `${media.slides ? ` numSld="${media.slides}"` : ''}` +
+    `${media.hideStopped ? ' showWhenStopped="0"' : ''}><p:cTn id="0"${media.loop ? ' repeatCount="indefinite"' : ''}` +
+    ` fill="hold" display="0"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>${end}</p:cTn>` +
+    `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl></p:cMediaNode></p:${media.kind}>`
+  );
+}
 
 /**
  * Serialize a slide's animations to `<p:timing>`, in the tree PowerPoint
@@ -331,24 +382,52 @@ export function animationsToTimingXml(
   anims: SlideAnimation[],
   elementIdToSpid: ReadonlyMap<string, number> = new Map(),
   paragraphCounts?: ReadonlyMap<string, number>,
+  { unitCounter, triggers = [], media = new Map() }: TimingExtras = {},
 ): string {
-  const effects = expandParagraphs(anims, paragraphCounts).flatMap(({ anim, paragraph }) => {
-    const spid = elementIdToSpid.get(anim.elementId);
-    return spid === undefined ? [] : [{ anim, paragraph, spid }];
-  });
-  if (effects.length === 0) return '';
+  const effectsOf = (list: readonly SlideAnimation[]): Effect[] =>
+    expandParagraphs(list, paragraphCounts).flatMap(({ anim, paragraph }) => {
+      const spid = elementIdToSpid.get(anim.elementId);
+      if (spid === undefined) return [];
+      return [{ anim, paragraph, spid, durationMs: scheduled({ anim, paragraph }, unitCounter).dur }];
+    });
+  const clicksXml = (effects: Effect[], triggered = false): string => {
+    const starts = (e: Effect): boolean => e.anim.start !== 'withPrev' && e.anim.start !== 'afterPrev';
+    return effects.length > 0 ? splitBefore(effects, starts).map((e, i) => clickXml(e, i === 0, triggered)).join('') : '';
+  };
 
-  const starts = (e: Effect): boolean => e.anim.start !== 'withPrev' && e.anim.start !== 'afterPrev';
-  const clicks = splitBefore(effects, starts).map(clickXml).join('');
-  const built = new Set(effects.filter((e) => e.paragraph !== undefined).map((e) => e.spid));
+  const effects = effectsOf(anims);
+  const all = [...effects];
+  const main =
+    effects.length > 0
+      ? `<p:seq concurrent="1" nextAc="seek">` +
+        `<p:cTn id="0" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicksXml(effects)}</p:childTnLst></p:cTn>` +
+        `<p:prevCondLst>${onSlide('onPrev')}</p:prevCondLst>` +
+        `<p:nextCondLst>${onSlide('onNext')}</p:nextCondLst></p:seq>`
+      : '';
+  const interactive = triggers.map(({ elementId, animations }) => {
+    const spid = elementIdToSpid.get(elementId);
+    const own = effectsOf(animations);
+    if (spid === undefined || own.length === 0) return '';
+    all.push(...own);
+    const onClick = `<p:cond evt="onClick" delay="0"><p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl></p:cond>`;
+    return (
+      `<p:seq concurrent="1" nextAc="seek"><p:cTn id="0" restart="whenNotActive" fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">` +
+      `<p:stCondLst>${onClick}</p:stCondLst><p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>` +
+      `<p:childTnLst>${clicksXml(own, true)}</p:childTnLst></p:cTn><p:nextCondLst>${onClick}</p:nextCondLst></p:seq>`
+    );
+  });
+  const players = [...media].map(([id, m]) => {
+    const spid = elementIdToSpid.get(id);
+    return spid === undefined ? '' : mediaNodeXml(m, spid);
+  });
+  const nodes = main + interactive.join('') + players.join('');
+  if (!nodes) return '';
+
+  const built = new Set(all.filter((e) => e.paragraph !== undefined).map((e) => e.spid));
   const builds = [...built].map((spid) => `<p:bldP spid="${spid}" grpId="0" build="p"/>`).join('');
   return (
     `<p:timing><p:tnLst><p:par><p:cTn id="0" dur="indefinite" restart="never" nodeType="tmRoot">` +
-    `<p:childTnLst><p:seq concurrent="1" nextAc="seek">` +
-    `<p:cTn id="0" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${clicks}</p:childTnLst></p:cTn>` +
-    `<p:prevCondLst>${onSlide('onPrev')}</p:prevCondLst>` +
-    `<p:nextCondLst>${onSlide('onNext')}</p:nextCondLst>` +
-    `</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>` +
+    `<p:childTnLst>${nodes}</p:childTnLst></p:cTn></p:par></p:tnLst>` +
     `${builds && `<p:bldLst>${builds}</p:bldLst>`}</p:timing>`
   );
 }

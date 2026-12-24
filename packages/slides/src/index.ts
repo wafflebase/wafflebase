@@ -13,6 +13,7 @@ export type {
   RasterizeSvg,
   RasterizeSvgRequest,
   UploadImage,
+  UploadMedia,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
 export type { ImportNotice, ImportNoticeKind } from './import/pptx/report';
@@ -307,7 +308,10 @@ export {
   type FontAliases,
 } from './model/deck-fonts';
 export { fieldContext, withLiveFields } from './model/fields';
-export { readLink, slideHref } from './model/links';
+export { readLink, slideHref, type CustomShow } from './model/links';
+export { MEDIA_TYPES, mediaFileId, readMedia, type MediaPlayback, type SlideMedia } from './model/media';
+export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
+export { slideTriggers, type SlideTrigger } from './model/presentation';
 export { defaultPresentationTitle } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)

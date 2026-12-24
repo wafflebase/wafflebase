@@ -275,6 +275,12 @@ become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
   (`durationMs`, `delayMs`, `pptxPreset.id`/`.subtype`) go through an integer
   coercion that emits only `String(Math.round(n))` of a finite number, or the
   fallback — injection-free by construction rather than by escaping.
+  Behaviors, triggers, exact transitions and Morph names are written from their
+  checked form ([slides-animation.md](slides-animation.md#imported-slideshows)).
+- **Video and sound**: the poster as `<p:pic>` with `<a:videoFile>` or
+  `<a:audioFile>` and `<p14:media>`, the file as a media part. `fetchMedia`
+  gets its bytes; without them only the poster is written.
+- **Custom shows**: `<p:custShowLst>`, without slides that are gone.
 
 ### 6. Round-Trip Verification & Normalization
 

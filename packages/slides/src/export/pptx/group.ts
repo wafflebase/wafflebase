@@ -27,7 +27,7 @@ import type { ConnectorElement } from '../../model/connector.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
 import { effectsToXml } from './effects.js';
-import { imageToXml } from './image.js';
+import { imageToXml, type MediaRIds } from './image.js';
 import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
 import { connectorToXml, type ConnectorBox, type ConnectorGlueRefs } from './connector.js';
@@ -52,6 +52,8 @@ export interface ElementXmlCtx {
    * `imageToXml` can bake `data.fit` into OOXML. `null` when unknown.
    */
   resolveImageSize?(el: ImageElement): MediaSize | null;
+  /** The video or sound of a picture, once its file is in the archive. Optional: absent ⇒ posters only. */
+  resolveMediaRIds?(el: ImageElement): MediaRIds | null;
   /** Compute the bounding frame for a connector (from its start/end endpoints). */
   connectorFrame(el: ConnectorElement): ConnectorBox;
   /** What its ends are attached to. Optional: absent ⇒ written as free. */
@@ -82,8 +84,9 @@ export interface ElementXmlCtx {
  * to reconstruct a `TextElement` (not a `ShapeElement`) on re-import.
  */
 export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
-  const link = el.type === 'connector' || el.type === 'chart' ? undefined : el.data.link;
-  return withElementLink(bareElementToXml(el, ctx), link, ctx.resolveHyperlinkRId);
+  const { link, hoverLink } = el.type === 'connector' ? el : el.data;
+  const playsMedia = el.type === 'image' && !!ctx.resolveMediaRIds?.(el);
+  return withElementLink(bareElementToXml(el, ctx), { link, hoverLink, playsMedia }, ctx.resolveHyperlinkRId);
 }
 
 function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
@@ -96,7 +99,7 @@ function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
       // A dropped image is skipped the way a chart without data is: the
       // element disappears, the rest of the slide still exports.
       const rId = ctx.resolveImageRId(el);
-      return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el)) : '';
+      return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el)) : '';
     }
     case 'table':
       return tableToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);

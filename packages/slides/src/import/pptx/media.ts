@@ -1,5 +1,5 @@
 import { imageNaturalSize } from '@wafflebase/core/image-size';
-import type { UploadImage } from './index';
+import type { UploadImage, UploadMedia } from './index';
 import type { ImportReport } from './report';
 import { sniffForeign } from './picture/sniff';
 import type { Converted } from './picture';
@@ -122,6 +122,16 @@ async function uploadPart(
   parts.set(path, src);
   src.catch(() => parts.delete(path));
   return src;
+}
+
+/** The same for a video or a sound, whose type the caller has checked. */
+export async function uploadMediaPart(
+  archive: PptxArchive,
+  path: string,
+  mime: string,
+  upload: UploadMedia,
+): Promise<string | undefined> {
+  return uploadPart(archive, path, (bytes) => upload(bytes, mime));
 }
 
 /**

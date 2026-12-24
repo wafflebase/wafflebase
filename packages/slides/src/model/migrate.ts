@@ -1,3 +1,4 @@
+import { normalizeCustomShows } from './links';
 import type { Guide, GuideAxis, SlidesDocument } from './presentation';
 import {
   DOCS_PX_PER_PT,
@@ -85,6 +86,8 @@ export function migrateMeta(rawMeta: unknown): import('./presentation').Meta {
     }
     if (colors.length > 0) meta.recentColors = colors;
   }
+  const customShows = normalizeCustomShows(m?.customShows);
+  if (customShows.length > 0) meta.customShows = customShows;
   const fonts = normalizeDeckFonts(m?.fonts);
   if (fonts.length > 0) meta.fonts = fonts;
   return meta;
@@ -235,6 +238,7 @@ function migrateSlide(slide: any): any {
   // Preserve the optional fields.
   if (slide?.transition != null) migrated.transition = slide.transition;
   if (slide?.animations != null) migrated.animations = slide.animations;
+  if (slide?.triggers != null) migrated.triggers = slide.triggers;
   if (slide?.hidden === true) migrated.hidden = true;
   if (typeof slide?.masterId === 'string' && slide.masterId) migrated.masterId = slide.masterId;
   if (slide?.hideMasterShapes === true) migrated.hideMasterShapes = true;

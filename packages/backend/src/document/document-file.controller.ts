@@ -3,11 +3,13 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Headers,
   NotFoundException,
   Param,
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -18,6 +20,7 @@ import { WorkspaceService } from '../workspace/workspace.service';
 import { ShareLinkService } from '../share-link/share-link.service';
 import { FileService } from '../file/file.service';
 import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
+import { sendDocumentMedia } from './document-media';
 import { fileResponseHeaders } from './file-response.util';
 import {
   THUMBNAIL_THROTTLE,
@@ -71,6 +74,36 @@ export class DocumentFileController {
     res.setHeader('Cache-Control', 'private, max-age=3600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
+  }
+
+  /**
+   * A video or sound the deck `id` plays, with the same access rule as its
+   * file and byte ranges, which browsers need to seek. A 401 rather than a 403
+   * without any credential lets the web app renew a lapsed session.
+   */
+  @Get('documents/:id/media/:fileId')
+  @Throttle(THUMBNAIL_THROTTLE)
+  async getDocumentMedia(
+    @Param('id') id: string,
+    @Param('fileId') fileId: string,
+    @Query('token') token: string | undefined,
+    @Headers('range') range: string | undefined,
+    @Req() req: { user?: { id: number | string } },
+    @Res() res: Response,
+  ): Promise<void> {
+    if (req.user?.id === undefined && !token) throw new UnauthorizedException();
+    const doc = await this.documentService.document({ id });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+    await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
+    await sendDocumentMedia(
+      this.documentService,
+      this.fileService,
+      fileId,
+      range,
+      res,
+    );
   }
 
   /**

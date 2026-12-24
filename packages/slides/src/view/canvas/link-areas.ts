@@ -7,8 +7,30 @@ import {
   type Slide,
   type SlidesDocument,
 } from '../../model/presentation';
-import { recordLinks, type LinkArea, type Point } from './link-recorder';
+import { recordLinks, type LinkArea, type Point, type PointerAreas, type Quad } from './link-recorder';
 import { drawSlide } from './slide-renderer';
+
+const NO_AREAS: PointerAreas = { links: [], hovers: [], elements: [] };
+
+/** Where `slide` has links as painted, and where the elements `wanted` are. */
+export function slidePointerAreas(
+  slide: Slide,
+  doc: SlidesDocument,
+  animStates?: ReadonlyMap<string, AnimState>,
+  wanted: ReadonlySet<string> = new Set(),
+): PointerAreas {
+  if (wanted.size === 0 && !hasLink(slide.elements) && !hasLink(slideStaticElements(slide, doc))) return NO_AREAS;
+  const canvas = typeof OffscreenCanvas !== 'undefined'
+    ? new OffscreenCanvas(1, 1)
+    : document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+  if (!ctx) return NO_AREAS;
+  const areas = recordLinks(ctx, wanted);
+  const host = { hostWidth: SLIDE_WIDTH, hostHeight: deckSlideHeight(doc.meta), dpr: 1 };
+  drawSlide(ctx, slide, doc, host, undefined, undefined, animStates);
+  return areas;
+}
 
 /** The links of `slide` as painted; a later one is on top of an earlier. */
 export function slideLinkAreas(
@@ -16,25 +38,20 @@ export function slideLinkAreas(
   doc: SlidesDocument,
   animStates?: ReadonlyMap<string, AnimState>,
 ): LinkArea[] {
-  if (!hasLink(slide.elements) && !hasLink(slideStaticElements(slide, doc))) return [];
-  const canvas = typeof OffscreenCanvas !== 'undefined'
-    ? new OffscreenCanvas(1, 1)
-    : document.createElement('canvas');
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null;
-  if (!ctx) return [];
-  const areas = recordLinks(ctx);
-  const host = { hostWidth: SLIDE_WIDTH, hostHeight: deckSlideHeight(doc.meta), dpr: 1 };
-  drawSlide(ctx, slide, doc, host, undefined, undefined, animStates);
-  return areas;
+  return slidePointerAreas(slide, doc, animStates).links;
+}
+
+/** The topmost of `areas` at `p`. */
+export function areaAt<T extends { quad: Quad }>(areas: readonly T[], p: Point): T | undefined {
+  for (let i = areas.length - 1; i >= 0; i--) {
+    if (contains(areas[i].quad, p)) return areas[i];
+  }
+  return undefined;
 }
 
 /** What a click at `p` follows. */
 export function linkAt(areas: readonly LinkArea[], p: Point): SlideLinkTarget | undefined {
-  for (let i = areas.length - 1; i >= 0; i--) {
-    if (contains(areas[i].quad, p)) return areas[i].target;
-  }
-  return undefined;
+  return areaAt(areas, p)?.target;
 }
 
 /** Inside a parallelogram when on the same side of all four edges. */
@@ -59,6 +76,6 @@ function hasLink(node: unknown, depth = 0): boolean {
   if (!node || typeof node !== 'object' || depth > 40) return false;
   if (Array.isArray(node)) return node.some((n) => hasLink(n, depth + 1));
   const o = node as Record<string, unknown>;
-  return typeof o.href === 'string' || typeof o.link === 'string'
+  return ['href', 'link', 'hoverHref', 'hoverLink'].some((key) => typeof o[key] === 'string')
     || Object.values(o).some((v) => hasLink(v, depth + 1));
 }

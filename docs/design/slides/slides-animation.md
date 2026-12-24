@@ -52,14 +52,14 @@ imports without dropping effect data; existing decks render unchanged.
 
 - **Motion path authoring.** Motion paths are *preserved* on import but
   not user-authored in v1 (matches Google Slides).
-- **Animation triggers** (start a sequence by clicking a specific shape /
-  OOXML `interactiveSeq`). Dropped on import with a report warning.
+- **Authoring triggers, media and Morph.** They come with a PPTX, play, and are
+  exported again ([Imported slideshows](#imported-slideshows)); the Motion
+  panel does not make them.
 - **PPTX export.** *(No longer a non-goal — shipped.)* A full DrawingML
   PPTX serializer now lives in `packages/slides/src/export/pptx/`, including
   `packages/slides/src/export/pptx/animation.ts` (`transitionToXml` /
   `animationsToTimingXml`) which round-trips these transitions and object
   animations back to `<p:transition>` / `<p:timing>`.
-- **Audio / video timeline nodes.** Dropped with a report warning.
 - **Presence-synced playback.** Playback is local to each viewer, like the
   existing presenter.
 
@@ -309,9 +309,9 @@ steps remain they advance to the next slide. Entering a slide plays its
 
 ### PPTX import
 
-Principle: **read preset identifiers, do not reverse-engineer the
-primitive behavior tree.** We own the playback engine, so we map presets
-to our effects and need not reproduce OOXML primitive tweens.
+The preset gives the plain fields of `ObjectAnimation`, which the Motion panel
+edits and older clients play. What the preset does not say comes from the
+behaviors themselves: see [Imported slideshows](#imported-slideshows).
 
 - **Transitions — `src/import/pptx/slide.ts`.** Parse `<p:transition>`
   (sibling of `<p:cSld>`): `spd` → `durationMs` preset; child type element
@@ -329,8 +329,7 @@ to our effects and need not reproduce OOXML primitive tweens.
   `easing`. `tgtEl > spTgt spid` → `elementId`; `txEl > pRg` → `paragraphs`, and
   a run of one paragraph after another becomes one `byParagraph` animation. What
   plays as something near is counted in `animationsApproximated`, an unknown
-  preset in `animationPresetsUnmapped`; both keep `pptxPreset`. Triggers and
-  media nodes are dropped with a count.
+  preset in `animationPresetsUnmapped`; both keep `pptxPreset`.
 - **Transitions inside `<mc:AlternateContent>`** are read from the first branch we
   can play, with `p14:dur` as the exact duration.
 - **Report — `src/import/pptx/report.ts`.** New keys:
@@ -352,7 +351,7 @@ to our effects and need not reproduce OOXML primitive tweens.
   clock advance / skip-to-end, step boundaries, isLastStep).
 - **Import units (`src/import/pptx/*.test.ts`)** — small synthetic
   transition/timing XML fixtures → mapping; unmapped presetID →
-  `pptxPreset` preserved + report; trigger/media → dropped + report.
+  `pptxPreset` preserved + report; what cannot play → report.
 - **Render regression** — `drawSlide` with no `animStates` is pixel-equal
   to current output (proves the optional arg leaves the static path
   untouched); injected AnimState snapshots verify composition order
@@ -395,14 +394,83 @@ Known limitations / deviations (tracked for follow-up):
   the Motion panel exposes it. Corner directions are stored as left or right.
 - **Motion paths** play (`src/anim/motion-path.ts`, bounded) but are not
   authored.
-- **Triggers** (`interactiveSeq`) and audio/video timeline nodes are
-  dropped on import, surfaced via import-report counters.
 - **Automatic start.** A slide whose first animation is "with" or "after
   previous" starts by itself on entry, as in PowerPoint. `advanceAfterMs` counts
   from the entry and waits for the animations.
 - **Transition directions of our exports before 2026-12** were written reversed.
   Nothing marks such a file, so importing one again turns them around.
 - Grow (130%), pulse (120%) and zoom (from 30%) use this engine's own amounts.
+
+## Imported slideshows
+
+New precision is stored **beside** the closed lists older clients switch over,
+as one checked string each, and counts only while the simple value beside it is
+the one it was written for. So an edit in the Motion panel, or by an older
+client, wins, and an older client plays the nearest simple effect.
+
+| Field | Holds | Read through |
+|---|---|---|
+| `ObjectAnimation.timing` | The behaviors of the effect, as JSON | `readTiming` (`anim/behaviors.ts`) |
+| `SlideTransition.effect` | `name;attr=value`, e.g. `wheel;spokes=8` | `transitionEffect` (`anim/transition-effects.ts`) |
+| `Slide.triggers` | `{ elementId, animations }[]` ↔ `interactiveSeq` | `slideTriggers` |
+| `ImageElement.data.media` | Video or sound the picture is the poster of | `readMedia` (`model/media.ts`) |
+| `ElementBase.morphKey` | What Morph matches: a `!!` name, or the shape id and name | `morphPairs` |
+| `Meta.customShows` | Named lists of slides | `normalizeCustomShows` |
+| `hoverLink`, `hoverHref` | `hlinkHover` on an element, `hlinkMouseOver` on text | `readLink` |
+
+- **Behaviors.** `anim`, `animEffect`, `animMotion`, `animRot`, `animScale`,
+  `animClr`, `set` and `cmd` play as written: key times, `tmFilter`, `accel` /
+  `decel`, repeat, auto-reverse, rewind, "until next click", after-effects and
+  builds by paragraph, word and letter. Formulas (`#ppt_w*sin(2.5*pi*$)`) go
+  through a parser of our own with bounds on length, depth and count
+  (`anim/formula.ts`); nothing is evaluated as code.
+- **Triggers.** Each is a sequence apart from the main one. A click on its
+  object plays it and does not go on to the next slide. Clicking again plays it
+  again.
+- **Pointer.** The topmost of a link, a trigger and a medium under the pointer
+  gets the click. Areas are recorded while the slide is drawn
+  (`slidePointerAreas`), so they follow turned and animated shapes. A hover link
+  is followed once when the pointer comes over it, not when a slide appears
+  under a resting pointer, and never to a web page: that takes a click.
+- **Transitions.** Every `p`, `p14` and `p15` effect has a painter
+  (`view/present/transition-paint.ts`) that works from pictures of the two
+  slides: the old one as it was left, the new one before its first step.
+  PowerPoint publishes no numbers for the look of the `p14` and `p15` ones.
+  Ours follow what they are called; glitter, honeycomb, ripple, shred, vortex
+  and all `prstTrans` are still counted in `transitionsApproximated`.
+- **Morph.** Pairs are matched by `!!` name, then by id and name. Both slides are
+  drawn in every frame with their pairs part-way, and blended. Text is stretched,
+  not laid out anew. By word and by character play by object and are counted.
+- **Reduced motion.** Transitions are cuts and effects go to their end, as
+  before. Media play, since they were asked for.
+
+### Video and sound
+
+A medium is a picture element, its poster, with `media`. Every surface but the
+slideshow draws the poster, and so do older clients. The presenter makes a
+hidden `<video>` or `<audio>` when one is first asked to play, and the renderer
+draws its frame where the poster would be (`livePicture`), so crops, turns,
+groups and effects apply.
+
+The file goes through `POST /files` with its limits, and is stored as
+`/media/<file id>`. `readMedia` accepts nothing else, so no document can make a
+viewer load an outside address. It is read through its deck,
+`GET /documents/:id/media/:fileId` (member or share link; `/api/v1/...` for the
+CLI): audio and video types only, pinned by the extension, with byte ranges, and
+never a blob that is a document of its own. As with images, there is no record
+of which deck shows which file, so whoever may read one deck and knows an id of
+another can read that file. The id is an unguessable UUID.
+
+Not played, and counted in `animationMediaDropped`: media linked from outside the
+file, formats browsers have no player for, a repeat count other than "until
+stopped", sounds of transitions, links and effects, and embedded objects.
+`linksDropped` counts programs, macros, local files and unknown custom shows.
+
+### Frame cost
+
+Measured in headless Chromium at 1280 × 720 on `interact.pptx` (40 slides, few
+shapes each): animations and triggers 0.4–0.6 ms a frame, Morph 2–3 ms,
+transitions 1–11 ms, vortex, ripple and window 13–16 ms at their worst.
 
 ## Risks and Mitigation
 
@@ -413,8 +481,8 @@ Known limitations / deviations (tracked for follow-up):
   transform is applied in slide-space *outside* the element-local
   rotate/flip, reusing the proven ghost save/restore pattern; snapshot
   tests cover rotated + translated + scaled composition.
-- **PPTX fidelity gaps.** We map presets, not primitives, so exotic effects
-  won't play exactly. Mitigation: preserve `pptxPreset` / `motionPath` for
+- **PPTX fidelity gaps.** Some effects play as something near.
+  Mitigation: preserve `pptxPreset` / `motionPath` for
   lossless round-trip and surface every gap in the import report rather
   than silently dropping.
 - **CRDT ordering conflicts.** Order is the array index (no separate

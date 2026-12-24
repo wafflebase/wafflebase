@@ -90,7 +90,8 @@ import {
 } from './text';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
-import type { UploadImage } from './index';
+import type { CustomShow } from '../../model/links';
+import type { UploadImage, UploadMedia } from './index';
 import { attr, attrBool, attrInt, child, children, descendant, NS, parseXml } from './xml';
 
 /**
@@ -101,12 +102,17 @@ export interface SlideParseContext {
   slidePartPath: string;
   rels: Map<string, PptxRel>;
   uploadImage?: UploadImage;
+  uploadMedia?: UploadMedia;
+  /** The deck's custom shows, which links may start. */
+  customShows?: readonly CustomShow[];
   /** Rasterizer for SVG pictures; see {@link ImageParseContext.rasterizeSvg}. */
   rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
   /** `<p:cNvPr id>` → the element it became, for animations. */
   animTargets?: Map<string, string>;
+  /** Element id → what Morph knows the object by. */
+  morphKeys?: Map<string, string>;
   /** The connectors of the tree being read, set by {@link parseSpTree}. */
   glue?: ConnectorGlue;
   /**
@@ -487,11 +493,25 @@ async function parseSpTreeChildren(
   return out;
 }
 
+/**
+ * What makes a shape the same as one on another slide: a name that starts with
+ * `!!`, the id it was created with (`<a16:creationId>`, which copies keep), or
+ * in older files its number and name.
+ */
+function morphKeyOf(source: Element, spid: string | number): string {
+  const cNvPr = cNvPrOf(source);
+  const name = (cNvPr && attr(cNvPr, 'name')) ?? '';
+  if (name.startsWith('!!')) return name;
+  const ext = cNvPr && child(cNvPr, 'extLst');
+  return (ext && descendant(ext, 'creationId')?.getAttribute('id')) || `${spid} ${name}`;
+}
+
 /** Note what the shape `source` became, for the animations and connectors that name it. */
 function addTarget(source: Element, { id }: SlideElement, ctx: SlideParseContext): void {
   const spid = pptxIdOf(source);
   if (spid === undefined) return;
   ctx.glue?.addTarget(spid, id, source);
+  ctx.morphKeys?.set(id, morphKeyOf(source, spid));
   if (!ctx.animTargets?.has(String(spid))) ctx.animTargets?.set(String(spid), id);
 }
 
@@ -597,18 +617,19 @@ async function parseChild(
 /** Give an element the link on the `<p:cNvPr>` of the shape it came from. */
 function attachLink(elem: SlideElement, el: Element, ctx: SlideParseContext): SlideElement {
   const cNvPr = cNvPrOf(el);
-  const link = parseLink(cNvPr && child(cNvPr, 'hlinkClick'), {
+  const context = {
     rels: ctx.rels,
     partPath: ctx.slidePartPath,
+    customShows: ctx.customShows,
     report: ctx.report,
-  });
-  if (cNvPr && child(cNvPr, 'hlinkHover')) ctx.report.linksDropped += 1;
-  if (!link) return elem;
-  if (elem.type === 'connector' || elem.type === 'chart') {
-    ctx.report.linksDropped += 1;
-    return elem;
-  }
-  return { ...elem, data: { ...elem.data, link } } as SlideElement;
+  };
+  const link = parseLink(cNvPr && child(cNvPr, 'hlinkClick'), context);
+  const hoverLink = parseLink(cNvPr && child(cNvPr, 'hlinkHover'), context);
+  if (!link && !hoverLink) return elem;
+  const links = { ...(link && { link }), ...(hoverLink && { hoverLink }) };
+  // A connector has no `data`.
+  if (elem.type === 'connector') return { ...elem, ...links };
+  return { ...elem, data: { ...elem.data, ...links } } as SlideElement;
 }
 
 function pptxIdOf(el: Element): number | undefined {
@@ -805,6 +826,7 @@ export function imageContext(
     rels: ctx.rels,
     uploadImage: ctx.uploadImage,
     rasterizeSvg: ctx.rasterizeSvg,
+    uploadMedia: ctx.uploadMedia,
     worldScale: groupScale(transform),
     scale: ctx.scale,
     report: ctx.report,

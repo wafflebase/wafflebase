@@ -16,6 +16,8 @@ import {
 } from '../../model/group';
 import { boundingBox } from '../../model/frame';
 import { withAnimState } from './anim-paint';
+import { withLook } from './anim-look';
+import { relativeTo } from '../../anim/state';
 import { drawChart } from './chart-renderer';
 import { drawConnector } from './connector-renderer';
 import { drawConnectorLabel } from './connector-label';
@@ -25,8 +27,8 @@ import { paintWithEffects } from './silhouette-effects';
 import { drawTable } from './table-renderer';
 import { drawText, paintTextBoxDecorations } from './text-renderer';
 import { getOrLoadImage } from './image-cache';
-import { noteElementLink, recordsLinks } from './link-recorder';
-import { drawImageElement } from './image-renderer';
+import { noteConnectorLink, noteElementLink, recordsLinks } from './link-recorder';
+import { drawImageElement, type LivePicture } from './image-renderer';
 import { applyShadow, clearShadow, paintReflection, paintShadowOnly } from './effects-renderer';
 
 const EMPTY_LOOKUP: ReadonlyMap<string, Element> = new Map();
@@ -42,6 +44,8 @@ export interface ElementPaintOptions {
   showPlaceholderHints?: boolean;
   /** The master whose placeholder styles the hints take; the deck's if absent. */
   master?: Master;
+  /** What shows in place of an image element's bitmap; see `SlideRendererOptions`. */
+  livePicture?: (elementId: string) => LivePicture | undefined;
 }
 const NO_PAINT_OPTIONS: ElementPaintOptions = {};
 
@@ -141,10 +145,13 @@ export function drawElement(
   // guard above lets through — but the animation transform needs a frame
   // centre regardless of type. Paint it un-animated rather than throw; a
   // connector is drawn from its endpoints either way.
+  const { x, y } = element.frame ?? { x: 0, y: 0 };
+  const paragraphs = anim?.paragraphs && new Map([...anim.paragraphs].map(([i, s]) => [i, relativeTo(s, x, y)]));
+  const shown = anim?.look ? withLook(element, anim.look, theme) : element;
   withAnimState(ctx, anim, element.frame && boundingBox(element.frame), () => {
     drawElementBody(
-      ctx, element, doc, theme, onAssetLoad,
-      elementsLookup, parentFlip, parentTransform, paintOpts, anim?.paragraphs,
+      ctx, shown, doc, theme, onAssetLoad,
+      elementsLookup, parentFlip, parentTransform, paintOpts, paragraphs,
     );
   });
 }
@@ -187,10 +194,12 @@ function drawElementBody(
       ctx.save();
       ctx.transform(inv.a, inv.b, inv.c, inv.d, inv.tx, inv.ty);
       drawConnector(ctx, worldEl, elementsLookup, theme);
+      noteConnectorLink(ctx, worldEl);
       drawConnectorLabel(ctx, worldEl, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
       ctx.restore();
     } else {
       drawConnector(ctx, element, elementsLookup, theme);
+      noteConnectorLink(ctx, element);
       drawConnectorLabel(ctx, element, elementsLookup, theme, deckFontScale(doc.meta), deckFontAliases(doc.meta.fonts));
     }
     return;
@@ -397,8 +406,10 @@ function drawElementBody(
           // Images intentionally mirror with flipH/flipV — the user is
           // flipping a picture, so no counter-flip is applied.
           const { data } = element;
+          const live = paintOpts.livePicture?.(element.id);
+          if (live === 'hidden') break;
           const paintImage = (t: CanvasRenderingContext2D) => {
-            drawImageElement(t, size, data, theme, onAssetLoad);
+            drawImageElement(t, size, data, theme, onAssetLoad, live);
           };
           const options = {
             overhang: paintOverhang(size, data),

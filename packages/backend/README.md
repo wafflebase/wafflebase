@@ -692,6 +692,7 @@ All document endpoints require JWT authentication.
 | `GET` | `/workspaces/:wid/documents/recent` | The workspace's most recently modified live documents across every folder, list row shape (member); `?limit=` 1–24, default 6. Feeds the list's Recents row |
 | `GET` | `/workspaces/:wid/trash` | Trashed documents of a workspace, most recent first (member); rows carry `canManage` + `deletedAt` |
 | `PUT` | `/documents/:id/thumbnail` | Replace the document's preview (any member): multipart `sm` (≤64 KB) and `lg` (≤512 KB) image files (`image/webp`/`png`/`jpeg`, bytes must match) and a `hash` text field (base64 ThumbHash, ≤64 chars). Deletes the replaced blobs; never advances `updatedAt`. Returns `{ thumbnailVersion, thumbnailHash }` |
+| `GET` | `/documents/:id/media/:fileId` | A video or sound the deck plays; same access as `/documents/:id/file`. `Content-Type` pinned by the id's extension, `Range` supported; `404` for any other type and for a blob that is a document of its own |
 | `GET` | `/documents/:id/thumbnail` | `?size=sm\|lg&v=<thumbnailVersion>`; same access as `/documents/:id/file` (member JWT or `?token=` share link). `Cache-Control: private, max-age=31536000, immutable`; `404` when there is none |
 | `PUT` | `/documents/:id/share-card` | Replace the document's share card, the 1200×630 `og:image` for its share links (any member; thumbnail throttle): multipart `card` (`image/png`/`jpeg`, bytes must match, ≤400 KB) and a `key` text field (1–64 chars of `A-Za-z0-9_-`, the client's key for what the card shows). Deletes the replaced blob; never advances `updatedAt`. Returns `{ shareCardKey }` |
 
@@ -1524,6 +1525,8 @@ open to any member, moving and deleting are manager-gated.
 | `GET` | `/api/v1/workspaces/:wid/images/:imageId` | Fetch an image; also with a share link's `?token=` |
 | `DELETE` | `/api/v1/workspaces/:wid/images/:imageId` | Delete an image |
 | `POST` | `/api/v1/workspaces/:wid/fonts` | Store a font embedded in an imported deck (multipart `file`; TrueType or OpenType, 10 MB) |
+| `POST` | `/api/v1/workspaces/:wid/media` | Store a video or sound of an imported deck (multipart `file`; mp4, m4v, mov, webm, mp3, m4a, wav or ogg, 100 MB) |
+| `GET` | `/api/v1/workspaces/:wid/documents/:did/media/:fileId` | Read it through a deck of the workspace |
 
 Fonts take the same checks as the web app's `POST /fonts`: the bytes must be a
 font whose `fsType` permits embedding. The returned `url` is `/fonts/<id>`,

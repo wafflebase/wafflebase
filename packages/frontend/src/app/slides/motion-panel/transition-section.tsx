@@ -44,6 +44,8 @@ export function TransitionSection(props: {
       ...t,
       ...patch,
     };
+    // An imported transition is one of PowerPoint's until its type is picked here.
+    if (patch.type !== undefined || patch.direction !== undefined) delete look.effect;
     const advance = {
       ...(advanceAfterMs !== undefined && { advanceAfterMs }),
       ...(advanceOnClick === false && { advanceOnClick }),

@@ -26,6 +26,8 @@ export interface RunExtras {
   baselineShift?: number;
   /** The run's text is computed (`<a:fld>`); `text` is what it last said. */
   field?: TextField;
+  /** Followed when the pointer comes over the run (`<a:hlinkMouseOver>`), stored like `href`. */
+  hoverHref?: string;
 }
 
 /** Lengths are in points, like `fontSize`. */
@@ -63,11 +65,13 @@ export const CLEAR_RUN_EXTRAS = {
 } as const;
 
 /** Every key of {@link RunExtras}. */
-export const RUN_EXTRAS = [...(Object.keys(CLEAR_RUN_EXTRAS) as Array<keyof typeof CLEAR_RUN_EXTRAS>), 'field'] as const;
+export const RUN_EXTRAS = [...(Object.keys(CLEAR_RUN_EXTRAS) as Array<keyof typeof CLEAR_RUN_EXTRAS>), 'field', 'hoverHref'] as const;
 
 /** DrawingML's widest line (`ST_LineWidth`), used to bound every length here. */
 const MAX_EFFECT_PT = 20116800 / 12700;
 const MAX_NAME = 200;
+/** Longer than any address a browser opens. */
+const MAX_HREF = 8192;
 /** DrawingML does not bound `@baseline`; ten times the font size leaves any slide. */
 const MAX_SHIFT = 10;
 
@@ -137,7 +141,7 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
   const csFontFamily = name(style.csFontFamily);
   const textEffects = normalizeTextEffects(style.textEffects);
   const field = normalizeField(style.field);
-  const { underlineKind, baselineShift } = style;
+  const { underlineKind, baselineShift, hoverHref } = style;
   const underlineWidth = length(style.underlineWidth);
   const shifted = typeof baselineShift === 'number' && Number.isFinite(baselineShift) && baselineShift !== 0;
   return {
@@ -148,11 +152,12 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
     ...(underlineWidth && { underlineWidth }),
     ...(shifted && { baselineShift: Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, baselineShift)) }),
     ...(field && { field }),
+    ...(typeof hoverHref === 'string' && hoverHref && hoverHref.length <= MAX_HREF && { hoverHref }),
   };
 }
 
 const KEYS = [
-  'eaFontFamily', 'csFontFamily', 'textEffects', 'underlineKind', 'underlineWidth', 'baselineShift', 'field',
+  'eaFontFamily', 'csFontFamily', 'textEffects', 'underlineKind', 'underlineWidth', 'baselineShift', 'field', 'hoverHref',
 ] as const;
 
 /** {@link readRunExtras} in place, dropping what cannot be read. */
@@ -174,6 +179,7 @@ export function runExtrasEqual(a: RunExtras, b: RunExtras): boolean {
     a.baselineShift === b.baselineShift &&
     a.field?.type === b.field?.type &&
     a.field?.lang === b.field?.lang &&
+    a.hoverHref === b.hoverHref &&
     effectsEqual(a.textEffects, b.textEffects)
   );
 }

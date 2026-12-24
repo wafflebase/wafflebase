@@ -213,7 +213,8 @@ describe('links', () => {
   });
 
   it('counts the ones it cannot follow, but not a switched-off one', () => {
-    for (const attrs of ['r:id="rId3"', 'r:id="rId4" action="ppaction://hlinkfile"', 'r:id="" action="ppaction://hlinkshowjump?jump=endshow"']) {
+    const dropped = ['hlinkfile', 'program', 'macro?name=Run', 'customshow?id=9', 'ole?verb=0'];
+    for (const attrs of ['r:id="rId3"', ...dropped.map((a) => `r:id="rId4" action="ppaction://${a}"`)]) {
       const { style, report } = link(attrs);
       expect(style.href).toBeUndefined();
       expect(report.linksDropped).toBe(1);
@@ -221,14 +222,30 @@ describe('links', () => {
     expect(link('r:id="" action="ppaction://noaction"').report.linksDropped).toBe(0);
   });
 
+  it('reads the end of the show and the slide seen last', () => {
+    for (const [name, jump] of [['endshow', 'end'], ['lastslideviewed', 'viewed']]) {
+      const { style } = link(`r:id="" action="ppaction://hlinkshowjump?jump=${name}"`);
+      expect(style.href).toBe(`#slide:${jump}`);
+      expect(again({ text: 'x', style }).inline.style.href).toBe(style.href);
+    }
+  });
+
+  it('reads what is followed when the pointer comes over it', () => {
+    const { text, style, report } = one('go', '<a:hlinkMouseOver r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/>');
+    expect(style).toMatchObject({ hoverHref: '#slide:next' });
+    expect(style.href).toBeUndefined();
+    expect(report.linksDropped).toBe(0);
+    expect(again({ text, style }).inline.style.hoverHref).toBe('#slide:next');
+  });
+
   it('writes the link of an element, and nothing unsafe', () => {
     const xml = '<p:sp><p:cNvPr id="0" name="a &gt; b"/><p:x/></p:sp>';
-    expect(withElementLink(xml, 'https://example.com/', () => 'rId9')).toBe(
+    expect(withElementLink(xml, { link: 'https://example.com/' }, () => 'rId9')).toBe(
       '<p:sp><p:cNvPr id="0" name="a &gt; b"><a:hlinkClick r:id="rId9"/></p:cNvPr><p:x/></p:sp>',
     );
-    expect(withElementLink(xml, 'javascript:alert(1)', () => 'rId9')).toBe(xml);
-    expect(withElementLink(xml, '#slide=gone', () => null)).toBe(xml);
-    expect(withElementLink(xml, 7, () => 'rId9')).toBe(xml);
+    expect(withElementLink(xml, { link: 'javascript:alert(1)' }, () => 'rId9')).toBe(xml);
+    expect(withElementLink(xml, { link: '#slide=gone' }, () => null)).toBe(xml);
+    expect(withElementLink(xml, { link: 7 }, () => 'rId9')).toBe(xml);
   });
 });
 

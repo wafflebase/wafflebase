@@ -5,6 +5,7 @@ import {
   deckSlideHeight,
   generateId,
   layoutImageArea,
+  pruneMotion,
 } from '@wafflebase/slides';
 import type {
   Element,
@@ -205,10 +206,12 @@ export function buildSlide(
     if (existing.transition) slide.transition = existing.transition;
     if (existing.hidden) slide.hidden = true;
     if (existing.hideMasterShapes) slide.hideMasterShapes = true;
-    // Animations follow their element; drop those whose target is gone.
+    // Animations and triggers follow their element; drop those whose target is gone.
     const ids = new Set(slide.elements.map((e) => e.id));
-    const kept = existing.animations?.filter((a) => ids.has(a.elementId));
-    if (kept?.length) slide.animations = kept;
+    Object.assign(
+      slide,
+      pruneMotion(existing, (id) => !ids.has(id)),
+    );
   }
   if (spec.background) {
     slide.background = { fill: { kind: 'srgb', value: spec.background } };

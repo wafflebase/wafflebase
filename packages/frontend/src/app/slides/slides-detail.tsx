@@ -481,6 +481,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
               <SlidesExportButton
                 store={store}
                 title={documentData?.title ?? msg.fallbackTitle}
+                documentId={documentId}
                 disabled={!store || slideCount === 0}
               />
             ),
@@ -630,6 +631,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
           return (
             <SlidesPresentationMode
               store={store}
+              documentId={documentId}
               startSlideId={startSlideId}
               onExit={() => {
                 // The presenter calls onExit for several reasons (Esc, end-
@@ -842,6 +844,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
               <SlidesExportButton
                 store={store}
                 title={documentData?.title ?? msg.fallbackTitle}
+                documentId={documentId}
                 disabled={!store || slideCount === 0}
               />
             ),
@@ -955,6 +958,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
           return (
             <SlidesPresentationMode
               store={store}
+              documentId={documentId}
               startSlideId={startSlideId}
               onExit={() => {
                 if (store.read().slides.length === 0) {

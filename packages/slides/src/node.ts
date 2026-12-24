@@ -261,7 +261,10 @@ export {
   type FontAliases,
 } from './model/deck-fonts';
 export { fieldContext, withLiveFields } from './model/fields';
-export { readLink, slideHref } from './model/links';
+export { readLink, slideHref, type CustomShow } from './model/links';
+export { MEDIA_TYPES, mediaFileId, readMedia, type MediaPlayback, type SlideMedia } from './model/media';
+export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
+export { slideTriggers, type SlideTrigger } from './model/presentation';
 export { inspectSfnt, isEmbeddableFsType, type SfntInfo } from './model/sfnt';
 export { defaultPresentationTitle } from './model/messages';
 // Pure colour resolution (no DOM), for server-side renderers such as the
@@ -330,6 +333,7 @@ export type {
   RasterizeSvg,
   RasterizeSvgRequest,
   UploadImage,
+  UploadMedia,
 } from './import/pptx';
 export { dashArray } from './view/canvas/render-context';
 export { ImportReport } from './import/pptx/report';

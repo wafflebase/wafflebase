@@ -1,11 +1,16 @@
-import type { Slide, SlideAnimation } from '../model/presentation';
+import { slideTriggers, type Slide, type SlideAnimation } from '../model/presentation';
+import { animationTiming, timingMs } from './behaviors';
+import type { UnitCounter } from './paragraph-counts';
 
 export type ScheduledAnim = {
   anim: SlideAnimation;
   /** The paragraph of the element's text this plays on. Absent ⇒ the element. */
   paragraph?: number;
   startAtMs: number;
+  /** An endless one ends after its first run, as far as the others are concerned. */
   endAtMs: number;
+  /** The words or letters of each paragraph, of an effect that goes through them. */
+  units?: readonly number[];
 };
 export type Step = { items: ScheduledAnim[] };
 
@@ -39,10 +44,33 @@ export function expandParagraphs(
   });
 }
 
-export function compileTimeline(
-  slide: Slide,
-  opts?: { existingElementIds?: Set<string>; paragraphCounts?: Map<string, number> },
-): Step[] {
+/** How much faster or slower than written `anim` plays since its duration was edited. */
+export function timingRate(anim: SlideAnimation, writtenMs: number): number {
+  return writtenMs > 0 && anim.durationMs >= 0 ? anim.durationMs / writtenMs : 1;
+}
+
+/** How long one effect takes, and what it goes through. */
+export function scheduled(
+  { anim, paragraph }: { anim: SlideAnimation; paragraph?: number },
+  counter: UnitCounter | undefined,
+): { dur: number; units?: readonly number[] } {
+  const timing = animationTiming(anim);
+  if (!timing) return { dur: anim.durationMs };
+  const units = timing.iterate && counter?.(anim.elementId, timing.iterate.by);
+  const count = paragraph === undefined ? units?.reduce((a, b) => a + b, 0) : units?.[paragraph];
+  return {
+    dur: timingMs(timing, count ?? 1) * timingRate(anim, timing.of.durationMs),
+    ...(units && { units }),
+  };
+}
+
+export interface CompileOptions {
+  existingElementIds?: Set<string>;
+  paragraphCounts?: Map<string, number>;
+  unitCounter?: UnitCounter;
+}
+
+export function compileTimeline(slide: Pick<Slide, 'animations'>, opts?: CompileOptions): Step[] {
   const raw = (slide.animations ?? []).filter(
     (a) => !opts?.existingElementIds || opts.existingElementIds.has(a.elementId),
   );
@@ -53,8 +81,8 @@ export function compileTimeline(
   let prev: ScheduledAnim | null = null;
 
   for (const { anim, paragraph } of seq) {
-    const target = paragraph === undefined ? { anim } : { anim, paragraph };
-    const dur = anim.durationMs;
+    const { dur, units } = scheduled({ anim, paragraph }, opts?.unitCounter);
+    const target = { anim, ...(paragraph !== undefined && { paragraph }), ...(units && { units }) };
     const delay = anim.delayMs ?? 0;
     let sa: ScheduledAnim;
     if (anim.start === 'onClick' || cur === null) {
@@ -74,4 +102,15 @@ export function compileTimeline(
     }
   }
   return steps;
+}
+
+/** The steps each trigger of `slide` plays, by the element that is clicked. */
+export function compileTriggers(slide: Slide, opts?: CompileOptions): Map<string, Step[][]> {
+  const out = new Map<string, Step[][]>();
+  for (const { elementId, animations } of slideTriggers(slide)) {
+    if (opts?.existingElementIds && !opts.existingElementIds.has(elementId)) continue;
+    const steps = compileTimeline({ animations }, opts);
+    if (steps.length > 0) out.set(elementId, [...(out.get(elementId) ?? []), steps]);
+  }
+  return out;
 }

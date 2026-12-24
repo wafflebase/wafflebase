@@ -15,22 +15,38 @@
  * of what ran before, which `AnimStart` already says; only the effect's own
  * delay is read.
  *
- * Effects map through `presetInfo`. What the engine cannot play as PowerPoint
- * does is kept in `pptxPreset` and counted. Trigger sequences and media nodes
- * are dropped and counted.
+ * Effects map through `presetInfo`. Where the plain fields do not say all that
+ * the effect does, its behaviors go along (`behaviors.ts`); only what they leave
+ * out is counted. An `interactiveSeq` has the same tree and becomes a trigger.
  */
 
 import type { AnimEasing, AnimStart } from '../../model/element';
-import type { SlideAnimation } from '../../model/presentation';
+import { MAX_TRIGGERS, type SlideAnimation, type SlideTrigger } from '../../model/presentation';
 import { generateId } from '../../model/element';
+import { MAX_MEDIA_SLIDES, type MediaPlayback } from '../../model/media';
+import { spanMs } from '../../anim/behaviors';
 import { effectPreset, presetInfo, type PresetInfo, type PresetRef } from '../../anim/presets';
 import { motionPathPoint } from '../../anim/motion-path';
+import { isPlainTiming, parseBehaviors, startDelay } from './behaviors';
+import type { ClrMap } from './color';
 import type { ImportReport } from './report';
-import { attr, attrInt, child, children, descendant } from './xml';
+import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
 export interface TimingContext {
   spidToElementId: Map<string, string>;
   report: ImportReport;
+  clrMap?: ClrMap;
+  /** Elements whose video or sound came along. */
+  mediaElementIds?: ReadonlySet<string>;
+  /** Pictures that may have lost theirs, which `parsePic` has counted. */
+  pictureIds?: ReadonlySet<string>;
+}
+
+export interface ParsedTiming {
+  animations: SlideAnimation[];
+  triggers: SlideTrigger[];
+  /** How the video or sound of each element plays. */
+  media: Map<string, MediaPlayback>;
 }
 
 /** Real trees are three deep. */
@@ -42,26 +58,83 @@ export const GROW_SCALE = 130_000;
 /** A full turn, in 1/60000 degree. */
 export const FULL_TURN = 21_600_000;
 
-export function parseTiming(timingEl: Element | undefined, ctx: TimingContext): SlideAnimation[] {
-  if (!timingEl) return [];
-  const { report } = ctx;
-  report.animationMediaDropped += descendants(timingEl, 'audio', 'video').length;
-
+export function parseTiming(timingEl: Element | undefined, ctx: TimingContext): ParsedTiming {
+  const out: ParsedTiming = { animations: [], triggers: [], media: new Map() };
+  if (!timingEl) return out;
   const root = path(timingEl, 'tnLst', 'par', 'cTn', 'childTnLst');
-  const sequences = (root ? children(root, 'seq') : []).map((seq) => child(seq, 'cTn'));
-  const byType = (type: string) => sequences.filter((s) => s && attr(s, 'nodeType') === type);
-  report.animationTriggersDropped += byType('interactiveSeq').length;
-  const main = byType('mainSeq')[0];
-  if (!main) return [];
-
-  const out: SlideAnimation[] = [];
+  parseMediaNodes(timingEl, root, ctx, out.media);
   const budget = { paragraphs: MAX_PARAGRAPHS };
-  for (const click of parsOf(main)) {
+  for (const seq of root ? children(root, 'seq') : []) {
+    const cTn = child(seq, 'cTn');
+    if (!cTn) continue;
+    if (attr(cTn, 'nodeType') === 'mainSeq') {
+      if (out.animations.length === 0) out.animations = parseSequence(cTn, ctx, budget);
+    } else if (attr(cTn, 'nodeType') === 'interactiveSeq') {
+      const elementId = triggerElement(cTn, ctx);
+      if (!elementId || out.triggers.length >= MAX_TRIGGERS) {
+        ctx.report.animationTriggersDropped += 1;
+        continue;
+      }
+      const animations = parseSequence(cTn, ctx, budget);
+      if (animations.length > 0) out.triggers.push({ elementId, animations });
+    }
+  }
+  return out;
+}
+
+/** The element whose click starts a sequence. */
+function triggerElement(cTn: Element, ctx: TimingContext): string | undefined {
+  const list = child(cTn, 'stCondLst');
+  const click = (list ? children(list, 'cond') : []).find((c) => attr(c, 'evt') === 'onClick');
+  const target = click && path(click, 'tgtEl', 'spTgt');
+  return target && ctx.spidToElementId.get(attr(target, 'spid') ?? '');
+}
+
+/**
+ * `<p:video>` and `<p:audio>`: how loud a medium is and whether it starts over.
+ * The sound of an effect hangs below that effect and is left out.
+ */
+function parseMediaNodes(
+  timingEl: Element,
+  root: Element | undefined,
+  { spidToElementId, mediaElementIds, pictureIds, report }: TimingContext,
+  out: Map<string, MediaPlayback>,
+): void {
+  for (const node of descendants(timingEl, 'audio', 'video')) {
+    const media = child(node, 'cMediaNode');
+    const target = media && path(media, 'tgtEl', 'spTgt');
+    const elementId = target && spidToElementId.get(attr(target, 'spid') ?? '');
+    if (!media || !elementId || node.parentNode !== root || !mediaElementIds?.has(elementId)) {
+      if (!elementId || !pictureIds?.has(elementId)) report.animationMediaDropped += 1;
+      continue;
+    }
+    const cTn = child(media, 'cTn');
+    const volume = attrInt(media, 'vol');
+    const slides = attrInt(media, 'numSld') ?? 1;
+    out.set(elementId, {
+      ...(volume !== undefined && { volume: Math.max(0, Math.min(1, volume / 100_000)) }),
+      ...(slides > 1 && { slides: Math.min(slides, MAX_MEDIA_SLIDES) }),
+      ...(attrBool(media, 'mute') && { muted: true as const }),
+      ...(cTn && attr(cTn, 'repeatCount') === 'indefinite' && { loop: true as const }),
+      ...(attrBool(media, 'showWhenStopped') === false && { hideStopped: true as const }),
+      ...(attrBool(node, 'fullScrn') && { fullScreen: true as const }),
+    });
+    // A number of repeats is not played.
+    const repeats = Number((cTn && attr(cTn, 'repeatCount')) ?? 1000);
+    if (Number.isFinite(repeats) && repeats !== 1000) {
+      report.animationMediaDropped += 1;
+    }
+  }
+}
+
+function parseSequence(cTn: Element, ctx: TimingContext, budget: { paragraphs: number }): SlideAnimation[] {
+  const out: SlideAnimation[] = [];
+  for (const click of parsOf(cTn)) {
     let lostClick = false;
-    effectsOf(click).forEach((cTn, i) => {
-      const anim = parseEffect(cTn, resolveStart(cTn, i === 0), ctx, budget);
+    effectsOf(click).forEach((effect, i) => {
+      const anim = parseEffect(effect, resolveStart(effect, i === 0), ctx, budget);
       if (!anim) {
-        lostClick ||= resolveStart(cTn, i === 0) === 'onClick';
+        lostClick ||= resolveStart(effect, i === 0) === 'onClick';
         return;
       }
       // What ran with a dropped effect still waits for its click.
@@ -135,15 +208,16 @@ function parseEffect(
     id: attrInt(cTn, 'presetID') ?? 0,
     ...(attrInt(cTn, 'presetSubtype') !== undefined && { subtype: attrInt(cTn, 'presetSubtype') }),
   };
-  // Playing a video or an OLE object leaves the element itself as it is.
-  if (written.class === 'mediacall' || written.class === 'verb') {
-    report.animationMediaDropped += 1;
-    return undefined;
-  }
   const target = descendant(cTn, 'spTgt');
   const elementId = target && ctx.spidToElementId.get(attr(target, 'spid') ?? '');
   if (!elementId) {
     report.animationTargetsMissing += 1;
+    return undefined;
+  }
+  // Running an embedded object, or playing a medium that did not come along,
+  // leaves the element itself as it is.
+  if (written.class === 'verb' || (written.class === 'mediacall' && !ctx.mediaElementIds?.has(elementId))) {
+    if (written.class === 'verb' || !ctx.pictureIds?.has(elementId)) report.animationMediaDropped += 1;
     return undefined;
   }
 
@@ -153,20 +227,23 @@ function parseEffect(
   };
   const motionPath = descendant(cTn, 'animMotion')?.getAttribute('path') ?? undefined;
   const paragraphs = paragraphRange(target, budget);
+  const read = old ? undefined : parseBehaviors(cTn, written, ctx.clrMap);
+  const parsed = read && read.timing.behaviors.length > 0 ? read : undefined;
   const unknown = preset.unknown || (preset.motion === 'path' && !motionPathPoint(motionPath, 1));
-  if (unknown) report.animationPresetsUnmapped += 1;
-  else if (preset.approximate || differs(cTn, target, preset)) report.animationsApproximated += 1;
+  if (unknown && !parsed) report.animationPresetsUnmapped += 1;
+  else if (parsed ? parsed.incomplete || targetsPart(target) : preset.approximate) report.animationsApproximated += 1;
 
   const behaviors = behaviorsOf(cTn);
   const easing = easingOf([cTn, ...behaviors]);
   const delayMs = startDelay(cTn);
+  const precise = parsed && !isPlainTiming(parsed.timing, preset.ref) ? parsed.timing : undefined;
   const anim: SlideAnimation = {
     id: generateId(),
     elementId,
     category: preset.category,
     effect: preset.unknown && preset.category === 'emphasis' ? 'pulse' : preset.effect,
     start,
-    durationMs: durationOf(cTn, behaviors),
+    durationMs: precise ? spanMs(precise) : durationOf(cTn, behaviors),
     easing,
   };
   if (preset.direction) anim.direction = preset.direction;
@@ -179,6 +256,10 @@ function parseEffect(
   if (!isPlain(preset)) {
     const filter = preset.approximate && descendant(cTn, 'animEffect')?.getAttribute('filter');
     anim.pptxPreset = { ...preset.ref, ...(filter && { filter }) };
+  }
+  if (precise) {
+    const { effect, direction, durationMs } = anim;
+    anim.timing = JSON.stringify({ of: { effect, ...(direction && { direction }), durationMs, easing }, ...precise });
   }
   return anim;
 }
@@ -193,21 +274,10 @@ function isPlain({ effect, direction, ref }: PresetInfo & { ref: PresetRef }): b
   );
 }
 
-/** Whether PowerPoint plays the effect with settings the engine has none for. */
-function differs(cTn: Element, target: Element, preset: PresetInfo): boolean {
-  if (descendant(cTn, 'iterate')) return true; // by word or letter
-  // Part of a chart, a table or a line of text.
+/** Whether the effect is for a part of its shape that we can only move whole. */
+function targetsPart(target: Element): boolean {
   if (children(target).some((el) => !['txEl', 'bg'].includes(el.localName))) return true;
-  if (descendant(target, 'charRg')) return true;
-  if ([cTn, ...behaviorsOf(cTn)].some((el) => (attr(el, 'repeatCount') ?? '1000') !== '1000')) {
-    return true;
-  }
-  if (preset.effect === 'grow') {
-    const by = descendant(cTn, 'animScale') && path(descendant(cTn, 'animScale')!, 'by');
-    return !!by && (attr(by, 'x') !== String(GROW_SCALE) || attr(by, 'y') !== String(GROW_SCALE));
-  }
-  const turn = preset.motion === 'spin' ? descendant(cTn, 'animRot') : undefined;
-  return !!turn && attr(turn, 'by') !== String(FULL_TURN);
+  return !!descendant(target, 'charRg');
 }
 
 function resolveStart(cTn: Element, first: boolean): AnimStart {
@@ -232,11 +302,6 @@ function conditions(cTn: Element): Element[] {
 }
 
 const isMs = (v: number): boolean => Number.isFinite(v) && v >= 0;
-
-/** The time a node waits, in ms; 0 for one that waits for an event. */
-function startDelay(cTn: Element): number {
-  return conditions(cTn).map((cond) => Number(attr(cond, 'delay') ?? NaN)).find(isMs) ?? 0;
-}
 
 /** The `<p:cTn>` of what changes the element over time, so not of a `<p:set>`. */
 function behaviorsOf(cTn: Element): Element[] {

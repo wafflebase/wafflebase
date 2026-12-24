@@ -19,7 +19,9 @@ import { parseTextBody } from './text';
 import { parseTiming } from './timing';
 import { slideTransition } from './transition-map';
 import type { PptxArchive } from './unzip';
-import type { UploadImage } from './index';
+import type { CustomShow } from '../../model/links';
+import { flattenElements } from '../../model/group';
+import type { UploadImage, UploadMedia } from './index';
 import type { RasterizeSvg } from './media';
 import { attr, attrBool, child, descendant, parseXml } from './xml';
 import type { TableStyleMap } from './table-style';
@@ -79,6 +81,11 @@ export interface ParseSlideOptions {
   /** Pre-built mapping for resolving each slide's layout rel to a built-in layout id. */
   layoutMap: LayoutPathToInfo;
   uploadImage?: UploadImage;
+  uploadMedia?: UploadMedia;
+  /** The deck's custom shows, which links may start. */
+  customShows?: readonly CustomShow[];
+  /** Collects what Morph knows each element by. */
+  morphKeys?: Map<string, string>;
   rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
@@ -150,6 +157,9 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     slidePartPath: opts.partPath,
     rels,
     uploadImage: opts.uploadImage,
+    uploadMedia: opts.uploadMedia,
+    customShows: opts.customShows,
+    morphKeys: opts.morphKeys,
     scale: opts.scale,
     report: opts.report,
     animTargets: new Map(),
@@ -172,10 +182,19 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
 
   const transition = slideTransition(slideEl, opts.report);
 
-  const animations = parseTiming(child(slideEl, 'timing'), {
+  const pictures = flattenElements(elements).filter((el) => el.type === 'image');
+  const players = pictures.filter((el) => el.type === 'image' && el.data.media);
+  const timing = parseTiming(child(slideEl, 'timing'), {
     spidToElementId: ctx.animTargets!,
     report: opts.report,
+    clrMap,
+    mediaElementIds: new Set(players.map((el) => el.id)),
+    pictureIds: new Set(pictures.map((el) => el.id)),
   });
+  const { animations, triggers } = timing;
+  for (const el of players) {
+    if (el.type === 'image' && el.data.media) Object.assign(el.data.media, timing.media.get(el.id));
+  }
 
   return {
     id: opts.partPath, // stable id keyed on source part path
@@ -187,6 +206,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     notes,
     ...(transition !== undefined && { transition }),
     ...(animations.length > 0 && { animations }),
+    ...(triggers.length > 0 && { triggers }),
     ...(attrBool(slideEl, 'show') === false && { hidden: true }),
   };
 }

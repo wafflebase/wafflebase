@@ -53,14 +53,26 @@ function flatten(path: string): Point[] | undefined {
   return points.length > 0 ? points : undefined;
 }
 
-/** The last path asked for: a playing animation asks for it on every frame. */
-let last: { path: string; points: Point[] | undefined } | undefined;
+/** Playing animations ask for their paths on every frame. */
+const flattened = new Map<string, Point[] | undefined>();
+const MAX_CACHED = 64;
+
+function pointsOf(path: string): Point[] | undefined {
+  if (flattened.has(path)) return flattened.get(path);
+  if (flattened.size >= MAX_CACHED) flattened.clear();
+  const points = flatten(path);
+  flattened.set(path, points);
+  return points;
+}
+
+export function isMotionPath(path: unknown): path is string {
+  return typeof path === 'string' && pointsOf(path) !== undefined;
+}
 
 /** Where `path` is after the share `p` of its length, or `undefined` when it is not a path. */
 export function motionPathPoint(path: unknown, p: number): { x: number; y: number } | undefined {
   if (typeof path !== 'string') return undefined;
-  if (last?.path !== path) last = { path, points: flatten(path) };
-  const points = last.points;
+  const points = pointsOf(path);
   if (!points) return undefined;
   const lengths = points.map(([x, y], i) => (i ? Math.hypot(x - points[i - 1][0], y - points[i - 1][1]) : 0));
   let left = lengths.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, p));

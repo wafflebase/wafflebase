@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { parseTiming } from '../../../src/import/pptx/timing';
+import { parseTiming as parseAll, type TimingContext } from '../../../src/import/pptx/timing';
 import { ImportReport } from '../../../src/import/pptx/report';
 import { animationsToTimingXml } from '../../../src/export/pptx/animation';
 import type { SlideAnimation } from '../../../src/model/presentation';
 import { parseXml } from '../../../src/import/pptx/xml';
+
+const parseTiming = (el: Element | undefined, ctx: TimingContext) => parseAll(el, ctx).animations;
 
 const P_NS = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 
@@ -618,6 +620,13 @@ const FADE = 'presetID="10" presetClass="entr" presetSubtype="0"';
 const paragraph = (st: number, end = st) =>
   `<p:spTgt spid="3"><p:txEl><p:pRg st="${st}" end="${end}"/></p:txEl></p:spTgt>`;
 
+/** The order of attributes and a wait of 0 ms say nothing. */
+const withoutLayoutOnly = (xml: string): string =>
+  xml
+    .replace(/<p:(\w+) ([^>]*?)(\/?)>/g, (_, tag, attrs: string, end) =>
+      `<p:${tag} ${(attrs.match(/[\w:]+="[^"]*"/g) ?? []).sort().join(' ')}${end}>`)
+    .replace(/<p:cTn ([^>]*)><p:stCondLst><p:cond delay="0"\/><\/p:stCondLst><\/p:cTn>/g, '<p:cTn $1/>');
+
 describe('parseTiming on PowerPoint trees', () => {
   it('keeps clicks, "with" and "after" apart and takes the time from the behaviors', () => {
     const { anims, report } = read(
@@ -724,6 +733,11 @@ describe('parseTiming on PowerPoint trees', () => {
     const report = new ImportReport();
     const el = parseXml(xml.replace('<p:timing>', `<p:timing xmlns:p="${P}">`)).documentElement;
     const [back] = parseTiming(el, { spidToElementId: new Map([['3', 'e3']]), report });
-    expect({ ...back, id: 'a' }).toEqual(anim);
+    // The behaviors written for the effect come back beside it.
+    const { timing: _, ...plain } = { ...back, id: 'a' };
+    expect(plain).toEqual(anim);
+    // And make the same tree again.
+    const again = animationsToTimingXml([{ ...back }], new Map([['e3', 3]]), new Map([['e3', 2]]));
+    expect(withoutLayoutOnly(again)).toBe(withoutLayoutOnly(xml));
   });
 });

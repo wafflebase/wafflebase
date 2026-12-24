@@ -65,7 +65,7 @@ import {
   normalizeRowHeight,
   normalizeTableSpan,
 } from '@wafflebase/docs';
-import { readTextColumns } from '@wafflebase/slides';
+import { readMedia, readTextColumns } from '@wafflebase/slides';
 
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
 
@@ -767,6 +767,40 @@ function assertValidSlide(slide: unknown, path: string): void {
   // `Slide.notes` is `Block[]` — the very same docs blocks, laid out by the
   // same engine and exported through `notesSlideToXml` → `textBodyToXml`.
   assertValidSlideBlocks(s.notes, `${path}.notes`);
+  assertValidMotion(s, path);
+}
+
+/**
+ * The parts of a slide's motion that every reader checks the content of
+ * (`readTiming`, `transitionEffect`, `slideTriggers`): only their types here.
+ */
+function assertValidMotion(slide: Record<string, unknown>, path: string): void {
+  const mustBeString = (owner: unknown, key: string, at: string) => {
+    const record = owner as Record<string, unknown> | null | undefined;
+    if (!record || typeof record !== 'object') return;
+    if (record[key] === null) delete record[key];
+    else if (record[key] !== undefined && typeof record[key] !== 'string') {
+      throw new BadRequestException(
+        `Invalid slide at ${at}: '${key}' must be a string`,
+      );
+    }
+  };
+  const animations = (list: unknown, at: string) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((a, i) => mustBeString(a, 'timing', `${at}[${i}]`));
+  };
+  mustBeString(slide.transition, 'effect', `${path}.transition`);
+  animations(slide.animations, `${path}.animations`);
+  if (slide.triggers === null) delete slide.triggers;
+  if (slide.triggers === undefined) return;
+  if (!Array.isArray(slide.triggers)) {
+    throw new BadRequestException(
+      `Invalid slide at ${path}: 'triggers' must be an array`,
+    );
+  }
+  (slide.triggers as ({ animations?: unknown } | null)[]).forEach((t, i) =>
+    animations(t?.animations, `${path}.triggers[${i}].animations`),
+  );
 }
 
 function assertValidElement(element: unknown, path: string): void {
@@ -893,6 +927,17 @@ function assertValidElementData(
     // A shape's inline text body is lazily created, so it is often absent.
     if (data.text !== undefined && data.text !== null) {
       assertValidTextBody(data.text, `${path}.data.text`);
+    }
+  } else if (e.type === 'image') {
+    if (data.media === null) delete data.media;
+    else if (data.media !== undefined) {
+      const media = readMedia(data.media);
+      if (!media) {
+        throw new BadRequestException(
+          `Invalid element at ${path}.data: 'media' must be a video or sound stored under /media/`,
+        );
+      }
+      data.media = media;
     }
   } else if (e.type === 'table') {
     assertValidTableData(data, path);

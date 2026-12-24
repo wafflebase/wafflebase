@@ -35,6 +35,7 @@ import { slidesMessages } from "./slides.messages";
 interface SlidesExportButtonProps {
   store: SlidesStore | null;
   title: string;
+  documentId?: string;
   disabled?: boolean;
 }
 
@@ -47,6 +48,7 @@ interface SlidesExportButtonProps {
 export function SlidesExportButton({
   store,
   title,
+  documentId,
   disabled,
 }: SlidesExportButtonProps) {
   const [exporting, setExporting] = useHeaderBusy("slides-export");
@@ -62,6 +64,7 @@ export function SlidesExportButton({
       doc: ReturnType<SlidesStore["read"]>,
       title: string,
       onProgress: (done: number, total: number, phase: string) => void,
+      documentId?: string,
     ) => Promise<void>,
   ) => {
     if (!store || exporting) return;
@@ -71,7 +74,7 @@ export function SlidesExportButton({
     try {
       await fn(store.read(), t, (done, total, phase) => {
         toastId = updateExportToast(toastId, t, done, total, phase);
-      });
+      }, documentId);
       const message = msg.export.done(t);
       if (toastId !== undefined) toast.success(message, { id: toastId });
       else toast.success(message);

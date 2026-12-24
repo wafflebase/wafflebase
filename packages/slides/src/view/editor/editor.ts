@@ -194,7 +194,7 @@ import {
   flattenElements,
   worldTightFrame,
 } from '../../model/group';
-import { AnimationPlayer, buildParagraphCounts, compileTimeline } from '../../anim';
+import { AnimationPlayer, buildParagraphCounts, buildUnitCounter, compileTimeline } from '../../anim';
 
 /**
  * Connector insert-mode keys exposed by `setInsertMode`. Distinct from
@@ -3155,7 +3155,11 @@ class SlidesEditorImpl implements SlidesEditor {
       flattenElements(slide.elements).map((e) => e.id),
     );
     const paragraphCounts = buildParagraphCounts(slide);
-    const steps = compileTimeline(slide, { existingElementIds, paragraphCounts });
+    const steps = compileTimeline(slide, {
+      existingElementIds,
+      paragraphCounts,
+      unitCounter: buildUnitCounter(slide),
+    });
     if (steps.length === 0) return;
 
     const player = new AnimationPlayer(
@@ -3724,8 +3728,10 @@ class SlidesEditorImpl implements SlidesEditor {
     const { store, readOnly } = this.options;
     const slide = store.read().slides.find((s) => s.id === slideId);
     const el = ids.length === 1 && slide ? findElement(slide.elements, ids[0]) : undefined;
-    if (!el || el.type === 'connector' || el.type === 'chart') return [];
-    const href = el.data.link;
+    if (!el) return [];
+    // A connector keeps its link beside its endpoints; there is no op to edit it yet.
+    const isConnector = el.type === 'connector';
+    const href = isConnector ? el.link : el.data.link;
     const target = readLink(href);
     if (!href || !target) return [];
     const t = slidesEditorMessages();
@@ -3740,7 +3746,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
       {
         label: t.removeLink,
-        disabled: readOnly,
+        disabled: readOnly || isConnector,
         run: () => store.batch(() => store.updateElementData(slideId, el.id, { link: undefined })),
       },
     ];

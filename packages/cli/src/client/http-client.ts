@@ -330,6 +330,11 @@ export class HttpClient {
     return { 'Content-Type': 'application/json', ...auth };
   }
 
+  /** Where the videos and sounds of a deck are read; a file name goes behind it. */
+  documentMediaBase(docId: string): string {
+    return `${this.base}/documents/${seg(docId)}/media`;
+  }
+
   private get base(): string {
     return apiV1Base(this.config);
   }
@@ -1151,9 +1156,18 @@ export class HttpClient {
     return this.uploadAsset('fonts', bytes, fileName, mimeType);
   }
 
+  /** Store a video or sound of a deck. Answers `{ id, url }`. */
+  async uploadMedia(
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('media', bytes, fileName, mimeType);
+  }
+
   /** Multipart upload to a workspace route that answers `{ id, url }`. */
   private async uploadAsset(
-    route: 'images' | 'fonts',
+    route: 'images' | 'fonts' | 'media',
     bytes: Uint8Array,
     fileName: string,
     mimeType: string,

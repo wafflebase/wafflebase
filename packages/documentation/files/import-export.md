@@ -114,7 +114,7 @@ Markdown export drops alignment, indents, line spacing, color, font and size, un
 
 ## Fidelity notes
 
-- `.docx`, `.hwp`, `.hwpx`, and `.pptx` import is best effort. Rare features, such as embedded objects, macros, audio, and video, may be simplified or dropped.
+- `.docx`, `.hwp`, `.hwpx`, and `.pptx` import is best effort. Rare features, such as embedded objects and macros, may be simplified or dropped. Video and audio embedded in a `.pptx` play in the slideshow; media linked from the web is dropped, and its picture stays.
 - If an imported file uses a font that Wafflebase doesn't have, a close substitute is shown.
 - Exporting a file you imported keeps its structure and content, but the file is not identical to the original.
 

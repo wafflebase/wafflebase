@@ -76,6 +76,7 @@ export class ImportReport {
   effectsApproximated = 0;
   /** Table borders whose parallel lines are drawn as one. */
   linesApproximated = 0;
+  /** Transitions played as something near: see `approximate` in `transition-effects.ts`. */
   transitionsApproximated = 0;
 
   /** Charts imported as native ChartElement. */
@@ -114,9 +115,13 @@ export class ImportReport {
   animationsApproximated = 0;
   /** Effect targets whose spid could not be resolved to an element id — skipped. */
   animationTargetsMissing = 0;
-  /** <p:seq nodeType="interactiveSeq"> trigger sequences — dropped entirely. */
+  /** Trigger sequences whose object is not on the slide, or beyond the cap. */
   animationTriggersDropped = 0;
-  /** <p:audio>/<p:video> time-nodes and the effects that play media or run an object — dropped entirely. */
+  /**
+   * Videos and sounds that do not play: linked from outside the file, of a
+   * type browsers cannot play, not stored, or the sound of a transition, link
+   * or effect; and effects that run an embedded object.
+   */
   animationMediaDropped = 0;
 
   /** Review comments; Slides has none. */

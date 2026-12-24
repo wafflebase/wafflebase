@@ -1,5 +1,10 @@
-import type { AnimDirection } from '../../model/element';
 import type { SlideTransition } from '../../model/presentation';
+import {
+  isPlainTransition,
+  transitionEffectOf,
+  transitionEffectText,
+  type TransitionEffect,
+} from '../../anim/transition-effects';
 import type { ImportReport } from './report';
 import { attr, attrBool, attrInt, child, children } from './xml';
 
@@ -10,30 +15,15 @@ const SPD_MS = new Map<string, number>([
   ['fast', 250],
 ]);
 
-/** Effect tag → type. Any other is approximated by a fade. */
-const TAG_TO_TYPE = new Map<string, SlideTransition['type']>([
-  ['fade', 'fade'],
-  ['dissolve', 'dissolve'],
-  ['push', 'push'],
-  ['pull', 'push'],
-  ['cover', 'push'],
-  ['wipe', 'wipe'],
-  ['cut', 'none'],
-  ['flip', 'flip'],
-  ['prism', 'cube'],
-  // Not an OOXML name; our own exports used it.
-  ['cube', 'cube'],
-]);
-/** Only near what PowerPoint plays: the old slide, or the new one, stays put. */
-const APPROXIMATE = new Set(['pull', 'cover']);
+const effectElement = (el: Element): Element | undefined =>
+  // `<p:sndAc>` and `<p:extLst>` may stand without an effect.
+  children(el).find((c) => c.localName !== 'sndAc' && c.localName !== 'extLst');
 
-/** `dir` says which way the slide moves, `AnimDirection` where it comes from. */
-const DIR_FROM = new Map<string, AnimDirection>([
-  ['l', 'right'],
-  ['r', 'left'],
-  ['u', 'down'],
-  ['d', 'up'],
-]);
+function effectOf(el: Element | undefined): TransitionEffect | undefined {
+  // Not an OOXML name; our own exports used it.
+  const name = el?.localName === 'cube' ? 'prism' : el?.localName;
+  return name === undefined ? undefined : transitionEffectOf(name, (key) => attr(el!, key));
+}
 
 /**
  * A slide's transition. PowerPoint 2010+ wraps one that uses anything newer
@@ -48,7 +38,7 @@ export function slideTransition(slideEl: Element, report: ImportReport): SlideTr
     .flatMap((alt) => children(alt))
     .flatMap((branch) => child(branch, 'transition') ?? []);
   if (variants.length === 0) return undefined;
-  const known = variants.find((el) => TAG_TO_TYPE.has(children(el)[0]?.localName));
+  const known = variants.find((el) => effectOf(effectElement(el)));
   const parsed = parseTransition(known ?? variants[0], report);
   if (!parsed) return undefined;
   if (known && known !== variants[0]) report.transitionsApproximated += 1;
@@ -65,22 +55,18 @@ export function parseTransition(
   report: ImportReport,
 ): SlideTransition | undefined {
   if (!el) return undefined;
-  // `<p:sndAc>` and `<p:extLst>` may stand without an effect.
-  const effect = children(el).find((c) => c.localName !== 'sndAc' && c.localName !== 'extLst');
-  const type = effect ? TAG_TO_TYPE.get(effect.localName) : 'none';
-  if (!type || APPROXIMATE.has(effect?.localName ?? '')) report.transitionsApproximated += 1;
+  const written = effectElement(el);
+  const effect = effectOf(written);
+  if (written && (!effect || effect.approximate)) report.transitionsApproximated += 1;
+  const sound = child(el, 'sndAc');
+  if (sound && child(sound, 'stSnd')) report.animationMediaDropped += 1;
 
   const result: SlideTransition = {
-    type: type ?? 'fade',
+    type: effect?.type ?? (written ? 'fade' : 'none'),
     durationMs: SPD_MS.get(attr(el, 'spd') ?? 'med') ?? 500,
   };
-  if (effect && (type === 'push' || type === 'wipe')) {
-    // A corner is stored as its left or right side.
-    const dir = attr(effect, 'dir') ?? 'l';
-    const direction = DIR_FROM.get(dir) ?? DIR_FROM.get(dir[0]);
-    if (direction) result.direction = direction;
-    if (dir.length > 1 && !APPROXIMATE.has(effect.localName)) report.transitionsApproximated += 1;
-  }
+  if (effect?.direction) result.direction = effect.direction;
+  if (effect && !isPlainTransition(effect)) result.effect = transitionEffectText(effect);
   const after = attrInt(el, 'advTm');
   if (after !== undefined && after >= 0) result.advanceAfterMs = after;
   if (attrBool(el, 'advClick') === false) result.advanceOnClick = false;

@@ -198,12 +198,12 @@ export function applyShade(css: string, delta: number): string {
 
 // Helpers — tint blends toward white, shade blends toward black.
 
-function parseHex(hex: string): [number, number, number] {
+export function parseHex(hex: string): [number, number, number] {
   const h = hex.startsWith('#') ? hex.slice(1) : hex;
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
-function toHex(r: number, g: number, b: number): string {
+export function toHex(r: number, g: number, b: number): string {
   const c = (v: number) => roundHalfToEven(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
   return `#${c(r)}${c(g)}${c(b)}`.toUpperCase();
 }
@@ -248,7 +248,7 @@ function applyLumModOff(
   return toHex(nr, ng, nb);
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
@@ -265,7 +265,7 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   return [h, s, l];
 }
 
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   if (s === 0) {
     const v = l * 255;
     return [v, v, v];
@@ -290,7 +290,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 /** One OOXML color transform and its raw value. */
 export type ColorTransform = { name: string; val: number };
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 
 const unit = (v: number): number => Math.max(0, Math.min(1, v));
 

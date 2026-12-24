@@ -1,4 +1,5 @@
 import type { ConnectionSite } from './connection-site';
+import type { SlideMedia } from './media';
 import type { Block } from '@wafflebase/docs';
 import type { ArrowheadPair, ConnectorElement } from './connector';
 import type { ThreeD } from './three-d';
@@ -64,6 +65,12 @@ export type ObjectAnimation = {
   pptxPreset?: { class: string; id: number; subtype?: number; filter?: string };
   /** `<p:animMotion>` path, in fractions of the slide. */
   motionPath?: string;
+  /**
+   * What PowerPoint plays, behavior by behavior, as the JSON of a `Timing`
+   * (`anim/behaviors.ts`), where the fields above do not say it all. One
+   * string, so that it costs one CRDT node. Read it through `animationTiming`.
+   */
+  timing?: string;
 };
 
 export type ShapeKind =
@@ -371,6 +378,11 @@ export type ElementBase = {
   id: string;
   frame: Frame;
   placeholderRef?: PlaceholderRef;
+  /**
+   * Makes it the same object as one with this key on the slide before, for a
+   * Morph transition. Kept only on slides that have one, or lead to one.
+   */
+  morphKey?: string;
 };
 
 /**
@@ -460,6 +472,8 @@ export type TextElement = ElementBase & {
     effects?: Effects;
     /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
     link?: string;
+    /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
+    hoverLink?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -522,6 +536,8 @@ export type ImageElement = ElementBase & {
     /** Outline along `clip`, or along the frame ↔ `<a:ln>`. Absent ⇒ none. */
     stroke?: Stroke;
     alt?: string;
+    /** The video or sound the picture stands for. Read it through `readMedia`. */
+    media?: SlideMedia;
     /**
      * How the bitmap is sized into the frame. See {@link ImageFit}.
      * Absent ⇒ `'fill'` (stretch), preserving prior behavior. Ignored
@@ -554,6 +570,8 @@ export type ImageElement = ElementBase & {
     effects?: Effects;
     /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
     link?: string;
+    /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
+    hoverLink?: string;
   };
 };
 
@@ -608,6 +626,8 @@ export type ShapeElement = ElementBase & {
     effects?: Effects;
     /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
     link?: string;
+    /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
+    hoverLink?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -636,6 +656,8 @@ export type GroupElement = ElementBase & {
     effects?: Effects;
     /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
     link?: string;
+    /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
+    hoverLink?: string;
   };
   // Note: `placeholderRef` (inherited from ElementBase) is invalid on groups
   // and will be rejected at runtime by MemSlidesStore.group(). Placeholders
@@ -792,6 +814,8 @@ export type TableElement = ElementBase & {
     effects?: Effects;
     /** Where a click leads; read through `readLink`. Absent ⇒ nowhere. */
     link?: string;
+    /** The same, followed when the pointer comes over it ↔ `<a:hlinkHover>`. */
+    hoverLink?: string;
     /** Screen-reader description ↔ `<p:cNvPr descr>`. Absent ⇒ none. */
     alt?: string;
   };
@@ -827,6 +851,9 @@ export type ChartElement = ElementBase & {
   type: 'chart';
   data: {
     kind: ChartKind;
+    /** Where a click leads in the slideshow. Read it through `readLink`. */
+    link?: string;
+    hoverLink?: string;
     /** bar/area only; ignored for line/pie. Absent ⇒ 'clustered'. */
     grouping?: ChartGrouping;
     title?: string;

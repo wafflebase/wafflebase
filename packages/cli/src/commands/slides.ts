@@ -253,7 +253,10 @@ export function registerSlidesCommand(program: Command) {
           serverBase: getConfig(opts).server,
           authorization: authorizationHeader(getConfig(opts)),
         });
-        const bytes = await exportPptxCli(res.data, { imageFetcher });
+        const bytes = await exportPptxCli(res.data, {
+          imageFetcher,
+          mediaBase: getClient(opts).documentMediaBase(docId),
+        });
         writeBinary(bytes, file, { force: local.force, quiet: opts.quiet });
       } catch (e) {
         outputError(e, this);

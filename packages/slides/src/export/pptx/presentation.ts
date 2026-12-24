@@ -9,7 +9,9 @@
 
 import type { SlidesDocument } from '../../model/presentation.js';
 import { deckSlideHeight } from '../../model/presentation.js';
+import { normalizeCustomShows } from '../../model/links.js';
 import { pxToEmuY } from './units.js';
+import { attr } from './xml.js';
 
 /** Fixed page width — the logical 1920-px canvas maps to 13.333". */
 const SLIDE_CX = 12_192_000;
@@ -69,6 +71,13 @@ export function presentationToXml(
   const firstSlideNum =
     Number.isInteger(first) && first !== 1 ? ` firstSlideNum="${Math.min(9999, Math.max(0, first!))}"` : '';
 
+  const rIdOf = new Map(deck.slides.map((s, i) => [s.id, slideRIds[i]]));
+  const shows = normalizeCustomShows(deck.meta.customShows).map(({ name, slideIds }, i) => {
+    const slides = slideIds.flatMap((id) => (rIdOf.has(id) ? [`<p:sld r:id="${rIdOf.get(id)}"/>`] : []));
+    return `<p:custShow${attr('name', name)} id="${i}"><p:sldLst>${slides.join('')}</p:sldLst></p:custShow>`;
+  });
+  const custShowLst = shows.length > 0 ? `<p:custShowLst>${shows.join('')}</p:custShowLst>` : '';
+
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<p:presentation` +
@@ -83,6 +92,7 @@ export function presentationToXml(
     sldSz +
     notesSz +
     embeddedFontLst +
+    custShowLst +
     `</p:presentation>`
   );
 }

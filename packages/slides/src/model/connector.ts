@@ -67,6 +67,9 @@ export type ConnectorElement = ElementBase & {
   stroke?: ShapeStroke;
   /** As on shapes; angles count in the slide, as the ends do. Read through `readEffects`. */
   effects?: Effects;
+  /** As the `data.link` of other elements. */
+  link?: string;
+  hoverLink?: string;
   /** Present only when the user manually dragged the elbow handle. */
   elbowBend?: number;
   /**

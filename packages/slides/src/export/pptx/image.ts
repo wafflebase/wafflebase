@@ -1,4 +1,5 @@
 import type { Frame, ImageClip, ImageElement } from '../../model/element.js';
+import type { SlideMedia } from '../../model/media.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
 import { readCrop, readTile } from '../../model/picture.js';
 import { blipFillBody, pictureFillXml, type MediaSize } from './picture.js';
@@ -53,6 +54,7 @@ export function imageToXml(
   el: ImageElement,
   embedRId: string,
   natural?: MediaSize | null,
+  mediaRIds?: MediaRIds | null,
 ): string {
   const { data } = el;
   let { frame } = el;
@@ -75,7 +77,7 @@ export function imageToXml(
     `<p:nvPicPr>` +
     cNvPr +
     `<p:cNvPicPr/>` +
-    `<p:nvPr/>` +
+    mediaXml(data.media, mediaRIds) +
     `</p:nvPicPr>`;
 
   // Shape properties: transform + clip geometry + outline + effects
@@ -98,6 +100,28 @@ export function imageToXml(
     `<p:blipFill>${blipFillBody({ ...data, crop }, embedRId)}</p:blipFill>` +
     spPr +
     `</p:pic>`
+  );
+}
+
+/** The relationships PowerPoint finds a medium by: since 2010, and before. */
+export interface MediaRIds {
+  media: SlideMedia;
+  embed: string;
+  link: string;
+}
+
+/** `<p:nvPr>` with the medium: the inverse of `parseSlideMedia` in the importer. */
+function mediaXml(stored: unknown, rIds: MediaRIds | null | undefined): string {
+  if (!stored || !rIds) return '<p:nvPr/>';
+  const { media, embed, link } = rIds;
+  const times = (tag: string, a: string, x: number | undefined, b: string, y: number | undefined): string =>
+    x || y ? `<p14:${tag}${attr(a, x)}${attr(b, y)}/>` : '';
+  return (
+    `<p:nvPr><a:${media.kind}File r:link="${link}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}">` +
+    `<p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${embed}">` +
+    times('trim', 'st', media.trimStartMs, 'end', media.trimEndMs) +
+    times('fade', 'in', media.fadeInMs, 'out', media.fadeOutMs) +
+    `</p14:media></p:ext></p:extLst></p:nvPr>`
   );
 }
 

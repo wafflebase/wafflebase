@@ -1,3 +1,4 @@
+import type { CustomShow } from './links';
 import type { Block } from '@wafflebase/docs';
 import type { AnimDirection, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
 import type { Picture } from './picture';
@@ -29,6 +30,8 @@ export type SlideTransition = {
   /** The side the slide comes from, for the types that have one. */
   direction?: AnimDirection;
   durationMs: number;
+  /** The exact effect behind the coarser `type`. Read it through `transitionEffect`. */
+  effect?: string;
   /**
    * The slideshow leaves the slide by itself this long after it is shown, once
    * its animations have played ↔ `advTm`. Read it through `autoAdvanceMs`.
@@ -41,6 +44,24 @@ export type SlideTransition = {
 
 export type SlideAnimation = ObjectAnimation & { elementId: string };
 
+/** What plays when `elementId` is clicked; several of its animations may wait for a click each. */
+export type SlideTrigger = { elementId: string; animations: SlideAnimation[] };
+
+/** Most trigger sequences kept per slide. */
+export const MAX_TRIGGERS = 256;
+
+/** The stored triggers that are one: peers may write anything. */
+export function slideTriggers(slide: Pick<Slide, 'triggers'>): SlideTrigger[] {
+  const raw: unknown = slide.triggers;
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_TRIGGERS).filter(
+    (t): t is SlideTrigger =>
+      typeof t?.elementId === 'string' &&
+      Array.isArray(t.animations) &&
+      t.animations.every((a: unknown) => !!a && typeof (a as SlideAnimation).elementId === 'string'),
+  );
+}
+
 export type Slide = {
   id: string;
   layoutId: string;
@@ -51,6 +72,12 @@ export type Slide = {
   transition?: SlideTransition;
   /** Playback order = array order. Absent ⇒ no object animations. */
   animations?: SlideAnimation[];
+  /**
+   * Sequences that play when an element is clicked, any number of times and
+   * apart from `animations` ↔ `nodeType="interactiveSeq"`. Read them through
+   * {@link slideTriggers}. A field of its own, so that older clients skip them.
+   */
+  triggers?: SlideTrigger[];
   /** Left out of the slideshow ↔ `<p:sld show="0">`. Absent ⇒ shown. */
   hidden?: true;
   /**
@@ -121,6 +148,8 @@ export type Meta = {
   slideHeight?: number;
   /** Number shown on the first slide ↔ `<p:presentation firstSlideNum>`. Absent ⇒ 1. */
   firstSlideNumber?: number;
+  /** Custom shows that links start ↔ `<p:custShowLst>`. Read through `normalizeCustomShows`. */
+  customShows?: CustomShow[];
   /**
    * Recently used custom/standard colors as srgb hex strings, most
    * recent first, capped at {@link MAX_RECENT_COLORS}. Persisted per

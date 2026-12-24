@@ -2,6 +2,7 @@
 // system fallback UI (broken/loading image) and don't follow the deck theme.
 import type { ImageClip, ImageElement } from '../../model/element';
 import type { Theme } from '../../model/theme';
+import { readCrop } from '../../model/picture';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
@@ -27,20 +28,25 @@ export function drawImage(
   data: ImageElement['data'],
   onLoad: () => void,
   theme?: Theme,
+  live?: HTMLVideoElement,
 ): boolean {
-  const img = getOrLoadImage(data.src, onLoad);
+  const img = live ?? getOrLoadImage(data.src, onLoad);
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
   if (outline) {
     ctx.save();
     ctx.clip(outline.path, outline.rule);
     try {
-      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme);
+      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme, live);
     } finally {
       ctx.restore();
     }
   }
+  if (live) {
+    drawFrame(ctx, live, { w, h }, data);
+    return true;
+  }
   if (img) {
-    drawPicture(ctx, img, { w, h }, data, theme);
+    drawPicture(ctx, img as HTMLImageElement, { w, h }, data, theme);
     return true;
   }
   // Image failed to load — paint a placeholder so the user can see the
@@ -51,6 +57,27 @@ export function drawImage(
     return true;
   }
   return false;
+}
+
+/** What a playing video or sound shows in place of its poster. */
+export type LivePicture = HTMLVideoElement | 'hidden';
+
+/** The current frame of a video, cropped and faded as its poster is. */
+function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement,
+  { w, h }: FrameSize,
+  data: ImageElement['data'],
+): void {
+  const { x, y, w: cw, h: ch } = readCrop(data.crop) ?? { x: 0, y: 0, w: 1, h: 1 };
+  if (cw <= 0 || ch <= 0) return;
+  ctx.save();
+  if (typeof data.opacity === 'number') ctx.globalAlpha *= Math.max(0, Math.min(1, data.opacity));
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.drawImage(video, (-x * w) / cw, (-y * h) / ch, w / cw, h / ch);
+  ctx.restore();
 }
 
 /**
@@ -64,8 +91,9 @@ export function drawImageElement(
   data: ImageElement['data'],
   theme: Theme,
   onLoad: () => void,
+  live?: HTMLVideoElement,
 ): boolean {
-  const painted = drawImage(ctx, size, data, onLoad, theme);
+  const painted = drawImage(ctx, size, data, onLoad, theme, live);
   if (painted && data.stroke && data.stroke.width > 0) {
     const clip = data.clip && clipOutline(size, data.clip);
     const path = clip?.path ?? new Path2D();

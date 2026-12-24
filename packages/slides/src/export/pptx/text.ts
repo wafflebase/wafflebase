@@ -447,6 +447,7 @@ function rPrXml(
     if (face) children.push(`<a:${slot} typeface="${escapeXmlAttr(face)}"/>`);
   }
   children.push(hlinkClickXml(s.href, resolveHyperlinkRId));
+  children.push(hlinkClickXml(s.hoverHref, resolveHyperlinkRId, 'hlinkMouseOver'));
   const inner = children.join('');
   return attrs.length || inner
     ? `<a:rPr${attrs.length ? ' ' + attrs.join(' ') : ''}>${inner}</a:rPr>`

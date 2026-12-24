@@ -28,6 +28,8 @@ function sfnt(): Uint8Array {
   return new Uint8Array(b);
 }
 
+const MEDIA_URL = '/media/0b9f3f0e-1111-4222-8333-444455556668.mp4';
+
 const PNG_1PX = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
@@ -50,7 +52,7 @@ async function deck(svg = '<rect width="10" height="10"/>'): Promise<Uint8Array>
   zip.file('ppt/slides/slide1.xml', `<p:sld ${NS}><p:cSld><p:spTree>
     <p:sp><p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}</p:spPr>
       <p:txBody><a:bodyPr/><a:p><a:r><a:rPr><a:latin typeface="Brand"/></a:rPr><a:t>Hi</a:t></a:r></a:p></p:txBody></p:sp>
-    <p:pic><p:nvPicPr><p:cNvPr id="3" name="p"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+    <p:pic><p:nvPicPr><p:cNvPr id="3" name="p"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="film"/></p:nvPr></p:nvPicPr>
       <p:blipFill><a:blip r:embed="png"><a:extLst><a:ext uri="x">
         <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="svg"/>
       </a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>
@@ -58,9 +60,11 @@ async function deck(svg = '<rect width="10" height="10"/>'): Promise<Uint8Array>
     </p:spTree></p:cSld></p:sld>`);
   zip.file('ppt/slides/_rels/slide1.xml.rels', rels(
     `<Relationship Id="png" Type="${REL}/image" Target="../media/a.png"/>` +
-    `<Relationship Id="svg" Type="${REL}/image" Target="../media/a.svg"/>`,
+    `<Relationship Id="svg" Type="${REL}/image" Target="../media/a.svg"/>` +
+    `<Relationship Id="film" Type="${REL}/video" Target="../media/a.mp4"/>`,
   ));
   zip.file('ppt/media/a.png', PNG_1PX);
+  zip.file('ppt/media/a.mp4', 'film');
   zip.file('ppt/media/a.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${svg}</svg>`);
   return zip.generateAsync({ type: 'uint8array' });
 }
@@ -73,6 +77,7 @@ async function run(opts: { svg?: string; dryRun?: boolean; ok?: boolean } = {}) 
     putSlidesContent: vi.fn(async (_id: string, _deck: SlidesDocument) => ({ ok: true, status: 200, data: {} })),
     uploadImage: vi.fn(respond(IMAGE_URL)),
     uploadFont: vi.fn(respond(FONT_URL)),
+    uploadMedia: vi.fn(respond(MEDIA_URL)),
   } satisfies SlidesImportClient;
   const out: string[] = [];
   const err: string[] = [];
@@ -120,6 +125,19 @@ describe('slides import: fonts and SVG', () => {
     expect(client.uploadFont).not.toHaveBeenCalled();
     expect(client.uploadImage).not.toHaveBeenCalled();
     expect(report).toMatchObject({ skippedFonts: 0, svgFallbacks: 0 });
+  });
+
+  it('uploads a video, and reads it through the deck to export it', async () => {
+    const { client, stored } = await run();
+    expect(client.uploadMedia).toHaveBeenCalledWith(new TextEncoder().encode('film'), 'media.mp4', 'video/mp4');
+    const image = stored!.slides[0].elements.find((e) => e.type === 'image')!;
+    expect(image.data).toMatchObject({ media: { kind: 'video', src: MEDIA_URL } });
+    const imageFetcher = vi.fn(async (url: string) => new Blob([(url.includes('/media/') ? 'film' : PNG_1PX) as BlobPart]));
+    const zip = await JSZip.loadAsync(await exportPptxCli(stored!, { imageFetcher, mediaBase: 'https://a.test/d1/media' }));
+    expect(imageFetcher).toHaveBeenCalledWith(`https://a.test/d1${MEDIA_URL}`);
+    const films = Object.keys(zip.files).filter((f) => f.endsWith('.mp4'));
+    expect(films).toHaveLength(1);
+    expect(await zip.file(films[0])!.async('string')).toBe('film');
   });
 
   it('posts a font to the workspace with the API key', async () => {

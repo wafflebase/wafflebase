@@ -147,3 +147,24 @@ export function animationPreset(
   if (info.direction && anim.direction && anim.direction !== info.direction) return undefined;
   return { ...info, ref };
 }
+
+/** Wipe direction by the side it starts at (`presetSubtype`). */
+const WIPE_FILTERS = new Map<number | undefined, string>([
+  [SIDE.top, 'wipe(up)'],
+  [SIDE.right, 'wipe(right)'],
+  [SIDE.bottom, 'wipe(down)'],
+  [SIDE.left, 'wipe(left)'],
+]);
+const SPLIT_FILTERS = new Map<number | undefined, string>([
+  [21, 'barn(inVertical)'],
+  [26, 'barn(inHorizontal)'],
+  [37, 'barn(outVertical)'],
+  [42, 'barn(outHorizontal)'],
+]);
+
+/** The `<p:animEffect>` filter of an entrance or exit the engine plays by itself. */
+export function presetFilter({ id, subtype }: PresetRef): string | undefined {
+  if (id === 10) return 'fade';
+  if (id === 22) return WIPE_FILTERS.get(subtype) ?? 'wipe(left)';
+  return id === 16 ? (SPLIT_FILTERS.get(subtype) ?? 'barn(inVertical)') : undefined;
+}

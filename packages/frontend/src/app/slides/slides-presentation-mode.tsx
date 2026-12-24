@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { startPresenter, type Presenter } from "@wafflebase/slides";
+import { playableMediaUrl } from "@/api/deck-media";
 import type { YorkieSlidesStore } from "./yorkie-slides-store";
 
 interface SlidesPresentationModeProps {
   store: YorkieSlidesStore;
+  documentId: string;
   startSlideId: string;
   onExit: () => void;
 }
@@ -39,6 +41,7 @@ export function SlidesPresentationMode(props: SlidesPresentationModeProps) {
         container: host,
         doc: props.store.read(),
         startSlideId: props.startSlideId,
+        mediaUrl: (src) => playableMediaUrl(props.documentId, src),
         onExit: () => onExitRef.current(),
       });
     } catch (e) {

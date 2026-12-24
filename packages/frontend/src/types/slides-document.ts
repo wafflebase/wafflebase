@@ -13,7 +13,9 @@ import type {
   Master,
   PlaceholderRef,
   ShapeKind,
+  CustomShow,
   SlideAnimation,
+  SlideTrigger,
   SlideTransition,
   Stroke,
   TextBody,
@@ -69,6 +71,8 @@ export interface YorkieSlidesRoot {
     recentColors?: string[];
     /** Fonts embedded in the imported deck; matches `Meta.fonts`. */
     fonts?: DeckFont[];
+    /** Matches `Meta.customShows`. */
+    customShows?: CustomShow[];
   };
   slides: YorkieSlide[];
   layouts: YorkieLayout[];
@@ -113,6 +117,8 @@ export interface YorkieSlide {
   transition?: SlideTransition;
   /** Object animation sequence for this slide. Absent ⇒ no animations. */
   animations?: SlideAnimation[];
+  /** Sequences a click on an element plays; matches `Slide.triggers`. */
+  triggers?: SlideTrigger[];
   /** Left out of the slideshow. Absent ⇒ shown. */
   hidden?: true;
   /** The slide's master when it is not the deck's; matches `Slide.masterId`. */

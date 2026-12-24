@@ -1,5 +1,7 @@
 import type { AnimState } from '../../anim/state';
 import { withAnimState } from './anim-paint';
+import { blockWithLook } from './anim-look';
+import { paintUnits } from './anim-units';
 import {
   CanvasTextMeasurer,
   normalizeBlockStyle,
@@ -277,8 +279,12 @@ export function paintTextBody(
   // blocks; the editor wires the same composition through
   // `transformLayoutBlocks` so committed canvas and in-place edit stay
   // pixel-identical.
-  let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
-  if (toLayout === null) return;
+  const prepared = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
+  if (prepared === null) return;
+  let toLayout = prepared.map((block, i) => {
+    const look = opts.paragraphs?.get(i)?.look;
+    return look ? blockWithLook(block, look, theme) : block;
+  });
   if (body.autofit === 'shrink') {
     const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body, innerH));
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
@@ -310,7 +316,11 @@ export function paintTextBody(
       const box = { x: x + block.x, y: y + block.y, w: block.width, h: block.height };
       const only = (i: number) => i === index;
       withAnimState(ctx, state, box, () => {
-        paintLayout(ctx, layout, x, y, { ...paintOpts, paintsBlock: only });
+        const paintBlock = (target: CanvasRenderingContext2D): void => {
+          paintLayout(target, layout, x, y, { ...paintOpts, paintsBlock: only });
+        };
+        if (state.units && !recordsLinks(ctx)) paintUnits(ctx, block, { x, y }, state.units, theme, paintBlock);
+        else paintBlock(ctx);
         noteTextLinks(ctx, layout, x, y, only);
       });
     }

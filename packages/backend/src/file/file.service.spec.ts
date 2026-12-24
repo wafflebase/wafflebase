@@ -214,3 +214,48 @@ describe('FileService.getObject', () => {
     await expect(svc.getObject('x.webp')).rejects.toBe(outage);
   });
 });
+
+describe('FileService.openObject', () => {
+  const ranges = () =>
+    (
+      (GetObjectCommand as unknown as jest.Mock).mock.calls as Array<
+        [{ Range?: string }]
+      >
+    ).map(([input]) => input.Range);
+
+  it('passes on one byte range and nothing else', async () => {
+    (GetObjectCommand as unknown as jest.Mock).mockClear();
+    const svc = makeService();
+    for (const range of [
+      'bytes=0-',
+      'bytes=5-9',
+      'bytes=-9',
+      undefined,
+      'bytes=0-1,3-4',
+      'bytes=-',
+      'lines=1-2',
+    ]) {
+      await svc.openObject('a.mp4', range);
+    }
+    expect(ranges()).toEqual([
+      'bytes=0-',
+      'bytes=5-9',
+      'bytes=-9',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('answers 416 for a range past the end', async () => {
+    const svc = makeService();
+    const { send } = (svc as unknown as { s3: { send: jest.Mock } }).s3;
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { name: 'InvalidRange' }),
+    );
+    await expect(svc.openObject('a.mp4', 'bytes=99-')).rejects.toMatchObject({
+      status: 416,
+    });
+  });
+});

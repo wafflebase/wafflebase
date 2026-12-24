@@ -20,14 +20,17 @@
  */
 
 import type { Block } from '@wafflebase/docs';
-import type { Background, Slide } from '../../model/presentation.js';
+import type { SlideMedia } from '../../model/media.js';
+import { flattenElements } from '../../model/group.js';
+import { slideTriggers, type Background, type Slide } from '../../model/presentation.js';
 import type { Element, TextBody } from '../../model/element.js';
-import { buildParagraphCounts } from '../../anim/paragraph-counts.js';
+import { buildParagraphCounts, buildUnitCounter } from '../../anim/paragraph-counts.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
 import { pictureFillXml } from './picture.js';
 import { animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
+import { escapeXmlAttr } from './xml.js';
 
 // ---------------------------------------------------------------------------
 // Namespace declarations (matching build-minimal-pptx.ts and real PPTX output)
@@ -101,7 +104,7 @@ export function backgroundToXml(bg: Partial<Background> | undefined, ctx: Elemen
  *
  * Returns the renumbered spTree body and the name→id map.
  */
-function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<string, number> } {
+function renumberCNvPrIds(body: string, names: ReadonlyMap<string, string>): { renumbered: string; spidMap: Map<string, number> } {
   const spidMap = new Map<string, number>();
   let counter = 1; // spTree root is 1; elements start at 2
 
@@ -110,7 +113,7 @@ function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<stri
     (_match, name: string) => {
       counter += 1;
       spidMap.set(name, counter);
-      return `<p:cNvPr id="${counter}" name="${name}"`;
+      return `<p:cNvPr id="${counter}" name="${escapeXmlAttr(names.get(name) ?? '') || name}"`;
     },
   );
 
@@ -144,6 +147,9 @@ function renumberCTnIds(timingXml: string): string {
 // Main slide serializer
 // ---------------------------------------------------------------------------
 
+/** Shapes whose names start with `!!` and are the same are one object to Morph. */
+const morphName = (key: string): string => (key.startsWith('!!') ? key : `!!${key}`);
+
 /** A `<p:spTree>` with no shapes. */
 export const EMPTY_SP_TREE = `<p:spTree>${SPTREE_ROOT}</p:spTree>`;
 
@@ -158,8 +164,18 @@ export function spTreeXml(
   // Every serializer writes `cNvPr id="0"`; number them here.
   const { renumbered, spidMap } = renumberCNvPrIds(
     elements.map((el) => elementToXml(el, ctx)).join(''),
+    new Map(elements.flatMap((el) => (typeof el.morphKey === 'string' ? [[escapeXmlAttr(el.id), morphName(el.morphKey)]] : []))),
   );
   return { xml: `<p:spTree>${SPTREE_ROOT}${renumbered}</p:spTree>`, spidMap };
+}
+
+function mediaOf(slide: Slide, ctx: ElementXmlCtx): Map<string, SlideMedia> {
+  const out = new Map<string, SlideMedia>();
+  for (const el of flattenElements(slide.elements)) {
+    const written = el.type === 'image' ? ctx.resolveMediaRIds?.(el) : null;
+    if (written) out.set(el.id, written.media);
+  }
+  return out;
 }
 
 /**
@@ -178,6 +194,7 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
     slide.animations ?? [],
     spidMap,
     buildParagraphCounts(slide),
+    { unitCounter: buildUnitCounter(slide), triggers: slideTriggers(slide), media: mediaOf(slide, ctx) },
   );
   const timing = rawTiming ? renumberCTnIds(rawTiming) : '';
 

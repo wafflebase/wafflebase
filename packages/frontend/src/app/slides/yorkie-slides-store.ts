@@ -28,6 +28,10 @@ import {
   type PlaceholderRef,
   type Slide as ModelSlide,
   type SlideAnimation,
+  type SlideMotion,
+  type SlideTrigger,
+  pruneMotion,
+  remapMotion,
   type SlideTransition,
   type SlidesDocument,
   type SlidesStore,
@@ -201,6 +205,26 @@ function yorkieToPlain<T>(value: unknown): T {
  * have `id` + `type` + `frame` + `routing` + `start` + `end` + `arrowheads`
  * + optional `stroke` + optional `elbowBend` / `curveBend`.
  */
+function plainMotion(slide: YorkieSlide): SlideMotion {
+  return {
+    animations: yorkieToPlain<SlideAnimation[] | undefined>(slide.animations),
+    triggers: yorkieToPlain<SlideTrigger[] | undefined>(slide.triggers),
+  };
+}
+
+/** What Morph matches an element by, when it has it. */
+function withMorphKey(el: unknown): { morphKey?: string } {
+  const { morphKey } = el as { morphKey?: unknown };
+  return typeof morphKey === 'string' ? { morphKey } : {};
+}
+
+function withLinks(src: { link?: unknown; hoverLink?: unknown }): { link?: string; hoverLink?: string } {
+  return {
+    ...(typeof src.link === 'string' && { link: src.link }),
+    ...(typeof src.hoverLink === 'string' && { hoverLink: src.hoverLink }),
+  };
+}
+
 function unwrapElement(e: unknown): YorkieElement {
   return yorkieToPlain<YorkieElement>(e);
 }
@@ -696,7 +720,7 @@ export class YorkieSlidesStore implements SlidesStore {
       const notes = bandBlockNumerics(
         yorkieToPlain<Block[]>((s as { notes: unknown }).notes) ?? [],
       );
-      const sAny = s as { transition?: unknown; animations?: unknown };
+      const sAny = s as { transition?: unknown; animations?: unknown; triggers?: unknown };
       const transition = yorkieToPlain<SlideTransition | undefined>(sAny.transition);
       const animations = yorkieToPlain<SlideAnimation[] | undefined>(sAny.animations);
       return {
@@ -707,6 +731,7 @@ export class YorkieSlidesStore implements SlidesStore {
         notes,
         ...(transition !== undefined && transition !== null ? { transition } : {}),
         ...(animations !== undefined && animations !== null ? { animations } : {}),
+        ...(sAny.triggers ? { triggers: yorkieToPlain<SlideTrigger[]>(sAny.triggers) } : {}),
         ...((s as { hidden?: unknown }).hidden === true ? { hidden: true } : {}),
         // Checked by `migrateDocument`.
         masterId: (s as { masterId?: unknown }).masterId,
@@ -834,6 +859,7 @@ export class YorkieSlidesStore implements SlidesStore {
       }
       return {
         id: el.id,
+        ...withMorphKey(el),
         type: 'text',
         frame: this.readFrame(el.frame),
         placeholderRef,
@@ -857,10 +883,14 @@ export class YorkieSlidesStore implements SlidesStore {
         curveBend?: number;
         preset?: ConnectorPreset;
         effects?: Effects;
+        link?: unknown;
+        hoverLink?: unknown;
       };
       return {
         id: el.id,
         type: 'connector',
+        ...withMorphKey(el),
+        ...withLinks(c),
         ...withConnectorLabel(el),
         frame: this.readFrame(el.frame),
         routing: c.routing,
@@ -889,6 +919,7 @@ export class YorkieSlidesStore implements SlidesStore {
         children?: unknown[];
         refSize?: unknown;
         link?: unknown;
+        hoverLink?: unknown;
         effects?: unknown;
       };
       const rawChildren = rawData.children ?? [];
@@ -898,12 +929,13 @@ export class YorkieSlidesStore implements SlidesStore {
         : undefined;
       return {
         id: el.id,
+        ...withMorphKey(el),
         type: 'group',
         frame: this.readFrame(el.frame),
         data: {
           children,
           ...(refSize && { refSize }),
-          ...(typeof rawData.link === 'string' && { link: rawData.link }),
+          ...withLinks(rawData),
           ...(rawData.effects ? { effects: yorkieToPlain<Effects>(rawData.effects) } : {}),
         },
       } as ModelElement;
@@ -914,6 +946,7 @@ export class YorkieSlidesStore implements SlidesStore {
     this.bandElementText(el.type, data);
     return {
       id: el.id,
+      ...withMorphKey(el),
       type: el.type,
       frame: this.readFrame(el.frame),
       placeholderRef,
@@ -1143,6 +1176,10 @@ export class YorkieSlidesStore implements SlidesStore {
         ...((src as YorkieSlide).hidden === true ? { hidden: true as const } : {}),
         ...((src as YorkieSlide).masterId ? { masterId: (src as YorkieSlide).masterId } : {}),
         ...((src as YorkieSlide).hideMasterShapes === true ? { hideMasterShapes: true as const } : {}),
+        ...((src as YorkieSlide).transition
+          ? { transition: yorkieToPlain<SlideTransition>((src as YorkieSlide).transition) }
+          : {}),
+        ...remapMotion(plainMotion(src as YorkieSlide), idMap),
       };
       r.slides.splice(idx + 1, 0, newSlide);
     });
@@ -1751,6 +1788,11 @@ export class YorkieSlidesStore implements SlidesStore {
     removedIds: Set<string>,
   ): void {
     const sAny = s as unknown as { animations?: Array<{ id: string; elementId: string }> };
+    if (s.triggers) {
+      const { triggers } = pruneMotion(plainMotion(s), (id) => removedIds.has(id));
+      if (triggers) s.triggers = triggers;
+      else delete s.triggers;
+    }
     if (!sAny.animations) return;
     // Iterate from back to front so splice indices remain stable.
     for (let i = sAny.animations.length - 1; i >= 0; i--) {

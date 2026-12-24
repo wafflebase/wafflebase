@@ -4,6 +4,7 @@ import type { Master } from '../../model/master';
 import { BUILT_IN_LAYOUTS, scaleLayoutsToHeight } from '../../model/layout';
 import { BUILT_IN_THEMES } from '../../themes';
 import type { Theme } from '../../model/theme';
+import { isMorph } from '../../anim/transition-effects';
 import { emuScale, deckLogicalHeight, DEFAULT_WIDESCREEN_EMU, EMU_PER_INCH } from './geometry';
 import type { ImageParseContext } from './image';
 import { parseSlide, type LayoutPathToInfo } from './slide';
@@ -11,6 +12,7 @@ import { parseTableStyleList } from './table-style';
 import { unzipPptx } from './unzip';
 import { ImportReport } from './report';
 import { parseRels, relsPathFor, resolveRelsTarget } from './rels';
+import { parseCustomShows } from './custom-shows';
 import { parseThemePart, type ThemePart } from './theme';
 import { pptxFallbackMaster } from './master';
 import { loadMasterAndLayouts, type LoadedMaster } from './master-layouts';
@@ -21,12 +23,17 @@ import { EXT_TO_MIME, type RasterizeSvg } from './media';
 
 /** Points per inch — the typographic constant `pt = 1/72 in`. */
 const POINTS_PER_INCH = 72;
+/** Longer than any name PowerPoint lets one type. */
+const MAX_MORPH_KEY = 255;
 
 export type { RasterizeSvg, RasterizeSvgRequest } from './media';
 
 export type UploadImage = (bytes: Uint8Array, mime: string) => Promise<string>;
 
 export type { UploadFont } from './embedded-fonts';
+
+/** Stores a video or a sound file and returns its `/media/<id>` path. */
+export type UploadMedia = (bytes: Uint8Array, mime: string) => Promise<string>;
 
 export interface ImportPptxOptions {
   /**
@@ -37,6 +44,11 @@ export interface ImportPptxOptions {
    * Required for decks with images. Omitted for fixtures / dry runs.
    */
   uploadImage?: UploadImage;
+  /**
+   * Called once per embedded video or sound file a picture stands for. Without
+   * it, or when it fails, the picture stays and the medium is counted.
+   */
+  uploadMedia?: UploadMedia;
   /**
    * Called once per embedded font file the deck uses. Returns the URL to
    * store on `meta.fonts`. Without it, or when it fails, the font is
@@ -202,6 +214,8 @@ export async function importPptx(
   // `r:id` points into `presRels` at the slide part path.
   const slidePartPaths = orderedSlidePaths(presentation, presRels);
   const slides: Slide[] = [];
+  const morphKeys = new Map<string, string>();
+  const customShows = parseCustomShows(presentation, presRels);
   const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
   const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
   const tableStyleImages = tableStyles && (await partContext('ppt/tableStyles.xml'));
@@ -211,6 +225,9 @@ export async function importPptx(
       partPath: path,
       layoutMap,
       uploadImage: upload,
+      uploadMedia: opts.uploadMedia,
+      customShows,
+      morphKeys,
       scale,
       report,
       clrMap: primary?.clrMap ?? new Map(),
@@ -222,6 +239,13 @@ export async function importPptx(
     });
     if (slide) slides.push(slide);
   }
+  slides.forEach((slide, i) => {
+    if (!isMorph(slide.transition) && !isMorph(slides[i + 1]?.transition)) return;
+    for (const el of slide.elements) {
+      const key = morphKeys.get(el.id);
+      if (key) el.morphKey = key.slice(0, MAX_MORPH_KEY);
+    }
+  });
   const usedMasters = new Set(slides.map((s) => s.masterId));
   const stored = loadedMasters.filter((m) => m === primary || usedMasters.has(m.master.id));
   const masters: Master[] = stored.length > 0 ? stored.map((m) => m.master) : [pptxFallbackMaster()];
@@ -254,6 +278,7 @@ export async function importPptx(
   const firstSlideNumber = attrInt(presentation.documentElement, 'firstSlideNum') ?? 1;
   const document: SlidesDocument = {
     meta: {
+      ...(customShows.length > 0 && { customShows }),
       title: 'Imported deck',
       themeId: (primary?.theme ?? defaultTheme)?.theme.id ?? 'default-light',
       masterId: masters[0].id,

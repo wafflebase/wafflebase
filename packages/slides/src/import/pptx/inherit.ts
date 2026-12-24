@@ -1,3 +1,4 @@
+import type { CustomShow } from '../../model/links';
 import { parseXfrm, type EmuScale } from './geometry';
 import { SCHEME_TO_ROLE, type ClrMap } from './color';
 import type { Frame } from '../../model/element';
@@ -334,12 +335,13 @@ export function textInheritance(
     scriptFonts?: ThemeScriptFonts;
     themeColors?: ColorScheme;
     slidePartPath?: string;
+    customShows?: readonly CustomShow[];
     clrMap?: ClrMap;
   },
   placeholder?: ResolvedPlaceholder,
 ): Pick<
   TextParseContext,
-  'defaultFontSize' | 'defaultColor' | 'themeFonts' | 'scriptFonts' | 'themeColors' | 'partPath'
+  'defaultFontSize' | 'defaultColor' | 'themeFonts' | 'scriptFonts' | 'themeColors' | 'partPath' | 'customShows'
 > & {
   listStyles: Element[];
 } {
@@ -351,6 +353,7 @@ export function textInheritance(
     scriptFonts: ctx.scriptFonts,
     themeColors: ctx.themeColors,
     partPath: ctx.slidePartPath,
+    customShows: ctx.customShows,
     ...(ctx.inherit ? { defaultFontSize: OOXML_DEFAULT_FONT_SIZE } : {}),
     ...(role ? { defaultColor: { kind: 'role', role } } : {}),
   };
