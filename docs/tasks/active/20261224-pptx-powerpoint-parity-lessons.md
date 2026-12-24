@@ -43,3 +43,6 @@
   export kept the new font hold. Both fixed, with the behaviour defects from its
   minor list. The fixes were not reviewed by a fourth round. A real MinIO round
   trip confirmed upload, serving and the storage prefix.
+- `tsc --noEmit` in the backend reads slides' source, `nest build` read its
+  browser typings: a Node-only export passed one and broke the other. Run
+  `pnpm backend build` after adding an export the backend uses.
