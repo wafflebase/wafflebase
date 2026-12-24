@@ -49,6 +49,12 @@ export function blockTextIndents(block: Block): { marginLeft: number; textIndent
   };
 }
 
+/** Where an empty line's caret goes: where the text typed there will start. */
+export function emptyLineCaretX(block: Block): number {
+  const { marginLeft, textIndent } = blockTextIndents(block);
+  return block.type === 'list-item' ? marginLeft + textIndent : marginLeft;
+}
+
 /** `block` with {@link blockTextIndents} written into its style. */
 export function withTextIndents(block: Block): Block {
   if (block.type !== 'list-item') return block;

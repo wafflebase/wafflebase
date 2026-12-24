@@ -54,6 +54,7 @@ import {
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeListLevel,
   normalizeRowHeight,
   normalizeTableSpan,
@@ -1132,6 +1133,11 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
     const lineHeight = normalizeLineHeight(asFiniteNumber(record.lineHeight));
     if (lineHeight === undefined) delete record.lineHeight;
     else record.lineHeight = lineHeight;
+    if (record.lineHeightPt !== undefined) {
+      const pitch = normalizeLineHeightPt(asFiniteNumber(record.lineHeightPt));
+      if (pitch === undefined) delete record.lineHeightPt;
+      else record.lineHeightPt = pitch;
+    }
   }
   if (block.listLevel !== undefined && block.listLevel !== null) {
     block.listLevel = normalizeListLevel(asFiniteNumber(block.listLevel));

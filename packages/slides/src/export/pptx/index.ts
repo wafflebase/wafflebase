@@ -42,6 +42,7 @@
 
 import type { Layout, SlidesDocument } from '../../model/presentation.js';
 import { resolveBackgroundFill } from '../../model/presentation.js';
+import { BUILT_IN_LAYOUTS } from '../../model/layout.js';
 import { yieldToPaint } from '../yield.js';
 import type { Element, ImageElement } from '../../model/element.js';
 import { flattenElements, buildElementWorldLookup } from '../../model/group.js';
@@ -423,7 +424,7 @@ export async function exportPptx(
 /**
  * The layouts to write: the exported master's, plus any decorated one a slide
  * uses. The first is where a slide with an unknown layout lands, so it must
- * not decorate the slide.
+ * not decorate the slide: a deck with decorated ones only gets a blank.
  */
 function selectLayouts(deck: SlidesDocument): Layout[] {
   const masterId = deck.masters[0]?.id ?? 'default';
@@ -432,7 +433,11 @@ function selectLayouts(deck: SlidesDocument): Layout[] {
   const picked = deck.layouts.filter(
     (l) => l.masterId === masterId || (!isPlain(l) && used.has(l.id)),
   );
-  const plain = picked.find(isPlain) ?? deck.layouts.find(isPlain);
+  if (picked.length === 0) return picked;
+  const plain =
+    picked.find(isPlain) ??
+    deck.layouts.find(isPlain) ??
+    BUILT_IN_LAYOUTS.find((l) => l.id === 'blank');
   return plain ? [plain, ...picked.filter((l) => l !== plain)] : picked;
 }
 

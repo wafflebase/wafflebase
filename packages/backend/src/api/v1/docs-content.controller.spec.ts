@@ -1937,7 +1937,7 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
         {
           id: 'b1',
           type: 'paragraph',
-          style: { lineHeight: 1e9 },
+          style: { lineHeight: 1e9, lineHeightPt: 1e9 },
           inlines: [{ text: 'x', style: { fontSize: 1e9, charScale: 1e9 } }],
         },
       ],
@@ -1950,6 +1950,8 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     expect((block.style as Record<string, unknown>).lineHeight).toBe(
       MAX_LINE_HEIGHT,
     );
+    // OOXML's own ceiling for an exact pitch.
+    expect((block.style as Record<string, unknown>).lineHeightPt).toBe(1584);
   });
 
   it('refuses a charScale that is not a number', () => {

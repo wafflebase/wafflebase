@@ -212,10 +212,11 @@ async function resolveSlideBackground(
     : layout?.clrMap && !layout.bg
       ? master?.bg
       : undefined;
-  const source = own ?? remapped;
-  if (source) {
+  // One that cannot be read is passed over, as if the slide left it unsaid.
+  for (const source of [own, remapped]) {
+    if (!source) continue;
     const parsed = await readBackground(source.el, clrMap, source.imageCtx);
-    return parsed ? pinBackground(parsed, master?.background) : inherited;
+    if (parsed) return pinBackground(parsed, master?.background);
   }
   if (layout?.background) return clone(layout.background);
   if (master && !master.primary) return clone(master.background);

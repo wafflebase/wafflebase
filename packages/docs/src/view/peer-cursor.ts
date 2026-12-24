@@ -1,6 +1,6 @@
 import { readableTextColor } from '@wafflebase/core/tokens';
 import type { DocPosition, DocRange } from '../model/types.js';
-import { blockTextIndents } from '../model/list-geometry.js';
+import { emptyLineCaretX } from '../model/list-geometry.js';
 import type { PageLine, PaginatedLayout } from './pagination.js';
 import { findPageForPosition, getPageYOffset, getPageXOffset } from './pagination.js';
 import type { DocumentLayout } from './layout.js';
@@ -272,7 +272,7 @@ export function resolvePositionPixel(
           const targetLine = cell.lines[targetLineIdx];
           const cellBlock = cellData?.blocks[effectiveCbi];
           if (targetLine && targetLine.runs.length === 0 && cellBlock) {
-            cursorX = blockTextIndents(cellBlock).marginLeft;
+            cursorX = emptyLineCaretX(cellBlock);
           }
         }
 
@@ -411,8 +411,8 @@ export function resolvePositionPixel(
       textHeight: pageLine.line.textHeight,
     };
   }
-  // Empty line — compute effective marginLeft (includes list indent)
-  const { marginLeft } = blockTextIndents(lb.block);
+  // Empty line — its text would start here (includes list indent)
+  const marginLeft = emptyLineCaretX(lb.block);
   return {
     x: pageX + pageLine.x + marginLeft, y: pageY + pageLine.y, height: pageLine.line.height,
     textHeight: pageLine.line.textHeight,

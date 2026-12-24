@@ -39,3 +39,7 @@
   Its non-blocking list held real defects too, so read it: fonts now live under
   their own storage prefix (the public route could reach uploaded documents),
   table edges agree on one border, and a word next to an empty image is safe.
+- Round 3, the last allowed, blocked on two: `postFont` had no test, and board
+  export kept the new font hold. Both fixed, with the behaviour defects from its
+  minor list. The fixes were not reviewed by a fourth round. A real MinIO round
+  trip confirmed upload, serving and the storage prefix.

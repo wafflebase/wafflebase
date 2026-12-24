@@ -20,7 +20,8 @@ vi.mock("../docs/export-utils", () => ({
   downloadBlob: vi.fn(),
   safeFilename: (t: string, ext: string) => `${t}.${ext}`,
 }));
-vi.mock("../slides/deck-fonts", () => ({ loadDeckFonts: vi.fn(async () => undefined) }));
+const releaseFonts = vi.hoisted(() => vi.fn());
+vi.mock("../slides/deck-fonts", () => ({ loadDeckFonts: vi.fn(async () => releaseFonts) }));
 
 import { boardExportPlan, exportBoard } from "./board-export";
 
@@ -93,5 +94,17 @@ describe("exportBoard", () => {
     opts.paintAfterElements(ctx as unknown as CanvasRenderingContext2D);
     expect(ctx.texts).toContain("visible");
     expect(ctx.texts).toContain("1 hidden item");
+  });
+});
+
+describe("exportBoard fonts", () => {
+  it("lets go of the board's fonts, painted or failed", async () => {
+    const doc = { slides: [{ id: "s", elements }] } as unknown as SlidesDocument;
+    releaseFonts.mockClear();
+    await exportBoard({ doc, format: "png", title: "b" });
+    expect(releaseFonts).toHaveBeenCalledTimes(1);
+    rasterizeSlideRegion.mockRejectedValueOnce(new Error("no canvas"));
+    await expect(exportBoard({ doc, format: "png", title: "b" })).rejects.toThrow("no canvas");
+    expect(releaseFonts).toHaveBeenCalledTimes(2);
   });
 });

@@ -92,7 +92,7 @@ export function resolveTableStyle(
   };
 
   const lastR = slots.length - 1;
-  const lastC = Math.max(...slots.map((row) => row.length)) - 1;
+  const lastC = slots.reduce((max, row) => Math.max(max, row.length), 0) - 1;
   const firstRow = flag('firstRow');
   const lastRow = flag('lastRow');
   const firstCol = flag('firstCol');

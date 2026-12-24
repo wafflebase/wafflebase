@@ -103,27 +103,31 @@ export async function exportBoard(opts: {
   const plan = slide ? boardExportPlan(slide.elements, opts.ids) : undefined;
   const region = plan?.region;
   if (!slide || !plan || !region) throw new Error("Nothing to export.");
-  await loadDeckFonts(opts.doc);
-  const options = {
-    scale: BOARD_EXPORT_SCALE,
-    background: BOARD_PLANE_BACKGROUND,
-    elementIds: plan.elementIds,
-    imageFetcher: docsImageFetcher,
-    // Titles at their 100%-zoom size: the export is a picture of the
-    // board's world, not of whatever zoom the viewer happened to be at.
-    paintAfterElements: (ctx: CanvasRenderingContext2D) =>
-      paintSections(ctx, plan.sectionElements, 1),
-  };
-  if (opts.format === "png") {
-    const { bytes } = await rasterizeSlideRegion(opts.doc, slide, region, options);
-    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" });
-    downloadBlob(blob, safeFilename(opts.title, "png"));
-    return;
+  const releaseFonts = await loadDeckFonts(opts.doc);
+  try {
+    const options = {
+      scale: BOARD_EXPORT_SCALE,
+      background: BOARD_PLANE_BACKGROUND,
+      elementIds: plan.elementIds,
+      imageFetcher: docsImageFetcher,
+      // Titles at their 100%-zoom size: the export is a picture of the
+      // board's world, not of whatever zoom the viewer happened to be at.
+      paintAfterElements: (ctx: CanvasRenderingContext2D) =>
+        paintSections(ctx, plan.sectionElements, 1),
+    };
+    if (opts.format === "png") {
+      const { bytes } = await rasterizeSlideRegion(opts.doc, slide, region, options);
+      const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/png" });
+      downloadBlob(blob, safeFilename(opts.title, "png"));
+      return;
+    }
+    const bytes = await exportSlideRegionPdf(opts.doc, slide, region, {
+      ...options,
+      title: opts.title,
+    });
+    const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
+    downloadBlob(blob, safeFilename(opts.title, "pdf"));
+  } finally {
+    releaseFonts();
   }
-  const bytes = await exportSlideRegionPdf(opts.doc, slide, region, {
-    ...options,
-    title: opts.title,
-  });
-  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
-  downloadBlob(blob, safeFilename(opts.title, "pdf"));
 }

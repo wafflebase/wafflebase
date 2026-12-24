@@ -45,9 +45,10 @@ live in their own follow-up.
 
 ### Non-Goals
 
-- **Crop-to-shape / masking** (non-rectangular crop via `ShapeKind`
-  outlines). Tracked as P1; requires a new `maskShape` field and a clip
-  path in the renderer. See "Future work".
+- **An editing UI for crop-to-shape / masking.** The model and renderer have it
+  as `ImageElement.data.clip` (`ImageClip`: a shape or a freeform path), which
+  PPTX import and export use. Picking a mask in the editor is still P1; it
+  should write `clip`, not the `maskShape` field "Future work" sketches.
 - **Aspect-ratio presets** (16:9, 1:1, …) and a **Fill/Fit** menu. P1.
   The `data.fit` model behind such a menu has shipped (see
   [Fit modes](#fit-modes-datafit)); only the UI control is deferred.

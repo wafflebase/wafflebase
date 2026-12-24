@@ -16,7 +16,7 @@ Baseline: mean difference 4.83% per slide, worst slide 82.9%.
 - [x] Picture outlines (`clip`) and positive `fillRect` insets
 - [x] Gap analysis by parallel agents, one deck group each, plus an OOXML audit
 - [x] Fix every confirmed root cause (list below, filled from the analysis)
-- [ ] Re-measure, update design docs, self-review, PR
+- [x] Re-measure, update design docs, self-review, PR
 
 ## Root causes found
 

@@ -53,6 +53,8 @@ editors; Slides is the driving surface.
 - **User-uploaded brand fonts** (Canva Brand Kit style). Deferred — it
   introduces a license-attestation flow we do not need while we stay
   inside Google Fonts. Noted as a future phase only.
+  `POST /fonts` exists for deck imports and is not that feature: nothing in
+  the product offers a font upload.
 - **Self-hosting the font files.** Deck-embedded fonts are the exception
   (see [Embedded fonts in imported decks](#embedded-fonts-in-imported-decks)).
   For the catalog we keep using the Google Fonts CSS
