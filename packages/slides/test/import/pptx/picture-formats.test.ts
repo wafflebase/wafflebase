@@ -113,6 +113,9 @@ describe('TIFF', () => {
       { w: 1, h: 1, compression: 8, data: [new Uint8Array(deflateSync(new Uint8Array(5_000_000)))] },
     ];
     for (const o of refused) await expect(decodeTiff(buildTiff(o))).rejects.toThrow();
+    // Few bytes, listed as the content of every strip.
+    const shared = { w: 1, h: 200, data: [new Uint8Array(1 << 20)], shared: 199 };
+    await expect(decodeTiff(buildTiff(shared))).rejects.toThrow('too large');
     const cut = buildTiff({ w: 2, h: 2, data }).slice(0, 30);
     await expect(decodeTiff(cut)).rejects.toThrow();
   });

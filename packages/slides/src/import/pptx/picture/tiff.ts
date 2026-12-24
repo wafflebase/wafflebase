@@ -3,6 +3,8 @@ import { unpackFax } from './fax';
 
 /** Strips or tiles, in all planes: 64 thousand decode in moments. */
 const MAX_BOXES = 1 << 16;
+/** Bytes that strips may have beyond those of the file, as when some share theirs. */
+const MAX_SHARED = 1 << 26;
 /** Values one tag may hold: a palette for 16 bits has the most. */
 const MAX_VALUES = 3 << 16;
 const TYPE_SIZES: Record<number, number> = { 1: 1, 3: 2, 4: 4, 6: 1, 7: 1, 8: 2, 9: 4 };
@@ -86,6 +88,9 @@ export async function decodeTiff(file: Uint8Array): Promise<Bitmap | Mosaic> {
   // Tiles may reach over the edge, but not so far that they are the real cost.
   const work = across * boxW * down * boxH * samples;
   if (boxes * planes > MAX_BOXES || work > MAX_PIXELS * 8) throw new RangeError('TIFF too large');
+  let packedBytes = 0;
+  for (let i = 0; i < boxes * planes; i++) packedBytes += Math.min(sizes[i] ?? file.length, file.length);
+  if (packedBytes > file.length + MAX_SHARED) throw new RangeError('TIFF strips too large');
   if (compression === 7) {
     if (planar) throw new Error('unsupported TIFF of JPEG planes');
     const tables = Uint8Array.from(list(TAG.jpegTables));

@@ -1,4 +1,4 @@
-import type { ImageElement } from '../../model/element.js';
+import type { Frame, ImageElement } from '../../model/element.js';
 import type { EmbeddedObjectFile } from '../../model/embedded-object.js';
 import { readTile } from '../../model/picture.js';
 import { pxToEmuX, pxToEmuY } from './units.js';
@@ -9,7 +9,8 @@ import { attr } from './xml.js';
  * (`pic`) inside; `rId` is its part.
  */
 export function objectFrameXml(
-  { id, frame, data }: ImageElement,
+  { id, data }: ImageElement,
+  frame: Frame,
   pic: string,
   { progId }: EmbeddedObjectFile,
   rId: string,
@@ -28,8 +29,8 @@ export function objectFrameXml(
 
 /**
  * Whether an object's frame can show the picture, which is what people see and
- * so wins over the object: a frame has no turn, no tiles and no margin.
+ * so wins over the object: a frame has no turn, no tiles and nothing to play.
  */
 export function canFrameObject({ frame, data }: ImageElement): boolean {
-  return !frame.rotation && !frame.flipH && !frame.flipV && !readTile(data.tile) && data.fit !== 'contain';
+  return !frame.rotation && !frame.flipH && !frame.flipV && !readTile(data.tile) && !data.media;
 }

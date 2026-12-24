@@ -222,6 +222,8 @@ describe('SmartArt layout', () => {
     expect(() => lay(def('<dgm:forEach name="a" axis="self"><dgm:layoutNode name="n"><dgm:forEach ref="a"/></dgm:layoutNode></dgm:forEach>'), items('a'))).toThrow();
     expect(() => lay(def('<dgm:forEach axis="des"><dgm:forEach axis="root des"><dgm:forEach axis="root des"/></dgm:forEach></dgm:forEach>'), many)).toThrow();
     expect(() => lay('process', many)).toThrow();
+    const branches = `<dgm:choose name="c">${'<dgm:if func="var" arg="dir" op="equ" val="x"/>'.repeat(4000)}</dgm:choose>`;
+    expect(() => lay(def(`<dgm:forEach axis="ch">${branches}</dgm:forEach>`), many)).toThrow('too long');
     const odd = def('<dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" val="1e300"/><dgm:constr type="h" for="ch" refType="w" fact="NaN"/><dgm:constr type="w" for="ch" val="-5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n"><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach>');
     expect(lay(odd, items('a', 'b'))).toEqual([]);
     expect(performance.now() - start).toBeLessThan(15_000);

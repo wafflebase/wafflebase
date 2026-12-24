@@ -1,5 +1,5 @@
 import type { SlideComment, SlideCommentThread } from '../../model/comments.js';
-import { elementFrames, liveTextRange, withoutMentions } from '../../model/comments.js';
+import { liveTextRange, withoutMentions } from '../../model/comments.js';
 import { buildElementWorldLookup } from '../../model/group.js';
 import { clampFraction } from '../../model/frame-fraction.js';
 import type { Slide } from '../../model/presentation.js';
@@ -61,38 +61,39 @@ const MONIKER: Record<string, string> = {
   nvCxnSpPr: 'cxnSpMk',
 };
 
-/** Moniker tag and shape id of each element, read off the slide as written. */
-function shapesOf(slideXml: string): Map<string, { tag: string; id: string }> {
-  const out = new Map<string, { tag: string; id: string }>();
-  for (const [, nv, id, name] of slideXml.matchAll(/<p:(nv\w+)><p:cNvPr id="(\d+)" name="([^"]*)"/g)) {
+/** Moniker tag of each shape id, read off the slide as written. */
+function tagsOf(slideXml: string): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const [, nv, id] of slideXml.matchAll(/<p:(nv\w+)><p:cNvPr id="(\d+)"/g)) {
     const tag = MONIKER[nv];
-    if (tag && !out.has(name)) out.set(name, { tag, id });
+    if (tag && !out.has(Number(id))) out.set(Number(id), tag);
   }
   return out;
 }
 
-/** The comments part of `slide`, which was written as `slideXml` with `sldId`. */
+/** The comments part of `slide`, which was written as `written` with `sldId`. */
 export function commentsToXml(
   threads: readonly SlideCommentThread[],
   slide: Slide,
-  slideXml: string,
+  written: { xml: string; spidMap: ReadonlyMap<string, number> },
   sldId: number,
   authors: CommentAuthorList,
 ): string {
-  const frames = elementFrames(slide.elements);
-  const shapes = shapesOf(slideXml);
+  const lookup = buildElementWorldLookup(slide.elements);
+  const tags = tagsOf(written.xml);
   const slideMk = `<pc:docMk xmlns:pc="${PC}"/><pc:sldMk xmlns:pc="${PC}" sldId="${sldId}"/>`;
   const pos = (x: number, y: number): string => `<p188:pos x="${pxToEmu(x)}" y="${pxToEmu(y)}"/>`;
 
   const anchorXml = ({ anchor: { elementId, u, v, x, y, text } }: SlideCommentThread): string => {
-    const frame = elementId === undefined ? undefined : frames.get(elementId);
-    const shape = elementId === undefined ? undefined : shapes.get(escapeXmlAttr(elementId));
-    if (frame && shape) {
-      const el = text && buildElementWorldLookup(slide.elements).get(elementId!);
-      const range = el && liveTextRange(el, text);
+    const el = elementId === undefined ? undefined : lookup.get(elementId);
+    const id = elementId === undefined ? undefined : written.spidMap.get(escapeXmlAttr(elementId));
+    const tag = id === undefined ? undefined : tags.get(id);
+    if (el && tag) {
+      const { frame } = el;
+      const range = liveTextRange(el, text);
       const list = range ? 'txMkLst' : 'deMkLst';
       return (
-        `<ac:${list} xmlns:ac="${AC}">${slideMk}<ac:${shape.tag} id="${shape.id}"/>` +
+        `<ac:${list} xmlns:ac="${AC}">${slideMk}<ac:${tag} id="${id}"/>` +
         (range ? `<ac:txMk cp="${range.start}" len="${range.length}"/>` : '') +
         `</ac:${list}>` +
         pos(clampFraction(u ?? 0.5) * frame.w, clampFraction(v ?? 0.5) * frame.h)

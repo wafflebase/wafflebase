@@ -27,6 +27,12 @@ export interface MediaPlayerOptions {
 }
 
 /** Plays the videos and sounds of one slide at a time. */
+/** What the media of `slide` show before anything plays. */
+export function picturesOnEntry(slide: Slide): Map<string, LivePicture> {
+  return new Map(flattenElements(slide.elements).flatMap((el): [string, LivePicture][] =>
+    el.type === 'image' && readMedia(el.data.media)?.hideStopped ? [[el.id, 'hidden']] : []));
+}
+
 export class MediaPlayer {
   private readonly options: MediaPlayerOptions;
   private players = new Map<string, Player>();
@@ -271,7 +277,7 @@ export class MediaPlayer {
   }
 
   /** What is seen in place of the poster of `id`. */
-  picture(id: string): LivePicture | undefined {
+  picture(id: string): HTMLVideoElement | 'hidden' | undefined {
     const player = this.players.get(id);
     if (!player) return undefined;
     const playing = this.isPlaying(id);
@@ -281,6 +287,21 @@ export class MediaPlayer {
     // The poster again once it is over; a paused one keeps its frame.
     if (!playing && (player.over || node.ended || node.currentTime <= this.start(player) || node.currentTime >= this.end(player))) return undefined;
     return node.readyState >= 2 && node.videoWidth > 0 ? node : undefined;
+  }
+
+  /** What {@link picture} gives for every medium now, to last beyond `leave`. */
+  stills(): Map<string, LivePicture> {
+    const found = new Map<string, LivePicture>();
+    for (const id of this.players.keys()) {
+      const live = this.picture(id);
+      if (live instanceof HTMLVideoElement) {
+        const still = document.createElement('canvas');
+        [still.width, still.height] = [live.videoWidth, live.videoHeight];
+        still.getContext('2d')?.drawImage(live, 0, 0);
+        found.set(id, still);
+      } else if (live) found.set(id, live);
+    }
+    return found;
   }
 
   /** The video that fills the screen now. */

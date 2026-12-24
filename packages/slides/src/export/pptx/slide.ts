@@ -31,6 +31,7 @@ import { pictureFillXml } from './picture.js';
 import { EFFECT_NODE, animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
 import { escapeXmlAttr } from './xml.js';
+import { DEFAULT_CLR_MAP_ATTRS } from './master.js';
 
 // ---------------------------------------------------------------------------
 // Namespace declarations (matching build-minimal-pptx.ts and real PPTX output)
@@ -104,6 +105,9 @@ export function backgroundToXml(bg: Partial<Background> | undefined, ctx: Elemen
  *
  * Returns the renumbered spTree body and the name→id map.
  */
+/** Ends the name of what `<mc:Fallback>` has in place of an element. */
+export const FALLBACK_NAME = '-fallback';
+
 function renumberCNvPrIds(body: string, names: ReadonlyMap<string, string>): { renumbered: string; spidMap: Map<string, number> } {
   const spidMap = new Map<string, number>();
   let counter = 1; // spTree root is 1; elements start at 2
@@ -111,6 +115,9 @@ function renumberCNvPrIds(body: string, names: ReadonlyMap<string, string>): { r
   const renumbered = body.replace(
     /<p:cNvPr id="0" name="([^"]*)"/g,
     (_match, name: string) => {
+      // What stands for a shape in older readers is that shape to animations.
+      const own = name.endsWith(FALLBACK_NAME) ? spidMap.get(name.slice(0, -FALLBACK_NAME.length)) : undefined;
+      if (own !== undefined) return `<p:cNvPr id="${own}" name="${name}"`;
       counter += 1;
       spidMap.set(name, counter);
       return `<p:cNvPr id="${counter}" name="${escapeXmlAttr(names.get(name) ?? '') || name}"`;
@@ -169,7 +176,7 @@ export function spTreeXml(
   // Every serializer writes `cNvPr id="0"`; number them here.
   const { renumbered, spidMap } = renumberCNvPrIds(
     elements.map((el) => elementToXml(el, ctx)).join(''),
-    new Map(elements.flatMap((el) => (typeof el.morphKey === 'string' ? [[escapeXmlAttr(el.id), morphName(el.morphKey)]] : []))),
+    new Map(flattenElements(elements).flatMap((el) => (typeof el.morphKey === 'string' ? [[escapeXmlAttr(el.id), morphName(el.morphKey)]] : []))),
   );
   return { xml: `<p:spTree>${SPTREE_ROOT}${renumbered}</p:spTree>`, spidMap };
 }
@@ -191,6 +198,11 @@ function mediaOf(slide: Slide, ctx: ElementXmlCtx): Map<string, SlideMedia> {
  * appropriate `<Relationship>` entries in the slide's `.rels` file.
  */
 export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
+  return slideWithIds(slide, ctx).xml;
+}
+
+/** {@link slideToXml}, with the number of the shape written for each element. */
+export function slideWithIds(slide: Slide, ctx: ElementXmlCtx): { xml: string; spidMap: ReadonlyMap<string, number> } {
   // 1. Serialize all elements.
   const { xml: spTree, spidMap } = spTreeXml(slide.elements, ctx);
 
@@ -216,14 +228,14 @@ export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
     spTree +
     `</p:cSld>`;
 
-  return (
+  const xml =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<p:sld ${SLIDE_XMLNS}${slide.hideMasterShapes ? ' showMasterSp="0"' : ''}${slide.hidden ? ' show="0"' : ''}>` +
     cSld +
     transition +
     timing +
-    `</p:sld>`
-  );
+    `</p:sld>`;
+  return { xml, spidMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -281,5 +293,28 @@ export function notesSlideToXml(notes: Block[]): string {
     `<p:notes ${SLIDE_XMLNS}>` +
     cSld +
     `</p:notes>`
+  );
+}
+
+/**
+ * The master every notes slide needs: a picture of the slide above the notes,
+ * on A4 as `<p:notesSz>` says.
+ */
+export function notesMasterToXml(): string {
+  const placeholder = (id: number, name: string, type: string, box: string, body: string): string =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>` +
+    `<p:nvPr>${type}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm>${box}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${body}</p:sp>`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<p:notesMaster ${SLIDE_XMLNS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>` +
+    `<p:spTree>${SPTREE_ROOT}` +
+    placeholder(2, 'Slide Image Placeholder 1', '<p:ph type="sldImg" idx="2"/>',
+      '<a:off x="685800" y="1143000"/><a:ext cx="5486400" cy="3086100"/>', '') +
+    placeholder(3, 'Notes Placeholder 2', '<p:ph type="body" sz="quarter" idx="1"/>',
+      '<a:off x="685800" y="4400550"/><a:ext cx="5486400" cy="3600450"/>',
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>') +
+    `</p:spTree></p:cSld><p:clrMap ${DEFAULT_CLR_MAP_ATTRS}/>` +
+    `<p:notesStyle><a:lvl1pPr algn="l"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill>` +
+    `<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:notesStyle></p:notesMaster>`
   );
 }

@@ -55,7 +55,7 @@ import type {
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '../../yorkie/yorkie.types';
 import {
-  elementFrames,
+  buildElementWorldLookup,
   resolveSlideAnchor,
   readSlideAnchor,
   slideAnchorAt,
@@ -800,18 +800,21 @@ function withSref(thread: AnyThread, worksheet: Worksheet): AnyThread {
  * the `quote` it is on while that text is unchanged.
  */
 function slideLocator(deck: SlidesDocument): (thread: AnyThread) => AnyThread {
-  const frames = new Map<string, ReturnType<typeof elementFrames>>();
+  const lookups = new Map<string, ReturnType<typeof buildElementWorldLookup>>();
   return (thread) => {
     const anchor = readSlideAnchor(thread.anchor);
     if (!anchor) return thread;
     const index = deck.slides.findIndex((s) => s.id === anchor.slideId);
-    if (index >= 0 && anchor.elementId && !frames.has(anchor.slideId)) {
-      frames.set(anchor.slideId, elementFrames(deck.slides[index].elements));
+    if (index >= 0 && anchor.elementId && !lookups.has(anchor.slideId)) {
+      lookups.set(
+        anchor.slideId,
+        buildElementWorldLookup(deck.slides[index].elements),
+      );
     }
     const { orphan, quote } = resolveSlideAnchor(
       anchor,
       index < 0 ? [] : [deck.slides[index]],
-      frames.get(anchor.slideId),
+      lookups.get(anchor.slideId),
     );
     return {
       ...thread,

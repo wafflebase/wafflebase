@@ -152,4 +152,5 @@ joins the section before it.
 |---|---|
 | Peer-written or `PUT` values are malformed | Threads and sections are read entry by entry; a bad one is skipped |
 | A comment edit is undone by Mod+Z in the editor | Known, and the same on a board |
+| Undo does not reach an edit of a section or slide that was removed or added again after it | Known: the history of the Yorkie SDK names the old object |
 | Placing threads on every change of a large deck | Only the slides with threads are read (`readSlides`) |

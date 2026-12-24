@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { describe, expect, it, vi } from 'vitest';
 import { exportPptx } from '../../../src/export/pptx/index.js';
 import { importPptx } from '../../../src/import/pptx/index.js';
+import { flattenElements } from '../../../src/model/group.js';
 import type { ImageElement } from '../../../src/model/element.js';
 import type { SlidesDocument } from '../../../src/model/presentation.js';
 import { buildOfficePptx, picture, tx, xfrm } from '../../import/pptx/__fixtures__/build-office-pptx.js';
@@ -186,6 +187,19 @@ describe('what a slideshow does, through import and export', () => {
     const silent = await importPptx(await zip.generateAsync({ type: 'arraybuffer' }), { uploadImage: async () => 'a.png' });
     expect(silent.report.animationMediaDropped).toBe(2 + 6);
     expect(silent.document.slides[0].transition?.sound).toBeUndefined();
+  });
+
+  it('keeps what Morph matches inside a group', async () => {
+    const { document: doc } = await load(await deck());
+    for (const slide of [doc.slides[1], doc.slides[2]]) {
+      const i = slide.elements.findIndex((e) => e.morphKey?.includes('moved'));
+      const [child] = slide.elements.splice(i, 1);
+      slide.elements.push({ id: `g${slide.id}`, type: 'group', frame: child.frame, data: { children: [{ ...child, frame: { ...child.frame, x: 0, y: 0 } }], refSize: { w: child.frame.w, h: child.frame.h } } } as never);
+    }
+    const { document: back } = await again(doc);
+    const inner = [1, 2].map((i) => flattenElements(back.slides[i].elements).find((e) => e.morphKey?.includes('moved')));
+    expect(inner[0]?.morphKey).toBeDefined();
+    expect(inner[1]?.morphKey).toBe(inner[0]!.morphKey);
   });
 
   it('keeps Morph, and what it matches', async () => {

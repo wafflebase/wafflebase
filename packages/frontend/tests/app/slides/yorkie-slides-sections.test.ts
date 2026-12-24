@@ -49,6 +49,24 @@ describe('YorkieSlidesStore sections', () => {
     expect(run(new YorkieSlidesStore(makeDoc()))).toEqual(run(new MemSlidesStore()));
   });
 
+  it('keeps every slide in its section when one with a stray tag is duplicated', () => {
+    const doc = makeDoc();
+    const store = new YorkieSlidesStore(doc);
+    let ids: string[] = [];
+    store.batch(() => (ids = ['blank', 'quote'].map((l) => store.addSlide(l))));
+    store.batch(() => store.addSection(ids[1], 'B'));
+    const [a, b] = store.read().sections!.map((s) => s.id);
+    // What two moves at once can leave.
+    doc.update((r) => {
+      r.slides[0].sectionId = b;
+      r.slides[1].sectionId = a;
+    });
+    const before = shape(store.read());
+    store.batch(() => store.duplicateSlide(ids[0]));
+    const after = shape(store.read());
+    expect(after.map((s) => s.slides.length > 0)).toEqual(before.map((s) => s.slides.length > 0));
+  });
+
   it('undoes each operation as one step', () => {
     const doc = makeDoc();
     const store = new YorkieSlidesStore(doc);

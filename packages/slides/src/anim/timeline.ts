@@ -71,8 +71,9 @@ export interface CompileOptions {
 }
 
 export function compileTimeline(slide: Pick<Slide, 'animations'>, opts?: CompileOptions): Step[] {
-  const raw = (slide.animations ?? []).filter(
-    (a) => !opts?.existingElementIds || opts.existingElementIds.has(a.elementId),
+  // A peer writes these: a list may be none, or have holes.
+  const raw = (Array.isArray(slide.animations) ? slide.animations : []).filter(
+    (a) => !!a && (!opts?.existingElementIds || opts.existingElementIds.has(a.elementId)),
   );
   const seq = expandParagraphs(raw, opts?.paragraphCounts);
 

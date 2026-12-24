@@ -73,6 +73,41 @@ describe('sections in the thumbnail panel', () => {
     expect(rows()).toBe('[Intro] 0 1 [Body] 2 3');
   });
 
+  it('lets the click that ends a rename do its work', () => {
+    const { rows, header, menu, panel, store } = mount();
+    menu(header('Intro'), 'Rename section');
+    const input = panel.querySelector('input')!;
+    input.value = 'Start';
+    input.dispatchEvent(new Event('input'));
+    const body = header('Body');
+    body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    input.dispatchEvent(new FocusEvent('blur'));
+    expect(body.isConnected).toBe(true);
+    body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    body.click();
+    expect(store.read().sections![0].name).toBe('Start');
+    expect(rows()).toBe('[Start] 0 1 [Body]');
+  });
+
+  it('keeps the focus on a folded section far down the list', async () => {
+    const { store, header, panel } = mount();
+    let id = '';
+    store.batch(() => {
+      for (let i = 0; i < 30; i++) id = store.addSlide('blank');
+      store.addSection(id, 'Far');
+    });
+    const until = async (ok: () => boolean) => {
+      for (let i = 0; i < 50 && !ok(); i++) await new Promise((r) => requestAnimationFrame(r));
+    };
+    header('Intro').click();
+    await until(() => !!header('Far'));
+    header('Far').focus();
+    header('Far').click();
+    await until(() => !!header('Far'));
+    expect(document.activeElement).toBe(header('Far'));
+    expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
   it('renames in place', () => {
     const { rows, header, menu, panel, store } = mount();
     menu(header('Body'), 'Rename section');

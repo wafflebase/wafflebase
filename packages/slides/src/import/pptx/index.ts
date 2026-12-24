@@ -4,6 +4,7 @@ import type { Master } from '../../model/master';
 import { BUILT_IN_LAYOUTS, scaleLayoutsToHeight } from '../../model/layout';
 import { BUILT_IN_THEMES } from '../../themes';
 import type { Theme } from '../../model/theme';
+import { flattenElements } from '../../model/group';
 import { isMorph } from '../../anim/transition-effects';
 import { emuScale, deckLogicalHeight, DEFAULT_WIDESCREEN_EMU, EMU_PER_INCH } from './geometry';
 import type { ImageParseContext } from './image';
@@ -257,7 +258,7 @@ export async function importPptx(
   }
   slides.forEach((slide, i) => {
     if (!isMorph(slide.transition) && !isMorph(slides[i + 1]?.transition)) return;
-    for (const el of slide.elements) {
+    for (const el of flattenElements(slide.elements)) {
       const key = morphKeys.get(el.id);
       if (key) el.morphKey = key.slice(0, MAX_MORPH_KEY);
     }

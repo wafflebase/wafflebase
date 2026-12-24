@@ -188,6 +188,58 @@ describe('embedded objects', () => {
     }
   });
 
+  it('keeps the look of the preview, and where it is when it does not fill its frame', async () => {
+    const pic = picture('rI', 0, 0, 5, 5).replace(
+      '</p:spPr>',
+      `<a:ln w="25400"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln><a:effectLst><a:outerShdw blurRad="50800" dist="38100"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst></p:spPr>`,
+    );
+    const { slide, document } = await load(
+      frame(OLE, `<p:oleObj r:id="rO" progId="Excel.Sheet.12"><p:embed/>${pic}</p:oleObj>`),
+      [image, ['rO', `${OFFICE}/package`, '../embeddings/a.xlsx']],
+      { 'ppt/embeddings/a.xlsx': xlsx },
+    );
+    const el = slide.elements[0] as ImageElement;
+    expect(el.data.stroke).toMatchObject({ width: 4 });
+    expect(el.data.effects).toBeDefined();
+
+    // 1024 by 1024 pixels, in a frame of 800 by 400.
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 4, 0, 0, 0, 4, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    const onObjectsDropped = vi.fn();
+    const send = async () => {
+      const bytes = await exportPptx(document, { fetchImage: async () => ({ bytes: png, mime: 'image/png' }), onObjectsDropped });
+      return (await importPptx(new Uint8Array(bytes).buffer, { uploadImage: async () => 'u' })).document.slides[0].elements[0] as ImageElement;
+    };
+    el.data.fit = 'contain';
+    const again = await send();
+    expect(again.frame).toMatchObject({ x: 300, y: 200, w: 400, h: 400 });
+    expect(again.data).toMatchObject({ object: el.data.object, stroke: el.data.stroke, effects: el.data.effects });
+    expect(onObjectsDropped).not.toHaveBeenCalled();
+
+    // A frame has nowhere to say how it turns, nor what it plays.
+    el.frame.rotation = 1;
+    expect((await send()).data.object).toBeUndefined();
+    expect(onObjectsDropped.mock.calls).toEqual([[1]]);
+  });
+
+  it('counts ink and 3-D models, of which only a picture is left', async () => {
+    const alternate = (inner: string) =>
+      '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">' +
+      `<mc:Choice Requires="x">${inner}</mc:Choice><mc:Fallback>${picture('rI', 0, 0, 5, 5)}</mc:Fallback></mc:AlternateContent>`;
+    const { slide, report } = await load(
+      alternate('<p:contentPart r:id="rInk"/>') +
+        alternate(frame('http://schemas.microsoft.com/office/drawing/2017/model3d', '<am3d:model3d xmlns:am3d="x"/>')),
+      [image],
+    );
+    expect(slide.elements.map((e) => e.type)).toEqual(['image', 'image']);
+    expect(report.notices()).toEqual([{ kind: 'objectsAsPictures', count: 2 }]);
+  });
+
+  it('counts what the Selection Pane hides', async () => {
+    const { slide, report } = await load(picture('rI', 0, 0, 5, 5).replace('<p:cNvPr ', '<p:cNvPr hidden="1" ') + picture('rI', 0, 0, 5, 5), [image]);
+    expect(slide.elements).toHaveLength(1);
+    expect(report.notices()).toEqual([{ kind: 'hiddenObjectsSkipped', count: 1 }]);
+  });
+
   it('drops and counts what it does not pass on', async () => {
     const ole = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
     const packaged = file(...ole, ...Array.from('\u0001Ole10Native', (c) => [c.charCodeAt(0), 0]).flat());

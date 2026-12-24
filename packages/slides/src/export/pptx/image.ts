@@ -9,6 +9,13 @@ import { effectsToXml } from './effects.js';
 import { avLstXml, attr, escapeXmlAttr } from './xml.js';
 import { presetAdjustmentNames } from '../../view/canvas/shapes/preset.js';
 
+/** Where the picture itself is: `'contain'` leaves a margin in the frame. */
+export function pictureFrame({ frame, data }: ImageElement, natural?: MediaSize | null): Frame {
+  if (!natural || data.fit !== 'contain' || readTile(data.tile) || readCrop(data.crop)) return frame;
+  const r = containRect(natural.w, natural.h, frame.w, frame.h);
+  return r ? { ...frame, x: frame.x + r.x, y: frame.y + r.y, w: r.w, h: r.h } : frame;
+}
+
 /**
  * Serialize an {@link ImageElement} to a `<p:pic>` element.
  *
@@ -58,7 +65,7 @@ export function imageToXml(
   resolvePicture?: PictureResolver,
 ): string {
   const { data } = el;
-  let { frame } = el;
+  const frame = pictureFrame(el, natural);
   let crop = readCrop(data.crop);
   // A `<p:pic>` is always stretched, so a tiled picture is a shape's fill.
   const tiled = !!natural && !!readTile(data.tile);
@@ -66,9 +73,6 @@ export function imageToXml(
     // `fit` does not apply to tiles.
   } else if (!crop && natural && data.fit === 'cover') {
     crop = coverCrop(natural.w, natural.h, frame.w, frame.h) ?? undefined;
-  } else if (!crop && natural && data.fit === 'contain') {
-    const r = containRect(natural.w, natural.h, frame.w, frame.h);
-    if (r) frame = { ...frame, x: frame.x + r.x, y: frame.y + r.y, w: r.w, h: r.h };
   }
 
   // Non-visual props

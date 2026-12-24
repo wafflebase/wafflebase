@@ -148,6 +148,8 @@ export const emfStretchDib = (
 };
 
 export interface TiffOptions {
+  /** Times the strips are listed again, all sharing the same bytes. */
+  shared?: number;
   w: number;
   h: number;
   bits?: number;
@@ -175,11 +177,15 @@ export function buildTiff(o: TiffOptions): Uint8Array {
   let at = 8;
   const offsets = o.data.map((d) => (at += d.length) - d.length);
   const sizes = o.data.map((d) => d.length);
+  for (let i = 0, n = offsets.length * (o.shared ?? 0); i < n; i++) {
+    offsets.push(offsets[i]);
+    sizes.push(sizes[i]);
+  }
   if (o.tile) {
     tags.push([322, 4, [o.tile.w]], [323, 4, [o.tile.h]], [324, 4, offsets], [325, 4, sizes]);
   } else {
     tags.push([273, 4, offsets], [279, 4, sizes]);
-    if (!tags.some(([tag]) => tag === 278)) tags.push([278, 4, [Math.ceil(o.h / o.data.length)]]);
+    if (!tags.some(([tag]) => tag === 278)) tags.push([278, 4, [Math.ceil(o.h / offsets.length)]]);
   }
   tags.sort((a, b) => a[0] - b[0]);
   const directory = at + (at % 2);

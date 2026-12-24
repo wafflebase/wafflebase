@@ -1171,6 +1171,8 @@ export class YorkieSlidesStore implements SlidesStore {
     this.withUpdate((r) => {
       const idx = r.slides.findIndex((s) => s.id === slideId);
       if (idx === -1) throw new Error(`Slide not found: ${slideId}`);
+      // A stray tag would count twice, and could take other slides along.
+      this.applySectionEdit(r, { tags: sectionTagFixes(readSectionedDeck(r)) });
       const src = r.slides[idx];
       const sourceBackground = yorkieToPlain<YorkieSlide['background']>((src as { background: unknown }).background);
       const sourceLayoutId = (src as { layoutId: string }).layoutId;
@@ -1736,6 +1738,11 @@ export class YorkieSlidesStore implements SlidesStore {
           writeFrame(p, { y: p.frame.y * factor, h: p.frame.h * factor });
         }
       }
+      // The pins of comments keep their place among the elements.
+      for (const id of Object.keys(r.comments ?? {})) {
+        const anchor = r.comments![id]?.anchor;
+        if (anchor?.kind === 'slides' && typeof anchor.y === 'number') anchor.y *= factor;
+      }
       (r.meta as unknown as { slideHeight?: number }).slideHeight = height;
     });
   }
@@ -1881,6 +1888,7 @@ export class YorkieSlidesStore implements SlidesStore {
           id,
           type: 'text',
           frame: { ...init.frame },
+          ...(init.morphKey !== undefined && { morphKey: init.morphKey }),
           // Keep everything beside the blocks (autofit, anchor, inset,
           // direction, …): a pasted text box must look like its source.
           data: { ...clone(body), blocks: clone(blocks ?? []) },

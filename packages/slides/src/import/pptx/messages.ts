@@ -24,6 +24,7 @@ export type ImportNoticeKind =
   | 'smartArtPlaceholders'
   | 'smartArtApproximated'
   | 'objectsAsPictures'
+  | 'hiddenObjectsSkipped'
   | 'metafilesApproximated'
   | 'pictureEffectsDropped'
   | 'animationPresetsUnmapped'
@@ -66,6 +67,7 @@ export const pptxImportMessages = defineMessages<{
       smartArtPlaceholders: (n) => `${n} SmartArt graphic(s) → placeholder`,
       smartArtApproximated: (n) => `${n} SmartArt graphic(s) laid out again, may differ slightly`,
       objectsAsPictures: (n) => `${n} embedded object(s) → picture`,
+      hiddenObjectsSkipped: (n) => `${n} hidden object(s) left out`,
       metafilesApproximated: (n) => `${n} EMF/WMF/PICT picture(s) drawn in part`,
       pictureEffectsDropped: (n) => `${n} picture recoloring(s) dropped`,
       animationPresetsUnmapped: (n) => `${n} animation preset(s) unmapped`,
@@ -104,6 +106,7 @@ export const pptxImportMessages = defineMessages<{
       smartArtPlaceholders: (n) => `SmartArt ${n}개 → 자리표시자`,
       smartArtApproximated: (n) => `SmartArt ${n}개 다시 배치됨(조금 다를 수 있음)`,
       objectsAsPictures: (n) => `포함된 개체 ${n}개 → 그림`,
+      hiddenObjectsSkipped: (n) => `숨긴 개체 ${n}개 제외`,
       metafilesApproximated: (n) => `EMF/WMF/PICT 그림 ${n}개 일부만 표시`,
       pictureEffectsDropped: (n) => `그림 색 변경 ${n}개 제외`,
       animationPresetsUnmapped: (n) => `매핑되지 않은 애니메이션 프리셋 ${n}개`,

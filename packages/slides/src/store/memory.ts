@@ -298,6 +298,9 @@ export class MemSlidesStore implements SlidesStore {
       }
       e.frame = computeConnectorFrame(e, lookup);
     }
+    // A stray tag would count twice, and could take other slides along.
+    for (const [id, tag] of sectionTagFixes(this.doc)) this.requireSlide(id).sectionId = tag;
+    if (source.sectionId !== undefined) copy.sectionId = source.sectionId;
     delete copy.animations;
     delete copy.triggers;
     Object.assign(copy, remapMotion(source, idMap));

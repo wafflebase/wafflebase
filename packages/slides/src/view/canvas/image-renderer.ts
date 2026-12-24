@@ -28,7 +28,7 @@ export function drawImage(
   data: ImageElement['data'],
   onLoad: () => void,
   theme?: Theme,
-  live?: HTMLVideoElement,
+  live?: LiveFrame,
 ): boolean {
   const img = live ?? getOrLoadImage(data.src, onLoad);
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
@@ -60,12 +60,14 @@ export function drawImage(
 }
 
 /** What a playing video or sound shows in place of its poster. */
-export type LivePicture = HTMLVideoElement | 'hidden';
+export type LivePicture = LiveFrame | 'hidden';
+/** A video, or a frame of one that is no longer loaded. */
+type LiveFrame = HTMLVideoElement | HTMLCanvasElement;
 
 /** The current frame of a video, cropped and faded as its poster is. */
 function drawFrame(
   ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
+  video: LiveFrame,
   { w, h }: FrameSize,
   data: ImageElement['data'],
 ): void {
@@ -91,7 +93,7 @@ export function drawImageElement(
   data: ImageElement['data'],
   theme: Theme,
   onLoad: () => void,
-  live?: HTMLVideoElement,
+  live?: LiveFrame,
 ): boolean {
   const painted = drawImage(ctx, size, data, onLoad, theme, live);
   if (painted && data.stroke && data.stroke.width > 0) {

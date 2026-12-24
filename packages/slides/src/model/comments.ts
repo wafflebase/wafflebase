@@ -1,5 +1,5 @@
 import { mentionBodyToPlainText, parseMentionBody } from '@wafflebase/core/chat-markdown';
-import type { Element, Frame } from './element';
+import { generateId, type Element, type Frame } from './element';
 import type { Slide } from './presentation';
 import { clampFraction, frameFractionToWorld, worldToFrameFraction } from './frame-fraction';
 import { buildElementWorldLookup } from './group';
@@ -144,7 +144,9 @@ export function readImportedComments(raw: unknown, now: number = Date.now()): Sl
   if (!Array.isArray(raw)) return [];
   const byId = new Map<string, SlideCommentThread>();
   for (const t of raw as Array<Partial<SlideCommentThread> | null>) {
-    const id = str(t?.id);
+    const given = str(t?.id);
+    // It becomes a key of the shared document, which takes no dots.
+    const id = given && !/^[\w-]{1,128}$/.test(given) ? generateId() : given;
     const anchor = readSlideAnchor(t?.anchor);
     if (!t || !id || !anchor || byId.has(id) || !Array.isArray(t.comments)) continue;
     const seen = new Set<string>();
@@ -212,26 +214,25 @@ export interface ResolvedSlideAnchor<S = Slide> {
 }
 
 /**
- * Resolve `anchor` against its slide. `frames` are those of that slide
- * ({@link elementFrames}), for a caller that resolves many.
+ * Resolve `anchor` against its slide. `lookup` is that slide's
+ * {@link buildElementWorldLookup}, for a caller that resolves many.
  */
 export function resolveSlideAnchor<S extends Pick<Slide, 'id' | 'elements'>>(
   anchor: SlideCommentAnchor,
   slides: readonly S[],
-  frames?: ReadonlyMap<string, Frame>,
+  lookup?: ReadonlyMap<string, Element>,
 ): ResolvedSlideAnchor<S> {
   const slide = slides.find((s) => s.id === anchor.slideId);
   if (!slide) return { orphan: true };
   const { x, y } = anchor;
   const stored = x !== undefined && y !== undefined ? { point: { x, y } } : {};
   if (anchor.elementId === undefined) return { slide, ...stored, orphan: false };
-  const frame = (frames ?? elementFrames(slide.elements)).get(anchor.elementId);
-  if (!frame) return { slide, ...stored, orphan: true };
-  const el = anchor.text && buildElementWorldLookup(slide.elements).get(anchor.elementId);
-  const quote = el && liveTextRange(el, anchor.text)?.quote;
+  const el = (lookup ?? buildElementWorldLookup(slide.elements)).get(anchor.elementId);
+  if (!el) return { slide, ...stored, orphan: true };
+  const quote = liveTextRange(el, anchor.text)?.quote;
   return {
     slide,
-    point: frameFractionToWorld(frame, anchor.u ?? 0.5, anchor.v ?? 0.5),
+    point: frameFractionToWorld(el.frame, anchor.u ?? 0.5, anchor.v ?? 0.5),
     orphan: false,
     ...(quote && { quote }),
   };

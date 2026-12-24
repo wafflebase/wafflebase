@@ -102,16 +102,19 @@ export async function exportSlidesPptxAndDownload(
     documentId,
     comments = [],
     onCommentsDropped,
+    onObjectsDropped,
   }: {
     /** Without it the deck's videos and sounds are left out. */
     documentId?: string;
     comments?: readonly SlideCommentThread[];
     onCommentsDropped?: (threads: number) => void;
+    onObjectsDropped?: (objects: number) => void;
   } = {},
 ): Promise<void> {
   const bytes = await exportPptx(doc, {
     comments,
     onCommentsDropped,
+    onObjectsDropped,
     fetchImage: async (src) => {
       const blob = await docsImageFetcher(src);
       return {

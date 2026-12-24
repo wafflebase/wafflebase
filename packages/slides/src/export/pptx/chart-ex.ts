@@ -19,6 +19,7 @@ import type { ChartElement, Stroke } from '../../model/element.js';
 import { byIndex, words, type Cell, type ChartWriter } from './chart.js';
 import { pxToEmuX, pxToEmuY } from './units.js';
 import { attr } from './xml.js';
+import { FALLBACK_NAME } from './slide.js';
 
 const CX_NS = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
@@ -40,7 +41,7 @@ export function chartExFrameToXml(el: ChartElement, rId: string, type: ChartPlot
     `<p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm>${box}</p:xfrm>` +
     `<a:graphic><a:graphicData uri="${CX_NS}"><cx:chart xmlns:cx="${CX_NS}" r:id="${rId}"/></a:graphicData></a:graphic>` +
     `</p:graphicFrame></mc:Choice><mc:Fallback>` +
-    `<p:sp><p:nvSpPr><p:cNvPr id="0"${attr('name', `${el.id}-fallback`)}${attr('descr', data.alt)}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+    `<p:sp><p:nvSpPr><p:cNvPr id="0"${attr('name', el.id + FALLBACK_NAME)}${attr('descr', data.alt)}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
     `<p:spPr><a:xfrm>${box}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="E6E6E6"/></a:solidFill></p:spPr>` +
     `<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="en-US" sz="1200"><a:solidFill><a:srgbClr val="404040"/></a:solidFill></a:rPr>` +
     `<a:t>${words(data.title || 'Chart')}: this kind of chart needs a newer application.</a:t></a:r></a:p></p:txBody></p:sp>` +

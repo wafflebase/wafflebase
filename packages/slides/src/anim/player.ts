@@ -53,6 +53,7 @@ class Sequence {
   readonly runs = new Map<number, Run>();
   private readonly durations: number[];
   private readonly endless: boolean[];
+  private readonly cues = new Map<number, Cue[]>();
 
   constructor(readonly steps: readonly Step[]) {
     this.durations = steps.map(stepDurationMs);
@@ -120,7 +121,8 @@ class Sequence {
     const run = this.current;
     if (!run) return [];
     const elapsed = run.settled ? Infinity : this.elapsed(this.index, now);
-    const cues = mediaCues(this.steps[this.index]);
+    let cues = this.cues.get(this.index);
+    if (!cues) this.cues.set(this.index, (cues = mediaCues(this.steps[this.index])));
     const due = cues.slice(run.told).filter((cue) => cue.ms <= elapsed);
     run.told += due.length;
     return due;
@@ -132,25 +134,27 @@ type Cue = { ms: number } & (
   | { sound: string; volume?: number }
 );
 
+/** Most cues of one step: its repeats multiply, and a peer may have written them. */
+const MAX_CUES = 1024;
+
 function mediaCues(step: Step): Cue[] {
-  return step.items
-    .flatMap(({ anim, startAtMs }): Cue[] => {
-      const timing = animationTiming(anim);
-      const rate = timing ? timingRate(anim, timing.of.durationMs) : 1;
-      const sound = typeof anim.sound === 'string' ? [{ ms: startAtMs, sound: anim.sound, volume: anim.soundVolume }] : [];
-      const commands = (timing?.behaviors ?? []).flatMap((b): Cue[] =>
-        b.kind === 'media'
-          ? runStarts(timing!, spanMs(timing!)).flatMap((run) =>
-              runStarts(b, b.dur ?? 0).map((again) => ({
-                ms: startAtMs + (run + (b.delay ?? 0) + again) * rate,
-                elementId: anim.elementId, command: b.command, at: b.at,
-              })),
-            )
-          : [],
-      );
-      return [...sound, ...commands];
-    })
-    .sort((a, b) => a.ms - b.ms);
+  const cues: Cue[] = [];
+  for (const { anim, startAtMs } of step.items) {
+    if (typeof anim.sound === 'string') cues.push({ ms: startAtMs, sound: anim.sound, volume: anim.soundVolume });
+    const timing = animationTiming(anim);
+    if (!timing?.behaviors.some((b) => b.kind === 'media')) continue;
+    const rate = timingRate(anim, timing.of.durationMs);
+    const runs = runStarts(timing, spanMs(timing));
+    for (const b of timing.behaviors) {
+      if (b.kind !== 'media') continue;
+      const again = runStarts(b, b.dur ?? 0);
+      for (let i = 0; i < runs.length * again.length && cues.length < MAX_CUES; i++) {
+        const at = runs[Math.floor(i / again.length)] + again[i % again.length];
+        cues.push({ ms: startAtMs + (at + (b.delay ?? 0)) * rate, elementId: anim.elementId, command: b.command, at: b.at });
+      }
+    }
+  }
+  return cues.sort((a, b) => a.ms - b.ms);
 }
 
 export class AnimationPlayer {

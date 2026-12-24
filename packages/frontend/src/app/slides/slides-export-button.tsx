@@ -116,6 +116,8 @@ export function SlidesExportButton({
               comments: comments?.threads,
               onCommentsDropped: (n) =>
                 toast.warning(msg.export.commentsLeftOut(n)),
+              onObjectsDropped: (n) =>
+                toast.warning(msg.export.objectsLeftOut(n)),
             }),
           )
         }

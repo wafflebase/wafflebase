@@ -290,7 +290,7 @@ function cNvPrOf(el: Element): Element | undefined {
  * Every walk of the tree goes through here, so a connector never attaches to
  * a shape that was not imported.
  */
-function shapeNodes(parent: Element): Element[] {
+function shapeNodes(parent: Element, report?: ImportReport): Element[] {
   const out: Element[] = [];
   for (let i = 0; i < parent.childNodes.length; i++) {
     const n = parent.childNodes[i];
@@ -298,11 +298,18 @@ function shapeNodes(parent: Element): Element[] {
     const el = n as Element;
     if (el.localName === 'AlternateContent') {
       const branch = pickAlternate(el);
-      if (branch) out.push(...shapeNodes(branch));
+      // Ink and 3-D models are files of their own, of which only a picture is left.
+      if (report && branch?.localName === 'Fallback' && (descendant(el, 'contentPart') || descendant(el, 'model3d'))) {
+        report.objectsAsPictures += 1;
+      }
+      if (branch) out.push(...shapeNodes(branch, report));
       continue;
     }
     const cNvPr = cNvPrOf(el);
-    if (cNvPr && attrBool(cNvPr, 'hidden') === true) continue;
+    if (cNvPr && attrBool(cNvPr, 'hidden') === true) {
+      if (report) report.hiddenObjectsSkipped += 1;
+      continue;
+    }
     out.push(el);
   }
   return out;
@@ -465,7 +472,7 @@ async function parseSpTreeChildren(
   transform: GroupTransform,
 ): Promise<SlideElement[]> {
   const out: SlideElement[] = [];
-  for (const el of shapeNodes(spTree)) {
+  for (const el of shapeNodes(spTree, ctx.report)) {
     if (el.localName === 'grpSp') {
       const group = await parseGrpSp(el, ctx, transform);
       if (!group) continue;
@@ -538,6 +545,15 @@ function applyTransformToElement(
   return { ...elem, frame: applyGroupTransform(elem.frame, transform) };
 }
 
+/** Give `img` the outline and effects of its `<p:pic>`. */
+function addPictureLook(img: ImageElement, pic: Element, ctx: SlideParseContext): void {
+  const spPr = child(pic, 'spPr');
+  const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(pic, ctx));
+  if (stroke) img.data.stroke = stroke;
+  const effects = parseEffects(spPr, ctx.scale, effectContext(pic, ctx));
+  if (effects) img.data.effects = effects;
+}
+
 async function parseChild(
   el: Element,
   ctx: SlideParseContext,
@@ -565,10 +581,7 @@ async function parseChild(
       );
       const img = await parsePic(el, imageContext(ctx, transform), frame);
       if (!img) return undefined;
-      const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(el, ctx));
-      if (stroke) img.data.stroke = stroke;
-      const effects = parseEffects(spPr, ctx.scale, effectContext(el, ctx));
-      if (effects) img.data.effects = effects;
+      addPictureLook(img, el, ctx);
       return [img];
     }
     case 'cxnSp': {
@@ -585,7 +598,12 @@ async function parseChild(
         return parseChartFrame(el, ctx, fallback && (() => parseSpTreeChildren(fallback, ctx, IDENTITY_TRANSFORM)));
       }
       if (uri === DIAGRAM_URI) return parseDiagramFrame(el, ctx);
-      if (uri === OLE_URI) return parseOleFrame(el, ctx, transform);
+      if (uri === OLE_URI) {
+        const parsed = await parseOleFrame(el, ctx, transform);
+        const pic = descendant(el, 'pic');
+        for (const img of parsed ?? []) if (pic && img.type === 'image') addPictureLook(img, pic, ctx);
+        return parsed;
+      }
       if (descendant(el, 'tbl')) return parseTable(el, ctx);
       // Anything else with a `<p:graphicFrame>` wrapper (media, …) has no
       // painter support yet. `parseTable` would silently return `[]`

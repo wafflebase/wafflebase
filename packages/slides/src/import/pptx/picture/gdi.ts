@@ -309,10 +309,25 @@ export class Gdi {
 
   // --- painting ---
 
+  /** Nothing more can be drawn: playing on would only take time. */
+  get full(): boolean {
+    return this.written > MAX_SVG_CHARS;
+  }
+
+  private count(chars: number): void {
+    this.written += chars;
+    if (this.full) throw new RangeError('drawing too large');
+  }
+
+  /** Count pixels about to be decoded, drawn or colored. */
+  private countPixels(pixels: number): void {
+    this.budget.pixels -= pixels;
+    if (this.budget.pixels < 0) throw new RangeError('too many pixels');
+  }
+
   /** Add an element; `blend` mixes it with what is below. */
   write(markup: string, blend = ''): void {
-    this.written += markup.length + 80;
-    if (this.written > MAX_SVG_CHARS) throw new RangeError('drawing too large');
+    this.count(markup.length + 80);
     const { clip } = this.dc;
     // On one element: a clip around it would hide from it what it blends with.
     const attrs =
@@ -328,8 +343,7 @@ export class Gdi {
   define(kind: string, attrs: string, body: string): number {
     const id = ++this.ids;
     const markup = `<${kind} id="${kind === 'clipPath' ? 'c' : 'p'}${id}" ${attrs}>${body}</${kind}>`;
-    this.written += markup.length;
-    if (this.written > MAX_SVG_CHARS) throw new RangeError('drawing too large');
+    this.count(markup.length);
     this.defs.push(markup);
     return id;
   }
@@ -344,6 +358,7 @@ export class Gdi {
     const at = brushOrg[0] || brushOrg[1] ? `x="${n(brushOrg[0])}" y="${n(brushOrg[1])}" ` : '';
     let id: number;
     if (brush.bitmap) {
+      if (brush.mono) this.countPixels(brush.bitmap.width * brush.bitmap.height);
       const bitmap = brush.mono ? twoColors(brush.bitmap, textColor, backColor) : brush.bitmap;
       const size = `width="${bitmap.width}" height="${bitmap.height}"`;
       id = this.define('pattern', `${at}${size} patternUnits="userSpaceOnUse"`, this.image(bitmap, size));
@@ -748,8 +763,7 @@ export class Gdi {
     const to = (max: number, ...v: number[]): number => Math.min(max, Math.ceil(Math.max(...v)) + 1);
     const [x0, x1] = [from(p.x, q.x, r.x), to(width, p.x, q.x, r.x)];
     const [y0, y1] = [from(p.y, q.y, r.y), to(height, p.y, q.y, r.y)];
-    this.budget.pixels -= Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
-    if (this.budget.pixels < 0) throw new RangeError('too many pixels');
+    this.countPixels(Math.max(0, x1 - x0) * Math.max(0, y1 - y0));
     const reach = 1.5 * Math.max(Math.hypot(q.x - p.x, q.y - p.y), Math.hypot(r.x - p.x, r.y - p.y), Math.hypot(q.x - r.x, q.y - r.y)) / Math.abs(area);
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
@@ -772,8 +786,7 @@ export class Gdi {
   /** An `<image>` whose bytes `finish` puts in place. */
   image(picture: Picture, attrs: string): string {
     const part = 'part' in picture ? picture.part : undefined;
-    this.budget.pixels -= part ? part.fullWidth * part.fullHeight : picture.width * picture.height;
-    if (this.budget.pixels < 0) throw new RangeError('too many pixels');
+    this.countPixels(part ? part.fullWidth * part.fullHeight : picture.width * picture.height);
     const href = `preserveAspectRatio="none" href="\u0000${this.images.push(picture) - 1}\u0000"`;
     if (!part) return `<image ${attrs} ${href}/>`;
     return (
@@ -889,8 +902,8 @@ export class Gdi {
     if (update && total !== undefined) this.dc.at = [origin[0] + total / (sx || 1), origin[1]];
     else if (update && Array.from(raw, extra).some(Boolean)) this.unsupported++;
     if (this.open) {
+      this.count(raw.length * 20);
       this.pathText.push(element);
-      this.written += raw.length * 20;
       return;
     }
     const markup = element(` fill="${textColor}"`);
@@ -940,7 +953,13 @@ const isOneFigure = (d: string): boolean => /^M[^MC]*$/.test(d) && (d.match(/L/g
 export function twoColors({ width, height, data }: Bitmap, black: string, white: string): Bitmap {
   const out = createBitmap(width, height);
   const colors = [black, white].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
-  for (let i = 0; i < data.length; i += 4) out.data.set([...colors[data[i] > 127 ? 1 : 0], 255], i);
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = colors[data[i] > 127 ? 1 : 0];
+    out.data[i] = r;
+    out.data[i + 1] = g;
+    out.data[i + 2] = b;
+    out.data[i + 3] = 255;
+  }
   return out;
 }
 

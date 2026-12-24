@@ -100,8 +100,8 @@ class Builder {
     return root;
   }
 
-  private spend(): void {
-    if (++this.work > MAX_WORK) throw new RangeError('SmartArt rules take too long');
+  private spend(work = 1): void {
+    if ((this.work += work) > MAX_WORK) throw new RangeError('SmartArt rules take too long');
   }
 
   private box(el: Element, point: Point, parent: Box | undefined, depth: number): Box {
@@ -138,8 +138,14 @@ class Builder {
           break;
         case 'shape': box.shape = rule; break;
         case 'presOf': box.textPoints = select(this.data, point, rule); break;
-        case 'constrLst': box.constraints.push(...children(rule, 'constr')); break;
-        case 'ruleLst': box.rules.push(...children(rule, 'rule')); break;
+        case 'constrLst':
+        case 'ruleLst': {
+          const constraints = rule.localName === 'constrLst';
+          const list = children(rule, constraints ? 'constr' : 'rule');
+          this.spend(list.length);
+          for (const r of list) (constraints ? box.constraints : box.rules).push(r);
+          break;
+        }
         case 'varLst': {
           const saved = box.pres && child(box.pres.prSet, 'presLayoutVars');
           for (const list of [rule, saved]) {
@@ -163,6 +169,7 @@ class Builder {
   }
 
   private holds(test: Element, point: Point, box: Box): boolean {
+    this.spend();
     const wanted = normalized(attr(test, 'val') ?? '');
     let actual: string;
     if (attr(test, 'func') === 'var') {
@@ -186,6 +193,7 @@ class Builder {
 
   private measure(test: Element, point: Point): number {
     const points = select(this.data, point, test);
+    this.spend(points.length);
     const func = attr(test, 'func');
     if (func === 'cnt') return points.length;
     if (func === 'maxDepth') return Math.max(0, maxDepth(this.data, points) - point.depth);

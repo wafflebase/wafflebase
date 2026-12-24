@@ -36,7 +36,7 @@ export async function playEmf(file: Uint8Array, nesting = 0): Promise<Drawing | 
   const player = new EmfPlayer(new Gdi({ l, t, r, b }, perMm), nesting);
   for (let at = 0, count = 0; at + 8 <= file.length; count++) {
     const size = view.getUint32(at + 4, true);
-    if (count >= MAX_RECORDS) {
+    if (count >= MAX_RECORDS || player.gdi.full) {
       player.gdi.unsupported++;
       break;
     }

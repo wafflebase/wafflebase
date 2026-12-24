@@ -54,6 +54,7 @@ export async function playWmf(file: Uint8Array): Promise<Drawing | undefined> {
   gdi.set({ mapMode: 8, windowOrg, windowExt, viewportExt: [box.r, box.b] });
   if (cut) gdi.unsupported++;
   for (const { type, data } of records) {
+    if (gdi.full) break; // counted when it became so
     try {
       play(gdi, type, data);
     } catch {

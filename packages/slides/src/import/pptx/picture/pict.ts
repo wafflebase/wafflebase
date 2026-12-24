@@ -100,7 +100,7 @@ class PictPlayer {
 
   play(): void {
     const { data } = this;
-    for (let count = 0; count < MAX_RECORDS; count++) {
+    for (let count = 0; count < MAX_RECORDS && !this.gdi.full; count++) {
       if (this.wide) this.at += this.at % 2;
       if (this.at + (this.wide ? 2 : 1) > data.byteLength) return;
       const op = this.wide ? this.u16() : this.u8();

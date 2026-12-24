@@ -45,6 +45,8 @@ export async function exportPptxCli(
     }),
     onCommentsDropped: (n) =>
       console.warn(`Skipping ${n} comment thread(s) on deleted slides`),
+    onObjectsDropped: (n) =>
+      console.warn(`Skipping the file of ${n} embedded object(s) whose picture is rotated, flipped or tiled`),
     fetchImage,
     onImageError: reportSkippedImage,
     fetchFont,

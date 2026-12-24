@@ -251,6 +251,23 @@ describe('modern comments', () => {
     expect(await read('<ac:txMk cp="3"/>')).toEqual([undefined, 0]);
   });
 
+  it('stay on an object that is written under the name Morph matches', async () => {
+    const { store, ids, shape } = deck();
+    const slides = store.read().slides;
+    slides[1].elements[0].morphKey = '!!mover';
+    store.batch(() => {
+      store.removeElement(ids[1], shape);
+      store.addElement(ids[1], slides[1].elements[0]);
+    });
+    const id = store.read().slides[1].elements[0].id;
+    const { comments, document, report, zip } = await reread(store, {
+      comments: [thread('m', { slideId: ids[1], elementId: id, u: 0.5, v: 0.5 })],
+    });
+    expect(await zip.file('ppt/slides/slide2.xml')!.async('string')).toContain('name="!!mover"');
+    expect(comments[0].anchor).toMatchObject({ elementId: document.slides[1].elements[0].id, u: 0.5, v: 0.5 });
+    expect(report.commentAnchorsWidened).toBe(0);
+  });
+
   it('tell how many threads of deleted slides a file leaves out', async () => {
     const { store, ids } = deck();
     const dropped = vi.fn();

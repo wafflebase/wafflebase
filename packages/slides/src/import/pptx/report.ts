@@ -30,6 +30,7 @@ const NOTICE_KINDS: readonly ImportNoticeKind[] = [
   'smartArtPlaceholders',
   'smartArtApproximated',
   'objectsAsPictures',
+  'hiddenObjectsSkipped',
   'metafilesApproximated',
   'pictureEffectsDropped',
   'animationPresetsUnmapped',
@@ -100,8 +101,13 @@ export class ImportReport {
   smartArtPlaceholders = 0;
   /** SmartArt we laid out by its rules, with text sizes that are estimates or a connector made simpler. */
   smartArtApproximated = 0;
-  /** Objects (Excel, …) kept as their picture only: linked, too large, or of a kind we do not pass on. */
+  /**
+   * Objects kept as their picture only: ink, 3-D models, and embedded files
+   * (Excel, …) that are linked, too large, or of a kind we do not pass on.
+   */
   objectsAsPictures = 0;
+  /** Objects hidden in the Selection Pane, which are left out. */
+  hiddenObjectsSkipped = 0;
   /** EMF and WMF pictures with parts we could not draw. */
   metafilesApproximated = 0;
   /**

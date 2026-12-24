@@ -77,9 +77,10 @@ import { connectorLabelTextBox } from './connector-label.js';
 import { PptxWriter } from './zip.js';
 import { REL_TYPES } from './templates.js';
 import { themeToXml } from './theme.js';
+import { defaultLight } from '../../themes/default-light.js';
 import { masterToXml, sldLayoutIdLstXml, type LayoutId } from './master.js';
 import { layoutToXml } from './layout.js';
-import { slideToXml, notesSlideToXml } from './slide.js';
+import { notesMasterToXml, notesSlideToXml, slideWithIds } from './slide.js';
 import { FIRST_SLIDE_ID, presentationToXml } from './presentation.js';
 import {
   CommentAuthorList,
@@ -145,6 +146,11 @@ export interface ExportPptxOptions {
    */
   comments?: readonly SlideCommentThread[];
   onCommentsDropped?: (threads: number) => void;
+  /**
+   * Told how many embedded objects are left out: the frame of one cannot turn,
+   * so a picture that was turned goes without it.
+   */
+  onObjectsDropped?: (objects: number) => void;
   /** Progress callback: `(done, total, 'slides')` once before work, then after each serialized slide. */
   onProgress?: (done: number, total: number, phase: string) => void;
 }
@@ -186,6 +192,8 @@ const CT_SLIDE_LAYOUT =
   'application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml';
 const CT_SLIDE =
   'application/vnd.openxmlformats-officedocument.presentationml.slide+xml';
+const CT_NOTES_MASTER =
+  'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml';
 const CT_NOTES =
   'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml';
 
@@ -288,6 +296,7 @@ export async function exportPptx(
   // Builds the serializer context of one slide, layout or master part. Image and
   // hyperlink rels are part-local (each part has its own .rels file), so they
   // are deduped per part.
+  let objectsDropped = 0;
   const elementContext = (partPath: string, elements: Element[]): ElementXmlCtx => {
     const worldLookup = buildElementWorldLookup(elements);
     const targets = (el: ConnectorElement) => connectorTargets(el, elements, worldLookup);
@@ -335,6 +344,7 @@ export async function exportPptx(
         const path = writer.addChart(part.xml, part.workbook, part.ex, media);
         return writer.addRel(partPath, part.ex ? REL_TYPES.chartEx : REL_TYPES.chart, `../${path}`);
       },
+      onObjectDropped: () => void objectsDropped++,
       addObject: (object) =>
         writer.addRel(
           partPath, object.isPackage ? REL_TYPES.package : REL_TYPES.oleObject, `../${writer.addEmbedding(object)}`,
@@ -422,6 +432,7 @@ export async function exportPptx(
   const slideRIds: string[] = [];
   const commentAuthors = new CommentAuthorList();
   let commentParts = 0;
+  let hasNotes = false;
   const slideIds = new Set(deck.slides.map((s) => s.id));
   const lost = (opts.comments ?? []).filter((t) => !slideIds.has(t.anchor.slideId)).length;
   if (lost > 0) opts.onCommentsDropped?.(lost);
@@ -450,11 +461,12 @@ export async function exportPptx(
     const ctx = elementContext(slidePath, slideForXml.elements);
 
     // Emit slide XML, and its comments beside it.
-    let slideXml = slideToXml(slideForXml, ctx);
+    const written = slideWithIds(slideForXml, ctx);
+    let slideXml = written.xml;
     const threads = (opts.comments ?? []).filter((t) => t.anchor.slideId === stored.id);
     if (threads.length > 0) {
       const file = `comments/modernComment${++commentParts}.xml`;
-      const xml = commentsToXml(threads, slide, slideXml, FIRST_SLIDE_ID + i, commentAuthors);
+      const xml = commentsToXml(threads, slide, written, FIRST_SLIDE_ID + i, commentAuthors);
       writer.addPart(`ppt/${file}`, xml, CT_COMMENTS);
       const rId = writer.addRel(slidePath, REL_TYPES.comments, `../${file}`);
       slideXml = slideXml.replace(/<\/p:sld>$/, `${commentRelExtXml(rId)}</p:sld>`);
@@ -475,6 +487,9 @@ export async function exportPptx(
       const notesPath = `ppt/notesSlides/notesSlide${i + 1}.xml`;
       writer.addPart(notesPath, notesSlideToXml(slide.notes), CT_NOTES);
       writer.addRel(slidePath, REL_TYPES.notesSlide, `../notesSlides/notesSlide${i + 1}.xml`);
+      writer.addRel(notesPath, REL_TYPES.notesMaster, '../notesMasters/notesMaster1.xml');
+      writer.addRel(notesPath, REL_TYPES.slide, `../slides/slide${i + 1}.xml`);
+      hasNotes = true;
     }
 
     // Collect the rId for this slide in presentation.xml.rels (added below).
@@ -505,6 +520,15 @@ export async function exportPptx(
   if (mastersToEmit[0].theme) {
     writer.addRel('ppt/presentation.xml', REL_TYPES.theme, 'theme/theme1.xml');
   }
+  let notesMasterRId: string | undefined;
+  if (hasNotes) {
+    const n = mastersToEmit.length + 1;
+    writer.addPart(`ppt/theme/theme${n}.xml`, themeToXml(mastersToEmit[0].theme ?? defaultLight, n), CT_THEME);
+    writer.addPart('ppt/notesMasters/notesMaster1.xml', notesMasterToXml(), CT_NOTES_MASTER);
+    writer.addRel('ppt/notesMasters/notesMaster1.xml', REL_TYPES.theme, `../theme/theme${n}.xml`);
+    notesMasterRId = writer.addRel('ppt/presentation.xml', REL_TYPES.notesMaster, 'notesMasters/notesMaster1.xml');
+  }
+  if (objectsDropped > 0) opts.onObjectsDropped?.(objectsDropped);
   if (commentParts > 0) {
     writer.addPart('ppt/authors.xml', commentAuthors.toXml(), CT_COMMENT_AUTHORS);
     writer.addRel('ppt/presentation.xml', REL_TYPES.commentAuthors, 'authors.xml');
@@ -515,7 +539,7 @@ export async function exportPptx(
   // -------------------------------------------------------------------------
   writer.addPart(
     'ppt/presentation.xml',
-    presentationToXml(deck, slideRIds, masterRefs, await embedFonts(input, writer, opts)),
+    presentationToXml(deck, slideRIds, masterRefs, await embedFonts(input, writer, opts), notesMasterRId),
     CT_PRESENTATION,
   );
 

@@ -48,6 +48,7 @@ export function presentationToXml(
   slideRIds: string[],
   masters: ReadonlyArray<{ id: number; rId: string }>,
   embeddedFontLst = '',
+  notesMasterRId?: string,
 ): string {
   const masterIdLst =
     `<p:sldMasterIdLst>` +
@@ -91,6 +92,7 @@ export function presentationToXml(
     (embeddedFontLst && ` embedTrueTypeFonts="1"`) +
     `>` +
     masterIdLst +
+    (notesMasterRId ? `<p:notesMasterIdLst><p:notesMasterId r:id="${notesMasterRId}"/></p:notesMasterIdLst>` : '') +
     sldIdLst +
     sldSz +
     notesSz +

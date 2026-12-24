@@ -1,6 +1,5 @@
 import {
   MAX_TEXT_RANGE,
-  elementFrames,
   elementPlainText,
   importedAuthor,
   withoutMentions,
@@ -179,7 +178,7 @@ const SHAPE_MONIKERS = new Set(['spMk', 'grpSpMk', 'graphicFrameMk', 'cxnSpMk', 
 
 function modernThreads(cms: Element[], opts: ImportCommentsOptions): SlideCommentThread[] {
   const { report, now, authors } = opts;
-  const frames = elementFrames(opts.elements);
+  const shapes = buildElementWorldLookup(opts.elements);
   const read = (el: Element): SlideComment | undefined => {
     const body = child(el, 'txBody');
     const c = comment(
@@ -203,7 +202,7 @@ function modernThreads(cms: Element[], opts: ImportCommentsOptions): SlideCommen
     const [first, ...rest] = root ? [root, ...replies] : replies;
     if (!first) return [];
     const status = attr(cm, 'status');
-    const t = thread(modernAnchor(cm, opts, frames), first, status === 'resolved' || status === 'closed');
+    const t = thread(modernAnchor(cm, opts, shapes), first, status === 'resolved' || status === 'closed');
     t.comments.push(...rest);
     return [t];
   });
@@ -217,8 +216,8 @@ function isTask(el: Element): boolean {
 
 function modernAnchor(
   cm: Element,
-  { slideId, scale, spidToElementId, elements, report }: ImportCommentsOptions,
-  frames: ReturnType<typeof elementFrames>,
+  { slideId, scale, spidToElementId, report }: ImportCommentsOptions,
+  shapes: ReadonlyMap<string, SlideElement>,
 ): SlideCommentAnchor {
   const pos = child(cm, 'pos');
   const x = pos && attrInt(pos, 'x');
@@ -230,17 +229,18 @@ function modernAnchor(
   // The path to a shape inside groups ends with the shape.
   const shape = children(list).filter((el) => SHAPE_MONIKERS.has(el.localName)).pop();
   const elementId = shape && spidToElementId.get(attr(shape, 'id') ?? '');
-  const frame = elementId !== undefined ? frames.get(elementId) : undefined;
+  const el = elementId !== undefined ? shapes.get(elementId) : undefined;
   // `pos` counts from the shape, so without the shape it says nothing.
-  if (elementId === undefined || !frame) {
+  if (elementId === undefined || !el) {
     report.commentAnchorsWidened += 1;
     return { kind: 'slides', slideId };
   }
+  const { frame } = el;
   // Without a position the pin goes to the corner a new comment is put on.
   const u = at && frame.w > 0 ? clampFraction(at.x / frame.w) : 1;
   const v = at && frame.h > 0 ? clampFraction(at.y / frame.h) : 0;
   const mk = child(list, 'txMk');
-  const text = mk && textRange(mk, buildElementWorldLookup(elements).get(elementId));
+  const text = mk && textRange(mk, el);
   // A range of no length is a caret, which the shape stands for.
   if (mk && !text && (attrInt(mk, 'len') ?? 0) !== 0) report.commentAnchorsWidened += 1;
   return {

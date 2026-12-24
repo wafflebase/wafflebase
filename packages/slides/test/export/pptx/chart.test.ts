@@ -144,8 +144,8 @@ describe('chart export', () => {
     const { zip } = await exported([{ kind: 'bar', title: '<T>', categories: ['a'], series: [{ values: [1] }], format: writeChartFormat(format) }]);
     const slide = await zip.file('ppt/slides/slide1.xml')!.async('string');
     expect(slide).toMatch(/<mc:Choice [^>]*Requires="cx2"><p:graphicFrame>.*<\/mc:Choice><mc:Fallback><p:sp>/);
-    const ids = [...slide.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
-    expect(new Set(ids).size).toBe(ids.length);
+    // To an animation the shape is the chart: 1 is the tree, 2 both of them.
+    expect([...slide.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1])).toEqual(['1', '2', '2']);
     expect(await zip.file('ppt/slides/_rels/slide1.xml.rels')!.async('string')).toContain('office/2014/relationships/chartEx" Target="../charts/chartEx1.xml"');
     expect(await zip.file('[Content_Types].xml')!.async('string')).toContain('application/vnd.ms-office.chartex+xml');
     const part = await zip.file('ppt/charts/chartEx1.xml')!.async('string');

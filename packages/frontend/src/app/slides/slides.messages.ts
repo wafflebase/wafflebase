@@ -80,6 +80,8 @@ export const slidesMessages = defineMessages({
       done: (title: string) => `Exported "${title}"`,
       commentsLeftOut: (n: number) =>
         `${n} comment ${n === 1 ? "thread" : "threads"} on deleted slides left out of the file.`,
+      objectsLeftOut: (n: number) =>
+        `${n} embedded ${n === 1 ? "file" : "files"} left out: the picture is rotated, flipped or tiled.`,
       failed: (title: string) => `Couldn't export "${title}". Try again.`,
     },
     theme: {
@@ -218,6 +220,8 @@ export const slidesMessages = defineMessages({
       done: (title: string) => `"${title}"을(를) 내보냈습니다`,
       commentsLeftOut: (n: number) =>
         `삭제된 슬라이드의 댓글 스레드 ${n}개는 파일에 포함되지 않았습니다.`,
+      objectsLeftOut: (n: number) =>
+        `그림을 회전하거나 뒤집거나 바둑판식으로 배열한 개체 ${n}개는 원본 파일 없이 그림만 내보냈습니다.`,
       failed: (title: string) =>
         `"${title}"을(를) 내보내지 못했습니다. 다시 시도하세요.`,
     },

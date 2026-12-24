@@ -1,7 +1,7 @@
 import { patternBitmap } from '../../../model/paint';
 import { concat, createBitmap, encodedPicture, type Bitmap, type Picture } from './bitmap';
 import { decodeBmp } from './dib';
-import { cropPicture, playEmf } from './emf';
+import { cropPicture, MAX_RECORDS, playEmf } from './emf';
 import { ASCENT, CLIP, DESCENT, EVERYWHERE, multiply, n, xml, type Clip, type Gdi, type Matrix, type Point, type Rect } from './gdi';
 import { sniffForeign } from './sniff';
 import { decodeTiff } from './tiff';
@@ -135,12 +135,17 @@ export class EmfPlusPlayer {
   private state: State = { world: IDENTITY, page: IDENTITY, base: IDENTITY };
   private dpi: Point = [96, 96];
   private points = 0;
+  private records = 0;
 
   constructor(private readonly gdi: Gdi, private readonly nesting = 0) {}
 
   /** Play the records of one comment. */
   async play(view: DataView): Promise<void> {
     for (let at = 0; at + 12 <= view.byteLength; ) {
+      if (++this.records > MAX_RECORDS || this.gdi.full) {
+        this.gdi.unsupported++;
+        return;
+      }
       const [type, flags] = [view.getUint16(at, true), view.getUint16(at + 2, true)];
       const [size, length] = [view.getUint32(at + 4, true), view.getUint32(at + 8, true)];
       if (size < 12 || at + size > view.byteLength || length > size - 12) break;

@@ -327,10 +327,14 @@ export class ApiV1SlidesController {
             if (slide.masterId !== undefined) live.masterId = slide.masterId;
             else if (live.masterId !== undefined) delete live.masterId;
             live.elements = slide.elements;
-            // `buildSlide` pruned animations whose element is gone.
+            // `buildSlide` pruned animations and triggers whose element is gone.
             if (existing.animations) {
               if (slide.animations) live.animations = slide.animations;
               else delete live.animations;
+            }
+            if (existing.triggers) {
+              if (slide.triggers) live.triggers = slide.triggers;
+              else delete live.triggers;
             }
             if (spec.background !== undefined) {
               live.background = slide.background;

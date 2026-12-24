@@ -480,3 +480,32 @@ describe('broken and hostile files', () => {
     expect(performance.now() - start).toBeLessThan(10_000);
   });
 });
+
+describe('a small file that asks for much', () => {
+  it('is told once, and stops, when text in a path outgrows a drawing', async () => {
+    const [entries, chars] = [400, 200_000];
+    // EMR_POLYTEXTOUTW, every entry of which names the same characters.
+    const text = emr(
+      97,
+      i32(0, 0, 0, 0, 1),
+      f32(1, 1),
+      i32(entries),
+      join(Array.from({ length: entries }, () => i32(0, 0, chars, 40 + entries * 40, 0, 0, 0, 0, 0, 0))),
+      new Uint8Array(chars * 2).fill(48),
+    );
+    const { svg, unsupported } = await play([rect, emr(59), text, text, text]);
+    expect(svg.length).toBeLessThan(10_000);
+    expect(unsupported).toBeGreaterThan(0);
+  });
+
+  it('is told once, and stops, when one path is filled again and again', async () => {
+    const points = 100_000;
+    const types = new Uint8Array(points).fill(1);
+    types[0] = 0;
+    const path = plusObject('path', 0, i32(points, 0), new Uint8Array(points * 8).fill(70), types);
+    const fill = plus(0x4014, 0x8000, i32(0xff000000));
+    const { unsupported } = await playPlus([path, ...Array<Uint8Array>(40).fill(fill)]);
+    expect(unsupported).toBeLessThan(4);
+    expect(unsupported).toBeGreaterThan(0);
+  });
+});

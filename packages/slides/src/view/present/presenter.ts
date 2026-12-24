@@ -24,7 +24,8 @@ import { clearMeasureCache } from '@wafflebase/docs';
 import { linkedSlideIndex, normalizeCustomShows, type SlideLinkTarget } from '../../model/links';
 import { areaAt, slidePointerAreas } from '../canvas/link-areas';
 import type { LinkArea, PointerAreas } from '../canvas/link-recorder';
-import { MediaPlayer } from './media-player';
+import { MediaPlayer, picturesOnEntry } from './media-player';
+import type { LivePicture } from '../canvas/image-renderer';
 import { blend, movesContent, transitionPainter, type SlideLayers } from './transition-paint';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
@@ -98,11 +99,17 @@ export interface Presenter {
   dispose(): void;
 }
 
+interface CustomShowRun {
+  id: string;
+  /** Where the slideshow goes on after its last slide, inside the show that was on. */
+  returnsTo?: { slideId: string; position: number; show: CustomShowRun | null };
+}
+
 interface PresenterState {
   doc: SlidesDocument;
   slides: readonly Slide[];
   /** The custom show that is on; `slides` are its slides then. */
-  show: { id: string; returnsTo?: string } | null;
+  show: CustomShowRun | null;
   /** `null` only when `atEndScreen` is true. */
   currentSlideId: string | null;
   atEndScreen: boolean;
@@ -407,8 +414,11 @@ export function startPresenter(options: PresenterOptions): Presenter {
     fromStates: ReadonlyMap<string, AnimState>,
     toSlide: Slide,
     transition: import('../../model/presentation').SlideTransition,
+    /** What the media of `fromSlide` showed when it was left. */
+    leftPictures: ReadonlyMap<string, LivePicture>,
     onDone: () => void,
   ): void {
+    const pictures = new Map([...picturesOnEntry(toSlide), ...leftPictures]);
     const [w, h] = [canvas.width, canvas.height];
     const toStates = createPlayer(toSlide, () => undefined).restingState();
     const picture = (layer?: 'background' | 'content') => {
@@ -418,6 +428,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       // The same CSS size as on screen, so that text and elements match.
       const painter = new SlideRenderer(image.getContext('2d')!, {
         hostWidth: currentCssWidth, hostHeight: currentCssHeight, dpr, ...(layer && { layer }),
+        livePicture: (id) => pictures.get(id),
       });
       return { image, paint: (slide: Slide, states: ReadonlyMap<string, AnimState>) => painter.forceRender(slide, state.doc, undefined, states) };
     };
@@ -617,6 +628,15 @@ export function startPresenter(options: PresenterOptions): Presenter {
     return state.slides.findIndex((s) => s.id === state.currentSlideId);
   }
 
+  /** Where slide `id` is in `state.slides`, closest to where it was; or -1. */
+  function nearestTo(id: string | null, was: number): number {
+    let best = -1;
+    state.slides.forEach((s, i) => {
+      if (s.id === id && (best < 0 || Math.abs(i - was) < Math.abs(best - was))) best = i;
+    });
+    return best;
+  }
+
   /**
    * Nearest slide from `from` in direction `step` that is not hidden, or -1.
    * Hidden slides are only reached on purpose: started on, or by number.
@@ -652,20 +672,23 @@ export function startPresenter(options: PresenterOptions): Presenter {
       const fromSlide = state.slides[idx];
       const nextSlide = state.slides[nextIdx];
       const left = animPlayer?.restingState() ?? new Map<string, AnimState>();
+      const t = nextSlide.transition;
+      const played = isPlayedTransition(t) && !prefersReducedMotion();
+      // Before `leaveSlide` lets go of the videos.
+      const leftPictures = played ? media?.stills() : undefined;
       state.currentSlideId = nextSlide.id;
       position = nextIdx;
       leaveSlide();
       playEntrySound(nextSlide);
 
-      const t = nextSlide.transition;
       // Reduced motion turns every transition into the cut below: a push
       // or slide moves the whole viewport, the motion the OS setting is
       // there to stop, and even a fade is replaced rather than kept so the
       // slide change lands on the click.
-      if (isPlayedTransition(t) && !prefersReducedMotion()) {
+      if (played && t) {
         // Play the cross-paint transition, then settle on the new slide
         // and arm its object-animation player.
-        playTransition(fromSlide, left, nextSlide, t, () => {
+        playTransition(fromSlide, left, nextSlide, t, leftPictures ?? new Map(), () => {
           if (disposed) return;
           enterSlide(nextSlide);
         });
@@ -674,9 +697,10 @@ export function startPresenter(options: PresenterOptions): Presenter {
         enterSlide(nextSlide);
       }
     } else if (state.show?.returnsTo !== undefined) {
-      const back = state.doc.slides.find((s) => s.id === state.show!.returnsTo);
-      setShow(null);
-      goToSlide(back ?? state.slides[0]);
+      const { slideId, position: was, show } = state.show.returnsTo;
+      setShow(show);
+      const at = nearestTo(slideId, was);
+      goToSlide(state.slides[Math.max(at, 0)], at);
     } else {
       state.atEndScreen = true;
       state.currentSlideId = null;
@@ -744,16 +768,13 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // Capture the old index BEFORE rebinding — the reindex fallback
     // for a deleted current slide needs the position the user was on
     // in the previous snapshot.
-    const oldSlides = state.slides;
-    const oldIndex =
-      state.currentSlideId === null
-        ? -1
-        : oldSlides.findIndex((s) => s.id === state.currentSlideId);
+    const oldIndex = indexOfCurrent();
 
     state.doc = doc;
     state.slides = doc.slides;
     // A show that is gone leaves the whole deck.
     if (state.show) setShow(state.show);
+    position = nearestTo(state.currentSlideId, oldIndex);
 
     // Empty deck → hand control back to the shell; it surfaces a
     // toast and unmounts. Checked first so subsequent branches never
@@ -870,7 +891,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   function goToNumber(n: number): void {
     if (disposed || state.slides.length === 0) return;
-    goToSlide(state.slides[Math.min(Math.max(n, 1), state.slides.length) - 1]);
+    const at = Math.min(Math.max(n, 1), state.slides.length) - 1;
+    goToSlide(state.slides[at], at);
   }
 
   /** Play the slides of a custom show, or with `null` of the deck. */
@@ -888,8 +910,10 @@ export function startPresenter(options: PresenterOptions): Presenter {
     return (show?.slideIds ?? []).flatMap((slideId) => byId.get(slideId) ?? []);
   }
 
-  function goToSlide(target: Slide): void {
+  /** `at` is its place in `state.slides`, for a show that has it more than once. */
+  function goToSlide(target: Slide, at = -1): void {
     leaveSlide();
+    position = at;
     state.currentSlideId = target.id;
     state.atEndScreen = false;
     playEntrySound(target);
@@ -979,7 +1003,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
       return;
     }
     if (target.kind === 'show') {
-      const returnsTo = target.returns && state.currentSlideId !== null ? state.currentSlideId : undefined;
+      const returnsTo = target.returns && state.currentSlideId !== null
+        ? { slideId: state.currentSlideId, position: indexOfCurrent(), show: state.show }
+        : undefined;
       const before = state.show;
       if (setShow({ id: target.showId, ...(returnsTo !== undefined && { returnsTo }) })) goToFirst();
       else setShow(before);
@@ -998,8 +1024,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
       if (named) goToSlide(named);
       return;
     }
-    const to = state.slides[linkedSlideIndex(target, state.slides, indexOfCurrent())];
-    if (to) goToSlide(to);
+    const at = linkedSlideIndex(target, state.slides, indexOfCurrent());
+    if (state.slides[at]) goToSlide(state.slides[at], at);
   }
 
   /** Follow the link or play the sequence or medium under the pointer. False when there is none. */

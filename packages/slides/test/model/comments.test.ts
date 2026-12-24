@@ -72,6 +72,12 @@ describe('readImportedComments', () => {
       comments: [{ id: 'c', author: { userId: 'import:admin', username: 'admin' }, body: 'hi @Bob', createdAt: 5 }],
     });
   });
+  it('gives a thread whose id cannot be a key another', () => {
+    const comments = [{ id: 'c', body: 'x', createdAt: 1 }];
+    const read = readImportedComments([{ id: 'a.b', anchor, comments }, { id: '$.x', anchor, comments }]);
+    expect(read).toHaveLength(2);
+    for (const { id } of read) expect(id).toMatch(/^[\w-]+$/);
+  });
   it('leaves out what is no thread, without throwing', () => {
     const ok = { id: 'c', body: 'x', createdAt: 1e300 };
     expect(readImportedComments({ length: 9 })).toEqual([]);

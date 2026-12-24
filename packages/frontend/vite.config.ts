@@ -404,7 +404,14 @@ function manualChunks(id: string): string | undefined {
   //
   // `export/pdf.ts` is 5 kB without pdf-lib, which it loads itself, and every
   // route that has it has the engine: not worth a chunk of its own.
-  if (/\/packages\/slides\/src\/(view\/editor\/editor|export\/pdf)\.ts$/.test(normalizedId)) {
+  // So are the small files below: measured, no route loads one without the
+  // engine.
+  if (
+    /\/packages\/slides\/src\/(view\/editor\/editor|export\/pdf|model\/(motion|sections|master|layout|migrate|frame-fraction|band-numerics)|themes\/default-light)\.ts$/.test(
+      normalizedId,
+    ) ||
+    normalizedId.endsWith("/src/components/comments/use-comment-threads.ts")
+  ) {
     return "slides-editor-engine";
   }
 

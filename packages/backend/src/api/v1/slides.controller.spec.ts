@@ -545,6 +545,9 @@ describe('ApiV1SlidesController', () => {
             durationMs: 500,
           },
         ];
+        target.triggers = [
+          { elementId: animated, animations: target.animations },
+        ];
         return { ...h, target, animated };
       }
 
@@ -563,6 +566,7 @@ describe('ApiV1SlidesController', () => {
         });
         expect(live.transition).toEqual({ type: 'fade', durationMs: 300 });
         expect(live.animations ?? []).toEqual([]);
+        expect(live.triggers ?? []).toEqual([]);
       });
 
       it('replaces notes and background the spec provides', async () => {

@@ -240,3 +240,14 @@
 - A box in an offline render is what a reader without the font sees. Do not
   excuse it.
 - What a layout engine guesses must be counted, not only written in a doc.
+
+## Reviews
+
+- To show that a test catches a bug, run it on the code before the fix and see it
+  fail. A pathspec that matches nothing (`packages/*/src`) copied no old file, so
+  every test "ran on the old code" and passed. Check what the check ran on.
+- Bound work, not size. Files of 2 to 9 kB compressed cost minutes or gigabytes
+  because many records named the same bytes: TIFF strips, EMF text, EMF+ paths.
+- Compare two exports of a round trip, and what an older reader needs too. Notes
+  without a notes master read back fine here.
+- What can be lost on export needs a message, as on import.

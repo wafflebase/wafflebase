@@ -6,6 +6,7 @@ import type { SlideAnimation, SlidesDocument, SlideTransition } from '../../../s
 import { transitionEffect, transitionEffectOf, transitionEffectText, type TransitionEffect } from '../../../src/anim';
 import { morphFrame, morphPairs, morphText } from '../../../src/anim/morph';
 import { MemSlidesStore } from '../../../src/store/memory';
+import { SlideRenderer } from '../../../src/view/canvas/slide-renderer';
 import { startPresenter } from '../../../src/view/present/presenter';
 import { movesContent, transitionPainter } from '../../../src/view/present/transition-paint';
 
@@ -144,6 +145,49 @@ describe('links', () => {
     p.presenter.dispose();
   });
 
+  it('come back through every show that was left to return to', () => {
+    const p = present((doc) => {
+      doc.meta.customShows = [
+        { id: '1', name: 'Outer', slideIds: ['s2', 's3'] },
+        { id: '2', name: 'Inner', slideIds: ['s4'] },
+      ];
+      doc.slides[0].elements = [shape('a', frame(100, 100), { link: '#showonce=1' })];
+      doc.slides[1].elements = [shape('b', frame(100, 100), { link: '#showonce=2' })];
+    });
+    const seen: unknown[] = [];
+    for (const at of [150, 150, 900, 900, 900]) {
+      p.click(at, at);
+      seen.push(p.slide());
+    }
+    expect(seen).toEqual(['s2', 's4', 's2', 's3', 's1']);
+    p.presenter.dispose();
+  });
+
+  it('keep the place in a show that has a slide twice', () => {
+    const start = () => {
+      const p = present((doc) => {
+        doc.meta.customShows = [{ id: '7', name: 'Twice', slideIds: ['s2', 's3', 's2', 's4'] }];
+        doc.slides[0].elements = [shape('a', frame(100, 100), { link: '#show=7' })];
+      });
+      p.click(150, 150);
+      return p;
+    };
+    const edited = start();
+    edited.click(900, 900);
+    edited.click(900, 900);
+    edited.presenter.setDocument(structuredClone(edited.doc));
+    edited.click(900, 900);
+    expect(edited.slide()).toBe('s4');
+    edited.presenter.dispose();
+
+    const typed = start();
+    for (const key of ['3', 'Enter']) document.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    expect(typed.slide()).toBe('s2');
+    typed.click(900, 900);
+    expect(typed.slide()).toBe('s4');
+    typed.presenter.dispose();
+  });
+
   it('do nothing for a show that is gone', () => {
     const p = present(linked('#show=8'));
     p.click(150, 150);
@@ -189,6 +233,34 @@ describe('media', () => {
     expect(p.slide()).toBe('s2');
     expect(pause).toHaveBeenCalled();
     expect(node.hasAttribute('src')).toBe(false);
+    p.presenter.dispose();
+  });
+
+  it('shows in a transition what it showed before it', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(false);
+    vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4);
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(60);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(64);
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(36);
+    const p = present((doc) => {
+      doc.slides[0].elements = [video(SRC)];
+      const sound = { ...video(SRC), id: 'icon' } as never as { data: { media: object } };
+      sound.data = { ...sound.data, media: { kind: 'audio', src: SRC, hideStopped: true } };
+      doc.slides[1].elements = [sound as never];
+      doc.slides[1].transition = { type: 'fade', durationMs: 500 };
+    }, 2, { mediaUrl: (src: string) => src });
+    p.click(150, 150);
+    const shown = new Set<unknown>();
+    vi.spyOn(SlideRenderer.prototype, 'forceRender').mockImplementation(function (this: SlideRenderer) {
+      const { livePicture } = (this as never as { options: { livePicture(id: string): unknown } }).options;
+      for (const id of ['v', 'icon']) shown.add(livePicture(id));
+    });
+    p.click(900, 900);
+    expect(p.slide()).toBe('s2');
+    expect([...shown]).toEqual([expect.any(HTMLCanvasElement), 'hidden']);
     p.presenter.dispose();
   });
 

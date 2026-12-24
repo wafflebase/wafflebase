@@ -313,6 +313,10 @@ export function mountThumbnailPanel(
   const collapsedSections = new Set<string>();
   /** The section whose name is being typed; a re-render keeps the field. */
   let renaming: { id: string; value: string; fresh: boolean } | null = null;
+  /** The section whose button gets the focus once it is built. */
+  let focusSection: string | null = null;
+  /** Whether a mouse button, or the finger of a tap, is down on the list. */
+  let mouseDown = false;
   /** {@link rowsKey} of the rows on screen. */
   let renderedKey = '';
   /** Where a Shift+↑/↓ range started; reset by any non-range move. */
@@ -625,12 +629,6 @@ export function mountThumbnailPanel(
       },
     ];
   };
-
-  /** A section's fold button, found by value: ids are peer-written. */
-  const sectionButton = (id: string): HTMLElement | null | undefined =>
-    [...container.querySelectorAll<HTMLElement>('.wfb-slides-section')]
-      .find((el) => el.dataset.sectionId === id)
-      ?.querySelector('button');
 
   // Walk up to the closest scrollable ancestor so we can capture and
   // restore its scrollTop across the innerHTML wipe. Without this the
@@ -988,7 +986,19 @@ export function mountThumbnailPanel(
         });
         // Not when a re-render took the field away, focus included.
         input.addEventListener('blur', () => {
-          if (activeRenderToken === myToken && !disposed) finishRename(true);
+          if (activeRenderToken !== myToken || disposed) return;
+          if (!mouseDown) return finishRename(true);
+          // The press that took the focus is still to click something here. A
+          // render now would take that away: wait for the click, or a release
+          // without one.
+          const finish = (): void => {
+            container.removeEventListener('click', finish, true);
+            container.removeEventListener('dragend', finish, true);
+            if (!disposed) finishRename(true);
+          };
+          container.addEventListener('click', finish, true);
+          container.addEventListener('dragend', finish, true);
+          ownerDoc.addEventListener('mouseup', () => setTimeout(finish), { once: true, capture: true });
         });
         header.appendChild(input);
         container.appendChild(header);
@@ -1042,8 +1052,8 @@ export function mountThumbnailPanel(
         }
         if (collapsed) collapsedSections.delete(section.id);
         else collapsedSections.add(section.id);
+        focusSection = section.id;
         render();
-        sectionButton(section.id)?.focus({ preventScroll: true });
       });
       // Enter and Space press the button; Delete must not take a slide along.
       button.addEventListener('keydown', (e) => {
@@ -1051,6 +1061,14 @@ export function mountThumbnailPanel(
       });
       header.appendChild(button);
       container.appendChild(header);
+      if (focusSection === section.id) {
+        focusSection = null;
+        // A long list is built over several frames; the focus may have moved on.
+        const active = ownerDoc.activeElement;
+        if (!active || active === ownerDoc.body || container.contains(active) || active === container) {
+          button.focus({ preventScroll: true });
+        }
+      }
       if (readOnly) return;
 
       const openMenu = (x: number, y: number): void =>
@@ -1255,6 +1273,10 @@ export function mountThumbnailPanel(
     filmstripActive = e.target instanceof Node && container.contains(e.target);
   };
   ownerDoc.addEventListener('pointerdown', onDocPointerDown, true);
+  container.addEventListener('mousedown', () => {
+    mouseDown = true;
+    ownerDoc.addEventListener('mouseup', () => (mouseDown = false), { once: true, capture: true });
+  }, true);
   container.addEventListener('focusin', () => {
     filmstripActive = true;
   });

@@ -518,7 +518,9 @@ never open or run it. It lives in the document, so it is limited to 256 KB each
 and 1 MB per deck (a Yorkie document has 10 MB for everything). Files with
 macros, files of any kind wrapped by the Packager (`Ole10Native`) and files whose content does not
 match their type are not kept. Values are checked again on export, since peers
-write them. Replacing the picture drops the object. Anyone who can open the deck
+write them. Replacing the picture drops the object. A graphic
+frame cannot turn, flip or tile, so such a picture is exported without its
+object and the user is told. Anyone who can open the deck
 can read the object, as they can in the PPTX.
 
 #### Multi-master decks and layout-background inheritance (2026-07-10)

@@ -9,7 +9,7 @@ import {
 import type { Document } from "@yorkie-js/react";
 import {
   deckSlideHeight,
-  elementFrames,
+  buildElementWorldLookup,
   resolveSlideAnchor,
   slideAnchorAt,
 } from "@wafflebase/slides";
@@ -38,13 +38,13 @@ function placeThreads(
 ): ReadonlyMap<string, ThreadPlace> {
   if (threads.length === 0) return NO_PLACES;
   const slides = deck.readSlides(new Set(threads.map((t) => t.anchor.slideId)));
-  const frames = new Map(slides.map((s) => [s.id, elementFrames(s.elements)]));
+  const lookups = new Map(slides.map((s) => [s.id, buildElementWorldLookup(s.elements)]));
   return new Map(
     threads.map(({ id, anchor }) => {
       const { slide, point, orphan, quote } = resolveSlideAnchor(
         anchor,
         slides,
-        frames.get(anchor.slideId),
+        lookups.get(anchor.slideId),
       );
       return [id, { slideIndex: slide?.index, point, orphan, quote }];
     }),

@@ -27,7 +27,7 @@ import type { ConnectorElement } from '../../model/connector.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
 import { effectsToXml } from './effects.js';
-import { imageToXml, type MediaRIds } from './image.js';
+import { imageToXml, pictureFrame, type MediaRIds } from './image.js';
 import { canFrameObject, objectFrameXml } from './ole.js';
 import { readEmbeddedObject, type EmbeddedObjectFile } from '../../model/embedded-object.js';
 import type { MediaSize, PictureResolver } from './picture.js';
@@ -72,6 +72,8 @@ export interface ElementXmlCtx {
   addChart?(el: ChartElement): string | null;
   /** Write the file of an embedded object and return its relationship ID. */
   addObject?(object: EmbeddedObjectFile): string;
+  /** Told of an object of which only the picture is written. */
+  onObjectDropped?(): void;
   /**
    * Resolve the link of a text run or an element to a slide-local relationship
    * ID for `<a:hlinkClick>`. Threaded into every text-bearing serializer
@@ -104,8 +106,11 @@ function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
       const rId = ctx.resolveImageRId(el);
       if (!rId) return '';
       const pic = imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el), ctx.resolvePicture);
-      const object = ctx.addObject && canFrameObject(el) ? readEmbeddedObject(el.data.object) : undefined;
-      return object ? objectFrameXml(el, pic, object, ctx.addObject!(object)) : pic;
+      const object = ctx.addObject && readEmbeddedObject(el.data.object);
+      if (!object) return pic;
+      const objectRId = canFrameObject(el) ? ctx.addObject!(object) : undefined;
+      if (objectRId === undefined) ctx.onObjectDropped?.();
+      return objectRId === undefined ? pic : objectFrameXml(el, pictureFrame(el, ctx.resolveImageSize?.(el)), pic, object, objectRId);
     }
     case 'table':
       return tableToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
