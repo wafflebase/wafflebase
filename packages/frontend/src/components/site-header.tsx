@@ -53,8 +53,8 @@ import {
  * Editors fill slots instead of passing a free-form row, so the order is
  * decided here once and is the same in every document type: the sync chip,
  * then these in `ACTION_ORDER`, then the notifications bell. A type without a
- * capability leaves its slot empty (slides has no comments system, so it
- * passes no `comments`); it never moves the others.
+ * capability leaves its slot empty (a note has no comments, so it passes no
+ * `comments`); it never moves the others.
  */
 export interface HeaderActions {
   /**

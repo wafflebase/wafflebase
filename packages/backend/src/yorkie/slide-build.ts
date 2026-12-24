@@ -5,6 +5,7 @@ import {
   deckSlideHeight,
   generateId,
   layoutImageArea,
+  pruneMotion,
 } from '@wafflebase/slides';
 import type {
   Element,
@@ -101,12 +102,14 @@ function defaultLayoutId(texts: PlaceholderTexts): string {
 /**
  * Build the slide. `existing` is the slide being replaced (its id, and its
  * layout, notes, background and transition when the spec leaves them out);
- * omitted, a new slide is built.
+ * omitted, a new slide is built for the 0-based `index` (the end by default),
+ * where it takes the master of the slide before it.
  */
 export function buildSlide(
   deck: SlidesDocument,
   spec: BuildSlideSpec,
   existing?: Slide,
+  index?: number,
 ): BuildSlideResult {
   const layoutRef =
     spec.layout ?? existing?.layoutId ?? defaultLayoutId(spec.texts);
@@ -123,8 +126,12 @@ export function buildSlide(
 
   const store = new MemSlidesStore(deck);
   let seededId!: string;
+  // Seeded right after the slide it replaces, to be on that one's master.
+  const at = existing
+    ? deck.slides.findIndex((s) => s.id === existing.id) + 1
+    : index;
   store.batch(() => {
-    seededId = store.addSlide(layout.id);
+    seededId = store.addSlide(layout.id, at);
   });
   const slide = store.read().slides.find((s) => s.id === seededId)!;
   const roles = new Map<string, string>();
@@ -197,10 +204,14 @@ export function buildSlide(
     slide.background = existing.background ?? {};
     slide.notes = existing.notes ?? [];
     if (existing.transition) slide.transition = existing.transition;
-    // Animations follow their element; drop those whose target is gone.
+    if (existing.hidden) slide.hidden = true;
+    if (existing.hideMasterShapes) slide.hideMasterShapes = true;
+    // Animations and triggers follow their element; drop those whose target is gone.
     const ids = new Set(slide.elements.map((e) => e.id));
-    const kept = existing.animations?.filter((a) => ids.has(a.elementId));
-    if (kept?.length) slide.animations = kept;
+    Object.assign(
+      slide,
+      pruneMotion(existing, (id) => !ids.has(id)),
+    );
   }
   if (spec.background) {
     slide.background = { fill: { kind: 'srgb', value: spec.background } };

@@ -48,16 +48,29 @@ import {
   MAX_TABLE_COLUMNS,
   MAX_TABLE_NESTING_DEPTH,
   isBlockAlignment,
+  isListNumbering,
+  normalizeListStart,
+  readDefaultTab,
+  readTabStops,
   isPaintableImageSize,
   normalizeCellPadding,
   normalizeColumnRatio,
+  bandRunExtras,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeListLevel,
   normalizeRowHeight,
   normalizeTableSpan,
 } from '@wafflebase/docs';
+import {
+  readImportedComments,
+  readMedia,
+  readTextColumns,
+} from '@wafflebase/slides';
+import { applyImportedThreads, type ThreadMap } from '../../yorkie/comment-ops';
 
 import { YORKIE_DOC_KEY_PREFIXES } from '../../yorkie/yorkie-doc-key';
 
@@ -245,11 +258,21 @@ export class ApiV1DocsContentController {
       );
       return body as BoardDocument;
     }
+    // An importer sends the review comments of the file along. The document
+    // keeps them beside the deck; whoever the body names, they become plain
+    // names, so nobody can write a comment as somebody else this way.
+    const threads = readImportedComments(
+      (body as { comments?: unknown }).comments,
+    );
     return this.yorkieService.withDocument<SlidesDocument, SlidesYorkieRoot>(
       documentId,
       (doc) => {
         doc.update((root) => {
           writeSlidesRoot(root as SlidesYorkieRoot, body as SlidesDocument);
+          if (threads.length === 0) return;
+          const commented = root as { comments?: ThreadMap };
+          if (!commented.comments) commented.comments = {};
+          applyImportedThreads(commented.comments, threads);
         });
         return readSlidesRoot(doc.getRoot());
       },
@@ -578,6 +601,13 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
       );
     }
   }
+  for (const arr of ['sections', 'comments'] as const) {
+    if (b[arr] !== undefined && b[arr] !== null && !Array.isArray(b[arr])) {
+      throw new BadRequestException(
+        `Invalid slides content payload: '${arr}' must be an array`,
+      );
+    }
+  }
   const slides = b.slides as unknown[];
   for (let i = 0; i < slides.length; i++) {
     assertValidSlide(slides[i], `slides[${i}]`);
@@ -590,9 +620,9 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
   // exactly what it rejects through `slides`.
   //
   // A `Master` is `{ id, themeId, background, placeholderStyles }`
-  // (packages/slides/src/model/master.ts), so it needs no *element* walk — it
-  // carries no elements and no `Block`s. It does carry the numerics that
-  // *become* one: every `PlaceholderStyle` holds a `fontSize` and a
+  // (packages/slides/src/model/master.ts), plus the `staticElements` an
+  // imported one decorates its slides with, which take the same walk. It also
+  // carries the numerics that *become* a `Block`: every `PlaceholderStyle` holds a `fontSize` and a
   // `lineHeight`, and `seedPlaceholderBlocks` copies both verbatim into a docs
   // `Block` the moment someone types in a placeholder
   // (packages/slides/src/model/placeholder-blocks.ts). They reach the same
@@ -600,6 +630,7 @@ export function assertValidSlidesBody(body: unknown): asserts body is SlidesDocu
   const masters = b.masters as unknown[];
   for (let i = 0; i < masters.length; i++) {
     bandMasterPlaceholderStyles(masters[i], `masters[${i}]`);
+    assertValidElementLists(masters[i], ['staticElements'], `masters[${i}]`);
   }
   const layouts = b.layouts as unknown[];
   for (let i = 0; i < layouts.length; i++) {
@@ -699,12 +730,16 @@ function assertValidLayout(layout: unknown, path: string): void {
   if (!layout || typeof layout !== 'object') {
     throw new BadRequestException(`Invalid layout at ${path}: not an object`);
   }
-  const l = layout as Record<string, unknown>;
-  // Both collections are optional on the wire and are stored verbatim, so we
+  assertValidElementLists(layout, ['placeholders', 'staticElements'], path);
+}
+
+/** Walk the id-less element lists a layout or master holds under `keys`. */
+function assertValidElementLists(owner: unknown, keys: string[], path: string): void {
+  // The collections are optional on the wire and are stored verbatim, so we
   // only walk them when they are arrays — the point is the text bodies inside,
   // not a structural contract this endpoint never enforced before.
-  for (const key of ['placeholders', 'staticElements'] as const) {
-    const list = l[key];
+  for (const key of keys) {
+    const list = (owner as Record<string, unknown> | null | undefined)?.[key];
     if (!Array.isArray(list)) continue;
     for (let i = 0; i < list.length; i++) {
       // A `PlaceholderSpec` is an `ElementInit` — it has no `id` at all — so
@@ -754,6 +789,44 @@ function assertValidSlide(slide: unknown, path: string): void {
   // `Slide.notes` is `Block[]` — the very same docs blocks, laid out by the
   // same engine and exported through `notesSlideToXml` → `textBodyToXml`.
   assertValidSlideBlocks(s.notes, `${path}.notes`);
+  assertValidMotion(s, path);
+}
+
+/**
+ * The parts of a slide's motion that every reader checks the content of
+ * (`readTiming`, `transitionEffect`, `readSound`, `slideTriggers`): only their types here.
+ */
+function assertValidMotion(slide: Record<string, unknown>, path: string): void {
+  const mustBeString = (owner: unknown, key: string, at: string) => {
+    const record = owner as Record<string, unknown> | null | undefined;
+    if (!record || typeof record !== 'object') return;
+    if (record[key] === null) delete record[key];
+    else if (record[key] !== undefined && typeof record[key] !== 'string') {
+      throw new BadRequestException(
+        `Invalid slide at ${at}: '${key}' must be a string`,
+      );
+    }
+  };
+  const animations = (list: unknown, at: string) => {
+    if (!Array.isArray(list)) return;
+    list.forEach((a, i) => {
+      mustBeString(a, 'timing', `${at}[${i}]`);
+      mustBeString(a, 'sound', `${at}[${i}]`);
+    });
+  };
+  mustBeString(slide.transition, 'effect', `${path}.transition`);
+  mustBeString(slide.transition, 'sound', `${path}.transition`);
+  animations(slide.animations, `${path}.animations`);
+  if (slide.triggers === null) delete slide.triggers;
+  if (slide.triggers === undefined) return;
+  if (!Array.isArray(slide.triggers)) {
+    throw new BadRequestException(
+      `Invalid slide at ${path}: 'triggers' must be an array`,
+    );
+  }
+  (slide.triggers as ({ animations?: unknown } | null)[]).forEach((t, i) =>
+    animations(t?.animations, `${path}.triggers[${i}].animations`),
+  );
 }
 
 function assertValidElement(element: unknown, path: string): void {
@@ -881,6 +954,17 @@ function assertValidElementData(
     if (data.text !== undefined && data.text !== null) {
       assertValidTextBody(data.text, `${path}.data.text`);
     }
+  } else if (e.type === 'image') {
+    if (data.media === null) delete data.media;
+    else if (data.media !== undefined) {
+      const media = readMedia(data.media);
+      if (!media) {
+        throw new BadRequestException(
+          `Invalid element at ${path}.data: 'media' must be a video or sound stored under /media/`,
+        );
+      }
+      data.media = media;
+    }
   } else if (e.type === 'table') {
     assertValidTableData(data, path);
   } else if (e.type === 'chart') {
@@ -896,6 +980,19 @@ function assertValidElementData(
           `Invalid element at ${path}.data: '${key}' must be an array`,
         );
       }
+    }
+    // Its content is checked by every reader (`readChartFormat`).
+    if (data.format === null) delete data.format;
+    else if (data.format !== undefined && typeof data.format !== 'string') {
+      throw new BadRequestException(
+        `Invalid element at ${path}.data: 'format' must be a string`,
+      );
+    }
+    if (data.pictures === null) delete data.pictures;
+    else if (data.pictures !== undefined && !Array.isArray(data.pictures)) {
+      throw new BadRequestException(
+        `Invalid element at ${path}.data: 'pictures' must be an array`,
+      );
     }
   } else if (e.type === 'group') {
     const children = data.children;
@@ -1086,6 +1183,8 @@ function assertValidTextBodyBlocks(
   path: string,
   depth = 0,
 ): void {
+  reread(body, 'columns', readTextColumns);
+  reread(body, 'rotation', asFiniteNumber);
   const blocks = body.blocks;
   if (blocks === undefined || blocks === null) {
     body.blocks = [];
@@ -1132,10 +1231,16 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
     const lineHeight = normalizeLineHeight(asFiniteNumber(record.lineHeight));
     if (lineHeight === undefined) delete record.lineHeight;
     else record.lineHeight = lineHeight;
+    if (record.lineHeightPt !== undefined) {
+      const pitch = normalizeLineHeightPt(asFiniteNumber(record.lineHeightPt));
+      if (pitch === undefined) delete record.lineHeightPt;
+      else record.lineHeightPt = pitch;
+    }
   }
   if (block.listLevel !== undefined && block.listLevel !== null) {
     block.listLevel = normalizeListLevel(asFiniteNumber(block.listLevel));
   }
+  bandSlideParagraph(block);
   const tableData = block.tableData;
   if (!tableData || typeof tableData !== 'object' || Array.isArray(tableData)) {
     return;
@@ -1154,6 +1259,36 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
     table.columnWidths = (table.columnWidths as unknown[])
       .slice(0, MAX_TABLE_COLUMNS)
       .map((ratio) => normalizeColumnRatio(asFiniteNumber(ratio)) ?? 0);
+  }
+}
+
+/** Replace `record[key]` by what its reader makes of it, or drop it. */
+function reread(
+  record: Record<string, unknown>,
+  key: string,
+  read: (value: unknown) => unknown,
+): void {
+  if (record[key] === undefined) return;
+  const value = read(record[key]);
+  if (value === undefined) delete record[key];
+  else record[key] = value;
+}
+
+/**
+ * Tab stops and list numbering of a slide paragraph. Tab stops bound how many
+ * steps laying out a tab takes.
+ */
+function bandSlideParagraph(block: Record<string, unknown>): void {
+  const { style, marker } = block;
+  if (style && typeof style === 'object') {
+    reread(style as Record<string, unknown>, 'tabStops', readTabStops);
+    reread(style as Record<string, unknown>, 'defaultTab', readDefaultTab);
+  }
+  if (marker && typeof marker === 'object') {
+    const record = marker as Record<string, unknown>;
+    reread(record, 'numbering', (v) => (isListNumbering(v) ? v : undefined));
+    reread(record, 'startAt', normalizeListStart);
+    reread(record, 'sizeShare', asFiniteNumber);
   }
 }
 
@@ -1341,6 +1476,8 @@ function normalizeSlideInlines(
     const charScale = normalizeCharScale(asFiniteNumber(style.charScale));
     if (charScale === undefined) delete style.charScale;
     else style.charScale = charScale;
+    if (normalizeCaps(style.caps) === undefined) delete style.caps;
+    bandRunExtras(style);
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs
     // here as well — `bandBlockNumerics`, this walk's client-side twin, drops

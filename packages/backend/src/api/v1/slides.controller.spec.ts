@@ -133,6 +133,56 @@ describe('ApiV1SlidesController', () => {
     });
   });
 
+  describe('a deck with a second master', () => {
+    const twoMasters = () => {
+      const h = harness();
+      const masters = h.root.masters as Record<string, unknown>[];
+      const layouts = h.root.layouts as Record<string, unknown>[];
+      masters.push({ ...structuredClone(masters[0]), id: 'second' });
+      // Imported masters: the built-in layouts belong to neither.
+      masters[0].id = 'first';
+      (h.root.meta as { masterId: string }).masterId = 'first';
+      const base = layouts.find((l) => l.id === 'title-body');
+      layouts.push({
+        ...structuredClone(base),
+        id: 'imported',
+        masterId: 'second',
+      });
+      h.slides()[0].masterId = 'second';
+      return h;
+    };
+
+    it('puts a new slide on the master of the slide before it', async () => {
+      const { controller, slides } = twoMasters();
+      await controller.add(WS, DOC, { index: 2 });
+      await controller.build(WS, DOC, { index: 2, title: 'x' });
+      await controller.build(WS, DOC, { title: 'x' });
+      expect(slides().map((s) => s.masterId)).toEqual([
+        'second',
+        'second',
+        'second',
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('keeps or changes the master of a rebuilt slide with its layout', async () => {
+      const { controller, slides } = twoMasters();
+      const [a, b] = slides().map((s) => s.id);
+      await controller.build(WS, DOC, {
+        slideId: a,
+        layout: 'title-only',
+        title: 'x',
+      });
+      await controller.build(WS, DOC, {
+        slideId: b,
+        layout: 'imported',
+        title: 'x',
+      });
+      expect(slides().map((s) => s.masterId)).toEqual(['second', 'second']);
+    });
+  });
+
   describe('duplicate', () => {
     it('inserts the copy after the source with fresh element ids', async () => {
       const { controller, slides } = harness();
@@ -495,6 +545,9 @@ describe('ApiV1SlidesController', () => {
             durationMs: 500,
           },
         ];
+        target.triggers = [
+          { elementId: animated, animations: target.animations },
+        ];
         return { ...h, target, animated };
       }
 
@@ -513,6 +566,7 @@ describe('ApiV1SlidesController', () => {
         });
         expect(live.transition).toEqual({ type: 'fade', durationMs: 300 });
         expect(live.animations ?? []).toEqual([]);
+        expect(live.triggers ?? []).toEqual([]);
       });
 
       it('replaces notes and background the spec provides', async () => {
@@ -637,6 +691,16 @@ describe('ApiV1SlidesController', () => {
       expect((root.themes as { id: string }[]).map((t) => t.id)).toContain(
         'coral',
       );
+    });
+
+    it('re-skins the slides of every other master too', async () => {
+      const { controller, root } = harness();
+      const masters = root.masters as { id: string; themeId: string }[];
+      masters.push({ ...masters[0], id: 'second', themeId: 'its-own' });
+      await controller.setTheme(WS, DOC, { colors: { accent1: '#112233' } });
+      expect(masters[1].themeId).toBe('its-own');
+      await controller.setTheme(WS, DOC, { themeId: 'coral' });
+      expect(masters[1].themeId).toBe('coral');
     });
 
     it('patches colour slots and fonts of the active theme', async () => {

@@ -1,9 +1,10 @@
-import { ADJUSTMENT_SPECS } from '../../canvas/shapes';
-import type { AdjustmentSpec } from '../../canvas/shapes/builder';
+import { adjustmentSpecs } from '../../canvas/shapes';
+import type { AdjustmentHandle } from '../../canvas/shapes/builder';
 import type { ShapeKind } from '../../../model/element';
 import { slidesEditorMessages } from '../messages';
 
-const SNAP_FRACTION = 0.05;
+/** How close to its default an adjustment snaps: 5%, or 18 degrees. */
+const SNAP = { ratio: 5_000, angle: 18 * 60_000 };
 
 export type RotatedFrame = {
   x: number;
@@ -59,59 +60,41 @@ export function adjustmentWorldToLocal(
  * adjustments array. Returns [] for shapes with no spec.
  */
 export function defaultAdjustmentsFor(kind: ShapeKind): number[] {
-  const specs = ADJUSTMENT_SPECS.get(kind);
-  if (!specs) return [];
-  return specs.map((s) => s.defaultValue);
+  return adjustmentSpecs(kind).map((s) => s.defaultValue);
 }
 
 /**
- * Snap each adjustment to its default if it is within 5% of
- * (max - min) of that default. Snap is all-or-nothing across
- * multi-index handles: every component must qualify.
+ * Snap the adjustments to their defaults if every one of them is close to
+ * its own (see `SNAP`).
  */
 export function snapToDefaults(
   kind: ShapeKind,
   adjustments: number[],
 ): number[] {
-  const specs = ADJUSTMENT_SPECS.get(kind);
-  if (!specs) return adjustments;
-  const allClose = specs.every((spec, i) => {
-    const v = adjustments[i] ?? spec.defaultValue;
-    const range = spec.max - spec.min;
-    return Math.abs(v - spec.defaultValue) <= range * SNAP_FRACTION;
+  const specs = adjustmentSpecs(kind);
+  const allClose = specs.every(({ defaultValue, angle }, i) => {
+    const v = adjustments[i] ?? defaultValue;
+    return Math.abs(v - defaultValue) <= (angle ? SNAP.angle : SNAP.ratio);
   });
-  return allClose ? specs.map((s) => s.defaultValue) : adjustments;
+  return allClose && specs.length > 0 ? specs.map((s) => s.defaultValue) : adjustments;
 }
 
 /**
- * Format an adjustment array for the drag tooltip. Single-axis specs
- * return just the formatted value (e.g. "25%"); multi-axis specs use
- * `axisLabel` (or, as a fallback, the last whitespace-delimited word
- * of `name`) plus the formatted value, joined by " / ".
- *
- * Exported for unit testing; the editor's drag loop is the production
- * caller.
+ * The drag tooltip: the value of the one adjustment `handle` drags ("25.0%"),
+ * or each of its two with what it stands for ("x: 25.0% / y: 50.0%").
  */
 export function formatAdjustments(
-  specs: readonly AdjustmentSpec[],
+  kind: ShapeKind,
+  handle: Pick<AdjustmentHandle, 'controls'>,
   values: number[],
 ): string {
-  if (specs.length === 1) {
-    const v = values[0];
-    return specs[0].format ? specs[0].format(v) : String(v);
-  }
-  const axes = slidesEditorMessages().adjustmentAxes;
-  return specs
-    .map((s, i) => {
-      const word = s.axisLabel ?? lastWord(s.name);
-      const label = axes[word] ?? word;
-      const value = s.format ? s.format(values[i]) : String(values[i]);
-      return `${label}: ${value}`;
-    })
-    .join(' / ');
-}
-
-function lastWord(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return parts[parts.length - 1].toLowerCase();
+  const specs = adjustmentSpecs(kind);
+  const axes = { x: 'x', y: 'y', ...slidesEditorMessages().adjustmentAxes };
+  const parts = handle.controls.map(({ index, axis }) => {
+    const v = values[index] ?? specs[index].defaultValue;
+    const value = specs[index].angle ? `${Math.round(v / 60_000)}°` : `${(v / 1_000).toFixed(1)}%`;
+    return { label: axes[axis], value };
+  });
+  if (parts.length === 1) return parts[0].value;
+  return parts.map(({ label, value }) => `${label}: ${value}`).join(' / ');
 }

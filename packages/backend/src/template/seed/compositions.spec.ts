@@ -25,9 +25,9 @@ import {
 } from './compositions';
 import {
   buildConnectorPath,
-  SHAPE_TEXT_RECT_FRACTIONS,
   computeConnectorFrame,
   connectionSitesForKind,
+  presetTextInset,
 } from '@wafflebase/slides';
 import type { Element } from '@wafflebase/slides';
 import type { IconName } from './compositions';
@@ -98,10 +98,11 @@ describe('slide compositions', () => {
     expect(run.fontFamily).toBe('Courier New');
     // fontSize is points: 4 lines × 28pt × 4/3 px × 1.4, plus padding, inside
     // the roundRect's text rectangle.
-    const r = SHAPE_TEXT_RECT_FRACTIONS.roundRect!;
-    expect(els[0].frame.h).toBe(
-      Math.ceil((4 * 28 * PX_PER_PT * 1.4 + 72) / (r.b - r.t)),
-    );
+    const pad = { left: 36, top: 36, right: 36, bottom: 36 };
+    const { top, bottom } = presetTextInset('roundRect', els[0].frame, pad);
+    const spare = els[0].frame.h - top - bottom - 4 * 28 * PX_PER_PT * 1.4;
+    expect(spare).toBeGreaterThanOrEqual(0);
+    expect(spare).toBeLessThan(1);
     inSafeArea(els);
   });
 
@@ -206,8 +207,9 @@ describe('slide compositions', () => {
     const card = els[0] as any;
     expect(textOf(els[0])).toEqual(['87건', '처리 건수']);
     const pt = card.data.text.blocks[0].inlines[0].style.fontSize;
-    const r = SHAPE_TEXT_RECT_FRACTIONS.roundRect!;
-    const inner = (r.r - r.l) * 400 - 64;
+    const pad = { left: 32, top: 32, right: 32, bottom: 32 };
+    const r = presetTextInset('roundRect', els[0].frame, pad);
+    const inner = 400 - r.left - r.right;
     // The estimate (which errs wide) fits the figure on one line…
     expect(textWidthPx('87건', pt, true)).toBeLessThanOrEqual(inner);
     // …and the old sizing rule, which forgot that fontSize is points, did

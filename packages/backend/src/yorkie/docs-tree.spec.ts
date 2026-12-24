@@ -494,6 +494,7 @@ describe('docs-tree', () => {
                 letterSpacing: -1.5,
                 wordSpacing: 2.25,
                 charScale: 0.9,
+                caps: 'all',
                 fontFamily: 'Inter',
                 color: '#222222',
                 backgroundColor: '#ffff00',
@@ -541,6 +542,13 @@ describe('docs-tree', () => {
           type: 'list-item',
           listKind: 'ordered',
           listLevel: 2,
+          marker: {
+            char: '→',
+            marginLevel: 2,
+            fontFamily: 'Wingdings',
+            fontSize: 14,
+            color: '#ff0000',
+          },
           inlines: [{ text: 'Item one', style: {} }],
           style: {
             alignment: 'left',

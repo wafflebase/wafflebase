@@ -212,7 +212,8 @@ load-bearing:
 1. **Bands where the values enter the model.** `normalizeRowHeight()`
    (`model/row-height.ts`) for the user-dragged minimum, and
    `model/numeric-attrs.ts` for the attributes that make up a row's
-   *content* height — `fontSize`, a paragraph's `lineHeight`, a cell's
+   *content* height — `fontSize`, a paragraph's `lineHeight` and
+   `lineHeightPt` (an exact pitch in points, used by imported slides), a cell's
    `padding`, and an inline image's `width`/`height`. Steps 3–4 of
    `computeTableLayout` derive `rowHeights[r]` from
    `lines.reduce((s, l) => s + l.height, 0) + padding * 2`, so each of
@@ -296,6 +297,13 @@ that reason: a `RangeError` raised *inside* the band fails the whole
 `read()`, so an uncapped guard turns one mis-rendered table into a
 document nobody can open. At the cap both walks stop descending and leave
 what is below as stored.
+
+`Block.marker` (a list's authored bullet, its font, size, colour, and the level
+its margins were authored for) is stored as one `marker.*` attribute per field
+(`serializeMarkerAttrs` / `parseMarkerAttrs`, `model/crdt-attrs.ts`), size and
+level banded like the block's own. No docs control writes it; a list pasted
+from a slide does, and without it the list would shift on reload. A block
+without the attributes reads back with no marker.
 
 ### Document manipulation
 
@@ -494,6 +502,20 @@ interface LayoutBlock {
   lines: LayoutLine[];
 }
 ```
+
+### Line breaking
+
+`view/line-break.ts` finds breaks in the block's whole text, not per inline: a
+word whose formatting changes half way moves as one unit. Lines break after
+whitespace and after a hyphen between letters. Whitespace at the end of a line
+hangs: it counts neither for wrapping nor for centre / right / justify
+alignment. Pieces of a word that stay on one line are rejoined into one run.
+Breaking between CJK characters is a slides-only option
+(`LayoutOptions.breakCjkBySyllable`).
+
+`LayoutRun.text` is always the stored text. Where another text is drawn
+(`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and
+painting go through `view/drawn-text.ts`; offsets stay those of the stored text.
 
 ### Coordinate mapping
 

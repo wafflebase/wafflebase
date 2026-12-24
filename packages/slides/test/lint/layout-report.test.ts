@@ -77,3 +77,12 @@ describe('layoutReport text placement', () => {
     expect(t.paintedHeight).toBeGreaterThan(40);
   });
 });
+
+describe('layoutReport on turned text', () => {
+  it('measures lines along the height of the box', () => {
+    const el = text('t', frame(100, 100, 40, 600), [para('word word word word word')]);
+    (el as { data: { direction?: string } }).data.direction = 'vert';
+    const [slide] = layoutReport(deck([el]), { measurer });
+    expect(slide.elements[0].text).toMatchObject({ lines: 1, boxHeight: 40, paintedHeight: 24 * 16 });
+  });
+});

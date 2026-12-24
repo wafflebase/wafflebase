@@ -14,15 +14,11 @@
  *     setting chExt = refSize and ext = frame.{w,h} reproduces the
  *     original scale factor on re-import.
  *
- * Group effects: the importer deliberately does NOT read `<p:grpSpPr>
- * <a:effectLst>` (see shape.ts:197-200 — "unrenderable, uneditable dead
- * data"), so `GroupElement.data.effects` is never populated from PPTX. We
- * therefore do not export it either; round-trip correctness requires
- * exporting only what the importer reads.
+ * Group effects follow the transform in `<p:grpSpPr>`.
  */
 import type {
+  ChartElement,
   Element,
-  Frame,
   GroupElement,
   ImageElement,
   TextElement,
@@ -30,9 +26,15 @@ import type {
 import type { ConnectorElement } from '../../model/connector.js';
 import { pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
 import { shapeToXml, textElementToXml } from './shape.js';
-import { imageToXml } from './image.js';
+import { effectsToXml } from './effects.js';
+import { imageToXml, pictureFrame, type MediaRIds } from './image.js';
+import { canFrameObject, objectFrameXml } from './ole.js';
+import { readEmbeddedObject, type EmbeddedObjectFile } from '../../model/embedded-object.js';
+import type { MediaSize, PictureResolver } from './picture.js';
 import { tableToXml } from './table.js';
-import { connectorToXml } from './connector.js';
+import { connectorToXml, type ConnectorBox, type ConnectorGlueRefs } from './connector.js';
+import { chartFrameToXml } from './chart.js';
+import { withElementLink, type HyperlinkRIdResolver } from './link.js';
 import { escapeXmlAttr } from './xml.js';
 
 export interface ElementXmlCtx {
@@ -43,23 +45,41 @@ export interface ElementXmlCtx {
    */
   resolveImageRId(el: ImageElement): string | null;
   /**
+   * The same for the picture of a background or a fill, by its `src`.
+   * Optional: absent ⇒ those export their color alone.
+   */
+  resolvePicture?: PictureResolver;
+  /**
    * The image's natural pixel size, read from its fetched bytes, so
    * `imageToXml` can bake `data.fit` into OOXML. `null` when unknown.
    */
-  resolveImageSize?(el: ImageElement): { w: number; h: number } | null;
+  resolveImageSize?(el: ImageElement): MediaSize | null;
+  /** The video or sound of a picture, once its file is in the archive. Optional: absent ⇒ posters only. */
+  resolveMediaRIds?(el: ImageElement): MediaRIds | null;
   /** Compute the bounding frame for a connector (from its start/end endpoints). */
-  connectorFrame(el: ConnectorElement): Frame;
+  connectorFrame(el: ConnectorElement): ConnectorBox;
+  /** What its ends are attached to. Optional: absent ⇒ written as free. */
+  connectorGlue?(el: ConnectorElement): ConnectorGlueRefs;
   /**
    * The text box a labelled connector exports alongside itself (PPTX
    * connectors carry no text), or null. Optional: absent ⇒ labels drop.
    */
   connectorLabel?(el: ConnectorElement): TextElement | null;
   /**
-   * Resolve a text run's `href` to a slide-local external relationship ID
-   * for `<a:hlinkClick>`. Threaded into every text-bearing serializer
+   * Write the chart part of a chart element and return its relationship ID;
+   * `null` when it has no series. Optional: absent ⇒ charts drop.
+   */
+  addChart?(el: ChartElement): string | null;
+  /** Write the file of an embedded object and return its relationship ID. */
+  addObject?(object: EmbeddedObjectFile): string;
+  /** Told of an object of which only the picture is written. */
+  onObjectDropped?(): void;
+  /**
+   * Resolve the link of a text run or an element to a slide-local relationship
+   * ID for `<a:hlinkClick>`. Threaded into every text-bearing serializer
    * (shape, text box, table cell).
    */
-  resolveHyperlinkRId(href: string): string;
+  resolveHyperlinkRId: HyperlinkRIdResolver;
 }
 
 /**
@@ -70,32 +90,43 @@ export interface ElementXmlCtx {
  * to reconstruct a `TextElement` (not a `ShapeElement`) on re-import.
  */
 export function elementToXml(el: Element, ctx: ElementXmlCtx): string {
+  const playsMedia = el.type === 'image' && !!ctx.resolveMediaRIds?.(el);
+  return withElementLink(bareElementToXml(el, ctx), el.type === 'connector' ? el : el.data, ctx.resolveHyperlinkRId, playsMedia);
+}
+
+function bareElementToXml(el: Element, ctx: ElementXmlCtx): string {
   switch (el.type) {
     case 'text':
-      return textElementToXml(el, ctx.resolveHyperlinkRId);
+      return textElementToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'shape':
-      return shapeToXml(el, ctx.resolveHyperlinkRId);
+      return shapeToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'image': {
-      // A dropped image is skipped the way an unserializable chart is: the
+      // A dropped image is skipped the way a chart without data is: the
       // element disappears, the rest of the slide still exports.
       const rId = ctx.resolveImageRId(el);
-      return rId ? imageToXml(el, rId, ctx.resolveImageSize?.(el)) : '';
+      if (!rId) return '';
+      const pic = imageToXml(el, rId, ctx.resolveImageSize?.(el), ctx.resolveMediaRIds?.(el), ctx.resolvePicture);
+      const object = ctx.addObject && readEmbeddedObject(el.data.object);
+      if (!object) return pic;
+      const objectRId = canFrameObject(el) ? ctx.addObject!(object) : undefined;
+      if (objectRId === undefined) ctx.onObjectDropped?.();
+      return objectRId === undefined ? pic : objectFrameXml(el, pictureFrame(el, ctx.resolveImageSize?.(el)), pic, object, objectRId);
     }
     case 'table':
-      return tableToXml(el, ctx.resolveHyperlinkRId);
+      return tableToXml(el, ctx.resolveHyperlinkRId, ctx.resolvePicture);
     case 'connector': {
       const label = ctx.connectorLabel?.(el) ?? null;
       return (
-        connectorToXml(el, ctx.connectorFrame(el)) +
+        connectorToXml(el, ctx.connectorFrame(el), ctx.connectorGlue?.(el)) +
         (label ? textElementToXml(label, ctx.resolveHyperlinkRId) : '')
       );
     }
     case 'group':
       return groupToXml(el, ctx);
-    case 'chart':
-      // Chart PPTX serialization is Phase 2. Skip rather than abort the
-      // whole deck — omitting one element still lets the rest export.
-      return '';
+    case 'chart': {
+      const rId = ctx.addChart?.(el);
+      return rId ? chartFrameToXml(el, rId) : '';
+    }
   }
 }
 
@@ -135,12 +166,12 @@ export function groupToXml(el: GroupElement, ctx: ElementXmlCtx): string {
 
   const children = data.children.map((c) => elementToXml(c, ctx)).join('');
 
-  // Every child serialized away (dropped images, Phase-2 charts). A
+  // Every child serialized away (dropped images, charts without data). A
   // `<p:grpSp>` with no shape children is not valid OOXML — PowerPoint
   // rejects the part rather than ignoring the empty group. Drop the group
   // itself, the same way its children were dropped; a group that carries
   // nothing renders nothing.
   if (!children) return '';
 
-  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}</p:grpSpPr>${children}</p:grpSp>`;
+  return `<p:grpSp>${nv}<p:grpSpPr>${xfrm}${effectsToXml(data.effects, { group: true })}</p:grpSpPr>${children}</p:grpSp>`;
 }

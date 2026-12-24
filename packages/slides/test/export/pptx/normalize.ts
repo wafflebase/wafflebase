@@ -29,10 +29,9 @@ const CONNECTOR_ENDPOINT_NORMALIZED = { kind: '_normalized' } as const;
  *   because the PPTX importer synthesises new layout IDs.
  *
  * **Connector endpoints** — `ConnectorElement.start` and `.end` are
- *   replaced with `{ kind: '_normalized' }` because the exporter only
- *   serialises the bounding frame, not `<a:stCxn>`/`<a:endCxn>`. After
- *   re-import both endpoints become `free` endpoints computed from frame
- *   corners, so the comparison must ignore them entirely.
+ *   replaced with `{ kind: '_normalized' }`: attached ones name element
+ *   ids, and free ones are rounded to whole EMU. What survives is tested in
+ *   `connector-glue-round-trip.test.ts`.
  *
  * **`inline.style.href`** — imported from `<a:hlinkClick>` but exported
  *   as an empty `r:id=""` relationship that resolves to nothing on
@@ -57,6 +56,9 @@ const CONNECTOR_ENDPOINT_NORMALIZED = { kind: '_normalized' } as const;
  *
  * **`animations[].elementId`** — references an element ID that is zeroed;
  *   replaced with `''`.
+ *
+ * **`animations[].timing`** — the behaviors an effect is written as come back
+ *   beside it; `import/pptx/timing.test.ts` compares them.
  */
 export function normalize(deck: SlidesDocument): unknown {
   // Build a layout-id → positional index map so we can replace layoutId
@@ -120,14 +122,14 @@ function normalizeSlide(
 function normalizeAnimation(anim: SlideAnimation): void {
   anim.id = '';
   anim.elementId = '';
+  delete anim.timing;
 }
 
 function normalizeElement(el: Element): void {
   el.id = '';
 
   if (el.type === 'connector') {
-    // Connector endpoints are lost through export → import (the exporter
-    // doesn't emit stCxn/endCxn); replace with a sentinel so toEqual works.
+    // See "Connector endpoints" above.
     (el as { start: unknown }).start = CONNECTOR_ENDPOINT_NORMALIZED;
     (el as { end: unknown }).end = CONNECTOR_ENDPOINT_NORMALIZED;
     // Connector frame is a derived quantity (computed from endpoints via

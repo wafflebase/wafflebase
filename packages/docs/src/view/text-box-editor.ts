@@ -26,6 +26,7 @@
  * the spec.
  */
 import type { Block, PageSetup, InlineStyle, BlockStyle, BlockType, HeadingLevel } from '../model/types.js';
+import { NO_LINK } from '../model/run-extras.js';
 import type { ColorResolver } from '../model/color.js';
 import { defaultColorResolver, resolveColorAtPosition } from '../model/color.js';
 import { createEmptyBlock, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE } from '../model/types.js';
@@ -39,16 +40,18 @@ import { findLinkRunAt, rewriteLinkHrefInPlace } from './link-run.js';
 import { visitStyledRunsInRange } from '../model/range-runs.js';
 import { caretInlineStyle, isAtLinkTrailingEdge } from '../model/caret-style.js';
 import {
+  clearMeasureCache,
   computeLayout,
   type ComposingContext,
   type DocumentLayout,
   type LayoutCache,
+  type LayoutOptions,
 } from './layout.js';
 import type { LayoutPage, PaginatedLayout, PageLine } from './pagination.js';
 import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects } from './selection.js';
 import { TextEditor } from './text-editor.js';
-import { paintLayout } from './paint-layout.js';
+import { paintLayout, type ImageProvider, type SilhouettePainter, type TextPaintResolver } from './paint-layout.js';
 import { Theme } from './theme.js';
 
 export interface TextBoxEditorOptions {
@@ -134,6 +137,14 @@ export interface TextBoxEditorOptions {
   scale?: number;
 
   /**
+   * CSS rotation of `container` about its own centre, in radians. The browser
+   * reports pointer positions and the container's bounds in unrotated screen
+   * space, so clicks are turned back by this angle. Defaults to 0.
+   */
+  rotation?: number;
+
+
+  /**
    * Called when the user presses Cmd/Ctrl+K inside the text-box. The
    * host typically opens a link popover anchored near the caret. The
    * shim wires this through to the underlying `TextEditor`'s
@@ -141,6 +152,8 @@ export interface TextBoxEditorOptions {
    * `onLinkRequest(cb)` API.
    */
   onLinkRequest?: () => void;
+  /** Offered every link the user follows; `true` when the host took it. */
+  onFollowLink?: (href: string) => boolean;
 
   /**
    * Fired after layout when the laid-out content height changes (logical
@@ -162,6 +175,12 @@ export interface TextBoxEditorOptions {
   transformLayoutBlocks?: (blocks: Block[]) => Block[];
 
   /**
+   * Layout behaviour of the surface this box edits. Must be what that surface
+   * lays its committed text out with, or lines re-wrap when editing starts.
+   */
+  layoutOptions?: LayoutOptions;
+
+  /**
    * Resolves a stored `Inline.style.color` / `backgroundColor` to a hex
    * string at paint time. Slides supplies a theme-aware resolver so the
    * in-place editor paints text in the deck's theme color — matching the
@@ -173,6 +192,13 @@ export interface TextBoxEditorOptions {
    * omitted — docs/sheets callers are unaffected.
    */
   colorResolver?: ColorResolver;
+  /** Paints colors that stand for a gradient or pattern; see `PaintLayoutOpts`. */
+  textPaint?: (ctx: CanvasRenderingContext2D) => TextPaintResolver;
+  /** Paints inner shadows and reflections; see `PaintLayoutOpts`. */
+  silhouette?: SilhouettePainter;
+
+  /** Loads the pictures of bullets; see `PaintLayoutOpts.getImage`. */
+  getImage?: ImageProvider;
 
   /**
    * Translate the paint origin (and click hit-test) by this anchor so
@@ -370,12 +396,15 @@ function buildShimPaginatedLayout(
         blockIndex: bi,
         lineIndex: li,
         line: lb.lines[li],
-        x: 0,
+        x: lb.lines[li].x ?? 0,
         y: lb.y + lb.lines[li].y,
         pageIndex: 1,
       });
     }
   }
+
+  // Pixel lookups take a page's lines from the top down.
+  if (layout.reversed) lines.reverse();
 
   const page: LayoutPage = {
     pageIndex: 0,
@@ -437,7 +466,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
   const scale = opts.scale ?? 1;
   const paintOriginX = opts.paintOriginX ?? 0;
   const paintOriginY = opts.paintOriginY ?? 0;
-  const colorResolver = opts.colorResolver;
+  const { colorResolver, getImage } = opts;
 
   // Seed an in-memory store with the supplied blocks. Empty input gets
   // a single empty paragraph so cursor placement and the very first
@@ -481,6 +510,8 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       undefined,
       layoutCache,
       composingContext ?? undefined,
+      undefined,
+      opts.layoutOptions,
     );
     layout = result.layout;
     layoutCache = result.cache;
@@ -615,6 +646,9 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       selectionRects,
       requestRender,
       colorResolver,
+      getImage,
+      textPaint: opts.textPaint?.(ctx),
+      silhouette: opts.silhouette,
     });
     ctx.restore();
 
@@ -643,6 +677,18 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       queueMicrotask(renderNow);
     }
   };
+
+  // Same listener as the full docs editor: widths are cached without the
+  // font's load state, so a face that arrives mid-edit needs a new layout.
+  const handleFontsLoaded = (): void => {
+    clearMeasureCache();
+    layoutCache = undefined;
+    recomputeLayout();
+    requestRender();
+  };
+  const fontsTarget: EventTarget | undefined =
+    typeof document !== 'undefined' ? document.fonts : undefined;
+  fontsTarget?.addEventListener('loadingdone', handleFontsLoaded);
 
   // Fire the cursor-move callback after a style mutation. The caret and
   // selection didn't move, but the styles under them did — toolbar pickers
@@ -717,11 +763,14 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       recomputeLayout();
     },
   );
+  textEditor.presentation = true;
   textEditor.setCursorTarget(canvas);
+  textEditor.setContainerRotation(opts.rotation ?? 0);
   textEditor.setPendingStyle(pending);
   if (opts.onLinkRequest) {
     textEditor.onLinkRequest = opts.onLinkRequest;
   }
+  textEditor.onFollowLink = opts.onFollowLink;
 
   // Wire the composing-text bridge. Without this, partial Hangul jamo and
   // browser IME pre-edits commit silently — the user sees nothing in the
@@ -933,7 +982,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         isAtLinkTrailingEdge(doc, cursor.position) ||
         ('href' in staged && staged.href === undefined);
       pending.set(
-        exitsLink ? { ...seed, href: undefined } : seed,
+        exitsLink ? { ...seed, ...NO_LINK } : seed,
         cursor.position,
       );
       requestRender();
@@ -1010,6 +1059,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         }
       }
       detached = true;
+      fontsTarget?.removeEventListener('loadingdone', handleFontsLoaded);
       cursor.stopBlink();
       cursor.dispose();
       if (renderRAF != null && renderRAF >= 0 && typeof cancelAnimationFrame === 'function') {
@@ -1124,7 +1174,9 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
     },
 
     applyStyle(style: Partial<InlineStyle>): void {
-      applyStyleImpl(style);
+      // A picked family is for all of the text, whatever its script.
+      const scripts = style.fontFamily && { eaFontFamily: undefined, csFontFamily: undefined };
+      applyStyleImpl({ ...scripts, ...style });
     },
 
     stepSelectionFontSize(delta: number, clamp: (n: number) => number): void {
@@ -1299,7 +1351,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       // one (`TextEditor.setSnappedRange` expands a range out to whole
       // links), so it only arises from a deliberate keyboard selection.
       if (selection.hasSelection() && selection.range) {
-        applyStyleImpl({ href: undefined });
+        applyStyleImpl(NO_LINK);
         return;
       }
       const block = doc.findBlock(cursor.position.blockId);
@@ -1311,7 +1363,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         anchor: { blockId: block.id, offset: link.start },
         focus: { blockId: block.id, offset: link.end },
       };
-      doc.applyInlineStyle(range, { href: undefined });
+      doc.applyInlineStyle(range, NO_LINK);
       layoutCache = undefined;
       requestRender();
       notifyStyleApplied();

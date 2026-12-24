@@ -1496,3 +1496,31 @@ describe('YorkieSlidesStore — remote events', () => {
     },
   );
 });
+
+describe('YorkieSlidesStore — details of an element and its comments', () => {
+  it('keeps the Morph name of a text box', () => {
+    const store = new YorkieSlidesStore(makeDoc());
+    store.batch(() => {
+      const slide = store.addSlide('blank');
+      store.addElement(slide, {
+        type: 'text', morphKey: '!!title', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 }, data: { blocks: [] },
+      } as never);
+    });
+    expect(store.read().slides[0].elements[0].morphKey).toBe('!!title');
+  });
+
+  it('moves the pins of comments with a new slide height', () => {
+    const doc = makeDoc();
+    const store = new YorkieSlidesStore(doc);
+    let slideId = '';
+    store.batch(() => (slideId = store.addSlide('blank')));
+    doc.update((r) => {
+      r.comments = { t: { id: 't', anchor: { kind: 'slides', slideId, x: 100, y: 900 }, comments: [], resolved: false, createdAt: 0 } } as never;
+    });
+    store.batch(() => store.setSlideHeight(720));
+    const y = () => (doc.getRoot().comments!.t.anchor as { y: number }).y;
+    expect(y()).toBeCloseTo(600);
+    store.undo();
+    expect(y()).toBe(900);
+  });
+});

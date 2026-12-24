@@ -55,6 +55,9 @@ export function attachPointerSwipe(
     // cleared on pointerup / pointercancel, so a fresh gesture
     // starts cleanly after either path.
     if (pointerId !== null) return;
+    // A control laid over the surface (a comment pin) keeps its pointer:
+    // capturing it here would send its click to `el` instead.
+    if ((e.target as Element | null)?.closest?.("button, textarea")) return;
     phase = "pending";
     startX = e.clientX;
     startY = e.clientY;

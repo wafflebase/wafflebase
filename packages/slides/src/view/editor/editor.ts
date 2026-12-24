@@ -11,14 +11,16 @@ import type {
   TableCell,
   TableElement,
   TextElement,
+  TextDirection,
   VerticalAnchorMode,
 } from '../../model/element';
-import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING } from '../../model/element';
+import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING, type TextBody } from '../../model/element';
 import {
   cropToFull,
   windowToCrop,
   applyCropHandle,
   panFull,
+  sameRect,
   normalizeCrop,
   rotateVec,
   frameToLocalWindow,
@@ -30,7 +32,8 @@ import { fitCropSession } from '../../model/image-fit';
 import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
 import { clearMeasureCache } from '@wafflebase/docs';
-import { shapeTextFrame, type TextInset } from '../canvas/shape-renderer';
+import { shapeTextFrame } from '../canvas/shape-renderer';
+import { flowAnchor, growsWithText, textBodyFrame } from '../../model/text-flow';
 import {
   computeTableLayout,
   nextCellInDirection,
@@ -41,19 +44,23 @@ import {
 } from '../canvas/table-renderer';
 import { representativeColor, type Fill } from '../../model/theme';
 import type { ConnectorElement } from '../../model/connector';
-import { combinedBoundingBox, containsPoint } from '../../model/frame';
+import { combinedBoundingBox, containsPoint, insetFrame } from '../../model/frame';
 import { DEFAULT_HIT_TOLERANCE, type HitTestCtx } from './element-hit';
 import {
   SLIDE_WIDTH,
   deckFontScale,
   deckSlideHeight,
+  type Meta,
   type Slide,
   type SlidesDocument,
 } from '../../model/presentation';
+import { fieldContext, liveFieldBlocks, settleFields } from '../../model/fields';
+import { linkedSlideIndex, readLink } from '../../model/links';
 import type { SlidesStore } from '../../store/store';
 import type { Endpoint } from '../../model/connector';
 import { resolveEndpoint } from '../canvas/connector-frame';
 import { SlideRenderer, type SlideRendererOptions } from '../canvas/slide-renderer';
+import { drafting } from '../canvas/solid-renderer';
 import { screenToWorld, type Viewport } from '../canvas/viewport';
 import {
   alignFrames,
@@ -63,7 +70,7 @@ import {
   type AlignReference,
   type DistributeAxis,
 } from './align';
-import { ADJUSTMENT_HANDLES, ADJUSTMENT_SPECS } from '../canvas/shapes';
+import { adjustmentHandles } from '../canvas/shapes';
 import { showContextMenu, type ContextMenuItem } from './context-menu';
 import {
   edgeZoneAt,
@@ -85,7 +92,8 @@ import {
 import { LiveInkLayer, type LiveStroke } from './live-ink-layer';
 import { captureFreeLasso, polygonBounds, selectInPolygon } from './interactions/free-lasso';
 import { makeDefaultSlidesTextBlock } from './default-text';
-import { bendFromCursor } from '../canvas/connector-bend';
+import { dragBend } from '../canvas/connector-bend';
+import { mapConnectorPreset } from '../../model/connector-preset';
 import { commitBend } from './interactions/bend-drag';
 import {
   dragEndpoint,
@@ -177,16 +185,17 @@ import {
   type PeerOverlays,
 } from './peers';
 import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space';
+import { deckFontAliases, type DeckFont, type FontAliases } from '../../model/deck-fonts';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
-import { getActiveTheme, resolveStrokeColor } from '../canvas/render-context';
-import { makeColorResolver } from '../canvas/text-renderer';
+import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
+import { makeColorResolver, makeSilhouettePainter, makeTextPaint } from '../canvas/text-renderer';
 import {
   buildElementWorldLookup,
   findElementPath,
   flattenElements,
   worldTightFrame,
 } from '../../model/group';
-import { AnimationPlayer, buildParagraphCounts, compileTimeline } from '../../anim';
+import { AnimationPlayer, buildParagraphCounts, buildUnitCounter, compileTimeline } from '../../anim';
 
 /**
  * Connector insert-mode keys exposed by `setInsertMode`. Distinct from
@@ -359,6 +368,13 @@ export interface SlidesEditorOptions extends SlideRendererOptions {
    * (headless tests, mounts without a thumbnail strip).
    */
   onFontsLoaded?: () => void;
+  /**
+   * Load embedded fonts that text pasted into an open text box brought, until
+   * the returned release is called when the box closes. The deck itself gets
+   * them with the text, on commit. Without it such text shows in a fallback
+   * until then.
+   */
+  holdFonts?: (fonts: readonly DeckFont[]) => () => void;
   /**
    * When true, omit every slide-scoped item from the empty-canvas
    * context menu (`canvasContextItems()`) — today just "Change
@@ -1173,6 +1189,9 @@ class SlidesEditorImpl implements SlidesEditor {
         sin: number;
         full: Rect;
         window: Rect;
+        /** The rects the session opened with: equal ones mean no change. */
+        startFull: Rect;
+        startWindow: Rect;
         /**
          * The session started from the image's `fit` geometry, so the
          * frame + crop it commits encode the fit and `fit` can be cleared.
@@ -1266,6 +1285,8 @@ class SlidesEditorImpl implements SlidesEditor {
    * `SlidesEditorOptions.mountTextBox` to avoid driving the real docs
    * TextEditor inside jsdom (where the Canvas 2D context is a stub).
    */
+  /** Releases for the fonts `holdFonts` loaded for the open text box. */
+  private readonly editingFontHolds: Array<() => void> = [];
   private readonly mountTextBox: typeof mountSlidesTextBox;
   // Explicit declaration + body assignment so this file stays parseable
   // by Node's `--experimental-strip-types` (used by the frontend test
@@ -1486,6 +1507,7 @@ class SlidesEditorImpl implements SlidesEditor {
       if (tableEl?.type === 'table') {
         const layout = computeTableLayout(tableEl.data, {
           fontScale: deckFontScale(doc.meta),
+          fonts: deckFontAliases(doc.meta.fonts),
         });
         cellRangeRects = projectCellRangeRects(
           tableEl,
@@ -1533,7 +1555,7 @@ class SlidesEditorImpl implements SlidesEditor {
       scale: this.scale(),
       slideWidth: SLIDE_WIDTH,
       slideHeight: slideH,
-      peerOverlays: this.currentPeerOverlays(slide, deckFontScale(doc.meta)),
+      peerOverlays: this.currentPeerOverlays(slide, doc.meta),
       // Pass the full slide so connector endpoint handles can resolve
       // `attached` endpoints to world positions via the host element's
       // frame. Free endpoints don't need this map but it's cheap to
@@ -1755,7 +1777,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // the renderer needs the deck's themes/master arrays to resolve
     // role-bound colors, and the in-memory slide reference must
     // belong to that same SlidesDocument so a future colorResolver
-    // can look up theme palettes via `getActiveTheme(doc)`.
+    // can look up theme palettes via `getSlideTheme(doc, slide)`.
     const doc = this.options.store.read();
     // Every store change (local batch or remote peer) reaches this
     // dirty path, so this is where a `meta.unit` switch reaches the
@@ -2537,7 +2559,9 @@ class SlidesEditorImpl implements SlidesEditor {
         // A text target's fill is solid-only; collapse a gradient to its
         // representative stop when painting onto text.
         patch.fill =
-          target.type === 'text' ? representativeColor(snapshot.fill) : snapshot.fill;
+          target.type === 'text' && snapshot.fill.kind === 'gradient'
+            ? representativeColor(snapshot.fill)
+            : snapshot.fill;
       }
       if (snapshot.stroke !== undefined) patch.stroke = snapshot.stroke;
       if (Object.keys(patch).length === 0) return null;
@@ -2794,6 +2818,8 @@ class SlidesEditorImpl implements SlidesEditor {
     // projection yet, so a flip would crop against the wrong visual edge.
     // Reject until flip support lands (P1).
     if (el.frame.flipH || el.frame.flipV) return;
+    // A tiled picture shows many copies, so there is no one window to drag.
+    if (el.data.tile) return;
     // Mutually exclusive with text edit — commit any in-flight text.
     if (this.editingElementId !== null) this.exitEditMode('commit');
     if (this.cropSession !== null) this.exitImageCrop(true);
@@ -2825,6 +2851,8 @@ class SlidesEditorImpl implements SlidesEditor {
       sin: basis.sin,
       full,
       window,
+      startFull: full,
+      startWindow: window,
       encodesFit: fitted !== null,
     };
 
@@ -2865,6 +2893,16 @@ class SlidesEditorImpl implements SlidesEditor {
     // the capture key handler + session installed would wedge the editor.
     try {
       if (commit) {
+        // Nothing moved: leave the stored crop alone rather than rewrite it
+        // from its own round-tripped numbers. (A fitted session still commits,
+        // which turns the fit into the crop it already painted.)
+        if (
+          !session.encodesFit &&
+          sameRect(session.full, session.startFull) &&
+          sameRect(session.window, session.startWindow)
+        ) {
+          return;
+        }
         const crop = normalizeCrop(windowToCrop(session.full, session.window));
         this.commitCropFrame(
           session.slideId,
@@ -3118,7 +3156,11 @@ class SlidesEditorImpl implements SlidesEditor {
       flattenElements(slide.elements).map((e) => e.id),
     );
     const paragraphCounts = buildParagraphCounts(slide);
-    const steps = compileTimeline(slide, { existingElementIds, paragraphCounts });
+    const steps = compileTimeline(slide, {
+      existingElementIds,
+      paragraphCounts,
+      unitCounter: buildUnitCounter(slide),
+    });
     if (steps.length === 0) return;
 
     const player = new AnimationPlayer(
@@ -3169,6 +3211,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.editingTextBox = null;
       this.editingElementId = null;
     }
+    for (const release of this.editingFontHolds.splice(0)) release();
     // A press still being timed for a long-press would otherwise fire
     // its menu after teardown, and its disarm listeners would outlive
     // the editor that installed them.
@@ -3654,6 +3697,8 @@ class SlidesEditorImpl implements SlidesEditor {
       }
     }
 
+    const linkItems = this.linkContextItems(slideId, selectedIds);
+
     return [
       { label: t.copy,  shortcut: 'Mod+C', run: () => this.dispatchKey('c', { mod: true }) },
       { label: t.cut,   shortcut: 'Mod+X', run: () => this.dispatchKey('x', { mod: true }) },
@@ -3667,6 +3712,7 @@ class SlidesEditorImpl implements SlidesEditor {
       ...textAlignItems,
       ...connectorItems,
       ...tableItems,
+      ...linkItems,
       { label: '---', run: () => undefined },
       { label: t.bringForward, shortcut: 'Mod+ArrowUp',   run: () => this.dispatchKey('ArrowUp',   { mod: true }) },
       { label: t.sendBackward, shortcut: 'Mod+ArrowDown', run: () => this.dispatchKey('ArrowDown', { mod: true }) },
@@ -3676,6 +3722,48 @@ class SlidesEditorImpl implements SlidesEditor {
         ? this.options.hostElementMenuItems({ ...hit, selectedIds })
         : []),
     ];
+  }
+
+  /** Open or remove the link of a single selected element. */
+  private linkContextItems(slideId: string, ids: readonly string[]): ContextMenuItem[] {
+    const { store, readOnly } = this.options;
+    const slide = store.read().slides.find((s) => s.id === slideId);
+    const el = ids.length === 1 && slide ? findElement(slide.elements, ids[0]) : undefined;
+    if (!el) return [];
+    // A connector keeps its link beside its endpoints; there is no op to edit it yet.
+    const isConnector = el.type === 'connector';
+    const href = isConnector ? el.link : el.data.link;
+    const target = readLink(href);
+    if (!href || !target) return [];
+    const t = slidesEditorMessages();
+    return [
+      { label: '---', run: () => undefined },
+      {
+        label: t.openLink,
+        run: () => {
+          if (this.goToLinkedSlide(href) || target.kind !== 'url') return;
+          window.open(target.url, '_blank', 'noopener,noreferrer');
+        },
+      },
+      {
+        label: t.removeLink,
+        disabled: readOnly || isConnector,
+        run: () => store.batch(() => store.updateElementData(slideId, el.id, { link: undefined, linkSound: undefined })),
+      },
+    ];
+  }
+
+  /** Follow a link to a slide of this deck. False for any other. */
+  private goToLinkedSlide(href: string): boolean {
+    const target = readLink(href);
+    if (!target || target.kind === 'url') return false;
+    const { slides } = this.options.store.read();
+    const to = slides[linkedSlideIndex(target, slides, slides.findIndex((s) => s.id === this.currentId))];
+    if (to) {
+      if (this.editingElementId !== null) this.exitEditMode('commit');
+      this.setCurrentSlide(to.id);
+    }
+    return true;
   }
 
   /**
@@ -4126,6 +4214,7 @@ class SlidesEditorImpl implements SlidesEditor {
             showLayoutPicker(document.body, {
               store: this.options.store,
               anchor: { x: this.lastContextX, y: this.lastContextY },
+              slideId: slide.id,
               selectedLayoutId: slide.layoutId,
               onPick: (layoutId) => {
                 this.options.store.batch(() =>
@@ -4343,6 +4432,7 @@ class SlidesEditorImpl implements SlidesEditor {
           const doc = this.options.store.read();
           const layout = computeTableLayout(hitEl.data, {
             fontScale: deckFontScale(doc.meta),
+            fonts: deckFontAliases(doc.meta.fonts),
           });
           const localX = x - hitEl.frame.x;
           const localY = y - hitEl.frame.y;
@@ -4583,6 +4673,7 @@ class SlidesEditorImpl implements SlidesEditor {
       const doc = this.options.store.read();
       const layout = computeTableLayout(el.data, {
         fontScale: deckFontScale(doc.meta),
+        fonts: deckFontAliases(doc.meta.fonts),
       });
       const cell = tableCellAtPoint(el.data, layout, localX, localY);
       if (!cell) return;
@@ -4677,6 +4768,7 @@ class SlidesEditorImpl implements SlidesEditor {
         cellCoord.col,
         worldElement.frame,
         deckFontScale(doc.meta),
+        deckFontAliases(doc.meta.fonts),
       );
       // null means rotated table / covered cell / out-of-bounds —
       // dblclick should silently fall through rather than mount on a
@@ -4689,6 +4781,7 @@ class SlidesEditorImpl implements SlidesEditor {
           worldElement,
           worldLookup,
           deckFontScale(doc.meta),
+          deckFontAliases(doc.meta.fonts),
         ),
       };
     } else {
@@ -4726,7 +4819,9 @@ class SlidesEditorImpl implements SlidesEditor {
     // ancestor — the same gate the commit path uses before writing the
     // grown height back. Drives the live underlay re-render so the box
     // fill/border tracks the growing editor.
-    this.editingGrowApplicable = target.kind === 'text' && !ancestorHasTransform;
+    const autoGrows =
+      (target.kind === 'text' || target.kind === 'connector-label') && !target.fixedBox;
+    this.editingGrowApplicable = target.kind === 'text' && autoGrows && !ancestorHasTransform;
 
     // Make sure the selection is on the editing element so the rest of
     // the editor (toolbar etc.) reflects the active target. Drop any
@@ -4755,6 +4850,10 @@ class SlidesEditorImpl implements SlidesEditor {
     // source of truth (Yorkie) is only ever touched on commit, so
     // "discard" is just "don't write" — no rollback needed.
     let cancelled = false;
+    // The box opens saying what the canvas says; the commit takes that back.
+    // A board has no slides to number.
+    const stored = target.blocks;
+    const shown = this.options.viewport ? stored : liveFieldBlocks(stored, fieldContext(slide, doc));
     const tb = this.mountTextBox({
       overlay: this.options.overlay,
       // Shapes inset the editing frame by the same padding the renderer
@@ -4767,7 +4866,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // aligned with the committed slide render when panned. `0,0` on
       // plain slides (no viewport) — identical to pre-board behavior.
       ...this.overlayPan(),
-      blocks: target.blocks,
+      blocks: shown,
       // Drives editor autofit: 'shrink' scales fonts to fit the fixed box,
       // 'grow' (and absent) tracks content height, 'none' is fixed. The
       // wrapper gates onContentHeightChange so shrink/none never auto-grow.
@@ -4781,20 +4880,30 @@ class SlidesEditorImpl implements SlidesEditor {
       // height on entry. Cell rows auto-grow only on commit via the
       // renderer, so the box must stay fixed while editing, just like a
       // shape. Only text elements keep the default auto-grow behavior.
-      growMode:
-        target.kind === 'text' || target.kind === 'connector-label'
-          ? 'auto'
-          : 'never',
+      // Turned text keeps its box too: its lines grow across the width.
+      growMode: autoGrows ? 'auto' : 'never',
       // Mirror the slide canvas offset so in-place editing keeps the
       // caret and text glyphs aligned with the committed render.
-      verticalAnchor: target.verticalAnchor,
-      colorResolver: makeColorResolver(getActiveTheme(doc)),
+      verticalAnchor: flowAnchor(target.verticalAnchor ?? 'top', target.direction),
+      direction: target.direction,
+      wrap: target.wrap,
+      columns: target.columns,
+      anchorCenter: target.anchorCenter,
+      colorResolver: makeColorResolver(getSlideTheme(doc, slide)),
+      textPaint: (ctx) => makeTextPaint(ctx, getSlideTheme(doc, slide)),
+      silhouette: makeSilhouettePainter(getSlideTheme(doc, slide)),
       // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
       // into the in-place editor's `transformLayoutBlocks` so the
       // editing canvas paints at the same px size the committed slide
       // renderer does. Decks without `meta.pxPerPt` get `1`.
       fontScale: deckFontScale(doc.meta),
+      deckFonts: doc.meta.fonts,
+      onPasteFonts: (fonts) => {
+        const release = this.options.holdFonts?.(fonts);
+        if (release) this.editingFontHolds.push(release);
+      },
       onLinkRequest: this.options.onLinkRequest,
+      onFollowLink: (href) => this.goToLinkedSlide(href),
       // P2.6 — forward the printable key that triggered text-edit entry
       // so the wrapper can inject it on first focus(). Absent for every
       // other entry path (dblclick, F2/Enter, click on empty placeholder).
@@ -4807,15 +4916,20 @@ class SlidesEditorImpl implements SlidesEditor {
       // direction exactly where the committed render puts it. Text elements
       // auto-grow instead, so they never overflow and keep the frame-sized
       // canvas.
+      //
+      // Turned and non-wrapping text needs the room measured in the box's own
+      // axes; a growing box only sideways, since its height follows the text.
       overflowBounds:
-        target.kind === 'text' || target.kind === 'connector-label'
-          ? undefined
-          : {
-              left: target.editFrame.x,
-              top: target.editFrame.y,
-              width: SLIDE_WIDTH,
-              height: this.slideHeight(),
-            },
+        target.fixedBox || target.direction || target.wrap
+          ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
+          : autoGrows
+            ? undefined
+            : {
+                left: target.editFrame.x,
+                top: target.editFrame.y,
+                width: SLIDE_WIDTH,
+                height: this.slideHeight(),
+              },
       onContentHeightChange: (h: number): void => {
         const changed = this.lastEditingContentHeight !== h;
         this.lastEditingContentHeight = h;
@@ -4827,7 +4941,8 @@ class SlidesEditorImpl implements SlidesEditor {
           this.render();
         }
       },
-      onCommit: (next) => {
+      onCommit: (edited, fonts = []) => {
+        const next = settleFields(edited, stored, shown);
         // Persist via the kind-appropriate bridge and exit edit mode.
         // We snapshot the slide id at enter-time because the user could
         // have switched slides during editing.
@@ -4890,6 +5005,8 @@ class SlidesEditorImpl implements SlidesEditor {
               } else {
                 this.options.store.withShapeText(slideId, elementId, () => next);
               }
+              // Same batch: one undo step takes the text and its fonts back.
+              if (fonts.length > 0) this.options.store.addDeckFonts(fonts);
             });
           } catch {
             // The element may have been removed during editing; swallow
@@ -4912,7 +5029,7 @@ class SlidesEditorImpl implements SlidesEditor {
     }
     // The label knockout, live: the connector line passes under the box.
     if (target.kind === 'connector-label') {
-      tb.container.style.background = labelKnockoutColor(getActiveTheme(doc));
+      tb.container.style.background = labelKnockoutColor(getSlideTheme(doc, slide));
     }
     // See the field's comment: `detach()` flushes a final commit for a
     // focused box, so a teardown that is not an Escape needs a way to say
@@ -5123,8 +5240,10 @@ class SlidesEditorImpl implements SlidesEditor {
     if (table.frame.rotation !== 0) return null;
     if (!slide.elements.some((el) => el.id === table.id)) return null;
     const { x, y } = this.clientToLogical(clientX, clientY);
+    const { meta } = this.options.store.read();
     const layout = computeTableLayout(table.data, {
-      fontScale: deckFontScale(this.options.store.read().meta),
+      fontScale: deckFontScale(meta),
+      fonts: deckFontAliases(meta.fonts),
     });
     // The hover tolerance in slide-logical coords is 4 host-pixels
     // divided by the current zoom — keeps the grab band the same
@@ -5355,6 +5474,8 @@ class SlidesEditorImpl implements SlidesEditor {
     if (tb !== null) {
       tb.detach();
     }
+    // After the commit, so a font the deck took over stays registered.
+    for (const release of this.editingFontHolds.splice(0)) release();
     this.renderer.markDirty();
     this.render();
     this.repaintOverlay();
@@ -5555,7 +5676,8 @@ class SlidesEditorImpl implements SlidesEditor {
       // Mirror `buildEditTarget`: the editable area for shape inline text
       // is the world frame inset by the shape's text rectangle (preset
       // `<rect>` + default padding).
-      region = shapeTextFrame(el.data.kind, worldFrame);
+      const { kind, adjustments, path } = el.data;
+      region = shapeTextFrame(kind, worldFrame, undefined, adjustments, path);
     }
     if (region === null) return false;
     if (region.w === 0 || region.h === 0) return false;
@@ -6035,7 +6157,9 @@ class SlidesEditorImpl implements SlidesEditor {
 
   private inkCaptureHost(kind: InsertKind): InkCaptureHost {
     const liveLayer = this.ensureLiveInk();
-    const theme = getActiveTheme(this.options.store.read());
+    const doc = this.options.store.read();
+    const slide = doc.slides.find((s) => s.id === this.currentId);
+    const theme = getSlideTheme(doc, slide ?? {});
     return {
       clientToLogical: (x, y) => this.clientToLogical(x, y),
       scale: () => this.scale(),
@@ -6547,7 +6671,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // Keep peer rings / name tags visible through the gesture preview —
       // this path rebuilds the overlay DOM, so omitting peers would drop
       // them on the first drag/resize/rotate repaint until the gesture ends.
-      peerOverlays: this.currentPeerOverlays(slide, deckFontScale(doc.meta)),
+      peerOverlays: this.currentPeerOverlays(slide, doc.meta),
       guides,
       allElements: slide.elements,
       connectorAffordance: this.connectorAffordance(),
@@ -6569,13 +6693,13 @@ class SlidesEditorImpl implements SlidesEditor {
    * over the static selection ring. Shared by `repaintOverlay` and
    * `paintGhostPreview` so peers render in every overlay path.
    *
-   * `fontScale` (deck pt→px) is threaded in so the cell-range projector
-   * lays out a peer's selected table on the same grid the renderer used;
-   * callers pass `deckFontScale(doc.meta)` from the doc they already hold.
+   * `meta` (font scale, embedded fonts) lets the cell-range projector lay out
+   * a peer's selected table on the same grid the renderer used; callers pass
+   * it from the doc they already hold.
    */
   private currentPeerOverlays(
     slide: Slide,
-    fontScale: number,
+    meta: Meta,
   ): PeerOverlays | undefined {
     if (this.peers.length === 0) return undefined;
     const peerLookup = buildElementWorldLookup(slide.elements);
@@ -6589,7 +6713,10 @@ class SlidesEditorImpl implements SlidesEditor {
       (elementId, range) => {
         const el = findElement(slide.elements, elementId);
         if (el?.type !== 'table') return undefined;
-        const layout = computeTableLayout(el.data, { fontScale });
+        const layout = computeTableLayout(el.data, {
+          fontScale: deckFontScale(meta),
+          fonts: deckFontAliases(meta.fonts),
+        });
         return projectCellRangeRects(el, range, layout);
       },
     );
@@ -6696,8 +6823,8 @@ class SlidesEditorImpl implements SlidesEditor {
       this.startConnectorEndpointDrag(handle, clientX, clientY);
       return;
     }
-    if (handle === 'bend') {
-      this.startBendDrag(clientX, clientY);
+    if (handle.startsWith('bend')) {
+      this.startBendDrag(Number(handle.slice('bend-'.length)), clientX, clientY);
       return;
     }
     if (handle.startsWith('adjust-')) {
@@ -6902,10 +7029,8 @@ class SlidesEditorImpl implements SlidesEditor {
     const startEl = buildElementWorldLookup(startSlide.elements).get(elementId);
     if (!startEl || startEl.type !== 'shape') return;
 
-    const handles = ADJUSTMENT_HANDLES.get(startEl.data.kind);
-    if (!handles || !handles[handleIndex]) return;
-    const handle = handles[handleIndex];
-    const specs = ADJUSTMENT_SPECS.get(startEl.data.kind) ?? [];
+    const handle = adjustmentHandles(startEl.data.kind)[handleIndex];
+    if (!handle) return;
     const startAdjustments =
       startEl.data.adjustments ?? defaultAdjustmentsFor(startEl.data.kind);
 
@@ -6943,7 +7068,7 @@ class SlidesEditorImpl implements SlidesEditor {
         handleWorld.x,
         handleWorld.y,
         this.scale(),
-        formatAdjustments(specs, live),
+        formatAdjustments(startEl.data.kind, handle, live),
       );
     };
     const onUp = () => {
@@ -6965,13 +7090,13 @@ class SlidesEditorImpl implements SlidesEditor {
 
   /**
    * Drag the yellow-diamond bend handle on a selected connector.
-   * `bendFromCursor` computes the per-routing value from the cursor
+   * `dragBend` computes the changed field from the cursor
    * each move; we ghost-paint a synthetic connector through
    * `renderer.forceRender` so the canvas previews the new path
    * without touching the store, then commit a single batched
    * `commitBend` on mouseup so undo treats the whole drag as one op.
    */
-  private startBendDrag(clientX: number, clientY: number): void {
+  private startBendDrag(handleIndex: number, clientX: number, clientY: number): void {
     const startSlide = this.currentSlide();
     if (!startSlide) return;
     const selectedIds = this.selection.get();
@@ -6983,16 +7108,13 @@ class SlidesEditorImpl implements SlidesEditor {
     const slideId = startSlide.id;
 
     const lookup = buildElementWorldLookup(startSlide.elements);
-    let liveBend: number | null = null;
+    let liveBend: ReturnType<typeof dragBend> = null;
     let moved = false;
     const startCursor = this.clientToLogical(clientX, clientY);
 
     const paintLive = () => {
       if (liveBend === null) return;
-      const ghost =
-        startConnector.routing === 'elbow'
-          ? { ...startConnector, elbowBend: liveBend }
-          : { ...startConnector, curveBend: liveBend };
+      const ghost = { ...startConnector, ...liveBend };
       this.renderer.forceRender(
         startSlide,
         this.options.store.read(),
@@ -7019,7 +7141,7 @@ class SlidesEditorImpl implements SlidesEditor {
         if (dx * dx + dy * dy < threshold * threshold) return;
         moved = true;
       }
-      const next = bendFromCursor(startConnector, cur, lookup);
+      const next = dragBend(startConnector, handleIndex, cur, lookup);
       if (next === null) return;
       liveBend = next;
       paintLive();
@@ -7030,7 +7152,7 @@ class SlidesEditorImpl implements SlidesEditor {
       if (!moved || liveBend === null) return;
       const value = liveBend;
       this.options.store.batch(() => {
-        commitBend(this.options.store, slideId, startConnector, value);
+        commitBend(this.options.store, slideId, elementId, value);
       });
       this.renderer.markDirty();
       this.render();
@@ -7055,7 +7177,7 @@ class SlidesEditorImpl implements SlidesEditor {
         adjustments,
       ),
     };
-    this.renderer.forceRender(synthetic, this.options.store.read());
+    drafting(() => this.renderer.forceRender(synthetic, this.options.store.read()));
     // Repaint overlay so adjustment handles follow the live shape.
     // `buildElementWorldLookup` resolves the live element (with the new
     // adjustments) AND composes ancestor group transforms into its
@@ -7188,6 +7310,9 @@ class SlidesEditorImpl implements SlidesEditor {
             ...c,
             start: rotateEp(c.start),
             end: rotateEp(c.end),
+            ...(c.start.kind === 'free' && c.end.kind === 'free'
+              ? mapConnectorPreset(c, (p) => rotatePoint(p.x, p.y, cosT, sinT))
+              : {}),
             frame: liveWorld,
           });
           continue;
@@ -7377,6 +7502,12 @@ class SlidesEditorImpl implements SlidesEditor {
         y: ny,
       });
     }
+    if (connector.start.kind !== 'free' || connector.end.kind !== 'free') return;
+    const { preset } = mapConnectorPreset(connector, (p) => ({
+      x: p.x * cosT - p.y * sinT,
+      y: p.x * sinT + p.y * cosT,
+    }));
+    if (preset) this.options.store.updateConnectorPreset(slideId, connector.id, preset);
   }
 
   /**
@@ -8193,25 +8324,49 @@ type EditTarget = {
   blocks: Block[];
   autofit?: AutofitMode;
   verticalAnchor?: VerticalAnchorMode;
+  /** Set for turned text; `editFrame` is then already the turned flow box. */
+  direction?: TextDirection;
+  wrap?: 'none';
+  columns?: TextBody['columns'];
+  anchorCenter?: boolean;
+  /** Set when the text is placed so that its height cannot drive the box's. */
+  fixedBox?: boolean;
   editFrame: Frame;
   /** Set when `kind === 'cell'` so `onCommit` can route to withTableCellBody. */
   cell?: { row: number; col: number };
 };
 
 /**
- * Shrink a frame by per-side insets (deck px), keeping width/height
- * non-negative. Mirrors `shapeTextFrame` for the text-element path, which
- * has no preset text rectangle — only the imported `<a:bodyPr>` inset.
+ * Paint room around a text box that may be turned, in the box's own axes:
+ * what it takes to reach every slide edge, so overflow shows while editing.
  */
-function insetFrame(frame: Frame, inset?: TextInset): Frame {
-  if (!inset) return frame;
-  return {
-    x: frame.x + inset.left,
-    y: frame.y + inset.top,
-    w: Math.max(0, frame.w - inset.left - inset.right),
-    h: Math.max(0, frame.h - inset.top - inset.bottom),
-    rotation: frame.rotation,
-  };
+export function textOverflowBounds(
+  frame: Frame,
+  slideHeight: number,
+  sidewaysOnly: boolean,
+): { left: number; top: number; width: number; height: number } {
+  const cx = frame.x + frame.w / 2;
+  const cy = frame.y + frame.h / 2;
+  const cos = Math.cos(frame.rotation);
+  const sin = Math.sin(frame.rotation);
+  let left = 0;
+  let top = 0;
+  let right = frame.w;
+  let bottom = frame.h;
+  for (const [x, y] of [[0, 0], [SLIDE_WIDTH, 0], [0, slideHeight], [SLIDE_WIDTH, slideHeight]]) {
+    const u = (x - cx) * cos + (y - cy) * sin + frame.w / 2;
+    const v = (y - cy) * cos - (x - cx) * sin + frame.h / 2;
+    left = Math.min(left, u);
+    right = Math.max(right, u);
+    top = Math.min(top, v);
+    bottom = Math.max(bottom, v);
+  }
+  if (sidewaysOnly) {
+    top = 0;
+    bottom = frame.h;
+  }
+  // `0 - v`, not `-v`: an untouched side must stay 0, not become -0.
+  return { left: 0 - left, top: 0 - top, width: right - left, height: bottom - top };
 }
 
 function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
@@ -8224,7 +8379,15 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
       blocks: element.data.blocks,
       autofit: element.data.autofit,
       verticalAnchor: element.data.verticalAnchor,
-      editFrame: insetFrame(element.frame, element.data.inset),
+      direction: element.data.direction,
+      wrap: element.data.wrap,
+      columns: element.data.columns,
+      anchorCenter: element.data.anchorCenter,
+      fixedBox: !growsWithText(element.data),
+      editFrame: textBodyFrame(
+        element.data.inset ? insetFrame(element.frame, element.data.inset) : element.frame,
+        element.data,
+      ),
     };
   }
   const body = element.data.text;
@@ -8235,13 +8398,20 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     element.data.kind,
     element.frame,
     body?.inset,
+    element.data.adjustments,
+    element.data.path,
   );
   return {
     kind: 'shape',
     blocks: body?.blocks ?? [makeDefaultSlidesTextBlock()],
     autofit: body?.autofit ?? 'none',
     verticalAnchor: body?.verticalAnchor ?? 'middle',
-    editFrame: innerFrame,
+    direction: body?.direction,
+    wrap: body?.wrap,
+    columns: body?.columns,
+    anchorCenter: body?.anchorCenter,
+    fixedBox: !growsWithText(body ?? {}),
+    editFrame: textBodyFrame(innerFrame, body ?? {}),
   };
 }
 
@@ -8270,6 +8440,7 @@ function buildCellEditTarget(
   col: number,
   worldFrame: Frame,
   fontScale: number,
+  fonts: FontAliases,
 ): EditTarget | null {
   if (worldFrame.rotation !== 0) return null;
   const cellRow = table.data.rows[row];
@@ -8277,7 +8448,7 @@ function buildCellEditTarget(
   if (!cell) return null;
   if (cell.gridSpan === 0 || cell.rowSpan === 0) return null;
 
-  const layout = computeTableLayout(table.data, { fontScale });
+  const layout = computeTableLayout(table.data, { fontScale, fonts });
   const gridSpan = Math.min(
     Math.max(cell.gridSpan ?? 1, 1),
     table.data.columnWidths.length - col,
@@ -8309,7 +8480,8 @@ function buildCellEditTarget(
     autofit: 'none',
     verticalAnchor:
       cell.body.verticalAnchor ?? cell.style.verticalAlign ?? 'top',
-    editFrame: innerFrame,
+    direction: cell.body.direction,
+    editFrame: textBodyFrame(innerFrame, cell.body, 0),
     cell: { row, col },
   };
 }

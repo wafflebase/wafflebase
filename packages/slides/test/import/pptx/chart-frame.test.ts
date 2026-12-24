@@ -35,9 +35,6 @@ function ctx(report = new ImportReport()): SlideParseContext {
     ]),
     scale: SCALE,
     report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
-    placeholderSizes: new Map(),
     clrMap: new Map(),
   };
 }
@@ -86,7 +83,7 @@ describe('parseChartFrame', () => {
 
   it('returns a placeholder + bumps unsupportedCharts for an unknown family', async () => {
     const report = new ImportReport();
-    const unknown = CHART_XML.replace(/barChart/g, 'radarChart');
+    const unknown = CHART_XML.replace(/barChart/g, 'futureChart');
     const c = ctx(report);
     c.archive.readText = async () => unknown;
     const out = await parseChartFrame(CHART_FRAME, c);
@@ -113,5 +110,15 @@ describe('parseChartFrame', () => {
     expect(out).toHaveLength(1);
     expect(out[0].type).toBe('chart');
     expect(report.importedCharts).toBe(1);
+  });
+
+  it('shows the picture the file has for a chart we do not draw', async () => {
+    const report = new ImportReport();
+    const c = ctx(report);
+    c.archive.readText = async () => CHART_XML.replace(/barChart/g, 'futureChart');
+    const picture = { id: 'p', type: 'image' } as never;
+    expect(await parseChartFrame(CHART_FRAME, c, async () => [picture])).toEqual([picture]);
+    expect((await parseChartFrame(CHART_FRAME, c, async () => []))[0].type).toBe('shape');
+    expect(report.unsupportedCharts).toBe(2);
   });
 });

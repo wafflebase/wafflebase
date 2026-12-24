@@ -1,60 +1,89 @@
-import type { ArrowheadStyle } from '../../model/connector';
+import {
+  arrowheadGeometry,
+  type ArrowheadEndpoint,
+  type ArrowheadGeometry,
+} from '../../model/arrowhead';
+import type { ArrowheadPair, ArrowheadStyle } from '../../model/connector';
+
+export type { ArrowheadEndpoint };
+
+type LineEnds = { start?: ArrowheadEndpoint; end?: ArrowheadEndpoint };
+
+/** The line's own paint, a gradient included. */
+export type ArrowheadFill = CanvasRenderingContext2D['fillStyle'];
 
 /**
- * An endpoint where an arrowhead is drawn. `angle` is the path tangent in
- * radians pointing AWAY from the connector body (out of the endpoint), so
- * the triangle's tip lands on `(x, y)` and its base extends backward into
- * the body.
- */
-export type ArrowheadEndpoint = { x: number; y: number; angle: number };
-
-const TRIANGLE_LEN: Record<ArrowheadStyle['size'], number> = {
-  sm: 8,
-  md: 12,
-  lg: 18,
-};
-
-const TRIANGLE_WIDTH: Record<ArrowheadStyle['size'], number> = {
-  sm: 6,
-  md: 10,
-  lg: 14,
-};
-
-/**
- * Draws an arrowhead at `ep`, pointing along `ep.angle`. The triangle's
- * tip lands on the endpoint and its base extends backward (opposite of
- * `angle`) into the connector body.
- *
- * PR1 only supports `kind: 'triangle'`. Other kinds (open/diamond/circle/
- * square variants) are accepted by the type but render nothing — they are
- * deferred to PR3.
+ * Draws the head `style` names at `ep`, pointing along `ep.angle`; see
+ * {@link arrowheadGeometry}. An unknown kind draws nothing.
  */
 export function drawArrowhead(
   ctx: CanvasRenderingContext2D,
   ep: ArrowheadEndpoint,
   style: ArrowheadStyle,
-  fillColor: string,
+  paint: ArrowheadFill,
+  lineWidth = 1,
 ): void {
-  if (style.kind !== 'triangle') return;
+  const head = arrowheadGeometry(ep, style, lineWidth);
+  if (head) paintHead(ctx, head, paint, lineWidth);
+}
 
-  const len = TRIANGLE_LEN[style.size];
-  const halfW = TRIANGLE_WIDTH[style.size] / 2;
-  const cos = Math.cos(ep.angle);
-  const sin = Math.sin(ep.angle);
+/**
+ * Paint a line through `drawLine`, then the heads at its ends. The line is
+ * kept out of the area each head reserves.
+ */
+export function drawLineWithHeads(
+  ctx: CanvasRenderingContext2D,
+  ends: LineEnds | LineEnds[],
+  styles: ArrowheadPair,
+  lineWidth: number,
+  paint: () => ArrowheadFill,
+  drawLine: () => void,
+): void {
+  const heads = [ends]
+    .flat()
+    .flatMap((line) =>
+      (['start', 'end'] as const).map(
+        (side) => line[side] && arrowheadGeometry(line[side], styles[side], lineWidth),
+      ),
+    )
+    .filter((h): h is ArrowheadGeometry => !!h);
+  const cuts = heads.filter((h) => h.cut);
+  if (cuts.length > 0) ctx.save();
+  for (const { cut } of cuts) {
+    ctx.beginPath();
+    ctx.rect(-FAR, -FAR, 2 * FAR, 2 * FAR);
+    trace(ctx, cut!, true);
+    ctx.clip('evenodd');
+  }
+  drawLine();
+  if (cuts.length > 0) ctx.restore();
+  for (const head of heads) paintHead(ctx, head, paint(), lineWidth);
+}
 
-  // Centre of the triangle's base, one `len` back from the tip.
-  const baseX = ep.x - cos * len;
-  const baseY = ep.y - sin * len;
+/** Beyond any slide or board coordinate. */
+const FAR = 1e6;
 
-  // Perpendicular unit vector for the two base corners.
-  const px = -sin;
-  const py = cos;
-
+function paintHead(
+  ctx: CanvasRenderingContext2D,
+  { points, open, closed }: ArrowheadGeometry,
+  paint: ArrowheadFill,
+  lineWidth: number,
+): void {
   ctx.beginPath();
-  ctx.moveTo(ep.x, ep.y);
-  ctx.lineTo(baseX + px * halfW, baseY + py * halfW);
-  ctx.lineTo(baseX - px * halfW, baseY - py * halfW);
-  ctx.closePath();
-  ctx.fillStyle = fillColor;
-  ctx.fill();
+  trace(ctx, points, closed);
+  if (!open) {
+    ctx.fillStyle = paint;
+    ctx.fill();
+    return;
+  }
+  const { lineWidth: before } = ctx;
+  ctx.strokeStyle = paint;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+  ctx.lineWidth = before;
+}
+
+function trace(ctx: CanvasRenderingContext2D, points: ArrowheadGeometry['points'], closed: boolean): void {
+  points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  if (closed) ctx.closePath();
 }

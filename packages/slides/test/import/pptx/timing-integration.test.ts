@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Integration test: verifies that spid→elementId resolution is wired
- * end-to-end through parseSlide. The shape parser populates ctx.idMap
- * (pptxId → generated element id), and parseSlide converts that to a
- * string-keyed map and passes it to parseTiming. The assertion is that
+ * end-to-end through parseSlide. The assertion is that
  * the animation's elementId matches the generated element id for the
  * shape with the given PPTX spid.
  */

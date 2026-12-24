@@ -52,7 +52,7 @@ export async function renderBoardThumbnail(
   const [{ boardExportPlan }, { loadDeckFonts }, { docsImageFetcher }] =
     await Promise.all([
       import("./board-export"),
-      import("../slides/pdf-actions"),
+      import("../slides/deck-fonts"),
       import("../docs/export-utils"),
     ]);
   const plan = boardExportPlan(slide.elements);
@@ -65,26 +65,30 @@ export async function renderBoardThumbnail(
       aspect: THUMBNAIL_ASPECT,
     },
   );
-  await loadDeckFonts(doc);
-  const region = { x: frame.x, y: frame.y, w: frame.width, h: frame.height };
-  const { scale } = regionRasterSize(region, 2, THUMBNAIL_MAX_EDGE);
-  const titleZoom = Math.max(
-    (TITLE_FONT_PX * scale) / BOARD_THUMBNAIL_TITLE_PX,
-    1 / BOARD_THUMBNAIL_TITLE_MAX_GROWTH,
-  );
-  const { bytes } = await rasterizeSlideRegion(
-    doc,
-    slide,
-    region,
-    {
-      scale: 2,
-      maxSide: THUMBNAIL_MAX_EDGE,
-      background: BOARD_PLANE_BACKGROUND,
-      elementIds: plan.elementIds,
-      imageFetcher: docsImageFetcher,
-      paintAfterElements: (ctx: CanvasRenderingContext2D) =>
-        paintSections(ctx, plan.sectionElements, titleZoom),
-    },
-  );
-  return canvasFromImageBytes(bytes);
+  const releaseFonts = await loadDeckFonts(doc);
+  try {
+    const region = { x: frame.x, y: frame.y, w: frame.width, h: frame.height };
+    const { scale } = regionRasterSize(region, 2, THUMBNAIL_MAX_EDGE);
+    const titleZoom = Math.max(
+      (TITLE_FONT_PX * scale) / BOARD_THUMBNAIL_TITLE_PX,
+      1 / BOARD_THUMBNAIL_TITLE_MAX_GROWTH,
+    );
+    const { bytes } = await rasterizeSlideRegion(
+      doc,
+      slide,
+      region,
+      {
+        scale: 2,
+        maxSide: THUMBNAIL_MAX_EDGE,
+        background: BOARD_PLANE_BACKGROUND,
+        elementIds: plan.elementIds,
+        imageFetcher: docsImageFetcher,
+        paintAfterElements: (ctx: CanvasRenderingContext2D) =>
+          paintSections(ctx, plan.sectionElements, titleZoom),
+      },
+    );
+    return canvasFromImageBytes(bytes);
+  } finally {
+    releaseFonts();
+  }
 }

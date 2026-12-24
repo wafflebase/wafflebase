@@ -13,7 +13,7 @@ import * as path from 'node:path';
  * Fonts: resvg reads TTF/OTF only (no WOFF2). Korean needs a CJK font, so
  * the loader registers, in order: files in `PREVIEW_FONT_DIR`, then the
  * Pretendard OTFs of the `pretendard` npm package when it resolves, then
- * the system fonts.
+ * Noto fonts for symbols from `@expo-google-fonts`, then the system fonts.
  *
  * Rendering never runs on the event loop: `renderAsync` does the work on the
  * libuv threadpool, and a process-wide gate lets at most
@@ -105,6 +105,19 @@ function fontFiles(): string[] {
       );
     } catch {
       // Not installed: system fonts are the fallback.
+    }
+  }
+  // The docs engine's `SYMBOL_FONTS`. resvg looks through every font for a
+  // character the named ones lack, so they need no mention in the SVG.
+  for (const [name, file] of [
+    ['noto-sans-symbols-2', 'NotoSansSymbols2'],
+    ['noto-sans-symbols', 'NotoSansSymbols'],
+    ['noto-sans-math', 'NotoSansMath'],
+  ]) {
+    try {
+      files.push(load.resolve(`@expo-google-fonts/${name}/400Regular/${file}_400Regular.ttf`));
+    } catch {
+      // As above.
     }
   }
   return [...new Set(files)];

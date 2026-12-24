@@ -14,6 +14,8 @@ export const slidesEditorMessages = defineMessages({
     duplicate: 'Duplicate',
     delete: 'Delete',
     selectAll: 'Select all',
+    openLink: 'Open link',
+    removeLink: 'Remove link',
     group: 'Group',
     ungroup: 'Ungroup',
     bringForward: 'Bring forward',
@@ -89,6 +91,17 @@ export const slidesEditorMessages = defineMessages({
       title
         ? `Slide ${position} of ${total}: ${title}`
         : `Slide ${position} of ${total}`,
+    /** Wraps {@link slideOption} for a slide the slideshow skips. */
+    hiddenSlideOption: (label: string) => `${label} (hidden)`,
+    addSection: 'Add section',
+    renameSection: 'Rename section',
+    moveSectionUp: 'Move section up',
+    moveSectionDown: 'Move section down',
+    removeSection: 'Remove section',
+    /** Accessible name of a section's row in the slide list. */
+    sectionLabel: (name: string, count: number) =>
+      `${name}, ${count} ${count === 1 ? 'slide' : 'slides'}`,
+    sectionName: 'Section name',
 
     // Layout picker / list, menus, notes
     chooseLayout: 'Choose a layout',
@@ -115,28 +128,7 @@ export const slidesEditorMessages = defineMessages({
      * 30%"), keyed by the lower-case English word the shape spec carries.
      * Words without an entry show as authored.
      */
-    adjustmentAxes: {
-      angle: 'angle',
-      bottom: 'bottom',
-      cut: 'cut',
-      depth: 'depth',
-      end: 'end',
-      extent: 'extent',
-      fold: 'fold',
-      gap: 'gap',
-      head: 'head',
-      height: 'height',
-      left: 'left',
-      length: 'length',
-      position: 'position',
-      radius: 'radius',
-      size: 'size',
-      start: 'start',
-      tail: 'tail',
-      thickness: 'thickness',
-      top: 'top',
-      width: 'width',
-    } as Record<string, string>,
+    adjustmentAxes: { angle: 'angle', radius: 'radius' },
   },
   ko: {
     copy: '복사',
@@ -147,6 +139,8 @@ export const slidesEditorMessages = defineMessages({
     selectAll: '모두 선택',
     group: '그룹화',
     ungroup: '그룹 해제',
+    openLink: '링크 열기',
+    removeLink: '링크 삭제',
     bringForward: '앞으로 가져오기',
     sendBackward: '뒤로 보내기',
     bringToFront: '맨 앞으로 가져오기',
@@ -212,6 +206,14 @@ export const slidesEditorMessages = defineMessages({
       title
         ? `슬라이드 ${position}/${total}: ${title}`
         : `슬라이드 ${position}/${total}`,
+    hiddenSlideOption: (label: string) => `${label} (숨김)`,
+    addSection: '구역 추가',
+    renameSection: '구역 이름 바꾸기',
+    moveSectionUp: '구역을 위로 이동',
+    moveSectionDown: '구역을 아래로 이동',
+    removeSection: '구역 제거',
+    sectionLabel: (name: string, count: number) => `${name}, 슬라이드 ${count}개`,
+    sectionName: '구역 이름',
 
     chooseLayout: '레이아웃 선택',
     layoutsPanel: '레이아웃',
@@ -230,27 +232,6 @@ export const slidesEditorMessages = defineMessages({
     autofitGrowLabel:
       '자동 맞춤 모드: 도형 크기 조정. 클릭하면 자동 맞춤 안 함으로 전환합니다.',
 
-    adjustmentAxes: {
-      angle: '각도',
-      bottom: '아래',
-      cut: '모서리 잘림',
-      depth: '깊이',
-      end: '끝',
-      extent: '범위',
-      fold: '접힘',
-      gap: '간격',
-      head: '화살촉',
-      height: '높이',
-      left: '왼쪽',
-      length: '길이',
-      position: '위치',
-      radius: '반경',
-      size: '크기',
-      start: '시작',
-      tail: '꼬리',
-      thickness: '두께',
-      top: '위',
-      width: '너비',
-    },
+    adjustmentAxes: { angle: '각도', radius: '반경' },
   },
 });

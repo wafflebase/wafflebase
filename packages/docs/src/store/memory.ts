@@ -448,6 +448,8 @@ export class MemDocStore implements DocStore {
     if (type === 'heading') {
       block.headingLevel = opts?.headingLevel ?? 1;
     }
+    // The bullet an import authored goes with the list it belonged to.
+    if (type !== 'list-item') delete block.marker;
     if (type === 'list-item') {
       // A bulleted heading remembers its level so removing the list restores
       // the heading instead of flattening it to body text (see `Block`).

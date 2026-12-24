@@ -1,10 +1,19 @@
 import type { ConnectorElement } from '../../model/connector';
-import type { Element, ShapeStroke } from '../../model/element';
+import type { Rect } from '@wafflebase/core/geometry';
+import { lineBounds, pointBounds } from '../../model/arrowhead';
+import { checkedEffects } from '../../model/effects';
+import type { Effects, Element, ShapeStroke } from '../../model/element';
+import { isWire } from '../../model/three-d-wire';
 import { type Theme } from '../../model/theme';
-import { dashArray, resolveStrokeColor } from './render-context';
-import { drawArrowhead } from './arrowhead-renderer';
+import { resolveFillStyle } from './render-context';
+import { drawLineWithHeads } from './arrowhead-renderer';
 import { buildConnectorPath } from './connector-frame';
-import { type BezierPath, type Point, isBezierPath } from './routing';
+import { applyShadow, clearShadow, paintReflection } from './effects-renderer';
+import { connectorEnds, pathCurves, pathPoints, type ConnectorPath, type SegmentPath } from './routing';
+import { paintWithEffects } from './silhouette-effects';
+import { lineOutline, sideColor } from './shapes/outline';
+import { solidBody, type SolidSource } from './solid-renderer';
+import { strokeLine } from './stroke-renderer';
 
 /**
  * What a connector is painted with when it carries no `stroke` of its
@@ -39,109 +48,96 @@ export function drawConnector(
   el: ConnectorElement,
   elements: ReadonlyMap<string, Element>,
   theme: Theme,
+  pxPerInch = 96,
 ): void {
   const path = buildConnectorPath(el, elements);
 
   const stroke = el.stroke ?? DEFAULT_CONNECTOR_STROKE;
-  const strokeColor = resolveStrokeColor(stroke.color, theme);
-
-  ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = stroke.width;
-  ctx.setLineDash(dashArray(stroke.dash, stroke.width));
-  ctx.beginPath();
-  if (isBezierPath(path)) {
-    ctx.moveTo(path.p0.x, path.p0.y);
-    ctx.bezierCurveTo(path.c1.x, path.c1.y, path.c2.x, path.c2.y, path.p1.x, path.p1.y);
-  } else {
-    ctx.moveTo(path.points[0].x, path.points[0].y);
-    for (let i = 1; i < path.points.length; i++) {
-      ctx.lineTo(path.points[i].x, path.points[i].y);
+  const box = pathBox(path);
+  const trace = (target: CanvasRenderingContext2D) => {
+    const curves = pathCurves(path);
+    if (curves) {
+      target.moveTo(curves[0].p0.x, curves[0].p0.y);
+      for (const { c1, c2, p1 } of curves) target.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
+    } else {
+      (path as SegmentPath).points.forEach((p, i) => (i === 0 ? target.moveTo(p.x, p.y) : target.lineTo(p.x, p.y)));
     }
-  }
-  ctx.stroke();
-  // Reset before the arrowheads: they are solid triangles regardless of
-  // the line's dash, and `element-renderer` calls us with no surrounding
-  // save()/restore(), so a leaked pattern would reach every element
-  // painted after this connector.
-  ctx.setLineDash([]);
+  };
 
   // Arrowheads use the path-local tangent at each endpoint, pointing AWAY
-  // from the connector body so the triangle's tip lands on the endpoint
-  // and the base extends back along the path. For a polyline the tangent
-  // is the first / last segment's direction; for a bezier we differentiate
-  // at t=0 / t=1.
-  const start = endpointPose(path, 'start');
-  const end = endpointPose(path, 'end');
-  if (el.arrowheads.start) {
-    drawArrowhead(ctx, start, el.arrowheads.start, strokeColor);
-  }
-  if (el.arrowheads.end) {
-    drawArrowhead(ctx, end, el.arrowheads.end, strokeColor);
+  // from the connector body so the tip lands on the endpoint and the base
+  // extends back along the path. They are solid whatever the line is.
+  const ends = connectorEnds(path);
+  const points = pathPoints(path);
+  const paint = (target: CanvasRenderingContext2D) =>
+    drawLineWithHeads(
+      target,
+      ends,
+      el.arrowheads,
+      stroke.width,
+      () => resolveFillStyle(target, stroke.color, theme, box.w, box.h, box.x, box.y),
+      () => strokeLine(target, stroke, trace, points, theme, box),
+    );
+  const effects = checkedEffects(el.effects);
+  if (effects) {
+    const bounds = lineBounds(points, ends, el.arrowheads, stroke.width);
+    // Dashes and lines of several have more edges than the line itself.
+    const { dash, compound } = stroke;
+    const plain = (!dash || dash === 'solid') && !compound && !isWire(effects.threeD);
+    const at = <P extends { x: number; y: number }>(p: P): P => ({ ...p, x: p.x - bounds.x, y: p.y - bounds.y });
+    paintLineEffects(ctx, effects, theme, bounds, paint, {
+      outline: plain
+        ? lineOutline(points.map(at), { start: ends.start && at(ends.start), end: ends.end && at(ends.end) }, el.arrowheads, stroke.width)
+        : 'painted',
+      pxPerInch,
+      key: JSON.stringify([points.map((p) => [p.x - bounds.x, p.y - bounds.y]), stroke, el.arrowheads]),
+      color: sideColor({ stroke }),
+    });
+  } else {
+    paint(ctx);
   }
 }
 
 /**
- * World position + outgoing-from-path-body tangent at the requested
- * endpoint. For arrowhead rendering: tangent points AWAY from the
- * connector body so the arrowhead base lies along the path.
+ * Paint `body`, which draws in the coordinates of `ctx`, with effects. Those
+ * are made for a box at the origin, and so is a solid line.
  */
-function endpointPose(
-  path: ReturnType<typeof buildConnectorPath>,
-  which: 'start' | 'end',
-): { x: number; y: number; angle: number } {
-  if (isBezierPath(path)) {
-    return bezierEndpointPose(path, which);
+function paintLineEffects(
+  ctx: CanvasRenderingContext2D,
+  effects: Effects,
+  theme: Theme,
+  { x, y, ...size }: Rect,
+  body: (target: CanvasRenderingContext2D) => void,
+  scene: Pick<SolidSource, 'outline' | 'pxPerInch' | 'key' | 'color'>,
+): void {
+  const inBox = (target: CanvasRenderingContext2D) => {
+    target.save();
+    target.translate(-x, -y);
+    body(target);
+    target.restore();
+  };
+  ctx.save();
+  ctx.translate(x, y);
+  const solid = effects.threeD && solidBody(ctx, size, effects.threeD, {
+    ...scene, overhang: SOLID_OVERHANG, mirror: { h: false, v: false }, body: inBox, paintKey: () => '',
+  }, theme);
+  const shown = solid?.body ?? inBox;
+  // The bounds are those of the paint; half a pixel of it may be beyond.
+  const options = { overhang: solid?.overhang ?? 1 };
+  const paint = (target: CanvasRenderingContext2D) => paintWithEffects(target, size, effects, theme, shown, options);
+  if (!paint(ctx)) {
+    if (effects.shadow) applyShadow(ctx, effects.shadow, theme);
+    shown(ctx);
+    clearShadow(ctx);
   }
-  const pts = path.points;
-  if (which === 'start') {
-    const p0 = pts[0];
-    const p1 = nextDistinct(pts, 0, 1) ?? pts[pts.length - 1];
-    // Arrowhead points away from body → reverse the path tangent.
-    return { x: p0.x, y: p0.y, angle: Math.atan2(p0.y - p1.y, p0.x - p1.x) };
-  }
-  const pEnd = pts[pts.length - 1];
-  const pPrev = nextDistinct(pts, pts.length - 1, -1) ?? pts[0];
-  return { x: pEnd.x, y: pEnd.y, angle: Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x) };
+  if (effects.reflection) paintReflection(ctx, size, effects.reflection, shown);
+  ctx.restore();
 }
 
-function bezierEndpointPose(
-  b: BezierPath,
-  which: 'start' | 'end',
-): { x: number; y: number; angle: number } {
-  if (which === 'start') {
-    // B'(0) = 3 * (c1 - p0); reversed for "away from body".
-    const tx = 3 * (b.c1.x - b.p0.x);
-    const ty = 3 * (b.c1.y - b.p0.y);
-    const angle =
-      tx === 0 && ty === 0
-        ? Math.atan2(b.p0.y - b.p1.y, b.p0.x - b.p1.x)
-        : Math.atan2(-ty, -tx);
-    return { x: b.p0.x, y: b.p0.y, angle };
-  }
-  // B'(1) = 3 * (p1 - c2).
-  const tx = 3 * (b.p1.x - b.c2.x);
-  const ty = 3 * (b.p1.y - b.c2.y);
-  const angle =
-    tx === 0 && ty === 0
-      ? Math.atan2(b.p1.y - b.p0.y, b.p1.x - b.p0.x)
-      : Math.atan2(ty, tx);
-  return { x: b.p1.x, y: b.p1.y, angle };
-}
+/** Room for the edge of a painted line to be found in. */
+const SOLID_OVERHANG = 4;
 
-/**
- * Walk the polyline from `from` in `step` direction (±1) and return the
- * first point whose coordinates differ from `points[from]`. Skips the
- * duplicate corner points that some routings emit.
- */
-function nextDistinct(
-  points: readonly Point[],
-  from: number,
-  step: 1 | -1,
-): Point | undefined {
-  const anchor = points[from];
-  for (let i = from + step; i >= 0 && i < points.length; i += step) {
-    const p = points[i];
-    if (p.x !== anchor.x || p.y !== anchor.y) return p;
-  }
-  return undefined;
+/** What a gradient spans: the box of the line's points, as PowerPoint's frame. */
+function pathBox(path: ConnectorPath): Rect {
+  return pointBounds(pathCurves(path)?.flatMap((c) => [c.p0, c.p1]) ?? (path as SegmentPath).points);
 }

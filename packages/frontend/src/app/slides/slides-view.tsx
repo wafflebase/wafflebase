@@ -36,6 +36,7 @@ import {
   seedEmptyDeck,
 } from "./yorkie-slides-store";
 import { setupSlidesImagePaths } from "./slides-image-input";
+import { holdPastedFonts, trackDeckFonts } from "./deck-fonts";
 import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
@@ -47,6 +48,8 @@ import {
   attachEditorTouchGuard,
   attachSlidesZoomInput,
 } from "./slides-zoom-input";
+import { SlidesCommentLayer } from "./comments/slides-comment-layer";
+import { useSlidesCommentsView } from "./comments/use-slides-comments-view";
 import { SlidesFitChip } from "./slides-fit-chip";
 import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
@@ -188,6 +191,10 @@ function computeFitSize(
  * editor, unsubscribes presence callbacks, and removes the injected
  * style tag.
  *
+ * Fonts embedded in an imported deck are registered while this view is
+ * mounted (`trackDeckFonts`), the current slide's first; the editor repaints
+ * as they arrive.
+ *
  * CJK fonts: the slides text renderer routes inline `fontFamily`
  * values through the docs font registry (see
  * `packages/slides/src/view/canvas/fonts.ts`), which appends
@@ -236,6 +243,8 @@ export function SlidesView({
   // the zoom readout and the touch Fit chip: React renders into it through
   // a portal because the area itself is imperative DOM.
   const [zoomUiHost, setZoomUiHost] = useState<HTMLElement | null>(null);
+  // The box of the slide itself, for the comment pins.
+  const [slideHost, setSlideHost] = useState<HTMLElement | null>(null);
   const coarse = useCoarsePointer();
   // Mod+= / Mod+- / Mod+0 zoom the deck while this view is mounted and
   // no presentation covers it.
@@ -297,6 +306,21 @@ export function SlidesView({
     return true;
   });
 
+  const [currentSlideId, setCurrentSlideId] = useState<string>();
+  useEffect(() => {
+    if (!liveEditor) return;
+    const refresh = () => setCurrentSlideId(liveEditor.getCurrentSlideId());
+    refresh();
+    return liveEditor.onCurrentSlideChange(refresh);
+  }, [liveEditor]);
+  // No comments while the canvas shows a layout, which is not a slide.
+  const commentedSlideId = layoutEditTarget ? undefined : currentSlideId;
+  const commentItems = useSlidesCommentsView({
+    editor: liveEditor,
+    slideId: commentedSlideId,
+    showSlide: (id) => liveEditor?.setCurrentSlide(id),
+  });
+
   const onToastRef = useRef((msg: string) => toast.info(msg));
   onToastRef.current = (msg: string) => toast.info(msg);
 
@@ -334,6 +358,7 @@ export function SlidesView({
             r.masters = pending.masters;
             r.layouts = pending.layouts as unknown as YorkieSlidesRoot["layouts"];
             r.slides = pending.slides as unknown as YorkieSlidesRoot["slides"];
+            r.sections = pending.sections ?? [];
           });
           clearPendingImport(documentId);
         } catch (err) {
@@ -618,6 +643,7 @@ export function SlidesView({
       "0 0 0 1px color-mix(in srgb, var(--foreground) 25%, transparent)," +
       " 0 4px 12px rgba(0, 0, 0, 0.08)";
     canvasWrap.appendChild(slideElevation);
+    setSlideHost(slideElevation);
 
     const canvas = document.createElement("canvas");
     canvas.width = canvasFullW * dpr;
@@ -829,8 +855,9 @@ export function SlidesView({
       // main canvas; we also repaint already-painted thumbnails so
       // their pre-font-load fallback widths stop showing through.
       onFontsLoaded: () => thumbHandle?.refreshContent(),
-      hostCanvasMenuItems: () => chatItems(),
-      hostElementMenuItems: () => chatItems(),
+      holdFonts: holdPastedFonts,
+      hostCanvasMenuItems: (at) => [...commentItems({ at }), ...chatItems()],
+      hostElementMenuItems: (hit) => [...commentItems(hit), ...chatItems()],
       // onLinkRequest is still intentionally unwired — the link popover
       // needs an on-canvas anchor (it positions off DOM rects, which a
       // text box inside the slide canvas has none of) before it can
@@ -850,6 +877,8 @@ export function SlidesView({
     // phone layout before a fold crossed the breakpoint — left off on.
     // Before the thumbnail panel mounts, so it highlights that slide.
     restoreEditorView(editor, store, viewMemoryRef.current);
+    // After the restore, so the fonts of the slide on screen load first.
+    const untrackFonts = trackDeckFonts(store, editor);
     setLiveEditor(editor);
     onEditorReady?.(editor);
     onStoreReady?.(store);
@@ -1322,6 +1351,7 @@ export function SlidesView({
       detachZoomInput();
       touchGuard?.dispose();
       setZoomUiHost(null);
+      setSlideHost(null);
       unsubscribeHeight();
       scrollHost.removeEventListener("scroll", onScrollHostScroll);
       // Ends a drag the user navigated away in the middle of, which also
@@ -1351,6 +1381,7 @@ export function SlidesView({
       layoutListHostRef.current = null;
       storeRef.current = null;
       editor.detach();
+      untrackFonts();
       store.dispose();
       editorRef.current = null;
       setLiveEditor(null);
@@ -1463,6 +1494,8 @@ export function SlidesView({
           </>,
           zoomUiHost,
         )}
+      {slideHost &&
+        createPortal(<SlidesCommentLayer slideId={commentedSlideId} />, slideHost)}
       <SlidesShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />
     </>
   );

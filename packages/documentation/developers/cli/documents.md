@@ -187,6 +187,7 @@ Moving and deleting a folder needs manager rights: the workspace owner or the fo
 ```bash
 wafflebase comments list <doc-id>
 wafflebase comments add <doc-id> "Is this total right?" --ref B12 --tab tab-1
+wafflebase comments add <doc-id> "Shorten this title" --slide-id <slide-id> --element <element-id>
 wafflebase comments add <doc-id> "Check this chart" --page 0 --rect 0.1,0.2,0.5,0.3
 wafflebase comments reply <doc-id> <thread-id> "Fixed, thanks"
 wafflebase comments resolve <doc-id> <thread-id>
@@ -200,9 +201,10 @@ wafflebase comments delete <doc-id> <thread-id>
 | Document | Flags | Description |
 |---|---|---|
 | Sheet | `--ref <a1>`, `--tab <tab-id>` | The cell to comment on. `--tab` defaults to `tab-1`. |
+| Presentation | `--slide-id <id>`, `--element <id>`, `--at <x,y>` | The slide to comment on. Add `--element` to follow an object of it, `--at` for a point in slide pixels. |
 | PDF | `--page <n>`, `--rect <x,y,w,h>` | Page index starting at `0`, and a rectangle in page-relative units from `0` to `1` |
 
-Comments work on sheets, docs, and PDFs; other document types fail with `400`. You can't open a new thread on a doc from the CLI, because a text selection can only be made in the editor. Listing, replying, resolving, and deleting work on a doc's threads.
+Comments work on sheets, docs, presentations, and PDFs; other document types fail with `400`. You can't open a new thread on a doc from the CLI, because a text selection can only be made in the editor. Listing, replying, resolving, and deleting work on a doc's threads.
 
 `delete-comment` on a thread's first comment deletes the whole thread. See [Comments](/collaborate/comments) for how threads look in the editor.
 

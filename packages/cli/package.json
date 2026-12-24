@@ -31,6 +31,9 @@
     "undici": "^7.29.0",
     "yaml": "^2.0.0"
   },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  },
   "devDependencies": {
     "@types/fontkit": "^2.0.0",
     "@types/node": "^25.4.0",

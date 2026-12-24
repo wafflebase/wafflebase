@@ -20,12 +20,18 @@
  */
 
 import type { Block } from '@wafflebase/docs';
-import type { Background, Slide } from '../../model/presentation.js';
-import type { TextBody } from '../../model/element.js';
+import type { SlideMedia } from '../../model/media.js';
+import { flattenElements } from '../../model/group.js';
+import { slideTriggers, type Background, type Slide } from '../../model/presentation.js';
+import type { Element, TextBody } from '../../model/element.js';
+import { buildParagraphCounts, buildUnitCounter } from '../../anim/paragraph-counts.js';
 import { fillXml } from './color.js';
 import { elementToXml, type ElementXmlCtx } from './group.js';
-import { animationsToTimingXml, transitionToXml } from './animation.js';
+import { pictureFillXml } from './picture.js';
+import { EFFECT_NODE, animationsToTimingXml, transitionToXml } from './animation.js';
 import { textBodyToXml } from './text.js';
+import { escapeXmlAttr } from './xml.js';
+import { DEFAULT_CLR_MAP_ATTRS } from './master.js';
 
 // ---------------------------------------------------------------------------
 // Namespace declarations (matching build-minimal-pptx.ts and real PPTX output)
@@ -64,30 +70,19 @@ const SPTREE_ROOT =
 // ---------------------------------------------------------------------------
 
 /**
- * Serialize a `Background` to a `<p:bg>` element.
+ * Serialize the background of a slide, layout or master to a `<p:bg>`; empty
+ * when it has neither a fill nor a picture, so that the part inherits.
  *
- * The importer reads background via `parseSlideBackground`, which looks for
- * `<p:bg><p:bgPr>` containing `<a:blipFill>` (image), `<a:gradFill>`
- * (gradient), or `<a:solidFill>` (color). `fillXml` already dispatches on
- * the fill kind — a gradient with ≥2 stops emits `<a:gradFill>`, everything
- * else emits `<a:solidFill>` — so this round-trips both solid and gradient
- * backgrounds. Note: `fillXml`/`gradFillXml` always emit `<a:lin>` (linear);
- * a `radial` gradient background exports as linear, a pre-existing lossy
- * behavior shared with shape gradient export (tracked separately).
- *
- * Image backgrounds are not yet exported (the URL is frontend-only), so
- * we fall back to the fill for slides that have a background image — the
- * importer will re-create the same fill it would have used if the image
- * weren't present.
+ * `<p:bgPr>` holds one fill, so a picture stands without the color under it.
+ * Where that would show, `liftBackgroundPicture` has moved the picture out of
+ * a slide's background. Without its media (`ctx` knows no relationship for it)
+ * the color is written instead.
  */
-function backgroundToXml(bg: Background): string {
-  // Callers (export/pptx/index.ts) resolve the effective fill through the
-  // slide → layout → master chain before calling this, so an absent fill
-  // here means a genuinely fill-less background; default to the
-  // `background` role for safety. Background *images* are not exported yet.
-  const fill = bg.fill ?? { kind: 'role' as const, role: 'background' as const };
-  const body = fillXml(fill);
-  return `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
+export function backgroundToXml(bg: Partial<Background> | undefined, ctx: ElementXmlCtx | undefined): string {
+  const image = bg?.image;
+  const media = image && ctx?.resolvePicture?.(image.src);
+  const body = image && media ? pictureFillXml(image, media, ctx?.resolvePicture) : bg?.fill ? fillXml(bg.fill) : '';
+  return body && `<p:bg><p:bgPr>${body}</p:bgPr></p:bg>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -105,22 +100,36 @@ function backgroundToXml(bg: Background): string {
  * - `<p:cTn id="0">` elements inside timing XML use a SEPARATE counter and
  *   are NOT matched here (cTn has no `name` attribute).
  *
+ * Then every `<a:stCxn>` / `<a:endCxn>`, which names its shape by element id,
+ * gets that shape's number; one whose shape was not written is dropped.
+ *
  * Returns the renumbered spTree body and the name→id map.
  */
-function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<string, number> } {
+/** Ends the name of what `<mc:Fallback>` has in place of an element. */
+export const FALLBACK_NAME = '-fallback';
+
+function renumberCNvPrIds(body: string, names: ReadonlyMap<string, string>): { renumbered: string; spidMap: Map<string, number> } {
   const spidMap = new Map<string, number>();
   let counter = 1; // spTree root is 1; elements start at 2
 
   const renumbered = body.replace(
     /<p:cNvPr id="0" name="([^"]*)"/g,
     (_match, name: string) => {
+      // What stands for a shape in older readers is that shape to animations.
+      const own = name.endsWith(FALLBACK_NAME) ? spidMap.get(name.slice(0, -FALLBACK_NAME.length)) : undefined;
+      if (own !== undefined) return `<p:cNvPr id="${own}" name="${name}"`;
       counter += 1;
       spidMap.set(name, counter);
-      return `<p:cNvPr id="${counter}" name="${name}"`;
+      return `<p:cNvPr id="${counter}" name="${escapeXmlAttr(names.get(name) ?? '') || name}"`;
     },
   );
 
-  return { renumbered, spidMap };
+  const glued = renumbered.replace(
+    /<a:(stCxn|endCxn) id="([^"]*)" idx="(\d+)"\/>/g,
+    (_match, tag: string, name: string, idx: string) =>
+      spidMap.has(name) ? `<a:${tag} id="${spidMap.get(name)}" idx="${idx}"/>` : '',
+  );
+  return { renumbered: glued, spidMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -132,18 +141,54 @@ function renumberCNvPrIds(body: string): { renumbered: string; spidMap: Map<stri
  *
  * These ids are in a separate id-space from cNvPr ids and only need to be
  * unique within the timing block (the importer does not join them to cNvPr).
+ * What names an effect's own node (`EFFECT_NODE`) stands below that effect, the
+ * last one before it that has a preset.
  */
 function renumberCTnIds(timingXml: string): string {
   let counter = 0;
-  return timingXml.replace(/<p:cTn id="0"/g, () => {
+  let effect = 0;
+  return timingXml.replace(/<p:cTn id="0"( presetID=)?|<p:tn val="0"\/>/g, (match, preset: string | undefined) => {
+    if (match === EFFECT_NODE) return `<p:tn val="${effect}"/>`;
     counter += 1;
-    return `<p:cTn id="${counter}"`;
+    if (preset) effect = counter;
+    return `<p:cTn id="${counter}"${preset ?? ''}`;
   });
 }
 
 // ---------------------------------------------------------------------------
 // Main slide serializer
 // ---------------------------------------------------------------------------
+
+/** Shapes whose names start with `!!` and are the same are one object to Morph. */
+const morphName = (key: string): string => (key.startsWith('!!') ? key : `!!${key}`);
+
+/** A `<p:spTree>` with no shapes. */
+export const EMPTY_SP_TREE = `<p:spTree>${SPTREE_ROOT}</p:spTree>`;
+
+/**
+ * A `<p:spTree>` holding `elements`, with the element id → shape id map
+ * animations target. Shared by slides, layouts and masters.
+ */
+export function spTreeXml(
+  elements: readonly Element[],
+  ctx: ElementXmlCtx,
+): { xml: string; spidMap: Map<string, number> } {
+  // Every serializer writes `cNvPr id="0"`; number them here.
+  const { renumbered, spidMap } = renumberCNvPrIds(
+    elements.map((el) => elementToXml(el, ctx)).join(''),
+    new Map(flattenElements(elements).flatMap((el) => (typeof el.morphKey === 'string' ? [[escapeXmlAttr(el.id), morphName(el.morphKey)]] : []))),
+  );
+  return { xml: `<p:spTree>${SPTREE_ROOT}${renumbered}</p:spTree>`, spidMap };
+}
+
+function mediaOf(slide: Slide, ctx: ElementXmlCtx): Map<string, SlideMedia> {
+  const out = new Map<string, SlideMedia>();
+  for (const el of flattenElements(slide.elements)) {
+    const written = el.type === 'image' ? ctx.resolveMediaRIds?.(el) : null;
+    if (written) out.set(el.id, written.media);
+  }
+  return out;
+}
 
 /**
  * Serialize a `Slide` to a complete OOXML `<p:sld>` XML string.
@@ -153,40 +198,44 @@ function renumberCTnIds(timingXml: string): string {
  * appropriate `<Relationship>` entries in the slide's `.rels` file.
  */
 export function slideToXml(slide: Slide, ctx: ElementXmlCtx): string {
-  // 1. Serialize all elements (cNvPr ids are all "0" at this point).
-  const rawBody = slide.elements.map((el) => elementToXml(el, ctx)).join('');
+  return slideWithIds(slide, ctx).xml;
+}
 
-  // 2. Renumber cNvPr ids and build the spidMap for animation targeting.
-  const { renumbered: bodyWithIds, spidMap } = renumberCNvPrIds(rawBody);
+/** {@link slideToXml}, with the number of the shape written for each element. */
+export function slideWithIds(slide: Slide, ctx: ElementXmlCtx): { xml: string; spidMap: ReadonlyMap<string, number> } {
+  // 1. Serialize all elements.
+  const { xml: spTree, spidMap } = spTreeXml(slide.elements, ctx);
 
-  // 3. Serialize timing; renumber the cTn ids inside it.
-  const rawTiming = animationsToTimingXml(slide.animations ?? [], spidMap);
+  // 2. Serialize timing; renumber the cTn ids inside it.
+  const rawTiming = animationsToTimingXml(
+    slide.animations ?? [],
+    spidMap,
+    buildParagraphCounts(slide),
+    { unitCounter: buildUnitCounter(slide), triggers: slideTriggers(slide), media: mediaOf(slide, ctx), soundRId: ctx.resolveHyperlinkRId.sound },
+  );
   const timing = rawTiming ? renumberCTnIds(rawTiming) : '';
 
-  // 4. Transition.
-  const transition = slide.transition ? transitionToXml(slide.transition) : '';
+  // 3. Transition.
+  const transition = slide.transition ? transitionToXml(slide.transition, ctx.resolveHyperlinkRId.sound) : '';
 
-  // 5. Background.
-  const bg = backgroundToXml(slide.background);
+  // 4. Background.
+  const bg = backgroundToXml(slide.background, ctx);
 
-  // 6. Assemble.
+  // 5. Assemble.
   const cSld =
     `<p:cSld>` +
     bg +
-    `<p:spTree>` +
-    SPTREE_ROOT +
-    bodyWithIds +
-    `</p:spTree>` +
+    spTree +
     `</p:cSld>`;
 
-  return (
+  const xml =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<p:sld ${SLIDE_XMLNS}>` +
+    `<p:sld ${SLIDE_XMLNS}${slide.hideMasterShapes ? ' showMasterSp="0"' : ''}${slide.hidden ? ' show="0"' : ''}>` +
     cSld +
     transition +
     timing +
-    `</p:sld>`
-  );
+    `</p:sld>`;
+  return { xml, spidMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -244,5 +293,28 @@ export function notesSlideToXml(notes: Block[]): string {
     `<p:notes ${SLIDE_XMLNS}>` +
     cSld +
     `</p:notes>`
+  );
+}
+
+/**
+ * The master every notes slide needs: a picture of the slide above the notes,
+ * on A4 as `<p:notesSz>` says.
+ */
+export function notesMasterToXml(): string {
+  const placeholder = (id: number, name: string, type: string, box: string, body: string): string =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>` +
+    `<p:nvPr>${type}</p:nvPr></p:nvSpPr><p:spPr><a:xfrm>${box}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>${body}</p:sp>`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<p:notesMaster ${SLIDE_XMLNS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>` +
+    `<p:spTree>${SPTREE_ROOT}` +
+    placeholder(2, 'Slide Image Placeholder 1', '<p:ph type="sldImg" idx="2"/>',
+      '<a:off x="685800" y="1143000"/><a:ext cx="5486400" cy="3086100"/>', '') +
+    placeholder(3, 'Notes Placeholder 2', '<p:ph type="body" sz="quarter" idx="1"/>',
+      '<a:off x="685800" y="4400550"/><a:ext cx="5486400" cy="3600450"/>',
+      '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody>') +
+    `</p:spTree></p:cSld><p:clrMap ${DEFAULT_CLR_MAP_ATTRS}/>` +
+    `<p:notesStyle><a:lvl1pPr algn="l"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill>` +
+    `<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:notesStyle></p:notesMaster>`
   );
 }

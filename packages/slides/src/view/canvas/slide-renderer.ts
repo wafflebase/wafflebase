@@ -5,13 +5,19 @@ import {
   deckSlideHeight,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideMaster,
+  slideStaticElements,
 } from '../../model/presentation';
+import { fieldContext, withLiveFields } from '../../model/fields';
 import { buildElementWorldLookup } from '../../model/group';
 import { boundingBox } from '../../model/frame';
+import { fillPaint } from '../../model/paint';
+import { representativeColor, type Fill, type Theme } from '../../model/theme';
 import type { AnimState } from '../../anim/state';
 import { drawElement, type ElementPaintOptions } from './element-renderer';
-import { drawImage, drawCropPreview, type CropPreview } from './image-renderer';
-import { getActiveTheme, resolveFillStyle } from './render-context';
+import { drawImage, drawCropPreview, type CropPreview, type LivePicture } from './image-renderer';
+import { getSlideTheme, resolveFillStyle } from './render-context';
+import { drafting } from './solid-renderer';
 import { screenToWorld, type Viewport } from './viewport';
 
 /** Global alpha applied to the hover-ghost element so the user can see
@@ -64,6 +70,13 @@ export interface SlideRendererOptions {
    * `viewport`.
    */
   cull?: boolean;
+  /** What shows in place of the poster of a playing video. Absent ⇒ posters. */
+  livePicture?: (elementId: string) => LivePicture | undefined;
+  /**
+   * Paint only the background with the layout's decoration, or only what is on
+   * the slide itself, for a transition that moves one over the other.
+   */
+  layer?: 'background' | 'content';
   /**
    * Called after an async asset (e.g. a background or element image)
    * finishes loading, in addition to the internal dirty flag. Consumers
@@ -168,7 +181,7 @@ export class SlideRenderer {
   /**
    * Paint `slide` onto the bound ctx if dirty. No-op otherwise.
    *
-   * `doc` provides the active theme via `getActiveTheme(doc)`; every
+   * `doc` provides the slide's theme via `getSlideTheme(doc, slide)`; every
    * `ctx.fillStyle` / `ctx.strokeStyle` downstream is resolved against
    * that theme so the same canvas pipeline serves both srgb (literal)
    * and role-bound (palette) colors.
@@ -223,13 +236,13 @@ export class SlideRenderer {
 /**
  * Functional core of the renderer — exposed for tests and for the
  * thumbnail path which doesn't need the dirty-flag bookkeeping. Looks
- * up the active theme from `doc`, fills the background through
+ * up the slide's theme from `doc`, fills the background through
  * `resolveFillStyle` (solid color or gradient), and dispatches each
  * element to `drawElement`.
  */
 export function drawSlide(
   ctx: CanvasRenderingContext2D,
-  slide: Slide,
+  stored: Slide,
   doc: SlidesDocument,
   options: SlideRendererOptions,
   onAssetLoad: () => void = () => undefined,
@@ -237,7 +250,14 @@ export function drawSlide(
   animStates?: ReadonlyMap<string, AnimState>,
   cropPreview?: CropPreview,
 ): void {
-  const theme = getActiveTheme(doc);
+  // Slide numbers and dates say what they say now. A board has no slides.
+  const fields = options.viewport ? undefined : fieldContext(stored, doc);
+  const live = (elements: readonly Element[]): readonly Element[] =>
+    fields ? withLiveFields(elements, fields) : elements;
+  const elements = live(stored.elements) as Element[];
+  const slide: Slide = elements === stored.elements ? stored : { ...stored, elements };
+  const theme = getSlideTheme(doc, slide);
+  const { layer } = options;
   const slideH = deckSlideHeight(doc.meta);
   const { hostWidth, hostHeight, dpr } = options;
   const slideOffsetLogicalX = options.slideOffsetLogicalX ?? 0;
@@ -278,7 +298,9 @@ export function drawSlide(
     // rounding gap that would otherwise reveal the canvas's CSS
     // `background` underneath. With pasteboard the slide-bg fill below
     // pads its own slide rect by ±1 logical px for the same reason.
-    if (!hasPasteboard) {
+    if (layer === 'content') {
+      ctx.clearRect(0, 0, bitmapW, bitmapH);
+    } else if (!hasPasteboard) {
       // This branch runs under the IDENTITY ctm (the `ctx.scale(scale,
       // scale)` below hasn't been applied yet) and fills the DEVICE-pixel
       // rect `fillRect(0, 0, bitmapW, bitmapH)`. A gradient's axis must
@@ -287,10 +309,10 @@ export function drawSlide(
       // filled rect when `bitmapW === SLIDE_WIDTH` (e.g. it silently
       // breaks thumbnails, PDF export, and no-pasteboard presentation /
       // mobile, whose bitmaps are smaller than the logical slide).
-      ctx.fillStyle = resolveFillStyle(
-        ctx, resolveBackgroundFill(slide, doc), theme, bitmapW, bitmapH,
+      paintBackgroundFill(
+        ctx, resolveBackgroundFill(slide, doc), theme,
+        { x: 0, y: 0, w: bitmapW, h: bitmapH }, { w: bitmapW, h: bitmapH },
       );
-      ctx.fillRect(0, 0, bitmapW, bitmapH);
     } else {
       ctx.clearRect(0, 0, bitmapW, bitmapH);
     }
@@ -309,26 +331,25 @@ export function drawSlide(
       // and hairline are owned by `slideElevation` in slides-view.tsx
       // — keeping them in CSS means they survive every paint mode
       // (no-pasteboard, mobile, presenter, …) and stay theme-reactive.
-      ctx.fillStyle = resolveFillStyle(
-        ctx, resolveBackgroundFill(slide, doc), theme, SLIDE_WIDTH, slideH,
+      paintBackgroundFill(
+        ctx, resolveBackgroundFill(slide, doc), theme,
+        { x: -1, y: -1, w: SLIDE_WIDTH + 2, h: slideH + 2 }, { w: SLIDE_WIDTH, h: slideH },
       );
-      ctx.fillRect(-1, -1, SLIDE_WIDTH + 2, slideH + 2);
     }
   }
 
   // Image-fill background (PPTX `<p:bg><p:bgPr><a:blipFill>`). Painted
   // *after* the full-canvas color fill so the surrounding strip stays
   // background-color and transparent regions of the image still show
-  // the color underneath. Stretch to the logical 1920×1080 region
-  // because that's what OOXML `<a:stretch><a:fillRect/></a:stretch>`
-  // means; tile mode is a v3 problem.
+  // the color underneath. Stretched to the logical 1920×1080 region, as
+  // OOXML `<a:stretch><a:fillRect/></a:stretch>` means, unless tiled.
   //
   // Skipped in `viewport` (board) mode, mirroring the slide-rect
   // background fill above: a board is an unbounded plane, not a single
   // fitted slide, so it has no slide-sized background to paint.
-  const bgImage = options.viewport ? undefined : pickBackgroundImage(slide, doc);
+  const bgImage = options.viewport || layer === 'content' ? undefined : pickBackgroundImage(slide, doc);
   if (bgImage) {
-    drawImage(ctx, { w: SLIDE_WIDTH, h: slideH }, bgImage, onAssetLoad);
+    drawImage(ctx, { w: SLIDE_WIDTH, h: slideH }, bgImage, onAssetLoad, theme);
   }
 
   // Board mode + culling: the visible world-rect, computed once from the
@@ -366,8 +387,19 @@ export function drawSlide(
   const elementsLookup = buildElementWorldLookup(slide.elements);
   const paintOpts: ElementPaintOptions = {
     showPlaceholderHints: options.showPlaceholderHints,
+    master: slideMaster(slide, doc),
+    livePicture: options.livePicture,
   };
-  for (const element of slide.elements) {
+  // The master's and layout's decoration sits between the background and the
+  // content. A board has neither.
+  const statics = options.viewport || layer === 'content' ? [] : live(slideStaticElements(slide, doc));
+  if (statics.length > 0) {
+    const staticsLookup = buildElementWorldLookup(statics);
+    for (const element of statics) {
+      drawElement(ctx, element, doc, theme, onAssetLoad, staticsLookup);
+    }
+  }
+  for (const element of layer === 'background' ? [] : slide.elements) {
     // The element under an active crop session is painted by the crop
     // preview below (dimmed full bitmap + bright window), not as a
     // normal cropped element, so mask it here.
@@ -391,13 +423,13 @@ export function drawSlide(
     // their semi-transparency reveals the underlying content. One
     // save/restore band per ghost keeps `globalAlpha` writes scoped
     // and isolates any future per-ghost style overrides.
-    for (const ghost of ghosts) {
+    for (const ghost of live(ghosts)) {
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
-      drawElement(
+      drafting(() => drawElement(
         ctx, ghost, doc, theme, onAssetLoad, elementsLookup,
         undefined, undefined, undefined, paintOpts,
-      );
+      ));
       ctx.restore();
     }
   }
@@ -408,6 +440,28 @@ export function drawSlide(
   if (cropPreview) {
     drawCropPreview(ctx, cropPreview, onAssetLoad);
   }
+}
+
+/**
+ * Fill `rect` with the slide background; `axis` is the box a gradient spans.
+ * A slide is opaque paper, so a translucent fill goes over white instead of
+ * letting the canvas (transparent, or a previous frame) show through.
+ */
+function paintBackgroundFill(
+  ctx: CanvasRenderingContext2D,
+  fill: Fill,
+  theme: Theme,
+  rect: { x: number; y: number; w: number; h: number },
+  axis: { w: number; h: number },
+): void {
+  const paint = fill.kind === 'gradient' ? fillPaint(fill) : undefined;
+  const colors = paint?.kind === 'gradient' ? paint.stops.map((s) => s.color) : [representativeColor(fill)];
+  if (colors.some((c) => c.alpha != null && c.alpha < 1)) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  }
+  ctx.fillStyle = resolveFillStyle(ctx, fill, theme, axis.w, axis.h);
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 }
 
 /**

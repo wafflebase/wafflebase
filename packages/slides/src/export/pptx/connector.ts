@@ -1,8 +1,14 @@
 import type { Frame } from '../../model/element.js';
+import { isStealth } from '../../model/arrowhead.js';
 import type { ArrowheadStyle, ConnectorElement, ConnectorRouting } from '../../model/connector.js';
-import { pxToEmu, pxToEmuX, pxToEmuY } from './units.js';
-import { solidFillXml, colorFromStringOrTheme } from './color.js';
-import { escapeXmlAttr } from './xml.js';
+import { pxToEmu, pxToEmuX, pxToEmuY, radToRot60k } from './units.js';
+import { fillXml } from './color.js';
+import { effectsToXml } from './effects.js';
+import { checkedEffects, turnEffects } from '../../model/effects.js';
+import { orientPaint } from '../../model/paint.js';
+import { avLstXml, escapeXmlAttr } from './xml.js';
+import type { Stroke } from '../../model/element.js';
+import { isPresetDash, readDashes } from '../../model/stroke-dash.js';
 
 /**
  * `ConnectorElement.routing` → OOXML `<a:prstGeom prst>`.
@@ -18,16 +24,37 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
   ['curved', 'curvedConnector3'],
 ]);
 
+const PRESET_FAMILY = new Map<ConnectorRouting, string>([
+  ['elbow', 'bentConnector'],
+  ['curved', 'curvedConnector'],
+]);
+
+/** What the bent and curved connector presets call theirs. */
+const CONNECTOR_ADJUSTMENTS = ['adj1', 'adj2', 'adj3'];
+
+/** A connector's `<a:xfrm>` box, with the preset drawn in it if it bends. */
+export type ConnectorBox = Frame & {
+  bends?: number;
+  adj?: number[];
+  /** How far its groups turn it. Its effects are stored as they show on the slide. */
+  groupRotation?: number;
+};
+
+/** The element each end is attached to, and the place of the site in its `<a:cxnLst>`. */
+export type ConnectorGlueRefs = Partial<Record<'start' | 'end', { elementId: string; idx: number }>>;
+
+/** `id` is still an element id here; `spTreeXml` puts the shape's number in. */
+function glueXml(tag: 'stCxn' | 'endCxn', glue: ConnectorGlueRefs['start']): string {
+  return glue ? `<a:${tag} id="${escapeXmlAttr(glue.elementId)}" idx="${glue.idx}"/>` : '';
+}
+
 /**
  * Map ArrowheadKind to the OOXML `type` attribute for `<a:headEnd>`/`<a:tailEnd>`.
  *
  * Inverse of the importer's `OOXML_ARROW_TO_KIND` in import/pptx/shape.ts:
  *   triangle  → 'triangle'
- *   arrow     → 'triangle-open'   (we export triangle-open as 'stealth' to
- *   stealth   → 'triangle'         preserve round-trip: stealth also imports
- *                                   as 'triangle', so we prefer 'triangle'
- *                                   for that kind and use 'stealth' for
- *                                   'triangle-open')
+ *   stealth   → 'triangle' with `stealth`, checked first
+ *   arrow     → 'triangle-open'
  *   diamond   → 'diamond'
  *   oval      → 'circle'
  *
@@ -44,7 +71,7 @@ const ROUTING_PRST = new Map<ConnectorRouting, string>([
  */
 const KIND_TO_OOXML = new Map<string, string>([
   ['triangle', 'triangle'],
-  ['triangle-open', 'stealth'],
+  ['triangle-open', 'arrow'],
   ['diamond', 'diamond'],
   ['diamond-open', 'diamond'],
   ['circle', 'oval'],
@@ -54,10 +81,8 @@ const KIND_TO_OOXML = new Map<string, string>([
 ]);
 
 /**
- * Map ArrowheadStyle size to the OOXML `w`/`len` attribute value.
- *
- * The importer reads `len` first (falling back to `w`), so we emit both
- * attributes with the same value for a faithful round-trip.
+ * Map ArrowheadStyle size to the OOXML `w`/`len` attribute value. A head
+ * drawn in the app has one size for both.
  *
  * A `Map` for the same prototype-chain reason as {@link KIND_TO_OOXML}.
  */
@@ -69,9 +94,10 @@ const SIZE_TO_OOXML = new Map<string, string>([
 
 export function arrowXml(tag: 'headEnd' | 'tailEnd', a: ArrowheadStyle | undefined): string {
   if (!a) return '';
-  const type = KIND_TO_OOXML.get(a.kind) ?? 'triangle';
-  const sz = SIZE_TO_OOXML.get(a.size) ?? 'med';
-  return `<a:${tag} type="${type}" w="${sz}" len="${sz}"/>`;
+  const type = isStealth(a) ? 'stealth' : (KIND_TO_OOXML.get(a.kind) ?? 'triangle');
+  const len = SIZE_TO_OOXML.get(a.size) ?? 'med';
+  const w = SIZE_TO_OOXML.get(a.width ?? a.size) ?? 'med';
+  return `<a:${tag} type="${type}" w="${w}" len="${len}"/>`;
 }
 
 /**
@@ -86,18 +112,48 @@ export function arrowXml(tag: 'headEnd' | 'tailEnd', a: ArrowheadStyle | undefin
  * It lives here rather than beside `lineXml` in `shape.ts` because both the
  * shape and the connector exporter need it and `shape.ts` already imports
  * from this module — the other direction would close a cycle. Absent and
- * `'solid'` emit nothing, which re-imports as no `dash`: the symmetry the
- * importer's `DASH_BY_PRST` keeps.
+ * `'solid'` emit nothing, which re-imports as no `dash`. An OOXML preset
+ * name is written as is; the toolbar's two styles take the closest preset.
  */
 const DASH_VAL = new Map<string, string>([
   ['dashed', 'dash'],
   ['dotted', 'sysDot'],
 ]);
 
-/** `<a:prstDash>` for a stroke's dash, or `''` for solid/absent. */
-export function dashXml(dash: string | undefined): string {
+/** `<a:prstDash>` or `<a:custDash>` for a stroke's dash, or `''` for solid/absent. */
+export function dashXml(dash: string | undefined, dashes?: Stroke['dashes']): string {
   if (!dash || dash === 'solid') return '';
-  return `<a:prstDash val="${DASH_VAL.get(dash) ?? 'dash'}"/>`;
+  if (dash === 'custom') {
+    const lengths = readDashes(dashes)?.map((v) => Math.round(v * 100_000)) ?? [];
+    const pairs = lengths.flatMap((d, i) => (i % 2 ? [] : `<a:ds d="${d}" sp="${lengths[i + 1]}"/>`));
+    return pairs.length > 0 ? `<a:custDash>${pairs.join('')}</a:custDash>` : '';
+  }
+  const val = isPresetDash(dash) ? dash : (DASH_VAL.get(dash) ?? 'dash');
+  return `<a:prstDash val="${val}"/>`;
+}
+
+const COMPOUND_VAL = new Map<string | undefined, string>([
+  ['double', 'dbl'],
+  ['thickThin', 'thickThin'],
+  ['thinThick', 'thinThick'],
+  ['triple', 'tri'],
+]);
+
+export function compoundAttr(compound: Stroke['compound']): string {
+  const value = COMPOUND_VAL.get(compound);
+  return value ? ` cmpd="${value}"` : '';
+}
+
+/** The ` cap`, ` cmpd` and ` algn` of `<a:ln>`, each left out for its default. */
+export function capAttr(stroke: Stroke | undefined): string {
+  const cap = stroke?.cap === 'round' ? ' cap="rnd"' : stroke?.cap === 'square' ? ' cap="sq"' : '';
+  return `${cap}${compoundAttr(stroke?.compound)}${stroke?.align === 'inside' ? ' algn="in"' : ''}`;
+}
+
+/** `<a:miter>` / `<a:bevel>`, or `''` for the default join. Follows the dash. */
+export function joinXml(stroke: Stroke | undefined): string {
+  if (stroke?.join === 'miter') return '<a:miter lim="800000"/>';
+  return stroke?.join === 'bevel' ? '<a:bevel/>' : '';
 }
 
 /**
@@ -109,16 +165,18 @@ export function dashXml(dash: string | undefined): string {
  * store `start`/`end` endpoints, not a bounding frame directly.
  *
  * Round-trip fidelity:
+ * - attached ends → `<a:stCxn>` / `<a:endCxn>`, from `glue`
  * - `routing` → `<a:prstGeom prst>` via ROUTING_PRST
- * - `stroke.color` → `<a:solidFill>` inside `<a:ln>` (importer reads this)
+ * - `stroke.color` → its fill element inside `<a:ln>` (importer reads this)
  * - `stroke.width` → `<a:ln w>` in EMU (uniform px→EMU via pxToEmu)
  * - `stroke.dash` → `<a:prstDash val>` via {@link dashXml} (importer reads this)
+ * - `effects` → `<a:effectLst>`
  * - `arrowheads.start` → `<a:headEnd>`, `arrowheads.end` → `<a:tailEnd>`
  * - arrowhead `type` inverts `OOXML_ARROW_TO_KIND` from the importer
- * - arrowhead `len`+`w` both emitted (importer reads `len` first)
  */
-export function connectorToXml(el: ConnectorElement, frame: Frame): string {
-  const prst = ROUTING_PRST.get(el.routing) ?? 'line';
+export function connectorToXml(el: ConnectorElement, frame: ConnectorBox, glue?: ConnectorGlueRefs): string {
+  const family = PRESET_FAMILY.get(el.routing);
+  const prst = family && frame.bends ? `${family}${frame.bends}` : (ROUTING_PRST.get(el.routing) ?? 'line');
   const name = escapeXmlAttr(el.id);
 
   // `flipH`/`flipV` carry the drawing direction: OOXML routes a connector
@@ -126,39 +184,42 @@ export function connectorToXml(el: ConnectorElement, frame: Frame): string {
   // corner pair by the flips. Without them a connector drawn right-to-left
   // or bottom-to-top re-imports (and opens in PowerPoint) reversed, its
   // arrowhead on the wrong end.
+  const rot = frame.rotation ? ` rot="${radToRot60k(frame.rotation)}"` : '';
   const fh = frame.flipH ? ' flipH="1"' : '';
   const fv = frame.flipV ? ' flipV="1"' : '';
   const xfrm =
-    `<a:xfrm${fh}${fv}>` +
+    `<a:xfrm${rot}${fh}${fv}>` +
     `<a:off x="${pxToEmuX(frame.x)}" y="${pxToEmuY(frame.y)}"/>` +
     `<a:ext cx="${pxToEmuX(frame.w)}" cy="${pxToEmuY(frame.h)}"/>` +
     `</a:xfrm>`;
 
-  // Build <a:ln>: width + optional solidFill (stroke color) + dash + arrowheads.
-  // Importer's parseShapeStroke reads solidFill and <a:prstDash> inside <a:ln>
+  // Build <a:ln>: width + optional fill (stroke color) + dash + arrowheads.
+  // Importer's parseShapeStroke reads the fill and <a:prstDash> inside <a:ln>
   // — must emit both when present so color and dash round-trip. `<a:prstDash>`
   // follows the fill and precedes the line ends, which is the order
   // `CT_LineProperties` declares them in.
   const stroke = el.stroke;
   const lnW = stroke ? pxToEmu(stroke.width) : pxToEmu(1);
-  const fillXml = stroke ? solidFillXml(colorFromStringOrTheme(stroke.color)) : '';
-  const dash = dashXml(stroke?.dash);
+  // The importer mirrors a gradient and then turns it with the box: undo both.
+  const color = stroke ? fillXml(orientPaint(orientPaint(stroke.color, { rotation: -frame.rotation }), { flipH: frame.flipH, flipV: frame.flipV })) : '';
+  const dash = dashXml(stroke?.dash, stroke?.dashes);
   const headXml = arrowXml('headEnd', el.arrowheads.start);
   const tailXml = arrowXml('tailEnd', el.arrowheads.end);
-  const ln = `<a:ln w="${lnW}">${fillXml}${dash}${headXml}${tailXml}</a:ln>`;
+  const ln = `<a:ln w="${lnW}"${capAttr(stroke)}>${color}${dash}${joinXml(stroke)}${headXml}${tailXml}</a:ln>`;
 
   const nv =
     `<p:nvCxnSpPr>` +
     `<p:cNvPr id="0" name="${name}"/>` +
-    `<p:cNvCxnSpPr/>` +
+    `<p:cNvCxnSpPr>${glueXml('stCxn', glue?.start)}${glueXml('endCxn', glue?.end)}</p:cNvCxnSpPr>` +
     `<p:nvPr/>` +
     `</p:nvCxnSpPr>`;
 
   const spPr =
     `<p:spPr>` +
     xfrm +
-    `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>` +
+    `<a:prstGeom prst="${prst}">${avLstXml(frame.adj, CONNECTOR_ADJUSTMENTS)}</a:prstGeom>` +
     ln +
+    effectsToXml(turnEffects(checkedEffects(el.effects) ?? {}, -frame.rotation - (frame.groupRotation ?? 0))) +
     `</p:spPr>`;
 
   return `<p:cxnSp>${nv}${spPr}</p:cxnSp>`;

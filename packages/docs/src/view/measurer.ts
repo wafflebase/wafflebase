@@ -1,3 +1,6 @@
+import type { InlineStyle } from '../model/types.js';
+import type { VerticalGlyphs } from './drawn-text.js';
+
 /**
  * Resolved font for measurement. The four fields collectively determine
  * the metrics returned by a `TextMeasurer.measureWidth` call.
@@ -29,6 +32,16 @@ export interface ResolvedFont {
   wordSpacing?: number;
   /** Horizontal glyph scale (`InlineStyle.charScale`); absent = 1. */
   charScale?: number;
+  /**
+   * `InlineStyle.caps`, and which glyphs stand upright in vertical text. A
+   * `TextMeasurer` never sees them: `measureDrawnText` resolves both to the
+   * text actually drawn first.
+   */
+  caps?: InlineStyle['caps'];
+  /** Likewise: the faces of East-Asian and complex-script characters. */
+  eaFontFamily?: string;
+  csFontFamily?: string;
+  vertical?: VerticalGlyphs;
 }
 
 /**
@@ -77,4 +90,9 @@ export function advanceWidth(
  */
 export interface TextMeasurer {
   measureWidth(text: string, font: ResolvedFont): number;
+  /**
+   * The font's descent as a fraction of its ascent + descent. Only exact line
+   * spacing needs it; without it a line falls back to an ordinary font's.
+   */
+  descentShare?(font: ResolvedFont): number | undefined;
 }

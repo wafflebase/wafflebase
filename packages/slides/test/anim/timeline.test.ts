@@ -66,3 +66,12 @@ describe('compileTimeline', () => {
     expect(steps[0].items[2].startAtMs).toBe(steps[0].items[1].endAtMs);
   });
 });
+
+describe('compileTimeline — what a peer wrote', () => {
+  it('takes no list, or one with holes, for what is there', () => {
+    const effect = { id: 'a', elementId: 'e', category: 'entrance', effect: 'fadeIn', start: 'onClick', durationMs: 1 };
+    const compile = (animations: unknown) => compileTimeline({ animations: animations as never });
+    for (const none of [null, 7, 'x', {}]) expect(compile(none)).toEqual([]);
+    expect(compile([null, effect, undefined])).toHaveLength(1);
+  });
+});

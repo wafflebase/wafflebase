@@ -26,6 +26,19 @@ function para(text: string, fontSize = 20): Block {
 }
 
 describe('scaleBlocks', () => {
+  it('scales letter spacing and an exact line pitch with the text', () => {
+    const block: Block = {
+      id: 'b',
+      type: 'paragraph',
+      inlines: [{ text: 'a', style: { fontSize: 10, letterSpacing: -2 } }],
+      style: { ...DEFAULT_BLOCK_STYLE, lineHeightPt: 20 },
+    };
+    const [b] = scaleBlocks([block], 0.5);
+    expect(b.inlines[0].style.letterSpacing).toBe(-1);
+    expect(b.style.lineHeightPt).toBe(10);
+    expect(b.style.lineHeight).toBe(DEFAULT_BLOCK_STYLE.lineHeight);
+  });
+
   it('returns the same reference when scale is 1', () => {
     const blocks = [para('hello')];
     expect(scaleBlocks(blocks, 1)).toBe(blocks);

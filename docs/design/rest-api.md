@@ -497,6 +497,15 @@ is treated as safe to cache. Note this is a `public` policy on a
 bearer-token URL — a shared proxy/CDN may cache the object without
 re-running `CombinedAuthGuard`/`WorkspaceScopeGuard` on later hits.
 
+```
+POST   /api/v1/workspaces/:wid/fonts          Store a font embedded in an imported deck (multipart `file`)
+```
+
+`ApiV1FontsController` has the same guards and throttle. It accepts TrueType
+and OpenType files up to 10 MB whose `fsType` permits embedding, and returns
+`{ id, url }` with `url` = `/fonts/<id>`, the public route `meta.fonts` entries
+name. See [slides-fonts.md](slides/slides-fonts.md).
+
 #### 5.7 Files (blob documents)
 
 ```

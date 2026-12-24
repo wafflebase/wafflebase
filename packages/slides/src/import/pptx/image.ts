@@ -1,24 +1,29 @@
-import type { Crop, Effects, ImageElement, ImageRecolor } from '../../model/element';
+import { imageNaturalSize } from '@wafflebase/core/image-size';
+import type { Crop, Frame, ImageElement } from '../../model/element';
 import { generateId } from '../../model/element';
+import { imageDpi } from '../../model/image-dpi';
+import { readTile, type Picture, type PictureTile } from '../../model/picture';
+import type { BackgroundImage } from '../../model/presentation';
+import type { ColorScheme, PaintedColor } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { EmuScale } from './geometry';
-import { parseXfrm } from './geometry';
-import { parseEffects, parseImageAdjustments, readAltText } from './effects';
+import { EMU_PER_INCH, parseXfrm } from './geometry';
+import { parseImageClip } from './image-clip';
+import { overlayFills, parseImageAdjustments, readAltText } from './effects';
 import type { PptxArchive } from './unzip';
 import type { PptxRel } from './rels';
 import { resolveRelsTarget } from './rels';
 import { ImportReport } from './report';
-import type { UploadImage } from './index';
-import { attrInt, child, NS } from './xml';
+import type { UploadImage, UploadMedia } from './index';
+import { parseSlideMedia } from './slide-media';
+import { extensionOf, uploadPicture, uploadSvgRaster, type RasterizeSvg } from './media';
+import { attr, attrInt, child, descendant, NS } from './xml';
 
-export const EXT_TO_MIME: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  bmp: 'image/bmp',
-};
+/**
+ * Where `tagTextPictures` leaves the media part a blip names, for blips that
+ * are read outside the part they come from.
+ */
+export const PART_ATTR = 'wafflebasePart';
 
 export interface ImageParseContext {
   archive: PptxArchive;
@@ -26,31 +31,27 @@ export interface ImageParseContext {
   slidePartPath: string;
   rels: Map<string, PptxRel>;
   uploadImage?: UploadImage;
+  /** Absent ⇒ a video or a sound keeps only its poster. */
+  uploadMedia?: UploadMedia;
+  /** Rasterizer for `<asvg:svgBlip>`; absent => the PNG fallback is used. */
+  rasterizeSvg?: RasterizeSvg;
+  /** Slide px per px of the picture's own frame (its groups' scale). */
+  worldScale?: { x: number; y: number };
   scale: EmuScale;
   report: ImportReport;
   /**
-   * Master `<p:clrMap>` for resolving `<a:schemeClr>` shadow colors on
-   * `<p:pic>` effects. Optional — background blip parsing (slide /
-   * master) builds this context without it and never reads effects.
+   * Master `<p:clrMap>` for resolving the `<a:schemeClr>`s of shadows and
+   * duotones. Optional; the context of a part that is not a slide lacks it.
    */
   clrMap?: ClrMap;
+  /** Reads the gradient, pattern or picture that lies over a picture; without it those are counted. */
+  readFill?: (host: Element, images: ImageParseContext) => Promise<PaintedColor | undefined>;
+  /** Deck palette, to average the paint of a slide background. */
+  themeColors?: ColorScheme;
 }
 
 /**
- * Resolved `<a:blipFill>` data, shared by `<p:pic>` (foreground image)
- * and `<p:bgPr>` (slide / master background) parsing.
- */
-export type ParsedBlip = {
-  src: string;
-  opacity?: number;
-  crop?: Crop;
-  recolor?: ImageRecolor;
-  brightness?: number;
-  contrast?: number;
-};
-
-/**
- * Resolve `<a:blipFill>` → uploaded src + optional opacity/crop.
+ * Resolve `<a:blipFill>` → uploaded src + how the picture is shown.
  * Returns `undefined` and bumps `report.skippedImages` when the blip
  * is missing, the rel doesn't resolve, or no `uploadImage` callback
  * is configured. Soft-fails on upload errors (logs and counts skip)
@@ -59,98 +60,175 @@ export type ParsedBlip = {
 export async function parseBlipFill(
   blipFill: Element | undefined,
   ctx: ImageParseContext,
-): Promise<ParsedBlip | undefined> {
+  /** Frame the picture is drawn in; sizes the raster of an SVG blip. */
+  frame?: { w: number; h: number },
+): Promise<Picture | undefined> {
   const blip = blipFill ? child(blipFill, 'blip') : undefined;
-  const rid = blip
-    ? blip.getAttributeNS(NS.R, 'embed') || blip.getAttribute('r:embed') || undefined
-    : undefined;
-
-  if (!rid || !ctx.uploadImage) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-  const rel = ctx.rels.get(rid);
-  if (!rel) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-
-  const mediaPath = resolveRelsTarget(ctx.slidePartPath, rel.target);
-  const bytes = await ctx.archive.readBytes(mediaPath);
-  if (!bytes) {
-    ctx.report.skippedImages += 1;
-    return undefined;
-  }
-
-  const ext = mediaPath.split('.').pop()?.toLowerCase() ?? '';
-  const mime = EXT_TO_MIME[ext] ?? 'application/octet-stream';
-
-  let src: string;
-  try {
-    src = await ctx.uploadImage(bytes, mime);
-  } catch (err) {
-    ctx.report.skippedImages += 1;
-    if (typeof console !== 'undefined') {
-      console.warn(`pptx import: image upload failed for ${mediaPath}:`, err);
-    }
-    return undefined;
-  }
-
   // Prefer `<a:srcRect>` (source crop); fall back to `<a:stretch><a:fillRect>`
   // (destination cover crop). PowerPoint expresses "Fill" cropping either way.
   const crop = blipFill
     ? parseSrcRect(child(blipFill, 'srcRect')) ?? parseStretchFillRect(blipFill)
     : undefined;
+
+  const tile = blip && blipFill && (await parseTile(blipFill, blip, crop, ctx));
+  // A tile is as large as its bitmap, so an SVG's own size would not do.
+  const src = blip ? await resolveBlipSrc(blip, ctx, tile ? undefined : frame, crop) : undefined;
+  if (!src) {
+    ctx.report.skippedImages += 1;
+    return undefined;
+  }
+
   const opacity = blip ? parseAlphaModFix(child(blip, 'alphaModFix')) : undefined;
   // Recolor / brightness / contrast live on `<a:blip>` itself, so both
   // `<p:pic>` and shape-`blipFill` images inherit them through here.
-  const adjustments = parseImageAdjustments(blip);
+  const fills = new Map<Element, PaintedColor>();
+  for (const host of blip && ctx.readFill ? overlayFills(blip) : []) {
+    const fill = await ctx.readFill!(host, ctx);
+    if (fill) fills.set(host, fill);
+  }
+  const adjustments = parseImageAdjustments(blip, ctx.clrMap, ctx.report, { scale: ctx.scale, fills });
   return {
     src,
     ...(crop ? { crop } : {}),
+    ...(tile ? { tile } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
     ...(adjustments ?? {}),
   };
 }
 
 /**
- * Project a {@link ParsedBlip} down to the fields a slide / master
- * background image carries (`src` / `opacity` / `crop`). Backgrounds
- * deliberately drop the foreground-only recolor / brightness / contrast
- * adjustments: they aren't in the `BackgroundImage` model, and the shared
- * `drawImage` renderer would otherwise filter the whole-slide background.
+ * URL of a blip's picture. `<a:blip r:embed>` names a bitmap that newer
+ * exporters pair with `<asvg:svgBlip>`, the picture they really mean; Canva's
+ * bitmap can be a 9 px stand-in for a 150 px frame.
  */
-export function toBackgroundImage(
-  blip: ParsedBlip,
-): { src: string; opacity?: number; crop?: Crop } {
-  return {
-    src: blip.src,
-    ...(blip.opacity !== undefined ? { opacity: blip.opacity } : {}),
-    ...(blip.crop ? { crop: blip.crop } : {}),
-  };
+async function resolveBlipSrc(
+  blip: Element,
+  ctx: ImageParseContext,
+  frame: { w: number; h: number } | undefined,
+  crop: Crop | undefined,
+): Promise<string | undefined> {
+  const upload = ctx.uploadImage;
+  if (!upload) return undefined;
+  let path = embedPath(blip, ctx);
+  let svgPath = embedPath(descendant(blip, 'svgBlip'), ctx);
+  if (path && extensionOf(path) === 'svg') {
+    svgPath ??= path;
+    path = undefined;
+  }
+  const drawn = frame && drawnSize(frame, crop, ctx);
+  if (svgPath && drawn) {
+    const raster = await uploadSvgRaster(
+      ctx.archive, svgPath, path, drawn, upload, ctx.rasterizeSvg, ctx.report,
+    );
+    if (raster) return raster;
+  }
+  return path ? pictureSrc(path, ctx, frame, crop) : undefined;
+}
+
+/** Slide px the whole picture covers when `crop` of it spans `frame`. */
+function drawnSize(
+  frame: { w: number; h: number },
+  crop: Crop | undefined,
+  ctx: ImageParseContext,
+): { width: number; height: number } {
+  const { x, y } = ctx.worldScale ?? { x: 1, y: 1 };
+  return { width: (frame.w * x) / (crop?.w || 1), height: (frame.h * y) / (crop?.h || 1) };
+}
+
+/** URL of the picture part at `path`, or `undefined` when it cannot be shown. */
+export async function pictureSrc(
+  path: string,
+  ctx: ImageParseContext,
+  frame?: { w: number; h: number },
+  crop?: Crop,
+): Promise<string | undefined> {
+  if (!ctx.uploadImage) return undefined;
+  try {
+    const drawn = frame && drawnSize(frame, crop, ctx);
+    return await uploadPicture(ctx.archive, path, drawn, ctx.uploadImage, ctx.rasterizeSvg, ctx.report);
+  } catch (err) {
+    console.warn(`pptx import: image upload failed for ${path}:`, err);
+    return undefined;
+  }
+}
+
+/**
+ * `<a:tile sx sy tx ty flip algn>`. At 100% a tile is the picture (what
+ * `srcRect` leaves of it) at its physical size, from the density `<a:blipFill
+ * dpi>` or the file states. Without a readable size the picture is stretched
+ * and the report says so.
+ */
+async function parseTile(
+  blipFill: Element,
+  blip: Element,
+  crop: Crop | undefined,
+  ctx: ImageParseContext,
+): Promise<PictureTile | undefined> {
+  const el = child(blipFill, 'tile');
+  if (!el) return undefined;
+  const path = embedPath(blip, ctx);
+  const bytes = path ? await ctx.archive.readBytes(path) : undefined;
+  const size = bytes && imageNaturalSize(bytes);
+  const [sx, sy] = ['sx', 'sy'].map((n) => Math.abs(attrInt(el, n) ?? 100_000) / 100_000);
+  if (!bytes || !size || !sx || !sy) {
+    ctx.report.picturesApproximated += 1;
+    return undefined;
+  }
+  const own = attrInt(blipFill, 'dpi');
+  const dpi = own ? { x: own, y: own } : imageDpi(bytes);
+  const flip = attr(el, 'flip');
+  const algn = attr(el, 'algn');
+  // `readTile` drops a `flip` or `algn` that is not one of the schema's.
+  return readTile({
+    w: (size.w * (crop?.w ?? 1) * sx * EMU_PER_INCH * ctx.scale.sx) / dpi.x,
+    h: (size.h * (crop?.h ?? 1) * sy * EMU_PER_INCH * ctx.scale.sy) / dpi.y,
+    x: (attrInt(el, 'tx') ?? 0) * ctx.scale.sx,
+    y: (attrInt(el, 'ty') ?? 0) * ctx.scale.sy,
+    flip,
+    align: algn === 'tl' ? undefined : algn,
+  });
+}
+
+/** Archive path behind an element's `r:embed`. */
+export function embedPath(el: Element | undefined, ctx: ImageParseContext): string | undefined {
+  const tagged = el?.getAttribute(PART_ATTR);
+  if (tagged != null) return tagged || undefined;
+  const rid = el ? el.getAttributeNS(NS.R, 'embed') || el.getAttribute('r:embed') : null;
+  const rel = rid ? ctx.rels.get(rid) : undefined;
+  return rel ? resolveRelsTarget(ctx.slidePartPath, rel.target) : undefined;
+}
+
+/**
+ * What a slide / master background keeps of a picture. Brightness and
+ * contrast are not in the `BackgroundImage` model and are left out.
+ */
+export function toBackgroundImage({ brightness: _b, contrast: _c, ...image }: Picture): BackgroundImage {
+  return image;
 }
 
 /**
  * Parse `<p:pic>` into an `ImageElement`. Returns `undefined` and bumps
  * `report.skippedImages` when the blip is missing, the rel doesn't
- * resolve, or no `uploadImage` callback is configured.
+ * resolve, or no `uploadImage` callback is configured. `inheritedFrame` is
+ * the resolved frame of a picture placeholder.
  */
 export async function parsePic(
   pic: Element,
   ctx: ImageParseContext,
+  inheritedFrame?: Frame,
 ): Promise<ImageElement | undefined> {
   const spPr = child(pic, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
-  const frame = parseXfrm(xfrm, ctx.scale);
+  const frame = inheritedFrame ?? parseXfrm(xfrm, ctx.scale);
 
   const blipFill = child(pic, 'blipFill');
-  const blip = await parseBlipFill(blipFill, ctx);
+  const blip = await parseBlipFill(blipFill, ctx, frame);
   if (!blip) return undefined;
 
-  // Drop shadow / reflection live on the host `<p:spPr>`, alt text on the
-  // `<p:nvPicPr><p:cNvPr descr>` — not on the blip itself.
-  const effects: Effects | undefined = parseEffects(spPr, ctx.scale, ctx.clrMap);
+  // Alt text is on the `<p:nvPicPr><p:cNvPr descr>`, not on the blip itself.
   const alt = readAltText(pic);
+  const clip = parseImageClip(spPr);
+  const media = await parseSlideMedia(pic, ctx);
 
   return {
     id: generateId(),
@@ -158,8 +236,9 @@ export async function parsePic(
     frame,
     data: {
       ...blip,
-      ...(effects ? { effects } : {}),
+      ...(clip ? { clip } : {}),
       ...(alt ? { alt } : {}),
+      ...(media ? { media } : {}),
     },
   };
 }
@@ -209,10 +288,9 @@ function parseSrcRect(srcRect: Element | undefined): Crop | undefined {
  *
  * The fill region maps image fraction `u` to shape fraction `x` via
  * `x = l + u·(1-l-r)`, so the shape window `x∈[0,1]` corresponds to source
- * `u∈[-l/fw, (1-l)/fw]` (with `fw = 1-l-r`). Only the cover case (resulting
- * crop within `[0,1]`) is representable: the default all-zero fillRect is a
- * no-op, and positive insets (image inset / letterbox) would sample outside
- * the image, so we skip them and fall back to a full stretch.
+ * `u∈[-l/fw, (1-l)/fw]` (with `fw = 1-l-r`). Positive insets put the image
+ * inside the shape; the crop then reaches outside `[0,1]` and the uncovered
+ * band stays transparent. The default all-zero fillRect is a no-op.
  */
 function parseStretchFillRect(blipFill: Element): Crop | undefined {
   const stretch = child(blipFill, 'stretch');
@@ -227,17 +305,6 @@ function parseStretchFillRect(blipFill: Element): Crop | undefined {
   const fw = 1 - l - r;
   const fh = 1 - t - b;
   if (fw <= 0 || fh <= 0) return undefined;
-  const crop: Crop = { x: -l / fw, y: -t / fh, w: 1 / fw, h: 1 / fh };
-  // Only the cover case maps cleanly to a source sub-rectangle.
-  const EPS = 1e-9;
-  if (
-    crop.x < -EPS ||
-    crop.y < -EPS ||
-    crop.x + crop.w > 1 + EPS ||
-    crop.y + crop.h > 1 + EPS
-  ) {
-    return undefined;
-  }
-  return crop;
+  return { x: -l / fw, y: -t / fh, w: 1 / fw, h: 1 / fh };
 }
 

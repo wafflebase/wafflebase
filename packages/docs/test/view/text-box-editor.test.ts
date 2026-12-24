@@ -3,6 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { initializeTextBox } from '../../src/view/text-box-editor.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import type { Block } from '../../src/model/types.js';
+import { normalizeBlockStyle } from '../../src/model/types.js';
+import { CanvasTextMeasurer } from '../../src/view/canvas-measurer.js';
+import { computeLayout } from '../../src/view/layout.js';
+import { computeSelectionRects } from '../../src/view/selection.js';
 import { MOD } from './_mod-keys';
 
 /**
@@ -878,6 +882,109 @@ describe('initializeTextBox — verticalAnchor', () => {
    * Verify the option is accepted without throwing even when the blocks
    * array is empty (uses the seeded empty paragraph internally).
    */
+  describe('with reverseLines', () => {
+    // 'aa bb' wraps into two lines, then a block of one: from the bottom up
+    // 'aa ', 'bb', 'cc'.
+    async function mountReversed() {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const canvas = document.createElement('canvas');
+      canvas.width = 30;
+      canvas.height = 200;
+      container.appendChild(canvas);
+      const blocks = [makeBlock('aa bb'), makeBlock('cc')];
+      const api = initializeTextBox({
+        container, canvas, blocks, contentWidth: 30, contentHeight: 200,
+        verticalAnchor: 'bottom', layoutOptions: { reverseLines: true },
+      });
+      let at = { blockId: '', offset: -1 };
+      let range: { anchor: { offset: number }; focus: { offset: number } } | null | undefined;
+      api.onCursorMove((pos, sel) => { at = pos; range = sel; });
+      const flush = () => new Promise((r) => setTimeout(r, 0));
+      api.focus();
+      await flush();
+      const y = (text: string) =>
+        currentSpy.fillText.mock.calls.filter((c) => (c[0] as string).trim() === text).at(-1)![2] as number;
+      const click = async (px: number, py: number) => {
+        container.dispatchEvent(new MouseEvent('mousedown', { clientX: px, clientY: py, bubbles: true, cancelable: true, button: 0 }));
+        document.dispatchEvent(new MouseEvent('mouseup', { clientX: px, clientY: py, bubbles: true }));
+        await flush();
+        return at;
+      };
+      const press = async (key: string, init: KeyboardEventInit = {}) => {
+        container.querySelector('textarea')!.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+        );
+        await flush();
+        return at;
+      };
+      return { api, blocks, y, click, press, selection: () => range };
+    }
+
+    it('stacks the lines from the bottom up', async () => {
+      const { api, y } = await mountReversed();
+      expect(y('aa')).toBeGreaterThan(y('bb'));
+      expect(y('bb')).toBeGreaterThan(y('cc'));
+      expect(y('aa')).toBeGreaterThan(150);
+      api.detach();
+    });
+
+    it('puts the caret on the line that was clicked, beyond the ends too', async () => {
+      const { api, blocks, y, click } = await mountReversed();
+      expect(await click(0, y('cc') - 2)).toMatchObject({ blockId: blocks[1].id, offset: 0 });
+      expect(await click(0, y('bb') - 2)).toMatchObject({ blockId: blocks[0].id, offset: 3 });
+      expect(await click(0, y('aa') - 2)).toMatchObject({ blockId: blocks[0].id, offset: 0 });
+      expect(await click(0, 5)).toMatchObject({ blockId: blocks[1].id });
+      expect(await click(0, 199)).toMatchObject({ blockId: blocks[0].id, offset: 0 });
+      api.detach();
+    });
+
+    it('moves down to the next line, which is above', async () => {
+      const { api, blocks, y, click, press } = await mountReversed();
+      await click(0, y('aa') - 2);
+      expect(await press('ArrowDown')).toMatchObject({ blockId: blocks[0].id, offset: 3 });
+      expect(await press('ArrowDown')).toMatchObject({ blockId: blocks[1].id, offset: 0 });
+      expect(await press('ArrowDown')).toMatchObject({ blockId: blocks[1].id, offset: 2 });
+      await press('ArrowUp');
+      expect(await press('ArrowUp')).toMatchObject({ blockId: blocks[0].id });
+      await press('ArrowUp');
+      expect(await press('ArrowUp')).toMatchObject({ blockId: blocks[0].id, offset: 0 });
+      api.detach();
+    });
+
+    it('highlights every selected line of a paragraph once', async () => {
+      const { api, blocks } = await mountReversed();
+      const { layout } = computeLayout(
+        [{ ...blocks[0], inlines: [{ text: 'aa bb dd', style: {} }], style: normalizeBlockStyle({}) }],
+        new CanvasTextMeasurer(), 30, undefined, undefined, undefined, undefined, { reverseLines: true },
+      );
+      const pages = {
+        pages: [{ pageIndex: 0, width: 30, height: 200, lines: layout.blocks[0].lines.map((line, lineIndex) => ({
+          blockIndex: 0, lineIndex, line, x: 0, y: layout.blocks[0].y + line.y, pageIndex: 0,
+        })) }],
+        pageSetup: { paperSize: { name: 'x', width: 30, height: 200 }, orientation: 'portrait' as const, margins: { top: 0, bottom: 0, left: 0, right: 0 } },
+      };
+      const rects = computeSelectionRects(
+        { anchor: { blockId: blocks[0].id, offset: 0 }, focus: { blockId: blocks[0].id, offset: 8 } },
+        pages, layout, new CanvasTextMeasurer(), 30,
+      );
+      expect(rects).toHaveLength(3);
+      expect(new Set(rects.map((r) => r.y)).size).toBe(3);
+      expect(rects.every((r) => r.width > 0)).toBe(true);
+      api.detach();
+    });
+
+    it('keeps the cached lines in reading order', () => {
+      const blocks = [makeBlock('aa bb')].map((b) => ({ ...b, style: normalizeBlockStyle({}) }));
+      const m = new CanvasTextMeasurer();
+      const opts = { reverseLines: true };
+      const first = computeLayout(blocks, m, 30, undefined, undefined, undefined, undefined, opts);
+      const again = computeLayout(blocks, m, 30, new Set(), first.cache, undefined, undefined, opts);
+      expect(again.layout.blocks[0].lines.map((l) => l.y)).toEqual(first.layout.blocks[0].lines.map((l) => l.y));
+      expect(first.layout.blocks[0].lines[0].y).toBeGreaterThan(first.layout.blocks[0].lines[1].y);
+    });
+  });
+
   it('accepts verticalAnchor without throwing when blocks is empty', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);

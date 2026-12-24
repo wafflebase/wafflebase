@@ -2,8 +2,31 @@ import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
 import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
-import { AnimationPlayer, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
+import {
+  AnimationPlayer,
+  autoAdvanceMs,
+  buildParagraphCounts,
+  buildUnitCounter,
+  compileTimeline,
+  compileTriggers,
+  isMorph,
+  isPlayedTransition,
+  morphFrame,
+  morphShare,
+  morphPairs,
+  morphText,
+  transitionEffect,
+  type AnimState,
+  type Step,
+} from '../../anim';
 import { flattenElements } from '../../model/group';
+import { clearMeasureCache } from '@wafflebase/docs';
+import { linkedSlideIndex, normalizeCustomShows, type SlideLinkTarget } from '../../model/links';
+import { areaAt, slidePointerAreas } from '../canvas/link-areas';
+import type { LinkArea, PointerAreas } from '../canvas/link-recorder';
+import { MediaPlayer, picturesOnEntry } from './media-player';
+import type { LivePicture } from '../canvas/image-renderer';
+import { blend, movesContent, transitionPainter, type SlideLayers } from './transition-paint';
 import { isImeKeyEvent, matchesAny } from '@wafflebase/core/keymap';
 
 /**
@@ -50,6 +73,11 @@ export interface PresenterOptions {
    * land on their final state (see `AnimationPlayerOptions`).
    */
   prefersReducedMotion?: () => boolean;
+  /**
+   * Where the file behind the stored `src` of a video or sound is; asked only
+   * for files of the document. Absent ⇒ none plays and posters stay.
+   */
+  mediaUrl?: (src: string) => string | Promise<string>;
 }
 
 function mediaPrefersReducedMotion(): boolean {
@@ -71,9 +99,17 @@ export interface Presenter {
   dispose(): void;
 }
 
+interface CustomShowRun {
+  id: string;
+  /** Where the slideshow goes on after its last slide, inside the show that was on. */
+  returnsTo?: { slideId: string; position: number; show: CustomShowRun | null };
+}
+
 interface PresenterState {
   doc: SlidesDocument;
   slides: readonly Slide[];
+  /** The custom show that is on; `slides` are its slides then. */
+  show: CustomShowRun | null;
   /** `null` only when `atEndScreen` is true. */
   currentSlideId: string | null;
   atEndScreen: boolean;
@@ -81,8 +117,13 @@ interface PresenterState {
 
 /** End-screen font size as a fraction of the host canvas height. */
 const END_SCREEN_FONT_RATIO = 0.04;
+/** How often what a pointer may meet is worked out again while things move. */
+const AREAS_EVERY_MS = 200;
 /** Milliseconds of mousemove inactivity before the cursor is hidden. */
 const CURSOR_HIDE_DELAY_MS = 3_000;
+
+/** `<p:cMediaNode vol>` when it is not given. */
+const EFFECT_VOLUME = 0.5;
 
 /** Horizontal travel that turns a touch drag into a slide change. */
 const SWIPE_THRESHOLD_PX = 50;
@@ -146,6 +187,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
   const state: PresenterState = {
     doc: options.doc,
     slides: options.doc.slides,
+    show: null,
     currentSlideId: resolvedStartId,
     atEndScreen: false,
   };
@@ -157,6 +199,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   // Animation state — one player per slide, built fresh on slide entry.
   let animPlayer: AnimationPlayer | null = null;
+  const media = options.mediaUrl && new MediaPlayer({ url: options.mediaUrl, onChange: onMediaChange });
+  /** What `animPlayer` was made for, as `playerKey` writes it. */
+  let playing = '';
   let rafHandle: number | null = null;
 
   // Transition RAF handle — separate from the object-animation handle so
@@ -228,6 +273,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       hostHeight: cssHeight,
       dpr,
       onAssetLoad: scheduleRepaint,
+      livePicture: (id) => media?.picture(id),
     });
     renderer.markDirty();
     paint();
@@ -257,6 +303,15 @@ export function startPresenter(options: PresenterOptions): Presenter {
     });
   }
 
+  // Same contract as the editor: a face that arrives after the first paint
+  // invalidates the cached widths and repaints a static slide.
+  const fontSet = document.fonts as FontFaceSet | undefined;
+  function onFontsLoaded(): void {
+    clearMeasureCache();
+    scheduleRepaint();
+  }
+  fontSet?.addEventListener('loadingdone', onFontsLoaded);
+
   // observe documentElement as a viewport proxy — it works pre-fullscreen and post-overlay-fallback alike
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -280,12 +335,34 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // setDocument, and resize — all paths that call paint() directly.
     // Slides with no animation steps fall through to the normal render path so
     // existing render-spy tests and non-animated slides are unaffected.
-    if (animPlayer && animPlayer.hasSteps) {
-      renderer.forceRender(slide, state.doc, undefined, animPlayer.restingState());
-    } else {
-      renderer.render(slide, state.doc);
-    }
+    paintSlide(slide, animPlayer?.hasSteps ? animPlayer.restingState() : undefined);
+  }
+
+  function paintSlide(slide: Slide, states: ReadonlyMap<string, AnimState> | undefined): void {
+    if (states) renderer.forceRender(slide, state.doc, undefined, states);
+    else renderer.render(slide, state.doc);
+    const video = media?.fullScreen;
+    if (video) paintFullScreen(video);
     lastPaintKind = 'slide';
+  }
+
+  function paintFullScreen(video: HTMLVideoElement): void {
+    const { width: w, height: h } = canvas;
+    const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+    const [vw, vh] = [video.videoWidth * scale, video.videoHeight * scale];
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(video, (w - vw) / 2, (h - vh) / 2, vw, vh);
+    ctx.restore();
+  }
+
+  /** A video started, stopped or has a picture now. */
+  function onMediaChange(): void {
+    if (disposed || transitionRafHandle !== null) return;
+    if (media?.isMoving && rafHandle === null) startRafLoop();
+    else scheduleRepaint();
   }
 
   function paintEndScreen(): void {
@@ -327,46 +404,78 @@ export function startPresenter(options: PresenterOptions): Presenter {
   }
 
   /**
-   * Play a cross-paint slide transition from `fromSlide` to `toSlide`
-   * over `transition.durationMs` milliseconds. Each frame composites
-   * pre-rendered offscreen bitmaps of the two slides onto the main canvas
-   * using the CrossPaint values from `sampleTransition`. When the
-   * animation completes, `onDone()` is called so the caller can settle
-   * the new slide state and build its object-animation player.
-   *
-   * KEY INSIGHT: `sampleTransition` receives the CANVAS PIXEL size (not
-   * logical slide size) so the dx/dy offsets are already in device pixels
-   * and `drawImage` composites at the identity transform — no scale
-   * conversion needed.
+   * Play `transition` from `fromSlide`, in the state it was left in, to
+   * `toSlide` before its first step. The two are painted once, and each frame
+   * is made of their pictures; only Morph, which moves what is on them, paints
+   * them anew. `onDone` settles the new slide.
    */
   function playTransition(
     fromSlide: Slide,
+    fromStates: ReadonlyMap<string, AnimState>,
     toSlide: Slide,
     transition: import('../../model/presentation').SlideTransition,
+    /** What the media of `fromSlide` showed when it was left. */
+    leftPictures: ReadonlyMap<string, LivePicture>,
     onDone: () => void,
   ): void {
-    // Build offscreen canvases the same pixel size as the main canvas.
-    const pw = canvas.width;
-    const ph = canvas.height;
+    const pictures = new Map([...picturesOnEntry(toSlide), ...leftPictures]);
+    const [w, h] = [canvas.width, canvas.height];
+    const toStates = createPlayer(toSlide, () => undefined).restingState();
+    const picture = (layer?: 'background' | 'content') => {
+      const image = document.createElement('canvas');
+      image.width = w;
+      image.height = h;
+      // The same CSS size as on screen, so that text and elements match.
+      const painter = new SlideRenderer(image.getContext('2d')!, {
+        hostWidth: currentCssWidth, hostHeight: currentCssHeight, dpr, ...(layer && { layer }),
+        livePicture: (id) => pictures.get(id),
+      });
+      return { image, paint: (slide: Slide, states: ReadonlyMap<string, AnimState>) => painter.forceRender(slide, state.doc, undefined, states) };
+    };
+    const painted = (slide: Slide, states: ReadonlyMap<string, AnimState>, layer?: 'background' | 'content'): HTMLCanvasElement => {
+      const { image, paint: draw } = picture(layer);
+      draw(slide, states);
+      return image;
+    };
+    const layers = (slide: Slide, states: ReadonlyMap<string, AnimState>): SlideLayers => ({
+      background: painted(slide, states, 'background'),
+      content: painted(slide, states, 'content'),
+    });
 
-    const offA = document.createElement('canvas');
-    offA.width = pw;
-    offA.height = ph;
-    const ctxA = offA.getContext('2d')!;
-
-    const offB = document.createElement('canvas');
-    offB.width = pw;
-    offB.height = ph;
-    const ctxB = offB.getContext('2d')!;
-
-    // Render outgoing and incoming slides to offscreen canvases once.
-    // Use the same CSS dimensions (hostWidth/Height) as the main renderer
-    // so text and element sizes match exactly.
-    const offOpts = { hostWidth: currentCssWidth, hostHeight: currentCssHeight, dpr };
-    const rendA = new SlideRenderer(ctxA, offOpts);
-    rendA.forceRender(fromSlide, state.doc);
-    const rendB = new SlideRenderer(ctxB, offOpts);
-    rendB.forceRender(toSlide, state.doc);
+    const effect = transitionEffect(transition);
+    let paintFrame: (progress: number) => void;
+    if (isMorph(transition)) {
+      const pairs = morphPairs(fromSlide.elements, toSlide.elements);
+      const text = morphText(pairs, effect?.attrs.get('option'));
+      const [prevPicture, nextPicture] = [picture(), picture()];
+      if (text) {
+        // Painted once to learn where each word or letter is.
+        prevPicture.paint(fromSlide, text.measured('prev', fromStates));
+        nextPicture.paint(toSlide, text.measured('next', toStates));
+      }
+      paintFrame = (progress) => {
+        const share = morphShare(progress);
+        const at = morphFrame(pairs, share, { slide: fromSlide, states: fromStates }, { slide: toSlide, states: toStates }, text);
+        prevPicture.paint(at.prev.slide, at.prev.states);
+        nextPicture.paint(at.next.slide, at.next.states);
+        blend(ctx, prevPicture.image, nextPicture.image, share);
+      };
+    } else {
+      const scene = {
+        ctx, w, h,
+        prev: painted(fromSlide, fromStates),
+        next: painted(toSlide, toStates),
+        ...(effect && movesContent(effect) && {
+          prevLayers: layers(fromSlide, fromStates),
+          nextLayers: layers(toSlide, toStates),
+        }),
+      };
+      const painter = transitionPainter(effect, transition);
+      paintFrame = (progress) => {
+        ctx.clearRect(0, 0, w, h);
+        painter(scene, progress);
+      };
+    }
 
     const startMs = performance.now();
     const durationMs = transition.durationMs > 0 ? transition.durationMs : 1;
@@ -376,31 +485,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
         transitionRafHandle = null;
         return;
       }
-      const elapsed = performance.now() - startMs;
-      const progress = Math.min(1, elapsed / durationMs);
-
-      const cp = sampleTransition(transition, progress, { w: pw, h: ph });
-
+      const progress = Math.min(1, (performance.now() - startMs) / durationMs);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, pw, ph);
-
-      // Draw outgoing slide.
-      ctx.globalAlpha = cp.prevAlpha;
-      ctx.drawImage(offA, cp.prevDx, cp.prevDy);
-
-      // Draw incoming slide with optional clip region.
-      ctx.save();
-      if (cp.clipNext) {
-        ctx.beginPath();
-        ctx.rect(cp.clipNext.x, cp.clipNext.y, cp.clipNext.w, cp.clipNext.h);
-        ctx.clip();
-      }
-      ctx.globalAlpha = cp.nextAlpha;
-      ctx.drawImage(offB, cp.nextDx, cp.nextDy);
-      ctx.restore();
-
-      ctx.globalAlpha = 1;
-
+      paintFrame(progress);
       if (progress < 1) {
         transitionRafHandle = requestAnimationFrame(transitionFrame);
       } else {
@@ -416,52 +503,149 @@ export function startPresenter(options: PresenterOptions): Presenter {
    * Build an AnimationPlayer for the given slide and bind it to the
    * renderer's forceRender so each tick repaints with animStates.
    */
-  function buildPlayerFor(slide: Slide): AnimationPlayer {
-    const existingElementIds = new Set(flattenElements(slide.elements).map((e) => e.id));
-    const paragraphCounts = buildParagraphCounts(slide);
-    const steps = compileTimeline(slide, { existingElementIds, paragraphCounts });
-    return new AnimationPlayer(
-      steps,
-      { w: SLIDE_WIDTH, h: slideH },
-      (states) => {
-        if (disposed) return;
-        renderer.forceRender(slide, state.doc, undefined, states);
-        lastPaintKind = 'slide';
-      },
-      { reducedMotion: prefersReducedMotion },
-    );
+  function stepsOf(slide: Slide): { steps: Step[]; triggers: Map<string, Step[][]> } {
+    const compileOptions = {
+      existingElementIds: new Set(flattenElements(slide.elements).map((e) => e.id)),
+      paragraphCounts: buildParagraphCounts(slide),
+      unitCounter: buildUnitCounter(slide),
+    };
+    return { steps: compileTimeline(slide, compileOptions), triggers: compileTriggers(slide, compileOptions) };
+  }
+
+  const playerKey = ({ steps, triggers }: ReturnType<typeof stepsOf>): string =>
+    JSON.stringify([slideH, steps, [...triggers]]);
+
+  function createPlayer(slide: Slide, onFrame: (states: Map<string, AnimState>) => void): AnimationPlayer {
+    const { steps, triggers } = stepsOf(slide);
+    return new AnimationPlayer(steps, { w: SLIDE_WIDTH, h: slideH }, onFrame, {
+      reducedMotion: prefersReducedMotion,
+      triggers,
+      onMedia: (id, command, at) => media?.command(id, command, at),
+      onSound: (sound, volume) => media?.playSound(sound, { volume: volume ?? EFFECT_VOLUME }),
+    });
+  }
+
+  function buildPlayerFor(entered: Slide): AnimationPlayer {
+    return createPlayer(entered, (states) => {
+      const slide = state.slides[indexOfCurrent()];
+      if (disposed || !slide) return;
+      paintSlide(slide, states);
+    });
   }
 
   /**
-   * Start the RAF loop that ticks the current player until the current
-   * step finishes. Called whenever advance() returns true (a step was
-   * started). The loop stops as soon as `animPlayer.isAnimating` becomes
-   * false (i.e. the step's duration elapses and tick() sets playing=false).
-   * This prevents idle spinning between steps and after the last step —
-   * the next advance() call restarts a fresh loop via this function.
+   * Tick the current player for as long as anything moves: the step a click
+   * started, a trigger, an effect without an end or a video. It stops then, so
+   * that nothing spins between steps; the next click starts it again.
    */
   function startRafLoop(): void {
     cancelRaf();
     function frame(): void {
-      if (disposed || animPlayer === null) {
-        rafHandle = null;
-        return;
-      }
-      animPlayer.tick(performance.now());
-      if (animPlayer.isAnimating) {
-        // Step still in progress — keep ticking.
-        rafHandle = requestAnimationFrame(frame);
-      } else {
-        // Step has settled — stop the loop until next advance().
-        rafHandle = null;
-      }
+      rafHandle = null;
+      if (disposed || animPlayer === null) return;
+      const player = animPlayer;
+      const animated = player.isAnimating || player.isMoving;
+      media?.tick();
+      if (animated) player.tick(performance.now());
+      else if (media?.isMoving) paint();
+      if (player.isAnimating || player.isMoving || media?.isMoving) rafHandle = requestAnimationFrame(frame);
+      // The step has settled; this may leave the slide, and the loop with it.
+      if (!player.isAnimating) autoNext();
     }
     rafHandle = requestAnimationFrame(frame);
   }
 
+  // "Advance after" (`SlideTransition.advanceAfterMs`): the delay in force on
+  // this slide, its timer while it runs, and whether it ran out. Once it has,
+  // the steps left play one after the other and the slideshow moves on.
+  let autoMs: number | undefined;
+  let autoTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoDue = false;
+  /** The black / white screen, while one is up. */
+  let blank: HTMLDivElement | null = null;
+
+  function cancelAutoAdvance(): void {
+    if (autoTimer !== null) clearTimeout(autoTimer);
+    autoTimer = null;
+    autoDue = false;
+    autoMs = undefined;
+  }
+
+  function armAutoAdvance(slide: Slide): void {
+    const ms = autoAdvanceMs(slide.transition);
+    // A peer's edit re-enters the slide; it must not start the wait over.
+    if (ms === autoMs) return autoNext();
+    cancelAutoAdvance();
+    if (ms === undefined) return;
+    autoMs = ms;
+    autoTimer = setTimeout(() => {
+      autoTimer = null;
+      autoDue = true;
+      autoNext();
+    }, ms);
+  }
+
+  /** Go on, unless a running step or a black / white screen holds the slide. */
+  function autoNext(): void {
+    if (autoDue && !disposed && !blank && !animPlayer?.isAnimating) next();
+  }
+
+  /** Stop everything that belongs to the slide being left. */
+  function leaveSlide(): void {
+    cancelRaf();
+    cancelTransitionRaf();
+    cancelAutoAdvance();
+    animPlayer = null;
+    media?.leave();
+    hoverKey = null;
+  }
+
+  /** Show `slide` before its first step, and play that step if it waits for no click. */
+  function enterSlide(slide: Slide): void {
+    if (slide.id !== shownId) [viewedId, shownId] = [shownId, slide.id];
+    playing = playerKey(stepsOf(slide));
+    animPlayer = buildPlayerFor(slide);
+    media?.enter(slide);
+    paint();
+    if (animPlayer.startsOnEntry && animPlayer.advance()) startRafLoop();
+    armAutoAdvance(slide);
+  }
+
+  /** What is heard as `slide` comes: with a cut too, but not on the way back. */
+  function playEntrySound({ transition }: Slide): void {
+    media?.playSound(transition?.sound, { loop: transition?.soundLoop === true });
+  }
+
+  /** The slide that is or was last on screen, and the one before it. */
+  let shownId: string | null = null;
+  let viewedId: string | null = null;
+  /** Where in `state.slides` the slide is: a custom show may have it more than once. */
+  let position = -1;
+
   function indexOfCurrent(): number {
     if (state.currentSlideId === null) return -1;
+    if (state.slides[position]?.id === state.currentSlideId) return position;
     return state.slides.findIndex((s) => s.id === state.currentSlideId);
+  }
+
+  /** Where slide `id` is in `state.slides`, closest to where it was; or -1. */
+  function nearestTo(id: string | null, was: number): number {
+    let best = -1;
+    state.slides.forEach((s, i) => {
+      if (s.id === id && (best < 0 || Math.abs(i - was) < Math.abs(best - was))) best = i;
+    });
+    return best;
+  }
+
+  /**
+   * Nearest slide from `from` in direction `step` that is not hidden, or -1.
+   * Hidden slides are only reached on purpose: started on, or by number.
+   */
+  function visibleIndex(from: number, step: 1 | -1): number {
+    for (let i = from; i >= 0 && i < state.slides.length; i += step) {
+      if (!state.slides[i].hidden) return i;
+    }
+    return -1;
   }
 
   function next(): void {
@@ -483,93 +667,100 @@ export function startPresenter(options: PresenterOptions): Presenter {
     }
 
     // No more animation steps — advance to the next slide.
-    if (idx < state.slides.length - 1) {
+    const nextIdx = visibleIndex(idx + 1, 1);
+    if (nextIdx !== -1) {
       const fromSlide = state.slides[idx];
-      const nextSlide = state.slides[idx + 1];
-      state.currentSlideId = nextSlide.id;
-      cancelRaf();
-      cancelTransitionRaf();
-      animPlayer = null;
-
+      const nextSlide = state.slides[nextIdx];
+      const left = animPlayer?.restingState() ?? new Map<string, AnimState>();
       const t = nextSlide.transition;
+      const played = isPlayedTransition(t) && !prefersReducedMotion();
+      // Before `leaveSlide` lets go of the videos.
+      const leftPictures = played ? media?.stills() : undefined;
+      state.currentSlideId = nextSlide.id;
+      position = nextIdx;
+      leaveSlide();
+      playEntrySound(nextSlide);
+
       // Reduced motion turns every transition into the cut below: a push
       // or slide moves the whole viewport, the motion the OS setting is
       // there to stop, and even a fade is replaced rather than kept so the
       // slide change lands on the click.
-      if (t && t.type !== 'none' && t.durationMs > 0 && !prefersReducedMotion()) {
+      if (played && t) {
         // Play the cross-paint transition, then settle on the new slide
         // and arm its object-animation player.
-        playTransition(fromSlide, nextSlide, t, () => {
+        playTransition(fromSlide, left, nextSlide, t, leftPictures ?? new Map(), () => {
           if (disposed) return;
-          animPlayer = buildPlayerFor(nextSlide);
-          paint();
+          enterSlide(nextSlide);
         });
       } else {
         // No transition (or reduced motion) — instant cut.
-        animPlayer = buildPlayerFor(nextSlide);
-        paint();
+        enterSlide(nextSlide);
       }
+    } else if (state.show?.returnsTo !== undefined) {
+      const { slideId, position: was, show } = state.show.returnsTo;
+      setShow(show);
+      const at = nearestTo(slideId, was);
+      goToSlide(state.slides[Math.max(at, 0)], at);
     } else {
       state.atEndScreen = true;
       state.currentSlideId = null;
-      cancelRaf();
-      cancelTransitionRaf();
-      animPlayer = null;
+      leaveSlide();
+      media?.stop();
       paint();
     }
   }
 
   function prev(): void {
     if (disposed) return;
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
     if (state.atEndScreen) {
       state.atEndScreen = false;
-      const targetSlide = state.slides[state.slides.length - 1];
+      const last = state.slides.length - 1;
+      position = Math.max(visibleIndex(last, -1), 0);
+      const targetSlide = state.slides[position];
       state.currentSlideId = targetSlide.id;
-      // Going backward: build the player but don't auto-play animations.
-      // The slide is painted in its static final state. The player is
-      // ready so a subsequent next() can advance its steps normally
-      // (though going back and then forward is an unusual path).
-      animPlayer = buildPlayerFor(targetSlide);
-      paint();
+      enterSlide(targetSlide);
       return;
     }
     const idx = indexOfCurrent();
     if (idx < 0) return;
-    const targetIdx = Math.max(0, idx - 1);
-    const targetSlide = state.slides[targetIdx];
+    const prevIdx = visibleIndex(idx - 1, -1);
+    position = prevIdx === -1 ? idx : prevIdx;
+    const targetSlide = state.slides[position];
     state.currentSlideId = targetSlide.id;
-    // Build player for the target slide in its initial state (not yet
-    // played). Going backward does NOT replay forward animations — we
-    // simply render the slide statically. If the user presses next from
-    // here, they'll advance through steps in order.
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    // The slide starts over: going forward from here plays its steps in order.
+    enterSlide(targetSlide);
   }
 
   function goToFirst(): void {
     if (disposed) return;
     if (state.slides.length === 0) return;
-    cancelRaf();
-    cancelTransitionRaf();
-    const targetSlide = state.slides[0];
+    leaveSlide();
+    position = Math.max(visibleIndex(0, 1), 0);
+    const targetSlide = state.slides[position];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    playEntrySound(targetSlide);
+    enterSlide(targetSlide);
   }
 
   function goToLast(): void {
     if (disposed) return;
     if (state.slides.length === 0) return;
-    cancelRaf();
-    cancelTransitionRaf();
-    const targetSlide = state.slides[state.slides.length - 1];
+    leaveSlide();
+    position = Math.max(visibleIndex(state.slides.length - 1, -1), 0);
+    const targetSlide = state.slides[position];
     state.currentSlideId = targetSlide.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(targetSlide);
-    paint();
+    playEntrySound(targetSlide);
+    enterSlide(targetSlide);
+  }
+
+  /** A click or a tap: a slide may take it for its own steps only. */
+  function nextByClick(): void {
+    const slide = state.slides[indexOfCurrent()];
+    if (slide?.transition?.advanceOnClick === false && (animPlayer?.done ?? true)) return;
+    next();
   }
 
   function setDocument(doc: SlidesDocument): void {
@@ -577,14 +768,13 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // Capture the old index BEFORE rebinding — the reindex fallback
     // for a deleted current slide needs the position the user was on
     // in the previous snapshot.
-    const oldSlides = state.slides;
-    const oldIndex =
-      state.currentSlideId === null
-        ? -1
-        : oldSlides.findIndex((s) => s.id === state.currentSlideId);
+    const oldIndex = indexOfCurrent();
 
     state.doc = doc;
     state.slides = doc.slides;
+    // A show that is gone leaves the whole deck.
+    if (state.show) setShow(state.show);
+    position = nearestTo(state.currentSlideId, oldIndex);
 
     // Empty deck → hand control back to the shell; it surfaces a
     // toast and unmounts. Checked first so subsequent branches never
@@ -620,15 +810,20 @@ export function startPresenter(options: PresenterOptions): Presenter {
       state.currentSlideId !== null &&
       state.slides.some((s) => s.id === state.currentSlideId);
     if (stillThere) {
-      // Rebuild the player for the current slide since its elements may
-      // have changed (theme/element edits can affect animation targets).
-      // Cancel any in-flight RAF (including transition) first to avoid a
+      const currentSlide = state.slides.find((s) => s.id === state.currentSlideId)!;
+      // An edit that leaves the steps of this slide alone, on it or on another
+      // one, leaves the viewer at the step they are at.
+      if (animPlayer && playerKey(stepsOf(currentSlide)) === playing) {
+        media?.enter(currentSlide);
+        if (!animPlayer.isAnimating) paint();
+        armAutoAdvance(currentSlide);
+        return;
+      }
+      // Otherwise start the slide over. Cancel any in-flight RAF (including transition) first to avoid a
       // stale-player tick or stale transition onDone firing.
       cancelRaf();
       cancelTransitionRaf();
-      const currentSlide = state.slides.find((s) => s.id === state.currentSlideId)!;
-      animPlayer = buildPlayerFor(currentSlide);
-      paint();
+      enterSlide(currentSlide);
       return;
     }
 
@@ -641,11 +836,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
       state.slides.length - 1,
     );
     state.currentSlideId = state.slides[targetIndex].id;
-    cancelRaf();
-    cancelTransitionRaf();
-    const fallbackSlide = state.slides[targetIndex];
-    animPlayer = buildPlayerFor(fallbackSlide);
-    paint();
+    leaveSlide();
+    enterSlide(state.slides[targetIndex]);
   }
 
   function getCurrentSlideId(): string | null {
@@ -674,7 +866,6 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   // A black / white screen over the slide (B / W), for pausing a talk.
   // Any navigation key, or a click, brings the slide back.
-  let blank: HTMLDivElement | null = null;
   function clearBlank(): void {
     blank?.remove();
     blank = null;
@@ -682,7 +873,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
   function toggleBlank(color: 'black' | 'white'): void {
     const same = blank?.dataset.blank === color;
     clearBlank();
-    if (same) return;
+    if (same) return autoNext();
     blank = document.createElement('div');
     blank.dataset.blank = color;
     blank.style.cssText =
@@ -691,19 +882,42 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // the container's touch navigation and change slide.
     blank.addEventListener('pointerdown', (e) => e.stopPropagation());
     blank.addEventListener('pointerup', (e) => e.stopPropagation());
-    blank.addEventListener('click', clearBlank);
+    blank.addEventListener('click', () => {
+      clearBlank();
+      autoNext();
+    });
     container.appendChild(blank);
   }
 
   function goToNumber(n: number): void {
     if (disposed || state.slides.length === 0) return;
-    const target = state.slides[Math.min(Math.max(n, 1), state.slides.length) - 1];
-    cancelRaf();
-    cancelTransitionRaf();
+    const at = Math.min(Math.max(n, 1), state.slides.length) - 1;
+    goToSlide(state.slides[at], at);
+  }
+
+  /** Play the slides of a custom show, or with `null` of the deck. */
+  function setShow(show: PresenterState['show']): boolean {
+    const slides = show ? slidesOfShow(show.id) : state.doc.slides;
+    state.show = slides.length > 0 ? show : null;
+    state.slides = slides.length > 0 ? slides : state.doc.slides;
+    position = -1;
+    return slides.length > 0;
+  }
+
+  function slidesOfShow(id: string): Slide[] {
+    const show = normalizeCustomShows(state.doc.meta.customShows).find((s) => s.id === id);
+    const byId = new Map(state.doc.slides.map((s) => [s.id, s]));
+    return (show?.slideIds ?? []).flatMap((slideId) => byId.get(slideId) ?? []);
+  }
+
+  /** `at` is its place in `state.slides`, for a show that has it more than once. */
+  function goToSlide(target: Slide, at = -1): void {
+    leaveSlide();
+    position = at;
     state.currentSlideId = target.id;
     state.atEndScreen = false;
-    animPlayer = buildPlayerFor(target);
-    paint();
+    playEntrySound(target);
+    enterSlide(target);
   }
 
   function onKeyDown(ev: KeyboardEvent): void {
@@ -749,7 +963,86 @@ export function startPresenter(options: PresenterOptions): Presenter {
    */
   let touchHandledClick = false;
 
-  function onCanvasClick(): void {
+  /** What the current slide shows is what it links to: worked out per state. */
+  let areaCache: {
+    slide: Slide; doc: SlidesDocument; player?: AnimationPlayer; revision?: number; areas: PointerAreas;
+  } | null = null;
+
+  /** What is under a pointer; nothing on the end screen or mid-transition. */
+  function under(ev: { clientX: number; clientY: number }, roughly = false): {
+    link?: LinkArea;
+    hover?: LinkArea;
+    /** An element that plays something when it is clicked. */
+    elementId?: string;
+  } {
+    if (state.atEndScreen || transitionRafHandle !== null) return {};
+    const slide = state.slides[indexOfCurrent()];
+    const rect = canvas.getBoundingClientRect();
+    if (!slide || rect.width === 0) return {};
+    const player = animPlayer?.hasSteps ? animPlayer : undefined;
+    const revision = player?.revision;
+    const same = areaCache?.slide === slide && areaCache.doc === state.doc && areaCache.player === player;
+    // While something moves, a cursor may be a little late.
+    const late = roughly && !!player?.isMoving && performance.now() < areasDue;
+    if (!areaCache || !same || (areaCache.revision !== revision && !late)) {
+      const wanted = new Set([...(animPlayer?.triggerIds ?? []), ...(media?.ids ?? [])]);
+      areaCache = { slide, doc: state.doc, player, revision, areas: slidePointerAreas(slide, state.doc, player?.restingState(), wanted) };
+      areasDue = performance.now() + AREAS_EVERY_MS;
+    }
+    const { links, hovers, elements } = areaCache.areas;
+    const scale = SLIDE_WIDTH / rect.width;
+    const p = { x: (ev.clientX - rect.left) * scale, y: (ev.clientY - rect.top) * scale };
+    return { link: areaAt(links, p), hover: areaAt(hovers, p), elementId: areaAt(elements, p)?.id };
+  }
+  let areasDue = 0;
+
+  function follow(target: SlideLinkTarget): void {
+    if (target.kind === 'url') {
+      // `readLink` has let only safe schemes through.
+      window.open(target.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    if (target.kind === 'show') {
+      const returnsTo = target.returns && state.currentSlideId !== null
+        ? { slideId: state.currentSlideId, position: indexOfCurrent(), show: state.show }
+        : undefined;
+      const before = state.show;
+      if (setShow({ id: target.showId, ...(returnsTo !== undefined && { returnsTo }) })) goToFirst();
+      else setShow(before);
+      return;
+    }
+    if (target.kind === 'jump' && target.jump === 'end') {
+      options.onExit();
+      return;
+    }
+    const slideId =
+      target.kind === 'slide' ? target.slideId : target.jump === 'viewed' ? viewedId : undefined;
+    if (slideId !== undefined) {
+      // A slide may be named that the custom show does not have.
+      if (!state.slides.some((s) => s.id === slideId) && state.doc.slides.some((s) => s.id === slideId)) setShow(null);
+      const named = state.slides.find((s) => s.id === slideId);
+      if (named) goToSlide(named);
+      return;
+    }
+    const at = linkedSlideIndex(target, state.slides, indexOfCurrent());
+    if (state.slides[at]) goToSlide(state.slides[at], at);
+  }
+
+  /** Follow the link or play the sequence or medium under the pointer. False when there is none. */
+  function act(ev: { clientX: number; clientY: number }): boolean {
+    const { link, elementId } = under(ev);
+    media?.playSound(link?.sound);
+    if (link?.target) {
+      follow(link.target);
+      return true;
+    }
+    if (elementId === undefined) return !!link;
+    if (!animPlayer?.trigger(elementId)) media?.command(elementId, 'toggle');
+    startRafLoop();
+    return true;
+  }
+
+  function onCanvasClick(ev: MouseEvent): void {
     if (disposed) return;
     if (touchHandledClick) {
       touchHandledClick = false;
@@ -759,7 +1052,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       options.onExit();
       return;
     }
-    next();
+    if (!act(ev)) nextByClick();
   }
   canvas.addEventListener('click', onCanvasClick);
 
@@ -838,6 +1131,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       options.onExit();
       return;
     }
+    if (act(e)) return;
     // Tap zones. The back zone is deliberately the smaller share: going
     // forward is the gesture a presenter makes hundreds of times, and
     // it should be reachable anywhere the thumb lands.
@@ -845,7 +1139,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     const relative =
       rect.width > 0 ? (e.clientX - rect.left) / rect.width : 1;
     if (relative < BACK_TAP_ZONE_RATIO) prev();
-    else next();
+    else nextByClick();
   }
 
   function onTouchCancel(e: PointerEvent): void {
@@ -870,12 +1164,28 @@ export function startPresenter(options: PresenterOptions): Presenter {
     cursorHideTimer = setTimeout(() => {
       if (disposed) return;
       container.style.cursor = 'none';
+      canvas.style.cursor = '';
     }, CURSOR_HIDE_DELAY_MS);
   }
-  function onMouseMove(): void {
+  /** The hover link the pointer is on, `''` for none, `null` while that is unknown. */
+  let hoverKey: string | null = null;
+  function onMouseMove(ev: MouseEvent): void {
     if (disposed) return;
     container.style.cursor = '';
+    const { link, hover, elementId } = under(ev, true);
+    canvas.style.cursor = link || elementId !== undefined ? 'pointer' : '';
     armCursorHide();
+    // Once each time the pointer comes over it, and not for a slide that
+    // appears under a resting pointer. A web page never opens without a click.
+    const key = hover && JSON.stringify([hover.target, hover.sound]);
+    const entered = key !== undefined && hoverKey === '';
+    hoverKey = key ?? '';
+    if (!hover || !entered) return;
+    media?.playSound(hover.sound);
+    if (hover.target && hover.target.kind !== 'url') {
+      follow(hover.target);
+      hoverKey = null;
+    }
   }
   container.addEventListener('mousemove', onMouseMove);
   armCursorHide();
@@ -952,13 +1262,13 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // Cancel any in-flight animation RAF before cleaning up other
     // resources. The disposed flag guards in frame() and transitionFrame()
     // ensure no further ticks fire even if cancelAnimationFrame races.
-    cancelRaf();
-    cancelTransitionRaf();
+    leaveSlide();
+    media?.stop();
     if (repaintRafHandle !== null) {
       cancelAnimationFrame(repaintRafHandle);
       repaintRafHandle = null;
     }
-    animPlayer = null;
+    fontSet?.removeEventListener('loadingdone', onFontsLoaded);
 
     // Detach the fullscreenchange listener FIRST so the
     // exitFullscreen() call below can't loop back into our handler
@@ -1000,10 +1310,12 @@ export function startPresenter(options: PresenterOptions): Presenter {
   // next() is already wired up. The starting slide is always a real slide
   // (the empty-deck guard above ensures this).
   const startSlide = state.slides.find((s) => s.id === state.currentSlideId);
-  if (startSlide) {
-    animPlayer = buildPlayerFor(startSlide);
-  }
+  if (startSlide) animPlayer = buildPlayerFor(startSlide);
   applyFit();
+  if (startSlide) {
+    playEntrySound(startSlide);
+    enterSlide(startSlide);
+  }
 
   const presenter: Presenter = {
     setDocument,

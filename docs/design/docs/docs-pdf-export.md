@@ -19,6 +19,10 @@ the on-screen renderer. PDF generation happens client-side via `pdf-lib` +
 `@pdf-lib/fontkit`, with Korean fonts (Noto Sans/Serif KR) lazily fetched
 and cached in IndexedDB.
 
+The browser entry of `@wafflebase/docs` loads both with the first export; an
+editor without one does not download them. `@wafflebase/docs/node` imports them
+statically.
+
 ### Goals
 
 - Export the current `Document` to a valid PDF that opens in Adobe Reader,

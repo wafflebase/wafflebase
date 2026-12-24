@@ -1,14 +1,23 @@
 import {
   DEFAULT_CELL_PADDING,
   isBlocksEmpty,
+  isCellBorder,
   type CellBorder,
   type Frame,
   type TableCell,
   type TableElement,
 } from '../../model/element';
+import { compoundLines } from '../../model/stroke-compound';
+import { readPicture } from '../../model/picture';
+import { addSolidCell, solidCellsOutline, type SolidCells } from '../../model/table-solids';
+import { readThreeD } from '../../model/three-d';
 import type { Theme } from '../../model/theme';
-import { dashArray, resolveStrokeColor } from './render-context';
+import { paintFill } from './picture-renderer';
+import { dashArray, resolveFillStyle, resolveStrokeColor } from './render-context';
 import type { FrameSize } from './shapes/builder';
+import { sideColor } from './shapes/outline';
+import { solidBody } from './solid-renderer';
+import type { FontAliases } from '../../model/deck-fonts';
 import { measureTextBodyHeight, paintTextBody } from './text-renderer';
 
 type Data = TableElement['data'];
@@ -25,7 +34,7 @@ type Span = { row: number; col: number; rowSpan: number; gridSpan: number };
  *   1. cell fills (skip covered cells, account for gridSpan / rowSpan)
  *   2. cell text bodies (paintTextBody with cell padding + verticalAlign)
  *   3. cell borders (per side; dominant stroke wins on shared edges —
- *      OOXML border-collapse: thicker first, then darker)
+ *      OOXML border-collapse: thicker first, then darker), then diagonals
  *
  * The renderer is intentionally read-only — no selection overlays, no
  * resize handles. Editing affordances are added in later P-phases.
@@ -35,7 +44,7 @@ export function drawTable(
   size: FrameSize,
   data: Data,
   theme: Theme,
-  options?: { fontScale?: number },
+  options?: { fontScale?: number; fonts?: FontAliases },
 ): void {
   const { rows } = data;
   const nCols = data.columnWidths.length;
@@ -47,7 +56,7 @@ export function drawTable(
   // drawText/drawShape and so a future overflow-clamp path can clip.
   void size;
 
-  paintCellFills(ctx, rows, nCols, colX, rowY, theme);
+  paintCellFills(ctx, rows, nCols, colX, rowY, theme, size);
   paintCellContents(ctx, rows, nCols, colX, rowY, theme, options);
   paintCellBorders(ctx, rows, nCols, colX, rowY, theme);
 }
@@ -74,6 +83,9 @@ export interface TableLayout {
  *    its last row down" behavior; the alternative (clip overflow to
  *    declared span) would truncate visible text.
  *
+ * Turned text (`body.direction`) runs along the row height, so it wraps to
+ * the row instead of growing it.
+ *
  * Pure: depends only on the table data + the docs `measureTextBodyHeight`
  * helper, no canvas / DOM / theme access. Safe to call from the editor
  * (cell hit-test, cell text-edit mount frame) and from future PDF
@@ -81,7 +93,7 @@ export interface TableLayout {
  */
 export function computeTableLayout(
   data: Data,
-  options?: { fontScale?: number },
+  options?: { fontScale?: number; fonts?: FontAliases },
 ): TableLayout {
   const { columnWidths, rows } = data;
   const nCols = columnWidths.length;
@@ -91,7 +103,7 @@ export function computeTableLayout(
   colX[0] = 0;
   for (let c = 0; c < nCols; c++) colX[c + 1] = colX[c] + columnWidths[c];
 
-  const measureOpts = { fontScale: options?.fontScale };
+  const measureOpts = { fontScale: options?.fontScale, fonts: options?.fonts };
   const rowH: number[] = new Array(nRows);
   for (let r = 0; r < nRows; r++) {
     let maxContent = 0;
@@ -100,7 +112,7 @@ export function computeTableLayout(
       const cell = row.cells[c];
       if (!cell || isCovered(cell)) continue;
       const rspan = Math.max(cell.rowSpan ?? 1, 1);
-      if (rspan !== 1) continue;
+      if (rspan !== 1 || cell.body.direction) continue;
       const gspan = Math.min(Math.max(cell.gridSpan ?? 1, 1), nCols - c);
       const cellW = colX[c + gspan] - colX[c];
       const pad = paddingOf(cell);
@@ -118,7 +130,7 @@ export function computeTableLayout(
       const cell = row.cells[c];
       if (!cell || isCovered(cell)) continue;
       const rspan = Math.min(Math.max(cell.rowSpan ?? 1, 1), nRows - r);
-      if (rspan === 1) continue;
+      if (rspan === 1 || cell.body.direction) continue;
       const gspan = Math.min(Math.max(cell.gridSpan ?? 1, 1), nCols - c);
       const cellW = colX[c + gspan] - colX[c];
       const pad = paddingOf(cell);
@@ -194,7 +206,9 @@ function paintCellFills(
   colX: readonly number[],
   rowY: readonly number[],
   theme: Theme,
+  size: FrameSize,
 ): void {
+  const solids = new Map<string, SolidCells>();
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
     for (let c = 0; c < nCols; c++) {
@@ -206,10 +220,29 @@ function paintCellFills(
       const y = rowY[span.row];
       const w = colX[span.col + span.gridSpan] - x;
       const h = rowY[span.row + span.rowSpan] - y;
-      ctx.fillStyle = resolveStrokeColor(cell.style.fill, theme);
-      ctx.fillRect(x, y, w, h);
+      const box = { x, y, w, h };
+      const threeD = cell.style.threeD && readThreeD(cell.style.threeD);
+      if (!threeD || !addSolidCell(solids, threeD, cell.style.fill, box)) paintFill(ctx, cell.style.fill, theme, box);
     }
   }
+  for (const cells of solids.values()) paintSolidCells(ctx, cells, size, theme);
+}
+
+/** Cells with one bevel and color are one solid, however many there are. */
+function paintSolidCells(ctx: CanvasRenderingContext2D, cells: SolidCells, size: FrameSize, theme: Theme): void {
+  const { threeD, fill, boxes } = cells;
+  const body = (target: CanvasRenderingContext2D) => boxes.forEach((box) => paintFill(target, fill, theme, box));
+  const solid = solidBody(ctx, size, threeD, {
+    outline: solidCellsOutline(cells),
+    key: JSON.stringify(boxes),
+    paintKey: () => (readPicture(fill) ? undefined : JSON.stringify(fill)),
+    overhang: 0,
+    mirror: { h: false, v: false },
+    pxPerInch: 96,
+    color: sideColor({ fill } as Parameters<typeof sideColor>[0]),
+    body,
+  }, theme);
+  (solid?.body ?? body)(ctx);
 }
 
 function paintCellContents(
@@ -219,7 +252,7 @@ function paintCellContents(
   colX: readonly number[],
   rowY: readonly number[],
   theme: Theme,
-  options: { fontScale?: number } | undefined,
+  options: { fontScale?: number; fonts?: FontAliases } | undefined,
 ): void {
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
@@ -258,6 +291,7 @@ function paintCellContents(
         theme,
         {
           fontScale: options?.fontScale,
+          fonts: options?.fonts,
           defaultVerticalAnchor: cell.style.verticalAlign,
         },
       );
@@ -274,6 +308,7 @@ function paintCellBorders(
   rowY: readonly number[],
   theme: Theme,
 ): void {
+  type Line = { from: [number, number]; to: [number, number]; stroke: CellBorder };
   type Edge = {
     axis: 'h' | 'v';
     a: number; // segment start
@@ -283,6 +318,7 @@ function paintCellBorders(
   };
   const horizontal = new Map<string, Edge>();
   const vertical = new Map<string, Edge>();
+  const diagonals: Line[] = [];
 
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
@@ -304,29 +340,33 @@ function paintCellBorders(
       if (bottom) registerEdge(horizontal, 'h', x0, x1, y1, bottom, theme);
       if (left) registerEdge(vertical, 'v', y0, y1, x0, left, theme);
       if (right) registerEdge(vertical, 'v', y0, y1, x1, right, theme);
+
+      const { tlToBr, blToTr } = cell.style.border ?? {};
+      if (isCellBorder(tlToBr)) diagonals.push({ from: [x0, y0], to: [x1, y1], stroke: tlToBr });
+      if (isCellBorder(blToTr)) diagonals.push({ from: [x0, y1], to: [x1, y0], stroke: blToTr });
     }
   }
 
-  const drawSegments = (edges: Map<string, Edge>) => {
-    for (const edge of edges.values()) {
-      ctx.strokeStyle = resolveStrokeColor(edge.stroke.color, theme);
-      ctx.lineWidth = edge.stroke.width;
-      ctx.setLineDash(dashArray(edge.stroke.dash, edge.stroke.width));
+  const drawLine = ({ from, to, stroke }: Line) => {
+    ctx.strokeStyle = resolveFillStyle(
+      ctx, stroke.color, theme,
+      Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]),
+      Math.min(from[0], to[0]), Math.min(from[1], to[1]),
+    );
+    ctx.setLineDash(dashArray(stroke.dash, stroke.width, undefined, stroke.dashes));
+    for (const line of compoundLines(stroke, { x: from[0], y: from[1] }, { x: to[0], y: to[1] })) {
+      ctx.lineWidth = line.width;
       ctx.beginPath();
-      if (edge.axis === 'h') {
-        ctx.moveTo(edge.a, edge.p);
-        ctx.lineTo(edge.b, edge.p);
-      } else {
-        ctx.moveTo(edge.p, edge.a);
-        ctx.lineTo(edge.p, edge.b);
-      }
+      ctx.moveTo(line.from.x, line.from.y);
+      ctx.lineTo(line.to.x, line.to.y);
       ctx.stroke();
     }
-    ctx.setLineDash([]);
   };
 
-  drawSegments(horizontal);
-  drawSegments(vertical);
+  for (const e of horizontal.values()) drawLine({ from: [e.a, e.p], to: [e.b, e.p], stroke: e.stroke });
+  for (const e of vertical.values()) drawLine({ from: [e.p, e.a], to: [e.p, e.b], stroke: e.stroke });
+  diagonals.forEach(drawLine);
+  ctx.setLineDash([]);
 }
 
 function registerEdge(

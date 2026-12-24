@@ -98,6 +98,13 @@ const SYMBOL: Record<number, string> = {
   0xd9: '\u2227', 0xda: '\u2228', 0xdb: '\u21D4', 0xdc: '\u21D0', 0xdd: '\u21D1',
   0xde: '\u21D2', 0xdf: '\u21D3', 0xe0: '\u25CA', 0xe1: '\u2329', 0xe2: '\u00AE',
   0xe3: '\u00A9', 0xe4: '\u2122', 0xe5: '\u2211', 0xf1: '\u232A', 0xf2: '\u222B',
+  0x60: '\u203E', 0xa0: '\u20AC',
+  // Pieces that tall arrows, brackets and integrals are stacked from.
+  0xbd: '\u23D0', 0xbe: '\u23AF', 0xe6: '\u239B', 0xe7: '\u239C', 0xe8: '\u239D',
+  0xe9: '\u23A1', 0xea: '\u23A2', 0xeb: '\u23A3', 0xec: '\u23A7', 0xed: '\u23A8',
+  0xee: '\u23A9', 0xef: '\u23AA', 0xf3: '\u2320', 0xf4: '\u23AE', 0xf5: '\u2321',
+  0xf6: '\u239E', 0xf7: '\u239F', 0xf8: '\u23A0', 0xf9: '\u23A4', 0xfa: '\u23A5',
+  0xfb: '\u23A6', 0xfc: '\u23AB', 0xfd: '\u23AC', 0xfe: '\u23AD',
 };
 // Printable ASCII that Symbol keeps (digits, brackets, punctuation).
 for (const ch of ' !#%&()+,./0123456789:;<=>?[]_{|}') SYMBOL[ch.charCodeAt(0)] = ch;

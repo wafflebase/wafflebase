@@ -101,7 +101,7 @@ wafflebase docs copy <id>
 wafflebase docs move <id> [folder-id]            # omit folder → workspace root
 wafflebase folders create "<name>" [--parent <folder-id>]
 wafflebase comments list <id>
-wafflebase comments add <id> "<body>" [--tab <tabId> --ref B3]
+wafflebase comments add <id> "<body>" [--tab <tabId> --ref B3 | --slide-id <id> [--element <id>]]
 wafflebase comments reply <id> <thread-id> "<body>"
 wafflebase comments resolve <id> <thread-id>
 ```

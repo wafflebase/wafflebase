@@ -1,4 +1,6 @@
 import {
+  HttpException,
+  HttpStatus,
   Injectable,
   BadRequestException,
   NotFoundException,
@@ -15,6 +17,7 @@ import {
   HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import { randomUUID } from 'crypto';
+import { Readable } from 'stream';
 import {
   MAX_FILE_UPLOAD_BYTES,
   MAX_IMAGE_UPLOAD_BYTES,
@@ -216,6 +219,45 @@ export class FileService implements OnModuleInit {
     return {
       body,
       contentType: response.ContentType || 'application/octet-stream',
+    };
+  }
+
+  /**
+   * Open a stored blob, or the one byte range of it a `Range` header asks for,
+   * as a stream: a player asks for many ranges of a large file.
+   */
+  async openObject(
+    id: string,
+    range?: string,
+  ): Promise<{
+    body: Readable;
+    contentLength?: number;
+    contentRange?: string;
+  }> {
+    // Anything but a single range may be ignored (RFC 9110 14.2).
+    const one = range && /^bytes=(\d{1,15}-\d{0,15}|-\d{1,15})$/.test(range);
+    const response = await this.s3
+      .send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: this.storageKey(id),
+          ...(one && { Range: range }),
+        }),
+      )
+      .catch((err: unknown) => {
+        if (isMissingObject(err)) throw new NotFoundException('File not found');
+        if ((err as { name?: string })?.name === 'InvalidRange') {
+          throw new HttpException(
+            'Range not satisfiable',
+            HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+          );
+        }
+        throw err;
+      });
+    return {
+      body: (response.Body as Readable | undefined) ?? Readable.from([]),
+      contentLength: response.ContentLength,
+      contentRange: response.ContentRange,
     };
   }
 

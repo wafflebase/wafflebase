@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   ImportReport,
+  type SlideCommentThread,
   type SlidesDocument,
 } from '@wafflebase/slides/node';
 import {
@@ -105,9 +106,12 @@ function makeClient(opts: {
   const createOk = opts.createOk ?? true;
   const putOk = opts.putOk ?? true;
   const newId = opts.newId ?? 'slides-new-id';
+  const upload = async () => ({ ok: false, status: 501, data: { url: '' } });
   return {
     createCalls,
     putCalls,
+    uploadImage: upload,
+    uploadFont: upload,
     createDocument: async (title, type) => {
       createCalls.push({ title, type });
       return {
@@ -152,7 +156,33 @@ describe('runSlidesImport (new deck)', () => {
     const out = JSON.parse(cap.stdoutLines.join(''));
     expect(out.id).toBe('slides-new-id');
     expect(out.title).toBe('sample');
-    expect(out.report).toMatchObject({ skippedImages: 0 });
+    expect(out.report).toMatchObject({ skippedImages: 0, skippedFonts: 0 });
+  });
+
+  it('sends the comments of the file along with the deck', async () => {
+    const comments: SlideCommentThread[] = [
+      {
+        id: 't1',
+        anchor: { kind: 'slides', slideId: 's1' },
+        comments: [
+          { id: 'c1', body: 'x', createdAt: 0, author: { userId: 'import:A', username: 'A' } },
+        ],
+        resolved: false,
+        createdAt: 0,
+      },
+    ];
+    const parser: SlidesImportParser = async (buf, opts) => ({
+      ...(await stubParser(buf, opts)),
+      comments,
+    });
+    for (const replace of [undefined, 'd1']) {
+      const client = makeClient({});
+      const put = vi.spyOn(client, 'putSlidesContent');
+      const { io } = captureIO({ bytes: BYTES, isTTY: false });
+      await runSlidesImport({ file: 'a.pptx', parser, replace, yes: true }, client, io);
+      expect(put.mock.calls[0][1].comments).toEqual(comments);
+      expect(put.mock.calls[0][1].slides).toHaveLength(1);
+    }
   });
 
   it('honors --title over the file basename', async () => {
@@ -283,6 +313,7 @@ describe('runSlidesImport (new deck)', () => {
     );
     const out = JSON.parse(cap.stdoutLines.join(''));
     expect(out.report.skippedImages).toBe(5);
+    expect(out.report.smartArtPlaceholders).toBe(0);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { Block } from '@wafflebase/docs';
 import type { ConnectorElement } from '../../model/connector';
+import type { FontAliases } from '../../model/deck-fonts';
 import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../model/element';
 import { buildConnectorPath } from '../canvas/connector-frame';
 import {
@@ -42,8 +43,9 @@ export function connectorLabelEditTarget(
   connector: ConnectorElement,
   elements: ReadonlyMap<string, Element>,
   fontScale = 1,
+  fonts?: FontAliases,
 ): { editFrame: Frame; blocks: Block[] } {
-  const placed = layoutConnectorLabel(connector, elements, { fontScale });
+  const placed = layoutConnectorLabel(connector, elements, { fontScale, fonts });
   const center = placed?.center ?? pathMidpoint(buildConnectorPath(connector, elements));
   const contentW = placed ? placed.frame.w - LABEL_PADDING.x * 2 : 0;
   const contentH = placed ? placed.frame.h - LABEL_PADDING.y * 2 : LABEL_FONT_SIZE * 1.6;

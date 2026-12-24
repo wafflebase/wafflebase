@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AnimationPlayer } from '../../src/anim/player';
-import type { Step } from '../../src/anim/timeline';
+import { compileTimeline, type Step } from '../../src/anim/timeline';
 import type { AnimState } from '../../src/anim/state';
 
 /** Make a single-item step with a fadeIn on the given element id. */
@@ -110,5 +110,22 @@ describe('AnimationPlayer — reduced motion', () => {
     p.advance();
     expect(p.isAnimating).toBe(false);
     expect(p.done).toBe(true);
+  });
+});
+
+describe('AnimationPlayer — media commands', () => {
+  it('runs no more of them than a show could have', () => {
+    const play = { kind: 'media', command: 'play', dur: 1, repeat: 256 };
+    const timing = JSON.stringify({ of: { effect: 'appear', durationMs: 256, easing: 'linear' }, repeat: 8, behaviors: Array(8).fill(play) });
+    const steps = compileTimeline({
+      animations: [{ id: 'a', elementId: 'e', category: 'media', effect: 'appear', start: 'onClick', durationMs: 256, timing } as never],
+    });
+    const onMedia = vi.fn();
+    const player = new AnimationPlayer(steps, size, () => {}, { onMedia });
+    player.advance();
+    player.tick(0);
+    player.tick(1e9);
+    expect(onMedia).toHaveBeenCalled();
+    expect(onMedia.mock.calls.length).toBeLessThanOrEqual(1024);
   });
 });

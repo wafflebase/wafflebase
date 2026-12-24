@@ -13,6 +13,8 @@ export const commentsMessages = defineMessages({
     report: "Report",
     show: "Show",
     edited: "(edited)",
+    /** On a comment that came from a file: its author is only a name. */
+    imported: "(imported)",
     moreActions: "More actions",
     thread: "Comment thread",
     resolveThread: "Resolve thread",
@@ -35,6 +37,9 @@ export const commentsMessages = defineMessages({
     panel: {
       title: "Comments",
       close: "Close comments panel",
+      add: "Add comment",
+      detail: "Comment thread detail",
+      back: "Back",
       open: (n: number) => `Open (${n})`,
       resolved: (n: number) => `Resolved (${n})`,
       jumpTo: (name: string) => `Jump to comment by ${name}`,
@@ -56,6 +61,7 @@ export const commentsMessages = defineMessages({
     report: "신고",
     show: "보기",
     edited: "(수정됨)",
+    imported: "(가져옴)",
     moreActions: "작업 더보기",
     thread: "댓글 스레드",
     resolveThread: "스레드 해결",
@@ -77,6 +83,9 @@ export const commentsMessages = defineMessages({
     panel: {
       title: "댓글",
       close: "댓글 패널 닫기",
+      add: "댓글 추가",
+      detail: "댓글 스레드 세부정보",
+      back: "뒤로",
       open: (n: number) => `열림 (${n})`,
       resolved: (n: number) => `해결됨 (${n})`,
       jumpTo: (name: string) => `${name} 님의 댓글로 이동`,

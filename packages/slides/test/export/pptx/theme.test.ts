@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { themeToXml } from '../../../src/export/pptx/theme.js';
 import { layoutToXml } from '../../../src/export/pptx/layout.js';
+import { parseLayout } from '../../../src/import/pptx/layout.js';
+import { ImportReport } from '../../../src/import/pptx/report.js';
 import { masterToXml } from '../../../src/export/pptx/master.js';
 import { defaultLight } from '../../../src/themes/default-light.js';
 import { BUILT_IN_LAYOUTS } from '../../../src/model/layout.js';
@@ -84,7 +87,7 @@ describe('theme/layout', () => {
   });
 
   it('masterToXml emits <p:sldMaster> and starts with XML declaration', () => {
-    const xml = masterToXml(DEFAULT_MASTER, 1, ['rId1']);
+    const xml = masterToXml(DEFAULT_MASTER, [{ id: 2147483649, rId: 'rId1' }]);
     expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\?>/);
     expect(xml).toContain('<p:sldMaster');
   });
@@ -146,5 +149,35 @@ describe('BUILT_IN_TO_TYPE is a closed lookup', () => {
     );
     expect(xml).toContain('type="blank"');
     expect(xml).not.toContain('evil=');
+  });
+});
+
+describe('layout types', () => {
+  // ST_SlideLayoutType (ECMA-376 Part 1, 19.7.15).
+  const TYPES = new Set((
+    'title tx twoColTx tbl txAndChart chartAndTx dgm chart txAndClipArt clipArtAndTx titleOnly blank txAndObj objAndTx objOnly obj ' +
+    'txAndMedia mediaAndTx objOverTx txOverObj txAndTwoObj twoObjAndTx twoObjOverTx fourObj vertTx clipArtAndVertTx vertTitleAndTx ' +
+    'vertTitleAndTxOverChart twoObj objAndTwoObj twoObjAndObj cust secHead twoTxTwoObj objTx picTx'
+  ).split(' '));
+  const again = async (xml: string) => {
+    const report = new ImportReport();
+    const { layout } = await parseLayout(xml, 'l', report);
+    return [layout.id, report.unknownLayoutTypes];
+  };
+
+  it.each(BUILT_IN_LAYOUTS.map((l) => [l.id, l] as const))('%s has a type of the schema and comes back', async (id, layout) => {
+    const xml = layoutToXml(layout, 1);
+    expect(TYPES).toContain(/ type="([^"]*)"/.exec(xml)![1]);
+    expect(await again(xml)).toEqual([id, 0]);
+    // A deck's own copy has the id of its master after a colon.
+    expect(await again(layoutToXml({ ...layout, id: `${id}:m1` }, 1))).toEqual([id, 0]);
+  });
+
+  it('reads the type we used to write, and only names of ours', async () => {
+    const xml = layoutToXml(BUILT_IN_LAYOUTS[0], 1);
+    expect(await again(xml.replace('type="blank"', 'type="body"').replace(/ matchingName="[^"]*"/, ''))).toEqual(['one-column-text', 0]);
+    for (const name of ['quote', 'wafflebase:', 'wafflebase:constructor', '1_Office']) {
+      expect(await again(xml.replace(/ matchingName="[^"]*"/, '').replace(' type=', ` matchingName="${name}" type=`))).toEqual(['blank', 0]);
+    }
   });
 });

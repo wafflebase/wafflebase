@@ -43,7 +43,13 @@ export type SlideChange =
   | { kind: 'insert'; slide: Slide; index: number }
   | { kind: 'insert-after'; slide: Slide; afterId: string }
   | { kind: 'remove'; slideId: string }
-  | { kind: 'move'; slideId: string; index: number };
+  | {
+      kind: 'move';
+      slideId: string;
+      index: number;
+      /** Section tags the move changes, by slide id. */
+      tags?: ReadonlyMap<string, string>;
+    };
 
 export type SlideOpSuccess = {
   ok: true;
@@ -108,6 +114,10 @@ export function applySlideChange(
     case 'move': {
       const from = slides.findIndex((s) => s.id === change.slideId);
       if (from < 0) return undefined;
+      for (const [id, tag] of change.tags ?? []) {
+        const at = slides.findIndex((s) => s.id === id);
+        if (at >= 0) slides[at].sectionId = tag;
+      }
       const to = Math.min(Math.max(change.index, 0), slides.length - 1);
       if (to === from) return from + 1;
       if (slides.moveAfterByIndex && slides.getElementByIndex) {
@@ -208,12 +218,30 @@ export function moveSlide(
   slideId: string,
   position: number,
 ): SlideOpResult {
-  const doc = new MemSlidesStore(document).read();
+  const store = new MemSlidesStore(document);
+  const doc = store.read();
   if (slideIndex(doc, slideId) < 0) return { ok: false, reason: 'not_found' };
   const target = Math.min(Math.max(position, 1), doc.slides.length) - 1;
+  // The store decides which section the slide joins.
+  const before = new Map(doc.slides.map((s) => [s.id, s.sectionId]));
+  store.batch(() => store.moveSlide(slideId, target));
+  const tags = new Map(
+    store
+      .read()
+      .slides.flatMap(({ id, sectionId }) =>
+        sectionId !== undefined && sectionId !== before.get(id)
+          ? [[id, sectionId] as const]
+          : [],
+      ),
+  );
   return {
     ok: true,
-    change: { kind: 'move', slideId, index: target },
+    change: {
+      kind: 'move',
+      slideId,
+      index: target,
+      ...(tags.size > 0 && { tags }),
+    },
     id: slideId,
   };
 }

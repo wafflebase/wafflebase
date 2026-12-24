@@ -203,6 +203,7 @@ function firstRunTemplate(current: Block[]): {
   const inlineStyle: InlineStyle = { ...(first?.inlines?.[0]?.style ?? {}) };
   delete inlineStyle.href;
   delete inlineStyle.pageNumber;
+  delete inlineStyle.field;
   delete inlineStyle.image;
 
   const template: Omit<Block, 'id' | 'inlines'> = first

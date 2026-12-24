@@ -9,7 +9,7 @@ import {
 } from './render-preview';
 import { MAX_SCENE_ELEMENTS } from './scene';
 import { MAX_DOCS_LAYOUT_BLOCKS, MAX_DOCS_LAYOUT_CHARS } from './targets';
-import { shapePathData } from './path';
+import { shapeLayers } from './path';
 import type { Rasterizer } from './rasterizer';
 
 function para(text: string, extra: Partial<Block> = {}): Block {
@@ -98,6 +98,33 @@ describe('render_preview SVG renderer', () => {
   describe('slides', () => {
     const doc = deck([[title, card, picture, grid], []]);
 
+    it("draws the layout's decoration behind the slide's elements", () => {
+      const decorated = deck([[title]]);
+      decorated.layouts = [
+        {
+          id: 'none',
+          masterId: 'm',
+          name: 'Branded',
+          placeholders: [],
+          staticElements: [
+            {
+              ...card,
+              data: { kind: 'rect', fill: { kind: 'srgb', value: '#C0FFEE' } },
+            } as Element,
+          ],
+        },
+      ];
+      const svg = renderPreviewSvg(
+        'slides',
+        decorated,
+        { format: 'svg' },
+        svgOnly,
+      ).svg!;
+      const bar = svg.toUpperCase().indexOf('#C0FFEE');
+      expect(bar).toBeGreaterThan(-1);
+      expect(svg.indexOf('results')).toBeGreaterThan(bar);
+    });
+
     it('renders a slide at the requested width with real geometry and text', () => {
       const out = renderPreviewSvg(
         'slides',
@@ -161,6 +188,274 @@ describe('render_preview SVG renderer', () => {
       expect((svg.match(/<text /g) ?? []).length).toBeGreaterThan(1);
     });
 
+    it('turns vertical text and keeps non-wrapping text on one line', () => {
+      const side: Element = {
+        ...title,
+        frame: frame(100, 100, 60, 800),
+        data: { blocks: [para('one two three four')], direction: 'vert270' },
+      } as Element;
+      const nowrap: Element = {
+        ...title,
+        frame: frame(300, 100, 60, 100),
+        data: { blocks: [para('one two three four')], wrap: 'none' },
+      } as Element;
+      const svg = renderPreviewSvg(
+        'slides',
+        deck([[side, nowrap]]),
+        { format: 'svg' },
+        svgOnly,
+      ).svg!;
+      expect(svg).toContain('rotate(-90 30 400)');
+      expect((svg.match(/<text /g) ?? []).length).toBe(2);
+    });
+
+    it('stands East-Asian glyphs up and draws capitals', () => {
+      const text = (inline: object, extra: object = {}): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 60, 800),
+          data: { blocks: [{ ...para(''), inlines: [inline] }], ...extra },
+        }) as Element;
+      const svg = (el: Element) =>
+        renderPreviewSvg('slides', deck([[el]]), { format: 'svg' }, svgOnly)
+          .svg!;
+      const vertical = svg(
+        text({ text: '한글ab', style: {} }, { direction: 'eaVert' }),
+      );
+      expect(
+        vertical.match(/rotate\(-90\)[^>]*><tspan [^>]*>[한글]</g),
+      ).toHaveLength(2);
+      expect(vertical).toContain('>ab<');
+      const caps = svg(text({ text: 'Aß', style: { caps: 'small' } }));
+      expect(caps).toMatch(/>A<\/tspan><tspan [^>]*>SS</);
+    });
+
+    it('paints text effects, gradient text and live slide numbers', () => {
+      const run = (text: string, style: object): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 600, 100),
+          data: { blocks: [{ ...para(''), inlines: [{ text, style }] }] },
+        }) as Element;
+      const svg = (el: Element) =>
+        renderPreviewSvg(
+          'slides',
+          deck([[], [el]]),
+          { format: 'svg', slide: '2' },
+          svgOnly,
+        ).svg!;
+      const red = { kind: 'srgb', value: '#ff0000' };
+      const blue = { kind: 'srgb', value: '#0000ff' };
+      const outlined = svg(
+        run('Hi', {
+          textEffects: {
+            hollow: true,
+            outline: { color: red, width: 3 },
+            shadow: { color: blue, blur: 3, dx: 3, dy: 0 },
+          },
+        }),
+      );
+      expect(outlined).toMatch(/fill="none" stroke="#ff0000" stroke-width="4"/);
+      const imported = {
+        ...deck([
+          [],
+          [run('Hi', { textEffects: { outline: { color: red, width: 3 } } })],
+        ]),
+        meta: { title: '', pxPerPt: 8 / 3 },
+      };
+      const scaled = renderPreviewSvg(
+        'slides',
+        imported as never,
+        { format: 'svg', slide: '2' },
+        svgOnly,
+      );
+      expect(scaled.svg).toMatch(/stroke="#ff0000" stroke-width="8"/);
+      expect(outlined).toMatch(
+        /<g transform="translate\(4 0\)" filter="url\(#/,
+      );
+      const stops = [red, blue].map((color, pos) => ({ pos, color }));
+      const gradient = svg(
+        run('Hi', {
+          color: {
+            ...red,
+            paint: { kind: 'gradient', type: 'linear', angle: 0, stops },
+          },
+        }),
+      );
+      expect(gradient).toMatch(/<tspan [^>]*fill="url\(#d/);
+      expect(svg(run('9', { field: { type: 'slidenum' } }))).toContain('>2<');
+    });
+
+    describe('text formatting of a PPTX import', () => {
+      const RED = { kind: 'srgb', value: '#ff0000' };
+      const box = (inlines: object[], body: object = {}): Element =>
+        ({
+          ...title,
+          frame: frame(100, 100, 1200, 300),
+          data: { blocks: [{ ...para(''), inlines }], ...body },
+        }) as Element;
+      const svg = (...els: Element[]) => draw(els);
+      const draw = (els: Element[], images?: { href: () => string }) =>
+        renderPreviewSvg(
+          'slides',
+          deck([els]),
+          { format: 'svg', slide: '1' },
+          { ...svgOnly, ...(images && { images }) },
+        ).svg!;
+      const one = (style: object, body?: object) =>
+        svg(box([{ text: 'Word gy', style }], body));
+
+      it('mirrors a reflection and shades an inner shadow', () => {
+        const mirrored = one({
+          textEffects: { reflection: { opacity: 0.5, size: 1, distance: 3 } },
+        });
+        expect(mirrored).toMatch(
+          /<g mask="url\(#d\w+\)"><g transform="matrix\(1 0 0 -1 0 /,
+        );
+        expect(mirrored.match(/>Word gy</g)).toHaveLength(2);
+        const shaded = one({
+          textEffects: { innerShadow: { color: RED, blur: 3, dx: 2, dy: 2 } },
+        });
+        expect(shaded).toContain('operator="atop"');
+        expect(shaded.match(/>Word gy</g)).toHaveLength(1);
+      });
+
+      it('fills text with a picture, and asks for it', () => {
+        const el = box([
+          {
+            text: 'Hi',
+            style: {
+              color: { ...RED, paint: { kind: 'picture', src: '/p.png' } },
+            },
+          },
+        ]);
+        expect(
+          imageSources('slides', deck([[el]]), { format: 'svg', slide: '1' }),
+        ).toEqual(['/p.png']);
+        expect(draw([el], { href: () => 'data:image/png;base64,AA' })).toMatch(
+          /<tspan [^>]*fill="url\(#d/,
+        );
+        expect(svg(el)).toMatch(/<tspan [^>]*fill="#ff0000"/);
+      });
+
+      it('draws an underline of any kind under text kept to its width', () => {
+        const dotted = one({
+          underline: true,
+          underlineStyle: 'dotted',
+          underlineKind: 'dottedHeavy',
+          underlineColor: RED,
+        });
+        expect(dotted).toContain('lengthAdjust="spacingAndGlyphs"');
+        expect(dotted).toMatch(
+          /<path [^>]*stroke="#ff0000"[^>]*stroke-dasharray=/,
+        );
+        expect(dotted).not.toContain('text-decoration');
+        expect(one({ underline: true })).toContain(
+          'text-decoration="underline"',
+        );
+      });
+
+      it('raises text by the share it states', () => {
+        // 0.5 em of 11pt.
+        expect(one({ superscript: true, baselineShift: 0.5 })).toContain(
+          'baseline-shift="7.33"',
+        );
+        expect(one({ superscript: true })).toContain('baseline-shift="super"');
+      });
+
+      it('bends text over a mesh, or turns its glyphs on a path', () => {
+        const wave = one({}, { warp: { preset: 'textWave1' } });
+        expect(wave.match(/<use href="#warp0"\/>/g)!.length).toBeGreaterThan(
+          50,
+        );
+        const arch = one({}, { warp: { preset: 'textArchUp' } });
+        expect(arch.match(/text-anchor="middle"/g)).toHaveLength(6);
+        expect(one({}, { warp: { preset: 'toString' } })).toBe(one({}));
+      });
+
+      it('leaves WordArt flat once the scene has had enough', () => {
+        const text = 'many words '.repeat(200);
+        for (const preset of ['textWave1', 'textArchUp']) {
+          const many = svg(
+            ...Array.from({ length: 20 }, () =>
+              box([{ text, style: {} }], { warp: { preset } }),
+            ),
+          );
+          expect(many.length).toBeLessThan(1_000_000);
+          expect(many).toContain('many');
+        }
+      });
+
+      it('does not draw waves too fine to see', () => {
+        const waves = svg(
+          box([
+            {
+              text: 'word '.repeat(300),
+              style: {
+                fontSize: 6,
+                underline: true,
+                underlineStyle: 'wavy',
+                underlineKind: 'wavyDbl',
+                underlineWidth: 0.001,
+              },
+            },
+          ]),
+        );
+        expect(waves.length).toBeLessThan(1_000_000);
+      });
+
+      it('copies a line once per distinct effect', () => {
+        const shadow = { color: RED, blur: 1, dx: 1, dy: 1 };
+        const same = svg(
+          box(
+            ['a', 'b', 'c'].map((text) => ({
+              text,
+              style: { textEffects: { shadow: { ...shadow } } },
+            })),
+          ),
+        );
+        expect(same.match(/>b</g)).toHaveLength(2);
+      });
+
+      it('stops adding effects where they would pile up', () => {
+        const runs = (effects: (i: number) => object) =>
+          Array.from({ length: 1000 }, (_, i) => ({
+            text: 'x',
+            style: { fontSize: 1, textEffects: effects(i) },
+          }));
+        const cast = (i: number) => ({
+          color: RED,
+          blur: 1,
+          dx: 1 + i / 100,
+          dy: 1,
+        });
+        const plain = svg(
+          box(
+            runs(() => ({})),
+            { autofit: 'none' },
+          ),
+        ).length;
+        const looks: Array<(i: number) => object> = [
+          (i) => ({
+            shadow: cast(i),
+            glow: { color: RED, radius: 1 + i / 100 },
+          }),
+          (i) => ({ innerShadow: cast(i) }),
+          (i) => ({ reflection: { opacity: 0.5, size: 1, distance: i / 100 } }),
+        ];
+        for (const effects of looks) {
+          const all = svg(box(runs(effects)));
+          expect(all.length).toBeLessThan(3 * plain + 1_500_000);
+          // The text itself is all there.
+          expect(all.match(/>x</g)!.length).toBeGreaterThanOrEqual(1000);
+          const bent = svg(
+            box(runs(effects), { warp: { preset: 'textWave1' } }),
+          );
+          expect(bent.length).toBeLessThan(3 * plain + 1_500_000);
+        }
+      });
+    });
+
     it('embeds fetched images and lists the sources it needs', () => {
       expect(
         imageSources('slides', doc, { format: 'svg', slide: '1' }),
@@ -176,6 +471,143 @@ describe('render_preview SVG renderer', () => {
       ).svg!;
       expect(svg).toContain('href="data:image/png;base64,AAAA"');
       expect(svg).not.toContain('image: growth chart');
+    });
+
+    describe('charts', () => {
+      const chart = (data: object, id = 'ch') =>
+        ({
+          id,
+          type: 'chart',
+          frame: frame(100, 100, 800, 500),
+          data: {
+            kind: 'column',
+            categories: ['Q1', 'Q2 & <3'],
+            series: [
+              {
+                name: 'Sales',
+                values: [4, -2],
+                color: { kind: 'srgb', value: '#C00000' },
+              },
+            ],
+            ...data,
+          },
+        }) as unknown as Element;
+      const format = JSON.stringify({
+        plots: [
+          { type: 'bar', labels: { value: true }, series: [{ index: 0 }] },
+        ],
+        axes: [
+          {
+            category: { type: 'category', text: { rotation: -45 } },
+            value: { type: 'value', numberFormat: '"$"0' },
+          },
+        ],
+      });
+
+      it('draws one that says how it looks', () => {
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({ format })]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(svg!.match(/fill="#c00000"/gi)).toHaveLength(2);
+        expect(svg).toContain('>$4</text>');
+        expect(svg).toContain('Q2 &amp; &lt;3');
+        expect(svg).toMatch(/<text [^>]*rotate\(-45/);
+        expect(notes.join(' ')).not.toContain('chart');
+      });
+
+      it('draws a placeholder for one that does not, and for broken ones', () => {
+        const { notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({}), chart({ format: '{' }, 'b')]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(notes.join(' ')).toContain('2 chart(s) drawn as placeholders');
+      });
+
+      it.each([
+        [{ type: 'line', stock: true, highLowLines: {}, upDownBars: {} }],
+        [{ type: 'bar', solid: true }],
+        [{ type: 'pie', solid: true }],
+        [{ type: 'surface', solid: true }],
+        [{ type: 'waterfall' }],
+        [{ type: 'treemap' }],
+        [{ type: 'boxWhisker' }],
+        [{ type: 'histogram', pareto: {} }],
+      ])('draws %j', (plot) => {
+        const own = JSON.stringify({
+          plots: [{ ...plot, series: [{ index: 0 }] }],
+          axes: [
+            { category: { type: 'category' }, value: { type: 'value' } },
+          ],
+        });
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[chart({ format: own })]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(svg).toContain('<path');
+        expect(svg).not.toMatch(/NaN|Infinity|undefined/);
+        expect(notes.join(' ')).not.toContain('chart');
+      });
+
+      it.each([false, true])(
+        'shows the picture a chart is filled with, solid: %s',
+        (solid) => {
+          const own = JSON.stringify({
+            plots: [
+              {
+                type: 'bar',
+                solid,
+                series: [
+                  {
+                    index: 0,
+                    fill: {
+                      kind: 'srgb',
+                      value: '#336699',
+                      paint: { kind: 'picture', at: 0 },
+                    },
+                  },
+                ],
+              },
+            ],
+            axes: [
+              { category: { type: 'category' }, value: { type: 'value' } },
+            ],
+          });
+          const src = '/api/v1/workspaces/ws-1/images/x.png';
+          const draw = (href: () => string | undefined) =>
+            renderPreviewSvg(
+              'slides',
+              deck([[chart({ format: own, pictures: [{ src }] })]]),
+              { format: 'svg' },
+              { ...svgOnly, images: { href } },
+            ).svg!;
+          const svg = draw(() => 'data:image/png;base64,AAAA');
+          expect(svg).toContain('data:image/png;base64,AAAA');
+          expect(svg).not.toMatch(/NaN|undefined/);
+          expect(/matrix\(/.test(svg)).toBe(solid);
+          expect(draw(() => undefined)).toMatch(/#336699/i);
+        },
+      );
+
+      it('stops drawing charts past a number of marks', () => {
+        const values = new Array(15_000).fill(1);
+        const big = (id: string) =>
+          chart({ format, categories: [], series: [{ values }] }, id);
+        const { svg, notes } = renderPreviewSvg(
+          'slides',
+          deck([[big('a'), big('b')]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(notes.join(' ')).toContain('1 chart(s) drawn as placeholders');
+        expect(svg!.length).toBeLessThan(10_000_000);
+      });
     });
 
     it('rasterizes through the injected rasterizer', async () => {
@@ -441,6 +873,124 @@ describe('render_preview SVG renderer', () => {
   });
 });
 
+describe('presentation paragraphs', () => {
+  const svgOf = (data: object, blocks: Block[]) => {
+    const el = {
+      id: 't',
+      type: 'text',
+      frame: frame(0, 0, 400, 200),
+      data: { blocks, ...data },
+    } as Element;
+    return renderPreviewSvg('slides', deck([[el]]), { format: 'svg' }, svgOnly)
+      .svg!;
+  };
+  /** `[text, x]` of every `<text>`. */
+  const texts = (svg: string) =>
+    [...svg.matchAll(/<text ([^>]*)>(.*?)<\/text>/g)].map(([, a, body]) => ({
+      text: body.replace(/<[^>]*>/g, ''),
+      x: Number(/(?:^| )x="([^"]*)"/.exec(a)?.[1]),
+      anchor: /text-anchor="([^"]*)"/.exec(a)?.[1],
+    }));
+
+  it('starts text after a tab at its stop', () => {
+    const block = para('a\tb', {
+      style: { tabStops: [{ pos: 200, align: 'left' }] } as Block['style'],
+    });
+    const [a, b] = texts(svgOf({}, [block])).slice(-2);
+    expect(a).toMatchObject({ text: 'a', x: 0 });
+    expect(b).toMatchObject({ text: 'b', x: 200 });
+  });
+
+  it('puts the second column beside the first', () => {
+    const blocks = Array.from({ length: 10 }, (_, i) => para(`line${i}`));
+    const xs = texts(svgOf({ columns: { count: 2, gap: 20 } }, blocks))
+      .filter((t) => t.text.startsWith('line'))
+      .map((t) => t.x);
+    expect([...new Set(xs)]).toEqual([0, 210]);
+  });
+
+  it('mirrors a right-to-left list item and numbers it by its scheme', () => {
+    const block = para('\u05d0\u05d1', {
+      type: 'list-item',
+      listKind: 'ordered',
+      listLevel: 0,
+      marker: { numbering: 'romanUcPeriod', startAt: 4 },
+      style: { rtl: true, alignment: 'right' } as Block['style'],
+    });
+    const drawn = texts(svgOf({}, [block]));
+    const marker = drawn.find((t) => t.text === 'IV.')!;
+    const word = drawn.find((t) => t.text === '\u05d0\u05d1')!;
+    expect(marker.anchor).toBe('end');
+    expect(word.anchor).toBe('end');
+    expect(marker.x).toBeGreaterThan(word.x);
+  });
+
+  it('puts the words of a mixed line in reading order', () => {
+    const drawn = texts(svgOf({}, [para('ab \u05d0\u05d1 (\u05d2) cd ef')]));
+    const at = (text: string) => drawn.find((t) => t.text.trim() === text)!;
+    expect(at('ab').x).toBe(0);
+    // The marks make a rasterizer turn the brackets with their letter.
+    expect(at('\u200f(\u05d2)\u200f').x).toBeLessThan(at('\u05d0\u05d1').x);
+    expect(at('\u05d0\u05d1').anchor).toBe('end');
+    // Left-to-right words still flow as one text.
+    expect(at('cd ef')).toBeDefined();
+  });
+
+  it('keeps both edges of a justified line and spaces its words', () => {
+    const block = para('aa bb cc '.repeat(20), {
+      style: { alignment: 'justify' } as Block['style'],
+    });
+    const drawn = texts(svgOf({}, [block]));
+    expect(drawn[0]).toMatchObject({ text: 'aa', x: 0, anchor: undefined });
+    expect(drawn[1].anchor).toBe('middle');
+    const end = drawn.find((t) => t.anchor === 'end')!;
+    expect(end.x).toBeCloseTo(400, 3);
+    // The last line is not stretched.
+    expect(drawn[drawn.length - 1].text.length).toBeGreaterThan(3);
+  });
+
+  it('spreads the characters of a distributed line', () => {
+    const block = para('ab cd', {
+      style: {
+        alignment: 'justify',
+        justifyKind: 'distribute',
+      } as Block['style'],
+    });
+    const svg = svgOf({}, [block]);
+    const drawn = texts(svg);
+    expect(drawn.map((t) => t.text.trim())).toEqual(['ab', 'cd']);
+    expect(drawn[0].x).toBe(0);
+    expect(drawn[1].anchor).toBe('end');
+    expect(drawn[1].x).toBeCloseTo(400, 3);
+    const spacing = Number(/letter-spacing="([^"]*)"/.exec(svg)![1]);
+    expect(spacing).toBeGreaterThan(50);
+  });
+
+  it('asks for the picture of a bullet', () => {
+    const block = para('x', {
+      type: 'list-item',
+      listKind: 'unordered',
+      listLevel: 0,
+      marker: { image: { src: '/dot.png' } },
+    });
+    const el = {
+      id: 't',
+      type: 'text',
+      frame: frame(0, 0, 400, 200),
+      data: { blocks: [block] },
+    } as Element;
+    expect(imageSources('slides', deck([[el]]), { format: 'svg' })).toEqual([
+      '/dot.png',
+    ]);
+  });
+
+  it('turns text by its own rotation', () => {
+    expect(svgOf({ rotation: Math.PI / 2 }, [para('x')])).toContain(
+      'rotate(90 200 100)',
+    );
+  });
+});
+
 describe('text painting', () => {
   const textEl = (blocks: Block[]): Element =>
     ({
@@ -513,12 +1063,28 @@ describe('text painting', () => {
   });
 });
 
-describe('shapePathData', () => {
+describe('shapeLayers', () => {
   it('records preset shape geometry as SVG path data', () => {
-    expect(shapePathData('rect', 100, 50)).toBe('M0 0L100 0L100 50L0 50Z');
-    expect(shapePathData('ellipse', 100, 50)).toMatch(/A50 25/);
-    expect(shapePathData('star5', 100, 100)).toMatch(/^M.*Z$/);
-    expect(shapePathData('no-such-kind', 10, 10)).toBeUndefined();
+    expect(shapeLayers('rect', 100, 50)).toEqual([
+      {
+        d: 'M0 0L100 0L100 50L0 50Z',
+        fill: true,
+        stroke: true,
+        shade: 0,
+        open: false,
+      },
+    ]);
+    expect(shapeLayers('ellipse', 100, 50)![0].d).toMatch(/A50 25/);
+    expect(shapeLayers('no-such-kind', 10, 10)).toBeUndefined();
+    expect(shapeLayers('rect', 0, 0)).toBeUndefined();
+    // Body, lighter lid, then both outlines.
+    expect(
+      shapeLayers('can', 100, 50)!.map((l) => [l.fill, l.stroke, l.shade > 0]),
+    ).toEqual([
+      [true, false, false],
+      [true, false, true],
+      [false, true, false],
+    ]);
     expect((globalThis as Record<string, unknown>).Path2D).toBeUndefined();
   });
 });

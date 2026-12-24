@@ -3,14 +3,17 @@ import {
   withConnectorLabel,
   writeConnectorLabel,
 } from './connector-label-yorkie';
+import { appendDeckFonts } from './deck-fonts-yorkie';
 import { removeIdsFromYorkieArray } from './yorkie-array-remove';
-import type { TextBody } from '@wafflebase/slides';
+import type { DeckFont, TextBody } from '@wafflebase/slides';
 import {
   DEFAULT_MASTER,
   type ArrowheadStyle,
   type Background,
   type ConnectorElement,
+  type ConnectorPreset,
   type ConnectorRouting,
+  type Effects,
   type Element as ModelElement,
   type ElementInit,
   type Endpoint,
@@ -25,6 +28,10 @@ import {
   type PlaceholderRef,
   type Slide as ModelSlide,
   type SlideAnimation,
+  type SlideMotion,
+  type SlideTrigger,
+  pruneMotion,
+  remapMotion,
   type SlideTransition,
   type SlidesDocument,
   type SlidesStore,
@@ -49,12 +56,24 @@ import {
   composeAncestorTransform,
   buildElementWorldLookup,
   computeConnectorFrame,
+  mapConnectorPreset,
   createBuiltInLayouts,
   deckSlideHeight,
   defaultPresentationTitle,
+  defaultSectionName,
+  migrateSections,
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  sectionIdForMove,
+  sectionTagFixes,
+  type Section,
+  type SectionEdit,
   MAX_DECK_SLIDE_HEIGHT,
   defaultLight,
+  elementFrames,
   flattenElements,
+  frameFractionToWorld,
   framesApproxEqual,
   generateId,
   bakeGroupScale,
@@ -64,7 +83,10 @@ import {
   migrateMeta,
   normalizeToGroupLocal,
   pushRecent,
+  masterIdForLayout,
   resolveDeckLayout,
+  slideMaster,
+  slideTheme,
   resolveEndpoint,
   scaleElementHeight,
   seedPlaceholderBlocks,
@@ -107,6 +129,23 @@ interface MovableArray {
   moveFront(id: TimeTicket): void;
   moveAfter(prevID: TimeTicket, id: TimeTicket): void;
   moveAfterByIndex(prevIndex: number, targetIndex: number): void;
+}
+
+/**
+ * The section list, entry by entry: the array's `toJSON` throws on a null one,
+ * which a peer can write.
+ */
+function readSections(raw: unknown): Section[] {
+  const entries = Array.from((raw ?? []) as ArrayLike<Partial<Section> | null>);
+  return migrateSections(entries.map((s) => ({ id: s?.id, name: s?.name })));
+}
+
+/** What the section functions of the engine read, off the live root. */
+function readSectionedDeck(r: YorkieSlidesRoot) {
+  return {
+    slides: r.slides.map((s) => ({ id: s.id, sectionId: s.sectionId })),
+    sections: readSections(r.sections),
+  };
 }
 
 type YorkieLayout = YorkieSlidesRoot['layouts'][number];
@@ -194,6 +233,26 @@ function yorkieToPlain<T>(value: unknown): T {
  * have `id` + `type` + `frame` + `routing` + `start` + `end` + `arrowheads`
  * + optional `stroke` + optional `elbowBend` / `curveBend`.
  */
+function plainMotion(slide: YorkieSlide): SlideMotion {
+  return {
+    animations: yorkieToPlain<SlideAnimation[] | undefined>(slide.animations),
+    triggers: yorkieToPlain<SlideTrigger[] | undefined>(slide.triggers),
+  };
+}
+
+/** What Morph matches an element by, when it has it. */
+function withMorphKey(el: unknown): { morphKey?: string } {
+  const { morphKey } = el as { morphKey?: unknown };
+  return typeof morphKey === 'string' ? { morphKey } : {};
+}
+
+const LINK_KEYS = ['link', 'hoverLink', 'linkSound', 'hoverSound'] as const;
+type StoredLinks = { [key in (typeof LINK_KEYS)[number]]?: unknown };
+
+function withLinks(src: StoredLinks): { [key in keyof StoredLinks]?: string } {
+  return Object.fromEntries(LINK_KEYS.flatMap((key) => (typeof src[key] === 'string' ? [[key, src[key]]] : [])));
+}
+
 function unwrapElement(e: unknown): YorkieElement {
   return yorkieToPlain<YorkieElement>(e);
 }
@@ -442,6 +501,10 @@ export function ensureSlidesRoot(
     if (rootAny.guides == null) {
       rootAny.guides = [];
     }
+    // Containers made on first use would race: of two created at once, one is
+    // lost with what was written into it.
+    if (r.sections == null) r.sections = [];
+    if (r.comments == null) r.comments = {};
     // Backfill `meta.themeId` / `meta.masterId` against the document's
     // own `themes` / `masters` arrays, not against hard-coded ids. A
     // partially migrated or customized doc may carry a `themes` array
@@ -664,6 +727,19 @@ export class YorkieSlidesStore implements SlidesStore {
     return root.slides?.length ?? 0;
   }
 
+  /**
+   * The slides `ids` with their elements and their place in the deck, without
+   * reading the rest of it.
+   */
+  readSlides(ids: ReadonlySet<string>): Array<Pick<ModelSlide, 'id' | 'elements'> & { index: number }> {
+    const slides = (this.doc.getRoot().slides ?? []) as unknown as Iterable<YorkieSlide>;
+    return Array.from(slides).flatMap((s, index) =>
+      ids.has(s.id)
+        ? [{ id: s.id, index, elements: Array.from(s.elements ?? []).map((e) => this.readElement(e)) }]
+        : [],
+    );
+  }
+
   read(): SlidesDocument {
     const root = this.doc.getRoot();
     // Walk the Yorkie root and build a plain unwrapped object. Yorkie
@@ -689,7 +765,7 @@ export class YorkieSlidesStore implements SlidesStore {
       const notes = bandBlockNumerics(
         yorkieToPlain<Block[]>((s as { notes: unknown }).notes) ?? [],
       );
-      const sAny = s as { transition?: unknown; animations?: unknown };
+      const sAny = s as { transition?: unknown; animations?: unknown; triggers?: unknown };
       const transition = yorkieToPlain<SlideTransition | undefined>(sAny.transition);
       const animations = yorkieToPlain<SlideAnimation[] | undefined>(sAny.animations);
       return {
@@ -700,6 +776,12 @@ export class YorkieSlidesStore implements SlidesStore {
         notes,
         ...(transition !== undefined && transition !== null ? { transition } : {}),
         ...(animations !== undefined && animations !== null ? { animations } : {}),
+        ...(sAny.triggers ? { triggers: yorkieToPlain<SlideTrigger[]>(sAny.triggers) } : {}),
+        ...((s as { hidden?: unknown }).hidden === true ? { hidden: true } : {}),
+        // Checked by `migrateDocument`.
+        masterId: (s as { masterId?: unknown }).masterId,
+        hideMasterShapes: (s as { hideMasterShapes?: unknown }).hideMasterShapes,
+        sectionId: (s as { sectionId?: unknown }).sectionId,
       };
     });
     // Banded like the slide elements above: a layout's placeholder specs are
@@ -732,6 +814,7 @@ export class YorkieSlidesStore implements SlidesStore {
       slides,
       layouts,
       guides,
+      sections: readSections(root.sections),
     });
   }
 
@@ -823,6 +906,7 @@ export class YorkieSlidesStore implements SlidesStore {
       }
       return {
         id: el.id,
+        ...withMorphKey(el),
         type: 'text',
         frame: this.readFrame(el.frame),
         placeholderRef,
@@ -844,10 +928,14 @@ export class YorkieSlidesStore implements SlidesStore {
         stroke?: ConnectorElement['stroke'];
         elbowBend?: number;
         curveBend?: number;
-      };
+        preset?: ConnectorPreset;
+        effects?: Effects;
+      } & StoredLinks;
       return {
         id: el.id,
         type: 'connector',
+        ...withMorphKey(el),
+        ...withLinks(c),
         ...withConnectorLabel(el),
         frame: this.readFrame(el.frame),
         routing: c.routing,
@@ -861,6 +949,8 @@ export class YorkieSlidesStore implements SlidesStore {
           : undefined,
         elbowBend: c.elbowBend,
         curveBend: c.curveBend,
+        ...(c.preset ? { preset: yorkieToPlain<ConnectorPreset>(c.preset) } : {}),
+        ...(c.effects ? { effects: yorkieToPlain<Effects>(c.effects) } : {}),
       } as ModelElement;
     }
     if (el.type === 'group') {
@@ -873,7 +963,8 @@ export class YorkieSlidesStore implements SlidesStore {
       const rawData = (el.data ?? {}) as {
         children?: unknown[];
         refSize?: unknown;
-      };
+        effects?: unknown;
+      } & StoredLinks;
       const rawChildren = rawData.children ?? [];
       const children = rawChildren.map((c) => this.readElement(c));
       const refSize = rawData.refSize
@@ -881,9 +972,15 @@ export class YorkieSlidesStore implements SlidesStore {
         : undefined;
       return {
         id: el.id,
+        ...withMorphKey(el),
         type: 'group',
         frame: this.readFrame(el.frame),
-        data: refSize ? { children, refSize } : { children },
+        data: {
+          children,
+          ...(refSize && { refSize }),
+          ...withLinks(rawData),
+          ...(rawData.effects ? { effects: yorkieToPlain<Effects>(rawData.effects) } : {}),
+        },
       } as ModelElement;
     }
     const data = yorkieToPlain<object>(el.data);
@@ -892,6 +989,7 @@ export class YorkieSlidesStore implements SlidesStore {
     this.bandElementText(el.type, data);
     return {
       id: el.id,
+      ...withMorphKey(el),
       type: el.type,
       frame: this.readFrame(el.frame),
       placeholderRef,
@@ -1001,8 +1099,16 @@ export class YorkieSlidesStore implements SlidesStore {
     const layout = this.resolveLayout(layoutId);
     const id = generateId();
     const refs = slotRefsForLayout(layout);
-    const { master, theme } = this.resolveMasterAndTheme();
     this.withUpdate((r) => {
+      const insertAt =
+        atIndex == null
+          ? r.slides.length
+          : Math.max(0, Math.min(atIndex, r.slides.length));
+      // As in PowerPoint, a new slide is on the master of the one before it.
+      const { masterId, master, theme } = this.resolveMasterAndTheme(
+        layout,
+        r.slides[Math.max(0, insertAt - 1)]?.masterId,
+      );
       const elements: YorkieElement[] = layout.placeholders.map((p, i) => {
         const placeholder = clone(p) as YorkiePlaceholder;
         const elementId = generateId();
@@ -1042,19 +1148,18 @@ export class YorkieSlidesStore implements SlidesStore {
           data: placeholder.data,
         } as YorkieElement;
       });
+      const sectionId = sectionIdForMove(readSectionedDeck(r), new Set(), insertAt);
       const slide: YorkieSlide = {
         id,
         layoutId: layout.id,
+        ...(masterId !== undefined && { masterId }),
+        ...(sectionId !== undefined && { sectionId }),
         // Inherit background (no explicit fill) so master/layout
         // background edits cascade at render via resolveBackgroundFill.
         background: {},
         elements,
         notes: [],
       };
-      const insertAt =
-        atIndex == null
-          ? r.slides.length
-          : Math.max(0, Math.min(atIndex, r.slides.length));
       r.slides.splice(insertAt, 0, slide);
     });
     return id;
@@ -1066,6 +1171,8 @@ export class YorkieSlidesStore implements SlidesStore {
     this.withUpdate((r) => {
       const idx = r.slides.findIndex((s) => s.id === slideId);
       if (idx === -1) throw new Error(`Slide not found: ${slideId}`);
+      // A stray tag would count twice, and could take other slides along.
+      this.applySectionEdit(r, { tags: sectionTagFixes(readSectionedDeck(r)) });
       const src = r.slides[idx];
       const sourceBackground = yorkieToPlain<YorkieSlide['background']>((src as { background: unknown }).background);
       const sourceLayoutId = (src as { layoutId: string }).layoutId;
@@ -1113,6 +1220,14 @@ export class YorkieSlidesStore implements SlidesStore {
         background: sourceBackground,
         elements: sourceElements,
         notes: clone(sourceNotes),
+        ...((src as YorkieSlide).hidden === true ? { hidden: true as const } : {}),
+        ...((src as YorkieSlide).masterId ? { masterId: (src as YorkieSlide).masterId } : {}),
+        ...((src as YorkieSlide).hideMasterShapes === true ? { hideMasterShapes: true as const } : {}),
+        ...((src as YorkieSlide).transition
+          ? { transition: yorkieToPlain<SlideTransition>((src as YorkieSlide).transition) }
+          : {}),
+        ...remapMotion(plainMotion(src as YorkieSlide), idMap),
+        ...((src as YorkieSlide).sectionId ? { sectionId: (src as YorkieSlide).sectionId } : {}),
       };
       r.slides.splice(idx + 1, 0, newSlide);
     });
@@ -1139,12 +1254,13 @@ export class YorkieSlidesStore implements SlidesStore {
     });
   }
 
-  moveSlide(slideId: string, toIndex: number): void {
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): void {
     this.requireBatch();
     this.withUpdate((r) => {
       const slides = r.slides;
       const from = slides.findIndex((s) => s.id === slideId);
       if (from === -1) throw new Error(`Slide not found: ${slideId}`);
+      this.joinSection(r, [slideId], toIndex, sectionId);
       // Final resting index, matching MemStore's remove-then-insert math.
       const clamped = Math.max(0, Math.min(toIndex, slides.length - 1));
       if (clamped === from) return;
@@ -1162,10 +1278,11 @@ export class YorkieSlidesStore implements SlidesStore {
     });
   }
 
-  moveSlides(slideIds: string[], toIndex: number): void {
+  moveSlides(slideIds: string[], toIndex: number, sectionId?: string): void {
     this.requireBatch();
     const set = new Set(slideIds);
     this.withUpdate((r) => {
+      this.joinSection(r, slideIds, toIndex, sectionId);
       const slides = r.slides;
       const arr = slides as unknown as MovableArray;
       // Capture stable CRDT tickets and the current partition BEFORE moving:
@@ -1192,6 +1309,82 @@ export class YorkieSlidesStore implements SlidesStore {
         else arr.moveAfter(prevTicket, t);
         prevTicket = t;
       }
+    });
+  }
+
+  // --- section ops ---
+
+  /** Tag slides about to move to `toIndex` with the section they join. */
+  private joinSection(r: YorkieSlidesRoot, slideIds: string[], toIndex: number, wanted?: string): void {
+    const deck = readSectionedDeck(r);
+    const target = sectionIdForMove(deck, new Set(slideIds), toIndex, wanted);
+    if (target === undefined) return;
+    const tags = sectionTagFixes(deck);
+    for (const id of slideIds) tags.set(id, target);
+    this.applySectionEdit(r, { tags });
+  }
+
+  /** Write only what changes, so that a peer's edit of another section stays. */
+  private applySectionEdit(r: YorkieSlidesRoot, { insert, remove, tags }: SectionEdit): void {
+    if (insert) {
+      if (r.sections == null) r.sections = [];
+      const at = r.sections.findIndex((s) => s?.id === insert.after) + 1;
+      r.sections.splice(at, 0, ...insert.sections);
+    }
+    if (remove !== undefined && r.sections) {
+      removeIdsFromYorkieArray(r.sections, new Set([remove]));
+    }
+    if (tags.size === 0) return;
+    for (const slide of r.slides) {
+      if (!tags.has(slide.id)) continue;
+      const tag = tags.get(slide.id);
+      if (slide.sectionId === tag) continue;
+      if (tag === undefined) delete slide.sectionId;
+      else slide.sectionId = tag;
+    }
+  }
+
+  addSection(slideId: string, name: string): string {
+    this.requireBatch();
+    const id = generateId();
+    const leading = { id: generateId(), name: defaultSectionName() };
+    this.withUpdate((r) => {
+      const edit = planAddSection(readSectionedDeck(r), slideId, { id, name }, leading);
+      if (!edit) throw new Error(`Slide not found: ${slideId}`);
+      this.applySectionEdit(r, edit);
+    });
+    return id;
+  }
+
+  renameSection(sectionId: string, name: string): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const section = r.sections?.find((s) => s?.id === sectionId);
+      if (!section) throw new Error(`Section not found: ${sectionId}`);
+      section.name = name;
+    });
+  }
+
+  removeSection(sectionId: string): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const edit = planRemoveSection(readSectionedDeck(r), sectionId);
+      if (!edit) throw new Error(`Section not found: ${sectionId}`);
+      this.applySectionEdit(r, edit);
+    });
+  }
+
+  moveSection(sectionId: string, toIndex: number): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const plan = planMoveSection(readSectionedDeck(r), sectionId, toIndex);
+      if (!plan || !r.sections) return;
+      // The tags are read against the old list, so they are written before it changes.
+      this.moveSlides(plan.slideIds, plan.slideIndex, sectionId);
+      const arr = r.sections as unknown as MovableArray;
+      const ticket = (id: string) => arr.getElementByIndex(r.sections!.findIndex((s) => s?.id === id)).getID();
+      if (plan.after === null) arr.moveFront(ticket(sectionId));
+      else arr.moveAfter(ticket(plan.after), ticket(sectionId));
     });
   }
 
@@ -1239,11 +1432,11 @@ export class YorkieSlidesStore implements SlidesStore {
       const sAny = s as { animations?: Array<{ id: string; [k: string]: unknown }> };
       const a = sAny.animations?.find((x) => x.id === animId);
       if (!a) throw new Error(`[slides] animation '${animId}' not on slide '${slideId}'`);
-      const cloned = clone(patch) as { id?: string; [k: string]: unknown };
-      delete cloned.id;
-      const rest = cloned;
-      for (const [k, v] of Object.entries(rest)) {
-        a[k] = v;
+      // `clone` drops undefined, which here removes a field.
+      for (const [k, v] of Object.entries(patch)) {
+        if (k === 'id') continue;
+        if (v === undefined) delete a[k];
+        else a[k] = clone(v);
       }
     });
   }
@@ -1304,6 +1497,10 @@ export class YorkieSlidesStore implements SlidesStore {
         throw new Error(`[slides] theme '${themeId}' not in document`);
       }
       r.meta.themeId = themeId;
+      // The slides of any other imported master are re-skinned too.
+      for (const m of (r as { masters?: Master[] }).masters ?? []) {
+        if (m.id !== r.meta.masterId) m.themeId = themeId;
+      }
     });
   }
 
@@ -1374,7 +1571,7 @@ export class YorkieSlidesStore implements SlidesStore {
 
   /**
    * Re-seed placeholder typography on EMPTY placeholders of the patched
-   * types across every slide (active master only). Mirrors
+   * types across every slide on this master. Mirrors
    * MemSlidesStore.cascadeMasterStyles; runs inside the ambient update.
    */
   private cascadeMasterStyles(
@@ -1382,13 +1579,12 @@ export class YorkieSlidesStore implements SlidesStore {
     master: Master,
     types: string[],
   ): void {
-    const meta = r.meta as { masterId?: string; themeId?: string };
-    if (master.id !== meta.masterId) return;
-    const themes = (r as { themes?: Theme[] }).themes ?? [];
+    const deck = r as unknown as SlidesDocument;
     const theme =
-      themes.find((t) => t.id === meta.themeId) ?? themes[0] ?? defaultLight;
+      slideTheme({ masterId: master.id }, deck) ?? deck.themes?.[0] ?? defaultLight;
     const typeSet = new Set(types);
     for (const slide of r.slides) {
+      if (slideMaster(slide, deck)?.id !== master.id) continue;
       for (const el of slide.elements as unknown as YorkieElement[]) {
         if (el.type !== 'text') continue;
         const t = el.placeholderRef?.type;
@@ -1525,14 +1721,27 @@ export class YorkieSlidesStore implements SlidesStore {
           );
         }
       }
+      for (const master of (r as { masters?: Master[] }).masters ?? []) {
+        for (const el of master.staticElements ?? []) scaleElementHeight(el, factor);
+      }
       // Rescale the deck's layout placeholders in place so a later
-      // addSlide / layout-change seeds geometry in the new height space
-      // (mirrors MemSlidesStore's scaleLayoutsByFactor).
+      // addSlide / layout-change seeds geometry in the new height space, and
+      // its decoration so it stays put behind the slides (mirrors
+      // MemSlidesStore's scaleLayoutsByFactor).
       for (const layout of r.layouts ?? []) {
+        for (const el of (layout as { staticElements?: ModelElement[] })
+          .staticElements ?? []) {
+          scaleElementHeight(el, factor);
+        }
         for (const p of (layout as { placeholders?: { frame: Frame }[] })
           .placeholders ?? []) {
           writeFrame(p, { y: p.frame.y * factor, h: p.frame.h * factor });
         }
+      }
+      // The pins of comments keep their place among the elements.
+      for (const id of Object.keys(r.comments ?? {})) {
+        const anchor = r.comments![id]?.anchor;
+        if (anchor?.kind === 'slides' && typeof anchor.y === 'number') anchor.y *= factor;
       }
       (r.meta as unknown as { slideHeight?: number }).slideHeight = height;
     });
@@ -1555,27 +1764,41 @@ export class YorkieSlidesStore implements SlidesStore {
     });
   }
 
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    this.withUpdate((r) => appendDeckFonts(r.meta, fonts));
+  }
+
   applyLayout(slideId: string, layoutId: string): void {
     this.requireBatch();
     const layout = this.resolveLayout(layoutId);
-    const { master, theme } = this.resolveMasterAndTheme();
     this.withUpdate((r) => {
       const s = r.slides.find((s) => s.id === slideId);
       if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const { masterId, master, theme } = this.resolveMasterAndTheme(layout, s.masterId);
       // Cast through unknown: Yorkie array proxies expose the same shape
       // as plain Slide for the operations applyLayoutToSlide performs
       // (property assignment on slide.layoutId; splice on slide.elements).
+      const settlePins = this.holdCommentPins(r, s);
       applyLayoutToSlide(s as unknown as ModelSlide, layout, { master, theme });
+      settlePins();
+      if (masterId !== undefined) s.masterId = masterId;
+      else if (s.masterId !== undefined) delete s.masterId;
     });
   }
 
   /**
-   * Resolve the active master + theme from the Yorkie root, falling back
+   * Resolve, from the Yorkie root, the master + theme a slide on master
+   * `current` has once it takes `layout`, and the `masterId` to store on it
+   * (mirrors MemSlidesStore's `masterForLayout`), falling back
    * to defaults if the document predates the v0.5 theme system. The
    * fallback matches what `ensureSlidesRoot` would backfill, so callers
    * can rely on a non-null pair without checking.
    */
-  private resolveMasterAndTheme(): { master: Master; theme: Theme } {
+  private resolveMasterAndTheme(
+    layout: Layout,
+    current: string | undefined,
+  ): { masterId: string | undefined; master: Master; theme: Theme } {
     // Prefer the ambient batch root so we observe theme/master edits made
     // earlier in the same batch and never read across a transaction
     // boundary. Falls back to the committed root when called outside a
@@ -1595,15 +1818,13 @@ export class YorkieSlidesStore implements SlidesStore {
       bandMasterNumerics(m),
     );
     const meta = yorkieToPlain<{ themeId?: string; masterId?: string }>(root.meta) ?? {};
-    const master =
-      masters.find((m) => m.id === meta.masterId)
-      ?? masters[0]
-      ?? DEFAULT_MASTER;
-    const theme =
-      themes.find((t) => t.id === meta.themeId)
-      ?? themes[0]
-      ?? defaultLight;
-    return { master, theme };
+    const deck = { meta: meta as Meta, masters, themes };
+    const masterId = masterIdForLayout(layout, current, deck);
+    return {
+      masterId,
+      master: slideMaster({ masterId }, deck) ?? masters[0] ?? DEFAULT_MASTER,
+      theme: slideTheme({ masterId }, deck) ?? themes[0] ?? defaultLight,
+    };
   }
 
   /**
@@ -1662,17 +1883,15 @@ export class YorkieSlidesStore implements SlidesStore {
       }
 
       if (init.type === 'text') {
-        const textData = init.data as { blocks?: Block[]; autofit?: AutofitMode };
+        const { blocks, ...body } = init.data;
         (targetArray as unknown as YorkieElement[]).push({
           id,
           type: 'text',
           frame: { ...init.frame },
-          // Preserve the seeded autofit mode (e.g. inserted text boxes
-          // default to 'grow'); a bare `{ blocks }` would drop it.
-          data: {
-            blocks: clone(textData.blocks ?? []),
-            ...(textData.autofit ? { autofit: textData.autofit } : {}),
-          },
+          ...(init.morphKey !== undefined && { morphKey: init.morphKey }),
+          // Keep everything beside the blocks (autofit, anchor, inset,
+          // direction, …): a pasted text box must look like its source.
+          data: { ...clone(body), blocks: clone(blocks ?? []) },
         } as YorkieElement);
         return;
       }
@@ -1694,6 +1913,30 @@ export class YorkieSlidesStore implements SlidesStore {
   }
 
   /**
+   * Call before an edit that can remove elements of `s`, and the function it
+   * returns after it: comment pins on removed elements then stay where they
+   * were. The threads stay too, as orphans, and one undo brings both back.
+   */
+  private holdCommentPins(r: YorkieSlidesRoot, s: YorkieSlide): () => void {
+    const anchors = Object.keys(r.comments ?? {})
+      .map((id) => r.comments![id]?.anchor)
+      .filter((a) => a?.kind === 'slides' && a.slideId === s.id && a.elementId !== undefined);
+    if (anchors.length === 0) return () => {};
+    const elements = () => Array.from(s.elements).map((e) => this.readElement(e));
+    const frames = elementFrames(elements());
+    return () => {
+      const left = new Set(flattenElements(elements()).map((e) => e.id));
+      for (const a of anchors) {
+        const frame = frames.get(a.elementId!);
+        if (!frame || left.has(a.elementId!)) continue;
+        const p = frameFractionToWorld(frame, a.u ?? 0.5, a.v ?? 0.5);
+        a.x = p.x;
+        a.y = p.y;
+      }
+    };
+  }
+
+  /**
    * Prune `slide.animations` entries whose `elementId` is in `removedIds`.
    * Deletes the `animations` key when the array becomes empty, mirroring
    * the `removeAnimation` pattern.
@@ -1703,6 +1946,11 @@ export class YorkieSlidesStore implements SlidesStore {
     removedIds: Set<string>,
   ): void {
     const sAny = s as unknown as { animations?: Array<{ id: string; elementId: string }> };
+    if (s.triggers) {
+      const { triggers } = pruneMotion(plainMotion(s), (id) => removedIds.has(id));
+      if (triggers) s.triggers = triggers;
+      else delete s.triggers;
+    }
     if (!sAny.animations) return;
     // Iterate from back to front so splice indices remain stable.
     for (let i = sAny.animations.length - 1; i >= 0; i--) {
@@ -1720,6 +1968,7 @@ export class YorkieSlidesStore implements SlidesStore {
     this.withUpdate((r) => {
       const s = r.slides.find((s) => s.id === slideId);
       if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const settlePins = this.holdCommentPins(r, s);
       // Walk the element tree so removal works for both slide-root and
       // group-nested elements. Connector cascade sweep must run BEFORE
       // splicing so attached siteWorldPos still resolves. (Q4 c1 policy.)
@@ -1735,6 +1984,7 @@ export class YorkieSlidesStore implements SlidesStore {
       (parentArray as unknown as { splice(i: number, d: number): void }).splice(i, 1);
       this.pruneYorkieAnimationsFor(s as unknown as YorkieSlide, removedIds);
       this.pruneEmptyYorkieAncestorGroups(s, path);
+      settlePins();
     });
   }
 
@@ -1744,6 +1994,7 @@ export class YorkieSlidesStore implements SlidesStore {
     this.withUpdate((r) => {
       const s = r.slides.find((s) => s.id === slideId);
       if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const settlePins = this.holdCommentPins(r, s);
       // Collect paths before any removal so they all resolve correctly.
       const paths = new Map<string, ProxyArray[]>();
       for (const id of set) {
@@ -1778,6 +2029,7 @@ export class YorkieSlidesStore implements SlidesStore {
         this.pruneEmptyYorkieAncestorGroups(s, repPath);
       }
       this.pruneYorkieAnimationsFor(s as unknown as YorkieSlide, removedIds);
+      settlePins();
     });
   }
 
@@ -1999,6 +2251,7 @@ export class YorkieSlidesStore implements SlidesStore {
         routing: ConnectorRouting;
         elbowBend?: number;
         curveBend?: number;
+        preset?: ConnectorPreset;
         frame: Frame;
       };
       if (c.routing === routing) return;
@@ -2008,6 +2261,7 @@ export class YorkieSlidesStore implements SlidesStore {
       // that routing starts from the default.
       if (routing !== 'elbow') delete c.elbowBend;
       if (routing !== 'curved') delete c.curveBend;
+      delete c.preset;
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       replaceFrame(c, computeConnectorFrame(plain, this.slideElementsLookup(s)));
     });
@@ -2031,6 +2285,7 @@ export class YorkieSlidesStore implements SlidesStore {
       const c = e as unknown as {
         routing: ConnectorRouting;
         elbowBend?: number;
+        preset?: ConnectorPreset;
         frame: Frame;
       };
       // Race-safety in collaborative sessions: a routing-change away
@@ -2043,6 +2298,7 @@ export class YorkieSlidesStore implements SlidesStore {
       } else {
         // Round to 0.01 to keep the CRDT payload tidy under drag updates.
         c.elbowBend = Math.round(bend * 100) / 100;
+        delete c.preset;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       replaceFrame(c, computeConnectorFrame(plain, this.slideElementsLookup(s)));
@@ -2067,6 +2323,7 @@ export class YorkieSlidesStore implements SlidesStore {
       const c = e as unknown as {
         routing: ConnectorRouting;
         curveBend?: number;
+        preset?: ConnectorPreset;
         frame: Frame;
       };
       // Same race-safety as updateConnectorElbowBend.
@@ -2076,6 +2333,40 @@ export class YorkieSlidesStore implements SlidesStore {
       } else {
         const rounded = Math.round(bend * 100) / 100;
         c.curveBend = Math.min(CURVE_BEND_MAX, Math.max(CURVE_BEND_MIN, rounded));
+        delete c.preset;
+      }
+      const plain = unwrapElement(e) as unknown as ConnectorElement;
+      replaceFrame(c, computeConnectorFrame(plain, this.slideElementsLookup(s)));
+    });
+  }
+
+  updateConnectorPreset(
+    slideId: string,
+    elementId: string,
+    preset: ConnectorPreset | undefined,
+  ): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const s = r.slides.find((s) => s.id === slideId);
+      if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const path = yorkieFindElementPath(s.elements as unknown as ProxyArray, elementId);
+      if (!path) throw new Error(`Element not found: ${elementId}`);
+      const e = path[path.length - 1];
+      if (e.type !== 'connector') {
+        throw new Error(`Element ${elementId} is not a connector`);
+      }
+      const c = e as unknown as {
+        preset?: ConnectorPreset;
+        elbowBend?: number;
+        curveBend?: number;
+        frame: Frame;
+      };
+      if (preset === undefined) {
+        delete c.preset;
+      } else {
+        c.preset = clone(preset);
+        delete c.elbowBend;
+        delete c.curveBend;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       replaceFrame(c, computeConnectorFrame(plain, this.slideElementsLookup(s)));
@@ -2283,6 +2574,10 @@ export class YorkieSlidesStore implements SlidesStore {
         if ((plain as { type: string }).type === 'connector') {
           // Normalize free endpoint coordinates from parent-local space to group-local.
           const plainConnector = plain as unknown as { start: Endpoint; end: Endpoint; frame: Frame };
+          Object.assign(plain, mapConnectorPreset(plain as unknown as ConnectorElement, (p) => {
+            const w = applyGroupTransformToPoint(p.x, p.y, ancestorTransform);
+            return applyInversePoint(w.x, w.y, groupSelfTransform);
+          }));
           for (const side of ['start', 'end'] as const) {
             const ep = plainConnector[side];
             if (ep.kind === 'free') {
@@ -2456,6 +2751,7 @@ export class YorkieSlidesStore implements SlidesStore {
         if (next.type === 'connector') {
           (chAny as unknown as Record<'start' | 'end', Endpoint>).start = next.start;
           (chAny as unknown as Record<'start' | 'end', Endpoint>).end = next.end;
+          if (next.preset) (chAny as { preset?: ConnectorPreset }).preset = next.preset;
         }
       });
     }
@@ -2495,6 +2791,7 @@ export class YorkieSlidesStore implements SlidesStore {
     this.withUpdate((r) => {
       const s = r.slides.find((s) => s.id === slideId);
       if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const settlePins = this.holdCommentPins(r, s);
 
       const proxyElements = s.elements as unknown as ProxyArray;
 
@@ -2537,6 +2834,7 @@ export class YorkieSlidesStore implements SlidesStore {
           frame: applyGroupTransform(child.frame, plainGroup),
         } as YorkieElement;
         if (next.type === 'connector') {
+          Object.assign(next, mapConnectorPreset(child as ConnectorElement, (p) => applyGroupTransformToPoint(p.x, p.y, groupTx)));
           const c = next as unknown as { start: { kind: string; x: number; y: number }; end: { kind: string; x: number; y: number } };
           for (const side of ['start', 'end'] as const) {
             const ep = c[side];
@@ -2555,6 +2853,7 @@ export class YorkieSlidesStore implements SlidesStore {
       (parentArray as unknown as {
         splice(i: number, d: number, ...items: YorkieElement[]): void
       }).splice(groupIndex, 1, ...bakedChildren);
+      settlePins();
     });
 
     return childIds;

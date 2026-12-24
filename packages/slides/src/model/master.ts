@@ -1,4 +1,5 @@
-import type { Crop } from './element';
+import type { Element } from './element';
+import type { Picture } from './picture';
 import type { ColorRole, Fill, FontRole } from './theme';
 
 export type PlaceholderStyle = {
@@ -11,11 +12,7 @@ export type PlaceholderStyle = {
 
 /** Same shape as `BackgroundImage` in `presentation.ts`; kept inline
  *  here to avoid a circular dependency between master and presentation. */
-export type MasterBackgroundImage = {
-  src: string;
-  opacity?: number;
-  crop?: Crop;
-};
+export type MasterBackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'filters' | 'tile'>;
 
 export type MasterBackground = {
   fill: Fill;
@@ -31,6 +28,11 @@ export type Master = {
     body: PlaceholderStyle;
     [key: string]: PlaceholderStyle;
   };
+  /**
+   * Decoration (logos, bars) painted behind every slide on this master, under
+   * the layout's own. Absent ⇒ none; only the PPTX importer fills it.
+   */
+  staticElements?: Element[];
 };
 
 /**

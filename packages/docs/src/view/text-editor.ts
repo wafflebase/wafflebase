@@ -3,7 +3,7 @@ import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, 
 import { Doc, type EditContext } from '../model/document.js';
 import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
-import { serializeClipboard, deserializeClipboard, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
+import { serializeClipboard, deserializeClipboard, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
 import {
   Selection,
@@ -17,11 +17,13 @@ import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
+import { measureDrawnText } from './drawn-text.js';
+import { NO_LINK, runExtrasEqual } from '../model/run-extras.js';
 import type { TextMeasurer } from './measurer.js';
 import { HangulAssembler, isJamo, type HangulResult } from './hangul.js';
 import { detectUrlBeforeCursor, isSafeUrl } from './url-detect.js';
 import { findNextWordBoundary, findPrevWordBoundary, getWordRange } from './word-boundary.js';
-import { findVisualLine, hitTestLineAffinity } from './visual-line.js';
+import { findVisualLine, hitTestLineAffinity, ownsCaret } from './visual-line.js';
 import { detectTableBorder, createDragState, type BorderDragState } from './table-resize.js';
 import { computeCellLineLayouts } from './table-renderer.js';
 import { resolveNestedTableLayout } from './table-layout.js';
@@ -186,6 +188,13 @@ type CellGestureTarget =
       focus: DocPosition;
     };
 
+/** Open a link in a new tab. False when its scheme is not a safe one. */
+function openUrl(href: string): boolean {
+  if (!isSafeUrl(href)) return false;
+  window.open(href, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
 /**
  * Input handling for the document editor.
  * Uses a hidden textarea for keyboard input capture.
@@ -255,6 +264,12 @@ export class TextEditor {
    */
   private readOnly = false;
   /**
+   * Whether the host stores the paragraph fields only a presentation has. A
+   * document does not, so a paste into one leaves them behind; kept, they
+   * would show until the next read of the shared tree, and to no one else.
+   */
+  presentation = false;
+  /**
    * Link href under the pointer at read-only `mousedown`, resolved back on
    * `mouseup` to open the link on a pure click (no drag). `null` when the
    * press did not land on a link.
@@ -270,6 +285,8 @@ export class TextEditor {
   private getMeasurer: () => TextMeasurer;
   private getCanvasWidth: () => number;
   private getScaleFactor: () => number;
+  /** See {@link setContainerRotation}. */
+  private containerRotation = 0;
   private getCanvasOffsetTop: () => number;
   private requestRender: () => void;
   /**
@@ -338,6 +355,9 @@ export class TextEditor {
 
   /** Callback invoked when Cmd/Ctrl+K is pressed to request link insertion. */
   onLinkRequest?: () => void;
+
+  /** Offered every link that is followed; `true` when the host took it. */
+  onFollowLink?: (href: string) => boolean;
 
   /** Callback invoked when Cmd/Ctrl+F is pressed to open find bar. */
   onFindRequest?: () => void;
@@ -729,6 +749,11 @@ export class TextEditor {
    */
   setCursorTarget(el: HTMLElement | null): void {
     this.cursorTarget = el;
+  }
+
+  /** CSS rotation (radians) of the container, taken out of pointer positions. */
+  setContainerRotation(rotation: number): void {
+    this.containerRotation = rotation;
   }
 
   /**
@@ -1780,6 +1805,7 @@ export class TextEditor {
         // Paste-as-plain (Mod+Shift+V) skips it like the HTML format.
         if (json && !this.shiftHeld) {
           const data = deserializeClipboard(json);
+          if (!this.presentation) dropPresentationFields(data);
           // `dropStaleStyleOff` on both: `cloneTableCells` carries each
           // block's `type`/`headingLevel`, so a same-document paste keeps its
           // overrides live and the sweep is a no-op — but a paste from a
@@ -1821,10 +1847,10 @@ export class TextEditor {
     pageFirstRow: number;
     pageLastRow: number;
   } | null {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const mouseX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const mouseY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const mouseX = (at.x + this.container.scrollLeft) / s;
+    const mouseY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const layout = this.getLayout();
     const paginatedLayout = this.getPaginatedLayout();
@@ -2068,12 +2094,32 @@ export class TextEditor {
     this.isMouseDown = false;
   }
 
+  /**
+   * A client-space point relative to the container's top-left corner, in
+   * container CSS pixels, with the container's rotation taken out.
+   */
+  private containerPoint(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.container.getBoundingClientRect();
+    if (this.containerRotation === 0) {
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    }
+    // The bounds of a rotated box share its centre, but not its size.
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const cos = Math.cos(this.containerRotation);
+    const sin = Math.sin(this.containerRotation);
+    return {
+      x: dx * cos + dy * sin + this.container.offsetWidth / 2,
+      y: dy * cos - dx * sin + this.container.offsetHeight / 2,
+    };
+  }
+
   private isPointInSelection(clientX: number, clientY: number): boolean {
     if (!this.selection.hasSelection()) return false;
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(clientX, clientY);
     const s = this.getScaleFactor();
-    const x = (clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
     const rects = this.editContext === 'body'
       ? this.selection.getSelectionRects(
         this.getPaginatedLayout(), this.getLayout(), this.getMeasurer(), this.getCanvasWidth(),
@@ -2123,9 +2169,8 @@ export class TextEditor {
     // Ctrl+Click (or Cmd+Click on Mac) on a link opens it in a new tab
     if (e.ctrlKey || e.metaKey) {
       const href = this.getLinkHrefAtMouse(e);
-      if (href && isSafeUrl(href)) {
+      if (href && (this.onFollowLink?.(href) || openUrl(href))) {
         e.preventDefault();
-        window.open(href, '_blank', 'noopener,noreferrer');
         return;
       }
     }
@@ -2204,10 +2249,10 @@ export class TextEditor {
     // the region via ensureHeader/ensureFooter), so it is view-only-gated;
     // in read-only the body stays the sole selectable/copyable context.
     if (!this.readOnly) {
-      const rect = this.container.getBoundingClientRect();
+      const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
-      const canvasX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-      const canvasY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+      const canvasX = (at.x + this.container.scrollLeft) / s;
+      const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
       const paginatedLayout = this.getPaginatedLayout();
       // Always detect margin areas so double-click can create header/footer
       const target = resolveClickTarget(
@@ -2278,10 +2323,10 @@ export class TextEditor {
       const layout = this.getLayout();
       const lb = layout.blocks.find((b) => b.block.id === pos.blockId);
       if (lb?.layoutTable) {
-        const rect = this.container.getBoundingClientRect();
+        const at = this.containerPoint(e.clientX, e.clientY);
         const s = this.getScaleFactor();
-        const mouseX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-        const mouseY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+        const mouseX = (at.x + this.container.scrollLeft) / s;
+        const mouseY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
         const cellAddr = this.resolveTableCellClick(pos.blockId, mouseX, mouseY);
         if (cellAddr) {
@@ -2426,11 +2471,11 @@ export class TextEditor {
 
     // During border drag: update drag position and guideline
     if (this.borderDragState) {
-      const rect = this.container.getBoundingClientRect();
+      const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
       const pixel = this.borderDragState.type === 'column'
-        ? (e.clientX - rect.left + this.container.scrollLeft) / s
-        : (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+        ? (at.x + this.container.scrollLeft) / s
+        : (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
       this.borderDragState.currentPixel = Math.max(
         this.borderDragState.minPixel,
         Math.min(this.borderDragState.maxPixel, pixel),
@@ -2501,9 +2546,7 @@ export class TextEditor {
         !range ||
         (range.anchor.blockId === range.focus.blockId &&
           range.anchor.offset === range.focus.offset);
-      if (collapsed && isSafeUrl(href)) {
-        window.open(href, '_blank', 'noopener,noreferrer');
-      }
+      if (collapsed && !this.onFollowLink?.(href)) openUrl(href);
     }
   };
 
@@ -2577,10 +2620,10 @@ export class TextEditor {
       return;
     }
 
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(clientX, clientY);
     const s = this.getScaleFactor();
-    const x = (clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     const result = paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),
@@ -2700,11 +2743,15 @@ export class TextEditor {
       }
 
       if (scrollDelta !== 0) {
+        const before = this.container.scrollTop;
         this.container.scrollTop += scrollDelta;
-        this.updateDragSelection(
-          this.container.getBoundingClientRect().left + 1,
-          this.lastMouseClientY,
-        );
+        // A text box does not scroll; there the pointer still names the focus.
+        if (this.container.scrollTop !== before) {
+          this.updateDragSelection(
+            this.container.getBoundingClientRect().left + 1,
+            this.lastMouseClientY,
+          );
+        }
       }
 
       this.dragScrollRAF = requestAnimationFrame(scrollStep);
@@ -3833,7 +3880,7 @@ export class TextEditor {
       isAtLinkTrailingEdge(this.doc, this.cursor.position) ||
       !!(prev && 'href' in prev && prev.href === undefined);
     this.pending?.set(
-      exitsLink ? { ...seed, href: undefined } : seed,
+      exitsLink ? { ...seed, ...NO_LINK } : seed,
       this.cursor.position,
     );
   }
@@ -4671,7 +4718,12 @@ export class TextEditor {
       return this.sliceBlockRange(cell.blocks, start, end);
     }
 
-    return this.sliceBlockRange(layout.blocks.map((lb) => lb.block), start, end);
+    // The laid-out blocks give the order, the document the content: a text box
+    // lays out transformed copies (scaled sizes, private font names), which
+    // must not reach the clipboard.
+    const stored = new Map(this.doc.getContextBlocks().map((b) => [b.id, b]));
+    const blocks = layout.blocks.map((lb) => stored.get(lb.block.id) ?? lb.block);
+    return this.sliceBlockRange(blocks, start, end);
   }
 
   /**
@@ -5094,13 +5146,15 @@ export class TextEditor {
       a.letterSpacing === b.letterSpacing &&
       a.wordSpacing === b.wordSpacing &&
       a.charScale === b.charScale &&
+      a.caps === b.caps &&
       a.fontSize === b.fontSize &&
       a.fontFamily === b.fontFamily &&
       a.color === b.color &&
       a.backgroundColor === b.backgroundColor &&
       a.superscript === b.superscript &&
       a.subscript === b.subscript &&
-      a.href === b.href
+      a.href === b.href &&
+      runExtrasEqual(a, b)
     );
   }
 
@@ -5354,7 +5408,24 @@ export class TextEditor {
     const layout = this.getLayout();
     const canvasWidth = this.getCanvasWidth();
 
-    const newY = pixel.y + pixel.height * direction + pixel.height / 2;
+    // At the end of a column the next line is at the top of another one.
+    if (layout.columns) {
+      const lines = paginatedLayout.pages[0].lines;
+      const here = findPageForPosition(paginatedLayout, pos.blockId, pos.offset, layout, this.cursor.lineAffinity)?.pageLine;
+      const next = here && lines[lines.indexOf(here) + direction];
+      if (here && next && next.line.column !== here.line.column) {
+        const shift = layout.columns.lefts[next.line.column ?? 0] - layout.columns.lefts[here.line.column ?? 0];
+        const y = getPageYOffset(paginatedLayout, 0) + next.y + next.line.height / 2;
+        const moved = paginatedPixelToPosition(paginatedLayout, layout, pixel.x + shift, y, canvasWidth);
+        if (moved) {
+          this.cursor.lineAffinity = moved.lineAffinity;
+          return moved;
+        }
+      }
+    }
+
+    const step = layout.reversed ? -direction : direction;
+    const newY = pixel.y + pixel.height * step + pixel.height / 2;
     const result = paginatedPixelToPosition(
       paginatedLayout, layout, pixel.x, newY, canvasWidth,
     );
@@ -5554,10 +5625,10 @@ export class TextEditor {
     if (this.editContext !== 'body') {
       return this.getHFPositionFromMouse(e);
     }
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const x = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     return paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),
@@ -5579,10 +5650,10 @@ export class TextEditor {
     const hf = this.editContext === 'header' ? this.doc.document.header : this.doc.document.footer;
     if (!hf) return undefined;
 
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const canvasX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const canvasY = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
+    const canvasX = (at.x + this.container.scrollLeft) / s;
+    const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const paginatedLayout = this.getPaginatedLayout();
     const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
@@ -5639,10 +5710,10 @@ export class TextEditor {
             const runEnd = run.x + run.width;
             if (localX <= runEnd) {
               // Binary search within run for exact character
-              const font = resolveInlineFont(run.inline.style);
+              const font = resolveInlineFont(run.inline.style, run.vertical);
               let bestOffset = 0;
               for (let c = 0; c <= run.text.length; c++) {
-                const w = measurer.measureWidth(run.text.slice(0, c), font);
+                const w = measureDrawnText(measurer, run.text.slice(0, c), font);
                 if (run.x + w > localX) break;
                 bestOffset = c;
               }
@@ -5755,9 +5826,9 @@ export class TextEditor {
     if (targetLine) {
       const measurer = this.getMeasurer();
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
-          if (measurer.measureWidth(run.text.slice(0, i), font) + run.x >= cellLocalX) {
+          if (measureDrawnText(measurer, run.text.slice(0, i), font) + run.x >= cellLocalX) {
             return { blockId: targetBlock.id, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }
         }
@@ -5869,10 +5940,10 @@ export class TextEditor {
    * Resolve a mouse event to a cell block ID and character offset within a table cell.
    */
   private resolveOffsetInCell(blockId: string, cellAddr: CellAddress, e: MouseEvent): CellHitTest {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const logicalX = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const logicalY = (e.clientY - rect.top - this.getCanvasOffsetTop() + this.container.scrollTop) / s;
+    const logicalX = (at.x + this.container.scrollLeft) / s;
+    const logicalY = (at.y - this.getCanvasOffsetTop() + this.container.scrollTop) / s;
     return this.resolveOffsetInCellAtXY(blockId, cellAddr, logicalX, logicalY);
   }
 
@@ -6052,9 +6123,9 @@ export class TextEditor {
 
     if (targetLine) {
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
-          const w = measurer.measureWidth(run.text.slice(0, i), font) + run.x;
+          const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= localX) {
             const cellBlockId = dataBlock.tableData!.rows[cellAddr.rowIndex].cells[cellAddr.colIndex].blocks[currentBlockIndex].id;
             return { blockId: cellBlockId, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
@@ -6204,9 +6275,9 @@ export class TextEditor {
     if (targetLine) {
       const measurer = this.getMeasurer();
       for (const run of targetLine.runs) {
-        const font = resolveInlineFont(run.inline.style);
+        const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
-          const w = measurer.measureWidth(run.text.slice(0, i), font) + run.x;
+          const w = measureDrawnText(measurer, run.text.slice(0, i), font) + run.x;
           if (w >= cellLocalX) {
             return { blockId: cellBlockId, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }
@@ -6399,11 +6470,12 @@ export class TextEditor {
     const lineOffset = pos.offset - charsBeforeLine;
 
     let charCount = 0;
-    for (const run of pageLine.line.runs) {
+    for (const [ri, run] of pageLine.line.runs.entries()) {
       const runLength = run.charEnd - run.charStart;
-      if (lineOffset >= charCount && lineOffset <= charCount + runLength) {
+      if (ownsCaret(pageLine.line, ri, lineOffset - charCount, lineAffinity)) {
         const localOff = lineOffset - charCount;
-        const charX = localOff > 0 ? run.charOffsets[localOff - 1] : 0;
+        const fromStart = localOff > 0 ? run.charOffsets[localOff - 1] : 0;
+        const charX = run.rtl ? run.width - fromStart : fromStart;
         const x = pageX + pageLine.x + run.x + charX;
         return { x, y: pageY + pageLine.y, height: pageLine.line.height };
       }
@@ -6488,10 +6560,10 @@ export class TextEditor {
    * Used for Ctrl+Click to open links.
    */
   private getLinkHrefAtMouse(e: MouseEvent): string | undefined {
-    const rect = this.container.getBoundingClientRect();
+    const at = this.containerPoint(e.clientX, e.clientY);
     const s = this.getScaleFactor();
-    const x = (e.clientX - rect.left + this.container.scrollLeft) / s;
-    const y = (e.clientY - rect.top - this.getCanvasOffsetTop()) / s;
+    const x = (at.x + this.container.scrollLeft) / s;
+    const y = (at.y - this.getCanvasOffsetTop()) / s;
     const scrollY = this.container.scrollTop / s;
     const result = paginatedPixelToPosition(
       this.getPaginatedLayout(), this.getLayout(), x, y + scrollY, this.getCanvasWidth(),
@@ -6577,7 +6649,7 @@ export class TextEditor {
     if (!isAtLinkTrailingEdge(this.doc, pos)) return;
     const base = this.getStyleAtCursor();
     const visual = this.pending?.has() ? { ...base, ...this.pending.get()! } : base;
-    this.pending?.set({ ...visual, href: undefined }, pos);
+    this.pending?.set({ ...visual, ...NO_LINK }, pos);
   }
 
   dispose(): void {

@@ -40,7 +40,7 @@ import { CommentBody } from "./CommentBody";
 import { CommentComposer, type MentionMember } from "./CommentComposer";
 import { commentsMessages } from "../messages";
 
-type Props<A extends CommentAnchor> = {
+export type CommentThreadCardProps<A extends CommentAnchor> = {
   thread: Thread<A>;
   currentUserId?: string;
   /** When true, all mutation controls are hidden. */
@@ -79,7 +79,7 @@ type Moderation = {
  * rest and brightens on hover or focus, and the reply box is always
  * present so a single click on a marker is enough to start typing.
  */
-export function CommentThreadCard<A extends CommentAnchor>(props: Props<A>) {
+export function CommentThreadCard<A extends CommentAnchor>(props: CommentThreadCardProps<A>) {
   // The document comes from the editor route (`/:type/:id`), or from the
   // shared view, which provides it with its token (`CommentDocumentContext`),
   // so every comment surface gets Report and Block without plumbing. Off
@@ -99,7 +99,7 @@ export function CommentThreadCard<A extends CommentAnchor>(props: Props<A>) {
 function ModeratedThreadCard<A extends CommentAnchor>({
   document,
   ...props
-}: Props<A> & { document: CommentDocument }) {
+}: CommentThreadCardProps<A> & { document: CommentDocument }) {
   const reports = useMyCommentReports(document.documentId);
   const blocked = useBlockedIds();
   const report = useReportComment(document);
@@ -124,7 +124,7 @@ function ThreadCardView<A extends CommentAnchor>({
   onEdit,
   onDelete,
   moderation,
-}: Props<A> & { moderation?: Moderation }) {
+}: CommentThreadCardProps<A> & { moderation?: Moderation }) {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [reporting, setReporting] = useState<Comment | null>(null);
   const [resolving, setResolving] = useState(false);
@@ -176,6 +176,7 @@ function ThreadCardView<A extends CommentAnchor>({
             {c.author.username}
           </strong>
           <time>{formatRelativeTime(c.createdAt)}</time>
+          {c.author.userId.startsWith("import:") && <span>{t.imported}</span>}
           {c.editedAt && c.editedAt > c.createdAt && <span>{t.edited}</span>}
 
           <div className="ml-auto flex items-center gap-0.5">

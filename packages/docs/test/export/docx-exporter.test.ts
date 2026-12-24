@@ -293,6 +293,18 @@ describe('DocxExporter', () => {
     expect(back.blocks[0].inlines.map((i) => i.style.charScale)).toEqual([0.9, undefined]);
   });
 
+  it('should round-trip capitals through <w:caps> and <w:smallCaps>', async () => {
+    const doc: Document = {
+      blocks: [{
+        id: generateBlockId(), type: 'paragraph',
+        inlines: [{ text: 'All', style: { caps: 'all' } }, { text: 'Small', style: { caps: 'small' } }],
+        style: { ...DEFAULT_BLOCK_STYLE },
+      }],
+    };
+    const back = await DocxImporter.import(await (await DocxExporter.export(doc)).arrayBuffer());
+    expect(back.blocks[0].inlines.map((i) => [i.text, i.style.caps])).toEqual([['All', 'all'], ['Small', 'small']]);
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],

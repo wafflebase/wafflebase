@@ -97,6 +97,15 @@ importers:
       '@duckdb/node-api':
         specifier: 1.5.5-r.2
         version: 1.5.5-r.2
+      '@expo-google-fonts/noto-sans-math':
+        specifier: 0.4.2
+        version: 0.4.2
+      '@expo-google-fonts/noto-sans-symbols':
+        specifier: 0.4.1
+        version: 0.4.1
+      '@expo-google-fonts/noto-sans-symbols-2':
+        specifier: 0.4.1
+        version: 0.4.1
       '@google-cloud/bigquery':
         specifier: ^9.0.1
         version: 9.0.1
@@ -424,6 +433,10 @@ importers:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@25.4.0)(@vitest/coverage-v8@4.1.12)(jsdom@28.0.0(@noble/hashes@1.8.0))(vite@6.4.6(@types/node@25.4.0)(jiti@2.6.1)(lightningcss@1.29.2)(terser@5.51.3)(tsx@4.21.0)(yaml@2.8.3))
+    optionalDependencies:
+      '@resvg/resvg-js':
+        specifier: ^2.6.2
+        version: 2.6.2
 
   packages/core:
     devDependencies:
@@ -2248,6 +2261,15 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@expo-google-fonts/noto-sans-math@0.4.2':
+    resolution: {integrity: sha512-Kgj0kKibznTLYcbpR8Tk2ybr76uMOyrlyoP5F9G+0UiJzAMA4zG/XIlrgXKzfFGERhA0Rc3vbwDeeTxwXPlaYg==}
+
+  '@expo-google-fonts/noto-sans-symbols-2@0.4.1':
+    resolution: {integrity: sha512-jFymG5s4OLlXpy9E9FQvSXpSnf43BIYcJiPXEHSw6LFNvbahkjmUWb/cj4vsX/KdUksGLTPbjB9iRuu8L3yJ8A==}
+
+  '@expo-google-fonts/noto-sans-symbols@0.4.1':
+    resolution: {integrity: sha512-LlXM1nLfz0FO1UA/COHlVau8DcDsvex3uWVA/BqeT8tJt+Hk8ju5XfmoShdjiW8IP4Z3ukKp7VFh4DDmNImYKA==}
 
   '@floating-ui/core@1.6.9':
     resolution: {integrity: sha512-uMXCuQ3BItDUbAMhIXw7UPXRfAlOAvZzdK9BWpE60MCn+Svt3aLn9jsPTi/WNGlRUu2uI0v5S7JiIUsbsvh3fw==}
@@ -11868,6 +11890,12 @@ snapshots:
   '@exodus/bytes@1.14.1(@noble/hashes@1.8.0)':
     optionalDependencies:
       '@noble/hashes': 1.8.0
+
+  '@expo-google-fonts/noto-sans-math@0.4.2': {}
+
+  '@expo-google-fonts/noto-sans-symbols-2@0.4.1': {}
+
+  '@expo-google-fonts/noto-sans-symbols@0.4.1': {}
 
   '@floating-ui/core@1.6.9':
     dependencies:

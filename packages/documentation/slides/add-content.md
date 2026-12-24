@@ -33,6 +33,13 @@ To reorder, drag a thumbnail up or down the strip, or click it and press `âŒ˜+â†
 
 A deck always keeps at least one slide, so you can't delete every slide.
 
+## Group slides into sections
+
+1. Right-click a slide in the slide list and select **Add section**. The section takes that slide and the ones after it, up to the next section.
+2. Type a name.
+
+Click a section's name to collapse or open it; only you see it collapsed. Right-click the name to rename, move, or remove the section. Removing a section keeps its slides. To move slides to another section, drag them there. On a phone, press and hold a slide or a section's name in the strip instead.
+
 ## Change a slide's layout
 
 1. Right-click the slide's thumbnail, or an empty part of the slide.

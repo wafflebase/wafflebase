@@ -1,3 +1,4 @@
+import { normalizeCustomShows } from './links';
 import type { Guide, GuideAxis, SlidesDocument } from './presentation';
 import {
   DOCS_PX_PER_PT,
@@ -7,7 +8,9 @@ import {
 } from './presentation';
 import type { Fill, GradientFill, ThemeColor } from './theme';
 import { DEFAULT_MASTER } from './master';
+import { normalizeDeckFonts } from './deck-fonts';
 import { generateId } from './element';
+import { migrateSections } from './sections';
 import { defaultLight } from '../themes/default-light';
 
 /**
@@ -25,8 +28,8 @@ const LAYOUT_ID_MIGRATIONS = new Map<string, string>([
 
 /**
  * Migrate just the document metadata: fill defaults and preserve the
- * optional fields (`unit`, `pxPerPt`, `slideHeight`, `recentColors`) that
- * would otherwise be dropped on every read. Split out of
+ * optional fields (`unit`, `pxPerPt`, `slideHeight`, `firstSlideNumber`,
+ * `recentColors`, `fonts`) that would otherwise be dropped on every read. Split out of
  * {@link migrateDocument} so `SlidesStore.readMeta()` can migrate meta
  * without scaffolding a whole default document (themes / masters / …).
  */
@@ -63,6 +66,10 @@ export function migrateMeta(rawMeta: unknown): import('./presentation').Meta {
     // `PUT .../content` with no band of its own.
     meta.slideHeight = Math.min(MAX_DECK_SLIDE_HEIGHT, m.slideHeight);
   }
+  if (Number.isInteger(m?.firstSlideNumber) && m.firstSlideNumber !== 1) {
+    // PowerPoint takes 0 to 9999.
+    meta.firstSlideNumber = Math.min(9999, Math.max(0, m.firstSlideNumber));
+  }
   // Preserve recent colors. Re-enforce the same normalization `pushRecent`
   // applies on write (lower-case, de-dupe most-recent-first, cap at
   // MAX_RECENT_COLORS) so an externally-authored or pre-cap deck can't
@@ -80,6 +87,10 @@ export function migrateMeta(rawMeta: unknown): import('./presentation').Meta {
     }
     if (colors.length > 0) meta.recentColors = colors;
   }
+  const customShows = normalizeCustomShows(m?.customShows);
+  if (customShows.length > 0) meta.customShows = customShows;
+  const fonts = normalizeDeckFonts(m?.fonts);
+  if (fonts.length > 0) meta.fonts = fonts;
   return meta;
 }
 
@@ -90,7 +101,7 @@ export function migrateDocument(input: unknown): SlidesDocument {
     ? raw.themes
     : [defaultLight];
   const masters = Array.isArray(raw?.masters) && raw.masters.length > 0
-    ? raw.masters
+    ? raw.masters.map(migrateMaster)
     : [DEFAULT_MASTER];
   const layouts = Array.isArray(raw?.layouts) ? raw.layouts.map(migrateLayout) : [];
   const slides = Array.isArray(raw?.slides) ? raw.slides.map(migrateSlide) : [];
@@ -128,7 +139,8 @@ export function migrateDocument(input: unknown): SlidesDocument {
     const masterId = firstStringId(masters);
     if (masterId !== undefined) meta.masterId = masterId;
   }
-  return { meta, themes, masters, layouts, slides, guides };
+  const sections = migrateSections(raw?.sections);
+  return { meta, themes, masters, layouts, slides, guides, ...(sections.length > 0 && { sections }) };
 }
 
 /**
@@ -154,16 +166,62 @@ function migrateGuide(g: any): Guide {
   return { id, axis, position };
 }
 
+function migrateMaster(master: any): any {
+  if (master?.staticElements === undefined) return master;
+  return { ...master, staticElements: paintableElements(master.staticElements) };
+}
+
 function migrateLayout(layout: any): any {
   const out: Record<string, unknown> = {
     id: layout?.id ?? 'blank',
     masterId: layout?.masterId ?? 'default',
     name: layout?.name ?? layout?.id ?? 'Layout',
     placeholders: layout?.placeholders ?? [],
-    staticElements: layout?.staticElements ?? [],
+    staticElements: paintableElements(layout?.staticElements),
   };
   if (layout?.background != null) out.background = migrateBackground(layout.background);
+  if (layout?.hideMasterShapes === true) out.hideMasterShapes = true;
   return out;
+}
+
+/** Deeper nesting than any real decoration; stops a hostile one early. */
+const MAX_DECORATION_DEPTH = 32;
+
+/**
+ * The entries of a stored element list that every reader can walk. Layout and
+ * master decoration paints on each slide using it and has no codec, so an
+ * entry a peer wrote without its required parts is dropped here rather than
+ * throwing in the renderer.
+ */
+function paintableElements(raw: any, depth = 0): any[] {
+  if (!Array.isArray(raw) || depth > MAX_DECORATION_DEPTH) return [];
+  return raw.flatMap((el) => {
+    const f = el?.frame;
+    if (![f?.x, f?.y, f?.w, f?.h, f?.rotation].every(Number.isFinite)) return [];
+    const { data } = el;
+    switch (el.type) {
+      case 'connector':
+        return el.start && el.end && el.arrowheads ? [el] : [];
+      case 'group':
+        return data ? [{ ...el, data: { ...data, children: paintableElements(data.children, depth + 1) } }] : [];
+      case 'text':
+        return Array.isArray(data?.blocks) ? [el] : [];
+      case 'shape':
+        return data && (data.text == null || Array.isArray(data.text.blocks)) ? [migrateElement(el)] : [];
+      case 'table':
+        return Array.isArray(data?.columnWidths) &&
+          Array.isArray(data.rows) &&
+          data.rows.every(
+            (r: any) => Array.isArray(r?.cells) && r.cells.every((c: any) => c?.style && Array.isArray(c.body?.blocks)),
+          )
+          ? [el]
+          : [];
+      case 'image':
+        return typeof data?.src === 'string' ? [el] : [];
+      default:
+        return data ? [el] : [];
+    }
+  });
 }
 
 function migrateSlide(slide: any): any {
@@ -179,9 +237,14 @@ function migrateSlide(slide: any): any {
     elements: Array.isArray(slide?.elements) ? slide.elements.map(migrateElement) : [],
     notes: slide?.notes ?? [],
   };
-  // Preserve optional transition and animations fields.
+  // Preserve the optional fields.
   if (slide?.transition != null) migrated.transition = slide.transition;
   if (slide?.animations != null) migrated.animations = slide.animations;
+  if (slide?.triggers != null) migrated.triggers = slide.triggers;
+  if (slide?.hidden === true) migrated.hidden = true;
+  if (typeof slide?.masterId === 'string' && slide.masterId) migrated.masterId = slide.masterId;
+  if (slide?.hideMasterShapes === true) migrated.hideMasterShapes = true;
+  if (typeof slide?.sectionId === 'string' && slide.sectionId) migrated.sectionId = slide.sectionId;
   return migrated;
 }
 
@@ -232,9 +295,13 @@ function wrapColor(c: unknown): ThemeColor {
 export function migrateGradientFill(raw: any): GradientFill {
   return {
     kind: 'gradient',
-    type: raw?.type === 'radial' ? 'radial' : 'linear',
+    type: raw?.type === 'radial' || raw?.type === 'rect' || raw?.type === 'shape' ? raw.type : 'linear',
     angle: typeof raw?.angle === 'number' ? raw.angle : 0,
     center: raw?.center,
-    stops: Array.isArray(raw?.stops) ? raw.stops : [],
+    ...(raw?.size ? { size: raw.size } : {}),
+    // A stop without a position or a color would throw in the renderer.
+    stops: Array.isArray(raw?.stops)
+      ? raw.stops.filter((s: any) => Number.isFinite(s?.pos) && s.color?.kind)
+      : [],
   };
 }

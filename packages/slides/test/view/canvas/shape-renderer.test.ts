@@ -203,13 +203,17 @@ describe('drawShape — freeform', () => {
   });
 });
 
-describe('drawShape — donut (evenodd fill rule)', () => {
-  it('passes the evenodd fill rule to ctx.fill so the hole shows', () => {
+describe('drawShape — donut', () => {
+  it('winds its hole the other way, so the nonzero rule leaves it open', () => {
+    const winding: boolean[] = [];
+    vi.spyOn(Path2D.prototype, 'ellipse').mockImplementation((...a) => void winding.push(!!a[7]));
     const ctx = createCtxSpy();
     drawShape(asCtx(ctx), size, shape({ kind: 'donut', fill: srgb('#abc') }), THEME);
     expect(ctx.fill).toHaveBeenCalledTimes(1);
     expect(ctx.fill.mock.calls[0][0]).toBeInstanceOf(Path2D);
-    expect(ctx.fill.mock.calls[0][1]).toBe('evenodd');
+    expect(ctx.fill.mock.calls[0][1]).toBe('nonzero');
+    expect(winding.slice(0, 8)).toEqual([...Array(4).fill(false), ...Array(4).fill(true)]);
+    vi.restoreAllMocks();
   });
 });
 
@@ -253,5 +257,49 @@ describe('shapeTextInset', () => {
       h: 40,
       rotation: 0,
     });
+  });
+});
+
+describe('drawShape — presets of several paths', () => {
+  it('paints the faces of a can in order, the lid lighter, then its lines', () => {
+    const ctx = createCtxSpy();
+    const fills: unknown[] = [];
+    ctx.fill.mockImplementation(() => void fills.push(ctx.fillStyle));
+    const stroke = { color: '#000000', width: 2 };
+    drawShape(asCtx(ctx), size, shape({ kind: 'can', fill: srgb('#4472C4'), stroke }), THEME);
+    expect(fills).toEqual(['#4472C4', '#8FAADC']);
+    expect(ctx.stroke).toHaveBeenCalledTimes(1);
+    expect(ctx.stroke.mock.invocationCallOrder[0]).toBeGreaterThan(ctx.fill.mock.invocationCallOrder[1]);
+  });
+
+  it('keeps text off the point of a long chevron, whatever its adjustment', () => {
+    // The point is half the height long, not half the width.
+    const pad = { left: 0, top: 0, right: 0, bottom: 0 };
+    expect(shapeTextInset('chevron', 400, 80, pad)).toEqual({ left: 40, top: 0, right: 40, bottom: 0 });
+    expect(shapeTextInset('chevron', 400, 80, pad, [100000])).toEqual({ left: 80, top: 0, right: 80, bottom: 0 });
+    expect(shapeTextInset('pentagonArrow', 400, 80, pad).right).toBe(20);
+  });
+});
+
+describe('the text rectangle of a flipped shape', () => {
+  const pad = { left: 1, top: 2, right: 3, bottom: 4 };
+
+  it('mirrors with the outline, but not the padding', () => {
+    const plain = shapeTextInset('leftArrowCallout', 200, 100, pad);
+    expect(plain.left).toBeGreaterThan(50);
+    expect(shapeTextInset('leftArrowCallout', 200, 100, pad, undefined, { flipH: true })).toEqual({
+      ...plain, left: plain.right - 3 + 1, right: plain.left - 1 + 3,
+    });
+    const up = shapeTextInset('triangle', 200, 100, pad);
+    expect(shapeTextInset('triangle', 200, 100, pad, undefined, { flipV: true })).toEqual({
+      ...up, top: up.bottom - 4 + 2, bottom: up.top - 2 + 4,
+    });
+  });
+
+  it('is where the editor puts its box', () => {
+    const frame = { x: 0, y: 0, w: 200, h: 100, rotation: 0 };
+    const none = { left: 0, top: 0, right: 0, bottom: 0 };
+    const right = shapeTextFrame('rightArrowCallout', frame, none);
+    expect(shapeTextFrame('leftArrowCallout', { ...frame, flipH: true }, none)).toEqual(right);
   });
 });

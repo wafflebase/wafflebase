@@ -9,7 +9,10 @@
 
 import type { SlidesDocument } from '../../model/presentation.js';
 import { deckSlideHeight } from '../../model/presentation.js';
+import { normalizeCustomShows } from '../../model/links.js';
+import { sectionsExtXml } from './sections.js';
 import { pxToEmuY } from './units.js';
+import { attr } from './xml.js';
 
 /** Fixed page width — the logical 1920-px canvas maps to 13.333". */
 const SLIDE_CX = 12_192_000;
@@ -25,10 +28,7 @@ function slideSizeType(cy: number): string {
 }
 
 /** First slide id (PowerPoint convention; stays fixed for all slides). */
-const FIRST_SLIDE_ID = 256;
-
-/** Fixed master id (arbitrary large int, matches PowerPoint convention). */
-const MASTER_ID = 2147483648;
+export const FIRST_SLIDE_ID = 256;
 
 /**
  * Serialize a `SlidesDocument` metadata into a complete `<p:presentation>`
@@ -39,16 +39,20 @@ const MASTER_ID = 2147483648;
  * @param slideRIds - Ordered list of relationship IDs for each slide (rId1,
  *   rId2, …) as emitted by the orchestrator's `addRel` calls on
  *   `ppt/presentation.xml`.
- * @param masterRId - Relationship ID for the single slide master.
+ * @param masters - Id and relationship ID of each slide master, the deck's
+ *   own first.
+ * @param embeddedFontLst - `<p:embeddedFontLst>` XML, or '' without fonts.
  */
 export function presentationToXml(
   deck: SlidesDocument,
   slideRIds: string[],
-  masterRId: string,
+  masters: ReadonlyArray<{ id: number; rId: string }>,
+  embeddedFontLst = '',
+  notesMasterRId?: string,
 ): string {
   const masterIdLst =
     `<p:sldMasterIdLst>` +
-    `<p:sldMasterId id="${MASTER_ID}" r:id="${masterRId}"/>` +
+    masters.map((m) => `<p:sldMasterId id="${m.id}" r:id="${m.rId}"/>`).join('') +
     `</p:sldMasterIdLst>`;
 
   const sldIdEntries = slideRIds
@@ -65,17 +69,36 @@ export function presentationToXml(
   // Notes size (standard A4-portrait proportions matching PowerPoint default).
   const notesSz = `<p:notesSz cx="6858000" cy="9144000"/>`;
 
+  const ext = sectionsExtXml(deck, (i) => FIRST_SLIDE_ID + i);
+
+  const first = deck.meta.firstSlideNumber;
+  const firstSlideNum =
+    Number.isInteger(first) && first !== 1 ? ` firstSlideNum="${Math.min(9999, Math.max(0, first!))}"` : '';
+
+  const rIdOf = new Map(deck.slides.map((s, i) => [s.id, slideRIds[i]]));
+  const shows = normalizeCustomShows(deck.meta.customShows).map(({ name, slideIds }, i) => {
+    const slides = slideIds.flatMap((id) => (rIdOf.has(id) ? [`<p:sld r:id="${rIdOf.get(id)}"/>`] : []));
+    return `<p:custShow${attr('name', name)} id="${i}"><p:sldLst>${slides.join('')}</p:sldLst></p:custShow>`;
+  });
+  const custShowLst = shows.length > 0 ? `<p:custShowLst>${shows.join('')}</p:custShowLst>` : '';
+
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<p:presentation` +
     ` xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"` +
     ` xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"` +
     ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"` +
+    firstSlideNum +
+    (embeddedFontLst && ` embedTrueTypeFonts="1"`) +
     `>` +
     masterIdLst +
+    (notesMasterRId ? `<p:notesMasterIdLst><p:notesMasterId r:id="${notesMasterRId}"/></p:notesMasterIdLst>` : '') +
     sldIdLst +
     sldSz +
     notesSz +
+    embeddedFontLst +
+    custShowLst +
+    (ext && `<p:extLst>${ext}</p:extLst>`) +
     `</p:presentation>`
   );
 }

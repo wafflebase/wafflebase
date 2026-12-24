@@ -130,7 +130,7 @@ export function bandLayoutNumerics<T>(layout: T): T {
 }
 
 /**
- * Band a master's placeholder typography.
+ * Band a master's placeholder typography and the text of its decoration.
  *
  * A `PlaceholderStyle` is not a `Block`, but it carries the same
  * `fontSize` / `lineHeight` pair and reaches the same sinks:
@@ -150,6 +150,8 @@ export function bandLayoutNumerics<T>(layout: T): T {
  * named ones, because it is an open map (`caption`, `big-number`, …).
  */
 export function bandMasterNumerics<T>(master: T): T {
+  const statics = asRecord(master)?.staticElements;
+  if (Array.isArray(statics)) for (const entry of statics) bandElementNumerics(entry);
   const styles = asRecord(asRecord(master)?.placeholderStyles);
   if (!styles) return master;
   for (const key of Object.keys(styles)) {

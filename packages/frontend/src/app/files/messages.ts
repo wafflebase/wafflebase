@@ -35,11 +35,8 @@ export const filesMessages = defineMessages({
       pages: "PDF pages",
       commentOnSelection: "Comment on selection",
       comment: "Comment",
-      threadDetail: "Comment thread detail",
-      closeComments: "Close comments panel",
       commentBy: (name: string) => `Comment by ${name}`,
       unknownAuthor: "unknown",
-      back: "Back",
     },
   },
   ko: {
@@ -75,11 +72,8 @@ export const filesMessages = defineMessages({
       pages: "PDF 페이지",
       commentOnSelection: "선택 영역에 댓글 달기",
       comment: "댓글",
-      threadDetail: "댓글 스레드 세부정보",
-      closeComments: "댓글 패널 닫기",
       commentBy: (name: string) => `${name} 님의 댓글`,
       unknownAuthor: "알 수 없음",
-      back: "뒤로",
     },
   },
 });

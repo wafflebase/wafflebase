@@ -1,9 +1,12 @@
-import type { Theme } from "@wafflebase/slides";
+import { resolveFontFamily } from "@wafflebase/docs";
+import { aliasFontFamily, type FontAliases, type Theme } from "@wafflebase/slides";
 import { slidesMessages } from "./slides.messages";
 import { themeDisplayName } from "./theme-panel-helpers";
 
 interface ThemeThumbnailProps {
   theme: Theme;
+  /** The deck's embedded fonts, for a theme of the deck itself. */
+  fonts?: FontAliases;
   selected: boolean;
   onClick: () => void;
 }
@@ -18,7 +21,7 @@ interface ThemeThumbnailProps {
  * class would still need per-theme inline overrides. Keeping all
  * style sources in one place makes the swatch easy to scan.
  */
-export function ThemeThumbnail({ theme, selected, onClick }: ThemeThumbnailProps) {
+export function ThemeThumbnail({ theme, fonts, selected, onClick }: ThemeThumbnailProps) {
   const c = theme.colors;
   const name = themeDisplayName(theme);
   return (
@@ -44,7 +47,7 @@ export function ThemeThumbnail({ theme, selected, onClick }: ThemeThumbnailProps
       <div
         style={{
           color: c.text,
-          fontFamily: theme.fonts.heading,
+          fontFamily: resolveFontFamily(aliasFontFamily(theme.fonts.heading, fonts)),
           fontSize: 18,
           fontWeight: 600,
           lineHeight: 1,

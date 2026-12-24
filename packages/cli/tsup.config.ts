@@ -13,6 +13,8 @@ export default defineConfig({
   platform: 'node',
   target: 'node20',
   noExternal: [/^@wafflebase\//],
+  // A native module, optional at runtime (`src/slides/svg-rasterizer.ts`).
+  external: ['@resvg/resvg-js'],
   clean: true,
   dts: false,
   splitting: false,

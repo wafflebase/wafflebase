@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   BUILT_IN_LAYOUTS,
   BUILT_IN_THEMES,
@@ -486,7 +486,7 @@ function makeAdjustmentsPilotDoc(): SlidesDocument {
 }
 
 /**
- * Renders the 24 shapes that P3-A.2 added to ADJUSTMENT_HANDLES at
+ * Renders the 24 shapes that P3-A.2 added handles to at
  * their OOXML default adjustments. Catches path-builder regressions
  * on the sweep shapes; the pilot 9 keep their own scenario above.
  *
@@ -1798,12 +1798,11 @@ function SlidesToolbarMultiSelectScenario() {
 
 function SlidesThemePanelScenario() {
   const store = useMemo(() => new MemSlidesStore(), []);
-  const [currentThemeId] = useState("default-light");
   return (
     <div className="flex justify-center bg-background">
       <ThemePanel
         store={store}
-        currentThemeId={currentThemeId}
+        currentMasterId={undefined}
         onClose={() => undefined}
       />
     </div>

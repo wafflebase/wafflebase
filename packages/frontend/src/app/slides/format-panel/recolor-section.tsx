@@ -8,7 +8,7 @@ export interface RecolorSectionProps {
   onCommit: (ids: readonly string[], recolor: ImageRecolor) => void;
 }
 
-const PRESETS: ReadonlyArray<ImageRecolor> = ['none', 'grayscale', 'sepia'];
+const PRESETS = ['none', 'grayscale', 'sepia'] as const;
 
 export function RecolorSection({ elements, onCommit }: RecolorSectionProps) {
   // `undefined` when the selection mixes recolor values; treat absent as

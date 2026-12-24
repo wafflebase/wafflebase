@@ -14,6 +14,11 @@ export const motionPanelMessages = defineMessages({
       slow: "Slow",
       medium: "Medium",
       fast: "Fast",
+      seconds: (s: string) => `${s} s`,
+      advanceOnClick: "Advance on click",
+      advanceAfter: "After (s)",
+      advanceAfterLabel: "Advance to the next slide after this many seconds",
+      off: "Off",
       applyToAll: "Apply to all slides",
       types: {
         none: "None",
@@ -98,6 +103,11 @@ export const motionPanelMessages = defineMessages({
       slow: "느리게",
       medium: "보통",
       fast: "빠르게",
+      seconds: (s: string) => `${s}초`,
+      advanceOnClick: "클릭하면 다음으로",
+      advanceAfter: "시간(초) 후",
+      advanceAfterLabel: "이 시간(초)이 지나면 다음 슬라이드로 이동",
+      off: "끔",
       applyToAll: "모든 슬라이드에 적용",
       types: {
         none: "없음",

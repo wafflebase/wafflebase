@@ -27,6 +27,7 @@ import {
   useHeaderBusy,
   useHeaderPlacement,
 } from "@/components/header-placement";
+import { useSlidesComments } from "./comments/slides-comments-context";
 import { exportSlidesPdfAndDownload } from "./pdf-actions";
 import { exportSlidesPptxAndDownload } from "./pptx-actions";
 import { updateExportToast } from "../docs/export-utils";
@@ -35,6 +36,7 @@ import { slidesMessages } from "./slides.messages";
 interface SlidesExportButtonProps {
   store: SlidesStore | null;
   title: string;
+  documentId?: string;
   disabled?: boolean;
 }
 
@@ -47,9 +49,11 @@ interface SlidesExportButtonProps {
 export function SlidesExportButton({
   store,
   title,
+  documentId,
   disabled,
 }: SlidesExportButtonProps) {
   const [exporting, setExporting] = useHeaderBusy("slides-export");
+  const comments = useSlidesComments();
   const placement = useHeaderPlacement();
   // Inset in the menu so the rows line up with its checked panel rows.
   const inMenu = placement === "menu";
@@ -105,7 +109,18 @@ export function SlidesExportButton({
         className="cursor-pointer"
         inset={inMenu}
         disabled={unavailable}
-        onSelect={() => runExport("PPTX", exportSlidesPptxAndDownload)}
+        onSelect={() =>
+          runExport("PPTX", (doc, name, onProgress) =>
+            exportSlidesPptxAndDownload(doc, name, onProgress, {
+              documentId,
+              comments: comments?.threads,
+              onCommentsDropped: (n) =>
+                toast.warning(msg.export.commentsLeftOut(n)),
+              onObjectsDropped: (n) =>
+                toast.warning(msg.export.objectsLeftOut(n)),
+            }),
+          )
+        }
       >
         <IconFileTypePpt size={16} />
         PowerPoint (.pptx)

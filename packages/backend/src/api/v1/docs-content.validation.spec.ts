@@ -247,3 +247,100 @@ describe('assertValidSlidesBody bands master placeholder typography', () => {
     expect(() => assertValidSlidesBody(deck)).not.toThrow();
   });
 });
+
+describe('assertValidSlidesBody bands presentation paragraphs', () => {
+  it('keeps what the readers understand and drops the rest', () => {
+    const data = {
+      columns: { count: 1e9, gap: 'x' },
+      rotation: 'x',
+      blocks: [
+        {
+          id: 'b',
+          inlines: [],
+          style: {
+            tabStops: Array.from({ length: 100 }, () => ({ pos: 5 })),
+            defaultTab: 0,
+          },
+          marker: { numbering: '"/>', startAt: 1e99, sizeShare: 'big' },
+        },
+      ],
+    };
+    assertValidSlidesBody(deckWithTextBody(data));
+    expect(data.columns).toEqual({ count: 16, gap: 0 });
+    expect(data).not.toHaveProperty('rotation');
+    const { style, marker } = data.blocks[0];
+    expect(style.tabStops).toHaveLength(32);
+    expect(style.tabStops[0]).toEqual({ pos: 5, align: 'left' });
+    expect(style).not.toHaveProperty('defaultTab');
+    expect(marker).toEqual({ startAt: 32767 });
+  });
+
+  it('leaves a valid body as it was', () => {
+    const data = {
+      columns: { count: 2, gap: 10, rtl: true },
+      rotation: 1,
+      blocks: [
+        {
+          id: 'b',
+          inlines: [],
+          style: { tabStops: [{ pos: 5, align: 'decimal' }], defaultTab: 48 },
+          marker: { numbering: 'circleNumDbPlain', startAt: 2, sizeShare: 0.5 },
+        },
+      ],
+    };
+    const before = structuredClone(data);
+    assertValidSlidesBody(deckWithTextBody(data));
+    expect(data).toEqual(before);
+  });
+});
+
+describe('the motion and media of a deck', () => {
+  const deckOf = (slide: Record<string, unknown>, data?: unknown) => {
+    const deck = deckWithTextBody({ blocks: [] });
+    const [first] = deck.slides as Record<string, unknown>[];
+    Object.assign(first, slide);
+    if (data) first.elements = [{ id: 'e1', type: 'image', frame: {}, data }];
+    return deck;
+  };
+  const src = '/media/00000000-0000-4000-8000-000000000000.mp4';
+
+  it('keeps what is well formed', () => {
+    const deck = deckOf(
+      {
+        transition: { type: 'fade', durationMs: 1, effect: 'wheel' },
+        triggers: [
+          { elementId: 'e1', animations: [{ elementId: 'e1', timing: '{}' }] },
+        ],
+      },
+      { src: 'a', media: { kind: 'video', src, volume: 9, junk: 1 } },
+    );
+    expect(() => assertValidSlidesBody(deck)).not.toThrow();
+    const [slide] = deck.slides as { elements: { data: unknown }[] }[];
+    expect(slide.elements[0].data).toEqual({
+      src: 'a',
+      media: { kind: 'video', src },
+    });
+  });
+
+  it.each([
+    [{ transition: { effect: 1 } }],
+    [{ transition: { sound: {} } }],
+    [{ animations: [{ sound: 1 }] }],
+    [{ triggers: {} }],
+    [{ triggers: [null, { animations: [{ timing: {} }] }] }],
+    [{ animations: [{ timing: [] }] }],
+  ])('refuses %j', (slide) => {
+    expect(() => assertValidSlidesBody(deckOf(slide))).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('refuses a medium from anywhere else', () => {
+    for (const bad of ['https://a.b/c.mp4', `${src}/..`, undefined]) {
+      const data = { src: 'a', media: { kind: 'video', src: bad } };
+      expect(() => assertValidSlidesBody(deckOf({}, data))).toThrow(
+        BadRequestException,
+      );
+    }
+  });
+});

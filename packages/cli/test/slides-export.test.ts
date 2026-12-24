@@ -37,6 +37,33 @@ describe('exportPptxCli', () => {
     expect(zip.file('ppt/slides/slide1.xml')).not.toBeNull();
   });
 
+  it('writes the comment threads it is given', async () => {
+    const comments = [
+      {
+        id: 't1',
+        anchor: { kind: 'slides', slideId: 's1', slide: 1 },
+        comments: [
+          { id: 'c1', body: 'Look', createdAt: 0, author: { userId: '1', username: 'ann' } },
+        ],
+        resolved: false,
+        createdAt: 0,
+      },
+      { id: 't2', anchor: { kind: 'other' }, comments: [], resolved: false, createdAt: 0 },
+    ];
+    const zip = await JSZip.loadAsync(await exportPptxCli(deck(), { comments }));
+    const parts = Object.keys(zip.files).filter((f) => f.startsWith('ppt/comments/') && !f.endsWith('/'));
+    expect(parts).toHaveLength(1);
+    expect(await zip.file(parts[0])!.async('string')).toContain('Look');
+  });
+
+  it('says when threads of deleted slides are left out', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gone = { id: 't', anchor: { kind: 'slides', slideId: 'gone' }, comments: [], resolved: false, createdAt: 0 };
+    await exportPptxCli(deck(), { comments: [gone] });
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/1 comment thread.*deleted/));
+    warn.mockRestore();
+  });
+
   it('embeds a fetched image', async () => {
     const bytes = await exportPptxCli(deckWithImage(), {
       imageFetcher: async () =>

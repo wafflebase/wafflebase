@@ -22,6 +22,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { FolderModule } from './folder/folder.module';
 import { MiroModule } from './miro/miro.module';
 import { NotificationModule } from './notification/notification.module';
+import { isHighVolumePath } from './logging/high-volume-path';
 import { logSafeUrl } from './logging/log-safe-url';
 import { LakehouseModule } from './lakehouse/lakehouse.module';
 import { TemplateModule } from './template/template.module';
@@ -59,17 +60,13 @@ import { FormModule } from './form/form.module';
         // (POST/PUT/PATCH/DELETE) gets info so the audit trail covers
         // doc create, import, share, invite, api-key, datasource, etc.
         // Three paths stay at debug because they're high-volume and not
-        // individually audit-worthy: image upload/fetch, document preview
+        // individually audit-worthy: image and font upload/fetch, document preview
         // upload/fetch, and cell-level CRUD via CLI. 5xx pages on-call, 4xx
         // warns.
         customLogLevel: (req, res, err) => {
           if (err || res.statusCode >= 500) return 'error';
           if (res.statusCode >= 400) return 'warn';
-          const isHighVolumePath =
-            /\/images(?:\/|$)/.test(req.url ?? '') ||
-            /\/thumbnail(?:\?|$)/.test(req.url ?? '') ||
-            /\/cells(?:\/|$)/.test(req.url ?? '');
-          if (isHighVolumePath) return 'debug';
+          if (isHighVolumePath(req.url)) return 'debug';
           const isMutation =
             req.method !== 'GET' &&
             req.method !== 'HEAD' &&

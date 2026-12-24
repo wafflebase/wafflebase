@@ -556,6 +556,14 @@ describe('PdfPainter letter and word spacing', () => {
     expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width * 0.8 - 3 + 4, 5);
   });
 
+  it('draws capitals, small ones at 80 % of the size', async () => {
+    expect((await paint({ fontSize: 10, caps: 'all' }, 'straße')).drawn.map((d) => d.text)).toEqual(['STRASSE']);
+    const { drawn } = await paint({ fontSize: 10, caps: 'small' }, 'Aa');
+    expect(drawn.map((d) => d.text)).toEqual(['A', 'A']);
+    expect(drawn[1].width).toBeCloseTo(drawn[0].width * 0.8, 5);
+    expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width, 5);
+  });
+
   it('draws an unspaced run whole', async () => {
     const { drawn, operators } = await paint({ fontSize: 10 }, 'ab cd');
     expect(drawn.map((d) => d.text)).toEqual(['ab cd']);

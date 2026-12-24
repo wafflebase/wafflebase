@@ -1,6 +1,6 @@
 ---
 title: slides-fonts
-target-version: 0.4.6
+target-version: 0.7.3
 ---
 
 <!-- Make sure to append document link in design README.md after creating the document. -->
@@ -21,9 +21,9 @@ entries) with **per-font lazy loading** (`ensureFontLink`), a
 **"More fonts…" search dialog** over the full ~1,900-family Google Fonts
 library (`font-catalog.full.ts`, dynamic-imported), and a per-browser
 **recent-fonts** list. On the export side, **license-aware embedding is
-partly shipped** (P3-a: Docs PDF embeds curated Google Fonts); a
-per-presentation used-fonts set, license-notices page, and PPTX
-embedding remain (see the Phased rollout table).
+partly shipped** (P3-a: Docs PDF embeds curated Google Fonts, and PPTX export
+writes a deck's own embedded fonts back); a per-presentation used-fonts set,
+license-notices page, and PPTX embedding of catalog fonts remain (see the Phased rollout table).
 
 The shared text-formatting components (`font-catalog.ts`,
 `font-family-picker.tsx`, `fonts.ts`) are used by **both Docs and
@@ -53,7 +53,11 @@ editors; Slides is the driving surface.
 - **User-uploaded brand fonts** (Canva Brand Kit style). Deferred — it
   introduces a license-attestation flow we do not need while we stay
   inside Google Fonts. Noted as a future phase only.
-- **Self-hosting the font files.** We keep using the Google Fonts CSS
+  `POST /fonts` exists for deck imports and is not that feature: nothing in
+  the product offers a font upload.
+- **Self-hosting the font files.** Deck-embedded fonts are the exception
+  (see [Embedded fonts in imported decks](#embedded-fonts-in-imported-decks)).
+  For the catalog we keep using the Google Fonts CSS
   API for on-screen serving. Self-hosting is revisited only if CSP /
   offline requirements force it.
 - **Variable-font axis UI** (weight/optical-size sliders). Out of scope;
@@ -257,7 +261,7 @@ the curated families used on Latin text and `pdf-painter.ts`
 `embedAllFonts` subset-embeds regular + bold (italic via oblique shim).
 Scope is the curated catalog only; full-library picks and system fonts
 fall back to Helvetica/Times. Slides PDF export is raster, so it embeds
-nothing. License notices (P3-b) and PPTX embedding (P3-c) remain. See
+nothing. License notices (P3-b) and PPTX embedding of catalog fonts (P3-c) remain. See
 [`docs/design/docs/docs-pdf-export.md`](../docs/docs-pdf-export.md).
 
 How it shipped: `pdf-fonts.ts` historically hardcoded four Noto KR URLs
@@ -274,6 +278,147 @@ it on the in-app **open-source notices** page (P3-b), and — for PPTX
 (P3-c) — embed per OOXML font-embedding rules. Without the embed path a
 deck using a fancy font would export with a fallback face, so P0–P2
 (on-screen) and this embed path were designed together.
+
+### Embedded fonts in imported decks
+
+A `.pptx` can carry its fonts (`<p:embeddedFontLst>` in
+`ppt/presentation.xml`). Without them, text falls back to another face with
+other widths, so lines wrap differently than in PowerPoint.
+
+**Import** (`packages/slides/src/import/pptx/embedded-fonts.ts`). Each
+`<p:embeddedFont>` names a typeface and up to four parts (`regular`, `bold`,
+`italic`, `boldItalic`). A part is an EOT container whose last `FontDataSize`
+bytes are the font; a bare TrueType/OpenType file is accepted too. The bytes
+are untrusted, so every offset is checked. XOR-encrypted and MTX-compressed EOTs
+are unpacked (`mtx.ts`, after the W3C MicroType Express submission). A font whose
+OS/2 table is missing or forbids embedding is skipped. Only typefaces the deck uses are uploaded, once per part. A
+face that is skipped, or whose upload fails, counts as `skippedFonts` in the
+`ImportReport` and never aborts the import.
+
+**Model.** `meta.fonts?: { family, src, weight?, style? }[]`, capped at 64.
+`family` is the declared typeface, which is what text runs reference; the
+file's internal name may differ. PowerPoint does not embolden a face that is
+itself a weight ("X Bold", or an OS/2 weight other than 400), but a browser
+would, so such a face is registered for `1 1000`. A plain regular face stays
+normal, so the Bold button still shows bold.
+
+**Storage.** `POST /fonts` (session required) and `GET /fonts/:id` (public)
+sit in the image module and share its bucket. The CLI uploads through
+`POST /api/v1/workspaces/:wid/fonts`, guarded and throttled like the v1 image
+route. Its workspace only authorizes the upload: both routes run one validator
+(`packages/backend/src/image/font-upload.ts`) and store under the same `fonts/`
+prefix, so the returned `src` is the same `/fonts/<id>`. The server decides from the
+bytes: sfnt magic, table bounds, `fsType`, and a 10 MB cap. It serves only
+`font/ttf` or `font/otf`, with `nosniff`. `src` is stored as the relative path
+`/fonts/<uuid>.<ext>`.
+
+**Loading** (`packages/frontend/src/app/slides/deck-fonts.ts`). `src` is
+peer-writable, so `migrateMeta` drops, and `fontUrl` refuses, anything but that
+exact path. Otherwise a collaborator could make every viewer request a URL of
+their choice. The editor, mobile view, shared view, board, revision preview, PDF
+export, thumbnail and `slides render` hook all use it. Presentation mode runs
+over a mounted view and repaints on `loadingdone`.
+
+**Private names.** `document.fonts` is one global set, while family names are
+unique only per deck: a deck's "Inter" must not redraw the app's menus, nor its
+"Montserrat" another document. So a face is registered under a private name,
+`wafflebase-deck-font-N`, one per distinct set of files (`deckFontAliases`), and
+the stored family never changes. Text is matched to it at layout time only:
+
+- The painters, connector labels, tables and the in-place editor already copy
+  blocks before layout to scale fonts. The same step (`aliasBlockFonts`) turns a
+  family into `family + U+0001 + private name` (`withFontFace`).
+- Docs' `resolveFontFamily`, which every canvas font string goes through, puts
+  the private name first and the family's usual stack behind it, so a glyph the
+  embedded file lacks still comes from the catalog face or the Noto fallback.
+  Metrics and symbol bullets look at the family alone.
+- PDF export matches faces by stored family and never sees the private name.
+  The clipboard copies stored blocks, not laid-out ones, for the same reason.
+
+A face is held: it stays while a surface shows its document and goes with the
+last holder.
+
+**Order.** A deck may embed 64 files of 10 MB. `trackDeckFonts` loads the faces
+of the current slide and its neighbours (decoration included), then slide by
+slide outwards. The other faces are not connected to `document.fonts` until the
+first ones are in, or the thumbnail strip would request them all; after that,
+the browser fetches a face as soon as text painted with it appears. Moving to
+another slide loads its faces at once. Faces nothing uses are never fetched.
+The browser fires `loadingdone` only when *no* load is pending, so one slow file
+would hold back the repaint for all: each face announces its own arrival with
+the same event. The editors, the text box being edited, the presenter, the
+thumbnails and the board minimap drop their measurements and repaint on it.
+
+**Rasters measure once.** `loadDeckFonts` loads the *resolved* stack
+(including the injected Noto KR) with the deck's own characters, weights and
+styles, then clears the width cache. Loading only the declared family, without
+sample text, let `unicode-range` subsets arrive after the first measurement.
+It waits for the embedded faces the pages paint with, and only those.
+
+**PPTX export** (`packages/slides/src/export/pptx/embedded-fonts.ts`). The
+faces of `meta.fonts` that the deck uses are written back as `.fntdata`:
+uncompressed EOT v2.2, the form Canva writes, around the untouched file, so
+export then import returns the same bytes. Weight and style choose the part; a
+`1 1000` face goes to `regular`, where it came from. Bytes come from the
+injected `fetchFont`, which is only ever called with a `/fonts/<id>` path. The
+export checks `fsType` again. A font that cannot be fetched or embedded goes to
+`onFontError` and is left out; it never fails the export.
+
+**Copying between decks and boards.** The slides clipboard payload carries the
+`meta.fonts` entries its elements use. Text copied from inside a text box carries
+them under a MIME type of its own (`FONTS_MIME`), next to the docs payload. Any page can write the clipboard, so a paste keeps
+only entries that pass `normalizeDeckFonts` and whose family the pasted
+elements use. `SlidesStore.addDeckFonts` appends them in the paste's own batch,
+one undo step. A family the target already has is left alone, because another
+file under that name would redraw its existing text; the rest are added as
+whole families within the cap of 64. Only the entries are copied: both decks
+then point at one stored file. Boards store the same `meta.fonts` and use the
+same loader, exports included. Fonts pasted into an open text box load at once
+(`holdFonts`) and are stored when the text is committed, in the same undo step.
+
+#### Licensing policy
+
+- `fsType` decides. Restricted (`0x0002`), preview & print (`0x0004`, because
+  our documents are editable) and bitmap-only (`0x0200`) fonts are refused, by
+  the importer and again by the server. Installable (0), editable (`0x0008`)
+  and no-subsetting (`0x0100`; we keep the whole file) are accepted.
+- `fsType` is the font's own declaration, **not proof of a licence**. The
+  importing user remains responsible for having the right to use the font.
+- The file is served by unguessable URL, like images: anyone who can open the
+  deck, or who has the URL, can download it. Fonts are never listed, offered
+  to other documents, or added to the picker catalog.
+
+#### Limits
+
+- PPTX export embeds only fonts the deck brought with it, not catalog fonts.
+- Copying a document keeps its `/fonts/` URLs, as it does `/images/` ones.
+  Nothing deletes a font when its deck is deleted, also as for `/images/`.
+- A paste between two servers keeps the family name only: the font's path does
+  not exist on the other one. Text pasted into a word document or a sheet keeps
+  its family name only as well.
+- The font menus preview a family with its catalog face, not the embedded one.
+- An embedded font may be a subset: characters typed later that it lacks fall
+  back.
+
+### Symbol fonts in imported decks
+
+Text in Wingdings, Wingdings 2 and 3, Webdings and Symbol is imported as Unicode
+(`import/pptx/symbol-fonts.ts`), as few readers have those fonts. Many of the
+characters are in no ordinary font either, so a run or bullet that has one names
+`Noto Sans Symbols 2` (`SYMBOL_FONT` in the docs package).
+
+- `resolveFontFamily` turns that name into Noto Sans Symbols 2, Noto Sans
+  Symbols, Noto Sans Math and Noto Sans KR. Between them they have every
+  character of the mapping. `symbol-fonts.test.ts` keeps the list.
+- Its first use calls the loader the app registers (`setSymbolFontLoader`), which
+  links the three from Google Fonts. Browsers fetch only the ranges they paint.
+  A deck without such text loads nothing. The fonts are not in the font menu.
+- The server preview has them as npm packages; see
+  [mcp-preview.md](../mcp-preview.md).
+- A few characters no font has are mapped to near ones. A code the original font
+  has no character for, or that Unicode lacks (the Windows and Apple logos),
+  stays as it is and counts in `textApproximated`. A metafile is an image, where
+  web fonts do not load, so rare symbols in it count in `metafilesApproximated`.
 
 ### Phased rollout
 

@@ -66,6 +66,7 @@ export function SlideGroup({ store, editor }: SlideGroupProps) {
     pickerCloseRef.current = showLayoutPicker(document.body, {
       store,
       trigger: el,
+      slideId: editor?.getCurrentSlideId(),
       anchor: { x: rect.left, y: rect.bottom + 4 },
       onPick: (layoutId) => {
         addSlideAfterCurrent(layoutId);
@@ -74,7 +75,7 @@ export function SlideGroup({ store, editor }: SlideGroupProps) {
         pickerCloseRef.current = null;
       },
     });
-  }, [store, addSlideAfterCurrent]);
+  }, [store, editor, addSlideAfterCurrent]);
 
   // Close the popover if the component unmounts mid-pick.
   useEffect(() => () => pickerCloseRef.current?.(), []);

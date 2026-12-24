@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { createInterface } from 'node:readline';
 import type {
+  SlideCommentThread,
   SlidesDocument,
   UploadImage,
 } from '@wafflebase/slides/node';
@@ -12,8 +13,10 @@ import {
 } from './pptx-import.js';
 import type { ImportReport } from '@wafflebase/slides/node';
 import { EXIT_SYSTEM_ERROR, exitCodeForStatus } from '../errors.js';
+import { importHooks, type ImportUploadClient } from './import-hooks.js';
 import { errorEnvelope, upstreamErrorJson } from '../output/formatter.js';
 import { seg } from '../client/url.js';
+import type { SlidesContentBody } from '../client/http-client.js';
 
 /**
  * Parsing surface — split out so tests can inject a stub that returns
@@ -24,21 +27,32 @@ import { seg } from '../client/url.js';
 export type SlidesImportParser = (
   buf: Uint8Array,
   opts?: CliPptxImportOptions,
-) => Promise<{ document: SlidesDocument; report: ImportReport }>;
+) => Promise<ParsedDeck>;
+
+export interface ParsedDeck {
+  document: SlidesDocument;
+  /** The review comments of the file, sent along with the deck. */
+  comments?: SlideCommentThread[];
+  report: ImportReport;
+}
+
+function contentBody({ document, comments = [] }: ParsedDeck): SlidesContentBody {
+  return comments.length > 0 ? { ...document, comments } : document;
+}
 
 /**
  * Minimal HTTP surface `runSlidesImport` needs from the CLI's
  * `HttpClient`. Spelled out so tests can pass a stub without depending
  * on the full client. Mirrors `ImportClient` in `../docs/import.ts`.
  */
-export interface SlidesImportClient {
+export interface SlidesImportClient extends ImportUploadClient {
   createDocument: (
     title: string,
     type?: 'doc' | 'sheet' | 'slides',
   ) => Promise<{ ok: boolean; status: number; data: unknown }>;
   putSlidesContent: (
     docId: string,
-    deck: SlidesDocument,
+    deck: SlidesContentBody,
   ) => Promise<{ ok: boolean; status: number; data: unknown }>;
 }
 
@@ -149,6 +163,11 @@ export async function runSlidesImport(
     command,
   } = args;
 
+  const hooks: CliPptxImportOptions = {
+    ...importHooks(client, dryRun),
+    ...(uploadImage && { uploadImage }),
+  };
+
   const inferredTitle = args.title ?? defaultTitleFor(file);
 
   if (replace) {
@@ -176,9 +195,10 @@ export async function runSlidesImport(
       }
     }
     const buf = await io.readBytes(file);
-    const parsed = await safeImportPptx(buf, uploadImage, io, parser, command);
+    const parsed = await safeImportPptx(buf, hooks, io, parser, command);
     if (parsed === null) return { exitCode: 1 };
-    const { document: deck, report } = parsed;
+    const { report } = parsed;
+    const deck = contentBody(parsed);
     if (dryRun) {
       io.stdout(
         JSON.stringify(
@@ -188,7 +208,7 @@ export async function runSlidesImport(
             // preview has to be the path the live PUT would take.
             path: `/documents/${seg(replace)}/content`,
             body: deck,
-            report: summariseReport(report),
+            report: report.counters(),
           },
           null,
           2,
@@ -203,7 +223,7 @@ export async function runSlidesImport(
     }
     io.stdout(
       JSON.stringify(
-        { id: replace, replaced: true, report: summariseReport(report) },
+        { id: replace, replaced: true, report: report.counters() },
         null,
         2,
       ),
@@ -213,7 +233,7 @@ export async function runSlidesImport(
 
   // Default flow: POST + PUT.
   const buf = await io.readBytes(file);
-  const parsedNew = await safeImportPptx(buf, uploadImage, io, parser, command);
+  const parsedNew = await safeImportPptx(buf, hooks, io, parser, command);
   if (parsedNew === null) return { exitCode: 1 };
   const { document: deck, report } = parsedNew;
   // The parser fills `meta.title` with whatever string the .pptx carries
@@ -230,7 +250,7 @@ export async function runSlidesImport(
           path: '/documents',
           body: { title: inferredTitle, type: 'slides' },
           followUp: { method: 'PUT', path: '/documents/<new-id>/content' },
-          report: summariseReport(report),
+          report: report.counters(),
         },
         null,
         2,
@@ -255,7 +275,7 @@ export async function runSlidesImport(
     return { exitCode: EXIT_SYSTEM_ERROR };
   }
 
-  const put = await client.putSlidesContent(newId, deck);
+  const put = await client.putSlidesContent(newId, contentBody(parsedNew));
   if (!put.ok) {
     io.stderr(upstreamErrorJson(put, command));
     return { exitCode: exitCodeForStatus(put.status) };
@@ -263,7 +283,7 @@ export async function runSlidesImport(
 
   io.stdout(
     JSON.stringify(
-      { id: newId, title: inferredTitle, report: summariseReport(report) },
+      { id: newId, title: inferredTitle, report: report.counters() },
       null,
       2,
     ),
@@ -277,27 +297,6 @@ function defaultTitleFor(file: string): string {
 }
 
 /**
- * Collect the parser's `ImportReport` counters into a plain object so
- * the CLI can print them as JSON. We surface every counter rather than
- * the `.summary()` string so agentic callers can parse without
- * regex-matching prose.
- */
-function summariseReport(report: ImportReport): Record<string, number> {
-  // `tablesFlattened` / `tableMergesIgnored` / `tableBordersApproximated`
-  // were retired when the structured-TableElement importer landed
-  // (slides-tables P2). Tables now round-trip without lossy fallbacks,
-  // so there's no per-table counter to surface — a clean import shows
-  // empty parts and the standard "no fallbacks" line.
-  return {
-    groupsFlattened: report.groupsFlattened,
-    textBoxesPreScaled: report.textBoxesPreScaled,
-    unknownShapes: report.unknownShapes,
-    unknownLayoutTypes: report.unknownLayoutTypes,
-    skippedImages: report.skippedImages,
-  };
-}
-
-/**
  * Run `importPptx` and turn `InvalidPptxError` into a structured stderr
  * body + `null` return so callers can short-circuit with `exitCode: 1`
  * while keeping the rest of the error envelope (`HTTP_ERROR`,
@@ -305,13 +304,13 @@ function summariseReport(report: ImportReport): Record<string, number> {
  */
 async function safeImportPptx(
   buf: Uint8Array,
-  uploadImage: UploadImage | undefined,
+  hooks: CliPptxImportOptions,
   io: SlidesImportIO,
   parser: SlidesImportParser,
   command?: string,
-): Promise<{ document: SlidesDocument; report: ImportReport } | null> {
+): Promise<ParsedDeck | null> {
   try {
-    return await parser(buf, { uploadImage });
+    return await parser(buf, hooks);
   } catch (e) {
     if (e instanceof InvalidPptxError) {
       io.stderr(errorEnvelope(e.code, e.message, command));

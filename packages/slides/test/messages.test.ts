@@ -68,13 +68,11 @@ describe('Korean UI', () => {
     setLocale('ko');
     expect(
       formatAdjustments(
-        [
-          { name: 'Head length', defaultValue: 0, min: 0, max: 1, axisLabel: 'head' },
-          { name: 'Tail length', defaultValue: 0, min: 0, max: 1, axisLabel: 'tail' },
-        ],
-        [1, 0],
+        'blockArc',
+        { controls: [{ index: 0, axis: 'angle' }, { index: 2, axis: 'radius' }] },
+        [10800000, 0, 25000],
       ),
-    ).toBe('화살촉: 1 / 꼬리: 0');
+    ).toBe('각도: 180° / 반경: 25.0%');
   });
 
   it('creates a new deck with Korean defaults, leaving English decks alone', () => {

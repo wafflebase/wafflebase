@@ -384,7 +384,7 @@ A thread looks like this:
 
 `GET /comments`
 
-Returns `{ "threads": [ ... ] }`, oldest first. For a sheet, threads from every tab are included, tab by tab in tab order.
+Returns `{ "threads": [ ... ] }`, oldest first. For a sheet, threads from every tab are included, tab by tab in tab order. For a presentation, each thread also has `slide`, the slide's number from 1 (`null` once it is deleted), and `orphaned`.
 
 ### Start a thread
 
@@ -394,6 +394,8 @@ Returns `{ "threads": [ ... ] }`, oldest first. For a sheet, threads from every 
 |---|---|---|
 | `body` | All | The comment text. Required, not blank |
 | `tabId`, `ref` | Sheet | The tab and cell, such as `tab-1` and `B3` |
+| `slideId` | Presentation | The slide to comment on |
+| `elementId`, `x`, `y` | Presentation | Optional. An object of that slide for the thread to follow, a point in slide pixels, or both |
 | `pageIndex`, `rect` | PDF | 0-based page and a region `{ x, y, w, h }` with each value 0 to 1 |
 
 ```bash

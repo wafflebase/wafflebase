@@ -12,6 +12,7 @@ import type {
   CommentAuthor,
   Thread,
 } from '@wafflebase/sheets';
+import type { SlideCommentThread } from '@wafflebase/slides';
 import { detachYorkieValue, unwrapJson } from './yorkie-json';
 
 /**
@@ -20,8 +21,8 @@ import { detachYorkieValue, unwrapJson } from './yorkie-json';
  * Comments live only inside the Yorkie CRDT — no table, no service — so the
  * `/api/v1` comment routes are the first backend code that writes them. The
  * map is `sheets[tabId].comments` for a spreadsheet and `root.comments` for a
- * word-processor document or a PDF, but the *thread* shape is identical in all
- * three (`@wafflebase/sheets` owns the canonical `Thread`), so every function
+ * word-processor document, a PDF or a deck, but the *thread* shape is identical in all
+ * of them (`@wafflebase/sheets` owns the canonical `Thread`), so every function
  * here takes the map rather than the root and works both on a Yorkie proxy
  * inside `doc.update` and on a plain object in a unit test.
  *
@@ -261,6 +262,28 @@ export function commentAuthorId(comment: Comment | undefined): string | null {
 
 export function applyAddThread(map: ThreadMap, thread: AnyThread): void {
   map[thread.id] = thread;
+}
+
+/**
+ * Add the threads of an imported file. A thread the document already has is
+ * left alone, so sending a deck back never overwrites a conversation.
+ */
+export function applyImportedThreads(
+  map: ThreadMap,
+  threads: readonly SlideCommentThread[],
+): void {
+  for (const t of threads) {
+    if (findThread(map, t.id)) continue;
+    applyAddThread(map, {
+      ...t,
+      createdAt: toYorkieMs(t.createdAt),
+      comments: t.comments.map((c) => ({
+        ...c,
+        createdAt: toYorkieMs(c.createdAt),
+        ...(c.editedAt !== undefined && { editedAt: toYorkieMs(c.editedAt) }),
+      })),
+    });
+  }
 }
 
 export function applyAddReply(thread: AnyThread, reply: Comment): void {

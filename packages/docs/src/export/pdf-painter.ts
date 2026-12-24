@@ -5,8 +5,8 @@ import {
   setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
-import type { Document, PageSetup, TableCell } from '../model/types.js';
-import { LIST_INDENT_PX, UNORDERED_MARKERS } from '../model/types.js';
+import type { Block, Document, PageSetup, TableCell } from '../model/types.js';
+import { listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
@@ -20,6 +20,7 @@ import {
   type TableBand,
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
+import { drawnPieces } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -75,6 +76,16 @@ function drawSpacedText(
     if (/[ \u00a0]$/.test(chunk)) x += wordPt;
   }
   page.pushOperators(popGraphicsState());
+}
+
+/** The item's marker, or the built-in bullet when `font` lacks an authored one. */
+function drawableMarker(block: Block, font: PDFFont, label: string | undefined): string {
+  const marker = listMarkerText(block, label);
+  if (!block.marker?.char || block.listKind !== 'unordered') return marker;
+  const known = new Set(font.getCharacterSet());
+  return [...marker].every((c) => known.has(c.codePointAt(0)!))
+    ? marker
+    : listMarkerText({ ...block, marker: undefined }, label);
 }
 
 const PX_PER_PT = 96 / 72;
@@ -427,24 +438,13 @@ export class PdfPainter {
     const block = ctx.doc.blocks[pl.blockIndex];
     if (!block || block.type !== 'list-item') return;
 
-    // Normalized rather than read raw — the level is multiplied into the
-    // marker's x below, and a poisoned one from a peer would put NaN
-    // coordinates into pdf-lib. See `normalizeListLevel`.
-    const level = normalizeListLevel(block.listLevel);
-    const marker = block.listKind === 'unordered'
-      ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-      : (ctx.listCounters?.get(block.id) ?? '1.');
-    if (!marker) return;
 
-    // Match canvas: markerX = pageX + margins.left + LIST_INDENT_PX *
-    // level + LIST_INDENT_PX / 2 - 4. In PDF land each page is its own
-    // coord space (no `pageX`), and `pl.x === margins.left` for body
-    // lines — so the equivalent is `pl.x + LIST_INDENT_PX * level +
-    // LIST_INDENT_PX / 2 - 4`.
-    const markerXpx = pl.x + LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
+    // Same position as canvas. In PDF land each page is its own coord space
+    // (no `pageX`), and `pl.x === margins.left` for body lines.
+    const markerXpx = pl.x + listMarkerX(block, pl.line.runs[0]?.x);
 
     const firstRun = pl.line.runs[0];
-    const sizePt = firstRun?.inline.style.fontSize ?? Theme.defaultFontSize;
+    const sizePt = block.marker?.fontSize ?? (firstRun?.inline.style.fontSize ?? Theme.defaultFontSize) * markerShare(block);
     const fontSizePx = ptToPx(sizePt);
     // Same baseline as `paintRun` so the marker sits on the body's baseline.
     const baselineYpx = lineBaselineY(
@@ -454,7 +454,7 @@ export class PdfPainter {
       pl.line.baseline,
     );
 
-    const c = styleColor(firstRun?.inline.style.color);
+    const c = styleColor(block.marker?.color ?? firstRun?.inline.style.color);
     // Unordered markers (●, ○, ■) are in the U+25xx range and aren't
     // available in pdf-lib's WinAnsi-encoded StandardFonts. Route them
     // through the embedded Korean font, which carries those glyphs.
@@ -466,6 +466,7 @@ export class PdfPainter {
     const font = block.listKind === 'unordered'
       ? fonts['kr-sans-regular']
       : fonts['sans-regular'];
+    const marker = drawableMarker(block, font, ctx.listCounters?.get(block.id));
     page.drawText(marker, {
       x: px2pt(markerXpx),
       y: pageHeightPt - px2pt(baselineYpx),
@@ -673,14 +674,10 @@ export class PdfPainter {
         }
         const markerLineY = tableY + markerLayout.runLineY;
 
-        const markerIndent = LIST_INDENT_PX * level + LIST_INDENT_PX / 2 - 4;
-        const markerXpx = cellX + padding + markerIndent;
+        const markerXpx = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
 
-        const marker = cellBlock.listKind === 'unordered'
-          ? UNORDERED_MARKERS[level % UNORDERED_MARKERS.length]
-          : `${count}.`;
-
-        const sizePt = cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize;
+        const sizePt = cellBlock.marker?.fontSize
+          ?? (cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize) * markerShare(cellBlock);
         const fontSizePx = ptToPx(sizePt);
         const baselineYpx = lineBaselineY(
           markerLineY,
@@ -688,13 +685,14 @@ export class PdfPainter {
           firstLine.maxFontSizePx ?? fontSizePx,
           firstLine.baseline,
         );
-        const c = styleColor(cellBlock.inlines[0]?.style.color);
+        const c = styleColor(cellBlock.marker?.color ?? cellBlock.inlines[0]?.style.color);
         // Mirror the body painter at line ~330: unordered markers (●○■) live
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
         const font = cellBlock.listKind === 'unordered'
           ? fonts['kr-sans-regular']
           : fonts['sans-regular'];
+        const marker = drawableMarker(cellBlock, font, `${count}.`);
         const carried = markerLayout.ownerRow < pageStartRow;
         if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
         page.drawText(marker, {
@@ -789,7 +787,9 @@ export class PdfPainter {
     const runText = style.pageNumber && ctx.pageNumber !== undefined
       ? String(ctx.pageNumber)
       : run.text;
-    const segments = splitMixedScript(runText);
+    // Capitals change the drawn text, and small ones its size (`drawnPieces`).
+    const segments = (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1 }])
+      .flatMap((piece) => splitMixedScript(piece.text).map((s) => ({ ...s, scale: piece.scale })));
     let xpx = lineXpx + run.x;
 
     // Superscript/subscript scale text to ~70% of the run's font size and
@@ -827,11 +827,12 @@ export class PdfPainter {
       if (seg.text.length === 0) continue;
       const key = resolveFontKey(style, seg.needsCustomFont, ctx.embeddableFamilies);
       const font = fonts[key];
+      const segSizePt = drawSizePt * seg.scale;
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
       const segWidthPt = advanceWidth(
-        font.widthOfTextAtSize(seg.text, drawSizePt),
+        font.widthOfTextAtSize(seg.text, segSizePt),
         seg.text,
         { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
       );
@@ -867,7 +868,7 @@ export class PdfPainter {
         drawSpacedText(page, seg.text, {
           x: 0,
           y: 0,
-          size: drawSizePt,
+          size: segSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
         }, letterPt, wordPt, charScale);
@@ -876,7 +877,7 @@ export class PdfPainter {
         drawSpacedText(page, seg.text, {
           x: px2pt(xpx),
           y: pageHeightPt - px2pt(drawBaselineYpx),
-          size: drawSizePt,
+          size: segSizePt,
           font,
           color: rgb(c.r, c.g, c.b),
         }, letterPt, wordPt, charScale);

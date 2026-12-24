@@ -176,7 +176,7 @@ afterEach(() => {
 
 describe('collectFontFamilies', () => {
   it('returns theme heading/body fonts plus explicit inline families', async () => {
-    const { collectFontFamilies } = await import('../../src/export/pdf');
+    const { collectFontFamilies } = await import('../../src/model/font-usage');
     const doc = baseDoc([
       { ...blankSlide('s1'), elements: [textElement('t1', 'Roboto')] },
     ]);
@@ -187,7 +187,7 @@ describe('collectFontFamilies', () => {
   });
 
   it('deduplicates families', async () => {
-    const { collectFontFamilies } = await import('../../src/export/pdf');
+    const { collectFontFamilies } = await import('../../src/model/font-usage');
     const doc = baseDoc([
       { ...blankSlide('s1'), elements: [textElement('t1', 'Inter')] },
     ]);
@@ -228,6 +228,21 @@ describe('exportSlidesPdf', () => {
     expect(fetcher).toHaveBeenCalledWith('http://cdn/x.png');
     // The object URL created for the fetched blob is revoked afterwards.
     expect(globalThis.URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches the pictures of fills too, and paints their taint-free copies', async () => {
+    const { exportSlidesPdf, imageSrcsToPreload, prepareExportSlide } = await import('../../src/export/pdf');
+    const fetcher = vi.fn(async () => pngBlob());
+    const box = {
+      id: 'x', type: 'text', frame: { x: 0, y: 0, w: 9, h: 9, rotation: 0 },
+      data: { blocks: [], fill: { kind: 'srgb', value: '#A6A6A6', paint: { kind: 'picture', src: 'http://cdn/fill.png' } } },
+    } as unknown as Element;
+    const doc = baseDoc([{ ...blankSlide('s1'), elements: [box] }]);
+    await exportSlidesPdf(doc, { scale: 1, imageFetcher: fetcher });
+    expect(fetcher).toHaveBeenCalledWith('http://cdn/fill.png');
+    const copy = prepareExportSlide(doc.slides[0], doc, new Map([['http://cdn/fill.png', 'blob:1']]));
+    expect(imageSrcsToPreload(copy)).toEqual(['blob:1']);
+    expect(imageSrcsToPreload(doc.slides[0])).toEqual(['http://cdn/fill.png']);
   });
 
   it('does not fetch data: URLs', async () => {

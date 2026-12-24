@@ -1,39 +1,63 @@
-import type { Block, BlockStyle } from '@wafflebase/docs';
-import type { Frame } from '../../model/element';
-import type { Background, Slide } from '../../model/presentation';
+import type { Block } from '@wafflebase/docs';
+import type { MasterBackground } from '../../model/master';
+import type { Background, Layout, Slide } from '../../model/presentation';
 import { DEFAULT_BACKGROUND } from '../../model/presentation';
 import { clone } from '../../model/clone';
-import { parseColorFromContainer, type ClrMap } from './color';
+import type { SlideCommentThread } from '../../model/comments';
+import type { ClrMap } from './color';
+import { importComments, type CommentAuthors } from './comments';
 import { type EmuScale } from './geometry';
-import { parseBlipFill, toBackgroundImage, type ImageParseContext } from './image';
-import type { TxStylesAlignments, TxStylesMarkers } from './master';
-import { parseRels, resolveRelsTarget, type PptxRel } from './rels';
+import type { ImageParseContext } from './image';
+import type { MasterInheritance, PlaceholderDef } from './inherit';
+import { pinBackground, readBackground } from './background';
+import { parseClrMapOverride } from './master';
+import { parseRels, relsPathFor, resolveRelsTarget, type PptxRel } from './rels';
 import { ImportReport } from './report';
-import { parseGradientFill, parseSpTree, type SlideParseContext } from './shape';
+import { parseSpTree, themeContext, type SlideParseContext } from './shape';
+import type { FillStyles } from './style-matrix';
+import type { ThemePart } from './theme';
+import { uploadSounds } from './sounds';
+import { tagTextPictures } from './text-picture';
 import { parseTextBody } from './text';
 import { parseTiming } from './timing';
-import { parseTransition } from './transition-map';
+import { slideTransition } from './transition-map';
 import type { PptxArchive } from './unzip';
-import type { UploadImage } from './index';
-import { attr, child, descendant, parseXml } from './xml';
+import type { CustomShow } from '../../model/links';
+import { flattenElements } from '../../model/group';
+import type { UploadImage, UploadMedia } from './index';
+import type { RasterizeSvg } from './media';
+import { attr, attrBool, child, descendant, parseXml } from './xml';
+import type { TableStyleMap } from './table-style';
 
-/** Per-layout resolution data: built-in id + placeholder default sizes. */
+/** A `<p:bg>` with the part context its images resolve through. */
+export interface BackgroundSource {
+  el: Element;
+  imageCtx: ImageParseContext;
+}
+
+/** What a slide needs of the master its layout belongs to. */
+export interface MasterResolution {
+  /** Id of the master in the document. */
+  id: string;
+  /** Whether it is the deck's own master, which slides leave unsaid. */
+  primary: boolean;
+  inheritance: MasterInheritance;
+  background: MasterBackground;
+  bg?: BackgroundSource;
+  /** The theme part this master names. */
+  theme?: ThemePart;
+  /** Give the document's master its decoration, once a slide needs it. */
+  decorate: () => Promise<void>;
+}
+
+/** Per-layout resolution data, keyed by the layout's part path. */
 export interface LayoutResolution {
   builtInId: string;
-  /** Map of `"{ooxmlType}:{idx}"` → default fontSize in points. */
-  placeholderSizes: Map<string, number>;
-  /**
-   * Map of `"{ooxmlType}:{idx}"` → default paragraph alignment from the
-   * layout placeholder's `<a:lstStyle><a:lvl1pPr algn>`. A slide paragraph
-   * with no own `algn` inherits this. Optional so test harnesses can omit it.
-   */
-  placeholderAlignments?: Map<string, BlockStyle['alignment']>;
-  /**
-   * Map of `"{ooxmlType}:{idx}"` → layout placeholder frame (px). A slide
-   * placeholder with no own `<a:xfrm>` inherits this (slide → layout
-   * geometry). Optional so test harnesses can omit it.
-   */
-  placeholderFrames?: Map<string, Frame>;
+  /** The layout's placeholders; slide placeholders inherit from them. */
+  placeholders?: PlaceholderDef[];
+  /** The layout's own color map (`<p:clrMapOvr>`), when it has one. */
+  clrMap?: ClrMap;
+  master?: MasterResolution;
   /**
    * Layout-level `<p:bg>` background (image / solid), when the layout defines
    * a real one. A slide with no `<p:bg>` of its own bakes this at parse time
@@ -41,6 +65,13 @@ export interface LayoutResolution {
    * collapse of many OOXML layouts onto one built-in id doesn't cross wires.
    */
   background?: Background;
+  bg?: BackgroundSource;
+  /**
+   * The document layout that paints this part's decoration behind the slide,
+   * or hides its master's; resolves to `undefined` when it does neither. Lazy,
+   * so only layouts a slide uses are parsed, uploaded and stored.
+   */
+  decorated?: () => Promise<Layout | undefined>;
 }
 
 /** Maps from imported OOXML layout part path → resolution data. */
@@ -53,26 +84,31 @@ export interface ParseSlideOptions {
   /** Pre-built mapping for resolving each slide's layout rel to a built-in layout id. */
   layoutMap: LayoutPathToInfo;
   uploadImage?: UploadImage;
+  uploadMedia?: UploadMedia;
+  /** The deck's custom shows, which links may start. */
+  customShows?: readonly CustomShow[];
+  /** Collects what Morph knows each element by. */
+  morphKeys?: Map<string, string>;
+  rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
-  /** Master-level color map; identity for decks without `<p:clrMap>`. */
+  /** Color map of a slide whose layout does not resolve to a master. */
   clrMap: ClrMap;
-  /**
-   * Master-level `<p:txStyles>` defaults for bullet markers per slot × level.
-   * Optional so test harnesses that exercise `parseSlide` directly can
-   * skip wiring up the txStyles map; missing entry is equivalent to "no
-   * master defaults" and the importer falls back to the paragraph's own
-   * `<a:buFont>`/`<a:buSzPts>`/`<a:buClr>` (which can also be absent).
-   */
-  txStylesMarkers?: TxStylesMarkers;
-  /**
-   * Master-level `<p:txStyles>` default alignment per slot — the deeper
-   * fallback when a slide's layout placeholder sets no `algn`. Optional,
-   * mirroring {@link txStylesMarkers}.
-   */
-  txStylesAlignments?: TxStylesAlignments;
-  /** Theme `<a:lnStyleLst>` widths for `<p:style><a:lnRef>`. Optional. */
-  lineStyleWidths?: ReadonlyArray<number | undefined>;
+  /** `<p:presentation><p:defaultTextStyle>`. */
+  defaultTextStyle?: Element;
+  /** The deck's theme, for a slide whose layout does not resolve to a master. */
+  theme?: ThemePart;
+  /** Definitions in `ppt/tableStyles.xml`. Optional. */
+  tableStyles?: TableStyleMap;
+  /** Resolves the pictures of `tableStyles`. */
+  tableStyleImages?: ImageParseContext;
+  /** Collects the slide's comment threads, which the slide does not hold. */
+  comments?: {
+    authors: CommentAuthors;
+    threads: SlideCommentThread[];
+    /** When the import runs, in ms. */
+    now: number;
+  };
 }
 
 export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undefined> {
@@ -82,14 +118,23 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
   const slideEl = descendant(doc, 'sld');
   if (!slideEl) return undefined;
 
-  const relsPath = relsSiblingFor(opts.partPath);
+  const relsPath = relsPathFor(opts.partPath);
   const relsXml = await opts.archive.readText(relsPath);
   const rels = relsXml ? parseRels(relsXml) : new Map<string, PptxRel>();
 
   // Resolve the layout — slide picks its layout via `slideLayout` rel.
   const layoutInfo = pickLayoutInfo(rels, opts.partPath, opts.layoutMap);
-  const layoutId = layoutInfo?.builtInId ?? 'title-body';
-  const placeholderSizes = layoutInfo?.placeholderSizes ?? new Map<string, number>();
+  const master = layoutInfo?.master;
+  const clrMapOvr = parseClrMapOverride(slideEl);
+  const clrMap =
+    clrMapOvr ?? layoutInfo?.clrMap ?? master?.inheritance.clrMap ?? opts.clrMap;
+
+  // "Hide background graphics" leaves the slide on the plain layout.
+  await master?.decorate();
+  const showDecoration = attrBool(slideEl, 'showMasterSp') !== false;
+  const theme = master?.theme ?? opts.theme;
+  const decorated = showDecoration ? await layoutInfo?.decorated?.() : undefined;
+  const layoutId = decorated?.id ?? layoutInfo?.builtInId ?? 'title-body';
 
   // Background: the slide's own `<p:cSld><p:bg>` wins; otherwise PPTX
   // inheritance falls to the layout (slide → layout → master). We bake the
@@ -105,12 +150,17 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     uploadImage: opts.uploadImage,
     scale: opts.scale,
     report: opts.report,
+    themeColors: theme?.theme.colors,
   };
-  const background = bgEl
-    ? await parseSlideBackground(bgEl, opts.clrMap, imageCtx)
-    : layoutInfo?.background
-      ? clone(layoutInfo.background)
-      : clone(DEFAULT_BACKGROUND);
+  tagTextPictures(slideEl, imageCtx);
+  await uploadSounds(slideEl, { ...imageCtx, uploadMedia: opts.uploadMedia });
+  const background = await resolveSlideBackground(
+    bgEl ? { el: bgEl, imageCtx } : undefined,
+    layoutInfo,
+    clrMap,
+    clrMapOvr !== undefined,
+    theme?.fillStyles,
+  );
 
   const spTree = cSld ? child(cSld, 'spTree') : undefined;
   const ctx: SlideParseContext = {
@@ -118,36 +168,71 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     slidePartPath: opts.partPath,
     rels,
     uploadImage: opts.uploadImage,
+    uploadMedia: opts.uploadMedia,
+    customShows: opts.customShows,
+    morphKeys: opts.morphKeys,
     scale: opts.scale,
     report: opts.report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
-    placeholderSizes,
-    placeholderAlignments: layoutInfo?.placeholderAlignments ?? new Map(),
-    placeholderFrames: layoutInfo?.placeholderFrames ?? new Map(),
-    clrMap: opts.clrMap,
-    txStylesMarkers: opts.txStylesMarkers,
-    txStylesAlignments: opts.txStylesAlignments,
-    lineStyleWidths: opts.lineStyleWidths,
+    animTargets: new Map(),
+    clrMap,
+    inherit: {
+      layout: layoutInfo?.placeholders,
+      master: master?.inheritance,
+      defaultTextStyle: opts.defaultTextStyle,
+    },
+    ...themeContext(theme),
+    rasterizeSvg: opts.rasterizeSvg,
+    tableStyles: opts.tableStyles,
+    tableStyleImages: opts.tableStyleImages,
   };
   const elements = spTree ? await parseSpTree(spTree, ctx) : [];
 
   const notes = await parseNotes(opts.archive, opts.partPath, rels, opts.report);
 
-  const transition = parseTransition(child(slideEl, 'transition'), opts.report);
+  if (opts.comments) {
+    const threads = await importComments({
+      archive: opts.archive,
+      slidePart: opts.partPath,
+      slideId: opts.partPath,
+      rels,
+      authors: opts.comments.authors,
+      scale: opts.scale,
+      report: opts.report,
+      elements,
+      spidToElementId: ctx.animTargets!,
+      now: opts.comments.now,
+    });
+    opts.comments.threads.push(...threads);
+  }
 
-  const spidToElementId = new Map<string, string>();
-  for (const [pptxId, elId] of ctx.idMap) spidToElementId.set(String(pptxId), elId);
-  const animations = parseTiming(child(slideEl, 'timing'), { spidToElementId, report: opts.report });
+  const transition = slideTransition(slideEl, opts.report);
+
+  const pictures = flattenElements(elements).filter((el) => el.type === 'image');
+  const players = pictures.filter((el) => el.type === 'image' && el.data.media);
+  const timing = parseTiming(child(slideEl, 'timing'), {
+    spidToElementId: ctx.animTargets!,
+    report: opts.report,
+    clrMap,
+    mediaElementIds: new Set(players.map((el) => el.id)),
+    pictureIds: new Set(pictures.map((el) => el.id)),
+  });
+  const { animations, triggers } = timing;
+  for (const el of players) {
+    if (el.type === 'image' && el.data.media) Object.assign(el.data.media, timing.media.get(el.id));
+  }
 
   return {
     id: opts.partPath, // stable id keyed on source part path
     layoutId,
+    ...(master && !master.primary && { masterId: master.id }),
+    ...(!showDecoration && { hideMasterShapes: true as const }),
     background,
     elements,
     notes,
     ...(transition !== undefined && { transition }),
     ...(animations.length > 0 && { animations }),
+    ...(triggers.length > 0 && { triggers }),
+    ...(attrBool(slideEl, 'show') === false && { hidden: true }),
   };
 }
 
@@ -166,45 +251,32 @@ function pickLayoutInfo(
 }
 
 /**
- * Parse a `<p:bg>` element (from a slide, layout, or any `<p:cSld>`) into a
- * {@link Background}. Handles `<p:bgPr>` with `blipFill` (image), `gradFill`
- * (gradient), or `solidFill` (color); `<p:bgRef>` style-matrix indices are
- * unhandled and fall through to {@link DEFAULT_BACKGROUND}. Exported so the
- * layout parser reuses the exact same semantics rather than keeping a third
- * copy.
+ * A slide's background: its own `<p:bg>`, else the layout's, else left to
+ * inherit from its master. A background seen through a color map
+ * other than its own part's is resolved again with that map.
  */
-export async function parseSlideBackground(
-  bgEl: Element,
+async function resolveSlideBackground(
+  own: BackgroundSource | undefined,
+  layout: LayoutResolution | undefined,
   clrMap: ClrMap,
-  imageCtx: ImageParseContext,
+  overridden: boolean,
+  fillStyles: FillStyles | undefined,
 ): Promise<Background> {
-  const bgPr = child(bgEl, 'bgPr');
-  if (bgPr) {
-    // blipFill (image background) — populate `image` alongside the
-    // theme-role fill so transparent regions of the image still show
-    // a sensible color underneath, and so an upload failure doesn't
-    // leave us with a missing background entirely.
-    const blipFill = child(bgPr, 'blipFill');
-    if (blipFill) {
-      const blip = await parseBlipFill(blipFill, imageCtx);
-      if (blip) {
-        return { fill: clone(DEFAULT_BACKGROUND).fill, image: toBackgroundImage(blip) };
-      }
-      // Upload failed / blip unresolved — fall through so the slide
-      // still gets the theme background instead of nothing.
-    }
-    const grad = child(bgPr, 'gradFill');
-    if (grad) {
-      const g = parseGradientFill(grad, clrMap);
-      if (g) return { fill: g };
-    }
-    const solid = child(bgPr, 'solidFill');
-    if (solid) {
-      const color = parseColorFromContainer(solid, clrMap);
-      if (color) return { fill: color };
-    }
+  const master = layout?.master;
+  const inherited = clone(DEFAULT_BACKGROUND);
+  const remapped = overridden
+    ? (layout?.bg ?? master?.bg)
+    : layout?.clrMap && !layout.bg
+      ? master?.bg
+      : undefined;
+  // One that cannot be read is passed over, as if the slide left it unsaid.
+  for (const source of [own, remapped]) {
+    if (!source) continue;
+    const parsed = await readBackground(source.el, clrMap, source.imageCtx, fillStyles);
+    if (parsed) return pinBackground(parsed, master?.background);
   }
-  return clone(DEFAULT_BACKGROUND);
+  if (layout?.background) return clone(layout.background);
+  return inherited;
 }
 
 async function parseNotes(
@@ -269,11 +341,4 @@ async function parseNotes(
   const chosen = bodyTxBody ?? fallbackTxBody;
   if (!chosen) return [];
   return parseTextBody(chosen, { report });
-}
-
-function relsSiblingFor(partPath: string): string {
-  const slash = partPath.lastIndexOf('/');
-  const dir = slash >= 0 ? partPath.slice(0, slash) : '';
-  const file = slash >= 0 ? partPath.slice(slash + 1) : partPath;
-  return (dir ? dir + '/' : '') + '_rels/' + file + '.rels';
 }

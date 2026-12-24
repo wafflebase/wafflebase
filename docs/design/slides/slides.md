@@ -20,7 +20,7 @@ This document records the original v1 (MVP) scope plus the larger items
 shipped since — animations, the theme/master/layout system, PPTX
 import/export, and charts (see the Non-Goals section, where each is
 marked shipped with a pointer to its design doc). The features still
-deferred (embedded sheet ranges, comments, lazy per-slide documents) are
+deferred (embedded sheet ranges, lazy per-slide documents) are
 listed at the end.
 
 ### Goals
@@ -59,7 +59,9 @@ listed at the end.
   [slides-pptx-export.md](slides-pptx-export.md) (export).
 - ~~Embedded sheets, ranges, charts~~ — charts shipped
   ([slides-charts.md](slides-charts.md)); embedded sheets/ranges remain out of scope.
-- Comments, suggestions, version history.
+- ~~Comments~~ — shipped, with sections of the slide list
+  ([slides-comments-sections.md](slides-comments-sections.md)). Suggestions,
+  version history.
 - ~~Mobile zoom-to-fit~~ — mobile view + light edit shipped
   ([slides-mobile.md](slides-mobile.md)).
 - Per-slide Yorkie documents and lazy loading. v1 assumes a single
@@ -476,11 +478,9 @@ Slides text lays out through the docs engine, whose line box is `lineHeight ×
 fontSize`. Google Slides and PowerPoint multiply a single line of
 **1.2 × font size, whatever the font** (measured in Google Slides: Arial and
 Roboto, Single and Double, both exactly 1.2). So our picker's "1.0" is about
-17% tighter than theirs. The PPTX importer patched only the default case
-(`PPTX_SINGLE_LINE_HEIGHT = 1.2` when `<a:lnSpc>` is absent): an explicit
-`spcPct 90%` imports as 0.9 em instead of 1.08 em, and export writes the em
-value back as a percentage of a single line, so each round trip grows lines
-1.2×.
+17% tighter than theirs. The PPTX importer and
+exporter convert at the boundary (`PPTX_SINGLE_LINE_HEIGHT = 1.2`): `spcPct 90%`
+is stored as 1.08 em and written back as 90%.
 
 The fix uses the engine seam the docs fix adds (`singleLineMetrics`), with a
 constant 1.2 em single line for slides. Stored values in existing decks mean em, so the switch
@@ -490,6 +490,69 @@ exactly as before until a one-batch conversion divides every stored
 `lineHeight`, including the master/layout placeholder styles, by 1.2 and sets
 the marker. That conversion is pixel-identical by construction. Board keeps
 the em behaviour.
+
+### Text parity with PowerPoint
+
+Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
+
+- **Exact line spacing.** `<a:lnSpc><a:spcPts>` is `BlockStyle.lineHeightPt`,
+  in points. Every line is that tall with its baseline at 3/4 of it, whatever
+  the font or size, so a pitch below the font size overlaps lines as it does in
+  PowerPoint. The ratio is the median over the measured boxes; some fall at
+  0.80 with no rule found in font, size or pitch. A font whose descent takes
+  more than a quarter of its height sits higher, by that excess × 1.2 em
+  (`TextMeasurer.descentShare`). Picking a line-spacing
+  multiple writes `lineHeightPt: 0`, which every reader treats as absent.
+- **Line breaks.** `SLIDES_LAYOUT_OPTIONS` (`breakCjkBySyllable`) breaks
+  between CJK characters, Hangul syllables included, and lets an ASCII period
+  start a line. Docs does not pass it. Every slides / board measurer and
+  painter goes through `layoutSlideText` (`model/autofit.ts`), the in-place
+  editor passes the same constant to docs' text-box editor, and the MCP preview
+  passes it too; one that forgot would re-wrap text when editing starts.
+- **Bullets.** `BlockMarker.char` is `<a:buChar>`. `BlockMarker.marginLevel`
+  says the block's own margins place the list (marker at `marL + indent`, text
+  at `marL`) and which list level they were authored for, so a later indent
+  still moves the item one step. Without it a list keeps the built-in indent,
+  which is why existing decks do not move. The rule lives in docs'
+  `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+- **Numbering.** `BlockMarker.numbering` is an `ST_TextAutonumberScheme` name
+  (`model/list-numbering.ts`) and `startAt` its first number. Only items that
+  carry a scheme count as PowerPoint does: deeper paragraphs do not restart a
+  level, another scheme or start does, and so does a plain paragraph at the
+  same level, which is why plain paragraphs keep their `listLevel`. Lists made
+  in the app carry none and count as in Docs.
+- **Picture bullets.** `BlockMarker.image` is drawn whole in a square of one em
+  on the baseline. `picturesOf` lists it, so it preloads and exports with the
+  other pictures.
+- **Tabs.** A paragraph with `tabStops` or `defaultTab` gives each tab a run of
+  its own (`LayoutRun.tab`) as wide as its stop asks; the hanging indent is a
+  stop too. Any other paragraph, so every Docs one, measures a tab as text.
+  `scaleTabStops` scales them with the text.
+- **Mixed directions.** `LayoutOptions.bidi` (slides and board only; Docs keeps
+  every word after the one before it) and right-to-left paragraphs go through
+  `view/bidi-line.ts`: the Unicode bidirectional algorithm without its explicit
+  embeddings and isolates, which are treated as neutral. The line is laid out
+  left to right, then its runs are cut where the direction changes and moved to
+  where they are read; the canvas orders the letters of a run. Runs keep
+  logical order while their `x` does not, and `LayoutLine.bidi` tells caret,
+  clicks and selection. An offset at a change of direction has two places;
+  `lineAffinity: 'forward'` picks the character after it. Arrow keys still move
+  in logical order.
+- **Columns.** `LayoutOptions.columns` lays text out at the column width, then
+  `view/flow-lines.ts` moves lines to their column (`LayoutLine.x`, `column`).
+  Every reader of a run's `x` adds the line's.
+- **Vertical text.** `LayoutOptions.vertical` (from `TextBody.direction`)
+  keeps the turned layout of `vert` and gives each upright glyph one em of the
+  line; `fillSpacedText` turns it back about the centre of its cell. Which
+  characters stand up is Unicode's `Vertical_Orientation`
+  (`docs` `view/vertical-orientation.ts`). Canvas cannot ask a font for its
+  vertical glyphs, so `、。` and small kana are moved to their vertical corner,
+  and brackets and `ー` are the ordinary glyph turned. Clicks, caret and
+  selection need nothing extra: they read the run's `charOffsets`.
+- **Columns from the left.** `LayoutOptions.reverseLines` stacks a text box's
+  lines bottom to top, which turned 90° is left to right. Blocks and lines keep
+  reading order in the layout and only their `y` is mirrored
+  (`DocumentLayout.reversed`), so ArrowDown still means the next line.
 
 ### Editor UI
 
@@ -869,7 +932,7 @@ design docs are indexed under **Slides** in
 - Speaker-notes presenter view (notes on a second screen during
   presentation; data model and per-slide notes panel are already in
   v1).
-- Comments and suggestions.
+- Suggestions.
 - Per-slide Yorkie documents with lazy loading (when presentations
   routinely exceed ~100 slides).
 - Slide- / element-level REST API endpoints.

@@ -2,6 +2,7 @@ import type { DocPosition, DocRange, TableCellRange, TableData, CellAddress } fr
 import { getBlockTextLength } from '../model/types.js';
 import type { DocumentLayout, LayoutLine } from './layout.js';
 import { caretOffsetX } from './layout.js';
+import { ownsCaret } from './visual-line.js';
 import type { PaginatedLayout } from './pagination.js';
 import { findPageForPosition, findPageLine, getPageYOffset, getPageXOffset, getBlockIndex } from './pagination.js';
 import { resolvePositionPixel } from './peer-cursor.js';
@@ -384,9 +385,9 @@ function positionToPagePixel(
   const lineOffset = offset - charsBeforeLine;
 
   let charCount = 0;
-  for (const run of pageLine.line.runs) {
+  for (const [ri, run] of pageLine.line.runs.entries()) {
     const runLength = run.charEnd - run.charStart;
-    if (lineOffset >= charCount && lineOffset <= charCount + runLength) {
+    if (ownsCaret(pageLine.line, ri, lineOffset - charCount, lineAffinity)) {
       const localOff = lineOffset - charCount;
       let xOffset: number;
       if (run.imageHeight !== undefined) {
@@ -650,6 +651,13 @@ function buildRects(
     const blockStartAffinity = bi === startBlockIdx ? startAffinity : 'backward';
     const blockEndAffinity = bi === endBlockIdx ? endAffinity : 'backward';
 
+    // The shape below assumes lines under one another, each reading left to
+    // right. Columns and right-to-left text go run by run instead.
+    if (layout.columns || lb.lines.some((line) => line.bidi)) {
+      rects.push(...lineRunRects(paginatedLayout, bi, blockStart, blockEnd, measurer, canvasWidth));
+      continue;
+    }
+
     const startPixel = positionToPagePixel(
       paginatedLayout, layout, measurer, canvasWidth, lb.block.id, blockStart,
       blockStartAffinity,
@@ -693,7 +701,8 @@ function buildRects(
         for (const pl of page.lines) {
           if (pl.blockIndex !== bi) continue;
           const lineY = pageY + pl.y;
-          if (lineY <= startPixel.y || lineY >= endPixel.y) continue;
+          // The first line is the lower one when the layout is reversed.
+          if (lineY <= Math.min(startPixel.y, endPixel.y) || lineY >= Math.max(startPixel.y, endPixel.y)) continue;
           const lineStartX = getLineStartX(pl.line, pageX + pl.x);
           const lineEndX = getLineEndX(pl.line, pageX + pl.x);
           rects.push({
@@ -717,6 +726,55 @@ function buildRects(
     }
   }
 
+  return rects;
+}
+
+/** Highlights of `[from, to)` in one block, one per stretch of adjacent runs. */
+function lineRunRects(
+  paginatedLayout: PaginatedLayout,
+  blockIndex: number,
+  from: number,
+  to: number,
+  measurer: TextMeasurer,
+  canvasWidth: number,
+): LineRect[] {
+  const rects: LineRect[] = [];
+  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+  for (const page of paginatedLayout.pages) {
+    const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+    let at = 0;
+    for (const pl of page.lines) {
+      if (pl.blockIndex !== blockIndex) continue;
+      const spans: Array<[number, number]> = [];
+      for (const run of pl.line.runs) {
+        const length = run.charEnd - run.charStart;
+        const start = Math.max(from - at, 0);
+        const end = Math.min(to - at, length);
+        at += length;
+        if (start >= end) continue;
+        const edge = (offset: number) => run.x + (run.imageHeight !== undefined
+          ? (offset > 0 ? run.width : 0)
+          : caretOffsetX(run, offset, measurer));
+        const [a, b] = [edge(start), edge(end)];
+        spans.push([Math.min(a, b), Math.max(a, b)]);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      let last: LineRect | undefined;
+      for (const [left, right] of spans) {
+        const x = pageX + pl.x + left;
+        // Justified words have a gap between them, which the highlight fills
+        // as long as nothing unselected reaches into it.
+        const adjacent = last && !pl.line.runs.some((run) =>
+          run.width > 0 && pageX + pl.x + run.x < x - 0.01 && pageX + pl.x + run.x + run.width > last!.x + last!.width + 0.01);
+        if (last && adjacent) {
+          last.width = Math.max(last.width, x + right - left - last.x);
+        } else {
+          last = { x, y: pageY + pl.y, width: right - left, height: pl.line.height, textHeight: pl.line.textHeight };
+          rects.push(last);
+        }
+      }
+    }
+  }
   return rects;
 }
 

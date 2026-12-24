@@ -203,6 +203,7 @@ const FIXTURES: Record<string, Case[]> = {
   comment_add: [
     { args: {} },
     { args: { ref: 'C4' } },
+    { args: { slide_id: 's1', element_id: 'e1' } },
     { args: { page_index: 0, rect: { x: 0, y: 0, w: 0.5, h: 0.5 } } },
   ],
   docs_insert_markdown: [{ args: { markdown: '# Hi' } }],

@@ -1,5 +1,15 @@
-import type { ColorRole, ThemeColor } from '../../model/theme';
-import { attr, attrInt, child, children } from './xml';
+import {
+  applyColorTransforms,
+  fromLinear,
+  hslHex,
+  isColorTransform,
+  VALUELESS_TRANSFORMS,
+  type ColorRole,
+  type ColorTransform,
+  type ThemeColor,
+} from '../../model/theme';
+import { presetColorHex } from './preset-colors';
+import { attr } from './xml';
 
 /**
  * OOXML `<p:clrMap>` translation table: logical scheme name (e.g.
@@ -40,29 +50,10 @@ export const SCHEME_TO_ROLE: Record<string, ColorRole> = {
 };
 
 /**
- * Minimal preset-color table covering the few values that show up in
- * real decks. Unknown names fall back to black with no further
- * complaint; PowerPoint exporters almost always emit `<a:srgbClr>` so
- * this path is rare in practice.
- */
-const PRESET_COLORS: Record<string, string> = {
-  black: '000000',
-  white: 'FFFFFF',
-  red: 'FF0000',
-  green: '008000',
-  blue: '0000FF',
-  yellow: 'FFFF00',
-  gray: '808080',
-  grey: '808080',
-  cyan: '00FFFF',
-  magenta: 'FF00FF',
-};
-
-/**
  * Parse a color child container (e.g. `<a:solidFill>`, `<a:lnRef>`,
  * `<a:fgClr>`) — DrawingML wraps the actual color in `<a:srgbClr>` /
- * `<a:schemeClr>` / `<a:sysClr>` / `<a:prstClr>`, optionally with
- * `<a:tint>` / `<a:shade>` modifiers.
+ * `<a:schemeClr>` / `<a:sysClr>` / `<a:prstClr>` / `<a:hslClr>` /
+ * `<a:scrgbClr>`, optionally with transforms such as `<a:tint>`.
  *
  * `clrMap`, when provided, translates logical scheme names through
  * the master's `<p:clrMap>` before looking them up in `SCHEME_TO_ROLE`.
@@ -83,7 +74,7 @@ export function parseColorFromContainer(
   return undefined;
 }
 
-/** Parse a single `<a:srgbClr>` / `<a:schemeClr>` / `<a:sysClr>` / `<a:prstClr>` element. */
+/** Parse a single color element, with its transforms applied. */
 export function parseColorElement(
   el: Element,
   clrMap?: ClrMap,
@@ -106,110 +97,97 @@ export function parseColorElement(
       // PowerPoint stores the last-resolved sRGB in `lastClr`; that's
       // the only reliable value at parse time (the system color itself
       // is by definition variable).
-      const lastClr = attr(el, 'lastClr');
+      const lastClr =
+        attr(el, 'lastClr') ?? { windowText: '000000', window: 'FFFFFF' }[attr(el, 'val') ?? ''];
       if (!lastClr) return undefined;
       return applyModifiers({ kind: 'srgb', value: normalizeHex(lastClr) }, el);
     }
     case 'prstClr': {
       const val = attr(el, 'val');
       if (!val) return undefined;
-      const hex = PRESET_COLORS[val.toLowerCase()] ?? '000000';
-      return applyModifiers({ kind: 'srgb', value: normalizeHex(hex) }, el);
+      return applyModifiers({ kind: 'srgb', value: normalizeHex(presetColorHex(val)) }, el);
+    }
+    case 'hslClr': {
+      const [hue, sat, lum] = ['hue', 'sat', 'lum'].map((n) => transformValue(el, n) ?? 0);
+      const value = hslHex(hue / 21_600_000, sat / 100_000, lum / 100_000);
+      return applyModifiers({ kind: 'srgb', value }, el);
+    }
+    case 'scrgbClr': {
+      const value = ['r', 'g', 'b']
+        .map((n) => Math.round(fromLinear((transformValue(el, n) ?? 0) / 100_000)))
+        .map((v) => v.toString(16).padStart(2, '0'))
+        .join('');
+      return applyModifiers({ kind: 'srgb', value: normalizeHex(value) }, el);
     }
     default:
       return undefined;
   }
 }
 
-/** Read `<a:alpha val>` (OOXML thousandths) and normalize to `0..1`. */
-function readAlpha(el: Element): number | undefined {
-  const aEl = children(el, 'alpha')[0];
-  if (!aEl) return undefined;
-  const v = attrInt(aEl, 'val');
-  if (v == null) return undefined;
-  return Math.max(0, Math.min(1, v / 100000));
+/**
+ * Resolve the literal color child of a container element to a plain hex
+ * string. Used by `theme.ts` to populate the 12 ColorScheme slots, each of
+ * which is just a hex string in our model.
+ */
+export function parseHexInContainer(container: Element): string | undefined {
+  const color = parseColorFromContainer(container);
+  return color?.kind === 'srgb' ? color.value : undefined;
 }
 
 /**
- * Resolve a `<a:srgbClr val>` child on a container element to a plain
- * hex string. Used by `theme.ts` to populate the 12 ColorScheme slots,
- * each of which is just a hex string in our model.
+ * `ST_Percentage` in 1000ths of a percent, also written as `"20%"`, or an
+ * angle. `undefined` when missing or malformed.
  */
-export function parseHexInContainer(container: Element): string | undefined {
-  const srgb = child(container, 'srgbClr');
-  if (srgb) {
-    const val = attr(srgb, 'val');
-    if (val) return normalizeHex(val);
-  }
-  const sys = child(container, 'sysClr');
-  if (sys) {
-    const last = attr(sys, 'lastClr');
-    if (last) return normalizeHex(last);
-  }
-  const prst = child(container, 'prstClr');
-  if (prst) {
-    const val = attr(prst, 'val');
-    if (val) return normalizeHex(PRESET_COLORS[val.toLowerCase()] ?? '000000');
-  }
-  return undefined;
+function transformValue(el: Element, name = 'val'): number | undefined {
+  const raw = attr(el, name)?.trim();
+  if (!raw) return undefined;
+  const n = raw.endsWith('%') ? Number(raw.slice(0, -1)) * 1000 : Number(raw);
+  return Number.isFinite(n) ? n : undefined;
 }
 
+/**
+ * Apply the transforms inside a color element, in document order. A literal
+ * color comes out changed. A theme color keeps its role and carries them, as
+ * `lumMod` / `lumOff` when that is all there is and as `mods` otherwise.
+ */
 function applyModifiers(base: ThemeColor, el: Element): ThemeColor {
-  // Alpha applies to every color kind (an OOXML producer can attach
-  // `<a:alpha>` to srgb / scheme / sys / prst alike). Tint, shade,
-  // lumMod, and lumOff are role-only — they recolor a theme slot,
-  // which makes no sense for a literal sRGB value.
-  const alpha = readAlpha(el);
+  let alpha: number | undefined;
+  const transforms: ColorTransform[] = [];
+  for (let i = 0; i < el.childNodes.length; i++) {
+    const node = el.childNodes[i];
+    if (node.nodeType !== 1) continue;
+    const name = (node as Element).localName;
+    const val = transformValue(node as Element);
+    if (name === 'alpha' || name === 'alphaMod' || name === 'alphaOff') {
+      if (val === undefined) continue;
+      const v = val / 100_000;
+      const now = alpha ?? 1;
+      const next = name === 'alpha' ? v : name === 'alphaMod' ? now * v : now + v;
+      alpha = Math.max(0, Math.min(1, next));
+    } else if (isColorTransform(name)) {
+      // Some take no value; the others need theirs.
+      if (val !== undefined) transforms.push({ name, val });
+      else if (VALUELESS_TRANSFORMS.has(name)) transforms.push({ name, val: 0 });
+    }
+  }
+  // Only the modifiers that were present: an `alpha: undefined` key would
+  // break `toEqual` checks and serialize as `null` through some JSON pipelines.
+  const withAlpha = alpha != null ? { alpha } : {};
   if (base.kind !== 'role') {
-    return alpha != null ? { ...base, alpha } : base;
+    return { ...base, value: applyColorTransforms(base.value, transforms), ...withAlpha };
   }
-  // tint / shade / lumMod / lumOff are OOXML thousandths (lumOff allows
-  // negatives, the others are 0..100000); normalize to 0..1 at the
-  // import boundary so `resolveColor` / `tintColor` / `shadeColor` can
-  // apply them directly as ratios without re-scaling at every paint.
-  let tint: number | undefined;
-  let shade: number | undefined;
-  let lumMod: number | undefined;
-  let lumOff: number | undefined;
-  const tEl = children(el, 'tint')[0];
-  if (tEl) {
-    const v = attrInt(tEl, 'val');
-    if (v != null) tint = v / 100000;
+  return { ...base, ...roleModifiers(transforms), ...withAlpha };
+}
+
+function roleModifiers(
+  transforms: readonly ColorTransform[],
+): { lumMod?: number; lumOff?: number; mods?: string } {
+  if (transforms.length === 0) return {};
+  const names = transforms.map((t) => t.name).join(' ');
+  if (names === 'lumMod' || names === 'lumOff' || names === 'lumMod lumOff') {
+    return Object.fromEntries(transforms.map((t) => [t.name, t.val / 100_000]));
   }
-  const sEl = children(el, 'shade')[0];
-  if (sEl) {
-    const v = attrInt(sEl, 'val');
-    if (v != null) shade = v / 100000;
-  }
-  const lmEl = children(el, 'lumMod')[0];
-  if (lmEl) {
-    const v = attrInt(lmEl, 'val');
-    if (v != null) lumMod = v / 100000;
-  }
-  const loEl = children(el, 'lumOff')[0];
-  if (loEl) {
-    const v = attrInt(loEl, 'val');
-    if (v != null) lumOff = v / 100000;
-  }
-  if (
-    tint == null &&
-    shade == null &&
-    lumMod == null &&
-    lumOff == null &&
-    alpha == null
-  ) {
-    return base;
-  }
-  // Spread only the modifiers that were actually present; an
-  // `alpha: undefined` key would break `toEqual` shape checks (and
-  // serializes as `null` through some JSON pipelines).
-  const out = { ...base };
-  if (tint != null) out.tint = tint;
-  if (shade != null) out.shade = shade;
-  if (lumMod != null) out.lumMod = lumMod;
-  if (lumOff != null) out.lumOff = lumOff;
-  if (alpha != null) out.alpha = alpha;
-  return out;
+  return { mods: transforms.map((t) => (t.val === 0 ? t.name : `${t.name} ${t.val}`)).join(';') };
 }
 
 function normalizeHex(hex: string): string {

@@ -61,8 +61,8 @@ PR3 is deferrable to v1.5 if the five built-in themes prove sufficient.
 - **Animations / transitions** — this doc strips PPTX `<p:transition>`
   and `<p:timing>` on import; motion later shipped as its own feature
   (see `slides-animation.md`).
-- **Embedded fonts** in PPTX (`.fntdata`) — ignored. Fallback uses our
-  existing font registry plus Noto Sans KR for Hangul.
+- **Embedded fonts** in PPTX (`.fntdata`) — out of scope here; added later,
+  see [slides-fonts.md](slides-fonts.md).
 - **Group elements as a first-class kind** — now shipped: there is a
   first-class `GroupElement` (`packages/slides/src/model/element.ts`),
   and PPTX `<p:grpSp>` is preserved as a `GroupElement` on import (not
@@ -70,14 +70,13 @@ PR3 is deferrable to v1.5 if the five built-in themes prove sufficient.
 - **Theme builder editing static elements on master/layout** — v1 limits
   master/layout editing to colors, fonts, and placeholder positions.
   Adding/removing static elements (logo bars etc.) on the master is
-  v1.5.
+  v1.5. Imported ones do render; see "Layout and master decoration".
 - **Server-side import** — the parser runs in the browser. Files larger
   than ~50 MB or that fail in the browser are not auto-routed to a
   backend importer in v1.
 - **Shape library expansion beyond rect/ellipse/line/arrow/roundRect** —
   originally deferred, but the shape library has since grown to a large
-  `ShapeKind` registry (~150 kinds: chevron, donut, blockArc, can,
-  uturnArrow, flowchart/arrow/callout/star/banner families, …) in
+  `ShapeKind` union of every OOXML preset in
   `packages/slides/src/model/element.ts`. Only a genuinely unknown
   `prst` falls back to a placeholder rect. See `slides-shapes.md`.
 
@@ -98,7 +97,7 @@ Theme
        └─ Layouts (many; e.g. Title slide, Section header, …)
               ├─ background?  (overrides master)
               ├─ placeholders (positions + per-placeholder style overrides)
-              └─ staticElements (logos, decorative shapes — v1.5)
+              └─ staticElements (logos, decorative shapes; filled by PPTX import)
 
 Slide
  ├─ layoutId   (selects one Layout under the deck's Master)
@@ -111,7 +110,7 @@ Slide
 type SlidesDocument = {
   meta: { title: string; themeId: string; masterId: string };
   themes: Theme[];          // usually 1 active + (post-import) imported theme
-  masters: Master[];        // usually 1
+  masters: Master[];        // usually 1; more for a multi-master import
   layouts: Layout[];        // usually 11 (built-in) + imported layouts
   slides: Slide[];
 };
@@ -147,6 +146,7 @@ type Master = {
   id: string;
   themeId: string;
   background: Background;
+  staticElements?: Element[]; // imported decoration, painted behind the layout's
   placeholderStyles: {
     title: PlaceholderStyle;
     body: PlaceholderStyle;
@@ -168,8 +168,13 @@ type Layout = {
   name: string;
   background?: Background;
   placeholders: PlaceholderSpec[];
-  staticElements: Element[]; // v1: empty array; v1.5 allows masters/layouts to add static
+  staticElements: Element[]; // decoration painted behind the slides; empty on built-ins
+  hideMasterShapes?: true;   // <p:sldLayout showMasterSp="0">
 };
+
+// Slide also has:
+//   masterId?: string;         // absent ⇒ meta.masterId
+//   hideMasterShapes?: true;   // <p:sld showMasterSp="0">: layout and master shapes
 ```
 
 ### ColorScheme rationale
@@ -186,8 +191,17 @@ Element-level colors store either a *theme role* or a *concrete hex*:
 
 ```ts
 type ThemeColor =
-  | { kind: 'role'; role: keyof ColorScheme; tint?: number; shade?: number }
-  | { kind: 'srgb'; value: string };
+  | {
+      kind: 'role';
+      role: keyof ColorScheme;
+      lumMod?: number;
+      lumOff?: number;
+      tint?: number;
+      shade?: number;
+      mods?: string; // other OOXML transforms, in order: 'tint 67000;satMod 105000'
+      alpha?: number;
+    }
+  | { kind: 'srgb'; value: string; alpha?: number };
 
 type ThemeFont =
   | { kind: 'role'; role: 'heading' | 'body' }
@@ -199,8 +213,17 @@ type ThemeFont =
   re-renders that element with the new theme's `accent1`.
 - Typing a hex in **Custom** stores `{ kind: 'srgb', value: '#FF9900' }`.
   Theme switches do not affect this element.
-- `tint` / `shade` are imported from PPTX (`<a:tint val="50000"/>`) but
-  not editable in the v1 UI. They are applied at resolve time.
+- OOXML color transforms are not editable in the UI. On a literal color the
+  importer applies them and stores the result. On a role they stay with the
+  color, which keeps following the theme: a lone `lumMod` and/or `lumOff` in
+  their own fields, anything else in `mods`, in document order.
+  `applyColorTransforms` runs them at resolve time: `lum*`, `sat*`, `hue*` and
+  `comp` in HSL, `tint` and `shade` in linear light, plus `inv` and `gray`.
+  `alpha`, `alphaMod` and `alphaOff` become the one `alpha`.
+- `mods` is one string since each nested value would be another CRDT node.
+  `parseColorTransforms` drops anything it does not know, on render and export.
+- `tint` / `shade` hold how much white / black is blended *in*, in sRGB. The
+  importer wrote them before `mods` existed; stored decks still use them.
 
 `resolveColor(themeColor: ThemeColor, theme: Theme): string` and
 `resolveFont(themeFont: ThemeFont, theme: Theme): string` are the only
@@ -345,8 +368,12 @@ packages/slides/src/import/pptx/
 ├── unzip.ts          # jszip wrapper
 ├── xml.ts            # XML parser wrapper, namespace handling
 ├── theme.ts          # parseTheme    → Theme
-├── master.ts         # parseMaster   → Master
-├── layout.ts         # parseLayout   → Layout
+├── master.ts         # parseMaster   → Master + what its layouts inherit
+├── layout.ts         # parseLayout   → built-in Layout + its placeholders
+├── master-layouts.ts # one master and its layouts, wired for the slides
+├── inherit.ts        # slide → layout → master property cascade
+├── background.ts     # <p:bg> (bgPr / bgRef) → Background
+├── decoration.ts     # master / layout shapes → staticElements
 ├── slide.ts          # parseSlide    → Slide
 ├── shape.ts          # sp/pic/cxnSp/grpSp dispatcher
 ├── geometry.ts       # EMU↔px, prst preset → ShapeKind
@@ -365,31 +392,136 @@ choice is **reuse existing**.
 | OOXML | Mapping | Faithfulness |
 |---|---|---|
 | `<p:sp txBox="1">` | TextElement | ✅ |
-| `<p:pic>` | ImageElement (after upload) | ✅ |
+| `<p:pic>` | ImageElement (after upload); an empty `xfrm` on a `<p:ph>` takes the layout's frame. Each media part is uploaded once | ✅ |
+| `<asvg:svgBlip>` | drawn to a PNG of at least 2x the frame (longest side 4096) through the optional `rasterizeSvg` hook, unless the deck's own PNG is already that large. The frontend's hook loads the untrusted SVG only through an `<img>`; the SVG is never uploaded. The CLI's hook uses `@resvg/resvg-js`, an optional native dependency (see [cli.md](../cli.md)). When there is no hook, or it fails, the PNG is used and counted as `svgFallbacks` | ✅ |
+| `<a:ln>` on pictures | `ImageElement.data.stroke`, along the clip or the frame | ✅ |
+| `<a:prstDash>` / `cap` / `<a:miter>` / `<a:bevel>` | `Stroke.dash` keeps the preset name and PowerPoint's pattern (`stroke-dash.ts`), next to the toolbar's `dashed` / `dotted`; `cap`, `join` | ✅ |
+| `<a:headEnd>` / `<a:tailEnd>` | `ArrowheadStyle`: `len` → `size`, `w` → `width`. A head with `width` is 2 / 3 / 5 line widths (`sm` / `med` / `lg`), counting the line as at least 2pt. Heads drawn in the app have none and keep fixed px sizes, but never narrower than twice the line. `stealth` is a `triangle` with `stealth: true`, which older clients draw as a plain triangle. See `model/arrowhead.ts` | ✅ |
+| `<a:ln cmpd>`, `algn="in"`, `<a:custDash>` | `Stroke.compound` / `align` / `dash: 'custom'` + `dashes` (line widths). `strokePasses` cuts the gaps, `compoundGaps` those of a connector; ECMA-376 names the kinds without proportions, so ours are chosen. | ⚠️ |
+| `<a:lnRef>`, `<a:effectRef>` | the theme's `<a:ln>` and `<a:effectStyle>` with `phClr` filled in. An attribute or child of the shape's own `<a:ln>` wins; an `<a:effectLst>` of its own, even empty, replaces the whole style | ✅ |
+| `<a:effectLst>`, `<a:effectDag>` | `Effects` ([slides-format-effects.md](slides-format-effects.md)), on groups too | ⚠️ |
+| `<a:custGeom>` | `FreeformPath`: guides evaluated for the shape's size, `rule: 'evenodd'` (PowerPoint cuts a hole whichever way a contour runs), `parts` for the fill mode and outline of each `<a:path>`, `textRect`. Arrowheads sit on every open subpath, and on arcs, brackets and braces | ✅ |
+| `<a:ln>` with `gradFill` / `pattFill`, `<a:pattFill>` | `PaintedColor` ([slides-gradient-fill.md](slides-gradient-fill.md)); an unknown preset becomes one color, counted in `paintsApproximated` | ✅ |
+| `<a:grpFill>` | the enclosing group's fill, copied onto the shape | ✅ |
+| `<mc:AlternateContent>` | the first `Choice` made of shapes we draw, else `Fallback` | ✅ |
+| `cNvPr hidden="1"` | not imported | ✅ |
+| `<p:sld show="0">` | `Slide.hidden`: skipped by the slideshow, dimmed in the rail | ✅ |
 | `<p:sp>` `prst="rect"\|"ellipse"\|"line"` | ShapeElement | ✅ |
 | `<p:sp>` `prst="roundRect"` | ShapeElement (kind: 'roundRect') | ✅ (new shape kind) |
-| `<p:sp>` other `prst` (chevron, donut, blockArc, can, uturnArrow, …) | ShapeElement rect placeholder; toast warns. v2 expands shape library | ⚠️ |
+| `<p:sp>` other `prst` | ShapeElement of that preset, drawn from its ECMA-376 definition ([slides-shapes.md](slides-shapes.md)); `<a:avLst>` matched by name. A name outside `ST_ShapeType` is a rectangle and counted | ✅ |
 | `<p:cxnSp>` | ShapeElement (line/arrow) | ✅ |
 | `<p:grpSp>` | Preserved as a first-class `GroupElement` (children carry group-local coords) | ✅ |
 | `<p:graphicFrame><a:tbl>` | First-class `TableElement` (rows × cols, per-cell text bodies) | ✅ |
-| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame); full-bleed template visuals built as `custGeom`/`prstGeom` + blip | ✅ (non-rect freeform clip path lost) |
+| `<p:sp>` with `<a:blipFill>` | ImageElement (shape `xfrm` → frame), clipped to the shape through `data.clip`; with text, a shape or text box with a picture fill ([slides-gradient-fill.md](slides-gradient-fill.md)) | ✅ |
 | `<a:blipFill>` `<a:srcRect>` | source crop → `ImageElement.data.crop` | ✅ |
 | `<a:blipFill>` `<a:stretch><a:fillRect>` (negative insets) | "Fill" / cover crop → equivalent `data.crop`. Cover case only; positive-inset letterbox falls back to full stretch; not composed with `srcRect` | ✅ |
 | `<a:blip>` `alphaModFix` | `amt / 100_000` → `ImageElement.data.opacity` (clamped to `[0, 1]`; dropped at 1) | ✅ |
-| `<a:blip>` recolor / duotone | dropped | ❌ |
+| `<a:blip>` `grayscl` / `duotone` / `biLevel` | `recolor`, on elements, fills and backgrounds | ✅ |
+| `<a:blip>` `clrChange` ("Set Transparent Color") | `colorChange`: pixels of exactly that color, before the recolor | ✅ |
+| `<a:blip>` `hsl` / `clrRepl` / `fillOverlay` / `blur` / `alpha*` | `filters`, applied in order after the recolor (`model/picture-filters.ts`, at most 16). An overlay is any fill. `blur` stays within the picture and its standard deviation is half the radius, which no document says. `alphaMod` holds the effects whose alpha it multiplies by | ✅ |
+| `<a:blip>` `tint`, `alphaMod` by several effects side by side, a gradient, pattern or picture overlay on a background | counted in `pictureEffectsDropped`: no formula for `tint`, no rule for how the several combine | ⚠️ |
+| `<a:lnL cmpd>` and the other cell borders | `CellBorder.compound`, the same shares as `Stroke.compound`; the first line is above or left | ⚠️ |
+| TIFF, BMP, EMF, WMF, PICT pictures | converted to PNG, see "Picture formats" below | ✅ |
+| `<p:graphicFrame>` SmartArt | a group: of the drawing part PowerPoint saved with it, or else laid out by us, see "SmartArt" below. A grey box when neither works, counted in `smartArtPlaceholders` | ⚠️ |
+| `<p:graphicFrame><p:oleObj>` | its preview picture, with the object's file in `ImageElement.data.object`, see "Embedded objects" below. One we do not keep is counted in `objectsAsPictures` | ✅ |
+| `<p:sldLayout type>` | all of `ST_SlideLayoutType`, onto our layout with the same slots; `cust` goes by its placeholders. Other values count in `unknownLayoutTypes`. Our export writes the closest type and `matchingName="wafflebase:<id>"`, which wins on import | ✅ |
+| Comments, classic and modern | returned beside the document, authors as plain names; see [slides-comments-sections.md](slides-comments-sections.md). Reactions and tasks are counted in `commentExtrasDropped`, comments without text in `commentsDropped`, those that lost their text range or shape in `commentAnchorsWidened` | ✅ |
+| `<p14:sectionLst>` | `SlidesDocument.sections` and `Slide.sectionId` | ✅ |
+| `<a:blipFill>` `<a:tile>` | `tile`, sized in deck px | ✅ |
 | `frame.rotation` (`rot`) | EMU degrees → radians | ✅ |
 | `<a:schemeClr>` | `ThemeColor { kind: 'role' }` | ✅ |
 | `<a:srgbClr>` | `ThemeColor { kind: 'srgb' }` | ✅ |
-| `<a:tint>` / `<a:shade>` | preserved on `ThemeColor`, applied at resolve | ✅ |
+| `<a:tint>`, `<a:shade>`, `<a:lumMod>`, `<a:satMod>`, … | applied in document order; kept live on a role (`ThemeColor.mods`). `red*` / `green*` / `blue*` work in linear light, like `scrgbClr`; `gamma` / `invGamma` are the sRGB curve and its inverse | ✅ |
+| `<a:prstClr>`, `<a:hslClr>`, `<a:scrgbClr>`, `<a:sysClr>` | `ThemeColor { kind: 'srgb' }` | ✅ |
 | `<a:fontScheme>` | FontScheme | ✅ |
 | `<a:clrScheme>` | ColorScheme | ✅ |
+| `<a:ea>`, `<a:cs>`, `<a:sym>`, text fill, outline and effects, `<a:fld>`, `<a:hlinkClick>` on text and elements | see [slides-font-ooxml-parity.md](slides-font-ooxml-parity.md) | ✅ |
 | Slide master + layouts | Imported as a *new* Theme + Master + Layouts in the document. `meta.themeId` and `meta.masterId` switch to the imported pair so the deck renders with the original look. The five built-in themes remain available in the picker for re-skinning. | ✅ |
 | `notesSlide*.xml` | Slide.notes (rich text) | ✅ |
-| Slide transitions / animations | dropped silently | n/a |
-| Embedded fonts (`ppt/fonts/*.fntdata`) | dropped; fallback to system fonts + Noto Sans KR | ⚠️ |
+| Slide transitions, animations, triggers, video and sound, hover links, custom shows | [slides-animation.md](slides-animation.md#imported-slideshows) | ✅ |
+| Embedded fonts (`ppt/fonts/*.fntdata`) | `meta.fonts`, see [slides-fonts.md](slides-fonts.md) | ✅ |
 
 A single toast summarizes lossy elements: "Imported with N tables
 flattened, M groups expanded, K shapes simplified."
+
+#### Picture formats
+
+The image store takes PNG, JPEG, GIF and WebP. `import/pptx/picture/` turns the
+other formats PowerPoint writes into PNG, chosen by content, not by extension.
+It has no dependency and is `import()`ed on first use. `.emz`, `.wmz` and `.pcz`
+are unpacked first.
+
+- **TIFF** (`tiff.ts`): gray, palette, RGB(A) and CMYK, 1 to 16 bits, strips or
+  tiles, plain, PackBits, LZW, Deflate, fax (`fax.ts`: G3 and G4) or JPEG, whose
+  tiles the host's rasterizer decodes. BigTIFF, Lab, float and the old JPEG
+  scheme (6) are not read. **BMP** and the bitmaps inside metafiles: `dib.ts`.
+- **EMF / WMF / PICT** (`emf.ts`, `emfplus.ts`, `wmf.ts`, `pict.ts`): players that
+  write SVG through one GDI device context (`gdi.ts`), which the host's
+  `rasterizeSvg` draws at the size the picture is shown. So a metafile needs that
+  hook, as an SVG does. EMF+ records are played when the file says its plain
+  ones do not repeat them.
+- **Raster operations** (`rop.ts`): one that depends on the source and the
+  destination is `(D AND keep) XOR flip`, which SVG has as a `multiply` layer
+  under a `difference` one. That is exact for black and white; other colors under
+  a mixing operation are close, and counted.
+- `metafilesApproximated` counts files with anything not drawn as told: flood
+  fill, text by glyph index, right-to-left mirroring, patterns under a mixing
+  operation, and EMF+ custom caps, compound pens and image attributes.
+
+Files are untrusted. Limits: 64 MB per file unpacked, 32 million pixels decoded
+per picture (all bitmaps of a metafile together), 200,000 records, a million
+points, 7 million characters of SVG, 1,000 clips nested at most 32 deep. The SVG
+is made of our own markup with escaped text and inline bitmaps, and still passes
+the CLI's `safeSvg`. A picture that fails is counted in `skippedImages`, as is
+one that is only linked: we fetch nothing.
+
+#### SmartArt
+
+`import/pptx/smartart/` lays out SmartArt that was saved without its shapes
+(PowerPoint 2007, and other writers), following ECMA-376 21.4. It is loaded only
+by a deck that needs it, in one chunk with the picture decoders
+(`import/pptx/rare.ts`).
+
+1. `data.ts` reads the points and connections, and walks the axes.
+2. `layout.ts` runs the definition: `forEach`, `choose` and `layoutNode` make a
+   tree of boxes; constraints size them; `composite`, `lin`, `snake`, `cycle`,
+   `pyra`, `hierRoot` and `hierChild` place them from the leaves up, shrinking to
+   fit; `conn` goes last.
+3. `text.ts` says whether a text fits its box. Widths are estimates, as the
+   import has no canvas.
+4. `rules.ts` applies `ruleLst` when a text or the boxes in a box do not fit.
+   Rules go in order. Each moves its value (font size, width, height, margin,
+   spacing) from the constraint toward `val`, or `fact` times the constraint,
+   and not past `max`; it stops where things fit, or stays at its end for the
+   next rule. What depends on the value follows, as all is laid out again. Boxes
+   are made smaller as a whole only when no rule is left. Texts joined by
+   `op="equ"` take the smallest size of any of them.
+5. `index.ts` writes DrawingML shapes with the colors and style of the
+   `colorsDef` and `styleDef`, which the ordinary shape import reads.
+
+A curved connector in a cycle follows the circle, as a line or as an arrow with
+the proportions of the preset one. Elsewhere a curved line is a Bézier curve
+between the sides it joins.
+
+`smartArtApproximated` counts graphics where the size of a text decided
+something (so sizes may differ from PowerPoint's by a few points), where a
+curved arrow outside a cycle is drawn straight or a `longCurve` as a short one,
+where a rule moved the content of several equal boxes together, and where the
+rules ran out of steps. Boxes, loops and steps are capped; a definition over a
+cap, or broken, gives the grey box.
+
+#### Embedded objects
+
+`ImageElement.data.object` keeps the file behind a preview picture as base64
+(`model/embedded-object.ts`) so that export writes the `<p:oleObj>` again. We
+never open or run it. It lives in the document, so it is limited to 256 KB each
+and 1 MB per deck (a Yorkie document has 10 MB for everything). Files with
+macros, files of any kind wrapped by the Packager (`Ole10Native`) and files whose content does not
+match their type are not kept. Values are checked again on export, since peers
+write them. Replacing the picture drops the object. A graphic
+frame cannot turn, flip or tile, so such a picture is exported without its
+object and the user is told. Anyone who can open the deck
+can read the object, as they can in the PPTX.
 
 #### Multi-master decks and layout-background inheritance (2026-07-10)
 
@@ -398,14 +530,35 @@ of layouts (e.g. the Naver deck: `slideMaster1` owns `slideLayout1–9`,
 `slideMaster2` owns `slideLayout10–21`; slide 1 uses `slideLayout1`). The
 importer walks **every** master in `<p:sldMasterIdLst>` order via
 `orderedMasterTargets`, calling `loadMasterAndLayouts` per master and
-merging all layouts + `layoutMap` entries. The **first** master in that
-list is the *primary*: its color map, `<p:txStyles>`, background, and
-`meta.masterId` drive the deck (our model still stores a single master).
-Secondary masters contribute only their layouts, so every slide can
-resolve the real layout it references. (Previously the importer loaded a
-single master picked by rels-iteration order, silently dropping the other
-master's layouts and their placeholder sizes / backgrounds — which is why
-slide 1's background image went missing.)
+merging the `layoutMap` entries. The **first** master in that list is the
+*primary*: `meta.masterId` and `meta.themeId` name it. Every slide resolves its
+real layout and, through it, its own master: theme, color map, `<p:txStyles>`,
+placeholders, background and decoration. The importer once loaded a single
+master, picked by rels-iteration order, and silently dropped the other master's
+layouts, which is why slide 1's background image went missing.
+
+**Per-master themes (2026-12-24).** A master that a slide uses is stored in
+`masters[]` with its theme in `themes[]`, and the slide names it in
+`Slide.masterId`. The field is absent on slides of the deck's own master, so
+documents without it read as before. `slideMaster(slide, doc)` and
+`slideTheme(slide, doc)` resolve the pair; an unknown or malformed id falls back
+to the deck's own. Everything that paints, previews, lints or offers theme
+colors for a slide goes through them.
+
+The alternative was to bake a secondary master's concrete values onto its
+slides. That needs no field, but it loses the role bindings, and leaves every
+implicit color (plain text, charts, shapes and slides added later) on the wrong
+theme.
+
+- A new slide takes the master of the slide before it, as in PowerPoint. A
+  layout imported from a master in the deck brings that master; a built-in
+  layout keeps the slide's (`masterIdForLayout`).
+- `applyTheme` re-skins the whole deck: it points the other masters at the new
+  theme too.
+- The Theme panel's Customize tab edits the master and theme of the current
+  slide, and the Themes tab marks that theme. A change reaches every slide on
+  that master or theme and no other. Picking a theme still re-skins the whole
+  deck.
 
 PPTX background inheritance is **slide → layout → master**. The runtime
 already resolves this at paint time (`resolveBackgroundFill` /
@@ -419,34 +572,86 @@ path**, and **baked onto each slide that has no `<p:bg>` of its own** in
 `parseSlide` — unambiguous because the slide names its exact layout. A
 baked image keeps the slide's `fill` as the inheritable `background` role
 so theme fill changes still cascade; only the image is pinned. A
-`<p:bgRef>` style-matrix reference (unhandled) or a bare role fill is left
-off so it can't clobber the built-in layout it merges onto.
+`<p:bgRef>` and a shape's `<a:fillRef>` point into the theme's fill styles; see
+"Theme fill styles" below. A bare `background` role fill is left off, since it
+says what an inheriting slide shows anyway; when the master's background is
+something else it is stored with a no-op `lumMod: 1` so it stays an override.
 
-The same slide → layout inheritance applies to **placeholder geometry**. A
-slide placeholder `<p:sp>` may omit its own `<p:spPr><a:xfrm>` and inherit
-position + size from the matching layout placeholder (e.g. slide 1's "2026
-년 3월" content placeholder `<p:ph idx="10"/>`, whose bottom-left frame lives
-only on `slideLayout1`). `parseLayout` records each layout placeholder's
-scaled frame in `LayoutResolution.placeholderFrames` (keyed
-`"{ooxmlType}:{idx}"`, parallel to the existing `placeholderSizes` font-size
-map), and `parseSp` (`resolvePlaceholderFrame`) fills in each axis the slide
-omits from it: no `<a:xfrm>` at all inherits the whole layout frame, while a
-partial override (offset-only or extent-only `<a:xfrm>`) keeps the slide's
-value on the present axis and inherits the other — otherwise `parseXfrm`
-collapses the missing axis to `0` (a top-left `(0,0,0,0)` box, or a zero-size
-invisible one). (This too only surfaced once multi-master loading actually
-imported `slideLayout1`.) Placeholder keys normalize OOXML type aliases
-(`ctrTitle` → `title`) via `phKey` so a slide `<p:ph type="title"/>` inherits
-a layout that stored its center title as `ctrTitle` (Google-Slides exports).
+#### Theme fill styles (2026-12-24)
+
+`style-matrix.ts` resolves a style reference: `idx` 1 and up picks an entry of
+`<a:fillStyleLst>`, 1001 and up one of `<a:bgFillStyleLst>`. The entry is copied
+with each `phClr` replaced by the reference's color, and then read by the
+ordinary fill parsers, so gradients and solids need no second code path. The
+entry's color transforms go after those of the reference.
+
+- A picture entry, read through the theme part's own rels, becomes the
+  background image, or turns the shape into an `ImageElement` as its own
+  `<a:blipFill>` would, or its picture fill when it has text.
+- An entry the theme lacks leaves the reference color.
+- The result is stored as concrete stops or a role color. The link to the style
+  matrix itself is not kept, and export does not write one.
+
+#### Property inheritance (2026-12-24)
+
+Office writes almost nothing on a slide: position, size, color, bullets and
+insets live on the layout and master. `inherit.ts` resolves them on the XML.
+`mergeProps` overlays the levels of one property element (`<a:lvlNpPr>`,
+`<a:rPr>`, `<a:bodyPr>`, `<p:spPr>`) nearest first, treating mutually
+exclusive children (`buNone`/`buChar`/`buAutoNum`, the fills, the autofit
+modes) as one slot. The result goes through the same parser as a slide's own
+element, so an inherited property never needs a second code path.
+
+- **Matching.** Slide → layout by `idx` within the same kind of placeholder,
+  then by type; layout → master by type, where `ctrTitle` is `title` and
+  everything that is not a title, date, footer or number is `body`.
+- **Frame.** The nearest `<a:xfrm>`; an `<a:off>` or `<a:ext>` it leaves out
+  comes from the next one.
+- **Text.** Per level: run `rPr` → paragraph `pPr` → the shape's
+  `<a:lstStyle>` → `<p:style><a:fontRef>` → layout → master placeholder →
+  `<p:txStyles>` slot → `<p:defaultTextStyle>`. Text that is not a
+  placeholder, and table cells, use `defaultTextStyle` then `otherStyle`.
+  Without any `sz` the size is 18 pt (36 / 24 for a title / subtitle).
+- **Fonts.** `+mj-*` / `+mn-*` become the theme's heading / body family.
+  `InlineStyle.fontFamily` is a plain string, so the link to the theme font is
+  not kept.
+- **Body.** Anchor, insets and autofit inherit one by one. OOXML's defaults
+  (0.1in / 0.05in insets, top anchor in shapes) are written out, because the
+  renderer's own defaults differ. The exporter writes `anchor="ctr"` for shape
+  text without an anchor, which is where the renderer puts it.
+- **Color map.** The slide's `<p:clrMapOvr>`, else the layout's, else the
+  master's `<p:clrMap>`. An inherited background seen through an override is
+  resolved again with it. Inherited plain text color is left implicit so the
+  run keeps following the theme.
+
+Spreadsheet drawings share the shape parser but pass no `inherit` context, and
+keep their own defaults.
+
+#### Layout and master decoration (2026-12-24)
+
+Shapes and pictures on a master or layout that are not placeholders become
+`staticElements` of the master or layout they are on. The deck gets one extra
+layout per source layout that has any, or hides its master's, **and** is used by
+a slide, so a template's unused layouts add no CRDT nodes or uploads. Its id is `{built-in id}:{part path}`
+(`importedLayoutId` / `builtInLayoutId`), its placeholders are the built-in's,
+and `Slide.layoutId` points at it.
+
+- `drawSlide` paints `slideStaticElements(slide, doc)`, the master's shapes and
+  then the layout's, between the background
+  and the slide's elements, which covers the editor, thumbnails, presentation,
+  mobile and PDF. The MCP preview and the contrast lint do the same. They are
+  not in `slide.elements`, so nothing hit-tests or selects them.
+- `showMasterSp="0"` becomes `hideMasterShapes`: on a layout it hides the
+  master's shapes, on a slide the layout's as well.
+- `setSlideHeight` scales them with the slides. The layout picker lists these
+  layouts after the built-ins. Applying a built-in layout to a slide removes
+  the old layout's shapes and keeps the master's, as PowerPoint does, because
+  only `layoutId` changes. A slide added to the deck shows them too.
+- PPTX export writes them into the `<p:sldLayout>` or `<p:sldMaster>` they are
+  on, so a re-import finds them once. Placeholder prompt text is never imported.
 
 Known limitations of the collapse (acceptable for v1):
 
-- **One color map for the whole deck.** All slides — and all baked layout
-  backgrounds — resolve `<a:schemeClr>` through the *primary* master's
-  `<p:clrMap>`. A secondary master whose `clrMap` remaps a scheme slot
-  differently will render a `solidFill` layout background off by that slot.
-  Image (`blipFill`) backgrounds are unaffected (no color resolution). The
-  common case (the gradient here) is a `blipFill`.
 - **Eager, per-layout background uploads.** Each layout's `<p:bg>` image is
   uploaded during import even if no slide references that layout, so a
   template-heavy deck can leave a few orphan image blobs. Bounded by the
@@ -455,18 +660,6 @@ Known limitations of the collapse (acceptable for v1):
   `slideMaster` rel, which was iteration-order-dependent and picked the
   *wrong* master on this deck). Deterministic and matches PowerPoint's
   canonical primary.
-- **An explicit layout `solidFill` of the `background` role (`schemeClr
-  bg1`) is not baked.** A bare `background`-role fill is, by model
-  definition (`isInheritableFill`), "inherit" — there is no way to mark
-  "explicitly the background role, don't inherit" without a model change.
-  In practice it resolves to the same theme background the master's `bgRef`
-  would, so the visible result matches except in the rare case of a
-  secondary master with a genuinely different (non-`bg1`) background.
-- **`phKey` alias collision.** A single (non-conformant) layout declaring
-  both `<p:ph type="title">` and `<p:ph type="ctrTitle">` at the same `idx`
-  collapses to one key (last wins). Conformant decks never pair them; the
-  alias is what lets the common title/ctrTitle mismatch inherit at all.
-
 #### EMU and slide size
 
 PPTX uses EMU (914 400 EMU = 1 inch). Our logical canvas is fixed at
@@ -513,15 +706,25 @@ significantly smaller than the original mapping table assumed.
 |---|---|---|
 | 13 distinct `prstGeom` kinds | ✅ all 13 in `ShapeKind` (`packages/slides/src/model/element.ts`) | direct preset → `kind` |
 | `<a:highlight>` text bg | ✅ `Inline.style.backgroundColor` (`packages/docs/src/model/types.ts:123`) | direct |
-| `<a:hlinkClick>` on text | ✅ `Inline.style.href` (`packages/docs/src/model/types.ts:126`) | resolve via slide `_rels` |
+| `<a:hlinkClick>` on text | ✅ `Inline.style.href` (`packages/docs/src/model/types.ts:126`) | resolve via slide `_rels`; links to slides too |
 | `<a:schemeClr>` / `<a:srgbClr>` | ✅ `ThemeColor { kind: 'role' \| 'srgb' }` | direct |
 | Connectors with shape anchors | ✅ `ConnectorElement` endpoint (`packages/slides/src/model/connector.ts`) | `stCxn id/idx` → `attached` endpoint |
-| `curvedConnector2/3` | ✅ routing `'curved'` | direct |
+| `bentConnector2..5`, `curvedConnector2..5` | ✅ routing `'elbow'` / `'curved'` + `ConnectorElement.preset` | `prst`, `avLst`, `rot` and flips kept; see [slides-connectors.md](slides-connectors.md) |
 | `straightConnector1` | ✅ routing `'straight'` | direct |
 | Triangle arrowheads | ✅ 8 arrowhead kinds | direct |
 | Slide-level background | ✅ `Slide.background` | direct |
 | `<a:normAutofit>` (shrink-to-fit) | ❌ `TextElement.data` has only `blocks` — no autoFit field | **lossy:** pre-apply `fontScale` to each run's stored `fontSize` at parse time; the original is approximated, no live re-fit. Acceptable: shrink-to-fit only affects display, not content. |
 | `<a:bodyPr anchor>` (vertical text anchor) | ✅ `TextElement.data.verticalAnchor` (`packages/slides/src/import/pptx/text.ts:detectVerticalAnchor`) | **paint offset:** rendered via `packages/slides/src/view/canvas/text-renderer.ts:computeVerticalOriginY` (mirrored in `packages/docs/src/view/text-box-editor.ts` for in-place edit parity). `t/ctr/b` map to `top/middle/bottom`; `just`/`dist` collapse to `top`; empty / absent → undefined (inherit). **Overflow:** middle/bottom keep the anchor relationship (text extends above the frame top) to match PowerPoint / Google Slides; use `<a:normAutofit>` (`autofit: 'shrink'`) to keep oversized content inside the frame. |
+| `<a:bodyPr vert>` (text direction) | ✅ `TextBody.direction`, the OOXML name | `textFlowFrame` (`packages/slides/src/model/text-flow.ts`) swaps the inset box's sides and turns it about its centre. The renderer paints through that box and the in-place editor mounts on it, so the caret, clicks (`TextEditor.containerPoint` takes the rotation out) and the committed paint agree. Insets stay on the box's own sides; the anchor acts across the turned lines. Turned text never auto-grows. `eaVert` / `mongolianVert` turn like `vert` but stand East-Asian glyphs up, `wordArtVert*` stand every glyph up (`LayoutOptions.vertical`, see [slides.md](slides.md)). `mongolianVert` and `wordArtVert` run their columns left to right: `flowAnchor` puts the text on that side and `LayoutOptions.reverseLines` stacks the lines the other way. |
+| `<a:bodyPr wrap="none">` | ✅ `TextBody.wrap: 'none'` | Docs `LayoutOptions.wrap`: lines break only at soft breaks, while alignment still uses the box width, so text runs out opposite the aligned side. |
+| `<a:bodyPr numCol spcCol rtlCol>` | ✅ `TextBody.columns` | Docs `LayoutOptions.columns`: lines wrap at the column width and fill the columns to the box's height; the last one overflows. |
+| `<a:bodyPr anchorCtr rot upright>` | ✅ `TextBody.anchorCenter` / `rotation` / `upright` | `textBodyFrame` turns the text box about its centre; `upright` undoes the shape's own rotation (not its groups') and swaps the sides from 45° on. `anchorCenter` is ignored with columns. Text in columns, turned or upright never auto-grows. |
+| `<a:buAutoNum>`, `<a:buBlip>`, `<a:buSzPct>` | ✅ `BlockMarker.numbering` / `startAt` / `image` / `sizeShare` | see [slides.md](slides.md). `buClrTx`, `buSzTx` and `buFontTx` drop the inherited value. A picture that cannot be uploaded counts as a skipped image and leaves the built-in bullet. |
+| `<a:tabLst>`, `defTabSz` | ✅ `BlockStyle.tabStops` / `defaultTab` | kept on paragraphs that author stops or hold a tab |
+| `algn="dist\|thaiDist\|justLow"` | ✅ `justify` plus `BlockStyle.justifyKind` | an older client justifies |
+| `<a:pPr rtl>` | ✅ `BlockStyle.rtl` | right-aligned when `algn` is stated nowhere. Right-to-left words inside a left-to-right paragraph are ordered by the text engine (`LayoutOptions.bidi`). |
+| `<a:tblPr rtl>` | ✅ stored mirrored | columns, merges and side borders are reversed on import, so export writes a left-to-right table that looks the same |
+| `<a:normAutofit lnSpcReduction>` | baked | subtracted from percentage line spacing, 100% when none is stated; exact spacing is left alone |
 | `<a:outerShdw>` shape effects | ❌ `ShapeElement.data` has only `{kind, adjustments, fill, stroke}` | **drop**, 7 cases only; toast counts |
 | Slide canvas size flexibility | ❌ `SLIDE_WIDTH/HEIGHT` are module constants in `presentation.ts` (`SLIDE_WIDTH` L238 / `SLIDE_HEIGHT` L243); `SlidesDocument` has no `canvasSize` field | **rescale** EMU→px using deck's own `<p:sldSz>` so geometry preserves at the deck's aspect; if aspect ≠ 16:9, fit + toast warning |
 
@@ -697,7 +900,7 @@ browser lane (enter mode, drag a placeholder).
 
 #### Customization + theme-switching UX (model A — in-place edit, re-pick resets)
 
-Decided 2026-06-26. The theme builder edits the deck's active theme **in
+Decided 2026-06-26. The theme builder edits the current slide's theme **in
 place**; there is no fork/override copy. The flows that make this
 predictable:
 
@@ -888,6 +1091,14 @@ There is intentionally no separate node-canvas golden lane for the
 slides package: the harness Docker run is the single source of truth
 for visual regression.
 
+### Fidelity against PowerPoint (local only)
+
+`pnpm frontend compare:pptx <corpus> --out <dir>` imports each deck of a local
+corpus, renders its slides with the real canvas code and reports the share of
+pixels that differ from a PDF PowerPoint exported from the same file. The
+corpus holds third-party decks and stays out of the repository, so no CI lane
+runs this; regressions it finds are pinned by synthetic unit fixtures.
+
 ### Integration (frontend, in `packages/frontend/tests/app/slides/`)
 
 - `theme-apply.yorkie.test.ts` — two-user `applyTheme` convergence
@@ -944,7 +1155,7 @@ Still out of scope but unblocked by this work:
   since grown to 23; see `slides-theme-catalog.md`).
 - **Per-slide theme override** — Google Slides exposes this awkwardly;
   add only on demand
-- **Master / layout static elements** — adding logos / footers in the
-  theme builder; v1.5
+- **Editing master / layout static elements** — adding logos / footers in the
+  theme builder; v1.5 (imported ones render today)
 - **docs theming** — docs absorbs `ThemeColor` in PR1 but does not
   expose it in its own UI; a docs-side theme picker is its own design

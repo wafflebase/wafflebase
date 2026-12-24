@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { parseTiming } from '../../../src/import/pptx/timing';
+import { parseTiming as parseAll, type TimingContext } from '../../../src/import/pptx/timing';
 import { ImportReport } from '../../../src/import/pptx/report';
+import { animationsToTimingXml } from '../../../src/export/pptx/animation';
+import type { SlideAnimation } from '../../../src/model/presentation';
 import { parseXml } from '../../../src/import/pptx/xml';
+
+const parseTiming = (el: Element | undefined, ctx: TimingContext) => parseAll(el, ctx).animations;
 
 const P_NS = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 
@@ -273,7 +277,7 @@ describe('parseTiming', () => {
     });
   });
 
-  it('maps flyIn (entr:2, subtype 4) → direction up', () => {
+  it('reads the directions our old exports wrote (entr:2, subtype 4 → up)', () => {
     const timingEl = buildTiming(
       clickGroup({ presetClass: 'entr', presetID: 2, presetSubtype: 4, spid: '3' }),
     );
@@ -346,15 +350,14 @@ describe('parseTiming', () => {
     expect(anims[0].easing).toBe('easeOut');
   });
 
-  it('easing: neither accel nor decel → easing field absent (undefined)', () => {
+  it('easing: neither accel nor decel → linear', () => {
     const timingEl = buildTiming(
       clickGroup({ spid: '3', presetID: 10 }),
     );
     const report = new ImportReport();
     const ctx = { spidToElementId: new Map([['3', 'e3']]), report };
     const anims = parseTiming(timingEl, ctx);
-    expect(anims[0].easing).toBeUndefined();
-    expect(Object.prototype.hasOwnProperty.call(anims[0], 'easing')).toBe(false);
+    expect(anims[0].easing).toBe('linear');
   });
 
   it('generates a unique id for each animation', () => {
@@ -500,14 +503,14 @@ describe('parseTiming', () => {
     expect(report.animationMediaDropped).toBe(2);
   });
 
-  it('easing: no accel/decel → field absent; accel only → easeIn; decel only → easeOut; both → easeInOut', () => {
+  it('easing: no accel/decel → linear; accel only → easeIn; decel only → easeOut; both → easeInOut', () => {
     const spidMap = new Map([['3', 'e3']]);
 
-    // No accel/decel → easing absent
+    // No accel/decel → linear
     const noEasingEl = buildTiming(clickGroup({ spid: '3', presetID: 10 }));
     const r0 = new ImportReport();
     const a0 = parseTiming(noEasingEl, { spidToElementId: spidMap, report: r0 });
-    expect(a0[0].easing).toBeUndefined();
+    expect(a0[0].easing).toBe('linear');
 
     // accel only → easeIn
     const accelOnlyEl = buildTiming(clickGroup({ spid: '3', presetID: 10, accel: 10000 }));
@@ -577,5 +580,164 @@ describe('parseTiming', () => {
     expect(summary).toContain('1 animation target(s) missing');
     expect(summary).toContain('3 animation trigger(s) dropped');
     expect(summary).toContain('1 animation media node(s) dropped');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The tree PowerPoint itself writes
+// ---------------------------------------------------------------------------
+
+const P = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+
+/** One effect; `behaviors` stand beside the `<p:set>` of an entrance. */
+function effect(attrs: string, behaviors = '', target = '<p:spTgt spid="3"/>', delay = 0): string {
+  return `<p:par><p:cTn id="5" ${attrs} fill="hold" grpId="0">
+    <p:stCondLst><p:cond delay="${delay}"/></p:stCondLst><p:childTnLst>
+    <p:set><p:cBhvr><p:cTn id="6" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>
+      <p:tgtEl>${target}</p:tgtEl></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>
+    ${behaviors.replaceAll('TGT', `<p:tgtEl>${target}</p:tgtEl>`)}
+  </p:childTnLst></p:cTn></p:par>`;
+}
+const fade = (dur = 750) =>
+  `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="7" dur="${dur}"/>TGT</p:cBhvr></p:animEffect>`;
+/** One click: its groups, each `[time so far, ...effects]`. */
+const click = (...groups: Array<[number, ...string[]]>) =>
+  `<p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>
+    ${groups
+      .map(
+        ([at, ...effects]) => `<p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="${at}"/></p:stCondLst>
+        <p:childTnLst>${effects.join('')}</p:childTnLst></p:cTn></p:par>`,
+      )
+      .join('')}
+  </p:childTnLst></p:cTn></p:par>`;
+
+function read(...clicks: string[]) {
+  const report = new ImportReport();
+  const ctx = { spidToElementId: new Map([['3', 'e3'], ['4', 'e4']]), report };
+  return { anims: parseTiming(buildTiming(clicks.join('')), ctx), report };
+}
+const FADE = 'presetID="10" presetClass="entr" presetSubtype="0"';
+const paragraph = (st: number, end = st) =>
+  `<p:spTgt spid="3"><p:txEl><p:pRg st="${st}" end="${end}"/></p:txEl></p:spTgt>`;
+
+/** The order of attributes and a wait of 0 ms say nothing. */
+const withoutLayoutOnly = (xml: string): string =>
+  xml
+    .replace(/<p:(\w+) ([^>]*?)(\/?)>/g, (_, tag, attrs: string, end) =>
+      `<p:${tag} ${(attrs.match(/[\w:]+="[^"]*"/g) ?? []).sort().join(' ')}${end}>`)
+    .replace(/<p:cTn ([^>]*)><p:stCondLst><p:cond delay="0"\/><\/p:stCondLst><\/p:cTn>/g, '<p:cTn $1/>');
+
+describe('parseTiming on PowerPoint trees', () => {
+  it('keeps clicks, "with" and "after" apart and takes the time from the behaviors', () => {
+    const { anims, report } = read(
+      click(
+        [0, effect(`${FADE} nodeType="clickEffect"`, fade()), effect(`${FADE} nodeType="withEffect"`, fade(), undefined, 100)],
+        [850, effect(`${FADE} nodeType="afterEffect"`, fade(300))],
+      ),
+      click([0, effect(`${FADE} nodeType="clickEffect"`, fade())]),
+    );
+    expect(anims.map((a) => [a.start, a.effect, a.durationMs, a.delayMs])).toEqual([
+      ['onClick', 'fadeIn', 750, undefined],
+      ['withPrev', 'fadeIn', 750, 100],
+      ['afterPrev', 'fadeIn', 300, undefined],
+      ['onClick', 'fadeIn', 750, undefined],
+    ]);
+    expect(report.hasNotices()).toBe(false);
+  });
+
+  it.each([
+    [1, 'up'], [2, 'right'], [4, 'down'], [8, 'left'],
+  ])('flies in from the side subtype %i names', (subtype, direction) => {
+    const { anims } = read(
+      click([0, effect(`presetID="2" presetClass="entr" presetSubtype="${subtype}" nodeType="clickEffect"`)]),
+    );
+    expect(anims[0]).toMatchObject({ effect: 'flyIn', direction });
+    expect(anims[0].pptxPreset).toBeUndefined();
+  });
+
+  it.each([
+    ['entr', 22, 1, 'fadeIn', 0],
+    ['exit', 16, 21, 'fadeOut', 0],
+    ['entr', 42, 0, 'fadeIn', 0],
+    ['entr', 2, 9, 'flyIn', 0],
+    ['entr', 53, 0, 'zoomIn', 0],
+    ['entr', 3, 10, 'fadeIn', 1],
+    ['emph', 8, 0, 'pulse', 0],
+  ])('keeps %s %i.%i and gives older clients %s', (cls, id, subtype, plain, approximated) => {
+    const { anims, report } = read(
+      click([0, effect(`presetID="${id}" presetClass="${cls}" presetSubtype="${subtype}" nodeType="clickEffect"`)]),
+    );
+    expect(anims[0]).toMatchObject({ effect: plain, pptxPreset: { class: cls, id, subtype } });
+    expect(report.animationsApproximated).toBe(approximated);
+    expect(report.animationPresetsUnmapped).toBe(0);
+  });
+
+  it('joins the effects of a "by paragraph" build', () => {
+    const { anims } = read(
+      click([0, effect(`${FADE} nodeType="clickEffect"`, fade(), paragraph(0))]),
+      click([0, effect(`${FADE} nodeType="clickEffect"`, fade(), paragraph(1, 2))]),
+    );
+    expect(anims).toHaveLength(1);
+    expect(anims[0]).toMatchObject({
+      byParagraph: true,
+      paragraphs: [
+        { index: 0, start: 'onClick' },
+        { index: 1, start: 'onClick' },
+        { index: 2, start: 'withPrev' },
+      ],
+    });
+  });
+
+  it('does not list the paragraphs of an absurd range', () => {
+    const { anims } = read(click([0, effect(`${FADE} nodeType="clickEffect"`, fade(), paragraph(0, 4e9))]));
+    expect(anims[0].byParagraph).toBe(true);
+    expect(anims[0].paragraphs).toBeUndefined();
+  });
+
+  it('leaves out media and lets what plays with it wait for the click', () => {
+    const { anims, report } = read(
+      click([
+        0,
+        effect('presetID="1" presetClass="mediacall" presetSubtype="0" nodeType="clickEffect"'),
+        effect(`${FADE} nodeType="withEffect"`, fade()),
+      ]),
+    );
+    expect(anims.map((a) => a.start)).toEqual(['onClick']);
+    expect(report.animationMediaDropped).toBe(1);
+  });
+
+  it('survives a tree nested without end', () => {
+    const deep = '<p:par><p:cTn><p:childTnLst>'.repeat(200) + '</p:childTnLst></p:cTn></p:par>'.repeat(200);
+    expect(read(deep).anims).toEqual([]);
+  });
+
+  it.each<Partial<SlideAnimation>>([
+    { effect: 'fadeIn', easing: 'easeIn', delayMs: 50 },
+    { effect: 'flyIn', direction: 'up' },
+    { effect: 'spin' },
+    { effect: 'zoomIn', start: 'afterPrev' },
+    { category: 'exit', effect: 'flyOut', direction: 'down' },
+    { category: 'exit', effect: 'zoomOut' },
+    { category: 'emphasis', effect: 'grow' },
+    { category: 'emphasis', effect: 'pulse' },
+    { effect: 'fadeIn', pptxPreset: { class: 'entr', id: 22, subtype: 4 } },
+    { effect: 'fadeIn', pptxPreset: { class: 'entr', id: 5, subtype: 10, filter: 'checkerboard(across)' } },
+    { category: 'emphasis', effect: 'pulse', pptxPreset: { class: 'path', id: 0, subtype: 0 }, motionPath: 'M 0 0 L 0.2 0 E' },
+    { effect: 'fadeIn', byParagraph: true, paragraphs: [{ index: 1, start: 'onClick' }, { index: 0, start: 'afterPrev' }] },
+  ])('reads back what it exports: %o', (part) => {
+    const anim: SlideAnimation = {
+      id: 'a', elementId: 'e3', category: 'entrance', effect: 'fadeIn', start: 'onClick',
+      durationMs: 600, easing: 'linear', ...part,
+    };
+    const xml = animationsToTimingXml([anim], new Map([['e3', 3]]), new Map([['e3', 2]]));
+    const report = new ImportReport();
+    const el = parseXml(xml.replace('<p:timing>', `<p:timing xmlns:p="${P}">`)).documentElement;
+    const [back] = parseTiming(el, { spidToElementId: new Map([['3', 'e3']]), report });
+    // The behaviors written for the effect come back beside it.
+    const { timing: _, ...plain } = { ...back, id: 'a' };
+    expect(plain).toEqual(anim);
+    // And make the same tree again.
+    const again = animationsToTimingXml([{ ...back }], new Map([['e3', 3]]), new Map([['e3', 2]]));
+    expect(withoutLayoutOnly(again)).toBe(withoutLayoutOnly(xml));
   });
 });

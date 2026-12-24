@@ -1,3 +1,4 @@
+import type { Stroke } from '../../model/element';
 import type { Point } from './interactions/insert';
 import { traceSmoothed } from './interactions/ink';
 
@@ -13,7 +14,7 @@ export interface LiveStroke {
   color: string;
   width: number;
   /** `'round'` caps and joins (ink); absent ⇒ butt caps, round joins. */
-  cap?: 'round';
+  cap?: Stroke['cap'];
 }
 
 export interface LiveInkLayerHost {

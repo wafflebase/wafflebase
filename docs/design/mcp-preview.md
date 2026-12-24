@@ -42,7 +42,7 @@ each tied to a block id.
 
 The SVG reuses the engine wherever it can:
 
-- Shape outlines come from the slides `PATH_BUILDERS`. They return a `Path2D`,
+- Shape outlines come from the slides `presetLayers`. They are `Path2D`s,
   so for one synchronous call the renderer swaps in a recording `Path2D` and
   reads the commands back as SVG path data. The ~180 preset shapes therefore
   have exactly the editor's geometry.
@@ -55,10 +55,28 @@ Some things are approximated:
 
 - Glyph widths are estimated, so a line break can land one word differently
   from the editor. This is the same caveat `slides_lint` carries.
-- Charts and images that cannot be fetched are drawn as labelled
-  placeholders.
-- Effects, image crop/recolor, gradients past their first stop, and docs
-  headers and footers are not drawn.
+- Images that cannot be fetched, and charts that do not say how they look
+  (no `data.format`, see [slides-charts.md](slides/slides-charts.md)), are drawn
+  as labelled placeholders.
+- Imported effects are SVG filters, at most 100 per picture and only on the
+  outermost of nested groups. App-made shadows, image brightness and contrast,
+  and docs headers and footers are not drawn. `hsl` recolorings are SVG's
+  `hueRotate` and `saturate`, which keep other luminances than HSL does.
+- 3-D (`preview/solid.ts`) is baked by the same `bakeSolid` as on the canvas,
+  into PNG light maps blended over the flat shape, but coarser: 40,000 cells an
+  element, 300,000 a picture, after which elements stay flat and are counted in
+  `notes`. The last 32 bakes are kept between requests. Turned text has one plain
+  dark side and no bevels: its outline is not known here. For the same reason a
+  dashed line is bevelled as if it were solid, without an end at each dash.
+- Each distinct glow, shadow, inner shadow or reflection on a line of text is one
+  more copy of the line. A picture has at most 100 of them and about 150 kB of
+  their markup (`TextBudget`); text past that is drawn without.
+- A line with an underline of its own style, width or color has its words
+  stretched to their estimated widths, for the underline to meet them.
+- WordArt is the flat text once per triangle of a coarse mesh, or its glyphs one by
+  one on a path. Both count against the same budget; past it the text stays flat.
+- Gradients, patterns and picture clips are `<defs>` entries named by a hash of
+  their content (`preview/paint.ts`), so repeats share one definition.
 
 The response says what was approximated in `notes`.
 
@@ -72,7 +90,9 @@ order:
 
 1. Files in `PREVIEW_FONT_DIR`.
 2. Pretendard Regular/Bold from the `pretendard` package (Latin and Hangul).
-3. System fonts.
+3. Noto Sans Symbols 2, Symbols and Math from `@expo-google-fonts` (OFL), for
+   the pictographs and signs that imported symbol fonts become.
+4. System fonts.
 
 SVG text asks for the authored family first and falls back to Pretendard.
 

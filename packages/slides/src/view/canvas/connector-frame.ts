@@ -1,11 +1,15 @@
 import type { ConnectorElement, Endpoint } from '../../model/connector';
+import { PRESET_SLACK, presetCorners, readConnectorPreset } from '../../model/connector-preset';
 import type { Element, Frame } from '../../model/element';
 import { getConnectionSites, siteWorldPos } from './connection-sites';
 import {
   type BezierPath,
   type ConnectorPath,
   type Point,
-  isBezierPath,
+  type SegmentPath,
+  connectorEnds,
+  curveThroughCorners,
+  pathCurves,
   routeCurved,
   routeElbow,
   routeStraight,
@@ -62,6 +66,35 @@ export function resolveEndpointWithDir(
   return { x, y, angle };
 }
 
+/** An end must leave its shape within 45° of the site's outward direction. */
+const OUTWARD = Math.SQRT1_2 - 1e-6;
+
+/**
+ * The stored preset and its ends, when it applies. It is drawn as the file had
+ * it, and follows ends that move. Only when an attached end moved so that the
+ * line would now run along or into its shape is the connector routed again.
+ * That is decided on every read and not stored: moving the shape back brings
+ * the preset back, and concurrent moves cannot disagree about it.
+ */
+export function activeConnectorPreset(connector: ConnectorElement, elements: ReadonlyMap<string, Element>) {
+  const preset = readConnectorPreset(connector);
+  if (!preset) return undefined;
+  const start = resolveEndpoint(connector.start, elements);
+  const end = resolveEndpoint(connector.end, elements);
+  const corners = presetCorners(preset, start, end);
+  const drift = [end.x - start.x - preset.span.x, end.y - start.y - preset.span.y];
+  if (drift.some((d) => Math.abs(d) > PRESET_SLACK)) {
+    const ends = connectorEnds({ points: corners });
+    for (const side of ['start', 'end'] as const) {
+      const ep = connector[side];
+      if (ep.kind !== 'attached' || !elements.has(ep.elementId)) continue;
+      const out = resolveEndpointWithDir(ep, elements).angle;
+      if (-Math.cos(ends[side].angle - out) < OUTWARD) return undefined;
+    }
+  }
+  return { preset, start, end, corners };
+}
+
 /**
  * Resolve both endpoints and pick the right routing path. Centralised so
  * the renderer, the hit-tester, and `computeConnectorFrame` all see the
@@ -76,6 +109,10 @@ export function buildConnectorPath(
     const b = resolveEndpoint(connector.end, elements);
     return routeStraight(a, b);
   }
+  const stored = activeConnectorPreset(connector, elements);
+  if (stored) {
+    return connector.routing === 'curved' ? curveThroughCorners(stored.corners) : { points: stored.corners };
+  }
   // Curved / elbow need exit directions; resolve each endpoint with the
   // other's resolved position as the "other" fallback for free endpoints.
   const aPos = resolveEndpoint(connector.start, elements);
@@ -83,6 +120,14 @@ export function buildConnectorPath(
   const a = resolveEndpointWithDir(connector.start, elements, bPos);
   const b = resolveEndpointWithDir(connector.end, elements, aPos);
   if (connector.routing === 'curved') {
+    // Two free ends aim at each other, which would draw the chord. Leave along
+    // the longer axis instead, like PowerPoint's S.
+    if (connector.start.kind === 'free' && connector.end.kind === 'free') {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      a.angle = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? Math.PI : 0) : (Math.sign(dy) * Math.PI) / 2;
+      b.angle = a.angle + Math.PI;
+    }
     return routeCurved(
       { x: a.x, y: a.y },
       a.angle,
@@ -111,7 +156,10 @@ export function computeConnectorFrame(
   elements: ReadonlyMap<string, Element>,
 ): Frame {
   const path = buildConnectorPath(connector, elements);
-  const bbox = isBezierPath(path) ? bezierBBox(path) : polylineBBox(path.points);
+  const curves = pathCurves(path);
+  const bbox = curves
+    ? polylineBBox(curves.map(bezierBBox).flatMap((b) => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]))
+    : polylineBBox((path as SegmentPath).points);
   const pad = (connector.stroke?.width ?? 1) / 2;
   return {
     x: bbox.minX - pad,

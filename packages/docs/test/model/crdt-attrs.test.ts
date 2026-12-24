@@ -10,7 +10,10 @@ import {
   AUTHORED_SPACING_FIELDS,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  parseMarkerAttrs,
+  serializeMarkerAttrs,
 } from '../../src/model/crdt-attrs.js';
+import { MAX_FONT_SIZE } from '../../src/model/numeric-attrs.js';
 import { DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 
 describe('authored-spacing markers on the wire', () => {
@@ -85,5 +88,35 @@ describe('authored-spacing markers on the wire', () => {
     const attrs = serializeBlockStyleAttrs(DEFAULT_BLOCK_STYLE);
     expect(Object.keys(attrs).some((k) => k.startsWith('authored'))).toBe(false);
     expect(parseBlockStyleAttrs(attrs)).toEqual(DEFAULT_BLOCK_STYLE);
+  });
+});
+
+describe('marker attributes', () => {
+  it('round-trips every field, a slide colour as its hex', () => {
+    const attrs = serializeMarkerAttrs({
+      char: '→', marginLevel: 1, fontFamily: 'Wingdings', fontSize: 14,
+      color: { kind: 'srgb', value: '#FF0000' },
+    });
+    expect(parseMarkerAttrs(attrs)).toEqual({
+      char: '→', marginLevel: 1, fontFamily: 'Wingdings', fontSize: 14, color: '#FF0000',
+    });
+    // Level 0 is a value, not an absence.
+    expect(parseMarkerAttrs(serializeMarkerAttrs({ marginLevel: 0 }))).toEqual({ marginLevel: 0 });
+    const numbered = { numbering: 'romanUcPeriod', startAt: 4, sizeShare: 0.5 } as const;
+    expect(parseMarkerAttrs(serializeMarkerAttrs(numbered))).toEqual(numbered);
+    expect(parseMarkerAttrs({ 'marker.numbering': 'constructor', 'marker.sizeShare': 'x' })).toBeUndefined();
+  });
+
+  it('writes and reads nothing for a block without one', () => {
+    expect(serializeMarkerAttrs(undefined)).toEqual({});
+    expect(serializeMarkerAttrs({ color: { kind: 'role', role: 'accent1' } })).toEqual({});
+    expect(parseMarkerAttrs({ id: 'x', listKind: 'unordered' })).toBeUndefined();
+  });
+
+  it('bands what a peer wrote', () => {
+    expect(parseMarkerAttrs({
+      'marker.fontSize': '1e9', 'marker.marginLevel': '99', 'marker.char': 'x'.repeat(1000),
+    })).toEqual({ fontSize: MAX_FONT_SIZE, marginLevel: 8 });
+    expect(parseMarkerAttrs({ 'marker.fontSize': 'NaN', 'marker.marginLevel': 'x' })).toBeUndefined();
   });
 });

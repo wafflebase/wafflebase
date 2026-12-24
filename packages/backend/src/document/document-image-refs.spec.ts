@@ -160,6 +160,24 @@ describe('collectImageRefs', () => {
     expect(found.truncated).toBe(true);
   });
 
+  it('finds the picture fills of shapes and of table cells', () => {
+    const fill = (id: string) => ({
+      kind: 'srgb',
+      value: '#A6A6A6',
+      paint: { kind: 'picture', src: url('ws-1', id) },
+    });
+    const cell = { style: { fill: fill(OTHER) } };
+    const elements = [
+      { type: 'shape', data: { fill: fill(IMG) } },
+      { type: 'table', data: { rows: [{ cells: [cell] }] } },
+    ];
+    expect(
+      collectImageRefs({ slides: [{ elements }] }, 'ws-1')
+        .rehostable.map((r) => r.imageId)
+        .sort(),
+    ).toEqual([IMG, OTHER].sort());
+  });
+
   it('finds the field names the real engines actually use', () => {
     // `SheetImage.src`, `ImageElement.data.src`, `BackgroundImage.src` — the
     // walker is structure-agnostic, but nothing else in this file pins that it

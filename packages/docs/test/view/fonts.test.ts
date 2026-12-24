@@ -1,5 +1,22 @@
 import { describe, it, test, expect } from 'vitest';
-import { FontRegistry, isKoreanCapableFamily, resolveFontFamily } from '../../src/view/fonts.js';
+import { FontRegistry, isKoreanCapableFamily, resolveFontFamily, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { SYMBOL_FONT } from '../../src/model/symbol-font.js';
+
+describe('symbol fonts', () => {
+  it('ask for their files when first used', () => {
+    let asked = 0;
+    setSymbolFontLoader(() => void asked++);
+    expect(resolveFontFamily('Arial')).not.toContain('Symbols');
+    expect(asked).toBe(0);
+    const chain = "'Noto Sans Symbols 2', 'Noto Sans Symbols', 'Noto Sans Math'";
+    expect(resolveFontFamily(SYMBOL_FONT)).toBe(`${chain}, 'Noto Sans KR', sans-serif`);
+    expect(resolveFontFamily('Wingdings')).toBe(`'Wingdings', 'Noto Sans KR', ${chain}, sans-serif`);
+    resolveFontFamily('Wingdings');
+    expect(asked).toBe(2);
+    expect(isKoreanCapableFamily('Wingdings')).toBe(false);
+    setSymbolFontLoader(() => {});
+  });
+});
 
 describe('FontRegistry', () => {
   it('should resolve known Korean font to fallback chain', () => {

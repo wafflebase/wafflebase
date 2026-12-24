@@ -183,10 +183,46 @@ describe('MobileSlidesView canvas host in view mode', () => {
   it('a held finger raises no browser image menu or selection', () => {
     mountWithSlides('view', 1);
     const canvas = screen.getByLabelText(/Slide 1 of 1/);
-    const host = canvas.parentElement!;
+    const host = canvas.closest<HTMLElement>('[style*="user-select"]')!;
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     canvas.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
     expect(host.style.userSelect).toBe('none');
+  });
+
+  it('groups the strip by section, with a menu to add, rename and move', () => {
+    mountWithSlides('edit', 3);
+    const pick = (label: string) => {
+      const item = [...menu()!.querySelectorAll('li')].find((li) => li.textContent === label)!;
+      act(() => {
+        fireEvent.click(item);
+      });
+    };
+    hold(thumb(2));
+    pick('Add section');
+    const input = screen.getByRole('textbox', { name: 'Section name' });
+    fireEvent.change(input, { target: { value: 'Body' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const label = screen.getByRole('button', { name: 'Body, 2 slides' });
+    expect(screen.getByRole('button', { name: 'Default section, 1 slide' })).toBeTruthy();
+
+    // Folding is local and hides the thumbnails.
+    fireEvent.click(label);
+    expect(screen.queryByRole('button', { name: 'Slide 2' })).toBeNull();
+    fireEvent.click(label);
+
+    // The first slide of a section steps into the one before, in place.
+    const before = slideIds();
+    hold(thumb(2));
+    pick('Move left');
+    expect(slideIds()).toEqual(before);
+    expect(screen.getByRole('button', { name: 'Default section, 2 slides' })).toBeTruthy();
+
+    hold(screen.getByRole('button', { name: 'Body, 1 slide' }));
+    pick('Move section left');
+    expect(slideIds()).toEqual([before[2], before[0], before[1]]);
+    hold(screen.getByRole('button', { name: 'Body, 1 slide' }));
+    pick('Remove section');
+    expect(screen.queryByRole('button', { name: /^Body/ })).toBeNull();
   });
 });

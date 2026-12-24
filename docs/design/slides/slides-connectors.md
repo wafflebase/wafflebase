@@ -82,7 +82,11 @@ export type ArrowheadKind =
 
 export type ArrowheadStyle = {
   kind: ArrowheadKind;
+  /** Notched back (`stealth`), on `kind: 'triangle'` only. */
+  stealth?: boolean;
   size: 'sm' | 'md' | 'lg';
+  // Imported heads only: breadth. Both are then multiples of the line width.
+  width?: 'sm' | 'md' | 'lg';
 };
 
 export type ConnectorElement = ElementBase & {
@@ -92,8 +96,10 @@ export type ConnectorElement = ElementBase & {
   end: Endpoint;
   arrowheads: { start?: ArrowheadStyle; end?: ArrowheadStyle };
   stroke?: ShapeStroke;
+  effects?: Effects;   // imported; see slides-format-effects.md
   elbowBend?: number;  // [0, 1]; only present when user manually adjusted
   curveBend?: number;  // [0.1, 3]; only present when user manually adjusted
+  preset?: ConnectorPreset;  // imported elbow / curve; see "Imported presets"
 };
 ```
 
@@ -108,8 +114,7 @@ written directly — `updateElementFrame` rejects connectors so the cached
 frame cannot drift out of sync with the endpoints.
 
 `ShapeKind` drops `'line'` and `'arrow'`. The path-builder dispatcher's
-special-cased `drawLine` / `drawArrow` branches are removed from
-`shape-special.ts`.
+special-cased `drawLine` / `drawArrow` branches are removed.
 
 The "Line" tool and "Arrow" tool produce the same `ConnectorElement`
 shape — Arrow simply pre-fills `arrowheads.end = { kind: 'triangle',
@@ -134,23 +139,35 @@ Math.PI / 2`, `DIR_W = Math.PI`.
 **Registry** (`view/canvas/connection-sites/`):
 
 ```text
-index.ts       getConnectionSites(element): ConnectionSite[]
+index.ts       getConnectionSites(element), connectionSitesForKind(kind, size, adj),
+               elementSiteIndex(element, idx), exportedSiteIndex(element, site)
 defaults.ts    fourCardinal(): ConnectionSite[]  // N/E/S/W midpoints
-overrides.ts   CONNECTION_SITES: Map<ShapeKind, ConnectionSite[]>
 ```
 
-Resolution order:
-1. If `element.type !== 'shape'` → `fourCardinal()` (text, image,
-   table, chart all share the default 4-point set).
-2. If `element.data.kind` is in `CONNECTION_SITES` → use that override.
-3. Otherwise → `fourCardinal()`.
+`siteIndex` is stored, so what an index means is fixed:
 
-Initial overrides target shapes whose 4-cardinal default is clearly
-wrong: `triangle`, `rightTriangle`, `diamond`, `parallelogram`,
-`trapezoid`, `pentagon`, `hexagon`, `octagon`, `star` family
-(outer-vertex anchors only), basic callouts (anchor on tail tip plus
-body cardinals). The full 100+ shape catalog reaches Google-Slides
-parity through incremental override additions in PR3.
+1. Text, tables and charts have the four cardinals, N/E/S/W. So does a
+   freeform, followed by its `path.sites`, and a picture, followed by the sites
+   of the preset it is clipped to.
+2. `ellipse` has its eight points, counterclockwise from the top.
+3. Every other preset has the frame's cardinals at 0-3, as all kinds had at
+   first, and then, if its definition has sites elsewhere, all of the
+   definition's (`<a:cxnLst>`) from 4 on, at the shape's real size and
+   adjustments. `parallelogram` has its 0 and 2 at the middles of its edges.
+
+`elementSiteIndex` turns the `idx` of a file's `<a:stCxn>` / `<a:endCxn>` into
+that index, and `exportedSiteIndex` turns it back. A file counts the
+`<a:cxnLst>` of the preset's definition in order; a test compares both ways for
+every preset. An imported freeform keeps only the sites a connector uses, and
+is exported with a `<a:cxnLst>` of the four cardinals and those.
+
+The importer (`connector-glue.ts`) reads both ends as free and attaches them
+once the whole tree is built, so an end whose target is missing, or has no such
+site, stays where the file draws it.
+
+An older client does not know the sites from 4 on and attaches such an end to
+N. The same goes the other way: a deck imported before kept some `idx` of 4 and
+more unmapped, which drew at N and now reach a site.
 
 **World coordinate transform** (pure function in
 `connection-sites/index.ts`):
@@ -263,7 +280,47 @@ const c2 = { x: b.x + cos(bDir) * k, y: b.y + sin(bDir) * k };
 
 **Free endpoint exit direction**: when an endpoint is `kind: 'free'`,
 its exit direction for routing is `atan2(other.y - self.y, other.x -
-self.x)` — pointing at the opposite endpoint.
+self.x)` — pointing at the opposite endpoint. A curve with **two** free
+ends would then be the straight chord, so it leaves along the longer axis
+instead and draws an S. That changes how existing free curves look (they were
+straight lines); a curve with one attached end is untouched.
+
+### 3b. Imported presets
+
+PowerPoint draws the preset stored in the file, glued or not, until something
+moves. Routing it again from the ends gives other shapes, so import keeps it:
+
+```ts
+preset?: {
+  bends: 2 | 3 | 4 | 5;         // bentConnectorN / curvedConnectorN by `routing`
+  adj?: number[];               // adj1.. as in the file, 100000 = the whole box
+  angle?: number;               // the frame's turn, radians
+  span: { x: number; y: number }; // end minus start when adj was written
+};
+```
+
+`model/connector-preset.ts` lays the path of `presetShapeDefinitions.xml` out
+between the two current ends. Mirroring needs no field: it is which corner each
+end lies on. A curve is the same corners, one cubic each, joined mid-leg.
+
+- **Ends that move.** An adjustment inside the box stays a share of it. One
+  outside keeps its distance and side: a U-turn is stored as a box one point
+  wide with an adjustment of 1800%, which must not grow with the box.
+- **Routed again when it stops making sense.** If the ends moved more than 2 px
+  against each other, and the line no longer leaves an attached end within 45°
+  of its site's direction, `buildConnectorPath` auto-routes. This is decided on
+  read, never stored: moving the shape back restores the preset, and concurrent
+  moves cannot disagree. PowerPoint re-routes on every move; we keep the shape
+  while it still works.
+- **Handles.** One per adjustment (`bendHandles` / `dragBend`), committed with
+  `updateConnectorPreset`. Dragging the auto-route's handle stores a bend and
+  drops the preset, as does changing the routing. A bend beside a preset was
+  written by an older client and wins.
+- **Groups and rotation** map the angle and span with the ends
+  (`mapConnectorPreset`).
+- **Older clients** ignore the field and auto-route.
+- **Untrusted.** `readConnectorPreset` drops malformed presets and defaults bad
+  adjustments; a leg reaches at most 10000 px past the ends (our bound).
 
 ### 4. Rendering Pipeline
 
@@ -389,7 +446,8 @@ loop. Routing change away from `'curved'` clears the field in both
 **Right-click menu** (selected connector):
 
 - Routing: `Straight` / `Elbow` / `Curved` radio.
-- Arrowhead start / Arrowhead end: `none` + 8 kinds, current marked.
+- Arrowhead start / Arrowhead end: `none` + 8 kinds, current marked. (Not built
+  yet. When it is, it must show and keep `stealth` on an imported head.)
 - Stroke options (shared with existing shape menu).
 
 **Keyboard**: `Delete` deletes; `Esc` clears selection. No special
@@ -497,11 +555,9 @@ packages/slides/src/
 │   ├── routing.ts                         NEW
 │   ├── connection-sites/
 │   │   ├── index.ts                       NEW
-│   │   ├── defaults.ts                    NEW
-│   │   └── overrides.ts                   NEW
+│   │   └── defaults.ts                    NEW
 │   ├── element-renderer.ts                MODIFY — dispatch connector
-│   ├── shape-renderer.ts                  MODIFY — drop line/arrow branches
-│   └── shape-special.ts                   MODIFY — drop drawLine/drawArrow
+│   └── shape-renderer.ts                  MODIFY — drop line/arrow branches
 ├── view/editor/
 │   └── interactions/
 │       ├── insert-connector.ts            NEW (incl. buildConnectorInit)
@@ -582,14 +638,8 @@ Three PRs sized for independent review and verification:
   for L-shape + bezier preview).
 - Right-click menu: routing change. ✅ Shipped (Straight / Elbow /
   Curved radio when selection is a single connector).
-- Per-`ShapeKind` overrides for the high-impact shapes. ✅ Shipped for
-  `diamond` / `parallelogram` / `trapezoid` / `ellipse` (the current
-  `CONNECTION_SITES` registry in
-  `packages/slides/src/view/canvas/connection-sites/overrides.ts`).
-  Polygon (`pentagon` / `hexagon` / `octagon`) and `star` overrides are
-  not shipped yet. `triangle` / `rtTriangle` remain excluded — the
-  3-site OOXML cxnLst doesn't match the importer's 4-site rect remap;
-  they need a per-shape ooxml→waffle index table first.
+- Sites per `ShapeKind`. ✅ Shipped for every preset, from its definition
+  (see Connection Sites).
 
 > Status (2026-06-12): elbow yellow-diamond bend handle shipped for
 > the Z (parallel-opposite-facing) topology. L / U / C topologies
@@ -600,8 +650,6 @@ Three PRs sized for independent review and verification:
 > Tracking: `docs/tasks/archive/2026/06/20260612-slides-connector-bend-handles-todo.md`.
 
 **PR3 — Polish + Coverage** (`feat/slides-connectors-polish`)
-- Per-`ShapeKind` overrides for the remaining shapes (callouts, block
-  arrows, flowchart shapes).
 - Arrowhead kinds beyond `triangle`: open variants, diamond, circle,
   square, sm/md/lg sizes. Inspector panel section for arrowhead
   selection.

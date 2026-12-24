@@ -2,7 +2,7 @@ import type { Frame } from '../../model/element';
 import type { ShapeKind } from '../../model/element';
 import { PATH_BUILDERS } from '../../view/canvas/shapes';
 import { MAX_DECK_SLIDE_HEIGHT } from '../../model/presentation';
-import { attr, attrInt, child } from './xml';
+import { attrBool, attrInt, child } from './xml';
 
 /** EMU per inch — fundamental OOXML constant. */
 export const EMU_PER_INCH = 914_400;
@@ -86,8 +86,8 @@ export function parseXfrm(xfrm: Element | undefined, scale: EmuScale): Frame {
   const cx = ext ? (attrInt(ext, 'cx') ?? 0) : 0;
   const cy = ext ? (attrInt(ext, 'cy') ?? 0) : 0;
   const rot = attrInt(xfrm, 'rot') ?? 0;
-  const flipH = attr(xfrm, 'flipH') === '1';
-  const flipV = attr(xfrm, 'flipV') === '1';
+  const flipH = attrBool(xfrm, 'flipH') === true;
+  const flipV = attrBool(xfrm, 'flipV') === true;
   const frame: Frame = {
     x: x * scale.sx,
     y: y * scale.sy,
@@ -103,17 +103,15 @@ export function parseXfrm(xfrm: Element | undefined, scale: EmuScale): Frame {
 }
 
 /**
- * OOXML preset-geometry names that don't match a `ShapeKind` id
- * one-to-one. Most of these are historical synonyms: the OOXML
- * preset's traditional name vs. the descriptive name we picked for
- * the renderer. Keep this list small; if a preset has meaningfully
- * different geometry it should get its own `ShapeKind`.
+ * OOXML preset-geometry names that don't match a `ShapeKind` id. Only a
+ * synonym `kindToPrst` maps back belongs here: a preset stored as another one
+ * that looks the same would lose its name on export.
  */
-const PRST_ALIASES: Record<string, ShapeKind> = {
+const PRST_ALIASES = new Map<string, ShapeKind>([
   // `homePlate` and `pentagonArrow` are the same baseball-home-plate
   // pentagon pointing right. PPTX exports use `homePlate`.
-  homePlate: 'pentagonArrow',
-};
+  ['homePlate', 'pentagonArrow'],
+]);
 
 /**
  * Look up an OOXML preset-geometry name in the registered `ShapeKind`
@@ -125,8 +123,8 @@ const PRST_ALIASES: Record<string, ShapeKind> = {
  * to `rect` and bump `report.unknownShapes`.
  */
 export function prstToShapeKind(prst: string): ShapeKind | undefined {
-  const aliased = PRST_ALIASES[prst];
-  if (aliased && PATH_BUILDERS.has(aliased)) return aliased;
+  const alias = PRST_ALIASES.get(prst);
+  if (alias) return alias;
   const candidate = prst as ShapeKind;
   if (PATH_BUILDERS.has(candidate)) return candidate;
   return undefined;

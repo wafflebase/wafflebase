@@ -77,6 +77,9 @@ function toSrgbHex(hex: string): string {
   return toRgbHexColor(hex) ?? '000000';
 }
 
+/** The schema requires both; runs name the faces they need themselves. */
+const NO_SCRIPT_FACES = '<a:ea typeface=""/><a:cs typeface=""/>';
+
 /**
  * Serialize a `Theme` to `ppt/theme/themeN.xml` content.
  *
@@ -104,8 +107,8 @@ export function themeToXml(theme: Theme, index: number): string {
   const minorTypeface = escapeXmlAttr(theme.fonts.body);
   const fontScheme =
     `<a:fontScheme name="${schemeName}">` +
-    `<a:majorFont><a:latin typeface="${majorTypeface}"/></a:majorFont>` +
-    `<a:minorFont><a:latin typeface="${minorTypeface}"/></a:minorFont>` +
+    `<a:majorFont><a:latin typeface="${majorTypeface}"/>${NO_SCRIPT_FACES}</a:majorFont>` +
+    `<a:minorFont><a:latin typeface="${minorTypeface}"/>${NO_SCRIPT_FACES}</a:minorFont>` +
     `</a:fontScheme>`;
 
   return (

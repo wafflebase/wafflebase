@@ -62,7 +62,8 @@ P0 module is structured so that overlay can be added without rework.
 - CLI / Node-side export — P0 is browser-only (needs DOM `Image`,
   `document.fonts`, `OffscreenCanvas`). CLI export is a later phase
   (would require `node-canvas`).
-- Hyperlinks, bookmarks, PDF metadata beyond title (P1+).
+- Bookmarks, PDF metadata beyond title (P1+). Links are annotations over the
+  raster page (`export/pdf-links.ts`): the upright box around a turned link.
 
 ## Proposal Details
 

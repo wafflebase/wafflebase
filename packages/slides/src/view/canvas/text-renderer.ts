@@ -1,14 +1,21 @@
+import type { AnimState } from '../../anim/state';
+import { withAnimState } from './anim-paint';
+import { blockWithLook } from './anim-look';
+import { paintUnits } from './anim-units';
 import {
   CanvasTextMeasurer,
-  computeLayout,
   normalizeBlockStyle,
   paintLayout,
   resolveFontFamily,
   type Block,
   type ColorResolver,
+  type DocumentLayout,
+  type SilhouettePainter,
   type StoredColor,
+  type TextPaintResolver,
 } from '@wafflebase/docs';
-import { computeAutofitScale, scaleBlocks } from '../../model/autofit';
+import { aliasBlockFonts, aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
+import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
 import {
   isBlocksEmpty,
   type TextBody,
@@ -16,10 +23,21 @@ import {
   type VerticalAnchorMode,
 } from '../../model/element';
 import type { PlaceholderStyle } from '../../model/master';
-import type { Theme, ThemeColor } from '../../model/theme';
+import type { PaintedColor, Theme, ThemeColor } from '../../model/theme';
 import { resolveColor, resolveFont } from '../../model/theme';
 import type { FrameSize } from './shapes/builder';
-import { dashArray, resolveStrokeColor } from './render-context';
+import { noteTextLinks, recordsLinks } from './link-recorder';
+import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
+import { paintFill, pictureStyle } from './picture-renderer';
+import { paintReflection } from './effects-renderer';
+import { paintWithEffects } from './silhouette-effects';
+import { readTextWarp } from './shapes/text-warp';
+import { paintAcrossLine, warpedText } from './warped-text';
+import { effectsOfText, liftTextEffects, TEXT_OVERHANG } from '../../model/effects';
+import { readPicture } from '../../model/picture';
+import { strokeShapePath } from './stroke-renderer';
+import { flowAnchor, textBodyFrame, textLayoutOptions } from '../../model/text-flow';
+import { getOrLoadImage } from './image-cache';
 
 /**
  * Module-scope measurer reused across every text-element render. Owning
@@ -99,6 +117,12 @@ export function drawText(
      * to docs. Comes from the deck's `pxPerPt`; absent ⇒ no scaling.
      */
     fontScale?: number;
+    /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
+    fonts?: FontAliases;
+    /** Rotation the context already has for this element (`upright`). */
+    rotation?: number;
+    /** See `paintTextBody`. */
+    paragraphs?: ReadonlyMap<number, AnimState>;
   },
 ): void {
   // Box decorations (background fill + border) paint first and
@@ -123,11 +147,17 @@ export function drawText(
         theme,
         options.placeholderHint.style,
         options.fontScale,
+        options.fonts,
       );
     }
     return;
   }
-  paintTextBody(ctx, size, data, theme, { fontScale: options?.fontScale });
+  paintTextBody(ctx, size, data, theme, {
+    fontScale: options?.fontScale,
+    fonts: options?.fonts,
+    rotation: options?.rotation,
+    paragraphs: options?.paragraphs,
+  });
 }
 
 /**
@@ -137,24 +167,27 @@ export function drawText(
  * background / border pickers renders identically to a shape. No-op when
  * the box carries neither a fill nor a stroke.
  */
-function paintTextBoxDecorations(
+export function paintTextBoxDecorations(
   ctx: CanvasRenderingContext2D,
   { w, h }: FrameSize,
   data: TextElement['data'],
   theme: Theme,
 ): void {
   if (data.fill) {
-    ctx.fillStyle = resolveColor(data.fill, theme);
-    ctx.fillRect(0, 0, w, h);
+    paintFill(ctx, data.fill, theme, { w, h });
   }
   if (data.stroke) {
-    ctx.strokeStyle = resolveStrokeColor(data.stroke.color, theme);
-    ctx.lineWidth = data.stroke.width;
-    ctx.setLineDash(dashArray(data.stroke.dash, data.stroke.width));
+    if (data.stroke.compound || data.stroke.align) {
+      const outline = new Path2D();
+      outline.rect(0, 0, w, h);
+      strokeShapePath(ctx, data.stroke, outline, theme, { w, h }, { join: 'miter' });
+      return;
+    }
+    applyStroke(ctx, data.stroke, theme, { w, h });
     ctx.strokeRect(0, 0, w, h);
     // Reset so the dash pattern does not leak into anything painted
     // afterward under the same ctx save scope.
-    ctx.setLineDash([]);
+    resetStroke(ctx);
   }
 }
 
@@ -206,6 +239,12 @@ export function paintTextBody(
      * Absent / `1` ⇒ docs default 96-DPI conversion only.
      */
     fontScale?: number;
+    /** `deckFontAliases(meta.fonts)`: the deck's own faces. */
+    fonts?: FontAliases;
+    /** Rotation the context already has for this element (`upright`). */
+    rotation?: number;
+    /** Animation states of single paragraphs, by index. */
+    paragraphs?: ReadonlyMap<number, AnimState>;
   } = {},
 ): void {
   if (isTextBodyEmpty(body)) return;
@@ -220,8 +259,19 @@ export function paintTextBody(
       top: opts.padding?.y ?? 0,
       bottom: opts.padding?.y ?? 0,
     };
-  const innerW = Math.max(0, size.w - inset.left - inset.right);
-  const innerH = Math.max(0, size.h - inset.top - inset.bottom);
+  // Turned text lays out in a box with the sides swapped, painted rotated.
+  const textBox = textBodyFrame(
+    {
+      x: inset.left,
+      y: inset.top,
+      w: Math.max(0, size.w - inset.left - inset.right),
+      h: Math.max(0, size.h - inset.top - inset.bottom),
+      rotation: 0,
+    },
+    body,
+    opts.rotation ?? 0,
+  );
+  const { w: innerW, h: innerH } = textBox;
 
   // Apply the deck-level pre-scale first so all downstream measurements
   // (wrap width fit, shrink-autofit, vertical-anchor offset) operate on
@@ -229,19 +279,132 @@ export function paintTextBody(
   // blocks; the editor wires the same composition through
   // `transformLayoutBlocks` so committed canvas and in-place edit stay
   // pixel-identical.
-  let toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1);
-  if (toLayout === null) return;
+  const prepared = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
+  if (prepared === null) return;
+  let toLayout = prepared.map((block, i) => {
+    const look = opts.paragraphs?.get(i)?.look;
+    return look ? blockWithLook(block, look, theme) : block;
+  });
   if (body.autofit === 'shrink') {
-    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0);
+    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body, innerH));
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
-  const { layout } = computeLayout(toLayout, measurer, innerW);
-  const colorResolver = makeColorResolver(theme);
-  const anchor = body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top';
-  const originY =
-    inset.top + computeVerticalOriginY(anchor, innerH, layout.totalHeight);
-  paintLayout(ctx, layout, inset.left, originY, { colorResolver });
+  // Bent text is one picture: its effects follow the bent glyphs, not the flat ones.
+  const warp = recordsLinks(ctx) ? undefined : readTextWarp(body.warp);
+  const lifted = warp && liftTextEffects(toLayout);
+  if (lifted) toLayout = lifted.blocks;
+
+  const layout = layoutBody(toLayout, innerW, innerH, body);
+  const paintOpts = {
+    colorResolver: makeColorResolver(theme),
+    textPaint: makeTextPaint(ctx, theme),
+    getImage: bulletImage,
+    silhouette: makeSilhouettePainter(theme),
+  };
+  const anchor = flowAnchor(body.verticalAnchor ?? opts.defaultVerticalAnchor ?? 'top', body.direction);
+  const originY = computeVerticalOriginY(anchor, innerH, layout.totalHeight);
+  const paintOn = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
+    const { paragraphs } = opts;
+    const rest = paragraphs?.size ? (i: number) => !paragraphs.has(i) : undefined;
+    paintLayout(ctx, layout, x, y, { ...paintOpts, paintsBlock: rest });
+    noteTextLinks(ctx, layout, x, y, rest);
+    if (!paragraphs) return;
+    for (const [index, state] of paragraphs) {
+      const block = layout.blocks[index];
+      if (!block) continue;
+      const box = { x: x + block.x, y: y + block.y, w: block.width, h: block.height };
+      const only = (i: number) => i === index;
+      withAnimState(ctx, state, box, () => {
+        const paintBlock = (target: CanvasRenderingContext2D): void => {
+          paintLayout(target, layout, x, y, { ...paintOpts, paintsBlock: only });
+        };
+        if (state.units && !recordsLinks(ctx)) paintUnits(ctx, block, { x, y }, state.units, theme, paintBlock);
+        else paintBlock(ctx);
+        noteTextLinks(ctx, layout, x, y, only);
+      });
+    }
+  };
+  const paint = (x: number, y: number): void => {
+    const box = { w: innerW, h: innerH };
+    const bent = warp && warpedText(ctx, box, warp, {
+      layout,
+      origin: { x: 0, y: originY },
+      paint: (target) => paintOn(target, 0, originY),
+      paintGlyph: (target, glyph, line) =>
+        paintLayout(target, glyph, 0, 0, { ...paintOpts, textPaint: paintAcrossLine(paintOpts.textPaint, line) }),
+      key: opts.paragraphs?.size ? undefined : warpKey([warp, box, originY, theme.colors, body.direction], toLayout),
+    });
+    if (!bent) return paintOn(ctx, x, y + originY);
+    ctx.save();
+    ctx.translate(x, y);
+    const { reflection, ...effects } = lifted?.effects ?? {};
+    const show = (target: CanvasRenderingContext2D) => {
+      if (!paintWithEffects(target, box, effects, theme, bent, { overhang: TEXT_OVERHANG })) bent(target);
+    };
+    if (reflection) paintReflection(ctx, box, reflection, show);
+    show(ctx);
+    ctx.restore();
+  };
+  if (textBox.rotation === 0) return paint(textBox.x, textBox.y);
+  ctx.save();
+  ctx.translate(textBox.x + textBox.w / 2, textBox.y + textBox.h / 2);
+  ctx.rotate(textBox.rotation);
+  ctx.translate(-textBox.w / 2, -textBox.h / 2);
+  paint(0, 0);
+  ctx.restore();
+}
+
+/** What warped text is kept under; `undefined` while a picture in it is not there yet. */
+function warpKey(parts: unknown[], blocks: Block[]): string | undefined {
+  const pictures = blocks.flatMap((b) => [
+    b.marker?.image?.src,
+    ...b.inlines.map((i) => readPicture(i.style.color)?.src),
+  ]).filter((src) => typeof src === 'string' && src !== '');
+  if (pictures.some((src) => !bulletImage(src as string))) return undefined;
+  return JSON.stringify([parts, blocks]);
+}
+
+/** Paints the inner shadows and the reflections of runs, as those of elements are. */
+export function makeSilhouettePainter(theme: Theme): SilhouettePainter {
+  return (ctx, box, effect, body) => {
+    // Glyphs lean out of their box on either side.
+    const lean = box.h / 4;
+    const size = { w: box.w + 2 * lean, h: box.h };
+    const [x, y] = [box.x - lean, box.y];
+    const { reflection, ...effects } = effectsOfText(effect);
+    const paintBody = (target: CanvasRenderingContext2D) => {
+      target.save();
+      target.translate(-x, -y);
+      body(target);
+      target.restore();
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    let painted = true;
+    if (reflection) paintReflection(ctx, size, reflection, paintBody);
+    else painted = paintWithEffects(ctx, size, effects, theme, paintBody, { overhang: lean });
+    ctx.restore();
+    return painted;
+  };
+}
+
+/** Element painting asks for a repaint once a bullet's picture is in (`picturesOf`). */
+const bulletImage = (src: string) => getOrLoadImage(src, () => {});
+
+/** Paints text whose color carries a gradient, pattern or picture with it. */
+export function makeTextPaint(ctx: CanvasRenderingContext2D, theme: Theme): TextPaintResolver {
+  return (color, box) => {
+    const picture = pictureStyle(ctx, color, theme, box);
+    if (picture) return picture;
+    const { x, y, w, h } = box;
+    const style = resolveFillStyle(ctx, color as PaintedColor, theme, w, h, x, y);
+    return typeof style === 'string' ? undefined : style;
+  };
+}
+
+function layoutBody(blocks: Block[], width: number, height: number, body: TextBody): DocumentLayout {
+  return layoutSlideText(blocks, measurer, width, textLayoutOptions(body, height));
 }
 
 /**
@@ -258,9 +421,10 @@ export function paintTextBody(
 function prepareBlocksForLayout(
   body: TextBody,
   fontScale: number,
+  fonts?: FontAliases,
 ): Block[] | null {
   if (isTextBodyEmpty(body)) return null;
-  const normalized: Block[] = body.blocks.map((b) => ({
+  const normalized: Block[] = aliasBlockFonts(body.blocks, fonts).map((b) => ({
     ...b,
     style: normalizeBlockStyle(b.style),
   }));
@@ -290,14 +454,13 @@ function prepareBlocksForLayout(
 export function measureTextBodyHeight(
   body: TextBody,
   innerW: number,
-  opts: { fontScale?: number } = {},
+  opts: { fontScale?: number; fonts?: FontAliases } = {},
 ): number {
-  const toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1);
+  const toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
   if (toLayout === null) return 0;
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
-  const { layout } = computeLayout(toLayout, measurer, innerW);
-  return layout.totalHeight;
+  return layoutBody(toLayout, innerW, Infinity, body).totalHeight;
 }
 
 /**
@@ -344,6 +507,7 @@ function drawHint(
   theme: Theme,
   style: PlaceholderStyle,
   fontScale: number = 1,
+  fonts?: FontAliases,
 ): void {
   ctx.save();
   const color = resolveColor({ kind: 'role', role: style.colorRole }, theme);
@@ -359,7 +523,7 @@ function drawHint(
   // hint ("제목을 추가하려면 클릭하세요") on a Latin-themed deck would
   // fall back to the browser default while real text in the same
   // placeholder rendered through Noto Sans KR.
-  ctx.font = `${style.fontSize * fontScale}px ${resolveFontFamily(family)}`;
+  ctx.font = `${style.fontSize * fontScale}px ${resolveFontFamily(aliasFontFamily(family, fonts))}`;
   ctx.textBaseline = 'top';
   ctx.textAlign = style.align;
   const padding = 8;

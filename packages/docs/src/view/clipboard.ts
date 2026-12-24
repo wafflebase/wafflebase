@@ -3,9 +3,12 @@ import type {
   HeadingLevel, TableCell, TableData, CellStyle,
 } from '../model/types.js';
 import type { StoredColor } from '../model/color.js';
+import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 // The `[0, MAX_LIST_LEVEL]` band every reader of a `Block.listLevel` applies;
 // keeps a payload from inventing a level.
 import { normalizeListLevel } from '../model/list-level.js';
+import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
+import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
 // admitted but a reader bands leaves the pasting client rendering something
@@ -15,8 +18,10 @@ import {
   normalizeCellPadding,
   normalizeFontSize,
   clampSpacing,
+  normalizeCaps,
   normalizeCharScale,
   normalizeLineHeight,
+  normalizeLineHeightPt,
 } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
@@ -65,6 +70,7 @@ const BLOCK_TYPES = [
   'horizontal-rule', 'table', 'page-break',
 ] as const;
 const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
+const JUSTIFY_KINDS = ['distribute', 'thai', 'low'] as const;
 const LIST_KINDS = ['ordered', 'unordered'] as const;
 const UNDERLINE_STYLES = ['single', 'double', 'heavy', 'dotted', 'dashed', 'wavy'] as const;
 const STRIKE_STYLES = ['single', 'double'] as const;
@@ -164,6 +170,9 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   if (wordSpacing !== undefined) style.wordSpacing = clampSpacing(wordSpacing);
   const charScale = normalizeCharScale(asNumber(value.charScale));
   if (charScale !== undefined) style.charScale = charScale;
+  const caps = normalizeCaps(value.caps);
+  if (caps !== undefined) style.caps = caps;
+  Object.assign(style, readRunExtras(value));
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
   // paginator splits an oversized row one page per iteration. Banded exactly
@@ -228,6 +237,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   // reach no such sink and stay finite-only.
   const lineHeight = normalizeLineHeight(asNumber(value.lineHeight));
   if (lineHeight !== undefined) style.lineHeight = lineHeight;
+  const lineHeightPt = normalizeLineHeightPt(asNumber(value.lineHeightPt));
+  if (lineHeightPt !== undefined) style.lineHeightPt = lineHeightPt;
   // Authored-spacing markers ride the internal docs→docs payload too. Without
   // them, copying a paragraph whose leading was deliberately set to 1.5 (or a
   // Word-imported heading with `w:before="0"`) and pasting it elsewhere would
@@ -241,6 +252,13 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   for (const key of markerKeys) {
     if (typeof value[key] === 'boolean') style[key] = value[key] as boolean;
   }
+  const tabStops = readTabStops(value.tabStops);
+  if (tabStops?.length) style.tabStops = tabStops;
+  const defaultTab = readDefaultTab(value.defaultTab);
+  if (defaultTab !== undefined) style.defaultTab = defaultTab;
+  const justifyKind = asOneOf(value.justifyKind, JUSTIFY_KINDS);
+  if (justifyKind !== undefined) style.justifyKind = justifyKind;
+  if (value.rtl === true) style.rtl = true;
   return style;
 }
 
@@ -253,6 +271,16 @@ function sanitizeMarker(value: unknown): BlockMarker | undefined {
   if (fontSize !== undefined) marker.fontSize = fontSize;
   const color = asStoredColor(value.color);
   if (color !== undefined) marker.color = color;
+  const char = asString(value.char);
+  if (char) marker.char = char;
+  const marginLevel = asNumber(value.marginLevel);
+  if (marginLevel !== undefined) marker.marginLevel = normalizeListLevel(marginLevel);
+  if (isListNumbering(value.numbering)) marker.numbering = value.numbering;
+  if (value.startAt !== undefined) marker.startAt = normalizeListStart(value.startAt);
+  const sizeShare = asNumber(value.sizeShare);
+  if (sizeShare !== undefined) marker.sizeShare = sizeShare;
+  const src = isRecord(value.image) ? asString(value.image.src) : undefined;
+  if (src) marker.image = { src };
   return Object.keys(marker).length > 0 ? marker : undefined;
 }
 
@@ -508,6 +536,27 @@ export function deserializeClipboard(json: string): ClipboardData {
     };
   } catch {
     return { blocks: [] };
+  }
+}
+
+/** Take off `data` what `BlockStyle`, `BlockMarker` and `RunExtras` hold for presentations only. */
+export function dropPresentationFields({ blocks, tableCells }: ClipboardData): void {
+  for (const block of [...blocks, ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
+    const { style, marker, tableData, inlines } = block;
+    for (const inline of inlines) {
+      for (const key of RUN_EXTRAS) delete inline.style[key];
+    }
+    delete style.tabStops;
+    delete style.defaultTab;
+    delete style.justifyKind;
+    delete style.rtl;
+    if (marker?.image) {
+      delete marker.image;
+      if (Object.keys(marker).length === 0) delete block.marker;
+    }
+    if (tableData) {
+      dropPresentationFields({ blocks: [], tableCells: tableData.rows.map((row) => row.cells) });
+    }
   }
 }
 

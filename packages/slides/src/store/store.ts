@@ -11,6 +11,7 @@ import type {
   Endpoint,
 } from '../model/connector';
 import type { ElementInit, Frame, PlaceholderRef, TextBody } from '../model/element';
+import type { DeckFont } from '../model/deck-fonts';
 import type { ColorScheme, Fill, FontScheme, Theme } from '../model/theme';
 import type { MasterBackgroundImage, PlaceholderStyle } from '../model/master';
 
@@ -69,8 +70,27 @@ export interface SlidesStore {
   removeSlide(slideId: string): void;
   removeSlides(slideIds: string[]): void;
 
-  moveSlide(slideId: string, toIndex: number): void;
-  moveSlides(slideIds: string[], toIndex: number): void;
+  /**
+   * Move slides to `toIndex`. In a deck with sections they join `sectionId`,
+   * which settles a drop between two sections, or else the section of the
+   * slide they now follow.
+   */
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): void;
+  moveSlides(slideIds: string[], toIndex: number, sectionId?: string): void;
+
+  // --- sections of the slide list ---
+
+  /**
+   * Start a section at `slideId`; it takes the slides from there to the end of
+   * the section they are in. The first section of a deck puts the slides before
+   * it in a default one. Returns the new section's id.
+   */
+  addSection(slideId: string, name: string): string;
+  renameSection(sectionId: string, name: string): void;
+  /** Remove a section, keeping its slides in the one before (or after) it. */
+  removeSection(sectionId: string): void;
+  /** Move a section and its slides to `toIndex` of the section list. */
+  moveSection(sectionId: string, toIndex: number): void;
 
   updateSlideBackground(slideId: string, bg: Background): void;
   applyLayout(slideId: string, layoutId: string): void;
@@ -81,7 +101,7 @@ export interface SlidesStore {
   /** Append an object animation to a slide's sequence. Returns its id. */
   addAnimation(slideId: string, anim: import('../model/presentation').SlideAnimation): string;
 
-  /** LWW-patch a single animation's scalar fields. The `id` field in `patch` is ignored — an animation's id is immutable. */
+  /** LWW-patch a single animation's scalar fields. The `id` field in `patch` is ignored — an animation's id is immutable; an `undefined` value removes its field. */
   updateAnimation(slideId: string, animId: string, patch: Partial<import('../model/element').ObjectAnimation>): void;
 
   /** Remove an animation from the slide's sequence. */
@@ -154,6 +174,13 @@ export interface SlidesStore {
    * Only srgb colors are recorded — role colors are theme-relative.
    */
   pushRecentColor(hex: string): void;
+
+  /**
+   * Append embedded fonts to `meta.fonts` for elements brought in from
+   * another deck. The input is untrusted: invalid entries, families the deck
+   * already has, and families past the cap are dropped (`newDeckFonts`).
+   */
+  addDeckFonts(fonts: readonly DeckFont[]): void;
 
   // --- element-level ---
 
@@ -300,6 +327,17 @@ export interface SlidesStore {
     slideId: string,
     elementId: string,
     bend: number | undefined,
+  ): void;
+
+  /**
+   * Replace an imported connector's stored preset geometry (a dragged handle,
+   * a rotation), clearing any bend. Pass `undefined` to auto-route. Changing
+   * the routing or storing a bend drops the preset too.
+   */
+  updateConnectorPreset(
+    slideId: string,
+    elementId: string,
+    preset: import('../model/connector').ConnectorPreset | undefined,
   ): void;
 
   /**

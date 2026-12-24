@@ -56,6 +56,14 @@ describe('image crop session with fit', () => {
     bitmap.loaded = true;
   });
 
+  it('does not open on a tiled image, which has no single bitmap to cut', () => {
+    const t = setup(undefined);
+    editor = t.editor;
+    t.store.batch(() => t.store.updateElementData(t.sid, t.id, { tile: { w: 50, h: 50, x: 0, y: 0 } }));
+    editor.enterImageCrop(t.id);
+    expect(editor.isCropping()).toBe(false);
+  });
+
   it("commits a 'cover' image as the centre crop it was painted with", () => {
     const t = setup('cover');
     editor = t.editor;

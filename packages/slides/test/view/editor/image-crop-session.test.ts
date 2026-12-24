@@ -119,6 +119,31 @@ describe('image crop session', () => {
     expect(img.data.crop!.h).toBeCloseTo(1);
   });
 
+  it('leaves an imported crop outside the bitmap exactly as it was', () => {
+    const { canvas, overlay, store } = setup();
+    let sid = '';
+    store.batch(() => { sid = store.addSlide('blank'); });
+    const id = addImage(store, sid, { x: 200, y: 200, w: 401, h: 299, rotation: 0.3 });
+    const crop = { x: -0.13, y: -0.07, w: 1.31, h: 0.9 };
+    store.batch(() => store.updateElementData(sid, id, { crop }));
+    editor = makeEditor(store, canvas, overlay);
+    const before = structuredClone(image(store, sid, id));
+
+    editor.enterImageCrop(id);
+    key('Enter');
+    expect(image(store, sid, id)).toEqual(before);
+
+    // Trimming the bottom changes only the height.
+    editor.enterImageCrop(id);
+    const from = handleCenter(overlay, 's');
+    drag(overlay, from, { x: from.x + 50 * Math.sin(0.3), y: from.y - 50 * Math.cos(0.3) });
+    key('Enter');
+    const after = image(store, sid, id).data.crop!;
+    expect([after.x, after.y, after.w].map((n) => n.toFixed(6)))
+      .toEqual([crop.x, crop.y, crop.w].map((n) => n.toFixed(6)));
+    expect(after.h).toBeCloseTo((0.9 * 249) / 299);
+  });
+
   it('discards changes on Escape', () => {
     const { canvas, overlay, store } = setup();
     let sid = '';

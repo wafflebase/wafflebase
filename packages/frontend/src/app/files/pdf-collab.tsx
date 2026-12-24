@@ -34,7 +34,7 @@ import { usePdfTextSelection } from './comments/use-pdf-text-selection.ts';
 import { usePdfComments } from './comments/pdf-comments-controller.ts';
 import { CommentSidePanel } from '@/components/comments/components/CommentSidePanel.tsx';
 import { CommentComposer } from '@/components/comments/components/CommentComposer.tsx';
-import { CommentThreadCard } from '@/components/comments/components/CommentThreadCard.tsx';
+import { CommentThreadPanel } from '@/components/comments/components/CommentThreadPanel.tsx';
 import { initialPdfRoot, type YorkiePdfRoot } from '@/types/pdf-document.ts';
 import type { PdfPresence } from '@/types/users.ts';
 import type {
@@ -46,7 +46,6 @@ import type {
 import { fileUrl } from '@/api/files.ts';
 import { CollabDocumentProvider } from '@/components/collab-document-provider';
 import { UnsavedWorkProbe } from '@/components/sync-status/unsaved-work-probe';
-import { SIDE_PANEL_CLASS } from '@/components/side-panel-layout';
 import { filesMessages } from '@/app/files/messages';
 
 export type PdfPresenceUser = {
@@ -461,9 +460,10 @@ export function PdfCollabBody({
         />
         {panelOpen &&
           (activeThread ? (
-            <ThreadDetailPanel
+            <CommentThreadPanel
               thread={activeThread}
-              author={author}
+              label={filesMessages().pdf.page(activeThread.anchor.pageIndex + 1)}
+              currentUserId={author.userId}
               readOnly={readOnly}
               onBack={closeThreadDetail}
               onClose={() => {
@@ -593,72 +593,5 @@ function PdfPendingComposer({
         onSubmit={onSubmit}
       />
     </div>
-  );
-}
-
-/**
- * Detail view for a single thread: root comment + replies, a reply
- * composer, and a resolve/reopen toggle — swapped in for the thread
- * list when a pin or panel row is selected. Reuses `CommentThreadCard`
- * so the reply/resolve/edit/delete surface matches the rest of the app.
- */
-function ThreadDetailPanel({
-  thread,
-  author,
-  readOnly,
-  onBack,
-  onClose,
-  onReply,
-  onResolveToggle,
-  onEdit,
-  onDelete,
-}: {
-  thread: Thread<PdfAnchor>;
-  author: CommentAuthor;
-  readOnly: boolean;
-  onBack: () => void;
-  onClose: () => void;
-  onReply: (body: string) => Promise<void>;
-  onResolveToggle: () => Promise<void>;
-  onEdit: (commentId: string, body: string) => Promise<void>;
-  onDelete: (commentId: string) => Promise<void>;
-}) {
-  return (
-    <aside
-      className={SIDE_PANEL_CLASS}
-      aria-label={filesMessages().pdf.threadDetail}
-    >
-      <header className="flex items-center justify-between border-b px-4 py-3">
-        <button
-          type="button"
-          className="text-xs font-medium text-muted-foreground hover:text-foreground"
-          onClick={onBack}
-        >
-          &larr; {filesMessages().pdf.back}
-        </button>
-        <span className="text-xs text-muted-foreground">
-          {filesMessages().pdf.page(thread.anchor.pageIndex + 1)}
-        </span>
-        <button
-          type="button"
-          className="h-6 w-6 rounded p-0 text-sm hover:bg-muted"
-          onClick={onClose}
-          aria-label={filesMessages().pdf.closeComments}
-        >
-          &times;
-        </button>
-      </header>
-      <div className="flex-1 overflow-y-auto p-4">
-        <CommentThreadCard
-          thread={thread}
-          currentUserId={author.userId}
-          readOnly={readOnly}
-          onReply={onReply}
-          onResolveToggle={onResolveToggle}
-          onEdit={onEdit}
-          onDelete={onDelete}
-        />
-      </div>
-    </aside>
   );
 }

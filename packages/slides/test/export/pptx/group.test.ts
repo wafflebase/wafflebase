@@ -24,7 +24,7 @@ describe('group', () => {
     expect(elementToXml(child, ctx)).toContain('<p:sp>');
   });
 
-  it('skips a chart element (Phase 2: no serializer yet) instead of throwing', () => {
+  it('skips a chart element when no chart part can be written', () => {
     const chart: ChartElement = {
       id: 'ch',
       frame: { x: 0, y: 0, w: 10, h: 10, rotation: 0 },
@@ -51,6 +51,18 @@ describe('group', () => {
     const xml = groupToXml(g, ctx);
     expect(xml).toContain('<p:sp>');
     expect(xml).not.toContain('chart');
+  });
+
+  it('refers a chart element to its chart part', () => {
+    const chart: ChartElement = {
+      id: 'ch',
+      frame: { x: 0, y: 0, w: 10, h: 10, rotation: 0 },
+      type: 'chart',
+      data: { kind: 'bar', categories: ['Q1'], series: [{ values: [1] }] },
+    };
+    const xml = elementToXml(chart, { ...ctx, addChart: () => 'rId7' });
+    expect(xml).toContain('<p:graphicFrame>');
+    expect(xml).toContain('r:id="rId7"');
   });
 
   it('emits grpSp with children and chOff/chExt', () => {

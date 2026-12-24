@@ -111,6 +111,11 @@ export class DocumentService {
     return this.prisma.document.findUnique({ where });
   }
 
+  /** Whether a blob is a document of its own, trashed ones included. */
+  async ownsFile(fileId: string): Promise<boolean> {
+    return (await this.prisma.document.count({ where: { fileId } })) > 0;
+  }
+
   async getDocumentOrThrow(
     where: Prisma.DocumentWhereUniqueInput,
   ): Promise<Document> {

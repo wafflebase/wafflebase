@@ -300,7 +300,7 @@ describe('comment tools', () => {
       const { v1 } = fakeV1({
         'GET documents/n/comments': new V1Error(
           400,
-          'Comments are available on sheet / doc / pdf documents; "n" is a "note" document.',
+          'Comments are available on sheet / doc / pdf / slides documents; "n" is a "note" document.',
         ),
       });
       const result = await runTool(

@@ -1,335 +1,392 @@
 /**
- * Parse a PPTX `<p:timing>` element into a flat `SlideAnimation[]`.
+ * Parse a slide's `<p:timing>` into a flat `SlideAnimation[]`.
  *
- * OOXML `<p:timing>` holds a SMIL-like time-node tree. This module
- * flattens the `mainSeq` path into our per-slide animation sequence,
- * mapping known presets via `mapPreset` and PRESERVING unmapped ones
- * (pptxPreset round-trip). Trigger sequences (interactiveSeq) and
- * media nodes (audio/video) are dropped with report counters.
+ * `<p:timing>` holds a SMIL-like tree of time nodes. The main sequence has one
+ * `<p:par>` per click; PowerPoint nests two more levels in it:
  *
- * Tree shape navigated:
- *   p:timing > p:tnLst > p:par > p:cTn(nodeType="tmRoot") > p:childTnLst
- *     > p:seq(nodeType="mainSeq") > p:cTn > p:childTnLst
- *       > p:par (click group) > p:cTn > p:childTnLst
- *         > p:par (effect) > p:cTn[presetClass,presetID,presetSubtype,nodeType,dur]
- *             > p:childTnLst > p:anim | p:animEffect | p:animScale | …
- *                 > p:cBhvr > p:tgtEl > p:spTgt[spid]
+ *   p:seq > p:cTn nodeType="mainSeq"
+ *     > p:par (click)                        starts at delay="indefinite"
+ *       > p:par (with / after group)         starts at the time so far
+ *         > p:par > p:cTn presetClass … nodeType="clickEffect"   the effect
+ *           > p:set | p:anim | p:animEffect | …   its behaviors
  *
- * Easing convention:
- *   accel > 0 && decel > 0  → easeInOut
- *   accel > 0 only          → easeIn
- *   decel > 0 only          → easeOut
- *   neither                 → UNSET (absent ⇒ model default easeInOut applies)
- * (These match the OOXML `<p:cTn accel decel>` hundredths-of-percent attrs.)
+ * Our own exporter left the middle level out until it wrote real ones, so an
+ * effect is found by what it is, not by its depth. The level's delay is the end
+ * of what ran before, which `AnimStart` already says; only the effect's own
+ * delay is read.
  *
- * Start condition resolution (in priority order):
- *   1. cTn nodeType: clickEffect → onClick, withEffect → withPrev, afterEffect → afterPrev
- *   2. stCondLst cond evt: onNext / delay=indefinite → onClick, onEnd → afterPrev
- *   3. stCondLst cond delay=0 (and no onClick evt) → withPrev
- *   4. Default: onClick (first effect of a click group), withPrev (subsequent)
+ * Effects map through `presetInfo`. Where the plain fields do not say all that
+ * the effect does, its behaviors go along (`behaviors.ts`); only what they leave
+ * out is counted. An `interactiveSeq` has the same tree and becomes a trigger.
  */
 
-import type { AnimCategory, AnimEasing, AnimEffect, AnimStart } from '../../model/element';
-import type { SlideAnimation } from '../../model/presentation';
+import type { AnimEasing, AnimStart } from '../../model/element';
+import { MAX_TRIGGERS, type SlideAnimation, type SlideTrigger } from '../../model/presentation';
 import { generateId } from '../../model/element';
-import { mapPreset } from './anim-preset-map';
+import { MAX_MEDIA_SLIDES, type MediaPlayback } from '../../model/media';
+import { spanMs } from '../../anim/behaviors';
+import { effectPreset, presetInfo, type PresetInfo, type PresetRef } from '../../anim/presets';
+import { motionPathPoint } from '../../anim/motion-path';
+import { isPlainTiming, isStopSound, parseBehaviors, startDelay } from './behaviors';
+import type { ClrMap } from './color';
 import type { ImportReport } from './report';
-import { attr, attrInt, child, children } from './xml';
+import { soundOf } from './sounds';
+import { attr, attrBool, attrInt, child, children, descendant } from './xml';
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-export function parseTiming(
-  timingEl: Element | undefined,
-  ctx: { spidToElementId: Map<string, string>; report: ImportReport },
-): SlideAnimation[] {
-  if (!timingEl) return [];
-
-  const report = ctx.report;
-
-  // Detect and drop media nodes anywhere in the timing tree.
-  dropMediaNodes(timingEl, report);
-
-  // Walk: tnLst > par > cTn(tmRoot) > childTnLst
-  const tnLst = child(timingEl, 'tnLst');
-  if (!tnLst) return [];
-  const rootPar = child(tnLst, 'par');
-  if (!rootPar) return [];
-  const rootCTn = child(rootPar, 'cTn');
-  if (!rootCTn) return [];
-  const rootChildTnLst = child(rootCTn, 'childTnLst');
-  if (!rootChildTnLst) return [];
-
-  // Find mainSeq and interactiveSeq among seq children of rootChildTnLst.
-  let mainSeqEl: Element | undefined;
-  for (const seqEl of children(rootChildTnLst, 'seq')) {
-    const cTn = child(seqEl, 'cTn');
-    if (!cTn) continue;
-    const nodeType = attr(cTn, 'nodeType');
-    if (nodeType === 'mainSeq') {
-      mainSeqEl = seqEl;
-    } else if (nodeType === 'interactiveSeq') {
-      report.animationTriggersDropped += 1;
-    }
-  }
-
-  if (!mainSeqEl) return [];
-
-  // mainSeq > cTn > childTnLst  contains the click-group pars.
-  const mainCTn = child(mainSeqEl, 'cTn');
-  if (!mainCTn) return [];
-  const mainChildTnLst = child(mainCTn, 'childTnLst');
-  if (!mainChildTnLst) return [];
-
-  const result: SlideAnimation[] = [];
-
-  // Each direct child par = one "click group".
-  for (const clickGroupPar of children(mainChildTnLst, 'par')) {
-    const clickGroupCTn = child(clickGroupPar, 'cTn');
-    if (!clickGroupCTn) continue;
-    const clickGroupChildTnLst = child(clickGroupCTn, 'childTnLst');
-    if (!clickGroupChildTnLst) continue;
-
-    // Each child par = one effect entry.
-    let firstInGroup = true;
-    for (const effectPar of children(clickGroupChildTnLst, 'par')) {
-      const anim = parseEffectPar(effectPar, firstInGroup, ctx);
-      if (anim !== null) {
-        result.push(anim);
-      }
-      firstInGroup = false;
-    }
-  }
-
-  return result;
+export interface TimingContext {
+  spidToElementId: Map<string, string>;
+  report: ImportReport;
+  clrMap?: ClrMap;
+  /** Elements whose video or sound came along. */
+  mediaElementIds?: ReadonlySet<string>;
+  /** Pictures that may have lost theirs, which `parsePic` has counted. */
+  pictureIds?: ReadonlySet<string>;
 }
 
-// ---------------------------------------------------------------------------
-// Internal helpers
-// ---------------------------------------------------------------------------
+export interface ParsedTiming {
+  animations: SlideAnimation[];
+  triggers: SlideTrigger[];
+  /** How the video or sound of each element plays. */
+  media: Map<string, MediaPlayback>;
+}
 
-/** Drop audio/video nodes anywhere in the timing tree, bumping the counter. */
-function dropMediaNodes(timingEl: Element, report: ImportReport): void {
-  const allNodes = timingEl.getElementsByTagName('*');
-  for (let i = 0; i < allNodes.length; i++) {
-    const ln = allNodes[i].localName;
-    if (ln === 'audio' || ln === 'video') {
-      report.animationMediaDropped += 1;
+/** Real trees are three deep. */
+const MAX_DEPTH = 16;
+/** Paragraph builds listed per slide; a `<p:pRg>` may claim any range. */
+const MAX_PARAGRAPHS = 10_000;
+/** The engine's own growth, in 1/1000 percent. */
+export const GROW_SCALE = 130_000;
+/** A full turn, in 1/60000 degree. */
+export const FULL_TURN = 21_600_000;
+
+export function parseTiming(timingEl: Element | undefined, ctx: TimingContext): ParsedTiming {
+  const out: ParsedTiming = { animations: [], triggers: [], media: new Map() };
+  if (!timingEl) return out;
+  const root = path(timingEl, 'tnLst', 'par', 'cTn', 'childTnLst');
+  parseMediaNodes(timingEl, root, ctx, out.media);
+  const budget = { paragraphs: MAX_PARAGRAPHS };
+  for (const seq of root ? children(root, 'seq') : []) {
+    const cTn = child(seq, 'cTn');
+    if (!cTn) continue;
+    if (attr(cTn, 'nodeType') === 'mainSeq') {
+      if (out.animations.length === 0) out.animations = parseSequence(cTn, ctx, budget);
+    } else if (attr(cTn, 'nodeType') === 'interactiveSeq') {
+      const elementId = triggerElement(cTn, ctx);
+      if (!elementId || out.triggers.length >= MAX_TRIGGERS) {
+        ctx.report.animationTriggersDropped += 1;
+        continue;
+      }
+      const animations = parseSequence(cTn, ctx, budget);
+      if (animations.length > 0) out.triggers.push({ elementId, animations });
     }
   }
+  return out;
+}
+
+/** The element whose click starts a sequence. */
+function triggerElement(cTn: Element, ctx: TimingContext): string | undefined {
+  const list = child(cTn, 'stCondLst');
+  const click = (list ? children(list, 'cond') : []).find((c) => attr(c, 'evt') === 'onClick');
+  const target = click && path(click, 'tgtEl', 'spTgt');
+  return target && ctx.spidToElementId.get(attr(target, 'spid') ?? '');
 }
 
 /**
- * Parse one effect `<p:par>` and return a `SlideAnimation`, or `null` if
- * the target is unresolvable (missing spid) — in which case the counter is
- * bumped by this function.
+ * `<p:video>` and `<p:audio>`: how loud a medium is and whether it starts over.
+ * The sound of an effect hangs below that effect, which reads it.
  */
-function parseEffectPar(
-  effectPar: Element,
-  isFirstInGroup: boolean,
-  ctx: { spidToElementId: Map<string, string>; report: ImportReport },
-): SlideAnimation | null {
-  const report = ctx.report;
-  const cTn = child(effectPar, 'cTn');
-  if (!cTn) return null;
-
-  // --- Preset attributes ---
-  const presetClass = attr(cTn, 'presetClass') ?? '';
-  const presetID = attrInt(cTn, 'presetID') ?? 0;
-  const presetSubtype = attrInt(cTn, 'presetSubtype');
-  const nodeType = attr(cTn, 'nodeType') ?? '';
-
-  // --- Duration ---
-  const durRaw = attr(cTn, 'dur');
-  // Treat absent and 'indefinite' as NaN so they fall back to 500ms.
-  // parseInt('0') === 0 which is falsy, so we must not use `|| 500` — that
-  // would swallow a legitimate instant-effect dur="0".
-  const parsed = durRaw === undefined || durRaw === 'indefinite' ? NaN : parseInt(durRaw, 10);
-  const durationMs = Number.isFinite(parsed) && parsed >= 0 ? parsed : 500;
-
-  // --- Easing ---
-  const accel = attrInt(cTn, 'accel') ?? 0;
-  const decel = attrInt(cTn, 'decel') ?? 0;
-  let easing: AnimEasing | undefined;
-  if (accel > 0 && decel > 0) {
-    easing = 'easeInOut';
-  } else if (accel > 0) {
-    easing = 'easeIn';
-  } else if (decel > 0) {
-    easing = 'easeOut';
+function parseMediaNodes(
+  timingEl: Element,
+  root: Element | undefined,
+  { spidToElementId, mediaElementIds, pictureIds, report }: TimingContext,
+  out: Map<string, MediaPlayback>,
+): void {
+  for (const node of descendants(timingEl, 'audio', 'video')) {
+    if (descendant(node, 'sndTgt') && isEffect(node.parentNode?.parentNode as Element | null)) continue;
+    const media = child(node, 'cMediaNode');
+    const target = media && path(media, 'tgtEl', 'spTgt');
+    const elementId = target && spidToElementId.get(attr(target, 'spid') ?? '');
+    if (!media || !elementId || node.parentNode !== root || !mediaElementIds?.has(elementId)) {
+      if (!elementId || !pictureIds?.has(elementId)) report.animationMediaDropped += 1;
+      continue;
+    }
+    const cTn = child(media, 'cTn');
+    const volume = attrInt(media, 'vol');
+    const slides = attrInt(media, 'numSld') ?? 1;
+    out.set(elementId, {
+      ...(volume !== undefined && { volume: Math.max(0, Math.min(1, volume / 100_000)) }),
+      ...(slides > 1 && { slides: Math.min(slides, MAX_MEDIA_SLIDES) }),
+      ...(attrBool(media, 'mute') && { muted: true as const }),
+      ...(cTn && repeats(cTn)),
+      ...(attrBool(media, 'showWhenStopped') === false && { hideStopped: true as const }),
+      ...(attrBool(node, 'fullScrn') && { fullScreen: true as const }),
+    });
   }
-  // Neither accel nor decel → leave easing UNSET; model default (easeInOut) applies.
+}
 
-  // --- Start condition ---
-  const start = resolveStart(cTn, nodeType, isFirstInGroup);
+/** How often and for how long a medium plays; `repeatCount` is in thousandths. */
+function repeats(cTn: Element): Pick<MediaPlayback, 'loop' | 'repeat' | 'repeatMs'> {
+  const [count, dur] = [attr(cTn, 'repeatCount'), attr(cTn, 'repeatDur')];
+  const [times, ms] = [Number(count ?? NaN) / 1000, Number(dur ?? NaN)];
+  return {
+    ...((count === 'indefinite' || dur === 'indefinite') && { loop: true as const }),
+    ...(Number.isFinite(times) && times > 0 && times !== 1 && { repeat: times }),
+    ...(Number.isFinite(ms) && ms > 0 && { repeatMs: ms }),
+  };
+}
 
-  // --- Delay ---
-  const delayMs = resolveDelay(cTn);
-
-  // --- Target element resolution ---
-  // Scan descendants for spTgt.
-  const spTgt = findSpTgt(effectPar);
-  if (!spTgt) {
-    report.animationTargetsMissing += 1;
-    return null;
+/** What is heard as an effect starts, `<p:audio>` in its `<p:subTnLst>`. */
+function effectSound(cTn: Element, report: ImportReport): Pick<SlideAnimation, 'sound' | 'soundVolume'> {
+  for (const list of ['subTnLst', 'childTnLst'].flatMap((name) => child(cTn, name) ?? [])) {
+    if (children(list, 'cmd').some(isStopSound)) return { sound: 'stop' };
+    const media = children(list, 'audio').flatMap((el) => child(el, 'cMediaNode') ?? [])[0];
+    const target = media && path(media, 'tgtEl', 'sndTgt');
+    const sound = target && soundOf(target, report);
+    if (!sound) continue;
+    const volume = attrBool(media, 'mute') ? 0 : attrInt(media, 'vol');
+    return { sound, ...(volume !== undefined && { soundVolume: Math.max(0, Math.min(1, volume / 100_000)) }) };
   }
-  const spid = attr(spTgt, 'spid');
-  if (!spid) {
-    report.animationTargetsMissing += 1;
-    return null;
+  return {};
+}
+
+function parseSequence(cTn: Element, ctx: TimingContext, budget: { paragraphs: number }): SlideAnimation[] {
+  const out: SlideAnimation[] = [];
+  for (const click of parsOf(cTn)) {
+    let lostClick = false;
+    effectsOf(click).forEach((effect, i) => {
+      const anim = parseEffect(effect, resolveStart(effect, i === 0), ctx, budget);
+      if (!anim) {
+        lostClick ||= resolveStart(effect, i === 0) === 'onClick';
+        return;
+      }
+      // What ran with a dropped effect still waits for its click.
+      if (lostClick) anim.start = 'onClick';
+      lostClick = false;
+      if (!joinParagraphs(out[out.length - 1], anim)) out.push(anim);
+    });
   }
-  const elementId = ctx.spidToElementId.get(spid);
+  return out;
+}
+
+function path(el: Element, ...names: string[]): Element | undefined {
+  return names.reduce<Element | undefined>((at, name) => at && child(at, name), el);
+}
+
+function descendants(el: Element, ...names: string[]): Element[] {
+  const all = el.getElementsByTagName('*');
+  const out: Element[] = [];
+  for (let i = 0; i < all.length; i++) if (names.includes(all[i].localName)) out.push(all[i]);
+  return out;
+}
+
+/** The `<p:cTn>` of each `<p:par>` in a time node. */
+function parsOf(cTn: Element): Element[] {
+  const list = child(cTn, 'childTnLst');
+  return (list ? children(list, 'par') : []).flatMap((par) => child(par, 'cTn') ?? []);
+}
+
+const isEffect = (el: Element | null): boolean =>
+  el?.localName === 'cTn' && !!(attr(el, 'presetClass') || attr(el, 'nodeType')?.endsWith('Effect'));
+
+/** The effects at or under a time node, in order. */
+function effectsOf(cTn: Element, depth = 0): Element[] {
+  const found = isEffect(cTn);
+  const nested = found || depth >= MAX_DEPTH ? [] : parsOf(cTn);
+  if (nested.length > 0) return nested.flatMap((el) => effectsOf(el, depth + 1));
+  // A click without anything in it is no effect.
+  return found || depth > 0 ? [cTn] : [];
+}
+
+/**
+ * Files we exported before we wrote PowerPoint's own tree start every effect
+ * on `evt="onNext"`, which PowerPoint only has on the sequence. They also have
+ * some of the presets wrong; read back what they meant.
+ */
+function isOwnOldExport(cTn: Element): boolean {
+  return conditions(cTn).some((cond) => attr(cond, 'evt') === 'onNext');
+}
+
+const OLD_FLY_SUBTYPES = new Map<number | undefined, string>([
+  [1, 'right'],
+  [2, 'left'],
+  [4, 'up'],
+  [8, 'down'],
+]);
+
+function oldExportPreset({ class: cls, id, subtype }: PresetRef): ReturnType<typeof effectPreset> {
+  if (cls === 'entr' && id === 8) return effectPreset('spin', undefined);
+  if (cls === 'emph' && id === 18) return effectPreset('pulse', undefined);
+  if (id !== 2 || (cls !== 'entr' && cls !== 'exit')) return undefined;
+  return effectPreset(cls === 'entr' ? 'flyIn' : 'flyOut', OLD_FLY_SUBTYPES.get(subtype));
+}
+
+function parseEffect(
+  cTn: Element,
+  start: AnimStart,
+  ctx: TimingContext,
+  budget: { paragraphs: number },
+): SlideAnimation | undefined {
+  const { report } = ctx;
+  const old = isOwnOldExport(cTn);
+  const written: PresetRef = {
+    class: attr(cTn, 'presetClass') ?? '',
+    id: attrInt(cTn, 'presetID') ?? 0,
+    ...(attrInt(cTn, 'presetSubtype') !== undefined && { subtype: attrInt(cTn, 'presetSubtype') }),
+  };
+  const target = descendant(cTn, 'spTgt');
+  const elementId = target && ctx.spidToElementId.get(attr(target, 'spid') ?? '');
   if (!elementId) {
     report.animationTargetsMissing += 1;
-    return null;
+    return undefined;
+  }
+  // Running an embedded object, or playing a medium that did not come along,
+  // leaves the element itself as it is.
+  if (written.class === 'verb' || (written.class === 'mediacall' && !ctx.mediaElementIds?.has(elementId))) {
+    if (written.class === 'verb' || !ctx.pictureIds?.has(elementId)) report.animationMediaDropped += 1;
+    return undefined;
   }
 
-  // --- byParagraph ---
-  const txEl = findTxEl(effectPar);
-  const byParagraph = txEl ? hasParagraphBuild(txEl) : undefined;
-
-  // --- motionPath (for animMotion) ---
-  const motionPath = findMotionPath(effectPar);
-
-  // --- Preset mapping ---
-  const mapped = mapPreset(presetClass, presetID, presetSubtype);
-
-  const id = generateId();
-
-  if (mapped !== null) {
-    // Known preset — build a full SlideAnimation.
-    const anim: SlideAnimation = {
-      id,
-      elementId,
-      category: mapped.category,
-      effect: mapped.effect,
-      start,
-      durationMs,
-    };
-    if (mapped.direction !== undefined) anim.direction = mapped.direction;
-    if (delayMs !== undefined && delayMs > 0) anim.delayMs = delayMs;
-    if (easing !== undefined) anim.easing = easing;
-    if (byParagraph) anim.byParagraph = true;
-    if (motionPath !== undefined) anim.motionPath = motionPath;
-    return anim;
-  }
-
-  // Unknown/unmapped preset — preserve for round-trip.
-  report.animationPresetsUnmapped += 1;
-  const category = fallbackCategory(presetClass);
-  const anim: SlideAnimation = {
-    id,
-    elementId,
-    category,
-    effect: 'appear' as AnimEffect,
-    start,
-    durationMs,
-    pptxPreset: {
-      class: presetClass,
-      id: presetID,
-      ...(presetSubtype !== undefined && { subtype: presetSubtype }),
-    },
+  const preset = (old ? oldExportPreset(written) : undefined) ?? {
+    ...presetInfo(written),
+    ref: written,
   };
-  if (delayMs !== undefined && delayMs > 0) anim.delayMs = delayMs;
-  if (easing !== undefined) anim.easing = easing;
-  if (byParagraph) anim.byParagraph = true;
+  const motionPath = descendant(cTn, 'animMotion')?.getAttribute('path') ?? undefined;
+  const paragraphs = paragraphRange(target, budget);
+  const read = old ? undefined : parseBehaviors(cTn, written, ctx.clrMap);
+  const parsed = read && read.timing.behaviors.length > 0 ? read : undefined;
+  const unknown = preset.unknown || (preset.motion === 'path' && !motionPathPoint(motionPath, 1));
+  if (unknown && !parsed) report.animationPresetsUnmapped += 1;
+  else if (parsed ? parsed.incomplete || targetsPart(target) : preset.approximate) report.animationsApproximated += 1;
+
+  const behaviors = behaviorsOf(cTn);
+  const easing = easingOf([cTn, ...behaviors]);
+  const delayMs = startDelay(cTn);
+  const precise = parsed && !isPlainTiming(parsed.timing, preset.ref) ? parsed.timing : undefined;
+  const anim: SlideAnimation = {
+    id: generateId(),
+    elementId,
+    category: preset.category,
+    effect: preset.unknown && preset.category === 'emphasis' ? 'pulse' : preset.effect,
+    start,
+    durationMs: precise ? spanMs(precise) : durationOf(cTn, behaviors),
+    easing,
+  };
+  if (preset.direction) anim.direction = preset.direction;
+  if (delayMs > 0) anim.delayMs = delayMs;
+  if (paragraphs) anim.byParagraph = true;
+  if (paragraphs?.length) {
+    anim.paragraphs = paragraphs.map((index, i) => ({ index, start: i === 0 ? start : 'withPrev' }));
+  }
+  Object.assign(anim, effectSound(cTn, report));
   if (motionPath !== undefined) anim.motionPath = motionPath;
+  if (!isPlain(preset)) {
+    const filter = preset.approximate && descendant(cTn, 'animEffect')?.getAttribute('filter');
+    anim.pptxPreset = { ...preset.ref, ...(filter && { filter }) };
+  }
+  if (precise) {
+    const { effect, direction, durationMs } = anim;
+    anim.timing = JSON.stringify({ of: { effect, ...(direction && { direction }), durationMs, easing }, ...precise });
+  }
   return anim;
 }
 
-/**
- * Resolve the `AnimStart` value from a `<p:cTn>` node.
- *
- * Priority:
- *   1. `nodeType` attribute: clickEffect → onClick, withEffect → withPrev, afterEffect → afterPrev
- *   2. `<p:stCondLst><p:cond>` evt/delay attributes for fallback
- *   3. Default to onClick for the first in a click group, withPrev for subsequent
- */
-function resolveStart(cTn: Element, nodeType: string, isFirstInGroup: boolean): AnimStart {
-  if (nodeType === 'clickEffect') return 'onClick';
-  if (nodeType === 'withEffect') return 'withPrev';
-  if (nodeType === 'afterEffect') return 'afterPrev';
+/** Whether the effect and direction alone say which preset this is. */
+function isPlain({ effect, direction, ref }: PresetInfo & { ref: PresetRef }): boolean {
+  const plain = effectPreset(effect, direction)?.ref;
+  return (
+    plain?.class === ref.class &&
+    plain.id === ref.id &&
+    (plain.subtype ?? 0) === (direction ? ref.subtype : 0)
+  );
+}
 
-  // Inspect stCondLst for the condition.
-  const stCondLst = child(cTn, 'stCondLst');
-  if (stCondLst) {
-    for (const cond of children(stCondLst, 'cond')) {
-      const evt = attr(cond, 'evt');
-      const delay = attr(cond, 'delay');
-      if (evt === 'onNext' || delay === 'indefinite') return 'onClick';
-      if (evt === 'onEnd') return 'afterPrev';
-      if (delay === '0' && !evt) return 'withPrev';
-    }
+/** Whether the effect is for a part of its shape that we can only move whole. */
+function targetsPart(target: Element): boolean {
+  if (children(target).some((el) => !['txEl', 'bg'].includes(el.localName))) return true;
+  return !!descendant(target, 'charRg');
+}
+
+function resolveStart(cTn: Element, first: boolean): AnimStart {
+  switch (attr(cTn, 'nodeType')) {
+    case 'clickEffect':
+      return 'onClick';
+    case 'withEffect':
+      return 'withPrev';
+    case 'afterEffect':
+      return 'afterPrev';
   }
+  for (const cond of conditions(cTn)) {
+    if (attr(cond, 'evt') === 'onNext' || attr(cond, 'delay') === 'indefinite') return 'onClick';
+    if (attr(cond, 'evt') === 'onEnd') return 'afterPrev';
+  }
+  return first ? 'onClick' : 'withPrev';
+}
 
-  // Default fallback.
-  return isFirstInGroup ? 'onClick' : 'withPrev';
+function conditions(cTn: Element): Element[] {
+  const list = child(cTn, 'stCondLst');
+  return list ? children(list, 'cond') : [];
+}
+
+const isMs = (v: number): boolean => Number.isFinite(v) && v >= 0;
+
+/** The `<p:cTn>` of what changes the element over time, so not of a `<p:set>`. */
+function behaviorsOf(cTn: Element): Element[] {
+  const list = child(cTn, 'childTnLst');
+  return (list ? children(list) : [])
+    .filter((el) => el.localName !== 'set')
+    .flatMap((el) => path(el, 'cBhvr', 'cTn') ?? []);
 }
 
 /**
- * Extract the delay in ms from `<p:stCondLst><p:cond delay="N">`.
- * Returns undefined if absent or not a finite integer. "indefinite" → undefined.
+ * PowerPoint puts the time on the behaviors, not on the effect: it ends with
+ * the last of them. One that only sets a value takes none.
  */
-function resolveDelay(cTn: Element): number | undefined {
-  const stCondLst = child(cTn, 'stCondLst');
-  if (!stCondLst) return undefined;
-  for (const cond of children(stCondLst, 'cond')) {
-    const delay = attr(cond, 'delay');
-    if (delay === undefined || delay === 'indefinite') continue;
-    const ms = parseInt(delay, 10);
-    if (Number.isFinite(ms)) return ms;
-  }
-  return undefined;
+function durationOf(cTn: Element, behaviors: Element[]): number {
+  const own = Number(attr(cTn, 'dur') ?? NaN);
+  if (isMs(own)) return own;
+  const ends = behaviors.flatMap((el) => {
+    const dur = Number(attr(el, 'dur') ?? NaN);
+    return isMs(dur) ? startDelay(el) + dur * (attr(el, 'autoRev') === '1' ? 2 : 1) : [];
+  });
+  if (ends.length > 0) return ends.reduce((a, b) => Math.max(a, b), 0);
+  const list = child(cTn, 'childTnLst');
+  return list && children(list).some((el) => el.localName !== 'set') ? 500 : 0;
 }
 
-/** Find the first `<p:spTgt>` descendant inside an effect par. */
-function findSpTgt(effectPar: Element): Element | undefined {
-  const all = effectPar.getElementsByTagName('*');
-  for (let i = 0; i < all.length; i++) {
-    if (all[i].localName === 'spTgt') return all[i];
-  }
-  return undefined;
-}
-
-/** Find the first `<p:txEl>` descendant inside an effect par. */
-function findTxEl(effectPar: Element): Element | undefined {
-  const all = effectPar.getElementsByTagName('*');
-  for (let i = 0; i < all.length; i++) {
-    if (all[i].localName === 'txEl') return all[i];
-  }
-  return undefined;
+/** `accel` / `decel` are the shares of the time spent on either; none is linear. */
+function easingOf(nodes: Element[]): AnimEasing {
+  const has = (name: string): boolean => nodes.some((el) => (attrInt(el, name) ?? 0) > 0);
+  if (has('accel')) return has('decel') ? 'easeInOut' : 'easeIn';
+  return has('decel') ? 'easeOut' : 'linear';
 }
 
 /**
- * True if the txEl element contains a `<p:pRg>` (paragraph range build).
- * `<p:whole>` means animate the whole text body at once — NOT per-paragraph —
- * so it must NOT trigger byParagraph.
+ * The paragraphs `<p:txEl><p:pRg>` names: `undefined` for a target that is not
+ * a range of them, empty for one that covers the whole text.
  */
-function hasParagraphBuild(txEl: Element): boolean {
-  const all = txEl.getElementsByTagName('*');
-  for (let i = 0; i < all.length; i++) {
-    if (all[i].localName === 'pRg') return true;
+function paragraphRange(target: Element, budget: { paragraphs: number }): number[] | undefined {
+  const range = path(target, 'txEl', 'pRg');
+  if (!range) return undefined;
+  const [st, end] = [attrInt(range, 'st') ?? 0, attrInt(range, 'end') ?? 0];
+  // 0–9999 is how our old exports wrote "every paragraph".
+  if (!Number.isInteger(st) || st < 0 || !(end >= st) || end - st >= Math.min(9999, budget.paragraphs)) {
+    return [];
   }
-  return false;
+  const count = Math.floor(end - st) + 1;
+  budget.paragraphs -= count;
+  return Array.from({ length: count }, (_, i) => st + i);
 }
 
-/** Find `<p:animMotion path>` in an effect par for motionPath preservation. */
-function findMotionPath(effectPar: Element): string | undefined {
-  const all = effectPar.getElementsByTagName('*');
-  for (let i = 0; i < all.length; i++) {
-    if (all[i].localName === 'animMotion') {
-      const p = attr(all[i], 'path');
-      if (p !== undefined) return p;
-    }
-  }
-  return undefined;
-}
-
-/** Best-guess `AnimCategory` from a presetClass string for unmapped presets. */
-function fallbackCategory(presetClass: string): AnimCategory {
-  if (presetClass === 'entr') return 'entrance';
-  if (presetClass === 'exit') return 'exit';
-  if (presetClass === 'emph') return 'emphasis';
-  return 'entrance';
+/**
+ * PowerPoint writes "by paragraph" as one effect for each. Put `next` into
+ * `anim` when it is the same effect on more paragraphs of the same text.
+ */
+function joinParagraphs(anim: SlideAnimation | undefined, next: SlideAnimation): boolean {
+  if (!anim?.paragraphs || !next.paragraphs) return false;
+  const effect = ({ id: _, start: _s, paragraphs: _p, ...rest }: SlideAnimation): string =>
+    JSON.stringify(rest);
+  if (effect(anim) !== effect(next)) return false;
+  if (anim.paragraphs.some((p) => next.paragraphs!.some((n) => n.index === p.index))) return false;
+  anim.paragraphs.push(...next.paragraphs.map((p, i) => (i === 0 ? { ...p, start: next.start } : p)));
+  return true;
 }

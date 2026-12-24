@@ -160,12 +160,25 @@ Before entering present mode the host calls
 `document.activeElement?.blur()` so a focused contenteditable text
 box does not steal keystrokes inside the fullscreen element.
 
+### Hidden slides
+
+`Slide.hidden` (imported from PPTX; there is no toggle yet) keeps a slide out
+of next / previous / Home / End. One can still be shown on purpose, by
+starting on it or typing its number.
+
 ### Click-to-advance
 
 A `click` listener on the canvas advances to the next slide (or
 shows the end screen). The end screen itself is a separate paint
 state of the same canvas — pure black with centered text — and any
 click while on it triggers `onExit`.
+
+### Links
+
+A click or tap on a link follows it instead of advancing: a slide link goes
+there, a URL opens in a new tab. An object still hidden by its entrance
+animation cannot be clicked. See
+[slides-font-ooxml-parity.md](slides-font-ooxml-parity.md#links).
 
 ### Cursor auto-hide
 

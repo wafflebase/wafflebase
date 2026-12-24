@@ -1,5 +1,7 @@
 import type { DropShadow, Reflection } from '../../model/element';
 import type { Theme } from '../../model/theme';
+import { invert, isPlainReflection, multiply, reflectionPlace } from '../../model/effects';
+import { blankCanvas, createLayer, drawLayer } from './paint-layer';
 import { resolveStrokeColor } from './render-context';
 
 /**
@@ -84,6 +86,40 @@ function createOffscreen(
   return { canvas, ctx };
 }
 
+/** Far enough to push the caster of {@link paintShadowOnly} off any canvas. */
+const OFFSCREEN_SHIFT = 20_000;
+
+/**
+ * Cast the active `ctx` shadow of `paintBody` without painting the body. For
+ * content drawn through a clip, which would cut its own shadow away. The body
+ * goes to an offscreen bitmap that is blitted beyond the left edge, with the
+ * shadow offset bringing only its shadow back (shadow offsets ignore the
+ * canvas transform). `overhang` is how far the body paints beyond its frame.
+ * Returns false, having painted nothing, without an offscreen canvas.
+ */
+export function paintShadowOnly(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  paintBody: (target: CanvasRenderingContext2D) => void,
+  overhang = 0,
+): boolean {
+  if (size.w <= 0 || size.h <= 0) return false;
+  const pad = Math.ceil(overhang);
+  const w = size.w + 2 * pad;
+  const h = size.h + 2 * pad;
+  const off = createOffscreen(w, h);
+  if (!off) return false;
+  if (pad > 0) off.ctx.translate(pad, pad);
+  paintBody(off.ctx);
+  ctx.save();
+  const m = ctx.getTransform();
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - OFFSCREEN_SHIFT, m.f);
+  ctx.shadowOffsetX += OFFSCREEN_SHIFT;
+  ctx.drawImage(off.canvas, -pad, -pad, w, h);
+  ctx.restore();
+  return true;
+}
+
 /**
  * Paint a fading mirror of the element below it. Mirrors OOXML
  * `<a:reflection>`: the copy is most opaque at the element's bottom
@@ -91,22 +127,28 @@ function createOffscreen(
  * `reflection.size × h`, offset down by `reflection.distance`.
  *
  * The body is rendered to an offscreen canvas in element-local
- * coordinates, faded with a `destination-out` gradient, then drawn
- * vertically flipped beneath the element. No-op when the offscreen
+ * coordinates at the resolution of `ctx`, faded with a `destination-out`
+ * gradient, then drawn vertically flipped beneath the element. No-op when the offscreen
  * canvas is unavailable (Node / jsdom).
+ *
+ * An imported one may be blurred, slanted or turned, which `mirror`, the flips
+ * in effect, matters to; see {@link reflectionPlace}.
  */
 export function paintReflection(
   ctx: CanvasRenderingContext2D,
   size: { w: number; h: number },
   reflection: Reflection,
   paintBody: (target: CanvasRenderingContext2D) => void,
+  mirror?: { h: boolean; v: boolean },
 ): void {
   const { w, h } = size;
-  if (w <= 0 || h <= 0) return;
+  if (!(w > 0) || !(h > 0)) return;
+  if (!isPlainReflection(reflection)) return paintReflectedCopy(ctx, size, reflection, paintBody, mirror);
   const fade = Math.max(0, Math.min(1, reflection.size)) * h;
   if (fade <= 0) return;
 
-  const off = createOffscreen(w, h);
+  const layer = createLayer(ctx, size, 0);
+  const off = layer ?? createOffscreen(w, h);
   if (!off) return;
 
   // 1) Render the element body into the offscreen, in local coords.
@@ -121,7 +163,8 @@ export function paintReflection(
   grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 1)');
   off.ctx.fillStyle = grad;
-  off.ctx.fillRect(0, 0, w, h);
+  // And the row that antialiasing puts just outside.
+  off.ctx.fillRect(-1, -1, w + 2, h + 2);
 
   // 3) Draw the faded copy vertically flipped, just below the element.
   ctx.save();
@@ -135,6 +178,74 @@ export function paintReflection(
   ctx.translate(0, h + reflection.distance);
   ctx.scale(1, -1);
   ctx.translate(0, -h);
-  ctx.drawImage(off.canvas, 0, 0, w, h);
+  if (layer) drawLayer(ctx, layer);
+  else ctx.drawImage(off.canvas, 0, 0, w, h);
   ctx.restore();
+}
+
+function paintReflectedCopy(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  reflection: Reflection,
+  paintBody: (target: CanvasRenderingContext2D) => void,
+  mirror?: { h: boolean; v: boolean },
+): void {
+  // Room to blur into, on every side.
+  const layer = createLayer(ctx, size, reflection.blur ?? 0);
+  if (!layer) return;
+  const { fromDevice } = layer;
+  layer.ctx.save();
+  // Not what lies beyond the edge it is mirrored about.
+  layer.ctx.beginPath();
+  layer.ctx.rect(0, 0, size.w, size.h);
+  layer.ctx.clip();
+  paintBody(layer.ctx);
+  layer.ctx.restore();
+
+  const m = ctx.getTransform();
+  const { matrix, fade } = reflectionPlace(reflection, size, m, mirror);
+  const back = invert(matrix);
+  if (!back) return;
+  const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * fromDevice.a;
+  const { canvas, ctx: soft } = blurredLayer(layer, (reflection.blur ?? 0) * scale);
+  // The ramp is laid where the copy ends up.
+  const ramp = multiply(fromDevice, back);
+  const grad = soft.createLinearGradient(fade.x1, fade.y1, fade.x2, fade.y2);
+  for (const [at, opacity] of fade.stops) grad.addColorStop(at, `rgba(0, 0, 0, ${opacity})`);
+  soft.globalCompositeOperation = 'destination-in';
+  soft.setTransform(ramp.a, ramp.b, ramp.c, ramp.d, ramp.e, ramp.f);
+  soft.fillStyle = grad;
+  // Any rectangle around the layer will do.
+  const far = 1e6;
+  soft.fillRect(-far, -far, 2 * far, 2 * far);
+
+  ctx.save();
+  clearShadow(ctx);
+  const at = multiply(matrix, invert(fromDevice)!);
+  ctx.setTransform(at.a, at.b, at.c, at.d, at.e, at.f);
+  ctx.drawImage(canvas, 0, 0);
+  ctx.restore();
+}
+
+/**
+ * A layer blurred by half of `blur` pixels, as a canvas shadow would be, but in
+ * its own colors: shrunk and stretched back, since Safari has no `ctx.filter`.
+ * Averaging over `blur` pixels and interpolating between them deviate that much.
+ */
+export function blurredLayer(
+  layer: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D },
+  blur: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+  const { width, height } = layer.canvas;
+  if (!(blur > 1)) return layer;
+  // A cell more on each side, for the edges to fade into.
+  const [cols, rows] = [Math.ceil(width / blur) + 2, Math.ceil(height / blur) + 2];
+  const small = blankCanvas(cols, rows);
+  const large = blankCanvas(width, height);
+  if (!small || !large) return layer;
+  small.ctx.imageSmoothingQuality = 'high';
+  small.ctx.drawImage(layer.canvas, 1, 1, width / blur, height / blur);
+  large.ctx.imageSmoothingQuality = 'high';
+  large.ctx.drawImage(small.canvas, -blur, -blur, cols * blur, rows * blur);
+  return large;
 }

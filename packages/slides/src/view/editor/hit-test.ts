@@ -1,7 +1,8 @@
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 export type AdjustmentHandleKind = `adjust-${number}`;
 export type ConnectorEndpointHandle = 'start' | 'end';
-export type ConnectorBendHandle = 'bend';
+/** `bend` is the first; a stored preset can have three. */
+export type ConnectorBendHandle = 'bend' | `bend-${number}`;
 export type HandleKind =
   | ResizeHandle
   | 'rotate'
@@ -188,7 +189,7 @@ export function edgeZoneCursor(zone: ResizeHandle): string {
 }
 
 const RESIZE_HANDLES: readonly string[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rotate'];
-const CONNECTOR_HANDLES: readonly string[] = ['start', 'end', 'bend'];
+const CONNECTOR_HANDLES: readonly string[] = ['start', 'end', 'bend', 'bend-1', 'bend-2'];
 
 function isHandleKind(value: string | undefined): value is HandleKind {
   return (

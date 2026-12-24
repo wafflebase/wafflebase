@@ -25,7 +25,7 @@ export function removeIdsFromYorkieArray(
   const spliceable = array as unknown as { splice(i: number, d: number): void };
   let i = 0;
   while (i < array.length) {
-    if (ids.has(array[i].id)) {
+    if (ids.has(array[i]?.id)) {
       spliceable.splice(i, 1);
     } else {
       i++;

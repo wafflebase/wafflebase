@@ -5,7 +5,8 @@
     "tsBuildInfoFile": "./dist/tsconfig.build.tsbuildinfo",
     "paths": {
       "@wafflebase/core/*": ["../core/dist/*/index.d.ts"],
-      "@wafflebase/docs": ["../docs/dist/node.d.ts"]
+      "@wafflebase/docs": ["../docs/dist/node.d.ts"],
+      "@wafflebase/slides": ["../slides/dist/node.d.ts"]
     }
   },
   "exclude": ["node_modules", "test", "dist", "prisma", "**/*spec.ts"]

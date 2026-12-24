@@ -1,6 +1,7 @@
 import { slidesEditorMessages } from './messages';
 import { SELECTION_COLOR } from './chrome-colors';
 import { BUILT_IN_LAYOUTS } from '../../model/layout';
+import { masterIdForLayout, slideMaster, slideTheme } from '../../model/presentation';
 import { slidesModelMessages } from '../../model/messages';
 import { renderLayoutPreview } from '../canvas/layout-preview';
 import type { SlidesStore } from '../../store/store';
@@ -18,6 +19,11 @@ export interface LayoutPickerOptions {
   store: SlidesStore;
   /** When set, the matching cell is outlined. Omit when inserting a new slide. */
   selectedLayoutId?: string;
+  /**
+   * The slide the pick applies to, or the one a new slide follows. Its master
+   * and theme are what the previews show. Omit for the deck's own.
+   */
+  slideId?: string;
   /** Top-left anchor in viewport coords (clientX/clientY). */
   anchor: { x: number; y: number };
   /**
@@ -36,7 +42,7 @@ export interface LayoutPickerOptions {
 /**
  * Mount a vanilla-DOM layout picker popover into `host`. The popover
  * shows a 4-column grid of canvas previews (one per BUILT_IN_LAYOUTS
- * entry) and resolves through `onPick` on cell click. Outside-click
+ * entry, then the deck's own decorated layouts) and resolves through `onPick` on cell click. Outside-click
  * and Escape both call `onClose` only.
  *
  * Returns a `close` function so callers can dismiss the popover
@@ -69,15 +75,14 @@ export function showLayoutPicker(
   popover.style.gap = '8px';
 
   const doc = opts.store.read();
-  const theme =
-    doc.themes.find((t) => t.id === doc.meta.themeId) ?? doc.themes[0];
-  const master =
-    doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
+  const current = doc.slides.find((s) => s.id === opts.slideId)?.masterId;
 
   // The picker lists the shared built-ins, not the deck's own copies, so
-  // their names are UI here: show them in the UI language.
+  // their names are UI here: show them in the UI language. Layouts an import
+  // added for their decoration follow, under their own names.
   const layoutNames = slidesModelMessages().layoutNames;
-  for (const layout of BUILT_IN_LAYOUTS) {
+  const imported = doc.layouts.filter((l) => l.staticElements?.length || l.hideMasterShapes);
+  for (const layout of [...BUILT_IN_LAYOUTS, ...imported]) {
     const name = layoutNames[layout.id] ?? layout.name;
     const cell = document.createElement('div');
     cell.dataset.layoutId = layout.id;
@@ -98,6 +103,9 @@ export function showLayoutPicker(
     } else {
       cell.style.outline = '1px solid var(--border, #444)';
     }
+    const on = { masterId: masterIdForLayout(layout, current, doc) };
+    const theme = slideTheme(on, doc) ?? doc.themes[0];
+    const master = slideMaster(on, doc) ?? doc.masters[0];
     const canvas = renderLayoutPreview(layout, theme, master, {
       w: PREVIEW_W,
       h: PREVIEW_H,

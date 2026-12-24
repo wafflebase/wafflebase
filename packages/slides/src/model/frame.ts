@@ -1,4 +1,4 @@
-import type { Frame } from './element';
+import type { Frame, TextInset } from './element';
 import { unionRect, type Point, type Rect } from '@wafflebase/core/geometry';
 
 export type { Point };
@@ -90,4 +90,25 @@ function frameCorners(frame: Frame): Point[] {
     rotate(frame.w, frame.h),
     rotate(0, frame.h),
   ];
+}
+
+/**
+ * `frame` shrunk by per-side insets in its own axes, never below zero size.
+ * Uneven insets move the middle, which a turned frame turns about its own.
+ */
+export function insetFrame(frame: Frame, inset: TextInset): Frame {
+  const w = Math.max(0, frame.w - inset.left - inset.right);
+  const h = Math.max(0, frame.h - inset.top - inset.bottom);
+  const { rotation } = frame;
+  if (!rotation) return { x: frame.x + inset.left, y: frame.y + inset.top, w, h, rotation };
+  const dx = inset.left + (w - frame.w) / 2;
+  const dy = inset.top + (h - frame.h) / 2;
+  const [cos, sin] = [Math.cos(rotation), Math.sin(rotation)];
+  return {
+    x: frame.x + (frame.w - w) / 2 + dx * cos - dy * sin,
+    y: frame.y + (frame.h - h) / 2 + dx * sin + dy * cos,
+    w,
+    h,
+    rotation,
+  };
 }

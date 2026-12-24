@@ -307,7 +307,10 @@ animations) and the multi-slide dimension.
 ```ts
 // packages/frontend/src/types/board-document.ts
 interface YorkieBoardRoot {
-  meta: { title: string; unit?: 'in' | 'cm'; recentColors?: string[] };
+  meta: {
+    title: string; unit?: 'in' | 'cm'; recentColors?: string[];
+    fonts?: DeckFont[];        // embedded fonts of elements pasted from a deck
+  };
   elements: YorkieElement[];   // the infinite-plane scene (slides' YorkieElement)
 }
 // docKey: `board-<id>`   (yorkie-doc-key.ts prefix map)

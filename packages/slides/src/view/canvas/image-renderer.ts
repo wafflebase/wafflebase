@@ -1,10 +1,17 @@
 // Image placeholder colors are intentionally hard-coded; they represent a
 // system fallback UI (broken/loading image) and don't follow the deck theme.
-import type { ImageElement } from '../../model/element';
-import { containRect, coverCrop } from '../../model/image-fit';
+import type { ImageClip, ImageElement } from '../../model/element';
+import type { Theme } from '../../model/theme';
+import { readCrop } from '../../model/picture';
 import { getOrLoadImage, isImageFailed } from './image-cache';
+import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
-import type { FrameSize } from './shape-renderer';
+import { shapeOutline, type FrameSize } from './shape-renderer';
+import { strokeShapePath } from './stroke-renderer';
+import { PATH_BUILDERS } from './shapes';
+import { buildFreeformPath } from './shapes/freeform';
+
+export { imageFilter } from './picture-renderer';
 
 /**
  * Draw an image element into element-local coordinates (top-left at
@@ -13,42 +20,33 @@ import type { FrameSize } from './shape-renderer';
  * loading. Callers schedule a re-render once `onLoad` fires.
  *
  * The caller still owns the frame transform; this routine only knows
- * about (w, h).
+ * about (w, h). Without a `theme` a duotone is left out.
  */
 export function drawImage(
   ctx: CanvasRenderingContext2D,
   { w, h }: FrameSize,
   data: ImageElement['data'],
   onLoad: () => void,
+  theme?: Theme,
+  live?: LiveFrame,
 ): boolean {
-  const img = getOrLoadImage(data.src, onLoad);
+  const img = live ?? getOrLoadImage(data.src, onLoad);
+  const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
+  if (outline) {
+    ctx.save();
+    ctx.clip(outline.path, outline.rule);
+    try {
+      return drawImage(ctx, { w, h }, { ...data, clip: undefined }, onLoad, theme, live);
+    } finally {
+      ctx.restore();
+    }
+  }
+  if (live) {
+    drawFrame(ctx, live, { w, h }, data);
+    return true;
+  }
   if (img) {
-    // `opacity < 1` comes from PPTX `<a:alphaModFix>`. Multiplying
-    // into the existing `globalAlpha` (instead of replacing it) keeps
-    // outer ghost/selection passes composing correctly.
-    const opacity = data.opacity;
-    const useAlpha = typeof opacity === 'number' && opacity < 1;
-    // Recolor + brightness/contrast compose into a single `ctx.filter`.
-    const filter = imageFilter(data);
-    const useFilter = filter !== 'none';
-    if (useAlpha || useFilter) {
-      ctx.save();
-      if (useAlpha) ctx.globalAlpha = ctx.globalAlpha * (opacity as number);
-      if (useFilter) ctx.filter = filter;
-    }
-    if (data.crop) {
-      // `crop` takes precedence over `fit` (documented on `ImageFit`):
-      // an explicit crop rect is drawn stretched to the frame exactly as
-      // before, so cropping behavior is unchanged when both are set.
-      const sx = data.crop.x * img.naturalWidth;
-      const sy = data.crop.y * img.naturalHeight;
-      const sw = data.crop.w * img.naturalWidth;
-      const sh = data.crop.h * img.naturalHeight;
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-    } else {
-      drawFitted(ctx, img, w, h, data.fit);
-    }
-    if (useAlpha || useFilter) ctx.restore();
+    drawPicture(ctx, img as HTMLImageElement, { w, h }, data, theme);
     return true;
   }
   // Image failed to load — paint a placeholder so the user can see the
@@ -61,65 +59,63 @@ export function drawImage(
   return false;
 }
 
-/**
- * Paint a loaded bitmap into the `w × h` frame honoring its `fit` mode
- * (see {@link ImageFit}). Only reached on the non-cropped path.
- *
- * - `'fill'` / absent — stretch to the frame (historical behavior), one
- *   4-arg `drawImage(img, 0, 0, w, h)`.
- * - `'contain'` — scale by `min(w/nw, h/nh, 1)` (the `1` clamp is the
- *   no-upscale rule) and center. A bitmap smaller than the frame is drawn
- *   at natural size rather than upscaled/pixelated.
- * - `'cover'` — crop a frame-aspect-ratio rect from the center of the
- *   bitmap (source rect) and stretch it to the frame, so the frame is
- *   always filled. No-upscale does not apply: covering requires filling.
- *
- * Falls back to `'fill'` if natural dimensions are unavailable (0), which
- * would otherwise divide by zero.
- */
-function drawFitted(
+/** What a playing video or sound shows in place of its poster. */
+export type LivePicture = LiveFrame | 'hidden';
+/** A video, or a frame of one that is no longer loaded. */
+type LiveFrame = HTMLVideoElement | HTMLCanvasElement;
+
+/** The current frame of a video, cropped and faded as its poster is. */
+function drawFrame(
   ctx: CanvasRenderingContext2D,
-  img: CanvasImageSource & { naturalWidth: number; naturalHeight: number },
-  w: number,
-  h: number,
-  fit: ImageElement['data']['fit'],
+  video: LiveFrame,
+  { w, h }: FrameSize,
+  data: ImageElement['data'],
 ): void {
-  const nw = img.naturalWidth;
-  const nh = img.naturalHeight;
-  if (fit === 'contain') {
-    const r = containRect(nw, nh, w, h);
-    if (r) {
-      ctx.drawImage(img, r.x, r.y, r.w, r.h);
-      return;
-    }
-  } else if (fit === 'cover') {
-    const c = coverCrop(nw, nh, w, h);
-    if (c) {
-      ctx.drawImage(img, c.x * nw, c.y * nh, c.w * nw, c.h * nh, 0, 0, w, h);
-      return;
-    }
-  }
-  ctx.drawImage(img, 0, 0, w, h);
+  const { x, y, w: cw, h: ch } = readCrop(data.crop) ?? { x: 0, y: 0, w: 1, h: 1 };
+  if (cw <= 0 || ch <= 0) return;
+  ctx.save();
+  if (typeof data.opacity === 'number') ctx.globalAlpha *= Math.max(0, Math.min(1, data.opacity));
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.drawImage(video, (-x * w) / cw, (-y * h) / ch, w / cw, h / ch);
+  ctx.restore();
 }
 
 /**
- * Build the CSS `ctx.filter` string for an image's recolor + brightness
- * + contrast adjustments, or `'none'` when no adjustment applies.
- * Brightness / contrast are stored as `[-1, 1]` deltas; CSS expects a
- * multiplier where `1` is unchanged, so each maps to `1 + clamp(v)`.
+ * Draw an image element with its outline, which follows `clip` when there is
+ * one and the frame otherwise. Like PowerPoint, the outline keeps its own
+ * opacity when the picture is faded. Same return value as {@link drawImage}.
  */
-export function imageFilter(data: ImageElement['data']): string {
-  const parts: string[] = [];
-  if (data.recolor === 'grayscale') parts.push('grayscale(1)');
-  else if (data.recolor === 'sepia') parts.push('sepia(1)');
-  const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
-  if (typeof data.brightness === 'number' && data.brightness !== 0) {
-    parts.push(`brightness(${(1 + clamp(data.brightness)).toFixed(3)})`);
+export function drawImageElement(
+  ctx: CanvasRenderingContext2D,
+  size: FrameSize,
+  data: ImageElement['data'],
+  theme: Theme,
+  onLoad: () => void,
+  live?: LiveFrame,
+): boolean {
+  const painted = drawImage(ctx, size, data, onLoad, theme, live);
+  if (painted && data.stroke && data.stroke.width > 0) {
+    const clip = data.clip && clipOutline(size, data.clip);
+    const path = clip?.path ?? new Path2D();
+    if (!clip) path.rect(0, 0, size.w, size.h);
+    const outline = clip && shapeOutline(data.clip!, clip.path);
+    strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline }, { rule: clip?.rule });
   }
-  if (typeof data.contrast === 'number' && data.contrast !== 0) {
-    parts.push(`contrast(${(1 + clamp(data.contrast)).toFixed(3)})`);
+  return painted;
+}
+
+/** The outline of an image clip, or `undefined` for one we cannot draw. */
+function clipOutline(
+  size: FrameSize,
+  clip: ImageClip,
+): { path: Path2D; rule: CanvasFillRule } | undefined {
+  if (clip.kind === 'freeform') {
+    return clip.path && { path: buildFreeformPath(size, clip.path), rule: clip.path.rule === 'evenodd' ? 'evenodd' : 'nonzero' };
   }
-  return parts.length > 0 ? parts.join(' ') : 'none';
+  const path = PATH_BUILDERS.get(clip.kind)?.(size, clip.adjustments);
+  return path && { path, rule: 'nonzero' };
 }
 
 /**

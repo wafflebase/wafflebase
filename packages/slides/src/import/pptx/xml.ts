@@ -46,13 +46,13 @@ export function child(parent: Element | Document, localName: string): Element | 
   return undefined;
 }
 
-/** Every direct child element with matching `localName`. */
-export function children(parent: Element | Document, localName: string): Element[] {
+/** Every direct child element, or only those with a matching `localName`. */
+export function children(parent: Element | Document, localName?: string): Element[] {
   const out: Element[] = [];
   const nodes = parent.childNodes;
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (n.nodeType === 1 && (n as Element).localName === localName) {
+    if (n.nodeType === 1 && (localName === undefined || (n as Element).localName === localName)) {
       out.push(n as Element);
     }
   }
@@ -84,6 +84,17 @@ export function attrInt(el: Element, name: string): number | undefined {
   if (v === null) return undefined;
   const n = Number(v);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Parse an `xsd:boolean` attribute. OOXML allows `1` / `0` (PowerPoint,
+ * Google Slides) and `true` / `false` (Canva); anything else is `undefined`.
+ */
+export function attrBool(el: Element, name: string): boolean | undefined {
+  const v = el.getAttribute(name)?.trim();
+  if (v === '1' || v === 'true') return true;
+  if (v === '0' || v === 'false') return false;
+  return undefined;
 }
 
 export function textOf(el: Element): string {

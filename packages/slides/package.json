@@ -34,7 +34,7 @@
     "test:watch": "vitest --watch --passWithNoTests",
     "build": "vite --config vite.build.ts build && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "gen:textrects": "node scripts/gen-shape-text-rects.mjs",
+    "gen:shapes": "node scripts/gen-preset-shapes.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {

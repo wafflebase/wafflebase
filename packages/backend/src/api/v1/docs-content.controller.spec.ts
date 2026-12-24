@@ -281,6 +281,62 @@ describe('ApiV1DocsContentController', () => {
       );
     });
 
+    it('stores comments sent with a deck as plain names, and never overwrites one', async () => {
+      const base = makeSlidesFixture() as { slides: Array<{ id: string }> };
+      const thread = (id: string, body: string) => ({
+        id,
+        anchor: { kind: 'slides', slideId: base.slides[0].id, x: 1, y: 2 },
+        comments: [
+          {
+            id: 'c1',
+            author: { userId: '1', username: 'ann' },
+            body,
+            createdAt: 1_600_000_000_000,
+          },
+        ],
+        resolved: true,
+        createdAt: 1_600_000_000_000,
+      });
+      documentService.getDocumentOrThrow.mockResolvedValue({
+        id: 'd1',
+        workspaceId: 'ws-1',
+        type: 'slides',
+      });
+      const kept = thread('old', 'kept');
+      const root: Record<string, unknown> = { comments: { old: kept } };
+      yorkieService.withDocument.mockImplementation(
+        (_id: string, cb: (doc: unknown) => unknown) =>
+          Promise.resolve(
+            cb({
+              update: (fn: (r: typeof root) => void) => fn(root),
+              getRoot: () => root,
+            }),
+          ),
+      );
+
+      const result = await putContent('ws-1', 'd1', {
+        ...base,
+        comments: [thread('old', 'changed'), thread('new', '@[bob](2) hi'), 5],
+      });
+      expect(result).not.toHaveProperty('comments');
+      const comments = root.comments as Record<string, ReturnType<typeof thread>>;
+      expect(comments.old).toBe(kept);
+      expect(Object.keys(comments)).toEqual(['old', 'new']);
+      expect(comments.new.comments[0]).toEqual({
+        id: 'c1',
+        author: { userId: 'import:ann', username: 'ann' },
+        body: '@bob hi',
+        createdAt: 1_600_000_000_000n,
+      });
+
+      await expect(
+        putContent('ws-1', 'd1', { ...base, comments: {} }),
+      ).rejects.toThrow(/'comments' must be an array/);
+      await expect(
+        putContent('ws-1', 'd1', { ...base, sections: 'x' }),
+      ).rejects.toThrow(/'sections' must be an array/);
+    });
+
     it('keeps PPTX meta through PUT and returns the stored, clamped meta', async () => {
       const base = makeSlidesFixture();
       const deck = {
@@ -1069,6 +1125,35 @@ describe('ApiV1DocsContentController', () => {
         );
       });
 
+      it('rejects a bad block style inside a master static element', async () => {
+        await expectReject(
+          withSlides({
+            masters: [
+              {
+                id: 'm1',
+                themeId: 't1',
+                placeholderStyles: {},
+                staticElements: [
+                  {
+                    id: 'se1',
+                    type: 'shape',
+                    frame: {},
+                    data: {
+                      text: {
+                        blocks: [
+                          { id: 'b1', type: 'paragraph', style: { lineHeight: 'x' }, inlines: [] },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            ] as unknown as [],
+          }),
+          /masters\[0\]\.staticElements\[0\]\.data\.text\.blocks\[0\].*'style\.lineHeight'/,
+        );
+      });
+
       it('accepts null style values in a slide text body', async () => {
         // `null` is how JSON spells "no value", and the CRDT codec already
         // skips it, so a stored `lineHeight: null` must survive a
@@ -1713,6 +1798,32 @@ describe('ApiV1DocsContentController', () => {
         );
       });
 
+      it("rejects chart 'pictures' that are not an array", async () => {
+        const data = { categories: [], series: [], pictures: 'nope' };
+        await expectReject(
+          withElements([{ id: 'e1', type: 'chart', frame: {}, data }]),
+          /'pictures'.*array/,
+        );
+      });
+
+      it("rejects a chart 'format' that is not a string, and drops null", async () => {
+        const chart = (format: unknown) => ({
+          id: 'e1',
+          type: 'chart',
+          frame: {},
+          data: { categories: [], series: [], format },
+        });
+        await expectReject(withElements([chart({})]), /'format'.*string/);
+        documentService.getDocumentOrThrow.mockRejectedValue(
+          new NotFoundException('sentinel'),
+        );
+        const empty = chart(null);
+        await expect(
+          controller.putContent('ws-1', 'd1', withElements([empty]) as never),
+        ).rejects.toBeInstanceOf(NotFoundException);
+        expect(empty.data).toEqual({ categories: [], series: [] });
+      });
+
       it('rejects an element tree nested past the depth limit', async () => {
         // The walk recurses through `data.children` with no bound, against a
         // 25 MB body limit — a compact payload can exhaust the stack on an
@@ -1937,7 +2048,7 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
         {
           id: 'b1',
           type: 'paragraph',
-          style: { lineHeight: 1e9 },
+          style: { lineHeight: 1e9, lineHeightPt: 1e9 },
           inlines: [{ text: 'x', style: { fontSize: 1e9, charScale: 1e9 } }],
         },
       ],
@@ -1950,6 +2061,62 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     expect((block.style as Record<string, unknown>).lineHeight).toBe(
       MAX_LINE_HEIGHT,
     );
+    // OOXML's own ceiling for an exact pitch.
+    expect((block.style as Record<string, unknown>).lineHeightPt).toBe(1584);
+  });
+
+  it('keeps known caps and drops any other value', () => {
+    const deck = deckWith({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'paragraph',
+          style: {},
+          inlines: [
+            { text: 'x', style: { caps: 'small' } },
+            { text: 'y', style: { caps: 'loud' } },
+          ],
+        },
+      ],
+    });
+    assertValidSlidesBody(deck);
+    const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
+    expect(inlines.map((i) => i.style)).toEqual([{ caps: 'small' }, {}]);
+  });
+
+  it('bands run extras: effects, script faces and fields', () => {
+    const deck = deckWith({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'paragraph',
+          style: {},
+          inlines: [
+            {
+              text: 'x',
+              style: {
+                eaFontFamily: 5,
+                field: { type: 'slidenum', extra: 1 },
+                textEffects: {
+                  glow: { color: '#fff', radius: 1e9 },
+                  softEdge: { radius: 2, x: 1 },
+                  x: 1,
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    assertValidSlidesBody(deck);
+    const inlines = firstBlock(deck).inlines as Array<{ style: unknown }>;
+    expect(inlines[0].style).toEqual({
+      field: { type: 'slidenum' },
+      textEffects: {
+        glow: { color: '#fff', radius: 1584 },
+        softEdge: { radius: 2 },
+      },
+    });
   });
 
   it('refuses a charScale that is not a number', () => {

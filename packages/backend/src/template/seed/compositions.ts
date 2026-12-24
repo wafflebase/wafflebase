@@ -1,8 +1,8 @@
 import {
-  SHAPE_TEXT_RECT_FRACTIONS,
   buildConnectorPath,
   computeConnectorFrame,
   connectionSitesForKind,
+  presetTextInset,
   estimateMeasurer,
 } from '@wafflebase/slides';
 import type {
@@ -249,7 +249,7 @@ function fitText(
 /**
  * The px box a shape of `kind` lays its text in, mirroring the renderer's
  * `shapeTextInset`: the OOXML preset text rectangle (a roundRect insets ~5%
- * of its width, a diamond 25%) plus the body's own inset.
+ * of its shorter side, a diamond 25%) plus the body's own inset.
  */
 function shapeTextBox(
   kind: ShapeKind,
@@ -257,11 +257,8 @@ function shapeTextBox(
   h: number,
   inset: { left: number; top: number; right: number; bottom: number },
 ): { w: number; h: number } {
-  const r = SHAPE_TEXT_RECT_FRACTIONS[kind] ?? { l: 0, t: 0, r: 1, b: 1 };
-  return {
-    w: (r.r - r.l) * w - inset.left - inset.right,
-    h: (r.b - r.t) * h - inset.top - inset.bottom,
-  };
+  const i = presetTextInset(kind, { w, h }, inset);
+  return { w: w - i.left - i.right, h: h - i.top - i.bottom };
 }
 
 const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
@@ -437,16 +434,12 @@ export function codeBlock(
   const y = opts.y ?? 260;
   const w = opts.w ?? CONTENT_W;
   // The roundRect lays text inside its preset text rectangle, which insets
-  // a few % of the frame on each side; size the frame so that rectangle
-  // holds the lines plus the padding.
-  const rect = SHAPE_TEXT_RECT_FRACTIONS.roundRect ?? {
-    l: 0,
-    t: 0,
-    r: 1,
-    b: 1,
-  };
+  // a few % of the shorter side; size the frame, wider than high, so that the
+  // rectangle holds the lines plus the padding.
+  const none = { left: 0, top: 0, right: 0, bottom: 0 };
+  const share = shapeTextBox('roundRect', 1, 1, none).h;
   const textH = lines.length * px * CODE_LINE;
-  const h = Math.ceil((textH + CODE_PAD * 2) / (rect.b - rect.t));
+  const h = Math.ceil((textH + CODE_PAD * 2) / share);
   const box = { x, y, w, h };
   assertSafe('codeBlock', box);
   const pads = {
@@ -1271,9 +1264,9 @@ export type ChartOptions = Common & {
   fontSize?: number;
   /**
    * Emit the native `chart` element instead of shapes. It paints in the app,
-   * the thumbnails and PDF export, but the PPTX exporter DROPS chart elements
-   * (chart serialization is not implemented), so a deck bound for PowerPoint
-   * should keep the default.
+   * the thumbnails, PDF and PPTX export, but in PowerPoint it takes that
+   * application's own default look, so a deck bound for it should keep the
+   * default.
    */
   native?: boolean;
 };
@@ -1305,9 +1298,9 @@ const defaultFormat = (v: number): string =>
  *
  * By default it is drawn from NATIVE SHAPES — bars are rects, a line series
  * is a stroked freeform path with point markers, labels are text boxes —
- * because the PPTX exporter skips `chart` elements: shapes survive every
- * export path (app, PDF, PPTX) and stay editable. `native: true` emits the
- * model's `ChartElement` instead (in-app + PDF only; see the option).
+ * so that it looks the same on every export path (app, PDF, PPTX) and stays
+ * editable. `native: true` emits the model's `ChartElement` instead (see the
+ * option).
  *
  * The value axis starts at 0 with "nice" ticks; negative values throw (use
  * `native: true` or a table). Every series must have one value per

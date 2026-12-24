@@ -1,7 +1,15 @@
-import type { ChartElement } from '../../model/element';
+import { resolveFontFamily } from '@wafflebase/docs';
+import type { ChartElement, FreeformCommand } from '../../model/element';
+import { chartLook, readChartData } from '../../model/chart';
+import { aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
+import { readPicture } from '../../model/picture';
+import { DOCS_PX_PER_PT } from '../../model/presentation';
 import type { ColorRole, Theme } from '../../model/theme';
 import { resolveColor } from '../../model/theme';
+import { layoutChart, type ChartMark, type TextStyle } from './chart-layout';
 import { slidesCanvasMessages } from './messages';
+import { paintFill } from './picture-renderer';
+import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 
 export const ACCENT_ROLES: readonly ColorRole[] = [
   'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
@@ -68,11 +76,91 @@ function measureLeftMargin(
  * element-renderer; this function only knows about `(w, h)` and the
  * chart data.
  *
- * Phase 1 paints `column`/`bar` bars, `line`/`area` polylines, and
- * `pie` slices, plus an optional value-axis gridline pass, legend,
- * and title.
+ * A chart that says how it looks (`data.format`) is laid out by
+ * `layoutChart`, and so are horizontal bars. Any other is painted as it always
+ * was, by {@link drawPlainChart}.
  */
 export function drawChart(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  stored: ChartElement['data'],
+  theme: Theme,
+  opts?: { fontScale?: number; fonts?: FontAliases },
+): void {
+  const data = readChartData(stored);
+  const format = chartLook(data);
+  if (!format) return drawPlainChart(ctx, size, data, theme, opts);
+  const setFont = ({ px, bold, italic, family }: TextStyle) => {
+    const drawn = resolveFontFamily(aliasFontFamily(family, opts?.fonts));
+    ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${px}px ${drawn}`;
+  };
+  const measure = (text: string, style: TextStyle) => {
+    setFont(style);
+    return ctx.measureText(text).width;
+  };
+  const pxPerPt = (opts?.fontScale ?? 1) * DOCS_PX_PER_PT;
+  for (const mark of layoutChart(data, format, size, { theme, pxPerPt, measure })) {
+    if (mark.kind === 'path') {
+      drawPath(ctx, mark, theme);
+      continue;
+    }
+    setFont(mark.style);
+    ctx.fillStyle = resolveColor(mark.style.color, theme);
+    ctx.textAlign = mark.align;
+    ctx.textBaseline = 'middle';
+    if (mark.rotation) {
+      ctx.save();
+      ctx.translate(mark.x, mark.y);
+      ctx.rotate((mark.rotation * Math.PI) / 180);
+      ctx.fillText(mark.text, 0, 0);
+      ctx.restore();
+    } else ctx.fillText(mark.text, mark.x, mark.y);
+  }
+}
+
+function drawPath(
+  ctx: CanvasRenderingContext2D,
+  { path, fill, line, box, clip, matrix }: Extract<ChartMark, { kind: 'path' }>,
+  theme: Theme,
+): void {
+  if (clip || matrix) ctx.save();
+  if (clip) {
+    ctx.beginPath();
+    ctx.rect(clip.x, clip.y, clip.w, clip.h);
+    ctx.clip();
+  }
+  if (matrix) ctx.transform(...matrix);
+  if (readPicture(fill)) {
+    const outline = new Path2D();
+    trace(outline, path);
+    paintFill(ctx, fill!, theme, box, outline);
+  }
+  ctx.beginPath();
+  trace(ctx, path);
+  if (fill && !readPicture(fill)) {
+    ctx.fillStyle = resolveFillStyle(ctx, fill, theme, box.w, box.h, box.x, box.y);
+    ctx.fill();
+  }
+  if (line) {
+    applyStroke(ctx, line, theme, box, 'round');
+    ctx.stroke();
+    resetStroke(ctx);
+  }
+  if (clip || matrix) ctx.restore();
+}
+
+function trace(to: CanvasRenderingContext2D | Path2D, path: readonly FreeformCommand[]): void {
+  for (const c of path) {
+    if (c.c === 'M') to.moveTo(c.x, c.y);
+    else if (c.c === 'L') to.lineTo(c.x, c.y);
+    else if (c.c === 'C') to.bezierCurveTo(c.x1, c.y1, c.x2, c.y2, c.x, c.y);
+    else if (c.c === 'A') to.ellipse(c.cx, c.cy, c.rx, c.ry, 0, c.start, c.start + c.sweep, c.sweep < 0);
+    else if (c.c === 'Z') to.closePath();
+  }
+}
+
+/** A chart without `data.format`: only its kind, values and plain colors are known. */
+function drawPlainChart(
   ctx: CanvasRenderingContext2D,
   size: { w: number; h: number },
   data: ChartElement['data'],
@@ -90,7 +178,7 @@ export function drawChart(
 
   // A value axis (and its tick labels) exists for every kind except pie.
   const hasValueAxis =
-    data.kind === 'column' || data.kind === 'bar' ||
+    data.kind === 'column' ||
     data.kind === 'line' || data.kind === 'area';
   const { domainMax, isPercent } = hasValueAxis
     ? chartDomainMax(data)
@@ -111,7 +199,7 @@ export function drawChart(
   };
   if (plot.w <= 0 || plot.h <= 0 || data.series.length === 0) return;
 
-  if (data.kind === 'column' || data.kind === 'bar') {
+  if (data.kind === 'column') {
     drawBars(ctx, plot, data, theme, { axisColor, gridColor }, domainMax);
   } else if (data.kind === 'line' || data.kind === 'area') {
     drawLines(ctx, plot, data, theme, { axisColor, gridColor }, domainMax);
@@ -136,7 +224,7 @@ function chartDomainMax(
   data: ChartElement['data'],
 ): { domainMax: number; isPercent: boolean } {
   const isPercent = data.grouping === 'percentStacked';
-  if (data.kind === 'column' || data.kind === 'bar') {
+  if (data.kind === 'column') {
     return { domainMax: isPercent ? 1 : (niceTicks(seriesMax(data)).max || 1), isPercent };
   }
   // line/area: grouping (stacking) is not yet implemented for these kinds,
@@ -162,10 +250,7 @@ function seriesMax(data: ChartElement['data']): number {
 }
 
 /**
- * Paint bars for `column` (vertical) charts. `bar` (horizontal) reuses
- * the same vertical layout as a known Phase-1 limitation — orientation
- * swap is deferred; only bar *count* and color cycling are correct for
- * `kind: 'bar'` today. Tracked in `docs/design/slides/slides-charts.md`.
+ * Paint the upright bars of `column` charts. See `docs/design/slides/slides-charts.md`.
  */
 function drawBars(
   ctx: CanvasRenderingContext2D,

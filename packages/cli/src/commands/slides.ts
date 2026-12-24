@@ -253,7 +253,17 @@ export function registerSlidesCommand(program: Command) {
           serverBase: getConfig(opts).server,
           authorization: authorizationHeader(getConfig(opts)),
         });
-        const bytes = await exportPptxCli(res.data, { imageFetcher });
+        const comments = await getClient(opts).listComments(docId);
+        // A server older than slides comments refuses the read: the deck is
+        // still worth its file.
+        if (!comments.ok) {
+          console.error(`Exporting without comments: HTTP ${comments.status}`);
+        }
+        const bytes = await exportPptxCli(res.data, {
+          imageFetcher,
+          comments: comments.ok ? comments.data.threads : [],
+          mediaBase: getClient(opts).documentMediaBase(docId),
+        });
         writeBinary(bytes, file, { force: local.force, quiet: opts.quiet });
       } catch (e) {
         outputError(e, this);

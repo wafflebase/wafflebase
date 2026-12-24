@@ -46,6 +46,21 @@ const flushMicrotasks = (): Promise<void> =>
   new Promise((resolve) => queueMicrotask(() => resolve()));
 
 describe('drawImage', () => {
+  it('cuts the bitmap to its clip outline and leaves the ctx unclipped', async () => {
+    vi.stubGlobal('Path2D', class { moveTo(): void {} ellipse(): void {} closePath(): void {} });
+    const ctx = createCtxSpy();
+    const clipped = data({ clip: { kind: 'ellipse' } });
+    drawImage(asCtx(ctx), size, clipped, () => undefined);
+    await flushMicrotasks();
+    expect(drawImage(asCtx(ctx), size, clipped, () => undefined)).toBe(true);
+    const [save, clip, draw, restore] = [ctx.save, ctx.clip, ctx.drawImage, ctx.restore].map(
+      (f) => f.mock.invocationCallOrder[0],
+    );
+    expect(save).toBeLessThan(clip);
+    expect(clip).toBeLessThan(draw);
+    expect(draw).toBeLessThan(restore);
+  });
+
   it('returns false and skips drawImage on first call (cache miss kicks off load)', () => {
     const ctx = createCtxSpy();
     const drawn = drawImage(asCtx(ctx), size, data(), () => undefined);

@@ -1,6 +1,5 @@
 import type { TableData, Block, BlockCellInfo } from '../model/types.js';
-import { LIST_INDENT_PX } from '../model/types.js';
-import { normalizeListLevel } from '../model/list-level.js';
+import { withTextIndents } from '../model/list-geometry.js';
 import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
@@ -199,24 +198,12 @@ function layoutCellBlocks(
       continue;
     }
 
-    // Normalized for the same reason the body indent is (`layout.ts`): a
-    // poisoned level multiplied into the indent is a NaN/Infinity
-    // `marginLeft` that blanks the block — here, one inside a table cell.
-    const listIndent =
-      block.type === 'list-item'
-        ? LIST_INDENT_PX * (normalizeListLevel(block.listLevel) + 1)
-        : 0;
-    const effectiveBlock: Block = listIndent === 0
-      ? block
-      : {
-          ...block,
-          style: {
-            ...block.style,
-            marginLeft: (block.style.marginLeft ?? 0) + listIndent,
-          },
-        };
+    const effectiveBlock = withTextIndents(block);
 
-    const blockLines = layoutBlock(effectiveBlock, measurer, maxWidth, composingContext, docStyles, surface);
+    const blockLines = layoutBlock(
+      effectiveBlock, measurer, maxWidth, composingContext, docStyles, surface,
+      spacingCtx?.breakCjkBySyllable,
+    );
     // A cell paragraph resolves its leading the same way a body paragraph
     // does. Without the context it would decline `normal`'s catalog spacing
     // and lay out at 1.5 while the body around the table ran at 1.15.

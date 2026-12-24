@@ -2,7 +2,10 @@ import type { Document as YorkieDocument, Presence } from '@yorkie-js/sdk';
 import {
   type ArrowheadStyle,
   type ConnectorElement,
+  type ConnectorPreset,
   type ConnectorRouting,
+  type DeckFont,
+  type Effects,
   type Element as ModelElement,
   type ElementInit,
   type Endpoint,
@@ -27,6 +30,7 @@ import {
   buildElementWorldLookup,
   composeAncestorTransform,
   computeConnectorFrame,
+  mapConnectorPreset,
   generateId,
   groupToTransform,
   isBlocksEmpty,
@@ -50,6 +54,7 @@ import {
 } from '../slides/connector-label-yorkie';
 import type { YorkieElement, YorkieGroupElement } from '@/types/slides-document';
 import { pruneRitualsOnDelete } from './rituals/prune-on-delete';
+import { appendDeckFonts } from '../slides/deck-fonts-yorkie';
 import { removeIdsFromYorkieArray } from '../slides/yorkie-array-remove';
 import {
   MAX_GROUP_DEPTH,
@@ -341,6 +346,7 @@ export class YorkieBoardStore implements SlidesStore {
       title?: string;
       unit?: 'in' | 'cm';
       recentColors?: string[];
+      fonts?: DeckFont[];
     }>(root.meta) ?? {};
     const elements = (root.elements ?? []).map((e) => this.readElement(e));
     this.cachedDoc = boardToSlidesDocument({
@@ -348,6 +354,7 @@ export class YorkieBoardStore implements SlidesStore {
         title: meta.title ?? 'Untitled board',
         unit: meta.unit,
         recentColors: meta.recentColors,
+        fonts: meta.fonts,
       },
       elements,
     });
@@ -358,7 +365,7 @@ export class YorkieBoardStore implements SlidesStore {
     // Skip `read()`'s full walk (which recursively unwraps every
     // element via `readElement` — expensive when called per overlay
     // render, e.g. once per drag frame). `boardToSlidesDocument`'s
-    // synthesized `meta` (title/themeId/masterId/unit/recentColors)
+    // synthesized `meta` (title/themeId/masterId/unit/recentColors/fonts)
     // never depends on `elements`, so an empty array is enough to get
     // the same `Meta` shape cheaply. Mirrors YorkieSlidesStore.readMeta,
     // which likewise skips the slide/element walk.
@@ -367,12 +374,14 @@ export class YorkieBoardStore implements SlidesStore {
       title?: string;
       unit?: 'in' | 'cm';
       recentColors?: string[];
+      fonts?: DeckFont[];
     }>(root.meta) ?? {};
     return boardToSlidesDocument({
       meta: {
         title: meta.title ?? 'Untitled board',
         unit: meta.unit,
         recentColors: meta.recentColors,
+        fonts: meta.fonts,
       },
       elements: [],
     }).meta;
@@ -429,6 +438,8 @@ export class YorkieBoardStore implements SlidesStore {
         stroke?: ConnectorElement['stroke'];
         elbowBend?: number;
         curveBend?: number;
+        preset?: ConnectorPreset;
+        effects?: Effects;
       };
       return {
         id: el.id,
@@ -444,6 +455,8 @@ export class YorkieBoardStore implements SlidesStore {
           : undefined,
         elbowBend: c.elbowBend,
         curveBend: c.curveBend,
+        ...(c.preset ? { preset: yorkieToPlain<ConnectorPreset>(c.preset) } : {}),
+        ...(c.effects ? { effects: yorkieToPlain<Effects>(c.effects) } : {}),
         ...withConnectorLabel(el),
       } as ModelElement;
     }
@@ -451,6 +464,8 @@ export class YorkieBoardStore implements SlidesStore {
       const rawData = (el.data ?? {}) as {
         children?: unknown[];
         refSize?: unknown;
+        link?: unknown;
+        effects?: unknown;
       };
       // A peer wrote this tree: stop at the shared group depth cap.
       const rawChildren = depth < MAX_GROUP_DEPTH ? rawData.children ?? [] : [];
@@ -462,7 +477,12 @@ export class YorkieBoardStore implements SlidesStore {
         id: el.id,
         type: 'group',
         frame: yorkieToPlain<Frame>(el.frame),
-        data: refSize ? { children, refSize } : { children },
+        data: {
+          children,
+          ...(refSize && { refSize }),
+          ...(typeof rawData.link === 'string' && { link: rawData.link }),
+          ...(rawData.effects ? { effects: yorkieToPlain<Effects>(rawData.effects) } : {}),
+        },
       } as ModelElement;
     }
     return bandElementNumerics({
@@ -604,6 +624,11 @@ export class YorkieBoardStore implements SlidesStore {
     });
   }
 
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    this.withUpdate((r) => appendDeckFonts(r.meta, fonts));
+  }
+
   // --- presence ---
 
   /**
@@ -689,15 +714,13 @@ export class YorkieBoardStore implements SlidesStore {
       }
 
       if (init.type === 'text') {
-        const textData = init.data as { blocks?: Block[]; autofit?: unknown };
+        const { blocks, ...body } = init.data;
         (targetArray as unknown as YorkieElement[]).push({
           id,
           type: 'text',
           frame: { ...init.frame },
-          data: {
-            blocks: clone(textData.blocks ?? []),
-            ...(textData.autofit ? { autofit: textData.autofit } : {}),
-          },
+          // Keep everything beside the blocks (anchor, inset, direction, …).
+          data: { ...clone(body), blocks: clone(blocks ?? []) },
         } as YorkieElement);
         return;
       }
@@ -1023,6 +1046,10 @@ export class YorkieBoardStore implements SlidesStore {
         const localFrame = normalizeToGroupLocal(worldFrames[i], tempGroup);
         if ((plain as { type: string }).type === 'connector') {
           const plainConnector = plain as unknown as { start: Endpoint; end: Endpoint; frame: Frame };
+          Object.assign(plain, mapConnectorPreset(plain as unknown as ConnectorElement, (p) => {
+            const w = applyGroupTransformToPoint(p.x, p.y, ancestorTransform);
+            return applyInversePoint(w.x, w.y, groupSelfTransform);
+          }));
           for (const side of ['start', 'end'] as const) {
             const ep = plainConnector[side];
             if (ep.kind === 'free') {
@@ -1105,6 +1132,7 @@ export class YorkieBoardStore implements SlidesStore {
           frame: applyGroupTransform(child.frame, plainGroup),
         } as YorkieElement;
         if (next.type === 'connector') {
+          Object.assign(next, mapConnectorPreset(child as ConnectorElement, (p) => applyGroupTransformToPoint(p.x, p.y, groupTx)));
           const c = next as unknown as { start: { kind: string; x: number; y: number }; end: { kind: string; x: number; y: number } };
           for (const side of ['start', 'end'] as const) {
             const ep = c[side];
@@ -1237,6 +1265,7 @@ export class YorkieBoardStore implements SlidesStore {
         if (next.type === 'connector') {
           (chAny as unknown as Record<'start' | 'end', Endpoint>).start = next.start;
           (chAny as unknown as Record<'start' | 'end', Endpoint>).end = next.end;
+          if (next.preset) (chAny as { preset?: ConnectorPreset }).preset = next.preset;
         }
       });
     }
@@ -1364,12 +1393,14 @@ export class YorkieBoardStore implements SlidesStore {
         routing: ConnectorRouting;
         elbowBend?: number;
         curveBend?: number;
+        preset?: ConnectorPreset;
         frame: Frame;
       };
       if (c.routing === routing) return;
       c.routing = routing;
       if (routing !== 'elbow') delete c.elbowBend;
       if (routing !== 'curved') delete c.curveBend;
+      delete c.preset;
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
     });
@@ -1389,12 +1420,13 @@ export class YorkieBoardStore implements SlidesStore {
       if (e.type !== 'connector') {
         throw new Error(`Element ${elementId} is not a connector`);
       }
-      const c = e as unknown as { routing: ConnectorRouting; elbowBend?: number; frame: Frame };
+      const c = e as unknown as { routing: ConnectorRouting; elbowBend?: number; preset?: ConnectorPreset; frame: Frame };
       if (c.routing !== 'elbow') return;
       if (bend === undefined || !Number.isFinite(bend)) {
         delete c.elbowBend;
       } else {
         c.elbowBend = Math.round(bend * 100) / 100;
+        delete c.preset;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
@@ -1415,13 +1447,46 @@ export class YorkieBoardStore implements SlidesStore {
       if (e.type !== 'connector') {
         throw new Error(`Element ${elementId} is not a connector`);
       }
-      const c = e as unknown as { routing: ConnectorRouting; curveBend?: number; frame: Frame };
+      const c = e as unknown as { routing: ConnectorRouting; curveBend?: number; preset?: ConnectorPreset; frame: Frame };
       if (c.routing !== 'curved') return;
       if (bend === undefined || !Number.isFinite(bend)) {
         delete c.curveBend;
       } else {
         const rounded = Math.round(bend * 100) / 100;
         c.curveBend = Math.min(CURVE_BEND_MAX, Math.max(CURVE_BEND_MIN, rounded));
+        delete c.preset;
+      }
+      const plain = unwrapElement(e) as unknown as ConnectorElement;
+      c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
+    });
+  }
+
+  updateConnectorPreset(
+    _slideId: string,
+    elementId: string,
+    preset: ConnectorPreset | undefined,
+  ): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const rootElements = r.elements as unknown as ProxyArray;
+      const path = yorkieFindElementPath(rootElements, elementId);
+      if (!path) throw new Error(`Element not found: ${elementId}`);
+      const e = path[path.length - 1];
+      if (e.type !== 'connector') {
+        throw new Error(`Element ${elementId} is not a connector`);
+      }
+      const c = e as unknown as {
+        preset?: ConnectorPreset;
+        elbowBend?: number;
+        curveBend?: number;
+        frame: Frame;
+      };
+      if (preset === undefined) {
+        delete c.preset;
+      } else {
+        c.preset = clone(preset);
+        delete c.elbowBend;
+        delete c.curveBend;
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       c.frame = computeConnectorFrame(plain, this.elementsLookup(r));
@@ -1646,6 +1711,18 @@ export class YorkieBoardStore implements SlidesStore {
   }
   moveSlides(): void {
     notSupported('moveSlides');
+  }
+  addSection(): string {
+    return notSupported('addSection');
+  }
+  renameSection(): void {
+    notSupported('renameSection');
+  }
+  removeSection(): void {
+    notSupported('removeSection');
+  }
+  moveSection(): void {
+    notSupported('moveSection');
   }
   updateSlideBackground(): void {
     notSupported('updateSlideBackground');

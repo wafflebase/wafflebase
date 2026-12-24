@@ -502,7 +502,7 @@ async function runItem(item: UploadItem): Promise<void> {
           finish(item.id, created, warning);
         } else if (item.kind === "slides") {
           patchItem(item.id, { status: "parsing" });
-          const { document, report } = await d.importPptxFile(
+          const { document, comments, report } = await d.importPptxFile(
             file,
             ({ done, total }) =>
               patchItem(item.id, { status: "uploading", done, total }),
@@ -513,7 +513,7 @@ async function runItem(item: UploadItem): Promise<void> {
           );
           const created = await getOrCreateDoc(item, { title, type: "slides" });
           patchItem(item.id, { status: "uploading" });
-          await d.applyContent(created.id, { type: "slides", document });
+          await d.applyContent(created.id, { type: "slides", document, comments });
           // Surface lossy-conversion fallbacks the same way the old flow did.
           finish(
             item.id,

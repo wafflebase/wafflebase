@@ -23,9 +23,6 @@ function ctx(report = new ImportReport()): SlideParseContext {
     rels: new Map(),
     scale: SCALE,
     report,
-    idMap: new Map(),
-    shapeKindByPptxId: new Map(),
-    placeholderSizes: new Map(),
     clrMap: new Map(),
   };
 }
@@ -69,5 +66,49 @@ describe('graphicFrame dispatch — chartex/diagram vs table', () => {
     expect(out).toHaveLength(1);
     expect(out[0].type).toBe('table');
     expect(report.unsupportedCharts).toBe(0);
+  });
+
+  it('counts a chartex drawn as the shapes of its fallback, once', async () => {
+    const report = new ImportReport();
+    const shape = `<p:sp><p:nvSpPr><p:cNvPr id="1" name="s"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp>`;
+    const alternate =
+      `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="cx1">${CHARTEX_FRAME}</mc:Choice><mc:Fallback>${shape}${shape}</mc:Fallback></mc:AlternateContent>`;
+    const out = await parseSpTree(spTree(alternate), ctx(report));
+    expect(out).toHaveLength(2);
+    expect(report.unsupportedCharts).toBe(1);
+  });
+
+  describe('of a part that is there', () => {
+    const part = (series: string, data = '') =>
+      `<cx:chartSpace xmlns:cx="${CHARTEX_URI}" ${A}><cx:chartData><cx:data id="0">` +
+      `<cx:strDim type="cat"><cx:lvl ptCount="3"><cx:pt idx="0">a</cx:pt><cx:pt idx="1">b</cx:pt><cx:pt idx="99999999">z</cx:pt></cx:lvl></cx:strDim>` +
+      `<cx:numDim type="val"><cx:lvl ptCount="4000000000" formatCode="0.0"><cx:pt idx="0">1</cx:pt><cx:pt idx="1">x</cx:pt><cx:pt idx="2">3</cx:pt></cx:lvl></cx:numDim></cx:data>${data}</cx:chartData>` +
+      `<cx:chart><cx:title/><cx:plotArea><cx:plotAreaRegion>${series}</cx:plotAreaRegion></cx:plotArea></cx:chart></cx:chartSpace>`;
+    const read = async (xml: string) => {
+      const report = new ImportReport();
+      const c = ctx(report);
+      c.archive.readText = async () => xml;
+      c.rels = new Map([['rId9', { type: 'chartEx', target: '../charts/chartEx1.xml', external: false }]]);
+      return { report, out: await parseSpTree(spTree(CHARTEX_FRAME), c) };
+    };
+
+    it('draws a chart of a kind we know, however wild its indexes', async () => {
+      const { out: [chart], report } = await read(part('<cx:series layoutId="waterfall"><cx:tx><cx:txData><cx:v>Cash</cx:v></cx:txData></cx:tx><cx:dataId val="0"/></cx:series>'));
+      expect(chart).toMatchObject({ type: 'chart', data: { title: 'Cash', categories: ['a', 'b', ''], series: [{ name: 'Cash', values: [1, null, 3] }] } });
+      expect(report).toMatchObject({ importedCharts: 1, unsupportedCharts: 0 });
+    });
+
+    it('reads the size of a class as the schema and as Office write it', async () => {
+      for (const size of ['<cx:binSize>5</cx:binSize>', '<cx:binSize val="5"/>']) {
+        const { out: [chart] } = await read(part(`<cx:series layoutId="clusteredColumn"><cx:dataId val="0"/><cx:layoutPr><cx:binning>${size}</cx:binning></cx:layoutPr></cx:series>`));
+        expect(JSON.parse((chart as { data: { format: string } }).data.format).plots[0].bins).toEqual({ size: 5 });
+      }
+    });
+
+    it('counts a region map, whose borders no file has', async () => {
+      const { out: [shape], report } = await read(part('<cx:series layoutId="regionMap"><cx:dataId val="0"/></cx:series>'));
+      expect(shape.type).toBe('shape');
+      expect(report.unsupportedCharts).toBe(1);
+    });
   });
 });

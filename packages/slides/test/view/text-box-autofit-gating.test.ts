@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { SLIDES_LAYOUT_OPTIONS } from '@wafflebase/docs';
 import type { AutofitMode, Frame } from '../../src/model/element';
 
 // Capture the options the wrapper passes to docs `initializeTextBox` so we
@@ -24,8 +25,9 @@ vi.mock('@wafflebase/docs', async (importActual) => {
 import { mountSlidesTextBox } from '../../src/view/editor/text-box-editor';
 
 type InitOpts = {
-  transformLayoutBlocks?: unknown;
+  transformLayoutBlocks?: (blocks: unknown[]) => unknown[];
   onContentHeightChange?: unknown;
+  layoutOptions?: unknown;
 };
 
 function mountWith(
@@ -52,28 +54,37 @@ function mountWith(
 describe('mountSlidesTextBox autofit hook gating', () => {
   beforeEach(() => initSpy.mockClear());
 
+  it('lays out with the options the committed canvas uses', () => {
+    expect(mountWith('grow').layoutOptions).toBe(SLIDES_LAYOUT_OPTIONS);
+  });
+
+  const expectUnscaled = (opts: InitOpts) => {
+    const blocks = [{ id: 'b', type: 'paragraph', inlines: [{ text: 'a', style: { fontSize: 20 } }], style: {} }];
+    expect(opts.transformLayoutBlocks!(blocks)).toBe(blocks);
+  };
+
   it("'shrink' wires transformLayoutBlocks and NOT onContentHeightChange", () => {
     const opts = mountWith('shrink');
     expect(typeof opts.transformLayoutBlocks).toBe('function');
     expect(opts.onContentHeightChange).toBeUndefined();
   });
 
-  it("'grow' wires onContentHeightChange and NOT transformLayoutBlocks", () => {
+  it("'grow' wires onContentHeightChange and does not scale the blocks", () => {
     const opts = mountWith('grow');
     expect(typeof opts.onContentHeightChange).toBe('function');
-    expect(opts.transformLayoutBlocks).toBeUndefined();
+    expectUnscaled(opts);
   });
 
   it("absent autofit behaves like grow (auto-grow, no font scale)", () => {
     const opts = mountWith(undefined);
     expect(typeof opts.onContentHeightChange).toBe('function');
-    expect(opts.transformLayoutBlocks).toBeUndefined();
+    expectUnscaled(opts);
   });
 
-  it("'none' wires onContentHeightChange (to grow the editing surface) but NOT transformLayoutBlocks", () => {
+  it("'none' wires onContentHeightChange (to grow the editing surface) but does not scale the blocks", () => {
     const opts = mountWith('none');
     expect(typeof opts.onContentHeightChange).toBe('function');
-    expect(opts.transformLayoutBlocks).toBeUndefined();
+    expectUnscaled(opts);
   });
 
   it("'grow' propagates the new height to the outer onContentHeightChange callback", () => {

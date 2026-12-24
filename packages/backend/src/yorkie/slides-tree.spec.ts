@@ -105,6 +105,39 @@ describe('slides-tree', () => {
     expect(result).toEqual(original);
   });
 
+  it('keeps sections, and drops them with a deck that has none', () => {
+    const base = makeDeck();
+    const deck = {
+      ...base,
+      slides: base.slides.map((s) => ({ ...s, sectionId: 'a' })),
+      sections: [
+        { id: 'a', name: 'Intro' },
+        { id: 'b', name: 'Empty' },
+      ],
+    };
+    doc.update((root) => writeSlidesRoot(root, deck));
+    expect(readSlidesRoot(doc.getRoot())).toEqual(deck);
+
+    doc.update((root) => writeSlidesRoot(root, base));
+    expect(readSlidesRoot(doc.getRoot())).toEqual(base);
+  });
+
+  it('reads past section entries that are not sections', () => {
+    doc.update((root) => {
+      writeSlidesRoot(root, makeDeck());
+      root.sections = [
+        null,
+        3,
+        { id: 'a', name: 'Intro' },
+        { name: 'no id' },
+        { id: 'a', name: 'again' },
+      ] as never;
+    });
+    expect(readSlidesRoot(doc.getRoot()).sections).toEqual([
+      { id: 'a', name: 'Intro' },
+    ]);
+  });
+
   it('replaces every top-level field on a subsequent write', () => {
     doc.update((root) => writeSlidesRoot(root, makeDeck()));
     const second: SlidesDocument = {
@@ -142,6 +175,7 @@ describe('slides-tree', () => {
         masterId: 'default',
         pxPerPt: 2.667,
         slideHeight: 1440,
+        firstSlideNumber: 5,
         unit: 'cm',
         recentColors: ['#ff0000'],
       },
@@ -151,6 +185,26 @@ describe('slides-tree', () => {
     const result = readSlidesRoot(doc.getRoot());
 
     expect(result.meta).toEqual(original.meta);
+  });
+
+  it('stores embedded fonts, but only from our own font route', () => {
+    const font = {
+      family: 'Brand Bold',
+      src: '/fonts/0b9f3f0e-1111-4222-8333-444455556666.ttf',
+      weight: '1 1000',
+    };
+    const original = makeDeck();
+    doc.update((root) =>
+      writeSlidesRoot(root, {
+        ...original,
+        meta: {
+          ...original.meta,
+          fonts: [font, { family: 'X', src: 'https://evil.example/x.ttf' }],
+        },
+      }),
+    );
+    expect(doc.getRoot().toJS().meta?.fonts).toEqual([font]);
+    expect(readSlidesRoot(doc.getRoot()).meta.fonts).toEqual([font]);
   });
 
   it('drops invalid optional meta values instead of storing them', () => {

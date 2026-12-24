@@ -25,7 +25,7 @@
  * Browser-only: depends on DOM `Image`, `OffscreenCanvas`/`<canvas>` and
  * `document.fonts`. Node consumers cannot use this entry.
  */
-import type { Element, TextBody } from '../model/element';
+import type { Element } from '../model/element';
 import type {
   BackgroundImage,
   Slide,
@@ -35,13 +35,18 @@ import {
   SLIDE_WIDTH,
   deckSlideHeight,
   resolveBackgroundImage,
+  slideStaticElements,
 } from '../model/presentation';
+import { picturesOf } from '../model/picture';
 import { drawSlide } from '../view/canvas/slide-renderer';
 import {
   evictImageSrcs,
   getOrLoadImage,
   isImageFailed,
 } from '../view/canvas/image-cache';
+import { slideLinkAreas } from '../view/canvas/link-areas';
+import type { LinkArea } from '../view/canvas/link-recorder';
+import { addPdfLinks } from './pdf-links';
 import { yieldToPaint } from './yield';
 
 /**
@@ -93,7 +98,7 @@ export type ExportCanvas = OffscreenCanvas | HTMLCanvasElement;
  *
  * The caller is responsible for ensuring every font the deck uses is
  * loaded into `document.fonts` before calling (see
- * {@link collectFontFamilies}); the exporter awaits `document.fonts.ready`
+ * `collectFontFamilies`); the exporter awaits `document.fonts.ready`
  * defensively but cannot initiate lazy font CSS itself.
  */
 export async function exportSlidesPdf(
@@ -111,7 +116,7 @@ export async function exportSlidesPdf(
 
   // Dynamic import keeps pdf-lib (~150 KB) out of the editor bundle —
   // it loads only when the user actually exports.
-  const { PDFDocument } = await import('pdf-lib');
+  const { PDFDocument, PDFName, PDFString } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   if (opts.title) pdf.setTitle(opts.title);
 
@@ -141,12 +146,14 @@ export async function exportSlidesPdf(
     // revokes the temp object URLs allocated by resolveDeckImages() above.
     let done = 0;
     onProgress?.(0, total, 'slides');
+    const exportDoc = prepareExportLayouts(doc, map);
+    const links: LinkArea[][] = [];
     for (const slide of doc.slides) {
       const cloned = prepareExportSlide(slide, doc, map);
 
       // Preload this slide's (now taint-free) image srcs so the single
       // paint below draws them instead of skipping still-loading ones.
-      const srcs = imageSrcsToPreload(cloned);
+      const srcs = imageSrcsToPreload(cloned, exportDoc);
       await Promise.all(srcs.map((s) => awaitImageLoaded(s, assetTimeoutMs)));
 
       const canvas = createExportCanvas(
@@ -157,7 +164,7 @@ export async function exportSlidesPdf(
       if (!ctx) {
         throw new Error('Failed to acquire a 2D context for PDF export.');
       }
-      drawSlide(ctx as unknown as CanvasRenderingContext2D, cloned, doc, {
+      drawSlide(ctx as unknown as CanvasRenderingContext2D, cloned, exportDoc, {
         hostWidth: SLIDE_WIDTH,
         hostHeight: slideH,
         dpr: scale,
@@ -168,6 +175,7 @@ export async function exportSlidesPdf(
         format === 'jpeg' ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
       const page = pdf.addPage([pageWidth, pageHeight]);
       page.drawImage(image, { x: 0, y: 0, width: pageWidth, height: pageHeight });
+      links.push(slideLinkAreas(cloned, exportDoc));
 
       done += 1;
       onProgress?.(done, total, 'slides');
@@ -176,6 +184,7 @@ export async function exportSlidesPdf(
       // event-loop turn.
       if (onProgress && done < total) await yieldToPaint();
     }
+    addPdfLinks({ PDFName, PDFString }, pdf, pdf.getPages(), doc.slides, links, pageWidth / SLIDE_WIDTH);
   } finally {
     if (temp.length > 0) {
       evictImageSrcs(temp);
@@ -186,68 +195,10 @@ export async function exportSlidesPdf(
   return pdf.save();
 }
 
-/**
- * Every distinct font family the deck references — the two theme fonts
- * (heading/body) per theme plus every explicit inline `fontFamily`.
- * The frontend loads each into `document.fonts` before export so
- * un-viewed slides (whose lazy Google Fonts never loaded) still render
- * with the right glyphs.
- */
-export function collectFontFamilies(doc: SlidesDocument): string[] {
-  const families = new Set<string>();
-  for (const theme of doc.themes) {
-    if (theme.fonts?.heading) families.add(theme.fonts.heading);
-    if (theme.fonts?.body) families.add(theme.fonts.body);
-  }
-  for (const slide of doc.slides) {
-    for (const el of flattenElements(slide.elements)) {
-      for (const body of textBodiesOf(el)) {
-        for (const block of body.blocks) {
-          // List-item bullets can carry their own font (PPTX `<a:buFont>`),
-          // painted by the docs marker path independent of the inlines.
-          if (block.marker?.fontFamily) families.add(block.marker.fontFamily);
-          for (const inline of block.inlines) {
-            if (inline.style.fontFamily) families.add(inline.style.fontFamily);
-          }
-        }
-      }
-    }
-  }
-  return Array.from(families);
-}
-
 // --- internals ------------------------------------------------------
 //
 // Exported for `./region` (the board's PNG / PDF export), not from the
 // package index.
-
-/** Flatten the element tree, recursing into groups, into a single list. */
-function flattenElements(elements: readonly Element[]): Element[] {
-  const out: Element[] = [];
-  const walk = (list: readonly Element[]): void => {
-    for (const el of list) {
-      out.push(el);
-      if (el.type === 'group') walk(el.data.children);
-    }
-  };
-  walk(elements);
-  return out;
-}
-
-/** Every text body carried by an element (text box, shape text, table cells). */
-function textBodiesOf(el: Element): TextBody[] {
-  if (el.type === 'text') return [el.data];
-  if (el.type === 'shape') return el.data.text ? [el.data.text] : [];
-  if (el.type === 'table') {
-    const bodies: TextBody[] = [];
-    for (const row of el.data.rows) {
-      for (const cell of row.cells) bodies.push(cell.body);
-    }
-    return bodies;
-  }
-  return [];
-}
-
 
 /**
  * Pull every cross-origin image in the deck into a taint-free object
@@ -261,8 +212,8 @@ export async function resolveDeckImages(
 ): Promise<{ map: Map<string, string>; temp: string[] }> {
   const originals = new Set<string>();
   for (const slide of doc.slides) {
-    for (const el of flattenElements(slide.elements)) {
-      if (el.type === 'image' && el.data.src) originals.add(el.data.src);
+    for (const { src } of picturesOf([...slideStaticElements(slide, doc), ...slide.elements])) {
+      originals.add(src);
     }
     const bg = resolveBackgroundImage(slide, doc)?.src;
     if (bg) originals.add(bg);
@@ -316,11 +267,7 @@ export function prepareExportSlide(
   map: Map<string, string>,
 ): Slide {
   const cloned = structuredClone(slide) as Slide;
-  for (const el of flattenElements(cloned.elements)) {
-    if (el.type === 'image' && el.data.src) {
-      el.data.src = map.get(el.data.src) ?? el.data.src;
-    }
-  }
+  rewriteImageSrcs(cloned.elements, map);
   if (cloned.background.image) {
     cloned.background.image.src =
       map.get(cloned.background.image.src) ?? cloned.background.image.src;
@@ -337,12 +284,37 @@ export function prepareExportSlide(
   return cloned;
 }
 
-/** Image srcs to preload before painting a (cleaned) slide. */
-export function imageSrcsToPreload(slide: Slide): string[] {
-  const srcs: string[] = [];
-  for (const el of flattenElements(slide.elements)) {
-    if (el.type === 'image' && el.data.src) srcs.push(el.data.src);
+function rewriteImageSrcs(elements: readonly Element[], map: Map<string, string>): void {
+  for (const picture of picturesOf(elements)) {
+    picture.src = map.get(picture.src) ?? picture.src;
   }
+}
+
+/**
+ * The document to rasterise {@link prepareExportSlide} clones against: the
+ * same one, with the image srcs of its layouts' and masters' decoration
+ * rewritten too.
+ */
+export function prepareExportLayouts(
+  doc: SlidesDocument,
+  map: Map<string, string>,
+): SlidesDocument {
+  const rewrite = <T extends { staticElements?: Element[] }>(owners: T[]): T[] => {
+    if (!owners?.some((o) => o.staticElements?.length)) return owners;
+    const copies = structuredClone(owners);
+    for (const o of copies) rewriteImageSrcs(o.staticElements ?? [], map);
+    return copies;
+  };
+  return { ...doc, layouts: rewrite(doc.layouts), masters: rewrite(doc.masters) };
+}
+
+/** Image srcs to preload before painting a (cleaned) slide of `doc`. */
+export function imageSrcsToPreload(
+  slide: Slide,
+  doc?: Pick<SlidesDocument, 'meta' | 'masters' | 'layouts'>,
+): string[] {
+  const statics = doc ? slideStaticElements(slide, doc) : [];
+  const srcs = picturesOf([...statics, ...slide.elements]).map((p) => p.src);
   if (slide.background.image?.src) srcs.push(slide.background.image.src);
   return srcs;
 }

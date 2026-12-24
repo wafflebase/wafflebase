@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { parseXml } from '../../../src/import/pptx/xml';
+import { colorChildXml } from '../../../src/export/pptx/color';
+import { resolveColor } from '../../../src/model/theme';
+import { defaultLight } from '../../../src/themes/default-light';
 import { parseColorElement, parseColorFromContainer, parseHexInContainer } from '../../../src/import/pptx/color';
 
 function colorEl(xml: string): Element {
@@ -34,17 +37,13 @@ describe('parseColorElement', () => {
     });
   });
 
-  it('normalizes tint and shade modifiers to 0..1 on role colors', () => {
-    // OOXML stores `<a:tint val="50000"/>` (50% in thousandths); we
-    // normalize at the import boundary so `resolveColor` / `tintColor`
-    // can apply the value directly as a 0..1 ratio. Without this
-    // normalization, `tintColor(hex, 50000)` saturates to white.
+  it('keeps tint and shade as transforms on a role', () => {
     expect(
       parseColorElement(colorEl(`<a:schemeClr val="accent2"><a:tint val="50000"/></a:schemeClr>`)),
-    ).toEqual({ kind: 'role', role: 'accent2', tint: 0.5 });
+    ).toEqual({ kind: 'role', role: 'accent2', mods: 'tint 50000' });
     expect(
       parseColorElement(colorEl(`<a:schemeClr val="accent2"><a:shade val="25000"/></a:schemeClr>`)),
-    ).toEqual({ kind: 'role', role: 'accent2', shade: 0.25 });
+    ).toEqual({ kind: 'role', role: 'accent2', mods: 'shade 25000' });
   });
 
   it('captures lumMod and lumOff modifiers on role colors as 0..1 ratios', () => {
@@ -118,7 +117,7 @@ describe('parseColorElement', () => {
           `<a:schemeClr val="accent3"><a:tint val="50000"/><a:alpha val="25000"/></a:schemeClr>`,
         ),
       ),
-    ).toEqual({ kind: 'role', role: 'accent3', tint: 0.5, alpha: 0.25 });
+    ).toEqual({ kind: 'role', role: 'accent3', mods: 'tint 50000', alpha: 0.25 });
   });
 
   it('captures `<a:alpha>` on sysClr (resolved via lastClr) and prstClr', () => {
@@ -149,7 +148,7 @@ describe('parseColorElement', () => {
     const out = parseColorElement(
       colorEl(`<a:schemeClr val="accent3"><a:tint val="50000"/></a:schemeClr>`),
     );
-    expect(out).toEqual({ kind: 'role', role: 'accent3', tint: 0.5 });
+    expect(out).toEqual({ kind: 'role', role: 'accent3', mods: 'tint 50000' });
     expect(Object.prototype.hasOwnProperty.call(out, 'alpha')).toBe(false);
   });
 
@@ -202,5 +201,101 @@ describe('parseHexInContainer', () => {
       `<a:dk1 xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:sysClr val="windowText" lastClr="222222"/></a:dk1>`,
     ).documentElement;
     expect(parseHexInContainer(a)).toBe('#222222');
+  });
+});
+
+describe('color transforms', () => {
+  const srgb = (mods: string, hex = '4472C4') =>
+    parseColorElement(colorEl(`<a:srgbClr val="${hex}">${mods}</a:srgbClr>`));
+  const t = (name: string, val?: number | string) =>
+    `<a:${name}${val === undefined ? '' : ` val="${val}"`}/>`;
+
+  it('matches the shades PowerPoint shows for the Office accent', () => {
+    expect(srgb(t('shade', 50000))).toEqual({ kind: 'srgb', value: '#2F528F' });
+    expect(srgb(t('tint', 40000))).toEqual({ kind: 'srgb', value: '#CFD5EA' });
+    expect(srgb(t('tint', '40%'))).toEqual({ kind: 'srgb', value: '#CFD5EA' });
+    expect(srgb(t('lumMod', 75000))).toEqual({ kind: 'srgb', value: '#2F5597' });
+  });
+
+  it.each([
+    ['lum', 50000, '#FF0000'],
+    ['lumOff', 25000, '#FF8080'],
+    ['sat', 0, '#808080'],
+    ['satMod', 50000, '#BF4040'],
+    ['satOff', -50000, '#BF4040'],
+    ['hue', 7200000, '#00FF00'],
+    ['hueOff', 14400000, '#0000FF'],
+    ['comp', undefined, '#00FFFF'],
+    ['inv', undefined, '#00FFFF'],
+    ['gray', undefined, '#363636'],
+  ])('applies %s to red', (name, val, want) => {
+    expect(srgb(t(name, val), 'FF0000')).toEqual({ kind: 'srgb', value: want });
+  });
+
+  it('applies them in document order', () => {
+    const a = srgb(t('lumOff', 25000) + t('lumMod', 50000));
+    const b = srgb(t('lumMod', 50000) + t('lumOff', 25000));
+    expect(a).not.toEqual(b);
+  });
+
+  it('gives a role the same color as the literal, whatever the transforms', () => {
+    const mods = t('tint', 67000) + t('satMod', 105000) + t('lumMod', 110000);
+    const role = parseColorElement(colorEl(`<a:schemeClr val="accent1">${mods}</a:schemeClr>`))!;
+    expect(role).toMatchObject({ kind: 'role', mods: 'tint 67000;satMod 105000;lumMod 110000' });
+    const theme = { ...defaultLight, colors: { ...defaultLight.colors, accent1: '#4472C4' } };
+    expect(resolveColor(role, theme)).toBe((srgb(mods) as { value: string }).value);
+    // And it survives the way out and back.
+    const back = parseColorElement(
+      colorEl(colorChildXml(role)),
+    );
+    expect(back).toEqual(role);
+  });
+
+  it.each([
+    // The example of ECMA-376: full red on top of pure green.
+    ['00FF00', '<a:red val="100000"/>', '#FFFF00'],
+    ['FFFFFF', '<a:green val="0"/><a:blue val="0"/>', '#FF0000'],
+    // Percentages are of linear light, as in `scrgbClr`: half of it is #BC.
+    ['FF8040', '<a:redMod val="50000"/>', '#BC8040'],
+    ['008040', '<a:redOff val="50000"/>', '#BC8040'],
+    ['FFFFFF', '<a:greenOff val="-50000"/><a:blueMod val="0"/>', '#FFBC00'],
+    ['808080', '<a:blueOff val="100000"/><a:blueOff val="-50000"/>', '#8080BC'],
+    // sRGB's own transfer curve, each the inverse of the other.
+    ['808080', '<a:gamma/>', '#BCBCBC'],
+    ['808080', '<a:invGamma/>', '#373737'],
+    ['336699', '<a:gamma/><a:invGamma/>', '#336699'],
+    // How Office writes the shade of a PowerPoint 97 file: a plain multiple.
+    ['808080', '<a:gamma/><a:shade val="50000"/><a:invGamma/>', '#404040'],
+  ])('changes channels: %s %s', (hex, xml, expected) => {
+    expect(parseColorElement(colorEl(`<a:srgbClr val="${hex}">${xml}</a:srgbClr>`))).toEqual({ kind: 'srgb', value: expected });
+  });
+
+  it('keeps channel and gamma transforms on a role through an export', () => {
+    const xml = '<a:schemeClr val="accent1"><a:gamma/><a:redMod val="50000"/><a:blue val="0"/><a:invGamma/></a:schemeClr>';
+    const color = parseColorElement(colorEl(xml))!;
+    expect(color).toEqual({ kind: 'role', role: 'accent1', mods: 'gamma;redMod 50000;blue;invGamma' });
+    expect(colorChildXml(color)).toBe(xml);
+  });
+
+  it('combines the alpha transforms', () => {
+    expect(srgb(t('alpha', 80000) + t('alphaMod', 50000) + t('alphaOff', 10000))).toMatchObject({
+      alpha: 0.5,
+    });
+  });
+
+  it('reads preset, HSL and linear RGB colors', () => {
+    const value = (xml: string) => (parseColorElement(colorEl(xml)) as { value: string }).value;
+    expect(value('<a:prstClr val="dkBlue"/>')).toBe('#00008B');
+    expect(value('<a:prstClr val="medOrchid"/>')).toBe('#BA55D3');
+    expect(value('<a:hslClr hue="7200000" sat="100000" lum="50000"/>')).toBe('#00FF00');
+    expect(value('<a:scrgbClr r="50000" g="0" b="100000"/>')).toBe('#BC00FF');
+  });
+
+  it('ignores malformed stored transforms', () => {
+    const color = (mods: unknown) =>
+      resolveColor({ kind: 'role', role: 'accent1', mods } as never, defaultLight);
+    const plain = defaultLight.colors.accent1;
+    for (const mods of [5, {}, '', 'constructor 1', 'lumMod x', ';;']) expect(color(mods)).toBe(plain);
+    expect(colorChildXml({ kind: 'role', role: 'accent1', mods: 'lumMod "/><x' } as never)).not.toContain('<x');
   });
 });

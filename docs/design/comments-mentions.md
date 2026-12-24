@@ -20,8 +20,9 @@ under Non-Goals.
 
 The work lands entirely in the **shared frontend comments module**
 (`packages/frontend/src/components/comments/`), so both live consumers
-(sheets cells, docs ranges) get mentions in the same change; slides inherits
-them for free when slides comments land. No CRDT schema change and no
+(sheets cells, docs ranges) get mentions in the same change; slides comments
+([slides-comments-sections.md](slides/slides-comments-sections.md)) inherited
+them. No CRDT schema change and no
 domain-package (`@wafflebase/sheets`/`docs`) type change: a mention is
 encoded inline in the existing plain-string `Comment.body`.
 
@@ -49,7 +50,7 @@ encoded inline in the existing plain-string `Comment.body`.
 - Rich `contentEditable` input with in-textarea chips — we keep the plain
   `<textarea>` and tokenize on submit (see Risks).
 - Mention-driven access grants ("mention to share").
-- Slides comments themselves (mention support is inherited once they exist).
+- Slides comments themselves (they came later and inherit mentions).
 
 ## Proposal Details
 

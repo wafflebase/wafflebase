@@ -1,8 +1,20 @@
-import type { Crop, ImageElement } from '../../model/element.js';
+import type { Frame, ImageClip, ImageElement } from '../../model/element.js';
+import type { SlideMedia } from '../../model/media.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
-import { xfrmXml } from './shape.js';
+import { readCrop, readTile } from '../../model/picture.js';
+import { blipFillBody, pictureFillXml, type MediaSize, type PictureResolver } from './picture.js';
+import { freeformToCustGeom } from './freeform.js';
+import { kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
-import { attr, escapeXmlAttr } from './xml.js';
+import { avLstXml, attr, escapeXmlAttr } from './xml.js';
+import { presetAdjustmentNames } from '../../view/canvas/shapes/preset.js';
+
+/** Where the picture itself is: `'contain'` leaves a margin in the frame. */
+export function pictureFrame({ frame, data }: ImageElement, natural?: MediaSize | null): Frame {
+  if (!natural || data.fit !== 'contain' || readTile(data.tile) || readCrop(data.crop)) return frame;
+  const r = containRect(natural.w, natural.h, frame.w, frame.h);
+  return r ? { ...frame, x: frame.x + r.x, y: frame.y + r.y, w: r.w, h: r.h } : frame;
+}
 
 /**
  * Serialize an {@link ImageElement} to a `<p:pic>` element.
@@ -25,10 +37,11 @@ import { attr, escapeXmlAttr } from './xml.js';
  *
  * **Recolor** (verified against `parseImageAdjustments`):
  *   - `'grayscale'` → `<a:grayscl/>` (direct inverse of `child(blip,'grayscl')`).
- *   - `'sepia'` → `<a:duotone>` with canonical warm-brown srgbClr tones
- *     (`4C2B1E` dark + `C8A882` light). The importer's `isSepiaDuotone`
- *     detects sepia by `R > G ≥ B && R-B > 24`; both of these tones pass
- *     that check, and the import round-trip will re-classify them as `'sepia'`.
+ *   - `'sepia'` → `<a:duotone>` with the two `SEPIA_TONES`, which the importer
+ *     reads back as `'sepia'`.
+ *   - a `Duotone` → `<a:duotone>` with its own two colors.
+ *   - a `BiLevel` → `<a:biLevel>`.
+ * `colorChange` → `<a:clrChange>`.
  *
  * **Brightness / contrast** (`<a:lum>`): stored as `[-1, 1]`, emitted as
  *   `Math.round(v * 100_000)`. Exact inverse of `bright / 100_000` in importer.
@@ -47,97 +60,83 @@ import { attr, escapeXmlAttr } from './xml.js';
 export function imageToXml(
   el: ImageElement,
   embedRId: string,
-  natural?: { w: number; h: number } | null,
+  natural?: MediaSize | null,
+  mediaRIds?: MediaRIds | null,
+  resolvePicture?: PictureResolver,
 ): string {
   const { data } = el;
-  let { frame } = el;
-  let crop = data.crop;
-  if (!crop && natural && data.fit === 'cover') {
+  const frame = pictureFrame(el, natural);
+  let crop = readCrop(data.crop);
+  // A `<p:pic>` is always stretched, so a tiled picture is a shape's fill.
+  const tiled = !!natural && !!readTile(data.tile);
+  if (tiled) {
+    // `fit` does not apply to tiles.
+  } else if (!crop && natural && data.fit === 'cover') {
     crop = coverCrop(natural.w, natural.h, frame.w, frame.h) ?? undefined;
-  } else if (!crop && natural && data.fit === 'contain') {
-    const r = containRect(natural.w, natural.h, frame.w, frame.h);
-    if (r) frame = { ...frame, x: frame.x + r.x, y: frame.y + r.y, w: r.w, h: r.h };
   }
-
-  // Build <a:blip> children
-  const blipChildren: string[] = [];
-
-  // Opacity → <a:alphaModFix>
-  if (data.opacity !== undefined && data.opacity < 1) {
-    blipChildren.push(`<a:alphaModFix amt="${Math.round(data.opacity * 100_000)}"/>`);
-  }
-
-  // Recolor → <a:grayscl> or <a:duotone>
-  if (data.recolor === 'grayscale') {
-    blipChildren.push('<a:grayscl/>');
-  } else if (data.recolor === 'sepia') {
-    // Two warm-brown tones that `isSepiaDuotone` in the importer will
-    // recognize as sepia (R > G ≥ B, R-B > 24 for both).
-    blipChildren.push(
-      '<a:duotone>' +
-        '<a:srgbClr val="4C2B1E"/>' +  // dark brown
-        '<a:srgbClr val="C8A882"/>' +  // tan / light brown
-        '</a:duotone>',
-    );
-  }
-
-  // Brightness / contrast → <a:lum>
-  if (data.brightness !== undefined || data.contrast !== undefined) {
-    const bright =
-      data.brightness !== undefined ? ` bright="${Math.round(data.brightness * 100_000)}"` : '';
-    const contrast =
-      data.contrast !== undefined ? ` contrast="${Math.round(data.contrast * 100_000)}"` : '';
-    blipChildren.push(`<a:lum${bright}${contrast}/>`);
-  }
-
-  const blip = `<a:blip r:embed="${embedRId}">${blipChildren.join('')}</a:blip>`;
-  const srcRect = crop ? srcRectXml(crop) : '';
 
   // Non-visual props
   const descrAttr = attr('descr', data.alt);
+  const cNvPr = `<p:cNvPr id="0" name="${escapeXmlAttr(el.id)}"${descrAttr}/>`;
   const nv =
     `<p:nvPicPr>` +
-    `<p:cNvPr id="0" name="${escapeXmlAttr(el.id)}"${descrAttr}/>` +
+    cNvPr +
     `<p:cNvPicPr/>` +
-    `<p:nvPr/>` +
+    mediaXml(data.media, mediaRIds) +
     `</p:nvPicPr>`;
 
-  // Shape properties: transform + rect geometry + optional effects
+  // Shape properties: transform + clip geometry + outline + effects
   const spPr =
     `<p:spPr>` +
     xfrmXml(frame) +
-    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    clipGeomXml(data.clip, frame) +
+    (tiled ? pictureFillXml(data, { rId: embedRId, size: natural! }, resolvePicture) : '') +
+    lineXml(data.stroke) +
     effectsToXml(data.effects) +
     `</p:spPr>`;
+
+  if (tiled) {
+    return `<p:sp><p:nvSpPr>${cNvPr}<p:cNvSpPr/><p:nvPr/></p:nvSpPr>${spPr}</p:sp>`;
+  }
 
   return (
     `<p:pic>` +
     nv +
-    `<p:blipFill>` +
-    blip +
-    srcRect +
-    `<a:stretch><a:fillRect/></a:stretch>` +
-    `</p:blipFill>` +
+    `<p:blipFill>${blipFillBody({ ...data, crop }, embedRId, undefined, resolvePicture)}</p:blipFill>` +
     spPr +
     `</p:pic>`
   );
 }
 
-/**
- * Inverse of `parseSrcRect` in `src/import/pptx/image.ts`.
- *
- * OOXML `<a:srcRect l t r b>` insets are in thousandths-of-a-percent
- * (`100_000` = 100 % of the image dimension on that axis). Given our
- * model Crop `{ x, y, w, h }` (all in `[0, 1]`):
- *   - `l = crop.x`  → left edge offset
- *   - `t = crop.y`  → top edge offset
- *   - `r = 1 − crop.x − crop.w` → right edge distance from image right
- *   - `b = 1 − crop.y − crop.h` → bottom edge distance from image bottom
- */
-function srcRectXml(crop: Crop): string {
-  const l = Math.round(crop.x * 100_000);
-  const t = Math.round(crop.y * 100_000);
-  const r = Math.round((1 - crop.x - crop.w) * 100_000);
-  const b = Math.round((1 - crop.y - crop.h) * 100_000);
-  return `<a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/>`;
+/** The relationships PowerPoint finds a medium by: since 2010, and before. */
+export interface MediaRIds {
+  media: SlideMedia;
+  embed: string;
+  link: string;
+}
+
+/** `<p:nvPr>` with the medium: the inverse of `parseSlideMedia` in the importer. */
+function mediaXml(stored: unknown, rIds: MediaRIds | null | undefined): string {
+  if (!stored || !rIds) return '<p:nvPr/>';
+  const { media, embed, link } = rIds;
+  const times = (tag: string, a: string, x: number | undefined, b: string, y: number | undefined): string =>
+    x || y ? `<p14:${tag}${attr(a, x)}${attr(b, y)}/>` : '';
+  return (
+    `<p:nvPr><a:${media.kind}File r:link="${link}"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}">` +
+    `<p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="${embed}">` +
+    times('trim', 'st', media.trimStartMs, 'end', media.trimEndMs) +
+    times('fade', 'in', media.fadeInMs, 'out', media.fadeOutMs) +
+    `</p14:media></p:ext></p:extLst></p:nvPr>`
+  );
+}
+
+/** Picture outline: the inverse of `parseImageClip` in the importer. */
+function clipGeomXml(clip: ImageClip | undefined, frame: Frame): string {
+  if (clip?.kind === 'freeform') {
+    if (clip.path) return freeformToCustGeom(clip.path, frame);
+    clip = undefined;
+  }
+  const kind = clip?.kind ?? 'rect';
+  const avLst = avLstXml(clip?.adjustments, presetAdjustmentNames(kind));
+  return `<a:prstGeom prst="${escapeXmlAttr(kindToPrst(kind))}">${avLst}</a:prstGeom>`;
 }

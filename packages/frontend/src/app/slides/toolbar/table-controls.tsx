@@ -219,6 +219,8 @@ export function TableControls({
           const onLeft = preset === 'all' || col === cmin;
           const onRight = preset === 'all' || col === cmax;
           const next: NonNullable<CellStyle['border']> = {
+            // Diagonals, which the presets do not offer, stay.
+            ...table.data.rows[row].cells[col].style.border,
             top: onTop ? { ...BORDER_PRESET_DEFAULT } : undefined,
             right: onRight ? { ...BORDER_PRESET_DEFAULT } : undefined,
             bottom: onBottom ? { ...BORDER_PRESET_DEFAULT } : undefined,

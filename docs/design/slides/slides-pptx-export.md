@@ -17,16 +17,13 @@ command wraps it, completing the Slides CLI's parity with the Docs CLI
 
 The fidelity target is **full round-trip**: every element type, theme,
 master, layout, effect, animation, and transition the importer reads is
-written back — with the single exception of `ChartElement`, whose PPTX
-serialization is deferred (see Non-Goals; the dispatch in
-`packages/slides/src/export/pptx/group.ts` skips `chart` elements). Success
+written back, charts included (see [slides-charts.md](slides-charts.md)). Success
 is defined by a **model-equivalence round-trip** —
 `import(.pptx) → export → re-import` yields a `SlidesDocument` that is
-deep-equal to the first import under a defined normalization (§6), over
-fixtures that contain no charts.
+deep-equal to the first import under a defined normalization (§6).
 
 **Status:** Shipped. The exporter lives in
-`packages/slides/src/export/pptx/` (the 20 modules below), is re-exported
+`packages/slides/src/export/pptx/` (the modules below), is re-exported
 from `packages/slides/src/node.ts`, and backs the `wafflebase slides
 export` CLI command; the round-trip and per-module tests live in
 `packages/slides/test/export/pptx/`.
@@ -59,11 +56,6 @@ export` CLI command; the round-trip and per-module tests live in
   job).
 - Exporting fields the importer never reads (no new model data is
   invented to satisfy OOXML completeness).
-- Chart round-trip. `ChartElement` is **not** serialized to PPTX; the
-  `chart` case in `packages/slides/src/export/pptx/group.ts` emits nothing
-  so a chart is silently dropped on export (import + render already ship —
-  see `docs/design/slides/slides-charts.md`). PPTX chart writing is a later
-  phase.
 - A separate PDF export (tracked separately; PDF needs Canvas raster).
 - Editing/streaming `.pptx` in place — export always writes a fresh deck.
 - Image *upload* — images already in the deck (`data:` URLs or server
@@ -92,13 +84,16 @@ image.ts        ImageElement → <p:pic> + media part (crop / opacity / recolor)
 table.ts        TableElement → <p:graphicFrame><a:tbl> (merges / borders)
 connector.ts    ConnectorElement → <p:cxnSp>
 group.ts        GroupElement → <p:grpSp> (recursive, group-local child coords)
-effects.ts      Effects → <a:effectLst> (outerShdw / reflection)
+effects.ts      Effects → <a:effectLst>, groups included
 animation.ts    SlideAnimation / SlideTransition → <p:timing>/<p:transition>
 slide.ts        Slide → ppt/slides/slideN.xml (+ notes slide)
 theme.ts        Theme → ppt/theme/themeN.xml (clrScheme / fontScheme)
 master.ts       Master → ppt/slideMasters/slideMasterN.xml
 layout.ts       Layout → ppt/slideLayouts/slideLayoutN.xml
 presentation.ts ppt/presentation.xml (slide size, slide/master id lists)
+sections.ts     sections → <p14:sectionLst> of ppt/presentation.xml
+comments.ts     comment threads → modern comment parts + ppt/authors.xml
+guid.ts         stable GUIDs for ids that are not one
 templates.ts    [Content_Types].xml, _rels/.rels boilerplate builders
 physical-scale.ts toExportScale / withPaintedDefaults — native-deck pre-pass (§3)
 ```
@@ -130,12 +125,18 @@ OOXML parts emitted:
   size (`<p:sldSz cx cy>`), `<p:sldIdLst>`, `<p:sldMasterIdLst>`,
   `<p:notesMasterIdLst>` (if notes present).
 - `ppt/slides/slideN.xml` + `_rels` — one per `deck.slides[]`.
-- `ppt/slideLayouts/slideLayoutN.xml` + `_rels` — one per `deck.layouts[]`.
-- `ppt/slideMasters/slideMasterN.xml` + `_rels` — one per `deck.masters[]`.
-- `ppt/theme/themeN.xml` — one per `deck.themes[]`.
+- `ppt/slideLayouts/slideLayoutN.xml` + `_rels` — one per
+  layout of each master written.
+- `ppt/slideMasters/slideMasterN.xml` + `_rels` — the deck's
+  own master, then each other one a slide is on.
+- `ppt/theme/themeN.xml` — one per master written.
 - `ppt/notesSlides/notesSlideN.xml` (+ a `ppt/notesMasters/…` when any
   slide has notes).
 - `ppt/media/imageN.{ext}` — deduplicated by `src`.
+- `ppt/comments/…` + `ppt/authors.xml` — when `comments` is given; see
+  [slides-comments-sections.md](slides-comments-sections.md).
+- `ppt/fonts/fontN.fntdata` + `<p:embeddedFontLst>` — the deck's own embedded
+  fonts, when `fetchFont` is given; see [slides-fonts.md](slides-fonts.md).
 
 Relationships wire slide→layout→master→theme exactly as the importer
 expects to resolve them.
@@ -175,11 +176,17 @@ expects to resolve them.
     sink a fully transparent color drops the whole color instead).
 - **Text (`text.ts`)**: `TextBody.blocks` → `<a:txBody>` with
   `<a:bodyPr>` (autofit: none→`noAutofit`, shrink→`normAutofit`,
-  grow→`spAutoFit`; `verticalAnchor`→`anchor`). Each `Block` → `<a:p>`
-  with `<a:pPr>` (alignment, list level/bullet, indent); each `Inline`
+  grow→`spAutoFit`; `verticalAnchor`→`anchor`; `direction`→`vert`,
+  on `<a:tcPr>` for a table cell; `wrap`→`wrap`;
+  `columns`, `anchorCenter`, `rotation`, `upright`→`numCol`/`spcCol`/`rtlCol`,
+  `anchorCtr`, `rot`, `upright`). Each `Block` → `<a:p>`
+  with `<a:pPr>` (alignment, list level, numbering scheme and start, bullet
+  character or picture, indent, tab stops, `rtl`); each `Inline`
   → `<a:r>` with `<a:rPr>` (bold/italic/underline/strike, size in
   hundredths of a point, color, font family via `<a:latin typeface>`),
-  link → `<a:hlinkClick>`. Reuses the docs `Block`/`Inline` types
+  link → `<a:hlinkClick>` (a slide link through a relationship to
+  `../slides/slideN.xml`, dropped when that slide is gone), field →
+  `<a:fld>` with its current text. Reuses the docs `Block`/`Inline` types
   already shared with slides.
   An explicit `TextBody.inset` is written as `lIns/tIns/rIns/bIns`
   (a non-finite side as `0`; negative sides are kept, as OOXML allows).
@@ -207,31 +214,61 @@ expects to resolve them.
 | Text        | `<p:sp>` + `<a:txBody>` | `<a:prstGeom prst="rect">`; placeholder via `<p:ph>` when `placeholderRef` set |
 | Shape       | `<p:sp>`                | `kind`→`prstGeom prst` (inverse of importer's `prst`→`kind`); `adjustments`→`<a:avLst><a:gd>`; fill/stroke; optional `text` body |
 | Freeform    | `<p:sp>` + `<a:custGeom>` | normalized path → `<a:pathLst>` with moveTo/lnTo/cubicBezTo/close      |
-| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`; brightness/contrast→`<a:lum>` |
-| Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>` |
-| Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; `<a:ext>` is the path's unpadded bounds and `flipH`/`flipV` carry the drawing direction (`connectorExportFrame`). Attachments are **not** written (`<a:stCxn>`/`<a:endCxn>` need shape ids the exporter does not assign), so a glued connector re-imports free at the same corners, and an elbow's routed bends collapse to `bentConnector3`'s default |
+| Image       | `<p:pic>`               | `<a:blip r:embed>` + media part; `crop`→`<a:srcRect>`; `stroke`→`<a:ln>`; `opacity`→`<a:alphaModFix>`; `recolor`→`<a:grayscl>`/`<a:duotone>`/`<a:biLevel>`; `colorChange`→`<a:clrChange>`; `filters` as they came; brightness/contrast→`<a:lum>`. A tiled one is a `<p:sp>` with `<a:blipFill><a:tile>`, since a `<p:pic>` always stretches |
+| Table       | `<p:graphicFrame><a:tbl>` | `columnWidths`→`<a:gridCol>`; rows→`<a:tr>`; merges via `gridSpan`/`rowSpan` (and `hMerge`/`vMerge` on covered cells); per-side borders→`<a:lnL/R/T/B>`; `style.threeD`→`<a:cell3D>`, before the fill as the schema wants |
+| Connector   | `<p:cxnSp>`             | endpoint geometry + `<a:prstGeom>` line/elbow/curve; the frame spans the two ends, and `rot` / `flipH` / `flipV` carry the drawing direction (`connectorExportFrame`). An imported preset is written back with its `prst`, `avLst`, `rot` and flips; an app-made elbow or curve as the `bentConnectorN` / `curvedConnectorN` that looks like its route (exact for elbows, close for curves). A glued end is written as `<a:stCxn>`/`<a:endCxn>` with the shape's final id and the site's number in its definition (`exportedSiteIndex`); one whose shape is not in the file is only drawn there |
 | Group       | `<p:grpSp>`             | `<a:grpSpPr>` with `<a:chOff>/<a:chExt>` so child coords match the importer's group-local read; recurse |
 
-Effects (`effects.ts`) attach an `<a:effectLst>` (`<a:outerShdw>`,
-`<a:reflection>`) to any element's `spPr`.
+Effects (`effects.ts`) attach an `<a:effectLst>` to any element's `spPr`, and
+to a group's `grpSpPr`, then the imported `<a:scene3d>` and `<a:sp3d>`
+(those of text go into `<a:bodyPr>`). A reflection always says `sy`, `dir` and `algn`: without them PowerPoint
+draws an upright copy on the shape. A freeform writes one `<a:path>` per part. Its arcs are
+stored by ellipse parameter and written by ray angle, which is what OOXML has.
+
+Strokes write their `cap`, `join` and dash. A dash imported from a PPTX is
+written back under its own preset name; the toolbar's `dashed` / `dotted`
+become `dash` / `sysDot`. `Slide.hidden` becomes `<p:sld show="0">`.
 
 ### 5. Theme / Master / Layout / Animation
 
 - **Theme**: `ColorScheme` → `<a:clrScheme>` (12 OOXML slots),
   `FontScheme` → `<a:fontScheme>` major/minor. Emit one `themeN.xml` per
-  stored theme; the master references its theme by rId. Each slot value is a
+  master, holding the theme that master shows (for the deck's own,
+  `meta.themeId`), because PowerPoint wants a theme part per master. Each slot value is a
   **mandatory color sink** (§3): `Theme.colors[role]` is typed as a string but
   holds whatever JSON was persisted (the content `PUT` API lets a caller store
   an arbitrary string), so it is normalized through the shared
   `toRgbHexColor`, which returns only `[0-9A-F]{6}`, and degrades to `000000`
   when it cannot be expressed — the slot cannot simply be omitted.
 - **Master / Layout**: emit `<p:sldMaster>`/`<p:sldLayout>` with the
-  stored background + placeholder specs. The master's `<p:sldLayoutIdLst>`
-  lists every master→layout relationship (ids from 2^31 + 1); Keynote
+  stored background + placeholder specs + `staticElements`. A layout belongs to
+  one master in OOXML, so each master gets its own copy of the layouts its
+  slides use, with its `<p:bg>` when it has a background. The first is a plain one, where a slide with an unknown
+  layout lands. `hideMasterShapes` becomes `showMasterSp="0"`. The master's `<p:sldLayoutIdLst>`
+  lists every master→layout relationship (ids from 2^31,
+  unique among all layouts and masters); Keynote
   refuses a package whose list is empty. Layout carries `type="…"` in
   `<p:sldLayout matchingName>`/`<p:cSld>` so the importer re-derives the
   same built-in layout id on re-import (round-trip stability — §6).
-- **Animations / transitions (`animation.ts`)**: best-effort. The
+- **Backgrounds** (`backgroundToXml`): a slide without a background of its own
+  writes no `<p:bg>` and inherits. Otherwise the part writes what it shows, a
+  `<a:blipFill>` or a fill. The model lets the two inherit separately and paints
+  the fill under the picture; OOXML has one property.
+  - Where the fill would show (opacity below 1, or a crop reaching outside the
+    picture), the slide's `<p:bg>` holds the fill and the picture becomes its
+    lowest shape (`liftBackgroundPicture`). The decoration of the layout and
+    master belongs above it, so the slide takes a copy, with
+    `showMasterSp="0"`. Such a picture re-imports as an element.
+  - A white fill keeps the plain translucent `<a:blipFill>`: PowerPoint paints
+    the same.
+  - Compositing the two into one bitmap was rejected. The exporter also runs in
+    Node without a canvas, and the picture would lose its link to the theme.
+  - Not covered: transparent pixels in the file itself, and the `<p:bg>` of the
+    master and layout parts, which new slides in PowerPoint would inherit.
+  - A picture that cannot be fetched leaves the fill.
+- **Animations / transitions (`animation.ts`)**: three nested `par`s per click,
+  with `<p:bldLst>`, as PowerPoint writes them; durations and auto-advance go
+  into a `p14` `<mc:AlternateContent>` where they need it. The
   importer preserves OOXML preset ids on `SlideAnimation`/
   `SlideTransition` (`pptxPreset`-style fields); the exporter writes them
   straight back into `<p:timing>` / `<p:transition>`. Where the model
@@ -245,6 +282,14 @@ Effects (`effects.ts`) attach an `<a:effectLst>` (`<a:outerShdw>`,
   (`durationMs`, `delayMs`, `pptxPreset.id`/`.subtype`) go through an integer
   coercion that emits only `String(Math.round(n))` of a finite number, or the
   fallback — injection-free by construction rather than by escaping.
+  Behaviors, triggers, exact transitions and Morph names are written from their
+  checked form ([slides-animation.md](slides-animation.md#imported-slideshows)).
+- **Video and sound**: the poster as `<p:pic>` with `<a:videoFile>` or
+  `<a:audioFile>` and `<p14:media>`, the file as a media part. `fetchMedia`
+  gets its bytes; without them only the poster is written.
+- **Sounds** of transitions, links and effects: `<p:sndAc>`, `<a:snd>` and
+  `<p:sndTgt>`, one media part per file, from `fetchMedia` too.
+- **Custom shows**: `<p:custShowLst>`, without slides that are gone.
 
 ### 6. Round-Trip Verification & Normalization
 
@@ -290,7 +335,7 @@ Mirrors `docs export`:
   exports) — the same bargain the docs exporters make behind the SSRF
   guard. `exportPptx` without a reporter still fails the whole export, so
   the browser export path is unchanged; see
-  [`cli.md` §10](../cli.md).
+  [`cli.md` §10](../cli.md). The same fetcher downloads embedded fonts.
 - `packages/cli/src/commands/slides.ts` — new
   `slides export <doc-id> <file>` action: `getSlidesContent` → resolve
   images via the existing `createImageFetcher` (handles `data:` URLs and

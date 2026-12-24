@@ -1,5 +1,4 @@
 import {
-  computeLayout,
   normalizeBlockStyle,
   type Block,
   type DocumentLayout,
@@ -7,9 +6,10 @@ import {
 } from '@wafflebase/docs';
 import type { ConnectorElement } from '../../model/connector';
 import { isBlocksEmpty, type Element, type Frame, type TextBody } from '../../model/element';
-import { scaleBlocks } from '../../model/autofit';
+import { aliasBlockFonts, type FontAliases } from '../../model/deck-fonts';
+import { layoutSlideText, scaleBlocks } from '../../model/autofit';
 import { buildConnectorPath } from './connector-frame';
-import { type ConnectorPath, type Point, isBezierPath } from './routing';
+import { pathPoints, type ConnectorPath, type Point } from './routing';
 
 /**
  * Connector label geometry, Node-safe (no Canvas): the caller supplies
@@ -42,7 +42,7 @@ export function isLabelEmpty(label: TextBody | undefined): boolean {
  * elbow's label on the line rather than in the empty corner.
  */
 export function pathMidpoint(path: ConnectorPath): Point {
-  const pts = isBezierPath(path) ? sampleBezier(path, 32) : path.points;
+  const pts = pathPoints(path);
   if (pts.length === 0) return { x: 0, y: 0 };
   if (pts.length === 1) return { ...pts[0] };
   let total = 0;
@@ -64,26 +64,6 @@ export function pathMidpoint(path: ConnectorPath): Point {
     remaining -= seg[i];
   }
   return { ...pts[pts.length - 1] };
-}
-
-function sampleBezier(
-  b: { p0: Point; c1: Point; c2: Point; p1: Point },
-  n: number,
-): Point[] {
-  const out: Point[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const u = 1 - t;
-    const k0 = u * u * u;
-    const k1 = 3 * u * u * t;
-    const k2 = 3 * u * t * t;
-    const k3 = t * t * t;
-    out.push({
-      x: k0 * b.p0.x + k1 * b.c1.x + k2 * b.c2.x + k3 * b.p1.x,
-      y: k0 * b.p0.y + k1 * b.c1.y + k2 * b.c2.y + k3 * b.p1.y,
-    });
-  }
-  return out;
 }
 
 export interface ConnectorLabelLayout {
@@ -108,15 +88,16 @@ export function placeConnectorLabel(
   elements: ReadonlyMap<string, Element>,
   measurer: TextMeasurer,
   fontScale = 1,
+  fonts?: FontAliases,
 ): ConnectorLabelLayout | null {
   if (isLabelEmpty(connector.label)) return null;
-  const blocks = prepareLabelBlocks(connector.label!.blocks, fontScale);
-  const wrapped = computeLayout(blocks, measurer, LABEL_MAX_WIDTH).layout;
+  const blocks = prepareLabelBlocks(aliasBlockFonts(connector.label!.blocks, fonts), fontScale);
+  const wrapped = layoutSlideText(blocks, measurer, LABEL_MAX_WIDTH);
   const contentW = Math.min(LABEL_MAX_WIDTH, Math.ceil(widestLine(wrapped)));
   const layout =
     contentW === LABEL_MAX_WIDTH
       ? wrapped
-      : computeLayout(blocks, measurer, contentW).layout;
+      : layoutSlideText(blocks, measurer, contentW);
   const w = contentW + LABEL_PADDING.x * 2;
   const h = layout.totalHeight + LABEL_PADDING.y * 2;
   const center = pathMidpoint(buildConnectorPath(connector, elements));

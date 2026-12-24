@@ -4,6 +4,7 @@ import { DEFAULT_MASTER } from '../../../src/model/master';
 import { parseMaster } from '../../../src/import/pptx/master';
 import type { ImageParseContext } from '../../../src/import/pptx/image';
 import { ImportReport } from '../../../src/import/pptx/report';
+import { blocksOf, parseShapes, slidePlaceholder } from './inherit-helpers';
 
 const MIN_MASTER = `<?xml version="1.0"?>
 <p:sldMaster xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -38,7 +39,7 @@ const stubImageCtx = (): ImageParseContext => ({
 
 describe('parseMaster', () => {
   it('captures the master background as a theme-bound role', async () => {
-    const { master, clrMap } = await parseMaster(
+    const { master, inheritance } = await parseMaster(
       MIN_MASTER,
       'master-1',
       'imported-yorkie',
@@ -47,7 +48,7 @@ describe('parseMaster', () => {
     expect(master.id).toBe('master-1');
     expect(master.themeId).toBe('imported-yorkie');
     expect(master.background.fill).toEqual({ kind: 'role', role: 'background' });
-    expect(clrMap.size).toBe(0); // identity (no <p:clrMap>)
+    expect(inheritance.clrMap.size).toBe(0); // identity (no <p:clrMap>)
   });
 
   it('captures a literal sRGB background', async () => {
@@ -90,25 +91,27 @@ describe('parseMaster', () => {
     </p:bodyStyle>
   </p:txStyles>
 </p:sldMaster>`;
-    const { txStylesMarkers } = await parseMaster(xml, 'm', 't', stubImageCtx());
-    const title = txStylesMarkers.get('title');
-    const body = txStylesMarkers.get('body');
-    expect(title?.get(0)).toEqual({
+    const { inheritance } = await parseMaster(xml, 'm', 't', stubImageCtx());
+    const bullet = (lvl: number): string =>
+      `<a:p><a:pPr lvl="${lvl}"><a:buChar char="•"/></a:pPr><a:r><a:t>x</a:t></a:r></a:p>`;
+    const [title, body] = await parseShapes(
+      slidePlaceholder('type="title"', bullet(0)) +
+        slidePlaceholder('type="body" idx="1"', bullet(0) + bullet(1)),
+      { master: inheritance },
+    );
+    expect(blocksOf(title)[0].marker).toMatchObject({
       fontFamily: 'Calibri',
       color: { kind: 'srgb', value: '#000000' },
     });
-    expect(body?.get(0)).toEqual({
+    expect(blocksOf(body)[0].marker).toMatchObject({
       fontFamily: 'Arial',
       color: { kind: 'srgb', value: '#000000' },
     });
-    expect(body?.get(1)).toEqual({ fontFamily: 'Arial', fontSize: 14 });
-    // Slots without <p:*Style> stay absent (sparse map).
-    expect(txStylesMarkers.has('other')).toBe(false);
-  });
-
-  it('returns an empty marker map when <p:txStyles> is omitted', async () => {
-    const { txStylesMarkers } = await parseMaster(MIN_MASTER, 'm', 't', stubImageCtx());
-    expect(txStylesMarkers.size).toBe(0);
+    expect(blocksOf(body)[1].marker).toMatchObject({ fontFamily: 'Arial', fontSize: 14 });
+    // Level 2 sets no color, and level 1's must not leak into it.
+    expect(blocksOf(body)[1].marker?.color).toBeUndefined();
+    // Slots without <p:*Style> stay absent.
+    expect(inheritance.otherStyle).toBeUndefined();
   });
 
   it('parses <p:txStyles> default alignment per slot from lvl1pPr algn', async () => {
@@ -121,16 +124,32 @@ describe('parseMaster', () => {
     <p:bodyStyle><a:lvl1pPr><a:defRPr sz="1400"/></a:lvl1pPr></p:bodyStyle>
   </p:txStyles>
 </p:sldMaster>`;
-    const { txStylesAlignments } = await parseMaster(xml, 'm', 't', stubImageCtx());
-    expect(txStylesAlignments.get('title')).toBe('center');
+    const { inheritance } = await parseMaster(xml, 'm', 't', stubImageCtx());
+    const [title, body] = await parseShapes(
+      slidePlaceholder('type="title"') + slidePlaceholder('type="body" idx="1"'),
+      { master: inheritance },
+    );
+    expect(blocksOf(title)[0].style.alignment).toBe('center');
     // A slot whose lvl1pPr has no algn contributes no default.
-    expect(txStylesAlignments.has('body')).toBe(false);
-    expect(txStylesAlignments.has('other')).toBe(false);
+    expect(blocksOf(body)[0].style.alignment).toBe('left');
   });
 
-  it('returns an empty alignment map when <p:txStyles> is omitted', async () => {
-    const { txStylesAlignments } = await parseMaster(MIN_MASTER, 'm', 't', stubImageCtx());
-    expect(txStylesAlignments.size).toBe(0);
+  it('inherits nothing from a master that omits <p:txStyles>', async () => {
+    const { inheritance } = await parseMaster(MIN_MASTER, 'm', 't', stubImageCtx());
+    const [title] = await parseShapes(slidePlaceholder('type="title"'), { master: inheritance });
+    expect(blocksOf(title)[0]).toMatchObject({ type: 'paragraph', style: { alignment: 'left' } });
+    expect(blocksOf(title)[0].marker).toBeUndefined();
+  });
+
+  it('resolves a <p:bgRef> color through the master <p:clrMap>', async () => {
+    const xml = `<?xml version="1.0"?>
+<p:sldMaster xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree/></p:cSld>
+  <p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2"/>
+</p:sldMaster>`;
+    const { master } = await parseMaster(xml, 'm', 't', stubImageCtx());
+    expect(master.background.fill).toEqual({ kind: 'role', role: 'text' });
   });
 
   it('populates background.image from a master-level blipFill', async () => {
@@ -206,7 +225,7 @@ describe('parseMaster', () => {
             accent4="accent4" accent5="accent5" accent6="accent6"
             hlink="hlink" folHlink="folHlink"/>
 </p:sldMaster>`;
-    const { clrMap } = await parseMaster(xml, 'm', 't', stubImageCtx());
+    const { clrMap } = (await parseMaster(xml, 'm', 't', stubImageCtx())).inheritance;
     // Identity entries skipped; only the swaps land in the map.
     expect(clrMap.get('bg2')).toBe('dk2');
     expect(clrMap.get('tx2')).toBe('lt2');

@@ -107,6 +107,30 @@ describe('panFull', () => {
   });
 });
 
+describe('a window larger than the bitmap', () => {
+  // The bitmap sits 50 px inside the window on the left and right.
+  const window = r(0, 0, 400, 400);
+  const inset = r(50, -100, 300, 600);
+
+  it('does not move without a drag', () => {
+    for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const) {
+      expect(applyCropHandle(inset, window, h, 0, 0)).toEqual(window);
+    }
+    expect(panFull(inset, window, 0, 0)).toEqual(inset);
+  });
+
+  it('trims its empty edge but never grows it', () => {
+    expect(applyCropHandle(inset, window, 'e', -30, 0)).toEqual(r(0, 0, 370, 400));
+    expect(applyCropHandle(inset, window, 'e', 80, 0)).toEqual(window);
+  });
+
+  it('pans the bitmap anywhere inside the window', () => {
+    expect(panFull(inset, window, 30, 0).x).toBe(80);
+    expect(panFull(inset, window, 500, 0).x).toBe(100);
+    expect(panFull(inset, window, -500, 0).x).toBe(0);
+  });
+});
+
 describe('normalizeCrop', () => {
   it('collapses a near-identity crop to undefined', () => {
     expect(normalizeCrop({ x: 0, y: 0, w: 1, h: 1 })).toBeUndefined();
@@ -120,10 +144,16 @@ describe('normalizeCrop', () => {
     expect(c).toEqual({ x: 0.1, y: 0.2, w: 0.5, h: 0.4 });
   });
 
-  it('clamps a width that overflows past 1', () => {
-    const c = normalizeCrop({ x: 0.8, y: 0, w: 0.5, h: 1 });
-    expect(c!.x).toBe(0.8);
-    expect(c!.w).toBeCloseTo(0.2);
+  it('drops rounding noise past the bitmap edge', () => {
+    const c = normalizeCrop({ x: 0.8, y: -1e-9, w: 0.2 + 1e-9, h: 0.5 })!;
+    expect(c.x + c.w).toBe(1);
+    expect(c.y).toBe(0);
+    expect(c.h).toBeCloseTo(0.5);
+  });
+
+  it('keeps an imported crop that reaches outside the bitmap', () => {
+    const inset = { x: -0.25, y: 0.1, w: 1.5, h: 1.2 };
+    expect(normalizeCrop(inset)).toEqual(inset);
   });
 });
 

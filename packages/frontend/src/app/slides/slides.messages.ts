@@ -22,12 +22,28 @@ export const slidesMessages = defineMessages({
     resizeNotes: "Resize speaker notes",
     slideOf: (n: number, total: number) => `Slide ${n} of ${total}`,
     slideN: (n: number) => `Slide ${n}`,
+    commentPin: (count: number, orphan: boolean) =>
+      `Comment thread, ${count === 1 ? "1 comment" : `${count} comments`}${
+        orphan ? ", on a deleted object" : ""
+      }`,
+    commentOnDeletedSlide: "Deleted slide",
+    commentOnDeletedObject: (slide: string) => `${slide}, deleted object`,
     addSlide: "Add slide",
     // The thumbnail strip's long-press menu (phone).
     duplicateSlide: "Duplicate slide",
     deleteSlide: "Delete slide",
     moveSlideLeft: "Move left",
     moveSlideRight: "Move right",
+    addSection: "Add section",
+    renameSection: "Rename section",
+    moveSectionLeft: "Move section left",
+    moveSectionRight: "Move section right",
+    removeSection: "Remove section",
+    sectionName: "Section name",
+    sectionLabel: (name: string, count: number) =>
+      `${name}, ${count} ${count === 1 ? "slide" : "slides"}`,
+    save: "Save",
+    cancel: "Cancel",
     zoomToFit: "Zoom to fit",
     fit: "Fit",
     sendToChat: "Send to chat",
@@ -62,6 +78,10 @@ export const slidesMessages = defineMessages({
       label: "Export",
       button: "Export presentation",
       done: (title: string) => `Exported "${title}"`,
+      commentsLeftOut: (n: number) =>
+        `${n} comment ${n === 1 ? "thread" : "threads"} on deleted slides left out of the file.`,
+      objectsLeftOut: (n: number) =>
+        `${n} embedded ${n === 1 ? "file" : "files"} left out: the picture is rotated, flipped or tiled.`,
       failed: (title: string) => `Couldn't export "${title}". Try again.`,
     },
     theme: {
@@ -147,11 +167,24 @@ export const slidesMessages = defineMessages({
     resizeNotes: "발표자 노트 크기 조정",
     slideOf: (n: number, total: number) => `슬라이드 ${n}/${total}`,
     slideN: (n: number) => `슬라이드 ${n}`,
+    commentPin: (count: number, orphan: boolean) =>
+      `댓글 스레드, 댓글 ${count}개${orphan ? ", 삭제된 개체" : ""}`,
+    commentOnDeletedSlide: "삭제된 슬라이드",
+    commentOnDeletedObject: (slide: string) => `${slide}, 삭제된 개체`,
     addSlide: "슬라이드 추가",
     duplicateSlide: "슬라이드 복제",
     deleteSlide: "슬라이드 삭제",
     moveSlideLeft: "왼쪽으로 이동",
     moveSlideRight: "오른쪽으로 이동",
+    addSection: "구역 추가",
+    renameSection: "구역 이름 바꾸기",
+    moveSectionLeft: "구역을 왼쪽으로 이동",
+    moveSectionRight: "구역을 오른쪽으로 이동",
+    removeSection: "구역 제거",
+    sectionName: "구역 이름",
+    sectionLabel: (name: string, count: number) => `${name}, 슬라이드 ${count}개`,
+    save: "저장",
+    cancel: "취소",
     zoomToFit: "화면에 맞추기",
     fit: "맞춤",
     sendToChat: "채팅으로 보내기",
@@ -185,6 +218,10 @@ export const slidesMessages = defineMessages({
       label: "내보내기",
       button: "프레젠테이션 내보내기",
       done: (title: string) => `"${title}"을(를) 내보냈습니다`,
+      commentsLeftOut: (n: number) =>
+        `삭제된 슬라이드의 댓글 스레드 ${n}개는 파일에 포함되지 않았습니다.`,
+      objectsLeftOut: (n: number) =>
+        `그림을 회전하거나 뒤집거나 바둑판식으로 배열한 개체 ${n}개는 원본 파일 없이 그림만 내보냈습니다.`,
       failed: (title: string) =>
         `"${title}"을(를) 내보내지 못했습니다. 다시 시도하세요.`,
     },

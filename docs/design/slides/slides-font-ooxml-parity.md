@@ -95,14 +95,16 @@ property the user can reset.
 | `<a:highlight>` | `backgroundColor` | ✅ | ✅ | ❌ hidden (deferred) | — |
 | `@baseline` super/sub | `superscript`/`subscript` | ✅ | ✅ (A1) | ❌ (deferred) | A1 |
 | `<a:hlinkClick>` | `href` | ✅ | ✅ (A2) | (link flow) | A2 |
-| `@cap` all/small | — | ❌ | ❌ | ❌ | B.3 (deferred) |
+| `@cap` all/small | `caps` | ✅ (B.3) | ✅ (B.3) | ❌ (deferred) | B.3 |
 | `@u` style + `<a:uFill>` | `underlineStyle`/`underlineColor` | ✅ (B.2) | ✅ (B.2) | ❌ (deferred) | B.2 |
 | `@strike` dbl | `strikeStyle` | ✅ (B.1) | ✅ (B.1) | ❌ (deferred) | B.1 |
 | `@spc` letter spacing | `letterSpacing` | ✅ (B.4) | ✅ (B.4) | ❌ (deferred) | B.4 |
-| `<a:gradFill>` text fill | — | ❌ | ❌ | ❌ | C |
-| `<a:ln>` text outline | — | ❌ | ❌ | ❌ | C |
-| `<a:effectLst>` text effects | — | ❌ | ❌ | ❌ | C |
-| `<a:ea>` / `<a:cs>` typefaces | — | ❌ (render fallback) | ❌ | n/a | D |
+| `<a:gradFill>` / `<a:pattFill>` text fill | `color` (`PaintedColor`) | ✅ | ✅ | ❌ | C |
+| `<a:ln>` text outline, `<a:noFill>` | `textEffects.outline`, `.hollow` | ✅ | ✅ | ❌ | C |
+| `<a:effectLst>` outer shadow, glow | `textEffects.shadow`, `.glow` | ✅ | ✅ | ❌ | C |
+| `<a:ea>` / `<a:cs>` typefaces | `eaFontFamily`, `csFontFamily` | ✅ | ✅ | n/a | D |
+| `<a:sym>` | text mapped to Unicode | ✅ | as Unicode | n/a | D |
+| `<a:fld>` slide number, dates | `field` | ✅ | ✅ | ❌ | D |
 
 ### Phase A — close PPTX round-trip losses (export only)
 
@@ -183,44 +185,123 @@ Every new field is added to `CLEAR_INLINE_STYLE` and both
 - **`strikeStyle?: 'single' | 'double'`** (`@strike`
   `sngStrike`/`dblStrike`) — **shipped (B.1).** `strikethrough: true`
   with no style = single; double renders as two hairlines.
-- **`caps?: 'all' | 'small'`** (`@cap`) — **deferred (B.3).** A correct
-  implementation is more invasive than the other three: caps is a
-  *display-only* attribute (Word/Docs copy the original case, not the
-  rendered uppercase), so a `toUpperCase` on the shared segment text
-  would corrupt copy/selection and can shift character offsets (e.g.
-  `ß`→`SS`). Rendering it faithfully needs a separate `displayText` layer
-  on `LayoutRun` used by measure + paint but not by copy/offset math, and
-  `'small'` (small caps) additionally needs per-glyph size reduction. That
-  layout-engine design is tracked as its own follow-up rather than bundled
-  here.
+- **`caps?: 'all' | 'small'`** (`@cap`, DOCX `w:caps` / `w:smallCaps`) —
+  **shipped (B.3).** Display-only: the model, `LayoutRun.text`, copy and
+  every offset keep the typed text. `drawnPieces` (docs
+  `view/drawn-text.ts`) turns stored text into what is drawn, small capitals
+  at 80 %. `measureDrawnText` wraps every measurement with it, so
+  `charOffsets` has one entry per stored character even where the capital is
+  longer (`ß` is drawn `SS`), and the canvas, PDF and MCP preview painters
+  draw the same pieces.
 - **`underlineStyle?`** (`'single' | 'double' | 'heavy' | 'dotted' |
   'dashed' | 'wavy'`) + **`underlineColor?: StoredColor`** — map the
   OOXML `@u` enum (17 values collapsed to this representative set) and
   `<a:uFill>`. `underline: true` with no style = single (today's
-  behavior).
+  behavior). A PPTX import adds **`underlineKind`**, the exact `@u` value, and
+  **`underlineWidth`** (points, `uLn w`). They count only while they agree with
+  `underlineStyle`, which an older client may have changed since; without them
+  Docs' own lines are drawn (`model/underline.ts`).
+- **`baselineShift?: number`** (share of the font size, `@baseline`) says how far
+  a super- or subscript run is moved. Absent, Docs' own two positions apply.
+  The glyphs shrink to 60 % at any shift.
 - **`letterSpacing?: number`** (points; negative = condensed) — map
   `@spc` (hundredths of a point in OOXML); affects measure + paint.
 
 ### Phase C — presentation text effects (Slides-side extension)
 
-These do not belong in the Docs model. Add a Slides-side per-run
-extension that reuses the existing shape fill/effects models.
+Shipped for import, rendering, the server preview and export; there is no
+toolbar for them. The run keys live in docs' `model/run-extras.ts`, because the
+shared engine paints them. The word processor never writes them, its Yorkie
+codec ignores them, and `readRunExtras` bounds what peers and
+`PUT .../content` send.
 
-- **Text gradient fill** (`<a:gradFill>`) — today only `<a:solidFill>`
-  maps to `color`. Reuse the Slides `GradientFill` model
-  ([slides-gradient-fill.md](slides-gradient-fill.md)).
-- **Text outline** (`<a:ln>`).
-- **Text effects** (`<a:effectLst>`: drop shadow / reflection / glow) —
-  reuse the shape `effects` model
-  ([slides-format-effects.md](slides-format-effects.md)).
+- **Gradient, pattern and picture fill** is a `PaintedColor`
+  ([slides-gradient-fill.md](slides-gradient-fill.md)): an older client shows
+  its average color. Docs asks the host for the paint
+  (`PaintLayoutOpts.textPaint`). The gradient spans the line box across
+  neighbouring runs of the same color. OOXML does not say what it spans; this is
+  our reading.
+- **Outline-only text** stores `hollow` next to the outline, and the outline's
+  color as `color`, so that an older client draws solid text in that color.
+- **Shadow and glow** are painted for the whole line before any glyph, so one
+  run's shadow never falls on its neighbour. The canvas has no glow: it is
+  half solid outline and half blur, which is an approximation.
+- **Inner shadow and reflection** need the text as a picture of its own. Docs
+  asks the host for them (`PaintLayoutOpts.silhouette`), and Slides paints them
+  as it does those of elements. A reflection is mirrored about the lowest ink of
+  neighbouring runs that share it.
+- **WordArt warps** (`TextBody.warp`, `<a:prstTxWarp>`) take their paths from
+  the ECMA-376 definitions (`shapes/preset-text-warps.generated.ts`). How text
+  lies between or on them is not in the standard; `shapes/text-warp.ts` ports
+  what docx4j measured of Word. Canvas text exposes no glyph outlines, so
+  text between two paths is painted flat and its bitmap laid over a mesh of
+  triangles, once, and kept (`warped-text.ts`). On a single path whole glyphs are
+  turned. Effects that all runs share are applied to the bent text; an
+  outline is bent with the glyphs. In-place editing and link areas stay flat.
+- **Soft edges** go through the same silhouette painter. **Slanted, scaled and
+  blurred reflections** store what differs from a plain one (`ReflectionCopy`),
+  so an older client mirrors the text straight down.
+- **Gradient and picture outlines and underlines** are paints on their own
+  colors (`RunPaints`), spanning the same neighbours as a gradient fill.
+- **3-D text** (`TextBody.threeD`) is described in
+  [slides-format-effects.md](slides-format-effects.md).
+- **Counted** (`ImportReport.textApproximated`): preset shadows with a
+  perspective, `blur` and `fillOverlay`, wireframes, and a dash on `uLn`, which
+  no rule combines with the kind of underline in `u`.
 
 ### Phase D — round-trip fidelity
 
-- **`fontFamilyEA?` / `fontFamilyCS?`** — store the East-Asian
-  (`<a:ea>`) and complex-script (`<a:cs>`) typefaces separately instead
-  of relying on the renderer's Noto fallback, so a PPTX authored with
-  distinct CJK/Latin fonts round-trips its `<a:ea>` face. Render-time
-  script detection picks the face per character run.
+- **`eaFontFamily?` / `csFontFamily?`** hold `<a:ea>` and `<a:cs>`. Without
+  them a run has one family, as before. `drawnPieces` (docs
+  `view/drawn-text.ts`) splits a run by script for measuring, painting, PDF and
+  the font-usage walk alike. An empty theme `ea` / `cs` falls back to the
+  theme's `<a:font script="…">` entry for the script of the text; the run's
+  `lang` only decides between the Han scripts. Picking a family in the toolbar
+  clears both, since the user means all of the text. Export names the one family
+  as `ea` / `cs` too when the text needs it, because that is what we painted.
+- **Symbol fonts.** Text in Symbol, Wingdings 1-3 or Webdings, by `<a:sym>` or
+  as its own font, becomes Unicode (`import/pptx/symbol-fonts.ts`). A code with
+  no Unicode character stays and is counted.
+  [slides-fonts.md](slides-fonts.md) says which fonts draw them.
+
+### Fields
+
+`InlineStyle.field` (`{ type, lang }`) marks a run whose text is computed. The
+run keeps its last text, so older clients and the word processor show that.
+Painters, thumbnails, the slideshow, PDF and the server preview replace it
+through `withLiveFields` (`model/fields.ts`).
+
+- **Slide number** (`slidenum`) is the slide's position, counted from
+  `meta.firstSlideNumber` (`<p:presentation firstSlideNum>`), hidden slides
+  included.
+- **Dates** (`datetime`, `datetime1`-`13`, `datetimeFigureOut`) show the
+  viewer's current date in the run's language, as PowerPoint does when it opens
+  a file. Two people in different time zones can see different dates. Nothing is
+  written for it: a date written on viewing would make every open an edit, and
+  peers would overwrite each other.
+- **Editing.** The box opens with the live text. `settleFields` puts the stored
+  text back on commit, splits off what was typed at either end, and turns a
+  field changed inside into ordinary text.
+- **Visibility.** A slide shows the number, date and footer placeholders it
+  holds itself; those of its layout or master are never drawn, and `<p:hf>` only
+  tells PowerPoint which to add to new slides. A field in an ordinary text box
+  of a layout or master is decoration, and shows on every slide.
+- A **board** has no slides to number and keeps the stored text.
+
+### Links
+
+A link is one string, in `InlineStyle.href` or `data.link` of a text box, shape,
+picture, group or table: a URL that passes `isSafeUrl`, `#slide=<encoded slide
+id>`, or `#slide:next|previous|first|last` (`model/links.ts`). Older clients
+refuse the last two as unsafe URLs. Next, previous, first and last pass over
+hidden slides.
+
+`slideLinkAreas` paints the slide into a recording context, so an area is where
+the canvas really put the text or shape. The slideshow, the PDF and
+the pointer cursor use it. In the editor, following a text link goes to the
+slide, and an element's link is in its context menu (open, remove). Links on connectors and charts, mouse-over links, other
+actions (`hlinkfile`, macros, end show) and unsafe URLs are dropped and counted
+in `ImportReport.linksDropped`.
 
 ### Testing
 

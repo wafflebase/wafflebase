@@ -3,7 +3,18 @@ import {
   isJumpableSheetTab,
   type UndoJumpTarget,
 } from "@/app/spreadsheet/undo-jump";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -67,7 +78,8 @@ import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { docsFitLabel, useDocsZoomController } from "@/app/docs/docs-zoom";
 import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
-import type { SlidesEditor, Theme } from "@wafflebase/slides";
+import type { SlidesEditor } from "@wafflebase/slides";
+import { useSlideTheme } from "@/app/slides/use-slide-theme";
 import { setImageUrlResolver as setSlidesImageUrlResolver } from "@wafflebase/slides";
 import { setImageUrlResolver as setNotesImageUrlResolver } from "@wafflebase/notes";
 import { setImageUrlResolver as setSheetsImageUrlResolver } from "@/app/spreadsheet/image-cache";
@@ -83,6 +95,11 @@ import {
   SlidesMemoryContext,
   useSlidesMemory,
 } from "@/app/slides/slides-view-memory";
+import { SlidesCommentsProvider } from "@/app/slides/comments/slides-comments-provider";
+import {
+  SlidesCommentsPanel,
+  SlidesCommentsToggle,
+} from "@/app/slides/comments/slides-comments-panel";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import {
   Sheet,
@@ -542,6 +559,53 @@ function SharedSlidesLayout({
   );
 }
 
+/** The comments panel's flag, out of a shared deck's one right-hand slot. */
+function useSharedCommentsPanel<P extends string>(
+  open: P | "comments" | null,
+  setOpen: Dispatch<SetStateAction<P | "comments" | null>>,
+) {
+  const setCommentsOpen = useCallback(
+    (next: boolean) =>
+      setOpen((p) => (next ? "comments" : p === "comments" ? null : p)),
+    [setOpen],
+  );
+  return [open === "comments", setCommentsOpen] as const;
+}
+
+/**
+ * A shared deck's comments. As in a shared document, everyone reads them and a
+ * signed-in visitor with an editor link writes them; an anonymous one does not.
+ */
+function SharedSlidesComments({
+  store,
+  readOnly,
+  panel,
+  children,
+}: {
+  store: YorkieSlidesStore | null;
+  readOnly: boolean;
+  panel: readonly [boolean, (open: boolean) => void];
+  children: ReactNode;
+}) {
+  const { doc } = useDocument<YorkieSlidesRoot>();
+  const { data: user } = useQuery({
+    queryKey: ["me", "optional"],
+    queryFn: fetchMeOptional,
+    retry: false,
+  });
+  return (
+    <SlidesCommentsProvider
+      doc={doc}
+      store={store}
+      user={user}
+      readOnly={readOnly}
+      panel={panel}
+    >
+      {children}
+    </SlidesCommentsProvider>
+  );
+}
+
 function SharedDesktopSlidesLayout({
   resolved,
   readOnly,
@@ -553,12 +617,13 @@ function SharedDesktopSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const [currentThemeId, setCurrentThemeId] = useState("default-light");
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
   // Which right-side editing panel is docked. Mirrors the owner route
   // (`slides-detail.tsx`) so editor share links get the same theme /
   // format / motion panels. Stays null (unused) for read-only viewers.
-  type RightPanel = "theme" | "format" | "motion" | null;
+  type RightPanel = "theme" | "format" | "motion" | "comments" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  const commentsPanel = useSharedCommentsPanel(rightPanel, setRightPanel);
   // Session-scoped zoom controller shared between SlidesView (drives
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef keeps
   // identity stable across the layout's lifetime. Remembered under the
@@ -571,20 +636,6 @@ function SharedDesktopSlidesLayout({
     docId: token,
   });
 
-  useEffect(() => {
-    if (!store) return;
-    setCurrentThemeId(store.read().meta.themeId);
-    return store.onChange(() => {
-      setCurrentThemeId(store.read().meta.themeId);
-    });
-  }, [store]);
-
-  const activeTheme = useMemo<Theme | null>(() => {
-    if (!store) return null;
-    const doc = store.read();
-    return doc.themes.find((t) => t.id === currentThemeId) ?? null;
-  }, [store, currentThemeId]);
-
   // Image insert is gated on workspace-scoped auth (see image-upload.ts),
   // which share-link viewers don't have. Surface a toast instead of
   // silently dropping the click.
@@ -593,13 +644,17 @@ function SharedDesktopSlidesLayout({
   }, []);
 
   return (
+    <SharedSlidesComments store={store} readOnly={readOnly} panel={commentsPanel}>
     <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
-        <UserPresence />
+        <div className="flex items-center gap-2">
+          <SlidesCommentsToggle />
+          <UserPresence />
+        </div>
       </header>
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<Loader />}>
@@ -631,12 +686,12 @@ function SharedDesktopSlidesLayout({
               onStoreReady={setStore}
               zoomController={zoomControllerRef.current}
             />
-            {/* rightPanel is only ever set by the toolbar above, which is
-                gated on !readOnly — so these never render for a viewer. */}
+            {/* These three are only ever set by the toolbar above, which is
+                gated on !readOnly — so they never render for a viewer. */}
             {rightPanel === "theme" && store && (
               <ThemePanel
                 store={store}
-                currentThemeId={currentThemeId}
+                currentMasterId={currentMasterId}
                 onClose={() => setRightPanel(null)}
               />
             )}
@@ -654,10 +709,12 @@ function SharedDesktopSlidesLayout({
                 onClose={() => setRightPanel(null)}
               />
             )}
+            <SlidesCommentsPanel />
           </div>
         </Suspense>
       </div>
     </div>
+    </SharedSlidesComments>
   );
 }
 
@@ -680,12 +737,16 @@ function SharedMobileSlidesLayout({
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  const [currentThemeId, setCurrentThemeId] = useState("default-light");
+  const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
   // Which editing panel is open as a bottom sheet — mirrors the owner
   // mobile route so editor share links get theme / format / motion.
-  type RightPanel = "theme" | "format" | "motion" | null;
+  type RightPanel = "theme" | "format" | "motion" | "comments" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
-  const panelMeta = rightPanel ? sharedMessages().panels[rightPanel] : null;
+  const commentsPanel = useSharedCommentsPanel(rightPanel, setRightPanel);
+  const panelMeta =
+    rightPanel && rightPanel !== "comments"
+      ? sharedMessages().panels[rightPanel]
+      : null;
   // The phone canvas's zoom (pinch, double-tap, Fit chip, the ⋮ menu for
   // an editor), remembered under the share token.
   const zoomControllerRef = useRef<ZoomController>(
@@ -696,32 +757,22 @@ function SharedMobileSlidesLayout({
     docId: token,
   });
 
-  useEffect(() => {
-    if (!store) return;
-    setCurrentThemeId(store.read().meta.themeId);
-    return store.onChange(() => {
-      setCurrentThemeId(store.read().meta.themeId);
-    });
-  }, [store]);
-
-  const activeTheme = useMemo<Theme | null>(() => {
-    if (!store) return null;
-    const doc = store.read();
-    return doc.themes.find((t) => t.id === currentThemeId) ?? null;
-  }, [store, currentThemeId]);
-
   const handleImagePick = useCallback(() => {
     toast.info(sharedMessages().imageUploadUnavailable);
   }, []);
 
   return (
+    <SharedSlidesComments store={store} readOnly={readOnly} panel={commentsPanel}>
     <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-base font-medium">{resolved.title}</h1>
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
-        <UserPresence />
+        <div className="flex items-center gap-2">
+          <SlidesCommentsToggle />
+          <UserPresence />
+        </div>
       </header>
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<Loader />}>
@@ -754,9 +805,10 @@ function SharedMobileSlidesLayout({
           />
         </Suspense>
       </div>
+      <SlidesCommentsPanel />
       {!readOnly && (
         <Sheet
-          open={rightPanel !== null}
+          open={panelMeta !== null}
           onOpenChange={(o) => {
             if (!o) setRightPanel(null);
           }}
@@ -776,7 +828,7 @@ function SharedMobileSlidesLayout({
                 <ThemePanel
                   variant="sheet"
                   store={store}
-                  currentThemeId={currentThemeId}
+                  currentMasterId={currentMasterId}
                   onClose={() => setRightPanel(null)}
                 />
               )}
@@ -801,6 +853,7 @@ function SharedMobileSlidesLayout({
         </Sheet>
       )}
     </div>
+    </SharedSlidesComments>
   );
 }
 

@@ -15,7 +15,7 @@
  * only as long as the list that asked for it (`releasePreviewFontLinks`).
  */
 import { useEffect } from 'react';
-import { MAX_FONT_SIZE } from '@wafflebase/docs';
+import { MAX_FONT_SIZE, setSymbolFontLoader, SYMBOL_FONTS } from '@wafflebase/docs';
 import { FONT_CATALOG_DATA } from './font-catalog.data';
 import { BRAND_FONT_FAMILIES, loadBrandFonts } from '@/lib/brand-fonts';
 
@@ -106,7 +106,27 @@ const CATALOG_INDEX: ReadonlyMap<string, FontEntry> = new Map(
   FONT_CATALOG.map((entry) => [entry.family, entry]),
 );
 
+/** Whether the curated catalog serves `family` as a web font. */
+export function isCatalogWebFont(family: string): boolean {
+  return CATALOG_INDEX.get(family)?.webFont === true || SYMBOL_WEIGHTS.has(family);
+}
+
 const DEFAULT_WEIGHTS = '400;700';
+
+/** Families the menu does not offer, loaded for the characters they have. */
+const SYMBOL_WEIGHTS: ReadonlyMap<string, string> = new Map([
+  ['Noto Sans Symbols 2', '400'],
+  ['Noto Sans Symbols', '400;700'],
+  ['Noto Sans Math', '400'],
+]);
+let symbolFonts: Promise<void> | undefined;
+setSymbolFontLoader(() => {
+  // A canvas asks for a font only when it is painted after the stylesheet is
+  // there, so let the open editors paint again then.
+  symbolFonts ??= Promise.all(SYMBOL_FONTS.map((family) => ensureFontLink(family))).then(() => {
+    globalThis.document?.fonts?.dispatchEvent(new Event('loadingdone'));
+  });
+});
 
 /** A single `family=Name:wght@…` query segment for the css2 endpoint. */
 function familyParam(family: string, weights?: string): string {
@@ -205,7 +225,7 @@ export function ensureFontLink(family: string, weights?: string): Promise<void> 
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.dataset.wafflebaseFont = family;
-  link.href = css2Url([familyParam(family, weights ?? entry?.weights)]);
+  link.href = css2Url([familyParam(family, weights ?? entry?.weights ?? SYMBOL_WEIGHTS.get(family))]);
   const settled = new Promise<void>((resolve) => {
     link.addEventListener('load', () => resolve(), { once: true });
     link.addEventListener('error', () => resolve(), { once: true });

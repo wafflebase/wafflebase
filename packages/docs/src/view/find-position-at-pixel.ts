@@ -1,4 +1,5 @@
-import type { DocumentLayout } from './layout.js';
+import type { DocumentLayout, LayoutBlock, LayoutLine } from './layout.js';
+import { columnAt } from './flow-lines.js';
 import { hitTestLineAffinity } from './visual-line.js';
 
 /**
@@ -61,6 +62,17 @@ export function findPositionAtPixel(
 ): PixelPosition | null {
   if (layout.blocks.length === 0) return null;
 
+  // Columns put lines side by side, so `y` alone does not name one.
+  if (layout.columns) {
+    const column = columnAt(layout.columns, x);
+    for (const lb of layout.blocks) {
+      const li = lb.lines.findIndex((l) => l.column === column
+        && y >= lb.y + l.y && y < lb.y + l.y + l.height);
+      if (li !== -1) return positionOnLine(lb, li, x);
+    }
+    return null;
+  }
+
   // Find target block by strict-y. We do NOT clamp: the wrapper handles
   // clicks above the first block / below the last block (it has page-
   // shaped knowledge — gap snapping, last-page clamping). A standalone
@@ -90,6 +102,11 @@ export function findPositionAtPixel(
   }
   if (targetLineIndex === -1) return null;
 
+  return positionOnLine(lb, targetLineIndex, x);
+}
+
+/** The position nearest to layout-local `x` on one line of a block. */
+function positionOnLine(lb: LayoutBlock, targetLineIndex: number, x: number): PixelPosition {
   const line = lb.lines[targetLineIndex];
 
   // Empty line — tables (whose body is rendered separately), horizontal
@@ -120,7 +137,15 @@ export function findPositionAtPixel(
   // Layout-local x is relative to the layout origin. Body blocks have
   // `lb.x === 0`, so subtracting `lb.x` here is a no-op today but keeps
   // the math correct if a future layout pass starts indenting blocks.
-  const localX = x - lb.x;
+  const localX = x - lb.x - (line.x ?? 0);
+
+  if (line.bidi) {
+    const hit = offsetOnBidiLine(line, localX);
+    const offset = charsBeforeLine + hit.offset;
+    // Where the direction changes one offset has two places. `forward` keeps
+    // the caret on the character that was clicked.
+    return { blockId: lb.block.id, offset, lineAffinity: hit.leading ? 'forward' : affinityForOffset(offset) };
+  }
 
   // Before start of line (clicked in the leading margin / indent).
   const firstRun = line.runs[0];
@@ -140,25 +165,7 @@ export function findPositionAtPixel(
   for (const run of line.runs) {
     if (localX >= run.x && localX <= run.x + run.width) {
       const localRunX = localX - run.x;
-      let charOffset = 0;
-      const offsets = run.charOffsets;
-      if (offsets.length > 0 && localRunX > 0) {
-        let lo = 0;
-        let hi = offsets.length - 1;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (offsets[mid] < localRunX) {
-            lo = mid + 1;
-          } else {
-            hi = mid;
-          }
-        }
-        // `lo` is the first index where `offsets[lo] >= localRunX`.
-        // Snap to nearest: compare midpoint between prev and current.
-        const prev = lo > 0 ? offsets[lo - 1] : 0;
-        charOffset = (localRunX - prev < offsets[lo] - localRunX) ? lo : lo + 1;
-      }
-      const clampedOffset = Math.min(charOffset, run.text.length);
+      const clampedOffset = Math.min(nearestChar(run.charOffsets, localRunX), run.text.length);
       const offset = charsBeforeLine + charsBeforeRun + clampedOffset;
       return {
         blockId: lb.block.id,
@@ -196,4 +203,39 @@ export function findPositionAtPixel(
     offset: endOffset,
     lineAffinity: 'backward',
   };
+}
+
+/** The character boundary closest to `x` in a run's cumulative `offsets`. */
+function nearestChar(offsets: readonly number[], x: number): number {
+  if (offsets.length === 0 || x <= 0) return 0;
+  let lo = 0;
+  let hi = offsets.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  // `lo` is the first index where `offsets[lo] >= x`.
+  // Snap to nearest: compare midpoint between prev and current.
+  const prev = lo > 0 ? offsets[lo - 1] : 0;
+  return x - prev < offsets[lo] - x ? lo : lo + 1;
+}
+
+/** Characters before `x` on a line whose runs are not in `x` order. */
+function offsetOnBidiLine(line: LayoutLine, x: number): { offset: number; leading: boolean } {
+  let best = { offset: 0, leading: false };
+  let distance = Infinity;
+  let before = 0;
+  for (const run of line.runs) {
+    const d = Math.max(run.x - x, x - (run.x + run.width), 0);
+    // A soft break ends the line; its zero width must not win a tie.
+    if (d < distance && run.text !== '\n') {
+      distance = d;
+      const into = Math.min(run.width, Math.max(0, x - run.x));
+      const chars = Math.min(nearestChar(run.charOffsets, run.rtl ? run.width - into : into), run.text.length);
+      best = { offset: before + chars, leading: chars === 0 && before > 0 };
+    }
+    before += run.charEnd - run.charStart;
+  }
+  return best;
 }

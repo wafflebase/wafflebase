@@ -28,6 +28,26 @@ const columnData = (): ChartElement['data'] => ({
   ],
 });
 
+describe('drawChart without a format', () => {
+  it('lays `bar` charts down and keeps `column` charts upright', () => {
+    const texts = (kind: 'bar' | 'column') => {
+      const ctx = createCtxSpy();
+      const at = new Map<string, { x: number; y: number }>();
+      ctx.fillText = ((t: string, x: number, y: number) => void at.set(t, { x, y })) as never;
+      drawChart(asCtx(ctx), size, { ...columnData(), kind }, THEME);
+      return at;
+    };
+    const lying = texts('bar');
+    expect(lying.get('Q1')!.x).toBeCloseTo(lying.get('Q3')!.x);
+    expect(lying.get('Q1')!.y).toBeGreaterThan(lying.get('Q3')!.y);
+    // The legend that more than one series gets by default.
+    expect(lying.has('B')).toBe(true);
+    const upright = texts('column');
+    expect(upright.get('Q1')!.y).toBeCloseTo(upright.get('Q3')!.y);
+    expect(upright.get('Q1')!.x).toBeLessThan(upright.get('Q3')!.x);
+  });
+});
+
 describe('niceTicks', () => {
   it('rounds the axis max up to a nice step', () => {
     expect(niceTicks(23).max).toBeGreaterThanOrEqual(23);

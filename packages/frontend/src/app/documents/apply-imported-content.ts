@@ -6,6 +6,7 @@ import type { Document as DocsDocument } from "@wafflebase/docs";
 import type {
   ElementInit,
   Endpoint,
+  SlideCommentThread,
   SlidesDocument,
   SlidesStore,
 } from "@wafflebase/slides";
@@ -14,6 +15,7 @@ import { initialDocsRoot, type YorkieDocsRoot } from "@/types/docs-document";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import { initialBoardRoot, type YorkieBoardRoot } from "@/types/board-document";
 import { YorkieDocStore } from "@/app/docs/yorkie-doc-store";
+import { writeImportedComments } from "@/app/slides/comments/slides-comment-store";
 import { ensureSlidesRoot } from "@/app/slides/yorkie-slides-store";
 import { YorkieBoardStore } from "@/app/board/yorkie-board-store";
 
@@ -25,7 +27,7 @@ import { YorkieBoardStore } from "@/app/board/yorkie-board-store";
 export type ImportedContent =
   | { type: "sheet"; document: SpreadsheetDocument }
   | { type: "doc"; document: DocsDocument }
-  | { type: "slides"; document: SlidesDocument }
+  | { type: "slides"; document: SlidesDocument; comments?: SlideCommentThread[] }
   | { type: "board"; elements: ElementInit[] };
 
 /**
@@ -259,6 +261,8 @@ export async function applyImportedContent(
         r.masters = parsed.masters;
         r.layouts = parsed.layouts as unknown as YorkieSlidesRoot["layouts"];
         r.slides = parsed.slides as unknown as YorkieSlidesRoot["slides"];
+        r.sections = parsed.sections ?? [];
+        writeImportedComments(r, content.comments ?? []);
       });
       ensureSlidesRoot(doc);
       await client.detach(doc);

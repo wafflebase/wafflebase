@@ -18,11 +18,17 @@ import {
   estimateMeasurer,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideStaticElements,
+  slideTheme,
+  fieldContext,
+  withLiveFields,
   SLIDE_WIDTH,
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
 import { resolveFill, resolvePaint } from './color';
+import { paintServer, pictureServer } from './paint';
 import {
+  defsMarkup,
   imageMarkup,
   MAX_SCENE_ELEMENTS,
   newStats,
@@ -33,7 +39,12 @@ import {
   type SceneStats,
 } from './scene';
 import { attrs, svgDocument } from './svg';
-import { horizontalRule, paintListMarker, paintLine } from './text';
+import {
+  horizontalRule,
+  newTextBudget,
+  paintListMarker,
+  paintLine,
+} from './text';
 
 /**
  * What to render, as SVG in the model's own coordinates (slide px, board
@@ -61,8 +72,7 @@ export const NO_IMAGES: SceneImages = { href: () => undefined };
 
 const TEXT_NOTE =
   'Approximate render: text is laid out with estimated glyph widths, so ' +
-  'line breaks can differ slightly from the editor; shadows and image ' +
-  'crops are not drawn.';
+  'line breaks can differ slightly from the editor.';
 
 function statNotes(stats: SceneStats): string[] {
   const out: string[] = [];
@@ -75,6 +85,16 @@ function statNotes(stats: SceneStats): string[] {
   if (stats.imagePlaceholders > 0) {
     out.push(
       `${stats.imagePlaceholders} image(s) drawn as labelled placeholders (not fetchable server-side).`,
+    );
+  }
+  if (stats.pictureFillsMissing > 0) {
+    out.push(
+      `${stats.pictureFillsMissing} picture fill(s) drawn as a plain colour (not fetchable server-side).`,
+    );
+  }
+  if (stats.effectsSkipped > 0) {
+    out.push(
+      `${stats.effectsSkipped} shadow(s), glow(s), bevel(s) or compound outline(s) left out: too much to draw.`,
     );
   }
   if (stats.charts > 0) {
@@ -114,24 +134,32 @@ export function slideScene(
   }
   const meta = deck.meta ?? ({} as SlidesDocument['meta']);
   const theme: Theme =
-    deck.themes?.find((t) => t.id === meta.themeId) ??
-    deck.themes?.[0] ??
-    defaultLight;
+    slideTheme(current, deck) ?? deck.themes?.[0] ?? defaultLight;
   const width = SLIDE_WIDTH;
   const height = deckSlideHeight({ slideHeight: meta.slideHeight });
   const stats = newStats();
   const ctx: SceneContext = {
     theme,
     fontScale: deckFontScale(meta.pxPerPt),
+    view: { w: width, h: height },
     measurer: estimateMeasurer(),
     images,
     stats,
+    defs: new Map(),
+    textBudget: newTextBudget(),
   };
 
   const parts: string[] = [];
   let bg = '#ffffff';
   try {
-    bg = resolveFill(resolveBackgroundFill(current, deck), theme)?.color ?? bg;
+    const fill = resolveBackgroundFill(current, deck);
+    const box = { x: 0, y: 0, w: width, h: height };
+    const server = paintServer(fill, box, theme, ctx.defs);
+    // White paper under a paint that may be translucent.
+    if (server) {
+      parts.push(`<rect ${attrs({ x: 0, y: 0, width, height, fill: bg })}/>`);
+    }
+    bg = server ?? resolveFill(fill, theme)?.color ?? bg;
   } catch {
     bg = resolvePaint({ kind: 'role', role: 'background' }, theme)?.color ?? bg;
   }
@@ -139,23 +167,33 @@ export function slideScene(
   try {
     const bgImage = resolveBackgroundImage(current, deck);
     if (bgImage?.src) {
-      parts.push(
-        imageMarkup(
-          { x: 0, y: 0, w: width, h: height },
-          bgImage.src,
-          'background',
-          'cover',
-          ctx,
-        ),
-      );
+      const box = { x: 0, y: 0, w: width, h: height };
+      const href = images.href(bgImage.src);
+      if (href) {
+        stats.imagesEmbedded += 1;
+        const fill = pictureServer(
+          bgImage,
+          (src) => images.href(src),
+          box,
+          theme,
+          ctx.defs,
+        );
+        parts.push(`<rect ${attrs({ x: 0, y: 0, width, height, fill })}/>`);
+      } else {
+        parts.push(imageMarkup(box, bgImage.src, 'background', 'fill', ctx));
+      }
     }
   } catch {
     // A deck missing layouts/masters has no inherited background image.
   }
-  parts.push(renderElements(current.elements ?? [], ctx));
+  const fields = fieldContext(current, { slides, meta });
+  const statics = withLiveFields(slideStaticElements(current, deck), fields);
+  if (statics.length > 0) parts.push(renderElements([...statics], ctx));
+  const elements = withLiveFields(current.elements ?? [], fields);
+  parts.push(renderElements([...elements], ctx));
   // Anything painted outside the slide is clipped, as in presentation mode.
   const body =
-    `<defs><clipPath id="slide"><rect ${attrs({ x: 0, y: 0, width, height })}/></clipPath></defs>` +
+    `<defs><clipPath id="slide"><rect ${attrs({ x: 0, y: 0, width, height })}/></clipPath>${defsMarkup(ctx)}</defs>` +
     `<g clip-path="url(#slide)">${parts.join('')}</g>`;
   return {
     body,
@@ -242,11 +280,14 @@ export function boardScene(
   const ctx: SceneContext = {
     theme: defaultLight,
     fontScale: 1,
+    view,
     measurer: estimateMeasurer(),
     images,
     stats,
+    defs: new Map(),
+    textBudget: newTextBudget(),
   };
-  const body =
+  const drawn =
     `<rect ${attrs({ x: view.x, y: view.y, width: view.w, height: view.h, fill: '#ffffff' })}/>` +
     renderElements(elements, ctx, (el) => {
       // Only what can show in the viewport is drawn (and counts toward
@@ -261,6 +302,7 @@ export function boardScene(
           b.y + b.h >= v.y)
       );
     });
+  const body = `<defs>${defsMarkup(ctx)}</defs>${drawn}`;
   const r = (v: number) => Math.round(v);
   return {
     body,
@@ -398,12 +440,16 @@ export function docsPageScene(
   const ctx: SceneContext = {
     theme: defaultLight,
     fontScale: 1,
+    view: { w: width, h: height },
     measurer,
     images,
     stats,
+    defs: new Map(),
+    textBudget: newTextBudget(),
   };
   const paint = {
     ...textPaint(ctx),
+    ownUnderlines: false,
     defaultColor: '#000000',
     defaultFont: undefined,
   };

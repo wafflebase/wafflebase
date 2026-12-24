@@ -1,5 +1,5 @@
 import type { Document } from '@wafflebase/docs';
-import type { SlidesDocument } from '@wafflebase/slides/node';
+import type { SlideCommentThread, SlidesDocument } from '@wafflebase/slides/node';
 import type { CliConfig } from '../config/config.js';
 import { parseContentDispositionFilename } from './content-disposition.js';
 // Every identifier interpolated into a request path goes through `seg()`,
@@ -172,7 +172,12 @@ export interface SlideOpResult {
  * the same scene shapes rather than a format of its own.
  */
 export interface BoardContent {
-  meta: { title: string; unit?: 'in' | 'cm'; recentColors?: string[] };
+  meta: {
+    title: string;
+    unit?: 'in' | 'cm';
+    recentColors?: string[];
+    fonts?: { family: string; src: string; weight?: string; style?: 'italic' }[];
+  };
   elements: Record<string, unknown>[];
 }
 
@@ -193,6 +198,11 @@ export interface BoardElementSummary {
   votes?: number;
   author?: string;
 }
+
+/** A deck, with the review comments of the file it was imported from. */
+export type SlidesContentBody = SlidesDocument & {
+  comments?: SlideCommentThread[];
+};
 
 /** A comment thread as the comments endpoint returns it. */
 export interface CommentThread {
@@ -323,6 +333,11 @@ export class HttpClient {
     auth: Record<string, string> = this.authHeaders,
   ): Record<string, string> {
     return { 'Content-Type': 'application/json', ...auth };
+  }
+
+  /** Where the videos and sounds of a deck are read; a file name goes behind it. */
+  documentMediaBase(docId: string): string {
+    return `${this.base}/documents/${seg(docId)}/media`;
   }
 
   private get base(): string {
@@ -598,7 +613,7 @@ export class HttpClient {
       `/documents/${seg(docId)}/content`,
     );
   }
-  putSlidesContent(docId: string, deck: SlidesDocument) {
+  putSlidesContent(docId: string, deck: SlidesContentBody) {
     return this.request<SlidesDocument>(
       'PUT',
       `/documents/${seg(docId)}/content`,
@@ -1134,8 +1149,36 @@ export class HttpClient {
     fileName: string,
     mimeType: string,
   ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('images', bytes, fileName, mimeType);
+  }
+
+  /** Store a font embedded in an imported deck; `url` is its `/fonts/<id>`. */
+  async uploadFont(
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('fonts', bytes, fileName, mimeType);
+  }
+
+  /** Store a video or sound of a deck. Answers `{ id, url }`. */
+  async uploadMedia(
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
+    return this.uploadAsset('media', bytes, fileName, mimeType);
+  }
+
+  /** Multipart upload to a workspace route that answers `{ id, url }`. */
+  private async uploadAsset(
+    route: 'images' | 'fonts' | 'media',
+    bytes: Uint8Array,
+    fileName: string,
+    mimeType: string,
+  ): Promise<ApiResponse<WorkspaceImage>> {
     const { res, sessionExpired } = await this.send(
-      `${this.base}/images`,
+      `${this.base}/${route}`,
       (auth) => {
         // Built per attempt: a FormData body is consumed by the first send.
         const form = new FormData();

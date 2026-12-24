@@ -237,7 +237,7 @@ describe('parseSlide — shape inline text', () => {
     );
   });
 
-  it('does not attach an inset when <a:bodyPr> declares none', async () => {
+  it('spells out the OOXML default insets when <a:bodyPr> declares none', async () => {
     const slide = await parseSlide({
       archive: makeArchive({
         'ppt/slides/slide1.xml': SLIDE_WITH_FILLED_TEXTBOX,
@@ -251,9 +251,9 @@ describe('parseSlide — shape inline text', () => {
     const el = slide!.elements[0];
     expect(el.type).toBe('text');
     if (el.type !== 'text') return;
-    // Empty `<a:bodyPr/>` — the renderer keeps its default; storing an inset
-    // here would shift every plain imported text box.
-    expect(el.data.inset).toBeUndefined();
+    // The renderer insets a text element by 0 when `inset` is absent;
+    // PowerPoint insets it by 0.1in / 0.05in.
+    expect(el.data.inset).toEqual({ left: 91440, top: 45720, right: 91440, bottom: 45720 });
   });
 
   it('carries explicit <a:bodyPr> insets into a text box\'s TextBody.inset', async () => {
@@ -350,9 +350,9 @@ describe('parseSlide — shape inline text', () => {
     expect(fill.angle).toBeCloseTo(Math.PI / 4, 6);
   });
 
-  it('collapses a radial (<a:path>) gradient to a single stop', async () => {
-    // Radial gradients aren't modeled; they must degrade to their first
-    // stop (→ solid downstream), not paint along a wrong linear axis.
+  it('keeps a radial (<a:path>) gradient on its average color', async () => {
+    // A plain `GradientFill` would be painted along a wrong linear axis by
+    // clients that know no other.
     const xml = `<?xml version="1.0"?>
 <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
@@ -385,11 +385,10 @@ describe('parseSlide — shape inline text', () => {
       clrMap: new Map(),
     });
     const el = slide!.elements[0];
-    if (el.type !== 'shape' || el.data.fill?.kind !== 'gradient') {
-      throw new Error('expected a gradient-filled shape');
-    }
-    expect(el.data.fill.stops).toHaveLength(1);
-    expect(el.data.fill.stops[0].color).toEqual({ kind: 'srgb', value: '#0093FF' });
+    expect(el.type === 'shape' && el.data.fill).toMatchObject({
+      kind: 'srgb',
+      paint: { kind: 'gradient', type: 'radial', stops: [{ pos: 0 }, { pos: 1 }] },
+    });
   });
 
   it('defaults a gradient with no <a:lin> to a top→bottom angle', async () => {
@@ -470,27 +469,10 @@ async function strokeOf(prstDash: string) {
 }
 
 describe('parseSlide — <a:prstDash> import', () => {
-  it('maps the dash presets onto the model’s three styles', async () => {
-    // Many-to-one on purpose: OOXML has ten preset values and the model
-    // has three, so every dot-run preset collapses onto `dotted` and
-    // every dash-run one (including the mixed dash-dot presets) onto
-    // `dashed`. `sysDot` and `dash` are the two the exporter writes, so
-    // they are the pair that closes the round trip.
-    for (const val of ['dot', 'sysDot']) {
-      expect((await strokeOf(`<a:prstDash val="${val}"/>`))?.dash).toBe('dotted');
-    }
-    for (const val of [
-      'dash',
-      'sysDash',
-      'lgDash',
-      'dashDot',
-      'sysDashDot',
-      'lgDashDot',
-      'sysDashDotDot',
-      'lgDashDotDot',
-    ]) {
-      expect((await strokeOf(`<a:prstDash val="${val}"/>`))?.dash).toBe('dashed');
-    }
+  it.each(['dot', 'sysDot', 'dash', 'sysDash', 'lgDash', 'dashDot', 'sysDashDot',
+    'lgDashDot', 'sysDashDotDot', 'lgDashDotDot'])('keeps the preset name %s', async (val) => {
+    // PowerPoint draws each with its own pattern, unlike the toolbar's two.
+    expect((await strokeOf(`<a:prstDash val="${val}"/>`))?.dash).toBe(val);
   });
 
   it('leaves `dash` off for an absent, solid or unknown preset', async () => {

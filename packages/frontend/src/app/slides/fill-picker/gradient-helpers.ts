@@ -1,4 +1,10 @@
-import type { GradientFill, GradientStop, ThemeColor, Theme } from '@wafflebase/slides';
+import {
+  representativeColor,
+  type GradientFill,
+  type GradientStop,
+  type Theme,
+  type ThemeColor,
+} from '@wafflebase/slides';
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -67,7 +73,7 @@ export function radToDeg(rad: number): number {
  *  primary when none). Second stop is a lighter variant so the gradient is
  *  visible immediately. */
 export function seedGradient(from: ThemeColor | undefined, theme: Theme): GradientFill {
-  const base: ThemeColor = from ?? { kind: 'role', role: 'accent1' };
+  const base: ThemeColor = from ? representativeColor(from) : { kind: 'role', role: 'accent1' };
   const baseHex = base.kind === 'srgb' ? base.value : theme.colors[base.role] ?? '#4285f4';
   const light = lerpHex(baseHex, '#ffffff', 0.6);
   return {

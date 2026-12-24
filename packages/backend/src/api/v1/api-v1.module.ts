@@ -16,9 +16,11 @@ import { ApiV1SlidesController } from './slides.controller';
 import { ApiV1BoardController } from './board.controller';
 import { ApiV1WorksheetImagesController } from './worksheet-images.controller';
 import { ApiV1ImagesController } from './images.controller';
+import { ApiV1FontsController } from './fonts.controller';
 import { ApiV1ImageReadController } from './image-read.controller';
 import { ApiV1ShareImageUploadController } from './image-share-upload.controller';
 import { ApiV1FilesController } from './files.controller';
+import { ApiV1MediaController } from './media.controller';
 import { ApiV1FoldersController } from './folders.controller';
 import { ApiV1AgentTasksController } from './agent-tasks.controller';
 import { ApiV1SlidesElementsController } from './slides-elements.controller';
@@ -92,9 +94,11 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1SlidesController,
     ApiV1BoardController,
     ApiV1ImagesController,
+    ApiV1FontsController,
     ApiV1ImageReadController,
     ApiV1ShareImageUploadController,
     ApiV1FilesController,
+    ApiV1MediaController,
     ApiV1FoldersController,
     ApiV1AgentTasksController,
     ApiV1SlidesElementsController,

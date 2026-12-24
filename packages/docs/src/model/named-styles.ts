@@ -37,7 +37,7 @@
 
 import { DEFAULT_BLOCK_STYLE } from './types.js';
 import type { Block, BlockStyle, Document, HeadingLevel, InlineStyle } from './types.js';
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from './numeric-attrs.js';
+import { normalizeCaps, normalizeCharScale, normalizeFontSize, normalizeLineHeight } from './numeric-attrs.js';
 import type { SingleLineMetricsFn } from './line-metrics.js';
 
 /**
@@ -147,6 +147,9 @@ function sanitizeRegistryInline(raw: unknown): Partial<InlineStyle> | undefined 
   const charScale = normalizeCharScale(finiteOrUndefined(inline.charScale));
   if (charScale === undefined) delete inline.charScale;
   else inline.charScale = charScale;
+  const caps = normalizeCaps(inline.caps);
+  if (caps === undefined) delete inline.caps;
+  else inline.caps = caps;
   // A named style is character defaults for *text*; an `image` here would be
   // painted under every run of every paragraph the style covers, which no
   // writer of the registry produces and no reader wants.
@@ -600,6 +603,13 @@ export interface BlockSpacingContext {
    * context already reaches every place a line is sized, table cells included.
    */
   singleLineMetrics?: SingleLineMetricsFn;
+  /**
+   * `TextMeasurer.descentShare` for an inline style, memoized by the layout.
+   * Only exact line spacing (`BlockStyle.lineHeightPt`) reads it.
+   */
+  descentShare?: (style: InlineStyle) => number | undefined;
+  /** See `LayoutOptions.breakCjkBySyllable`; here so table cells get it too. */
+  breakCjkBySyllable?: boolean;
 }
 
 /**
@@ -859,6 +869,8 @@ export function materializeBlockSpacing(
     ...block.style,
     ...styleMargins,
     ...clearAuthoredSpacing(opts),
+    // An exact pitch is direct leading, so it goes when authored leading does.
+    ...(block.style.lineHeightPt && !opts?.keepAuthoredLeading ? { lineHeightPt: 0 } : {}),
   };
 }
 

@@ -2,17 +2,28 @@ import type { Block } from '@wafflebase/docs';
 import type {
   ArrowheadStyle,
   AutofitMode,
+  TextDirection,
   Background,
+  ConnectorPreset,
   ConnectorRouting,
+  DeckFont,
+  Element as SlideElement,
   Endpoint,
+  ImageClip,
   Master,
   PlaceholderRef,
+  Section,
   ShapeKind,
+  CustomShow,
   SlideAnimation,
+  SlideTrigger,
   SlideTransition,
+  Stroke,
+  TextBody,
   Theme,
   ThemeColor,
 } from '@wafflebase/slides';
+import type { SlideAnchor, Thread } from './comments';
 
 /**
  * Yorkie document root for the slides editor. Text element bodies
@@ -51,6 +62,8 @@ export interface YorkieSlidesRoot {
      * docs default (96 DPI), preserving prior visuals.
      */
     pxPerPt?: number;
+    /** Number shown on the first slide; matches `Meta.firstSlideNumber`. */
+    firstSlideNumber?: number;
     /**
      * Recently used srgb colors (hex), most-recent-first, capped at
      * `MAX_RECENT_COLORS`. Matches `Meta.recentColors` in
@@ -58,6 +71,10 @@ export interface YorkieSlidesRoot {
      * the same recents. Absent on documents authored before this landed.
      */
     recentColors?: string[];
+    /** Fonts embedded in the imported deck; matches `Meta.fonts`. */
+    fonts?: DeckFont[];
+    /** Matches `Meta.customShows`. */
+    customShows?: CustomShow[];
   };
   slides: YorkieSlide[];
   layouts: YorkieLayout[];
@@ -70,6 +87,10 @@ export interface YorkieSlidesRoot {
    * `undefined`. See docs/design/slides/slides-ruler.md.
    */
   guides?: YorkieGuide[];
+  /** Sections of the slide list; matches `SlidesDocument.sections`. */
+  sections?: Section[];
+  /** Comment threads by thread id, the same shape as in the other editors. */
+  comments?: { [threadId: string]: Thread<SlideAnchor> };
 }
 
 export interface YorkieGuide {
@@ -102,6 +123,16 @@ export interface YorkieSlide {
   transition?: SlideTransition;
   /** Object animation sequence for this slide. Absent ⇒ no animations. */
   animations?: SlideAnimation[];
+  /** Sequences a click on an element plays; matches `Slide.triggers`. */
+  triggers?: SlideTrigger[];
+  /** Left out of the slideshow. Absent ⇒ shown. */
+  hidden?: true;
+  /** The slide's master when it is not the deck's; matches `Slide.masterId`. */
+  masterId?: string;
+  /** Hides layout and master decoration; matches `Slide.hideMasterShapes`. */
+  hideMasterShapes?: true;
+  /** The slide's section; matches `Slide.sectionId`. */
+  sectionId?: string;
 }
 
 export type YorkieElement =
@@ -124,7 +155,20 @@ export interface YorkieTextElement {
   type: 'text';
   frame: YorkieFrame;
   placeholderRef?: PlaceholderRef;
-  data: { blocks: Block[]; autofit?: AutofitMode };
+  data: {
+    blocks: Block[];
+    autofit?: AutofitMode;
+    direction?: TextDirection;
+    wrap?: 'none';
+    verticalAnchor?: TextBody['verticalAnchor'];
+    inset?: TextBody['inset'];
+    columns?: TextBody['columns'];
+    anchorCenter?: boolean;
+    rotation?: number;
+    upright?: boolean;
+    warp?: TextBody['warp'];
+    threeD?: TextBody['threeD'];
+  };
 }
 
 export interface YorkieImageElement {
@@ -135,6 +179,8 @@ export interface YorkieImageElement {
   data: {
     src: string;
     crop?: { x: number; y: number; w: number; h: number };
+    clip?: ImageClip;
+    stroke?: Stroke;
     alt?: string;
     opacity?: number;
     fit?: 'fill' | 'contain' | 'cover';
@@ -171,6 +217,8 @@ export interface YorkieConnectorElement {
   arrowheads: { start?: ArrowheadStyle; end?: ArrowheadStyle };
   stroke?: { color: ThemeColor; width: number };
   elbowBend?: number;
+  curveBend?: number;
+  preset?: ConnectorPreset;
 }
 
 /**
@@ -205,4 +253,8 @@ export interface YorkieLayout {
   placeholders: YorkiePlaceholder[];
   /** Optional layout background override edited via the theme builder (PR3). */
   background?: Background;
+  /** Logos and bars an imported layout paints behind its slides. */
+  staticElements?: SlideElement[];
+  /** Hides the master's decoration; matches `Layout.hideMasterShapes`. */
+  hideMasterShapes?: true;
 }

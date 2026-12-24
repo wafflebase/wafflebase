@@ -9,7 +9,11 @@ export {
 export type {
   ImportPptxOptions,
   ImportPptxResult,
+  UploadFont,
+  RasterizeSvg,
+  RasterizeSvgRequest,
   UploadImage,
+  UploadMedia,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
 export type { ImportNotice, ImportNoticeKind } from './import/pptx/report';
@@ -28,6 +32,35 @@ export type {
   SlideTransition,
   SlidesDocument,
 } from './model/presentation';
+export {
+  migrateSections,
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  planSlideStep,
+  sectionAt,
+  sectionIdForMove,
+  sectionSpans,
+  sectionTagFixes,
+} from './model/sections';
+export {
+  elementFrames,
+  importedAuthor,
+  readImportedComments,
+  readSlideAnchor,
+  resolveSlideAnchor,
+  slideAnchorAt,
+  withoutMentions,
+} from './model/comments';
+export type {
+  ResolvedSlideAnchor,
+  SlideTextRange,
+  SlideComment,
+  SlideCommentAnchor,
+  SlideCommentThread,
+} from './model/comments';
+export { clampFraction, frameFractionToWorld, worldToFrameFraction } from './model/frame-fraction';
+export type { Section, SectionEdit, SectionSpan, SlideStep } from './model/sections';
 export { scaleElementHeight, scaleEndpointY } from './model/slide-size';
 export {
   deckSlideHeight,
@@ -36,8 +69,13 @@ export {
   MAX_DECK_SLIDE_HEIGHT,
   MAX_RECENT_COLORS,
   pushRecent,
+  isInheritableFill,
   resolveBackgroundFill,
   resolveBackgroundImage,
+  slideStaticElements,
+  slideMaster,
+  slideTheme,
+  masterIdForLayout,
   SLIDE_HEIGHT,
   SLIDE_WIDTH,
 } from './model/presentation';
@@ -53,8 +91,74 @@ export type {
   Fill,
   GradientFill,
   GradientStop,
+  Paint,
+  PaintedColor,
+  PatternFill,
 } from './model/theme';
-export { resolveColor, resolveFont, representativeColor } from './model/theme';
+export { applyShade, resolveColor, resolveFont, representativeColor } from './model/theme';
+export {
+  focusInsets,
+  gradientAxis,
+  gradientFocus,
+  PATTERN_PIXEL,
+  patternBitmap,
+  readPaint,
+  shadeFill,
+  outlineLevels,
+} from './model/paint';
+export {
+  colorChangeRgb,
+  duotoneRgb,
+  LUMA,
+  picturesOf,
+  readBiLevel,
+  readColorChange,
+  readDuotone,
+  readPicture,
+  readTile,
+  tileOrigin,
+} from './model/picture';
+export type { BiLevel, ColorChange, Duotone, Picture, PictureFill, PictureTile } from './model/picture';
+export {
+  arrowheadGeometry,
+  freeformEnds,
+  lineBounds,
+  OPEN_KIND_ENDS,
+  pointBounds,
+  type ArrowheadEndpoint,
+  type LineEnds,
+} from './model/arrowhead';
+export {
+  effectsOfText,
+  invert,
+  isPlainReflection,
+  isPlainShadow,
+  liftTextEffects,
+  multiply,
+  paintOverhang,
+  readEffects,
+  readReflection,
+  reflectionPlace,
+  shadowMatrix,
+  TEXT_OVERHANG,
+  type Affine,
+} from './model/effects';
+export { readThreeD, type ThreeD } from './model/three-d';
+export {
+  bakeSolid,
+  isSolid,
+  isTurned,
+  MAX_LIGHT,
+  projection,
+  type Projection,
+  type SolidBake,
+  type SolidOutline,
+} from './model/three-d-bake';
+export { isWire, wireLines } from './model/three-d-wire';
+export { addSolidCell, solidCellsOutline, type SolidCells } from './model/table-solids';
+export { lineOutline, pictureOutline, sideColor, solidOutline } from './view/canvas/shapes/outline';
+export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
+export { compoundGaps, compoundLines, strokePasses } from './model/stroke-compound';
 export type {
   Master,
   PlaceholderStyle,
@@ -78,6 +182,7 @@ export type {
   AnimEffect,
   AnimStart,
   AutofitMode,
+  TextDirection,
   CellBorder,
   CellStyle,
   ChartKind,
@@ -91,6 +196,7 @@ export type {
   FreeformCommand,
   Frame,
   GroupElement,
+  ImageClip,
   ImageRecolor,
   Reflection,
   ImageElement,
@@ -105,6 +211,7 @@ export type {
   TableElement,
   TableRow,
   TextBody,
+  TextWarp,
   TextElement,
   VerticalAnchorMode,
 } from './model/element';
@@ -141,8 +248,10 @@ export {
 
 export type {
   ArrowheadKind,
+  ArrowheadPair,
   ArrowheadStyle,
   ConnectorElement,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from './model/connector';
@@ -151,10 +260,15 @@ export {
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';
+export { mapConnectorPreset } from './model/connector-preset';
+export { pathMidpoint } from './view/canvas/connector-label-layout';
 export {
   CURVE_BEND_DEFAULT,
   CURVE_BEND_MAX,
   CURVE_BEND_MIN,
+  connectorEnds,
+  pathCurves,
+  pathPoints,
 } from './view/canvas/routing';
 // Importers pick a `siteIndex` while building `ElementInit`s, before any
 // `Element` exists — so they need the site list by shape kind, and the same
@@ -176,11 +290,15 @@ export {
 } from './model/connection-site';
 export {
   connectionSitesForKind,
+  getConnectionSites,
   siteWorldPos,
 } from './view/canvas/connection-sites';
-export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
+export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
+export { scaleTextEffects } from './model/autofit';
+export { readTextWarp, warpText, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
 
 export type { Point } from './model/frame';
+export { flowAnchor, readTextColumns, textBodyFrame, textFlowFrame, textLayoutOptions } from './model/text-flow';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
 export {
   FREEFORM_QUANTUM,
@@ -193,6 +311,9 @@ export {
   encodeFreeformElements,
   isPackableFreeform,
 } from './model/freeform-codec';
+// One chart layout for the canvas and the server's SVG preview (no DOM).
+export { chartLook, readChartData, readChartFormat } from './model/chart';
+export { layoutChart, type ChartEnv, type ChartMark } from './view/canvas/chart-layout';
 export { MAX_GROUP_DEPTH } from './model/group-depth';
 
 export {
@@ -223,7 +344,22 @@ export type {
 } from './model/table-build';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
-export { defaultPresentationTitle } from './model/messages';
+export { collectFontFamilies, collectFontUsage, type FontUsage } from './model/font-usage';
+export {
+  aliasFontFamily,
+  deckFontAliases,
+  isStoredFontSrc,
+  newDeckFonts,
+  normalizeDeckFonts,
+  type DeckFont,
+  type FontAliases,
+} from './model/deck-fonts';
+export { fieldContext, withLiveFields } from './model/fields';
+export { readLink, slideHref, type CustomShow } from './model/links';
+export { MEDIA_TYPES, mediaFileId, readMedia, readSound, type MediaPlayback, type SlideMedia, type SoundEffect } from './model/media';
+export { pruneMotion, remapMotion, type SlideMotion } from './model/motion';
+export { slideTriggers, type SlideTrigger } from './model/presentation';
+export { defaultPresentationTitle, defaultSectionName, untitledSectionName } from './model/messages';
 
 // Themes — built-in theme registry (Phase 5 / themed authoring)
 export {
@@ -252,6 +388,7 @@ export { GHOST_ALPHA, SlideRenderer, type SlideRendererOptions } from './view/ca
 // picker draws the same pattern the canvas strokes, so the preview can
 // never drift from what the user gets (see `shape-picker`'s use of
 // `renderShapeIcon` for the same reasoning).
+export { dashFamily, type StrokeDash } from './model/stroke-dash';
 export { dashArray, getActiveTheme, type RenderContext } from './view/canvas/render-context';
 export { drawElement } from './view/canvas/element-renderer';
 export { drawShape } from './view/canvas/shape-renderer';
@@ -265,8 +402,8 @@ export {
   setImageUrlResolver,
 } from './view/canvas/image-cache';
 export { renderShapeIcon } from './view/canvas/shape-icon';
-export { PATH_BUILDERS, ADJUSTMENT_SPECS } from './view/canvas/shapes';
-export type { PathBuilder, AdjustmentSpec, FrameSize } from './view/canvas/shapes/builder';
+export { PATH_BUILDERS } from './view/canvas/shapes';
+export type { PathBuilder, FrameSize } from './view/canvas/shapes/builder';
 
 // View — Viewport (pan/zoom transform for infinite canvas)
 export { worldToScreen, screenToWorld, type Viewport } from './view/canvas/viewport';
@@ -330,7 +467,6 @@ export * from './anim';
 // Export — PDF (browser-only raster pipeline)
 export {
   exportSlidesPdf,
-  collectFontFamilies,
   type ExportSlidesPdfOptions,
   type SlidesImageFetcher,
 } from './export/pdf';
@@ -369,3 +505,5 @@ export type {
   LintRuleId,
   LintSeverity,
 } from './lint/index';
+export { blurSigma, filterColor, opacityAfter, readPictureFilters } from './model/picture-filters';
+export type { PictureFilter } from './model/picture-filters';

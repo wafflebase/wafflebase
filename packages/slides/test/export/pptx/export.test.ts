@@ -75,10 +75,33 @@ describe('exportPptx', () => {
     expect(Math.min(...ids)).toBeGreaterThan(2147483648);
   });
 
+  it('gives notes slides the master they need, and a deck without notes none', async () => {
+    const store = new MemSlidesStore();
+    store.batch(() => void store.addSlide('blank'));
+    const names = async () => JSZip.loadAsync(await exportPptx(store.read()));
+    expect(Object.keys((await names()).files).filter((n) => /notes/i.test(n))).toEqual([]);
+
+    const notes = textElementWithHref('https://example.com').data.blocks;
+    store.batch(() => store.withNotes(store.read().slides[0].id, () => notes));
+    const zip = await names();
+    const text = (path: string) => zip.file(path)!.async('string');
+    const target = (rels: string, type: string) => new RegExp(`/${type}" Target="([^"]*)"`).exec(rels)?.[1];
+    const rels = await text('ppt/notesSlides/_rels/notesSlide1.xml.rels');
+    expect(target(rels, 'notesMaster')).toBe('../notesMasters/notesMaster1.xml');
+    expect(target(rels, 'slide')).toBe('../slides/slide1.xml');
+    const theme = target(await text('ppt/notesMasters/_rels/notesMaster1.xml.rels'), 'theme')!;
+    expect(await text(`ppt/${theme.slice(3)}`)).toContain('<a:clrScheme');
+    const presentation = await text('ppt/presentation.xml');
+    const id = /<\/p:sldMasterIdLst><p:notesMasterIdLst><p:notesMasterId r:id="([^"]+)"/.exec(presentation)![1];
+    expect(await text('ppt/_rels/presentation.xml.rels')).toMatch(new RegExp(`Id="${id}"[^>]*notesMasters/notesMaster1.xml`));
+    expect(await text('[Content_Types].xml')).toContain('presentationml.notesMaster+xml');
+    const parsed = new DOMParser().parseFromString(await text('ppt/notesMasters/notesMaster1.xml'), 'application/xml');
+    expect(parsed.querySelector('parsererror')).toBeNull();
+  });
+
   it('exports a custom master background fill onto inheriting slides', async () => {
-    // Theme-builder regression: a slide that inherits its background
-    // (no explicit fill) must export the resolved master fill, not the
-    // theme background role.
+    // Theme-builder regression: a slide that inherits its background must
+    // show the master fill, so it writes none that would cover it.
     const store = new MemSlidesStore();
     store.batch(() => {
       store.updateMaster('default', {
@@ -88,7 +111,8 @@ describe('exportPptx', () => {
     });
     const bytes = await exportPptx(store.read());
     const zip = await JSZip.loadAsync(bytes);
-    const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).not.toContain('<p:bg>');
+    const xml = await zip.file('ppt/slideMasters/slideMaster1.xml')!.async('string');
     const bg = xml.match(/<p:bg>.*?<\/p:bg>/s)?.[0] ?? '';
     expect(bg).toMatch(/srgbClr val="FF0000"/i);
   });

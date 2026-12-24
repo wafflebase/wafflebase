@@ -25,9 +25,10 @@ function para(style: Partial<BlockStyle>): Block {
   return block;
 }
 
+/** Right edge of the line's last glyph; trailing spaces hang past the margin. */
 function lineEnd(line: { runs: Array<{ x: number; width: number; text: string }> }): number {
   const last = [...line.runs].reverse().find((r) => r.text.trim().length > 0)!;
-  return last.x + last.width;
+  return last.x + last.width - (last.text.length - last.text.trimEnd().length) * 8;
 }
 
 function lineStart(line: { runs: Array<{ x: number }> }): number {
@@ -55,8 +56,7 @@ describe('alignment with a first-line text indent', () => {
   it('right-aligns and centres the first line within its own width', () => {
     const right = para({ alignment: 'right', marginLeft: 0, textIndent: 40 });
     const [r1] = computeLayout([right], stubMeasurer(), WIDTH).layout.blocks[0].lines;
-    expect(r1.runs[r1.runs.length - 1].x + r1.runs[r1.runs.length - 1].width)
-      .toBeLessThanOrEqual(WIDTH + 1e-6);
+    expect(lineEnd(r1)).toBeCloseTo(WIDTH, 5);
 
     const center = createBlock('paragraph');
     center.inlines = [{ text: 'aaaa', style: {} }];

@@ -94,6 +94,7 @@ export function boardRootToSlidesDocument(
       title: root.meta?.title ?? 'Untitled board',
       unit: root.meta?.unit,
       recentColors: root.meta?.recentColors,
+      fonts: root.meta?.fonts,
     },
     // Plain already, so these are the `Element` objects the model wants —
     // every `frame` number a number, no proxy left to detach.

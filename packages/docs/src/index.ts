@@ -66,6 +66,9 @@ export {
   isBlockAlignment,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  MARKER_ATTRS,
+  serializeMarkerAttrs,
+  parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
 } from './model/crdt-attrs.js';
@@ -103,9 +106,11 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,
@@ -153,10 +158,26 @@ export {
   type TextBoxEditorAPI,
   type TextBoxEditorOptions,
 } from './view/text-box-editor.js';
-export { paintLayout, type PaintLayoutOpts } from './view/paint-layout.js';
+export { paintLayout, runInk, type PaintLayoutOpts, type SilhouettePainter, type TextPaintResolver } from './view/paint-layout.js';
 export { findPositionAtPixel, type PixelPosition } from './view/find-position-at-pixel.js';
 export type { TableMergeContext } from './view/table-merge-context.js';
-export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS } from './view/layout.js';
+export { SYMBOL_FONT, SYMBOL_FONTS } from './model/symbol-font.js';
+export { mapSymbolChars } from './import/hwp/symbol-chars.js';
+export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export { bandRunExtras, readReflectionCopy, readRunExtras } from './model/run-extras.js';
+export type { ReflectionCopy, RunExtras, TextEffects, TextField } from './model/run-extras.js';
+export {
+  coarseUnderline,
+  exactUnderline,
+  isUnderlineKind,
+  scriptShift,
+  underlineSpans,
+  underlineStrokes,
+  wavePoints,
+} from './model/underline.js';
+export type { UnderlineKind, UnderlineStroke } from './model/underline.js';
+export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
+export { computeLayout, computeListCounters, clearMeasureCache, disposeMeasureCache, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from './view/layout.js';
 export type {
   DocumentLayout,
   LayoutBlock,
@@ -237,7 +258,7 @@ export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
 export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
-export { resolveFontFamily, isKoreanCapableFamily, FontRegistry } from './view/fonts.js';
+export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
 export { setImageUrlResolver } from './view/image-cache.js';
@@ -271,7 +292,23 @@ export type {
 export type { ImageErrorReporter } from './export/pdf-image-painter.js';
 
 // Export (PDF)
-export { PdfExporter } from './export/pdf-exporter.js';
+import type { PdfExporter as Exporter } from './export/pdf-exporter.js';
+// Loaded by the first export: pdf-lib and fontkit are larger than the editor,
+// and a static re-export puts them in every chunk that has it.
+export const PdfExporter = {
+  export: async (...args: Parameters<typeof Exporter.export>): Promise<Blob> =>
+    (await import('./export/pdf-exporter.js')).PdfExporter.export(...args),
+};
 export type { PdfExportOptions } from './export/pdf-exporter.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
+export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
+export { withFontFace } from './model/font-face.js';
+export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
+export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
+export type { TabAlign, TabStop } from './model/tab-stops.js';
+export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
+export type { TextColumns } from './view/flow-lines.js';
+export { lineTextX } from './view/bidi-line.js';
+export { bulletPictureBox } from './view/bullet-picture.js';

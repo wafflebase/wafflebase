@@ -1,21 +1,18 @@
+import type { CustomShow } from './links';
 import type { Block } from '@wafflebase/docs';
-import type { AnimDirection, Crop, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
+import type { AnimDirection, Element, ElementInit, ObjectAnimation, PlaceholderType } from './element';
+import type { Picture } from './picture';
 import type { Fill, Theme } from './theme';
 import type { Master } from './master';
+import type { DeckFont } from './deck-fonts';
+import type { Section } from './sections';
 
 /**
  * Image fill behind a slide. Painted inside the logical 1920×1080
  * region after `fill`; transparent regions of the image reveal the
- * solid color underneath. Stretch mode only — there is no tile/repeat
- * variant yet.
+ * solid color underneath. Stretched over the region unless it has a `tile`.
  */
-export type BackgroundImage = {
-  src: string;
-  /** `[0, 1]`. Imported from OOXML `<a:blip><a:alphaModFix>`. */
-  opacity?: number;
-  /** `<a:srcRect>` sub-rectangle of the source image, in 0..1 coords. */
-  crop?: Crop;
-};
+export type BackgroundImage = Pick<Picture, 'src' | 'opacity' | 'crop' | 'recolor' | 'colorChange' | 'filters' | 'tile'>;
 
 export type Background = {
   /**
@@ -31,11 +28,44 @@ export type Background = {
 
 export type SlideTransition = {
   type: 'none' | 'fade' | 'dissolve' | 'slide' | 'flip' | 'cube' | 'wipe' | 'push';
+  /** The side the slide comes from, for the types that have one. */
   direction?: AnimDirection;
   durationMs: number;
+  /** The exact effect behind the coarser `type`. Read it through `transitionEffect`. */
+  effect?: string;
+  /**
+   * The slideshow leaves the slide by itself this long after it is shown, once
+   * its animations have played ↔ `advTm`. Read it through `autoAdvanceMs`.
+   * Absent ⇒ it waits.
+   */
+  advanceAfterMs?: number;
+  /** A click does not leave the slide; keys still do ↔ `advClick="0"`. */
+  advanceOnClick?: false;
+  /** Plays as the slide comes ↔ `<p:sndAc>`. Read through `readSound`. */
+  sound?: string;
+  /** It starts over until the next sound. */
+  soundLoop?: true;
 };
 
 export type SlideAnimation = ObjectAnimation & { elementId: string };
+
+/** What plays when `elementId` is clicked; several of its animations may wait for a click each. */
+export type SlideTrigger = { elementId: string; animations: SlideAnimation[] };
+
+/** Most trigger sequences kept per slide. */
+export const MAX_TRIGGERS = 256;
+
+/** The stored triggers that are one: peers may write anything. */
+export function slideTriggers(slide: Pick<Slide, 'triggers'>): SlideTrigger[] {
+  const raw: unknown = slide.triggers;
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_TRIGGERS).filter(
+    (t): t is SlideTrigger =>
+      typeof t?.elementId === 'string' &&
+      Array.isArray(t.animations) &&
+      t.animations.every((a: unknown) => !!a && typeof (a as SlideAnimation).elementId === 'string'),
+  );
+}
 
 export type Slide = {
   id: string;
@@ -47,6 +77,26 @@ export type Slide = {
   transition?: SlideTransition;
   /** Playback order = array order. Absent ⇒ no object animations. */
   animations?: SlideAnimation[];
+  /**
+   * Sequences that play when an element is clicked, any number of times and
+   * apart from `animations` ↔ `nodeType="interactiveSeq"`. Read them through
+   * {@link slideTriggers}. A field of its own, so that older clients skip them.
+   */
+  triggers?: SlideTrigger[];
+  /** Left out of the slideshow ↔ `<p:sld show="0">`. Absent ⇒ shown. */
+  hidden?: true;
+  /**
+   * The slide's master when it is not the deck's own (`meta.masterId`), in a
+   * deck imported with several. Read it through {@link slideMaster}.
+   */
+  masterId?: string;
+  /** Hides layout and master decoration ↔ `<p:sld showMasterSp="0">`. */
+  hideMasterShapes?: true;
+  /**
+   * The section the slide was put in, an id in `SlidesDocument.sections`. It can
+   * disagree with the slide order: read it through `sectionSpans`.
+   */
+  sectionId?: string;
 };
 
 export type PlaceholderSpec = ElementInit & {
@@ -59,7 +109,15 @@ export type Layout = {
   name: string;
   background?: Background;
   placeholders: PlaceholderSpec[];
-  staticElements: Element[]; // v1.0: always empty; v1.5 populates
+  /**
+   * Decoration (logos, bars, panels) painted behind the content of every
+   * slide on this layout, over its master's. Not slide content: it is never
+   * hit-tested or selected. Empty on built-in layouts; the PPTX importer
+   * fills it from the source layout.
+   */
+  staticElements: Element[];
+  /** Hides the master's decoration ↔ `<p:sldLayout showMasterSp="0">`. */
+  hideMasterShapes?: true;
 };
 
 export type Meta = {
@@ -98,6 +156,10 @@ export type Meta = {
    * Read everywhere via {@link deckSlideHeight}.
    */
   slideHeight?: number;
+  /** Number shown on the first slide ↔ `<p:presentation firstSlideNum>`. Absent ⇒ 1. */
+  firstSlideNumber?: number;
+  /** Custom shows that links start ↔ `<p:custShowLst>`. Read through `normalizeCustomShows`. */
+  customShows?: CustomShow[];
   /**
    * Recently used custom/standard colors as srgb hex strings, most
    * recent first, capped at {@link MAX_RECENT_COLORS}. Persisted per
@@ -106,6 +168,8 @@ export type Meta = {
    * a "recent color" would lose its meaning when the theme changes.
    */
   recentColors?: string[];
+  /** Font files embedded in the imported deck. Absent ⇒ none. */
+  fonts?: DeckFont[];
 };
 
 /** Maximum number of {@link Meta.recentColors} entries kept. */
@@ -200,6 +264,8 @@ export type SlidesDocument = {
   slides: Slide[];
   /** Presentation-wide alignment guides. See {@link Guide}. */
   guides: Guide[];
+  /** Named groups of the slide list, in order. Absent ⇒ none. */
+  sections?: Section[];
 };
 
 export const DEFAULT_BACKGROUND: Background = {
@@ -220,12 +286,59 @@ export function isInheritableFill(fill: Fill): boolean {
   return (
     fill.kind === 'role' &&
     fill.role === 'background' &&
+    fill.paint === undefined &&
     fill.lumMod === undefined &&
     fill.lumOff === undefined &&
     fill.tint === undefined &&
     fill.shade === undefined &&
+    fill.mods === undefined &&
     fill.alpha === undefined
   );
+}
+
+/**
+ * The master `slide` is on: its own when it names one the deck has, else the
+ * deck's. `undefined` only when the deck lacks that too.
+ */
+export function slideMaster(
+  slide: Pick<Slide, 'masterId'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters'>,
+): Master | undefined {
+  const find = (id: string | undefined): Master | undefined =>
+    id === undefined ? undefined : doc.masters?.find((m) => m?.id === id);
+  return find(slide.masterId) ?? find(doc.meta?.masterId);
+}
+
+/**
+ * The theme `slide` is painted with. A slide on the deck's own master follows
+ * `meta.themeId`; one on another master follows that master's theme, unless
+ * the stored theme is unusable. `undefined` when the deck has no active theme.
+ */
+export function slideTheme(
+  slide: Pick<Slide, 'masterId'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters' | 'themes'>,
+): Theme | undefined {
+  const master = slideMaster(slide, doc);
+  if (master && master.id !== doc.meta?.masterId) {
+    const own = doc.themes?.find((t) => t?.id === master.themeId);
+    if (own?.colors && own.fonts) return own;
+  }
+  return doc.themes?.find((t) => t?.id === doc.meta?.themeId);
+}
+
+/**
+ * The `masterId` a slide stores once it takes `layout`. A layout imported with
+ * one of the deck's masters brings that master along; any other (the built-in
+ * ones) leaves the slide on `current`, as PowerPoint does.
+ */
+export function masterIdForLayout(
+  layout: Pick<Layout, 'masterId'>,
+  current: string | undefined,
+  doc: Pick<SlidesDocument, 'meta' | 'masters'>,
+): string | undefined {
+  const known = (id: string | undefined): boolean => doc.masters?.some((m) => m?.id === id);
+  const id = known(layout.masterId) ? layout.masterId : current;
+  return id !== doc.meta.masterId && known(id) ? id : undefined;
 }
 
 /**
@@ -245,8 +358,8 @@ export function resolveBackgroundFill(
   }
   const layout = doc.layouts.find((l) => l.id === slide.layoutId);
   if (layout?.background?.fill) return layout.background.fill;
-  const master = doc.masters.find((m) => m.id === doc.meta.masterId);
-  if (master?.background.fill) return master.background.fill;
+  const master = slideMaster(slide, doc);
+  if (master?.background?.fill) return master.background.fill;
   return { kind: 'role', role: 'background' };
 }
 
@@ -261,8 +374,22 @@ export function resolveBackgroundImage(
   if (slide.background.image) return slide.background.image;
   const layout = doc.layouts.find((l) => l.id === slide.layoutId);
   if (layout?.background?.image) return layout.background.image;
-  const master = doc.masters.find((m) => m.id === doc.meta.masterId);
-  return master?.background.image;
+  return slideMaster(slide, doc)?.background?.image;
+}
+
+/**
+ * The decoration `slide` shows, painted behind its elements: its master's,
+ * then its layout's.
+ */
+export function slideStaticElements(
+  slide: Pick<Slide, 'layoutId' | 'masterId' | 'hideMasterShapes'>,
+  doc: Pick<SlidesDocument, 'meta' | 'masters' | 'layouts'>,
+): readonly Element[] {
+  if (slide.hideMasterShapes) return [];
+  const layout = doc.layouts?.find((l) => l.id === slide.layoutId);
+  const own = layout?.staticElements ?? [];
+  const master = layout?.hideMasterShapes ? undefined : slideMaster(slide, doc);
+  return master?.staticElements?.length ? [...master.staticElements, ...own] : own;
 }
 
 /** Canonical logical slide width in px. Fixed across all decks. */

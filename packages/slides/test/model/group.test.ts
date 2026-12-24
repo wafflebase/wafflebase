@@ -11,6 +11,7 @@ import {
   groupToTransform,
   isGroupDescendantOf,
   normalizeToGroupLocal,
+  buildElementWorldLookup,
   worldChildrenAABB,
   worldTightFrame,
 } from '../../src/model/group';
@@ -597,5 +598,49 @@ describe('bakeGroupScale', () => {
     const { children, refSize } = bakeGroupScale(g);
     expect(refSize).toEqual({ w: 200, h: 100 });
     expect(children).toBe(g.data.children);
+  });
+});
+
+describe('flipped groups', () => {
+  const child: ShapeElement = {
+    ...shape('a', { x: 20, y: 10, w: 60, h: 40 }),
+    frame: { x: 20, y: 10, w: 60, h: 40, rotation: 0.3, flipV: true },
+  };
+  const flipped = (rotation = 0): GroupElement => ({
+    ...group('g', { x: 100, y: 50, w: 400, h: 100 }, [child]),
+    frame: { x: 100, y: 50, w: 400, h: 100, rotation, flipH: true },
+    data: { children: [child], refSize: { w: 200, h: 100 } },
+  });
+
+  it('mirrors a member about the middle of the group', () => {
+    const g = flipped();
+    const world = buildElementWorldLookup([g]).get('a')!.frame;
+    // 50 of 200 from the left is 100 of 400 from the right.
+    expect(world.x + world.w / 2).toBeCloseTo(100 + 400 - 100);
+    expect(world.y + world.h / 2).toBeCloseTo(50 + 30);
+    expect(world).toMatchObject({ flipH: true, flipV: true });
+    expect(world.rotation).toBeCloseTo(-0.3);
+  });
+
+  it('round-trips a frame, turned and mirrored', () => {
+    const g = flipped(0.7);
+    g.data.refSize = { w: 400, h: 100 };
+    const back = normalizeToGroupLocal(applyGroupTransform(child.frame, g), g);
+    for (const k of ['x', 'y', 'w', 'h', 'rotation'] as const) expect(back[k]).toBeCloseTo(child.frame[k]);
+    expect([!!back.flipH, !!back.flipV]).toEqual([false, true]);
+  });
+
+  it('keeps members in place when the group is fitted to them', () => {
+    const g = flipped(0.7);
+    const { worldFrame, localShift, newRefSize } = worldTightFrame(g);
+    const moved = { ...child, frame: { ...child.frame, x: child.frame.x - localShift.x, y: child.frame.y - localShift.y } };
+    const fitted: GroupElement = { ...g, frame: worldFrame, data: { children: [moved], refSize: newRefSize } };
+    const [before, after] = [g, fitted].map((e) => buildElementWorldLookup([e]).get('a')!.frame);
+    for (const k of ['x', 'y', 'w', 'h', 'rotation'] as const) expect(after[k]).toBeCloseTo(before[k]);
+    expect(after.flipH).toBe(before.flipH);
+  });
+
+  it('keeps the flips of members when its scale is baked', () => {
+    expect(bakeGroupScale(flipped()).children[0].frame.flipV).toBe(true);
   });
 });

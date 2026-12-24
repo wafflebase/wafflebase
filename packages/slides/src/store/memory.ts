@@ -1,22 +1,27 @@
+import { pruneMotion, remapMotion } from '../model/motion';
 import type {
   LayoutPatch,
   MasterPatch,
   SlidesStore,
   ThemePatch,
 } from './store';
+import { mapConnectorPreset } from '../model/connector-preset';
 import type {
   Background,
   Guide,
   GuideAxis,
+  Layout,
   Meta,
   Slide,
   SlideAnimation,
   SlideTransition,
   SlidesDocument,
 } from '../model/presentation';
+import { newDeckFonts, type DeckFont } from '../model/deck-fonts';
 import type { Block } from '@wafflebase/docs';
 import type {
   ArrowheadStyle,
+  ConnectorPreset,
   ConnectorRouting,
   Endpoint,
 } from '../model/connector';
@@ -33,16 +38,27 @@ import { generateId, isBlocksEmpty } from '../model/element';
 import { applyLayoutToSlide, createBuiltInLayouts, resolveDeckLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
 import {
   deckSlideHeight,
+  masterIdForLayout,
   MAX_DECK_SLIDE_HEIGHT,
   pushRecent,
+  slideMaster,
+  slideTheme,
 } from '../model/presentation';
 import { scaleElementHeight } from '../model/slide-size';
 import { DEFAULT_MASTER } from '../model/master';
 import type { Master } from '../model/master';
 import { framesApproxEqual } from '../model/frame';
-import { defaultPresentationTitle } from '../model/messages';
+import { defaultPresentationTitle, defaultSectionName } from '../model/messages';
 import { migrateDocument, migrateMeta } from '../model/migrate';
 import { seedPlaceholderBlocks } from '../model/placeholder-blocks';
+import {
+  planAddSection,
+  planMoveSection,
+  planRemoveSection,
+  sectionIdForMove,
+  sectionTagFixes,
+  type SectionEdit,
+} from '../model/sections';
 import type { Theme } from '../model/theme';
 import { defaultLight } from '../themes/default-light';
 import { clone } from '../model/clone';
@@ -183,20 +199,37 @@ export class MemSlidesStore implements SlidesStore {
     );
   }
 
+  /**
+   * The master and theme a slide on master `current` has once it takes
+   * `layout`, with the `masterId` to store on it.
+   */
+  private masterForLayout(layout: Layout, current: string | undefined) {
+    const masterId = masterIdForLayout(layout, current, this.doc);
+    return {
+      masterId,
+      master: slideMaster({ masterId }, this.doc) ?? this.doc.masters[0],
+      theme: slideTheme({ masterId }, this.doc) ?? this.doc.themes[0],
+    };
+  }
+
   addSlide(layoutId: string, atIndex?: number): string {
     this.requireBatch();
     const layout = this.resolveLayout(layoutId);
     const id = generateId();
     const refs = slotRefsForLayout(layout);
-    const master =
-      this.doc.masters.find((m) => m.id === this.doc.meta.masterId)
-      ?? this.doc.masters[0];
-    const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0];
+    const slides = this.doc.slides;
+    const insertAt =
+      atIndex === undefined ? slides.length : Math.max(0, Math.min(atIndex, slides.length));
+    const { masterId, master, theme } = this.masterForLayout(
+      layout,
+      slides[Math.max(0, insertAt - 1)]?.masterId,
+    );
+    const sectionId = sectionIdForMove(this.doc, new Set(), insertAt);
     const slide: Slide = {
       id,
       layoutId: layout.id,
+      ...(masterId !== undefined && { masterId }),
+      ...(sectionId !== undefined && { sectionId }),
       // Inherit background (no explicit fill) so master/layout background
       // edits cascade at render via resolveBackgroundFill.
       background: {},
@@ -229,10 +262,7 @@ export class MemSlidesStore implements SlidesStore {
       }),
       notes: [],
     };
-    const insertAt = atIndex === undefined
-      ? this.doc.slides.length
-      : Math.max(0, Math.min(atIndex, this.doc.slides.length));
-    this.doc.slides.splice(insertAt, 0, slide);
+    slides.splice(insertAt, 0, slide);
     return id;
   }
 
@@ -268,6 +298,12 @@ export class MemSlidesStore implements SlidesStore {
       }
       e.frame = computeConnectorFrame(e, lookup);
     }
+    // A stray tag would count twice, and could take other slides along.
+    for (const [id, tag] of sectionTagFixes(this.doc)) this.requireSlide(id).sectionId = tag;
+    if (source.sectionId !== undefined) copy.sectionId = source.sectionId;
+    delete copy.animations;
+    delete copy.triggers;
+    Object.assign(copy, remapMotion(source, idMap));
     this.doc.slides.splice(index + 1, 0, copy);
     return copy.id;
   }
@@ -284,22 +320,83 @@ export class MemSlidesStore implements SlidesStore {
     this.doc.slides = this.doc.slides.filter((s) => !set.has(s.id));
   }
 
-  moveSlide(slideId: string, toIndex: number): void {
+  moveSlide(slideId: string, toIndex: number, sectionId?: string): void {
     this.requireBatch();
     const from = this.requireSlideIndex(slideId);
+    this.joinSection([slideId], toIndex, sectionId);
     const [slide] = this.doc.slides.splice(from, 1);
     const clamped = Math.max(0, Math.min(toIndex, this.doc.slides.length));
     this.doc.slides.splice(clamped, 0, slide);
   }
 
-  moveSlides(slideIds: string[], toIndex: number): void {
+  moveSlides(slideIds: string[], toIndex: number, sectionId?: string): void {
     this.requireBatch();
+    this.joinSection(slideIds, toIndex, sectionId);
     // Pull them out preserving relative order, then re-insert as a block.
     const set = new Set(slideIds);
     const moving = this.doc.slides.filter((s) => set.has(s.id));
     this.doc.slides = this.doc.slides.filter((s) => !set.has(s.id));
     const clamped = Math.max(0, Math.min(toIndex, this.doc.slides.length));
     this.doc.slides.splice(clamped, 0, ...moving);
+  }
+
+  /** Tag slides about to move to `toIndex` with the section they join. */
+  private joinSection(slideIds: string[], toIndex: number, wanted?: string): void {
+    const target = sectionIdForMove(this.doc, new Set(slideIds), toIndex, wanted);
+    if (target === undefined) return;
+    const tags = sectionTagFixes(this.doc);
+    for (const id of slideIds) tags.set(id, target);
+    this.applySectionEdit({ tags });
+  }
+
+  private applySectionEdit({ insert, remove, tags }: SectionEdit): void {
+    const sections = (this.doc.sections ?? []).filter((s) => s.id !== remove);
+    if (insert) {
+      sections.splice(sections.findIndex((s) => s.id === insert.after) + 1, 0, ...insert.sections);
+    }
+    if (sections.length > 0) this.doc.sections = sections;
+    else delete this.doc.sections;
+    for (const slide of this.doc.slides) {
+      if (!tags.has(slide.id)) continue;
+      const tag = tags.get(slide.id);
+      if (tag === undefined) delete slide.sectionId;
+      else slide.sectionId = tag;
+    }
+  }
+
+  addSection(slideId: string, name: string): string {
+    this.requireBatch();
+    const id = generateId();
+    const leading = { id: generateId(), name: defaultSectionName() };
+    const edit = planAddSection(this.doc, slideId, { id, name }, leading);
+    if (!edit) throw new Error(`Slide not found: ${slideId}`);
+    this.applySectionEdit(edit);
+    return id;
+  }
+
+  renameSection(sectionId: string, name: string): void {
+    this.requireBatch();
+    const section = this.doc.sections?.find((s) => s.id === sectionId);
+    if (!section) throw new Error(`Section not found: ${sectionId}`);
+    section.name = name;
+  }
+
+  removeSection(sectionId: string): void {
+    this.requireBatch();
+    const edit = planRemoveSection(this.doc, sectionId);
+    if (!edit) throw new Error(`Section not found: ${sectionId}`);
+    this.applySectionEdit(edit);
+  }
+
+  moveSection(sectionId: string, toIndex: number): void {
+    this.requireBatch();
+    const plan = planMoveSection(this.doc, sectionId, toIndex);
+    const section = this.doc.sections?.find((s) => s.id === sectionId);
+    if (!plan || !section) return;
+    // The tags are read against the old list, so they are written before it changes.
+    this.moveSlides(plan.slideIds, plan.slideIndex, sectionId);
+    this.applySectionEdit({ remove: sectionId, tags: new Map() });
+    this.applySectionEdit({ insert: { sections: [section], after: plan.after }, tags: new Map() });
   }
 
   updateSlideBackground(slideId: string, bg: Background): void {
@@ -320,6 +417,10 @@ export class MemSlidesStore implements SlidesStore {
       throw new Error(`[slides] theme '${themeId}' not in document`);
     }
     this.doc.meta.themeId = themeId;
+    // The slides of any other imported master are re-skinned too.
+    for (const m of this.doc.masters) {
+      if (m.id !== this.doc.meta.masterId) m.themeId = themeId;
+    }
   }
 
   updateTheme(themeId: string, patch: ThemePatch): void {
@@ -364,21 +465,19 @@ export class MemSlidesStore implements SlidesStore {
 
   /**
    * Re-seed placeholder typography on EMPTY placeholders of the patched
-   * types across every slide, so a master type-style edit reaches slides
-   * that have not been typed into yet. Placeholders the user typed into
-   * keep their content and styling. Only runs for the active master.
+   * types across every slide on this master, so a master type-style edit
+   * reaches slides that have not been typed into yet. Placeholders the user
+   * typed into keep their content and styling.
    */
   private cascadeMasterStyles(master: Master, types: string[]): void {
-    if (master.id !== this.doc.meta.masterId) return;
     // Mirror YorkieSlidesStore.cascadeMasterStyles: fall back to
     // defaultLight when the document has no themes, so both stores seed
     // identical blocks.
     const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0]
-      ?? defaultLight;
+      slideTheme({ masterId: master.id }, this.doc) ?? this.doc.themes[0] ?? defaultLight;
     const typeSet = new Set(types);
     for (const slide of this.doc.slides) {
+      if (slideMaster(slide, this.doc)?.id !== master.id) continue;
       for (const el of slide.elements) {
         if (el.type !== 'text') continue;
         const t = el.placeholderRef?.type;
@@ -495,6 +594,9 @@ export class MemSlidesStore implements SlidesStore {
     // addSlide / layout-change land in the new height space rather than
     // the old one.
     this.doc.layouts = scaleLayoutsByFactor(this.doc.layouts, factor);
+    for (const master of this.doc.masters) {
+      for (const el of master.staticElements ?? []) scaleElementHeight(el, factor);
+    }
     this.doc.meta.slideHeight = height;
   }
 
@@ -506,20 +608,21 @@ export class MemSlidesStore implements SlidesStore {
     );
   }
 
+  addDeckFonts(fonts: readonly DeckFont[]): void {
+    this.requireBatch();
+    const current = this.readMeta().fonts ?? [];
+    const added = newDeckFonts(current, fonts);
+    if (added.length > 0) this.doc.meta.fonts = [...current, ...added];
+  }
+
   applyLayout(slideId: string, layoutId: string): void {
     this.requireBatch();
     const slide = this.requireSlide(slideId);
-    const master =
-      this.doc.masters.find((m) => m.id === this.doc.meta.masterId)
-      ?? this.doc.masters[0];
-    const theme =
-      this.doc.themes.find((t) => t.id === this.doc.meta.themeId)
-      ?? this.doc.themes[0];
-    applyLayoutToSlide(
-      slide,
-      this.resolveLayout(layoutId),
-      master && theme ? { master, theme } : undefined,
-    );
+    const layout = this.resolveLayout(layoutId);
+    const { masterId, master, theme } = this.masterForLayout(layout, slide.masterId);
+    applyLayoutToSlide(slide, layout, master && theme ? { master, theme } : undefined);
+    if (masterId === undefined) delete slide.masterId;
+    else slide.masterId = masterId;
   }
 
   setSlideTransition(slideId: string, transition: SlideTransition | undefined): void {
@@ -542,8 +645,12 @@ export class MemSlidesStore implements SlidesStore {
     const slide = this.requireSlide(slideId);
     const a = slide.animations?.find((x) => x.id === animId);
     if (!a) throw new Error(`[slides] animation '${animId}' not on slide '${slideId}'`);
-    const { id: _ignoredId, ...rest } = clone(patch);
-    Object.assign(a, rest);
+    const target = a as Record<string, unknown>;
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === 'id') continue;
+      if (value === undefined) delete target[key];
+      else target[key] = clone(value);
+    }
   }
 
   removeAnimation(slideId: string, animId: string): void {
@@ -612,6 +719,11 @@ export class MemSlidesStore implements SlidesStore {
    * becomes empty, mirroring the `removeAnimation` behaviour.
    */
   private pruneAnimationsFor(slide: Slide, removedIds: Set<string>): void {
+    if (slide.triggers) {
+      const { triggers } = pruneMotion(slide, (id) => removedIds.has(id));
+      if (triggers) slide.triggers = triggers;
+      else delete slide.triggers;
+    }
     if (!slide.animations) return;
     slide.animations = slide.animations.filter((a) => !removedIds.has(a.elementId));
     if (slide.animations.length === 0) delete slide.animations;
@@ -861,6 +973,7 @@ export class MemSlidesStore implements SlidesStore {
     // routing starts from the default.
     if (routing !== 'elbow') delete e.elbowBend;
     if (routing !== 'curved') delete e.curveBend;
+    delete e.preset;
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
 
@@ -883,6 +996,7 @@ export class MemSlidesStore implements SlidesStore {
     } else {
       // Round to 0.01 so the CRDT payload stays tidy under drag updates.
       e.elbowBend = Math.round(bend * 100) / 100;
+      delete e.preset;
     }
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
@@ -905,6 +1019,26 @@ export class MemSlidesStore implements SlidesStore {
       // Round to 0.01 so the CRDT payload stays tidy under drag updates.
       const rounded = Math.round(bend * 100) / 100;
       e.curveBend = Math.min(CURVE_BEND_MAX, Math.max(CURVE_BEND_MIN, rounded));
+      delete e.preset;
+    }
+    e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
+  }
+
+  updateConnectorPreset(
+    slideId: string, elementId: string, preset: ConnectorPreset | undefined,
+  ): void {
+    this.requireBatch();
+    const slide = this.requireSlide(slideId);
+    const e = this.requireElement(slide, elementId);
+    if (e.type !== 'connector') {
+      throw new Error(`Element ${elementId} is not a connector`);
+    }
+    if (preset === undefined) {
+      delete e.preset;
+    } else {
+      e.preset = clone(preset);
+      delete e.elbowBend;
+      delete e.curveBend;
     }
     e.frame = computeConnectorFrame(e, this.elementsLookup(slideId));
   }
@@ -1118,6 +1252,10 @@ export class MemSlidesStore implements SlidesStore {
       const localFrame = normalizeToGroupLocal(worldFrames[i], tempGroup);
       if (cloned.type === 'connector') {
         // Normalize free endpoint coordinates from world space to group-local.
+        Object.assign(cloned, mapConnectorPreset(cloned, (p) => {
+          const w = applyGroupTransformToPoint(p.x, p.y, ancestorTransform);
+          return applyInversePoint(w.x, w.y, groupSelfTransform);
+        }));
         for (const side of ['start', 'end'] as const) {
           const ep = cloned[side];
           if (ep.kind === 'free') {
@@ -1233,6 +1371,7 @@ export class MemSlidesStore implements SlidesStore {
       const cloned = clone(child);
       cloned.frame = applyGroupTransform(child.frame, group as GroupElement);
       if (cloned.type === 'connector') {
+        Object.assign(cloned, mapConnectorPreset(cloned, (p) => applyGroupTransformToPoint(p.x, p.y, groupTx)));
         for (const side of ['start', 'end'] as const) {
           const ep = cloned[side];
           if (ep.kind === 'free') {
@@ -2051,6 +2190,7 @@ function bakeGroupTree(group: GroupElement): void {
       if (cur.type === 'connector' && next.type === 'connector') {
         cur.start = next.start;
         cur.end = next.end;
+        if (next.preset) cur.preset = next.preset;
       }
     }
   }

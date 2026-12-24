@@ -53,15 +53,13 @@ describe('shape stroke dash', () => {
   // One case per branch `drawShape` can take — they do not share a
   // single code path, so a fix to one says nothing about the rest. This
   // table is the registry of those branches: when `drawShape` grows an
-  // early return, it needs a row here. The action-button row exists
-  // because that one returns before `shape-renderer` strokes anything
-  // (it paints in `shape-special.ts`) and was missed on the first pass.
+  // early return, it needs a row here.
   const KINDS: Array<[label: string, kind: string]> = [
-    ['parametric (paintFillStroke)', 'rect'],
+    ['one path', 'rect'],
     ['freeform', 'freeform'],
-    ['3D faces (FACE_BUILDERS)', 'cube'],
-    ['border callout leader', 'borderCallout1'],
-    ['action button (shape-special)', 'actionButtonHome'],
+    ['3D faces', 'cube'],
+    ['an unfilled path', 'borderCallout1'],
+    ['a path without a line', 'actionButtonHome'],
     ['unknown kind placeholder', 'notAShapeKindWeKnow'],
   ];
 
@@ -88,8 +86,7 @@ describe('shape stroke dash', () => {
   }
 
   it('border callouts dash the leader as well as the body', () => {
-    // `borderCallout1` is in both PATH_BUILDERS and LEADER_BUILDERS, so
-    // `drawShape` strokes it twice. The row above is satisfied by the
+    // `borderCallout1` has two paths, so `drawShape` strokes it twice. The row above is satisfied by the
     // body alone — an implementation that left the leader solid would
     // pass it — so count the pattern instead of merely finding it.
     const ctx = createCtxSpy();

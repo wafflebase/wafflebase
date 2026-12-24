@@ -38,7 +38,7 @@ import type {
   TableRow,
 } from './types.js';
 import { BORDER_LINE_STYLES } from './types.js';
-import { parseBlockStyleAttrs, parseMarginFromEdgeAttr } from './crdt-attrs.js';
+import { parseBlockStyleAttrs, parseMarginFromEdgeAttr, parseMarkerAttrs } from './crdt-attrs.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
 import {
@@ -311,6 +311,8 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
   // or repeats a string with it. See `normalizeListLevel`.
   if ('listLevel' in attrs)
     block.listLevel = normalizeListLevel(Number(attrs.listLevel));
+  const marker = parseMarkerAttrs(attrs);
+  if (marker) block.marker = marker;
   return block;
 }
 

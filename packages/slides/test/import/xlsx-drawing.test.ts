@@ -136,9 +136,9 @@ describe('parseXlsxDrawingObject', () => {
     expect(el.data.kind).toBe('rect');
     expect(el.data.fill).toEqual(srgb('#4472C4'));
     expect(el.data.stroke!.color).toEqual(
-      srgb(resolveColor({ kind: 'role', role: 'accent1', shade: 0.5 }, OFFICE)),
+      srgb(resolveColor({ kind: 'role', role: 'accent1', mods: 'shade 50000' }, OFFICE)),
     );
-    expect(el.data.stroke!.color).toEqual(srgb('#223962'));
+    expect(el.data.stroke!.color).toEqual(srgb('#2F528F'));
     // lnRef idx 2 ⇒ theme lnStyleLst[1] = 12700 EMU.
     expect(el.data.stroke!.width).toBeCloseTo(12700 / EMU);
     expect(runs(el).map((r) => r.text).join('')).toBe('S1 default style');
@@ -162,7 +162,7 @@ describe('parseXlsxDrawingObject', () => {
     expect(el.data.kind).toBe('roundRect');
     expect(el.data.adjustments).toEqual([30000]);
     expect(el.data.fill).toEqual(srgb('#FFC000'));
-    expect(el.data.stroke).toEqual({ color: srgb('#7F6000'), width: 3, dash: 'dashed' });
+    expect(el.data.stroke).toEqual({ color: srgb('#7F6000'), width: 3, dash: 'dash' });
     expect(runs(el)[0].style).toMatchObject({ bold: true, fontSize: 14, color: srgb('#C00000') });
   });
 
@@ -244,7 +244,7 @@ describe('parseXlsxDrawingObject', () => {
     if (el.type !== 'text') throw new Error('expected text');
     expect(el.frame).toEqual({ x: 0, y: 0, w: 128, h: 80, rotation: 0 });
     expect(el.data.fill).toEqual(srgb('#FFFFFF'));
-    expect(el.data.stroke).toEqual({ color: srgb('#808080'), width: 1 });
+    expect(el.data.stroke).toEqual({ color: srgb('#BCBCBC'), width: 1 });
     expect(el.data.blocks).toHaveLength(2);
     expect(el.data.blocks[0].inlines[0].style.italic).toBe(true);
     expect(el.data.blocks[1].inlines[0].style.color).toEqual(srgb('#0070C0'));
@@ -323,7 +323,7 @@ describe('parseXlsxDrawingObject', () => {
     expect(el.end).toEqual({ kind: 'free', x: 120, y: 80 });
     expect(el.routing).toBe('straight');
     expect(el.stroke).toEqual({ color: srgb('#000000'), width: 2 });
-    expect(el.arrowheads.end).toEqual({ kind: 'triangle', size: 'md' });
+    expect(el.arrowheads.end).toEqual({ kind: 'triangle', size: 'md', width: 'md' });
   });
 
   it('mirrors free connector endpoints for flipH / flipV', async () => {
@@ -399,7 +399,7 @@ describe('parseXlsxDrawingObject', () => {
     if (el.type !== 'shape') throw new Error('expected shape');
     expect(el.data.fill).toEqual(srgb('#4472C4'));
     // No lnStyleLst either: idx 2 ⇒ 2 × 6350 EMU.
-    expect(el.data.stroke!.color).toEqual(srgb('#223962'));
+    expect(el.data.stroke!.color).toEqual(srgb('#2F528F'));
     expect(el.data.stroke!.width).toBeCloseTo(12700 / EMU);
     expect(runs(el)[0].style.color).toEqual(srgb('#FFFFFF'));
   });

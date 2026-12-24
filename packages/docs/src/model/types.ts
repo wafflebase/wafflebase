@@ -7,7 +7,9 @@
 
 import type { StoredColor } from './color.js';
 import { storedColorsEqual } from './color.js';
+import { CLEAR_RUN_EXTRAS, runExtrasEqual, type RunExtras } from './run-extras.js';
 import type { DocStyles } from './named-styles.js';
+import type { TabStop } from './tab-stops.js';
 
 /**
  * Top-level document container.
@@ -71,14 +73,9 @@ export interface Block {
    * which PowerPoint applies to the bullet glyph regardless of run font.
    * When omitted, `renderListMarker` falls back to `inlines[0].style`.
    *
-   * Persistence: today only the slides path (which stores text-element
-   * blocks as plain JSON via `YorkieSlidesStore`) round-trips this
-   * field. `YorkieDocStore` (docs collaborative editor) does **not**
-   * serialize `marker` through its Yorkie Tree node attributes — there
-   * is no docs UX yet that authors marker style, so the gap is latent.
-   * Wire it up alongside the first docs feature that needs authored
-   * markers (or alongside a DOCX-import round-trip into the docs
-   * editor).
+   * Slides stores it as part of the block's plain JSON; docs as the
+   * `marker.*` Tree attributes (`serializeMarkerAttrs`). No docs control
+   * authors one, but a list pasted from a slide carries it.
    */
   marker?: BlockMarker;
 }
@@ -93,6 +90,35 @@ export interface BlockMarker {
   /** Marker glyph size in points (not pixels). */
   fontSize?: number;
   color?: StoredColor;
+  /**
+   * The bullet character of an unordered item (PPTX `<a:buChar>`). Absent
+   * means the built-in glyph for the item's level.
+   */
+  char?: string;
+  /**
+   * Set when the block's `marginLeft` / `textIndent` already place the list:
+   * the marker sits at `marginLeft + textIndent` and the text at `marginLeft`,
+   * with no built-in list indent on top (PPTX `marL` / `indent`). The value is
+   * the `listLevel` those margins were authored for, so indenting the item
+   * later still moves it one step per level. See `model/list-geometry.ts`.
+   */
+  marginLevel?: number;
+  /**
+   * Numbering scheme of an ordered item, by its OOXML name (`alphaUcPeriod`;
+   * see `model/list-numbering.ts`). Items that have one also count as
+   * PowerPoint does: a deeper paragraph does not restart the list. Absent
+   * means the built-in number format of the item's level.
+   */
+  numbering?: string;
+  /** First number of the list under `numbering`. Absent = 1. */
+  startAt?: number;
+  /** Marker size as a share of the text's (PPTX `<a:buSzPct>`), 0.25 to 4. */
+  sizeShare?: number;
+  /**
+   * A picture drawn instead of the bullet character (PPTX `<a:buBlip>`).
+   * `char`, or the built-in glyph, stands in where pictures are not drawn.
+   */
+  image?: { src: string };
 }
 
 /**
@@ -110,6 +136,13 @@ export interface Inline {
 export interface BlockStyle {
   alignment: 'left' | 'center' | 'right' | 'justify';
   lineHeight: number;
+  /**
+   * Exact line pitch in points (PPTX `<a:lnSpc><a:spcPts>`). While it is
+   * positive it replaces `lineHeight`: every line is this tall whatever its
+   * fonts, with the baseline 3/4 of the way down. `0` means none, as absence
+   * does; patches use it to clear the field because CRDT attributes merge.
+   */
+  lineHeightPt?: number;
   marginTop: number;
   marginBottom: number;
   textIndent: number;
@@ -144,6 +177,23 @@ export interface BlockStyle {
   authoredMarginTop?: boolean;
   authoredMarginBottom?: boolean;
   authoredLineHeight?: boolean;
+
+  // ── Presentation paragraphs only ──────────────────────────────────────────
+  // Slides persists these in its plain-JSON text bodies. The word processor
+  // has no control or CRDT attribute for them, and lays out as before without.
+
+  /** Tab stops; see `model/tab-stops.ts`, which every reader goes through. */
+  tabStops?: TabStop[];
+  /** Distance between the default stops after the last authored one, in px. */
+  defaultTab?: number;
+  /**
+   * Which kind of justification `alignment: 'justify'` is. `distribute`
+   * spreads the characters of every line, `thai` those of all but the last;
+   * `low` draws like plain justification. Absent = plain.
+   */
+  justifyKind?: 'distribute' | 'thai' | 'low';
+  /** Right-to-left paragraph: indents, marker, tabs and word order mirror. */
+  rtl?: boolean;
 }
 
 /**
@@ -181,7 +231,7 @@ export interface ImageData {
  * Character-level formatting applied to an Inline.
  * All properties are optional; undefined means "inherit default".
  */
-export interface InlineStyle {
+export interface InlineStyle extends RunExtras {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -219,6 +269,13 @@ export interface InlineStyle {
    * `letterSpacing` / `wordSpacing`, which stay absolute points.
    */
   charScale?: number;
+  /**
+   * Draw letters as capitals: `'all'` at full size, `'small'` with the
+   * lower-case ones at 80 % (OOXML `@cap`, `w:caps` / `w:smallCaps`). The text
+   * keeps its typed case; only measuring and painting change it
+   * (`view/drawn-text.ts`).
+   */
+  caps?: 'all' | 'small';
   fontSize?: number;
   fontFamily?: string;
   /**
@@ -321,12 +378,14 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   letterSpacing: undefined,
   wordSpacing: undefined,
   charScale: undefined,
+  caps: undefined,
   fontSize: undefined,
   fontFamily: undefined,
   color: undefined,
   backgroundColor: undefined,
   superscript: undefined,
   subscript: undefined,
+  ...CLEAR_RUN_EXTRAS,
 };
 
 /**
@@ -561,6 +620,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.letterSpacing === b.letterSpacing &&
     a.wordSpacing === b.wordSpacing &&
     a.charScale === b.charScale &&
+    a.caps === b.caps &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
     storedColorsEqual(a.color, b.color) &&
@@ -569,6 +629,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.subscript === b.subscript &&
     a.href === b.href &&
     a.pageNumber === b.pageNumber &&
+    runExtrasEqual(a, b) &&
     imageDataEqual(a.image, b.image)
   );
 }

@@ -65,9 +65,9 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
 | `.docx` | Paragraphs, headings, lists, tables, images, inline formatting, headers and footers, and page size and margins |
 | `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
-| `.pptx` | Slides, text boxes, shapes, images, tables, charts, groups, theme colors, transitions, and animations |
+| `.pptx` | Slides, text boxes, shapes, images, tables, charts, SmartArt, groups, theme colors, transitions, and animations |
 
-When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders.
+When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, shows as a picture, and its file goes back into the deck when you export it. Ink and 3-D models become pictures, and objects hidden in PowerPoint's Selection Pane are left out. TIFF, EMF, and WMF pictures are converted. Comments and sections are kept; reactions to comments and tasks are not.
 
 Excel font family, font size, hyperlinks, and conditional formatting are not imported.
 
@@ -106,7 +106,7 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 | Doc PDF (`.pdf`) | Paginated pages that match the page layout on screen |
 | Markdown (`.md`) | Headings, lists, tables, links, images, bold, italic, and strikethrough |
 | Plain text (`.txt`) | Text only, one paragraph per line, with table cells separated by tabs and images shown as `[image]` |
-| PowerPoint (`.pptx`) | An editable deck with slides, shapes, text, images, tables, and the theme |
+| PowerPoint (`.pptx`) | An editable deck with slides, sections, shapes, text, images, tables, comments, and the theme |
 | Slides PDF (`.pdf`) | One slide per page |
 | Board PNG or PDF | The whole board, or only the selected items |
 
@@ -114,7 +114,7 @@ Markdown export drops alignment, indents, line spacing, color, font and size, un
 
 ## Fidelity notes
 
-- `.docx`, `.hwp`, `.hwpx`, and `.pptx` import is best effort. Rare features, such as embedded objects, macros, audio, and video, may be simplified or dropped.
+- `.docx`, `.hwp`, `.hwpx`, and `.pptx` import is best effort. Rare features, such as embedded objects and macros, may be simplified or dropped. Video and audio embedded in a `.pptx` play in the slideshow; media linked from the web is dropped, and its picture stays.
 - If an imported file uses a font that Wafflebase doesn't have, a close substitute is shown.
 - Exporting a file you imported keeps its structure and content, but the file is not identical to the original.
 

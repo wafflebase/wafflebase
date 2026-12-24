@@ -3,10 +3,75 @@ import type { Point } from '@wafflebase/core/geometry';
 export type { Point };
 export type SegmentPath = { points: Point[] };
 export type BezierPath = { p0: Point; c1: Point; c2: Point; p1: Point };
-export type ConnectorPath = SegmentPath | BezierPath;
+/** Several cubics end to end: a stored `curvedConnector3..5`. */
+export type CurvePath = { curves: BezierPath[] };
+export type ConnectorPath = SegmentPath | BezierPath | CurvePath;
 
 export function isBezierPath(path: ConnectorPath): path is BezierPath {
   return (path as BezierPath).p0 !== undefined;
+}
+
+/** The cubics of a curved path, or `null` for a polyline. */
+export function pathCurves(path: ConnectorPath): BezierPath[] | null {
+  if ('curves' in path) return path.curves;
+  return isBezierPath(path) ? [path] : null;
+}
+
+/** A path as a polyline, its curves in short steps. */
+export function pathPoints(path: ConnectorPath): Point[] {
+  return pathCurves(path)?.flatMap((c) => sampleBezier(c, 32)) ?? (path as SegmentPath).points;
+}
+
+function sampleBezier(b: BezierPath, n: number): Point[] {
+  const out: Point[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    const k0 = u * u * u;
+    const k1 = 3 * u * u * t;
+    const k2 = 3 * u * t * t;
+    const k3 = t * t * t;
+    out.push({
+      x: k0 * b.p0.x + k1 * b.c1.x + k2 * b.c2.x + k3 * b.p1.x,
+      y: k0 * b.p0.y + k1 * b.c1.y + k2 * b.c2.y + k3 * b.p1.y,
+    });
+  }
+  return out;
+}
+
+/**
+ * Round the corners of an elbow the way `curvedConnector2..5` do: one cubic per
+ * corner, joining the middles of the legs, its controls halfway to the corner.
+ */
+export function curveThroughCorners(points: readonly Point[]): CurvePath {
+  const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const last = points.length - 1;
+  const curves: BezierPath[] = [];
+  for (let i = 1; i < last; i++) {
+    const p0 = i === 1 ? points[0] : curves[i - 2].p1;
+    const p1 = i === last - 1 ? points[last] : mid(points[i], points[i + 1]);
+    curves.push({ p0, c1: mid(p0, points[i]), c2: mid(points[i], p1), p1 });
+  }
+  return { curves };
+}
+
+export type PathEnd = { x: number; y: number; angle: number };
+
+/**
+ * Both ends of a path with the direction pointing AWAY from its body there,
+ * which is where an arrowhead points. Legs without length are skipped.
+ */
+export function connectorEnds(path: ConnectorPath): { start: PathEnd; end: PathEnd } {
+  const curves = pathCurves(path);
+  const pts = curves
+    ? curves.flatMap((c) => [c.p0, c.c1, c.c2, c.p1])
+    : (path as SegmentPath).points;
+  const end = (list: readonly Point[]): PathEnd => {
+    const p = list[0];
+    const q = list.find((o) => o.x !== p.x || o.y !== p.y) ?? p;
+    return { x: p.x, y: p.y, angle: Math.atan2(p.y - q.y, p.x - q.x) };
+  };
+  return { start: end(pts), end: end([...pts].reverse()) };
 }
 
 export function routeStraight(a: Point, b: Point): SegmentPath {

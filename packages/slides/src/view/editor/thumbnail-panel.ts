@@ -1,10 +1,12 @@
 import { SELECTION_COLOR } from './chrome-colors';
 import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
+import { planSlideStep, sectionAt, sectionSpans, type SectionSpan } from '../../model/sections';
+import { untitledSectionName } from '../../model/messages';
 import type { SlidesStore } from '../../store/store';
 import type { SlidesEditor } from './editor';
 import { renderThumbnail, ThumbnailScheduler } from '../canvas/thumbnail';
-import { showContextMenu, type ContextMenuItem } from './context-menu';
+import { isCoarsePointer, showContextMenu, type ContextMenuItem } from './context-menu';
 import { showLayoutPicker } from './layout-picker';
 import { slidesEditorMessages } from './messages';
 import { FILMSTRIP_ATTR } from './interactions/keyboard';
@@ -132,7 +134,15 @@ function slideTitleText(slide: Slide): string {
 
 /** "Slide n of N", plus ": <title>" when the slide has one. */
 function slideOptionLabel(slide: Slide, position: number, total: number): string {
-  return slidesEditorMessages().slideOption(position, total, slideTitleText(slide));
+  const t = slidesEditorMessages();
+  const label = t.slideOption(position, total, slideTitleText(slide));
+  return slide.hidden ? t.hiddenSlideOption(label) : label;
+}
+
+/** A slide the slideshow skips is dimmed, number included, as in PowerPoint. */
+function applyHiddenState(canvas: HTMLElement, number: HTMLElement, slide: Slide): void {
+  canvas.style.opacity = slide.hidden ? '0.4' : '';
+  number.style.textDecoration = slide.hidden ? 'line-through' : '';
 }
 
 const CURRENT_FRAME_COLOR = `var(--primary, ${SELECTION_COLOR})`;
@@ -154,6 +164,49 @@ function numberColor(isCurrent: boolean): string {
   return isCurrent
     ? 'var(--foreground, #18181b)'
     : 'var(--muted-foreground, #71717a)';
+}
+
+/** A row of the panel: the header of a section, or a slide and its index. */
+type PanelRow = { section: SectionSpan } | { slide: Slide; index: number };
+
+/** The rows of `doc`, without the slides of `collapsed` sections. */
+function panelRows(doc: SlidesDocument, collapsed: ReadonlySet<string>): PanelRow[] {
+  const slideRows = doc.slides.map((slide, index) => ({ slide, index }));
+  const spans = sectionSpans(doc);
+  if (spans.length === 0) return slideRows;
+  return spans.flatMap((section): PanelRow[] => [
+    { section },
+    ...(collapsed.has(section.id) ? [] : slideRows.slice(section.start, section.start + section.count)),
+  ]);
+}
+
+/** What the panel's DOM was built from; it is rebuilt when this changes. */
+function rowsKey(rows: readonly PanelRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => ('section' in r ? [r.section.id, r.section.name, r.section.count] : r.slide.id)),
+  );
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Tabler's `IconChevronDown`, turned to the right for a collapsed section. */
+function createChevron(collapsed: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.flex = '0 0 auto';
+  if (collapsed) svg.style.transform = 'rotate(-90deg)';
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M6 9l6 6l6 -6');
+  svg.appendChild(path);
+  return svg;
 }
 
 interface ThumbDims {
@@ -256,6 +309,16 @@ export function mountThumbnailPanel(
 ): ThumbnailPanelHandle {
   const readOnly = options.readOnly === true;
   let selectedSlideIds: string[] = [];
+  /** Collapsed sections: this viewer's own view, never stored. */
+  const collapsedSections = new Set<string>();
+  /** The section whose name is being typed; a re-render keeps the field. */
+  let renaming: { id: string; value: string; fresh: boolean } | null = null;
+  /** The section whose button gets the focus once it is built. */
+  let focusSection: string | null = null;
+  /** Whether a mouse button, or the finger of a tap, is down on the list. */
+  let mouseDown = false;
+  /** {@link rowsKey} of the rows on screen. */
+  let renderedKey = '';
   /** Where a Shift+↑/↓ range started; reset by any non-range move. */
   let rangeAnchorId: string | null = null;
   let disposed = false;
@@ -416,15 +479,61 @@ export function mountThumbnailPanel(
 
   // Whether `ids` can step one slot `direction`: not when the block
   // already touches that end of the deck.
-  const canMoveSlides = (ids: readonly string[], direction: 'up' | 'down'): boolean => {
-    const slides = store.read().slides;
-    const indices = ids
-      .map((id) => slides.findIndex((s) => s.id === id))
-      .filter((i) => i !== -1);
-    if (indices.length === 0) return false;
-    return direction === 'up'
-      ? Math.min(...indices) > 0
-      : Math.max(...indices) < slides.length - 1;
+  const canMoveSlides = (ids: readonly string[], direction: 'up' | 'down'): boolean =>
+    planSlideStep(store.read(), ids, direction) !== undefined;
+
+  const startRename = (id: string): void => {
+    const section = store.read().sections?.find((s) => s.id === id);
+    if (!section) return;
+    renaming = { id, value: section.name, fresh: true };
+    render();
+  };
+
+  const finishRename = (keep: boolean): void => {
+    if (!renaming) return;
+    const { id, value } = renaming;
+    renaming = null;
+    const section = store.read().sections?.find((s) => s.id === id);
+    const name = value.trim();
+    if (keep && section && name && name !== section.name) {
+      store.batch(() => store.renameSection(id, name));
+    }
+    render();
+  };
+
+  const addSectionAt = (slideId: string): void => {
+    let id = '';
+    store.batch(() => {
+      id = store.addSection(slideId, untitledSectionName());
+    });
+    if (id) startRename(id);
+  };
+
+  // The menu outlives the deck it was opened on: a peer can remove the
+  // section meanwhile, so each action looks it up again.
+  const buildSectionMenuItems = (sectionId: string): ContextMenuItem[] => {
+    const t = slidesEditorMessages();
+    const position = () => (store.read().sections ?? []).findIndex((s) => s.id === sectionId);
+    const edit = (fn: () => void): void => {
+      if (position() === -1) return;
+      store.batch(fn);
+      render();
+    };
+    return [
+      { label: t.renameSection, run: () => startRename(sectionId) },
+      {
+        label: t.moveSectionUp,
+        disabled: position() <= 0,
+        run: () => edit(() => store.moveSection(sectionId, Math.max(0, position() - 1))),
+      },
+      {
+        label: t.moveSectionDown,
+        disabled: position() === (store.read().sections?.length ?? 0) - 1,
+        run: () => edit(() => store.moveSection(sectionId, position() + 1)),
+      },
+      { label: '---', run: () => undefined },
+      { label: t.removeSection, run: () => edit(() => store.removeSection(sectionId)) },
+    ];
   };
 
   // Build the right-click menu for the given selection. `anchorSlideId`
@@ -487,6 +596,14 @@ export function mountThumbnailPanel(
       },
       { label: '---', run: () => undefined },
       {
+        label: t.addSection,
+        run: () => {
+          // From the first of the slides acted on that is still there.
+          const first = store.read().slides.find((s) => targetIds.includes(s.id));
+          if (first) addSectionAt(first.id);
+        },
+      },
+      {
         label: t.changeLayout,
         // Layout change only makes sense for one slide at a time —
         // mass-applying a Title layout to a 30-slide deck is almost
@@ -500,6 +617,7 @@ export function mountThumbnailPanel(
           showLayoutPicker(document.body, {
             store,
             anchor: { x: event.clientX, y: event.clientY },
+            slideId: targetSlide.id,
             selectedLayoutId: targetSlide.layoutId,
             onPick: (layoutId) => {
               store.batch(() => store.applyLayout(anchorSlideId, layoutId));
@@ -533,6 +651,10 @@ export function mountThumbnailPanel(
   const render = (): void => {
     const scrollParent = findScrollParent(container);
     const savedScrollTop = scrollParent?.scrollTop ?? 0;
+    // Before the wipe: a rename field that goes with it fires `blur`, which
+    // must not count as the end of the rename.
+    activeRenderToken += 1;
+    const myToken = activeRenderToken;
     container.innerHTML = '';
     // Disconnect the previous observer + cancel any in-flight chunk
     // build before we wipe state. Without the chunk cancel, a follow-up
@@ -542,8 +664,6 @@ export function mountThumbnailPanel(
     intersectionObserver = null;
     cancelPendingChunk();
     state.clear();
-    activeRenderToken += 1;
-    const myToken = activeRenderToken;
 
     const dims = computeThumbDims(container.clientWidth, deckThumbAspect(store));
     // Read DPR per render so a window dragged between Retina and a
@@ -555,6 +675,8 @@ export function mountThumbnailPanel(
     const doc = store.read();
     const currentId = editor.getCurrentSlideId();
     const slides = doc.slides;
+    const rows = panelRows(doc, collapsedSections);
+    renderedKey = rowsKey(rows);
 
     // Set up the IntersectionObserver ONCE for this render. Items get
     // observed as they're appended chunk-by-chunk, so the observer's
@@ -671,6 +793,7 @@ export function mountThumbnailPanel(
       canvas.style.width = `${dims.innerW}px`;
       canvas.style.height = `${dims.innerH}px`;
       canvas.style.display = 'block';
+      applyHiddenState(canvas, number, slide);
       // Stash state but DON'T paint yet — the IntersectionObserver
       // decides which thumbs warrant a paint right now. Off-screen
       // thumbs paint lazily as the user scrolls. The fallback (jsdom
@@ -801,7 +924,8 @@ export function mountThumbnailPanel(
           const sourceId = e.dataTransfer?.getData('text/plain');
           if (!sourceId || sourceId === slide.id) return;
           const targetIndex = doc.slides.findIndex((s) => s.id === slide.id);
-          store.batch(() => store.moveSlide(sourceId, targetIndex));
+          const sectionId = sectionAt(sectionSpans(doc), targetIndex)?.id;
+          store.batch(() => store.moveSlide(sourceId, targetIndex, sectionId));
           render();
         });
 
@@ -822,6 +946,188 @@ export function mountThumbnailPanel(
       if (intersectionObserver) intersectionObserver.observe(item);
     };
 
+    // A section's row. The button folds it; a right-click, the menu key or a
+    // held finger opens its menu.
+    const buildSectionHeader = (section: SectionSpan): void => {
+      const t = slidesEditorMessages();
+      const collapsed = collapsedSections.has(section.id);
+      const header = document.createElement('div');
+      header.className = 'wfb-slides-section';
+      header.dataset.sectionId = section.id;
+      header.setAttribute('role', 'presentation');
+      header.style.margin = `${ROW_GAP_PX / 2}px 0 ${ROW_GAP_PX / 2}px`;
+
+      if (renaming?.id === section.id) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = renaming.value;
+        input.setAttribute('aria-label', t.sectionName);
+        input.style.width = '100%';
+        input.style.boxSizing = 'border-box';
+        input.style.height = isCoarsePointer() ? '44px' : '28px';
+        input.style.padding = '0 6px';
+        // 16px keeps iOS from zooming in on the field.
+        input.style.font = `500 ${isCoarsePointer() ? 16 : 12}px system-ui, -apple-system, sans-serif`;
+        input.style.color = 'var(--foreground, #18181b)';
+        input.style.background = 'var(--background, #ffffff)';
+        input.style.border = '1px solid var(--input-border, #8a8a93)';
+        input.style.borderRadius = 'calc(var(--radius, 0.3rem) - 2px)';
+        input.addEventListener('input', () => {
+          if (renaming) renaming.value = input.value;
+        });
+        input.addEventListener('keydown', (e) => {
+          // Neither the filmstrip's keys nor the editor's act on typing.
+          e.stopPropagation();
+          if (isImeKeyEvent(e)) return;
+          if (e.key !== 'Enter' && e.key !== 'Escape') return;
+          e.preventDefault();
+          finishRename(e.key === 'Enter');
+          container.focus({ preventScroll: true });
+        });
+        // Not when a re-render took the field away, focus included.
+        input.addEventListener('blur', () => {
+          if (activeRenderToken !== myToken || disposed) return;
+          if (!mouseDown) return finishRename(true);
+          // The press that took the focus is still to click something here. A
+          // render now would take that away: wait for the click, or a release
+          // without one.
+          const finish = (): void => {
+            container.removeEventListener('click', finish, true);
+            container.removeEventListener('dragend', finish, true);
+            if (!disposed) finishRename(true);
+          };
+          container.addEventListener('click', finish, true);
+          container.addEventListener('dragend', finish, true);
+          ownerDoc.addEventListener('mouseup', () => setTimeout(finish), { once: true, capture: true });
+        });
+        header.appendChild(input);
+        container.appendChild(header);
+        input.focus({ preventScroll: true });
+        if (renaming.fresh) input.select();
+        renaming.fresh = false;
+        return;
+      }
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-expanded', String(!collapsed));
+      button.setAttribute('aria-label', t.sectionLabel(section.name, section.count));
+      button.title = section.name;
+      button.style.display = 'flex';
+      button.style.alignItems = 'center';
+      button.style.gap = '6px';
+      button.style.width = '100%';
+      button.style.minHeight = isCoarsePointer() ? '44px' : '28px';
+      button.style.padding = '0 4px';
+      button.style.border = '0';
+      button.style.borderRadius = 'calc(var(--radius, 0.3rem) - 2px)';
+      button.style.background = 'transparent';
+      button.style.color = 'var(--muted-foreground, #71717a)';
+      button.style.font = '500 12px/16px system-ui, -apple-system, sans-serif';
+      button.style.textAlign = 'left';
+      button.style.cursor = 'pointer';
+      const name = document.createElement('span');
+      name.textContent = section.name;
+      name.style.flex = '1 1 auto';
+      name.style.minWidth = '0';
+      name.style.overflow = 'hidden';
+      name.style.textOverflow = 'ellipsis';
+      name.style.whiteSpace = 'nowrap';
+      const count = document.createElement('span');
+      count.textContent = String(section.count);
+      count.style.fontVariantNumeric = 'tabular-nums';
+      button.append(createChevron(collapsed), name, count);
+      const paintHover = (on: boolean): void => {
+        button.style.background = on ? 'var(--accent, #f4f4f5)' : 'transparent';
+      };
+      button.addEventListener('pointerenter', () => paintHover(true));
+      button.addEventListener('pointerleave', () => paintHover(false));
+
+      let held = false;
+      button.addEventListener('click', () => {
+        // The click a held finger ends in belongs to the menu it opened.
+        if (held) {
+          held = false;
+          return;
+        }
+        if (collapsed) collapsedSections.delete(section.id);
+        else collapsedSections.add(section.id);
+        focusSection = section.id;
+        render();
+      });
+      // Enter and Space press the button; Delete must not take a slide along.
+      button.addEventListener('keydown', (e) => {
+        if (['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) e.stopPropagation();
+      });
+      header.appendChild(button);
+      container.appendChild(header);
+      if (focusSection === section.id) {
+        focusSection = null;
+        // A long list is built over several frames; the focus may have moved on.
+        const active = ownerDoc.activeElement;
+        if (!active || active === ownerDoc.body || container.contains(active) || active === container) {
+          button.focus({ preventScroll: true });
+        }
+      }
+      if (readOnly) return;
+
+      const openMenu = (x: number, y: number): void =>
+        showContextMenu(document.body, buildSectionMenuItems(section.id), x, y);
+      let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+      const cancelPress = (): void => {
+        if (press) clearTimeout(press.timer);
+        press = null;
+      };
+      button.addEventListener('pointerdown', (e) => {
+        held = false;
+        if (e.pointerType !== 'touch') return;
+        const { clientX: x, clientY: y } = e;
+        press = {
+          x,
+          y,
+          timer: setTimeout(() => {
+            press = null;
+            if (disposed || !button.isConnected) return;
+            held = true;
+            openMenu(x, y);
+          }, LONG_PRESS_DELAY_MS),
+        };
+      });
+      button.addEventListener('pointermove', (e) => {
+        if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= LONG_PRESS_TOLERANCE_PX) cancelPress();
+      });
+      button.addEventListener('pointerup', cancelPress);
+      button.addEventListener('pointercancel', cancelPress);
+      button.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        // Android fires this for the hold the timer has already served.
+        if (held) return;
+        if (press) held = true;
+        cancelPress();
+        // The menu key reports no point of its own.
+        const r = button.getBoundingClientRect();
+        const pointed = e.clientX !== 0 || e.clientY !== 0;
+        openMenu(pointed ? e.clientX : r.left, pointed ? e.clientY : r.bottom);
+      });
+
+      // A slide dropped on the row goes first in the section.
+      header.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      });
+      header.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const sourceId = e.dataTransfer?.getData('text/plain');
+        const live = store.read();
+        const from = live.slides.findIndex((s) => s.id === sourceId);
+        const span = sectionSpans(live).find((s) => s.id === section.id);
+        if (!sourceId || from === -1 || !span) return;
+        const to = from < span.start ? span.start - 1 : span.start;
+        store.batch(() => store.moveSlide(sourceId, to, section.id));
+        render();
+      });
+    };
+
     let cursor = 0;
     const buildChunk = (): void => {
       // Token / dispose guard: a follow-up render() (or dispose) since
@@ -829,8 +1135,12 @@ export function mountThumbnailPanel(
       // generation; bail before mutating anything.
       if (disposed || activeRenderToken !== myToken) return;
       pendingChunkRAF = null;
-      const end = Math.min(cursor + RENDER_CHUNK_SIZE, slides.length);
-      for (; cursor < end; cursor++) buildItem(slides[cursor], cursor);
+      const end = Math.min(cursor + RENDER_CHUNK_SIZE, rows.length);
+      for (; cursor < end; cursor++) {
+        const row = rows[cursor];
+        if ('section' in row) buildSectionHeader(row.section);
+        else buildItem(row.slide, row.index);
+      }
       // Point aria-activedescendant at the current slide once its row
       // exists — on a long deck it can land in a later chunk.
       syncSelectionAria();
@@ -845,7 +1155,7 @@ export function mountThumbnailPanel(
       if (scrollParent && scrollParent.scrollTop < savedScrollTop) {
         scrollParent.scrollTop = savedScrollTop;
       }
-      if (cursor < slides.length) {
+      if (cursor < rows.length) {
         // More chunks remain. Defer via rAF so the browser gets to
         // paint between batches and the main thread stays responsive
         // (input, scroll, repainting the rest of the editor).
@@ -881,7 +1191,16 @@ export function mountThumbnailPanel(
   // fired on every element click on the canvas, causing wasted renders
   // and (with the old non-scroll-preserving render) a snap-to-top each
   // time selection cleared.
-  const off = editor.onCurrentSlideChange(() => syncCurrentHighlight());
+  // A slide in a collapsed section opens the section when it becomes current.
+  const off = editor.onCurrentSlideChange(() => {
+    if (collapsedSections.size > 0) {
+      const doc = store.read();
+      const at = doc.slides.findIndex((s) => s.id === editor.getCurrentSlideId());
+      const section = sectionAt(sectionSpans(doc), at);
+      if (section && collapsedSections.delete(section.id)) render();
+    }
+    syncCurrentHighlight();
+  });
 
   // Make the panel a keyboard-focusable host so ArrowUp/Down navigate
   // slides when the user clicks a thumbnail or tabs in. No visible
@@ -924,28 +1243,11 @@ export function mountThumbnailPanel(
     direction: 'up' | 'down',
     toEnd: boolean,
   ): void => {
-    const slides = store.read().slides;
-    const indices = ids
-      .map((id) => slides.findIndex((s) => s.id === id))
-      .filter((i) => i !== -1)
-      .sort((a, b) => a - b);
-    if (indices.length === 0) return;
-    const first = indices[0];
-    const last = indices[indices.length - 1];
-    // A one-step move needs room past the block, read from the live deck:
-    // the menu that offered it may predate a collaborator's reorder, and a
-    // block already touching that end would otherwise pull its far slides
-    // back toward the middle (canMoveSlides, at menu-open time, is only
-    // the label's state).
-    if (!toEnd && (direction === 'up' ? first === 0 : last === slides.length - 1)) return;
-    const start =
-      direction === 'up'
-        ? (toEnd ? 0 : Math.max(0, first - 1))
-        : (toEnd ? slides.length - indices.length : Math.min(slides.length - indices.length, first + 1));
-    if (start === first && last - first === indices.length - 1) return;
-    // `moveSlides` takes the block out, then inserts it at `start` of
-    // what remains — so `start` is the block's new first index.
-    store.batch(() => store.moveSlides(indices.map((i) => slides[i].id), start));
+    // Planned on the live deck: the menu that offered the move may predate a
+    // collaborator's reorder.
+    const step = planSlideStep(store.read(), ids, direction, toEnd);
+    if (!step) return;
+    store.batch(() => store.moveSlides(step.slideIds, step.toIndex, step.sectionId));
     render();
   };
 
@@ -971,6 +1273,10 @@ export function mountThumbnailPanel(
     filmstripActive = e.target instanceof Node && container.contains(e.target);
   };
   ownerDoc.addEventListener('pointerdown', onDocPointerDown, true);
+  container.addEventListener('mousedown', () => {
+    mouseDown = true;
+    ownerDoc.addEventListener('mouseup', () => (mouseDown = false), { once: true, capture: true });
+  }, true);
   container.addEventListener('focusin', () => {
     filmstripActive = true;
   });
@@ -1078,22 +1384,22 @@ export function mountThumbnailPanel(
   // collapses bursts into one paint per affected thumb per debounce
   // window.
   //
-  // Falls back to a full structural `render()` when the state map's
-  // slide-id sequence diverges from the store's — that means a slide
-  // was added, removed, or reordered (remote peer most likely). The
+  // Falls back to a full structural `render()` when the rows on screen
+  // diverge from the store's — that means a slide was added, removed, or
+  // reordered, or a section changed (remote peer most likely). The
   // panel's caller only fires `refresh()` on count changes, so without
   // this fallback a remote reorder with the same count would silently
   // leave the DOM order pointing at the wrong slides.
   const refreshContent = (): void => {
-    if (state.size === 0) return;
+    if (renderedKey === '') return;
     const doc = store.read();
-    if (!stateMatchesSlideOrder(doc.slides)) {
+    if (rowsKey(panelRows(doc, collapsedSections)) !== renderedKey) {
       render();
       return;
     }
     for (const [id, s] of state) {
       const slide = doc.slides.find((sl) => sl.id === id);
-      // Guarded above by stateMatchesSlideOrder; defensive only.
+      // Guarded above by the rows' key; defensive only.
       if (!slide) continue;
       s.slide = slide;
       s.doc = doc;
@@ -1103,21 +1409,9 @@ export function mountThumbnailPanel(
       if (s.item.getAttribute('aria-label') !== label) {
         s.item.setAttribute('aria-label', label);
       }
+      applyHiddenState(s.canvas, s.number, slide);
       if (s.painted) scheduler.schedule(id);
     }
-  };
-
-  // `state` (insertion-ordered Map) vs `doc.slides` (the authoritative
-  // store order). Returns true iff every id appears in both, in the
-  // same position. Cheap O(n) check — runs once per `refreshContent`.
-  const stateMatchesSlideOrder = (slides: readonly Slide[]): boolean => {
-    if (slides.length !== state.size) return false;
-    let i = 0;
-    for (const id of state.keys()) {
-      if (slides[i].id !== id) return false;
-      i++;
-    }
-    return true;
   };
 
   return {

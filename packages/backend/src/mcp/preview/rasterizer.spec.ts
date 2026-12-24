@@ -68,6 +68,12 @@ describe('loadRasterizer', () => {
     expect(raster!.fonts.some((f) => /pretendard/i.test(f))).toBe(true);
   });
 
+  it('has the fonts of pictographs, arrows and mathematical signs', () => {
+    for (const name of ['NotoSansSymbols2', 'NotoSansSymbols_', 'NotoSansMath']) {
+      expect(raster!.fonts.some((f) => f.includes(name))).toBe(true);
+    }
+  });
+
   it('rasterizes off the event loop and answers a PNG', async () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4">' +

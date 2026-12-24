@@ -1,10 +1,11 @@
+import { normalizeListLevel } from '../../src/model/list-level.js';
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import type { TableCell } from '../../src/model/types.js';
-import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../../src/model/types.js';
+import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, type Block } from '../../src/model/types.js';
 import { MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
 import { MAX_ROW_HEIGHT } from '../../src/model/row-height.js';
-import { serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
+import { dropPresentationFields, serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
 
 describe('clipboard JSON serialization', () => {
   it('should round-trip blocks with formatting', () => {
@@ -196,6 +197,33 @@ describe('clipboard JSON serialization', () => {
     expect(style.authoredMarginTop).toBe(true);
     // `false` is a value, not an absence — it says the style supplies this one.
     expect(style.authoredMarginBottom).toBe(false);
+  });
+
+  it('keeps an exact pitch and list marker, and bands what a page could forge', () => {
+    const item = (style: object, marker: object) =>
+      serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
+    const [good] = deserializeBlocks(item({ lineHeightPt: 18 }, { char: '→', marginLevel: 1 }));
+    expect(good.style.lineHeightPt).toBe(18);
+    expect(good.marker).toEqual({ char: '→', marginLevel: 1 });
+    const [bad] = deserializeBlocks(item({ lineHeightPt: 'x' }, { char: 7, marginLevel: 1e9 }));
+    expect(bad.style.lineHeightPt).toBeUndefined();
+    expect(bad.marker).toEqual({ marginLevel: normalizeListLevel(1e9) });
+  });
+
+  it('keeps presentation paragraph fields and drops junk in them', () => {
+    const style = { tabStops: [{ pos: 9, align: 'right' }], defaultTab: 48, justifyKind: 'thai', rtl: true };
+    const marker = { numbering: 'alphaLcParenR', startAt: 2, sizeShare: 0.5, image: { src: 'u' } };
+    const item = (style: object, marker: object) =>
+      serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
+    const [good] = deserializeBlocks(item(style, marker));
+    expect(good.style).toMatchObject(style);
+    expect(good.marker).toEqual(marker);
+    const [bad] = deserializeBlocks(item(
+      { tabStops: 'x', defaultTab: -1, justifyKind: 'x', rtl: 'yes' },
+      { numbering: 'x', sizeShare: 'x', image: { src: 7 } },
+    ));
+    for (const key of Object.keys(style)) expect(bad.style).not.toHaveProperty(key);
+    expect(bad.marker ?? {}).toEqual({});
   });
 
   it('leaves a marker-free payload marker-free, and rejects a non-boolean', () => {
@@ -930,4 +958,15 @@ describe('parseMarkdownWithTables', () => {
     const nonTableBlocks = blocks!.filter(b => b.type !== 'table');
     expect(nonTableBlocks.length).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('keeps from a document the run fields only presentations store', () => {
+  const inline = {
+    text: 'x',
+    style: { bold: true, underline: true, underlineKind: 'wavyDbl', baselineShift: 5, eaFontFamily: 'Batang', textEffects: { glow: { color: '#ff0000', radius: 3 } } },
+  };
+  const data = deserializeClipboard(JSON.stringify({ version: 1, blocks: [{ id: 'b', type: 'paragraph', style: {}, inlines: [inline] }] }));
+  expect(data.blocks[0].inlines[0].style.baselineShift).toBe(5);
+  dropPresentationFields(data);
+  expect(data.blocks[0].inlines[0].style).toEqual({ bold: true, underline: true });
 });

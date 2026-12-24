@@ -331,6 +331,19 @@ function manualChunks(id: string): string | undefined {
     return "vendor-jszip";
   }
 
+  // PDF export, which `@wafflebase/docs` and `@wafflebase/slides` import
+  // dynamically. Two chunks, because only docs needs fontkit, which is most of
+  // `pdf-painter` (named for its override in harness.config.json).
+  if (/\/node_modules\/@pdf-lib\/fontkit\/|\/packages\/docs\/src\/export\/pdf-exporter\.ts$/.test(normalizedId)) {
+    return "pdf-painter";
+  }
+  if (
+    /\/node_modules\/(pdf-lib|@pdf-lib\/(standard-fonts|upng)|pako)\//.test(normalizedId) ||
+    /\/packages\/docs\/src\/export\/pdf-(image-|table-)?painter\.ts$/.test(normalizedId)
+  ) {
+    return "pdf-engine";
+  }
+
   // Parquet decoding is only reachable from the lazy sheet import surface.
   // Keep its reader and codecs in the existing sheet core chunk instead of
   // emitting one chunk per dynamic import.
@@ -388,7 +401,17 @@ function manualChunks(id: string): string | undefined {
   //   `view/editor/` also holds `hit-test-elements.ts`,
   //   `snap-candidates.ts`, `text-box-editor.ts` and more, all
   //   barrel-exported alongside it.
-  if (normalizedId.endsWith("/packages/slides/src/view/editor/editor.ts")) {
+  //
+  // `export/pdf.ts` is 5 kB without pdf-lib, which it loads itself, and every
+  // route that has it has the engine: not worth a chunk of its own.
+  // So are the small files below: measured, no route loads one without the
+  // engine.
+  if (
+    /\/packages\/slides\/src\/(view\/editor\/editor|export\/pdf|model\/(motion|sections|master|layout|migrate|frame-fraction|band-numerics)|themes\/default-light)\.ts$/.test(
+      normalizedId,
+    ) ||
+    normalizedId.endsWith("/src/components/comments/use-comment-threads.ts")
+  ) {
     return "slides-editor-engine";
   }
 

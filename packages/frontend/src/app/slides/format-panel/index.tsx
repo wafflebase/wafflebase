@@ -232,7 +232,7 @@ export function FormatPanel({
             else merged[k] = v;
           }
           const next = merged as Effects;
-          const effects = next.shadow || next.reflection ? next : undefined;
+          const effects = Object.keys(next).length > 0 ? next : undefined;
           store.updateElementData(selection.slideId, id, { effects });
         }
       });
@@ -306,7 +306,7 @@ export function FormatPanel({
           <RecolorSection
             key={id}
             elements={selection.elements as readonly ImageElement[]}
-            onCommit={(ids, recolor) => commitElementData(ids, { recolor })}
+            onCommit={(ids, recolor) => commitElementData(ids, { recolor, filters: undefined })}
           />
         );
       case 'image-adjustments':

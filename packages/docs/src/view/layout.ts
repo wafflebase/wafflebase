@@ -1,5 +1,4 @@
 import {
-  LIST_INDENT_PX,
   type Block,
   type BlockCellInfo,
   type Inline,
@@ -14,12 +13,22 @@ import {
   type DocStyles,
   type StyleSurface,
 } from '../model/named-styles.js';
+import { emptyLineCaretX, listMarkerX, withTextIndents } from '../model/list-geometry.js';
+import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
+import { tabRuler, type TabRuler } from '../model/tab-stops.js';
 import { Theme, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
 import { computeTableLayout, type LayoutTable } from './table-layout.js';
 import { docsSingleLineMetrics } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
+import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
+import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
+import { canBreakBefore } from './line-break.js';
+import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
+
+const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
+  ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
 
 /**
  * Stable string key for a `ResolvedFont`. Used as the prefix of the
@@ -27,7 +36,7 @@ import type { SingleLineMetricsFn } from '../model/line-metrics.js';
  * keys remain readable when debugging.
  */
 function fontKey(font: ResolvedFont): string {
-  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}`;
+  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}|${font.caps ?? ''}|${font.vertical ?? ''}${scriptFaces(font)}`;
 }
 
 /**
@@ -46,6 +55,35 @@ const perMeasurerOffsetCache = new WeakMap<TextMeasurer, Map<string, number[]>>(
 // drain them all (a WeakMap is not iterable). Both the width cache and the
 // char-offset cache register here.
 const knownCaches = new Set<{ clear(): void }>();
+
+const perMeasurerDescentCache = new WeakMap<TextMeasurer, Map<string, number | undefined>>();
+
+/** Memoized `TextMeasurer.descentShare`, keyed by the inline's font. */
+function descentShareFor(
+  measurer: TextMeasurer,
+): BlockSpacingContext['descentShare'] {
+  if (!measurer.descentShare) return undefined;
+  let cache = perMeasurerDescentCache.get(measurer);
+  if (!cache) {
+    cache = new Map();
+    perMeasurerDescentCache.set(measurer, cache);
+    knownCaches.add(cache);
+  }
+  const known = cache;
+  return ({ fontFamily, bold, italic }) => {
+    const family = fontFamily ?? Theme.defaultFontFamily;
+    const key = `${bold ? 'b' : ''}${italic ? 'i' : ''}|${family}`;
+    if (!known.has(key)) {
+      known.set(key, measurer.descentShare!({
+        family,
+        size: 100,
+        weight: bold ? 'bold' : 'normal',
+        style: italic ? 'italic' : 'normal',
+      }));
+    }
+    return known.get(key);
+  };
+}
 
 function cacheFor(measurer: TextMeasurer): Map<string, number> {
   let cache = perMeasurerCache.get(measurer);
@@ -76,7 +114,7 @@ export function cachedMeasureText(
   const key = `${fontKey(font)}\t${text}`;
   let width = cache.get(key);
   if (width === undefined) {
-    width = measurer.measureWidth(text, font);
+    width = measureDrawnText(measurer, text, font);
     cache.set(key, width);
   }
   return width;
@@ -107,6 +145,11 @@ export function disposeMeasureCache(measurer: TextMeasurer): void {
     knownCaches.delete(offsets);
     perMeasurerOffsetCache.delete(measurer);
   }
+  const descents = perMeasurerDescentCache.get(measurer);
+  if (descents) {
+    knownCaches.delete(descents);
+    perMeasurerDescentCache.delete(measurer);
+  }
 }
 
 /**
@@ -121,7 +164,7 @@ export function disposeMeasureCache(measurer: TextMeasurer): void {
  * superscript text at full size). The pt-based fontSize is converted
  * to pixels via `ptToPx`.
  */
-export function resolveInlineFont(style: InlineStyle): ResolvedFont {
+export function resolveInlineFont(style: InlineStyle, vertical?: VerticalGlyphs): ResolvedFont {
   const isSuperOrSub = !!(style.superscript || style.subscript);
   const baseSizePt = style.fontSize ?? Theme.defaultFontSize;
   const sizePt = isSuperOrSub ? baseSizePt * 0.6 : baseSizePt;
@@ -147,6 +190,10 @@ export function resolveInlineFont(style: InlineStyle): ResolvedFont {
     resolved.wordSpacing = ptToPx(isSuperOrSub ? style.wordSpacing * 0.6 : style.wordSpacing);
   }
   if (style.charScale) resolved.charScale = style.charScale;
+  if (style.caps) resolved.caps = style.caps;
+  if (style.eaFontFamily) resolved.eaFontFamily = style.eaFontFamily;
+  if (style.csFontFamily) resolved.csFontFamily = style.csFontFamily;
+  if (vertical) resolved.vertical = vertical;
   return resolved;
 }
 
@@ -204,6 +251,12 @@ export interface LayoutRun {
    * clone, or DOCX/PDF export.
    */
   composing?: boolean;
+  /** `LayoutOptions.vertical`: painters stand the upright glyphs up. */
+  vertical?: VerticalGlyphs;
+  /** A tab laid out to a tab stop (`model/tab-stops.ts`); it has no glyph. */
+  tab?: true;
+  /** Reads right to left: `charOffsets` count from its right edge. */
+  rtl?: true;
 }
 
 /**
@@ -211,6 +264,18 @@ export interface LayoutRun {
  */
 export interface LayoutLine {
   runs: LayoutRun[];
+  /**
+   * How far the whole line, its marker included, sits right of its block, in
+   * px. Only text bodies with columns, centred text or right-to-left
+   * paragraphs have one; the word processor's lines never do.
+   */
+  x?: number;
+  /** Which of `DocumentLayout.columns` the line is in. */
+  column?: number;
+  /** Holds right-to-left text: runs are in reading order, not in `x` order. */
+  bidi?: true;
+  /** Right edge of a right-to-left item's marker, before `x` is added. */
+  markerRight?: number;
   y: number;
   height: number;
   width: number;
@@ -230,7 +295,8 @@ export interface LayoutLine {
   /**
    * The line top to its shared baseline, in px. Set by `assignLineHeights`
    * only when the host sizes lines from font metrics
-   * (`BlockSpacingContext.singleLineMetrics`); painters then put the baseline
+   * (`BlockSpacingContext.singleLineMetrics`) or the block has an exact pitch
+   * (`BlockStyle.lineHeightPt`); painters then put the baseline
    * here instead of centring the glyphs (`lineBaselineY`).
    */
   baseline?: number;
@@ -281,6 +347,28 @@ export interface DocumentLayout {
   blocks: LayoutBlock[];
   totalHeight: number;
   blockParentMap: Map<string, BlockCellInfo>;
+  /**
+   * Set by `LayoutOptions.reverseLines`. Blocks and lines are still listed in
+   * reading order, but their `y` goes down along it, not up.
+   */
+  reversed?: true;
+  /** Set by `LayoutOptions.columns`; `LayoutLine.column` indexes it. */
+  columns?: FlowedColumns;
+}
+
+/** Mirror every block, and every line in its block, top to bottom. */
+function reverseLayout(layout: DocumentLayout): DocumentLayout {
+  const { blocks, totalHeight } = layout;
+  return {
+    ...layout,
+    reversed: true,
+    // Copies: the layout cache holds on to the originals.
+    blocks: blocks.map((lb) => ({
+      ...lb,
+      y: totalHeight - lb.y - lb.height,
+      lines: lb.lines.map((line) => ({ ...line, y: lb.height - line.y - line.height })),
+    })),
+  };
 }
 
 /**
@@ -385,6 +473,14 @@ interface MeasuredSegment {
   charStart: number;
   charEnd: number;
   font: ResolvedFont;
+  /** Width of the whitespace the segment ends with; it may hang past the edge. */
+  trailingWidth: number;
+  /**
+   * Whether a line may break after this segment. False where only the
+   * formatting changes, inside a word: segments up to the next `true` move to
+   * the next line together.
+   */
+  breakAfter: boolean;
   /**
    * Intrinsic image dimensions for image inlines. When present, this segment
    * is treated as unbreakable and rendered as an image run. Width is the
@@ -401,6 +497,8 @@ interface MeasuredSegment {
    * future Shift+Enter editor binding.
    */
   softBreak?: true;
+  /** A tab of a block with tab stops; `layoutBlock` gives it its width. */
+  tab?: true;
 }
 
 /**
@@ -432,7 +530,45 @@ export interface LayoutOptions {
   surface?: StyleSurface;
   /** See `BlockSpacingContext.singleLineMetrics`. Absent keeps CSS leading. */
   singleLineMetrics?: SingleLineMetricsFn;
+  /**
+   * Break lines between CJK characters — Hangul syllables included — as
+   * PowerPoint does, instead of only at spaces. Slides-only: every slides
+   * layout must pass it ({@link SLIDES_LAYOUT_OPTIONS}) or the caret, the
+   * autofit scale and the painted text disagree about the lines.
+   */
+  breakCjkBySyllable?: boolean;
+  /**
+   * Order right-to-left words inside left-to-right paragraphs as they are
+   * read (`view/bidi-line.ts`). Slides-only: without it every word follows the
+   * one before it, as Docs has always drawn them.
+   */
+  bidi?: boolean;
+  /**
+   * `'none'` breaks lines only at soft breaks. Alignment still works against
+   * `contentWidth`, so a longer line runs out on the side(s) it is not aligned
+   * to. Slides text boxes only (OOXML `<a:bodyPr wrap="none">`).
+   */
+  wrap?: 'none';
+  /**
+   * The host paints this layout turned 90° clockwise and wants East-Asian
+   * (or all) glyphs standing upright. They then take one em of the line each.
+   * Slides text bodies only (OOXML `<a:bodyPr vert="eaVert">` and kin).
+   */
+  vertical?: VerticalGlyphs;
+  /**
+   * Stack the lines from the bottom up: turned 90° clockwise they are columns
+   * that run left to right. Slides text bodies only (`mongolianVert`,
+   * `wordArtVert`). See `DocumentLayout.reversed`.
+   */
+  reverseLines?: boolean;
+  /** Flow the lines into columns. Slides text bodies only (`numCol`). */
+  columns?: TextColumns;
+  /** Centre the text as one box. Slides text bodies only (`anchorCtr`). */
+  centerText?: boolean;
 }
+
+/** Line width under `wrap: 'none'`: finite, so indents still subtract from it. */
+const NO_WRAP_WIDTH = 1e6;
 
 /**
  * The options every *docs* host lays out with. A single frozen constant rather
@@ -440,7 +576,7 @@ export interface LayoutOptions {
  * exporter and the CLI paginator paginate the same document independently, so
  * one of them missing a flag would show up as a page break that moves when you
  * export — the hardest kind of discrepancy to notice. Slides/board pass
- * nothing and keep today's behaviour exactly.
+ * {@link SLIDES_LAYOUT_OPTIONS} instead.
  *
  * **Never add `surface` here.** It is the one option that must differ between
  * the screen and the exporters; the editor spreads this constant and adds its
@@ -451,6 +587,15 @@ export const DOCS_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
   contextualListSpacing: true,
   namedStyleSpacing: true,
   singleLineMetrics: docsSingleLineMetrics,
+});
+
+/**
+ * The options every slides / board text body lays out with — painter, text-box
+ * editor, autofit, lint and preview alike.
+ */
+export const SLIDES_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
+  breakCjkBySyllable: true,
+  bidi: true,
 });
 
 const leadingKeys = new WeakMap<SingleLineMetricsFn, number>();
@@ -484,6 +629,9 @@ export function computeLayout(
   docStyles?: DocStyles,
   opts?: LayoutOptions,
 ): { layout: DocumentLayout; cache: LayoutCache } {
+  const columns = opts?.columns && opts.columns.count > 1 && !opts.reverseLines ? opts.columns : undefined;
+  const boxWidth = contentWidth;
+  if (columns) contentWidth = columnWidth(columns, contentWidth);
   const availableWidth = contentWidth;
   const surface = opts?.surface;
   // The surface joins the cache key because a cached `LayoutRun.inline` holds
@@ -496,12 +644,14 @@ export function computeLayout(
   // its presence, because a slides host may swap one metrics function for
   // another on the same cache (a deck converted mid-session).
   const leadingKey = leadingCacheKey(opts?.singleLineMetrics);
-  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${JSON.stringify(docStyles ?? {})}`;
+  const breakKey = opts?.breakCjkBySyllable ? 'cjk' : 'word';
+  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${opts?.vertical ?? ''}|${opts?.bidi ? 'bidi' : ''}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
     && cache.contentWidth === contentWidth
     && cache.docStylesKey === docStylesKey;
 
+  const descentShare = descentShareFor(measurer);
   const newCacheBlocks = new Map<string, LayoutBlock>();
   const layoutBlocks: LayoutBlock[] = [];
   const blockParentMap = new Map<string, BlockCellInfo>();
@@ -529,31 +679,26 @@ export function computeLayout(
       contextualListSpacing: opts?.contextualListSpacing,
       namedStyleSpacing: opts?.namedStyleSpacing,
       singleLineMetrics: opts?.singleLineMetrics,
+      breakCjkBySyllable: opts?.breakCjkBySyllable,
+      descentShare,
     };
     const spacing = effectiveBlockSpacing(block, docStyles, ctx);
     y += spacing.marginTop;
 
     // Apply list indent for list items
-    let effectiveBlock = block;
-    if (block.type === 'list-item') {
-      // Normalized rather than read raw: a poisoned level multiplied into
-      // the indent is a NaN/Infinity `marginLeft` that blanks the block.
-      const listIndent = LIST_INDENT_PX * (normalizeListLevel(block.listLevel) + 1);
-      effectiveBlock = {
-        ...block,
-        style: {
-          ...block.style,
-          marginLeft: (block.style.marginLeft ?? 0) + listIndent,
-        },
-      };
-    }
+    const effectiveBlock = withTextIndents(block);
 
     let lines: LayoutLine[];
 
     if (block.type === 'table' && block.tableData) {
       const tableLayout = computeTableLayout(
         block.tableData, block.id, measurer, availableWidth, composingContext, docStyles, surface,
-        { namedStyleSpacing: opts?.namedStyleSpacing, singleLineMetrics: opts?.singleLineMetrics },
+        {
+          namedStyleSpacing: opts?.namedStyleSpacing,
+          singleLineMetrics: opts?.singleLineMetrics,
+          breakCjkBySyllable: opts?.breakCjkBySyllable,
+          descentShare,
+        },
       );
       // Merge per-table blockParentMap into document-level map
       for (const [k, v] of tableLayout.blockParentMap) {
@@ -582,19 +727,35 @@ export function computeLayout(
     } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {
-      lines = layoutBlock(effectiveBlock, measurer, availableWidth, composingContext, docStyles, surface);
+      const wrapWidth = opts?.wrap === 'none' ? NO_WRAP_WIDTH : availableWidth;
+      lines = layoutBlock(
+        effectiveBlock, measurer, wrapWidth, composingContext, docStyles, surface,
+        opts?.breakCjkBySyllable, opts?.vertical,
+      );
       // Hand over the already-resolved spacing so the leading is not resolved
       // a second time (and cannot drift from the one this loop accumulated).
       assignLineHeights(lines, effectiveBlock, docStyles, spacing, ctx);
 
+      const { rtl, justifyKind } = effectiveBlock.style;
+      const levels = rtl || opts?.bidi ? lineLevels(lines, rtl === true) : undefined;
+      const ruler = levels && tabRuler(effectiveBlock);
+      const alignment = rtl ? MIRRORED_ALIGN[effectiveBlock.style.alignment] : effectiveBlock.style.alignment;
       for (let li = 0; li < lines.length; li++) {
-        applyAlignment(
-          lines[li],
-          lineAlignWidth(availableWidth, effectiveBlock.style, li),
-          effectiveBlock.style.alignment,
-          li === lines.length - 1,
-        );
+        const width = lineAlignWidth(availableWidth, effectiveBlock.style, li);
+        const isLast = li === lines.length - 1;
+        // Stops were laid out in reading order; a point sits where it is drawn.
+        if (ruler && lines[li].runs.some((run) => run.tab)) {
+          lines[li].width = settleTabs(lines[li].runs, lines[li].runs[0].x, width, ruler,
+            (tab) => decimalLead(lines[li].runs, tab, levels![li], rtl === true));
+        }
+        if (alignment === 'justify' && (justifyKind === 'distribute' || (justifyKind === 'thai' && !isLast))) {
+          distributeLine(lines[li], width);
+        } else {
+          applyAlignment(lines[li], width, alignment, isLast);
+        }
       }
+      if (rtl) mirrorEdges(block, lines, availableWidth);
+      if (levels) lines.forEach((line, li) => orderLine(line, levels[li], rtl === true, availableWidth));
     }
 
     const blockHeight = lines.reduce((sum, l) => sum + l.height, 0);
@@ -613,8 +774,11 @@ export function computeLayout(
     y += blockHeight + spacing.marginBottom;
   }
 
+  let layout: DocumentLayout = { blocks: layoutBlocks, totalHeight: y, blockParentMap };
+  if (columns) layout = flowColumns(layout, columns, boxWidth);
+  else if (opts?.centerText) layout = centerLines(layout, boxWidth);
   return {
-    layout: { blocks: layoutBlocks, totalHeight: y, blockParentMap },
+    layout: opts?.reverseLines ? reverseLayout(layout) : layout,
     cache: { blocks: newCacheBlocks, contentWidth, docStylesKey },
   };
 }
@@ -645,7 +809,7 @@ export function computeCharOffsets(
   if (offsets === undefined) {
     offsets = new Array<number>(text.length);
     for (let i = 0; i < text.length; i++) {
-      offsets[i] = measurer.measureWidth(text.slice(0, i + 1), font);
+      offsets[i] = measureDrawnText(measurer, text.slice(0, i + 1), font);
     }
     cache.set(key, offsets);
   }
@@ -669,14 +833,16 @@ export function caretOffsetX(
   localOffset: number,
   measurer: TextMeasurer,
 ): number {
+  if (run.rtl) return run.width - (localOffset <= 0 ? 0 : run.charOffsets[localOffset - 1] ?? run.width);
   if (localOffset <= 0) return 0;
   const offsets = run.charOffsets;
   if (offsets.length >= localOffset) {
     return offsets[localOffset - 1];
   }
-  return measurer.measureWidth(
+  return measureDrawnText(
+    measurer,
     run.text.slice(0, localOffset),
-    resolveInlineFont(run.inline.style),
+    resolveInlineFont(run.inline.style, run.vertical),
   );
 }
 
@@ -690,6 +856,8 @@ export function layoutBlock(
   composingContext?: ComposingContext,
   docStyles?: DocStyles,
   surface?: StyleSurface,
+  breakCjkBySyllable = false,
+  vertical?: VerticalGlyphs,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
   const resolved = resolveBlockInlines(block, docStyles, surface);
@@ -707,7 +875,8 @@ export function layoutBlock(
     composingIndex = injected.composingIndex;
   }
   // Measure all segments (word-level)
-  const segments = measureSegments(inlines, measurer);
+  const ruler = tabRuler(block);
+  const segments = measureSegments(inlines, measurer, breakCjkBySyllable, vertical, ruler !== undefined);
 
   if (segments.length === 0) {
     // Empty block — one empty line
@@ -724,17 +893,69 @@ export function layoutBlock(
   let lineStartX = marginLeft + textIndent;
   let effectiveWidth = maxWidth - marginLeft - textIndent;
 
+  const pushLine = () => {
+    let width = joinSplitWords(currentRuns, lineStartX, measurer) ?? lineWidth;
+    if (ruler) width = settleTabs(currentRuns, lineStartX, effectiveWidth, ruler);
+    lines.push({ runs: currentRuns, y: 0, height: 0, width });
+  };
+
   const flushLine = () => {
-    lines.push({
-      runs: currentRuns,
-      y: 0,
-      height: 0,
-      width: lineWidth,
-    });
+    pushLine();
     currentRuns = [];
     lineWidth = 0;
     lineStartX = marginLeft;
     effectiveWidth = maxWidth - marginLeft;
+  };
+
+  const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
+    const pushSlice = (from: number, to: number, width: number) => {
+      const text = seg.text.slice(from, to);
+      currentRuns.push({
+        inline: inlines[seg.inlineIndex],
+        text,
+        x: lineStartX + lineWidth,
+        width,
+        inlineIndex: seg.inlineIndex,
+        charStart: seg.charStart + from,
+        charEnd: seg.charStart + to,
+        charOffsets: computeCharOffsets(measurer, text, seg.font),
+        ...(vertical && { vertical }),
+      });
+      lineWidth += width;
+    };
+    const length = seg.text.length;
+    if (!breakAnywhere || (length === 1 && currentRuns.length === 0)) {
+      pushSlice(0, length, seg.width);
+      return;
+    }
+
+    // `seg.font` was resolved with the same sup/sub adjustment as the
+    // word-level measurement, so re-using it here keeps character widths
+    // consistent with the segment's nominal width.
+    const measure = (from: number, to: number) =>
+      to > from ? measureDrawnText(measurer, seg.text.slice(from, to), seg.font) : 0;
+    // Trailing whitespace hangs: it neither ends a slice nor starts a line.
+    const inkEnd = trimmedLength(seg.text);
+    let charIdx = 0;
+    while (charIdx < length) {
+      let endIdx = charIdx + 1;
+      let inkWidth = charIdx < inkEnd ? measure(charIdx, endIdx) : 0;
+      while (endIdx < inkEnd) {
+        const nextWidth = measure(charIdx, endIdx + 1);
+        if (lineWidth + nextWidth > effectiveWidth && endIdx > charIdx + 1) break;
+        inkWidth = nextWidth;
+        endIdx++;
+      }
+      // If even a single char exceeds effectiveWidth and line is not empty, flush first
+      if (inkWidth > 0 && lineWidth + inkWidth > effectiveWidth && currentRuns.length > 0) {
+        flushLine();
+        continue; // Re-measure from charIdx on fresh line
+      }
+      if (endIdx >= inkEnd) endIdx = length;
+      pushSlice(charIdx, endIdx, endIdx > inkEnd ? measure(charIdx, endIdx) : inkWidth);
+      charIdx = endIdx;
+      if (lineWidth >= effectiveWidth && charIdx < length) flushLine();
+    }
   };
 
   // Tracks whether the most recent segment was a soft line break. A
@@ -744,7 +965,8 @@ export function layoutBlock(
   // as one line and lose the empty trailing line.
   let lastWasSoftBreak = false;
 
-  for (const seg of segments) {
+  for (let si = 0; si < segments.length; si++) {
+    const seg = segments[si];
     // Soft line break (`\n`): append a zero-width run for the `\n` so
     // cursor / selection offsets remain valid (a click at end-of-line
     // hits the `\n` run instead of falling off the end), then flush the
@@ -769,6 +991,25 @@ export function layoutBlock(
       continue;
     }
     lastWasSoftBreak = false;
+    if (seg.tab) {
+      const width = tabWidth(
+        ruler!, lineStartX + lineWidth, lineStartX + effectiveWidth, segments, si,
+        (piece, end) => measureDrawnText(measurer, piece.text.slice(0, end), piece.font),
+      );
+      currentRuns.push({
+        inline: inlines[seg.inlineIndex],
+        text: '\t',
+        x: lineStartX + lineWidth,
+        width,
+        inlineIndex: seg.inlineIndex,
+        charStart: seg.charStart,
+        charEnd: seg.charEnd,
+        charOffsets: [width],
+        tab: true,
+      });
+      lineWidth += width;
+      continue;
+    }
     // Image segments are unbreakable. Scale down to fit the effective line
     // width if necessary, then emit a single run carrying the image height.
     if (seg.image) {
@@ -799,64 +1040,23 @@ export function layoutBlock(
       continue;
     }
 
-    // If adding this segment exceeds effective width and line is not empty,
-    // wrap to next line
-    if (lineWidth + seg.width > effectiveWidth && currentRuns.length > 0) {
+    // Segments with no break between them — one word whose formatting changes
+    // half way — wrap as a unit. The whitespace it ends with never counts: it
+    // hangs past the edge instead of pushing the word down.
+    let end = si;
+    let unitWidth = seg.width;
+    while (!segments[end].breakAfter && isTextSegment(segments[end + 1])) {
+      end++;
+      unitWidth += segments[end].width;
+    }
+    const visibleWidth = unitWidth - segments[end].trailingWidth;
+    if (lineWidth + visibleWidth > effectiveWidth && currentRuns.length > 0) {
       flushLine();
     }
-
-    // Character-level fallback for segments wider than effectiveWidth
-    if (seg.width > effectiveWidth && seg.text.length > 1) {
-      // `seg.font` was resolved with the same sup/sub adjustment as the
-      // word-level measurement, so re-using it here keeps character
-      // widths consistent with the segment's nominal width.
-      const charFont = seg.font;
-      let charIdx = 0;
-      while (charIdx < seg.text.length) {
-        let endIdx = charIdx + 1;
-        let runWidth = measurer.measureWidth(seg.text.slice(charIdx, endIdx), charFont);
-        while (endIdx < seg.text.length) {
-          const nextWidth = measurer.measureWidth(seg.text.slice(charIdx, endIdx + 1), charFont);
-          if (lineWidth + nextWidth > effectiveWidth && endIdx > charIdx + 1) break;
-          runWidth = nextWidth;
-          endIdx++;
-        }
-        // If even a single char exceeds effectiveWidth and line is not empty, flush first
-        if (lineWidth + runWidth > effectiveWidth && currentRuns.length > 0) {
-          flushLine();
-          continue; // Re-measure from charIdx on fresh line
-        }
-        const sliceText = seg.text.slice(charIdx, endIdx);
-        currentRuns.push({
-          inline: inlines[seg.inlineIndex],
-          text: sliceText,
-          x: lineStartX + lineWidth,
-          width: runWidth,
-          inlineIndex: seg.inlineIndex,
-          charStart: seg.charStart + charIdx,
-          charEnd: seg.charStart + endIdx,
-          charOffsets: computeCharOffsets(measurer, sliceText, charFont),
-        });
-        lineWidth += runWidth;
-        charIdx = endIdx;
-        if (lineWidth >= effectiveWidth && charIdx < seg.text.length) {
-          flushLine();
-        }
-      }
-      continue;
-    }
-
-    currentRuns.push({
-      inline: inlines[seg.inlineIndex],
-      text: seg.text,
-      x: lineStartX + lineWidth,
-      width: seg.width,
-      inlineIndex: seg.inlineIndex,
-      charStart: seg.charStart,
-      charEnd: seg.charEnd,
-      charOffsets: computeCharOffsets(measurer, seg.text, seg.font),
-    });
-    lineWidth += seg.width;
+    // A unit wider than a whole line falls back to breaking anywhere.
+    const breakAnywhere = visibleWidth > effectiveWidth;
+    for (; si < end; si++) pushText(segments[si], breakAnywhere);
+    pushText(segments[end], breakAnywhere);
   }
 
   // Flush remaining runs, OR an empty trailing line when the block
@@ -864,12 +1064,7 @@ export function layoutBlock(
   // cursor / selection position users expect after pressing
   // Shift+Enter at the end of a block.
   if (currentRuns.length > 0) {
-    lines.push({
-      runs: currentRuns,
-      y: 0,
-      height: 0,
-      width: lineWidth,
-    });
+    pushLine();
   } else if (lastWasSoftBreak) {
     lines.push({ runs: [], y: 0, height: 0, width: 0 });
   }
@@ -918,6 +1113,11 @@ export function assignLineHeights(
   // own pixel height, so characters from adjacent lines overlap. The DOCX
   // import path can plant such values when <w:spacing w:line="N"
   // w:lineRule="exact|atLeast"/> is read as a 240ths-of-a-line multiplier.
+  const exactPt = block.style.lineHeightPt;
+  if (exactPt !== undefined && Number.isFinite(exactPt) && exactPt > 0) {
+    assignExactLineHeights(lines, block, docStyles, ptToPx(exactPt), spacingCtx?.descentShare);
+    return;
+  }
   const resolved = spacing ?? effectiveBlockSpacing(block, docStyles, spacingCtx);
   const metricsFor = spacingCtx?.singleLineMetrics;
   if (metricsFor) {
@@ -938,6 +1138,52 @@ export function assignLineHeights(
     line.height = lineHeight;
     line.maxFontSizePx = maxFontSize;
     blockY += lineHeight;
+  }
+}
+
+/** Where the baseline sits in a line of exact pitch, as a fraction of it. */
+const EXACT_BASELINE_RATIO = 0.75;
+
+/**
+ * How far PowerPoint lifts that baseline for a font whose descent takes more
+ * than a quarter of its height, in em of the 1.2 em single line. Measured in
+ * PowerPoint over 50 embedded fonts: ordinary ones do not move, a
+ * deep-descent display face (46 % descent) rises a quarter em.
+ */
+function deepDescentLift(share: number | undefined): number {
+  return share === undefined ? 0 : 1.2 * Math.max(0, share - (1 - EXACT_BASELINE_RATIO));
+}
+
+/**
+ * Exact line spacing (`BlockStyle.lineHeightPt`) as PowerPoint draws it: every
+ * line is `pitch` tall and its baseline is 3/4 of the way down, whatever the
+ * size (see {@link deepDescentLift} for the fonts that differ) — so a pitch smaller than the text overlaps lines on purpose.
+ * Only an inline image taller than the pitch grows its line; it stands on the
+ * line's bottom and the baseline moves down with it.
+ */
+function assignExactLineHeights(
+  lines: LayoutLine[],
+  block: Block,
+  docStyles: DocStyles | undefined,
+  pitch: number,
+  descentShare: BlockSpacingContext['descentShare'],
+): void {
+  let blockY = 0;
+  for (const line of lines) {
+    let height = pitch;
+    let lift = 0;
+    for (const run of line.runs) {
+      if (descentShare && run.imageHeight === undefined) {
+        const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
+        lift = Math.max(lift, size * deepDescentLift(descentShare(run.inline.style)));
+      }
+      if (run.imageHeight !== undefined && run.imageHeight > height) height = run.imageHeight;
+    }
+    line.y = blockY;
+    line.height = height;
+    line.maxFontSizePx = getLineMaxFontSizePx(line, block, docStyles);
+    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
+    blockY += height;
   }
 }
 
@@ -1017,14 +1263,23 @@ function assignFontRelativeLineHeights(
 function measureSegments(
   inlines: Inline[],
   measurer: TextMeasurer,
+  breakCjk: boolean,
+  vertical: VerticalGlyphs | undefined,
+  tabs: boolean,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
+  // Breaks are found in the block's whole text, so a run boundary inside a
+  // word is not one. An image stands alone, as `\n` does.
+  const text = inlines
+    .map((i) => (i.style.image ? '\n'.repeat(i.text.length) : i.text))
+    .join('');
+  let inlineStart = 0;
 
   for (let i = 0; i < inlines.length; i++) {
     const inline = inlines[i];
     // Superscript/subscript runs use 60% of the original font size for
     // measurement; resolveInlineFont derives that flag from the style.
-    const font = resolveInlineFont(inline.style);
+    const font = resolveInlineFont(inline.style, vertical);
 
     // Image inlines are a single unbreakable segment spanning the entire
     // inline text (the Object Replacement Character placeholder). Width
@@ -1040,14 +1295,18 @@ function measureSegments(
         charStart: 0,
         charEnd: inline.text.length,
         font,
+        trailingWidth: 0,
+        breakAfter: true,
         image: { width: image.width, height: image.height },
       });
+      inlineStart += inline.text.length;
       continue;
     }
 
-    // Split on word boundaries (keep spaces attached to preceding word)
-    // and on `\n` (each newline becomes its own zero-width word).
-    const words = splitWords(inline.text);
+    // Split where the text may break (spaces stay attached to the preceding
+    // word) and around `\n` (each newline becomes its own zero-width word).
+    let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk);
+    if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
     let charPos = 0;
 
     for (const word of words) {
@@ -1064,7 +1323,22 @@ function measureSegments(
           charStart: charPos,
           charEnd: charPos + 1,
           font,
+          trailingWidth: 0,
+          breakAfter: true,
           softBreak: true,
+        });
+      } else if (tabs && word === '\t') {
+        segments.push({
+          text: word,
+          style: inline.style,
+          width: 0,
+          inlineIndex: i,
+          charStart: charPos,
+          charEnd: charPos + 1,
+          font,
+          trailingWidth: 0,
+          breakAfter: true,
+          tab: true,
         });
       } else {
         const width = cachedMeasureText(measurer, word, font);
@@ -1076,64 +1350,40 @@ function measureSegments(
           charStart: charPos,
           charEnd: charPos + word.length,
           font,
+          trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), font),
+          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk)
+            || (tabs && text[inlineStart + charPos + word.length] === '\t'),
         });
       }
       charPos += word.length;
     }
+    inlineStart += inline.text.length;
   }
 
   return segments;
 }
 
+/** Length of `text` without the spaces and tabs it ends with. */
+function trimmedLength(text: string): number {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end--;
+  return end;
+}
+
 /**
- * Split text into words, keeping trailing spaces with the word.
- *
- * `\n` is also a split boundary AND is emitted as its own one-character
- * "word" so `measureSegments` can tag it as a soft line break. Anything
- * accumulated before the `\n` flushes first; anything after starts a new
- * word. Multiple consecutive `\n` therefore produce one `\n` word each,
- * which `layoutBlock` translates into one flushed line per break.
+ * Split `text[from, to)` into the pieces a line may break between
+ * (`canBreakBefore`). Trailing spaces stay with their word, and each `\n` is
+ * its own piece so `measureSegments` can tag it as a soft line break.
  */
-function splitWords(text: string): string[] {
-  if (text.length === 0) return [];
-
+function splitWords(text: string, from: number, to: number, breakCjk: boolean): string[] {
   const words: string[] = [];
-  let current = '';
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '\n') {
-      // Flush whatever we accumulated before the break, then emit the
-      // `\n` as its own word. Doing this first ensures a leading or
-      // mid-line `\n` is always a distinct word even when the prior
-      // characters didn't trigger the space-split rule below.
-      if (current.length > 0) {
-        words.push(current);
-        current = '';
-      }
-      words.push('\n');
-      continue;
-    }
-    current += ch;
-    // Break after space if the next char is neither space nor newline.
-    // (Treating `\n` here would attach the trailing space to the prior
-    // word AND a `\n` word — we want the space to stick to the word and
-    // the `\n` to remain a standalone segment.)
-    if (
-      ch === ' '
-      && i + 1 < text.length
-      && text[i + 1] !== ' '
-      && text[i + 1] !== '\n'
-    ) {
-      words.push(current);
-      current = '';
+  let start = from;
+  for (let i = from + 1; i <= to; i++) {
+    if (i === to || canBreakBefore(text, i, breakCjk)) {
+      if (i > start) words.push(text.slice(start, i));
+      start = i;
     }
   }
-
-  if (current.length > 0) {
-    words.push(current);
-  }
-
   return words;
 }
 
@@ -1156,7 +1406,206 @@ export function lineAlignWidth(
 }
 
 /**
- * Apply horizontal alignment to a line's runs.
+ * Rejoin the pieces of one word that landed on the same line — `top-` and
+ * `performing`, or each syllable of a Hangul word — so a word stays one run
+ * wherever it did not actually break: one `fillText`, one rounding, one kerning
+ * context. Edits `runs` in place and returns the line's new width, or
+ * `undefined` when nothing was joined.
+ */
+function joinSplitWords(
+  runs: LayoutRun[],
+  startX: number,
+  measurer: TextMeasurer,
+): number | undefined {
+  const isText = (run: LayoutRun) => run.imageHeight === undefined && run.text !== '\n' && !run.tab;
+  const joined: LayoutRun[] = [];
+  const grown = new Set<LayoutRun>();
+  for (const run of runs) {
+    const prev = joined[joined.length - 1];
+    if (
+      prev
+      && prev.inlineIndex === run.inlineIndex
+      && prev.charEnd === run.charStart
+      && isText(prev)
+      && isText(run)
+      && trimmedLength(prev.text) === prev.text.length
+    ) {
+      prev.text += run.text;
+      prev.charEnd = run.charEnd;
+      grown.add(prev);
+    } else {
+      joined.push(run);
+    }
+  }
+  if (grown.size === 0) return undefined;
+  let x = startX;
+  for (const run of joined) {
+    if (grown.has(run)) {
+      const font = resolveInlineFont(run.inline.style, run.vertical);
+      run.width = cachedMeasureText(measurer, run.text, font);
+      run.charOffsets = computeCharOffsets(measurer, run.text, font);
+    }
+    run.x = x;
+    x += run.width;
+  }
+  runs.splice(0, runs.length, ...joined);
+  return x - startX;
+}
+
+/** A segment that can continue a word: not past the end, an image or a break. */
+function isTextSegment(seg: { image?: unknown; softBreak?: boolean; tab?: boolean } | undefined): boolean {
+  return seg !== undefined && !seg.image && !seg.softBreak && !seg.tab;
+}
+
+/**
+ * Width of the tab `pieces[at]` that starts at `x`: up to its stop, less the
+ * part of the text after it that a centred, right or decimal stop puts before
+ * itself. A stop past the line's end leaves the tab hanging at `edge`.
+ * `measure` gives the width of a piece's first `end` characters, `leadOf` the
+ * width a decimal point has before it when that is not all text up to it.
+ */
+function tabWidth<P extends { text: string; width: number; tab?: boolean }>(
+  ruler: TabRuler,
+  x: number,
+  edge: number,
+  pieces: readonly P[],
+  at: number,
+  measure: (piece: P, end: number) => number,
+  leadOf?: (tab: number) => number | undefined,
+): number {
+  const { pos, align } = ruler.next(x);
+  let before = 0;
+  const lead = align === 'decimal' ? leadOf?.(at) : undefined;
+  if (lead !== undefined) {
+    before = lead;
+  } else if (align !== 'left') {
+    let trailing = 0;
+    for (let i = at + 1; i < pieces.length && !pieces[i].tab && pieces[i].text !== '\n'; i++) {
+      const { text, width } = pieces[i];
+      const point = align === 'decimal' ? text.indexOf('.') : -1;
+      if (point >= 0) {
+        before += measure(pieces[i], point);
+        trailing = 0;
+        break;
+      }
+      const ink = trimmedLength(text);
+      before += width;
+      trailing = ink === 0 ? trailing + width : ink < text.length ? width - measure(pieces[i], ink) : 0;
+    }
+    before -= trailing;
+    if (align === 'center') before /= 2;
+  }
+  return Math.max(0, Math.min(pos, edge) - before - x);
+}
+
+/**
+ * Lay the tabs of a finished line out again, against the text that really
+ * stayed on it. Edits `runs` in place and returns the line's width.
+ */
+function settleTabs(
+  runs: LayoutRun[],
+  startX: number,
+  lineWidth: number,
+  ruler: TabRuler,
+  leadOf?: (tab: number) => number | undefined,
+): number {
+  let x = startX;
+  runs.forEach((run, i) => {
+    run.x = x;
+    if (run.tab) {
+      run.width = tabWidth(
+        ruler, x, startX + lineWidth, runs, i,
+        (piece, end) => (end > 0 ? piece.charOffsets[end - 1] ?? piece.width : 0),
+        leadOf,
+      );
+      run.charOffsets = [run.width];
+    }
+    x += run.width;
+  });
+  return x - startX;
+}
+
+/** An alignment as the unmirrored line of a right-to-left paragraph sees it. */
+const MIRRORED_ALIGN = {
+  left: 'right', right: 'left', center: 'center', justify: 'justify',
+} as const satisfies Record<Block['style']['alignment'], Block['style']['alignment']>;
+
+/** Mirror the marker and the empty lines of a right-to-left block. */
+function mirrorEdges(block: Block, lines: LayoutLine[], width: number): void {
+  lines.forEach((line, i) => {
+    // An empty line has no run to move; its caret starts at the indent.
+    if (line.runs.length === 0) line.x = width - 2 * emptyLineCaretX(block);
+    if (i === 0 && block.type === 'list-item') {
+      line.markerRight = width - listMarkerX(block, line.runs[0]?.x) - (line.x ?? 0);
+    }
+  });
+}
+
+/**
+ * Spread a line's characters over `maxWidth` (`BlockStyle.justifyKind`). The
+ * added space is letter spacing, so every painter and measurer agrees on it.
+ * Joined scripts and tabbed lines stretch between words instead.
+ */
+function distributeLine(line: LayoutLine, maxWidth: number): void {
+  const { runs } = line;
+  const text = runs.map((run) => run.text).join('');
+  if (hasRtlText(text) || runs.some((run) => run.tab || run.imageHeight !== undefined)) {
+    applyAlignment(line, maxWidth, 'justify', false);
+    return;
+  }
+  const count = spacedLength(text.trimEnd());
+  const extra = maxWidth - (line.width - trailingSpaceWidth(line));
+  if (count < 2 || extra <= 0) return;
+  const add = extra / (count - 1);
+  let seen = 0;
+  for (const run of runs) {
+    const { style } = run.inline;
+    const scale = style.superscript || style.subscript ? 0.6 : 1;
+    // The space after the last character would only push the caret out.
+    const from = Math.min(seen, count - 1);
+    run.x += from * add;
+    // The measurer caches the array and hands it out again.
+    run.charOffsets = [...run.charOffsets];
+    let shift = 0;
+    let at = 0;
+    for (const char of run.text) {
+      seen += spacedLength(char);
+      shift = (Math.min(seen, count - 1) - from) * add;
+      for (const end = at + char.length; at < end; at++) run.charOffsets[at] += shift;
+    }
+    if (run.text !== '\n') run.width += shift;
+    run.inline = {
+      ...run.inline,
+      style: { ...style, letterSpacing: (style.letterSpacing ?? 0) + add / scale / ptToPx(1) },
+    };
+  }
+  line.width = maxWidth;
+}
+
+/** How often `text` takes the letter spacing: marks share their letter's. */
+function spacedLength(text: string): number {
+  let count = 0;
+  for (const char of text) if (!/\p{M}/u.test(char)) count++;
+  return count;
+}
+
+/** Width of the whitespace a line ends with, which alignment ignores. */
+function trailingSpaceWidth(line: LayoutLine): number {
+  let width = 0;
+  for (let i = line.runs.length - 1; i >= 0; i--) {
+    const run = line.runs[i];
+    if (run.imageHeight !== undefined) break;
+    if (run.text === '\n') continue;
+    const ink = trimmedLength(run.text);
+    width += run.width - (ink > 0 ? run.charOffsets[ink - 1] ?? run.width : 0);
+    if (ink > 0) break;
+  }
+  return width;
+}
+
+/**
+ * Apply horizontal alignment to a line's runs. Whitespace at the end of the
+ * line hangs outside the aligned text.
  */
 export function applyAlignment(
   line: LayoutLine,
@@ -1166,10 +1615,11 @@ export function applyAlignment(
 ): void {
   if (alignment === 'left' || line.runs.length === 0) return;
 
+  const textWidth = line.width - trailingSpaceWidth(line);
   if (alignment === 'justify') {
     // Don't justify the last line of a block
     if (isLastLine || line.runs.length <= 1) return;
-    const extraSpace = maxWidth - line.width;
+    const extraSpace = maxWidth - textWidth;
     if (extraSpace <= 0) return;
     // Stretch only at word boundaries (whitespace on either side). Runs
     // also split where the style changes mid-word — e.g. "달러" + "로" —
@@ -1177,13 +1627,16 @@ export function applyAlignment(
     // run boundary when the line has no word gap at all.
     const runs = line.runs;
     const isWordGap = (i: number) => /\s$/.test(runs[i - 1].text) || /^\s/.test(runs[i].text);
+    // Text up to a tab stop stays where the stop put it.
+    const first = runs.reduce((from, run, i) => (run.tab ? i + 2 : from), 1);
+    if (first >= runs.length) return;
     let gaps = 0;
-    for (let i = 1; i < runs.length; i++) if (isWordGap(i)) gaps++;
+    for (let i = first; i < runs.length; i++) if (isWordGap(i)) gaps++;
     const everyGap = gaps === 0;
-    if (everyGap) gaps = runs.length - 1;
+    if (everyGap) gaps = runs.length - first;
     const perGap = extraSpace / gaps;
     let shift = 0;
-    for (let i = 1; i < runs.length; i++) {
+    for (let i = first; i < runs.length; i++) {
       if (everyGap || isWordGap(i)) shift += perGap;
       runs[i].x += shift;
     }
@@ -1193,8 +1646,8 @@ export function applyAlignment(
 
   const offset =
     alignment === 'center'
-      ? (maxWidth - line.width) / 2
-      : maxWidth - line.width; // right
+      ? (maxWidth - textWidth) / 2
+      : maxWidth - textWidth; // right
 
   for (const run of line.runs) {
     run.x += offset;
@@ -1235,8 +1688,25 @@ function getLineMaxFontSizePx(line: LayoutLine, block: Block, docStyles?: DocSty
 export function computeListCounters(blocks: Block[]): Map<string, string> {
   const counters = new Map<string, string>();
   const levelCounters: number[] = [];
+  // Lists with a scheme of their own (`BlockMarker.numbering`), per level.
+  // They count as PowerPoint does: only a paragraph at the same or a
+  // shallower level ends one, so a sub-bullet does not restart it.
+  const schemes: Array<{ scheme: string; startAt: number; n: number } | undefined> = [];
 
   for (const block of blocks) {
+    const depth = normalizeListLevel(block.listLevel);
+    schemes.length = Math.min(schemes.length, depth + 1);
+    const scheme = block.marker?.numbering;
+    if (block.type === 'list-item' && block.listKind === 'ordered' && isListNumbering(scheme)) {
+      const startAt = normalizeListStart(block.marker?.startAt);
+      const running = schemes[depth];
+      const n = running?.scheme === scheme && running.startAt === startAt ? running.n + 1 : startAt;
+      schemes[depth] = { scheme, startAt, n };
+      counters.set(block.id, formatListNumber(scheme, n));
+      levelCounters.length = 0;
+      continue;
+    }
+    schemes[depth] = undefined;
     if (block.type !== 'list-item' || block.listKind !== 'ordered') {
       levelCounters.length = 0; // Reset on non-list block
       continue;
@@ -1267,17 +1737,3 @@ function formatOrderedMarker(num: number, level: number): string {
   // lower-roman for level 2, 5, 8...
   return `${toRoman(num)}.`;
 }
-
-function toRoman(num: number): string {
-  const vals = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
-  const syms = ['m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i'];
-  let result = '';
-  for (let i = 0; i < vals.length; i++) {
-    while (num >= vals[i]) {
-      result += syms[i];
-      num -= vals[i];
-    }
-  }
-  return result;
-}
-

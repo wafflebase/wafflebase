@@ -108,6 +108,9 @@ export {
   isBlockAlignment,
   serializeBlockStyleAttrs,
   parseBlockStyleAttrs,
+  MARKER_ATTRS,
+  serializeMarkerAttrs,
+  parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
 } from './model/crdt-attrs.js';
@@ -155,9 +158,11 @@ export {
   MAX_TABLE_SPAN,
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
+  normalizeCaps,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
+  normalizeLineHeightPt,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,
@@ -230,10 +235,27 @@ export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 // audit as anything else in this file.
 export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
 export { advanceWidth, spacingWidth } from './view/measurer.js';
+export { SYMBOL_FONT, SYMBOL_FONTS } from './model/symbol-font.js';
+export { mapSymbolChars } from './import/hwp/symbol-chars.js';
+export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export { bandRunExtras, readReflectionCopy, readRunExtras } from './model/run-extras.js';
+export type { ReflectionCopy, RunExtras, TextEffects, TextField } from './model/run-extras.js';
+export {
+  coarseUnderline,
+  exactUnderline,
+  isUnderlineKind,
+  scriptShift,
+  underlineSpans,
+  underlineStrokes,
+  wavePoints,
+} from './model/underline.js';
+export type { UnderlineKind, UnderlineStroke } from './model/underline.js';
+export type { DrawnPiece, VerticalGlyphs } from './view/drawn-text.js';
 export {
   computeLayout,
   computeListCounters,
   DOCS_LAYOUT_OPTIONS,
+  SLIDES_LAYOUT_OPTIONS,
 } from './view/layout.js';
 export type {
   DocumentLayout,
@@ -314,3 +336,12 @@ export type {
   MarkdownImportOptions,
   MarkdownImageOptions,
 } from './import/markdown-importer.js';
+export { withFontFace } from './model/font-face.js';
+export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
+export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
+export type { TabAlign, TabStop } from './model/tab-stops.js';
+export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
+export type { TextColumns } from './view/flow-lines.js';
+export { lineTextX } from './view/bidi-line.js';
+export { bulletPictureBox } from './view/bullet-picture.js';

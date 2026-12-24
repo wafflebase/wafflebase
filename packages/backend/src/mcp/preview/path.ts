@@ -1,15 +1,15 @@
-import { PATH_BUILDERS } from '@wafflebase/slides';
-import type { FreeformCommand } from '@wafflebase/slides';
+import { presetLayers } from '@wafflebase/slides';
+import type { FreeformCommand, PresetLayer } from '@wafflebase/slides';
 import { n } from './svg';
 
 /**
  * Shape outlines as SVG path data.
  *
- * The slides package draws its ~180 preset shapes with `PATH_BUILDERS`,
- * pure geometry functions that return a `Path2D`. Node has no `Path2D`, so
- * {@link shapePathData} lends the builders a recording stand-in for the
- * duration of one synchronous call and reads the commands back as SVG
- * path data — the same geometry the canvas paints, without a canvas.
+ * The slides package draws its ~180 preset shapes from `presetLayers`, pure
+ * geometry that comes as `Path2D`s. Node has no `Path2D`, so
+ * {@link shapeLayers} lends it a recording stand-in for the duration of one
+ * synchronous call and reads the commands back as SVG path data — the same
+ * geometry the canvas paints, without a canvas.
  */
 class RecordingPath {
   readonly parts: string[] = [];
@@ -123,32 +123,30 @@ class RecordingPath {
   }
 }
 
+/** One path of a preset, painted in order; `shade` as in `PresetLayer`. */
+export type ShapeLayer = Omit<PresetLayer, 'path'> & { d: string };
+
 /**
- * SVG path data for a preset shape `kind` sized `w`×`h` (element-local,
- * top-left at 0,0), or undefined for an unknown kind or a builder that
- * fails without a real canvas.
+ * The paths of a preset shape `kind` sized `w`×`h` (element-local, top-left at
+ * 0,0), or undefined for an unknown kind or a shape without extent.
  */
-export function shapePathData(
+export function shapeLayers(
   kind: string,
   w: number,
   h: number,
   adjustments?: number[],
-): string | undefined {
-  const builder = (
-    PATH_BUILDERS as ReadonlyMap<
-      string,
-      (size: { w: number; h: number }, adj?: number[]) => unknown
-    >
-  ).get(kind);
-  if (typeof builder !== 'function' || !(w > 0) || !(h > 0)) return undefined;
+): ShapeLayer[] | undefined {
+  if (!(w >= 0) || !(h >= 0) || !(w + h > 0)) return undefined;
   const g = globalThis as Record<string, unknown>;
   const previous = g.Path2D;
   g.Path2D = RecordingPath;
   try {
-    const path = builder({ w, h }, adjustments);
-    return path instanceof RecordingPath && path.d ? path.d : undefined;
-  } catch {
-    return undefined;
+    return presetLayers(kind, { w, h }, adjustments)?.map(
+      ({ path, ...layer }) => ({
+        ...layer,
+        d: (path as unknown as RecordingPath).d,
+      }),
+    );
   } finally {
     if (previous === undefined) delete g.Path2D;
     else g.Path2D = previous;

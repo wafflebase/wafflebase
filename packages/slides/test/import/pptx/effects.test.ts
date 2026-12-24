@@ -50,6 +50,7 @@ describe('parseEffects', () => {
       angle: Math.PI / 4,
       distance: 50800,
       blur: 40000,
+      rotWithShape: true,
     });
   });
 
@@ -64,7 +65,7 @@ describe('parseEffects', () => {
     const spPr = frag(`<p:spPr>
       <a:effectLst><a:outerShdw><a:schemeClr val="accent1"/></a:outerShdw></a:effectLst>
     </p:spPr>`);
-    expect(parseEffects(spPr, UNIT, new Map())?.shadow?.color).toEqual({
+    expect(parseEffects(spPr, UNIT, { clrMap: new Map() })?.shadow?.color).toEqual({
       kind: 'role',
       role: 'accent1',
     });
@@ -120,11 +121,21 @@ describe('parseImageAdjustments', () => {
     });
   });
 
-  it('maps a warm <a:duotone> to sepia and a neutral one to grayscale', () => {
+  it('keeps the two colors of <a:duotone>, and knows the pairs that are presets', () => {
     const sepia = frag(
-      `<a:blip><a:duotone><a:prstClr val="black"/><a:srgbClr val="C0A060"/></a:duotone></a:blip>`,
+      `<a:blip><a:duotone><a:srgbClr val="4C2B1E"/><a:srgbClr val="C8A882"/></a:duotone></a:blip>`,
     );
     expect(parseImageAdjustments(sepia)).toEqual({ recolor: 'sepia' });
+    const warm = frag(
+      `<a:blip><a:duotone><a:prstClr val="black"/><a:schemeClr val="accent2"/></a:duotone></a:blip>`,
+    );
+    expect(parseImageAdjustments(warm)).toEqual({
+      recolor: {
+        kind: 'duotone',
+        dark: { kind: 'srgb', value: '#000000' },
+        light: { kind: 'role', role: 'accent2' },
+      },
+    });
     const neutral = frag(
       `<a:blip><a:duotone><a:srgbClr val="000000"/><a:srgbClr val="FFFFFF"/></a:duotone></a:blip>`,
     );
@@ -156,7 +167,7 @@ describe('parsePic — effects, adjustments, alt', () => {
     </p:spPr>
   </p:pic>`;
 
-  it('attaches recolor/brightness from the blip and shadow+alt from the host', async () => {
+  it('attaches recolor/brightness from the blip and alt from the host', async () => {
     const result = await parsePic(frag(PIC), {
       archive: fakeArchive({ 'ppt/media/image1.png': new Uint8Array([1]) }),
       slidePartPath: 'ppt/slides/slide1.xml',
@@ -171,13 +182,11 @@ describe('parsePic — effects, adjustments, alt', () => {
     expect(result?.data.recolor).toBe('grayscale');
     expect(result?.data.brightness).toBe(0.2);
     expect(result?.data.alt).toBe('A cat');
-    expect(result?.data.effects?.shadow?.opacity).toBe(0.4);
-    expect(result?.data.effects?.shadow?.color).toEqual({ kind: 'srgb', value: '#000000' });
   });
 });
 
 describe('toBackgroundImage', () => {
-  it('keeps src/opacity/crop and drops foreground-only adjustments', () => {
+  it('keeps what a background has and drops the rest', () => {
     expect(
       toBackgroundImage({
         src: 'u',
@@ -187,7 +196,7 @@ describe('toBackgroundImage', () => {
         brightness: 0.3,
         contrast: -0.2,
       }),
-    ).toEqual({ src: 'u', opacity: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 } });
+    ).toEqual({ src: 'u', opacity: 0.5, crop: { x: 0, y: 0, w: 1, h: 1 }, recolor: 'grayscale' });
   });
 
   it('omits absent optional fields', () => {

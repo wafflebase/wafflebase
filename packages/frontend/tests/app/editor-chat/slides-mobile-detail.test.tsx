@@ -39,6 +39,7 @@ vi.mock("@/app/slides/mobile-slides-view", async () => {
   const store = {
     getSlideCount: () => 1,
     onChange: () => () => undefined,
+    readMeta: () => ({ themeId: "t1" }),
     read: () => ({ meta: { themeId: "t1" }, themes: [], slides: [] }),
   };
   return {

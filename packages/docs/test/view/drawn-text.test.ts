@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { drawnPieces, uprightPlacement } from '../../src/view/drawn-text.js';
+import { computeLayout, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '../../src/view/layout.js';
+import { fillSpacedText } from '../../src/view/paint-layout.js';
+import { ptToPx } from '../../src/view/theme.js';
+import { isUprightInVertical } from '../../src/view/vertical-orientation.js';
+import { createBlock, type InlineStyle } from '../../src/model/types.js';
+import { StubMeasurer } from './_stub-measurer.js';
+
+const EM = 40;
+const PT = 30; // 40 px
+/** One em per character, scaled by size. */
+const measurer = new StubMeasurer(0, { respectFontSize: true });
+
+function lines(text: string, style: InlineStyle, width = 10_000, opts?: LayoutOptions) {
+  const block = createBlock('paragraph');
+  block.inlines = [{ text, style: { fontSize: PT, ...style } }];
+  return computeLayout(
+    [block], measurer, width, undefined, undefined, undefined, undefined, opts,
+  ).layout.blocks[0].lines;
+}
+
+describe('capitals', () => {
+  it('keeps the stored text and its offsets, measuring what is drawn', () => {
+    const [run] = lines('straße', { caps: 'all' })[0].runs;
+    expect(run.text).toBe('straße');
+    // One offset per stored character; `ß` is drawn as two letters.
+    expect(run.charOffsets.map((x) => x / EM)).toEqual([1, 2, 3, 4, 6, 7]);
+    expect(run.width).toBe(7 * EM);
+    expect(run.charEnd).toBe(6);
+  });
+
+  it('draws typed lower case smaller in small capitals', () => {
+    const [run] = lines('Ab1c', { caps: 'small' })[0].runs;
+    const want = [1, 1.8, 2.8, 3.6];
+    run.charOffsets.forEach((x, i) => expect(x / EM).toBeCloseTo(want[i]));
+  });
+
+  it('wraps by the drawn width', () => {
+    const texts = (caps?: 'all') =>
+      lines('aß bß', { caps }, 5 * EM).map((l) => l.runs.map((r) => r.text).join(''));
+    expect(texts()).toEqual(['aß bß']);
+    expect(texts('all')).toEqual(['aß ', 'bß']);
+  });
+
+  it('leaves text without the attribute on the plain path', () => {
+    expect(drawnPieces('abc', {})).toBeUndefined();
+    expect(lines('abc', {})[0].runs[0]).not.toHaveProperty('vertical');
+  });
+});
+
+describe('vertical orientation', () => {
+  it('stands East-Asian characters up and leaves Latin and brackets turned', () => {
+    for (const c of ['가', '漢', 'か', 'カ', '、', '！', '①', '㎏', '😀', '𠮷', 'Ａ']) {
+      expect(isUprightInVertical(c), c).toBe(true);
+    }
+    for (const c of ['A', '1', ' ', '「', '）', 'ー', '〜', '…', '—', 'é']) {
+      expect(isUprightInVertical(c), c).toBe(false);
+    }
+  });
+
+  it('keeps marks, jamo and joined emoji with their character', () => {
+    const texts = (s: string) => drawnPieces(s, {}, 'mixed')!.map((p) => p.text);
+    expect(texts('か\u3099き')).toEqual(['か\u3099', 'き']);
+    expect(texts('\u1112\u1161\u11AB글')).toEqual(['\u1112\u1161\u11AB', '글']);
+    expect(texts('👩\u200D💻🇰🇷')).toEqual(['👩\u200D💻', '🇰🇷']);
+  });
+
+  const VERTICAL: LayoutOptions = { ...SLIDES_LAYOUT_OPTIONS, vertical: 'mixed' };
+
+  it('gives an upright glyph one em, whatever its own width', () => {
+    const narrow = new StubMeasurer(10);
+    const block = createBlock('paragraph');
+    block.inlines = [{ text: '한ab글', style: { fontSize: PT } }];
+    const [line] = computeLayout(
+      [block], narrow, 1000, undefined, undefined, undefined, undefined, VERTICAL,
+    ).layout.blocks[0].lines;
+    const offsets = line.runs.flatMap((r) => r.charOffsets.map((x) => x + r.x));
+    expect(offsets).toEqual([40, 50, 60, 100]);
+    expect(line.runs.every((r) => r.vertical === 'mixed')).toBe(true);
+  });
+
+  it('stacks every letter of stacked text', () => {
+    const stacked: LayoutOptions = { ...VERTICAL, vertical: 'upright' };
+    expect(drawnPieces('Hi 1', {}, 'upright')!.map((p) => [p.text, p.upright]))
+      .toEqual([['H', true], ['i', true], [' ', false], ['1', true]]);
+    expect(lines('Hi', {}, 1000, stacked)[0].runs[0].width).toBe(2 * EM);
+  });
+
+  it('moves ideographic stops to the far corner of their cell', () => {
+    const plain = uprightPlacement('字', 100, 50, EM);
+    const stop = uprightPlacement('。', 100, 50, EM);
+    expect(plain).toEqual({ cx: 120, cy: 50 - 0.38 * EM, dx: 0, dy: 0.38 * EM });
+    expect(stop.dx).toBeGreaterThan(plain.dx);
+    expect(stop.dy).toBeLessThan(plain.dy);
+  });
+});
+
+describe('painting drawn text', () => {
+  function spyCtx() {
+    const drawn: Array<{ text: string; x: number; y: number; font: string; turned: boolean }> = [];
+    let turned = false;
+    const ctx = {
+      font: '',
+      measureText: (t: string) => ({ width: t.length * parseFloat(/([\d.]+)px/.exec(ctx.font)![1]) }),
+      fillText: (text: string, x: number, y: number) =>
+        drawn.push({ text, x, y, font: /[\d.]+px/.exec(ctx.font)![0], turned }),
+      save: vi.fn(), restore: () => { turned = false; },
+      translate: vi.fn(), scale: vi.fn(),
+      rotate: (a: number) => { turned = a === -Math.PI / 2; },
+    };
+    ctx.font = `${EM}px Arial`;
+    return { ctx, drawn, asCtx: ctx as unknown as CanvasRenderingContext2D };
+  }
+
+  it('paints capitals, small ones at 80 %, and restores the font', () => {
+    const { ctx, drawn, asCtx } = spyCtx();
+    fillSpacedText(asCtx, 'Aß', 5, 9, { fontSize: PT, caps: 'small' });
+    expect(drawn.map(({ text, x, font }) => [text, x, font])).toEqual([
+      ['A', 5, '40px'], ['SS', 45, '32px'],
+    ]);
+    expect(ctx.font).toContain('40px');
+    drawn.length = 0;
+    fillSpacedText(asCtx, 'straße', 5, 9, { fontSize: PT, caps: 'all' });
+    expect(drawn.map((d) => d.text)).toEqual(['STRASSE']);
+  });
+
+  it('turns only the upright glyphs back', () => {
+    const { drawn, asCtx } = spyCtx();
+    fillSpacedText(asCtx, '한ab', 0, 50, { fontSize: PT }, 'mixed');
+    expect(drawn.map((d) => [d.text, d.turned])).toEqual([['한', true], ['ab', false]]);
+    expect(drawn[1].x).toBe(ptToPx(PT));
+  });
+});

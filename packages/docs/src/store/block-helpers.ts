@@ -423,6 +423,10 @@ export function resolveScriptExclusion(
   } else if (resolved.subscript) {
     resolved.superscript = undefined;
   }
+  // How far an imported script stands off goes with that script.
+  if (('superscript' in style || 'subscript' in style) && !('baselineShift' in style)) {
+    resolved.baselineShift = undefined;
+  }
   return resolved;
 }
 

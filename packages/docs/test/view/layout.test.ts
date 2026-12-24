@@ -545,3 +545,19 @@ describe('charScale in layout', () => {
     expect(widthAt().width).toBe(full.width);
   });
 });
+
+describe("wrap: 'none'", () => {
+  it('breaks only at soft breaks and aligns against the content width', () => {
+    const block = createBlock('paragraph');
+    block.inlines = [{ text: 'aaaa bbbb cccc\ndd', style: {} }];
+    block.style = { ...block.style, alignment: 'right' };
+    const { layout } = computeLayout(
+      [block], stubMeasurer(), 60, undefined, undefined, undefined, undefined, { wrap: 'none' },
+    );
+    const { lines } = layout.blocks[0];
+    expect(lines).toHaveLength(2);
+    // 14 characters at 8 px end at 60 and start left of the box.
+    expect(lines[0].runs[0].x).toBe(60 - 14 * 8);
+    expect(lines[1].runs[0].x).toBe(60 - 2 * 8);
+  });
+});

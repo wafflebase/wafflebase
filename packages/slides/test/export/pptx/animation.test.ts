@@ -31,7 +31,8 @@ describe('transitionToXml', () => {
 
   it('includes direction for push/wipe', () => {
     const xml = transitionToXml({ type: 'push', durationMs: 500, direction: 'left' });
-    expect(xml).toContain('dir="l"');
+    // It comes from the left, so it moves to the right.
+    expect(xml).toContain('dir="r"');
   });
 
   it('encodes slow duration as spd="slow"', () => {
@@ -55,14 +56,14 @@ describe('transitionToXml', () => {
     expect(xml).toContain('<p:dissolve/>');
   });
 
-  it('emits <p:cube/> for cube type', () => {
+  it('emits the 2010 prism for the cube type', () => {
     const xml = transitionToXml({ type: 'cube', durationMs: 500 });
-    expect(xml).toContain('<p:cube/>');
+    expect(xml).toContain('<p14:prism/>');
   });
 
-  it('emits <p:flip/> for flip type', () => {
+  it('emits the 2010 flip for the flip type', () => {
     const xml = transitionToXml({ type: 'flip', durationMs: 500 });
-    expect(xml).toContain('<p:flip/>');
+    expect(xml).toContain('<p14:flip/>');
   });
 
   it('approximates slide type to <p:push>', () => {
@@ -73,7 +74,7 @@ describe('transitionToXml', () => {
 
   it('includes direction for wipe right', () => {
     const xml = transitionToXml({ type: 'wipe', durationMs: 500, direction: 'right' });
-    expect(xml).toContain('dir="r"');
+    expect(xml).toContain('dir="l"');
   });
 });
 
@@ -193,8 +194,8 @@ describe('animationsToTimingXml', () => {
     const xml = animationsToTimingXml([anim], new Map([['e1', 5]]));
     expect(xml).toContain('presetClass="entr"');
     expect(xml).toContain('presetID="2"');
-    // direction 'left' → subtype 2
-    expect(xml).toContain('presetSubtype="2"');
+    // from the left ↔ subtype 8
+    expect(xml).toContain('presetSubtype="8"');
   });
 
   it('round-trips a preserved pptxPreset (unknown preset)', () => {
@@ -239,9 +240,12 @@ describe('animationsToTimingXml', () => {
       durationMs: 500,
       byParagraph: true,
     };
-    const xml = animationsToTimingXml([anim], new Map([['e1', 4]]));
-    expect(xml).toContain('<p:pRg');
-    expect(xml).toContain('<p:txEl>');
+    const xml = animationsToTimingXml([anim], new Map([['e1', 4]]), new Map([['e1', 2]]));
+    expect(xml.match(/<p:pRg [^>]*>/g)).toEqual([
+      ...Array(2).fill('<p:pRg st="0" end="0"/>'),
+      ...Array(2).fill('<p:pRg st="1" end="1"/>'),
+    ]);
+    expect(xml).toContain('<p:bldLst><p:bldP spid="4" grpId="0" build="p"/></p:bldLst>');
   });
 
   it('emits dur attribute with animation duration', () => {
@@ -308,27 +312,25 @@ describe('animationsToTimingXml', () => {
       delayMs: 500,
     };
     const xml = animationsToTimingXml([anim], new Map([['e1', 2]]));
-    // Must contain delay="500" and must NOT also emit delay="0"
-    expect(xml).toContain('delay="500"');
-    expect((xml.match(/delay=/g) ?? []).length).toBe(1);
+    // On the effect itself, not on the groups around it.
+    expect(xml).toContain('nodeType="clickEffect"><p:stCondLst><p:cond delay="500"/></p:stCondLst>');
+    expect(xml.match(/delay="500"/g)).toHaveLength(1);
   });
 
-  it('escapes special chars in pptxPreset.class attribute', () => {
-    // pptxPreset.class may contain arbitrary strings from an imported PPTX;
-    // ensure they are XML-attribute-escaped.
-    const anim: SlideAnimation = {
+  it('writes no pptxPreset.class the schema does not have', () => {
+    // It may hold any string, also none, from an imported PPTX.
+    const anim = (cls: string): SlideAnimation => ({
       id: 'a1',
       elementId: 'e1',
       category: 'entrance',
       effect: 'appear',
       start: 'onClick',
       durationMs: 500,
-      pptxPreset: { class: 'entr"&bad', id: 1, subtype: 0 },
-    };
-    const xml = animationsToTimingXml([anim], new Map([['e1', 2]]));
-    // Raw " and & must not appear inside the attribute value
-    expect(xml).toContain('presetClass="entr&quot;&amp;bad"');
-    expect(xml).not.toContain('presetClass="entr"&bad"');
+      pptxPreset: { class: cls, id: 1, subtype: 0 },
+    });
+    for (const cls of ['entr"&bad', '', 'entr']) {
+      expect(animationsToTimingXml([anim(cls)], new Map([['e1', 2]]))).toContain(' presetClass="entr" ');
+    }
   });
 });
 
@@ -376,7 +378,7 @@ describe('animation attribute sinks are closed', () => {
       spids,
     );
     expect(xml).not.toContain('<p:evil');
-    expect(xml).toContain('presetID="1"');
+    expect(xml).toContain('presetID="10"');
     expect(xml).toContain('presetSubtype="0"');
   });
 
@@ -414,5 +416,71 @@ describe('animation attribute sinks are closed', () => {
       durationMs: 500,
     });
     expect(unknownDir).toBe('<p:transition><p:push/></p:transition>');
+  });
+});
+
+describe('transition timing', () => {
+  it('writes an exact duration beside the closest speed', () => {
+    const xml = transitionToXml({ type: 'fade', durationMs: 700 });
+    expect(xml).toContain('Requires="p14"><p:transition p14:dur="700"><p:fade/>');
+    expect(xml).toContain('<mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>');
+  });
+
+  it('writes when the slide advances', () => {
+    expect(
+      transitionToXml({ type: 'fade', durationMs: 500, advanceAfterMs: 3000, advanceOnClick: false }),
+    ).toBe('<p:transition advClick="0" advTm="3000"><p:fade/></p:transition>');
+    expect(
+      transitionToXml({ type: 'fade', durationMs: 500, advanceAfterMs: '1"/><p:evil' as never }),
+    ).toBe('<p:transition><p:fade/></p:transition>');
+  });
+
+  it('says which side a wipe without a direction starts at', () => {
+    expect(transitionToXml({ type: 'wipe', durationMs: 500 })).toContain('<p:wipe dir="r"/>');
+  });
+});
+
+describe('the tree PowerPoint reads', () => {
+  const base: SlideAnimation = {
+    id: 'a', elementId: 'e1', category: 'entrance', effect: 'fadeIn', start: 'onClick', durationMs: 400,
+  };
+  const spids = new Map([['e1', 3]]);
+
+  it('nests click > group > effect, with an "after" group once the one before ends', () => {
+    const xml = animationsToTimingXml(
+      [base, { ...base, start: 'withPrev', delayMs: 200 }, { ...base, start: 'afterPrev' }],
+      spids,
+    );
+    expect(xml.match(/<p:cond delay="indefinite"\/>/g)).toHaveLength(1);
+    expect(xml).toContain('<p:cTn id="0" fill="hold"><p:stCondLst><p:cond delay="600"/>');
+    expect(xml).toContain('concurrent="1" nextAc="seek"');
+    expect(xml).toContain('<p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/>');
+  });
+
+  it('starts effects that need no click with the slide', () => {
+    expect(animationsToTimingXml([{ ...base, start: 'afterPrev' }], spids)).toContain(
+      '<p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>',
+    );
+  });
+
+  it.each([
+    ['fadeOut', 'exit', undefined, 'transition="out" filter="fade"'],
+    ['flyIn', 'entrance', 'down', '<p:strVal val="1+#ppt_h/2"/></p:val></p:tav><p:tav tm="100000"'],
+    ['zoomIn', 'entrance', undefined, '<p:fltVal val="0"/></p:val></p:tav><p:tav tm="100000"'],
+    ['grow', 'emphasis', undefined, '<p:by x="130000" y="130000"/>'],
+  ] as const)('gives %s its behaviors', (effect, category, direction, part) => {
+    expect(animationsToTimingXml([{ ...base, effect, category, direction }], spids)).toContain(part);
+  });
+
+  it('hides the target when an exit ends', () => {
+    const xml = animationsToTimingXml([{ ...base, category: 'exit', effect: 'fadeOut' }], spids);
+    expect(xml).toContain('<p:cond delay="399"/>');
+    expect(xml).toContain('<p:strVal val="hidden"/>');
+  });
+
+  it('plays the preset it kept, unless another effect was picked since', () => {
+    const wipe = { ...base, pptxPreset: { class: 'entr', id: 22, subtype: 1 } };
+    expect(animationsToTimingXml([wipe], spids)).toContain('filter="wipe(up)"');
+    expect(animationsToTimingXml([{ ...wipe, effect: 'zoomIn' }], spids)).toContain('presetID="23"');
   });
 });

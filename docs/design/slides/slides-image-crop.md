@@ -45,9 +45,10 @@ live in their own follow-up.
 
 ### Non-Goals
 
-- **Crop-to-shape / masking** (non-rectangular crop via `ShapeKind`
-  outlines). Tracked as P1; requires a new `maskShape` field and a clip
-  path in the renderer. See "Future work".
+- **An editing UI for crop-to-shape / masking.** The model and renderer have it
+  as `ImageElement.data.clip` (`ImageClip`: a shape or a freeform path), which
+  PPTX import and export use. Picking a mask in the editor is still P1; it
+  should write `clip`, not the `maskShape` field "Future work" sketches.
 - **Aspect-ratio presets** (16:9, 1:1, …) and a **Fill/Fit** menu. P1.
   The `data.fit` model behind such a menu has shipped (see
   [Fit modes](#fit-modes-datafit)); only the UI control is deferred.
@@ -60,7 +61,7 @@ live in their own follow-up.
 
 | Concern | Where | State |
 | --- | --- | --- |
-| Model | `model/element.ts` — `ImageElement.data.crop?: Crop`, `Crop = { x, y, w, h }` normalized `0..1` of natural image | ✅ |
+| Model | `model/element.ts` — `ImageElement.data.crop?: Crop`, `Crop = { x, y, w, h }` in fractions of the natural image | ✅ |
 | Crop math | `model/image-crop.ts` — `effectiveCrop`, `cropToFull`, `windowToCrop`, `applyCropHandle`, `panFull`, `normalizeCrop`, `frameToLocalWindow`, `windowToFrame`, `rotateVec`, `MIN_CROP_PX` | ✅ |
 | Render | `view/canvas/image-renderer.ts` — `drawImage` maps the crop source-rect onto the element frame; `drawCropPreview` paints the crop-mode overlay (called from `view/canvas/slide-renderer.ts`) | ✅ |
 | PPTX import | `import/pptx/image.ts` — `<a:srcRect>` and `<a:stretch><a:fillRect>` → `Crop` | ✅ |
@@ -101,9 +102,17 @@ cw = frame.w / fullW          cx = (frame.x - fullX) / fullW
 ch = frame.h / fullH          cy = (frame.y - fullY) / fullH
 ```
 
-`crop` is clamped to `[0,1]` on each axis (the window cannot extend past
-the bitmap), and a degenerate near-`{0,0,1,1}` result is normalized to
-`undefined` so an "uncropped" image stays uncropped in the model.
+The drag functions keep the window inside the bitmap, and a degenerate
+near-`{0,0,1,1}` result is normalized to `undefined` so an "uncropped" image
+stays uncropped in the model.
+
+A PPTX import can store a crop that reaches **outside** `[0,1]` (an inset
+`fillRect`): the frame is then partly empty. A session opened on one starts from
+exactly that geometry. A window edge outside the bitmap can be pulled in and
+back, never farther out; panning keeps the bitmap inside the window on an axis
+where it is the smaller of the two. Leaving a session in which nothing moved
+writes nothing, except that a `fit` session still commits the crop its fit
+already painted.
 
 > Aspect note: free crop keeps `full` proportional to `NW:NH` (no image
 > distortion). The current renderer would still honor a non-proportional
@@ -310,8 +319,7 @@ compositions use `contain` for photo grids).
 
 ## Future work (P1+, out of scope here)
 
-- **Crop-to-shape / masking** — add `data.maskShape?: ShapeKind`, clip
-  the bitmap to the shape path (reuse the 55-shape path-builder
-  registry), preserve PPTX `prstGeom`. Cross-links: `slides-shapes.md`.
+- **Crop-to-shape UI** — a control that sets `data.clip`, which PPTX import
+  already fills and the canvas, export and MCP preview already honor.
 - **Aspect-ratio presets + Fill/Fit** menu on the Crop split-button.
 - **Presence** — a lightweight "cropping" indicator for collaborators.

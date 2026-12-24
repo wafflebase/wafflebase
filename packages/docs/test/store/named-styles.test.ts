@@ -33,6 +33,16 @@ describe('MemDocStore named styles', () => {
     expect(block.style.lineHeight).toBe(DEFAULT_BLOCK_STYLE.lineHeight);
   });
 
+  it('setBlockType drops an authored bullet with its list', () => {
+    const item: Block = { ...para('a'), type: 'list-item', listKind: 'unordered', listLevel: 0, marker: { char: '▶', marginLevel: 3 } };
+    const store = new MemDocStore(docWith(item));
+    store.setBlockType('a', 'list-item', { listKind: 'unordered', listLevel: 1 });
+    expect(store.getBlock('a')!.marker?.char).toBe('▶');
+    store.setBlockType('a', 'paragraph');
+    store.setBlockType('a', 'list-item');
+    expect(store.getBlock('a')!.marker).toBeUndefined();
+  });
+
   it('setBlockType back to paragraph resets heading spacing', () => {
     const store = new MemDocStore(docWith(para('a')));
     store.setBlockType('a', 'heading', { headingLevel: 1 });

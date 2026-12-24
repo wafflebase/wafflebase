@@ -125,7 +125,24 @@ describe("applyImportedContent", () => {
         masters: [],
         layouts: [],
         slides: [],
+        sections: [{ id: "s", name: "Intro" }],
       } as never,
+      comments: [
+        {
+          id: "c1",
+          anchor: { slideId: "a" },
+          resolved: false,
+          createdAt: 5,
+          comments: [
+            {
+              id: "c1-1",
+              author: { userId: "import:Jane", username: "Jane" },
+              body: "Hi",
+              createdAt: 5,
+            },
+          ],
+        },
+      ] as never,
     });
 
     expect(Document).toHaveBeenCalledWith("slides-id3");
@@ -135,6 +152,8 @@ describe("applyImportedContent", () => {
       masters: [],
       layouts: [],
       slides: [],
+      sections: [{ id: "s", name: "Intro" }],
+      comments: { c1: { createdAt: 5n, comments: [{ body: "Hi", createdAt: 5n }] } },
     });
     expect(h.ensureSlidesRoot).toHaveBeenCalledWith(h.state.lastDoc);
     expect(h.client.detach).toHaveBeenCalledTimes(1);

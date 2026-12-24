@@ -1,5 +1,6 @@
 import {
   BUILT_IN_THEMES,
+  isInheritableFill,
   type SlidesStore,
   type Theme,
   type Master,
@@ -34,8 +35,9 @@ const DEFAULT_MASTER_FILL: ThemeColor = { kind: "role", role: "background" };
  *  2. `updateTheme` with the FULL name/colors/fonts — overwrite any prior
  *     customization. (Built-ins define every role, so the per-key merge
  *     replaces them all.)
- *  3. `updateMaster` — reset the active master background to the default
- *     `background` role and clear any background image.
+ *  3. `updateMaster` — reset the background of every master (an imported
+ *     deck can have several) to the default `background` role and clear any
+ *     background image.
  *  4. `applyTheme` — make it active.
  *
  * So picking the active theme again resets it, and switching away then
@@ -50,7 +52,7 @@ export function applyBuiltInTheme(store: SlidesStore, themeId: string): void {
   if (!theme) {
     throw new Error(`[slides] unknown built-in theme: ${themeId}`);
   }
-  const masterId = store.read().meta.masterId;
+  const { masters } = store.read();
   store.batch(() => {
     store.addTheme(theme); // ensure present (idempotent on id)
     store.updateTheme(theme.id, {
@@ -58,9 +60,11 @@ export function applyBuiltInTheme(store: SlidesStore, themeId: string): void {
       colors: theme.colors,
       fonts: theme.fonts,
     });
-    store.updateMaster(masterId, {
-      background: { fill: DEFAULT_MASTER_FILL, image: null },
-    });
+    for (const master of masters) {
+      store.updateMaster(master.id, {
+        background: { fill: DEFAULT_MASTER_FILL, image: null },
+      });
+    }
     store.applyTheme(theme.id);
   });
 }
@@ -73,16 +77,7 @@ function sameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boo
 
 /** True when the active master background differs from the pristine default. */
 function isMasterBackgroundModified(master: Master): boolean {
-  const f = master.background.fill;
-  const isDefaultFill =
-    f.kind === "role" &&
-    f.role === "background" &&
-    f.lumMod === undefined &&
-    f.lumOff === undefined &&
-    f.tint === undefined &&
-    f.shade === undefined &&
-    f.alpha === undefined;
-  return !isDefaultFill || master.background.image != null;
+  return !isInheritableFill(master.background.fill) || master.background.image != null;
 }
 
 /**

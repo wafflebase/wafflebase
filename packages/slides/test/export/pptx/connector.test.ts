@@ -38,13 +38,13 @@ describe('connectorToXml', () => {
     expect(xml).toContain('type="diamond"');
   });
 
-  it('maps triangle-open to stealth arrowhead type', () => {
+  it('maps triangle-open to the open arrow it is read from', () => {
     const withOpen = {
       ...el,
       arrowheads: { end: { kind: 'triangle-open', size: 'lg' } },
     } as unknown as ConnectorElement;
     const xml = connectorToXml(withOpen, { x: 0, y: 0, w: 100, h: 50, rotation: 0 });
-    expect(xml).toContain('type="stealth"');
+    expect(xml).toContain('type="arrow"');
   });
 
   it('maps circle to oval arrowhead type', () => {

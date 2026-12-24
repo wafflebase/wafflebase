@@ -16,9 +16,13 @@ import {
   DEFAULT_BLOCK_STYLE,
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
   normalizeBlockStyle,
+  type BlockMarker,
   type BlockStyle,
 } from './types.js';
-import { normalizeLineHeight } from './numeric-attrs.js';
+import { defaultColorResolver } from './color.js';
+import { normalizeListLevel } from './list-level.js';
+import { isListNumbering, normalizeListStart } from './list-numbering.js';
+import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from './numeric-attrs.js';
 
 /** The alignments a block style may carry. Mirrors `BlockStyle['alignment']`. */
 export const BLOCK_ALIGNMENTS: ReadonlyArray<NonNullable<BlockStyle['alignment']>> =
@@ -41,6 +45,7 @@ export function isBlockAlignment(
 /** The numeric block-style fields persisted as Tree attributes. */
 export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'lineHeight',
+  'lineHeightPt',
   'marginTop',
   'marginBottom',
   'textIndent',
@@ -170,6 +175,12 @@ export function parseBlockStyleAttrs(
     if (banded === undefined) delete partial.lineHeight;
     else partial.lineHeight = banded;
   }
+  // A stored `0` is a cleared exact pitch and reads as absent.
+  if (partial.lineHeightPt !== undefined) {
+    const banded = normalizeLineHeightPt(partial.lineHeightPt);
+    if (banded === undefined) delete partial.lineHeightPt;
+    else partial.lineHeightPt = banded;
+  }
   // An absent marker attribute stays `undefined` on the model (the legacy "no
   // information" state); anything present is read as a boolean, so a
   // hand-edited `"true"`/`""` degrades to `false` — "the style supplies it" —
@@ -181,6 +192,66 @@ export function parseBlockStyleAttrs(
     partial[field] = attrs[field] === '1';
   }
   return normalizeBlockStyle(partial);
+}
+
+/** A bullet is one character; the room is for a joined emoji. */
+const MAX_MARKER_CHAR_LENGTH = 16;
+
+/**
+ * Encode `Block.marker` as `marker.*` attributes, one per field so peers
+ * changing different fields do not overwrite each other. A colour is stored
+ * as the plain string every docs colour is; one bound to a slide theme has no
+ * meaning in a document and is left out, as it is for runs.
+ */
+export function serializeMarkerAttrs(marker: BlockMarker | undefined): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  if (!marker) return attrs;
+  const set = (key: string, value: unknown) => {
+    if (value !== undefined && value !== null && value !== '') attrs[key] = String(value);
+  };
+  const color = marker.color ? defaultColorResolver(marker.color) : undefined;
+  set('marker.fontFamily', marker.fontFamily);
+  set('marker.fontSize', normalizeFontSize(marker.fontSize));
+  if (typeof color === 'string') set('marker.color', color);
+  set('marker.char', marker.char);
+  set('marker.marginLevel', marker.marginLevel);
+  set('marker.numbering', marker.numbering);
+  set('marker.startAt', marker.startAt);
+  set('marker.sizeShare', marker.sizeShare);
+  return attrs;
+}
+
+/** Every attribute {@link serializeMarkerAttrs} may write. */
+export const MARKER_ATTRS: readonly string[] = [
+  'marker.fontFamily', 'marker.fontSize', 'marker.color', 'marker.char', 'marker.marginLevel',
+  'marker.numbering', 'marker.startAt', 'marker.sizeShare',
+];
+
+/**
+ * Invert {@link serializeMarkerAttrs}, banding like the block's own
+ * `fontSize` and `listLevel`. A block without the attributes has no marker.
+ */
+export function parseMarkerAttrs(
+  attrs: Record<string, string> | undefined,
+): BlockMarker | undefined {
+  if (!attrs) return undefined;
+  const marker: BlockMarker = {};
+  if (attrs['marker.fontFamily']) marker.fontFamily = attrs['marker.fontFamily'];
+  const fontSize = normalizeFontSize(Number(attrs['marker.fontSize']));
+  if (fontSize !== undefined) marker.fontSize = fontSize;
+  if (attrs['marker.color']) marker.color = attrs['marker.color'];
+  const char = attrs['marker.char'];
+  if (char && char.length <= MAX_MARKER_CHAR_LENGTH) marker.char = char;
+  const level = attrs['marker.marginLevel'];
+  // Its presence alone changes the list's geometry, so junk is dropped, not
+  // read as level 0.
+  if (level && Number.isFinite(Number(level))) marker.marginLevel = normalizeListLevel(Number(level));
+  const numbering = attrs['marker.numbering'];
+  if (isListNumbering(numbering)) marker.numbering = numbering;
+  if (attrs['marker.startAt']) marker.startAt = normalizeListStart(Number(attrs['marker.startAt']));
+  const share = Number(attrs['marker.sizeShare']);
+  if (share > 0 && Number.isFinite(share)) marker.sizeShare = share;
+  return Object.keys(marker).length > 0 ? marker : undefined;
 }
 
 /**

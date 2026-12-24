@@ -1,6 +1,7 @@
 import { Doc } from '../model/document.js';
 import { readOnlyDocStore, revocableDocStore } from '../store/read-only.js';
 import type { Block, InlineStyle, BlockStyle, BlockType, HeadingLevel, SearchMatch, CellAddress, CellRange, CellStyle, ImageData, PageSetup } from '../model/types.js';
+import { NO_LINK } from '../model/run-extras.js';
 import { resolvePageSetup, getEffectiveDimensions, getBlockTextLength, getBlockText, findImageAtOffset, clampImageToWidth, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE, MIN_CONTENT_PX } from '../model/types.js';
 import { setBlocksType, toggleBlocksList } from '../model/block-commands.js';
 import { MemDocStore } from '../store/memory.js';
@@ -1295,7 +1296,7 @@ export function initialize(
     const exitsLink =
       isAtLinkTrailingEdge(doc, cursor.position) ||
       !!(prev && 'href' in prev && prev.href === undefined);
-    return exitsLink ? { ...seed, href: undefined } : seed;
+    return exitsLink ? { ...seed, ...NO_LINK } : seed;
   }
 
   function applyStyleImpl(style: Partial<InlineStyle>): void {
@@ -3872,6 +3873,7 @@ export function initialize(
           subscript: s.subscript,
           // The three go together: an HWP import sizes the spacings for the scale.
           charScale: s.charScale,
+          caps: s.caps,
           letterSpacing: s.letterSpacing,
           wordSpacing: s.wordSpacing,
         },
@@ -4099,7 +4101,7 @@ export function initialize(
         anchor: { blockId: block.id, offset: link.start },
         focus: { blockId: block.id, offset: link.end },
       };
-      doc.applyInlineStyle(range, { href: undefined });
+      doc.applyInlineStyle(range, NO_LINK);
       // Mark the containing block (or table block for cell blocks) as dirty
       const cellInfo = layout.blockParentMap.get(block.id);
       markDirty(cellInfo ? cellInfo.tableBlockId : block.id);
