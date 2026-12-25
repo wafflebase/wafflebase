@@ -68,8 +68,8 @@ mergeBlock(blockId, nextBlockId): void;
 | Text insert | `editByPath` | Character-level `[blockIdx, inlineIdx, charOffset]` | CRDT merge |
 | Text delete | `editByPath` | Character-level + empty inline cleanup | CRDT merge |
 | Style | `editByPath` (`splitLevel=1`) + `styleByPath` | Inline-level split + element style | CRDT merge |
-| Split | `editByPath` + `styleByPath` | Manual two-step: delete "after" content + insert new block | CRDT merge |
-| Merge | `editByPath` + `editBulkByPath` | Two-step: delete next block + re-insert its inlines | CRDT merge |
+| Split | `editByPath` + `styleByPath` | Manual two-step: delete "after" content + insert new block | Can lose or duplicate concurrent edits to the moved text (Known Issues 2) |
+| Merge | `editByPath` + `editBulkByPath` | Two-step: delete next block + re-insert its inlines | Can lose concurrent edits to the moved text (Known Issues 2) |
 | Full doc write | `editBulkByPath` | Undo/redo fallback | — |
 
 **Path format:** 3 levels `[blockIdx, inlineIdx, charOffset]`. The inline
@@ -231,6 +231,10 @@ Migrate remaining LWW operations to intent-preserving `styleByPath`/`editByPath`
 | `applyCellStyle` | `updateTableCell` (full cell replace) | `styleByPath` on cell node |
 | `insertImageInline` | `updateBlockInStore` (full block replace) | `editByPath` at inline level |
 
+Attributes resolve last-writer-wins per key, so `applyCellStyle` writes only
+the keys the caller passed. Re-sending the cell's other styles or its spans
+would undo a peer's concurrent change to them.
+
 This eliminates `updateBlockInStore` and `findRootTableId` from the Doc class.
 All editing operations now route through intent-preserving store methods.
 
@@ -332,9 +336,13 @@ deleting.
 
 2. **Concurrent split+edit edge cases** — split/merge use the manual
    two-step decomposition above (native `splitLevel=2` is avoided because it
-   breaks undo/redo and trips a yorkie-js-sdk range-narrowing bug). Our
-   concurrent integration tests converge correctly, but rare split+edit edge
-   cases cannot be fully ruled out.
+   breaks undo/redo and trips a yorkie-js-sdk range-narrowing bug). The moved
+   text is re-inserted as a copy, so a peer's concurrent edit to the original
+   is lost (merge + insert, split + delete) and two concurrent splits of one
+   paragraph duplicate the shared tail. Both clients still converge on the same
+   wrong text. Three skipped tests in
+   `packages/frontend/tests/app/docs/yorkie-doc-store-concurrent.integration.ts`
+   document this.
 
 3. **Caret restoration races the live-cursor publisher during IME composition**
    — see "Caret Restoration on Undo Races Against the Live-Cursor Publisher"
@@ -349,6 +357,6 @@ deleting.
 | Model cache diverges from Yorkie Tree | In-place cache update after each mutation |
 | Yorkie Tree undo unstable for mixed ops | Split/merge use the manual two-step decomposition (native `splitLevel=2` avoided) to keep undo/redo stable |
 | Performance regression | Benchmark per-character ops vs block replacement |
-| Split divergence on concurrent split+edit | Manual two-step split/merge (native splitLevel avoided); concurrent integration tests added |
+| Split divergence on concurrent split+edit | Open for edits to the moved text (Known Issues 2); concurrent integration tests added |
 | DFS tree traversal cost for cell block lookup | Tables are small; optimize with index cache if profiling shows regression |
 | Doc routing cleanup breaks existing cell editing | Each step is independently testable; unit + concurrent tests per step |

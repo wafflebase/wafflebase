@@ -19,8 +19,9 @@ dedicated docs-collaboration task so the comments follow-up can close.
 The frontend integration lane now runs in CI (wired by the comments
 follow-up branch). Five subtests in
 `packages/frontend/tests/app/docs/yorkie-doc-store-concurrent.integration.ts`
-are `{ skip: KNOWN_BUG }` so the lane stays green while the failures stay
-documented and discoverable. Remove each skip as its fix lands.
+started out as `{ skip: KNOWN_BUG }` so the lane stays green while the
+failures stay documented and discoverable. Three are still skipped. Remove
+each skip as its fix lands.
 
 These tie into the intent-preserving-edits Tree migration (PR #152–#156).
 See `docs/design/docs/docs-intent-preserving-edits.md` and
@@ -39,19 +40,25 @@ RUN_DB_INTEGRATION_TESTS=true RUN_YORKIE_INTEGRATION_TESTS=true \
 ## Split / merge convergence (3 subtests)
 
 - [ ] **Two users splitting the same paragraph should converge.**
-  `ABCDEFGH` → `ABGHCDEFGH` (text duplication). Test at
-  `yorkie-doc-store-concurrent.integration.ts:78`.
+  `ABCDEFGH` → `ABGHCDEFGH` (text duplication).
 - [ ] **Concurrent merge + text insert should converge.** The insert is
-  lost. Test at line 108.
+  lost.
 - [ ] **Concurrent split + text delete should converge.** The delete is
-  lost. Test at line 173.
+  lost.
+
+All three share one root cause, and the native Tree split/merge that fixes
+it has an undo problem to settle first. See the lessons file.
 
 ## Table-cell convergence (2 subtests)
 
-- [ ] **Concurrent `applyCellSpan` removal + `applyCellStyle` should both
-  be preserved.** Test at line 750.
-- [ ] **Concurrent `updateTableAttrs` (rowHeights) + `applyCellStyle`
-  should both be preserved.** Test at line 846.
+- [x] **Concurrent `applyCellSpan` removal + `applyCellStyle` should both
+  be preserved.** `applyCellStyle` re-sent the cell's spans and all its other
+  styles; it now writes only the keys it was given.
+- [x] **Concurrent `updateTableAttrs` (rowHeights) + `applyCellStyle`
+  should both be preserved.** Not a convergence bug: the test compared an
+  "auto" row height as `undefined`, but `getDocument()` returns `null`.
+- [ ] **Follow-up, no test yet:** `updateTableAttrs` always writes `cols`, so
+  a row resize can revert a peer's concurrent column resize.
 
 ## Closeout
 
