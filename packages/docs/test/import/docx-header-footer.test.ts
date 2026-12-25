@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
-import type { HeaderFooter, Inline } from '../../src/model/types.js';
+import { getEffectiveDimensions, type HeaderFooter, type Inline, type PageSetup } from '../../src/model/types.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
   + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -39,6 +39,24 @@ const inlines = (hf: HeaderFooter | undefined): Inline[] => hf?.blocks.flatMap((
 /** Text with each live page number shown as `<#>`. */
 const shown = (list: Inline[]) => list.map((i) => (i.style.pageNumber ? `<${i.text}>` : i.text)).join('');
 const footer = async (inner: string) => inlines((await load(p(t('body')) + sect(ref('footer1')), { footer1: p(inner) })).footer);
+
+describe('DOCX page orientation', () => {
+  const size = (doc: { pageSetup?: PageSetup }) => getEffectiveDimensions(doc.pageSetup!);
+  const paper = (attrs: string) => load(p(t('a')) + sect(`<w:pgSz ${attrs}/>`));
+
+  it('keeps a page the way it is turned, there and back', async () => {
+    // Word stores the width and height of the page as turned.
+    const doc = await paper('w:w="15840" w:h="12240" w:orient="landscape"');
+    expect(size(doc)).toEqual({ width: 1056, height: 816 });
+    expect(doc.pageSetup!.orientation).toBe('landscape');
+    const zip = await JSZip.loadAsync(await DocxExporter.export(doc));
+    expect(await zip.file('word/document.xml')!.async('string')).toContain('<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>');
+  });
+
+  it('goes by the size when the orientation is missing', async () => {
+    expect(size(await paper('w:w="15840" w:h="12240"'))).toEqual({ width: 1056, height: 816 });
+  });
+});
 
 describe('DOCX import: page number fields', () => {
   it('turns a PAGE field into one page number with the style of its result', async () => {

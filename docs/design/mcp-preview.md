@@ -117,6 +117,9 @@ by its input:
   that crosses the character budget is clipped, so a single giant paragraph is
   bounded too. Later pages are not rendered, and the note says the page count
   is a lower bound.
+- The header and footer of a docs page are laid out, though not drawn, because a
+  tall one moves the body: at most 200 blocks or 10,000 characters each
+  (`MAX_REGION_LAYOUT_BLOCKS`, `MAX_REGION_LAYOUT_CHARS`).
 
 ### Route
 

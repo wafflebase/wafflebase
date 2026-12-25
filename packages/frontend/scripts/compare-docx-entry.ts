@@ -7,6 +7,7 @@ import {
   clearMeasureCache,
   computeLayout,
   getEffectiveDimensions,
+  getOrLoadImage,
   getPageYOffset,
   paginateLayout,
   pushBodyMargins,
@@ -16,7 +17,6 @@ import {
   type DocumentLayout,
   type PaginatedLayout,
 } from "@wafflebase/docs";
-import { getOrLoadImage } from "../../docs/src/view/image-cache";
 import { browserImageConverter } from "../src/app/docs/hwp-actions";
 import { ensureFontLink } from "../src/components/text-formatting/font-catalog";
 import { compareImages, loadImage, type Comparison } from "./compare-image";
@@ -49,6 +49,7 @@ interface Laid {
   paginated: PaginatedLayout;
 }
 
+const measurer = new CanvasTextMeasurer();
 let current: { doc: DocsDocument; laid: Laid } | null = null;
 let blobUrls: string[] = [];
 
@@ -57,7 +58,6 @@ function layOut(doc: DocsDocument): Laid {
   const setup = resolvePageSetup(doc.pageSetup);
   const width =
     getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right;
-  const measurer = new CanvasTextMeasurer();
   const lay = (blocks: Block[]) =>
     computeLayout(
       blocks,

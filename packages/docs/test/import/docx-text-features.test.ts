@@ -81,6 +81,12 @@ describe('DOCX import: page breaks', () => {
     expect(outline(blocks)).toEqual(['a', '<page-break>', 'b', '<page-break>', 'c', 'd', 'e', '<page-break>', 'f']);
   });
 
+  it('adds one page break, not two, around a hidden paragraph', async () => {
+    const hidden = p('', '<w:rPr><w:vanish/></w:rPr>');
+    const blocks = await load(p(`<w:r>${t('a')}<w:br w:type="page"/></w:r>`) + hidden + p(`<w:r>${t('b')}</w:r>`, '<w:pageBreakBefore/>'));
+    expect(blocks.filter((b) => b.type === 'page-break')).toHaveLength(1);
+  });
+
   it('starts a page for a section break unless the next section is continuous', async () => {
     const sect = (type: string) => `<w:sectPr>${type && `<w:type w:val="${type}"/>`}</w:sectPr>`;
     // The type belongs to the section that follows, not to the one it ends.

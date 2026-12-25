@@ -144,7 +144,7 @@ function readFieldMark(el: Element, fields: OpenField[]): void {
 }
 
 /** Ids of the pictures a part still shows, as `parseParagraph` will read them. */
-export function liveImageIds(root: Element, page?: PageSize): Set<string> {
+export function liveImageIds(root: Element, styles: DocxStyles, page?: PageSize): Set<string> {
   const ids = new Set<string>();
   const runs = root.getElementsByTagNameNS(W, 'r');
   for (let i = 0; i < runs.length; i++) {
@@ -152,7 +152,7 @@ export function liveImageIds(root: Element, page?: PageSize): Set<string> {
     while (node && !(node.namespaceURI === W && EXCLUDED_RUN_ANCESTORS.has(node.localName)) && !isInactiveBranch(node)) {
       node = node.parentElement;
     }
-    if (node || isOn(childNamed(childNamed(runs[i], 'rPr'), 'vanish'))) continue;
+    if (node || styles.isHidden(null, childNamed(runs[i], 'rPr'))) continue;
     for (const child of childElements(runs[i])) {
       for (const drawn of drawingsIn(child, page)) if ('image' in drawn) ids.add(drawn.image.rId);
     }
@@ -463,7 +463,10 @@ export function parsePageSetup(sectPr: Element): PageSetup {
     }
   }
 
-  const paperSize: PaperSize = { name: 'Custom', width, height };
+  // Word stores the size of the page as turned, the model that of the paper.
+  const paperSize: PaperSize = orientation === 'landscape'
+    ? { name: 'Custom', width: height, height: width }
+    : { name: 'Custom', width, height };
 
   // Word permits margins that exceed the page (they simply produce an empty
   // document); the layout engine does not. Route the parsed geometry through

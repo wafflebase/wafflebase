@@ -18,11 +18,11 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 const RELS = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
 const images = ['r1', 'r2'].map((id) => `<Relationship Id="${id}" Type="${REL}/image" Target="media/${id}.png"/>`).join('');
 
-async function load(body: string, header?: string) {
+async function load(body: string, header?: string, pgSz = '<w:pgSz w:w="12240" w:h="15840"/>') {
   const zip = new JSZip();
   const ref = header === undefined ? '' : '<w:headerReference w:type="default" r:id="h1"/>';
   // Letter: 816 x 1056 px.
-  const sect = `<w:sectPr>${ref}<w:pgSz w:w="12240" w:h="15840"/></w:sectPr>`;
+  const sect = `<w:sectPr>${ref}${pgSz}</w:sectPr>`;
   zip.file('word/document.xml', `<w:document ${NS}><w:body>${body}${sect}</w:body></w:document>`);
   zip.file('word/_rels/document.xml.rels',
     `<Relationships ${RELS}>${images}<Relationship Id="h1" Type="${REL}/header" Target="header1.xml"/></Relationships>`);
@@ -71,6 +71,13 @@ describe('DOCX import: floating pictures', () => {
     expect(page.upload).not.toHaveBeenCalled();
     // In front of the text, a picture of that size is a cover.
     expect(pics((await load(p(run(anchor(816, 1056, pic('r1')))))).blocks)).toHaveLength(1);
+  });
+
+  it('measures a background against the page as it is turned', async () => {
+    const landscape = '<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>';
+    const behind = (w: number, h: number) => p(run(anchor(w, h, pic('r1'), 'behindDoc="1"')));
+    expect(pics((await load(behind(600, 420), undefined, landscape)).blocks)).toHaveLength(0);
+    expect(pics((await load(behind(420, 600), undefined, landscape)).blocks)).toHaveLength(1);
   });
 
   it('neither imports nor uploads a hidden picture', async () => {

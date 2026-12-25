@@ -62,8 +62,9 @@ describe('Ruler at a zoom', () => {
 
   it('reads a horizontal margin drag back in document px', () => {
     const margins: PageMargins[] = [];
+    const sides: string[] = [];
     const guides: Array<{ x?: number; y?: number } | null> = [];
-    ruler.onMarginChange((m) => margins.push(m));
+    ruler.onMarginChange((m, side) => { margins.push(m); sides.push(side); });
     ruler.onDragGuideline((g) => guides.push(g));
     ruler.render(layout(), 0, 816, 600, null, 0, 2);
 
@@ -76,12 +77,20 @@ describe('Ruler at a zoom', () => {
     // 48 screen px at 200% is 24 document px.
     expect(margins.at(-1)?.left).toBe(96 + 24);
     expect(guides.at(-1)).toBeNull();
+
+    // The right margin edge: dragged outwards, it shrinks.
+    mouse(hCanvas, 'mousedown', (816 - 96) * 2, 15);
+    mouse(document, 'mousemove', (816 - 96) * 2 + 48, 15);
+    mouse(document, 'mouseup', (816 - 96) * 2 + 48, 15);
+    expect(margins.at(-1)?.right).toBe(96 - 24);
+    expect(sides).toEqual(['left', 'right']);
   });
 
   it('reads a vertical margin drag back in document px', () => {
     const margins: PageMargins[] = [];
+    const sides: string[] = [];
     const guides: Array<{ x?: number; y?: number } | null> = [];
-    ruler.onMarginChange((m) => margins.push(m));
+    ruler.onMarginChange((m, side) => { margins.push(m); sides.push(side); });
     ruler.onDragGuideline((g) => guides.push(g));
     const scrollY = 100;
     ruler.render(layout(), scrollY, 816, 600, null, 0, 2);
@@ -94,6 +103,7 @@ describe('Ruler at a zoom', () => {
     expect(guides.at(-1)).toEqual({ y: scrollY + (contentTop + 48) / 2 });
     mouse(document, 'mouseup', 10, contentTop + 48);
     expect(margins.at(-1)?.top).toBe(96 + 24);
+    expect(sides).toEqual(['top']);
   });
 
   it('thins its ticks when the page is small on screen', () => {

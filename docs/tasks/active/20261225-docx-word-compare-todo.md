@@ -22,7 +22,8 @@ or laid out wrongly. The corpus is third-party and stays out of the repository.
 - [x] Floating and VML pictures, text boxes
 - [x] Tall headers and footers push the body, on screen and in exports
 - [x] Compare importer output before and after on the whole corpus
-- [ ] Self-review
+- [x] Landscape pages: they opened as portrait, and were exported so
+- [x] Self-review (rounds in the lessons file)
 
 ## Not done here
 
@@ -30,4 +31,5 @@ or laid out wrongly. The corpus is third-party and stays out of the repository.
   Making them for a first set of documents gives the baseline.
 - Right indent, stored tab stops, table-style cell margins, paragraph borders,
   columns, conditional table styles: the document model has no field for them.
-- Positions and wrapping of floating objects.
+- Positions and wrapping of floating objects, and vector shapes: a page made
+  only of shapes comes out blank.

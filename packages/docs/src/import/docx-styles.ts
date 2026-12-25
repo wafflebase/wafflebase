@@ -276,7 +276,7 @@ export class DocxStyles {
   }
 
   /** Whether Word hides the text of a run, or a paragraph's mark (`w:vanish`). */
-  isHidden(runBase: Element, direct: Element | null): boolean {
+  isHidden(runBase: Element | null, direct: Element | null): boolean {
     const styled = this.chain(childVal(direct, 'rStyle')).map((el) => childNamed(el, 'rPr'));
     return isOn([direct, ...styled, runBase].map((rPr) => childNamed(rPr, 'vanish')).find(Boolean) ?? null);
   }

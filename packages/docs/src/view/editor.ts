@@ -2519,6 +2519,11 @@ export function initialize(
     const setup = resolvePageSetup(doc.document.pageSetup);
     // The ruler shows the margins in effect, which a tall header or footer
     // pushes. Take only the side that was dragged, or that push is stored.
+    // The side itself is stored where it was dropped, so the page looks as the
+    // guide showed; dropped inside the header, it would change nothing now and
+    // surprise later, so it is left alone.
+    const shown = paginatedLayout.pageSetup.margins[side];
+    if (shown > setup.margins[side] && margins[side] <= shown) return;
     setup.margins[side] = margins[side];
     writePageSetup(setup);
   });

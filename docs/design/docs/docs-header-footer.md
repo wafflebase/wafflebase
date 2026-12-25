@@ -128,7 +128,7 @@ blocks. The `contentWidth` is the same as the body content width
 (`pageWidth - margins.left - margins.right`).
 
 Header and footer layouts are computed once and reused for all pages (single
-header/footer model).
+header/footer model); only page numbers are sized per page (`layoutForPage`).
 
 ### Pipeline
 
@@ -136,12 +136,12 @@ header/footer model).
 headerLayout = header ? computeLayout(header.blocks, ctx, contentWidth) : null
 footerLayout = footer ? computeLayout(footer.blocks, ctx, contentWidth) : null
 bodyLayout   = computeLayout(doc.blocks, ctx, contentWidth)
-paginated    = paginateLayout(bodyLayout, pageSetup)
+paginated    = paginateLayout(bodyLayout, pushBodyMargins(pageSetup, header, headerLayout, footer, footerLayout))
 ```
 
-The body pagination is unchanged — `contentHeight` remains
-`pageHeight - margins.top - margins.bottom`. Header/footer content lives in
-the margin area and does not affect body pagination.
+`contentHeight` is `pageHeight - margins.top - margins.bottom`. Header and
+footer content lives in the margin area and leaves body pagination alone while
+it fits there; see "Tall Headers and Footers" for when it does not.
 
 ### Vertical Positioning
 

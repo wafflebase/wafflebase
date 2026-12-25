@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
-import { createBlock, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import { createBlock, getEffectiveDimensions, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
 import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
@@ -174,14 +174,7 @@ export class DocxImporter {
     if (!body) throw new Error('Invalid .docx: missing w:body');
 
     const sectPrs = [...DocxImporter.blockChildElements(body)].filter((el) => el.localName === 'sectPr');
-    const page = sectPrs.length > 0 ? parsePageSetup(sectPrs[sectPrs.length - 1]).paperSize : undefined;
-
-    // Upload images referenced from the document part. Image rIds are
-    // scoped per rels file, so header/footer parts keep their own maps.
-    const imageUrls = new Map<string, ResolvedImage>();
-    if (uploader) {
-      await DocxImporter.uploadImages(zip, body, rels, 'word/', uploader, imageUrls, options, page);
-    }
+    const page = sectPrs.length > 0 ? getEffectiveDimensions(parsePageSetup(sectPrs[sectPrs.length - 1])) : undefined;
 
     const read = async (path: string) => zip.file(path)?.async('string');
     const themePath = [...rels.values()].find((rel) => rel.type === 'theme')?.target ?? 'theme/theme1.xml';
@@ -189,12 +182,19 @@ export class DocxImporter {
     const shared = {
       styles: new DocxStyles({
         styles: await read('word/styles.xml'),
-        theme: await read(themePath.startsWith('/') ? themePath.slice(1) : `word/${themePath}`),
+        theme: await read(wordPartPath(themePath)),
         settings,
       }),
       numberingXml: await read('word/numbering.xml'),
       page,
     };
+    // Upload images referenced from the document part. Image rIds are
+    // scoped per rels file, so header/footer parts keep their own maps.
+    const imageUrls = new Map<string, ResolvedImage>();
+    if (uploader) {
+      await DocxImporter.uploadImages(zip, body, rels, 'word/', uploader, imageUrls, options, shared);
+    }
+
     const noteParts = await DocxImporter.loadNoteParts(zip, rels, uploader, shared, options);
     const settingsEl = settings ? new DOMParser().parseFromString(settings, 'text/xml').documentElement : null;
     const notes = new DocxNotes(
@@ -213,7 +213,11 @@ export class DocxImporter {
     const pageEnds = sectionsEndingPage(body);
     for (const el of DocxImporter.blockChildElements(body)) {
       if (el.localName === 'p') {
-        const startsPage = () => blocks.length === 0 || blocks[blocks.length - 1].type === 'page-break';
+        const startsPage = () => {
+          let last = blocks.length - 1;
+          while (last >= 0 && part.hidden.has(blocks[last])) last--;
+          return last < 0 || blocks[last].type === 'page-break';
+        };
         const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
         if (part.pageBreakBefore.has(block) && !startsPage()) blocks.push(pageBreakBlock());
         for (const piece of splitAtPageBreaks(block, part.labels.has(block))) {
@@ -294,7 +298,7 @@ export class DocxImporter {
     const out: Partial<Record<NoteKind, { root: Element; part: PartContext }>> = {};
     for (const kind of NOTE_KINDS) {
       const target = [...rels.values()].find((rel) => rel.type === `${kind}s`)?.target ?? `${kind}s.xml`;
-      const path = target.startsWith('/') ? target.slice(1) : `word/${target}`;
+      const path = wordPartPath(target);
       const xml = await zip.file(path)?.async('string');
       const root = xml && new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagNameNS(W, `${kind}s`)[0];
       if (!root) continue;
@@ -302,7 +306,7 @@ export class DocxImporter {
       const relsXml = await zip.file(`${baseDir}_rels/${path.slice(baseDir.length)}.rels`)?.async('string');
       const partRels = relsXml ? parseRelationships(relsXml) : new Map<string, RelEntry>();
       const images = new Map<string, ResolvedImage>();
-      if (uploader) await DocxImporter.uploadImages(zip, root, partRels, baseDir, uploader, images, options, shared.page);
+      if (uploader) await DocxImporter.uploadImages(zip, root, partRels, baseDir, uploader, images, options, shared);
       out[kind] = { root, part: DocxImporter.partContext(shared, images, partRels) };
     }
     return out;
@@ -955,9 +959,9 @@ export class DocxImporter {
     uploader: ImageUploader,
     imageUrls: Map<string, ResolvedImage>,
     options: DocxImportOptions,
-    page: PageSize | undefined,
+    { styles, page }: SharedParts,
   ): Promise<void> {
-    const live = liveImageIds(root, page);
+    const live = liveImageIds(root, styles, page);
     for (const [rId, rel] of rels) {
       if (rel.type !== 'image') continue;
       const path = `${baseDir}${rel.target}`;
@@ -1044,7 +1048,7 @@ export class DocxImporter {
 
     const partImageUrls = new Map<string, ResolvedImage>();
     if (imageUploader) {
-      await DocxImporter.uploadImages(zip, root, partRels, baseDir, imageUploader, partImageUrls, options, shared.page);
+      await DocxImporter.uploadImages(zip, root, partRels, baseDir, imageUploader, partImageUrls, options, shared);
     }
     const part = DocxImporter.partContext(shared, partImageUrls, partRels);
     part.livePageNumbers = true;

@@ -22,3 +22,9 @@
   preview's layout budget for headers and footers, hidden pictures uploaded.
   Not an issue: Hangul imports reserve the header band in the margin already;
   none of 31 samples with a header or footer had its body pushed.
+- Round 2, correctness and blast radius: a round 1 fix broke the comparison
+  tool, and it was committed because its run was not checked; scripts are not
+  type-checked, so running them is the only check. The background test used the
+  page size before turning it, which led to an older bug: landscape files opened
+  as portrait. Comparing values with the XML could not show that; the picture
+  could. A ruler margin dropped inside a tall header is now left alone.

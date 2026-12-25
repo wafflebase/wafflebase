@@ -181,6 +181,8 @@ describe('page setup under a tall header', () => {
     // The pushed top may be from before the header last changed height.
     drag({ ...shown, top: shown.top - 7, left: 120 }, 'left');
     expect(editor.getPageSetup().margins).toEqual({ ...DEFAULT_PAGE_SETUP.margins, left: 120 });
+    drag({ ...shown, left: 120, top: shown.top - 10 }, 'top');
+    expect(editor.getPageSetup().margins.top).toBe(96);
     drag({ ...shown, left: 120, top: shown.top + 10 }, 'top');
     expect(editor.getPageSetup().margins.top).toBe(shown.top + 10);
     editor.dispose();

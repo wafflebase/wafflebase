@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
-import { DEFAULT_HEADER_MARGIN_FROM_EDGE, resolvePageSetup } from '../model/types.js';
+import { DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
@@ -407,8 +407,10 @@ ${bodyXml}
   ): string {
     const edge = (px: number | undefined) =>
       pxToTwips(px !== undefined && Number.isFinite(px) && px >= 0 ? px : DEFAULT_HEADER_MARGIN_FROM_EDGE);
-    const w = pxToTwips(setup.paperSize.width);
-    const h = pxToTwips(setup.paperSize.height);
+    // Word stores the size of the page as turned.
+    const page = getEffectiveDimensions(setup);
+    const w = pxToTwips(page.width);
+    const h = pxToTwips(page.height);
     const orient = setup.orientation === 'landscape' ? ' w:orient="landscape"' : '';
     const pgSz = `<w:pgSz w:w="${w}" w:h="${h}"${orient}/>`;
     const pgMar = `<w:pgMar w:top="${pxToTwips(setup.margins.top)}" w:right="${pxToTwips(setup.margins.right)}" w:bottom="${pxToTwips(setup.margins.bottom)}" w:left="${pxToTwips(setup.margins.left)}" w:header="${edge(headerDistance)}" w:footer="${edge(footerDistance)}"/>`;
