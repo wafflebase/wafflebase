@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { ChatChannelService } from './chat-channel.service';
+import { ChatDisabledException } from './chat-enabled';
 import { ChatSearchService, likePattern, searchSnippet } from './chat-search';
 
 describe('likePattern', () => {
@@ -72,19 +73,19 @@ describe('ChatSearchService.search', () => {
       $queryRaw: queryRaw,
       user: { findMany: userFindMany },
     } as unknown as PrismaService;
-    const assertWorkspaceMember = jest.fn(() =>
+    const assertChatMember = jest.fn(() =>
       member
         ? Promise.resolve({ workspaceId: 'ws-1', role: 'member' })
         : Promise.reject(new NotFoundException('Workspace not found')),
     );
     const channels = {
-      assertWorkspaceMember,
+      assertChatMember,
     } as unknown as ChatChannelService;
     return {
       svc: new ChatSearchService(prisma, channels),
       queryRaw,
       userFindMany,
-      assertWorkspaceMember,
+      assertChatMember,
     };
   }
 
@@ -97,12 +98,19 @@ describe('ChatSearchService.search', () => {
   }
 
   it('refuses a query shorter than two characters, after trimming', async () => {
-    const { svc, queryRaw, assertWorkspaceMember } = service();
+    const { svc, queryRaw } = service();
     await expect(svc.search(7, 'ws', { q: '  a ' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(assertWorkspaceMember).not.toHaveBeenCalled();
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('says chat is off before it says a query is too short', async () => {
+    const { svc, assertChatMember } = service();
+    assertChatMember.mockRejectedValue(new ChatDisabledException());
+    await expect(svc.search(7, 'ws', { q: 'a' })).rejects.toBeInstanceOf(
+      ChatDisabledException,
+    );
   });
 
   it('is a 404 outside the workspace, before any search', async () => {

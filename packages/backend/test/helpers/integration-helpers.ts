@@ -120,6 +120,11 @@ export async function clearDatabase(prisma: PrismaService) {
 // from something finer than the clock.
 let workspaceSeq = 0;
 
+/**
+ * A workspace with chat on, so a chat suite needs no setup step for it. A
+ * real one starts with it off (`chatEnabled` defaults to false); a test of
+ * that state updates the row.
+ */
 export async function createWorkspace(
   prisma: PrismaService,
   userId: number,
@@ -128,7 +133,7 @@ export async function createWorkspace(
   workspaceSeq += 1;
   const slug = `${name}-${Date.now()}-${workspaceSeq}-${randomUUID().slice(0, 8)}`;
   const workspace = await prisma.workspace.create({
-    data: { name, slug },
+    data: { name, slug, chatEnabled: true },
   });
   await prisma.workspaceMember.create({
     data: { workspaceId: workspace.id, userId, role: 'owner' },

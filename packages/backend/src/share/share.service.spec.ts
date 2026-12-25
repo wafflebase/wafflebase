@@ -9,6 +9,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { extractDocumentLinks } from '../chat/chat-document-refs';
+import { ChatDisabledException } from '../chat/chat-enabled';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../file/file.constants';
 import { ShareUploadDto } from './share.dto';
 import { ShareService } from './share.service';
@@ -95,9 +96,11 @@ describe('ShareService', () => {
     prisma = { chatMessage: { findFirst: jest.fn().mockResolvedValue(null) } };
     workspaces = { findAllByUser: jest.fn().mockResolvedValue([]) };
     channels = {
-      assertWorkspaceMember: jest
-        .fn()
-        .mockResolvedValue({ workspaceId: WS, role: 'member' }),
+      assertWorkspaceMember: jest.fn().mockResolvedValue({
+        workspaceId: WS,
+        role: 'member',
+        chatEnabled: true,
+      }),
       list: jest.fn().mockResolvedValue([]),
       resolve: jest.fn().mockResolvedValue({
         channel: { id: 'ch-1', kind: 'public' },
@@ -216,6 +219,18 @@ describe('ShareService', () => {
         { id: 'b', kind: 'public', name: 'quiet', lastMessageAt: null },
       ]);
       expect(channels.list).toHaveBeenCalledWith(USER, WS);
+    });
+
+    it('is empty while the workspace has chat off, so folders still load', async () => {
+      channels.list.mockRejectedValue(new ChatDisabledException());
+      await expect(service.channelsOf(USER, WS)).resolves.toEqual([]);
+    });
+
+    it('is a 404 outside the workspace', async () => {
+      channels.list.mockRejectedValue(new NotFoundException());
+      await expect(service.channelsOf(USER, WS)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 

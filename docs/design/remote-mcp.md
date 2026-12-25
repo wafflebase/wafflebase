@@ -438,7 +438,8 @@ to `POST /auth/review/login`.
   - Not yet: comments and chat messages an agent posts are attributed to the
     user only, with no app label.
 - **Chat:** `POST chat/channels/:id/messages` takes `{ text }` and posts a
-  top-level message only (no thread replies yet).
+  top-level message only (no thread replies yet). Both chat routes are 403
+  `CHAT_DISABLED` while the workspace has chat off.
 - **Revisions:** API snapshots appear as named versions in the web history
   panel; restore first takes a "Before restore" safety revision, as the web
   panel does.

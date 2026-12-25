@@ -106,6 +106,11 @@ finish with step 6 before moving on.
   code (Start, step 2).
 - `AUTH_ERROR` from `agent next|thread|reply|complete` → the host was
   disconnected or the bot deleted. Stop listening and say so.
+- `CHAT_DISABLED` → an owner turned chat off in the workspace. If it was
+  `agent reply` that was refused after you did the work, give the answer in
+  this session and run `agent complete <bot> <task-id>`, which still works;
+  a task left open is handed out again and its work repeated. Then stop
+  listening and say so; queued messages wait until chat is back on.
 - `NETWORK_ERROR` → resume the loop; after three in a row, stop and
   report that the server cannot be reached.
 

@@ -72,6 +72,7 @@ Edits to documents run as you, not as the bot, so the document history shows you
 - **Your session is dedicated to the bot while it listens.** Press Esc to talk to Claude yourself. Run `/wafflebase:listen deck-bot` to resume.
 - **One task at a time.** Messages that arrive while Claude works wait their turn.
 - **The bot is offline when the session ends.** Its row shows **Offline** with the time it was last seen. Messages you send while it is offline wait until it listens again.
+- **Chat must be on.** While [chat is off](/collaborate/chat#turn-chat-on-or-off) in the workspace, listening stops with the error `CHAT_DISABLED`. Messages Claude has not started on wait until chat is back on and you listen again. If chat goes off while Claude is working on one, the answer appears in your session instead of chat.
 - **A bot doesn't answer other bots.** A message posted by a bot never starts a task.
 
 ## Keep its key safe
