@@ -180,19 +180,40 @@ function runOwnership(r: Element, pEl: Element): 'imported' | 'excluded' | 'fore
   return 'foreign';
 }
 
-/** Track complex-field boundaries carried by a run. */
-function readFieldMarks(r: Element, fields: { instr: string; result: boolean; href?: string }[]): void {
-  for (const el of childElements(r)) {
-    const open = fields[fields.length - 1];
-    if (el.localName === 'instrText' && open && !open.result) open.instr += el.textContent ?? '';
-    if (el.localName !== 'fldChar') continue;
-    const type = wAttr(el, 'fldCharType');
-    if (type === 'begin') fields.push({ instr: '', result: false });
-    else if (type === 'separate' && open) {
-      open.result = true;
-      open.href = hyperlinkFieldTarget(open.instr);
-    } else if (type === 'end') fields.pop();
-  }
+/** An open complex field, and the link its result makes. */
+export interface OpenField {
+  instr: string;
+  result: boolean;
+  href?: string;
+}
+
+/** Follow a complex-field boundary or instruction; other elements do nothing. */
+function readFieldMark(el: Element, fields: OpenField[]): void {
+  const open = fields[fields.length - 1];
+  if (el.localName === 'instrText' && open && !open.result) open.instr += el.textContent ?? '';
+  if (el.localName !== 'fldChar') return;
+  const type = wAttr(el, 'fldCharType');
+  if (type === 'begin') fields.push({ instr: '', result: false });
+  else if (type === 'separate' && open) {
+    open.result = true;
+    open.href = hyperlinkFieldTarget(open.instr);
+  } else if (type === 'end') fields.pop();
+}
+
+/** Ids of the pictures a part still shows, leaving out tracked deletions. */
+export function liveImageIds(root: Element): Set<string> {
+  const ids = new Set<string>();
+  const collect = (els: HTMLCollectionOf<Element>, attr: string) => {
+    for (let i = 0; i < els.length; i++) {
+      let node: Element | null = els[i];
+      while (node && !(node.namespaceURI === W && EXCLUDED_RUN_ANCESTORS.has(node.localName))) node = node.parentElement;
+      const id = els[i].getAttributeNS(R_NS, attr) || els[i].getAttribute(`r:${attr}`);
+      if (!node && id) ids.add(id);
+    }
+  };
+  collect(root.getElementsByTagNameNS(A, 'blip'), 'embed');
+  collect(root.getElementsByTagNameNS(V, 'imagedata'), 'id');
+  return ids;
 }
 
 /** Target of the `w:hyperlink` or simple field a run sits in, if any. */
@@ -221,6 +242,8 @@ export interface ParagraphContext {
   numbering?: DocxNumbering;
   /** Relationships of the part the paragraph is in. */
   rels?: ReadonlyMap<string, RelEntry>;
+  /** Fields still open from earlier paragraphs of the part, innermost last. */
+  fields?: OpenField[];
   /** Style of the innermost table around the paragraph. */
   tableStyleId?: string;
 }
@@ -258,8 +281,7 @@ export function parseParagraph(
     }
     return style;
   };
-  /** Open complex fields, innermost last, and the link each one makes. */
-  const fields: { instr: string; result: boolean; href?: string }[] = [];
+  const fields = ctx.fields ?? [];
 
   const inlines: Inline[] = [];
   const runs = pEl.getElementsByTagNameNS(W, 'r');
@@ -273,14 +295,22 @@ export function parseParagraph(
     // Google Docs wraps most exported body text in <w:sdt>, so the earlier
     // "direct child or hyperlink only" guard dropped the majority of the text.
     const ownership = runOwnership(r, pEl);
-    // A deleted run can still open or close a field around text that stays.
-    if (ownership !== 'foreign') readFieldMarks(r, fields);
-    if (ownership !== 'imported') continue;
+    if (ownership === 'foreign') continue;
+    const followFields = () => childElements(r).forEach((el) => readFieldMark(el, fields));
+    if (ownership === 'excluded') {
+      // A deleted run can still open or close a field around text that stays.
+      followFields();
+      continue;
+    }
 
     const rPr = firstDirectChildNS(r, 'rPr');
-    const style = runStyle(rPr, r.textContent ?? '');
-    const href = linkAround(r, pEl, rels) ?? fields.reduce<string | undefined>((h, f) => (f.result ? f.href ?? h : h), undefined);
-    if (href) style.href = href;
+    const unlinked = runStyle(rPr, r.textContent ?? '');
+    const linkedBy = linkAround(r, pEl, rels);
+    /** The run's style at this point in it: a field may end halfway through. */
+    const styleHere = (): InlineStyle => {
+      const href = linkedBy ?? fields.reduce<string | undefined>((h, f) => (f.result ? f.href ?? h : h), undefined);
+      return href ? { ...unlinked, href } : unlinked;
+    };
 
     // Check for DrawingML image (<w:drawing> → <wp:inline> → <a:blip>).
     const drawing = r.getElementsByTagNameNS(W, 'drawing')[0];
@@ -294,8 +324,9 @@ export function parseParagraph(
         const blip = inlineDrawing.getElementsByTagNameNS(A, 'blip')[0];
         const rId = blip?.getAttributeNS(R_NS, 'embed') || blip?.getAttribute('r:embed') || '';
 
-        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, style);
+        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, styleHere());
       }
+      followFields();
       // A <w:drawing> run carries no sibling text, so always skip it.
       continue;
     }
@@ -306,7 +337,8 @@ export function parseParagraph(
     // emitted — a <w:pict> can also be a non-image VML shape (rule, watermark)
     // that carries sibling text which must survive.
     const pict = r.getElementsByTagNameNS(W, 'pict')[0];
-    if (pict && tryImportVmlImage(pict, style, inlines, imageRefs)) {
+    if (pict && tryImportVmlImage(pict, styleHere(), inlines, imageRefs)) {
+      followFields();
       continue;
     }
 
@@ -314,6 +346,15 @@ export function parseParagraph(
     // "A<w:tab/>B<w:br/>C" produces "A\tB\nC" rather than collapsing all
     // text into "ABC\t\n".
     let text = '';
+    const flush = () => {
+      if (!text) return;
+      const style = styleHere();
+      // Word splits runs at every edit; one style is one inline here.
+      const prev = inlines[inlines.length - 1];
+      if (prev && !isStructuralInline(prev) && inlineStylesEqual(prev.style, style)) prev.text += text;
+      else inlines.push({ text, style });
+      text = '';
+    };
     for (let j = 0; j < r.childNodes.length; j++) {
       const child = r.childNodes[j];
       if (child.nodeType !== 1) continue;
@@ -326,15 +367,12 @@ export function parseParagraph(
         text += '\t';
       } else if (local === 'br') {
         text += '\n';
+      } else if (local === 'fldChar' || local === 'instrText') {
+        flush();
+        readFieldMark(childEl, fields);
       }
     }
-
-    if (text) {
-      // Word splits runs at every edit; one style is one inline here.
-      const prev = inlines[inlines.length - 1];
-      if (prev && !isStructuralInline(prev) && inlineStylesEqual(prev.style, style)) prev.text += text;
-      else inlines.push({ text, style });
-    }
+    flush();
   }
 
   // Ensure at least one inline (empty paragraphs)

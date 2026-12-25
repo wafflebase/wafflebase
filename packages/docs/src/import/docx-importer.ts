@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
 import { generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE } from '../model/types.js';
-import { parseRelationships, parseParagraph, parsePageSetup, type RelEntry } from './docx-parser.js';
+import { liveImageIds, parseRelationships, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
   mapTableLevelBorders,
@@ -59,6 +59,8 @@ interface PartContext {
   rels: Map<string, RelEntry>;
   styles: DocxStyles;
   numbering: DocxNumbering;
+  /** A field may span paragraphs; see `ParagraphContext`. */
+  fields: OpenField[];
   /** Per block: what only its neighbours can settle; see `finishBlocks`. */
   labels: Map<Block, ListLabel>;
   contextual: Map<Block, { styleId?: string; on: boolean }>;
@@ -161,7 +163,7 @@ export class DocxImporter {
     // scoped per rels file, so header/footer parts keep their own maps.
     const imageUrls = new Map<string, ResolvedImage>();
     if (uploader) {
-      await DocxImporter.uploadImages(zip, docXml, rels, 'word/', uploader, imageUrls, options);
+      await DocxImporter.uploadImages(zip, body, rels, 'word/', uploader, imageUrls, options);
     }
 
     const read = async (path: string) => zip.file(path)?.async('string');
@@ -257,6 +259,7 @@ export class DocxImporter {
       numbering: new DocxNumbering(shared.numberingXml),
       images,
       rels,
+      fields: [],
       labels: new Map(),
       contextual: new Map(),
     };
@@ -846,20 +849,21 @@ export class DocxImporter {
    */
   private static async uploadImages(
     zip: JSZip,
-    partXml: string,
+    root: Element,
     rels: Map<string, RelEntry>,
     baseDir: string,
     uploader: ImageUploader,
     imageUrls: Map<string, ResolvedImage>,
     options: DocxImportOptions,
   ): Promise<void> {
+    const live = liveImageIds(root);
     for (const [rId, rel] of rels) {
       if (rel.type !== 'image') continue;
       const path = `${baseDir}${rel.target}`;
       const file = zip.file(path);
       if (!file) continue;
       // Word leaves relationships of deleted pictures behind.
-      if (!partXml.includes(`"${rId}"`) && !partXml.includes(`'${rId}'`)) continue;
+      if (!live.has(rId)) continue;
 
       const image = await DocxImporter.displayableImage(
         await file.async('uint8array'), rel.target, options,
@@ -931,16 +935,16 @@ export class DocxImporter {
     const relsXml = await zip.file(relsPath)?.async('string');
     const partRels = relsXml ? parseRelationships(relsXml) : new Map<string, RelEntry>();
 
-    const partImageUrls = new Map<string, ResolvedImage>();
-    if (imageUploader) {
-      await DocxImporter.uploadImages(zip, xml, partRels, baseDir, imageUploader, partImageUrls, options);
-    }
-    const part = DocxImporter.partContext(shared, partImageUrls, partRels);
-
     const xmlDoc = new DOMParser().parseFromString(xml, 'text/xml');
     const rootTag = type === 'header' ? 'hdr' : 'ftr';
     const root = xmlDoc.getElementsByTagNameNS(W, rootTag)[0];
     if (!root) return undefined;
+
+    const partImageUrls = new Map<string, ResolvedImage>();
+    if (imageUploader) {
+      await DocxImporter.uploadImages(zip, root, partRels, baseDir, imageUploader, partImageUrls, options);
+    }
+    const part = DocxImporter.partContext(shared, partImageUrls, partRels);
 
     const blocks: Block[] = [];
     for (const el of DocxImporter.blockChildElements(root)) {

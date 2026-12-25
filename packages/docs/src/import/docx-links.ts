@@ -19,5 +19,6 @@ export function hyperlinkFieldTarget(instr: string): string | undefined {
   const m = /^\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
   const target = m?.[1] ?? m?.[2];
   if (!target) return undefined;
-  return externalHref(target, /\\l\s+"([^"]*)"/i.exec(instr)?.[1]);
+  const anchor = /\\l\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
+  return externalHref(target, anchor?.[1] ?? anchor?.[2]);
 }

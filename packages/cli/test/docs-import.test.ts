@@ -194,7 +194,7 @@ describe('runDocsImport (new doc)', () => {
     zip.file(rels, xml.replace('</Relationships>',
       '<Relationship Id="rIdWmf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/a.wmf"/></Relationships>'));
     const body = await zip.file('word/document.xml')!.async('string');
-    zip.file('word/document.xml', body.replace('</w:p>', '<w:r><w:object r:id="rIdWmf"/></w:r></w:p>'));
+    zip.file('word/document.xml', body.replace('</w:p>', '<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata r:id="rIdWmf"/></v:shape></w:pict></w:r></w:p>'));
     zip.file('word/media/a.wmf', new Uint8Array([0xd7, 0xcd, 0xc6, 0x9a, ...new Array(40).fill(0)]));
     const withWmf = await zip.generateAsync({ type: 'uint8array' });
 

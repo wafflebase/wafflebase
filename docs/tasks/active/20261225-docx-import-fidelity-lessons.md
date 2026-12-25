@@ -18,6 +18,10 @@
   mapper; both now share one reader. Disputed that authored spacing blocks
   named styles: applying one clears the markers, now covered by a test. Bound
   reached; the fixes after it were re-verified by tests, not a fourth round.
+- PR review: seven more OOXML edge cases, all real and none in the 100 files.
+  A corpus shows what is common; the specification's own switches
+  (`lvlRestart`, `startOverride`, field marks inside a run) need tests of
+  their own.
 - When measurer and importer disagree, look before fixing the importer: the
   last bold mismatch was the measurer ignoring that toggles cancel between a
   paragraph and a character style.

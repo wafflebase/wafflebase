@@ -303,6 +303,28 @@ describe('DOCX import: lists', () => {
     expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listLevel: 1 });
   });
 
+  it('starts a level at its startOverride, also after its parent moves on', async () => {
+    const doc = await load(p('a', np(1)) + p('b', np(1, 1)) + p('c', np(1)) + p('d', np(1, 1)), {
+      numbering: abs(0, lvl(0, 'decimal', '%1.') + lvl(1, 'decimal', '%2.'))
+        + num(1, 0, '<w:lvlOverride w:ilvl="1"><w:startOverride w:val="5"/></w:lvlOverride>'),
+    });
+    expect(labels(doc.blocks)).toEqual(['1.|a', '5.|b', '2.|c', '5.|d']);
+  });
+
+  it('restarts a level only after the level lvlRestart names', async () => {
+    const doc = await load([0, 1, 2, 1, 2, 0, 1, 2].map((l) => p('x', np(1, l))).join(''), {
+      numbering: abs(0, lvl(0, 'decimal', '%1.') + lvl(1, 'decimal', '%2.') + lvl(2, 'decimal', '%3.', '<w:lvlRestart w:val="1"/>')) + num(1, 0),
+    });
+    expect(labels(doc.blocks)).toEqual(['1.', '1.', '1.', '2.', '2.', '2.', '1.', '1.'].map((l) => `${l}|x`));
+  });
+
+  it("keeps an ordered label's own font, size and color", async () => {
+    const doc = await load(p('x', np(1)), {
+      numbering: abs(0, lvl(0, 'decimal', '%1.', '<w:rPr><w:rFonts w:ascii="Arial"/><w:color w:val="FF0000"/><w:sz w:val="24"/></w:rPr>')) + num(1, 0),
+    });
+    expect(doc.blocks[0].marker).toMatchObject({ numbering: 'arabicPeriod', fontFamily: 'Arial', fontSize: 12, color: '#FF0000' });
+  });
+
   it('counts a header list apart from the body', async () => {
     const doc = await load(p('a', np(1)) + '<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>', {
       numbering: abs(0, lvl(0, 'ganada', '%1.')) + num(1, 0),
@@ -352,6 +374,22 @@ describe('DOCX import: hyperlinks', () => {
     const field = (instr: string) => `<w:p><w:fldSimple w:instr='${instr}'><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p>`;
     const doc = await load(field('HYPERLINK https://a.example/') + field('HYPERLINK "https://a.example/" \\l "sec"'));
     expect(doc.blocks.map((b) => b.inlines[0].style.href)).toEqual(['https://a.example/', 'https://a.example/#sec']);
+  });
+
+  it('reads an unquoted bookmark switch', async () => {
+    const doc = await load(`<w:p><w:fldSimple w:instr='HYPERLINK "https://a.example/" \\l sec \\o "tip"'><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p>`);
+    expect(doc.blocks[0].inlines[0].style.href).toBe('https://a.example/#sec');
+  });
+
+  it('links a field result up to its end mark, within a run and across paragraphs', async () => {
+    const mark = (t: string) => `<w:fldChar w:fldCharType="${t}"/>`;
+    const open = `<w:r>${mark('begin')}<w:instrText>HYPERLINK "https://a.example/"</w:instrText>${mark('separate')}`;
+    const doc = await load(`<w:p>${open}<w:t>in</w:t>${mark('end')}<w:t>out</w:t></w:r></w:p>`
+      + `<w:p>${open}<w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t>${mark('end')}</w:r></w:p>${p('three')}`);
+    expect(doc.blocks.map((b) => b.inlines.map((i) => [i.text, i.style.href]))).toEqual([
+      [['in', 'https://a.example/'], ['out', undefined]],
+      [['one', 'https://a.example/']], [['two', 'https://a.example/']], [['three', undefined]],
+    ]);
   });
 
   it('closes a field whose end mark sits in a tracked deletion', async () => {
@@ -435,6 +473,13 @@ describe('DOCX import: images the editor cannot show', () => {
     await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }), strict,
       (done, total) => seen.push([done, total]), { convertImage: async () => undefined });
     expect(seen).toEqual([[0, 2], [1, 2], [2, 2]]);
+  });
+
+  it('leaves alone a picture only a tracked deletion refers to', async () => {
+    const onImageSkipped = vi.fn();
+    const deleted = img('r1').replace('<w:r>', '<w:del><w:r>').replace('</w:r>', '</w:r></w:del>');
+    await load(deleted + p('text'), parts, strict, { onImageSkipped });
+    expect(onImageSkipped).not.toHaveBeenCalled();
   });
 
   it('leaves alone a picture no paragraph refers to any more', async () => {

@@ -229,6 +229,33 @@
         ],
         "createdAt": "2026-12-20T07:58:11.117Z",
         "reason": "agent: docs engine unit-test fixture font for canvas text measurement, not UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "calibri",
+        "files": [
+          "packages/docs/test/import/docx-fidelity.test.ts"
+        ],
+        "createdAt": "2026-12-25T01:32:24.292Z",
+        "reason": "Claude: OOXML test fixture and its expected import value, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "times new roman",
+        "files": [
+          "packages/docs/test/import/docx-fidelity.test.ts"
+        ],
+        "createdAt": "2026-12-25T01:32:24.308Z",
+        "reason": "Claude: OOXML test fixture and its expected import value, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "wingdings",
+        "files": [
+          "packages/docs/test/import/docx-fidelity.test.ts"
+        ],
+        "createdAt": "2026-12-25T01:32:24.330Z",
+        "reason": "Claude: OOXML test fixture and its expected import value, not UI typography"
       }
     ]
   },

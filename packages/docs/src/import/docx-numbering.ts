@@ -131,7 +131,8 @@ export class DocxNumbering {
   }
 
   private start(numId: string, level: number): number {
-    return intOr(childVal(this.level(numId, level), 'start'), 1);
+    const at = childVal(this.override(numId, level), 'startOverride') ?? childVal(this.level(numId, level), 'start');
+    return intOr(at, 1);
   }
 
   /** Count one paragraph. `undefined` when the reference leads to no list. */
@@ -153,7 +154,9 @@ export class DocxNumbering {
     const value = (counts[level] ?? this.start(ref.numId, level) - 1) + 1;
     counts[level] = value;
     for (let i = level + 1; i < counts.length; i++) {
-      if (childVal(this.level(ref.numId, i), 'lvlRestart') !== '0') counts[i] = undefined;
+      // One-based: the deepest level that restarts this one; 0 is none, and
+      // without it any level above does.
+      if (level < intOr(childVal(this.level(ref.numId, i), 'lvlRestart'), i)) counts[i] = undefined;
     }
 
     const format = childVal(lvl, 'numFmt') ?? 'decimal';
@@ -180,15 +183,18 @@ export class DocxNumbering {
 
 const PRIVATE_USE = /[\ue000-\uf8ff]/;
 
-function bulletMarker(label: ListLabel): BlockMarker {
-  const { fontFamily, fontSize, color } = label.style;
-  const marker: BlockMarker = {
-    marginLevel: label.level,
-    char: label.bullet,
+/** What a marker of either kind takes from its level. */
+function markerBase({ level, style: { fontFamily, fontSize, color } }: ListLabel): BlockMarker {
+  return {
+    marginLevel: level,
     ...(fontFamily && { fontFamily }),
     ...(fontSize && { fontSize }),
     ...(color && { color }),
   };
+}
+
+function bulletMarker(label: ListLabel): BlockMarker {
+  const marker: BlockMarker = { ...markerBase(label), char: label.bullet };
   // A symbol-font code point with no known look-alike would paint as a box.
   const shown = listMarkerText({ type: 'list-item', listKind: 'unordered', listLevel: label.level, marker } as Block);
   if (PRIVATE_USE.test(shown)) {
@@ -265,6 +271,6 @@ export function applyListLabels(blocks: Block[], labels: ReadonlyMap<Block, List
     block.type = 'list-item';
     block.listKind = 'ordered';
     block.listLevel = level;
-    block.marker = { marginLevel: level, numbering: scheme, ...(startAt !== 1 && { startAt }) };
+    block.marker = { ...markerBase(label), numbering: scheme, ...(startAt !== 1 && { startAt }) };
   }
 }
