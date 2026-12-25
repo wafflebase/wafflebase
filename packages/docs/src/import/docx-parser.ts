@@ -1,6 +1,10 @@
 import type { Inline, InlineStyle, BlockStyle, PageSetup, PageMargins, PaperSize } from '../model/types.js';
-import { DEFAULT_BLOCK_STYLE, resolvePageSetup } from '../model/types.js';
-import { mapRunProperties, mapParagraphProperties } from './docx-style-map.js';
+import { inlineStylesEqual, isStructuralInline, resolvePageSetup } from '../model/types.js';
+import { mapParagraphProperties } from './docx-style-map.js';
+import type { DocxNumbering } from './docx-numbering.js';
+import { DocxStyles, type NumberingRef } from './docx-styles.js';
+import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
+import { externalHref, hyperlinkFieldTarget } from './docx-links.js';
 import { twipsToPx, pointsToEmus, pxToEmus } from './units.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -82,7 +86,7 @@ function pushPendingImage(
  */
 function tryImportVmlImage(
   pict: Element,
-  style: InlineStyle,
+  styleAt: (el: Element) => InlineStyle,
   inlines: Inline[],
   imageRefs: ImageRef[],
 ): boolean {
@@ -94,7 +98,7 @@ function tryImportVmlImage(
   // Skip floating shapes to match the DrawingML inline-only behavior.
   if (styleAttr && /position:\s*absolute/i.test(styleAttr)) return false;
   const { cx, cy } = parseVmlExtent(styleAttr);
-  pushPendingImage(inlines, imageRefs, rId, cx, cy, style);
+  pushPendingImage(inlines, imageRefs, rId, cx, cy, styleAt(pict));
   return true;
 }
 
@@ -164,42 +168,120 @@ const EXCLUDED_RUN_ANCESTORS = new Set(['del', 'moveFrom', 'rt']);
  *   - a removed/alternate wrapper (EXCLUDED_RUN_ANCESTORS: w:del, w:moveFrom,
  *     w:rt) whose text should not import.
  */
-function runBelongsToParagraph(r: Element, pEl: Element): boolean {
-  let node: Element | null = r.parentElement;
-  while (node) {
-    if (node === pEl) return true;
-    if (node.namespaceURI === W) {
-      const ln = node.localName;
-      if (ln === 'p' || ln === 'tbl') return false;
-      if (EXCLUDED_RUN_ANCESTORS.has(ln)) return false;
-    }
-    node = node.parentElement;
+/** Whether a run is the paragraph's own, and if so whether its text imports. */
+function runOwnership(r: Element, pEl: Element): 'imported' | 'excluded' | 'foreign' {
+  let excluded = false;
+  for (let node = r.parentElement; node; node = node.parentElement) {
+    if (node === pEl) return excluded ? 'excluded' : 'imported';
+    if (node.namespaceURI !== W) continue;
+    if (node.localName === 'p' || node.localName === 'tbl') return 'foreign';
+    if (EXCLUDED_RUN_ANCESTORS.has(node.localName)) excluded = true;
   }
-  return false;
+  return 'foreign';
+}
+
+/** An open complex field, and the link its result makes. */
+export interface OpenField {
+  instr: string;
+  result: boolean;
+  href?: string;
+}
+
+/** Follow a complex-field boundary or instruction; other elements do nothing. */
+function readFieldMark(el: Element, fields: OpenField[]): void {
+  const open = fields[fields.length - 1];
+  if (el.localName === 'instrText' && open && !open.result) open.instr += el.textContent ?? '';
+  if (el.localName !== 'fldChar') return;
+  const type = wAttr(el, 'fldCharType');
+  if (type === 'begin') fields.push({ instr: '', result: false });
+  else if (type === 'separate' && open) {
+    open.result = true;
+    open.href = hyperlinkFieldTarget(open.instr);
+  } else if (type === 'end') fields.pop();
+}
+
+/** Ids of the pictures a part still shows, leaving out tracked deletions. */
+export function liveImageIds(root: Element): Set<string> {
+  const ids = new Set<string>();
+  const collect = (els: HTMLCollectionOf<Element>, attr: string) => {
+    for (let i = 0; i < els.length; i++) {
+      let node: Element | null = els[i];
+      while (node && !(node.namespaceURI === W && EXCLUDED_RUN_ANCESTORS.has(node.localName))) node = node.parentElement;
+      const id = els[i].getAttributeNS(R_NS, attr) || els[i].getAttribute(`r:${attr}`);
+      if (!node && id) ids.add(id);
+    }
+  };
+  collect(root.getElementsByTagNameNS(A, 'blip'), 'embed');
+  collect(root.getElementsByTagNameNS(V, 'imagedata'), 'id');
+  return ids;
+}
+
+/** Target of the `w:hyperlink` or simple field a run sits in, if any. */
+function linkAround(
+  r: Element,
+  pEl: Element,
+  rels: ReadonlyMap<string, RelEntry> | undefined,
+): string | undefined {
+  for (let node = r.parentElement; node && node !== pEl; node = node.parentElement) {
+    if (node.namespaceURI !== W) continue;
+    if (node.localName === 'fldSimple') {
+      const href = hyperlinkFieldTarget(wAttr(node, 'instr') ?? '');
+      if (href) return href;
+    }
+    if (node.localName !== 'hyperlink') continue;
+    const rel = rels?.get(node.getAttributeNS(R_NS, 'id') || node.getAttribute('r:id') || '');
+    const href = rel?.type === 'hyperlink' && externalHref(rel.target, wAttr(node, 'anchor'));
+    if (href) return href;
+  }
+  return undefined;
+}
+
+/** What a paragraph refers to outside its own XML. */
+export interface ParagraphContext {
+  styles: DocxStyles;
+  numbering?: DocxNumbering;
+  /** Relationships of the part the paragraph is in. */
+  rels?: ReadonlyMap<string, RelEntry>;
+  /** Fields still open from earlier paragraphs of the part, innermost last. */
+  fields?: OpenField[];
+  /** Style of the innermost table around the paragraph. */
+  tableStyleId?: string;
 }
 
 /**
  * Parse a <w:p> element into inlines and block metadata.
  */
-export function parseParagraph(pEl: Element): {
+export function parseParagraph(
+  pEl: Element,
+  ctx: ParagraphContext = { styles: new DocxStyles({}) },
+): {
   inlines: Inline[];
+  styleId?: string;
+  contextualSpacing: boolean;
+  numberingRef?: NumberingRef;
   blockStyle: BlockStyle;
   blockType: string;
   headingLevel?: number;
   imageRefs: ImageRef[];
 } {
-  let blockStyle: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
-  let blockType = 'paragraph';
-  let headingLevel: number | undefined;
   const imageRefs: ImageRef[] = [];
-
+  const { styles, numbering, rels } = ctx;
   const pPr = firstDirectChildNS(pEl, 'pPr');
-  if (pPr) {
-    const mapped = mapParagraphProperties(pPr);
-    blockStyle = mapped.blockStyle;
-    if (mapped.blockType) blockType = mapped.blockType;
-    if (mapped.headingLevel) headingLevel = mapped.headingLevel;
-  }
+  const resolved = styles.paragraph(pPr, ctx.tableStyleId, (ref) => numbering?.levelProperties(ref) ?? null);
+  const mapped = mapParagraphProperties(resolved.pPr);
+  const blockStyle: BlockStyle = mapped.blockStyle;
+  const blockType = resolved.kind?.type ?? mapped.blockType ?? 'paragraph';
+  const headingLevel = resolved.kind ? resolved.kind.headingLevel : mapped.headingLevel;
+  /** Named styles bring their own weight and slant; Word's answer replaces it. */
+  const runStyle = (rPr: Element | null, text: string): InlineStyle => {
+    const style = styles.run(resolved.runBase, rPr, text);
+    if (resolved.kind && blockType !== 'paragraph') {
+      style.bold ??= false;
+      style.italic ??= false;
+    }
+    return style;
+  };
+  const fields = ctx.fields ?? [];
 
   const inlines: Inline[] = [];
   const runs = pEl.getElementsByTagNameNS(W, 'r');
@@ -212,15 +294,35 @@ export function parseParagraph(pEl: Element): {
     // control keeps its position relative to the paragraph's direct-child runs.
     // Google Docs wraps most exported body text in <w:sdt>, so the earlier
     // "direct child or hyperlink only" guard dropped the majority of the text.
-    if (!runBelongsToParagraph(r, pEl)) {
+    const ownership = runOwnership(r, pEl);
+    if (ownership === 'foreign') continue;
+    const children = childElements(r);
+    let read = 0;
+    /** Follow the run's field marks up to its child holding `end`, or all of them. */
+    const followFields = (end?: Element) => {
+      let stop: Element | null | undefined = end;
+      while (stop && stop.parentNode !== r) stop = stop.parentElement;
+      while (read < children.length && children[read] !== stop) readFieldMark(children[read++], fields);
+    };
+    if (ownership === 'excluded') {
+      // A deleted run can still open or close a field around text that stays.
+      followFields();
       continue;
     }
 
-    let style: InlineStyle = {};
     const rPr = firstDirectChildNS(r, 'rPr');
-    if (rPr) {
-      style = mapRunProperties(rPr);
-    }
+    const unlinked = runStyle(rPr, r.textContent ?? '');
+    const linkedBy = linkAround(r, pEl, rels);
+    /** The run's style at this point in it: a field may end halfway through. */
+    const styleHere = (): InlineStyle => {
+      const href = linkedBy ?? fields.reduce<string | undefined>((h, f) => (f.result ? f.href ?? h : h), undefined);
+      return href ? { ...unlinked, href } : unlinked;
+    };
+
+    const styleAt = (el: Element): InlineStyle => {
+      followFields(el);
+      return styleHere();
+    };
 
     // Check for DrawingML image (<w:drawing> → <wp:inline> → <a:blip>).
     const drawing = r.getElementsByTagNameNS(W, 'drawing')[0];
@@ -234,8 +336,9 @@ export function parseParagraph(pEl: Element): {
         const blip = inlineDrawing.getElementsByTagNameNS(A, 'blip')[0];
         const rId = blip?.getAttributeNS(R_NS, 'embed') || blip?.getAttribute('r:embed') || '';
 
-        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, style);
+        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, styleAt(drawing));
       }
+      followFields();
       // A <w:drawing> run carries no sibling text, so always skip it.
       continue;
     }
@@ -246,7 +349,8 @@ export function parseParagraph(pEl: Element): {
     // emitted — a <w:pict> can also be a non-image VML shape (rule, watermark)
     // that carries sibling text which must survive.
     const pict = r.getElementsByTagNameNS(W, 'pict')[0];
-    if (pict && tryImportVmlImage(pict, style, inlines, imageRefs)) {
+    if (pict && tryImportVmlImage(pict, styleAt, inlines, imageRefs)) {
+      followFields();
       continue;
     }
 
@@ -254,6 +358,15 @@ export function parseParagraph(pEl: Element): {
     // "A<w:tab/>B<w:br/>C" produces "A\tB\nC" rather than collapsing all
     // text into "ABC\t\n".
     let text = '';
+    const flush = () => {
+      if (!text) return;
+      const style = styleHere();
+      // Word splits runs at every edit; one style is one inline here.
+      const prev = inlines[inlines.length - 1];
+      if (prev && !isStructuralInline(prev) && inlineStylesEqual(prev.style, style)) prev.text += text;
+      else inlines.push({ text, style });
+      text = '';
+    };
     for (let j = 0; j < r.childNodes.length; j++) {
       const child = r.childNodes[j];
       if (child.nodeType !== 1) continue;
@@ -266,20 +379,30 @@ export function parseParagraph(pEl: Element): {
         text += '\t';
       } else if (local === 'br') {
         text += '\n';
+      } else if (local === 'fldChar' || local === 'instrText') {
+        flush();
+        readFieldMark(childEl, fields);
       }
     }
-
-    if (text) {
-      inlines.push({ text, style });
-    }
+    flush();
   }
 
   // Ensure at least one inline (empty paragraphs)
   if (inlines.length === 0) {
-    inlines.push({ text: '', style: {} });
+    // The paragraph mark sizes an empty line.
+    inlines.push({ text: '', style: runStyle(pPr && firstDirectChildNS(pPr, 'rPr'), '') });
   }
 
-  return { inlines, blockStyle, blockType, headingLevel, imageRefs };
+  return {
+    inlines,
+    blockStyle,
+    blockType,
+    headingLevel,
+    imageRefs,
+    styleId: resolved.styleId,
+    contextualSpacing: isOn(childNamed(resolved.pPr, 'contextualSpacing')),
+    numberingRef: resolved.numbering,
+  };
 }
 
 /**

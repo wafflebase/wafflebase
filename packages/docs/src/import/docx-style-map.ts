@@ -1,11 +1,12 @@
 import type { InlineStyle, BlockStyle, BorderStyle } from '../model/types.js';
+import { isOn } from './docx-xml.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import { twipsToPx, halfPointsToPoints } from './units.js';
 // The bands every reader of a stored docs document applies to these two
 // fields. The importer is a *producer* of them, so it has to agree: a value it
 // writes but a reader bands renders one way on import and another on the next
 // read of the same document.
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from '../model/numeric-attrs.js';
+import { clampSpacing, normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -18,27 +19,14 @@ function getWAttr(el: Element, attr: string): string | null {
 }
 
 /**
- * True when an OOXML on/off toggle element is on. A missing w:val
- * defaults to on (this is how Word serializes a bare "enable"), while
- * "0" and "false" explicitly clear an inherited style. Used by b/i/
- * strike where a <w:b w:val="0"/> override is how paragraph defaults
- * get reset per-run.
- */
-function isToggleOn(el: Element | null): boolean {
-  if (!el) return false;
-  const val = getWAttr(el, 'val');
-  return val !== '0' && val !== 'false';
-}
-
-/**
  * Map <w:rPr> element to InlineStyle.
  */
 export function mapRunProperties(rPr: Element): InlineStyle {
   const style: InlineStyle = {};
 
-  if (isToggleOn(getW(rPr, 'b'))) style.bold = true;
-  if (isToggleOn(getW(rPr, 'i'))) style.italic = true;
-  if (isToggleOn(getW(rPr, 'strike'))) style.strikethrough = true;
+  if (isOn(getW(rPr, 'b'))) style.bold = true;
+  if (isOn(getW(rPr, 'i'))) style.italic = true;
+  if (isOn(getW(rPr, 'strike'))) style.strikethrough = true;
 
   const u = getW(rPr, 'u');
   if (u) {
@@ -67,6 +55,13 @@ export function mapRunProperties(rPr: Element): InlineStyle {
     }
   }
 
+  const spacing = getW(rPr, 'spacing');
+  if (spacing) {
+    // Character spacing, in twips.
+    const pt = parseInt(getWAttr(spacing, 'val') ?? '', 10) / 20;
+    if (Number.isFinite(pt) && pt !== 0) style.letterSpacing = clampSpacing(pt);
+  }
+
   const textScale = getW(rPr, 'w');
   if (textScale) {
     // `w:val` is a percent, with an optional `%` in the strict form.
@@ -75,8 +70,8 @@ export function mapRunProperties(rPr: Element): InlineStyle {
   }
 
   // `w:caps` wins when both are on.
-  if (isToggleOn(getW(rPr, 'caps'))) style.caps = 'all';
-  else if (isToggleOn(getW(rPr, 'smallCaps'))) style.caps = 'small';
+  if (isOn(getW(rPr, 'caps'))) style.caps = 'all';
+  else if (isOn(getW(rPr, 'smallCaps'))) style.caps = 'small';
 
   const rFonts = getW(rPr, 'rFonts');
   if (rFonts) {
@@ -130,8 +125,8 @@ export function mapParagraphProperties(pPr: Element): {
   if (jc) {
     const val = getWAttr(jc, 'val');
     if (val === 'center') blockStyle.alignment = 'center';
-    else if (val === 'right') blockStyle.alignment = 'right';
-    else if (val === 'both') blockStyle.alignment = 'justify';
+    else if (val === 'right' || val === 'end') blockStyle.alignment = 'right';
+    else if (val === 'both' || val === 'distribute') blockStyle.alignment = 'justify';
     else blockStyle.alignment = 'left';
   }
 
@@ -186,14 +181,21 @@ export function mapParagraphProperties(pPr: Element): {
       // what makes a deliberate 1.5 survive.
       if (lineIsMultiplier) blockStyle.authoredLineHeight = true;
     }
+    // An exact pitch does have a field; it replaces the multiplier in layout.
+    const exactPt = lineRule === 'exact' ? normalizeLineHeightPt(lineVal / 20) : undefined;
+    if (exactPt !== undefined) blockStyle.lineHeightPt = exactPt;
   }
 
   const ind = getW(pPr, 'ind');
   if (ind) {
-    const firstLine = getWAttr(ind, 'firstLine');
-    if (firstLine) blockStyle.textIndent = twipsToPx(parseInt(firstLine, 10));
-    const left = getWAttr(ind, 'left');
-    if (left) blockStyle.marginLeft = twipsToPx(parseInt(left, 10));
+    const twips = (attr: string) => parseInt(getWAttr(ind, attr) ?? '', 10);
+    const firstLine = twips('firstLine');
+    if (Number.isFinite(firstLine)) blockStyle.textIndent = twipsToPx(firstLine);
+    // A hanging indent wins over a first-line one, unless it is 0 (ECMA-376 §17.3.1.12).
+    const hanging = twips('hanging');
+    if (hanging > 0) blockStyle.textIndent = 0 - twipsToPx(hanging);
+    const left = getWAttr(ind, 'left') ? twips('left') : twips('start');
+    if (Number.isFinite(left)) blockStyle.marginLeft = twipsToPx(left);
   }
 
   const pStyle = getW(pPr, 'pStyle');

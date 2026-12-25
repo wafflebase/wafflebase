@@ -163,7 +163,7 @@ export async function runDocsImport(
     const buf = await io.readBytes(file);
     const parsed = await safeImport(buf, file, imageUploader, io, quiet, command);
     if (parsed === null) return { exitCode: 1 };
-    const { doc, hwp } = parsed;
+    const { doc, result } = parsed;
     if (dryRun) {
       io.stdout(
         JSON.stringify(
@@ -173,6 +173,7 @@ export async function runDocsImport(
             method: 'PUT',
             path: `/documents/${seg(replace)}/content`,
             body: doc,
+            ...result,
           },
           null,
           2,
@@ -185,7 +186,7 @@ export async function runDocsImport(
       io.stderr(upstreamErrorJson(res, command));
       return { exitCode: exitCodeForStatus(res.status) };
     }
-    io.stdout(JSON.stringify({ id: replace, replaced: true, ...hwp }, null, 2));
+    io.stdout(JSON.stringify({ id: replace, replaced: true, ...result }, null, 2));
     return { exitCode: 0 };
   }
 
@@ -193,7 +194,7 @@ export async function runDocsImport(
   const buf = await io.readBytes(file);
   const parsedNew = await safeImport(buf, file, imageUploader, io, quiet, command);
   if (parsedNew === null) return { exitCode: 1 };
-  const { doc, hwp } = parsedNew;
+  const { doc, result } = parsedNew;
   if (dryRun) {
     io.stdout(
       JSON.stringify(
@@ -202,6 +203,7 @@ export async function runDocsImport(
           path: '/documents',
           body: { title: inferredTitle, type: 'doc' },
           followUp: { method: 'PUT', path: '/documents/<new-id>/content' },
+          ...result,
         },
         null,
         2,
@@ -237,7 +239,7 @@ export async function runDocsImport(
   }
 
   io.stdout(
-    JSON.stringify({ id: newId, title: inferredTitle, ...hwp }, null, 2),
+    JSON.stringify({ id: newId, title: inferredTitle, ...result }, null, 2),
   );
   return { exitCode: 0 };
 }
@@ -248,9 +250,12 @@ function defaultTitleFor(file: string): string {
   return basename(file, extname(file)) || 'Untitled';
 }
 
-/** Extra result fields a Hangul import adds to the stdout JSON. */
-interface HwpResultFields {
-  format: HwpFormat;
+/**
+ * Extra result fields in the stdout JSON: always for a Hangul import, for a
+ * DOCX one only when something was left out.
+ */
+interface ImportResultFields {
+  format: HwpFormat | 'docx';
   /** Lossy-conversion counters; empty for a clean import. */
   notices: HwpNotice[];
 }
@@ -264,7 +269,7 @@ interface HwpResultFields {
  * local to this file and matches every other failure path in
  * `runDocsImport`.
  *
- * A lossy Hangul import also lists its notices on stderr (unless `--quiet`)
+ * A lossy import also lists its notices on stderr (unless `--quiet`)
  * so a human sees what was left behind; agents read the same counters from
  * the stdout JSON.
  */
@@ -275,7 +280,7 @@ async function safeImport(
   io: ImportIO,
   quiet: boolean,
   command?: string,
-): Promise<{ doc: Document; hwp?: HwpResultFields } | null> {
+): Promise<{ doc: Document; result?: ImportResultFields } | null> {
   try {
     if (isHwpInput(buf, file)) {
       const { document, format, notices } = await importHwp(buf, {
@@ -288,9 +293,13 @@ async function safeImport(
             .join(', ')}`,
         );
       }
-      return { doc: document, hwp: { format, notices } };
+      return { doc: document, result: { format, notices } };
     }
-    return { doc: await importDocx(buf, { imageUploader }) };
+    let skipped = 0;
+    const doc = await importDocx(buf, { imageUploader, onImageSkipped: () => skipped++ });
+    if (skipped === 0) return { doc };
+    if (!quiet) io.stderr(`Imported docx with notices: unsupportedImages=${skipped}`);
+    return { doc, result: { format: 'docx', notices: [{ kind: 'unsupportedImages', count: skipped }] } };
   } catch (e) {
     if (e instanceof InvalidDocxError || e instanceof InvalidHwpError) {
       io.stderr(errorEnvelope(e.code, e.message, command));

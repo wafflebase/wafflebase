@@ -76,12 +76,19 @@ wafflebase docs import revision.docx --replace <id> --dry-run     # PUT preview 
 ```
 
 `--dry-run` skips the network and prints the request that *would* fire.
+The JSON also carries the `format` and `notices` described below, so check
+them before a `--replace`.
 
 ## Image Handling
 
 Image inlines from the .docx are encoded as `data:` URLs and embedded
 directly in the imported document JSON. No external image upload
 endpoint is involved (yet) — the entire document is self-contained.
+
+WMF, EMF, BMP and TIFF images can't be shown and the CLI has no canvas to
+convert them, so they are left out. The stdout JSON then adds
+`"format": "docx"` and `notices` with the count under `unsupportedImages`,
+and stderr gets the same line unless `--quiet`.
 
 ## Hangul Import Notices
 

@@ -96,7 +96,7 @@ wafflebase docs import revision.docx --replace <doc-id> --yes
 
 A new doc prints `{ "id", "title" }`; a replace prints `{ "id", "replaced": true }`. `-` reads the file from standard input. In a terminal, `--replace` asks before it overwrites. In a script, it fails with `CONFIRMATION_REQ` unless you pass `--yes`. `--dry-run` never asks.
 
-The command also takes Hangul `.hwp` and `.hwpx` files and picks the importer from the file's contents. A Hangul import adds `format` (`hwpx`, `hwp5`, or `hwp3`) and `notices`, a list of `{ "kind", "count" }` for content it couldn't convert, and prints the same counts on standard error unless you pass `--quiet`. A password-protected file fails with `ENCRYPTED_HWP`; an unreadable one with `INVALID_HWP`. BMP and TIFF images are left out on the command line. See [Hangul documents](/files/import-export#hangul-documents) for what import keeps.
+The command also takes Hangul `.hwp` and `.hwpx` files and picks the importer from the file's contents. A Hangul import adds `format` (`hwpx`, `hwp5`, or `hwp3`) and `notices`, a list of `{ "kind", "count" }` for content it couldn't convert, and prints the same counts on standard error unless you pass `--quiet`. A password-protected file fails with `ENCRYPTED_HWP`; an unreadable one with `INVALID_HWP`. BMP and TIFF images are left out on the command line. A Word import adds the same two fields, with `format` set to `docx`, only when it leaves out images in a format the editor can't show, which on the command line are WMF, EMF, BMP, and TIFF. See [Hangul documents](/files/import-export#hangul-documents) for what import keeps.
 
 ## Replace a doc's content from JSON
 

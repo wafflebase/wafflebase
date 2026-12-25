@@ -48,6 +48,8 @@ function mimeFromFilename(filename: string): string | undefined {
 export interface CliDocxImportOptions {
   /** Override the default base64 uploader — primarily for tests. */
   imageUploader?: ImageUploader;
+  /** Called once per image left out because its format cannot be shown. */
+  onImageSkipped?: () => void;
 }
 
 /**
@@ -74,6 +76,8 @@ export async function importDocx(
     return await DocxImporter.import(
       arrayBuf,
       opts.imageUploader ?? inlineBase64Uploader,
+      undefined,
+      { onImageSkipped: opts.onImageSkipped },
     );
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
