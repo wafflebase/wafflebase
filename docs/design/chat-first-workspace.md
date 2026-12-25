@@ -73,8 +73,10 @@ for existing ones too (the migration adds the column `false` everywhere).
   `assertChatMember` (by workspace). Somebody outside the workspace still
   gets 404. Beyond those routes:
   - *Notifications*: a refused post notifies nobody, and the bell's chat
-    writers find no recipients in a chat-off workspace, so a post in flight
-    when chat went off is silent as well. Rows already in the bell stay.
+    writers find no recipients in a chat-off workspace, so a post accepted
+    just before chat went off is silent as well. That check is a read, not a
+    lock: a notification already past it is still delivered. Rows already in
+    the bell stay.
   - *Bots*: `agent next`, `thread` and `reply` are refused and a parked poll
     is handed nothing. Queued tasks wait for chat to come back; `complete`
     still works, since it posts nothing.

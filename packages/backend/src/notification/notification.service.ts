@@ -1071,8 +1071,9 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   /**
    * Which of these users a chat notification may reach: members of the
    * workspace, and nobody while it has chat off. The chat services already
-   * refuse the post that would notify; this holds for one that was in flight
-   * when an owner turned chat off, and for any later caller.
+   * refuse the post that would notify; this also catches one accepted just
+   * before an owner turned chat off, and any later caller. It is a read, not
+   * a lock: a notification already past it is still written and pushed.
    */
   private async chatMemberIdsAmong(
     workspaceId: string,

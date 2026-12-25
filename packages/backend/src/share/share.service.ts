@@ -13,8 +13,9 @@ import { PrismaService } from '../database/prisma.service';
 import { ChatChannelService } from '../chat/chat-channel.service';
 import { ChatMessageService } from '../chat/chat-message.service';
 import { frontendOrigin } from '../chat/chat-document-refs';
+import { ChatDisabledException } from '../chat/chat-enabled';
 import { MAX_BODY_LENGTH } from '../chat/chat.dto';
-import { ChannelKind } from '../chat/chat.types';
+import { ChannelKind, ChannelSummary } from '../chat/chat.types';
 import {
   blobDocumentTitle,
   createBlobDocument,
@@ -113,10 +114,12 @@ export class ShareService {
     userId: number,
     workspaceIdOrSlug: string,
   ): Promise<ShareChannel[]> {
-    const { workspaceId, chatEnabled } =
-      await this.channels.assertWorkspaceMember(userId, workspaceIdOrSlug);
-    if (!chatEnabled) return [];
-    const rows = await this.channels.list(userId, workspaceId);
+    const rows = await this.channels
+      .list(userId, workspaceIdOrSlug)
+      .catch((err: unknown): ChannelSummary[] => {
+        if (err instanceof ChatDisabledException) return [];
+        throw err;
+      });
     return rows
       .filter((c) => c.isMember && !c.archived)
       .sort(

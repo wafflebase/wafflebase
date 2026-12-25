@@ -1208,9 +1208,11 @@ one they are not in, any channel once they leave the workspace — answers
 Chat is opt-in per workspace: `Workspace.chatEnabled` (default `false`) is
 returned with every workspace and set by an owner with
 `PATCH /workspaces/:id` `{ "chatEnabled": true }`. While it is off, every
-route below answers a member `403` with `{ statusCode, message, error: { code:
-"CHAT_DISABLED", message } }`, as do the `/api/v1` chat and agent task routes
-(except `complete`), and no chat notification is written. Channels and messages
+`/workspaces/:wid/chat/**` route below answers a member `403` with
+`{ statusCode, message, error: { code: "CHAT_DISABLED", message } }`, as do the
+`/api/v1` chat and agent task routes (except `complete`), and no chat
+notification is written. `/chat/stream`, `/chat/emoji/recent` and a person's own
+presence settings name no workspace, so they stay open. Channels and messages
 are kept
 ([`docs/design/chat-first-workspace.md`](../../docs/design/chat-first-workspace.md)).
 

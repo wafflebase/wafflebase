@@ -9,6 +9,7 @@ import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { extractDocumentLinks } from '../chat/chat-document-refs';
+import { ChatDisabledException } from '../chat/chat-enabled';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../file/file.constants';
 import { ShareUploadDto } from './share.dto';
 import { ShareService } from './share.service';
@@ -221,13 +222,15 @@ describe('ShareService', () => {
     });
 
     it('is empty while the workspace has chat off, so folders still load', async () => {
-      channels.assertWorkspaceMember.mockResolvedValue({
-        workspaceId: WS,
-        role: 'member',
-        chatEnabled: false,
-      });
+      channels.list.mockRejectedValue(new ChatDisabledException());
       await expect(service.channelsOf(USER, WS)).resolves.toEqual([]);
-      expect(channels.list).not.toHaveBeenCalled();
+    });
+
+    it('is a 404 outside the workspace', async () => {
+      channels.list.mockRejectedValue(new NotFoundException());
+      await expect(service.channelsOf(USER, WS)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
   });
 

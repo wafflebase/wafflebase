@@ -80,16 +80,16 @@ export class ChatSearchService {
     workspaceIdOrSlug: string,
     query: { q: string; limit?: number; before?: string },
   ): Promise<{ results: ChatSearchResultDto[]; cursor: string | null }> {
+    const { workspaceId } = await this.channels.assertChatMember(
+      userId,
+      workspaceIdOrSlug,
+    );
     const q = query.q.trim();
     if (q.length < SEARCH_MIN_LENGTH) {
       throw new BadRequestException(
         `Search for at least ${SEARCH_MIN_LENGTH} characters`,
       );
     }
-    const { workspaceId } = await this.channels.assertChatMember(
-      userId,
-      workspaceIdOrSlug,
-    );
     const limit = Math.min(
       Math.max(query.limit ?? SEARCH_DEFAULT_LIMIT, 1),
       SEARCH_MAX_LIMIT,
