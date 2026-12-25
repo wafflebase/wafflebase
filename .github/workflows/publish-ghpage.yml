@@ -313,9 +313,21 @@ jobs:
         # manifests can never reach a file no manifest ever named, which is how
         # ~300 generations of docs/assets/chunks piled up and pushed the Pages
         # deployment past the 600s timeout in actions/deploy-pages.
+        #
+        # It also replaces the branch with ONE parentless commit. Pruning only
+        # empties the tip: every past build stayed reachable through history,
+        # and 2,528 commits made gh-pages 494 MB of the ~700 MB a full clone
+        # downloads. Retention works off the manifests in the tree, so it
+        # needs no history, and a rollback is a redeploy. What is lost is
+        # comparing builds older than the retained manifests.
+        # Not the Deploy action's `force_orphan`, which drops the kept assets.
         run: |
-          git fetch origin gh-pages
-          git worktree add gh-pages-tmp origin/gh-pages
+          # The commit that was built. The Deploy step's own message names
+          # GITHUB_SHA, which on `workflow_run` is main's tip instead.
+          SOURCE=$(git rev-parse HEAD)
+          git fetch --depth=1 origin gh-pages
+          BASE=$(git rev-parse FETCH_HEAD)
+          git worktree add --detach gh-pages-tmp "$BASE"
 
           cd gh-pages-tmp
 
@@ -353,31 +365,30 @@ jobs:
           done
 
           # Keep-set: every asset named by the KEEP_COUNT most recent manifests.
+          # pipefail, or a manifest `cat` cannot read would shorten the set in
+          # silence, and the push below leaves no older tree to recover from.
+          set -o pipefail
           cat "${MANIFESTS[@]:0:$KEEP_COUNT}" | LC_ALL=C sort -u > /tmp/keep-assets.txt
           git ls-files -- $ASSET_DIRS | LC_ALL=C sort > /tmp/tracked-assets.txt
           LC_ALL=C comm -23 /tmp/tracked-assets.txt /tmp/keep-assets.txt > /tmp/stale-assets.txt
 
-          CHANGED=false
-
           if [ -s /tmp/stale-assets.txt ]; then
             echo "Pruning $(wc -l < /tmp/stale-assets.txt) asset(s) older than $KEEP_COUNT deployments"
             tr '\n' '\0' < /tmp/stale-assets.txt | xargs -0 git rm -q --
-            CHANGED=true
           fi
 
           for f in "${MANIFESTS[@]:$KEEP_COUNT}"; do
             git rm -q "$f"
-            CHANGED=true
           done
 
-          if [ "$CHANGED" = true ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git commit -m "Clean up assets older than $KEEP_COUNT deployments"
-            git push origin HEAD:gh-pages
-          else
-            echo "Nothing to clean up"
-          fi
+          # Unconditional: with nothing to prune, the Deploy step's commit still
+          # has to be folded in. The lease refuses the push if gh-pages moved
+          # since the fetch, so this can only replace the tree it read.
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          TREE=$(git write-tree)
+          COMMIT=$(git commit-tree "$TREE" -m "Deploy $SOURCE")
+          git push --force-with-lease="gh-pages:$BASE" origin "$COMMIT:refs/heads/gh-pages"
 
           cd ..
-          git worktree remove gh-pages-tmp
+          git worktree remove --force gh-pages-tmp
