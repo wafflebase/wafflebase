@@ -17,6 +17,7 @@
     "test:integration": "tsx --test \"tests/**/*.integration.ts\"",
     "test:watch": "vitest",
     "test:visual:browser": "node ./scripts/verify-visual-browser.mjs",
+    "compare:docx": "node scripts/compare-docx.mjs",
     "compare:pptx": "node scripts/compare-pptx.mjs",
     "render:slides": "node ./scripts/render-slides.mjs",
     "render:thumbnails": "node ./scripts/render-thumbnails.mjs",

@@ -540,6 +540,25 @@ The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
 
 ---
 
+## Fidelity against Word (local only)
+
+`pnpm frontend compare:docx <corpus> --out <dir>` imports each document of a
+local corpus, lays it out and paints its pages with the editor's own code, and
+compares them with the PDF Word exported from the same file
+(`docx/<id>.docx`, `word/<id>.pdf`). It reports page counts and the share of
+painted cells that differ (`inkScore`), and writes side-by-side page images.
+
+- Pages are compared at true size on a 1 pt grid. A cell matches when its value
+  lies in the range of its neighbours on the other side; without that, text
+  half a point off already scored 25%. With it, text up to 1 pt off scores at
+  most about 9%, and that is the noise floor.
+- `missingFonts` names the fonts the machine lacks. Those documents also
+  measure the substitute font, not only the importer.
+- The corpus holds third-party documents and stays out of the repository, so no
+  CI lane runs this; pin what it finds with synthetic unit fixtures.
+
+---
+
 ## File Structure
 
 ```
