@@ -483,13 +483,13 @@ export function docsPageScene(
   const current = paginated.pages[index];
   if (!current) {
     throw new PreviewTargetError(
-      truncated
+      (truncated
         ? `No page ${page} within the preview limit; only the first ` +
           `${pageCount} page(s) of this long document can be previewed`
-        : `No page ${page}; the document has ${pageCount} page(s)` +
-          (regionTruncated
-            ? ', counted without the end of its very long header or footer'
-            : ''),
+        : `No page ${page}; the document has ${pageCount} page(s)`) +
+        (regionTruncated
+          ? ', counted without the end of its very long header or footer'
+          : ''),
     );
   }
   const stats = newStats();

@@ -815,6 +815,35 @@ describe('render_preview SVG renderer', () => {
       expect(notes(201)).toContain('header or footer was laid out');
     });
 
+    it('names every limit that shortened the page count', () => {
+      const error = (body: number, footer: number) => {
+        try {
+          renderPreviewSvg(
+            'doc',
+            {
+              ...doc,
+              blocks: Array.from({ length: body }, () => para('b')),
+              footer: {
+                marginFromEdge: 48,
+                blocks: Array.from({ length: footer }, () => para('f')),
+              },
+            } as typeof doc,
+            { format: 'svg', page: 9999 },
+            svgOnly,
+          );
+        } catch (e) {
+          return (e as Error).message;
+        }
+        return '';
+      };
+      const region = 'without the end of its very long header or footer';
+      expect(error(5000, 1)).toContain('within the preview limit');
+      expect(error(5000, 1)).not.toContain(region);
+      expect(error(1, 201)).toContain(region);
+      expect(error(5000, 201)).toContain('within the preview limit');
+      expect(error(5000, 201)).toContain(region);
+    });
+
     it('paginates and renders the requested page on a letter page', () => {
       const first = renderPreviewSvg('doc', doc, { format: 'svg' }, svgOnly);
       expect(first.label).toMatch(/^page 1 of \d+$/);
