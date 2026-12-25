@@ -886,10 +886,11 @@ export function paintLayout(
   const out: string[] = [];
   // The editor's own numbering, so labels match what people see.
   const labels = computeListCounters(layout.blocks.map((b) => b.block));
+  const noText = ['table', 'page-break', 'horizontal-rule'];
   // All highlights first, as the editor paints them: tight lines overlap, and
   // a highlight must not cover the letters of the line above.
   for (const { block, x, y, lines } of layout.blocks) {
-    if (block.type === 'table') continue;
+    if (noText.includes(block.type)) continue;
     for (const line of lines) {
       out.push(
         lineHighlights(

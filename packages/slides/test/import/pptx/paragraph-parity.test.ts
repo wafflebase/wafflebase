@@ -117,6 +117,10 @@ describe('line spacing under the font size', () => {
     // Office's 90% body text after PowerPoint shrank it to fit.
     expect(spaced(90, fit).style.lineHeight).toBeCloseTo(0.84);
     expect(spaced(90, fit).style.tightLines).toBe(true);
+    // Single spacing that PowerPoint shrank, with no spacing of its own.
+    expect(para('', 'Hi', fit).style.lineHeight).toBeCloseTo(0.96);
+    expect(para('', 'Hi', fit).style.tightLines).toBe(true);
+    expect(para('').style).not.toHaveProperty('tightLines');
     // The reduction alone is tight; the paragraph's own spacing is not.
     expect(spaced(150, fit).style).not.toHaveProperty('tightLines');
   });

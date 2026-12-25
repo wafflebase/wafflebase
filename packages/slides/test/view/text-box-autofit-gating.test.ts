@@ -103,7 +103,7 @@ describe('mountSlidesTextBox autofit hook gating', () => {
 });
 
 describe('room for the descenders of tight lines', () => {
-  const canvasHeight = (style: object, autofit: AutofitMode) => {
+  const canvasHeight = (style: object, autofit: AutofitMode, editedSize?: number) => {
     initSpy.mockClear();
     const overlay = document.createElement('div');
     const editor = mountSlidesTextBox({
@@ -119,7 +119,13 @@ describe('room for the descenders of tight lines', () => {
     const box = overlay.querySelector<HTMLElement>('.wfb-slides-text-box-editor')!;
     const canvas = overlay.querySelector('canvas')!;
     const mounted = canvas.style.height;
-    (initSpy.mock.calls[0][0] as { onContentHeightChange?: (h: number) => void }).onContentHeightChange?.(120);
+    const opts = initSpy.mock.calls[0][0] as InitOpts;
+    if (editedSize) {
+      opts.transformLayoutBlocks!([
+        { id: 'b', type: 'paragraph', inlines: [{ text: 'gyp', style: { fontSize: editedSize } }], style },
+      ]);
+    }
+    (opts.onContentHeightChange as ((h: number) => void) | undefined)?.(120);
     return [mounted, canvas.style.height, box.style.height];
   };
 
@@ -128,7 +134,18 @@ describe('room for the descenders of tight lines', () => {
     expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'grow')).toEqual(['123px', '143px', '120px']);
   });
 
+  it('follows the font size as it is edited', () => {
+    expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'grow', 150)).toEqual(['123px', '166px', '120px']);
+  });
+
+  it('keeps a canvas when the stored line height is unusable', () => {
+    for (const lineHeight of [undefined, NaN]) {
+      expect(canvasHeight({ lineHeight, tightLines: true }, 'grow')).toEqual(['100px', '120px', '120px']);
+    }
+  });
+
   it('leaves every other box as it was', () => {
+    expect(canvasHeight({ lineHeight: 0.84, lineHeightPt: 60, tightLines: true }, 'grow')).toEqual(['100px', '120px', '120px']);
     expect(canvasHeight({ lineHeight: 0.84 }, 'grow')).toEqual(['100px', '120px', '120px']);
     expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'shrink')).toEqual(['100px', '100px', '100px']);
   });

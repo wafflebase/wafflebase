@@ -28,6 +28,7 @@ import {
   CanvasTextMeasurer,
   docsKeyCombos,
   DEFAULT_INLINE_STYLE,
+  effectiveBlockSpacing,
   laidOutLineHeight,
   type Block,
   type TextBoxEditorAPI,
@@ -366,9 +367,11 @@ const DESCENT_EM = 0.25;
  */
 function tightDescenderRoom(blocks: readonly Block[], fontScale: number): number {
   let room = 0;
-  for (const { style, inlines } of blocks) {
+  for (const block of blocks) {
+    const { style, inlines } = block;
     if (style?.tightLines !== true || style.lineHeightPt) continue;
-    const line = laidOutLineHeight(style.lineHeight, true);
+    // Resolved as layout does: a stored block may lack a usable `lineHeight`.
+    const line = laidOutLineHeight(effectiveBlockSpacing(block).lineHeight, true);
     const below = (line + ASCENT_EM) / 2 + DESCENT_EM - line;
     for (const inline of inlines ?? []) {
       const pt = inline.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11;
@@ -444,7 +447,8 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // Height` below stay `frame.w/h` so wrapping and the vertical anchor are
   // unchanged; `left`/`top` become the docs editor's `paintOriginX/Y`.
   const canvasLogicalW = overflowBounds ? overflowBounds.width : frame.w;
-  const descenderRoom = allowEditorGrow ? tightDescenderRoom(blocks, fontScale) : 0;
+  // Kept current by `transformLayoutBlocks`, as edits change the font sizes.
+  let descenderRoom = allowEditorGrow ? tightDescenderRoom(blocks, fontScale) : 0;
   const canvasLogicalH = (overflowBounds ? overflowBounds.height : frame.h) + descenderRoom;
   const padLeft = overflowBounds ? overflowBounds.left : 0;
   const padTop = overflowBounds ? overflowBounds.top : 0;
@@ -613,6 +617,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     // Embedded fonts are pointed at the deck's own faces first, so both
     // steps measure with them.
     transformLayoutBlocks: (bs): Block[] => {
+      if (allowEditorGrow) descenderRoom = tightDescenderRoom(bs, fontScale);
       const deckScaled = scaleBlocks(aliasBlockFonts(bs, deckFontAliases(deckFonts)), fontScale);
       if (!isShrink) return deckScaled;
       try {

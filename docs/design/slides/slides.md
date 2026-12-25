@@ -485,7 +485,8 @@ Double, both exactly 1.2).
   neighbours overlap, as in PowerPoint. `BlockStyle.tightLines` allows it. The
   importer sets it when the converted value is under 1, which is common: an
   Office theme's 90% body text that PowerPoint shrank to fit
-  (`lnSpcReduction="20000"`) is 70%, or 0.84 em.
+  (`lnSpcReduction="20000"`) is 70%, or 0.84 em. Such a line is never under
+  0.1 em (`MIN_TIGHT_LINE_HEIGHT`).
 - **Unmarked values under 1 lay out as 1** (`laidOutLineHeight`). Imports before
   #1361 stored the percentage unconverted, so their 0.9 means 1.08 em; honouring
   it literally would move those decks further from PowerPoint. The exporter
