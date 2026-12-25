@@ -2,7 +2,6 @@ import {
   Controller,
   Post,
   Get,
-  Delete,
   Param,
   Res,
   UseGuards,
@@ -157,15 +156,5 @@ export class ImageController {
     // (sniffed, but still remote-chosen): never let a browser re-sniff them.
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
-  }
-
-  @Delete(':id')
-  @UseGuards(JwtAuthGuard)
-  async delete(@Param('id') id: string): Promise<{ deleted: boolean }> {
-    if (!VALID_IMAGE_ID_PATTERN.test(id)) {
-      throw new BadRequestException('Invalid image id');
-    }
-    await this.imageService.delete(id);
-    return { deleted: true };
   }
 }
