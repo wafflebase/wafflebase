@@ -16,7 +16,7 @@ import {
 import { emptyLineCaretX, listMarkerX, withTextIndents } from '../model/list-geometry.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
-import { laidOutLineHeight } from '../model/numeric-attrs.js';
+import { laidOutLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 import { tabRuler, type TabRuler } from '../model/tab-stops.js';
 import { Theme, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
@@ -868,7 +868,7 @@ export function layoutBlock(
   // runs derived from it are tagged `composing` below (-1 when none).
   let inlines = resolved;
   let composingIndex = -1;
-  if (composingContext?.blockId === block.id) {
+  if (composingContext && composingContext.blockId === block.id) {
     const injected = injectComposingInline(
       resolved, composingContext.offset, composingContext.text,
     );
@@ -1121,7 +1121,11 @@ export function assignLineHeights(
   const resolved = spacing ?? effectiveBlockSpacing(block, docStyles, spacingCtx);
   const metricsFor = spacingCtx?.singleLineMetrics;
   if (metricsFor) {
-    assignFontRelativeLineHeights(lines, block, docStyles, resolved.lineHeight, metricsFor);
+    const minPt = normalizeLineHeightPt(block.style.minLineHeightPt);
+    assignFontRelativeLineHeights(
+      lines, block, docStyles, minPt === undefined ? resolved.lineHeight : 1, metricsFor,
+      minPt === undefined ? 0 : ptToPx(minPt),
+    );
     return;
   }
   const lineHeightMultiplier = laidOutLineHeight(resolved.lineHeight, block.style.tightLines);
@@ -1197,6 +1201,9 @@ function assignExactLineHeights(
  * The floor is on the product, not the multiplier: Google Slides ships 0.8 in
  * its own default theme, and what must not happen is a line shorter than the
  * glyphs of its tallest font (characters of adjacent lines would overlap).
+ *
+ * `minHeight` (px) is `BlockStyle.minLineHeightPt`: what a line lacks of it is
+ * spacing like any other and goes below the content.
  */
 function assignFontRelativeLineHeights(
   lines: LayoutLine[],
@@ -1204,6 +1211,7 @@ function assignFontRelativeLineHeights(
   docStyles: DocStyles | undefined,
   multiplier: number,
   metricsFor: SingleLineMetricsFn,
+  minHeight: number,
 ): void {
   let blockY = 0;
   for (const line of lines) {
@@ -1247,7 +1255,7 @@ function assignFontRelativeLineHeights(
     for (const run of line.runs) {
       if (run.imageHeight !== undefined && run.imageHeight > content) content = run.imageHeight;
     }
-    const lineHeight = content + (spaced - glyphBox);
+    const lineHeight = Math.max(content + (spaced - glyphBox), minHeight);
     line.y = blockY;
     line.height = lineHeight;
     line.maxFontSizePx = maxFontSize;

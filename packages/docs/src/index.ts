@@ -187,6 +187,7 @@ export type {
   LayoutOptions,
   LayoutRun,
 } from './view/layout.js';
+export { bodyPageSetup, pushBodyMargins } from './view/header-footer-layout.js';
 export {
   paginateLayout,
   getPageYOffset,

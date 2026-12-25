@@ -1,14 +1,33 @@
-# Compare imported DOCX pages with Word's
+# Improve DOCX import and compare its pages with Word's
 
-The import fidelity work compared documents with their XML, which says nothing
-about how a page looks. This adds a local tool that compares our pages with the
-PDFs Word makes. The importer is not changed here.
+Two parts, landing in one PR: a local tool that compares our pages with the
+PDFs Word makes, and importer fixes for what a 100-file corpus showed was lost
+or laid out wrongly. The corpus is third-party and stays out of the repository.
 
-## Tasks
+## Comparison tool
 
 - [x] `pnpm frontend compare:docx` (`packages/frontend/scripts/compare-docx.mjs`)
 - [x] Share the pixel comparison with `compare:pptx`; its scores are unchanged
 - [x] Calibrate on known offsets, a missing page and a wrong document
 - [x] Import and paint all 100 corpus files without an error
-- [ ] Get Word PDFs for a first set of documents
-- [ ] Record the baseline and rank the causes
+
+## Import fixes
+
+- [x] "At least" line spacing and row heights are minimums (2,823 paragraphs
+      had a different line height before)
+- [x] The header and footer Word shows, at its distance from the page edge,
+      with live page numbers
+- [x] Page breaks, section breaks, footnotes and endnotes, symbols,
+      non-breaking hyphens, hidden text, pattern shading
+- [x] Floating and VML pictures, text boxes
+- [x] Tall headers and footers push the body, on screen and in exports
+- [x] Compare importer output before and after on the whole corpus
+- [ ] Self-review
+
+## Not done here
+
+- No Word PDFs exist yet, so how close the pages are to Word is not measured.
+  Making them for a first set of documents gives the baseline.
+- Right indent, stored tab stops, table-style cell margins, paragraph borders,
+  columns, conditional table styles: the document model has no field for them.
+- Positions and wrapping of floating objects.

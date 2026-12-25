@@ -31,9 +31,10 @@ architectural reference, not a forward-looking plan.
 ## Non-Goals
 
 - Round-trip fidelity (preserving every Word-specific attribute is not a goal).
-- Floating / anchored images — only inline images are in scope.
+- Floating objects in the model. Import turns floating pictures into inline
+  ones and text boxes into paragraphs (see "Floating pictures and text boxes").
 - Form controls, SmartArt, WordArt, embedded OLE objects.
-- Comments, track changes, footnotes/endnotes.
+- Comments, track changes; footnotes and endnotes as such (import lists them at the end).
 - Real-time collaborative import (single-user import, then collaborate).
 
 ---
@@ -255,7 +256,8 @@ Location: `packages/docs/src/import/docx-importer.ts`
 | `<w:p>` | `paragraph` (or `heading` / `list-item` based on style) |
 | `<w:tbl>` | `table` (top-level only) |
 | `<w:tbl>` inside `<w:tc>` | Flattened to text paragraphs |
-| `<w:drawing><wp:inline>` | Image inline within the parent paragraph |
+| `<w:drawing>` with `<wp:inline>` or `<wp:anchor>`; `<v:imagedata>` in `<w:pict>` / `<w:object>` | Image inline within the parent paragraph |
+| `<w:txbxContent>` (text box) | Blocks after the paragraph it is anchored in |
 | `<w:sectPr>` | `PageSetup` |
 | `<w:headerReference>` | `HeaderFooter` (parse referenced header XML; `<w:p>` and `<w:tbl>` children both convert) |
 | `<w:footerReference>` | `HeaderFooter` (parse referenced footer XML; `<w:p>` and `<w:tbl>` children both convert) |
@@ -267,6 +269,19 @@ a native `table` block (rendered via the shared `computeLayout`). On export,
 `buildHeaderFooterXml` appends a trailing empty `<w:p/>` when the last
 header/footer block is a table, since OOXML requires that a header/footer
 part not end with a table.
+
+The model has one header and one footer; Word has up to three of each per
+section. `import/docx-header-footer.ts` takes the default part that most of the
+body text is laid out under, a section inheriting the references it leaves out.
+A first-page or even-page part is used only when there is no default one and
+`w:titlePg` / `w:evenAndOddHeaders` makes Word show it. The part then appears on
+every page.
+
+`PAGE` fields in a header or footer become `pageNumber` inlines in the style of
+their cached result, and export as `PAGE` fields. Number formats (`\* roman`)
+and section restarts are lost. `PAGE` in the body and all other fields
+(`NUMPAGES`, `STYLEREF`) keep the cached text: the editor counts pages only in
+headers and footers.
 
 7. **Upload extracted images** to the image service, replace embedded
    references with URLs.
@@ -300,8 +315,13 @@ inherited values as if they were direct.
   named style would add its own. Automatic color is left unset: a stored black
   would be unreadable on the dark page, so an automatically colored Heading
   3 to 6 shows the named style's grey.
-- Not read: conditional table formatting (`w:tblStylePr`), and
-  `w:lineRule="atLeast"`, which is still approximated as a multiplier.
+- `w:lineRule="atLeast"` is `minLineHeightPt`: each line is single-spaced but
+  never shorter than that. `lineHeight` keeps an approximate multiple for
+  clients that do not know the field, and for slides and boards.
+- A `w:trHeight` without `w:hRule` is a minimum: that is how Word writes "At
+  least". `exact` is a minimum too, as nothing clips a row.
+- Not read: conditional table formatting (`w:tblStylePr`) and the document
+  grid (`w:docGrid`), which makes Word widen the line pitch.
 
 #### Lists
 
@@ -326,6 +346,46 @@ is skipped and reported through `onImageSkipped` rather than failing the
 import. A failed upload of a supported image still fails it, so it can be
 retried.
 
+#### Page breaks and sections
+
+`import/docx-page-breaks.ts` turns a `w:br w:type="page"` in a body paragraph
+into a `page-break` block, splitting the paragraph around it; what follows is
+the same paragraph going on, so it takes no space before, first-line indent or
+list label. `w:pageBreakBefore` and a section break also start a page, unless
+the next section is `continuous` or `nextColumn` (columns are flattened). In a
+table cell, header or footer, where the model holds no page break, it stays a
+line break. Only the last section's page size and margins are kept.
+
+#### Footnotes, endnotes and hidden text
+
+The model has no notes. `import/docx-notes.ts` puts a superscript number at
+the reference and the notes, in the order of their references, after a
+horizontal rule at the end of the document: footnotes, then endnotes. Numbers
+follow the file's `w:numFmt` but run through the whole document, even where
+Word restarts them. Text hidden with `w:vanish` is left out, along with
+paragraphs whose mark is hidden too.
+
+#### Floating pictures and text boxes
+
+`import/docx-drawings.ts` lists what each child of a run draws, in document
+order; the document model has no floating objects to put it in.
+
+- A floating picture becomes an inline one at its anchor, at its own size (in a
+  group, scaled with the group). Layout already fits a picture to the line, so
+  the importer does not cap its width. Position and text wrapping are lost.
+- Left out: Word's picture watermarks, and pictures behind the text that cover
+  at least half the page both ways. Inline, such a background would push the
+  text that belongs on it off the page. Smaller pictures behind the text stay,
+  because letterheads are made that way, at the price of an occasional empty
+  frame above the text it was drawn around.
+- `w:object` (embedded objects, form controls) imports as its preview picture.
+- The content of a text box follows the paragraph that anchors it, in a table
+  cell or header too; the box's border and fill are lost. A box with nothing to
+  see adds nothing. Boxes and tables share the nesting cap
+  (`MAX_TABLE_NESTING_DEPTH`).
+- Word stores a shape twice in `mc:AlternateContent`. Only the first copy with
+  text or a picture is read, for uploads as well.
+
 ### 2.3 Style Mapping
 
 #### Paragraph Properties (`<w:pPr>`)
@@ -342,6 +402,7 @@ retried.
 | `<w:ind w:hanging="360">` | negative `textIndent` (twips → px) |
 | `<w:ind w:left="720">` | `marginLeft` (twips → px) |
 | `<w:spacing w:line="400" w:lineRule="exact">` | `lineHeightPt: 20` |
+| `<w:spacing w:line="400" w:lineRule="atLeast">` | `minLineHeightPt: 20` |
 | `<w:pStyle w:val="1">` | `type: 'heading'`, map style ID to heading level |
 
 #### Run Properties (`<w:rPr>`)
@@ -357,8 +418,10 @@ retried.
 | `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points) |
 | `<w:color w:val="FF0000"/>` | `color: '#FF0000'` |
 | `<w:highlight w:val="yellow"/>` | `backgroundColor: '#FFFF00'` |
-| `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` |
+| `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` (`pctN` mixes in `w:color`) |
 | `<w:vertAlign w:val="superscript"/>` | `superscript: true` |
+| `<w:noBreakHyphen/>` | text `U+2011` |
+| `<w:sym w:font="Wingdings" w:char="F0FE"/>` | text, mapped to Unicode where the Hangul importer's table has it |
 
 #### Table Properties
 
@@ -378,6 +441,7 @@ retried.
 | `<w:pgSz w:w="11906" w:h="16838"/>` | A4 paper (twips → px at 96 DPI) |
 | `<w:pgMar w:top="1440" .../>` | `margins` (twips → px) |
 | `<w:pgSz w:orient="landscape"/>` | `orientation: 'landscape'` |
+| `<w:pgMar w:header="720" w:footer="720"/>` | `HeaderFooter.marginFromEdge` (last section's, like the page itself) |
 
 **Unit Conversions:**
 
@@ -391,7 +455,7 @@ half-points → points: value / 2
 ### 2.4 Image Import Flow
 
 1. Parse `word/_rels/document.xml.rels` to build `rId → filename` map.
-2. For each `<w:drawing>` with `<wp:inline>`:
+2. For each picture of a run (DrawingML shown; VML gives its size in CSS):
    a. Extract the relationship ID from `<a:blip r:embed="rId5"/>`.
    b. Read the image bytes from the zip (`word/media/image5.png`).
    c. Read `<wp:extent cx="..." cy="..."/>` for dimensions (EMUs → px).
@@ -568,6 +632,7 @@ packages/docs/src/
   import/
     docx-importer.ts            # Main importer entry point
     docx-parser.ts              # XML parsing utilities
+    docx-drawings.ts            # Pictures and text boxes of a run
     docx-style-map.ts           # OOXML → Docs style conversion
     units.ts                    # OOXML unit conversions (twips/EMUs/half-points → px/pt)
   export/

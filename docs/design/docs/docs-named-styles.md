@@ -282,8 +282,8 @@ heading's line box going 40.0 px → 30.7 px, moving every baseline under it,
 `computeAutofitScale`, and auto-grown table rows.
 
 **`lineHeight` is resolved but never materialized.** The eager
-`materializeBlockSpacing` writes the two margins, and clears an exact pitch
-(`lineHeightPt: 0`) when authored leading is being cleared; it writes no catalog
+`materializeBlockSpacing` writes the two margins, and clears a pitch in points
+(`lineHeightPt: 0`, `minLineHeightPt: 0`) when authored leading is being cleared; it writes no catalog
 leading. Writing leading there
 would (a) put catalog values into a deck's CRDT via slides' `setBlockType`, and
 (b) make `resetStyle` / `resetAllStyles` / "Update Normal to match" — which run

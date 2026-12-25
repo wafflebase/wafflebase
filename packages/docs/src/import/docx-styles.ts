@@ -275,6 +275,12 @@ export class DocxStyles {
     return style;
   }
 
+  /** Whether Word hides the text of a run, or a paragraph's mark (`w:vanish`). */
+  isHidden(runBase: Element, direct: Element | null): boolean {
+    const styled = this.chain(childVal(direct, 'rStyle')).map((el) => childNamed(el, 'rPr'));
+    return isOn([direct, ...styled, runBase].map((rPr) => childNamed(rPr, 'vanish')).find(Boolean) ?? null);
+  }
+
   private font(fonts: Element | null, slot: 'ascii' | 'hAnsi' | 'eastAsia'): string | undefined {
     const theme = wAttr(fonts, `${slot}Theme`);
     if (theme) {

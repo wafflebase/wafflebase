@@ -1,4 +1,4 @@
-/** Hyperlink targets for the DOCX import. */
+/** Hyperlink targets and field instructions for the DOCX import. */
 import { hasUrlAlteringChars, isSafeUrl } from '@wafflebase/core/url';
 
 /**
@@ -22,4 +22,9 @@ export function hyperlinkFieldTarget(instr: string): string | undefined {
   // Quoted arguments are skipped whole: a tooltip may hold a "\l" of its own.
   const anchor = /^(?:[^"]|"[^"]*")*?\\l\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
   return externalHref(target, anchor?.[1] ?? anchor?.[2]);
+}
+
+/** Whether a field instruction is `PAGE`, whatever its switches. */
+export function isPageField(instr: string): boolean {
+  return /^\s*PAGE(?![\w.])/i.test(instr);
 }

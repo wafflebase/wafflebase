@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
-import { resolvePageSetup } from '../model/types.js';
+import { DEFAULT_HEADER_MARGIN_FROM_EDGE, resolvePageSetup } from '../model/types.js';
 import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
@@ -166,7 +166,9 @@ export class DocxExporter {
     // write, which `YorkieDocStore.readPageSetup` renders as `NaN` for any
     // missing field). Read raw, that NaN is written straight into
     // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
-    const sectPr = DocxExporter.buildSectPrXml(resolvePageSetup(doc.pageSetup), headerRId, footerRId);
+    const sectPr = DocxExporter.buildSectPrXml(
+      resolvePageSetup(doc.pageSetup), headerRId, footerRId, doc.header?.marginFromEdge, doc.footer?.marginFromEdge,
+    );
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -255,6 +257,14 @@ ${bodyXml}
 
     // Regular text run
     const rPr = buildRunPropertiesXml(inline.style);
+    if (inline.style.pageNumber) {
+      const part = (xml: string) => `<w:r>${rPr}${xml}</w:r>`;
+      return part('<w:fldChar w:fldCharType="begin"/>')
+        + part('<w:instrText xml:space="preserve"> PAGE </w:instrText>')
+        + part('<w:fldChar w:fldCharType="separate"/>')
+        + part('<w:t>1</w:t>')
+        + part('<w:fldChar w:fldCharType="end"/>');
+    }
     const escapedText = inline.text
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -392,12 +402,16 @@ ${bodyXml}
     setup: PageSetup,
     headerRId?: string,
     footerRId?: string,
+    headerDistance?: number,
+    footerDistance?: number,
   ): string {
+    const edge = (px: number | undefined) =>
+      pxToTwips(px !== undefined && Number.isFinite(px) && px >= 0 ? px : DEFAULT_HEADER_MARGIN_FROM_EDGE);
     const w = pxToTwips(setup.paperSize.width);
     const h = pxToTwips(setup.paperSize.height);
     const orient = setup.orientation === 'landscape' ? ' w:orient="landscape"' : '';
     const pgSz = `<w:pgSz w:w="${w}" w:h="${h}"${orient}/>`;
-    const pgMar = `<w:pgMar w:top="${pxToTwips(setup.margins.top)}" w:right="${pxToTwips(setup.margins.right)}" w:bottom="${pxToTwips(setup.margins.bottom)}" w:left="${pxToTwips(setup.margins.left)}" w:header="720" w:footer="720"/>`;
+    const pgMar = `<w:pgMar w:top="${pxToTwips(setup.margins.top)}" w:right="${pxToTwips(setup.margins.right)}" w:bottom="${pxToTwips(setup.margins.bottom)}" w:left="${pxToTwips(setup.margins.left)}" w:header="${edge(headerDistance)}" w:footer="${edge(footerDistance)}"/>`;
 
     const refs: string[] = [];
     if (headerRId) refs.push(`<w:headerReference w:type="default" r:id="${headerRId}"/>`);

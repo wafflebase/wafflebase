@@ -187,6 +187,17 @@ describe('buildParagraphPropertiesXml', () => {
     expect(at(2)).toContain('w:lineRule="auto"');
   });
 
+  it('writes a pitch in points under its own rule', () => {
+    const at = (style: object) => buildParagraphPropertiesXml({
+      alignment: 'left', lineHeight: 1.5, marginTop: 0, marginBottom: 8, textIndent: 0, marginLeft: 0, ...style,
+    });
+    expect(at({ minLineHeightPt: 12.75 })).toContain('w:line="255" w:lineRule="atLeast"');
+    expect(at({ lineHeightPt: 20 })).toContain('w:line="400" w:lineRule="exact"');
+    expect(at({ lineHeightPt: 20, minLineHeightPt: 12 })).toContain('w:line="400" w:lineRule="exact"');
+    expect(at({ lineHeight: 2, lineHeightPt: 0, minLineHeightPt: 0 })).toContain('w:line="480" w:lineRule="auto"');
+    expect(at({ minLineHeightPt: 'x"/>' })).not.toContain('w:line');
+  });
+
   it('round-trips an authored value that equals the default', () => {
     // Without the marker, an authored `lineHeight: 1.5` on a Heading 1 exports
     // to nothing (1.5 *is* `DEFAULT_BLOCK_STYLE.lineHeight`) and re-imports as

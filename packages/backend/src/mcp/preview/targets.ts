@@ -1,5 +1,6 @@
 import {
   DOCS_LAYOUT_OPTIONS,
+  bodyPageSetup,
   computeLayout,
   computeListCounters,
   getEffectiveDimensions,
@@ -393,23 +394,33 @@ function layoutPrefix(blocks: Block[]): Block[] {
   return blocks.slice(0, limit);
 }
 
+/** A stored block list, within the layout bounds and safe to lay out. */
+function layoutableBlocks(stored: unknown): {
+  blocks: Block[];
+  truncated: boolean;
+} {
+  const all = (Array.isArray(stored) ? (stored as Block[]) : []).filter(
+    (b) => b && typeof b === 'object',
+  );
+  const prefix = layoutPrefix(all);
+  return {
+    blocks: prefix.map((b) => ({
+      ...b,
+      inlines: Array.isArray(b.inlines) ? b.inlines : [],
+      style: normalizeBlockStyle(b.style ?? {}),
+    })),
+    // Short of every block, or the last one clipped.
+    truncated: prefix.length < all.length || prefix.at(-1) !== all.at(-1),
+  };
+}
+
 /** One page of a docs document, 1-based `page` (default 1). */
 export function docsPageScene(
   doc: DocsDocument,
   page: number | undefined,
   images: SceneImages = NO_IMAGES,
 ): SvgScene {
-  const all = (Array.isArray(doc?.blocks) ? doc.blocks : []).filter(
-    (b) => b && typeof b === 'object',
-  );
-  const prefix = layoutPrefix(all);
-  // Short of every block, or the last one clipped.
-  const truncated = prefix.length < all.length || prefix.at(-1) !== all.at(-1);
-  const blocks: Block[] = prefix.map((b) => ({
-    ...b,
-    inlines: Array.isArray(b.inlines) ? b.inlines : [],
-    style: normalizeBlockStyle(b.style ?? {}),
-  }));
+  const { blocks, truncated } = layoutableBlocks(doc?.blocks);
   const setup = resolvePageSetup(doc?.pageSetup);
   const { width, height } = getEffectiveDimensions(setup);
   const contentWidth = width - setup.margins.left - setup.margins.right;
@@ -424,7 +435,25 @@ export function docsPageScene(
     doc?.styles,
     DOCS_LAYOUT_OPTIONS,
   );
-  const paginated = paginateLayout(layout, setup);
+  // Not drawn, but one taller than its margin moves the body.
+  const region = (hf: DocsDocument['header']) =>
+    hf && {
+      marginFromEdge: hf.marginFromEdge,
+      blocks: layoutableBlocks(hf.blocks).blocks,
+    };
+  const paginated = paginateLayout(
+    layout,
+    bodyPageSetup(
+      {
+        header: region(doc?.header),
+        footer: region(doc?.footer),
+        styles: doc?.styles,
+      },
+      setup,
+      measurer,
+      DOCS_LAYOUT_OPTIONS,
+    ),
+  );
   const pageCount = paginated.pages.length;
   const index = (page ?? 1) - 1;
   const current = paginated.pages[index];

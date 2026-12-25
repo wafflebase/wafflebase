@@ -151,11 +151,17 @@ const SYMBOL_FACES: Record<string, SymbolTable> = {
 /** Language slots in the order a symbol face is looked for: symbol, Latin, Hangul, user. */
 const FACE_SLOTS = [5, 1, 0, 6, 2, 3, 4];
 
+/** The symbol table of a font, or `undefined` when it is no symbol font. */
+export function symbolTableOf(font: string | undefined): SymbolTable | undefined {
+  const name = font?.trim().toLowerCase();
+  return name && Object.prototype.hasOwnProperty.call(SYMBOL_FACES, name) ? SYMBOL_FACES[name] : undefined;
+}
+
 /** The symbol table a char shape's private-use characters decode with. */
 export function symbolTableFor(ir: HwpDocument, cs: HwpCharShape): SymbolTable {
   for (const slot of FACE_SLOTS) {
-    const name = ir.fontFaces[slot]?.[cs.fontIds[slot]]?.name?.trim().toLowerCase();
-    if (name && Object.prototype.hasOwnProperty.call(SYMBOL_FACES, name)) return SYMBOL_FACES[name];
+    const table = symbolTableOf(ir.fontFaces[slot]?.[cs.fontIds[slot]]?.name);
+    if (table) return table;
   }
   return 'wingdings';
 }

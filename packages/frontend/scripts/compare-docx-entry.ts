@@ -9,6 +9,7 @@ import {
   getEffectiveDimensions,
   getPageYOffset,
   paginateLayout,
+  pushBodyMargins,
   resolvePageSetup,
   type Block,
   type Document as DocsDocument,
@@ -69,12 +70,12 @@ function layOut(doc: DocsDocument): Laid {
       { ...DOCS_LAYOUT_OPTIONS, surface: "light" },
     ).layout;
   const body = lay(doc.blocks);
-  return {
-    body,
-    header: doc.header ? lay(doc.header.blocks) : null,
-    footer: doc.footer ? lay(doc.footer.blocks) : null,
-    paginated: paginateLayout(body, setup),
-  };
+  const header = doc.header ? lay(doc.header.blocks) : null;
+  const footer = doc.footer ? lay(doc.footer.blocks) : null;
+  const paginated = paginateLayout(
+    body, pushBodyMargins(setup, doc.header, header, doc.footer, footer),
+  );
+  return { body, header, footer, paginated };
 }
 
 function paintPage({ doc, laid }: NonNullable<typeof current>, index: number) {

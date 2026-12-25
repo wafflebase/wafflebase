@@ -1231,10 +1231,11 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
     const lineHeight = normalizeLineHeight(asFiniteNumber(record.lineHeight));
     if (lineHeight === undefined) delete record.lineHeight;
     else record.lineHeight = lineHeight;
-    if (record.lineHeightPt !== undefined) {
-      const pitch = normalizeLineHeightPt(asFiniteNumber(record.lineHeightPt));
-      if (pitch === undefined) delete record.lineHeightPt;
-      else record.lineHeightPt = pitch;
+    for (const field of ['lineHeightPt', 'minLineHeightPt']) {
+      if (record[field] === undefined) continue;
+      const pitch = normalizeLineHeightPt(asFiniteNumber(record[field]));
+      if (pitch === undefined) delete record[field];
+      else record[field] = pitch;
     }
   }
   if (block.listLevel !== undefined && block.listLevel !== null) {

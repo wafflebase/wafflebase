@@ -1,4 +1,4 @@
-import { normalizeCharScale } from '../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import type { InlineStyle, BlockStyle, BorderStyle, CellStyle } from '../model/types.js';
 import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
@@ -296,7 +296,12 @@ export function buildParagraphPropertiesXml(
   if (style.authoredMarginBottom || style.marginBottom > 0) {
     spacingParts.push(`w:after="${pxToTwips(style.marginBottom)}"`);
   }
-  if (style.authoredLineHeight || style.lineHeight !== DEFAULT_BLOCK_STYLE.lineHeight) {
+  const exactPt = normalizeLineHeightPt(style.lineHeightPt);
+  const pitch = exactPt ?? normalizeLineHeightPt(style.minLineHeightPt);
+  if (pitch !== undefined) {
+    // A pitch in points replaces the multiple, as it does in layout.
+    spacingParts.push(`w:line="${Math.round(pitch * 20)}" w:lineRule="${exactPt === undefined ? 'atLeast' : 'exact'}"`);
+  } else if (style.authoredLineHeight || style.lineHeight !== DEFAULT_BLOCK_STYLE.lineHeight) {
     // `w:lineRule` is written explicitly even though `auto` is ECMA-376's
     // default for the attribute: `w:line` now goes out in strictly more cases,
     // Word itself always writes the rule, and the importer's `w:line / 240`

@@ -774,6 +774,26 @@ describe('render_preview SVG renderer', () => {
       ],
     };
 
+    it('breaks pages below a header taller than the margin', () => {
+      const pages = (header?: Record<string, unknown>) =>
+        (
+          renderPreviewSvg(
+            'doc',
+            { ...doc, header } as typeof doc,
+            { format: 'svg' },
+            svgOnly,
+          ).target as { pageCount: number }
+        ).pageCount;
+      const lines = (n: number) =>
+        Array.from({ length: n }, (_, i) => para(`head ${i}`));
+      expect(pages({ marginFromEdge: 48, blocks: lines(1) })).toBe(pages());
+      expect(pages({ marginFromEdge: 48, blocks: lines(20) })).toBeGreaterThan(
+        pages(),
+      );
+      // Stored data is not trusted to be well formed.
+      expect(pages({ blocks: [null, {}] })).toBe(pages());
+    });
+
     it('paginates and renders the requested page on a letter page', () => {
       const first = renderPreviewSvg('doc', doc, { format: 'svg' }, svgOnly);
       expect(first.label).toMatch(/^page 1 of \d+$/);

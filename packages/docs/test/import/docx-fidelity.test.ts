@@ -132,6 +132,27 @@ describe('DOCX import: styles.xml', () => {
     expect(doc.blocks[0].style).toMatchObject({ marginLeft: 40, textIndent: -20, lineHeightPt: 20 });
   });
 
+  it('imports "at least" line spacing as a minimum, from the style too', async () => {
+    const styles = DEFAULTS + style('a', 'A', '<w:pPr><w:spacing w:line="400" w:lineRule="atLeast"/></w:pPr>');
+    const doc = await load(
+      p('x', '<w:pStyle w:val="a"/>')
+        + p('y', '<w:pStyle w:val="a"/><w:spacing w:line="0"/>')
+        + p('z', '<w:pStyle w:val="a"/><w:spacing w:line="360" w:lineRule="auto"/>')
+        + p('s', '<w:spacing w:line="120" w:lineRule="atLeast"/>'),
+      { styles },
+    );
+    const [min, none, multiple, small] = doc.blocks.map((b) => b.style);
+    expect(min).toMatchObject({ minLineHeightPt: 20 });
+    expect(min).not.toHaveProperty('lineHeightPt');
+    // At least nothing is single spacing.
+    expect(none).toMatchObject({ lineHeight: 1, authoredLineHeight: true });
+    expect(none).not.toHaveProperty('minLineHeightPt');
+    expect(multiple).toMatchObject({ lineHeight: 1.5 });
+    expect(multiple).not.toHaveProperty('minLineHeightPt');
+    // What older clients read never gets tighter than single.
+    expect(small).toMatchObject({ lineHeight: 1, minLineHeightPt: 6 });
+  });
+
   it('reads a first-line indent beside hanging="0", within one element and across layers', async () => {
     const styles = DEFAULTS + style('a', 'A', '<w:pPr><w:ind w:hanging="300"/></w:pPr>');
     const doc = await load(p('x', '<w:pStyle w:val="a"/><w:ind w:hanging="0" w:firstLine="300"/>')

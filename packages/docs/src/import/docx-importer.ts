@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
-import { generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE } from '../model/types.js';
-import { liveImageIds, parseRelationships, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
+import { createBlock, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
   mapTableLevelBorders,
@@ -9,13 +9,17 @@ import {
 } from './docx-style-map.js';
 import { emusToPx, twipsToPx } from './units.js';
 import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
+import { DocxNotes, NOTE_KINDS, type NoteKind } from './docx-notes.js';
+import { pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
+import type { PageSize } from './docx-drawings.js';
 import { DocxStyles } from './docx-styles.js';
+import { activeHeaderFooterIds, wordPartPath } from './docx-header-footer.js';
+import { childNamed, isOn } from './docx-xml.js';
 import type { ImageConverter } from './hwp/hwp-to-document.js';
 import { DISPLAYABLE_MIME, sniffImage, toDisplayable } from './hwp/images.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
 /**
  * MIME types the backend image endpoint accepts, keyed by the lowercase
@@ -51,6 +55,7 @@ type ResolvedImage = { src: string; width: number; height: number };
 interface SharedParts {
   styles: DocxStyles;
   numberingXml: string | undefined;
+  page: PageSize | undefined;
 }
 
 /** What the blocks of one part (body, header, footer) are converted with. */
@@ -58,12 +63,21 @@ interface PartContext {
   images: Map<string, ResolvedImage>;
   rels: Map<string, RelEntry>;
   styles: DocxStyles;
+  page: PageSize | undefined;
   numbering: DocxNumbering;
   /** A field may span paragraphs; see `ParagraphContext`. */
   fields: OpenField[];
+  livePageNumbers?: boolean;
   /** Per block: what only its neighbours can settle; see `finishBlocks`. */
   labels: Map<Block, ListLabel>;
   contextual: Map<Block, { styleId?: string; on: boolean }>;
+  /** Paragraphs Word does not show at all; `finishBlocks` takes them out. */
+  hidden: Set<Block>;
+  pageBreakBefore: Set<Block>;
+  /** Set for the body and the notes, the parts that can refer to notes. */
+  notes?: DocxNotes;
+  /** Number of the note being converted. */
+  noteLabel?: string;
 }
 
 /**
@@ -159,32 +173,56 @@ export class DocxImporter {
     const body = xmlDoc.getElementsByTagNameNS(W, 'body')[0];
     if (!body) throw new Error('Invalid .docx: missing w:body');
 
+    const sectPrs = [...DocxImporter.blockChildElements(body)].filter((el) => el.localName === 'sectPr');
+    const page = sectPrs.length > 0 ? parsePageSetup(sectPrs[sectPrs.length - 1]).paperSize : undefined;
+
     // Upload images referenced from the document part. Image rIds are
     // scoped per rels file, so header/footer parts keep their own maps.
     const imageUrls = new Map<string, ResolvedImage>();
     if (uploader) {
-      await DocxImporter.uploadImages(zip, body, rels, 'word/', uploader, imageUrls, options);
+      await DocxImporter.uploadImages(zip, body, rels, 'word/', uploader, imageUrls, options, page);
     }
 
     const read = async (path: string) => zip.file(path)?.async('string');
     const themePath = [...rels.values()].find((rel) => rel.type === 'theme')?.target ?? 'theme/theme1.xml';
+    const settings = await read('word/settings.xml');
     const shared = {
       styles: new DocxStyles({
         styles: await read('word/styles.xml'),
         theme: await read(themePath.startsWith('/') ? themePath.slice(1) : `word/${themePath}`),
-        settings: await read('word/settings.xml'),
+        settings,
       }),
       numberingXml: await read('word/numbering.xml'),
+      page,
     };
-    const part = DocxImporter.partContext(shared, imageUrls, rels);
+    const noteParts = await DocxImporter.loadNoteParts(zip, rels, uploader, shared, options);
+    const settingsEl = settings ? new DOMParser().parseFromString(settings, 'text/xml').documentElement : null;
+    const notes = new DocxNotes(
+      { footnote: noteParts.footnote?.root, endnote: noteParts.endnote?.root },
+      [
+        DocxImporter.findDirectChild(body, 'sectPr'),
+        settingsEl,
+      ],
+    );
+    const part: PartContext = { ...DocxImporter.partContext(shared, imageUrls, rels), notes };
 
     // Walk body children
     const blocks: Block[] = [];
     let pageSetup: PageSetup | undefined;
     let sectPrEl: Element | undefined;
+    const pageEnds = sectionsEndingPage(body);
     for (const el of DocxImporter.blockChildElements(body)) {
       if (el.localName === 'p') {
-        blocks.push(DocxImporter.convertParagraph(el, part));
+        const startsPage = () => blocks.length === 0 || blocks[blocks.length - 1].type === 'page-break';
+        const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
+        if (part.pageBreakBefore.has(block) && !startsPage()) blocks.push(pageBreakBlock());
+        for (const piece of splitAtPageBreaks(block, part.labels.has(block))) {
+          if (piece.type !== 'page-break') part.contextual.set(piece, part.contextual.get(block)!);
+          blocks.push(piece);
+        }
+        blocks.push(...boxes);
+        const section = sectionEndedBy(el);
+        if (section && pageEnds.has(section) && !startsPage()) blocks.push(pageBreakBlock());
       } else if (el.localName === 'tbl') {
         blocks.push(DocxImporter.convertTable(el, part));
       } else if (el.localName === 'sectPr') {
@@ -193,59 +231,36 @@ export class DocxImporter {
       }
     }
     DocxImporter.finishBlocks(blocks, part, false);
+    blocks.push(...DocxImporter.convertNotes(notes, noteParts));
+    // Leave the caret somewhere to land after a trailing break.
+    if (blocks[blocks.length - 1]?.type === 'page-break') blocks.push(createBlock());
 
-    // Resolve the active header/footer parts via the sectPr references
-    // rather than picking the first matching rel in iteration order.
-    const headerTarget = sectPrEl
-      ? DocxImporter.resolveHeaderFooterTarget(sectPrEl, rels, 'header')
-      : undefined;
-    const footerTarget = sectPrEl
-      ? DocxImporter.resolveHeaderFooterTarget(sectPrEl, rels, 'footer')
-      : undefined;
+    // Go by the section references, not the first matching relationship:
+    // Word files often carry header and footer parts nothing shows.
+    const active = activeHeaderFooterIds(
+      DocxImporter.blockChildElements(body), isOn(childNamed(settingsEl, 'evenAndOddHeaders')),
+    );
+    const distance = parseHeaderFooterDistance(sectPrEl, pageSetup);
 
     const header = await DocxImporter.parseHeaderFooter(
-      zip, 'header', headerTarget, uploader, shared, options,
+      zip, 'header', DocxImporter.headerFooterPath(active.header, rels, 'header'), distance.header, uploader, shared, options,
     );
     const footer = await DocxImporter.parseHeaderFooter(
-      zip, 'footer', footerTarget, uploader, shared, options,
+      zip, 'footer', DocxImporter.headerFooterPath(active.footer, rels, 'footer'), distance.footer, uploader, shared, options,
     );
 
     finish();
     return { blocks, pageSetup, header, footer };
   }
 
-  /**
-   * Look up the default header/footer part target referenced from a
-   * <w:sectPr>. Prefers w:type="default", then falls back to the first
-   * reference of the requested kind. Returns the zip-relative target path
-   * (e.g. "word/header1.xml") or undefined when none is referenced.
-   */
-  private static resolveHeaderFooterTarget(
-    sectPr: Element,
+  /** Zip path of a referenced header or footer part, if it is one. */
+  private static headerFooterPath(
+    rId: string | undefined,
     rels: Map<string, RelEntry>,
     type: 'header' | 'footer',
   ): string | undefined {
-    const refTag = type === 'header' ? 'headerReference' : 'footerReference';
-    const refs = sectPr.getElementsByTagNameNS(W, refTag);
-    if (refs.length === 0) return undefined;
-
-    const pickRef = (): Element | undefined => {
-      for (let i = 0; i < refs.length; i++) {
-        const ref = refs[i];
-        const t = ref.getAttributeNS(W, 'type') || ref.getAttribute('w:type');
-        if (t === 'default') return ref;
-      }
-      return refs[0];
-    };
-
-    const ref = pickRef();
-    if (!ref) return undefined;
-    const rId = ref.getAttributeNS(R_NS, 'id') || ref.getAttribute('r:id');
-    if (!rId) return undefined;
-    const rel = rels.get(rId);
-    if (!rel || rel.type !== type) return undefined;
-    // document.xml's rels are scoped to word/, so header1.xml lives at word/header1.xml.
-    return `word/${rel.target}`;
+    const rel = rId ? rels.get(rId) : undefined;
+    return rel?.type === type ? wordPartPath(rel.target) : undefined;
   }
 
   /** Each part counts its lists on its own: a header does not go on from the body. */
@@ -256,21 +271,74 @@ export class DocxImporter {
   ): PartContext {
     return {
       styles: shared.styles,
+      page: shared.page,
       numbering: new DocxNumbering(shared.numberingXml),
       images,
       rels,
       fields: [],
       labels: new Map(),
       contextual: new Map(),
+      hidden: new Set(),
+      pageBreakBefore: new Set(),
     };
+  }
+
+  /** The footnotes and endnotes parts, with what their notes are converted with. */
+  private static async loadNoteParts(
+    zip: JSZip,
+    rels: Map<string, RelEntry>,
+    uploader: ImageUploader | undefined,
+    shared: SharedParts,
+    options: DocxImportOptions,
+  ): Promise<Partial<Record<NoteKind, { root: Element; part: PartContext }>>> {
+    const out: Partial<Record<NoteKind, { root: Element; part: PartContext }>> = {};
+    for (const kind of NOTE_KINDS) {
+      const target = [...rels.values()].find((rel) => rel.type === `${kind}s`)?.target ?? `${kind}s.xml`;
+      const path = target.startsWith('/') ? target.slice(1) : `word/${target}`;
+      const xml = await zip.file(path)?.async('string');
+      const root = xml && new DOMParser().parseFromString(xml, 'text/xml').getElementsByTagNameNS(W, `${kind}s`)[0];
+      if (!root) continue;
+      const baseDir = relsDirFor(path);
+      const relsXml = await zip.file(`${baseDir}_rels/${path.slice(baseDir.length)}.rels`)?.async('string');
+      const partRels = relsXml ? parseRelationships(relsXml) : new Map<string, RelEntry>();
+      const images = new Map<string, ResolvedImage>();
+      if (uploader) await DocxImporter.uploadImages(zip, root, partRels, baseDir, uploader, images, options, shared.page);
+      out[kind] = { root, part: DocxImporter.partContext(shared, images, partRels) };
+    }
+    return out;
+  }
+
+  /** The notes the document refers to, under a rule: footnotes, then endnotes. */
+  private static convertNotes(
+    notes: DocxNotes,
+    parts: Partial<Record<NoteKind, { part: PartContext }>>,
+  ): Block[] {
+    const out: Block[] = [];
+    for (const kind of NOTE_KINDS) {
+      // Grows while it is read: a footnote may itself refer to an endnote.
+      for (const { el, label } of notes.used[kind]) {
+        const part: PartContext = { ...parts[kind]!.part, notes, noteLabel: label, fields: [] };
+        const blocks: Block[] = [];
+        for (const child of DocxImporter.blockChildElements(el)) {
+          if (child.localName === 'p') blocks.push(...DocxImporter.convertParagraph(child, part));
+          else if (child.localName === 'tbl') blocks.push(DocxImporter.convertTable(child, part));
+        }
+        DocxImporter.finishBlocks(blocks, part, false);
+        out.push(...blocks);
+      }
+    }
+    return out.length > 0 ? [createBlock('horizontal-rule'), ...out] : out;
   }
 
   /**
    * Settle what depends on neighbouring paragraphs, once a container's blocks
    * are all known: list labels, and `w:contextualSpacing`, which drops the
-   * gap between two paragraphs of the same style.
+   * gap between two paragraphs of the same style. Hidden paragraphs go first,
+   * as neighbours are what a reader sees.
    */
   private static finishBlocks(blocks: Block[], part: PartContext, inCell: boolean): void {
+    const shown = blocks.filter((block) => !part.hidden.has(block));
+    if (shown.length < blocks.length) blocks.splice(0, blocks.length, ...shown);
     blocks.forEach((block, i) => {
       const own = part.contextual.get(block);
       if (!own?.on) return;
@@ -290,13 +358,20 @@ export class DocxImporter {
     applyListLabels(blocks, part.labels, inCell);
   }
 
+  /**
+   * One `<w:p>`, then the content of the text boxes anchored in it: the model
+   * has no floating objects. `depth` counts the tables and boxes around it.
+   */
   private static convertParagraph(
     pEl: Element,
     part: PartContext,
     tableStyleId?: string,
-  ): Block {
+    depth = 0,
+    /** Whether the caller splits the block at `PAGE_BREAK_CHAR`. */
+    pageBreaks = false,
+  ): Block[] {
     const imageUrls = part.images;
-    const parsed = parseParagraph(pEl, { ...part, tableStyleId });
+    const parsed = parseParagraph(pEl, { ...part, tableStyleId, pageBreaks });
     const { inlines, blockStyle, blockType, headingLevel, imageRefs } = parsed;
 
     // Resolve pending image references. Each pending placeholder inline is
@@ -313,8 +388,8 @@ export class DocxImporter {
         const uploaded = imageUrls.get(rId);
         const ref = imageRefs[refIdx++];
         if (uploaded) {
-          const width = ref && ref.cx > 0 ? Math.round(emusToPx(ref.cx)) : uploaded.width;
-          const height = ref && ref.cy > 0 ? Math.round(emusToPx(ref.cy)) : uploaded.height;
+          const width = ref && ref.cx > 0 ? Math.max(1, Math.round(emusToPx(ref.cx))) : uploaded.width;
+          const height = ref && ref.cy > 0 ? Math.max(1, Math.round(emusToPx(ref.cy))) : uploaded.height;
           resolvedInlines.push({
             text: inline.text,
             style: {
@@ -342,9 +417,30 @@ export class DocxImporter {
     };
     if (headingLevel) block.headingLevel = headingLevel as Block['headingLevel'];
     part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing });
-    const label = parsed.numberingRef && part.numbering.next(parsed.numberingRef);
-    if (label) part.labels.set(block, label);
-    return block;
+    if (parsed.hidden) {
+      // Word does not number it either.
+      part.hidden.add(block);
+    } else {
+      if (parsed.pageBreakBefore) part.pageBreakBefore.add(block);
+      const label = parsed.numberingRef && part.numbering.next(parsed.numberingRef);
+      if (label) part.labels.set(block, label);
+    }
+    return [block, ...parsed.textBoxes.flatMap((box) => DocxImporter.convertTextBox(box, part, depth + 1))];
+  }
+
+  /** The blocks of a `<w:txbxContent>`; none when it holds nothing to see. */
+  private static convertTextBox(content: Element, part: PartContext, depth: number): Block[] {
+    // Boxes and tables nest in each other, so they share one cap.
+    if (depth >= MAX_TABLE_NESTING_DEPTH) return [];
+    // A box is a story of its own: no field around it reaches in, or out.
+    const own = { ...part, fields: [] };
+    const blocks: Block[] = [];
+    for (const el of DocxImporter.blockChildElements(content)) {
+      if (el.localName === 'p') blocks.push(...DocxImporter.convertParagraph(el, own, undefined, depth));
+      else if (el.localName === 'tbl') blocks.push(DocxImporter.convertTable(el, own, depth));
+    }
+    const blank = blocks.every((b) => b.type !== 'table' && b.inlines.every((i) => i.text.trim() === ''));
+    return blank ? [] : blocks;
   }
 
   /**
@@ -543,7 +639,7 @@ export class DocxImporter {
         const cellBlocks: Block[] = [];
         for (const childEl of DocxImporter.blockChildElements(tcEl)) {
           if (childEl.localName === 'p') {
-            cellBlocks.push(DocxImporter.convertParagraph(childEl, part, tableStyleId));
+            cellBlocks.push(...DocxImporter.convertParagraph(childEl, part, tableStyleId, depth + 1));
           } else if (childEl.localName === 'tbl') {
             // Past the cap the nested table is dropped rather than imported
             // empty: an imported document must never *contain* a table at a
@@ -736,8 +832,10 @@ export class DocxImporter {
 
   /**
    * Read <w:trHeight> and return a constraining row height in CSS px.
-   * Returns null when the row is auto-sized: missing element, hRule="auto"
-   * (the OOXML default when hRule is absent), or a non-positive value.
+   * Returns null when the row is auto-sized: missing element, hRule="auto",
+   * or a non-positive value. A height without hRule is a minimum: Word leaves
+   * the attribute out when it writes "At least", although ECMA-376 names
+   * "auto" as its default.
    * "atLeast" and "exact" are both treated as a minimum row height —
    * the docs model has no max-height enforcement, so "exact" degrades to
    * a minimum constraint matching `TableData.rowHeights` semantics.
@@ -746,7 +844,7 @@ export class DocxImporter {
     const el = DocxImporter.findDirectChild(trPr, 'trHeight');
     if (!el) return null;
     const hRule =
-      el.getAttributeNS(W, 'hRule') || el.getAttribute('w:hRule') || 'auto';
+      el.getAttributeNS(W, 'hRule') || el.getAttribute('w:hRule') || 'atLeast';
     if (hRule === 'auto') return null;
     const val = el.getAttributeNS(W, 'val') || el.getAttribute('w:val');
     if (!val) return null;
@@ -855,8 +953,9 @@ export class DocxImporter {
     uploader: ImageUploader,
     imageUrls: Map<string, ResolvedImage>,
     options: DocxImportOptions,
+    page: PageSize | undefined,
   ): Promise<void> {
-    const live = liveImageIds(root);
+    const live = liveImageIds(root, page);
     for (const [rId, rel] of rels) {
       if (rel.type !== 'image') continue;
       const path = `${baseDir}${rel.target}`;
@@ -904,7 +1003,7 @@ export class DocxImporter {
 
   /**
    * Parse a specific header/footer part and return its blocks. The caller
-   * resolves the part path from the active <w:sectPr> so that real Word
+   * resolves the part path from the section references so that real Word
    * documents — which may have multiple unused header/footer rels — land
    * on the actual referenced part rather than the first match in
    * iteration order.
@@ -917,6 +1016,7 @@ export class DocxImporter {
     zip: JSZip,
     type: 'header' | 'footer',
     targetFile: string | undefined,
+    marginFromEdge: number,
     imageUploader: ImageUploader | undefined,
     shared: SharedParts,
     options: DocxImportOptions,
@@ -942,14 +1042,15 @@ export class DocxImporter {
 
     const partImageUrls = new Map<string, ResolvedImage>();
     if (imageUploader) {
-      await DocxImporter.uploadImages(zip, root, partRels, baseDir, imageUploader, partImageUrls, options);
+      await DocxImporter.uploadImages(zip, root, partRels, baseDir, imageUploader, partImageUrls, options, shared.page);
     }
     const part = DocxImporter.partContext(shared, partImageUrls, partRels);
+    part.livePageNumbers = true;
 
     const blocks: Block[] = [];
     for (const el of DocxImporter.blockChildElements(root)) {
       if (el.localName === 'p') {
-        blocks.push(DocxImporter.convertParagraph(el, part));
+        blocks.push(...DocxImporter.convertParagraph(el, part));
       } else if (el.localName === 'tbl') {
         // Headers and footers can contain tables (e.g. a logo/contact
         // layout grid). Reuse the body table converter with the part-scoped
@@ -961,6 +1062,6 @@ export class DocxImporter {
     if (blocks.length === 0) return undefined;
     DocxImporter.finishBlocks(blocks, part, false);
 
-    return { blocks, marginFromEdge: DEFAULT_HEADER_MARGIN_FROM_EDGE };
+    return { blocks, marginFromEdge };
   }
 }

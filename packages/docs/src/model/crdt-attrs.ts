@@ -46,6 +46,7 @@ export function isBlockAlignment(
 export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'lineHeight',
   'lineHeightPt',
+  'minLineHeightPt',
   'marginTop',
   'marginBottom',
   'textIndent',
@@ -175,11 +176,12 @@ export function parseBlockStyleAttrs(
     if (banded === undefined) delete partial.lineHeight;
     else partial.lineHeight = banded;
   }
-  // A stored `0` is a cleared exact pitch and reads as absent.
-  if (partial.lineHeightPt !== undefined) {
-    const banded = normalizeLineHeightPt(partial.lineHeightPt);
-    if (banded === undefined) delete partial.lineHeightPt;
-    else partial.lineHeightPt = banded;
+  // A stored `0` is a cleared pitch and reads as absent.
+  for (const field of ['lineHeightPt', 'minLineHeightPt'] as const) {
+    if (partial[field] === undefined) continue;
+    const banded = normalizeLineHeightPt(partial[field]);
+    if (banded === undefined) delete partial[field];
+    else partial[field] = banded;
   }
   // An absent marker attribute stays `undefined` on the model (the legacy "no
   // information" state); anything present is read as a boolean, so a

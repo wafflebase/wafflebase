@@ -13,33 +13,39 @@ function docWith(style: Partial<Block['style']>): { doc: Doc; id: string } {
   return { doc: new Doc(store), id: block.id };
 }
 
-describe('lineHeightPt', () => {
+describe.each(['lineHeightPt', 'minLineHeightPt'] as const)('%s', (field) => {
   it('survives the Tree attribute codec, and a cleared one reads as absent', () => {
-    expect(parseBlockStyleAttrs(serializeBlockStyleAttrs({ lineHeightPt: 35.2 })).lineHeightPt).toBe(35.2);
-    expect(parseBlockStyleAttrs(serializeBlockStyleAttrs({ lineHeightPt: 0 }))).not.toHaveProperty('lineHeightPt');
+    expect(parseBlockStyleAttrs(serializeBlockStyleAttrs({ [field]: 35.2 }))[field]).toBe(35.2);
+    expect(parseBlockStyleAttrs(serializeBlockStyleAttrs({ [field]: 0 }))).not.toHaveProperty(field);
   });
 
   it('is cleared by choosing a line-spacing multiple, and only then', () => {
-    const { doc, id } = docWith({ lineHeightPt: 35 });
+    const { doc, id } = docWith({ [field]: 35 });
     doc.applyBlockStyle(id, { alignment: 'center' });
-    expect(doc.getBlock(id).style.lineHeightPt).toBe(35);
+    expect(doc.getBlock(id).style[field]).toBe(35);
     doc.applyBlockStyle(id, { lineHeight: 2 });
-    expect(doc.getBlock(id).style).toMatchObject({ lineHeight: 2, lineHeightPt: 0 });
+    expect(doc.getBlock(id).style).toMatchObject({ lineHeight: 2, [field]: 0 });
+  });
+
+  it('is cleared by applying a paragraph style', () => {
+    const { doc, id } = docWith({ [field]: 35 });
+    doc.setBlockType(id, 'heading', { headingLevel: 1 });
+    expect(doc.getBlock(id).style[field]).toBe(0);
   });
 
   it('is not added to a paragraph that never had one', () => {
     const { doc, id } = docWith({});
     doc.applyBlockStyle(id, { lineHeight: 2 });
-    expect(doc.getBlock(id).style).not.toHaveProperty('lineHeightPt');
+    expect(doc.getBlock(id).style).not.toHaveProperty(field);
   });
 
   it('is banded on read from plain JSON', () => {
-    const blocks = [1e9, -1, Infinity, 20].map((lineHeightPt) => {
+    const blocks = [1e9, -1, Infinity, 20].map((pitch) => {
       const b = createEmptyBlock();
-      b.style.lineHeightPt = lineHeightPt;
+      b.style[field] = pitch;
       return b;
     });
-    expect(bandBlockNumerics(blocks).map((b) => b.style.lineHeightPt))
+    expect(bandBlockNumerics(blocks).map((b) => b.style[field]))
       .toEqual([MAX_LINE_HEIGHT_PT, undefined, undefined, 20]);
   });
 });

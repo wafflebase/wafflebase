@@ -144,6 +144,14 @@ export interface BlockStyle {
    */
   lineHeightPt?: number;
   /**
+   * Smallest line pitch in points (Word's "At least"). While it is positive it
+   * replaces `lineHeight`: each line is single-spaced, but never shorter than
+   * this, so a taller run or picture still grows its line. `lineHeight` keeps
+   * the closest multiple for readers that ignore the field: older clients, and
+   * slides and boards. `lineHeightPt` wins over it; `0` means none, as there.
+   */
+  minLineHeightPt?: number;
+  /**
    * `lineHeight` may go under 1, letting lines overlap as PowerPoint does. Only
    * the PPTX importer writes it. Without it a value under 1 lays out as 1:
    * older imports stored a percentage of PowerPoint's 1.2 em line unconverted,

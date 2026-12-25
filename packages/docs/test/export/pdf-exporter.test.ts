@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as zlib from 'node:zlib';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument, PDFName, PDFDict, PDFArray } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFPage } from 'pdf-lib';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
 import { PdfFonts, type PdfFontKey } from '../../src/export/pdf-fonts.js';
 import { DEFAULT_BLOCK_STYLE, generateBlockId } from '../../src/model/types.js';
@@ -195,6 +195,51 @@ describe('PdfExporter (header/footer/page-number)', () => {
     const a = await PdfExporter.export(bodyOnly, exportOpts());
     const b = await PdfExporter.export(hfFixture, exportOpts());
     expect(b.size).toBeGreaterThan(a.size);
+  });
+
+  const para = (text: string, inlineStyle = {}) => ({
+    id: generateBlockId(), type: 'paragraph' as const,
+    inlines: [{ text, style: inlineStyle }], style: { ...DEFAULT_BLOCK_STYLE },
+  });
+  /** Text drawn on each page, with its position in points. */
+  const drawn = async (doc: Document) => {
+    const pages = new Map<PDFPage, { text: string; x: number; y: number }[]>();
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text, o) {
+      pages.set(this, [...(pages.get(this) ?? []), { text, x: o!.x!, y: o!.y! }]);
+    });
+    await PdfExporter.export(doc, exportOpts());
+    spy.mockRestore();
+    return [...pages.values()];
+  };
+
+  it('paints a table in a header, page numbers included', async () => {
+    const cells = [para('cell'), para('#', { pageNumber: true })]
+      .map((b) => ({ blocks: [b], style: { padding: 4 } }));
+    const table = { ...para(''), type: 'table' as const, inlines: [], tableData: { rows: [{ cells }], columnWidths: [0.5, 0.5] } };
+    const [page] = await drawn({ blocks: [para('body')], header: { blocks: [table], marginFromEdge: 48 } });
+    expect(page.map((t) => t.text).sort()).toEqual(['1', 'body', 'cell']);
+  });
+
+  it('starts the body below a header taller than the margin', async () => {
+    const header = { blocks: Array.from({ length: 6 }, () => para('head')), marginFromEdge: 48 };
+    const [page] = await drawn({ blocks: [para('body')], header });
+    const heads = page.filter((t) => t.text === 'head').map((t) => t.y);
+    expect(heads).toHaveLength(6);
+    expect(page.find((t) => t.text === 'body')!.y).toBeLessThan(Math.min(...heads));
+  });
+
+  it('leaves room for every digit of a page number', async () => {
+    const number = para('#', { pageNumber: true });
+    number.inlines.push({ text: ' end', style: {} });
+    const pages = await drawn({
+      blocks: Array.from({ length: 400 }, () => para('body')),
+      footer: { blocks: [number], marginFromEdge: 48 },
+    });
+    const gap = (i: number) => {
+      const at = pages[i].findIndex((t) => t.text === String(i + 1));
+      return pages[i][at + 1].x - pages[i][at].x;
+    };
+    expect(gap(9)).toBeCloseTo(2 * gap(0));
   });
 });
 

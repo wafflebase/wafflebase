@@ -267,6 +267,7 @@ export type {
   LayoutRun,
 } from './view/layout.js';
 export { paginateLayout } from './view/pagination.js';
+export { bodyPageSetup } from './view/header-footer-layout.js';
 export type {
   PageLine,
   LayoutPage,

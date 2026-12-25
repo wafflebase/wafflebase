@@ -14,6 +14,7 @@ import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects, type LineRect } from './selection.js';
 import { TextEditor } from './text-editor.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS, caretOffsetX, clearMeasureCache, disposeMeasureCache, type ComposingContext, type DocumentLayout, type LayoutCache, type LayoutOptions, type LayoutRun } from './layout.js';
+import { layoutForPage, pushBodyMargins } from './header-footer-layout.js';
 import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, getPageYOffset, getHeaderYStart, getFooterYStart, paginatedPixelToPosition, getBlockIndex, getBlockYExtent, type PaginatedLayout } from './pagination.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import type { TextMeasurer } from './measurer.js';
@@ -1195,12 +1196,12 @@ export function initialize(
   spacer.style.pointerEvents = 'none';
   container.appendChild(spacer);
 
-  const docCanvas = new DocCanvas(canvas, readOnly);
   // The measurer is shared across recomputeLayout, header/footer layout, hit
   // testing, and cursor/selection rendering. It owns a private OffscreenCanvas
   // ctx so its `lastFont` cache stays valid across calls regardless of what
   // paint code does to the visible canvas's ctx.font in between.
   const measurer = new CanvasTextMeasurer();
+  const docCanvas = new DocCanvas(canvas, readOnly, measurer);
   const ruler = new Ruler(container, canvas, readOnly);
   // `?? ''` because the seeding above no longer runs for a read-only mount, so
   // a zero-block document now reaches here. `Cursor` resolves an unknown id to
@@ -1701,7 +1702,6 @@ export function initialize(
     layout = result.layout;
     layoutCache = result.cache;
     dirtyBlockIds = opts?.keepDirty ? (priorDirty ?? new Set()) : undefined;
-    paginatedLayout = paginateLayout(layout, pageSetup);
 
     // Header/footer layouts
     if (doc.document.header) {
@@ -1732,6 +1732,10 @@ export function initialize(
     } else {
       footerLayout = null;
     }
+    // After the header and footer: one taller than its margin pushes the body.
+    paginatedLayout = paginateLayout(layout, pushBodyMargins(
+      pageSetup, doc.document.header, headerLayout, doc.document.footer, footerLayout,
+    ));
 
     // Register cell→table parentage for all regions, not just the body, so
     // `doc.findBlock` can resolve a caret that sits inside a header/footer
@@ -1907,6 +1911,10 @@ export function initialize(
     dirtyBlockIds = undefined;
   };
 
+  /** A header/footer layout with the page number of the page being edited. */
+  const onActiveHFPage = (hfLayout: DocumentLayout): DocumentLayout =>
+    layoutForPage(hfLayout, (textEditor?.getHFActivePageIndex() ?? 0) + 1, measurer);
+
   /**
    * Resolve the caret's pixel position in the *active* edit context.
    *
@@ -1928,13 +1936,13 @@ export function initialize(
     const hfActivePageIndex = textEditor?.getHFActivePageIndex() ?? 0;
     if (editCtx === 'header' && headerLayout && doc.document.header) {
       return computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, headerLayout, doc.document.header, 'header',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(headerLayout), doc.document.header, 'header',
         paginatedLayout, measurer, logicalWidth, hfActivePageIndex, cursor.isVisible(),
       );
     }
     if (editCtx === 'footer' && footerLayout && doc.document.footer) {
       return computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, footerLayout, doc.document.footer, 'footer',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
         paginatedLayout, measurer, logicalWidth, hfActivePageIndex, cursor.isVisible(),
       );
     }
@@ -2251,7 +2259,7 @@ export function initialize(
     if (editCtx === 'header' && headerLayout && doc.document.header) {
       const hfPage = textEditor?.getHFActivePageIndex() ?? 0;
       const hfPixel = computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, headerLayout, doc.document.header, 'header',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(headerLayout), doc.document.header, 'header',
         paginatedLayout, measurer, logicalCanvasWidth,
         hfPage, cursor.isVisible(),
       );
@@ -2268,7 +2276,7 @@ export function initialize(
       }
       if (selection.hasSelection() && selection.range) {
         hfSelectionRects = computeHFSelectionRects(
-          selection.range, headerLayout, doc.document.header, 'header',
+          selection.range, onActiveHFPage(headerLayout), doc.document.header, 'header',
           paginatedLayout, measurer, logicalCanvasWidth, hfPage,
         );
       }
@@ -2276,7 +2284,7 @@ export function initialize(
     if (editCtx === 'footer' && footerLayout && doc.document.footer) {
       const hfPageF = textEditor?.getHFActivePageIndex() ?? 0;
       const hfPixel = computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, footerLayout, doc.document.footer, 'footer',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
         paginatedLayout, measurer, logicalCanvasWidth,
         hfPageF, cursor.isVisible(),
       );
@@ -2293,7 +2301,7 @@ export function initialize(
       }
       if (selection.hasSelection() && selection.range) {
         hfSelectionRects = computeHFSelectionRects(
-          selection.range, footerLayout, doc.document.footer, 'footer',
+          selection.range, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
           paginatedLayout, measurer, logicalCanvasWidth, hfPageF,
         );
       }
@@ -2509,7 +2517,12 @@ export function initialize(
   // Wire ruler callbacks
   ruler.onMarginChange((margins) => {
     const setup = resolvePageSetup(doc.document.pageSetup);
-    setup.margins = { ...margins };
+    // The ruler shows the margins in effect, which a tall header or footer
+    // pushes. Take only the side that was dragged, or that push is stored.
+    const shown = paginatedLayout.pageSetup.margins;
+    for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+      if (margins[side] !== shown[side]) setup.margins[side] = margins[side];
+    }
     writePageSetup(setup);
   });
 
@@ -2867,7 +2880,7 @@ export function initialize(
       const hf = ctx === 'header' ? doc.document.header : doc.document.footer;
       if (!hfLayout || !hf) return [];
       return computeHFSelectionRects(
-        selection.range, hfLayout, hf, ctx, paginatedLayout, measurer,
+        selection.range, onActiveHFPage(hfLayout), hf, ctx, paginatedLayout, measurer,
         measureCanvasWidths().logical, textEditor.getHFActivePageIndex(),
       );
     };
