@@ -10,3 +10,12 @@
   the same document does not notify the mounted one, so it "reproduces" the bug
   with the fix in place too.
 - `vi.useFakeTimers()` replaces a stubbed `requestAnimationFrame`.
+
+## Self-review rounds
+
+- Round 1: correctness blocked. The `fonts.ready` path left the text bitmap
+  caches (`pixel-cache.ts`), which listen for `loadingdone` on their own. Fixed:
+  `onFontsLoaded` empties them itself. Also fixed: a reused `ready` promise
+  stopped the following.
+  An independent reviewer found nothing blocking: one misplaced test comment
+  (fixed) and two gaps recorded in the todo.

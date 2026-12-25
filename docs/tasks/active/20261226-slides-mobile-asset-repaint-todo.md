@@ -24,3 +24,11 @@ until the user moved to another slide and back.
 - [x] One `onFontsLoaded` for the editor, presenter and phone view
 - [x] Before/after in Chromium phone emulation with delayed image and CSS
 - [ ] Check on a real iPhone (WebKit)
+
+## Known limitations
+
+- A text box open for editing (`docs/src/view/text-box-editor.ts`) still relies
+  on `loadingdone` alone, so on WebKit it can keep fallback widths until its
+  next layout.
+- A peer's edit during a drag repaints without the drag preview until the finger
+  moves again, as on desktop.

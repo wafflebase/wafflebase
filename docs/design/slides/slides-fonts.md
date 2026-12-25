@@ -320,8 +320,8 @@ export, thumbnail and `slides render` hook all use it. Presentation mode runs
 over a mounted view and repaints on `loadingdone`.
 
 **Repainting.** Every slide surface subscribes through `onFontsLoaded`
-(`packages/slides/src/view/font-loads.ts`), which drops the width cache and
-repaints on `loadingdone`. WebKit does not reliably fire that event, so it also
+(`packages/slides/src/view/font-loads.ts`), which drops the width and text
+bitmap caches and repaints on `loadingdone`. WebKit does not reliably fire that event, so it also
 follows each load through `document.fonts.ready`. A canvas painted before the
 catalog stylesheet lands asks for no face at all, so `ensureGoogleFontsLink`
 sends `loadingdone` itself once the stylesheet is in. Both view shells

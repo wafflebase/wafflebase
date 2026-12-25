@@ -1,7 +1,8 @@
 import { clearMeasureCache } from '@wafflebase/docs';
+import { clearFontBitmaps } from './canvas/pixel-cache';
 
 /**
- * Run `repaint` with fresh text widths whenever web fonts finish loading.
+ * Run `repaint` with fresh text widths and bitmaps whenever web fonts finish loading.
  * Returns the teardown.
  *
  * Text widths are cached by (font, text) without the font's load state, so
@@ -22,13 +23,17 @@ export function onFontsLoaded(repaint: () => void): () => void {
   const settle = (): void => {
     if (stopped) return;
     clearMeasureCache();
+    clearFontBitmaps();
     repaint();
   };
   const follow = (): void => {
     if (stopped || fonts.status !== 'loading' || fonts.ready === following) return;
     const ready = fonts.ready;
     following = ready;
-    void ready.then(settle, () => {});
+    void ready.then(() => {
+      following = undefined;
+      settle();
+    }, () => {});
   };
 
   fonts.addEventListener('loadingdone', settle);

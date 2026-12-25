@@ -128,12 +128,6 @@ describe('ensureFontLink', () => {
   });
 });
 
-/**
- * `ensurePreviewFontLink` is the cheap counterpart used by the two
- * per-row visibility observers (picker dropdown + "More fonts…" dialog):
- * painting a label needs that label's glyphs, not the family's whole
- * character set.
- */
 describe('ensureGoogleFontsLink', () => {
   test('tells mounted canvases to paint again once its faces are connected', () => {
     // A canvas painted before the stylesheet lands asked for no web face, so
@@ -156,6 +150,12 @@ describe('ensureGoogleFontsLink', () => {
   });
 });
 
+/**
+ * `ensurePreviewFontLink` is the cheap counterpart used by the two
+ * per-row visibility observers (picker dropdown + "More fonts…" dialog):
+ * painting a label needs that label's glyphs, not the family's whole
+ * character set.
+ */
 describe('ensurePreviewFontLink', () => {
   test('requests only the row text, under the preview marker', () => {
     ensurePreviewFontLink(FAKE_A, 'Wafflebase Fake One');
