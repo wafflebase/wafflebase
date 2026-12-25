@@ -13,3 +13,13 @@
 
 ## Self-review
 
+- Panel round 1 did not run: every lens ended in `NO_RESPONSE` because the
+  cloud container has no Claude Code login the panel can use. That is not a
+  clean round.
+- `/code-review` (medium, separate context) instead: two findings.
+  - A reply refused after the work was done left the task claimed, to be
+    re-queued and repeated once chat is back → the listen skill now completes
+    it.
+  - A `clientId` retry of a send that landed before chat went off gets 403
+    rather than the earlier message → deferred: it needs a lost response and
+    the switch at once, and answering it would read chat past the gate.
