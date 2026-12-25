@@ -367,7 +367,7 @@ export class PdfPainter {
       if (cut) PdfPainter.clipBand(page, 0, margins.top, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.headerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, { ...ctx, clipBottomPx: margins.top }, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, cut ? { ...ctx, clipBottomPx: margins.top } : ctx, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
     }
@@ -381,7 +381,7 @@ export class PdfPainter {
       if (cut) PdfPainter.clipBand(page, bodyBottomPx, pageHeightPx, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.footerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, { ...ctx, clipTopPx: bodyBottomPx }, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, cut ? { ...ctx, clipTopPx: bodyBottomPx } : ctx, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
     }

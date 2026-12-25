@@ -240,6 +240,18 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(bands).toContainEqual([0, 0, 612, 297, NaN]);
   });
 
+  it('leaves the links of a header that fits whole', async () => {
+    // Glyphs taller than their exact line reach past the header, uncut.
+    const line = para('x', { href: 'https://example.com/', fontSize: 72 });
+    line.style = { ...line.style, lineHeightPt: 36, marginTop: 0, marginBottom: 0 };
+    const doc = { blocks: [para('body')], header: { blocks: [line], marginFromEdge: 48 } };
+    const blob = await PdfExporter.export(doc, exportOpts());
+    const page = (await PDFDocument.load(await blob.arrayBuffer())).getPage(0);
+    const rect = page.node.Annots()!.lookup(0, PDFDict).lookup(PDFName.of('Rect'), PDFArray).asRectangle();
+    // The body starts at 720pt.
+    expect(rect.y).toBeLessThan(719);
+  });
+
   it('cuts links to what a header and footer show', async () => {
     const link = { href: 'https://example.com/' };
     const region = { blocks: Array.from({ length: 80 }, () => para('x', link)), marginFromEdge: 48 };

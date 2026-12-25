@@ -143,6 +143,16 @@ function readFieldMark(el: Element, fields: OpenField[]): void {
   } else if (type === 'end') fields.pop();
 }
 
+/** Style of the table a paragraph is in; a text box starts over, as on conversion. */
+function tableStyleAround(pEl: Element, styles: DocxStyles): string | undefined {
+  for (let node = pEl.parentElement; node; node = node.parentElement) {
+    if (node.namespaceURI !== W) continue;
+    if (node.localName === 'txbxContent') return undefined;
+    if (node.localName === 'tbl') return styles.tableStyleId(childNamed(node, 'tblPr'));
+  }
+  return undefined;
+}
+
 /** Ids of the pictures a part still shows, as `parseParagraph` will read them. */
 export function liveImageIds(root: Element, styles: DocxStyles, page?: PageSize): Set<string> {
   const ids = new Set<string>();
@@ -156,7 +166,8 @@ export function liveImageIds(root: Element, styles: DocxStyles, page?: PageSize)
         if (EXCLUDED_RUN_ANCESTORS.has(node.localName)) break;
         if (node.localName === 'r') run = node;
         else if (node.localName === 'p' && run) {
-          if (styles.isHidden(styles.paragraph(childNamed(node, 'pPr')).runBase, childNamed(run, 'rPr'))) break;
+          const { runBase } = styles.paragraph(childNamed(node, 'pPr'), tableStyleAround(node, styles));
+          if (styles.isHidden(runBase, childNamed(run, 'rPr'))) break;
           run = null;
         }
       }

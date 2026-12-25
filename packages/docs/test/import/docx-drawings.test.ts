@@ -95,6 +95,14 @@ describe('DOCX import: floating pictures', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('uploads a picture its table style shows, but not one in a box there', async () => {
+    const styles = `<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>`
+      + '<w:style w:type="table" w:default="1" w:styleId="T"><w:rPr><w:vanish w:val="0"/></w:rPr></w:style></w:styles>';
+    const cell = p(run(inline('r1'))) + p(run(box(p(run(inline('r2'))))));
+    const { upload } = await load(`<w:tbl><w:tr><w:tc>${cell}</w:tc></w:tr></w:tbl>`, undefined, undefined, { 'word/styles.xml': styles });
+    expect(upload.mock.calls.map(([, name]) => name)).toEqual(['r1.png']);
+  });
+
   it('uploads the pictures of notes the document shows, wherever the part is', async () => {
     const note = (id: number, pic: string) => `<w:footnote w:id="${id}">${p(run(inline(pic)))}</w:footnote>`;
     const target = (id: string) => `<Relationship Id="${id}" Type="${REL}/image" Target="../media/${id}.png"/>`;
