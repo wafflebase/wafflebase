@@ -172,3 +172,10 @@ green `main` run proves nothing about a flaky lane.
 - Removing a floor changes old data, not only new. Imports before #1361 stored
   90% as 0.9, hidden by the floor. Without a mark, "fixing" it would have
   tightened every Office deck by 10% in the wrong direction.
+- Self-review: round 1 of the panel did not run (`NO_RESPONSE` for all six
+  lenses in the cloud container), so it is not a clean round. An independent
+  `/code-review` of the branch found three places that assumed a line is as tall
+  as its letters. Fixed: server-preview highlights covered the line above, and
+  the growing edit canvas cut the last line's descenders. Deferred: by-word and
+  by-letter animations clip each word at its line. Making a line shorter than
+  its glyphs needs a search for every clip and paint order that uses line boxes.

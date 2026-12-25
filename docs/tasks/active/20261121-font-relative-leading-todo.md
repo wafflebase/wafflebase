@@ -114,6 +114,9 @@ Not done, and not needed for the pitch:
       We centre the glyphs in the line box.
 - [ ] A line-spacing control in Slides. There is none; it has to show and store
       multiples of 1.2 em.
+- [ ] By-word and by-letter animations clip each word at its line box
+      (`anim-units.ts`), so tight or exact-pitch lines lose descenders while the
+      effect plays. Needs the lines painted apart.
 - [ ] Decks imported before this keep their old spacing until re-imported.
 
 ### Every PR

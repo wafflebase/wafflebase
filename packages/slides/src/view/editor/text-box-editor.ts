@@ -27,6 +27,8 @@ import {
   initializeTextBox,
   CanvasTextMeasurer,
   docsKeyCombos,
+  DEFAULT_INLINE_STYLE,
+  laidOutLineHeight,
   type Block,
   type TextBoxEditorAPI,
   type InlineStyle,
@@ -353,6 +355,29 @@ export interface SlidesTextBoxEditor {
   ): () => void;
 }
 
+/** Baseline offset and descent the text painter centres in a line, in em. */
+const ASCENT_EM = 0.8;
+const DESCENT_EM = 0.25;
+
+/**
+ * Px by which descenders can leave the last line of text with tight lines
+ * (`BlockStyle.tightLines`). A growing box is exactly as tall as its lines, so
+ * its canvas needs this much more or the letters are cut off during an edit.
+ */
+function tightDescenderRoom(blocks: readonly Block[], fontScale: number): number {
+  let room = 0;
+  for (const { style, inlines } of blocks) {
+    if (style?.tightLines !== true || style.lineHeightPt) continue;
+    const line = laidOutLineHeight(style.lineHeight, true);
+    const below = (line + ASCENT_EM) / 2 + DESCENT_EM - line;
+    for (const inline of inlines ?? []) {
+      const pt = inline.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11;
+      room = Math.max(room, below * pt * fontScale * (96 / 72));
+    }
+  }
+  return room;
+}
+
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
   const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
@@ -419,7 +444,8 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // Height` below stay `frame.w/h` so wrapping and the vertical anchor are
   // unchanged; `left`/`top` become the docs editor's `paintOriginX/Y`.
   const canvasLogicalW = overflowBounds ? overflowBounds.width : frame.w;
-  const canvasLogicalH = overflowBounds ? overflowBounds.height : frame.h;
+  const descenderRoom = allowEditorGrow ? tightDescenderRoom(blocks, fontScale) : 0;
+  const canvasLogicalH = (overflowBounds ? overflowBounds.height : frame.h) + descenderRoom;
   const padLeft = overflowBounds ? overflowBounds.left : 0;
   const padTop = overflowBounds ? overflowBounds.top : 0;
   const overflowing =
@@ -569,8 +595,9 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
             container.style.left = `${fit.x * scale + panX}px`;
             container.style.top = `${fit.y * scale + panY}px`;
           }
-          canvas.style.height = `${cssH}px`;
-          canvas.height = Math.max(1, Math.round(cssH * dpr));
+          const canvasH = Math.max(1, Math.round((targetH + descenderRoom) * scale));
+          canvas.style.height = `${canvasH}px`;
+          canvas.height = Math.max(1, Math.round(canvasH * dpr));
           api.setContentHeight(targetH);
           if (isGrow) onContentHeightChange?.(targetH);
         }

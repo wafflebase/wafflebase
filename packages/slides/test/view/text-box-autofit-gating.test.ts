@@ -101,3 +101,35 @@ describe('mountSlidesTextBox autofit hook gating', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 });
+
+describe('room for the descenders of tight lines', () => {
+  const canvasHeight = (style: object, autofit: AutofitMode) => {
+    initSpy.mockClear();
+    const overlay = document.createElement('div');
+    const editor = mountSlidesTextBox({
+      overlay,
+      frame: { x: 0, y: 0, w: 200, h: 100, rotation: 0 },
+      scale: 1,
+      blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text: 'gyp', style: { fontSize: 75 } }], style } as never],
+      onCommit: () => {},
+      onCancel: () => {},
+      autofit,
+    });
+    expect(editor).toBeDefined();
+    const box = overlay.querySelector<HTMLElement>('.wfb-slides-text-box-editor')!;
+    const canvas = overlay.querySelector('canvas')!;
+    const mounted = canvas.style.height;
+    (initSpy.mock.calls[0][0] as { onContentHeightChange?: (h: number) => void }).onContentHeightChange?.(120);
+    return [mounted, canvas.style.height, box.style.height];
+  };
+
+  it('makes the canvas, not the box, taller than the text', () => {
+    // 100 px text at 0.84: the baseline is at 82 and descenders end at 107.
+    expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'grow')).toEqual(['123px', '143px', '120px']);
+  });
+
+  it('leaves every other box as it was', () => {
+    expect(canvasHeight({ lineHeight: 0.84 }, 'grow')).toEqual(['100px', '120px', '120px']);
+    expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'shrink')).toEqual(['100px', '100px', '100px']);
+  });
+});
