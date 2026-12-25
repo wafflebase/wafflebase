@@ -202,6 +202,8 @@ draft from merged PRs — review and edit before publishing if needed.
 
 - Deployed to GitHub Pages (`wafflebase.io`) on every push to `main`
 - CNAME configured in the `publish-ghpage.yml` workflow
+- `gh-pages` keeps no history (one commit, replaced on every deploy). To roll
+  back, revert on `main` and let it redeploy.
 
 ### Merge queue
 
