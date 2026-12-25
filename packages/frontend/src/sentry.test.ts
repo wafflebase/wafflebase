@@ -1,9 +1,34 @@
 // @vitest-environment dom-free
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Event } from "@sentry/react";
-import { scrubCapabilityTokens } from "./sentry";
+import * as Sentry from "@sentry/react";
+import { initSentry, scrubCapabilityTokens, scrubSpan } from "./sentry";
+
+vi.mock("@sentry/react", () => ({
+  init: vi.fn(),
+  browserTracingIntegration: vi.fn(),
+}));
+
+describe("initSentry", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("installs a scrubber on every send hook", () => {
+    // Interaction (INP) spans go out on their own, past the two event hooks.
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@sentry.example/1");
+    vi.stubGlobal("__APP_VERSION__", "test");
+    initSentry();
+    vi.unstubAllGlobals();
+    expect(vi.mocked(Sentry.init)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        beforeSend: scrubCapabilityTokens,
+        beforeSendTransaction: scrubCapabilityTokens,
+        beforeSendSpan: scrubSpan,
+      }),
+    );
+  });
+});
 
 /**
  * The hook, not the helper. `redact-url.test.ts` already covers the string
@@ -354,6 +379,90 @@ describe("scrubCapabilityTokens", () => {
     expect(scrubCapabilityTokens(event).message).toBe(
       "could not load https://wafflebase.io/shared/__redacted__",
     );
+  });
+
+  it("redacts a URL under an attribute name nobody listed", () => {
+    const event = {
+      type: "transaction",
+      contexts: {
+        trace: {
+          data: { "lcp.url": "https://wafflebase.io/images/y?token=aaa" },
+        },
+      },
+      spans: [
+        { data: { "cls.source.1": 'body > img[title="/shared/aaa"]' } },
+      ],
+    } as unknown as Event;
+
+    const scrubbed = scrubCapabilityTokens(event);
+    expect(scrubbed.contexts?.trace?.data?.["lcp.url"]).toBe(
+      "https://wafflebase.io/images/y?token=__redacted__",
+    );
+    expect(scrubbed.spans?.[0].data["cls.source.1"]).toBe(
+      'body > img[title="/shared/__redacted__"]',
+    );
+  });
+
+  it("redacts an interaction span", () => {
+    const span = scrubSpan({
+      description: 'button[title="https://wafflebase.io/shared/aaa"]',
+      data: { transaction: "/shared/aaa" },
+    } as unknown as Parameters<typeof scrubSpan>[0]);
+
+    expect(span.description).toBe(
+      'button[title="https://wafflebase.io/shared/__redacted__"]',
+    );
+    expect(span.data.transaction).toBe("/shared/__redacted__");
+  });
+
+  it("redacts a rejected object serialized into extra", () => {
+    const event = {
+      extra: { __serialized__: { url: "/invites/aaa/accept", status: 410 } },
+    } as unknown as Event;
+
+    expect(scrubCapabilityTokens(event).extra).toEqual({
+      __serialized__: { url: "/invites/__redacted__/accept", status: 410 },
+    });
+  });
+
+  it("redacts the page URL standing in for a stack frame's file", () => {
+    const event = {
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [
+                { filename: "https://wafflebase.io/shared/aaa" },
+                {
+                  filename: "https://wafflebase.io/assets/index-abc.js",
+                  abs_path: "https://wafflebase.io/invite/bbb",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    } as unknown as Event;
+
+    expect(
+      scrubCapabilityTokens(event).exception?.values?.[0].stacktrace?.frames,
+    ).toEqual([
+      { filename: "https://wafflebase.io/shared/__redacted__" },
+      {
+        filename: "https://wafflebase.io/assets/index-abc.js",
+        abs_path: "https://wafflebase.io/invite/__redacted__",
+      },
+    ]);
+  });
+
+  it("redacts an invite accept request's breadcrumb and span", () => {
+    const url = "https://api.example.com/invites/aaa/accept";
+    const event = {
+      breadcrumbs: [{ category: "fetch", data: { url } }],
+      spans: [{ description: `POST ${url}`, data: { "http.url": url } }],
+    } as unknown as Event;
+
+    expect(JSON.stringify(scrubCapabilityTokens(event))).not.toContain("aaa");
   });
 
   it("survives a span with no data or description", () => {

@@ -184,8 +184,12 @@ SDK.
 request bodies. That matters more here than in a typical app: request bodies
 on this backend carry document content — `BACKEND_JSON_BODY_LIMIT` is 25 MB
 precisely because they carry inlined images — and URLs carry share tokens.
-Turning PII on must come with scrubbing share tokens out of URLs, which is not
-written.
+The SDK attaches URLs whatever that option says, so both sides scrub tokens out
+of them before sending: `scrubEvent` in the backend's `instrument.ts`, and in the
+frontend's `sentry.ts` `scrubCapabilityTokens` on `beforeSend` and
+`beforeSendTransaction` plus `scrubSpan` on `beforeSendSpan`, the only hook that
+sees interaction (INP) spans. Turning PII on still needs a policy for request
+bodies first.
 
 The Vite plugin's build telemetry is disabled. We send this org our errors; we
 did not agree to also send it timings for our builds.
