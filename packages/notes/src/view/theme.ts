@@ -184,8 +184,11 @@ const codeText = Tag.define(t.monospace);
 /**
  * Parser extension the editor passes to `markdown({ extensions })`, giving
  * the block marks and code-block text their own highlight tags.
+ *
+ * Typed by hand: the inferred type names `@lezer/common`, which is not a
+ * dependency of this package, so no declaration file could be written for it.
  */
-export const noteMarkdownTags = {
+export const noteMarkdownTags: { props: ReturnType<typeof styleTags>[] } = {
   props: [
     styleTags({
       HeaderMark: headerMark,
