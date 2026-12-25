@@ -19,6 +19,7 @@ export function hyperlinkFieldTarget(instr: string): string | undefined {
   const m = /^\s*HYPERLINK\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
   const target = m?.[1] ?? m?.[2];
   if (!target) return undefined;
-  const anchor = /\\l\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
+  // Quoted arguments are skipped whole: a tooltip may hold a "\l" of its own.
+  const anchor = /^(?:[^"]|"[^"]*")*?\\l\s+(?:"([^"]*)"|([^\s"\\]+))/i.exec(instr);
   return externalHref(target, anchor?.[1] ?? anchor?.[2]);
 }

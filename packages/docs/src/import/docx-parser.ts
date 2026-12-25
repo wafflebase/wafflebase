@@ -86,7 +86,7 @@ function pushPendingImage(
  */
 function tryImportVmlImage(
   pict: Element,
-  style: InlineStyle,
+  styleAt: (el: Element) => InlineStyle,
   inlines: Inline[],
   imageRefs: ImageRef[],
 ): boolean {
@@ -98,7 +98,7 @@ function tryImportVmlImage(
   // Skip floating shapes to match the DrawingML inline-only behavior.
   if (styleAttr && /position:\s*absolute/i.test(styleAttr)) return false;
   const { cx, cy } = parseVmlExtent(styleAttr);
-  pushPendingImage(inlines, imageRefs, rId, cx, cy, style);
+  pushPendingImage(inlines, imageRefs, rId, cx, cy, styleAt(pict));
   return true;
 }
 
@@ -296,7 +296,13 @@ export function parseParagraph(
     // "direct child or hyperlink only" guard dropped the majority of the text.
     const ownership = runOwnership(r, pEl);
     if (ownership === 'foreign') continue;
-    const followFields = () => childElements(r).forEach((el) => readFieldMark(el, fields));
+    const unread = childElements(r);
+    /** Follow the run's field marks up to its child holding `end`, or all of them. */
+    const followFields = (end?: Element) => {
+      let stop: Element | null | undefined = end;
+      while (stop && stop.parentNode !== r) stop = stop.parentElement;
+      while (unread.length && unread[0] !== stop) readFieldMark(unread.shift()!, fields);
+    };
     if (ownership === 'excluded') {
       // A deleted run can still open or close a field around text that stays.
       followFields();
@@ -312,6 +318,11 @@ export function parseParagraph(
       return href ? { ...unlinked, href } : unlinked;
     };
 
+    const styleAt = (el: Element): InlineStyle => {
+      followFields(el);
+      return styleHere();
+    };
+
     // Check for DrawingML image (<w:drawing> → <wp:inline> → <a:blip>).
     const drawing = r.getElementsByTagNameNS(W, 'drawing')[0];
     if (drawing) {
@@ -324,7 +335,7 @@ export function parseParagraph(
         const blip = inlineDrawing.getElementsByTagNameNS(A, 'blip')[0];
         const rId = blip?.getAttributeNS(R_NS, 'embed') || blip?.getAttribute('r:embed') || '';
 
-        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, styleHere());
+        if (rId) pushPendingImage(inlines, imageRefs, rId, cx, cy, styleAt(drawing));
       }
       followFields();
       // A <w:drawing> run carries no sibling text, so always skip it.
@@ -337,7 +348,7 @@ export function parseParagraph(
     // emitted — a <w:pict> can also be a non-image VML shape (rule, watermark)
     // that carries sibling text which must survive.
     const pict = r.getElementsByTagNameNS(W, 'pict')[0];
-    if (pict && tryImportVmlImage(pict, styleHere(), inlines, imageRefs)) {
+    if (pict && tryImportVmlImage(pict, styleAt, inlines, imageRefs)) {
       followFields();
       continue;
     }

@@ -381,6 +381,12 @@ describe('DOCX import: hyperlinks', () => {
     expect(doc.blocks[0].inlines[0].style.href).toBe('https://a.example/#sec');
   });
 
+  it('looks for the bookmark switch outside quoted arguments', async () => {
+    const field = (rest: string) => `<w:p><w:fldSimple w:instr='HYPERLINK "https://a.example/" ${rest}'><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p>`;
+    const doc = await load(field('\\o "C:\\logs\\l sec"') + field('\\o "C:\\logs\\l sec" \\l "real"'));
+    expect(doc.blocks.map((b) => b.inlines[0].style.href)).toEqual(['https://a.example/', 'https://a.example/#real']);
+  });
+
   it('links a field result up to its end mark, within a run and across paragraphs', async () => {
     const mark = (t: string) => `<w:fldChar w:fldCharType="${t}"/>`;
     const open = `<w:r>${mark('begin')}<w:instrText>HYPERLINK "https://a.example/"</w:instrText>${mark('separate')}`;
@@ -473,6 +479,17 @@ describe('DOCX import: images the editor cannot show', () => {
     await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }), strict,
       (done, total) => seen.push([done, total]), { convertImage: async () => undefined });
     expect(seen).toEqual([[0, 2], [1, 2], [2, 2]]);
+  });
+
+  it('links a picture by the field marks before it in its run', async () => {
+    const mark = (t: string) => `<w:fldChar w:fldCharType="${t}"/>`;
+    const open = `${mark('begin')}<w:instrText>HYPERLINK "https://a.example/"</w:instrText>${mark('separate')}`;
+    const vml = '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:10pt;height:10pt"><v:imagedata r:id="r2"/></v:shape></w:pict></w:r></w:p>';
+    const linked = (xml: string) => xml.replace('<w:r>', `<w:r>${open}`).replace('</w:r>', `${mark('end')}</w:r>`);
+    const doc = await load([img('r2'), vml].map((x) => linked(x) + p('after')).join(''), parts, strict);
+    expect(doc.blocks.map((b) => [!!b.inlines[0].style.image, b.inlines[0].style.href])).toEqual([
+      [true, 'https://a.example/'], [false, undefined], [true, 'https://a.example/'], [false, undefined],
+    ]);
   });
 
   it('leaves alone a picture only a tracked deletion refers to', async () => {
