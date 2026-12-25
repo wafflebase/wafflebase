@@ -36,10 +36,8 @@ boilerplate) is deleted from the engines, and `pnpm verify:self` stays green.
 
 ### Non-Goals
 
-- **Chart unification.** Sheets chart (Recharts/DOM + live cell ranges) and
-  slides chart (Canvas painter + frozen `numCache` snapshot) share *concept*,
-  not *code*. There is nothing to extract today; convergence is a downstream
-  consequence of OOXML extraction, not part of this work (see below).
+- **Chart unification.** Not part of this work. Sheets have since moved to the
+  slides chart painter; the two chart models stay separate (see below).
 - **Color/theme model unification.** `ThemeColor` (slides), `StoredColor`
   (docs), light/dark `Theme` (sheets) are structurally parallel but
   semantically divergent — a large refactor with low ROI. Deferred.
@@ -83,7 +81,7 @@ sheets/docs/slides ← frontend, backend, cli
 | Color/theme model (`ThemeColor`/`resolveColor`) | 3 independent systems | **C** | Parallel but divergent. Deferred (Non-Goal). |
 | Store abstraction | 3 independent interfaces | **C** | Deferred (Non-Goal). |
 | Fill/gradient picker (frontend) | slides-only | **D** | Extract on demand. |
-| Chart | sheets=Recharts/DOM, slides=Canvas painter | **D** | Convergence target, not an extraction (see below). |
+| Chart | one painter in slides, used by sheets; two models | **D** | Painter shared without an extraction (see below). |
 
 Geometry redefinition sites (Tier A). Phase 0 has since migrated the slides
 sites — `packages/slides/src/model/frame.ts`,
@@ -95,22 +93,20 @@ sites — `packages/slides/src/model/frame.ts`,
 `packages/sheets/src/view/layout.ts` (`Size` with `width/height` vs slides
 `w/h` — a real field-name mismatch across packages).
 
-### Why chart is a Non-Goal (and how it converges later)
+### Why chart is a Non-Goal (and how the painter came to be shared)
 
-The two chart modules are opposite by design:
+The two chart models are opposite by design:
 
-- **Sheets** — `SheetChart` points at a live `sourceRange` (A1); rendered with
-  Recharts as a DOM/SVG overlay. Data is recomputed from cells.
+- **Sheets** — `SheetChart` points at a live `sourceRange` (A1). Data is
+  recomputed from cells.
 - **Slides** — `ChartElement` self-contains frozen `numCache`/`strCache` values
-  (slides have no backing workbook); rendered by a Canvas-native painter so PDF
-  export is free.
+  (slides have no backing workbook).
 
-Sharing chart code would require first defining a common chart-spec type *and*
-migrating sheets onto a Canvas painter — out of scope. The productive path is
-indirect: once **DrawingML is extracted**, slides' chart color/theme resolution
-consumes the shared module, and when sheets adds xlsx chart import it reuses the
-same DrawingML + theme parsing. Chart unification then becomes a natural
-follow-up on top of the OOXML core, not a prerequisite.
+The painter is shared: the frontend turns a `SheetChart` and its cells into a
+`ChartFormat` and paints it with `paintChart` from `@wafflebase/slides`
+([sheets/charts.md](sheets/charts.md)). It stays in slides rather than core,
+since its only other user is the frontend, which already depends on slides.
+XLSX chart import can reuse the slides reader of DrawingML charts.
 
 ### Proposed package layout
 
@@ -224,7 +220,7 @@ regression risk is staged.
    inverses under `./ooxml/drawingml`. Guard against render regressions with the
    existing slides import/export/round-trip/painter suite. docs/sheets opt in
    incrementally (docs images/shapes; sheets charts later).
-4. **Phase 3+ (deferred)** — chart convergence, color/theme model, store base:
+4. **Phase 3+ (deferred)** — color/theme model, store base:
    only after the OOXML core is stable.
 
 ### Incidental fix (shipped in Phase 0)

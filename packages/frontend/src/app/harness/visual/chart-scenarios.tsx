@@ -5,29 +5,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { ChartDataset } from "@/app/spreadsheet/chart-utils";
-import type { PieDataset } from "@/app/spreadsheet/chart-utils";
-import { BarChartRenderer } from "@/app/spreadsheet/charts/bar-chart-renderer";
-import { LineChartRenderer } from "@/app/spreadsheet/charts/line-chart-renderer";
-import { AreaChartRenderer } from "@/app/spreadsheet/charts/area-chart-renderer";
-import { PieChartRenderer } from "@/app/spreadsheet/charts/pie-chart-renderer";
-import { ScatterChartRenderer } from "@/app/spreadsheet/charts/scatter-chart-renderer";
-
-// Shared Y-axis tick formatter (same as chart-object-layer)
-const compactTickFormatter = new Intl.NumberFormat(undefined, {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-const plainTickFormatter = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 2,
-});
-
-function formatYAxisTick(value: number | string): string {
-  const numeric = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(numeric)) return String(value);
-  if (Math.abs(numeric) >= 10_000) return compactTickFormatter.format(numeric);
-  return plainTickFormatter.format(numeric);
-}
+import type { ChartDataset, PieDataset } from "@/app/spreadsheet/chart-utils";
+import { ChartCanvas } from "@/app/spreadsheet/charts/chart-canvas";
+import type { ChartScene } from "@/app/spreadsheet/charts/chart-scene";
 
 // ---- Sample Data ----
 
@@ -99,78 +79,93 @@ type ChartScenario = {
   id: string;
   title: string;
   description: string;
-  render: () => React.ReactNode;
+  scene: ChartScene;
+};
+
+const BASE_SCENE: ChartScene = {
+  type: "bar",
+  legendPosition: "bottom",
+  showGridlines: true,
+  stacking: "none",
+  horizontal: false,
+  donut: false,
+  showDataLabels: false,
+  lines: [],
+  rightAxis: [],
+  dataset: CARTESIAN_DATASET,
+  pie: { entries: [] },
 };
 
 const CHART_SCENARIOS: ChartScenario[] = [
   {
     id: "chart-bar",
     title: "Bar Chart",
-    description:
-      "Verifies bar chart rendering with 3 series, legend, gridlines, and tooltip.",
-    render: () => (
-      <BarChartRenderer
-        dataset={CARTESIAN_DATASET}
-        yAxisWidth={48}
-        showGridlines={true}
-        legendPosition="bottom"
-        formatYAxisTick={formatYAxisTick}
-      />
-    ),
+    description: "Three series side by side, with a legend and gridlines.",
+    scene: BASE_SCENE,
   },
   {
     id: "chart-line",
     title: "Line Chart",
-    description:
-      "Verifies line chart rendering with monotone curves, 3 series, and legend.",
-    render: () => (
-      <LineChartRenderer
-        dataset={CARTESIAN_DATASET}
-        yAxisWidth={48}
-        showGridlines={true}
-        legendPosition="bottom"
-        formatYAxisTick={formatYAxisTick}
-      />
-    ),
+    description: "Three series as straight lines.",
+    scene: {
+      ...BASE_SCENE,
+      type: "line",
+      lines: ["series_A", "series_B", "series_C"],
+    },
   },
   {
     id: "chart-area",
     title: "Area Chart",
-    description:
-      "Verifies area chart rendering with filled regions at 20% opacity.",
-    render: () => (
-      <AreaChartRenderer
-        dataset={CARTESIAN_DATASET}
-        yAxisWidth={48}
-        showGridlines={true}
-        legendPosition="bottom"
-        formatYAxisTick={formatYAxisTick}
-      />
-    ),
+    description: "Regions filled at 20% opacity under an outlined edge.",
+    scene: { ...BASE_SCENE, type: "area" },
   },
   {
     id: "chart-pie",
     title: "Pie Chart",
-    description:
-      "Verifies pie chart rendering with 5 slices and right-aligned legend.",
-    render: () => (
-      <PieChartRenderer dataset={PIE_DATASET} legendPosition="right" />
-    ),
+    description: "Five slices with the legend at the right.",
+    scene: {
+      ...BASE_SCENE,
+      type: "pie",
+      legendPosition: "right",
+      pie: PIE_DATASET,
+    },
   },
   {
     id: "chart-scatter",
     title: "Scatter Chart",
-    description:
-      "Verifies scatter chart rendering with numeric axes and 2 series.",
-    render: () => (
-      <ScatterChartRenderer
-        dataset={SCATTER_DATASET}
-        yAxisWidth={48}
-        showGridlines={true}
-        legendPosition="bottom"
-        formatYAxisTick={formatYAxisTick}
-      />
-    ),
+    description: "Two series on two numeric axes.",
+    scene: { ...BASE_SCENE, type: "scatter", dataset: SCATTER_DATASET },
+  },
+  {
+    id: "chart-bar-stacked",
+    title: "Stacked Bar Chart",
+    description: "Series on top of each other, with labels that read on them.",
+    scene: { ...BASE_SCENE, stacking: "stacked", showDataLabels: true },
+  },
+  {
+    id: "chart-bar-horizontal",
+    title: "Horizontal Bar Chart",
+    description: "100% stacked bars that lie down, read from the top.",
+    scene: { ...BASE_SCENE, horizontal: true, stacking: "percent" },
+  },
+  {
+    id: "chart-combo",
+    title: "Combo Chart",
+    description: "Bars with a line on the right axis.",
+    scene: { ...BASE_SCENE, lines: ["series_C"], rightAxis: ["series_C"] },
+  },
+  {
+    id: "chart-donut",
+    title: "Donut Chart",
+    description: "Slices around a hole, labelled with their shares.",
+    scene: {
+      ...BASE_SCENE,
+      type: "pie",
+      donut: true,
+      showDataLabels: true,
+      legendPosition: "right",
+      pie: PIE_DATASET,
+    },
   },
 ];
 
@@ -190,7 +185,7 @@ function ChartScenarioCard({ scenario }: { scenario: ChartScenario }) {
       </CardHeader>
       <CardContent>
         <div className="h-[280px] w-full rounded-md border bg-background p-2">
-          {scenario.render()}
+          <ChartCanvas scene={scenario.scene} label={scenario.title} />
         </div>
       </CardContent>
     </Card>

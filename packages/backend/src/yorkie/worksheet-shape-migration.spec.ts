@@ -147,6 +147,8 @@ describe('migrateYorkieWorksheetShape', () => {
     expect(worksheet.charts).toEqual({
       chart1: expect.objectContaining({ anchor: 'D9' }),
     });
+    // Yorkie would store a key that is `undefined` as `null`.
+    expect(Object.values(worksheet.charts!.chart1)).not.toContain(undefined);
     expect(result.summary).toEqual({
       sheetCount: 1,
       migratedSheetCount: 1,

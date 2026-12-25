@@ -38,7 +38,9 @@ export const SHEETS_GUIDE = `# Sheets
   in its title.
 - \`sheets_add_chart\`: line for trends over time, bar for comparing
   categories, scatter for relationships. Pie only for 2–4 parts of a
-  whole.
+  whole. \`horizontal\` for long category names, \`stacking\` for totals
+  made of parts, \`line_columns\` with \`right_axis_columns\` for a rate
+  over amounts. \`data_labels\` only with few values.
 - Chart data comes from the table; do not duplicate the same numbers in a
   second table next to it.
 

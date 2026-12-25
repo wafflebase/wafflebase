@@ -107,7 +107,13 @@ function cloneChartRecord(
       id,
       {
         ...chart,
-        seriesColumns: chart.seriesColumns ? [...chart.seriesColumns] : undefined,
+        // Left out when absent: Yorkie stores `undefined` as `null`, which
+        // `parseChart` then rejects.
+        ...(chart.seriesColumns && { seriesColumns: [...chart.seriesColumns] }),
+        ...(chart.lineColumns && { lineColumns: [...chart.lineColumns] }),
+        ...(chart.rightAxisColumns && {
+          rightAxisColumns: [...chart.rightAxisColumns],
+        }),
       },
     ]),
   );

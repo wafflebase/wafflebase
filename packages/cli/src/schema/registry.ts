@@ -1548,7 +1548,7 @@ const registry: CommandSchema[] = [
       'doc-id': { type: 'string', required: true, description: 'Document ID' },
       '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
     },
-    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)' } },
+    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)', stacking: "'none' | 'stacked' | 'percent' (optional, bar and area)", horizontal: 'boolean (optional, bar)', donut: 'boolean (optional, pie)', lineColumns: 'string[] (optional, bar)', rightAxisColumns: 'string[] (optional, bar and line)', showDataLabels: 'boolean (optional)' } },
     aliases: ['chart.get', 'charts.get', 'sheet.charts.get', 'sheet.chart.get', 'sheets.chart.get'],
   },
   {
@@ -1560,7 +1560,7 @@ const registry: CommandSchema[] = [
       '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
       '--data': { type: 'string', required: false, description: 'Charts as a JSON array, or { "charts": [ ... ] } (or pipe from stdin)' },
     },
-    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)' } },
+    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)', stacking: "'none' | 'stacked' | 'percent' (optional, bar and area)", horizontal: 'boolean (optional, bar)', donut: 'boolean (optional, pie)', lineColumns: 'string[] (optional, bar)', rightAxisColumns: 'string[] (optional, bar and line)', showDataLabels: 'boolean (optional)' } },
     aliases: ['chart.set', 'charts.set', 'sheet.charts.set', 'sheet.chart.set', 'sheets.chart.set'],
   },
   {

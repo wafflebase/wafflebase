@@ -406,6 +406,30 @@ function manualChunks(id: string): string | undefined {
   // route that has it has the engine: not worth a chunk of its own.
   // So are the small files below: measured, no route loads one without the
   // engine.
+  // - The chart engine of slides, which sheets paint their charts with
+  //   (docs/design/sheets/charts.md), and all it imports. One of those in
+  //   `slides-editor-engine` would make a sheet with a chart load the whole
+  //   slides editor (300 kB gzip).
+  if (
+    /\/packages\/slides\/src\/view\/canvas\/(chart-[\w-]+|messages|render-context|picture-renderer|effects-renderer|image-cache|paint-layer)\.ts$/.test(
+      normalizedId,
+    ) ||
+    /\/packages\/slides\/src\/model\/(chart[\w-]*|deck-fonts|effects|image-(crop|fit)|paint|picture[\w-]*|presentation|stroke-dash|theme|three-d)\.ts$/.test(
+      normalizedId,
+    )
+  ) {
+    return "slides-chart-engine";
+  }
+  // The leaves of docs that the chart engine needs (font names, run defaults).
+  // Not in its chunk, or a document would load the charts.
+  if (
+    /\/packages\/docs\/src\/(view\/fonts|model\/(color|font-face|run-extras|symbol-font|types|underline))\.ts$/.test(
+      normalizedId,
+    )
+  ) {
+    return "docs-text-base";
+  }
+
   if (
     /\/packages\/slides\/src\/(view\/editor\/editor|export\/pdf|model\/(motion|sections|master|layout|migrate|frame-fraction|band-numerics)|themes\/default-light)\.ts$/.test(
       normalizedId,
@@ -558,6 +582,13 @@ export default defineConfig({
     // that exists for exactly this upload-then-delete shape.
     sourcemap: sentryUpload.enabled ? "hidden" : false,
     rollupOptions: {
+      treeshake: {
+        // Modules of docs and slides do nothing on import but fill their own
+        // tables. Unless told, Rollup keeps every module behind the barrel a
+        // chunk imports from, so a sheet's charts loaded the slides editor.
+        moduleSideEffects: (id) =>
+          !/\/packages\/(docs|slides)\/src\//.test(id.replace(/\\/g, "/")),
+      },
       output: {
         manualChunks,
       },

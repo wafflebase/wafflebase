@@ -4,6 +4,13 @@ import type { SheetChart } from '@wafflebase/sheets';
 
 const CHART_TYPES = ['bar', 'line', 'area', 'pie', 'scatter'] as const;
 const LEGEND_POSITIONS = ['top', 'bottom', 'right', 'left', 'none'] as const;
+const STACKINGS = ['none', 'stacked', 'percent'] as const;
+const FLAGS = ['showGridlines', 'horizontal', 'donut', 'showDataLabels'] as const;
+const COLUMN_LISTS = [
+  'seriesColumns',
+  'lineColumns',
+  'rightAxisColumns',
+] as const;
 
 function reject(message: string): never {
   throw new BadRequestException(message);
@@ -27,6 +34,20 @@ function optionalString(value: unknown, field: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== 'string') reject(`chart '${field}' must be a string`);
   return value;
+}
+
+function optionalBoolean(value: unknown, field: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') reject(`chart '${field}' must be a boolean`);
+  return value;
+}
+
+function optionalStrings(value: unknown, field: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((s) => typeof s !== 'string')) {
+    reject(`chart '${field}' must be an array of strings`);
+  }
+  return value as string[];
 }
 
 function parseChart(raw: unknown, index: number): SheetChart {
@@ -53,17 +74,6 @@ function parseChart(raw: unknown, index: number): SheetChart {
     reject("chart 'width' and 'height' must be positive");
   }
 
-  let seriesColumns: string[] | undefined;
-  if (c.seriesColumns !== undefined) {
-    if (
-      !Array.isArray(c.seriesColumns) ||
-      c.seriesColumns.some((s) => typeof s !== 'string')
-    ) {
-      reject("chart 'seriesColumns' must be an array of strings");
-    }
-    seriesColumns = c.seriesColumns as string[];
-  }
-
   let legendPosition: SheetChart['legendPosition'];
   if (c.legendPosition !== undefined) {
     if (
@@ -78,8 +88,11 @@ function parseChart(raw: unknown, index: number): SheetChart {
     legendPosition = c.legendPosition as SheetChart['legendPosition'];
   }
 
-  if (c.showGridlines !== undefined && typeof c.showGridlines !== 'boolean') {
-    reject("chart 'showGridlines' must be a boolean");
+  if (
+    c.stacking !== undefined &&
+    !STACKINGS.includes(c.stacking as (typeof STACKINGS)[number])
+  ) {
+    reject(`chart 'stacking' must be one of ${STACKINGS.join(', ')}`);
   }
 
   const chart: SheetChart = {
@@ -100,10 +113,20 @@ function parseChart(raw: unknown, index: number): SheetChart {
   if (xAxisColumn !== undefined) chart.xAxisColumn = xAxisColumn;
   const colorPalette = optionalString(c.colorPalette, 'colorPalette');
   if (colorPalette !== undefined) chart.colorPalette = colorPalette;
-  if (seriesColumns !== undefined) chart.seriesColumns = seriesColumns;
   if (legendPosition !== undefined) chart.legendPosition = legendPosition;
-  if (c.showGridlines !== undefined) {
-    chart.showGridlines = c.showGridlines;
+  if (c.stacking !== undefined) {
+    chart.stacking = c.stacking as SheetChart['stacking'];
+  }
+  for (const field of COLUMN_LISTS) {
+    const columns = optionalStrings(c[field], field);
+    if (columns !== undefined) {
+      // The lists are matched against each other as written.
+      chart[field] = columns.map((column) => column.trim().toUpperCase());
+    }
+  }
+  for (const field of FLAGS) {
+    const flag = optionalBoolean(c[field], field);
+    if (flag !== undefined) chart[field] = flag;
   }
 
   return chart;

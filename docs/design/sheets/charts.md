@@ -1,22 +1,23 @@
 ---
 title: charts
-target-version: 0.1.0
+target-version: 0.7.4
 ---
 
 # Charts
 
 ## Summary
 
-Expand the chart system from 2 types (bar, line) to 5 types (bar, line, area,
-pie, scatter) with a registry-based architecture and a Setup/Customize editor
-panel. This is Phase 1 of a multi-phase effort toward Google Sheets chart
-parity.
+Floating charts over a sheet: bar, line, area, pie and scatter, with variants
+(stacked, horizontal, combo, donut) as options of a type. A registry describes
+the types, a Setup/Customize panel edits them, and the slides chart engine
+paints them.
 
 ## Goals / Non-Goals
 
 ### Goals
 
-- Add area, pie, and scatter chart types using Recharts
+- Draw with the same engine as slides ([slides-charts.md](../slides/slides-charts.md)),
+  so that a feature is built once and charts look alike in both
 - Refactor chart rendering into a registry pattern for easy future extension
 - Restructure the chart editor panel into Setup / Customize tabs
 - Add basic customization options: title, legend position, gridlines, color
@@ -25,15 +26,11 @@ parity.
 
 ### Non-Goals
 
-- Stacked / 100% stacked variants (Phase 2)
-- Combo charts with mixed series render types (Phase 2)
-- Horizontal bar charts (Phase 2: rename current "bar" to horizontal, add
-  "column" for vertical)
 - Multiple data range combination (Phase 2)
 - Row/column switch, persisted header recognition toggle (Phase 2; automatic
   detection ships — see §6a)
-- Advanced customization: axis min/max, log scale, trendlines, data labels,
-  error bars (Phase 2+)
+- Advanced customization: axis min/max, log scale, trendlines, error bars
+  (Phase 2+)
 - Specialized chart types: histogram, candlestick, waterfall, treemap,
   organizational, geo, radar, gauge, scorecard, timeline, table (Phase 3+)
 - SPARKLINE formula function (separate track)
@@ -49,8 +46,14 @@ parity.
 export type ChartType = "bar" | "line" | "area" | "pie" | "scatter";
 ```
 
-Current "bar" renders vertical bars (equivalent to Google Sheets' "Column
-chart"). Phase 2 will introduce the horizontal bar / column distinction.
+`"bar"` renders upright bars (Google Sheets' "Column chart") unless
+`horizontal` is set.
+
+The list does not grow for variants. A client that does not know a type throws
+in `getChartEntry`, which an open tab of an older version would do, while one
+that does not know a field draws the base type. Such a client still does not
+shift `lineColumns` and `rightAxisColumns` when it inserts or deletes a column,
+and an old backend drops the fields from a `PUT`; deploy the backend first.
 
 ### 2. SheetChart Data Model
 
@@ -75,8 +78,21 @@ export type SheetChart = {
   legendPosition?: "top" | "bottom" | "right" | "left" | "none";
   showGridlines?: boolean;   // default: true for cartesian, N/A for pie
   colorPalette?: string;     // preset name: "default" | "warm" | "cool" etc.
+  // Variants
+  stacking?: "none" | "stacked" | "percent"; // bar, area
+  horizontal?: boolean;                      // bar
+  donut?: boolean;                           // pie
+  lineColumns?: string[];                    // bar, upright: drawn as lines
+  rightAxisColumns?: string[];               // series drawn as lines
+  showDataLabels?: boolean;
 };
 ```
+
+A field that does not apply to the type is kept but ignored
+(`chartVariants`), so switching the type and back loses nothing. Columns that
+are not plotted are ignored too. `lineColumns` and `rightAxisColumns` follow
+inserted, deleted and moved columns as `seriesColumns` does
+(`CHART_COLUMN_LISTS` in `worksheet-structure.ts`).
 
 #### Field Semantics by Chart Type
 
@@ -118,14 +134,13 @@ value, matching the on-sheet appearance.
 
 Numeric **series values** instead use `getCellRawValue` (raw `cell.v`): they
 are parsed by `toNumeric`, so a formatted string like `"$300.00"` or `"1,234"`
-must not reach the parser. Labels are formatted; values stay raw. The Recharts
-category `XAxis` has no `tickFormatter`, so the formatting must happen in this
-extraction layer.
+must not reach the parser. Labels are formatted; values stay raw. The engine
+draws category names as they are, so they are formatted in this extraction
+layer.
 
 ### 3. Chart Registry
 
-A central registry maps each `ChartType` to its renderer component,
-editor metadata, and display information.
+A central registry maps each `ChartType` to its editor metadata and icon.
 
 File: `packages/frontend/src/app/spreadsheet/charts/chart-registry.ts`
 
@@ -138,85 +153,66 @@ type EditorCapabilities = {
   multiSeries: boolean;    // allow multiple series selection
   gridlines: boolean;      // show gridlines toggle in Customize
   legendPosition: boolean; // show legend position in Customize
+  stacking: boolean;       // show the stacking picker
+  horizontal: boolean;     // show "Horizontal bars"
+  donut: boolean;          // show "Donut"
 };
 
 type ChartRegistryEntry = {
   type: ChartType;
-  label: string;           // display name (e.g. "Bar chart")
   icon: ComponentType<{ size: number }>;
   category: ChartCategory;
   editorCapabilities: EditorCapabilities;
-  renderer: ComponentType<ChartRendererProps>;
 };
 ```
 
-Registry entries for Phase 1:
+Registry entries:
 
-| Type    | Category   | xAxis | series | multiSeries | gridlines | legend |
-| ------- | ---------- | ----- | ------ | ----------- | --------- | ------ |
-| bar     | cartesian  | yes   | yes    | yes         | yes       | yes    |
-| line    | cartesian  | yes   | yes    | yes         | yes       | yes    |
-| area    | cartesian  | yes   | yes    | yes         | yes       | yes    |
-| pie     | radial     | yes   | yes    | no          | no        | yes    |
-| scatter | scatter    | yes   | yes    | yes         | yes       | yes    |
+| Type    | Category   | multiSeries | gridlines | stacking | horizontal | donut |
+| ------- | ---------- | ----------- | --------- | -------- | ---------- | ----- |
+| bar     | cartesian  | yes         | yes       | yes      | yes        | no    |
+| line    | cartesian  | yes         | yes       | no       | no         | no    |
+| area    | cartesian  | yes         | yes       | yes      | no         | no    |
+| pie     | radial     | no          | no        | no       | no         | yes   |
+| scatter | scatter    | yes         | yes       | no       | no         | no    |
 
-### 4. Chart Renderers
+All types have the x-axis (label column) and series controls and a legend.
 
-Each renderer is a pure presentation component receiving a dataset and
-layout props.
-
-File structure:
+### 4. Rendering
 
 ```
-packages/frontend/src/app/spreadsheet/charts/
-  chart-registry.ts
-  bar-chart-renderer.tsx
-  line-chart-renderer.tsx
-  area-chart-renderer.tsx
-  pie-chart-renderer.tsx
-  scatter-chart-renderer.tsx
+SheetChart + cells
+  → buildChartScene       plain JSON: dataset, options that apply (chart-scene.ts)
+  → chartSceneToElement   the engine's `data` and `ChartFormat`
+  → paintChart            @wafflebase/slides, onto a canvas (chart-canvas.tsx)
 ```
 
-#### Shared Renderer Props (Cartesian)
+- **Repaint** is keyed on the JSON of the scene, the size of the frame, and the
+  attributes of `<html>` that carry the theme. Text stays 12px at every zoom.
+- **Colors** must be `#rrggbb` for the engine. `readColors` paints each CSS
+  color (variables, `oklch()`, translucent borders) on one pixel over the
+  background and reads it back.
+- **Numbers.** Ticks and labels take the format of their column. The engine only
+  knows Excel codes, so the scene names codes such as `series:2` and the
+  `ChartEnv.number` hook formats them with the sheets formatter.
+- **Tooltip.** `ChartEnv.onPoint` reports where each value was drawn;
+  `findHover` picks the slice, the nearest dot, or every series of the nearest
+  category.
+- **Data labels** are left out where they would cover an earlier one
+  (`ChartEnv.sparseLabels`); slides keep all of them, as Office does.
 
-```typescript
-type CartesianChartRendererProps = {
-  dataset: ChartDataset;
-  yAxisWidth: number;
-  showGridlines: boolean;
-  legendPosition: LegendPosition;
-};
-```
+Rules that differ from PowerPoint's defaults:
 
-#### Pie Renderer Props
-
-```typescript
-type PieChartRendererProps = {
-  dataset: PieDataset;
-  legendPosition: LegendPosition;
-};
-```
-
-#### Scatter Renderer Props
-
-```typescript
-type ScatterChartRendererProps = {
-  dataset: ChartDataset;
-  yAxisWidth: number;
-  showGridlines: boolean;
-  legendPosition: LegendPosition;
-};
-```
-
-#### Recharts Component Mapping
-
-| Type    | Recharts Components                    | Notes                          |
-| ------- | -------------------------------------- | ------------------------------ |
-| bar     | `BarChart`, `Bar`                      | Existing, extract to renderer  |
-| line    | `LineChart`, `Line`                    | Existing, extract to renderer  |
-| area    | `AreaChart`, `Area`                    | Fill with gradient, stroke     |
-| pie     | `PieChart`, `Pie`, `Cell`              | No axes, label on slices       |
-| scatter | `ScatterChart`, `Scatter`, `ZAxis`     | Both axes numeric              |
+- Value axes start at zero unless values lie on both sides of it.
+- Horizontal bars list the first category at the top.
+- Over 100% stacked bars, lines always use the right axis, since the left one
+  counts shares. When every series is on the right axis, the left one is used.
+- An area is two plots, a translucent fill and a line for its upper edge. An
+  empty cell is zero in the fill and a gap in the line.
+- Lines are straight, where Recharts smoothed them. A value with none beside it
+  gets a dot, since no line leads to it.
+- Scatter charts take x from the raw cell (`ChartDataset.xValues`). When no x is
+  a number, dots stand at 1, 2, 3 …, as in Excel.
 
 ### 5. Chart Editor Panel
 
@@ -227,12 +223,14 @@ structure using the existing `Tabs` component from Radix UI.
 
 Contains the data-binding controls:
 
-1. **Chart type** — dropdown with icon + label from registry
+1. **Chart type** — dropdown with icon + label from registry, followed by the
+   variants of that type (stacking, horizontal bars, donut)
 2. **Data range** — A1 input + Apply button + "Use selected range"
 3. **X-axis / Label column** — dropdown (label changes per chart type via
    registry)
 4. **Series / Value columns** — checkboxes (single select for pie via
-   `multiSeries` flag)
+   `multiSeries` flag). A selected series of an upright bar chart is shown as
+   bars or a line; a line can use the right axis
 
 When the chart type changes, the editor re-evaluates which controls to
 show based on `editorCapabilities`.
@@ -246,7 +244,8 @@ Contains style/presentation controls:
    (shown when `legendPosition` capability is true)
 3. **Gridlines** — toggle switch (shown when `gridlines` capability is
    true)
-4. **Color palette** — preset selector with color swatches
+4. **Data labels** — checkbox
+5. **Color palette** — preset selector
 
 ### 6. Color Palettes
 
@@ -301,7 +300,8 @@ On insert, `getDefaultChartTitle` names the chart after its series headers
 right, else below, kept inside the visible scrollable area when it fits,
 and to the right off screen otherwise — never on top of the data. A
 currency or percent source column makes the value axis tick in that format
-(`ChartDataset.valueFormat`); scatter keeps the plain formatter since one
+(`ChartDataset.valueFormats`, per series; an axis takes the format of its first
+series); scatter keeps the plain formatter since one
 formatter serves both of its numeric axes.
 
 Known limitation: detection is not persisted, so editing the source so that
@@ -316,10 +316,8 @@ User inserts chart
   → Yorkie doc.update() persists chart
   → ChartObjectLayer reads charts from root.sheets[tabId].charts
   → For each chart:
-      1. getChartEntry(chart.type) from registry
-      2. Build dataset via buildChartDataset() or buildPieDataset()
-      3. Resolve customization options (fallback to defaults)
-      4. Render via entry.renderer component
+      1. buildChartScene() resolves cells and options (fallback to defaults)
+      2. ChartCanvas paints the scene
   → Chart editor panel reads registry for Setup/Customize UI
 ```
 
@@ -329,6 +327,7 @@ All new `SheetChart` fields are optional with render-time defaults:
 - `legendPosition` defaults to `"bottom"` for cartesian, `"right"` for pie
 - `showGridlines` defaults to `true`
 - `colorPalette` defaults to `"default"`
+- `stacking` defaults to `"none"`; the other variants and data labels are off
 
 Existing charts with `type: "bar" | "line"` continue to work unchanged.
 
@@ -336,9 +335,10 @@ Existing charts with `type: "bar" | "line"` continue to work unchanged.
 
 The current lazy-loading strategy is preserved:
 - `ChartObjectLayer` and `ChartEditorPanel` are loaded via `React.lazy`
-- Individual chart renderers are imported statically within the lazy boundary
-  (they share the same Recharts dependency, so code-splitting per renderer
-  adds complexity without meaningful bundle savings)
+- The chart engine is loaded with them, from a chunk apart from the slides
+  editor (`slides-chart-engine` in `vite.config.ts`): 73 kB gzip for the first
+  chart of a sheet. An import from `themes/` or `view/editor/` of slides would
+  add the editor's 290 kB
 
 ### 10. Testing Strategy
 
@@ -346,7 +346,10 @@ The current lazy-loading strategy is preserved:
   building with numeric X values
 - **Unit tests** for chart-registry: all types registered, lookup
   returns correct entry
-- **Visual regression tests**: snapshot each chart type with sample data
+- **Scene and hover tests**
+  (`packages/frontend/tests/app/spreadsheet/charts/chart-scene.test.ts`): options that apply, axes,
+  and what the pointer hits, through the real engine
+- **Visual regression tests**: snapshot each chart type and variant
 - **Editor interaction tests**: tab switching, type change updates UI,
   pie enforces single series selection
 
@@ -354,10 +357,8 @@ The current lazy-loading strategy is preserved:
 
 | Risk | Impact | Mitigation |
 | ---- | ------ | ---------- |
-| Recharts PieChart has different API than cartesian charts | Medium | Separate renderer with dedicated props type |
 | Scatter with non-numeric X values produces empty chart | Low | Validate at dataset build time, show "Not enough numeric data" fallback |
 | Adding optional fields to Yorkie doc may cause issues with old clients | Low | All fields optional with render-time defaults; old clients ignore unknown fields |
-| Bundle size increase from new Recharts components | Low | Already lazy-loaded; Area/Scatter/Pie are part of the Recharts package |
 
 ## Phase Roadmap
 
@@ -367,10 +368,12 @@ The current lazy-loading strategy is preserved:
 - Setup/Customize editor tabs
 - Basic customization: title, legend, gridlines, color palette
 
-### Phase 2
-- Stacked / 100% stacked variants for bar, area
-- Combo chart (mixed series render types)
-- Horizontal bar (rename current "bar")
+### Phase 2, first part (done)
+- The slides chart engine in place of Recharts
+- Stacked / 100% stacked bars and areas, horizontal bars, combo with a right
+  axis, donut, data labels
+
+### Phase 2, rest
 - Multiple data range combination
 - Row/column switch, header recognition toggle
 - Axis options: min/max, log scale
@@ -379,7 +382,7 @@ The current lazy-loading strategy is preserved:
 - Histogram, candlestick, waterfall
 - Treemap, organizational
 - Radar, gauge, scorecard
-- Trendlines, data labels, error bars
+- Trendlines, error bars (the engine draws them; they need options here)
 - Geo chart (requires map library)
 - Annotated timeline, table chart
 - SPARKLINE formula function

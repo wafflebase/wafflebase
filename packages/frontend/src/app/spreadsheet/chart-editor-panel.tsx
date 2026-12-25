@@ -13,7 +13,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ChartType, SheetChart, SpreadsheetDocument } from "@/types/worksheet";
+import type {
+  ChartStacking,
+  ChartType,
+  SheetChart,
+  SpreadsheetDocument,
+} from "@/types/worksheet";
 import {
   NO_X_AXIS_COLUMN,
   detectChartSourceLayout,
@@ -23,6 +28,7 @@ import {
   resolveChartColumns,
 } from "./chart-utils";
 import { getAllChartEntries, getChartEntry } from "./charts/chart-registry";
+import { chartLines, chartVariants } from "./charts/chart-scene";
 import { chartMessages } from "./chart.messages";
 
 /** Select value for "no X-axis column" (Radix forbids an empty item value). */
@@ -73,6 +79,11 @@ export function ChartEditorPanel({
     (column) => column.column !== xAxisColumn,
   );
   const selectedSeries = new Set(columnSelection.seriesColumns);
+  const variants = chartVariants(chart);
+  const { lines, rightAxis, isRightForced } = chartLines(
+    chart,
+    columnSelection.seriesColumns,
+  );
 
   const applyRange = (nextRange: string) => {
     const parsed = parseA1Range(nextRange);
@@ -101,6 +112,10 @@ export function ChartEditorPanel({
     if (defaults.xAxisColumn !== null) {
       patch.xAxisColumn = defaults.xAxisColumn;
     }
+
+    // The letters stand for other data now.
+    if (chart.lineColumns) patch.lineColumns = [];
+    if (chart.rightAxisColumns) patch.rightAxisColumns = [];
 
     onUpdateChart(chart.id, patch);
     setRangeInput(normalizedRange);
@@ -158,6 +173,20 @@ export function ChartEditorPanel({
     onUpdateChart(chart.id, {
       seriesColumns: Array.from(nextSeries),
     });
+  };
+
+  const toggleColumn = (
+    field: "lineColumns" | "rightAxisColumns",
+    column: string,
+    enabled: boolean,
+  ) => {
+    // What is drawn now, and what is kept of series that are not selected.
+    const drawn = field === "lineColumns" ? lines : rightAxis;
+    const kept = (chart[field] ?? []).filter((c) => !selectedSeries.has(c));
+    const next = new Set([...kept, ...drawn]);
+    if (enabled) next.add(column);
+    else next.delete(column);
+    onUpdateChart(chart.id, { [field]: Array.from(next) });
   };
 
   return (
@@ -218,6 +247,47 @@ export function ChartEditorPanel({
               </SelectContent>
             </Select>
           </section>
+
+          {capabilities.stacking && (
+            <section className="space-y-2">
+              <Label htmlFor="chart-stacking">{t.stacking}</Label>
+              <Select
+                value={variants.stacking}
+                onValueChange={(value) =>
+                  onUpdateChart(chart.id, { stacking: value as ChartStacking })
+                }
+              >
+                <SelectTrigger id="chart-stacking" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["none", "stacked", "percent"] as const).map((stacking) => (
+                    <SelectItem key={stacking} value={stacking}>
+                      {t.stackings[stacking]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </section>
+          )}
+
+          {capabilities.horizontal && (
+            <CheckboxRow
+              id="chart-horizontal"
+              label={t.horizontal}
+              checked={variants.horizontal}
+              onChange={(horizontal) => onUpdateChart(chart.id, { horizontal })}
+            />
+          )}
+
+          {capabilities.donut && (
+            <CheckboxRow
+              id="chart-donut"
+              label={t.donut}
+              checked={variants.donut}
+              onChange={(donut) => onUpdateChart(chart.id, { donut })}
+            />
+          )}
 
           <section className="space-y-2">
             <Label htmlFor="chart-range">{t.dataRange}</Label>
@@ -287,23 +357,67 @@ export function ChartEditorPanel({
               </p>
             ) : (
               <div className="space-y-2">
-                {seriesCandidates.map((column) => (
-                  <label
-                    key={column.column}
-                    className="flex cursor-pointer items-center justify-between rounded-sm border px-2 py-1.5 hover:bg-muted/40"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{column.label}</p>
-                      <p className="text-xs text-muted-foreground">{column.column}</p>
+                {seriesCandidates.map(({ column, label }) => {
+                  const selected = selectedSeries.has(column);
+                  const asLine = lines.includes(column);
+                  const isRight = rightAxis.includes(column);
+                  return (
+                    <div key={column} className="rounded-sm border">
+                      <label className="flex cursor-pointer items-center justify-between px-2 py-1.5 hover:bg-muted/40">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{label}</p>
+                          <p className="text-xs text-muted-foreground">{column}</p>
+                        </div>
+                        <Checkbox
+                          checked={selected}
+                          onCheckedChange={(checked) =>
+                            handleSeriesToggle(column, checked === true)
+                          }
+                        />
+                      </label>
+                      {selected && (variants.canMixLines || asLine) && (
+                        <div className="flex min-h-9 items-center justify-between gap-2 border-t px-2 py-1">
+                          {variants.canMixLines ? (
+                            <Select
+                              value={asLine ? "line" : "bars"}
+                              onValueChange={(value) =>
+                                toggleColumn("lineColumns", column, value === "line")
+                              }
+                            >
+                              <SelectTrigger
+                                size="sm"
+                                className="w-28"
+                                aria-label={t.seriesAs(label)}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="bars">{t.asBars}</SelectItem>
+                                <SelectItem value="line">{t.asLine}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          ) : null}
+                          {asLine && !isRightForced && (
+                            <CheckboxRow
+                              id={`chart-right-axis-${column}`}
+                              label={t.rightAxis}
+                              ariaLabel={t.rightAxisFor(label)}
+                              checked={isRight}
+                              // One series has to stay on the left axis.
+                              disabled={
+                                !isRight &&
+                                rightAxis.length + 1 >= selectedSeries.size
+                              }
+                              onChange={(enabled) =>
+                                toggleColumn("rightAxisColumns", column, enabled)
+                              }
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <Checkbox
-                      checked={selectedSeries.has(column.column)}
-                      onCheckedChange={(checked) =>
-                        handleSeriesToggle(column.column, checked === true)
-                      }
-                    />
-                  </label>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -353,20 +467,28 @@ export function ChartEditorPanel({
           {capabilities.gridlines && (
             <section className="space-y-2">
               <Label>{t.gridlines}</Label>
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="chart-gridlines"
-                  checked={chart.showGridlines ?? true}
-                  onCheckedChange={(checked) =>
-                    onUpdateChart(chart.id, { showGridlines: checked === true })
-                  }
-                />
-                <Label htmlFor="chart-gridlines" className="text-sm font-normal">
-                  {t.showGridlines}
-                </Label>
-              </div>
+              <CheckboxRow
+                id="chart-gridlines"
+                label={t.showGridlines}
+                checked={chart.showGridlines ?? true}
+                onChange={(showGridlines) =>
+                  onUpdateChart(chart.id, { showGridlines })
+                }
+              />
             </section>
           )}
+
+          <section className="space-y-2">
+            <Label>{t.dataLabels}</Label>
+            <CheckboxRow
+              id="chart-data-labels"
+              label={t.showDataLabels}
+              checked={chart.showDataLabels ?? false}
+              onChange={(showDataLabels) =>
+                onUpdateChart(chart.id, { showDataLabels })
+              }
+            />
+          </section>
 
           <section className="space-y-2">
             <Label>{t.colorPalette}</Label>
@@ -391,5 +513,37 @@ export function ChartEditorPanel({
         </TabsContent>
       </Tabs>
     </aside>
+  );
+}
+
+function CheckboxRow({
+  id,
+  label,
+  ariaLabel,
+  checked,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  /** When the label alone does not tell it from others. */
+  ariaLabel?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox
+        id={id}
+        aria-label={ariaLabel}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(next) => onChange(next === true)}
+      />
+      <Label htmlFor={id} className="text-sm font-normal">
+        {label}
+      </Label>
+    </div>
   );
 }

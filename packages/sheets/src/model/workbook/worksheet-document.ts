@@ -14,6 +14,8 @@ import { sheetsModelMessages } from '../messages';
 
 export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'scatter';
 
+export type ChartStacking = 'none' | 'stacked' | 'percent';
+
 export type SheetChart = {
   id: string;
   type: ChartType;
@@ -30,6 +32,20 @@ export type SheetChart = {
   legendPosition?: 'top' | 'bottom' | 'right' | 'left' | 'none';
   showGridlines?: boolean;
   colorPalette?: string;
+  // Variants of a type are fields rather than types of their own: a client
+  // that does not know them still draws the base chart.
+  /** Bar and area. Absent ⇒ `'none'`. */
+  stacking?: ChartStacking;
+  /** Bar: the bars lie down. */
+  horizontal?: boolean;
+  /** Pie: with a hole. */
+  donut?: boolean;
+  /** Bar, upright: series columns drawn as lines over the bars. */
+  lineColumns?: string[];
+  /** Series columns drawn as lines that are measured on an axis at the right. */
+  rightAxisColumns?: string[];
+  /** Write the values (of a pie, the shares) on the chart. */
+  showDataLabels?: boolean;
 };
 
 export type SheetImage = {

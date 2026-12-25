@@ -455,6 +455,50 @@ describe('sheets_add_chart', () => {
     expect(result.structuredContent).toMatchObject({ anchor: 'E1' });
   });
 
+  it('passes the variants of a chart on', async () => {
+    const { v1, calls } = fakeV1({ ...TABS, [`POST ${T1}/charts`]: {} });
+    await run(
+      'sheets_add_chart',
+      {
+        document_id: 'd1',
+        type: 'bar',
+        data_range: 'A1:C6',
+        stacking: 'stacked',
+        line_columns: ['c'],
+        right_axis_columns: ['c'],
+        data_labels: true,
+      },
+      v1,
+    );
+    const post = calls.find((c) => c.method === 'POST');
+    expect((post?.arg as { chart: unknown }).chart).toMatchObject({
+      stacking: 'stacked',
+      lineColumns: ['C'],
+      rightAxisColumns: ['C'],
+      showDataLabels: true,
+    });
+  });
+
+  it.each([
+    [{ type: 'area', line_columns: ['C'] }, 'line_columns'],
+    [{ type: 'bar', horizontal: true, line_columns: ['C'] }, 'line_columns'],
+    [
+      { type: 'bar', series_columns: ['B'], line_columns: ['C'] },
+      'not in series_columns',
+    ],
+    [{ type: 'bar', right_axis_columns: ['C'] }, 'not drawn as a line'],
+  ])('refuses options the chart would ignore: %j', async (options, message) => {
+    const { v1, calls } = fakeV1({ ...TABS, [`POST ${T1}/charts`]: {} });
+    const result = await run(
+      'sheets_add_chart',
+      { document_id: 'd1', data_range: 'A1:C6', ...options },
+      v1,
+    );
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain(message);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
   it('reads data from another tab and anchors at A1 by default', async () => {
     const { v1, calls } = fakeV1({
       ...TABS,

@@ -51,11 +51,15 @@ describe("chart-registry", () => {
     expect(entry.category).toBe("scatter");
   });
 
-  it("all chart types have renderers", () => {
-    const entries = getAllChartEntries();
-    for (const entry of entries) {
-      expect(entry.renderer, `${entry.type} should have a renderer`).toBeTruthy();
-    }
+  it("offers each variant to the types that have it", () => {
+    const having = (flag: "stacking" | "horizontal" | "donut") =>
+      getAllChartEntries()
+        .filter((entry) => entry.editorCapabilities[flag])
+        .map((entry) => entry.type)
+        .sort();
+    expect(having("stacking")).toEqual(["area", "bar"]);
+    expect(having("horizontal")).toEqual(["bar"]);
+    expect(having("donut")).toEqual(["pie"]);
   });
 
   it("each entry has an icon component", () => {

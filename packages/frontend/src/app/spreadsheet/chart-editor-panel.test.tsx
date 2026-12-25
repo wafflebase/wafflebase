@@ -155,3 +155,62 @@ describe("ChartEditorPanel X-axis picker", () => {
     });
   });
 });
+
+describe("ChartEditorPanel chart variants", () => {
+  function panel(over: Partial<SheetChart>) {
+    const onUpdateChart = vi.fn();
+    render(
+      <ChartEditorPanel
+        root={labelled}
+        chart={makeChart(over)}
+        open
+        onClose={() => {}}
+        onUpdateChart={onUpdateChart}
+        getSelectionRange={() => null}
+      />,
+    );
+    return onUpdateChart;
+  }
+
+  it("offers each type its own options", () => {
+    panel({ type: "pie" });
+    expect(screen.getByRole("checkbox", { name: "Donut" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Stacking" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Horizontal bars" })).toBeNull();
+  });
+
+  it("lays bars down, which leaves no series to draw as a line", () => {
+    const onUpdateChart = panel({ horizontal: true });
+    expect(screen.queryByRole("combobox", { name: "Show Sales as" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Horizontal bars" }));
+    expect(onUpdateChart).toHaveBeenCalledWith("chart-1", { horizontal: false });
+  });
+
+  it("draws a series as a line, and then on the right axis", () => {
+    const onUpdateChart = panel({ lineColumns: ["C"] });
+    const sales = screen.getByRole("combobox", { name: "Show Sales as" });
+    fireEvent.keyDown(sales, { key: "Enter" });
+    fireEvent.click(screen.getByRole("option", { name: "Line" }));
+    expect(onUpdateChart).toHaveBeenCalledWith("chart-1", {
+      lineColumns: ["C", "B"],
+    });
+  });
+
+  it("offers the right axis to lines only", () => {
+    const onUpdateChart = panel({ lineColumns: ["C"] });
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Right axis for/ }));
+    expect(onUpdateChart).toHaveBeenCalledWith("chart-1", {
+      rightAxisColumns: ["C"],
+    });
+  });
+
+  it("keeps one series on the left axis", () => {
+    panel({ type: "line", rightAxisColumns: ["C"] });
+    const [left, right] = screen.getAllByRole("checkbox", {
+      name: /^Right axis for/,
+    });
+    expect(left).toBeDisabled();
+    expect(right).toBeEnabled();
+    expect(right).toBeChecked();
+  });
+});

@@ -7,12 +7,6 @@ import {
   IconChartPie,
   IconChartDots,
 } from "@tabler/icons-react";
-import type { ChartDataset } from "../chart-utils";
-import { AreaChartRenderer } from "./area-chart-renderer";
-import { BarChartRenderer } from "./bar-chart-renderer";
-import { LineChartRenderer } from "./line-chart-renderer";
-import { PieChartRenderer } from "./pie-chart-renderer";
-import { ScatterChartRenderer } from "./scatter-chart-renderer";
 
 export type ChartCategory = "cartesian" | "radial" | "scatter";
 
@@ -22,14 +16,12 @@ export type EditorCapabilities = {
   multiSeries: boolean;
   gridlines: boolean;
   legendPosition: boolean;
-};
-
-export type ChartRendererProps = {
-  dataset: ChartDataset;
-  yAxisWidth: number;
-  showGridlines: boolean;
-  legendPosition: "top" | "bottom" | "right" | "left" | "none";
-  formatYAxisTick: (value: number | string) => string;
+  /** Series can stand on each other. */
+  stacking: boolean;
+  /** Bars can lie down. */
+  horizontal: boolean;
+  /** A hole can be cut in the middle. */
+  donut: boolean;
 };
 
 export type ChartRegistryEntry = {
@@ -37,8 +29,6 @@ export type ChartRegistryEntry = {
   icon: ComponentType<{ size: number }>;
   category: ChartCategory;
   editorCapabilities: EditorCapabilities;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Pie and cartesian renderers have distinct prop shapes; caller branches by category.
-  renderer: ComponentType<any> | null;
 };
 
 const registry = new Map<ChartType, ChartRegistryEntry>();
@@ -54,8 +44,10 @@ const entries: ChartRegistryEntry[] = [
       multiSeries: true,
       gridlines: true,
       legendPosition: true,
+      stacking: true,
+      horizontal: true,
+      donut: false,
     },
-    renderer: BarChartRenderer,
   },
   {
     type: "line",
@@ -67,8 +59,10 @@ const entries: ChartRegistryEntry[] = [
       multiSeries: true,
       gridlines: true,
       legendPosition: true,
+      stacking: false,
+      horizontal: false,
+      donut: false,
     },
-    renderer: LineChartRenderer,
   },
   {
     type: "area",
@@ -80,8 +74,10 @@ const entries: ChartRegistryEntry[] = [
       multiSeries: true,
       gridlines: true,
       legendPosition: true,
+      stacking: true,
+      horizontal: false,
+      donut: false,
     },
-    renderer: AreaChartRenderer,
   },
   {
     type: "pie",
@@ -93,8 +89,10 @@ const entries: ChartRegistryEntry[] = [
       multiSeries: false,
       gridlines: false,
       legendPosition: true,
+      stacking: false,
+      horizontal: false,
+      donut: true,
     },
-    renderer: PieChartRenderer,
   },
   {
     type: "scatter",
@@ -106,8 +104,10 @@ const entries: ChartRegistryEntry[] = [
       multiSeries: true,
       gridlines: true,
       legendPosition: true,
+      stacking: false,
+      horizontal: false,
+      donut: false,
     },
-    renderer: ScatterChartRenderer,
   },
 ];
 
@@ -128,19 +128,4 @@ export function getChartEntry(type: ChartType): ChartRegistryEntry {
 
 export function getAllChartEntries(): ChartRegistryEntry[] {
   return [...registry.values()];
-}
-
-export type LegendPosition = ChartRendererProps["legendPosition"];
-
-export function getLegendProps(legendPosition: LegendPosition) {
-  return {
-    verticalAlign:
-      legendPosition === "top" || legendPosition === "bottom"
-        ? legendPosition
-        : undefined,
-    align:
-      legendPosition === "left" || legendPosition === "right"
-        ? legendPosition
-        : undefined,
-  } as const;
 }

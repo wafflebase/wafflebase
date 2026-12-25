@@ -58,6 +58,7 @@ const MAX_OBJECT_PX = 4000;
 
 const CHART_TYPES = ['bar', 'line', 'area', 'pie', 'scatter'] as const;
 const LEGEND_POSITIONS = ['top', 'bottom', 'right', 'left', 'none'] as const;
+const STACKINGS = ['none', 'stacked', 'percent'] as const;
 const CONDITIONS = [
   'isEmpty',
   'isNotEmpty',
@@ -516,6 +517,32 @@ export const SHEETS_TOOLS: ToolDef[] = [
       width: z.number().min(100).max(MAX_OBJECT_PX).optional(),
       height: z.number().min(100).max(MAX_OBJECT_PX).optional(),
       legend_position: z.enum(LEGEND_POSITIONS).optional(),
+      stacking: z
+        .enum(STACKINGS)
+        .optional()
+        .describe('bar and area: stack the series; percent makes 100% stacks'),
+      horizontal: z
+        .boolean()
+        .optional()
+        .describe('bar: bars lie down; good for long category names'),
+      donut: z.boolean().optional().describe('pie: with a hole'),
+      line_columns: z
+        .array(z.string())
+        .max(50)
+        .optional()
+        .describe('bar, not horizontal: series columns drawn as lines'),
+      right_axis_columns: z
+        .array(z.string())
+        .max(50)
+        .optional()
+        .describe(
+          'Series columns drawn as lines (all of a line chart, line_columns ' +
+            'of a bar chart) that are measured on a second axis at the right',
+        ),
+      data_labels: z
+        .boolean()
+        .optional()
+        .describe('Write the values (pie: the shares) on the chart'),
     }),
     async handler(args, { v1 }) {
       const bounds = parseRange(args.data_range);
@@ -526,6 +553,30 @@ export const SHEETS_TOOLS: ToolDef[] = [
       const seriesColumns = args.series_columns?.map((c) =>
         columnLetter(c, bounds, 'series_columns'),
       );
+      const lineColumns = args.line_columns?.map((c) =>
+        columnLetter(c, bounds, 'line_columns'),
+      );
+      const rightAxisColumns = args.right_axis_columns?.map((c) =>
+        columnLetter(c, bounds, 'right_axis_columns'),
+      );
+      // The chart would ignore these, and the reply would claim they are set.
+      if (lineColumns?.length && (args.type !== 'bar' || args.horizontal)) {
+        throw new Error('line_columns needs type "bar" that is not horizontal');
+      }
+      const lines = args.type === 'line' ? seriesColumns : (lineColumns ?? []);
+      const notPlotted = lineColumns?.find(
+        (c) => seriesColumns && !seriesColumns.includes(c),
+      );
+      if (notPlotted) {
+        throw new Error(`line_columns "${notPlotted}" is not in series_columns`);
+      }
+      const notLine = rightAxisColumns?.find((c) => lines && !lines.includes(c));
+      if (notLine) {
+        throw new Error(
+          `right_axis_columns "${notLine}" is not drawn as a line; ` +
+            'list it in line_columns of a bar chart, or use type "line"',
+        );
+      }
       const explicitAnchor = args.anchor
         ? toA1(parseA1(args.anchor))
         : undefined;
@@ -555,6 +606,16 @@ export const SHEETS_TOOLS: ToolDef[] = [
         height: args.height ?? 260,
         ...(args.legend_position
           ? { legendPosition: args.legend_position }
+          : {}),
+        ...(args.stacking ? { stacking: args.stacking } : {}),
+        ...(args.horizontal !== undefined
+          ? { horizontal: args.horizontal }
+          : {}),
+        ...(args.donut !== undefined ? { donut: args.donut } : {}),
+        ...(lineColumns ? { lineColumns } : {}),
+        ...(rightAxisColumns ? { rightAxisColumns } : {}),
+        ...(args.data_labels !== undefined
+          ? { showDataLabels: args.data_labels }
           : {}),
       };
       const path = tabPath(args.document_id, tab.id, 'charts');
