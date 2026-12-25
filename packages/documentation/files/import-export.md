@@ -63,7 +63,7 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.csv`, `.tsv` | The values, in one tab named after the file. A `.csv` can use a comma, semicolon, tab, or pipe between values; the separator is detected for you. |
 | `.json`, `.jsonl`, `.ndjson` | One row per object, with the keys as a bold header row. A file can hold one object, an array of objects, or one object per line. |
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
-| `.docx` | Paragraphs, headings, lists, tables, images, inline formatting, headers and footers, and page size and margins |
+| `.docx` | Paragraphs, headings, lists, tables, images, links, inline formatting, formatting from styles, headers and footers, and page size and margins |
 | `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
 | `.pptx` | Slides, text boxes, shapes, images, tables, charts, SmartArt, groups, theme colors, transitions, and animations |
 

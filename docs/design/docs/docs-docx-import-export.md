@@ -245,8 +245,9 @@ Location: `packages/docs/src/import/docx-importer.ts`
 
 1. **Unzip** the .docx using JSZip.
 2. **Parse `word/document.xml`** into an XML DOM.
-3. **Parse `word/styles.xml`** to resolve named styles (e.g., `"a3"` table style).
-4. **Parse `word/numbering.xml`** if lists exist.
+3. **Parse `word/styles.xml`**, the theme and `settings.xml` to resolve
+   inherited formatting (see "Style resolution").
+4. **Parse `word/numbering.xml`** and run Word's counters (see "Lists").
 5. **Parse `word/_rels/document.xml.rels`** to map relationship IDs to media files.
 6. **Walk `<w:body>`** and convert each element:
 
@@ -271,6 +272,61 @@ part not end with a table.
 7. **Upload extracted images** to the image service, replace embedded
    references with URLs.
 
+#### Style resolution
+
+`import/docx-styles.ts` merges the layers of ECMA-376 §17.7.2, lowest first:
+Word's built-in defaults, `w:docDefaults`, the table style chain, the
+paragraph style chain, the character style chain, direct formatting. The
+merged `w:pPr` / `w:rPr` goes through the mappers below, which therefore see
+inherited values as if they were direct.
+
+- Values land on the blocks, not in `Document.styles`: the DOCX exporter,
+  markdown and the content API read blocks only.
+- Spacing is marked authored, as in the Hangul importer, so a page looks as it
+  did in Word. Redefining a named style afterwards therefore does not move
+  imported paragraphs; applying a style to one does, since that clears the
+  markers.
+- The built-in defaults (single spacing, 10 pt Times New Roman) apply only when
+  the file has `w:docDefaults`. Word and Google Docs always write it; this
+  package's own export does not, and leaves the gaps to the named styles.
+- Block type comes from the style *name* (`heading 1`, `Title`), followed
+  through `basedOn`. Style ids are localized and arbitrary, so they are only a
+  fallback for an id `styles.xml` does not define.
+- A run with Hangul, kana or ideographs takes the East Asian font slot whole,
+  Latin letters and digits included, where Word switches font per character.
+  `eaFontFamily` would say it exactly, but it is a presentation-only field
+  the document codec does not store. Theme fonts resolve through the theme,
+  by `w:themeFontLang` script when the slot itself is empty.
+- Headings store `bold: false` / `italic: false` when Word says so, because the
+  named style would add its own. Automatic color is left unset: a stored black
+  would be unreadable on the dark page, so an automatically colored Heading
+  3 to 6 shows the named style's grey.
+- Not read: conditional table formatting (`w:tblStylePr`), and
+  `w:lineRule="atLeast"`, which is still approximated as a multiplier.
+
+#### Lists
+
+`import/docx-numbering.ts` counts as Word does, across the whole document. The
+editor counts a list from its neighbours, so a paragraph becomes a native
+`list-item` only when the editor would show the same label, with
+`marker.marginLevel`, `marker.numbering` and `marker.startAt` set to make that
+so. Otherwise the label is written into the text: multi-level numbers (`1.1`),
+templates (`제1조`), formats without a scheme (`가.`), numbered headings, and in
+table cells anything but `1.` counted from the start of the cell (the cell
+painter knows no other). Such a label is right at import but does not renumber.
+Each header and footer counts on its own.
+
+#### Links and images
+
+`import/docx-links.ts` handles links: external `w:hyperlink` targets and `HYPERLINK` fields become `href` when
+`isSafeUrl` accepts them; internal anchors stay plain text. Images are
+identified by their bytes, under the policy the Hangul importer uses
+(`toDisplayable`). WMF, EMF, BMP and TIFF go through the caller's
+`convertImage` (the web app shares the Hangul importer's); what cannot be shown
+is skipped and reported through `onImageSkipped` rather than failing the
+import. A failed upload of a supported image still fails it, so it can be
+retried.
+
 ### 2.3 Style Mapping
 
 #### Paragraph Properties (`<w:pPr>`)
@@ -278,12 +334,15 @@ part not end with a table.
 | OOXML Property | Docs BlockStyle Field |
 |----------------|-----------------------|
 | `<w:jc w:val="center">` | `alignment: 'center'` |
-| `<w:jc w:val="both">` | `alignment: 'justify'` |
+| `<w:jc w:val="both">`, `"distribute"` | `alignment: 'justify'` |
+| `<w:jc w:val="right">`, `"end"` | `alignment: 'right'` |
 | `<w:spacing w:line="360">` | `lineHeight: 1.5` (line/240 = multiplier) |
 | `<w:spacing w:before="120">` | `marginTop` (twips → px: value / 20 × 96/72) |
 | `<w:spacing w:after="120">` | `marginBottom` (twips → px) |
 | `<w:ind w:firstLine="720">` | `textIndent` (twips → px) |
+| `<w:ind w:hanging="360">` | negative `textIndent` (twips → px) |
 | `<w:ind w:left="720">` | `marginLeft` (twips → px) |
+| `<w:spacing w:line="400" w:lineRule="exact">` | `lineHeightPt: 20` |
 | `<w:pStyle w:val="1">` | `type: 'heading'`, map style ID to heading level |
 
 #### Run Properties (`<w:rPr>`)
@@ -296,6 +355,7 @@ part not end with a table.
 | `<w:strike/>` | `strikethrough: true` |
 | `<w:sz w:val="24"/>` | `fontSize: 12` (half-points → points) |
 | `<w:rFonts w:ascii="Arial"/>` | `fontFamily: 'Arial'` |
+| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points) |
 | `<w:color w:val="FF0000"/>` | `color: '#FF0000'` |
 | `<w:highlight w:val="yellow"/>` | `backgroundColor: '#FFFF00'` |
 | `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` |

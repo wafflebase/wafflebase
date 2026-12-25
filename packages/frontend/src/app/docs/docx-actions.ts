@@ -26,16 +26,24 @@ export async function importDocx(
     total: number;
     fileName: string;
   }) => void,
-): Promise<{ doc: DocsDocument; fileName: string }> {
+): Promise<{ doc: DocsDocument; fileName: string; imagesSkipped: number }> {
   const buffer = await file.arrayBuffer();
+  let imagesSkipped = 0;
   const doc = await DocxImporter.import(
     buffer,
     docsImageUploader,
     onProgress
       ? (done, total) => onProgress({ done, total, fileName: file.name })
       : undefined,
+    {
+      // Loaded on the first WMF/EMF/BMP/TIFF: few documents carry one, and
+      // the metafile rasterizer comes with the Hangul importer's chunk.
+      convertImage: async (bytes, mime) =>
+        (await import("./hwp-actions")).browserImageConverter(bytes, mime),
+      onImageSkipped: () => imagesSkipped++,
+    },
   );
-  return { doc, fileName: file.name };
+  return { doc, fileName: file.name, imagesSkipped };
 }
 
 /**

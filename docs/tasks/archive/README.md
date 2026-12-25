@@ -6,12 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 807
+Total archived tasks: 809
 
-## 2026/12 (96 tasks)
+## 2026/12 (98 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| docx import fidelity (2026-12-25) | [20261225-docx-import-fidelity-todo.md](./2026/12/20261225-docx-import-fidelity-todo.md) | [20261225-docx-import-fidelity-lessons.md](./2026/12/20261225-docx-import-fidelity-lessons.md) |
+| backend event loop stall (2026-12-24) | [20261224-backend-event-loop-stall-todo.md](./2026/12/20261224-backend-event-loop-stall-todo.md) | [20261224-backend-event-loop-stall-lessons.md](./2026/12/20261224-backend-event-loop-stall-lessons.md) |
 | desktop ci runner (2026-12-24) | [20261224-desktop-ci-runner-todo.md](./2026/12/20261224-desktop-ci-runner-todo.md) | [20261224-desktop-ci-runner-lessons.md](./2026/12/20261224-desktop-ci-runner-lessons.md) |
 | hwp char scale (2026-12-24) | [20261224-hwp-char-scale-todo.md](./2026/12/20261224-hwp-char-scale-todo.md) | [20261224-hwp-char-scale-lessons.md](./2026/12/20261224-hwp-char-scale-lessons.md) |
 | notes preview perf (2026-12-24) | [20261224-notes-preview-perf-todo.md](./2026/12/20261224-notes-preview-perf-todo.md) | [20261224-notes-preview-perf-lessons.md](./2026/12/20261224-notes-preview-perf-lessons.md) |
