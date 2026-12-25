@@ -320,7 +320,12 @@ This makes column A 180 pixels wide and resets column B.
 | `title`, `xAxisColumn`, `colorPalette` | No | Strings |
 | `seriesColumns` | No | Array of strings |
 | `legendPosition` | No | `top`, `bottom`, `right`, `left`, or `none` |
-| `showGridlines` | No | Boolean |
+| `showGridlines`, `showDataLabels` | No | Booleans |
+| `stacking` | No | `none`, `stacked`, or `percent`, for `bar` and `area` |
+| `horizontal` | No | Boolean. The bars of a `bar` chart lie down |
+| `donut` | No | Boolean. A `pie` chart with a hole |
+| `lineColumns` | No | Array of strings. Series columns that an upright `bar` chart draws as lines |
+| `rightAxisColumns` | No | Array of strings. Columns drawn as lines that use a second axis at the right |
 
 ### Floating images
 

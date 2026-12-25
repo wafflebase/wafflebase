@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent } from "react";
-import { formatValue, parseRef, Spreadsheet } from "@wafflebase/sheets";
+import { parseRef, Spreadsheet } from "@wafflebase/sheets";
 import {
   type DraftLayout,
   type HandlePosition,
@@ -17,14 +17,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 import { IconDotsVertical, IconPencil, IconTrash } from "@tabler/icons-react";
-import {
-  buildChartDataset,
-  buildPieDataset,
-  type ChartValueFormat,
-} from "./chart-utils";
-import { getChartEntry } from "./charts/chart-registry";
+import { ChartCanvas } from "./charts/chart-canvas";
+import { buildChartScene, isSceneEmpty } from "./charts/chart-scene";
 import { chartMessages } from "./chart.messages";
-import { intlLocale } from "@/lib/i18n/format";
 
 type ChartObjectLayerProps = {
   spreadsheet: Spreadsheet | undefined;
@@ -38,26 +33,6 @@ type ChartObjectLayerProps = {
   onUpdateChart: (chartId: string, patch: Partial<SheetChart>) => void;
   renderVersion: number;
 };
-
-const MIN_Y_AXIS_WIDTH = 40;
-const MAX_Y_AXIS_WIDTH = 96;
-
-// Built on first use, not at import: the UI locale is read when formatting.
-let compactTickFormatterCache: Intl.NumberFormat | undefined;
-let plainTickFormatterCache: Intl.NumberFormat | undefined;
-
-function compactTickFormatter(): Intl.NumberFormat {
-  return (compactTickFormatterCache ??= new Intl.NumberFormat(intlLocale(), {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }));
-}
-
-function plainTickFormatter(): Intl.NumberFormat {
-  return (plainTickFormatterCache ??= new Intl.NumberFormat(intlLocale(), {
-    maximumFractionDigits: 2,
-  }));
-}
 
 /**
  * Renders the ChartObjectLayer component.
@@ -201,38 +176,7 @@ function ChartObject({
   const top = anchorRect.top + layout.offsetY * zoom;
 
   const t = chartMessages();
-  const entry = getChartEntry(chart.type);
-  const Renderer = entry.renderer;
-  const showGridlines = chart.showGridlines ?? true;
-  const legendPosition = chart.legendPosition ?? (entry.category === "radial" ? "right" : "bottom");
-
-  // Build dataset based on category
-  const isPie = entry.category === "radial";
-  const dataset = isPie ? null : buildChartDataset(root, chart, chart.colorPalette);
-  const pieDataset = isPie ? buildPieDataset(root, chart, chart.colorPalette) : null;
-
-  // Scatter charts need numeric X-axis values for proper axis scaling
-  if (entry.category === "scatter" && dataset) {
-    for (const row of dataset.rows) {
-      const xVal = row[dataset.xKey];
-      if (typeof xVal === "string") {
-        const num = Number(xVal.replace(/,/g, ""));
-        if (Number.isFinite(num)) {
-          row[dataset.xKey] = num;
-        }
-      }
-    }
-  }
-  // Scatter plots numbers on both axes through one formatter, so only the
-  // category charts take the source column's currency/percent format.
-  const formatValueTick =
-    entry.category === "scatter"
-      ? formatYAxisTick
-      : getValueTickFormatter(dataset?.valueFormat);
-  const yAxisWidth = dataset ? getYAxisWidth(dataset, formatValueTick) : 0;
-  const isEmpty = isPie
-    ? !pieDataset || pieDataset.entries.length === 0
-    : !dataset || dataset.rows.length === 0 || dataset.series.length === 0;
+  const scene = buildChartScene(root, chart);
 
   return (
     <div
@@ -311,26 +255,16 @@ function ChartObject({
         )}
       </div>
       <div className="relative min-h-0 flex-1 p-2">
-        {isEmpty ? (
+        {isSceneEmpty(scene) ? (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
             {t.notEnoughData(chart.sourceRange)}
           </div>
-        ) : Renderer ? (
-          isPie ? (
-            <Renderer dataset={pieDataset} legendPosition={legendPosition} />
-          ) : (
-            <Renderer
-              dataset={dataset}
-              yAxisWidth={yAxisWidth}
-              showGridlines={showGridlines}
-              legendPosition={legendPosition}
-              formatYAxisTick={formatValueTick}
-            />
-          )
         ) : (
-          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            {t.unsupported}
-          </div>
+          <ChartCanvas scene={scene} label={t.describe(
+              t.types[chart.type],
+              chart.title || t.untitled,
+              scene.dataset.series.map((s) => s.label),
+            )} />
         )}
       </div>
       {selected && (
@@ -343,75 +277,4 @@ function ChartObject({
       )}
     </div>
   );
-}
-
-function formatYAxisTick(value: number | string): string {
-  const numeric = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(numeric)) {
-    return String(value);
-  }
-
-  if (Math.abs(numeric) >= 10_000) {
-    return compactTickFormatter().format(numeric);
-  }
-
-  return plainTickFormatter().format(numeric);
-}
-
-/**
- * The value-axis tick formatter for a dataset: a currency or percent source
- * column ticks in its own format (`$1,200.00`, `12.00%`), large currency
- * amounts compactly (`$12K`); anything else keeps the plain formatter.
- */
-function getValueTickFormatter(
-  valueFormat: ChartValueFormat | undefined,
-): (value: number | string) => string {
-  if (!valueFormat) return formatYAxisTick;
-  // Gate on the format, not on `cu` alone: a stale `cu` can outlive a switch
-  // to percent, and percent ticks must not render as `$10K`.
-  const isCurrency =
-    valueFormat.nf === "currency" || valueFormat.nf === "accounting";
-  const compactCurrency =
-    isCurrency && valueFormat.cu ? safeCompactCurrency(valueFormat.cu) : null;
-  return (value) => {
-    const numeric = typeof value === "number" ? value : Number(value);
-    if (!Number.isFinite(numeric)) return String(value);
-    if (compactCurrency && Math.abs(numeric) >= 10_000) {
-      return compactCurrency.format(numeric);
-    }
-    return formatValue(String(numeric), valueFormat.nf, valueFormat.dp, {
-      currency: valueFormat.cu,
-    });
-  };
-}
-
-function safeCompactCurrency(currency: string): Intl.NumberFormat | null {
-  try {
-    return new Intl.NumberFormat(intlLocale(), {
-      style: "currency",
-      currency,
-      notation: "compact",
-      maximumFractionDigits: 1,
-    });
-  } catch {
-    return null;
-  }
-}
-
-function getYAxisWidth(
-  dataset: {
-    rows: Record<string, unknown>[];
-    series: { key: string }[];
-  },
-  formatTick: (value: number | string) => string,
-): number {
-  let maxLen = 0;
-  for (const row of dataset.rows) {
-    for (const s of dataset.series) {
-      const v = row[s.key];
-      const str = typeof v === "number" ? formatTick(v) : String(v ?? "");
-      if (str.length > maxLen) maxLen = str.length;
-    }
-  }
-  return Math.max(MIN_Y_AXIS_WIDTH, Math.min(MAX_Y_AXIS_WIDTH, maxLen * 8 + 16));
 }

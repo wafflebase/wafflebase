@@ -39,8 +39,14 @@ export type ChartDataset = {
   rows: Array<Record<string, string | number>>;
   series: ChartSeries[];
   config: Record<string, { label: string; color: string }>;
-  valueFormat?: ChartValueFormat;
+  /** Of every series that has one, by its key. */
+  valueFormats?: Record<string, ChartValueFormat>;
+  /** Scatter: the x of each row, whose category is text as the cell shows it. */
+  xValues?: Array<number | null>;
 };
+
+/** The key of the series a source column makes. */
+export const seriesKey = (column: string): string => `series_${column}`;
 
 /**
  * `xAxisColumn` value meaning "no label column": every column is a series
@@ -61,7 +67,10 @@ export type ChartSourceLayout = {
 };
 
 export type PieDatasetEntry = { name: string; value: number; color: string };
-export type PieDataset = { entries: PieDatasetEntry[] };
+export type PieDataset = {
+  entries: PieDatasetEntry[];
+  valueFormat?: ChartValueFormat;
+};
 
 export type ChartColumnOption = {
   column: string;
@@ -431,7 +440,8 @@ export function buildChartDataset(
   chart: Pick<
     SheetChart,
     "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
-  >,
+  > &
+    Partial<Pick<SheetChart, "type">>,
   palette?: string,
 ): ChartDataset {
   const sourceSheet = root.sheets[chart.sourceTabId];
@@ -477,7 +487,7 @@ export function buildChartDataset(
     }
 
     const label = getColumnLabel(sourceSheet, from.r, colIndex, headerRow);
-    const key = `series_${column}`;
+    const key = seriesKey(column);
     const chartSeries: ChartSeries = { key, label };
     series.push(chartSeries);
     resolvedSeries.push({ ...chartSeries, index: colIndex });
@@ -493,6 +503,7 @@ export function buildChartDataset(
 
   const xKey = "category";
   const rows: Array<Record<string, string | number>> = [];
+  const xValues: Array<number | null> = [];
   for (let r = firstDataRow; r <= to.r; r++) {
     const position = r - firstDataRow + 1;
     const row: Record<string, string | number> = {};
@@ -514,18 +525,27 @@ export function buildChartDataset(
 
     if (hasNumericSeries) {
       rows.push(row);
+      xValues.push(
+        xAxisIndex
+          ? toNumeric(getCellRawValue(sourceSheet, r, xAxisIndex))
+          : position,
+      );
     }
   }
 
-  const valueFormat = getValueFormat(
-    sourceSheet,
-    firstDataRow,
-    to.r,
-    resolvedSeries[0].index,
-  );
-  return valueFormat
-    ? { xKey, rows, series, config, valueFormat }
-    : { xKey, rows, series, config };
+  const valueFormats: Record<string, ChartValueFormat> = {};
+  for (const { key, index } of resolvedSeries) {
+    const format = getValueFormat(sourceSheet, firstDataRow, to.r, index);
+    if (format) valueFormats[key] = format;
+  }
+  return {
+    xKey,
+    rows,
+    series,
+    config,
+    ...(chart.type === "scatter" && { xValues }),
+    ...(Object.keys(valueFormats).length > 0 && { valueFormats }),
+  };
 }
 
 /**
@@ -582,7 +602,13 @@ export function buildPieDataset(
     });
   }
 
-  return { entries };
+  const valueFormat = getValueFormat(
+    sourceSheet,
+    firstDataRow,
+    to.r,
+    valueColIndex,
+  );
+  return valueFormat ? { entries, valueFormat } : { entries };
 }
 
 /**
@@ -702,7 +728,7 @@ function toColumnIndex(column: string): number | null {
   }
 }
 
-function normalizeColumnName(value: unknown): string | null {
+export function normalizeColumnName(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
   }

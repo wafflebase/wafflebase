@@ -49,8 +49,7 @@ const captureProfiles = [
 // captured from its own isolated page load — see SECTION_READY_SELECTOR
 // below and the `section` query param in harness/visual/page.tsx. This
 // keeps one section's mount cost (e.g. docs' editor canvases) from
-// perturbing another's rendering (e.g. recharts' JS-driven, non-CSS
-// chart entrance animation) during a shared capture pass.
+// perturbing another's rendering during a shared capture pass.
 const SECTION_SCENARIOS = {
   sheet: [
     "sheet-freeze-selection",
@@ -72,7 +71,17 @@ const SECTION_SCENARIOS = {
     "format-number",
   ],
   docs: ["docs-mixed-font-size-line", "docs-mixed-font-size-list-marker"],
-  chart: ["chart-bar", "chart-line", "chart-area", "chart-pie", "chart-scatter"],
+  chart: [
+    "chart-bar",
+    "chart-line",
+    "chart-area",
+    "chart-pie",
+    "chart-scatter",
+    "chart-bar-stacked",
+    "chart-bar-horizontal",
+    "chart-combo",
+    "chart-donut",
+  ],
   slides: [
     "slides-canvas-default-light",
     "slides-canvas-default-dark",
@@ -595,7 +604,12 @@ async function capturePass(context, profile, section, targets, captures) {
     page.on("console", (msg) => {
       if (msg.type() === "error") console.error("[page-console]", msg.text());
     });
-    await page.goto(profileUrl(profile, section), { waitUntil: "networkidle" });
+    await page.goto(profileUrl(profile, section), {
+      waitUntil: "networkidle",
+      // The first load transforms every module, which takes about a minute in
+      // an emulated container (the amd64 image on Apple silicon).
+      timeout: 180_000,
+    });
     await page.addStyleTag({
       content:
         "*,*::before,*::after{animation:none!important;transition:none!important;}",
@@ -673,8 +687,7 @@ async function captureScreenshots(playwright, fontCache) {
 
         // Per-section passes: each section gets its own isolated page
         // load, so one section's mount cost (e.g. docs' editor canvases)
-        // can never perturb another's rendering (e.g. recharts' JS-driven
-        // chart entrance animation) during a shared capture pass.
+        // can never perturb another's rendering during a shared capture pass.
         for (const section of SECTION_IDS) {
           const targets = visualTargets.filter((t) => t.section === section);
           await capturePass(context, profile, section, targets, captures);

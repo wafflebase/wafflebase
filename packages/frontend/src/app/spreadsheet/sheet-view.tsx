@@ -611,6 +611,18 @@ export function SheetView({
         if (patch.colorPalette !== undefined) {
           chart.colorPalette = patch.colorPalette;
         }
+        if (patch.stacking !== undefined) chart.stacking = patch.stacking;
+        if (patch.horizontal !== undefined) chart.horizontal = patch.horizontal;
+        if (patch.donut !== undefined) chart.donut = patch.donut;
+        if (patch.lineColumns !== undefined) {
+          chart.lineColumns = [...patch.lineColumns];
+        }
+        if (patch.rightAxisColumns !== undefined) {
+          chart.rightAxisColumns = [...patch.rightAxisColumns];
+        }
+        if (patch.showDataLabels !== undefined) {
+          chart.showDataLabels = patch.showDataLabels;
+        }
       });
     },
     [doc, readOnly, tabId],

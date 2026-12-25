@@ -46,10 +46,8 @@ type HarnessSection = "all" | "sheet" | "format" | "docs" | "chart" | "slides";
 /**
  * Read the section query-param the same way. Isolating each section onto
  * its own capture page (instead of one shared page) keeps one section's
- * mount cost from perturbing another's rendering during a shared capture
- * pass — e.g. the docs editor canvases mounting alongside recharts'
- * JS-driven (non-CSS) chart entrance animation used to shift which frame
- * of that animation the chart screenshot landed on. "all" (the default)
+ * mount cost (e.g. the docs editor canvases) from perturbing another's
+ * rendering during a shared capture pass. "all" (the default)
  * keeps today's full assembled page for manual browsing and for the one
  * `harness-root` full-page baseline.
  */

@@ -1,4 +1,5 @@
 export type {
+  ChartStacking,
   ChartType,
   SheetChart,
   WorksheetFilterState,

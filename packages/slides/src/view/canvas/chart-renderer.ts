@@ -1,12 +1,12 @@
 import { resolveFontFamily } from '@wafflebase/docs';
 import type { ChartElement, FreeformCommand } from '../../model/element';
-import { chartLook, readChartData } from '../../model/chart';
+import { chartLook, readChartData, type ChartFormat } from '../../model/chart';
 import { aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
 import { readPicture } from '../../model/picture';
 import { DOCS_PX_PER_PT } from '../../model/presentation';
 import type { ColorRole, Theme } from '../../model/theme';
 import { resolveColor } from '../../model/theme';
-import { layoutChart, type ChartMark, type TextStyle } from './chart-layout';
+import { layoutChart, type ChartEnv, type ChartMark, type TextStyle } from './chart-layout';
 import { slidesCanvasMessages } from './messages';
 import { paintFill } from './picture-renderer';
 import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
@@ -90,16 +90,32 @@ export function drawChart(
   const data = readChartData(stored);
   const format = chartLook(data);
   if (!format) return drawPlainChart(ctx, size, data, theme, opts);
+  const pxPerPt = (opts?.fontScale ?? 1) * DOCS_PX_PER_PT;
+  paintChart(ctx, size, data, format, { theme, pxPerPt, fonts: opts?.fonts });
+}
+
+/**
+ * Lay `data` out as `format` says and paint it at 0,0. For hosts that build
+ * the format themselves; `data` has been through `readChartData`, which bounds
+ * how much there is to draw.
+ */
+export function paintChart(
+  ctx: CanvasRenderingContext2D,
+  size: { w: number; h: number },
+  data: ChartElement['data'],
+  format: ChartFormat,
+  { fonts, ...env }: Omit<ChartEnv, 'measure'> & { fonts?: FontAliases },
+): void {
+  const { theme } = env;
   const setFont = ({ px, bold, italic, family }: TextStyle) => {
-    const drawn = resolveFontFamily(aliasFontFamily(family, opts?.fonts));
+    const drawn = resolveFontFamily(aliasFontFamily(family, fonts));
     ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${px}px ${drawn}`;
   };
   const measure = (text: string, style: TextStyle) => {
     setFont(style);
     return ctx.measureText(text).width;
   };
-  const pxPerPt = (opts?.fontScale ?? 1) * DOCS_PX_PER_PT;
-  for (const mark of layoutChart(data, format, size, { theme, pxPerPt, measure })) {
+  for (const mark of layoutChart(data, format, size, { ...env, measure })) {
     if (mark.kind === 'path') {
       drawPath(ctx, mark, theme);
       continue;

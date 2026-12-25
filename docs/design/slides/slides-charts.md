@@ -40,8 +40,6 @@ showed it without evaluating a formula.
   left in `unsupportedCharts` that Office writes.
 - **The lighting of 3-D charts.** `sp3d` and `scene3d` of a chart are not read;
   faces are shaded as those of the `cube` preset shape.
-- **Reusing the sheets renderers.** They are React + Recharts (SVG) and cannot
-  paint into the slides canvas or run on the server.
 
 ## Proposal Details
 
@@ -186,6 +184,14 @@ first export.
 **Trend lines** are fitted by least squares, on logarithms where Office does so.
 A curve the points do not define (too few, or not positive for a logarithm) is
 left out, as in PowerPoint.
+
+### Use by sheets
+
+Sheets paint their charts with `paintChart`, from a `ChartFormat` they build
+([charts.md](../sheets/charts.md)). Three hooks of `ChartEnv` are for such a
+host and unused by slides: `number` formats values, `onPoint` tells where each
+value of a flat plot is drawn, and `sparseLabels` leaves out labels that would
+cover others.
 
 ### PPTX export
 

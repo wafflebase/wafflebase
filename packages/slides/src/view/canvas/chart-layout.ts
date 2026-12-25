@@ -85,6 +85,29 @@ export interface ChartEnv {
   /** Canvas px per point. */
   pxPerPt: number;
   measure: (text: string, style: TextStyle) => number;
+  /**
+   * A host's own formatting of axis ticks and data labels. `undefined` leaves
+   * a value to its Excel format code.
+   */
+  number?: (value: number, code: string | undefined) => string | undefined;
+  /** Leave out data labels that would cover an earlier one. Office draws them all. */
+  sparseLabels?: boolean;
+  /** Told where each value of a flat bar, line, area, scatter, pie or doughnut plot is drawn. */
+  onPoint?: (hit: ChartHit) => void;
+}
+
+/** Where one value is, for whatever answers to the pointer. */
+export interface ChartHit {
+  /** Indexes into `data.series` and its values. */
+  series: number;
+  point: number;
+  /** The point itself, or the far end of a bar at the middle of its category. */
+  x: number;
+  y: number;
+  /** The plot it is in, between the axes. */
+  plot: Rect;
+  /** Of a pie or doughnut; angles in radians, clockwise from the right. */
+  slice?: { cx: number; cy: number; inner: number; outer: number; start: number; sweep: number };
 }
 
 export const LINE_HEIGHT = 1.2;
@@ -198,6 +221,7 @@ export class ChartLayout {
   readonly marks: ChartMark[] = [];
   /** Labels stand above every series. */
   readonly labelMarks: ChartMark[] = [];
+  private readonly labelBoxes: Rect[] = [];
   readonly em: number;
   /** Room left for the plot. */
   free: Rect;
@@ -244,6 +268,10 @@ export class ChartLayout {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  number(value: number, code: string | undefined): string {
+    return this.env.number?.(value, code) ?? formatNumber(value, code);
+  }
 
   style(text: ChartText): TextStyle {
     return {
@@ -581,14 +609,14 @@ export class ChartLayout {
     if (labels.series) parts.push(look.name);
     if (labels.category) {
       const x = look.series.x?.[i];
-      parts.push(x != null ? formatNumber(x, undefined) : (this.data.categories[i] ?? ''));
+      parts.push(x != null ? this.number(x, undefined) : (this.data.categories[i] ?? ''));
     }
-    if (labels.value && value != null) parts.push(formatNumber(value / unit, code));
+    if (labels.value && value != null) parts.push(this.number(value / unit, code));
     if (labels.percent && share !== undefined) {
-      parts.push(formatNumber(share, labels.numberFormat?.includes('%') ? labels.numberFormat : '0%'));
+      parts.push(this.number(share, labels.numberFormat?.includes('%') ? labels.numberFormat : '0%'));
     }
     const size = look.series.sizes?.[i];
-    if (labels.size && size != null) parts.push(formatNumber(size, code));
+    if (labels.size && size != null) parts.push(this.number(size, code));
     return parts.join(labels.separator ?? ', ');
   }
 
@@ -598,7 +626,12 @@ export class ChartLayout {
     const cy = y + (labels.offset?.y ?? 0) * this.size.h;
     const w = this.width(lines, style) + LABEL_GAP * style.px;
     const h = (lines.length * LINE_HEIGHT + 0.1) * style.px;
-    this.box({ x: cx - w / 2, y: cy - h / 2, w, h }, labels, this.labelMarks);
+    const box = { x: cx - w / 2, y: cy - h / 2, w, h };
+    if (this.env.sparseLabels) {
+      if (this.labelBoxes.some((b) => overlaps(b, box))) return;
+      this.labelBoxes.push(box);
+    }
+    this.box(box, labels, this.labelMarks);
     this.text(lines, cx, cy, style, 'center', labels.text?.rotation, this.labelMarks);
   }
 
@@ -773,7 +806,7 @@ export class ChartLayout {
       this.text([text], inner.x - 0.25 * style.px, y, style, 'right');
       if (format.keys) this.legendKey(plot, look, { x: left + 0.25 * style.px, y: y - 0.275 * style.px, w: 1.5 * style.px, h: 0.55 * style.px });
       look.values.forEach((v, i) => {
-        if (v !== null && i < names.length) cell(formatNumber(v, look.series.numberFormat), i, r + 1);
+        if (v !== null && i < names.length) cell(this.number(v, look.series.numberFormat), i, r + 1);
       });
     });
   }
@@ -831,7 +864,7 @@ export class ChartLayout {
       const make = (maxSteps: number) => valueScale(lo, hi, axis, { percent, maxSteps });
       const toLabels = (scale: Scale) =>
         scale.ticks.map((v) => {
-          const text = formatNumber(v / unit, code);
+          const text = this.number(v / unit, code);
           return { at: scale.at(v), lines: [text], width: this.env.measure(text, style) };
         });
       let scale = make(vertical ? Math.min(MAX_STEPS, Math.floor(length / (2 * style.px))) : MAX_STEPS);
@@ -1235,6 +1268,10 @@ export class ChartLayout {
           ? { x: along(inner, lo), y: up(inner, start + width), w: (hi - lo) * inner.w, h: width * inner.h }
           : { x: along(inner, start), y: up(inner, hi), w: width * inner.w, h: (hi - lo) * inner.h };
         [end.at[i], end.far[i]] = [bar, span[1]];
+        this.env.onPoint?.({
+          series: s.index, point: i, plot: inner,
+          ...(plot.horizontal ? { x: along(inner, b), y: up(inner, middle) } : { x: along(inner, middle), y: up(inner, b) }),
+        });
         const forward = b === a ? !group.value.reversed : b > a;
         if (bar.w > 0 && bar.h > 0) {
           const paint = this.pointPaint(plot, look, i, points);
@@ -1319,6 +1356,7 @@ export class ChartLayout {
       }
       points.forEach((p, i) => {
         if (!p || !inside(inner, p)) return;
+        if (look.values[i] != null) this.env.onPoint?.({ series: s.index, point: i, x: p.x, y: p.y, plot: inner });
         const point = own.get(i);
         if (!isArea) this.marker(plot, look, point, p);
         // The label of an area is in the middle of its band.
@@ -1435,6 +1473,12 @@ export class ChartLayout {
         const away = ((own.get(i)?.explosion ?? s.explosion ?? 0) / 100) * outer;
         const c = { x: center.x + Math.cos(mid) * away, y: center.y + Math.sin(mid) * away };
         if (sweep > 0) {
+          const middle = (r0 + r1) / 2;
+          this.env.onPoint?.({
+            series: s.index, point: i, plot: area,
+            x: c.x + Math.cos(mid) * middle, y: c.y + Math.sin(mid) * middle,
+            slice: { cx: c.x, cy: c.y, inner: r0, outer: r1, start: angle, sweep },
+          });
           this.path(slicePath(c, r0, r1, angle, sweep), { x: c.x - r1, y: c.y - r1, w: 2 * r1, h: 2 * r1 }, this.pointPaint(plot, look, i, own));
           this.sliceLabel(plot, look, own.get(i), i, share, c, r0, r1, mid, ring);
         }
@@ -1528,7 +1572,7 @@ export class ChartLayout {
     if (!group.value.hidden && group.value.tickLabels !== 'none') {
       for (const v of scale.ticks) {
         const p = spoke(0, scale.at(v));
-        this.text([formatNumber(v, group.value.numberFormat)], p.x - LABEL_GAP * axisStyle.px, p.y, axisStyle, 'right');
+        this.text([this.number(v, group.value.numberFormat)], p.x - LABEL_GAP * axisStyle.px, p.y, axisStyle, 'right');
       }
     }
     labels.forEach((name, i) => {
@@ -1548,6 +1592,8 @@ function unitName(unit: number): string {
 
 export const along = (r: Rect, t: number): number => r.x + t * r.w;
 export const up = (r: Rect, t: number): number => r.y + (1 - t) * r.h;
+const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 export const inside = (r: Rect, p: Point): boolean =>
   p.x >= r.x - 0.5 && p.x <= r.x + r.w + 0.5 && p.y >= r.y - 0.5 && p.y <= r.y + r.h + 0.5;
 

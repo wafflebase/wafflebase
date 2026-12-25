@@ -38,11 +38,20 @@ Tap **More formatting options** (⋮) at the right end of the toolbar, then sele
    | Option | What it does |
    |---|---|
    | **Chart type** | **Bar chart**, **Line chart**, **Area chart**, **Pie chart**, or **Scatter chart** |
+   | **Stacking** | For bar and area charts. **Stacked** puts the series on top of each other, **100% stacked** shows each one's share |
+   | **Horizontal bars** | For bar charts. Bars run from left to right, which leaves room for long category names |
+   | **Donut** | For pie charts. Cuts a hole in the middle |
    | **Data range** | The cells the chart plots. Type a range such as `A1:D20` and click **Apply**, or click **Use selected range** |
    | **X-axis** | The column used for category labels, or **None**. Called **Label column** for a pie chart |
    | **Series** | The columns plotted as values. A pie chart has a single **Value column** instead |
 
 The chart redraws as you change each option.
+
+### Combine bars and lines
+
+In a bar chart, each selected series has a picker under its name. Choose **Line** to draw that series as a line over the bars. Horizontal bar charts don't have this option.
+
+When a line counts something else than the bars, such as a rate next to amounts, select **Right axis** to give it its own scale. Line charts have the same option. On **100% stacked** bars, lines always use the right axis.
 
 ## Customize the title, legend, and colors
 
@@ -50,7 +59,8 @@ The chart redraws as you change each option.
 2. Type a **Chart title**.
 3. Choose a **Legend** position: **Top**, **Bottom**, **Right**, **Left**, or **None**.
 4. Turn **Show gridlines** on or off. Pie charts have no gridlines, so the option is hidden for them.
-5. Pick a **Color palette**: **Theme (default)**, **Warm**, or **Cool**.
+5. Select **Show data labels** to write the values on the chart. Pie charts show percentages. Labels that would overlap are left out; make the chart larger to see more of them.
+6. Pick a **Color palette**: **Theme (default)**, **Warm**, or **Cool**.
 
 ## Move, resize, or delete a chart
 

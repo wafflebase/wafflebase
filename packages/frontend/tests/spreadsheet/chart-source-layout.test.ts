@@ -215,7 +215,7 @@ describe("charts from a table with headers", () => {
       xAxisColumn: "A",
       seriesColumns: ["B"],
     });
-    expect(dataset.valueFormat).toMatchObject({ nf: "currency", cu: "USD" });
+    expect(dataset.valueFormats?.series_B).toMatchObject({ nf: "currency", cu: "USD" });
   });
 
   test("a percent column drops a currency left over from a currency format", () => {
@@ -226,7 +226,7 @@ describe("charts from a table with headers", () => {
       xAxisColumn: "A",
       seriesColumns: ["B"],
     });
-    expect(dataset.valueFormat).toEqual({ nf: "percent", dp: undefined });
+    expect(dataset.valueFormats?.series_B).toEqual({ nf: "percent", dp: undefined });
   });
 
   test("a plain number column reports no value format", () => {
@@ -237,7 +237,7 @@ describe("charts from a table with headers", () => {
       xAxisColumn: "A",
       seriesColumns: ["B"],
     });
-    expect(dataset.valueFormat).toBeUndefined();
+    expect(dataset.valueFormats).toBeUndefined();
   });
 });
 

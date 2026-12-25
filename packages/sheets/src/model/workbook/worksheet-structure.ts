@@ -399,8 +399,16 @@ function shiftAnchors(
   }
 }
 
+/** Chart fields that list source columns by letter. */
+const CHART_COLUMN_LISTS = [
+  'seriesColumns',
+  'lineColumns',
+  'rightAxisColumns',
+] as const;
+
 /**
- * Shift a single chart's data ranges (sourceRange, xAxisColumn, seriesColumns).
+ * Shift a single chart's data ranges (sourceRange, xAxisColumn and the column
+ * lists).
  */
 function shiftOneChartRange(
   chart: SheetChart,
@@ -423,15 +431,17 @@ function shiftOneChartRange(
       }
     }
 
-    if (chart.seriesColumns) {
+    for (const field of CHART_COLUMN_LISTS) {
+      const columns = chart[field];
+      if (!columns) continue;
       const result: string[] = [];
-      for (const col of chart.seriesColumns) {
+      for (const col of columns) {
         const shifted = shiftColumnLabel(col, index, count);
         if (shifted) {
           result.push(shifted);
         }
       }
-      chart.seriesColumns = result;
+      chart[field] = result;
     }
   }
 }
@@ -459,8 +469,10 @@ function moveOneChartRange(
       );
     }
 
-    if (chart.seriesColumns) {
-      chart.seriesColumns = chart.seriesColumns.map((col) =>
+    for (const field of CHART_COLUMN_LISTS) {
+      const columns = chart[field];
+      if (!columns) continue;
+      chart[field] = columns.map((col) =>
         moveColumnLabel(col, srcIndex, count, dstIndex),
       );
     }

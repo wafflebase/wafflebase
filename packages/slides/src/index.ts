@@ -185,6 +185,7 @@ export type {
   TextDirection,
   CellBorder,
   CellStyle,
+  ChartElement,
   ChartKind,
   Crop,
   DropShadow,
@@ -313,7 +314,10 @@ export {
 } from './model/freeform-codec';
 // One chart layout for the canvas and the server's SVG preview (no DOM).
 export { chartLook, readChartData, readChartFormat } from './model/chart';
-export { layoutChart, type ChartEnv, type ChartMark } from './view/canvas/chart-layout';
+export type { ChartAxes, ChartFormat, ChartLabels, ChartPlot, ChartSeriesFormat } from './model/chart';
+export { layoutChart, type ChartEnv, type ChartHit, type ChartMark } from './view/canvas/chart-layout';
+// Sheets paint their charts with it.
+export { paintChart } from './view/canvas/chart-renderer';
 export { MAX_GROUP_DEPTH } from './model/group-depth';
 
 export {
