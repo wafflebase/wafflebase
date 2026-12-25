@@ -147,7 +147,8 @@ packages/documentation/
 - `gh-pages` holds one parentless commit. Each deploy adds a commit with
   `keep_files: true`, then the cleanup step prunes assets older than three
   deployments and force-pushes the result as a new root commit, so past builds
-  do not pile up in every clone. To roll the site back, revert on `main` and
+  do not pile up in every clone. The commit message names the `main` commit
+  that was built. To roll the site back, revert on `main` and
   redeploy; the branch keeps no earlier build.
   `scripts/test/ghpage-cleanup.test.mjs` runs the step.
 

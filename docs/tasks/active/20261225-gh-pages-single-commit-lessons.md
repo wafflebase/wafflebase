@@ -9,4 +9,10 @@
 - `git worktree remove` refuses a worktree with staged changes, so a step that
   builds its commit with `commit-tree` needs `--force`.
 
+- Once a branch keeps no history, a silent failure in the step that writes it is
+  no longer recoverable. Re-read existing error handling with that in mind.
+
 ## Self-review rounds
+
+- Round 1: nothing blocking from the panel or an independent reviewer. Fixed: a
+  manifest read error hidden by a pipe, and no build SHA in the commit message.

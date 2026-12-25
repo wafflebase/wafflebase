@@ -53,7 +53,11 @@ function fixture(t) {
   let clones = 0;
   return {
     /** What the Deploy step does: one additive commit on a shallow clone. */
-    deploy(n, manifest = [`assets/app-${n}.js`, `docs/assets/doc-${n}.js`]) {
+    deploy(
+      n,
+      manifest = [`assets/app-${n}.js`, `docs/assets/doc-${n}.js`],
+      name = `2026010${n}T000000Z.txt`,
+    ) {
       const site = path.join(dir, `site-${clones++}`);
       if (git(origin, "for-each-ref", "refs/heads/gh-pages")) {
         git(dir, "clone", "-q", "--depth=1", "--single-branch", "-b", "gh-pages", url, site);
@@ -66,7 +70,7 @@ function fixture(t) {
       write(site, "index.html", `build ${n}\n`);
       write(site, `assets/app-${n}.js`, `app ${n}\n`);
       write(site, `docs/assets/doc-${n}.js`, `doc ${n}\n`);
-      write(site, `.manifests/2026010${n}T000000Z.txt`, manifest.map((f) => `${f}\n`).join(""));
+      write(site, `.manifests/${name}`, manifest.map((f) => `${f}\n`).join(""));
       git(site, "add", "-A");
       git(site, "commit", "-q", "-m", `deploy ${n}`);
       git(site, "push", "-q", "origin", "gh-pages");
@@ -82,6 +86,8 @@ function fixture(t) {
     tip: () => git(origin, "rev-parse", "gh-pages"),
     commits: () => Number(git(origin, "rev-list", "--count", "gh-pages")),
     files: () => git(origin, "ls-tree", "-r", "--name-only", "gh-pages").split("\n"),
+    message: () => git(origin, "log", "-1", "--format=%s", "gh-pages"),
+    built: () => git(checkout, "rev-parse", "HEAD"),
     show: (file) => git(origin, "show", `gh-pages:${file}`),
     main: () => git(origin, "rev-list", "--count", "main"),
   };
@@ -108,6 +114,7 @@ test("every deploy leaves one commit holding the newest three builds", (t) => {
     assert.equal(f.commits(), 1);
     assert.deepEqual(f.files().sort(), siteOf(...[n - 2, n - 1, n].filter((b) => b > 0)));
     assert.equal(f.show("index.html"), `build ${n}`);
+    assert.equal(f.message(), `Deploy ${f.built()}`);
   }
   assert.equal(f.main(), "1");
 });
@@ -128,6 +135,18 @@ test("a manifest missing a tree fails the step and leaves the branch alone", (t)
   f.deploy(2, ["assets/app-2.js"]);
   const before = f.tip();
   assert.equal(f.cleanup().status, 1);
+  assert.equal(f.tip(), before);
+});
+
+// The pruned tree is the only copy left, so a keep-set cut short by a read
+// error must stop the step. The space splits the oldest name into two paths
+// that do not exist.
+test("an unreadable manifest fails the step and leaves the branch alone", (t) => {
+  const f = fixture(t);
+  f.deploy(1, undefined, "20260101 bad.txt");
+  f.deploy(2);
+  const before = f.tip();
+  assert.notEqual(f.cleanup().status, 0);
   assert.equal(f.tip(), before);
 });
 
