@@ -17,3 +17,6 @@
   change mapping no longer grows while the preview is hidden, a render that
   throws no longer marks the preview current, and tests now cover growth past
   the threshold and peer selections on a stale preview.
+- PR review found four more ways a stale click went wrong, one of them in the
+  fix for the previous round. Each came from guessing whether a line is still a
+  task. Rendering first and asking the preview settled all of them.
