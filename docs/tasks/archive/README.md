@@ -6,14 +6,15 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 811
+Total archived tasks: 812
 
-## 2026/12 (100 tasks)
+## 2026/12 (101 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | chat server gate (2026-12-25) | [20261225-chat-server-gate-todo.md](./2026/12/20261225-chat-server-gate-todo.md) | [20261225-chat-server-gate-lessons.md](./2026/12/20261225-chat-server-gate-lessons.md) |
 | docx import fidelity (2026-12-25) | [20261225-docx-import-fidelity-todo.md](./2026/12/20261225-docx-import-fidelity-todo.md) | [20261225-docx-import-fidelity-lessons.md](./2026/12/20261225-docx-import-fidelity-lessons.md) |
+| docx word compare (2026-12-25) | [20261225-docx-word-compare-todo.md](./2026/12/20261225-docx-word-compare-todo.md) | [20261225-docx-word-compare-lessons.md](./2026/12/20261225-docx-word-compare-lessons.md) |
 | sentry token routes (2026-12-25) | [20261225-sentry-token-routes-todo.md](./2026/12/20261225-sentry-token-routes-todo.md) | [20261225-sentry-token-routes-lessons.md](./2026/12/20261225-sentry-token-routes-lessons.md) |
 | backend event loop stall (2026-12-24) | [20261224-backend-event-loop-stall-todo.md](./2026/12/20261224-backend-event-loop-stall-todo.md) | [20261224-backend-event-loop-stall-lessons.md](./2026/12/20261224-backend-event-loop-stall-lessons.md) |
 | desktop ci runner (2026-12-24) | [20261224-desktop-ci-runner-todo.md](./2026/12/20261224-desktop-ci-runner-todo.md) | [20261224-desktop-ci-runner-lessons.md](./2026/12/20261224-desktop-ci-runner-lessons.md) |
