@@ -56,7 +56,7 @@ function holdDeckFonts(
 /**
  * Make the fonts embedded in a deck available until the hold is released.
  * Each one downloads when text painted with it first appears, and repaints
- * the surface when it arrives (see {@link onFontsLoaded}).
+ * the surface when it arrives (see `onFontsLoaded` in `@wafflebase/slides`).
  */
 export function ensureDeckFonts(
   meta: Pick<Meta, "fonts"> | undefined,
@@ -87,7 +87,7 @@ export interface SlideCursor {
  * in, the rest are not connected, or the thumbnail strip would request them
  * all at once. Afterwards text that needs a face sooner fetches it by being
  * painted. Faces nothing uses are never fetched. Repainting is the surface's
- * job, on `document.fonts`' `loadingdone` (see {@link onFontsLoaded}).
+ * job, on `document.fonts`' `loadingdone` (see `onFontsLoaded` in `@wafflebase/slides`).
  */
 export function trackDeckFonts(
   store: {
@@ -189,18 +189,6 @@ function loadFont(font: string, text?: string): Promise<unknown> {
   if (typeof document === "undefined" || !document.fonts) return Promise.resolve();
   // A single font failing to load must not abort the raster.
   return document.fonts.load(font, text).catch(() => {});
-}
-
-/** Run `repaint` with fresh text widths whenever web fonts finish loading. */
-export function onFontsLoaded(repaint: () => void): () => void {
-  const fonts = typeof document === "undefined" ? undefined : document.fonts;
-  if (!fonts?.addEventListener) return () => {};
-  const listener = () => {
-    clearMeasureCache();
-    repaint();
-  };
-  fonts.addEventListener("loadingdone", listener);
-  return () => fonts.removeEventListener("loadingdone", listener);
 }
 
 /**

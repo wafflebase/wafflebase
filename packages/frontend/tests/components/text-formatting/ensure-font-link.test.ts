@@ -20,6 +20,7 @@
 import { describe, test, expect, afterEach } from 'vitest';
 import {
   ensureFontLink,
+  ensureGoogleFontsLink,
   ensurePreviewFontLink,
   releasePreviewFontLinks,
 } from '../../../src/components/text-formatting/font-catalog.ts';
@@ -133,6 +134,28 @@ describe('ensureFontLink', () => {
  * painting a label needs that label's glyphs, not the family's whole
  * character set.
  */
+describe('ensureGoogleFontsLink', () => {
+  test('tells mounted canvases to paint again once its faces are connected', () => {
+    // A canvas painted before the stylesheet lands asked for no web face, so
+    // the browser has nothing to load and never fires `loadingdone` itself.
+    document.getElementById('wafflebase-google-fonts')?.remove();
+    const fonts = new EventTarget();
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    let repaints = 0;
+    fonts.addEventListener('loadingdone', () => repaints++);
+    try {
+      ensureGoogleFontsLink();
+      expect(repaints).toBe(0);
+      const link = document.getElementById('wafflebase-google-fonts')!;
+      link.dispatchEvent(new Event('load'));
+      expect(repaints).toBe(1);
+      link.remove();
+    } finally {
+      delete (document as unknown as { fonts?: unknown }).fonts;
+    }
+  });
+});
+
 describe('ensurePreviewFontLink', () => {
   test('requests only the row text, under the preview marker', () => {
     ensurePreviewFontLink(FAKE_A, 'Wafflebase Fake One');

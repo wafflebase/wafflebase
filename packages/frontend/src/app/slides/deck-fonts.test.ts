@@ -1,9 +1,15 @@
 import { resolveFontFamily, SYMBOL_FONT, SYMBOL_FONTS } from "@wafflebase/docs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deckFontAliases, type DeckFont, type Meta, type SlidesDocument } from "@wafflebase/slides";
+import {
+  deckFontAliases,
+  onFontsLoaded,
+  type DeckFont,
+  type Meta,
+  type SlidesDocument,
+} from "@wafflebase/slides";
 import { fontUrl } from "@/api/fonts";
 import { ensureFontLink } from "@/components/text-formatting/font-catalog";
-import { ensureDeckFonts, loadDeckFonts, onFontsLoaded, trackDeckFonts } from "./deck-fonts";
+import { ensureDeckFonts, loadDeckFonts, trackDeckFonts } from "./deck-fonts";
 
 const ID = (n: number) => `/fonts/0b9f3f0e-1111-4222-8333-44445555666${n}.ttf`;
 
@@ -288,16 +294,5 @@ describe("loadDeckFonts", () => {
     fonts.faces.forEach((f) => f.settle());
     (await run)();
     expect(fonts.faces.size).toBe(0);
-  });
-});
-
-describe("onFontsLoaded", () => {
-  it("repaints on loadingdone until removed", () => {
-    const repaint = vi.fn();
-    const off = onFontsLoaded(repaint);
-    fonts.dispatchEvent(new Event("loadingdone"));
-    off();
-    fonts.dispatchEvent(new Event("loadingdone"));
-    expect(repaint).toHaveBeenCalledTimes(1);
   });
 });

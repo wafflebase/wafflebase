@@ -328,6 +328,42 @@
         ],
         "createdAt": "2026-12-25T15:48:37.746Z",
         "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "brand",
+        "files": [
+          "packages/frontend/src/app/slides/deck-fonts.test.ts"
+        ],
+        "createdAt": "2026-12-25T17:00:37.620Z",
+        "reason": "Claude: font name in a unit-test fixture, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "a",
+        "files": [
+          "packages/frontend/src/app/slides/deck-fonts.test.ts"
+        ],
+        "createdAt": "2026-12-25T17:00:37.641Z",
+        "reason": "Claude: font name in a unit-test fixture, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "b",
+        "files": [
+          "packages/frontend/src/app/slides/deck-fonts.test.ts"
+        ],
+        "createdAt": "2026-12-25T17:00:37.659Z",
+        "reason": "Claude: font name in a unit-test fixture, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "montserrat",
+        "files": [
+          "packages/frontend/src/app/slides/deck-fonts.test.ts"
+        ],
+        "createdAt": "2026-12-25T17:00:37.676Z",
+        "reason": "Claude: font name in a unit-test fixture, not UI typography"
       }
     ]
   },

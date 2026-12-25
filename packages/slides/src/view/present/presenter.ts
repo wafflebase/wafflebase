@@ -20,7 +20,7 @@ import {
   type Step,
 } from '../../anim';
 import { flattenElements } from '../../model/group';
-import { clearMeasureCache } from '@wafflebase/docs';
+import { onFontsLoaded } from '../font-loads';
 import { linkedSlideIndex, normalizeCustomShows, type SlideLinkTarget } from '../../model/links';
 import { areaAt, slidePointerAreas } from '../canvas/link-areas';
 import type { LinkArea, PointerAreas } from '../canvas/link-recorder';
@@ -305,12 +305,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   // Same contract as the editor: a face that arrives after the first paint
   // invalidates the cached widths and repaints a static slide.
-  const fontSet = document.fonts as FontFaceSet | undefined;
-  function onFontsLoaded(): void {
-    clearMeasureCache();
-    scheduleRepaint();
-  }
-  fontSet?.addEventListener('loadingdone', onFontsLoaded);
+  const offFontsLoaded = onFontsLoaded(scheduleRepaint);
 
   // observe documentElement as a viewport proxy — it works pre-fullscreen and post-overlay-fallback alike
   let resizeObserver: ResizeObserver | null = null;
@@ -1268,7 +1263,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       cancelAnimationFrame(repaintRafHandle);
       repaintRafHandle = null;
     }
-    fontSet?.removeEventListener('loadingdone', onFontsLoaded);
+    offFontsLoaded();
 
     // Detach the fullscreenchange listener FIRST so the
     // exitFullscreen() call below can't loop back into our handler

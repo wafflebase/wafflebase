@@ -438,7 +438,12 @@ export function ensureGoogleFontsLink(): void {
   link.rel = 'stylesheet';
   link.href = href;
   bootstrapSettled = new Promise<void>((resolve) => {
-    link.addEventListener('load', () => resolve(), { once: true });
+    link.addEventListener('load', () => {
+      resolve();
+      // A canvas painted before the faces were connected asked for none of
+      // them, so nothing would load: let the open editors paint again.
+      document.fonts?.dispatchEvent(new Event('loadingdone'));
+    }, { once: true });
     link.addEventListener('error', () => resolve(), { once: true });
   });
   document.head.appendChild(link);
@@ -446,7 +451,8 @@ export function ensureGoogleFontsLink(): void {
 
 /**
  * React mount-effect that triggers `ensureGoogleFontsLink()` once on
- * mount. Called from the view shells (`SlidesView`, `DocsView`) — and
+ * mount. Called from the view shells (`SlidesView`, `MobileSlidesView`,
+ * `DocsView`) — and
  * only from them — so read-only and shared-URL viewers, which never
  * mount a toolbar or font picker, still get the link injected. The
  * underlying function is idempotent (id-guarded), so React strict-mode's

@@ -319,6 +319,14 @@ their choice. The editor, mobile view, shared view, board, revision preview, PDF
 export, thumbnail and `slides render` hook all use it. Presentation mode runs
 over a mounted view and repaints on `loadingdone`.
 
+**Repainting.** Every slide surface subscribes through `onFontsLoaded`
+(`packages/slides/src/view/font-loads.ts`), which drops the width cache and
+repaints on `loadingdone`. WebKit does not reliably fire that event, so it also
+follows each load through `document.fonts.ready`. A canvas painted before the
+catalog stylesheet lands asks for no face at all, so `ensureGoogleFontsLink`
+sends `loadingdone` itself once the stylesheet is in. Both view shells
+(`SlidesView`, `MobileSlidesView`) must request that stylesheet.
+
 **Private names.** `document.fonts` is one global set, while family names are
 unique only per deck: a deck's "Inter" must not redraw the app's menus, nor its
 "Montserrat" another document. So a face is registered under a private name,

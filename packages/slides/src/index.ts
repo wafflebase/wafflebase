@@ -405,6 +405,7 @@ export {
   hasPendingImageLoads,
   setImageUrlResolver,
 } from './view/canvas/image-cache';
+export { onFontsLoaded } from './view/font-loads';
 export { renderShapeIcon } from './view/canvas/shape-icon';
 export { PATH_BUILDERS } from './view/canvas/shapes';
 export type { PathBuilder, FrameSize } from './view/canvas/shapes/builder';
