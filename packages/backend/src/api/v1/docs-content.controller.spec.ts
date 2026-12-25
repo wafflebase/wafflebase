@@ -2048,7 +2048,7 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
         {
           id: 'b1',
           type: 'paragraph',
-          style: { lineHeight: 1e9, lineHeightPt: 1e9 },
+          style: { lineHeight: 1e9, lineHeightPt: 1e9, minLineHeightPt: 1e9 },
           inlines: [{ text: 'x', style: { fontSize: 1e9, charScale: 1e9 } }],
         },
       ],
@@ -2063,6 +2063,7 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     );
     // OOXML's own ceiling for an exact pitch.
     expect((block.style as Record<string, unknown>).lineHeightPt).toBe(1584);
+    expect((block.style as Record<string, unknown>).minLineHeightPt).toBe(1584);
   });
 
   it('keeps known caps and drops any other value', () => {

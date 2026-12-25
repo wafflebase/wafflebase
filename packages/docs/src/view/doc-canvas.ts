@@ -1,3 +1,6 @@
+import { CanvasTextMeasurer } from './canvas-measurer.js';
+import { layoutForPage } from './header-footer-layout.js';
+import type { TextMeasurer } from './measurer.js';
 import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import type { PaginatedLayout, LayoutPage } from './pagination.js';
 import { getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine } from './pagination.js';
@@ -163,8 +166,12 @@ export class DocCanvas {
    */
   private readOnly: boolean;
 
-  constructor(canvas: HTMLCanvasElement, readOnly = false) {
+  /** Sizes page numbers per page; pass the one the layouts were made with. */
+  private measurer: TextMeasurer;
+
+  constructor(canvas: HTMLCanvasElement, readOnly = false, measurer: TextMeasurer = new CanvasTextMeasurer()) {
     this.canvas = canvas;
+    this.measurer = measurer;
     this.readOnly = readOnly;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Failed to get 2d context');
@@ -295,7 +302,9 @@ export class DocCanvas {
       if (headerLayout && headerFooter?.header) {
         const hfMargin = headerFooter.header.marginFromEdge;
         const headerY = getHeaderYStart(paginatedLayout, page.pageIndex, hfMargin);
-        const headerClipHeight = margins.top - hfMargin;
+        // These margins already make room for the header (`pushBodyMargins`),
+        // so this cuts only one too tall for the page.
+        const headerClipHeight = Math.max(0, margins.top - hfMargin);
 
         this.ctx.save();
         this.ctx.beginPath();
@@ -343,7 +352,7 @@ export class DocCanvas {
         const footerTotalH = footerLayout.totalHeight;
         const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerTotalH, fMargin);
         const footerClipY = pageY + page.height - margins.bottom;
-        const footerClipHeight = margins.bottom - fMargin;
+        const footerClipHeight = Math.max(0, margins.bottom - fMargin);
 
         this.ctx.save();
         this.ctx.beginPath();
@@ -764,7 +773,7 @@ export class DocCanvas {
     originY: number,
     pageNumber: number,
   ): void {
-    for (const lb of layout.blocks) {
+    for (const lb of layoutForPage(layout, pageNumber, this.measurer).blocks) {
       if (lb.block.type === 'table' && lb.layoutTable && lb.block.tableData) {
         const tableY = originY + lb.y;
         renderTableBackgrounds(

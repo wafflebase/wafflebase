@@ -17,6 +17,7 @@ import {
   type PdfFontResolver,
 } from './pdf-fonts.js';
 import { computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../view/layout.js';
+import { layoutForPage, pushBodyMargins } from '../view/header-footer-layout.js';
 import { paginateLayout } from '../view/pagination.js';
 import type { TextMeasurer } from '../view/measurer.js';
 import { PdfPainter } from './pdf-painter.js';
@@ -105,18 +106,19 @@ export class PdfExporter {
     // instead of baking `#B0B0B0` headings onto white paper. Never pass the
     // editor's options object here (see `LayoutOptions.surface`).
     const { layout } = computeLayout(doc.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS);
-    const pagination = paginateLayout(layout, setup);
-
     // Header/footer block lists are independent of body pagination —
     // their layout is computed once here and reused by every page so
     // headers/footers appear identically across the document (with only
-    // `pageNumber` substituted per page in the painter).
+    // `pageNumber` sized and substituted per page below).
     const headerLayout = doc.header && doc.header.blocks.length > 0
       ? computeLayout(doc.header.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout
       : null;
     const footerLayout = doc.footer && doc.footer.blocks.length > 0
       ? computeLayout(doc.footer.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout
       : null;
+    const pagination = paginateLayout(
+      layout, pushBodyMargins(setup, doc.header, headerLayout, doc.footer, footerLayout),
+    );
 
     // 3. Ordered list counters: computed once over the body block list
     // so every page sees the same item numbers regardless of where the
@@ -174,8 +176,8 @@ export class PdfExporter {
         doc,
         imageMap,
         pageNumber: i + 1,
-        headerLayout,
-        footerLayout,
+        headerLayout: headerLayout && layoutForPage(headerLayout, i + 1, measurer),
+        footerLayout: footerLayout && layoutForPage(footerLayout, i + 1, measurer),
         listCounters,
         layoutBlocks: layout.blocks,
         embeddableFamilies,

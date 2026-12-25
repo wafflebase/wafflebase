@@ -3355,7 +3355,9 @@ export class YorkieDocStore implements DocStore {
     const collect = (blocks: Block[]) => {
       for (const block of blocks) {
         if (!styleId || blockStyleId(block) === styleId) {
-          const merged = normalizeBlockStyle(materializeBlockSpacing(block, next));
+          const merged = normalizeBlockStyle(
+            materializeBlockSpacing(block, next, { keepAuthoredLeading: true }),
+          );
           const { path } = this.resolveBlockTreePath(block.id, currentDoc);
           edits.push({ path, attrs: serializeBlockStyle(merged) });
           block.style = merged;

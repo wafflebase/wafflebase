@@ -1,5 +1,7 @@
 import {
+  DEFAULT_HEADER_MARGIN_FROM_EDGE,
   DOCS_LAYOUT_OPTIONS,
+  bodyPageSetup,
   computeLayout,
   computeListCounters,
   getEffectiveDimensions,
@@ -339,6 +341,10 @@ export function boardScene(
 export const MAX_DOCS_LAYOUT_BLOCKS = 4000;
 export const MAX_DOCS_LAYOUT_CHARS = 200_000;
 
+/** The same for a header or footer, of which no more than a page can show. */
+export const MAX_REGION_LAYOUT_BLOCKS = 200;
+export const MAX_REGION_LAYOUT_CHARS = 10_000;
+
 /** Characters a block contributes to layout, table cells included. */
 function blockChars(block: Block, depth = 0): number {
   let n = 1;
@@ -376,15 +382,19 @@ function clipBlock(block: Block, budget: number): Block {
  * character budget is clipped to it when it is plain text (so one giant
  * paragraph is bounded too) and dropped when it is a table.
  */
-function layoutPrefix(blocks: Block[]): Block[] {
+function layoutPrefix(
+  blocks: Block[],
+  maxBlocks: number,
+  maxChars: number,
+): Block[] {
   let chars = 0;
-  const limit = Math.min(blocks.length, MAX_DOCS_LAYOUT_BLOCKS);
+  const limit = Math.min(blocks.length, maxBlocks);
   for (let i = 0; i < limit; i++) {
     const n = blockChars(blocks[i]);
-    if (chars + n > MAX_DOCS_LAYOUT_CHARS) {
+    if (chars + n > maxChars) {
       const head = blocks.slice(0, i);
       if (!blocks[i].tableData) {
-        head.push(clipBlock(blocks[i], MAX_DOCS_LAYOUT_CHARS - chars));
+        head.push(clipBlock(blocks[i], maxChars - chars));
       }
       return head;
     }
@@ -393,23 +403,37 @@ function layoutPrefix(blocks: Block[]): Block[] {
   return blocks.slice(0, limit);
 }
 
+/** A stored block list, within the layout bounds and safe to lay out. */
+function layoutableBlocks(
+  stored: unknown,
+  maxBlocks = MAX_DOCS_LAYOUT_BLOCKS,
+  maxChars = MAX_DOCS_LAYOUT_CHARS,
+): {
+  blocks: Block[];
+  truncated: boolean;
+} {
+  const all = (Array.isArray(stored) ? (stored as Block[]) : []).filter(
+    (b) => b && typeof b === 'object',
+  );
+  const prefix = layoutPrefix(all, maxBlocks, maxChars);
+  return {
+    blocks: prefix.map((b) => ({
+      ...b,
+      inlines: Array.isArray(b.inlines) ? b.inlines : [],
+      style: normalizeBlockStyle(b.style ?? {}),
+    })),
+    // Short of every block, or the last one clipped.
+    truncated: prefix.length < all.length || prefix.at(-1) !== all.at(-1),
+  };
+}
+
 /** One page of a docs document, 1-based `page` (default 1). */
 export function docsPageScene(
   doc: DocsDocument,
   page: number | undefined,
   images: SceneImages = NO_IMAGES,
 ): SvgScene {
-  const all = (Array.isArray(doc?.blocks) ? doc.blocks : []).filter(
-    (b) => b && typeof b === 'object',
-  );
-  const prefix = layoutPrefix(all);
-  // Short of every block, or the last one clipped.
-  const truncated = prefix.length < all.length || prefix.at(-1) !== all.at(-1);
-  const blocks: Block[] = prefix.map((b) => ({
-    ...b,
-    inlines: Array.isArray(b.inlines) ? b.inlines : [],
-    style: normalizeBlockStyle(b.style ?? {}),
-  }));
+  const { blocks, truncated } = layoutableBlocks(doc?.blocks);
   const setup = resolvePageSetup(doc?.pageSetup);
   const { width, height } = getEffectiveDimensions(setup);
   const contentWidth = width - setup.margins.left - setup.margins.right;
@@ -424,16 +448,48 @@ export function docsPageScene(
     doc?.styles,
     DOCS_LAYOUT_OPTIONS,
   );
-  const paginated = paginateLayout(layout, setup);
+  // Not drawn, but one taller than its margin moves the body.
+  let regionTruncated = false;
+  const region = (hf: DocsDocument['header']) => {
+    if (!hf) return undefined;
+    const laid = layoutableBlocks(
+      hf.blocks,
+      MAX_REGION_LAYOUT_BLOCKS,
+      MAX_REGION_LAYOUT_CHARS,
+    );
+    regionTruncated ||= laid.truncated;
+    return {
+      marginFromEdge: Number.isFinite(hf.marginFromEdge)
+        ? hf.marginFromEdge
+        : DEFAULT_HEADER_MARGIN_FROM_EDGE,
+      blocks: laid.blocks,
+    };
+  };
+  const paginated = paginateLayout(
+    layout,
+    bodyPageSetup(
+      {
+        header: region(doc?.header),
+        footer: region(doc?.footer),
+        styles: doc?.styles,
+      },
+      setup,
+      measurer,
+      DOCS_LAYOUT_OPTIONS,
+    ),
+  );
   const pageCount = paginated.pages.length;
   const index = (page ?? 1) - 1;
   const current = paginated.pages[index];
   if (!current) {
     throw new PreviewTargetError(
-      truncated
+      (truncated
         ? `No page ${page} within the preview limit; only the first ` +
           `${pageCount} page(s) of this long document can be previewed`
-        : `No page ${page}; the document has ${pageCount} page(s)`,
+        : `No page ${page}; the document has ${pageCount} page(s)`) +
+        (regionTruncated
+          ? ', counted without the end of its very long header or footer'
+          : ''),
     );
   }
   const stats = newStats();
@@ -491,6 +547,13 @@ export function docsPageScene(
   ];
   if (doc?.header?.blocks?.length || doc?.footer?.blocks?.length) {
     notes.push('Headers and footers are not drawn.');
+  }
+  if (regionTruncated) {
+    notes.push(
+      `Only the start of a very long header or footer was laid out (preview ` +
+        `limit: ${MAX_REGION_LAYOUT_BLOCKS} blocks, ` +
+        `${MAX_REGION_LAYOUT_CHARS} characters), so pages may break elsewhere.`,
+    );
   }
   if (truncated) {
     notes.push(

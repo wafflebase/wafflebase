@@ -844,6 +844,13 @@ describe('DocxExporter — unusable stored page setup', () => {
     expect(xml).toMatch(/<w:pgMar w:top="\d+"/);
   });
 
+  it('falls back for an unusable header distance', async () => {
+    for (const marginFromEdge of [NaN, -5, Infinity]) {
+      const xml = await documentXml({ ...docWith(nanSetup), header: { blocks: [], marginFromEdge } });
+      expect(xml).toContain('w:header="720"');
+    }
+  });
+
   it('survives a page setup missing paperSize and margins entirely', async () => {
     const xml = await documentXml(docWith({ orientation: 'portrait' }));
     expect(xml).not.toContain('NaN');

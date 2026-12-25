@@ -187,6 +187,7 @@ export type {
   LayoutOptions,
   LayoutRun,
 } from './view/layout.js';
+export { bodyPageSetup, pushBodyMargins } from './view/header-footer-layout.js';
 export {
   paginateLayout,
   getPageYOffset,
@@ -263,7 +264,7 @@ export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
 export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
-export { setImageUrlResolver } from './view/image-cache.js';
+export { getOrLoadImage, setImageUrlResolver } from './view/image-cache.js';
 
 // Serialize (Markdown / text / JSON)
 export { serializeMarkdown } from './serialize/markdown.js';

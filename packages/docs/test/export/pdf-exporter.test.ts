@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as zlib from 'node:zlib';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDocument, PDFName, PDFDict, PDFArray } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFArray, PDFPage } from 'pdf-lib';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
 import { PdfFonts, type PdfFontKey } from '../../src/export/pdf-fonts.js';
 import { DEFAULT_BLOCK_STYLE, generateBlockId } from '../../src/model/types.js';
@@ -195,6 +195,89 @@ describe('PdfExporter (header/footer/page-number)', () => {
     const a = await PdfExporter.export(bodyOnly, exportOpts());
     const b = await PdfExporter.export(hfFixture, exportOpts());
     expect(b.size).toBeGreaterThan(a.size);
+  });
+
+  const para = (text: string, inlineStyle = {}) => ({
+    id: generateBlockId(), type: 'paragraph' as const,
+    inlines: [{ text, style: inlineStyle }], style: { ...DEFAULT_BLOCK_STYLE },
+  });
+  /** Text drawn on each page, with its position in points. */
+  const drawn = async (doc: Document) => {
+    const pages = new Map<PDFPage, { text: string; x: number; y: number }[]>();
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text, o) {
+      pages.set(this, [...(pages.get(this) ?? []), { text, x: o!.x!, y: o!.y! }]);
+    });
+    await PdfExporter.export(doc, exportOpts());
+    spy.mockRestore();
+    return [...pages.values()];
+  };
+
+  it('paints a table in a header, page numbers included', async () => {
+    const cells = [para('cell'), para('#', { pageNumber: true })]
+      .map((b) => ({ blocks: [b], style: { padding: 4 } }));
+    const table = { ...para(''), type: 'table' as const, inlines: [], tableData: { rows: [{ cells }], columnWidths: [0.5, 0.5] } };
+    const [page] = await drawn({ blocks: [para('body')], header: { blocks: [table], marginFromEdge: 48 } });
+    expect(page.map((t) => t.text).sort()).toEqual(['1', 'body', 'cell']);
+  });
+
+  it('starts the body below a header taller than the margin', async () => {
+    const header = { blocks: Array.from({ length: 6 }, () => para('head')), marginFromEdge: 48 };
+    const [page] = await drawn({ blocks: [para('body')], header });
+    const heads = page.filter((t) => t.text === 'head').map((t) => t.y);
+    expect(heads).toHaveLength(6);
+    expect(page.find((t) => t.text === 'body')!.y).toBeLessThan(Math.min(...heads));
+  });
+
+  it('cuts a header and footer too tall for the page where the body starts and ends', async () => {
+    const ops: string[] = [];
+    const spy = vi.spyOn(PDFPage.prototype, 'pushOperators').mockImplementation((...list) => { ops.push(...list.map(String)); });
+    const region = { blocks: Array.from({ length: 80 }, () => para('x')), marginFromEdge: 48 };
+    await PdfExporter.export({ blocks: [para('body')], header: region, footer: region }, exportOpts());
+    spy.mockRestore();
+    // Letter is 792pt; the body keeps a quarter, and the two share the rest.
+    const bands = ops.filter((op) => op.endsWith(' re')).map((op) => op.split(' ').map(Number));
+    expect(bands).toContainEqual([0, 495, 612, 297, NaN]);
+    expect(bands).toContainEqual([0, 0, 612, 297, NaN]);
+  });
+
+  it('leaves the links of a header that fits whole', async () => {
+    // Glyphs taller than their exact line reach past the header, uncut.
+    const line = para('x', { href: 'https://example.com/', fontSize: 72 });
+    line.style = { ...line.style, lineHeightPt: 36, marginTop: 0, marginBottom: 0 };
+    const doc = { blocks: [para('body')], header: { blocks: [line], marginFromEdge: 48 } };
+    const blob = await PdfExporter.export(doc, exportOpts());
+    const page = (await PDFDocument.load(await blob.arrayBuffer())).getPage(0);
+    const rect = page.node.Annots()!.lookup(0, PDFDict).lookup(PDFName.of('Rect'), PDFArray).asRectangle();
+    // The body starts at 720pt.
+    expect(rect.y).toBeLessThan(719);
+  });
+
+  it('cuts links to what a header and footer show', async () => {
+    const link = { href: 'https://example.com/' };
+    const region = { blocks: Array.from({ length: 80 }, () => para('x', link)), marginFromEdge: 48 };
+    const blob = await PdfExporter.export({ blocks: [para('body')], header: region, footer: region }, exportOpts());
+    const page = (await PDFDocument.load(await blob.arrayBuffer())).getPage(0);
+    const annots = page.node.Annots()!;
+    expect(annots.size()).toBeGreaterThan(10);
+    for (let i = 0; i < annots.size(); i++) {
+      const rect = annots.lookup(i, PDFDict).lookup(PDFName.of('Rect'), PDFArray).asRectangle();
+      // The body is between 297pt and 495pt.
+      expect(rect.y + rect.height <= 297.01 || rect.y >= 494.99).toBe(true);
+    }
+  });
+
+  it('leaves room for every digit of a page number', async () => {
+    const number = para('#', { pageNumber: true });
+    number.inlines.push({ text: ' end', style: {} });
+    const pages = await drawn({
+      blocks: Array.from({ length: 400 }, () => para('body')),
+      footer: { blocks: [number], marginFromEdge: 48 },
+    });
+    const gap = (i: number) => {
+      const at = pages[i].findIndex((t) => t.text === String(i + 1));
+      return pages[i][at + 1].x - pages[i][at].x;
+    };
+    expect(gap(9)).toBeCloseTo(2 * gap(0));
   });
 });
 

@@ -15,6 +15,7 @@ import { expandRangeForLinks } from './link-run.js';
 import type { ComposingContext, DocumentLayout, LayoutBlock } from './layout.js';
 import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
+import { layoutForPage } from './header-footer-layout.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
@@ -5645,7 +5646,7 @@ export class TextEditor {
    * band, so the geometry is simpler than the body's paginated cell path.
    */
   private getHFPositionFromMouse(e: MouseEvent): (DocPosition & { lineAffinity: 'forward' | 'backward' }) | undefined {
-    const hfLayout = this.editContext === 'header' ? this.getHeaderLayout() : this.getFooterLayout();
+    let hfLayout = this.editContext === 'header' ? this.getHeaderLayout() : this.getFooterLayout();
     if (!hfLayout) return undefined;
     const hf = this.editContext === 'header' ? this.doc.document.header : this.doc.document.footer;
     if (!hf) return undefined;
@@ -5669,6 +5670,7 @@ export class TextEditor {
         } else {
           baseY = getFooterYStart(paginatedLayout, page.pageIndex, hfLayout.totalHeight, hf.marginFromEdge);
         }
+        hfLayout = layoutForPage(hfLayout, page.pageIndex + 1, this.getMeasurer());
         break;
       }
     }
@@ -5828,7 +5830,10 @@ export class TextEditor {
       for (const run of targetLine.runs) {
         const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
-          if (measureDrawnText(measurer, run.text.slice(0, i), font) + run.x >= cellLocalX) {
+          // A page number is one character here, as wide as the number drawn.
+          const w = i > 0 && run.inline.style.pageNumber
+            ? run.width : measureDrawnText(measurer, run.text.slice(0, i), font);
+          if (w + run.x >= cellLocalX) {
             return { blockId: targetBlock.id, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }
         }

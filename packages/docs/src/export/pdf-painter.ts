@@ -114,10 +114,8 @@ export interface PaintContext {
   imageMap: Map<string, EmbeddedImage>;
   pageNumber?: number;
   /**
-   * Pre-computed header/footer layouts. Computed once by `PdfExporter`
-   * (they don't depend on the body's pagination) and reused on every
-   * page so each page can paint its own header/footer with the correct
-   * `pageNumber` substitution.
+   * Header/footer layouts for this page: computed once by `PdfExporter`,
+   * with page numbers sized per page (`layoutForPage`).
    */
   headerLayout?: DocumentLayout | null;
   footerLayout?: DocumentLayout | null;
@@ -146,6 +144,8 @@ export interface PaintContext {
   pages?: LayoutPage[];
   /** Page-local px where a table's content starts; bounds its links. */
   clipTopPx?: number;
+  /** Nor below this height. */
+  clipBottomPx?: number;
 }
 
 export class PdfPainter {
@@ -361,20 +361,29 @@ export class PdfPainter {
     const header = ctx.doc.header;
     if (header && ctx.headerLayout && ctx.headerLayout.blocks.length > 0) {
       const regionTopPx = header.marginFromEdge;
+      // The margins make room for it (`pushBodyMargins`) unless it is too
+      // tall for the page; then it is cut where the body starts.
+      const cut = regionTopPx + ctx.headerLayout.totalHeight > margins.top + 0.01;
+      if (cut) PdfPainter.clipBand(page, 0, margins.top, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.headerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, ctx, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, cut ? { ...ctx, clipBottomPx: margins.top } : ctx, layoutPage.pageIndex + 1,
       );
+      if (cut) page.pushOperators(popGraphicsState());
     }
 
     const footer = ctx.doc.footer;
     if (footer && ctx.footerLayout && ctx.footerLayout.blocks.length > 0) {
       const regionTopPx = pageHeightPx - footer.marginFromEdge
         - ctx.footerLayout.totalHeight;
+      const bodyBottomPx = pageHeightPx - margins.bottom;
+      const cut = regionTopPx < bodyBottomPx - 0.01;
+      if (cut) PdfPainter.clipBand(page, bodyBottomPx, pageHeightPx, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.footerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, ctx, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, cut ? { ...ctx, clipTopPx: bodyBottomPx } : ctx, layoutPage.pageIndex + 1,
       );
+      if (cut) page.pushOperators(popGraphicsState());
     }
   }
 
@@ -395,6 +404,19 @@ export class PdfPainter {
     pageIndex: number,
   ): void {
     for (const lb of layout.blocks) {
+      // Regions do not split over pages, so a table is one pass over its rows.
+      const { layoutTable } = lb;
+      if (layoutTable && lb.block.tableData) {
+        const rows = layoutTable.rowHeights.length;
+        paintTableRows(
+          page, lb.block.tableData, layoutTable, xPx, regionTopPx + lb.y, pageHeightPt,
+          { renderStartRow: 0, pageStartRow: 0, endRowIndex: rows },
+          (cell, layoutCell, table, row, _col, rect) => PdfPainter.paintCellContent(
+            page, cell, layoutCell, table, row, rect, 0, rows, pageHeightPt, fonts, ctx,
+          ),
+        );
+        continue;
+      }
       for (let li = 0; li < lb.lines.length; li++) {
         const line = lb.lines[li];
         const pseudoPl: PageLine = {
@@ -712,9 +734,14 @@ export class PdfPainter {
    * a carried line the page before already showed stays out of the margin.
    */
   private static clipAbove(page: PDFPage, topPx: number, pageHeightPt: number): void {
+    PdfPainter.clipBand(page, topPx, pageHeightPt * PX_PER_PT, pageHeightPt);
+  }
+
+  /** Open a graphics state that shows only the page between two heights. */
+  private static clipBand(page: PDFPage, topPx: number, bottomPx: number, pageHeightPt: number): void {
     page.pushOperators(
       pushGraphicsState(),
-      rectangle(0, 0, page.getWidth(), pageHeightPt - px2pt(topPx)),
+      rectangle(0, pageHeightPt - px2pt(bottomPx), page.getWidth(), px2pt(bottomPx - topPx)),
       clip(),
       endPath(),
     );
@@ -782,8 +809,7 @@ export class PdfPainter {
     // Page-number substitution: the layout was computed once over the
     // header/footer block list with the inline's literal text (e.g.
     // `"X"`); on each per-page paint we swap in the actual page number.
-    // We don't re-measure the run's `x`/`width`, mirroring the canvas
-    // renderer's behaviour — the literal placeholder defines the slot.
+    // `layoutForPage` has already given the run that number's width.
     const runText = style.pageNumber && ctx.pageNumber !== undefined
       ? String(ctx.pageNumber)
       : run.text;
@@ -939,7 +965,8 @@ export class PdfPainter {
       const href = style.href;
       if (href && isEmittableAnnotationUri(href)) {
         const x1Pt = px2pt(xpx);
-        const y1Pt = pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx);
+        const bottomPx = Math.min(drawBaselineYpx + drawDescentPx, ctx.clipBottomPx ?? Infinity);
+        const y1Pt = pageHeightPt - px2pt(bottomPx);
         const x2Pt = px2pt(xpx) + segWidthPt;
         // An annotation ignores the graphics clip, so cut it by hand.
         const topPx = Math.max(drawBaselineYpx - drawAscentPx, ctx.clipTopPx ?? -Infinity);

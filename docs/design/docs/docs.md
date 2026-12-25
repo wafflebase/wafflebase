@@ -213,7 +213,8 @@ load-bearing:
    (`model/row-height.ts`) for the user-dragged minimum, and
    `model/numeric-attrs.ts` for the attributes that make up a row's
    *content* height — `fontSize`, a paragraph's `lineHeight` and
-   `lineHeightPt` (an exact pitch in points, used by imported slides), a cell's
+   `lineHeightPt` / `minLineHeightPt` (an exact or least pitch in points, used
+   by imported files), a cell's
    `padding`, and an inline image's `width`/`height`. Steps 3–4 of
    `computeTableLayout` derive `rowHeights[r]` from
    `lines.reduce((s, l) => s + l.height, 0) + padding * 2`, so each of

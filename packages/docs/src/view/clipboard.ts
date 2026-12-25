@@ -239,6 +239,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   if (lineHeight !== undefined) style.lineHeight = lineHeight;
   const lineHeightPt = normalizeLineHeightPt(asNumber(value.lineHeightPt));
   if (lineHeightPt !== undefined) style.lineHeightPt = lineHeightPt;
+  const minLineHeightPt = normalizeLineHeightPt(asNumber(value.minLineHeightPt));
+  if (minLineHeightPt !== undefined) style.minLineHeightPt = minLineHeightPt;
   if (value.tightLines === true) style.tightLines = true;
   // Authored-spacing markers ride the internal docs→docs payload too. Without
   // them, copying a paragraph whose leading was deliberately set to 1.5 (or a

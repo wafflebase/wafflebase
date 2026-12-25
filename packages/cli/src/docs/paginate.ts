@@ -1,4 +1,5 @@
 import {
+  bodyPageSetup,
   computeLayout,
   DOCS_LAYOUT_OPTIONS,
   paginateLayout,
@@ -32,5 +33,7 @@ export function paginateForCli(
     doc.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles,
     DOCS_LAYOUT_OPTIONS,
   );
-  return paginateLayout(layout, pageSetup);
+  return paginateLayout(
+    layout, bodyPageSetup(doc, pageSetup, measurer, DOCS_LAYOUT_OPTIONS),
+  );
 }

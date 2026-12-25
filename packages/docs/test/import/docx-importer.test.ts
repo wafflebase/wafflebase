@@ -235,6 +235,20 @@ describe('DocxImporter', () => {
     expect(td.rowHeights![1]).toBeUndefined();
   });
 
+  it('reads a w:trHeight without hRule as a minimum, as Word writes it', async () => {
+    const buffer = await createMinimalDocx(`
+      <w:tbl>
+        <w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+        <w:tr>
+          <w:trPr><w:trHeight w:val="960"/></w:trPr>
+          <w:tc><w:p><w:r><w:t>tall row</w:t></w:r></w:p></w:tc>
+        </w:tr>
+      </w:tbl>
+    `);
+    const doc = await DocxImporter.import(buffer);
+    expect(doc.blocks[0].tableData!.rowHeights).toEqual([64]);
+  });
+
   it('should import w:cantSplit onto the row', async () => {
     const buffer = await createMinimalDocx(`
       <w:tbl>
@@ -1052,9 +1066,8 @@ describe('DocxImporter', () => {
     expect(doc.blocks[0].inlines.some((i) => !!i.style.image)).toBe(false);
   });
 
-  it('should skip floating (position:absolute) VML images', async () => {
-    // Watermark / behind-text VML images are absolutely positioned. Mirroring
-    // the DrawingML inline-only path, these are not imported inline.
+  it('should import floating (position:absolute) VML images inline', async () => {
+    // The model has no floating objects; dropping the picture would lose it.
     const pictXml = `
       <w:r>
         <w:pict xmlns:v="urn:schemas-microsoft-com:vml">
@@ -1073,7 +1086,8 @@ describe('DocxImporter', () => {
       extraFiles: { 'word/media/image1.png': pngBytes },
     });
     const doc = await DocxImporter.import(buffer, async () => 'https://example.com/image1.png');
-    expect(doc.blocks[0].inlines.some((i) => !!i.style.image)).toBe(false);
+    expect(doc.blocks[0].inlines.find((i) => i.style.image)?.style.image)
+      .toMatchObject({ width: 96, height: 96 });
   });
 
   it('should pass a typed image Blob to the uploader', async () => {

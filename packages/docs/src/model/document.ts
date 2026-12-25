@@ -812,17 +812,17 @@ export class Doc {
    * Patches with no spacing field in them — alignment, `marginLeft` from
    * indent/outdent — are passed through untouched and claim nothing.
    *
-   * Choosing a line-spacing multiple also clears an exact pitch
-   * (`lineHeightPt`), which would otherwise keep overriding the choice.
+   * Choosing a line-spacing multiple also clears a pitch in points
+   * (`lineHeightPt`, `minLineHeightPt`), which would otherwise keep overriding
+   * the choice.
    */
   applyBlockStyle(blockId: string, style: Partial<BlockStyle>): void {
     const patch = markAuthoredSpacing(style);
-    if (
-      style.lineHeight !== undefined
-      && style.lineHeightPt === undefined
-      && this.findBlock(blockId)?.style.lineHeightPt
-    ) {
-      patch.lineHeightPt = 0;
+    if (style.lineHeight !== undefined) {
+      const current = this.findBlock(blockId)?.style;
+      for (const field of ['lineHeightPt', 'minLineHeightPt'] as const) {
+        if (style[field] === undefined && current?.[field]) patch[field] = 0;
+      }
     }
     this.store.applyBlockStyle(blockId, patch);
     this.refresh();

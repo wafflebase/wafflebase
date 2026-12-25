@@ -227,9 +227,9 @@ export function laidOutLineHeight(
 export const MAX_LINE_HEIGHT_PT = 1584;
 
 /**
- * One `lineHeightPt` attribute as a pitch every reader can trust: a finite
- * number inside `(0, MAX_LINE_HEIGHT_PT]`, or `undefined` for "no exact
- * pitch". Above the ceiling clamps, like {@link normalizeLineHeight}.
+ * One `lineHeightPt` or `minLineHeightPt` attribute as a pitch every reader can
+ * trust: a finite number inside `(0, MAX_LINE_HEIGHT_PT]`, or `undefined` for
+ * "no such pitch". Above the ceiling clamps, like {@link normalizeLineHeight}.
  */
 export function normalizeLineHeightPt(
   raw: number | undefined,
@@ -422,10 +422,11 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
     const lineHeight = normalizeLineHeight(asFiniteNumber(style.lineHeight));
     if (lineHeight === undefined) delete style.lineHeight;
     else style.lineHeight = lineHeight;
-    if (style.lineHeightPt !== undefined) {
-      const exact = normalizeLineHeightPt(asFiniteNumber(style.lineHeightPt));
-      if (exact === undefined) delete style.lineHeightPt;
-      else style.lineHeightPt = exact;
+    for (const field of ['lineHeightPt', 'minLineHeightPt']) {
+      if (style[field] === undefined) continue;
+      const pitch = normalizeLineHeightPt(asFiniteNumber(style[field]));
+      if (pitch === undefined) delete style[field];
+      else style[field] = pitch;
     }
   }
   if (block.listLevel !== undefined && block.listLevel !== null) {

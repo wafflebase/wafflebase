@@ -41,7 +41,7 @@ const SUPERSEDES: Record<string, string> = {
 const NOT_FORMATTING = new Set(['rPr', 'sectPr', 'pPrChange', 'rPrChange', 'pStyle', 'rStyle']);
 
 /** Toggle properties: set by both a paragraph and a character style, they cancel. */
-const TOGGLES = ['b', 'i', 'strike'];
+const TOGGLES = ['b', 'i', 'strike', 'vanish'];
 
 /** Lay `over`'s properties on top of `base`, in place. */
 function overlay(base: Element, over: Element | null): void {
@@ -273,6 +273,16 @@ export class DocxStyles {
     const style = { ...resolved.style };
     if (resolved.eastAsian && EAST_ASIAN.test(text)) style.fontFamily = resolved.eastAsian;
     return style;
+  }
+
+  /** Whether Word hides the text of a run, or a paragraph's mark (`w:vanish`). */
+  isHidden(runBase: Element, direct: Element | null): boolean {
+    const own = childNamed(direct, 'vanish');
+    if (own) return isOn(own);
+    const styled = this.chain(childVal(direct, 'rStyle')).map((el) => childNamed(childNamed(el, 'rPr'), 'vanish')).find(Boolean);
+    // A toggle between the paragraph and the character style, as in `run`.
+    if (isOn(styled ?? null)) return !this.styleToggles.get(runBase)?.includes('vanish');
+    return isOn(childNamed(runBase, 'vanish'));
   }
 
   private font(fonts: Element | null, slot: 'ascii' | 'hAnsi' | 'eastAsia'): string | undefined {

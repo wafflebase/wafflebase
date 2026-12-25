@@ -128,7 +128,7 @@ blocks. The `contentWidth` is the same as the body content width
 (`pageWidth - margins.left - margins.right`).
 
 Header and footer layouts are computed once and reused for all pages (single
-header/footer model).
+header/footer model); only page numbers are sized per page (`layoutForPage`).
 
 ### Pipeline
 
@@ -136,12 +136,12 @@ header/footer model).
 headerLayout = header ? computeLayout(header.blocks, ctx, contentWidth) : null
 footerLayout = footer ? computeLayout(footer.blocks, ctx, contentWidth) : null
 bodyLayout   = computeLayout(doc.blocks, ctx, contentWidth)
-paginated    = paginateLayout(bodyLayout, pageSetup)
+paginated    = paginateLayout(bodyLayout, pushBodyMargins(pageSetup, header, headerLayout, footer, footerLayout))
 ```
 
-The body pagination is unchanged — `contentHeight` remains
-`pageHeight - margins.top - margins.bottom`. Header/footer content lives in
-the margin area and does not affect body pagination.
+`contentHeight` is `pageHeight - margins.top - margins.bottom`. Header and
+footer content lives in the margin area and leaves body pagination alone while
+it fits there; see "Tall Headers and Footers" for when it does not.
 
 ### Vertical Positioning
 
@@ -179,11 +179,38 @@ for each page:
 - **Header clip rect**: `(pageX + margins.left, pageY + marginFromEdge, contentWidth, margins.top - marginFromEdge)`
 - **Footer clip rect**: `(pageX + margins.left, pageY + pageHeight - margins.bottom, contentWidth, margins.bottom - marginFromEdge)`
 
+`margins` are those of `PaginatedLayout.pageSetup`, which already make room for
+the header and footer:
+
+### Tall Headers and Footers
+
+A header or footer that does not fit its margin pushes the body, as in Word.
+`pushBodyMargins` (`view/header-footer-layout.ts`) raises the top margin to
+`marginFromEdge + headerLayout.totalHeight`, the bottom one likewise, and the
+result is what `paginateLayout` gets. Everything that reads
+`PaginatedLayout.pageSetup` (caret, hit-testing, selection, ruler, region
+detection) follows. The editor, the PDF exporter, the CLI and the backend
+preview all paginate this way; the last two through `bodyPageSetup`.
+`compare:docx` does too. A new `paginateLayout` caller must as well.
+
+- When both fit, the page setup is passed through unchanged.
+- The body keeps at least a quarter of the page height, unless its own margins
+  leave less. Heights come from untrusted documents. What exceeds the cap is
+  clipped, on canvas and in the PDF.
+- The pushed margin is never stored. The ruler shows it, so its margin callback
+  writes back only the side that was dragged.
+
 ### Page Number Rendering
 
 `renderRun()` is reused. When processing a run with `pageNumber: true`, the
 renderer substitutes `run.text` with the current page's number string before
 calling `fillText`. Style properties (font, color, size) apply normally.
+
+The region is laid out once, with the placeholder `#`. `layoutForPage` then
+gives the run the width of the page's number and moves the rest of the line,
+keeping centred and right-aligned lines in place. Lines do not wrap again, so
+the height is the same on every page. Canvas, PDF, caret, selection and
+hit-testing all use the per-page layout.
 
 ### Edit Mode Visual Feedback
 
@@ -353,7 +380,7 @@ state (no header/footer).
 | Risk | Mitigation |
 |------|-----------|
 | EditContext routing complexity in TextEditor | TextEditor already handles table cell editing context; header/footer follows the same pattern |
-| Page number width mismatch between layout and render | Placeholder `#` width is close to digit width; acceptable for v1 |
+| Page number width mismatch between layout and render | `layoutForPage` gives the run the number's width on each page (see Page Number Rendering) |
 | Undo/redo across context switches | Each context's mutations are separate undo entries; context switch itself is not undoable |
 | Yorkie Tree structure change | Additive change (new optional nodes); no migration needed |
-| Header/footer overflow beyond margin area | Clip rect prevents visual overflow; content simply gets cut off |
+| Header/footer overflow beyond margin area | The body is pushed away, up to a cap (see Tall Headers and Footers) |

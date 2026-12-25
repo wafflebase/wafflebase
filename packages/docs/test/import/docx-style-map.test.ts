@@ -308,11 +308,9 @@ describe('w:lineRule decides whether the leading is authored', () => {
     }
   });
 
-  it('leaves exact / atLeast unmarked, because the value is misread', () => {
-    // Under these rules `w:line` is absolute twips, which this model cannot
-    // express. The value is still imported so round-tripping documents do not
-    // regress, but pinning a misreading as the user's intent would stop the
-    // named style from supplying leading it can actually get right.
+  it('leaves the approximate multiple of exact / atLeast unmarked', () => {
+    // Under these rules `w:line` is absolute twips and has its own field. The
+    // multiple beside it is only for readers that do not know that field.
     for (const rule of ['exact', 'atLeast']) {
       const r = mapParagraphProperties(pPr(`w:line="240" w:lineRule="${rule}"`));
       expect(r.blockStyle?.lineHeight).toBe(1);

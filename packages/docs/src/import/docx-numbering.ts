@@ -42,7 +42,7 @@ function repeated(n: number, alphabet: readonly string[]): string {
   return times > MAX_LABEL_LENGTH ? String(n) : alphabet[(n - 1) % alphabet.length].repeat(times);
 }
 
-function formatNumber(n: number, format: string): string {
+export function formatNumber(n: number, format: string): string {
   if (format === 'none') return '';
   // Past what a list can hold, a file is only asking for a very long numeral.
   if (n < 1 || n > MAX_LIST_START) return String(n);
@@ -210,7 +210,7 @@ function writeLabel(block: Block, label: ListLabel): void {
     ? label.text
     : listMarkerText({ type: 'list-item', listKind: 'unordered', listLevel: label.level, marker: bulletMarker(label) } as Block);
   if (!text) return;
-  const { image: _image, href: _href, underline: _underline, ...base } = block.inlines[0]?.style ?? {};
+  const { image: _image, pageNumber: _pageNumber, href: _href, underline: _underline, ...base } = block.inlines[0]?.style ?? {};
   const own = { ...label.style };
   if (label.bullet !== undefined) delete own.fontFamily;
   // A tab needs the hanging indent it jumps to; without one it is just a gap.

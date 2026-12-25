@@ -869,8 +869,9 @@ export function materializeBlockSpacing(
     ...block.style,
     ...styleMargins,
     ...clearAuthoredSpacing(opts),
-    // An exact pitch is direct leading, so it goes when authored leading does.
+    // A pitch in points is direct leading, so it goes when authored leading does.
     ...(block.style.lineHeightPt && !opts?.keepAuthoredLeading ? { lineHeightPt: 0 } : {}),
+    ...(block.style.minLineHeightPt && !opts?.keepAuthoredLeading ? { minLineHeightPt: 0 } : {}),
   };
 }
 

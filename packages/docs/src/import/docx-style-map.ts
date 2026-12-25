@@ -95,8 +95,8 @@ export function mapRunProperties(rPr: Element): InlineStyle {
 
   const shd = getW(rPr, 'shd');
   if (shd && !style.backgroundColor) {
-    const fill = getWAttr(shd, 'fill');
-    if (fill && fill !== 'auto') style.backgroundColor = `#${fill}`;
+    const fill = shadeColor(shd);
+    if (fill) style.backgroundColor = fill;
   }
 
   const vertAlign = getW(rPr, 'vertAlign');
@@ -157,33 +157,34 @@ export function mapParagraphProperties(pPr: Element): {
     const lineRule = getWAttr(spacing, 'lineRule');
     // `w:line` is a multiple of 240 only under `lineRule="auto"` (the default
     // when the attribute is absent). Under `exact` / `atLeast` it is an
-    // absolute twips measurement, which this model has no way to express —
-    // a pre-existing gap, and reading those as 240ths is simply wrong
+    // absolute twips measurement with a field of its own below
     // (`w:line="240" w:lineRule="exact"` is 12 pt of leading, not 1.0×).
     //
-    // So the value is still imported for those rules — dropping it would
-    // regress documents that round-trip today — but it is deliberately NOT
-    // marked authored. An unmarked value falls to the sentinel, so a heading
-    // whose leading we know we misread can still take its named style's,
-    // instead of having the misreading pinned as the user's intent.
+    // The multiple is still imported for those rules, as an approximation for
+    // readers that do not know those fields, but it is deliberately NOT marked
+    // authored: it is not what the author chose.
     const lineIsMultiplier = lineRule == null || lineRule === 'auto';
     // Banded for the reason `w:sz` is above: the reader bands `lineHeight` on
     // every read, so an import past the band would be altered silently on the
     // next reload. `MAX_LINE_HEIGHT` is `w:line`'s own ceiling read as 240ths,
     // so no spacing Word can author is altered.
+    // "At least" never goes under single spacing, so neither does its multiple.
+    const atLeast = lineRule === 'atLeast' && lineVal >= 0;
     const lineHeight = normalizeLineHeight(
-      Number.isFinite(lineVal) ? lineVal / 240 : undefined,
+      Number.isFinite(lineVal) ? Math.max(lineVal / 240, atLeast ? 1 : 0) : undefined,
     );
     if (lineHeight !== undefined) {
       blockStyle.lineHeight = lineHeight;
       // `w:line="360"` is Word's "1.5 line spacing" preset and lands on
       // exactly the multiplier that reads back as "inherit"; the marker is
       // what makes a deliberate 1.5 survive.
-      if (lineIsMultiplier) blockStyle.authoredLineHeight = true;
+      // At least nothing (`w:line="0"`, common) is plain single spacing.
+      if (lineIsMultiplier || (atLeast && lineVal === 0)) blockStyle.authoredLineHeight = true;
     }
-    // An exact pitch does have a field; it replaces the multiplier in layout.
-    const exactPt = lineRule === 'exact' ? normalizeLineHeightPt(lineVal / 20) : undefined;
-    if (exactPt !== undefined) blockStyle.lineHeightPt = exactPt;
+    // A pitch in points replaces the multiplier in layout.
+    const pitch = lineIsMultiplier ? undefined : normalizeLineHeightPt(lineVal / 20);
+    if (pitch !== undefined && lineRule === 'exact') blockStyle.lineHeightPt = pitch;
+    if (pitch !== undefined && lineRule === 'atLeast') blockStyle.minLineHeightPt = pitch;
   }
 
   const ind = getW(pPr, 'ind');
@@ -239,8 +240,8 @@ export function mapTableCellProperties(tcPr: Element): {
 
   const shd = getW(tcPr, 'shd');
   if (shd) {
-    const fill = getWAttr(shd, 'fill');
-    if (fill && fill !== 'auto') result.backgroundColor = `#${fill}`;
+    const fill = shadeColor(shd);
+    if (fill) result.backgroundColor = fill;
   }
 
   const gridSpan = getW(tcPr, 'gridSpan');
@@ -392,6 +393,25 @@ export function mapTableLevelBorders(tblPr: Element): TableLevelBorders | null {
     if (borderEl) result[side] = parseBorderElement(borderEl);
   }
   return Object.keys(result).length > 0 ? result : null;
+}
+
+/**
+ * Color of a `w:shd`, or `undefined` for none. A percentage pattern sprinkles
+ * `w:color` over the fill, which from reading distance is the mix of the two;
+ * line patterns have no such reading and keep the plain fill.
+ */
+function shadeColor(shd: Element): string | undefined {
+  const fill = getWAttr(shd, 'fill');
+  const val = getWAttr(shd, 'val') ?? '';
+  const share = val === 'solid' ? 1 : Number(/^pct(\d{1,2})$/.exec(val)?.[1] ?? 0) / 100;
+  if (share > 0) {
+    const channels = (raw: string | null, auto: string) =>
+      (/^[0-9a-f]{6}$/i.test(raw ?? '') ? raw! : auto).match(/../g)!.map((c) => parseInt(c, 16));
+    const over = channels(getWAttr(shd, 'color'), '000000');
+    const mixed = channels(fill, 'FFFFFF').map((c, i) => Math.round(c + (over[i] - c) * share));
+    return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  }
+  return fill && fill !== 'auto' ? `#${fill}` : undefined;
 }
 
 const HIGHLIGHT_COLORS: Record<string, string> = {
