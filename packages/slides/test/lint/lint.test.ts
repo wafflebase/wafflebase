@@ -294,6 +294,17 @@ describe('edge-margin', () => {
     expect(rules(d, 'edge-margin')[0].message).toMatch(/0\.14in from the left edge/);
   });
 
+  it('measures the letters of a line shorter than its font, not the line', () => {
+    // 32 px letters centred on a line at y 75 that is 16 px tall start at 67.
+    const at = (style: Partial<Block['style']>) => {
+      const block = para('Tight');
+      block.style = { ...block.style, lineHeight: 0.5, ...style };
+      return rules(deck([[text('t', frame(200, 75, 600, 60), [block])]]), 'edge-margin');
+    };
+    expect(at({})).toEqual([]);
+    expect(at({ tightLines: true })[0].message).toMatch(/from the top edge/);
+  });
+
   it('exempts footer-like text in the bottom band', () => {
     const d = deck([[text('f', frame(20, 1030, 400, 40), [para('Page 3', 12)])]]);
     expect(rules(d, 'edge-margin')).toEqual([]);
