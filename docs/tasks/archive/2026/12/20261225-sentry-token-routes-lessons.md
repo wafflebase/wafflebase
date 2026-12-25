@@ -15,3 +15,7 @@
   `beforeSendTransaction`. Fixed, with the basename, escaped `/s/`, nesting and
   `extra` cases. Left as is: `documents/<uuid>` in prose is still redacted.
 - Before trusting a send hook to cover an SDK, list the envelopes it sends.
+- PR review panel: three blocking findings, all in the `/s/` and nested-link
+  rules added in self-review. `useLocation()` gives paths without the basename,
+  links in prose come without a scheme, and `//host/…` is a link too. When a
+  rule tells two URLs apart by context, list every form each caller passes.

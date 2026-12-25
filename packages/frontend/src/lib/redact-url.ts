@@ -11,8 +11,9 @@
  * error mails the share token to a third party, where it is retained and
  * searchable.
  *
- * No imports, and a pure function, because `sentry.ts` runs it inside
- * `beforeSend` on every event.
+ * No imports and no side effects, because `sentry.ts` runs it inside
+ * `beforeSend` on every event. It reads the page's host and the router's
+ * basename, only to tell the sheet editor's `/s/:id` from a share link.
  */
 
 /**
@@ -56,7 +57,7 @@ const CAPABILITY_PREFIXES = [
  * share link written without its scheme.
  */
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ROOT_SHARE_TOKEN = new RegExp(`^${UUID}`, "i");
+const SHARE_TOKEN = new RegExp(`^${UUID}`, "i");
 
 /** Query parameters that carry a capability rather than a preference. */
 const CAPABILITY_PARAMS = ["token", "confirm", "state", "code"];
@@ -86,19 +87,21 @@ function decodeSegment(segment: string): string {
 }
 
 /**
- * Whether the segment after `/s/` is a share token rather than a sheet id.
+ * Whether the segment after `/s/` belongs to a share link rather than to the
+ * sheet editor. The caller has already checked that it is shaped like a token.
  *
  * `/s/` means two things. On the backend `/s/<token>` is the share link people
  * paste into chat; on the app's own origin `/s/<id>` is the sheet editor, whose
- * id grants nothing and says where an error happened. The app's route comes
- * first after the router's basename, in a URL that names no host or the page's
- * own, and `shareLinkUrl` never hands out a link of that form. Everything else
- * is a share link.
+ * id grants nothing and says where an error happened. `shareLinkUrl` never hands
+ * out a link that looks like the app's route, so everything else is a share
+ * link. The app's route is `/s/` right after the router's basename; a path with
+ * no host may also come without the basename, as `useLocation()` gives it.
  */
 function isShareLinkRoute(
   host: string | null,
   before: readonly string[]
 ): boolean {
+  if (host === null && before.length === 0) return false;
   if (host !== null && host !== globalThis.location?.host) return true;
   const base = (import.meta.env.VITE_FRONTEND_BASENAME ?? "")
     .toLowerCase()
@@ -127,7 +130,12 @@ export function redactCapabilityTokens(url: string): string {
   return redactNested(url, 0);
 }
 
-function redactNested(url: string, depth: number): string {
+/**
+ * `afterHost` marks a path cut out of prose right after a word, as in
+ * `api.example/s/<token>`: whatever host that names, it is not the app's own
+ * relative route.
+ */
+function redactNested(url: string, depth: number, afterHost = false): string {
   if (!url) return url;
   if (depth > MAX_NESTING) return PLACEHOLDER;
 
@@ -146,16 +154,19 @@ function redactNested(url: string, depth: number): string {
   // this loop writes to: in `/t/shared/<token>`, redacting `shared` must not
   // stop it from marking the token after it.
   // `//host/path` parses as relative here but names a host all the same.
-  const host = relative && !url.startsWith("//") ? null : parsed.host;
+  const isPath = relative && !url.startsWith("//");
+  const host = isPath ? (afterHost ? "" : null) : parsed.host;
   const names = filled.map((i) => decodeSegment(segments[i]).toLowerCase());
   filled.forEach((segmentIndex, k) => {
     const previous = names[k - 1];
     const isCapability =
       k === 0
-        ? ROOT_SHARE_TOKEN.test(names[0])
+        ? SHARE_TOKEN.test(names[0])
         : CAPABILITY_PREFIXES.includes(previous) ||
           CAPABILITY_PREFIXES.includes(`${names[k - 2]}/${previous}`) ||
-          (previous === "s" && isShareLinkRoute(host, names.slice(0, k - 1)));
+          (previous === "s" &&
+            SHARE_TOKEN.test(names[k]) &&
+            isShareLinkRoute(host, names.slice(0, k - 1)));
     if (isCapability) segments[segmentIndex] = PLACEHOLDER;
   });
   parsed.pathname = segments.join("/");
@@ -163,7 +174,7 @@ function redactNested(url: string, depth: number): string {
   for (const [name, value] of [...parsed.searchParams]) {
     if (REDACTED_PARAMS.includes(name.toLowerCase())) {
       parsed.searchParams.set(name, PLACEHOLDER);
-    } else if (/^(?:https?:\/\/|\/(?!\/))/i.test(value)) {
+    } else if (/^(?:https?:\/\/|\/)/i.test(value)) {
       // A URL carried as a value holds the same capability as the URL itself:
       // sign-in lands an invite or template link through
       // `/login?returnTo=/invite/<token>`, and removing a chat link preview
@@ -257,13 +268,15 @@ export function redactUrlsInText(text: string): string {
   if (!text.includes("/")) return text;
 
   let spans = 0;
-  return text.replace(URL_SPAN, (span) => {
+  return text.replace(URL_SPAN, (span, offset: number) => {
     if (!CAPABILITY_HINT.test(span)) return span;
     if (spans >= MAX_SPANS) return PLACEHOLDER;
     spans += 1;
     const escaped = span.includes("\\/");
-    const redacted = redactCapabilityTokens(
-      escaped ? unescapeSlashes(span) : span
+    const redacted = redactNested(
+      escaped ? unescapeSlashes(span) : span,
+      0,
+      /[\w-]/.test(text.charAt(offset - 1))
     );
     if (!redacted.includes(PLACEHOLDER)) return span;
     // Put the escaping back, so a redacted span still reads like the

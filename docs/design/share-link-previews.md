@@ -215,8 +215,9 @@ as `title`, which Sentry copies into a click breadcrumb. So the frontend's
 scrubber (`lib/redact-url.ts`) redacts both forms. A token at the root of a host
 is matched by its UUID shape. `/s/<token>` is told apart from the SPA's own
 `/s/:id`, the sheet editor route (`App.tsx`) whose ids are not capabilities:
-`/s/` right after the router's basename, in a URL with no host or the page's own,
-is the sheet editor and is kept, and any other is a share link. The backend redacts
+`/s/` right after the router's basename (or first, in a path without one), in a
+URL with no host or the page's own, is the sheet editor and is kept, and any
+other followed by a UUID is a share link. The backend redacts
 `/s/` in its access logs and Sentry events as well.
 
 The SPA route `/shared/:token` is unchanged, so every link already handed

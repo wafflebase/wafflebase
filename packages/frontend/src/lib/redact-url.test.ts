@@ -112,11 +112,28 @@ describe("redactCapabilityTokens", () => {
       }
     });
 
+    it("redacts a /s/ link written without its scheme in prose", () => {
+      vi.stubGlobal("location", { host: "app.example" });
+      expect(redactUrlsInText(`open api.example/s/${token} failed`)).toBe(
+        "open api.example/s/__redacted__ failed",
+      );
+      expect(redactUrlsInText(`open localhost:3000/s/${token}`)).toBe(
+        "open localhost:3000/s/__redacted__",
+      );
+    });
+
+    it("keeps an /s/ segment that is not followed by a token", () => {
+      const font = "https://fonts.gstatic.com/s/inter/v13/abc.woff2";
+      expect(redactCapabilityTokens(font)).toBe(font);
+    });
+
     it("keeps the sheet id behind the router's basename", () => {
       vi.stubGlobal("location", { host: "app.example" });
       vi.stubEnv("VITE_FRONTEND_BASENAME", "/wb/");
       const sheet = `https://app.example/wb/s/${token}`;
       expect(redactCapabilityTokens(sheet)).toBe(sheet);
+      // `useLocation()` gives the path without the basename.
+      expect(redactCapabilityTokens(`/s/${token}`)).toBe(`/s/${token}`);
       expect(redactCapabilityTokens(`/api/s/${token}`)).toBe(
         "/api/s/__redacted__",
       );
@@ -124,6 +141,7 @@ describe("redactCapabilityTokens", () => {
 
     it("keeps the sheet editor's /s/ id and other document ids", () => {
       vi.stubGlobal("location", { host: "app.example" });
+      vi.stubEnv("VITE_FRONTEND_BASENAME", "/");
       for (const url of [
         `/s/${token}`,
         `https://app.example/s/${token}`,
@@ -142,6 +160,23 @@ describe("redactCapabilityTokens", () => {
     expect(redactUrlsInText(`DELETE ${url}`)).not.toContain("tok-1");
     expect(redactUrlsInText("GET /x?url=https://share.example/shared/tok-1")).not.toContain("tok-1");
   });
+
+  it("redacts a protocol-relative link carried as a query value", () => {
+    const out = redactCapabilityTokens("/x?url=//share.example/shared/tok-1&a=b");
+    expect(new URLSearchParams(out.slice(out.indexOf("?"))).get("url")).toBe(
+      "//share.example/shared/__redacted__",
+    );
+    expect(out).toContain("a=b");
+  });
+
+  it.each(["/INVITES/tok-1/accept", "/%69nvites/tok-1/accept"])(
+    "matches the prefix in %s however it is spelled",
+    (url) => {
+      expect(redactCapabilityTokens(url)).toBe(
+        url.replace("tok-1", "__redacted__"),
+      );
+    },
+  );
 
   it("replaces URLs nested too deep instead of overflowing the stack", () => {
     const out = redactUrlsInText(`${"https://a?u=".repeat(20000)}/shared/tok-1`);
