@@ -700,6 +700,35 @@ An editor-side resize handle, and the markdown-syntax alternatives
 (`=200x` / `{width=200}` / `![alt|200]`), remain unimplemented; the HTML form
 is the one users paste.
 
+#### Preview rendering cost
+
+Rendering the whole preview on every document change made typing in a long note
+slow: about 120 ms per keystroke at 8,000 lines, of which the editor and the
+store were 13 ms. Three rules keep the preview out of the way:
+
+- **Hidden means not rendered.** In `edit` mode a change renders nothing.
+  Showing the preview renders the current text.
+- **Large notes render after the typing, not during it.** Up to 30,000
+  characters the preview renders synchronously on every change. Above that,
+  `preview-scheduler.ts` waits for 150 ms of quiet, and at most 1 s. The switch
+  is by length, not measured time, so a note always behaves the same way.
+- **Only changed blocks are replaced.** `preview-blocks.ts` renders each
+  top-level block to its own HTML and compares it, ignoring line numbers, with
+  the previous render from both ends. Only the run in between is rebuilt; kept
+  blocks get their `data-source-line` values rewritten. The note is still
+  parsed whole, because a reference definition can change a link anywhere.
+  A foldout the reader opened stays open while its block is unchanged.
+  Two distant edits in one render rebuild everything between them; a keyed diff
+  was not worth its complexity for that case.
+
+While a render is pending, the preview shows an older document than the editor
+holds. `editor.ts` keeps that document and the changes since, and maps between
+the two: a task click follows the task's own text to its current line (or is
+ignored if that text is gone), and peer cursors are placed on the block the
+reader sees. Where that is not enough the pending render runs first: before a
+tick is written, to check the line is still a task and not, say, inside a new
+fence, and before jumping to a peer, whose block may not be on screen yet.
+
 #### Mermaid diagrams — shipped (issue #625)
 
 A ` ```mermaid ` fence renders as a diagram rather than a code block, matching
@@ -719,7 +748,7 @@ GitHub / Obsidian / Notion (and this repo's own design docs). The fence rule in
   costs the notes route nothing until a note actually contains a mermaid
   fence — `notes-view-*.js` grew 2.25 kB. The measured chunk-count effect is
   recorded in `harness.config.json`'s `maxChunkCountReason`.
-- **Cached per (source, theme).** Split mode re-renders on every keystroke;
+- **Cached per (source, theme).** Split mode re-renders as the user types;
   outcomes (SVG *and* errors — a diagram is unparseable for most of the time
   it is being typed) are memoized in a bounded **least-recently-used** map
   (reads move the entry back to the end, so a stable diagram is not evicted by
@@ -735,8 +764,8 @@ GitHub / Obsidian / Notion (and this repo's own design docs). The fence rule in
   `render()` also bumps a per-root pass counter, so a pass whose DOM a newer
   `render()` replaced abandons its remaining diagrams instead of racing for
   them (`root.contains(el)` remains as a second guard for a placeholder
-  detached without a re-render). Together those make the undebounced
-  per-keystroke `render()` safe.
+  detached without a re-render). Together those make a per-keystroke
+  `render()` safe, which is what a small note still does.
 - **Security: three layers, not one.** The rendered SVG is the preview's only
   insertion of note-derived markup, and note content is untrusted
   (a collaborator or editor-role share-link visitor authors it, someone else
@@ -1032,12 +1061,13 @@ transaction, so sync, undo, and presence apply unchanged:
   its source line (`data-source-line`, from the markdown-it token map); a
   delegated click anywhere on the item flips that line. The preview never
   updates its own DOM: the source change re-renders it, so the box always
-  shows what the note says even when a peer ticks it concurrently. A read-only
-  mount passes no callback and its checkboxes are re-disabled after each
-  render. The `<label>` wrapper `markdown-it-task-lists` can add is
+  shows what the note says even when a peer ticks it concurrently (after a
+  short delay in a large note, see "Preview rendering cost"). A read-only
+  mount passes no callback and its checkboxes are disabled as their block is
+  built. The `<label>` wrapper `markdown-it-task-lists` can add is
   deliberately off — it would forward its click to the checkbox inside it and
   report the same tick twice. The accessible name it would have supplied comes
-  from an `aria-label` written onto each box after render, taken from the
+  from an `aria-label` written onto each box as its block is built, taken from the
   item's own text (stopping at any nested list, which is its children's text,
   not its own); an unnamed checkbox announces as bare "checkbox", and a
   read-only viewer who cannot tick anything has only that name to go on.

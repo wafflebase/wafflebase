@@ -181,16 +181,18 @@ describe('PreviewCursors', () => {
     ).toHaveLength(1);
   });
 
-  it('re-attaches the overlay after the preview re-renders', () => {
+  it('places the markers again after the preview re-renders', () => {
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
-    preview.render(MARKDOWN + '\n\nmore');
-    expect(overlay()).toBeNull(); // innerHTML replacement detached it
+    preview.render('New first line\n\n' + MARKDOWN);
 
-    // The editor re-places the markers after every render with `setPeers`.
-    cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
-    expect(
-      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
-    ).toHaveLength(1);
+    // The editor places the markers after every render with `setPeers`. The
+    // block moved two lines down, and the marker must resolve to it there.
+    cursors.setPeers([peer({ line: 4, fromLine: 4, toLine: 4 })]);
+    const bars = overlay()?.querySelectorAll<HTMLElement>(
+      '.note-preview-cursor-bar',
+    );
+    expect(bars).toHaveLength(1);
+    expect(bars?.[0].dataset.cursorLine).toBe('4');
   });
 
   it('follows a peer only when their block is in the preview', () => {

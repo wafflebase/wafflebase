@@ -424,26 +424,19 @@ describe('initialize', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const api = initialize(container, new MemNoteStore('# Hi'), 'light');
-    const previewEl = container.querySelector<HTMLElement>(
-      '[data-role="note-preview"]',
-    )!;
+    const render = vi.spyOn(NotePreview.prototype, 'render');
+    try {
+      api.setTheme('dark');
+      expect(render).toHaveBeenCalledTimes(1);
 
-    // A marker only survives if render() did not replace the preview's markup.
-    const marker = document.createElement('span');
-    marker.dataset.role = 'repaint-marker';
-    previewEl.appendChild(marker);
-
-    api.setTheme('dark');
-    expect(previewEl.querySelector('[data-role="repaint-marker"]')).toBeNull();
-    expect(previewEl.querySelector('h1')).toBeTruthy();
-
-    // Same theme again: no-op, so no repaint.
-    previewEl.appendChild(marker);
-    api.setTheme('dark');
-    expect(previewEl.querySelector('[data-role="repaint-marker"]')).toBeTruthy();
-
-    api.dispose();
-    container.remove();
+      // Same theme again: no-op, so no repaint.
+      api.setTheme('dark');
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      render.mockRestore();
+      api.dispose();
+      container.remove();
+    }
   });
 
   // The repaint alone is not enough: the preview owns the mermaid palette, and
@@ -483,22 +476,19 @@ describe('initialize', () => {
       false,
       'edit',
     );
-    const previewEl = container.querySelector<HTMLElement>(
-      '[data-role="note-preview"]',
-    )!;
-    const marker = document.createElement('span');
-    marker.dataset.role = 'repaint-marker';
-    previewEl.appendChild(marker);
+    const render = vi.spyOn(NotePreview.prototype, 'render');
+    try {
+      api.setTheme('dark');
+      expect(render).not.toHaveBeenCalled();
 
-    api.setTheme('dark');
-    expect(previewEl.querySelector('[data-role="repaint-marker"]')).toBeTruthy();
-
-    // Switching back into a preview-visible mode repaints it.
-    api.setViewMode('both');
-    expect(previewEl.querySelector('[data-role="repaint-marker"]')).toBeNull();
-
-    api.dispose();
-    container.remove();
+      // Switching back into a preview-visible mode repaints it.
+      api.setViewMode('both');
+      expect(render).toHaveBeenCalledTimes(1);
+    } finally {
+      render.mockRestore();
+      api.dispose();
+      container.remove();
+    }
   });
 
   it('ticks a task from the preview and leaves a read-only one alone', () => {

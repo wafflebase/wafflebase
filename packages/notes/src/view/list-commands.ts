@@ -398,8 +398,8 @@ export function toggleTaskKey(view: EditorView): boolean {
 /**
  * Flip the checkbox on `lineNumber` (1-based) between `[ ]` and `[x]`, which
  * is what a click in the preview does. A line without a checkbox is left
- * alone: the preview can lag the document by one remote edit, and a stale
- * click must not rewrite whatever now sits on that line.
+ * alone: the preview can lag the document, and a stale click must not rewrite
+ * whatever now sits on that line.
  */
 export function setTaskChecked(
   view: EditorView,
