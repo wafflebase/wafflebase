@@ -33,7 +33,8 @@ architectural reference, not a forward-looking plan.
 - Round-trip fidelity (preserving every Word-specific attribute is not a goal).
 - Floating objects in the model. Import turns floating pictures into inline
   ones and text boxes into paragraphs (see "Floating pictures and text boxes").
-- Form controls, SmartArt, WordArt, embedded OLE objects.
+- Form controls, SmartArt, WordArt, embedded OLE objects (only the preview
+  picture of a control or object is imported).
 - Comments, track changes; footnotes and endnotes as such (import lists them at the end).
 - Real-time collaborative import (single-user import, then collaborate).
 
@@ -633,6 +634,9 @@ packages/docs/src/
     docx-importer.ts            # Main importer entry point
     docx-parser.ts              # XML parsing utilities
     docx-drawings.ts            # Pictures and text boxes of a run
+    docx-header-footer.ts       # Which header and footer parts to show
+    docx-notes.ts               # Footnotes and endnotes
+    docx-page-breaks.ts         # Page breaks and sections
     docx-style-map.ts           # OOXML → Docs style conversion
     units.ts                    # OOXML unit conversions (twips/EMUs/half-points → px/pt)
   export/

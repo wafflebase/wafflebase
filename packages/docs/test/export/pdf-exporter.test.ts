@@ -228,6 +228,18 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(page.find((t) => t.text === 'body')!.y).toBeLessThan(Math.min(...heads));
   });
 
+  it('cuts a header and footer too tall for the page where the body starts and ends', async () => {
+    const ops: string[] = [];
+    const spy = vi.spyOn(PDFPage.prototype, 'pushOperators').mockImplementation((...list) => { ops.push(...list.map(String)); });
+    const region = { blocks: Array.from({ length: 80 }, () => para('x')), marginFromEdge: 48 };
+    await PdfExporter.export({ blocks: [para('body')], header: region, footer: region }, exportOpts());
+    spy.mockRestore();
+    // Letter is 792pt; the body keeps a quarter, and the two share the rest.
+    const bands = ops.filter((op) => op.endsWith(' re')).map((op) => op.split(' ').map(Number));
+    expect(bands).toContainEqual([0, 495, 612, 297, NaN]);
+    expect(bands).toContainEqual([0, 0, 612, 297, NaN]);
+  });
+
   it('leaves room for every digit of a page number', async () => {
     const number = para('#', { pageNumber: true });
     number.inlines.push({ text: ' end', style: {} });

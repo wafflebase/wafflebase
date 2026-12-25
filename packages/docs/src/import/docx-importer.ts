@@ -338,7 +338,9 @@ export class DocxImporter {
    */
   private static finishBlocks(blocks: Block[], part: PartContext, inCell: boolean): void {
     const shown = blocks.filter((block) => !part.hidden.has(block));
-    if (shown.length < blocks.length) blocks.splice(0, blocks.length, ...shown);
+    // Not by spreading: a long document has more blocks than a call takes arguments.
+    shown.forEach((block, i) => { blocks[i] = block; });
+    blocks.length = shown.length;
     blocks.forEach((block, i) => {
       const own = part.contextual.get(block);
       if (!own?.on) return;

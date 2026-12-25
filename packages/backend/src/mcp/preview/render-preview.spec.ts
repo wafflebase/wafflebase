@@ -792,6 +792,9 @@ describe('render_preview SVG renderer', () => {
       );
       // Stored data is not trusted to be well formed.
       expect(pages({ blocks: [null, {}] })).toBe(pages());
+      expect(pages({ marginFromEdge: '9'.repeat(300), blocks: lines(1) })).toBe(
+        pages(),
+      );
     });
 
     it('paginates and renders the requested page on a letter page', () => {

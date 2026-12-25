@@ -2515,14 +2515,11 @@ export function initialize(
   };
 
   // Wire ruler callbacks
-  ruler.onMarginChange((margins) => {
+  ruler.onMarginChange((margins, side) => {
     const setup = resolvePageSetup(doc.document.pageSetup);
     // The ruler shows the margins in effect, which a tall header or footer
     // pushes. Take only the side that was dragged, or that push is stored.
-    const shown = paginatedLayout.pageSetup.margins;
-    for (const side of ['top', 'bottom', 'left', 'right'] as const) {
-      if (margins[side] !== shown[side]) setup.margins[side] = margins[side];
-    }
+    setup.margins[side] = margins[side];
     writePageSetup(setup);
   });
 

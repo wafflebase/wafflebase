@@ -13,3 +13,12 @@
   by block, and explain each block that is gone.
 - Four agents on one parser conflict in the same loop. Merge each as it ends,
   keep the tree that was merged, and take later work as a diff from that tree.
+
+## Self-review rounds
+
+- Round 1, correctness: a ruler drag could store the pushed margin, because it
+  compared two snapshots of the margins to find the side dragged. The ruler now
+  says which side it was. Also fixed: page numbers in right-to-left lines, the
+  preview's layout budget for headers and footers, hidden pictures uploaded.
+  Not an issue: Hangul imports reserve the header band in the margin already;
+  none of 31 samples with a header or footer had its body pushed.

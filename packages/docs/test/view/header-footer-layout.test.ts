@@ -57,6 +57,13 @@ describe('pushBodyMargins', () => {
 });
 
 describe('layoutForPage', () => {
+  it('keeps the drawn right edge of a right-to-left line', () => {
+    const line = numbered('left');
+    line.style.rtl = true;
+    const end = (page: number) => Math.max(...layoutForPage(lay([line]), page, measurer).blocks[0].lines[0].runs.map((r) => r.x + r.width));
+    expect(end(100)).toBeCloseTo(end(1));
+  });
+
   const xs = (blocks: Block[], page: number) => layoutForPage(lay(blocks), page, measurer).blocks[0].lines[0].runs.map((r) => r.x);
 
   it('gives a page number its width and moves the text after it', () => {
@@ -157,7 +164,7 @@ describe('page setup under a tall header', () => {
       unobserve(): void {}
       disconnect(): void {}
     };
-    let drag!: (margins: PageMargins) => void;
+    let drag!: (margins: PageMargins, side: keyof PageMargins) => void;
     vi.spyOn(Ruler.prototype, 'onMarginChange').mockImplementation((cb) => { drag = cb; });
     const rendered = vi.spyOn(Ruler.prototype, 'render');
     const store = new MemDocStore();
@@ -171,9 +178,10 @@ describe('page setup under a tall header', () => {
     expect(shown.top).toBeGreaterThan(96);
     expect(editor.getPageSetup().margins.top).toBe(96);
 
-    drag({ ...shown, left: 120 });
+    // The pushed top may be from before the header last changed height.
+    drag({ ...shown, top: shown.top - 7, left: 120 }, 'left');
     expect(editor.getPageSetup().margins).toEqual({ ...DEFAULT_PAGE_SETUP.margins, left: 120 });
-    drag({ ...shown, left: 120, top: shown.top + 10 });
+    drag({ ...shown, left: 120, top: shown.top + 10 }, 'top');
     expect(editor.getPageSetup().margins.top).toBe(shown.top + 10);
     editor.dispose();
   });

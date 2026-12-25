@@ -73,6 +73,18 @@ describe('DOCX import: floating pictures', () => {
     expect(pics((await load(p(run(anchor(816, 1056, pic('r1')))))).blocks)).toHaveLength(1);
   });
 
+  it('neither imports nor uploads a hidden picture', async () => {
+    const hidden = `<w:r><w:rPr><w:vanish/></w:rPr>${inline('r1')}</w:r>`;
+    const { blocks, upload } = await load(p(hidden + run(inline('r2'))));
+    expect(pics(blocks)).toHaveLength(1);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('never makes a picture smaller than a pixel', async () => {
+    const { blocks } = await load(p(run(anchor(0.1, 20, pic('r1')))));
+    expect(pics(blocks)[0]).toMatchObject({ width: 1, height: 20 });
+  });
+
   it('leaves out a watermark', async () => {
     const mark = p(run(anchor(200, 100, pic('r1'), 'behindDoc="1"', 'WordPictureWatermark123')));
     const vml = p(run('<w:pict><v:shape id="WordPictureWatermark9" style="position:absolute;width:75pt;height:75pt;z-index:-25"><v:imagedata r:id="r1"/></v:shape></w:pict>'));

@@ -83,7 +83,7 @@ function paintPage({ doc, laid }: NonNullable<typeof current>, index: number) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * PX_PER_CSS_PX);
   canvas.height = Math.round(height * PX_PER_CSS_PX);
-  const painter = new DocCanvas(canvas, true);
+  const painter = new DocCanvas(canvas, true, measurer);
   painter.getContext().scale(PX_PER_CSS_PX, PX_PER_CSS_PX);
   const none = undefined;
   painter.render(

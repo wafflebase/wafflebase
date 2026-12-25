@@ -1,4 +1,5 @@
 import {
+  DEFAULT_HEADER_MARGIN_FROM_EDGE,
   DOCS_LAYOUT_OPTIONS,
   bodyPageSetup,
   computeLayout,
@@ -340,6 +341,10 @@ export function boardScene(
 export const MAX_DOCS_LAYOUT_BLOCKS = 4000;
 export const MAX_DOCS_LAYOUT_CHARS = 200_000;
 
+/** The same for a header or footer, of which no more than a page can show. */
+export const MAX_REGION_LAYOUT_BLOCKS = 200;
+export const MAX_REGION_LAYOUT_CHARS = 10_000;
+
 /** Characters a block contributes to layout, table cells included. */
 function blockChars(block: Block, depth = 0): number {
   let n = 1;
@@ -377,15 +382,19 @@ function clipBlock(block: Block, budget: number): Block {
  * character budget is clipped to it when it is plain text (so one giant
  * paragraph is bounded too) and dropped when it is a table.
  */
-function layoutPrefix(blocks: Block[]): Block[] {
+function layoutPrefix(
+  blocks: Block[],
+  maxBlocks: number,
+  maxChars: number,
+): Block[] {
   let chars = 0;
-  const limit = Math.min(blocks.length, MAX_DOCS_LAYOUT_BLOCKS);
+  const limit = Math.min(blocks.length, maxBlocks);
   for (let i = 0; i < limit; i++) {
     const n = blockChars(blocks[i]);
-    if (chars + n > MAX_DOCS_LAYOUT_CHARS) {
+    if (chars + n > maxChars) {
       const head = blocks.slice(0, i);
       if (!blocks[i].tableData) {
-        head.push(clipBlock(blocks[i], MAX_DOCS_LAYOUT_CHARS - chars));
+        head.push(clipBlock(blocks[i], maxChars - chars));
       }
       return head;
     }
@@ -395,14 +404,18 @@ function layoutPrefix(blocks: Block[]): Block[] {
 }
 
 /** A stored block list, within the layout bounds and safe to lay out. */
-function layoutableBlocks(stored: unknown): {
+function layoutableBlocks(
+  stored: unknown,
+  maxBlocks = MAX_DOCS_LAYOUT_BLOCKS,
+  maxChars = MAX_DOCS_LAYOUT_CHARS,
+): {
   blocks: Block[];
   truncated: boolean;
 } {
   const all = (Array.isArray(stored) ? (stored as Block[]) : []).filter(
     (b) => b && typeof b === 'object',
   );
-  const prefix = layoutPrefix(all);
+  const prefix = layoutPrefix(all, maxBlocks, maxChars);
   return {
     blocks: prefix.map((b) => ({
       ...b,
@@ -438,8 +451,14 @@ export function docsPageScene(
   // Not drawn, but one taller than its margin moves the body.
   const region = (hf: DocsDocument['header']) =>
     hf && {
-      marginFromEdge: hf.marginFromEdge,
-      blocks: layoutableBlocks(hf.blocks).blocks,
+      marginFromEdge: Number.isFinite(hf.marginFromEdge)
+        ? hf.marginFromEdge
+        : DEFAULT_HEADER_MARGIN_FROM_EDGE,
+      blocks: layoutableBlocks(
+        hf.blocks,
+        MAX_REGION_LAYOUT_BLOCKS,
+        MAX_REGION_LAYOUT_CHARS,
+      ).blocks,
     };
   const paginated = paginateLayout(
     layout,

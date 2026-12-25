@@ -37,7 +37,7 @@ export class Ruler {
   private dragCurrentPx = 0;
 
   // Callbacks
-  private marginChangeCb?: (margins: PageMargins) => void;
+  private marginChangeCb?: (margins: PageMargins, side: keyof PageMargins) => void;
   private indentChangeCb?: (style: Partial<BlockStyle>) => void;
   private dragGuidelineCb?: (position: { x?: number; y?: number } | null) => void;
 
@@ -451,12 +451,8 @@ export class Ruler {
       this.dragging === 'bottom-margin'
     ) {
       const margins = { ...this.cachedMargins };
-      switch (this.dragging) {
-        case 'left-margin': margins.left += delta; break;
-        case 'right-margin': margins.right -= delta; break;
-        case 'top-margin': margins.top += delta; break;
-        case 'bottom-margin': margins.bottom -= delta; break;
-      }
+      const side = this.dragging.replace('-margin', '') as keyof PageMargins;
+      margins[side] += side === 'left' || side === 'top' ? delta : -delta;
       margins.left = Math.max(0, margins.left);
       margins.right = Math.max(0, margins.right);
       margins.top = Math.max(0, margins.top);
@@ -467,7 +463,7 @@ export class Ruler {
       if (margins.left + margins.right > this.cachedPageWidth - minContent) return;
       if (margins.top + margins.bottom > this.cachedPageHeight - minContent) return;
 
-      this.marginChangeCb?.(margins);
+      this.marginChangeCb?.(margins, side);
     } else if (this.dragging === 'text-indent') {
       const newIndent = Math.max(0, (this.cachedBlockStyle?.textIndent ?? 0) + delta);
       this.indentChangeCb?.({ textIndent: snapToGrid(newIndent, this.grid.minorStepPx) });
@@ -477,7 +473,8 @@ export class Ruler {
     }
   }
 
-  onMarginChange(cb: (margins: PageMargins) => void): void {
+  /** `side` is the one dragged; the others are as last rendered. */
+  onMarginChange(cb: (margins: PageMargins, side: keyof PageMargins) => void): void {
     this.marginChangeCb = cb;
   }
 

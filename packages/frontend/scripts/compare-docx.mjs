@@ -124,15 +124,15 @@ async function main() {
       };
 
       const worker = async (page) => {
-        const serve = (prefix, fileOf) =>
+        const serve = (prefix, dir, ext) =>
           page.route(`**${prefix}**`, async (route) => {
             const { pathname } = new URL(route.request().url());
-            await route.fulfill({
-              body: await readFile(fileOf(decodeURIComponent(pathname.slice(prefix.length)))),
-            });
+            const file = path.join(dir, decodeURIComponent(pathname.slice(prefix.length)) + ext);
+            if (!file.startsWith(dir + path.sep)) return route.abort();
+            await route.fulfill({ body: await readFile(file) });
           });
-        await serve("/__docx/", (id) => path.join(corpus, "docx", `${id}.docx`));
-        await serve("/__word/", (file) => path.join(refs, file));
+        await serve("/__docx/", path.join(corpus, "docx"), ".docx");
+        await serve("/__word/", refs, "");
         for (let id = queue.shift(); id; id = queue.shift()) {
           try {
             await compare(page, id);

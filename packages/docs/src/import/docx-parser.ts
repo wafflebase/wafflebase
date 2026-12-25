@@ -152,7 +152,7 @@ export function liveImageIds(root: Element, page?: PageSize): Set<string> {
     while (node && !(node.namespaceURI === W && EXCLUDED_RUN_ANCESTORS.has(node.localName)) && !isInactiveBranch(node)) {
       node = node.parentElement;
     }
-    if (node) continue;
+    if (node || isOn(childNamed(childNamed(runs[i], 'rPr'), 'vanish'))) continue;
     for (const child of childElements(runs[i])) {
       for (const drawn of drawingsIn(child, page)) if ('image' in drawn) ids.add(drawn.image.rId);
     }

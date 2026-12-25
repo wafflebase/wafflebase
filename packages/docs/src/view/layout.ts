@@ -1534,7 +1534,7 @@ function settleTabs(
 }
 
 /** An alignment as the unmirrored line of a right-to-left paragraph sees it. */
-const MIRRORED_ALIGN = {
+export const MIRRORED_ALIGN = {
   left: 'right', right: 'left', center: 'center', justify: 'justify',
 } as const satisfies Record<Block['style']['alignment'], Block['style']['alignment']>;
 

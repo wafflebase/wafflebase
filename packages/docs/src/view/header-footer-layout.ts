@@ -1,7 +1,7 @@
 /** Geometry a header or footer gives the page around it, and each page gives them. */
 import { getEffectiveDimensions, type Block, type Document, type HeaderFooter, type PageSetup, type TableData } from '../model/types.js';
 import { measureDrawnText } from './drawn-text.js';
-import { computeLayout, resolveInlineFont, type DocumentLayout, type LayoutLine, type LayoutOptions } from './layout.js';
+import { computeLayout, MIRRORED_ALIGN, resolveInlineFont, type DocumentLayout, type LayoutLine, type LayoutOptions } from './layout.js';
 import type { TextMeasurer } from './measurer.js';
 import type { LayoutTable } from './table-layout.js';
 
@@ -55,7 +55,7 @@ export function bodyPageSetup(
   options: LayoutOptions,
 ): PageSetup {
   const width = getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right;
-  const lay = (region: HeaderFooter | undefined) => region?.blocks.length
+  const lay = (region: HeaderFooter | undefined) => region?.blocks?.length
     ? computeLayout(region.blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout
     : null;
   return pushBodyMargins(setup, doc.header, lay(doc.header), doc.footer, lay(doc.footer));
@@ -91,8 +91,9 @@ export function layoutForPage(layout: DocumentLayout, pageNumber: number, measur
       shift += width - run.width;
       moved.set(run, width === run.width ? { ...run, x } : { ...run, x, width, charOffsets: [width] });
     }
-    const alignment = block?.style.alignment;
-    const back = alignment === 'right' ? shift : alignment === 'center' ? shift / 2 : 0;
+    const { alignment, rtl } = block?.style ?? {};
+    const drawn = rtl && alignment ? MIRRORED_ALIGN[alignment] : alignment;
+    const back = drawn === 'right' ? shift : drawn === 'center' ? shift / 2 : 0;
     const runs = line.runs.map((run) => {
       const m = moved.get(run)!;
       return { ...m, x: m.x - back };
