@@ -107,12 +107,15 @@ describe('ImageController.upload', () => {
   // same number, or the two disagree about what "too large" means.
   const cap = imageConfig().maxFileSizeBytes;
   const upload = jest.fn();
+  const remove = jest.fn();
   let app: INestApplication;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [ImageController],
-      providers: [{ provide: ImageService, useValue: { upload } }],
+      providers: [
+        { provide: ImageService, useValue: { upload, delete: remove } },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -130,6 +133,17 @@ describe('ImageController.upload', () => {
   beforeEach(() => {
     upload.mockReset();
     upload.mockResolvedValue({ id: 'x.png', url: '/images/x.png' });
+  });
+
+  it('offers no way to delete an image', async () => {
+    // Nothing records who stored an image at the bucket root, so a route here
+    // could only let any signed-in user delete anyone's. Workspace images have
+    // their own scoped route; other callers use `ImageService.delete`.
+    const res = await request(server()).delete(
+      '/images/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.png',
+    );
+    expect(res.status).toBe(404);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('refuses an over-cap body instead of buffering all of it first', async () => {
