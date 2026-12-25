@@ -296,12 +296,13 @@ export function parseParagraph(
     // "direct child or hyperlink only" guard dropped the majority of the text.
     const ownership = runOwnership(r, pEl);
     if (ownership === 'foreign') continue;
-    const unread = childElements(r);
+    const children = childElements(r);
+    let read = 0;
     /** Follow the run's field marks up to its child holding `end`, or all of them. */
     const followFields = (end?: Element) => {
       let stop: Element | null | undefined = end;
       while (stop && stop.parentNode !== r) stop = stop.parentElement;
-      while (unread.length && unread[0] !== stop) readFieldMark(unread.shift()!, fields);
+      while (read < children.length && children[read] !== stop) readFieldMark(children[read++], fields);
     };
     if (ownership === 'excluded') {
       // A deleted run can still open or close a field around text that stays.

@@ -76,6 +76,8 @@ wafflebase docs import revision.docx --replace <id> --dry-run     # PUT preview 
 ```
 
 `--dry-run` skips the network and prints the request that *would* fire.
+The JSON also carries the `format` and `notices` described below, so check
+them before a `--replace`.
 
 ## Image Handling
 

@@ -209,6 +209,15 @@ describe('runDocsImport (new doc)', () => {
       });
       expect(cap.stderrLines).toEqual(quiet ? [] : ['Imported docx with notices: unsupportedImages=1']);
     }
+
+    // A preview says so before anything is overwritten.
+    for (const replace of [undefined, 'doc-existing']) {
+      const cap = captureIO({ bytes: withWmf, isTTY: false });
+      await runDocsImport({ file: 'sample.docx', replace, dryRun: true, quiet: true }, makeClient({}), cap.io);
+      expect(JSON.parse(cap.stdoutLines.join(''))).toMatchObject({
+        method: replace ? 'PUT' : 'POST', format: 'docx', notices: [{ kind: 'unsupportedImages', count: 1 }],
+      });
+    }
   });
 
   it('honors --title over the file basename', async () => {

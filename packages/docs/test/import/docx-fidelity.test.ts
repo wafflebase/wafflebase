@@ -492,6 +492,16 @@ describe('DOCX import: images the editor cannot show', () => {
     ]);
   });
 
+  it('links a picture by the fields still open where it stands', async () => {
+    const mark = (t: string) => `<w:fldChar w:fldCharType="${t}"/>`;
+    const open = `${mark('begin')}<w:instrText>HYPERLINK "https://a.example/"</w:instrText>${mark('separate')}`;
+    const page = `${mark('begin')}<w:instrText>PAGE</w:instrText>${mark('separate')}`;
+    const at = (before: string, after: string) => img('r2').replace('<w:r>', `<w:r>${before}`).replace('</w:r>', `${after}</w:r>`);
+    const end = mark('end');
+    const doc = await load(at(open + end, '') + at(open + page, end + end) + at(open + page + end, end), parts, strict);
+    expect(doc.blocks.map((b) => b.inlines[0].style.href)).toEqual([undefined, 'https://a.example/', 'https://a.example/']);
+  });
+
   it('leaves alone a picture only a tracked deletion refers to', async () => {
     const onImageSkipped = vi.fn();
     const deleted = img('r1').replace('<w:r>', '<w:del><w:r>').replace('</w:r>', '</w:r></w:del>');
