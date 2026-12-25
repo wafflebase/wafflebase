@@ -39,7 +39,7 @@ export type DrawnTextStyle = Pick<InlineStyle, 'caps' | 'eaFontFamily' | 'csFont
  * Private-use and surrogate code points stay with the Latin face, except the
  * supplementary ideographs. Hebrew through Tai Tham are `<a:cs>` in full.
  */
-const EAST_ASIAN =
+export const EAST_ASIAN =
   /[\u1100-\u11FF\u2E80-\u2FDF\u2FF0-\uA4CF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
 const COMPLEX_SCRIPT =
   /[\u0590-\u109F\u1780-\u17FF\u1980-\u19FF\u1A20-\u1AAF\uA9E0-\uA9FF\uAA60-\uAADF\uFB1D-\uFDFF\uFE70-\uFEFE]/;

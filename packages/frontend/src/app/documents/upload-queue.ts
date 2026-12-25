@@ -490,7 +490,9 @@ async function runItem(item: UploadItem): Promise<void> {
               }))
             : await d.importDocx(file, onProgress).then((r) => ({
                 doc: r.doc,
-                warning: undefined,
+                warning: r.imagesSkipped
+                  ? transfersMessages().upload.unsupportedImages(r.imagesSkipped)
+                  : undefined,
               }));
           const title = stripExt(
             item.fileName,

@@ -12,6 +12,7 @@
  *   counted `unsupportedImages`.
  */
 import type { ImageUploader } from '../docx-importer.js';
+import type { ImageConverter } from './hwp-to-document.js';
 import type { HwpBinData } from './ir.js';
 import { DEFAULT_HWP_LIMITS, type HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
@@ -201,8 +202,33 @@ export async function resolveImages(
 interface DisplayableImage {
   bytes: Uint8Array;
   kind: SniffedImageKind;
-  /** What the bin item held before any conversion. */
+  /** What the file held before any conversion. */
   sourceKind: SniffedImageKind;
+}
+
+/**
+ * Embedded image bytes in a format the editor shows, converted if need be, or
+ * `undefined`. The one picture policy of the Hangul and DOCX importers.
+ */
+export async function toDisplayable(
+  bytes: Uint8Array,
+  convertImage: ImageConverter | undefined,
+  maxDecodePixels = DEFAULT_HWP_LIMITS.maxDecodePixels,
+): Promise<DisplayableImage | undefined> {
+  const sourceKind = sniffImage(bytes);
+  if (DISPLAYABLE_MIME[sourceKind]) return { bytes, kind: sourceKind, sourceKind };
+  const sourceMime = CONVERTIBLE_MIME[sourceKind];
+  if (!sourceMime || !convertImage) return undefined;
+  // Metafiles have their own raster cap; a bitmap is decoded at whatever
+  // size its header claims, so it must be known and affordable first.
+  if (sourceKind === 'bmp' || sourceKind === 'tiff') {
+    const size = imagePixelSize(bytes, sourceKind);
+    if (!size || size.width * size.height > maxDecodePixels) return undefined;
+  }
+  const converted = await convertImage(bytes, sourceMime);
+  // Re-sniff the converter's output rather than trusting its `mime`.
+  const kind = converted ? sniffImage(converted.bytes) : 'unknown';
+  return converted && DISPLAYABLE_MIME[kind] ? { bytes: converted.bytes, kind, sourceKind } : undefined;
 }
 
 async function loadDisplayable(
@@ -214,35 +240,9 @@ async function loadDisplayable(
     skip('imagesSkipped');
     return undefined;
   }
-  let bytes = await entry.load();
-  const sourceKind = sniffImage(bytes);
-  let kind = sourceKind;
-  if (!DISPLAYABLE_MIME[kind]) {
-    const sourceMime = CONVERTIBLE_MIME[kind];
-    if (!sourceMime || !options.convertImage) {
-      skip('unsupportedImages');
-      return undefined;
-    }
-    // Metafiles have their own raster cap; a bitmap is decoded at whatever
-    // size its header claims, so it must be known and affordable first.
-    if (kind === 'bmp' || kind === 'tiff') {
-      const size = imagePixelSize(bytes, kind);
-      if (!size || size.width * size.height > (options.limits ?? DEFAULT_HWP_LIMITS).maxDecodePixels) {
-        skip('unsupportedImages');
-        return undefined;
-      }
-    }
-    const converted = await options.convertImage(bytes, sourceMime);
-    // Re-sniff the converter's output rather than trusting its `mime`.
-    const convertedKind = converted ? sniffImage(converted.bytes) : 'unknown';
-    if (!converted || !DISPLAYABLE_MIME[convertedKind]) {
-      skip('unsupportedImages');
-      return undefined;
-    }
-    bytes = converted.bytes;
-    kind = convertedKind;
-  }
-  return { bytes, kind, sourceKind };
+  const image = await toDisplayable(await entry.load(), options.convertImage, options.limits?.maxDecodePixels);
+  if (!image) skip('unsupportedImages');
+  return image;
 }
 
 function upload(id: string, image: DisplayableImage, uploader: ImageUploader, suffix = ''): Promise<string> {
