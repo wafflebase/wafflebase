@@ -5,6 +5,7 @@ import {
   isListNumbering,
   drawnPieces,
   exactUnderline,
+  laidOutLineHeight,
   normalizeLineHeightPt,
   normalizeListLevel,
   normalizeListStart,
@@ -211,12 +212,13 @@ function blockToXml(
     block.style.textIndent ? ` indent="${Math.round(block.style.textIndent * EMU_PER_PX)}"` : '';
 
   // lineHeight — em of the font size here, a multiple of the 1.2 em single line
-  // in OOXML. An exact pitch replaces it as <a:spcPts>.
+  // in OOXML, as laid out: an unmarked value under 1 is drawn as 1. An exact
+  // pitch replaces it as <a:spcPts>.
   const exactPt = normalizeLineHeightPt(block.style.lineHeightPt);
   const lnSpc = exactPt !== undefined
     ? `<a:lnSpc><a:spcPts val="${Math.round(exactPt * 100)}"/></a:lnSpc>`
     : block.style.lineHeight != null
-      ? `<a:lnSpc><a:spcPct val="${Math.round((block.style.lineHeight / PPTX_SINGLE_LINE_HEIGHT) * 100_000)}"/></a:lnSpc>`
+      ? `<a:lnSpc><a:spcPct val="${Math.round((laidOutLineHeight(block.style.lineHeight, block.style.tightLines) / PPTX_SINGLE_LINE_HEIGHT) * 100_000)}"/></a:lnSpc>`
       : '';
 
   // spcBef / spcAft — importer reads <a:spcPts val> (hundredths of a point)

@@ -614,10 +614,21 @@ export function paintLine(
   paint: TextPaint,
   align: LineAlign = 'left',
 ): string {
-  const runs = lineRuns(line);
+  return (
+    lineHighlights(line, lineX, lineY, paint) +
+    lineContent(line, lineX, lineY, paint, align)
+  );
+}
+
+/** A line's highlights, at their estimated boxes (the flowed text may shift a little). */
+function lineHighlights(
+  line: LayoutLine,
+  lineX: number,
+  lineY: number,
+  paint: TextPaint,
+): string {
   const out: string[] = [];
-  // Highlights stay at their estimated boxes (the flowed text may shift a little).
-  for (const run of runs) {
+  for (const run of lineRuns(line)) {
     const bg = run.inline.style?.image
       ? undefined
       : paint.color(run.inline.style?.backgroundColor);
@@ -627,6 +638,18 @@ export function paintLine(
       );
     }
   }
+  return out.join('');
+}
+
+function lineContent(
+  line: LayoutLine,
+  lineX: number,
+  lineY: number,
+  paint: TextPaint,
+  align: LineAlign,
+): string {
+  const runs = lineRuns(line);
+  const out: string[] = [];
   const segments: LayoutRun[][] = [[]];
   for (const run of runs) {
     const image = run.inline.style?.image;
@@ -863,6 +886,22 @@ export function paintLayout(
   const out: string[] = [];
   // The editor's own numbering, so labels match what people see.
   const labels = computeListCounters(layout.blocks.map((b) => b.block));
+  const noText = ['table', 'page-break', 'horizontal-rule'];
+  // All highlights first, as the editor paints them: tight lines overlap, and
+  // a highlight must not cover the letters of the line above.
+  for (const { block, x, y, lines } of layout.blocks) {
+    if (noText.includes(block.type)) continue;
+    for (const line of lines) {
+      out.push(
+        lineHighlights(
+          line,
+          originX + x + (line.x ?? 0),
+          originY + y + line.y,
+          paint,
+        ),
+      );
+    }
+  }
   for (const lb of layout.blocks) {
     const block = lb.block;
     if (block.type === 'table' || block.type === 'page-break') continue;
@@ -881,7 +920,7 @@ export function paintLayout(
         (justifyKind === 'distribute' ||
           (justifyKind === 'thai' && li < lb.lines.length - 1));
       out.push(
-        paintLine(
+        lineContent(
           line,
           lineX,
           lineY,

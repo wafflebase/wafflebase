@@ -111,6 +111,8 @@ export {
   normalizeFontSize,
   normalizeLineHeight,
   normalizeLineHeightPt,
+  laidOutLineHeight,
+  MIN_TIGHT_LINE_HEIGHT,
   normalizeCellPadding,
   isPaintableImageSize,
   normalizeTableSpan,

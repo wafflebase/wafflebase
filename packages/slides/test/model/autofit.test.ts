@@ -25,6 +25,28 @@ function para(text: string, fontSize = 20): Block {
   };
 }
 
+describe('text PowerPoint fitted with reduced line spacing', () => {
+  // Ten 20 pt lines at 0.84 em fill 224 px; at 1 em they take 267 px.
+  const body = (tightLines?: true): Block[] =>
+    Array.from({ length: 10 }, (_, i) => {
+      const b = para(`line ${i}`);
+      b.style = { ...b.style, marginTop: 0, marginBottom: 0, lineHeight: 0.84, ...(tightLines && { tightLines }) };
+      return b;
+    });
+
+  it('is not shrunk a second time', () => {
+    expect(computeAutofitScale(body(true), fakeMeasurer, 1000, 226, 0)).toBe(1);
+  });
+
+  it('still shrinks in a deck imported before the mark', () => {
+    expect(computeAutofitScale(body(), fakeMeasurer, 1000, 226, 0)).toBeLessThan(0.86);
+  });
+
+  it('keeps the mark while shrinking', () => {
+    expect(scaleBlocks(body(true), 0.5)[0].style).toMatchObject({ lineHeight: 0.84, tightLines: true });
+  });
+});
+
 describe('scaleBlocks', () => {
   it('scales letter spacing and an exact line pitch with the text', () => {
     const block: Block = {

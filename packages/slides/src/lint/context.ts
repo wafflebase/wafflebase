@@ -279,8 +279,10 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
       if (top >= innerH || top + line.height <= 0) linesOutside++;
       // Vertical ink is the glyphs' em box, not the line box: the leading a
       // line-height multiplier adds above and below is empty space, and
-      // counting it makes closely stacked labels "collide".
-      const em = Math.min(line.height, line.maxFontSizePx ?? line.height);
+      // counting it makes closely stacked labels "collide". A line can also be
+      // shorter than its font (`BlockStyle.tightLines`, exact spacing); the
+      // glyphs then reach past it on both sides.
+      const em = line.maxFontSizePx ?? line.height;
       const glyphTop = lb.y + line.y + (line.height - em) / 2;
       minY = Math.min(minY, glyphTop);
       maxY = Math.max(maxY, glyphTop + em);

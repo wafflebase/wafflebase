@@ -471,25 +471,31 @@ there is no pasteboard at all (drop to Fit to recover it).
 
 ### Line spacing is a multiple of PowerPoint's single line
 
-> **Status: planned**
-> ([task](../../tasks/active/20261121-font-relative-leading-todo.md)).
+Google Slides and PowerPoint multiply a single line of **1.2 × font size,
+whatever the font** (measured in Google Slides: Arial and Roboto, Single and
+Double, both exactly 1.2).
 
-Slides text lays out through the docs engine, whose line box is `lineHeight ×
-fontSize`. Google Slides and PowerPoint multiply a single line of
-**1.2 × font size, whatever the font** (measured in Google Slides: Arial and
-Roboto, Single and Double, both exactly 1.2). So our picker's "1.0" is about
-17% tighter than theirs. The PPTX importer and
-exporter convert at the boundary (`PPTX_SINGLE_LINE_HEIGHT = 1.2`): `spcPct 90%`
-is stored as 1.08 em and written back as 90%.
+- **Stored in em.** `BlockStyle.lineHeight` on a slide is a multiple of the font
+  size, and the docs engine lays a line out as `lineHeight × fontSize`. The PPTX
+  importer and exporter convert at the boundary (`PPTX_SINGLE_LINE_HEIGHT =
+  1.2`): `spcPct 90%` is stored as 1.08 and written back as 90%. A line-spacing
+  control for slides must convert the same way, so that its "1.0" stores 1.2;
+  today the editor has none.
+- **Lines shorter than the font.** Under 83% a line is less than 1 em tall and
+  neighbours overlap, as in PowerPoint. `BlockStyle.tightLines` allows it. The
+  importer sets it when the converted value is under 1, which is common: an
+  Office theme's 90% body text that PowerPoint shrank to fit
+  (`lnSpcReduction="20000"`) is 70%, or 0.84 em. Such a line is never under
+  0.1 em (`MIN_TIGHT_LINE_HEIGHT`).
+- **Unmarked values under 1 lay out as 1** (`laidOutLineHeight`). Imports before
+  #1361 stored the percentage unconverted, so their 0.9 means 1.08 em; honouring
+  it literally would move those decks further from PowerPoint. The exporter
+  writes what is drawn.
 
-The fix uses the engine seam the docs fix adds (`singleLineMetrics`), with a
-constant 1.2 em single line for slides. Stored values in existing decks mean em, so the switch
-is per deck: `meta.lineSpacing = 'single-line'` marks a deck whose values mean
-single lines. New decks and PPTX imports are marked. An unmarked deck renders
-exactly as before until a one-batch conversion divides every stored
-`lineHeight`, including the master/layout placeholder styles, by 1.2 and sets
-the marker. That conversion is pixel-identical by construction. Board keeps
-the em behaviour.
+A per-deck unit marker (`meta.lineSpacing`) with a conversion of every stored
+deck was planned and dropped. Both units draw the same pixels, so it would have
+bought nothing visible for a migration, a two-editor race and a unit that every
+paste between decks has to convert.
 
 ### Text parity with PowerPoint
 

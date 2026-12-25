@@ -892,6 +892,19 @@ describe('presentation paragraphs', () => {
       anchor: /text-anchor="([^"]*)"/.exec(a)?.[1],
     }));
 
+  it('puts every highlight behind the letters of tight lines', () => {
+    const lit = (text: string) =>
+      para(text, {
+        inlines: [
+          { text, style: { fontSize: 20, backgroundColor: '#ffff00' } },
+        ],
+        style: { lineHeight: 0.84, tightLines: true } as Block['style'],
+      });
+    const svg = svgOf({}, [lit('gyp'), lit('top')]);
+    expect(svg.match(/fill="#ffff00"/g)).toHaveLength(2);
+    expect(svg.lastIndexOf('fill="#ffff00"')).toBeLessThan(svg.indexOf('gyp'));
+  });
+
   it('starts text after a tab at its stop', () => {
     const block = para('a\tb', {
       style: { tabStops: [{ pos: 200, align: 'left' }] } as Block['style'],

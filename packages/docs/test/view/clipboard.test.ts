@@ -970,3 +970,15 @@ it('keeps from a document the run fields only presentations store', () => {
   dropPresentationFields(data);
   expect(data.blocks[0].inlines[0].style).toEqual({ bold: true, underline: true });
 });
+
+it('keeps tight lines between slides and drops them from a document', () => {
+  const copy = (tightLines: unknown) => deserializeClipboard(JSON.stringify({
+    version: 1,
+    blocks: [{ id: 'b', type: 'paragraph', style: { lineHeight: 0.84, tightLines }, inlines: [] }],
+  }));
+  expect(copy('yes').blocks[0].style).not.toHaveProperty('tightLines');
+  const data = copy(true);
+  expect(data.blocks[0].style).toMatchObject({ lineHeight: 0.84, tightLines: true });
+  dropPresentationFields(data);
+  expect(data.blocks[0].style).not.toHaveProperty('tightLines');
+});

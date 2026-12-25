@@ -143,6 +143,13 @@ export interface BlockStyle {
    * does; patches use it to clear the field because CRDT attributes merge.
    */
   lineHeightPt?: number;
+  /**
+   * `lineHeight` may go under 1, letting lines overlap as PowerPoint does. Only
+   * the PPTX importer writes it. Without it a value under 1 lays out as 1:
+   * older imports stored a percentage of PowerPoint's 1.2 em line unconverted,
+   * so their 0.9 means 1.08 em and must not get tighter.
+   */
+  tightLines?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;

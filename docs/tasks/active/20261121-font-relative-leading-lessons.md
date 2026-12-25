@@ -161,3 +161,21 @@ branch 1 pass / 2 fail, `main` 1 pass / 2 fail, both with the identical
 emulation on this arm64 host), not this change. Lesson: before attributing a
 browser-lane failure to a branch, run the same lane repeatedly on `main`. One
 green `main` run proves nothing about a flaky lane.
+
+## Slides (PR 2, 2026-12-25)
+
+- Re-read a plan against `main` before following it. #1361 had converted the
+  unit at the PPTX boundary, which left the planned marker and migration with no
+  visible effect. What was still wrong was one line, the 1.0 floor.
+- The plan called for a line-spacing picker to change meaning in Slides. Slides
+  has no such picker; only Docs mounts it. Check that a surface exists first.
+- Removing a floor changes old data, not only new. Imports before #1361 stored
+  90% as 0.9, hidden by the floor. Without a mark, "fixing" it would have
+  tightened every Office deck by 10% in the wrong direction.
+- Self-review: round 1 of the panel did not run (`NO_RESPONSE` for all six
+  lenses in the cloud container), so it is not a clean round. An independent
+  `/code-review` of the branch found three places that assumed a line is as tall
+  as its letters. Fixed: server-preview highlights covered the line above, and
+  the growing edit canvas cut the last line's descenders. Deferred: by-word and
+  by-letter animations clip each word at its line. Making a line shorter than
+  its glyphs needs a search for every clip and paint order that uses line boxes.
