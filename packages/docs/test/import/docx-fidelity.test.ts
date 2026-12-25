@@ -3,7 +3,10 @@ import { describe, it, expect, vi } from 'vitest';
 import JSZip from 'jszip';
 import { DocxImporter, type DocxImportOptions } from '../../src/import/docx-importer.js';
 import { computeListCounters } from '../../src/view/layout.js';
-import type { Block } from '../../src/model/types.js';
+import { Doc } from '../../src/model/document.js';
+import { MemDocStore } from '../../src/store/memory.js';
+import { effectiveBlockSpacing } from '../../src/model/named-styles.js';
+import { DEFAULT_BLOCK_STYLE, type Block } from '../../src/model/types.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
   + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
@@ -163,6 +166,23 @@ describe('DOCX import: styles.xml', () => {
     expect(doc.blocks[0]).toMatchObject({ type: 'heading', headingLevel: 2 });
   });
 
+  it('reads w:val="off" as off in a style', async () => {
+    const styles = DEFAULTS + style('a', 'A', '<w:rPr><w:b/></w:rPr>') + style('b', 'B', '<w:basedOn w:val="a"/><w:rPr><w:b w:val="off"/></w:rPr>');
+    const doc = await load(p('x', '<w:pStyle w:val="b"/>'), { styles });
+    expect(doc.blocks[0].inlines[0].style.bold).toBeFalsy();
+  });
+
+  it("gives way to a named style's spacing when one is applied in the editor", async () => {
+    const imported = await load(p('x'), { styles: DEFAULTS });
+    const editor = new Doc(new MemDocStore(imported));
+    const plain = effectiveBlockSpacing(editor.document.blocks[0], undefined, { namedStyleSpacing: true });
+    expect(plain.marginBottom).toBeCloseTo(160 / 15);
+    editor.setBlockType(imported.blocks[0].id, 'heading', { headingLevel: 1 });
+    const fresh: Block = { ...imported.blocks[0], type: 'heading', headingLevel: 1, style: { ...DEFAULT_BLOCK_STYLE } };
+    expect(effectiveBlockSpacing(editor.document.blocks[0], undefined, { namedStyleSpacing: true }))
+      .toEqual(effectiveBlockSpacing(fresh, undefined, { namedStyleSpacing: true }));
+  });
+
   it('honours contextualSpacing between paragraphs of one style', async () => {
     const cs = '<w:pStyle w:val="L"/>';
     const doc = await load(p('a', cs) + p('b', cs) + p('c'), {
@@ -273,6 +293,14 @@ describe('DOCX import: lists', () => {
     expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listKind: 'unordered' });
     expect(doc.blocks[0].marker).not.toHaveProperty('char');
     expect([doc.blocks[1].type, text(doc.blocks[1])]).toEqual(['paragraph', 'b']);
+  });
+
+  it('finds the level by the style that joined the list, through a derived one', async () => {
+    const doc = await load(p('x', '<w:pStyle w:val="b"/>'), {
+      styles: DEFAULTS + style('a', 'A', '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr>') + style('b', 'B', '<w:basedOn w:val="a"/>'),
+      numbering: abs(0, lvl(0, 'decimal', '%1.') + lvl(1, 'lowerLetter', '%2.', '<w:pStyle w:val="a"/>')) + num(1, 0),
+    });
+    expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listLevel: 1 });
   });
 
   it('counts a header list apart from the body', async () => {
@@ -396,6 +424,17 @@ describe('DOCX import: images the editor cannot show', () => {
       expect(srcs(doc.blocks)).toEqual([]);
       expect(onImageSkipped).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('brings progress to its total when a picture is left out', async () => {
+    const zip = new JSZip();
+    zip.file('word/document.xml', `<w:document ${NS}><w:body>${img('r1')}${img('r2')}</w:body></w:document>`);
+    zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${parts.rels}</Relationships>`);
+    for (const [path, bytes] of Object.entries(parts.files!)) zip.file(path, bytes);
+    const seen: number[][] = [];
+    await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }), strict,
+      (done, total) => seen.push([done, total]), { convertImage: async () => undefined });
+    expect(seen).toEqual([[0, 2], [1, 2], [2, 2]]);
   });
 
   it('leaves alone a picture no paragraph refers to any more', async () => {

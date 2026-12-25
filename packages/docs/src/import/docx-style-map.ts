@@ -1,4 +1,5 @@
 import type { InlineStyle, BlockStyle, BorderStyle } from '../model/types.js';
+import { isOn } from './docx-xml.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import { twipsToPx, halfPointsToPoints } from './units.js';
 // The bands every reader of a stored docs document applies to these two
@@ -18,27 +19,14 @@ function getWAttr(el: Element, attr: string): string | null {
 }
 
 /**
- * True when an OOXML on/off toggle element is on. A missing w:val
- * defaults to on (this is how Word serializes a bare "enable"), while
- * "0" and "false" explicitly clear an inherited style. Used by b/i/
- * strike where a <w:b w:val="0"/> override is how paragraph defaults
- * get reset per-run.
- */
-function isToggleOn(el: Element | null): boolean {
-  if (!el) return false;
-  const val = getWAttr(el, 'val');
-  return val !== '0' && val !== 'false';
-}
-
-/**
  * Map <w:rPr> element to InlineStyle.
  */
 export function mapRunProperties(rPr: Element): InlineStyle {
   const style: InlineStyle = {};
 
-  if (isToggleOn(getW(rPr, 'b'))) style.bold = true;
-  if (isToggleOn(getW(rPr, 'i'))) style.italic = true;
-  if (isToggleOn(getW(rPr, 'strike'))) style.strikethrough = true;
+  if (isOn(getW(rPr, 'b'))) style.bold = true;
+  if (isOn(getW(rPr, 'i'))) style.italic = true;
+  if (isOn(getW(rPr, 'strike'))) style.strikethrough = true;
 
   const u = getW(rPr, 'u');
   if (u) {
@@ -82,8 +70,8 @@ export function mapRunProperties(rPr: Element): InlineStyle {
   }
 
   // `w:caps` wins when both are on.
-  if (isToggleOn(getW(rPr, 'caps'))) style.caps = 'all';
-  else if (isToggleOn(getW(rPr, 'smallCaps'))) style.caps = 'small';
+  if (isOn(getW(rPr, 'caps'))) style.caps = 'all';
+  else if (isOn(getW(rPr, 'smallCaps'))) style.caps = 'small';
 
   const rFonts = getW(rPr, 'rFonts');
   if (rFonts) {

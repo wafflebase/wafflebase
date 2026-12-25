@@ -83,6 +83,11 @@ Image inlines from the .docx are encoded as `data:` URLs and embedded
 directly in the imported document JSON. No external image upload
 endpoint is involved (yet) — the entire document is self-contained.
 
+WMF, EMF, BMP and TIFF images can't be shown and the CLI has no canvas to
+convert them, so they are left out. The stdout JSON then adds
+`"format": "docx"` and `notices` with the count under `unsupportedImages`,
+and stderr gets the same line unless `--quiet`.
+
 ## Hangul Import Notices
 
 A Hangul import is best-effort. Its stdout JSON adds the detected

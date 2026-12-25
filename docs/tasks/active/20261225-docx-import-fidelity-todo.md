@@ -62,7 +62,7 @@ so this shows agreement with the XML, not with how Word paints a page.
 - [x] Links
 - [x] Re-measure the same 100 files
 - [x] Design doc
-- [ ] Verify, self-review, PR
+- [x] Verify, self-review (3 rounds), PR
 
 ## Out of scope
 

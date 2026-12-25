@@ -244,7 +244,8 @@ export class DocxStyles {
     // 0 is how a paragraph leaves the list of its style.
     if (!numId || numId === '0') return undefined;
     const ilvl = childVal(own, 'ilvl') ?? (ownId ? '0' : childVal(source?.numPr, 'ilvl'));
-    return { numId, level: intOr(ilvl, undefined), styleId, direct: ownId !== null };
+    // A list level names the style that joins the list, not one based on it.
+    return { numId, level: intOr(ilvl, undefined), styleId: source?.id ?? styleId, direct: ownId !== null };
   }
 
   /** Inline style of a run with `text`, over its paragraph's `runBase`. */

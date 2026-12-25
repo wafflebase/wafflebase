@@ -30,7 +30,10 @@ export function intOr<T>(raw: string | null, fallback: T): number | T {
   return Number.isFinite(n) ? n : fallback;
 }
 
-/** An on/off property: present without a value, or with any value but off. */
+/**
+ * An on/off property: present without a value, or with any value but off,
+ * which is how a run or style clears what it would inherit.
+ */
 export function isOn(el: Element | null): boolean {
   return !!el && !['0', 'false', 'off'].includes(wAttr(el, 'val') ?? '');
 }

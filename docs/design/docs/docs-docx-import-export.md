@@ -282,6 +282,10 @@ inherited values as if they were direct.
 
 - Values land on the blocks, not in `Document.styles`: the DOCX exporter,
   markdown and the content API read blocks only.
+- Spacing is marked authored, as in the Hangul importer, so a page looks as it
+  did in Word. Redefining a named style afterwards therefore does not move
+  imported paragraphs; applying a style to one does, since that clears the
+  markers.
 - The built-in defaults (single spacing, 10 pt Times New Roman) apply only when
   the file has `w:docDefaults`. Word and Google Docs always write it; this
   package's own export does not, and leaves the gaps to the named styles.

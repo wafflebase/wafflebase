@@ -9,7 +9,8 @@ import { DOMParser as XmldomParser } from '@xmldom/xmldom';
  * so we substitute `@xmldom/xmldom`'s implementation — it's an XML-only
  * parser (no HTML quirks, no full DOM tree mutation) but covers the
  * `getElementsByTagNameNS` / `textContent` / `getAttribute` surface the
- * importer actually touches.
+ * importer touches, and the few node edits (`importNode`, `cloneNode`,
+ * `replaceChild`) its style resolution makes.
  *
  * The shim is idempotent: if a real `DOMParser` is already present
  * (jsdom-environment tests, future Node releases that ship one) we

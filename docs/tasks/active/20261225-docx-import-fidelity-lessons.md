@@ -14,6 +14,10 @@
   (`1.`, `1.1`, `1.`). Counting list items per file had not caught it; a
   randomized test against the editor's own counters now does. Disputed
   `eaFontFamily`: the document codec does not store it.
+- Self-review round 3: `w:val="off"` read as on once styles reached the older
+  mapper; both now share one reader. Disputed that authored spacing blocks
+  named styles: applying one clears the markers, now covered by a test. Bound
+  reached; the fixes after it were re-verified by tests, not a fourth round.
 - When measurer and importer disagree, look before fixing the importer: the
   last bold mismatch was the measurer ignoring that toggles cancel between a
   paragraph and a character style.
