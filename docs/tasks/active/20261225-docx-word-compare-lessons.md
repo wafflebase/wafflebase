@@ -28,3 +28,4 @@
   page size before turning it, which led to an older bug: landscape files opened
   as portrait. Comparing values with the XML could not show that; the picture
   could. A ruler margin dropped inside a tall header is now left alone.
+- Round 3: nothing blocking.

@@ -265,6 +265,69 @@
         ],
         "createdAt": "2026-12-25T03:35:07.279Z",
         "reason": "Claude: OOXML test fixture and its expected import value, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/src/model/types.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.629Z",
+        "reason": "Default font of a document's text, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/export/docx-style-map.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.650Z",
+        "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "malgun gothic",
+        "files": [
+          "packages/docs/test/export/docx-style-map.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.670Z",
+        "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "a",
+        "files": [
+          "packages/docs/test/export/docx-style-map.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.689Z",
+        "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "<b>",
+        "files": [
+          "packages/docs/test/export/docx-style-map.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.708Z",
+        "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "courier",
+        "files": [
+          "packages/docs/test/view/clipboard.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.727Z",
+        "reason": "Font name in a document model test, not a UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/min-line-height.test.ts"
+        ],
+        "createdAt": "2026-12-25T15:48:37.746Z",
+        "reason": "Font name in a document model test, not a UI font"
       }
     ]
   },

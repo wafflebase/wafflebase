@@ -86,8 +86,11 @@ changes (determined by scroll position).
 - Hover cursor: `col-resize` (horizontal) / `row-resize` (vertical).
 - During drag: render a dashed guideline on the main canvas at the
   current position.
-- On drop: update `PageSetup.margins` via `store.setPageSetup()`, then
-  re-render.
+- On drop: update the dragged side of `PageSetup.margins` via
+  `store.setPageSetup()`, then re-render. The ruler shows the margins in
+  effect, which a tall header or footer pushes (see
+  [docs-header-footer.md](docs-header-footer.md)), so the other sides are never
+  stored, and a drop inside the pushed area changes nothing.
 - Snap: to nearest grid unit (12px for inch, ~3.78px for cm).
 
 ### Indent Handles
