@@ -222,8 +222,8 @@ const registry: CommandSchema[] = [
       id: 'string',
       title: 'string',
       replaced: 'boolean',
-      format: 'hwpx | hwp5 | hwp3 (Hangul imports only)',
-      notices: 'Array<{ kind, count }> lossy-conversion counters (Hangul imports only)',
+      format: 'hwpx | hwp5 | hwp3 | docx (Hangul imports; docx only when it left something out)',
+      notices: 'Array<{ kind, count }> lossy-conversion counters (with format)',
     },
     variants: [
       { when: 'default', safety: 'write', creates: 'new document' },

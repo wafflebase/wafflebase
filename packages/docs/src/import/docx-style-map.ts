@@ -5,7 +5,7 @@ import { twipsToPx, halfPointsToPoints } from './units.js';
 // fields. The importer is a *producer* of them, so it has to agree: a value it
 // writes but a reader bands renders one way on import and another on the next
 // read of the same document.
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import { clampSpacing, normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -71,7 +71,7 @@ export function mapRunProperties(rPr: Element): InlineStyle {
   if (spacing) {
     // Character spacing, in twips.
     const pt = parseInt(getWAttr(spacing, 'val') ?? '', 10) / 20;
-    if (Number.isFinite(pt) && pt !== 0) style.letterSpacing = pt;
+    if (Number.isFinite(pt) && pt !== 0) style.letterSpacing = clampSpacing(pt);
   }
 
   const textScale = getW(rPr, 'w');

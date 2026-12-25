@@ -220,33 +220,36 @@ function writeLabel(block: Block, label: ListLabel): void {
  */
 export function applyListLabels(blocks: Block[], labels: ReadonlyMap<Block, ListLabel>, inCell: boolean): void {
   const running: ({ scheme: string; startAt: number; n: number } | undefined)[] = [];
+  /** Leave `block` a plain paragraph, which ends the count at every level. */
+  const asText = (block: Block, label: ListLabel) => {
+    running.length = 0;
+    writeLabel(block, label);
+  };
   for (const block of blocks) {
     const label = labels.get(block);
-    const depth = label?.level ?? 0;
-    running.length = Math.min(running.length, depth + 1);
-    const before = running[depth];
-    running[depth] = undefined;
-    const breakRun = () => { running.length = 0; };
-    if (!label) {
-      if (inCell) breakRun();
+    // No label, or a level with no visible marker, which only indents.
+    if (!label || label.text.trim() === '') {
+      running.length = 0;
       continue;
     }
-    // A level with no visible marker only indents.
-    if (label.text.trim() === '') continue;
     if (block.type !== 'paragraph') {
-      writeLabel(block, label);
+      asText(block, label);
       continue;
     }
 
+    const { level, scheme, value } = label;
+    // An item ends the deeper levels only.
+    running.length = Math.min(running.length, level + 1);
+    const before = running[level];
+    running[level] = undefined;
     if (label.bullet !== undefined) {
       block.type = 'list-item';
       block.listKind = 'unordered';
-      block.listLevel = label.level;
+      block.listLevel = level;
       block.marker = bulletMarker(label);
       continue;
     }
 
-    const { scheme, value } = label;
     const continues = before && before.scheme === scheme && before.n + 1 === value;
     const native = scheme !== undefined && (inCell
       ? scheme === 'arabicPeriod' && (continues || (!before && value === 1))
@@ -254,15 +257,14 @@ export function applyListLabels(blocks: Block[], labels: ReadonlyMap<Block, List
       // again right after its twin cannot be told apart from it.
       : continues || !(before?.scheme === scheme && before.startAt === value));
     if (!native) {
-      writeLabel(block, label);
-      if (inCell) breakRun();
+      asText(block, label);
       continue;
     }
     const startAt = continues ? before.startAt : value;
-    running[depth] = { scheme, startAt, n: value };
+    running[level] = { scheme, startAt, n: value };
     block.type = 'list-item';
     block.listKind = 'ordered';
-    block.listLevel = label.level;
-    block.marker = { marginLevel: label.level, numbering: scheme, ...(startAt !== 1 && { startAt }) };
+    block.listLevel = level;
+    block.marker = { marginLevel: level, numbering: scheme, ...(startAt !== 1 && { startAt }) };
   }
 }

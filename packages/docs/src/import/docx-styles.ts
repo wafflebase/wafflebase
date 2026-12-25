@@ -11,13 +11,11 @@
  * the DOCX exporter, markdown and the content API read blocks only.
  */
 import type { HeadingLevel, InlineStyle } from '../model/types.js';
+import { EAST_ASIAN } from '../view/drawn-text.js';
 import { mapRunProperties } from './docx-style-map.js';
 import { W, childElements, childNamed, childVal, intOr, isOn, wAttr } from './docx-xml.js';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-
-/** Hangul, kana and CJK ideographs: text Word draws with the East Asian font. */
-const EAST_ASIAN = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uffef]/;
 
 /** `themeFontLang/@eastAsia` → the theme's `a:font/@script`. */
 const THEME_SCRIPTS: ReadonlyArray<[RegExp, string]> = [

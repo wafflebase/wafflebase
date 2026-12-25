@@ -10,6 +10,10 @@
   ignored, so a link could leak onto later text), fixed with the minor findings
   that held up: toggles against document defaults, `hanging="0"`, header list
   counters, orphaned pictures counted as skipped, progress past its total.
+- Self-review round 2: wrong numbers after a text label at a deeper level
+  (`1.`, `1.1`, `1.`). Counting list items per file had not caught it; a
+  randomized test against the editor's own counters now does. Disputed
+  `eaFontFamily`: the document codec does not store it.
 - When measurer and importer disagree, look before fixing the importer: the
   last bold mismatch was the measurer ignoring that toggles cancel between a
   paragraph and a character style.

@@ -136,6 +136,11 @@ describe('DOCX import: styles.xml', () => {
     expect(doc.blocks.map((b) => b.style.textIndent)).toEqual([20, 20]);
   });
 
+  it('sizes an empty line by its paragraph mark', async () => {
+    const doc = await load('<w:p><w:pPr><w:rPr><w:sz w:val="40"/></w:rPr></w:pPr></w:p>', { styles: DEFAULTS });
+    expect(doc.blocks[0].inlines).toMatchObject([{ text: '', style: { fontSize: 20, fontFamily: 'Calibri' } }]);
+  });
+
   it('maps character spacing, logical alignments and w:start, and joins equal runs', async () => {
     const doc = await load(p('a', '<w:jc w:val="end"/><w:ind w:start="300"/>', '<w:spacing w:val="20"/>')
       + p('b', '<w:jc w:val="distribute"/>') + '<w:p><w:r><w:t>c</w:t></w:r><w:r><w:t>d</w:t></w:r></w:p>');
@@ -261,6 +266,15 @@ describe('DOCX import: lists', () => {
     expect(doc.blocks.map(text)).toEqual(['I a', '1.1b', 'II c', '2.2d', 'ㄱ)\te', '01.\tf', '① \tg']);
   });
 
+  it('drops a symbol bullet with no look-alike, and shows no marker for a blank level', async () => {
+    const doc = await load(p('a', np(1)) + p('b', np(2)), {
+      numbering: abs(0, lvl(0, 'bullet', String.fromCharCode(0xe123), '')) + abs(1, lvl(0, 'none', '')) + num(1, 0) + num(2, 1),
+    });
+    expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listKind: 'unordered' });
+    expect(doc.blocks[0].marker).not.toHaveProperty('char');
+    expect([doc.blocks[1].type, text(doc.blocks[1])]).toEqual(['paragraph', 'b']);
+  });
+
   it('counts a header list apart from the body', async () => {
     const doc = await load(p('a', np(1)) + '<w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>', {
       numbering: abs(0, lvl(0, 'ganada', '%1.')) + num(1, 0),
@@ -304,6 +318,12 @@ describe('DOCX import: hyperlinks', () => {
     const doc = await load('<w:p><w:hyperlink r:id="r1"><w:r><w:t>x</w:t></w:r></w:hyperlink></w:p>',
       { rels: link('r1', 'https://good.example\\@evil.example/') });
     expect(doc.blocks[0].inlines[0].style.href).toBe('https://good.example/@evil.example/');
+  });
+
+  it('reads the bare and anchored forms of a HYPERLINK field', async () => {
+    const field = (instr: string) => `<w:p><w:fldSimple w:instr='${instr}'><w:r><w:t>x</w:t></w:r></w:fldSimple></w:p>`;
+    const doc = await load(field('HYPERLINK https://a.example/') + field('HYPERLINK "https://a.example/" \\l "sec"'));
+    expect(doc.blocks.map((b) => b.inlines[0].style.href)).toEqual(['https://a.example/', 'https://a.example/#sec']);
   });
 
   it('closes a field whose end mark sits in a tracked deletion', async () => {
@@ -367,6 +387,15 @@ describe('DOCX import: images the editor cannot show', () => {
   it('skips an image whose conversion throws', async () => {
     const doc = await load(img('r1') + p('t'), parts, strict, { convertImage: async () => { throw new Error('bad'); } });
     expect(srcs(doc.blocks)).toEqual([]);
+  });
+
+  it('skips an image the converter returns nothing usable for', async () => {
+    for (const out of [undefined, { bytes: WMF, mime: 'image/png' }]) {
+      const onImageSkipped = vi.fn();
+      const doc = await load(img('r1'), parts, strict, { convertImage: async () => out, onImageSkipped });
+      expect(srcs(doc.blocks)).toEqual([]);
+      expect(onImageSkipped).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('leaves alone a picture no paragraph refers to any more', async () => {

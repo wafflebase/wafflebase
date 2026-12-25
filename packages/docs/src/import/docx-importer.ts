@@ -10,8 +10,8 @@ import {
 import { emusToPx, twipsToPx } from './units.js';
 import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
 import { DocxStyles } from './docx-styles.js';
-import { CONVERTIBLE_MIME, DISPLAYABLE_MIME, imagePixelSize, sniffImage } from './hwp/images.js';
-import { DEFAULT_HWP_LIMITS } from './hwp/limits.js';
+import type { ImageConverter } from './hwp/hwp-to-document.js';
+import { DISPLAYABLE_MIME, sniffImage, toDisplayable } from './hwp/images.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -22,13 +22,13 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
  * file extension recorded in a .docx .rels target. Used by `uploadImages`
  * to repackage JSZip's untyped blob before posting to `/images`.
  */
-const EXT_TO_IMAGE_MIME: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
+const EXT_TO_IMAGE_MIME: ReadonlyMap<string, string> = new Map([
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+]);
 
 export type ImageUploader = (blob: Blob, filename: string) => Promise<string>;
 
@@ -40,7 +40,7 @@ export interface DocxImportOptions {
    * Re-encode an image the editor cannot show (WMF, EMF, BMP, TIFF) as one it
    * can. Without it, or when it returns nothing, the image is skipped.
    */
-  convertImage?: (bytes: Uint8Array, mime: string) => Promise<{ bytes: Uint8Array; mime: string } | undefined>;
+  convertImage?: ImageConverter;
   /** Called once per image left out because its format cannot be shown. */
   onImageSkipped?: () => void;
 }
@@ -120,18 +120,21 @@ export class DocxImporter {
     // image-media count (a pragmatic denominator); `done` bumps in a
     // `finally` so a soft-failed upload still advances the bar.
     let uploader = imageUploader;
+    let finish = () => {};
     if (onProgress) {
       const emit = onProgress;
       let total = 0;
+      let done = 0;
       zip.forEach((path, file) => {
         if (file.dir || !path.startsWith('word/media/')) return;
         const ext = (path.split('.').pop() || '').toLowerCase();
-        if (EXT_TO_IMAGE_MIME[ext] || (options.convertImage && CONVERTIBLE_EXT.has(ext))) total += 1;
+        if (EXT_TO_IMAGE_MIME.has(ext) || (options.convertImage && CONVERTIBLE_EXT.has(ext))) total += 1;
       });
       emit(0, total);
+      // Pictures left out never reach the uploader; do not end short of them.
+      finish = () => { if (done < total) emit(total, total); };
       if (imageUploader) {
         const inner = imageUploader;
-        let done = 0;
         uploader = async (data: Blob, filename: string): Promise<string> => {
           try {
             return await inner(data, filename);
@@ -205,6 +208,7 @@ export class DocxImporter {
       zip, 'footer', footerTarget, uploader, shared, options,
     );
 
+    finish();
     return { blocks, pageSetup, header, footer };
   }
 
@@ -867,7 +871,7 @@ export class DocxImporter {
       // The upload needs a concrete image/* type: the backend rejects
       // application/octet-stream, which a bare JSZip blob is posted as.
       const data = new Blob([image.bytes as BlobPart], { type: image.mime });
-      const filename = `${rId}.${image.ext}`;
+      const filename = `${rId.replace(/[^A-Za-z0-9_-]/g, '_')}.${image.ext}`;
       const url = await uploader(data, filename);
 
       // Dimensions are filled per-reference in convertParagraph using the
@@ -887,30 +891,11 @@ export class DocxImporter {
     options: DocxImportOptions,
   ): Promise<{ bytes: Uint8Array; mime: string; ext: string } | undefined> {
     const declared = (target.split('.').pop() || 'png').toLowerCase();
-    const kind = sniffImage(bytes);
-    if (DISPLAYABLE_MIME[kind]) {
-      const mime = DISPLAYABLE_MIME[kind]!;
-      return { bytes, mime, ext: EXT_TO_IMAGE_MIME[declared] === mime ? declared : kind };
-    }
-    const mime = CONVERTIBLE_MIME[kind];
-    if (!mime) {
-      // Unrecognised bytes: the extension is all there is to go by.
-      const byName = EXT_TO_IMAGE_MIME[declared];
-      return kind === 'unknown' && byName ? { bytes, mime: byName, ext: declared } : undefined;
-    }
-    if (kind === 'bmp' || kind === 'tiff') {
-      // Decoded at the size the header claims, so that has to be affordable.
-      const size = imagePixelSize(bytes, kind);
-      if (!size || size.width * size.height > DEFAULT_HWP_LIMITS.maxDecodePixels) return undefined;
-    }
-    try {
-      const converted = await options.convertImage?.(bytes, mime);
-      const shown = converted && sniffImage(converted.bytes);
-      if (!converted || !shown || !DISPLAYABLE_MIME[shown]) return undefined;
-      return { bytes: converted.bytes, mime: DISPLAYABLE_MIME[shown]!, ext: shown };
-    } catch {
-      return undefined;
-    }
+    const byName = EXT_TO_IMAGE_MIME.get(declared);
+    // Unrecognised bytes: the extension is all there is to go by.
+    if (byName && sniffImage(bytes) === 'unknown') return { bytes, mime: byName, ext: declared };
+    const image = await toDisplayable(bytes, options.convertImage).catch(() => undefined);
+    return image && { bytes: image.bytes, mime: DISPLAYABLE_MIME[image.kind]!, ext: image.kind };
   }
 
   /**

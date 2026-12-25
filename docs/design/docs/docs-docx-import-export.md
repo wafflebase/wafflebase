@@ -289,7 +289,9 @@ inherited values as if they were direct.
   through `basedOn`. Style ids are localized and arbitrary, so they are only a
   fallback for an id `styles.xml` does not define.
 - A run with Hangul, kana or ideographs takes the East Asian font slot whole,
-  Latin letters and digits included. Theme fonts resolve through the theme,
+  Latin letters and digits included, where Word switches font per character.
+  `eaFontFamily` would say it exactly, but it is a presentation-only field
+  the document codec does not store. Theme fonts resolve through the theme,
   by `w:themeFontLang` script when the slot itself is empty.
 - Headings store `bold: false` / `italic: false` when Word says so, because the
   named style would add its own. Automatic color is left unset: a stored black
@@ -312,9 +314,10 @@ Each header and footer counts on its own.
 
 #### Links and images
 
-External `w:hyperlink` targets and `HYPERLINK` fields become `href` when
+`import/docx-links.ts` handles links: external `w:hyperlink` targets and `HYPERLINK` fields become `href` when
 `isSafeUrl` accepts them; internal anchors stay plain text. Images are
-identified by their bytes. WMF, EMF, BMP and TIFF go through the caller's
+identified by their bytes, under the policy the Hangul importer uses
+(`toDisplayable`). WMF, EMF, BMP and TIFF go through the caller's
 `convertImage` (the web app shares the Hangul importer's); what cannot be shown
 is skipped and reported through `onImageSkipped` rather than failing the
 import. A failed upload of a supported image still fails it, so it can be
