@@ -1,9 +1,34 @@
 // @vitest-environment dom-free
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Event } from "@sentry/react";
-import { scrubCapabilityTokens } from "./sentry";
+import * as Sentry from "@sentry/react";
+import { initSentry, scrubCapabilityTokens, scrubSpan } from "./sentry";
+
+vi.mock("@sentry/react", () => ({
+  init: vi.fn(),
+  browserTracingIntegration: vi.fn(),
+}));
+
+describe("initSentry", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("installs a scrubber on every send hook", () => {
+    // Interaction (INP) spans go out on their own, past the two event hooks.
+    vi.stubEnv("VITE_SENTRY_DSN", "https://key@sentry.example/1");
+    vi.stubGlobal("__APP_VERSION__", "test");
+    initSentry();
+    vi.unstubAllGlobals();
+    expect(vi.mocked(Sentry.init)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        beforeSend: scrubCapabilityTokens,
+        beforeSendTransaction: scrubCapabilityTokens,
+        beforeSendSpan: scrubSpan,
+      }),
+    );
+  });
+});
 
 /**
  * The hook, not the helper. `redact-url.test.ts` already covers the string
@@ -376,6 +401,28 @@ describe("scrubCapabilityTokens", () => {
     expect(scrubbed.spans?.[0].data["cls.source.1"]).toBe(
       'body > img[title="/shared/__redacted__"]',
     );
+  });
+
+  it("redacts an interaction span", () => {
+    const span = scrubSpan({
+      description: 'button[title="https://wafflebase.io/shared/aaa"]',
+      data: { transaction: "/shared/aaa" },
+    } as unknown as Parameters<typeof scrubSpan>[0]);
+
+    expect(span.description).toBe(
+      'button[title="https://wafflebase.io/shared/__redacted__"]',
+    );
+    expect(span.data.transaction).toBe("/shared/__redacted__");
+  });
+
+  it("redacts a rejected object serialized into extra", () => {
+    const event = {
+      extra: { __serialized__: { url: "/invites/aaa/accept", status: 410 } },
+    } as unknown as Event;
+
+    expect(scrubCapabilityTokens(event).extra).toEqual({
+      __serialized__: { url: "/invites/__redacted__/accept", status: 410 },
+    });
   });
 
   it("redacts the page URL standing in for a stack frame's file", () => {

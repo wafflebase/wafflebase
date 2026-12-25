@@ -95,6 +95,10 @@ function initClient(origin: string, dsn: string): void {
     // 0.1, so that is a normal deployment, not an edge case.
     beforeSend: scrubCapabilityTokens,
     beforeSendTransaction: scrubCapabilityTokens,
+    // And a third: interaction (INP) spans, on by default, are sent in an
+    // envelope of their own that neither hook above sees. They carry the page's
+    // path and the `title`/`aria-label` of what was clicked.
+    beforeSendSpan: scrubSpan,
   });
 }
 
@@ -166,6 +170,21 @@ function redactSpanAttributes(data: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(data)) {
     if (typeof value === "string") data[key] = redactUrlsInText(value);
   }
+}
+
+/** The SDK's own type, which `@sentry/react` does not re-export by name. */
+type SpanJSON = NonNullable<Sentry.Event["spans"]>[number];
+
+/**
+ * Redacts one span, in place. Exported for the tests, like
+ * `scrubCapabilityTokens`.
+ */
+export function scrubSpan(span: SpanJSON): SpanJSON {
+  if (typeof span.description === "string") {
+    span.description = redactUrlsInText(span.description);
+  }
+  if (span.data) redactSpanAttributes(span.data);
+  return span;
 }
 
 /**
@@ -244,18 +263,16 @@ export function scrubCapabilityTokens<T extends Sentry.Event>(event: T): T {
   // attributes repeat it, and those ride out through `beforeSendTransaction`
   // on every sampled transaction — the same leak as `event.transaction`, one
   // field over.
-  for (const span of event.spans ?? []) {
-    if (typeof span.description === "string") {
-      span.description = redactUrlsInText(span.description);
-    }
-    if (span.data) redactSpanAttributes(span.data);
-  }
+  for (const span of event.spans ?? []) scrubSpan(span);
 
   // The ROOT span of a transaction, which is not in `spans` at all: its
   // attributes are serialized into the trace context instead. On a pageload
   // transaction that bag holds the `url.*` set for `location.href`.
   const trace = event.contexts?.trace;
   if (trace?.data) redactSpanAttributes(trace.data);
+
+  // A rejection with a plain object is attached here in serialized form.
+  if (event.extra) redactValue(event.extra, MAX_DEPTH);
 
   // The free-text fields. A thrown `Error` whose message quotes the URL it was
   // given — `Failed to fetch /images/x?token=y` — reaches Sentry as
@@ -295,7 +312,7 @@ export function scrubCapabilityTokens<T extends Sentry.Event>(event: T): T {
 const MAX_DEPTH = 4;
 
 /**
- * Redacts one console argument, in place, down to `MAX_DEPTH`.
+ * Redacts one console argument, or `event.extra`, in place, down to `MAX_DEPTH`.
  *
  * Every string reachable within that depth is rewritten — including the
  * elements of an array argument, which normalization leaves as strings: Sentry's

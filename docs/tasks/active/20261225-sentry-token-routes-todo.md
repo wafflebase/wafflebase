@@ -20,5 +20,6 @@ Issue: #1203, three findings deferred from #1199.
       `/s/<token>`, without redacting the sheet editor's `/s/:id`
 - [x] A whole link as a query value (`/unfurls?url=https://…`)
 - [x] Span attributes under any name; stack frame `filename` / `abs_path`
+- [x] `beforeSendSpan` for INP spans, which skip both event hooks; `extra`
 - [x] Tests for each; correct `docs/design/share-link-previews.md`
 - [x] `pnpm verify:fast`, self-review

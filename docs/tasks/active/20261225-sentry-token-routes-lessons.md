@@ -9,3 +9,9 @@
   string and keep the named lists only for values that need special parsing.
 - "The SPA never loads this URL" does not mean Sentry never sees it: click
   breadcrumbs copy `title` and `aria-label`, and chat puts link URLs there.
+- Self-review: the panel could not run (the cloud container got no response from
+  the API), so one independent reviewer read the diff instead. Nothing blocking.
+  It ran the real SDK and found that INP spans reach neither `beforeSend` nor
+  `beforeSendTransaction`. Fixed, with the basename, escaped `/s/`, nesting and
+  `extra` cases. Left as is: `documents/<uuid>` in prose is still redacted.
+- Before trusting a send hook to cover an SDK, list the envelopes it sends.

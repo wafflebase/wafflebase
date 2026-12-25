@@ -78,7 +78,10 @@ describe("redactCapabilityTokens", () => {
 
   describe("share links that do not go through /shared", () => {
     const token = "00000000-0000-4000-8000-000000000000";
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
 
     it("redacts a token at the root of the share host", () => {
       expect(redactCapabilityTokens(`https://share.example/${token}`)).toBe(
@@ -90,7 +93,7 @@ describe("redactCapabilityTokens", () => {
     });
 
     it("redacts the backend's /s/ link", () => {
-      vi.stubGlobal("location", { origin: "https://app.example" });
+      vi.stubGlobal("location", { host: "app.example" });
       expect(redactCapabilityTokens(`https://api.example/s/${token}`)).toBe(
         "https://api.example/s/__redacted__",
       );
@@ -99,8 +102,28 @@ describe("redactCapabilityTokens", () => {
       );
     });
 
+    it("redacts a /s/ link whose scheme is missing or escaped", () => {
+      vi.stubGlobal("location", { host: "app.example" });
+      for (const text of [
+        `//api.example/s/${token}`,
+        `https:\\/\\/api.example\\/s\\/${token}`,
+      ]) {
+        expect(redactUrlsInText(`at ${text} ok`)).not.toContain(token);
+      }
+    });
+
+    it("keeps the sheet id behind the router's basename", () => {
+      vi.stubGlobal("location", { host: "app.example" });
+      vi.stubEnv("VITE_FRONTEND_BASENAME", "/wb/");
+      const sheet = `https://app.example/wb/s/${token}`;
+      expect(redactCapabilityTokens(sheet)).toBe(sheet);
+      expect(redactCapabilityTokens(`/api/s/${token}`)).toBe(
+        "/api/s/__redacted__",
+      );
+    });
+
     it("keeps the sheet editor's /s/ id and other document ids", () => {
-      vi.stubGlobal("location", { origin: "https://app.example" });
+      vi.stubGlobal("location", { host: "app.example" });
       for (const url of [
         `/s/${token}`,
         `https://app.example/s/${token}`,
@@ -118,6 +141,12 @@ describe("redactCapabilityTokens", () => {
     expect(redactCapabilityTokens(url)).not.toContain("tok-1");
     expect(redactUrlsInText(`DELETE ${url}`)).not.toContain("tok-1");
     expect(redactUrlsInText("GET /x?url=https://share.example/shared/tok-1")).not.toContain("tok-1");
+  });
+
+  it("replaces URLs nested too deep instead of overflowing the stack", () => {
+    const out = redactUrlsInText(`${"https://a?u=".repeat(20000)}/shared/tok-1`);
+    expect(out).not.toContain("tok-1");
+    expect(out).toContain("__redacted__");
   });
 
   it("redacts a capability path carried in returnTo", () => {

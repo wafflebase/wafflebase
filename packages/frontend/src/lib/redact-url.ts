@@ -51,7 +51,9 @@ const CAPABILITY_PREFIXES = [
  * look: `https://<share host>/<token>`. There is no prefix to match, so this
  * goes by the token's shape (a UUID, as in the backend's `share-token.ts`). No
  * page route starts with one. The end is open so that a link followed by
- * punctuation in prose still matches.
+ * punctuation in prose still matches. In prose the text before the first slash
+ * is not seen, so `documents/<uuid>` goes too: it cannot be told apart from a
+ * share link written without its scheme.
  */
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ROOT_SHARE_TOKEN = new RegExp(`^${UUID}`, "i");
@@ -88,19 +90,29 @@ function decodeSegment(segment: string): string {
  *
  * `/s/` means two things. On the backend `/s/<token>` is the share link people
  * paste into chat; on the app's own origin `/s/<id>` is the sheet editor, whose
- * id grants nothing and says where an error happened. The app's route is always
- * the first segment of a relative URL or of one on the page's origin, and
- * `shareLinkUrl` never hands out a link of that form, so everything else is a
- * share link.
+ * id grants nothing and says where an error happened. The app's route comes
+ * first after the router's basename, in a URL that names no host or the page's
+ * own, and `shareLinkUrl` never hands out a link of that form. Everything else
+ * is a share link.
  */
 function isShareLinkRoute(
-  url: URL,
-  relative: boolean,
-  isFirst: boolean
+  host: string | null,
+  before: readonly string[]
 ): boolean {
-  if (!isFirst) return true;
-  return !relative && url.origin !== globalThis.location?.origin;
+  if (host !== null && host !== globalThis.location?.host) return true;
+  const base = (import.meta.env.VITE_FRONTEND_BASENAME ?? "")
+    .toLowerCase()
+    .split("/")
+    .filter(Boolean);
+  return base.join("/") !== before.join("/");
 }
+
+/**
+ * How many URLs-inside-URLs are followed before the value is replaced whole.
+ * Real ones nest once or twice; without a limit a repetitive string overflows
+ * the stack, and a throw inside `beforeSend` loses the event.
+ */
+const MAX_NESTING = 5;
 
 /**
  * Returns `url` with any capability token replaced.
@@ -112,7 +124,12 @@ function isShareLinkRoute(
  * in.
  */
 export function redactCapabilityTokens(url: string): string {
+  return redactNested(url, 0);
+}
+
+function redactNested(url: string, depth: number): string {
   if (!url) return url;
+  if (depth > MAX_NESTING) return PLACEHOLDER;
 
   let parsed: URL;
   const relative = !/^[a-z][a-z0-9+.-]*:/i.test(url);
@@ -128,6 +145,8 @@ export function redactCapabilityTokens(url: string): string {
   // Compared against the names as they ARRIVED, never against `segments`, which
   // this loop writes to: in `/t/shared/<token>`, redacting `shared` must not
   // stop it from marking the token after it.
+  // `//host/path` parses as relative here but names a host all the same.
+  const host = relative && !url.startsWith("//") ? null : parsed.host;
   const names = filled.map((i) => decodeSegment(segments[i]).toLowerCase());
   filled.forEach((segmentIndex, k) => {
     const previous = names[k - 1];
@@ -136,7 +155,7 @@ export function redactCapabilityTokens(url: string): string {
         ? ROOT_SHARE_TOKEN.test(names[0])
         : CAPABILITY_PREFIXES.includes(previous) ||
           CAPABILITY_PREFIXES.includes(`${names[k - 2]}/${previous}`) ||
-          (previous === "s" && isShareLinkRoute(parsed, relative, k === 1));
+          (previous === "s" && isShareLinkRoute(host, names.slice(0, k - 1)));
     if (isCapability) segments[segmentIndex] = PLACEHOLDER;
   });
   parsed.pathname = segments.join("/");
@@ -148,9 +167,8 @@ export function redactCapabilityTokens(url: string): string {
       // A URL carried as a value holds the same capability as the URL itself:
       // sign-in lands an invite or template link through
       // `/login?returnTo=/invite/<token>`, and removing a chat link preview
-      // sends the whole link as `/unfurls?url=https://…`. Each nesting level is
-      // a strictly shorter string, so the recursion ends.
-      const nested = redactCapabilityTokens(value);
+      // sends the whole link as `/unfurls?url=https://…`.
+      const nested = redactNested(value, depth + 1);
       if (nested.includes(PLACEHOLDER)) parsed.searchParams.set(name, nested);
     }
   }
