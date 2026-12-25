@@ -1954,6 +1954,8 @@ describeDb('Chat integration', () => {
     async function realWorkspace() {
       const owner = await createUser();
       const workspace = await workspaces.create(owner.id, { name: 'team' });
+      // A real workspace starts with chat off; its #general exists anyway.
+      await workspaces.update(workspace.id, owner.id, { chatEnabled: true });
       const general = await prisma.chatChannel.findUniqueOrThrow({
         where: { defaultKey: workspace.id },
       });

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ChatBus } from './chat-bus';
+import { ChatDisabledException } from './chat-enabled';
 import { ChatChannelService } from './chat-channel.service';
 
 const CALLER = 1;
@@ -34,6 +35,7 @@ function setup(
     removed?: number;
     /** Members left after the delete. */
     remaining?: number;
+    chatEnabled?: boolean;
   } = {},
 ) {
   const {
@@ -46,6 +48,7 @@ function setup(
     callerInChannel = true,
     removed = 1,
     remaining = 1,
+    chatEnabled = true,
   } = opts;
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -72,6 +75,7 @@ function setup(
         createdAt: new Date(),
         workspace: {
           slug: 'team',
+          chatEnabled,
           members: role ? [{ userId: CALLER, role }] : [],
         },
         members: callerInChannel ? [{ userId: CALLER }] : [],
@@ -273,15 +277,62 @@ describe('ChatChannelService.leave', () => {
   });
 });
 
+describe('ChatChannelService with chat off', () => {
+  const withMember = (chatEnabled: boolean) =>
+    new ChatChannelService(
+      {
+        workspaceMember: {
+          findFirst: jest.fn().mockResolvedValue({
+            workspaceId: 'w1',
+            role: 'member',
+            workspace: { chatEnabled },
+          }),
+        },
+      } as unknown as PrismaService,
+      {} as ChatBus,
+    );
+
+  it('refuses a channel its reader could otherwise open', async () => {
+    const { service } = setup({ chatEnabled: false });
+    await expect(service.resolve(CALLER, 'c1')).rejects.toBeInstanceOf(
+      ChatDisabledException,
+    );
+  });
+
+  it('says nothing about the setting to somebody who cannot see it', async () => {
+    const { service } = setup({ chatEnabled: false, role: null });
+    await expect(service.resolve(CALLER, 'c1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a chat member check but not a plain membership check', async () => {
+    const off = withMember(false);
+    await expect(off.assertChatMember(CALLER, 'team')).rejects.toBeInstanceOf(
+      ChatDisabledException,
+    );
+    await expect(off.assertWorkspaceMember(CALLER, 'team')).resolves.toEqual({
+      workspaceId: 'w1',
+      role: 'member',
+      chatEnabled: false,
+    });
+    await expect(
+      withMember(true).assertChatMember(CALLER, 'team'),
+    ).resolves.toEqual({ workspaceId: 'w1', role: 'member' });
+  });
+});
+
 describe('ChatChannelService.openDm', () => {
   /** `blocks` are `UserBlock` rows as [blockerId, blockedId]. */
   function opening(blocks: Array<[number, number]> = []) {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
       workspaceMember: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ workspaceId: 'w1', role: 'member' }),
+        findFirst: jest.fn().mockResolvedValue({
+          workspaceId: 'w1',
+          role: 'member',
+          workspace: { chatEnabled: true },
+        }),
         count: jest.fn().mockResolvedValue(2),
       },
       chatChannel: {

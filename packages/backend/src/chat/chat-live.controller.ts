@@ -72,7 +72,7 @@ export class ChatLiveController {
     @Param('workspaceId') workspaceId: string,
     @Req() req: AuthenticatedRequest,
   ): Promise<{ users: { userId: number; state: PresenceState }[] }> {
-    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+    const { workspaceId: id } = await this.channels.assertChatMember(
       Number(req.user.id),
       workspaceId,
     );
@@ -90,7 +90,7 @@ export class ChatLiveController {
     @Param('userId', ParseIntPipe) userId: number,
     @Req() req: AuthenticatedRequest,
   ): Promise<{ location: PresenceLocation | null }> {
-    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+    const { workspaceId: id } = await this.channels.assertChatMember(
       Number(req.user.id),
       workspaceId,
     );

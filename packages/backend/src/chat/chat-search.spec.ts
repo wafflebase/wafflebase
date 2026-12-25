@@ -72,19 +72,19 @@ describe('ChatSearchService.search', () => {
       $queryRaw: queryRaw,
       user: { findMany: userFindMany },
     } as unknown as PrismaService;
-    const assertWorkspaceMember = jest.fn(() =>
+    const assertChatMember = jest.fn(() =>
       member
         ? Promise.resolve({ workspaceId: 'ws-1', role: 'member' })
         : Promise.reject(new NotFoundException('Workspace not found')),
     );
     const channels = {
-      assertWorkspaceMember,
+      assertChatMember,
     } as unknown as ChatChannelService;
     return {
       svc: new ChatSearchService(prisma, channels),
       queryRaw,
       userFindMany,
-      assertWorkspaceMember,
+      assertChatMember,
     };
   }
 
@@ -97,11 +97,11 @@ describe('ChatSearchService.search', () => {
   }
 
   it('refuses a query shorter than two characters, after trimming', async () => {
-    const { svc, queryRaw, assertWorkspaceMember } = service();
+    const { svc, queryRaw, assertChatMember } = service();
     await expect(svc.search(7, 'ws', { q: '  a ' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    expect(assertWorkspaceMember).not.toHaveBeenCalled();
+    expect(assertChatMember).not.toHaveBeenCalled();
     expect(queryRaw).not.toHaveBeenCalled();
   });
 

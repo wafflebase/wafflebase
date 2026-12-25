@@ -86,7 +86,7 @@ export class ChatSearchService {
         `Search for at least ${SEARCH_MIN_LENGTH} characters`,
       );
     }
-    const { workspaceId } = await this.channels.assertWorkspaceMember(
+    const { workspaceId } = await this.channels.assertChatMember(
       userId,
       workspaceIdOrSlug,
     );

@@ -104,12 +104,19 @@ export class ShareService {
    * The channels and DMs the user is in and can still post to, most recent
    * first. Public channels they have not joined are left out: the share
    * sheet offers the user's own conversations, not a directory.
+   *
+   * Empty, not refused, while the workspace has chat off: the share sheet
+   * loads channels and folders together, and saving to a folder must still
+   * work there.
    */
   async channelsOf(
     userId: number,
     workspaceIdOrSlug: string,
   ): Promise<ShareChannel[]> {
-    const rows = await this.channels.list(userId, workspaceIdOrSlug);
+    const { workspaceId, chatEnabled } =
+      await this.channels.assertWorkspaceMember(userId, workspaceIdOrSlug);
+    if (!chatEnabled) return [];
+    const rows = await this.channels.list(userId, workspaceId);
     return rows
       .filter((c) => c.isMember && !c.archived)
       .sort(

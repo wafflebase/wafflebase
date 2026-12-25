@@ -13,6 +13,7 @@ import { AgentTask } from '@prisma/client';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { PrismaService } from '../database/prisma.service';
 import { AGENT_TASK_NOTIFY_CHANNEL } from '../chat/chat-agent-tasks';
+import { assertChatEnabled } from '../chat/chat-enabled';
 import { ChatMessageService } from '../chat/chat-message.service';
 import { ChannelKind, ChatMessageDto } from '../chat/chat.types';
 import { AgentTaskDto, AgentTaskOutcome } from './agent-task.types';
@@ -154,6 +155,10 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
    * shutdown. Two polls racing for one task cannot both win it: the claim
    * locks the row it picks and skips any row another claim holds. The
    * claim records `apiKeyId` — the host — as the task's holder.
+   *
+   * Refused while the workspace has chat off, so the host hears why nothing
+   * comes. Turned off during a wait, `claim` hands out nothing; the queued
+   * tasks stay for when chat is back on.
    */
   async next(
     botId: number,
@@ -162,10 +167,11 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     signal?: AbortSignal,
     apiKeyId?: string,
   ): Promise<AgentTaskDto | null> {
+    await assertChatEnabled(this.prisma, workspaceId);
     if (waitMs <= 0) {
       return this.poll(botId, workspaceId, waitMs, signal, apiKeyId);
     }
-    // Checked and taken before the first await, so polls arriving together
+    // Checked and taken with no await between, so polls arriving together
     // cannot all pass the cap before any of them is counted.
     const open = this.polling.get(botId) ?? 0;
     if (open >= MAX_WAITERS_PER_BOT) {
@@ -273,6 +279,8 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     if (FINISHED.has(task.status)) {
       throw new ConflictException('This task is already finished');
     }
+    // Before `hold`, so a refused reply does not renew or retake the lease.
+    await assertChatEnabled(this.prisma, workspaceId);
     await this.hold(task.id, apiKeyId ?? null);
     return this.messages.post(botId, task.channelId, {
       body,
@@ -414,6 +422,9 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
         WHERE "botId" = ${botId}
           AND "workspaceId" = ${workspaceId}
           AND "status" = 'queued'
+          AND EXISTS (
+            SELECT 1 FROM "Workspace" w
+            WHERE w.id = "AgentTask"."workspaceId" AND w."chatEnabled")
         ORDER BY "createdAt", id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)

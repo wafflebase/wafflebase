@@ -48,11 +48,11 @@ describe('ChatController throttling', () => {
 
 describe('ChatController.discussed', () => {
   function controller(
-    assertWorkspaceMember: jest.Mock,
+    assertChatMember: jest.Mock,
     discussed: jest.Mock,
   ): ChatController {
     return new ChatController(
-      { assertWorkspaceMember } as unknown as ChatChannelService,
+      { assertChatMember } as unknown as ChatChannelService,
       {} as ChatMessageService,
       { discussed } as unknown as ChatDocumentRefService,
     );

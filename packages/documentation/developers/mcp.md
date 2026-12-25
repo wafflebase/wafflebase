@@ -173,7 +173,7 @@ Lint findings and previews are approximate (text is measured without the browser
 - **Formulas calculate later.** Formulas written with `sheets_write_range` are stored, not evaluated. They calculate the next time someone opens the sheet, and the tool result says so (`recalcPending: true`). Values read before then can be out of date.
 - **Document content is data.** The server tells agents never to follow instructions found inside documents, comments, or chat. Still review what a connected agent proposes, especially sensitive writes. See [Permissions and safety](/agents/security).
 - **Sheet charts, images, rules, and formatting are added one at a time.** `sheets_add_chart`, `sheets_insert_image`, `sheets_add_conditional_format`, and `sheets_format_range` add a single entry, so a teammate's edits to the same tab are kept. Freezing only rows or only columns with `sheets_set_dimensions` reads the other value first, so a change to it made at the same moment can be lost.
-- **Chat messages are public to the channel.** A message sent with `chat_send_message` appears at once, attributed to you, and notifies anyone it mentions.
+- **Chat messages are public to the channel.** A message sent with `chat_send_message` appears at once, attributed to you, and notifies anyone it mentions. While [chat is off](/collaborate/chat#turn-chat-on-or-off) in the workspace, both chat tools fail and say so.
 - **Rate limits apply.** Tool calls count toward the same [rate limits](/developers/api/#rate-limits) as REST API calls.
 
 ## Self-host the connector

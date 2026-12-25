@@ -26,6 +26,8 @@ Chat appears for every member: the **Chat** item in the sidebar, the chat panel 
 
 Turning chat off hides all of it again. Channels and messages are kept, so turning it back on shows them as they were.
 
+While chat is off, nobody can post, connected apps and bots included, and nobody gets chat notifications. A bot picks up the messages it had not answered yet once chat is back on and it listens again.
+
 ## Find your way around
 
 The Chat page has three columns:

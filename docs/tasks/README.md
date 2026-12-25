@@ -18,7 +18,9 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| chat server gate (2026-12-25) | [20261225-chat-server-gate-todo.md](./active/20261225-chat-server-gate-todo.md) | [20261225-chat-server-gate-lessons.md](./active/20261225-chat-server-gate-lessons.md) |
 | backend event loop stall (2026-12-24) | [20261224-backend-event-loop-stall-todo.md](./active/20261224-backend-event-loop-stall-todo.md) | [20261224-backend-event-loop-stall-lessons.md](./active/20261224-backend-event-loop-stall-lessons.md) |
+| pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |
 | release v0.7.1 (2026-12-21) | [20261221-release-v0.7.1-todo.md](./active/20261221-release-v0.7.1-todo.md) | [20261221-release-v0.7.1-lessons.md](./active/20261221-release-v0.7.1-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |
 | template improvements (2026-12-20) | [20261220-template-improvements-todo.md](./active/20261220-template-improvements-todo.md) | [20261220-template-improvements-lessons.md](./active/20261220-template-improvements-lessons.md) |
@@ -49,4 +51,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 807
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: backend event loop stall (2026-12-24)
+Latest active task: chat server gate (2026-12-25)

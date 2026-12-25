@@ -67,7 +67,8 @@ const REF_READ_THROTTLE = { default: { ttl: 60_000, limit: 120 } };
  * Workspace chat routes (`docs/design/chat.md` § REST). Every route is
  * scoped by the `:workspaceId` in its path, which may be an id or a slug:
  * a caller outside the workspace, and a channel or message belonging to a
- * different workspace, are both 404.
+ * different workspace, are both 404. While the workspace has chat off, every
+ * route is a 403 `CHAT_DISABLED` (`ChatDisabledException`).
  */
 @Controller('workspaces/:workspaceId/chat')
 @UseGuards(JwtAuthGuard)
@@ -235,7 +236,7 @@ export class ChatController {
     @Req() req: AuthenticatedRequest,
   ): Promise<{ channels: ChatSharedInDto[] }> {
     const userId = Number(req.user.id);
-    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+    const { workspaceId: id } = await this.channels.assertChatMember(
       userId,
       workspaceId,
     );
@@ -259,7 +260,7 @@ export class ChatController {
     @Req() req: AuthenticatedRequest,
   ): Promise<{ documents: ChatDiscussedDocumentDto[] }> {
     const userId = Number(req.user.id);
-    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+    const { workspaceId: id } = await this.channels.assertChatMember(
       userId,
       workspaceId,
     );

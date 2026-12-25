@@ -65,10 +65,25 @@ for existing ones too (the migration adds the column `false` everywhere).
 - **Chat links.** A bell row, push or bookmark that opens `/w/:ws/chat/…`
   in a chat-off workspace lands on the documents list with a toast saying
   chat is off and that an owner can turn it on.
-- **Not in this pass.** The server does not refuse chat APIs, MCP tools or
-  CLI verbs in a workspace with chat off, and still writes chat
-  notifications; an agent can still post. A server-side gate is a
-  follow-up.
+- **The server refuses too.** With chat off, every workspace-scoped chat
+  route, web or `/api/v1`, answers 403 `CHAT_DISABLED`
+  (`chat/chat-enabled.ts`), so the MCP tools and the CLI fail with a message
+  that says who can turn it on. The gate is in the two lookups all of chat
+  goes through: `ChatChannelService.resolve` (by channel or message) and
+  `assertChatMember` (by workspace). Somebody outside the workspace still
+  gets 404. Beyond those routes:
+  - *Notifications*: a refused post notifies nobody, and the bell's chat
+    writers find no recipients in a chat-off workspace, so a post in flight
+    when chat went off is silent as well. Rows already in the bell stay.
+  - *Bots*: `agent next`, `thread` and `reply` are refused and a parked poll
+    is handed nothing. Queued tasks wait for chat to come back; `complete`
+    still works, since it posts nothing.
+  - *Share extension*: its channel list is empty rather than refused, since
+    it loads together with the folders; sharing to a channel is refused.
+  - *Reports*: reporting a chat message is refused with the rest, reporting a
+    comment is not. Moderators can still remove a reported message.
+  - *Not gated*: the per-user routes that name no workspace (`/chat/stream`,
+    own presence and away, recent emoji). They carry ids, never messages.
 
 ### Goals
 

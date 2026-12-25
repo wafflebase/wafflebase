@@ -95,9 +95,11 @@ describe('ShareService', () => {
     prisma = { chatMessage: { findFirst: jest.fn().mockResolvedValue(null) } };
     workspaces = { findAllByUser: jest.fn().mockResolvedValue([]) };
     channels = {
-      assertWorkspaceMember: jest
-        .fn()
-        .mockResolvedValue({ workspaceId: WS, role: 'member' }),
+      assertWorkspaceMember: jest.fn().mockResolvedValue({
+        workspaceId: WS,
+        role: 'member',
+        chatEnabled: true,
+      }),
       list: jest.fn().mockResolvedValue([]),
       resolve: jest.fn().mockResolvedValue({
         channel: { id: 'ch-1', kind: 'public' },
@@ -216,6 +218,16 @@ describe('ShareService', () => {
         { id: 'b', kind: 'public', name: 'quiet', lastMessageAt: null },
       ]);
       expect(channels.list).toHaveBeenCalledWith(USER, WS);
+    });
+
+    it('is empty while the workspace has chat off, so folders still load', async () => {
+      channels.assertWorkspaceMember.mockResolvedValue({
+        workspaceId: WS,
+        role: 'member',
+        chatEnabled: false,
+      });
+      await expect(service.channelsOf(USER, WS)).resolves.toEqual([]);
+      expect(channels.list).not.toHaveBeenCalled();
     });
   });
 
