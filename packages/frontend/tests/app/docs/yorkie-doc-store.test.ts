@@ -2774,6 +2774,27 @@ describe('YorkieDocStore', () => {
       expect(doc.blocks[0].tableData!.rows[1].cells[0].style.backgroundColor).toBe(undefined);
     });
 
+    // Attributes are last-writer-wins per key: re-sending the cell's other
+    // styles or its spans would undo a peer's concurrent change to them. The
+    // two-client version lives in yorkie-doc-store-concurrent.integration.ts.
+    it('should write only the keys it was given', () => {
+      const tableBlock = createTableBlock(2, 2);
+      const target = tableBlock.tableData!.rows[0].cells[0];
+      target.colSpan = 2;
+      target.style = { verticalAlign: 'middle' };
+      store.setDocument({ blocks: [tableBlock] });
+
+      const styleByPath = vi.spyOn(yorkie.Tree.prototype, 'styleByPath');
+      store.applyCellStyle(tableBlock.id, 0, 0, { backgroundColor: '#ff0000' });
+
+      expect(styleByPath.mock.calls).toEqual([
+        [[0, 0, 0], { backgroundColor: '#ff0000' }],
+      ]);
+      const cell = store.getDocument().blocks[0].tableData!.rows[0].cells[0];
+      expect(cell.colSpan).toBe(2);
+      expect(cell.style.verticalAlign).toBe('middle');
+    });
+
     // Issue #728: "No fill" clears the key by passing it as `undefined`.
     // styleByPath only merges, so the removal has to reach the Tree node
     // itself — read it back through a fresh store to bypass the cache.

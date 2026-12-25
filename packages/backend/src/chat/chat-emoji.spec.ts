@@ -224,7 +224,7 @@ function setup(
     }),
   };
   const channels = {
-    assertWorkspaceMember: jest.fn(() =>
+    assertChatMember: jest.fn(() =>
       nonMember
         ? Promise.reject(new NotFoundException('Workspace not found'))
         : Promise.resolve({ workspaceId: 'w1', role }),
@@ -415,7 +415,7 @@ describe('ChatEmojiService.list', () => {
 
     const list = await h.service.list(ME, 'acme');
 
-    expect(h.channels.assertWorkspaceMember).toHaveBeenCalledWith(ME, 'acme');
+    expect(h.channels.assertChatMember).toHaveBeenCalledWith(ME, 'acme');
     expect(h.prisma.workspaceEmoji.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { workspaceId: 'w1' },
@@ -623,7 +623,7 @@ describe('ChatEmojiService.image', () => {
 
     const got = await h.service.image(ME, 'acme', EMOJI_ID);
 
-    expect(h.channels.assertWorkspaceMember).toHaveBeenCalledWith(ME, 'acme');
+    expect(h.channels.assertChatMember).toHaveBeenCalledWith(ME, 'acme');
     // Scoped to the resolved workspace, so another workspace's id misses.
     expect(h.prisma.workspaceEmoji.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: EMOJI_ID, workspaceId: 'w1' } }),

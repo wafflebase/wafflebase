@@ -530,7 +530,10 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
       (id) => id !== input.actorId,
     );
     if (candidates.length === 0) return { created: 0 };
-    const memberIds = await this.memberIdsAmong(input.workspaceId, candidates);
+    const memberIds = await this.chatMemberIdsAmong(
+      input.workspaceId,
+      candidates,
+    );
     const recipients = candidates
       .filter((id) => memberIds.has(id))
       .slice(0, input.broadcast ? BROADCAST_MAX_RECIPIENTS : MAX_RECIPIENTS);
@@ -661,7 +664,7 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
     if (candidates.length === 0) return { created: 0 };
 
     const [workspaceMemberIds, channelMembers] = await Promise.all([
-      this.memberIdsAmong(input.workspaceId, candidates),
+      this.chatMemberIdsAmong(input.workspaceId, candidates),
       this.prisma.chatChannelMember.findMany({
         where: { channelId: input.channelId, userId: { in: candidates } },
         select: { userId: true },
@@ -726,7 +729,10 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
     });
     const candidates = members.map((m) => m.userId);
     if (candidates.length === 0) return { created: 0 };
-    const memberIds = await this.memberIdsAmong(input.workspaceId, candidates);
+    const memberIds = await this.chatMemberIdsAmong(
+      input.workspaceId,
+      candidates,
+    );
     const recipients = candidates.filter((id) => memberIds.has(id));
     if (recipients.length === 0) return { created: 0 };
 
@@ -1057,6 +1063,28 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Set<number>> {
     const rows = await this.prisma.workspaceMember.findMany({
       where: { workspaceId, userId: { in: unique(userIds) } },
+      select: { userId: true },
+    });
+    return new Set(rows.map((r) => r.userId));
+  }
+
+  /**
+   * Which of these users a chat notification may reach: members of the
+   * workspace, and nobody while it has chat off. The chat services already
+   * refuse the post that would notify; this also catches one accepted just
+   * before an owner turned chat off, and any later caller. It is a read, not
+   * a lock: a notification already past it is still written and pushed.
+   */
+  private async chatMemberIdsAmong(
+    workspaceId: string,
+    userIds: number[],
+  ): Promise<Set<number>> {
+    const rows = await this.prisma.workspaceMember.findMany({
+      where: {
+        workspaceId,
+        userId: { in: unique(userIds) },
+        workspace: { chatEnabled: true },
+      },
       select: { userId: true },
     });
     return new Set(rows.map((r) => r.userId));

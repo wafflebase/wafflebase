@@ -1182,7 +1182,7 @@ minted only from a session and accepted only by `ShareTokenGuard` on the
 | `DELETE` | `/auth/share-tokens` | JWT | → 204. Revokes every live token of the caller on every device; idempotent |
 | `DELETE` | `/auth/share-tokens/:deviceId` | JWT | → 204. Revokes the caller's tokens for the device (sign-out); idempotent |
 | `GET` | `/share/me` | Share token | `{ user: { id, name, email }, workspaces: [{ id, name }] }` |
-| `GET` | `/share/workspaces/:wid/channels` | Share token | `[{ id, kind, name, lastMessageAt }]`: the channels and DMs the user is in, not archived, most recent first. A DM's `name` is the other members' names |
+| `GET` | `/share/workspaces/:wid/channels` | Share token | `[{ id, kind, name, lastMessageAt }]`: the channels and DMs the user is in, not archived, most recent first; `[]` while the workspace has chat off. A DM's `name` is the other members' names |
 | `GET` | `/share/workspaces/:wid/folders` | Share token | `[{ id, name, parentId }]`, every folder, flat |
 | `POST` | `/share/workspaces/:wid/uploads` | Share token | Multipart: `files` (0–10), `target` (`channel` \| `folder`), `channelId`, `folderId`, `text`, `clientId` → `{ documents: [{ id, type, title, url }], message?: { id, channelId } }` |
 
@@ -1207,8 +1207,13 @@ one they are not in, any channel once they leave the workspace — answers
 
 Chat is opt-in per workspace: `Workspace.chatEnabled` (default `false`) is
 returned with every workspace and set by an owner with
-`PATCH /workspaces/:id` `{ "chatEnabled": true }`. The flag only decides
-whether the web app shows chat; these routes answer either way
+`PATCH /workspaces/:id` `{ "chatEnabled": true }`. While it is off, every
+`/workspaces/:wid/chat/**` route below answers a member `403` with
+`{ statusCode, message, error: { code: "CHAT_DISABLED", message } }`, as do the
+`/api/v1` chat and agent task routes (except `complete`), and no chat
+notification is written. `/chat/stream`, `/chat/emoji/recent` and a person's own
+presence settings name no workspace, so they stay open. Channels and messages
+are kept
 ([`docs/design/chat-first-workspace.md`](../../docs/design/chat-first-workspace.md)).
 
 | Method | Route | Description |

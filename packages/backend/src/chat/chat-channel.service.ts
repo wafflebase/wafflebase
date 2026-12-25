@@ -21,6 +21,7 @@ import { BROADCAST_TOKEN_SQL } from './chat-broadcast';
 import { ChannelKind, ChannelMember, ChannelSummary } from './chat.types';
 import { toUserSummary, USER_SUMMARY_SELECT } from './chat-user';
 import { dmKey } from './dm-key';
+import { ChatDisabledException } from './chat-enabled';
 import { ensureDefaultChannel, joinDefaultChannel } from './default-channel';
 
 /** A DM holds the caller plus 1–7 others. */
@@ -139,11 +140,15 @@ export class ChatChannelService {
   /**
    * Resolves a workspace id or slug the caller belongs to. Not a member — or
    * no such workspace — is the same 404, as everywhere else in chat.
+   *
+   * Membership only: chat may be off there (`chatEnabled`). For callers that
+   * are not chat themselves, such as a comment report or a file saved to a
+   * folder. A chat operation uses `assertChatMember`.
    */
   async assertWorkspaceMember(
     userId: number,
     workspaceIdOrSlug: string,
-  ): Promise<{ workspaceId: string; role: string }> {
+  ): Promise<{ workspaceId: string; role: string; chatEnabled: boolean }> {
     const member = await this.prisma.workspaceMember.findFirst({
       where: {
         userId,
@@ -151,14 +156,40 @@ export class ChatChannelService {
           OR: [{ id: workspaceIdOrSlug }, { slug: workspaceIdOrSlug }],
         },
       },
-      select: { workspaceId: true, role: true },
+      select: {
+        workspaceId: true,
+        role: true,
+        workspace: { select: { chatEnabled: true } },
+      },
     });
     if (!member) throw new NotFoundException('Workspace not found');
+    return {
+      workspaceId: member.workspaceId,
+      role: member.role,
+      chatEnabled: member.workspace.chatEnabled,
+    };
+  }
+
+  /**
+   * `assertWorkspaceMember` for a chat operation: also refuses, with
+   * `ChatDisabledException`, while chat is off in the workspace. With
+   * `resolve`, this is the server's whole gate — every workspace-scoped chat
+   * route, tool and command passes through one of the two.
+   */
+  async assertChatMember(
+    userId: number,
+    workspaceIdOrSlug: string,
+  ): Promise<{ workspaceId: string; role: string }> {
+    const { chatEnabled, ...member } = await this.assertWorkspaceMember(
+      userId,
+      workspaceIdOrSlug,
+    );
+    if (!chatEnabled) throw new ChatDisabledException();
     return member;
   }
 
   async list(userId: number, workspaceId: string): Promise<ChannelSummary[]> {
-    const { workspaceId: id } = await this.assertWorkspaceMember(
+    const { workspaceId: id } = await this.assertChatMember(
       userId,
       workspaceId,
     );
@@ -185,7 +216,7 @@ export class ChatChannelService {
     workspaceId: string,
     data: { kind: 'public' | 'private'; name: string; topic?: string },
   ): Promise<ChannelSummary> {
-    const { workspaceId: id } = await this.assertWorkspaceMember(
+    const { workspaceId: id } = await this.assertChatMember(
       userId,
       workspaceId,
     );
@@ -223,7 +254,7 @@ export class ChatChannelService {
     workspaceId: string,
     userIds: number[],
   ): Promise<ChannelSummary> {
-    const { workspaceId: id } = await this.assertWorkspaceMember(
+    const { workspaceId: id } = await this.assertChatMember(
       userId,
       workspaceId,
     );
@@ -593,7 +624,9 @@ export class ChatChannelService {
    * Loads a channel and the facts the access policy needs, refusing with 404
    * when the caller cannot read it. `workspaceIdOrSlug`, when given, is the
    * route's workspace: a channel from another workspace is 404 under it,
-   * even for somebody who belongs to both.
+   * even for somebody who belongs to both. A channel they could read in a
+   * workspace with chat off is `ChatDisabledException`, after the access
+   * check, so the refusal says nothing to somebody who may not see it.
    */
   async resolve(
     userId: number,
@@ -604,7 +637,11 @@ export class ChatChannelService {
       where: { id: channelId },
       include: {
         workspace: {
-          select: { slug: true, members: { where: { userId } } },
+          select: {
+            slug: true,
+            chatEnabled: true,
+            members: { where: { userId } },
+          },
         },
         members: { where: { userId }, select: { userId: true } },
       },
@@ -625,6 +662,7 @@ export class ChatChannelService {
       isChannelMember: members.length > 0,
     };
     if (!canRead(ctx)) throw new NotFoundException('Channel not found');
+    if (!workspace.chatEnabled) throw new ChatDisabledException();
     return { channel, ctx };
   }
 

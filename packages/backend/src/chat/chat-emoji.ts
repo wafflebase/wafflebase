@@ -186,7 +186,7 @@ export class ChatEmojiService {
     userId: number,
     workspaceIdOrSlug: string,
   ): Promise<CustomEmojiDto[]> {
-    const { workspaceId } = await this.channels.assertWorkspaceMember(
+    const { workspaceId } = await this.channels.assertChatMember(
       userId,
       workspaceIdOrSlug,
     );
@@ -210,7 +210,7 @@ export class ChatEmojiService {
     rawName: unknown,
     file: Buffer | undefined,
   ): Promise<CustomEmojiDto> {
-    const { workspaceId } = await this.channels.assertWorkspaceMember(
+    const { workspaceId } = await this.channels.assertChatMember(
       userId,
       workspaceIdOrSlug,
     );
@@ -266,7 +266,7 @@ export class ChatEmojiService {
     workspaceIdOrSlug: string,
     id: string,
   ): Promise<{ body: Uint8Array; contentType: string }> {
-    const { workspaceId } = await this.channels.assertWorkspaceMember(
+    const { workspaceId } = await this.channels.assertChatMember(
       userId,
       workspaceIdOrSlug,
     );
@@ -295,7 +295,7 @@ export class ChatEmojiService {
     workspaceIdOrSlug: string,
     id: string,
   ): Promise<void> {
-    const { workspaceId, role } = await this.channels.assertWorkspaceMember(
+    const { workspaceId, role } = await this.channels.assertChatMember(
       userId,
       workspaceIdOrSlug,
     );

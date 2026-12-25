@@ -16,9 +16,8 @@ import type { Block } from '@wafflebase/docs';
 
 const shouldRun = Boolean(process.env.YORKIE_RPC_ADDR);
 
-// Known unresolved Yorkie Tree convergence bugs in concurrent docs
-// split/merge and a couple of table cell cases. These tie into the
-// intent-preserving-edits Tree migration and need a focused fix; skipped
+// Known unresolved convergence bugs in concurrent docs split/merge. These tie
+// into the intent-preserving-edits Tree migration and need a focused fix; skipped
 // (not deleted) so the rest of the lane stays green in CI while the
 // failures remain documented. Tracked in
 // docs/tasks/active/20260625-docs-collaboration-convergence-todo.md.
@@ -780,7 +779,7 @@ describe('YorkieDocStore concurrent table cell edits', { skip: !shouldRun }, () 
     }
   });
 
-  it('concurrent applyCellSpan removal and applyCellStyle should both be preserved', { skip: KNOWN_BUG }, async () => {
+  it('concurrent applyCellSpan removal and applyCellStyle should both be preserved', async () => {
     const table = createTableBlock(2, 2);
     // Pre-set a span
     table.tableData!.rows[0].cells[0].colSpan = 2;
@@ -806,6 +805,31 @@ describe('YorkieDocStore concurrent table cell edits', { skip: !shouldRun }, () 
       // Style should be preserved
       assert.equal(cellA.style.backgroundColor, '#00ff00', 'A: bg should be green');
       assert.equal(cellB.style.backgroundColor, '#00ff00', 'B: bg should be green');
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('concurrent applyCellStyle on different keys should both be preserved', async () => {
+    const table = createTableBlock(1, 1);
+    table.tableData!.rows[0].cells[0].style = {
+      backgroundColor: '#ff0000',
+      verticalAlign: 'top',
+    };
+    const ctx = await createTwoUserDocs('cellstyle-different-keys', [table]);
+    try {
+      // Each client changes one key the other leaves alone, so neither write
+      // may carry the other key's old value whichever one lands last.
+      ctx.storeA.applyCellStyle(table.id, 0, 0, { backgroundColor: '#00ff00' });
+      ctx.storeB.applyCellStyle(table.id, 0, 0, { verticalAlign: 'middle' });
+
+      await ctx.sync();
+
+      for (const store of [ctx.storeA, ctx.storeB]) {
+        const { style } = store.getDocument().blocks[0].tableData!.rows[0].cells[0];
+        assert.equal(style.backgroundColor, '#00ff00');
+        assert.equal(style.verticalAlign, 'middle');
+      }
     } finally {
       await ctx.cleanup();
     }
@@ -876,7 +900,7 @@ describe('YorkieDocStore concurrent table cell edits', { skip: !shouldRun }, () 
     }
   });
 
-  it('concurrent updateTableAttrs with rowHeights and applyCellStyle should both be preserved', { skip: KNOWN_BUG }, async () => {
+  it('concurrent updateTableAttrs with rowHeights and applyCellStyle should both be preserved', async () => {
     const table = createTableBlock(2, 2);
     const ctx = await createTwoUserDocs('table-attrs-style', [table]);
     try {
@@ -894,9 +918,12 @@ describe('YorkieDocStore concurrent table cell edits', { skip: !shouldRun }, () 
       const docA = ctx.storeA.getDocument();
       const docB = ctx.storeB.getDocument();
 
-      // Row heights should converge
-      assert.deepEqual(docA.blocks[0].tableData!.rowHeights, [40, undefined]);
-      assert.deepEqual(docB.blocks[0].tableData!.rowHeights, [40, undefined]);
+      // Row heights should converge. `getDocument()` clones through JSON, so an
+      // "auto" entry reads back as `null`; every consumer treats it as absent.
+      const heights = (d: typeof docA) =>
+        d.blocks[0].tableData!.rowHeights!.map((h) => h ?? undefined);
+      assert.deepEqual(heights(docA), [40, undefined]);
+      assert.deepEqual(heights(docB), [40, undefined]);
 
       // Cell style should be preserved
       const cellStyleA = docA.blocks[0].tableData!.rows[0].cells[0].style;

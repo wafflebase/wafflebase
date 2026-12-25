@@ -6,6 +6,7 @@ import {
 import { PgBus, PgBusHandlers } from '../common/pg-bus';
 import { PrismaService } from '../database/prisma.service';
 import { AGENT_TASK_NOTIFY_CHANNEL } from '../chat/chat-agent-tasks';
+import { ChatDisabledException } from '../chat/chat-enabled';
 import { ChatMessageService } from '../chat/chat-message.service';
 import { AgentTaskService, MAX_WAITERS_PER_BOT } from './agent-task.service';
 
@@ -32,9 +33,10 @@ function setup(
     task?: Record<string, unknown> | null;
     /** What successive lease updates (`updateMany`) count. */
     updates?: number[];
+    chatEnabled?: boolean;
   } = {},
 ) {
-  const { kind = 'bot', claims = [null] } = opts;
+  const { kind = 'bot', claims = [null], chatEnabled = true } = opts;
   const task =
     opts.task === undefined
       ? {
@@ -53,6 +55,7 @@ function setup(
   let claim = 0;
   const updates = [...(opts.updates ?? [])];
   const prisma = {
+    workspace: { findUnique: jest.fn().mockResolvedValue({ chatEnabled }) },
     user: {
       findUnique: jest.fn().mockResolvedValue({ kind }),
       update: jest.fn().mockResolvedValue({}),
@@ -126,6 +129,26 @@ describe('AgentTaskService', () => {
     it('lets a bot through', async () => {
       const { service } = setup();
       await expect(service.assertBot(BOT)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('with chat off', () => {
+    it('refuses a poll without looking at the queue', async () => {
+      const { service, prisma } = setup({ claims: ['t1'], chatEnabled: false });
+      await expect(service.next(BOT, 'w1', 1_000)).rejects.toBeInstanceOf(
+        ChatDisabledException,
+      );
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(service.waiting).toBe(0);
+    });
+
+    it('refuses a reply before it renews the lease', async () => {
+      const { service, prisma, messages } = setup({ chatEnabled: false });
+      await expect(
+        service.reply(BOT, 'w1', 't1', 'hi', 'key-1'),
+      ).rejects.toBeInstanceOf(ChatDisabledException);
+      expect(prisma.agentTask.updateMany).not.toHaveBeenCalled();
+      expect(messages.post).not.toHaveBeenCalled();
     });
   });
 

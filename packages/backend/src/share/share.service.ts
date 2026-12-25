@@ -13,8 +13,9 @@ import { PrismaService } from '../database/prisma.service';
 import { ChatChannelService } from '../chat/chat-channel.service';
 import { ChatMessageService } from '../chat/chat-message.service';
 import { frontendOrigin } from '../chat/chat-document-refs';
+import { ChatDisabledException } from '../chat/chat-enabled';
 import { MAX_BODY_LENGTH } from '../chat/chat.dto';
-import { ChannelKind } from '../chat/chat.types';
+import { ChannelKind, ChannelSummary } from '../chat/chat.types';
 import {
   blobDocumentTitle,
   createBlobDocument,
@@ -104,12 +105,21 @@ export class ShareService {
    * The channels and DMs the user is in and can still post to, most recent
    * first. Public channels they have not joined are left out: the share
    * sheet offers the user's own conversations, not a directory.
+   *
+   * Empty, not refused, while the workspace has chat off: the share sheet
+   * loads channels and folders together, and saving to a folder must still
+   * work there.
    */
   async channelsOf(
     userId: number,
     workspaceIdOrSlug: string,
   ): Promise<ShareChannel[]> {
-    const rows = await this.channels.list(userId, workspaceIdOrSlug);
+    const rows = await this.channels
+      .list(userId, workspaceIdOrSlug)
+      .catch((err: unknown): ChannelSummary[] => {
+        if (err instanceof ChatDisabledException) return [];
+        throw err;
+      });
     return rows
       .filter((c) => c.isMember && !c.archived)
       .sort(

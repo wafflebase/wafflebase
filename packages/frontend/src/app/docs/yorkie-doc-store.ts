@@ -268,7 +268,12 @@ function serializeCellStyle(cell: TableCell): Record<string, string> {
   const attrs: Record<string, string> = {};
   if (cell.colSpan !== undefined && cell.colSpan !== 1) attrs.colSpan = String(cell.colSpan);
   if (cell.rowSpan !== undefined && cell.rowSpan !== 1) attrs.rowSpan = String(cell.rowSpan);
-  const s = cell.style;
+  return { ...attrs, ...serializeCellStyleKeys(cell.style) };
+}
+
+/** The style half of `serializeCellStyle`: only the keys `s` carries. */
+function serializeCellStyleKeys(s: Partial<CellStyle>): Record<string, string> {
+  const attrs: Record<string, string> = {};
   if (s.backgroundColor) attrs.backgroundColor = s.backgroundColor;
   if (s.verticalAlign) attrs.verticalAlign = s.verticalAlign;
   if (s.padding !== undefined) attrs.padding = String(s.padding);
@@ -284,7 +289,7 @@ function serializeCellStyle(cell: TableCell): Record<string, string> {
  * names to hand `removeNodeStyle` when the caller cleared a key by
  * passing it explicitly as `undefined` (the cell "No fill" reset, or the
  * `''` sentinel `normalizeCellStyleClears` folds into that same form).
- * `serializeCellStyle` drops those keys, and `styleByPath` only merges, so
+ * `serializeCellStyleKeys` drops those keys, and `styleByPath` only merges, so
  * without this the previous value stays on the Tree node.
  */
 const CELL_STYLE_ATTR_KEYS = [
@@ -3176,7 +3181,7 @@ export class YorkieDocStore implements DocStore {
     const cell = block.tableData!.rows[rowIndex].cells[colIndex];
     // `styleByPath` only merges, so a key cleared by passing it explicitly
     // as `undefined` (the "No fill" reset of issue #728) is dropped by
-    // `serializeCellStyle` and the stale attribute survives on the node.
+    // `serializeCellStyleKeys` and the stale attribute survives on the node.
     // Remove those keys the same way the inline-style path does.
     // `normalizeCellStyleClears` folds the picker's `''` sentinel into that
     // same explicitly-undefined form first, so both spellings of "clear"
@@ -3188,8 +3193,10 @@ export class YorkieDocStore implements DocStore {
     // would otherwise survive the spread as a present-but-undefined property.
     for (const key of removeAttrs) delete merged[key as keyof CellStyle];
 
-    // Build serialized attributes for the cell node
-    const attrs = serializeCellStyle({ ...cell, style: merged });
+    // Write only the keys this edit names. Attributes resolve last-writer-wins
+    // per key, so re-sending the cell's other styles or its spans would undo a
+    // peer's concurrent change to them (e.g. bring back a removed `colSpan`).
+    const attrs = serializeCellStyleKeys(clearedStyle);
 
     const cursorForHistory = this.consumePendingCursor();
     this.withUpdate((root, p) => {
@@ -3199,9 +3206,8 @@ export class YorkieDocStore implements DocStore {
       const tree = root.content;
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       const cellPath = [...tablePath, rowIndex, colIndex];
-      // A clear-only edit on an otherwise unstyled cell serializes to nothing;
-      // don't spend an op setting an empty attribute map. `applyCellSpan`
-      // guards the same call.
+      // A clear-only edit serializes to nothing; don't spend an op setting an
+      // empty attribute map. `applyCellSpan` guards the same call.
       if (Object.keys(attrs).length > 0) {
         tree.styleByPath(cellPath, attrs);
       }
