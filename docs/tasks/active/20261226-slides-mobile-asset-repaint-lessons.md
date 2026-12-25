@@ -6,4 +6,7 @@
   Count the requests before adding a repaint.
 - A repaint signal can hide a missing first paint. Block the other signals when
   checking one of them.
+- Simulate a peer with a second replica and `applyChangePack`. A second store on
+  the same document does not notify the mounted one, so it "reproduces" the bug
+  with the fix in place too.
 - `vi.useFakeTimers()` replaces a stubbed `requestAnimationFrame`.

@@ -690,14 +690,14 @@ export function MobileSlidesView({
         () => store.read().slides.map((slide) => slide.id),
         sendToChatRef.current,
       );
-    // No per-frame render loop here (unlike `SlidesView`), so an image that
-    // arrives after the paint has to ask for the next one.
-    let assetRaf: number | null = null;
+    // No per-frame render loop here (unlike `SlidesView`), so whatever
+    // changes the picture after a paint has to ask for the next one.
+    let renderRaf: number | null = null;
     let detached = false;
-    const onAssetLoad = () => {
-      if (detached || assetRaf !== null) return;
-      assetRaf = requestAnimationFrame(() => {
-        assetRaf = null;
+    const scheduleRender = () => {
+      if (detached || renderRaf !== null) return;
+      renderRaf = requestAnimationFrame(() => {
+        renderRaf = null;
         editor.render();
       });
     };
@@ -710,7 +710,7 @@ export function MobileSlidesView({
       hostHeight: hostH,
       dpr,
       touchHandleTolerance: TOUCH_HANDLE_TOLERANCE,
-      onAssetLoad,
+      onAssetLoad: scheduleRender,
       holdFonts: holdPastedFonts,
       hostCanvasMenuItems: (at) => [...commentItems({ at }), ...chatItems()],
       hostElementMenuItems: (hit) => [...commentItems(hit), ...chatItems()],
@@ -723,6 +723,13 @@ export function MobileSlidesView({
     // Reopen on the slide and selection the previous layout left off on.
     restoreEditorView(editor, store, viewMemoryRef.current);
     editor.render();
+
+    // A peer's edit, or one made outside the editor. `markDirty` also
+    // refreshes the selection overlay and drops an edit whose element is gone.
+    const offStoreChange = store.onChange(() => {
+      editor.markDirty();
+      scheduleRender();
+    });
 
     // Resize to the current column and zoom. The fit-scale report runs
     // after the resize, never inside it (it re-enters through `subscribe`).
@@ -778,7 +785,8 @@ export function MobileSlidesView({
     return () => {
       offSlideChange();
       detached = true;
-      if (assetRaf !== null) cancelAnimationFrame(assetRaf);
+      if (renderRaf !== null) cancelAnimationFrame(renderRaf);
+      offStoreChange();
       // Commit an in-progress text edit (unless the mount is turning
       // read-only) and remember the slide and selection before detach,
       // for the layout that mounts next.

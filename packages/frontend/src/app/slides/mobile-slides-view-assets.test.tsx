@@ -7,7 +7,8 @@ import type { SlidesPresence } from '@/types/users';
 
 /**
  * The phone view has no per-frame render loop, so an image or web font that
- * arrives after the first paint shows only if the view asks for the repaint.
+ * arrives after the first paint, or a peer's edit, shows only if the view asks
+ * for the repaint.
  */
 
 let mockDoc: Document<YorkieSlidesRoot, SlidesPresence> | undefined;
@@ -27,8 +28,9 @@ vi.mock('@yorkie-js/react', async (importOriginal) => {
   };
 });
 
-const { editorRender, renderThumbnail, editorOptions } = vi.hoisted(() => ({
+const { editorRender, editorMarkDirty, renderThumbnail, editorOptions } = vi.hoisted(() => ({
   editorRender: vi.fn(),
+  editorMarkDirty: vi.fn(),
   renderThumbnail: vi.fn(),
   editorOptions: { current: undefined as { onAssetLoad?: () => void } | undefined },
 }));
@@ -44,7 +46,7 @@ vi.mock('@wafflebase/slides', async (importOriginal) => {
       return {
         setHostSize: noop,
         setCurrentSlide: noop,
-        markDirty: noop,
+        markDirty: editorMarkDirty,
         render: editorRender,
         getCurrentSlideId: () => null,
         getSelection: () => [],
@@ -100,6 +102,33 @@ describe('MobileSlidesView late assets', () => {
     editorOptions.current!.onAssetLoad!();
     flushFrames();
     expect(editorRender).toHaveBeenCalledTimes(1);
+  });
+
+  it("repaints the edit canvas when a peer edits the deck", () => {
+    const view = mount();
+    flushFrames();
+    editorRender.mockClear();
+    editorMarkDirty.mockClear();
+
+    // The same root change through a second replica, as a peer sends it.
+    const peer = new Document<YorkieSlidesRoot, SlidesPresence>('slides-mobile-assets');
+    peer.setActor('000000000000000000000002');
+    peer.applyChangePack(mockDoc!.createChangePack());
+    peer.update((r) => {
+      r.slides[0].notes = [];
+    });
+    act(() => mockDoc!.applyChangePack(peer.createChangePack()));
+
+    flushFrames();
+    // Not dirty means the editor would skip the paint.
+    expect(editorMarkDirty).toHaveBeenCalled();
+    expect(editorRender).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    editorRender.mockClear();
+    act(() => mockDoc!.update((r) => { r.slides[0].notes = []; }));
+    flushFrames();
+    expect(editorRender).not.toHaveBeenCalled();
   });
 
   it('repaints the strip when images arrive, coalesced, until unmounted', () => {
