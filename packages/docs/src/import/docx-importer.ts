@@ -58,6 +58,9 @@ interface SharedParts {
   page: PageSize | undefined;
 }
 
+/** The notes parts of a file. `upload` takes the pictures of one note: not every note is shown. */
+type NoteParts = Partial<Record<NoteKind, { root: Element; part: PartContext; upload: (note: Element) => Promise<void> }>>;
+
 /** What the blocks of one part (body, header, footer) are converted with. */
 interface PartContext {
   images: Map<string, ResolvedImage>;
@@ -235,7 +238,7 @@ export class DocxImporter {
       }
     }
     DocxImporter.finishBlocks(blocks, part, false);
-    blocks.push(...DocxImporter.convertNotes(notes, noteParts));
+    blocks.push(...await DocxImporter.convertNotes(notes, noteParts));
     // Leave the caret somewhere to land after a trailing break.
     if (blocks[blocks.length - 1]?.type === 'page-break') blocks.push(createBlock());
 
@@ -294,8 +297,8 @@ export class DocxImporter {
     uploader: ImageUploader | undefined,
     shared: SharedParts,
     options: DocxImportOptions,
-  ): Promise<Partial<Record<NoteKind, { root: Element; part: PartContext }>>> {
-    const out: Partial<Record<NoteKind, { root: Element; part: PartContext }>> = {};
+  ): Promise<NoteParts> {
+    const out: NoteParts = {};
     for (const kind of NOTE_KINDS) {
       const target = [...rels.values()].find((rel) => rel.type === `${kind}s`)?.target ?? `${kind}s.xml`;
       const path = wordPartPath(target);
@@ -306,21 +309,24 @@ export class DocxImporter {
       const relsXml = await zip.file(`${baseDir}_rels/${path.slice(baseDir.length)}.rels`)?.async('string');
       const partRels = relsXml ? parseRelationships(relsXml) : new Map<string, RelEntry>();
       const images = new Map<string, ResolvedImage>();
-      if (uploader) await DocxImporter.uploadImages(zip, root, partRels, baseDir, uploader, images, options, shared);
-      out[kind] = { root, part: DocxImporter.partContext(shared, images, partRels) };
+      out[kind] = {
+        root,
+        part: DocxImporter.partContext(shared, images, partRels),
+        upload: async (note) => {
+          if (uploader) await DocxImporter.uploadImages(zip, note, partRels, baseDir, uploader, images, options, shared);
+        },
+      };
     }
     return out;
   }
 
   /** The notes the document refers to, under a rule: footnotes, then endnotes. */
-  private static convertNotes(
-    notes: DocxNotes,
-    parts: Partial<Record<NoteKind, { part: PartContext }>>,
-  ): Block[] {
+  private static async convertNotes(notes: DocxNotes, parts: NoteParts): Promise<Block[]> {
     const out: Block[] = [];
     for (const kind of NOTE_KINDS) {
       // Grows while it is read: a footnote may itself refer to an endnote.
       for (const { el, label } of notes.used[kind]) {
+        await parts[kind]!.upload(el);
         const part: PartContext = { ...parts[kind]!.part, notes, noteLabel: label, fields: [] };
         const blocks: Block[] = [];
         for (const child of DocxImporter.blockChildElements(el)) {
@@ -445,7 +451,7 @@ export class DocxImporter {
       if (el.localName === 'p') blocks.push(...DocxImporter.convertParagraph(el, own, undefined, depth));
       else if (el.localName === 'tbl') blocks.push(DocxImporter.convertTable(el, own, depth));
     }
-    const blank = blocks.every((b) => b.type !== 'table' && b.inlines.every((i) => i.text.trim() === ''));
+    const blank = blocks.every((b) => b.type !== 'table' && !part.labels.has(b) && b.inlines.every((i) => i.text.trim() === ''));
     return blank ? [] : blocks;
   }
 
@@ -964,11 +970,10 @@ export class DocxImporter {
     const live = liveImageIds(root, styles, page);
     for (const [rId, rel] of rels) {
       if (rel.type !== 'image') continue;
-      const path = `${baseDir}${rel.target}`;
-      const file = zip.file(path);
-      if (!file) continue;
       // Word leaves relationships of deleted pictures behind.
-      if (!live.has(rId)) continue;
+      if (!live.has(rId) || imageUrls.has(rId)) continue;
+      const file = zip.file(wordPartPath(rel.target, baseDir));
+      if (!file) continue;
 
       const image = await DocxImporter.displayableImage(
         await file.async('uint8array'), rel.target, options,

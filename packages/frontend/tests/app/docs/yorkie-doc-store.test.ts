@@ -228,6 +228,16 @@ describe('YorkieDocStore', () => {
     });
   });
 
+  it('keeps direct line pitches when styles are reset', () => {
+    const block = makeBlock('Hello', { minLineHeightPt: 20 });
+    const exact = makeBlock('World', { lineHeightPt: 18 });
+    store.setDocument({ blocks: [block, exact] });
+    store.resetAllStyles();
+    const { blocks } = store.getDocument();
+    expect(blocks[0].style.minLineHeightPt).toBe(20);
+    expect(blocks[1].style.lineHeightPt).toBe(18);
+  });
+
   describe('pageSetup', () => {
     it('should return defaults when not set', () => {
       const setup = store.getPageSetup();

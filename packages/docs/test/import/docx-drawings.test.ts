@@ -18,7 +18,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 const RELS = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
 const images = ['r1', 'r2'].map((id) => `<Relationship Id="${id}" Type="${REL}/image" Target="media/${id}.png"/>`).join('');
 
-async function load(body: string, header?: string, pgSz = '<w:pgSz w:w="12240" w:h="15840"/>') {
+async function load(body: string, header?: string, pgSz = '<w:pgSz w:w="12240" w:h="15840"/>', parts: Record<string, string> = {}) {
   const zip = new JSZip();
   const ref = header === undefined ? '' : '<w:headerReference w:type="default" r:id="h1"/>';
   // Letter: 816 x 1056 px.
@@ -31,6 +31,7 @@ async function load(body: string, header?: string, pgSz = '<w:pgSz w:w="12240" w
     zip.file('word/_rels/header1.xml.rels', `<Relationships ${RELS}>${images}</Relationships>`);
   }
   for (const id of ['r1', 'r2']) zip.file(`word/media/${id}.png`, PNG);
+  for (const [path, xml] of Object.entries(parts)) zip.file(path, xml);
   const upload = vi.fn(async (_blob: Blob, name: string) => name);
   const doc = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }), upload);
   return { ...doc, upload };
@@ -85,6 +86,26 @@ describe('DOCX import: floating pictures', () => {
     const { blocks, upload } = await load(p(hidden + run(inline('r2'))));
     expect(pics(blocks)).toHaveLength(1);
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads no picture hidden by a style or by the run its box is in', async () => {
+    const styles = `<w:styles ${NS}><w:style w:type="paragraph" w:styleId="P"><w:rPr><w:vanish/></w:rPr></w:style></w:styles>`;
+    const boxed = `<w:r><w:rPr><w:vanish/></w:rPr>${box(p(run(inline('r2'))))}</w:r>`;
+    const { upload } = await load(`<w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>${run(inline('r1'))}</w:p>${p(boxed)}`, undefined, undefined, { 'word/styles.xml': styles });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('uploads the pictures of notes the document shows, wherever the part is', async () => {
+    const note = (id: number, pic: string) => `<w:footnote w:id="${id}">${p(run(inline(pic)))}</w:footnote>`;
+    const target = (id: string) => `<Relationship Id="${id}" Type="${REL}/image" Target="../media/${id}.png"/>`;
+    const { blocks, upload } = await load(
+      p(run('<w:footnoteReference w:id="1"/>') + `<w:del>${run('<w:footnoteReference w:id="2"/>')}</w:del>`), undefined, undefined, {
+        'word/_rels/document.xml.rels': `<Relationships ${RELS}><Relationship Id="n1" Type="${REL}/footnotes" Target="notes/footnotes.xml"/></Relationships>`,
+        'word/notes/footnotes.xml': `<w:footnotes ${NS}>${note(1, 'r1')}${note(2, 'r2')}</w:footnotes>`,
+        'word/notes/_rels/footnotes.xml.rels': `<Relationships ${RELS}>${target('r1')}${target('r2')}</Relationships>`,
+      });
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(pics(blocks)).toHaveLength(1);
   });
 
   it('never makes a picture smaller than a pixel', async () => {

@@ -5830,7 +5830,10 @@ export class TextEditor {
       for (const run of targetLine.runs) {
         const font = resolveInlineFont(run.inline.style, run.vertical);
         for (let i = 0; i <= run.text.length; i++) {
-          if (measureDrawnText(measurer, run.text.slice(0, i), font) + run.x >= cellLocalX) {
+          // A page number is one character here, as wide as the number drawn.
+          const w = i > 0 && run.inline.style.pageNumber
+            ? run.width : measureDrawnText(measurer, run.text.slice(0, i), font);
+          if (w + run.x >= cellLocalX) {
             return { blockId: targetBlock.id, offset: offset + i, lineAffinity: affinityForOffset(offset + i) };
           }
         }

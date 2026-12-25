@@ -33,14 +33,20 @@ const run = promisify(execFile);
 const USAGE =
   "usage: compare-docx.mjs <corpus-dir> --out <dir> [--doc id,id] [--page N] [--jobs N]";
 
+function positive(value) {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new Error(USAGE);
+  return n;
+}
+
 function parseArgs(argv) {
   const args = { corpus: undefined, out: undefined, docs: undefined, page: undefined, jobs: 4 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--out") args.out = argv[++i];
     else if (a === "--doc") args.docs = argv[++i].split(",");
-    else if (a === "--page") args.page = Number(argv[++i]);
-    else if (a === "--jobs") args.jobs = Number(argv[++i]);
+    else if (a === "--page") args.page = positive(argv[++i]);
+    else if (a === "--jobs") args.jobs = positive(argv[++i]);
     else if (!a.startsWith("--") && !args.corpus) args.corpus = a;
     else throw new Error(USAGE);
   }
@@ -84,7 +90,7 @@ async function main() {
   }
   if (docs.length === 0) throw new Error("nothing to compare");
 
-  const scores = {};
+  const scores = Object.create(null); // keyed by file name
   const refs = await mkdtemp(path.join(tmpdir(), "compare-docx-"));
   try {
     await withRenderPage({}, async (first) => {
@@ -92,14 +98,14 @@ async function main() {
 
       const compare = async (page, id) => {
         const images = await rasterize(path.join(corpus, "word", `${id}.pdf`), path.join(refs, id));
-        const info = await page.evaluate((d) => window.__openDocx(`/__docx/${d}`), id);
+        const info = await page.evaluate((d) => window.__openDocx(`/__docx/${encodeURIComponent(d)}`), id);
         await mkdir(path.join(out, id), { recursive: true });
         const pages = {};
         for (let i = 0; i < Math.max(info.pages, images.length); i++) {
           if (args.page !== undefined && args.page !== i + 1) continue;
           const { score, inkScore, dataUrl } = await page.evaluate(
             ([index, ref]) => window.__compareDocxPage(index, ref),
-            [i, images[i] ? `/__word/${id}/${images[i]}` : null],
+            [i, images[i] ? `/__word/${encodeURIComponent(id)}/${images[i]}` : null],
           );
           pages[i + 1] = { score, inkScore };
           await writeFile(

@@ -83,6 +83,12 @@ describe('DOCX import: page number fields', () => {
     expect(list[0].style.italic).toBe(true);
   });
 
+  it('reads a simple field without a cached result', async () => {
+    for (const inner of ['', '<w:r/>', '<w:r/><w:r/>']) {
+      expect(shown(await footer(`${t('a')}<w:fldSimple w:instr="PAGE">${inner}</w:fldSimple>${t('b')}`))).toBe('a<#>b');
+    }
+  });
+
   it('keeps the cached text of other fields', async () => {
     expect(shown(await footer(field('PAGEREF _Toc1', t('7')) + field('NUMPAGES', t('9')) + field('SECTIONPAGES', t('4'))))).toBe('794');
   });

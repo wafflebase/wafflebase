@@ -797,6 +797,24 @@ describe('render_preview SVG renderer', () => {
       );
     });
 
+    it('says when a header or footer was too long to lay out whole', () => {
+      const notes = (count: number) =>
+        renderPreviewSvg(
+          'doc',
+          {
+            ...doc,
+            footer: {
+              marginFromEdge: 48,
+              blocks: Array.from({ length: count }, () => para('f')),
+            },
+          } as typeof doc,
+          { format: 'svg' },
+          svgOnly,
+        ).notes.join(' ');
+      expect(notes(200)).not.toContain('header or footer was laid out');
+      expect(notes(201)).toContain('header or footer was laid out');
+    });
+
     it('paginates and renders the requested page on a letter page', () => {
       const first = renderPreviewSvg('doc', doc, { format: 'svg' }, svgOnly);
       expect(first.label).toMatch(/^page 1 of \d+$/);

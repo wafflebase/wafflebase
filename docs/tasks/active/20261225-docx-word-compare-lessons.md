@@ -29,3 +29,7 @@
   as portrait. Comparing values with the XML could not show that; the picture
   could. A ruler margin dropped inside a tall header is now left alone.
 - Round 3: nothing blocking.
+- PR review (CodeRabbit), 14 findings: 13 fixed. `w:vanish` is a toggle, but only
+  between the paragraph and the character style (ECMA-376 17.7.3), not along a
+  `basedOn` chain as the comment had it. Not fixed: a ruler drag while header
+  and footer both exceed the cap of the page.

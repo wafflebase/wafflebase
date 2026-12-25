@@ -144,6 +144,8 @@ export interface PaintContext {
   pages?: LayoutPage[];
   /** Page-local px where a table's content starts; bounds its links. */
   clipTopPx?: number;
+  /** Nor below this height. */
+  clipBottomPx?: number;
 }
 
 export class PdfPainter {
@@ -365,7 +367,7 @@ export class PdfPainter {
       if (cut) PdfPainter.clipBand(page, 0, margins.top, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.headerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, ctx, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, { ...ctx, clipBottomPx: margins.top }, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
     }
@@ -379,7 +381,7 @@ export class PdfPainter {
       if (cut) PdfPainter.clipBand(page, bodyBottomPx, pageHeightPx, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, ctx.footerLayout, margins.left, regionTopPx,
-        pageHeightPt, fonts, ctx, layoutPage.pageIndex + 1,
+        pageHeightPt, fonts, { ...ctx, clipTopPx: bodyBottomPx }, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
     }
@@ -963,7 +965,8 @@ export class PdfPainter {
       const href = style.href;
       if (href && isEmittableAnnotationUri(href)) {
         const x1Pt = px2pt(xpx);
-        const y1Pt = pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx);
+        const bottomPx = Math.min(drawBaselineYpx + drawDescentPx, ctx.clipBottomPx ?? Infinity);
+        const y1Pt = pageHeightPt - px2pt(bottomPx);
         const x2Pt = px2pt(xpx) + segWidthPt;
         // An annotation ignores the graphics clip, so cut it by hand.
         const topPx = Math.max(drawBaselineYpx - drawAscentPx, ctx.clipTopPx ?? -Infinity);

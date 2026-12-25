@@ -149,10 +149,20 @@ export function liveImageIds(root: Element, styles: DocxStyles, page?: PageSize)
   const runs = root.getElementsByTagNameNS(W, 'r');
   for (let i = 0; i < runs.length; i++) {
     let node: Element | null = runs[i];
-    while (node && !(node.namespaceURI === W && EXCLUDED_RUN_ANCESTORS.has(node.localName)) && !isInactiveBranch(node)) {
+    /** The run whose paragraph the walk has not reached yet: a box is in a run too. */
+    let run: Element | null = null;
+    while (node && !isInactiveBranch(node)) {
+      if (node.namespaceURI === W) {
+        if (EXCLUDED_RUN_ANCESTORS.has(node.localName)) break;
+        if (node.localName === 'r') run = node;
+        else if (node.localName === 'p' && run) {
+          if (styles.isHidden(styles.paragraph(childNamed(node, 'pPr')).runBase, childNamed(run, 'rPr'))) break;
+          run = null;
+        }
+      }
       node = node.parentElement;
     }
-    if (node || styles.isHidden(null, childNamed(runs[i], 'rPr'))) continue;
+    if (node) continue;
     for (const child of childElements(runs[i])) {
       for (const drawn of drawingsIn(child, page)) if ('image' in drawn) ids.add(drawn.image.rId);
     }
@@ -271,6 +281,12 @@ export function parseParagraph(
   const simplePages = new Map<Element, OpenField>();
 
   const inlines: Inline[] = [];
+  if (ctx.livePageNumbers) {
+    // A simple field may hold no run at all; its number still needs a place.
+    for (const simple of Array.from(pEl.getElementsByTagNameNS(W, 'fldSimple'))) {
+      if (!simple.getElementsByTagNameNS(W, 'r')[0]) simple.appendChild(simple.ownerDocument.createElementNS(W, 'w:r'));
+    }
+  }
   const runs = pEl.getElementsByTagNameNS(W, 'r');
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
@@ -382,6 +398,10 @@ export function parseParagraph(
       }
     }
     flush();
+    if (simple) {
+      const inside = simple.getElementsByTagNameNS(W, 'r');
+      if (inside[inside.length - 1] === r) placePageNumber(simplePages.get(simple)!);
+    }
   }
 
   // Ensure at least one inline (empty paragraphs)

@@ -240,6 +240,20 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(bands).toContainEqual([0, 0, 612, 297, NaN]);
   });
 
+  it('cuts links to what a header and footer show', async () => {
+    const link = { href: 'https://example.com/' };
+    const region = { blocks: Array.from({ length: 80 }, () => para('x', link)), marginFromEdge: 48 };
+    const blob = await PdfExporter.export({ blocks: [para('body')], header: region, footer: region }, exportOpts());
+    const page = (await PDFDocument.load(await blob.arrayBuffer())).getPage(0);
+    const annots = page.node.Annots()!;
+    expect(annots.size()).toBeGreaterThan(10);
+    for (let i = 0; i < annots.size(); i++) {
+      const rect = annots.lookup(i, PDFDict).lookup(PDFName.of('Rect'), PDFArray).asRectangle();
+      // The body is between 297pt and 495pt.
+      expect(rect.y + rect.height <= 297.01 || rect.y >= 494.99).toBe(true);
+    }
+  });
+
   it('leaves room for every digit of a page number', async () => {
     const number = para('#', { pageNumber: true });
     number.inlines.push({ text: ' end', style: {} });

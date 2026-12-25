@@ -19,6 +19,7 @@ export function pageBreakBlock(): Block {
  * `block` split at its page breaks. An end left empty gives no block: Word
  * ends the paragraph on the page the break is on. The first part with text
  * stays `block` itself, so what is recorded about it (its list label) holds.
+ * With no text at all, a label still shows, on the line of the first break.
  */
 export function splitAtPageBreaks(block: Block, labelled: boolean): Block[] {
   const parts: Inline[][] = [[]];
@@ -29,6 +30,7 @@ export function splitAtPageBreaks(block: Block, labelled: boolean): Block[] {
     });
   }
   if (parts.length === 1) return [block];
+  if (labelled && parts.every((part) => part.length === 0)) parts[0].push({ ...block.inlines[0], text: '' });
 
   const { headingLevel } = block;
   const type = block.type;

@@ -449,17 +449,22 @@ export function docsPageScene(
     DOCS_LAYOUT_OPTIONS,
   );
   // Not drawn, but one taller than its margin moves the body.
-  const region = (hf: DocsDocument['header']) =>
-    hf && {
+  let regionTruncated = false;
+  const region = (hf: DocsDocument['header']) => {
+    if (!hf) return undefined;
+    const laid = layoutableBlocks(
+      hf.blocks,
+      MAX_REGION_LAYOUT_BLOCKS,
+      MAX_REGION_LAYOUT_CHARS,
+    );
+    regionTruncated ||= laid.truncated;
+    return {
       marginFromEdge: Number.isFinite(hf.marginFromEdge)
         ? hf.marginFromEdge
         : DEFAULT_HEADER_MARGIN_FROM_EDGE,
-      blocks: layoutableBlocks(
-        hf.blocks,
-        MAX_REGION_LAYOUT_BLOCKS,
-        MAX_REGION_LAYOUT_CHARS,
-      ).blocks,
+      blocks: laid.blocks,
     };
+  };
   const paginated = paginateLayout(
     layout,
     bodyPageSetup(
@@ -481,7 +486,10 @@ export function docsPageScene(
       truncated
         ? `No page ${page} within the preview limit; only the first ` +
           `${pageCount} page(s) of this long document can be previewed`
-        : `No page ${page}; the document has ${pageCount} page(s)`,
+        : `No page ${page}; the document has ${pageCount} page(s)` +
+          (regionTruncated
+            ? ', counted without the end of its very long header or footer'
+            : ''),
     );
   }
   const stats = newStats();
@@ -539,6 +547,13 @@ export function docsPageScene(
   ];
   if (doc?.header?.blocks?.length || doc?.footer?.blocks?.length) {
     notes.push('Headers and footers are not drawn.');
+  }
+  if (regionTruncated) {
+    notes.push(
+      `Only the start of a very long header or footer was laid out (preview ` +
+        `limit: ${MAX_REGION_LAYOUT_BLOCKS} blocks, ` +
+        `${MAX_REGION_LAYOUT_CHARS} characters), so pages may break elsewhere.`,
+    );
   }
   if (truncated) {
     notes.push(

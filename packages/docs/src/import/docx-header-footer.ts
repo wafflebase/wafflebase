@@ -60,7 +60,12 @@ export function activeHeaderFooterIds(
   return { header: pick('headerReference'), footer: pick('footerReference') };
 }
 
-/** Zip path of a relationship target: absolute, or relative to `word/`. */
-export function wordPartPath(target: string): string {
-  return target.startsWith('/') ? target.slice(1) : `word/${target}`;
+/** Zip path of a relationship target: absolute, or relative to the owning part's directory. */
+export function wordPartPath(target: string, baseDir = 'word/'): string {
+  const path: string[] = [];
+  for (const step of (target.startsWith('/') ? target : baseDir + target).split('/')) {
+    if (step === '..') path.pop();
+    else if (step && step !== '.') path.push(step);
+  }
+  return path.join('/');
 }

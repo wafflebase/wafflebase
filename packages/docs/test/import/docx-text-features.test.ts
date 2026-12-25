@@ -81,6 +81,13 @@ describe('DOCX import: page breaks', () => {
     expect(outline(blocks)).toEqual(['a', '<page-break>', 'b', '<page-break>', 'c', 'd', 'e', '<page-break>', 'f']);
   });
 
+  it('keeps the number of a paragraph that is only a page break', async () => {
+    const numbering = { 'word/numbering.xml': `<w:numbering ${NS}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>` };
+    const item = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';
+    const blocks = await load(p(r(BREAK), item) + p(r(t('b')), item), numbering);
+    expect(blocks.map((b) => b.type)).toEqual(['list-item', 'page-break', 'list-item']);
+  });
+
   it('adds one page break, not two, around a hidden paragraph', async () => {
     const hidden = p('', '<w:rPr><w:vanish/></w:rPr>');
     const blocks = await load(p(`<w:r>${t('a')}<w:br w:type="page"/></w:r>`) + hidden + p(`<w:r>${t('b')}</w:r>`, '<w:pageBreakBefore/>'));
@@ -138,6 +145,16 @@ describe('DOCX import: hidden text', () => {
       styles('<w:style w:type="character" w:styleId="H"><w:name w:val="H"/><w:rPr><w:vanish/></w:rPr></w:style>'),
     );
     expect(b.inlines.map((i) => [i.text, i.style.href])).toEqual([['ab', undefined], ['link', 'https://example.com/'], ['c', undefined]]);
+  });
+
+  it('shows text both its paragraph and its character style hide', async () => {
+    // Between the two levels the property is a toggle (ECMA-376 17.7.3); along
+    // one basedOn chain it is not.
+    const hide = '<w:rPr><w:vanish/></w:rPr>';
+    const parts = styles(`<w:style w:type="paragraph" w:styleId="P">${hide}</w:style><w:style w:type="character" w:styleId="A">${hide}</w:style>`
+      + `<w:style w:type="character" w:styleId="B"><w:basedOn w:val="A"/>${hide}</w:style>`);
+    const run = r(t('x'), '<w:rStyle w:val="B"/>');
+    expect(outline(await load(p(run + r(t('y')), '<w:pStyle w:val="P"/>') + p(run + r(t('z'))), parts))).toEqual(['x', 'z']);
   });
 
   it('drops a paragraph whose mark is hidden too, and keeps one whose mark is not', async () => {
