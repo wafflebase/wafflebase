@@ -116,7 +116,7 @@ New NestJS module at `packages/backend/src/image/`:
 ```
 image/
   image.module.ts        # Module definition, S3 client provider
-  image.controller.ts    # Upload / delete endpoints
+  image.controller.ts    # Upload / read endpoints
   image.service.ts       # S3 operations, URL generation
   image.config.ts        # S3 configuration (bucket, region, endpoint)
 ```
@@ -127,7 +127,6 @@ image/
 |--------|-------|------|-------------|
 | `POST` | `/images` | JWT | Upload image (multipart), returns `{ id, url }` |
 | `GET` | `/images/:id` | Public | Redirect / proxy to S3 object |
-| `DELETE` | `/images/:id` | JWT | Delete image from storage |
 
 **S3 Configuration (env vars):**
 

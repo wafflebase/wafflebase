@@ -23,3 +23,10 @@
   - A `clientId` retry of a send that landed before chat went off gets 403
     rather than the earlier message → deferred: it needs a lost response and
     the switch at once, and answering it would read chat past the gate.
+
+## Review
+
+- A check read once and acted on later is not a guarantee. The notification
+  filter and the share sheet's two lookups both left a window in which an
+  owner could turn chat off: one lookup now covers the sheet, and the docs
+  state the notification boundary instead of promising silence.

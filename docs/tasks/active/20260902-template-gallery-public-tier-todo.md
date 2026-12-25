@@ -162,7 +162,7 @@ and what makes the tier safe to open without promotion:
       Use a **`sheet`** — a `doc` works already and would prove nothing, and a
       `note` is excluded from the first-pass walker, so it must assert the
       documented limitation instead of success.
-- [ ] Remove `DELETE /images/:id` from `image.controller.ts`; keep
+- [x] Remove `DELETE /images/:id` from `image.controller.ts`; keep
       `ImageService.delete` for in-process callers. Confirm no client calls it.
       **v0.6.10 audit: this box is safe to execute, and the v0.6.9 lessons
       file's claim that it is not has been retracted there.** That claim named
