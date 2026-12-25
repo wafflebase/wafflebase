@@ -16,6 +16,7 @@ import {
 import { emptyLineCaretX, listMarkerX, withTextIndents } from '../model/list-geometry.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
+import { laidOutLineHeight } from '../model/numeric-attrs.js';
 import { tabRuler, type TabRuler } from '../model/tab-stops.js';
 import { Theme, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
@@ -1109,10 +1110,9 @@ export function assignLineHeights(
   // second half of the "no vertical rhythm" defect — every block ever written
   // carries 1.5, so display type and body text were leaded identically.
   //
-  // Floor at 1.0: a sub-1.0 multiplier collapses the line below the font's
-  // own pixel height, so characters from adjacent lines overlap. The DOCX
-  // import path can plant such values when <w:spacing w:line="N"
-  // w:lineRule="exact|atLeast"/> is read as a 240ths-of-a-line multiplier.
+  // `laidOutLineHeight` floors it at 1.0: a sub-1.0 multiplier collapses the
+  // line below the font's own pixel height, so characters from adjacent lines
+  // overlap. Paragraphs that mean that say so (`BlockStyle.tightLines`).
   const exactPt = block.style.lineHeightPt;
   if (exactPt !== undefined && Number.isFinite(exactPt) && exactPt > 0) {
     assignExactLineHeights(lines, block, docStyles, ptToPx(exactPt), spacingCtx?.descentShare);
@@ -1124,7 +1124,7 @@ export function assignLineHeights(
     assignFontRelativeLineHeights(lines, block, docStyles, resolved.lineHeight, metricsFor);
     return;
   }
-  const lineHeightMultiplier = Math.max(1, resolved.lineHeight);
+  const lineHeightMultiplier = laidOutLineHeight(resolved.lineHeight, block.style.tightLines);
   let blockY = 0;
   for (const line of lines) {
     const maxFontSize = getLineMaxFontSizePx(line, block, docStyles);

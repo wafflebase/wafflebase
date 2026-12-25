@@ -207,6 +207,22 @@ export function normalizeLineHeight(
   return Math.min(MAX_LINE_HEIGHT, raw);
 }
 
+/** Smallest `lineHeight` a `BlockStyle.tightLines` paragraph lays out with. */
+export const MIN_TIGHT_LINE_HEIGHT = 0.1;
+
+/**
+ * The multiple of the font size a slides / board line is laid out with: at
+ * least 1, unless the paragraph allows overlapping lines
+ * (`BlockStyle.tightLines`). The PPTX exporter writes this value, so
+ * PowerPoint shows what the slide shows.
+ */
+export function laidOutLineHeight(
+  lineHeight: number,
+  tightLines: boolean | undefined,
+): number {
+  return Math.max(tightLines === true ? MIN_TIGHT_LINE_HEIGHT : 1, lineHeight);
+}
+
 /** Largest exact line pitch, in points: OOXML's `ST_TextSpacingPoint` limit. */
 export const MAX_LINE_HEIGHT_PT = 1584;
 

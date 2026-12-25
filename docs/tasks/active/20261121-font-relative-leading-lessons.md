@@ -161,3 +161,14 @@ branch 1 pass / 2 fail, `main` 1 pass / 2 fail, both with the identical
 emulation on this arm64 host), not this change. Lesson: before attributing a
 browser-lane failure to a branch, run the same lane repeatedly on `main`. One
 green `main` run proves nothing about a flaky lane.
+
+## Slides (PR 2, 2026-12-25)
+
+- Re-read a plan against `main` before following it. #1361 had converted the
+  unit at the PPTX boundary, which left the planned marker and migration with no
+  visible effect. What was still wrong was one line, the 1.0 floor.
+- The plan called for a line-spacing picker to change meaning in Slides. Slides
+  has no such picker; only Docs mounts it. Check that a surface exists first.
+- Removing a floor changes old data, not only new. Imports before #1361 stored
+  90% as 0.9, hidden by the floor. Without a mark, "fixing" it would have
+  tightened every Office deck by 10% in the wrong direction.

@@ -37,7 +37,7 @@ We already disagree with ourselves at both file boundaries:
   today's CSS leading, exactly. A line's single height is the tallest `above`
   plus the tallest `below` among its runs, the spacing multiplies it, and the
   extra goes below (`LayoutLine.baseline`). Each host supplies its rule: docs
-  a per-font table, slides 1.2 em, board stays on the default.
+  a per-font table; slides and board stay on the default.
 - **Docs metric:** the browser's normal line height (typo metrics under
   `USE_TYPO_METRICS`, else hhea, line gap included), ×1.3 for CJK fonts, as
   measured over ten families (lessons, second round). The first guess,
@@ -51,35 +51,26 @@ We already disagree with ourselves at both file boundaries:
 - **Docs data:** no change, no migration. Stored values already mean "single
   lines", the way DOCX import and export read them; only the renderer was
   wrong. Every docs document reflows once, and that is the fix.
-- **Slides data:** today's stored values mean em, and the master placeholder
-  styles (title 1.2, body 1.5, subtitle 1.4 …) were tuned for em. Changing the
-  ratio alone would grow every existing deck by 20%. So a deck carries a
-  marker, `meta.lineSpacing = 'single-line'`:
-  - **marked** (new decks, PPTX imports): ratio 1.2, values stored with
-    PowerPoint's meaning, picker "1.0" is Google Slides' "Single";
-  - **unmarked** (every deck that exists today): ratio 1, which renders the
-    deck pixel-identically to today;
-  - an existing deck is **converted** by one batch that divides every stored
-    `lineHeight` (blocks, table cells, master/layout placeholder styles) by 1.2
-    and sets the marker. The conversion is pixel-identical by construction,
-    so it can run lazily on open by any editor. A late-arriving old client
-    only sees tighter lines until it reloads, and nothing is lost.
+- **Slides data (revised 2026-12-25):** stored values stay in em and convert at
+  the edges, which #1361 already does for PPTX. The first plan marked decks
+  (`meta.lineSpacing`) and converted every stored one. It was dropped: the
+  conversion is pixel-identical by construction, Slides has no line-spacing
+  control where the unit would show, and it brought a migration, a two-editor
+  race and unit conversion on every paste between decks.
 - **Glyph placement:** docs follows the measurement. The first baseline is at
   `lineTop + externalLeading + winAscent`, and the extra multiplier leading
-  goes below the text. Slides placement is measured in step S0 before it is
-  coded.
-- **Floor:** `Math.max(1, multiplier)` exists because DOCX `exact`/`atLeast`
-  values used to be misread as multipliers. Google Slides ships 0.8 in its own
-  default theme, which renders 0.96 em, so the floor moves to the product: the
-  line box is never smaller than the font's own pixel height. The DOCX misread
-  guard stays in the importer.
-- **Board:** out of scope by request. It keeps ratio 1 (unmarked) and is
-  untouched. A follow-up issue records it.
+  goes below the text. Slides placement is not measured yet and is unchanged.
+- **Floor:** Docs floors the product at the font size. On slides the floor stays
+  for unmarked paragraphs, because imports before #1361 stored percentages
+  unconverted (their 0.9 means 1.08 em). The importer marks the values that do
+  mean less than the font size (`BlockStyle.tightLines`).
+- **Board:** out of scope by request. Nothing on a board changes, except that
+  tight text pasted from a slide stays tight.
 - **Out of scope:** the dark-mode page colour (`#2b2b2b`) and the template's
   spell-check squiggle. Both came up in the same review and are tracked as
   separate tasks.
 
-## Rollout: three PRs, each green on its own
+## Rollout: two PRs, each green on its own
 
 ### PR 1: engine seam + Docs
 
@@ -105,42 +96,25 @@ We already disagree with ourselves at both file boundaries:
 - [x] `docs-named-styles.md`: the "line box (px)" column with measured values,
       and the status flipped to shipped.
 
-### PR 2: Slides marked decks
+### PR 2: Slides
 
-- [ ] **S0. Measure Google Slides glyph placement**, the first baseline inside
-      a text box at Single and Double, plus Nanum Gothic's single line.
-- [ ] `meta.lineSpacing` on the slides model and the Yorkie schema, with a
-      store accessor.
-- [ ] Slides hosts pass `singleLineMetrics` (1.2 em, placement from S0) when the deck is marked:
-      `text-renderer.ts`, `connector-label-layout.ts`, `autofit.ts`,
-      `lint/context.ts`, the text-box editor overlay, and table cells.
-- [ ] New decks are created marked, with master placeholder styles in
-      single-line units (title 1.0, body 1.25, subtitle/caption 1.1667,
-      big-number 0.9167 — the em values ÷ 1.2, so a new deck looks the same as
-      today's).
-- [ ] PPTX import marks the deck: absent `<a:lnSpc>` → 1.0,
-      `spcPct` → `val / 100000`. Delete `PPTX_SINGLE_LINE_HEIGHT`.
-- [ ] PPTX export: a marked deck writes `lineHeight × 100000`, an unmarked one
-      `lineHeight / 1.2 × 100000`.
-- [ ] `computeAutofitScale` in single-line units, with a test that a shrink fit
-      stays fitted.
-- [ ] Tests: a PPTX round trip keeps `lnSpc` exactly (90%, 100%, 150%); an
-      unmarked deck lays out identically to `main`; a marked deck matches the
-      Google Slides pitch (1.2 em × multiplier).
+Checked against `main` after #1361, which converts `spcPct` by 1.2 on import and
+export and lays out exact spacing.
 
-### PR 3: convert existing decks
+- [x] PPTX `lnSpc` round-trips exactly at 70, 80, 90, 100 and 150%.
+- [x] Lines under 1 em import, lay out, autofit and copy as such
+      (`BlockStyle.tightLines`), and docs drops the mark on paste.
+- [x] Existing decks: unmarked blocks lay out as before; two rendered slides (90%
+      spacing, and a stored value under 1) are byte-identical to `main`.
+- [x] Before and after renders of a deck PowerPoint shrank to fit, in the PR.
 
-- [ ] `convertLineSpacingToSingleLine(store)`: one batch that divides every
-      `lineHeight` (body blocks, table cells, group children, master/layout
-      placeholder styles) by 1.2 and sets the marker. Idempotent: a marked deck
-      is a no-op.
-- [ ] Run it lazily when an editor with write access opens an unmarked deck,
-      kept out of the undo stack (below the undo floor).
-- [ ] Tests: the conversion is pixel-identical (layout before = layout after
-      for every fixture deck), idempotent, and safe when two clients convert
-      concurrently (both divide → the marker check has to make the second one
-      a no-op; prove it with two Yorkie clients).
-- [ ] `slides.md` status flipped to shipped.
+Not done, and not needed for the pitch:
+
+- [ ] Measure where PowerPoint puts the baseline inside a percentage-spaced line.
+      We centre the glyphs in the line box.
+- [ ] A line-spacing control in Slides. There is none; it has to show and store
+      multiples of 1.2 em.
+- [ ] Decks imported before this keep their old spacing until re-imported.
 
 ### Every PR
 
@@ -177,9 +151,5 @@ measured.
   (Noto Sans KR / Noto Serif KR), Cambria from Arial, so an imported Korean
   DOCX set in Malgun Gothic paginates differently from Word.
   That needs a follow-up with measured values.
-- **Slides version skew:** between deploy and reload, an old client renders a
-  converted or marked deck in em units (about 17% tighter). Nothing is lost,
-  and the effect ends at reload.
-- **Conversion race:** two editors converting at once must not divide twice.
-  PR 3's concurrency test is the guard. If the marker can't serialize it,
-  convert on the server through the v1 Yorkie service instead.
+- **Slides version skew:** an old client ignores `tightLines` and draws such
+  lines at 1 em, as before, until it reloads.

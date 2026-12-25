@@ -5,6 +5,7 @@ import {
   generateBlockId,
   isListNumbering,
   normalizeLineHeightPt,
+  MIN_TIGHT_LINE_HEIGHT,
   normalizeListStart,
   readDefaultTab,
   readTabStops,
@@ -170,10 +171,20 @@ const PX_PER_PT = 96 / 72;
  * Line-height multiplier for PowerPoint "single" line spacing (a paragraph
  * with no `<a:lnSpc>`). PowerPoint's single spacing includes the font's
  * natural leading, rendering at roughly 1.2× the em — so 1.0 packs text too
- * tight and the docs 1.5 word-processor default spreads it too far. Explicit
- * `<a:lnSpc>` percentages still override this per paragraph.
+ * tight and the docs 1.5 word-processor default spreads it too far. An
+ * explicit `<a:lnSpc>` percentage multiplies it.
  */
 export const PPTX_SINGLE_LINE_HEIGHT = 1.2;
+
+/**
+ * `share` of PowerPoint's single line as the block fields that hold it. Under
+ * 83% the line is shorter than the font, which layout refuses unless the
+ * paragraph is marked (`BlockStyle.tightLines`).
+ */
+function lineSpacingStyle(share: number): Pick<BlockStyle, 'lineHeight' | 'tightLines'> {
+  const lineHeight = Math.max(MIN_TIGHT_LINE_HEIGHT, share * PPTX_SINGLE_LINE_HEIGHT);
+  return { lineHeight, ...(lineHeight < 1 ? { tightLines: true } : {}) };
+}
 
 /**
  * Convert an `<a:spcBef>` / `<a:spcAft>` container to a px margin:
@@ -426,7 +437,7 @@ function parseParagraphProperties(
   // single-spacing defaults, then layer on whatever the deck specifies.
   const style: BlockStyle = {
     ...DEFAULT_BLOCK_STYLE,
-    lineHeight: PPTX_SINGLE_LINE_HEIGHT * (1 - lineReduction),
+    ...lineSpacingStyle(1 - lineReduction),
     marginTop: 0,
     marginBottom: 0,
   };
@@ -449,7 +460,10 @@ function parseParagraphProperties(
     const pct = child(lnSpc, 'spcPct');
     if (pct) {
       const v = attrInt(pct, 'val');
-      if (v != null) style.lineHeight = Math.max(0, v / 100_000 - lineReduction) * PPTX_SINGLE_LINE_HEIGHT;
+      if (v != null) {
+        delete style.tightLines;
+        Object.assign(style, lineSpacingStyle(v / 100_000 - lineReduction));
+      }
     }
     // Hundredths of a point. `lineHeight` keeps the single-spacing default,
     // which is what the paragraph falls back to if the pitch is cleared.

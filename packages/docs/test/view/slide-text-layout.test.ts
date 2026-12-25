@@ -36,6 +36,24 @@ function lines(block: Block, chars: number, opts?: LayoutOptions): LayoutLine[] 
 }
 const texts = (ls: LayoutLine[]) => ls.map((l) => l.runs.map((r) => r.text).join(''));
 
+describe('line spacing under the font size', () => {
+  const heights = (style: Partial<BlockStyle>) =>
+    lines(para(['aaaa ', 'bbbb'], style), 5, SLIDES_LAYOUT_OPTIONS).map((l) => l.height / ptToPx(11));
+
+  it('keeps an unmarked line as tall as the font, as existing decks have it', () => {
+    for (const h of heights({ lineHeight: 0.9 })) expect(h).toBeCloseTo(1);
+  });
+
+  it('lets marked lines overlap, down to a tenth of the font size', () => {
+    for (const h of heights({ lineHeight: 0.84, tightLines: true })) expect(h).toBeCloseTo(0.84);
+    for (const h of heights({ lineHeight: 0.01, tightLines: true })) expect(h).toBeCloseTo(0.1);
+  });
+
+  it('changes nothing from the font size up', () => {
+    expect(heights({ lineHeight: 1.08, tightLines: true })).toEqual(heights({ lineHeight: 1.08 }));
+  });
+});
+
 describe('exact line pitch (lineHeightPt)', () => {
   it('fixes every line height and puts the baseline at 3/4, whatever the font size', () => {
     const block = para(['aaaa ', 'bbbb'], { lineHeightPt: 12 });

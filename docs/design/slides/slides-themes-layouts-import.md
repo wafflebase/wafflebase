@@ -724,7 +724,7 @@ significantly smaller than the original mapping table assumed.
 | `algn="dist\|thaiDist\|justLow"` | ✅ `justify` plus `BlockStyle.justifyKind` | an older client justifies |
 | `<a:pPr rtl>` | ✅ `BlockStyle.rtl` | right-aligned when `algn` is stated nowhere. Right-to-left words inside a left-to-right paragraph are ordered by the text engine (`LayoutOptions.bidi`). |
 | `<a:tblPr rtl>` | ✅ stored mirrored | columns, merges and side borders are reversed on import, so export writes a left-to-right table that looks the same |
-| `<a:normAutofit lnSpcReduction>` | baked | subtracted from percentage line spacing, 100% when none is stated; exact spacing is left alone |
+| `<a:normAutofit lnSpcReduction>` | baked | subtracted from percentage line spacing, 100% when none is stated; exact spacing is left alone. A result under 1 em sets `BlockStyle.tightLines` ([slides.md](slides.md#line-spacing-is-a-multiple-of-powerpoints-single-line)) |
 | `<a:outerShdw>` shape effects | ❌ `ShapeElement.data` has only `{kind, adjustments, fill, stroke}` | **drop**, 7 cases only; toast counts |
 | Slide canvas size flexibility | ❌ `SLIDE_WIDTH/HEIGHT` are module constants in `presentation.ts` (`SLIDE_WIDTH` L238 / `SLIDE_HEIGHT` L243); `SlidesDocument` has no `canvasSize` field | **rescale** EMU→px using deck's own `<p:sldSz>` so geometry preserves at the deck's aspect; if aspect ≠ 16:9, fit + toast warning |
 

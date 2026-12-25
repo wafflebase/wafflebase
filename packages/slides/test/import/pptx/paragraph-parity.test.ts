@@ -105,6 +105,37 @@ it('takes lnSpcReduction off the line spacing', () => {
   expect(para('<a:pPr><a:lnSpc><a:spcPts val="2000"/></a:lnSpc></a:pPr>', 'Hi', fit).style.lineHeightPt).toBe(20);
 });
 
+describe('line spacing under the font size', () => {
+  const spaced = (pct: number, bodyPr?: string) =>
+    para(`<a:pPr><a:lnSpc><a:spcPct val="${pct * 1000}"/></a:lnSpc></a:pPr>`, 'Hi', bodyPr);
+  const fit = '<a:bodyPr><a:normAutofit fontScale="92500" lnSpcReduction="20000"/></a:bodyPr>';
+
+  it('marks a line shorter than the font, and only that one', () => {
+    expect(spaced(80).style.lineHeight).toBeCloseTo(0.96);
+    expect(spaced(80).style.tightLines).toBe(true);
+    expect(spaced(90).style).not.toHaveProperty('tightLines');
+    // Office's 90% body text after PowerPoint shrank it to fit.
+    expect(spaced(90, fit).style.lineHeight).toBeCloseTo(0.84);
+    expect(spaced(90, fit).style.tightLines).toBe(true);
+    // The reduction alone is tight; the paragraph's own spacing is not.
+    expect(spaced(150, fit).style).not.toHaveProperty('tightLines');
+  });
+
+  it('keeps a usable line when the reduction takes everything', () => {
+    expect(spaced(10, fit).style).toMatchObject({ lineHeight: 0.1, tightLines: true });
+  });
+
+  it.each([70, 80, 90, 100, 150])('exports %i%% as it came', (pct) => {
+    expect(xmlOf(spaced(pct))).toContain(`<a:spcPct val="${pct * 1000}"/>`);
+  });
+
+  it('exports what an unmarked value under 1 is drawn as', () => {
+    const old = para('');
+    old.style = { ...old.style, lineHeight: 0.9 };
+    expect(xmlOf(old)).toContain('<a:spcPct val="83333"/>');
+  });
+});
+
 describe('body placement', () => {
   const sx = emuScale(DEFAULT_WIDESCREEN_EMU).sx;
 
