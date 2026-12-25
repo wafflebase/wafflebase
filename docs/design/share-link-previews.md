@@ -209,12 +209,15 @@ link when the backend URL is the root of the frontend's own origin, where
 `VITE_FRONTEND_BASENAME` is set: the backend redirects to
 `FRONTEND_URL/shared/:token`, which on a sub-path deployment is a 404.
 
-The frontend's Sentry scrubber (`lib/redact-url.ts`) does **not** treat `s`
-as a capability prefix. On the SPA's origin `/s/:id` is the sheet editor
-route (`App.tsx`), whose ids are not capabilities, and the SPA never loads
-the backend's `/s/:token`: a browser is redirected to `/shared/:token`,
-which is already scrubbed. The backend redacts `/s/` in its access logs and
-Sentry events instead.
+The SPA never loads these links (a browser is redirected to
+`/shared/:token`), but it does show them: a link in a chat message has its URL
+as `title`, which Sentry copies into a click breadcrumb. So the frontend's
+scrubber (`lib/redact-url.ts`) redacts both forms. A token at the root of a host
+is matched by its UUID shape. `/s/<token>` is told apart from the SPA's own
+`/s/:id`, the sheet editor route (`App.tsx`) whose ids are not capabilities:
+`/s/` as the first segment of a relative URL, or of one on the page's origin, is
+the sheet editor and is kept, and any other is a share link. The backend redacts
+`/s/` in its access logs and Sentry events as well.
 
 The SPA route `/shared/:token` is unchanged, so every link already handed
 out keeps opening the document. No SPA route for `/s/` is added; the

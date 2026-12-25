@@ -143,7 +143,8 @@ function redactQueryString(query: string): string {
 }
 
 /**
- * Redacts the URL- and query-shaped attributes of one span's attribute bag.
+ * Redacts one span's attribute bag: the URL- and query-shaped attributes by
+ * name, then any URL inside the rest.
  *
  * Shared by `event.spans[]` and `event.contexts.trace.data`, which is where the
  * ROOT span's attributes land — a pageload or navigation transaction has no
@@ -158,6 +159,12 @@ function redactSpanAttributes(data: Record<string, unknown>): void {
   for (const key of QUERY_SPAN_ATTRIBUTES) {
     const value = data[key];
     if (typeof value === "string") data[key] = redactQueryString(value);
+  }
+  // Then every string, whatever its name. The SDK puts URLs under names the
+  // lists above do not have: `lcp.url` is the page's largest image, which on a
+  // share link is a `?token=` URL.
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value === "string") data[key] = redactUrlsInText(value);
   }
 }
 
@@ -263,6 +270,13 @@ export function scrubCapabilityTokens<T extends Sentry.Event>(event: T): T {
   for (const value of event.exception?.values ?? []) {
     if (typeof value.value === "string") {
       value.value = redactUrlsInText(value.value);
+    }
+    // An uncaught error with no stack gets one synthetic frame, and the SDK
+    // names its file after `location.href` when the browser gave none. Code
+    // inline in the page has the page's URL as its file too.
+    for (const frame of value.stacktrace?.frames ?? []) {
+      if (frame.filename) frame.filename = redactUrlsInText(frame.filename);
+      if (frame.abs_path) frame.abs_path = redactUrlsInText(frame.abs_path);
     }
   }
 

@@ -1,5 +1,5 @@
 // @vitest-environment dom-free
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { redactCapabilityTokens, redactUrlsInText } from "./redact-url";
 
 describe("redactCapabilityTokens", () => {
@@ -26,6 +26,98 @@ describe("redactCapabilityTokens", () => {
     ],
   ])("redacts %s", (_name, input, expected) => {
     expect(redactCapabilityTokens(input)).toBe(expected);
+  });
+
+  it.each([
+    ["an invite accept", "/invites/tok-1/accept", "/invites/__redacted__/accept"],
+    ["a template read", "/templates/tok-1", "/templates/__redacted__"],
+    ["a template use", "/templates/tok-1/use", "/templates/__redacted__/use"],
+    ["a form respond page", "/r/tok-1", "/r/__redacted__"],
+    [
+      "a public form",
+      "/api/v1/public/forms/tok-1/responses",
+      "/api/v1/public/forms/__redacted__/responses",
+    ],
+    ["a push device", "/push/devices/tok-1", "/push/devices/__redacted__"],
+  ])("redacts %s route, relative and absolute", (_name, input, expected) => {
+    expect(redactCapabilityTokens(input)).toBe(expected);
+    expect(redactCapabilityTokens(`https://api.example.com${input}`)).toBe(
+      `https://api.example.com${expected}`,
+    );
+    // The text path has a gate of its own in front of the parser.
+    expect(redactUrlsInText(`POST ${input} failed`)).toBe(
+      `POST ${expected} failed`,
+    );
+  });
+
+  it.each([
+    "/w/jiyu/templates?tab=public",
+    "/templates",
+    "/documents/d1/template",
+    "/workspaces/w1/forms/f1",
+    "/workspaces/w1/invites",
+  ])("leaves %s alone", (url) => {
+    expect(redactCapabilityTokens(url)).toBe(url);
+  });
+
+  it.each(["/t/shared/tok-1", "/shared/shared/tok-1", "/invite/t/tok-1/x"])(
+    "redacts the token behind two prefixes in %s",
+    (url) => {
+      // Redacting the first segment used to hide the second prefix, leaving
+      // the token in an output that already looked redacted (#1203).
+      expect(redactCapabilityTokens(url)).not.toContain("tok-1");
+      expect(redactUrlsInText(`at ${url}`)).not.toContain("tok-1");
+    },
+  );
+
+  it("redacts a token behind a doubled slash", () => {
+    expect(redactCapabilityTokens("/shared//tok-1")).toBe(
+      "/shared//__redacted__",
+    );
+  });
+
+  describe("share links that do not go through /shared", () => {
+    const token = "00000000-0000-4000-8000-000000000000";
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("redacts a token at the root of the share host", () => {
+      expect(redactCapabilityTokens(`https://share.example/${token}`)).toBe(
+        "https://share.example/__redacted__",
+      );
+      expect(redactUrlsInText(`see https://share.example/${token}.`)).toBe(
+        "see https://share.example/__redacted__",
+      );
+    });
+
+    it("redacts the backend's /s/ link", () => {
+      vi.stubGlobal("location", { origin: "https://app.example" });
+      expect(redactCapabilityTokens(`https://api.example/s/${token}`)).toBe(
+        "https://api.example/s/__redacted__",
+      );
+      expect(redactUrlsInText(`a[title="https://app.example/api/s/${token}"]`)).toBe(
+        'a[title="https://app.example/api/s/__redacted__"]',
+      );
+    });
+
+    it("keeps the sheet editor's /s/ id and other document ids", () => {
+      vi.stubGlobal("location", { origin: "https://app.example" });
+      for (const url of [
+        `/s/${token}`,
+        `https://app.example/s/${token}`,
+        `/d/${token}`,
+      ]) {
+        expect(redactCapabilityTokens(url)).toBe(url);
+        expect(redactUrlsInText(`at ${url} ok`)).toBe(`at ${url} ok`);
+      }
+    });
+  });
+
+  it("redacts a whole link carried as a query value", () => {
+    // What removing a chat link preview sends.
+    const url = `/messages/m1/unfurls?url=${encodeURIComponent("https://wafflebase.io/shared/tok-1")}`;
+    expect(redactCapabilityTokens(url)).not.toContain("tok-1");
+    expect(redactUrlsInText(`DELETE ${url}`)).not.toContain("tok-1");
+    expect(redactUrlsInText("GET /x?url=https://share.example/shared/tok-1")).not.toContain("tok-1");
   });
 
   it("redacts a capability path carried in returnTo", () => {

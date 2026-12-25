@@ -356,6 +356,68 @@ describe("scrubCapabilityTokens", () => {
     );
   });
 
+  it("redacts a URL under an attribute name nobody listed", () => {
+    const event = {
+      type: "transaction",
+      contexts: {
+        trace: {
+          data: { "lcp.url": "https://wafflebase.io/images/y?token=aaa" },
+        },
+      },
+      spans: [
+        { data: { "cls.source.1": 'body > img[title="/shared/aaa"]' } },
+      ],
+    } as unknown as Event;
+
+    const scrubbed = scrubCapabilityTokens(event);
+    expect(scrubbed.contexts?.trace?.data?.["lcp.url"]).toBe(
+      "https://wafflebase.io/images/y?token=__redacted__",
+    );
+    expect(scrubbed.spans?.[0].data["cls.source.1"]).toBe(
+      'body > img[title="/shared/__redacted__"]',
+    );
+  });
+
+  it("redacts the page URL standing in for a stack frame's file", () => {
+    const event = {
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [
+                { filename: "https://wafflebase.io/shared/aaa" },
+                {
+                  filename: "https://wafflebase.io/assets/index-abc.js",
+                  abs_path: "https://wafflebase.io/invite/bbb",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    } as unknown as Event;
+
+    expect(
+      scrubCapabilityTokens(event).exception?.values?.[0].stacktrace?.frames,
+    ).toEqual([
+      { filename: "https://wafflebase.io/shared/__redacted__" },
+      {
+        filename: "https://wafflebase.io/assets/index-abc.js",
+        abs_path: "https://wafflebase.io/invite/__redacted__",
+      },
+    ]);
+  });
+
+  it("redacts an invite accept request's breadcrumb and span", () => {
+    const url = "https://api.example.com/invites/aaa/accept";
+    const event = {
+      breadcrumbs: [{ category: "fetch", data: { url } }],
+      spans: [{ description: `POST ${url}`, data: { "http.url": url } }],
+    } as unknown as Event;
+
+    expect(JSON.stringify(scrubCapabilityTokens(event))).not.toContain("aaa");
+  });
+
   it("survives a span with no data or description", () => {
     const event = {
       type: "transaction",

@@ -18,11 +18,43 @@
 /**
  * Replaces the segment AFTER each of these with a placeholder.
  *
+ * Both the page routes and the API routes that take the same credential:
+ * accepting `/invite/<token>` calls `/invites/<token>/accept`, and opening
+ * `/t/<id>` calls `/templates/<id>`, so listing only the page route ships the
+ * token in the fetch breadcrumb instead. An entry with a slash needs both
+ * segments, for a word too common to match alone.
+ *
+ * A prefix covers everything under it, so a few ids that grant nothing go too
+ * (`/workspaces/:id/invites/:inviteId`, `/admin/templates/reports`). That
+ * costs a word in a report; a rule narrow enough to keep them would miss the
+ * next route added beside `/accept`.
+ *
  * Compared case-INSENSITIVELY. React Router matches paths case-insensitively
  * by default, so `/Shared/<token>` renders the share route and works; a
  * case-sensitive check here would render it and still ship the token.
  */
-const CAPABILITY_PREFIXES = ["shared", "invite", "t"];
+const CAPABILITY_PREFIXES = [
+  "shared",
+  "invite",
+  "invites",
+  "t",
+  "templates",
+  // A form's respond link: "anyone with the link" can read and answer it.
+  "r",
+  "public/forms",
+  // The phone's push token. Not access, but a stable id for one device.
+  "push/devices",
+];
+
+/**
+ * A share token at the ROOT of a host, which is how `VITE_SHARE_LINK_URL` links
+ * look: `https://<share host>/<token>`. There is no prefix to match, so this
+ * goes by the token's shape (a UUID, as in the backend's `share-token.ts`). No
+ * page route starts with one. The end is open so that a link followed by
+ * punctuation in prose still matches.
+ */
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const ROOT_SHARE_TOKEN = new RegExp(`^${UUID}`, "i");
 
 /** Query parameters that carry a capability rather than a preference. */
 const CAPABILITY_PARAMS = ["token", "confirm", "state", "code"];
@@ -42,15 +74,6 @@ const REDACTED_PARAMS = [...CAPABILITY_PARAMS, ...TYPED_PARAMS];
 // event. Still unmistakably not a token.
 const PLACEHOLDER = "__redacted__";
 
-/**
- * Returns `url` with any capability token replaced.
- *
- * Unparseable input is returned unchanged rather than dropped: a malformed URL
- * is not evidence of a token, and losing the field entirely would cost more
- * debugging than it buys. Relative URLs are handled — Sentry breadcrumbs carry
- * those — by parsing against a throwaway base and re-emitting only what came
- * in.
- */
 /** `%73hared` is `shared`. Undecodable input is compared as it arrived. */
 function decodeSegment(segment: string): string {
   try {
@@ -60,6 +83,34 @@ function decodeSegment(segment: string): string {
   }
 }
 
+/**
+ * Whether the segment after `/s/` is a share token rather than a sheet id.
+ *
+ * `/s/` means two things. On the backend `/s/<token>` is the share link people
+ * paste into chat; on the app's own origin `/s/<id>` is the sheet editor, whose
+ * id grants nothing and says where an error happened. The app's route is always
+ * the first segment of a relative URL or of one on the page's origin, and
+ * `shareLinkUrl` never hands out a link of that form, so everything else is a
+ * share link.
+ */
+function isShareLinkRoute(
+  url: URL,
+  relative: boolean,
+  isFirst: boolean
+): boolean {
+  if (!isFirst) return true;
+  return !relative && url.origin !== globalThis.location?.origin;
+}
+
+/**
+ * Returns `url` with any capability token replaced.
+ *
+ * Unparseable input is returned unchanged rather than dropped: a malformed URL
+ * is not evidence of a token, and losing the field entirely would cost more
+ * debugging than it buys. Relative URLs are handled — Sentry breadcrumbs carry
+ * those — by parsing against a throwaway base and re-emitting only what came
+ * in.
+ */
 export function redactCapabilityTokens(url: string): string {
   if (!url) return url;
 
@@ -72,24 +123,35 @@ export function redactCapabilityTokens(url: string): string {
   }
 
   const segments = parsed.pathname.split("/");
-  for (let i = 0; i < segments.length - 1; i += 1) {
-    const prefix = decodeSegment(segments[i]).toLowerCase();
-    if (CAPABILITY_PREFIXES.includes(prefix) && segments[i + 1]) {
-      segments[i + 1] = PLACEHOLDER;
-    }
-  }
+  // Empty segments are skipped, so a doubled slash does not hide a token.
+  const filled = segments.flatMap((segment, i) => (segment ? [i] : []));
+  // Compared against the names as they ARRIVED, never against `segments`, which
+  // this loop writes to: in `/t/shared/<token>`, redacting `shared` must not
+  // stop it from marking the token after it.
+  const names = filled.map((i) => decodeSegment(segments[i]).toLowerCase());
+  filled.forEach((segmentIndex, k) => {
+    const previous = names[k - 1];
+    const isCapability =
+      k === 0
+        ? ROOT_SHARE_TOKEN.test(names[0])
+        : CAPABILITY_PREFIXES.includes(previous) ||
+          CAPABILITY_PREFIXES.includes(`${names[k - 2]}/${previous}`) ||
+          (previous === "s" && isShareLinkRoute(parsed, relative, k === 1));
+    if (isCapability) segments[segmentIndex] = PLACEHOLDER;
+  });
   parsed.pathname = segments.join("/");
 
   for (const [name, value] of [...parsed.searchParams]) {
     if (REDACTED_PARAMS.includes(name.toLowerCase())) {
       parsed.searchParams.set(name, PLACEHOLDER);
-    } else if (value.startsWith("/") && !value.startsWith("//")) {
-      // A path carried as a value holds the same capability as the path
-      // itself: sign-in lands an invite or template link through
-      // `/login?returnTo=/invite/<token>`. Each nesting level is a strictly
-      // shorter string, so the recursion ends.
+    } else if (/^(?:https?:\/\/|\/(?!\/))/i.test(value)) {
+      // A URL carried as a value holds the same capability as the URL itself:
+      // sign-in lands an invite or template link through
+      // `/login?returnTo=/invite/<token>`, and removing a chat link preview
+      // sends the whole link as `/unfurls?url=https://…`. Each nesting level is
+      // a strictly shorter string, so the recursion ends.
       const nested = redactCapabilityTokens(value);
-      if (nested !== value) parsed.searchParams.set(name, nested);
+      if (nested.includes(PLACEHOLDER)) parsed.searchParams.set(name, nested);
     }
   }
 
@@ -120,7 +182,7 @@ export function redactCapabilityTokens(url: string): string {
 const URL_SPAN = /https?:\/\/[^\s"'`<>()[\]{},]*|[/\\][^\s"'`<>()[\]{},]+/gi;
 
 /**
- * Whether a span could possibly hold a capability at all — built from the two
+ * Whether a span could possibly hold a capability at all — built from the
  * lists above so it cannot drift from them. `%` counts because a prefix or a
  * parameter name may arrive percent-encoded (`/%73hared/…`), which only
  * `redactCapabilityTokens`'s decode step resolves.
@@ -131,9 +193,11 @@ const URL_SPAN = /https?:\/\/[^\s"'`<>()[\]{},]*|[/\\][^\s"'`<>()[\]{},]+/gi;
  * reaching the token.
  */
 const CAPABILITY_HINT = new RegExp(
-  `%|[\\\\/](?:${CAPABILITY_PREFIXES.join("|")})[\\\\/]|[?&](?:${REDACTED_PARAMS.join(
+  `%|[\\\\/](?:${[...CAPABILITY_PREFIXES, "s"]
+    .join("|")
+    .replace(/\//g, "[\\\\/]+")})[\\\\/]|[\\\\/]${UUID}|[?&](?:${REDACTED_PARAMS.join(
     "|"
-  )})=`,
+  )})=|=https?:`,
   "i"
 );
 
