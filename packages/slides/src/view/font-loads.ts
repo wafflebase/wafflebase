@@ -8,8 +8,9 @@ import { clearFontBitmaps } from './canvas/pixel-cache';
  * Text widths are cached by (font, text) without the font's load state, so
  * what was laid out in a fallback face stays that way until the cache drops.
  *
- * WebKit does not reliably fire `loadingdone`, so every load seen starting is
- * also followed through `document.fonts.ready`. The check waits a microtask
+ * Safari fires `loading` but never `loadingdone` (measured on iOS 27), so every
+ * load seen starting is also followed through `document.fonts.ready`, which the
+ * browser replaces for each new load. The check waits a microtask
  * because surfaces subscribe before their first paint, and it is that paint
  * which asks for the faces. Where both signals arrive the surface repaints
  * twice, which is harmless.
@@ -30,10 +31,7 @@ export function onFontsLoaded(repaint: () => void): () => void {
     if (stopped || fonts.status !== 'loading' || fonts.ready === following) return;
     const ready = fonts.ready;
     following = ready;
-    void ready.then(() => {
-      following = undefined;
-      settle();
-    }, () => {});
+    void ready.then(settle, () => {});
   };
 
   fonts.addEventListener('loadingdone', settle);

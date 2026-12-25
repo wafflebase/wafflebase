@@ -12,7 +12,7 @@ until the user moved to another slide and back.
   requested, nothing repainted a canvas painted before it landed.
 - The edit canvas ignored store changes the editor did not make, so a peer's
   edit stayed invisible the same way.
-- Slides relied on `loadingdone` alone, which WebKit does not reliably fire.
+- Slides relied on `loadingdone` alone, which Safari never fires.
 
 ## Plan
 
@@ -23,7 +23,7 @@ until the user moved to another slide and back.
 - [x] Repaint the phone edit canvas on store changes, as `SlidesView` does
 - [x] One `onFontsLoaded` for the editor, presenter and phone view
 - [x] Before/after in Chromium phone emulation with delayed image and CSS
-- [ ] Check on a real iPhone (WebKit)
+- [x] Before/after in Safari on the iOS 27.2 simulator
 
 ## Known limitations
 

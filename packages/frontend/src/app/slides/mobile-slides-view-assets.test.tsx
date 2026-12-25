@@ -149,6 +149,27 @@ describe('MobileSlidesView late assets', () => {
     expect(renderThumbnail).toHaveBeenCalledTimes(painted + 1);
   });
 
+  it('repaints the strip once for a burst of content edits', () => {
+    mount();
+    act(() => void vi.advanceTimersByTime(500));
+    renderThumbnail.mockClear();
+    // Keystrokes from a peer: the slide list is unchanged, so the strip must
+    // not repaint at once for each.
+    const peer = new Document<YorkieSlidesRoot, SlidesPresence>('slides-mobile-assets');
+    peer.setActor('000000000000000000000002');
+    peer.applyChangePack(mockDoc!.createChangePack());
+    for (let i = 0; i < 5; i++) {
+      peer.update((r) => {
+        r.slides[0].notes = [];
+      });
+      act(() => mockDoc!.applyChangePack(peer.createChangePack()));
+      act(() => void vi.advanceTimersByTime(20));
+    }
+    expect(renderThumbnail).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(500));
+    expect(renderThumbnail).toHaveBeenCalledTimes(1);
+  });
+
   it('paints the strip when its thumbnails mount after the first frame', () => {
     // The slide list reaches the strip one commit after the store does, and a
     // frame can fall in between.

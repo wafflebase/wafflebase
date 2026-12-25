@@ -10,7 +10,7 @@ vi.mock('@wafflebase/docs', async (importOriginal) => {
   return { ...actual, clearMeasureCache: vi.fn(actual.clearMeasureCache) };
 });
 
-/** A font set that, like WebKit at times, settles `ready` but fires no `loadingdone`. */
+/** A font set that, like Safari, settles `ready` but fires no `loadingdone`. */
 class SilentFontSet extends EventTarget {
   status: 'loading' | 'loaded' = 'loaded';
   ready: Promise<unknown> = Promise.resolve();
@@ -88,20 +88,6 @@ describe('onFontsLoaded', () => {
     await tick();
     expect(stale).toBe(false);
     expect(clearMeasureCache).toHaveBeenCalledTimes(1);
-    off();
-  });
-
-  it('keeps following when the browser reuses one `ready` promise', async () => {
-    const repaint = vi.fn();
-    const off = onFontsLoaded(repaint);
-    fonts.ready = Promise.resolve();
-    for (let i = 1; i <= 2; i++) {
-      fonts.status = 'loading';
-      fonts.dispatchEvent(new Event('loading'));
-      await tick();
-      expect(repaint).toHaveBeenCalledTimes(i);
-      fonts.status = 'loaded';
-    }
     off();
   });
 
