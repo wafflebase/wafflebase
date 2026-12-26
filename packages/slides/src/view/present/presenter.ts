@@ -1198,6 +1198,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
     settleZoom();
   }
 
+  /** Every finger on the glass. */
+  const fingers = new Set<number>();
+
   function onTouchDown(e: PointerEvent): void {
     if (disposed) return;
     // Any fresh press proves the click owed by the previous one is not
@@ -1209,6 +1212,11 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // next genuine MOUSE click swallowed on a hybrid device.
     touchHandledClick = false;
     if (e.pointerType !== 'touch') return;
+    // The primary finger lands on an empty screen, whatever went unreported.
+    if (e.isPrimary) fingers.clear();
+    // One finger of a pinch may lift and land again while the other stays.
+    const joins = fingers.size > 0;
+    fingers.add(e.pointerId);
     // Ignore a second finger — a pinch is not navigation, and letting
     // it overwrite the anchor would turn the gesture into nonsense.
     if (touchStart !== null) {
@@ -1220,7 +1228,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       }
       return;
     }
-    multiTouch = false;
+    multiTouch = joins;
     at = { x: e.clientX, y: e.clientY };
     panFrom = zoom;
     touchStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
@@ -1229,6 +1237,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
   function onTouchUp(e: PointerEvent): void {
     if (e.pointerType !== 'touch') return;
     if (disposed) return;
+    fingers.delete(e.pointerId);
     if (second?.id === e.pointerId) endPinch();
     const start = touchStart;
     if (start === null || start.id !== e.pointerId) return;
@@ -1292,6 +1301,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
   function onTouchCancel(e: PointerEvent): void {
     if (e.pointerType !== 'touch' || disposed) return;
+    fingers.delete(e.pointerId);
     if (second?.id === e.pointerId) endPinch();
     if (touchStart !== null && touchStart.id === e.pointerId) {
       touchStart = null;

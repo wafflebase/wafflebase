@@ -339,7 +339,7 @@ export class Spreadsheet {
    * right) over the rest of it, as Mod+D / Mod+R do.
    */
   public async fillSelection(direction: 'down' | 'right'): Promise<void> {
-    if (!this.sheet) return;
+    if (!this.sheet || this._readOnly) return;
     await this.worksheet.fillSelection(direction);
     this.notifySelectionChange();
   }

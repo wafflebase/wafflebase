@@ -265,19 +265,6 @@ describe('touch handles', () => {
     ]);
   });
 
-  it('takes no touch for a corner handle a whole column does not draw', async () => {
-    stubPointer(true);
-    const { spreadsheet, sheet } = await mount({ phone: true });
-    sheet.selectColumn(2);
-    const corner: [number, number] = [RowHeaderWidth + 100, DefaultCellHeight];
-    // With no grip on screen, as when the column's far edge is scrolled away.
-    const { worksheet } = spreadsheet as unknown as {
-      worksheet: { getResizeGrip(): unknown };
-    };
-    vi.spyOn(worksheet, 'getResizeGrip').mockReturnValue(null);
-    expect(spreadsheet.detectMobileSelectionHandle(...corner)).toBeNull();
-  });
-
   it('leaves the size alone when the grip is only tapped', async () => {
     stubPointer(true);
     const { spreadsheet, sheet } = await mount({ phone: true });

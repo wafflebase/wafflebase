@@ -89,7 +89,8 @@ Layout follows the viewport (`useIsMobile`, under 640px). An editor that opens
 for reading also counts a phone turned sideways, whose viewport is wider:
 `isTouchPhone` for documents, `usePhoneSlides` for decks.
 Back returns to the place left, scroll position included. In the iOS app a
-swipe from the left edge goes back.
+swipe from the left edge goes back, and a link that would open a new tab
+navigates in place (`newTabProps`), since the app has one window.
 
 ### Risks and Mitigation
 

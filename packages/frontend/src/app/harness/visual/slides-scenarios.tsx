@@ -1683,6 +1683,8 @@ function makeStubTextBoxEditor(): SlidesTextBoxEditor {
     undo: noop,
     redo: noop,
     onCursorMove: () => noop,
+    setPlacement: noop,
+    getCaretRect: () => null,
   };
 }
 

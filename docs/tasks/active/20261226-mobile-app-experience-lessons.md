@@ -51,3 +51,7 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
   zoomed after the keyboard left an open text box. Added the missing paint and
   touch-resize tests. Not a bug: hidden corner handles on a whole column
   (`getAutofillSelectionRect` answers only for cells).
+- Round 2: only test-adequacy blocked, on the menu's Copy. Testing it found that
+  Copy with nothing selected put the lent space on the clipboard. Also fixed:
+  lifting and landing one finger of a pinch turned the presented slide. Removed
+  a test the panel showed could not fail.

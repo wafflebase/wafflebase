@@ -947,15 +947,20 @@ export class TextEditor {
    * `handleCopy` writes what is actually copied.
    */
   copySelection(): void {
+    // With nothing to copy, the lent space itself would reach the clipboard.
+    if (!this.selection.hasSelection() && !this.imageSelectionProvider?.()) return;
     const hadFocus = document.activeElement === this.textarea;
     this.focus();
     if (!this.composition.active) {
       this.textarea.value = ' ';
       this.textarea.select();
     }
-    document.execCommand('copy');
-    if (!this.composition.active) this.textarea.value = '';
-    if (this.reading && !hadFocus) this.blur();
+    try {
+      document.execCommand('copy');
+    } finally {
+      if (!this.composition.active) this.textarea.value = '';
+      if (this.reading && !hadFocus) this.blur();
+    }
   }
 
   /**
