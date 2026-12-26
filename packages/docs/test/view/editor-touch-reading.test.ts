@@ -340,6 +340,78 @@ describe('docs editor on a phone', () => {
     });
   });
 
+  describe('Copy from the menu', () => {
+    /** A browser's `copy` command: what reached the clipboard, or null. */
+    const withClipboard = (run: () => void, fail = false): string | null => {
+      let copied: string | null = null;
+      const doc = document as { execCommand?: unknown };
+      doc.execCommand = () => {
+        if (fail) throw new Error('denied');
+        const from = document.activeElement as HTMLTextAreaElement;
+        const event = new Event('copy', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', {
+          value: { setData: (type: string, v: string) => { if (type === 'text/plain') copied = v; } },
+        });
+        // Unclaimed, the browser copies the field's own selection.
+        if (from.dispatchEvent(event)) {
+          copied = from.value.slice(from.selectionStart, from.selectionEnd) || null;
+        }
+        return true;
+      };
+      try { run(); } finally { delete doc.execCommand; }
+      return copied;
+    };
+    const selectHello = (reading: boolean, end = 5) => {
+      const body = para('hello world');
+      const all = setup([body], { reading });
+      all.editor._setSelectionForTest({
+        anchor: { blockId: body.id, offset: 0 }, focus: { blockId: body.id, offset: end },
+      });
+      return all;
+    };
+
+    test('copies the selection and leaves nothing behind, keyboard down', () => {
+      const { store, editor, textarea } = selectHello(true);
+      expect(withClipboard(() => editor.copy())).toBe('hello');
+      expect(textarea.value).toBe('');
+      expect(document.activeElement).not.toBe(textarea);
+      expect(store.getDocument().blocks[0].inlines[0].text).toBe('hello world');
+    });
+
+    test('keeps the focus of someone typing', () => {
+      const { editor, textarea } = selectHello(false);
+      editor.focus();
+      expect(withClipboard(() => editor.copy())).toBe('hello');
+      expect(document.activeElement).toBe(textarea);
+    });
+
+    test('leaves the clipboard alone with nothing selected', () => {
+      const { editor } = selectHello(true, 0);
+      expect(withClipboard(() => editor.copy())).toBeNull();
+    });
+
+    test('leaves nothing to type when the browser refuses', () => {
+      const { editor, textarea } = selectHello(true);
+      expect(() => withClipboard(() => editor.copy(), true)).toThrow('denied');
+      expect(textarea.value).toBe('');
+    });
+  });
+
+  test('says where the selection is on screen', () => {
+    const body = para('hello brave new world');
+    const { editor, caretAt } = setup([body], { viewMode: 'reflow' });
+    const from = caretAt(body.id, 6);
+    const to = caretAt(body.id, 11);
+    editor._setSelectionForTest({
+      anchor: { blockId: body.id, offset: 6 }, focus: { blockId: body.id, offset: 11 },
+    });
+    const rect = editor.getSelectionScreenRect!()!;
+    expect(rect.x).toBeCloseTo(from.x);
+    expect(rect.x + rect.width).toBeCloseTo(to.x);
+    expect(rect.y).toBeLessThanOrEqual(from.y);
+    expect(rect.y + rect.height).toBeGreaterThanOrEqual(from.y);
+  });
+
   describe('what the reflowed view paints', () => {
     const paintAt = (container: HTMLElement, editor: EditorAPI, top: number) => {
       container.scrollTop = top;

@@ -283,6 +283,34 @@ describe('presenter multi-touch', () => {
     }
   });
 
+  it('does not navigate when a finger of a pinch lifts and lands again', () => {
+    const { doc, ids } = makeDoc();
+    const container = makeContainer();
+    const presenter = startPresenter({
+      container,
+      doc,
+      startSlideId: ids[1],
+      onExit: vi.fn(),
+    });
+    const second = { pointerId: 2, isPrimary: false };
+    const third = { pointerId: 3, isPrimary: false };
+    try {
+      container.dispatchEvent(touch('pointerdown', 700, { pointerId: 1 }));
+      container.dispatchEvent(touch('pointerdown', 200, second));
+      container.dispatchEvent(touch('pointerup', 700, { pointerId: 1 }));
+      container.dispatchEvent(touch('pointerdown', 700, third));
+      container.dispatchEvent(touch('pointerup', 700, third));
+      container.dispatchEvent(touch('pointerup', 200, second));
+      expect(presenter.getCurrentSlideId()).toBe(ids[1]);
+      // All up: the next tap is a tap.
+      container.dispatchEvent(touch('pointerdown', 700, { pointerId: 4 }));
+      container.dispatchEvent(touch('pointerup', 700, { pointerId: 4 }));
+      expect(presenter.getCurrentSlideId()).toBe(ids[2]);
+    } finally {
+      presenter.dispose();
+    }
+  });
+
   it('does not navigate when the second finger is released first', () => {
     const { doc, ids } = makeDoc();
     const container = makeContainer();

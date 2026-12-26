@@ -4,7 +4,7 @@ import { bodyPageSetup, layoutForPage, pushBodyMargins } from '../../src/view/he
 import { DocCanvas } from '../../src/view/doc-canvas.js';
 import { initialize } from '../../src/view/editor.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
-import { paginateLayout } from '../../src/view/pagination.js';
+import { paginateLayout, resolveClickTarget } from '../../src/view/pagination.js';
 import { Ruler } from '../../src/view/ruler/index.js';
 import { MemDocStore } from '../../src/store/memory.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, normalizeBlockStyle, type Block, type Inline, type PageMargins } from '../../src/model/types.js';
@@ -39,6 +39,14 @@ describe('pushBodyMargins', () => {
     expect(setup.margins).toEqual({ ...DEFAULT_PAGE_SETUP.margins, top: 148, bottom: 126 });
     expect(DEFAULT_PAGE_SETUP.margins.top).toBe(96);
     expect(paginateLayout(lay(paras('b', 1)), setup).pages[0].lines[0].y).toBe(148);
+  });
+
+  it('takes no click for a header the reflowed view does not show', () => {
+    const clicked = (options?: { continuous: boolean }) => resolveClickTarget(
+      paginateLayout(lay(paras('b', 1)), DEFAULT_PAGE_SETUP, options), 400, 60, 816, true, true,
+    );
+    expect(clicked()).toBe('header');
+    expect(clicked({ continuous: true })).toBe('body');
   });
 
   it('always leaves the body a quarter of the page', () => {

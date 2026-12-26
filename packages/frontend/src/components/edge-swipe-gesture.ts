@@ -65,13 +65,14 @@ export function installEdgeSwipe(handlers: EdgeSwipeHandlers): () => void {
           }),
         );
       }
-      target?.dispatchEvent(
-        new TouchEvent("touchcancel", {
-          bubbles: true,
-          composed: true,
-          changedTouches: touch ? [touch] : [],
-        }),
-      );
+      // A plain event: not every WebKit lets a page construct a `TouchEvent`.
+      const cancel = new Event("touchcancel", { bubbles: true, composed: true });
+      Object.defineProperties(cancel, {
+        touches: { value: [] },
+        targetTouches: { value: [] },
+        changedTouches: { value: touch ? [touch] : [] },
+      });
+      target?.dispatchEvent(cancel);
     } finally {
       cancelling = false;
     }

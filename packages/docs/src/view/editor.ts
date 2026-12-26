@@ -4626,7 +4626,7 @@ export function initialize(
       }
     },
     applySpellSuggestion: (err: SpellError, replacement: string): void => {
-      if (!spellSession || readOnly) return;
+      if (!spellSession || isViewOnly()) return;
       // The correction can be a different length than the word it replaces,
       // so it shifts every offset after it — including a click-selected
       // image's. No keydown precedes this call to have cleared it.
@@ -5018,7 +5018,7 @@ export function initialize(
       };
     },
     updateSelectedImage: (patch: Partial<ImageData>) => {
-      if (readOnly) return;
+      if (isViewOnly()) return;
       if (!selectedImage) return;
       // See `getSelectedImage` — a stale selection must return, not throw.
       const block = doc.findBlock(selectedImage.blockId);
