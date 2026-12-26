@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
 import { createBlock, getEffectiveDimensions, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
@@ -693,8 +694,8 @@ export class DocxImporter {
             borderLeft: cellProps.borderLeft,
             borderRight: cellProps.borderRight,
             verticalAlign: cellProps.verticalAlign,
-            padding: cellProps.padding ?? DEFAULT_CELL_STYLE.padding,
-            paddingY: Math.max(margins.top, margins.bottom),
+            padding: normalizeCellPadding(cellProps.padding) ?? DEFAULT_CELL_STYLE.padding,
+            paddingY: normalizeCellPadding(Math.max(margins.top, margins.bottom)),
           },
           colSpan: colSpan > 1 ? colSpan : undefined,
         });

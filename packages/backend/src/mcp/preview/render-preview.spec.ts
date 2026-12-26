@@ -941,8 +941,9 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('stroke="#9e9e9e"');
     });
 
-    it('draws cell text below its paragraph spacing', () => {
-      const textY = (marginTop: number) => {
+    it('aligns cell text together with its paragraph spacing', () => {
+      const textY = (verticalAlign: string, marginTop: number) => {
+        const style = { padding: 4, verticalAlign };
         const block = para('Owner');
         block.style = { ...block.style, marginTop, authoredMarginTop: true };
         const table = {
@@ -952,7 +953,8 @@ describe('render_preview SVG renderer', () => {
           style: {},
           tableData: {
             columnWidths: [1],
-            rows: [{ cells: [{ blocks: [block], style: { padding: 4 } }] }],
+            rowHeights: [100],
+            rows: [{ cells: [{ blocks: [block], style }] }],
           },
         } as unknown as Block;
         const { svg } = renderPreviewSvg(
@@ -963,7 +965,9 @@ describe('render_preview SVG renderer', () => {
         );
         return Number(/<text [^>]*\by="([\d.]+)"/.exec(svg!)![1]);
       };
-      expect(textY(12) - textY(0)).toBeCloseTo(12, 0);
+      expect(textY('top', 12) - textY('top', 0)).toBeCloseTo(12, 0);
+      expect(textY('middle', 12) - textY('middle', 0)).toBeCloseTo(6, 0);
+      expect(textY('bottom', 12) - textY('bottom', 0)).toBeCloseTo(0, 0);
     });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeTableLayout, findRowSplitHeight } from '../../src/view/table-layout.js';
 import { computeCellLineLayouts } from '../../src/view/table-geometry.js';
-import { DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE, type Block, type TableData } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
 
@@ -75,6 +75,21 @@ describe('paragraph spacing in table cells', () => {
       expect(layout.rowHeights[0]).toBeGreaterThanOrEqual(28);
       expect(layout.rowHeights[0]).toBeLessThan(10000);
     }
+  });
+
+  it('closes the gap between list items, as the body does', () => {
+    const item = (id: string): Block => ({
+      ...para(id, 0, 0), type: 'list-item', listKind: 'unordered', listLevel: 0,
+      style: { ...DEFAULT_BLOCK_STYLE, lineHeightPt: 15 },
+    });
+    const block = createTableBlock(1, 1);
+    block.tableData = table([item('a'), item('b')]);
+    const registry = { normal: { block: { marginTop: 6, marginBottom: 6 } } };
+    const { layout } = computeLayout(
+      [block], stubMeasurer(7), 300, undefined, undefined, undefined, registry, DOCS_LAYOUT_OPTIONS,
+    );
+    const [a, b] = layout.blocks[0].layoutTable!.cells[0][0].lines;
+    expect([a.spaceBefore, a.spaceAfter, b.spaceBefore, b.spaceAfter]).toEqual([6, undefined, undefined, 6]);
   });
 
   it('leaves slides and Hangul tables as they were', () => {

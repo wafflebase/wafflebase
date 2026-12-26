@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
-import { DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
@@ -379,11 +380,21 @@ ${bodyXml}
         if (cellFill) {
           tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cellFill}"/>`);
         }
-        // Written because Word has none above and below by default.
-        const marginY = Math.round(pxToTwips(cellPaddingY(cell)));
-        if (marginY > 0) {
-          tcPrParts.push(`<w:tcMar><w:top w:w="${marginY}" w:type="dxa"/><w:bottom w:w="${marginY}" w:type="dxa"/></w:tcMar>`);
-        }
+        // Above and below because Word has none by default; beside only when it
+        // is not our own default, which leaves Word's in place.
+        const beside = cell.style.padding;
+        const besideSet = beside !== undefined && beside !== DEFAULT_CELL_STYLE.padding;
+        const margin = (px?: number) => Math.round(pxToTwips(normalizeCellPadding(px) ?? 0));
+        const marginY = margin(cellPaddingY(cell));
+        const sides = [
+          ['top', marginY > 0, marginY],
+          ['left', besideSet, margin(beside)],
+          ['bottom', marginY > 0, marginY],
+          ['right', besideSet, margin(beside)],
+        ] as const;
+        const tcMar = sides.filter(([, set]) => set)
+          .map(([side, , w]) => `<w:${side} w:w="${w}" w:type="dxa"/>`).join('');
+        if (tcMar) tcPrParts.push(`<w:tcMar>${tcMar}</w:tcMar>`);
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
         const cellContent = cell.blocks

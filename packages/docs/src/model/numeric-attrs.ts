@@ -15,7 +15,7 @@ import { bandRunExtras } from './run-extras.js';
  * They matter for the same reason `rowHeights` does, one step removed. A
  * table row's height is not only the minimum its user dragged to: steps 3–4
  * of `computeTableLayout` derive it from the cell's *content*
- * (`cellHeight = lines.reduce((s, l) => s + l.height, 0) + padding * 2`), and
+ * (`cellHeight = cellLinesHeight(lines) + cellPaddingY(cell) * 2`), and
  * every line height in that sum comes from a font size, an inline image, or a
  * paragraph's line spacing. So a `fontSize="Infinity"` on a run inside a cell
  * reaches `paginateLayout`'s `while (consumed < rowHeight)` loop exactly as a

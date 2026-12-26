@@ -438,8 +438,9 @@ order; the document model has no floating objects to put it in.
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: top/bottom | `style.paddingY` (the larger; cell over table over style; 0 when absent, as in Word) |
 
 Row heights depend on the last line and on paragraph spacing inside cells: see
-"Line placement" in [docs-tables.md](docs-tables.md). Export writes `paddingY`
-as `<w:tcMar>` top and bottom.
+"Line placement" in [docs-tables.md](docs-tables.md). Export writes the
+vertical margin as `<w:tcMar>` top and bottom unless it is 0, and `padding` as
+left and right unless it is our 4 px default.
 
 #### Page Setup (`<w:sectPr>`)
 

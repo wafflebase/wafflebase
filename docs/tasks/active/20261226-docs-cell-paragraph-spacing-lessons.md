@@ -8,3 +8,8 @@
   until that search.
 - Look at the files that got worse, not only at the total. One of five was a
   pagination bug that the smaller rows had exposed.
+- Self-review round 1 blocked on three. Fixed: bullets in a cell kept the gap
+  the body closes (`contextualListSpacing` was not passed on), and the preview
+  test also passed on the old code. Disputed: spacing as a new amplifier, since
+  one line at the font and line-height bands is already over 150 times taller.
+- Run a new test against the old code before trusting it.

@@ -702,6 +702,7 @@ export function computeLayout(
       const tableLayout = computeTableLayout(
         block.tableData, block.id, measurer, availableWidth, composingContext, docStyles, surface,
         {
+          contextualListSpacing: opts?.contextualListSpacing,
           namedStyleSpacing: opts?.namedStyleSpacing,
           singleLineMetrics: opts?.singleLineMetrics,
           breakCjkBySyllable: opts?.breakCjkBySyllable,
