@@ -1,4 +1,5 @@
 // @vitest-environment dom-free
+import { AxisIndex, createWorksheet, worksheetAxes } from "@wafflebase/sheets";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,6 +13,10 @@ import { decodeAnchor, encodeAnchor } from "@/components/chat/document-link";
 
 const rowOrder = ["r1", "r2", "r3", "r4", "r5", "r6", "r7"];
 const colOrder = ["c1", "c2", "c3", "c4", "c5"];
+const rowsOf = (ids: string[]) => AxisIndex.dense("row", ids);
+const colsOf = (ids: string[]) => AxisIndex.dense("column", ids);
+const rows = rowsOf(rowOrder);
+const cols = colsOf(colOrder);
 
 describe("sheetTabRef", () => {
   it("quotes names a formula would quote", () => {
@@ -31,8 +36,8 @@ describe("sheetChatAnchor", () => {
         { r: 7, c: 5 },
         { r: 3, c: 3 },
       ],
-      rowOrder,
-      colOrder,
+      rows,
+      cols,
     });
     expect(anchor).toEqual({
       tabId: "t1",
@@ -48,7 +53,7 @@ describe("sheetChatAnchor", () => {
   it("labels a single cell, whole rows and whole columns", () => {
     const one = { r: 2, c: 2 };
     const label = (range: [typeof one, typeof one], selectionType?: "row" | "column") =>
-      sheetChatAnchor({ tabId: "t", tabName: "Q4 plan", range, selectionType, rowOrder, colOrder })!
+      sheetChatAnchor({ tabId: "t", tabName: "Q4 plan", range, selectionType, rows, cols })!
         .label;
     expect(label([one, one])).toBe("'Q4 plan'!B2");
     expect(label([{ r: 2, c: 1 }, { r: 4, c: 5 }], "row")).toBe("'Q4 plan'!2:4");
@@ -64,8 +69,8 @@ describe("sheetChatAnchor", () => {
           { r: 9, c: 1 },
           { r: 9, c: 1 },
         ],
-        rowOrder,
-        colOrder,
+        rows,
+        cols,
       }),
     ).toBeNull();
   });
@@ -75,15 +80,36 @@ describe("resolveSheetChatAnchor", () => {
   const anchor = { tabId: "t", rowId: "r3", colId: "c3", rowSpan: 2, colSpan: 3 };
 
   it("follows the anchor through rows inserted above it", () => {
-    expect(resolveSheetChatAnchor(anchor, ["new", ...rowOrder], colOrder)).toEqual([
+    expect(resolveSheetChatAnchor(anchor, rowsOf(["new", ...rowOrder]), cols)).toEqual([
       { r: 4, c: 3 },
       { r: 5, c: 5 },
     ]);
   });
 
   it("answers null once its row or column is deleted", () => {
-    expect(resolveSheetChatAnchor(anchor, rowOrder.filter((r) => r !== "r3"), colOrder)).toBeNull();
-    expect(resolveSheetChatAnchor(anchor, rowOrder, colOrder.filter((c) => c !== "c3"))).toBeNull();
+    expect(resolveSheetChatAnchor(anchor, rowsOf(rowOrder.filter((r) => r !== "r3")), cols)).toBeNull();
+    expect(resolveSheetChatAnchor(anchor, rows, colsOf(colOrder.filter((c) => c !== "c3")))).toBeNull();
+  });
+});
+
+describe("a sparse worksheet", () => {
+  it("anchors and resolves a cell far below anything written", () => {
+    const ws = createWorksheet({ axisVersion: 2 });
+    const at = { r: 1_000_000, c: 3 };
+    const anchor = sheetSendToChatAnchor(
+      { getSelectionRangeOrActiveCell: () => [at, at], getSelectionType: () => "cell" },
+      { tabs: { t: { name: "Sheet1" } }, sheets: { t: ws } },
+      "t",
+    )!;
+    expect(anchor).toMatchObject({ rowId: "r_1000000", colId: "c_3" });
+    expect(decodeAnchor(encodeAnchor(anchor), "sheet")).toEqual(anchor);
+
+    ws.rowOrder.push("rnew1@5");
+    const { rows, cols } = worksheetAxes(ws);
+    expect(resolveSheetChatAnchor(anchor, rows, cols)?.[0]).toEqual({
+      r: 1_000_001,
+      c: 3,
+    });
   });
 });
 
@@ -97,8 +123,8 @@ describe("sheetAnchorSelectionType", () => {
       tabName: "Sheet1",
       range,
       selectionType,
-      rowOrder,
-      colOrder,
+      rows,
+      cols,
     })!;
 
   it("carries whole rows and whole columns in the anchor's kind", () => {

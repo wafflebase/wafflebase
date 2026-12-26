@@ -5,64 +5,72 @@ import {
   rangeAnchorToRange,
   rangeToRangeAnchor,
 } from '../../src/model/workbook/anchor-conversion';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
 import type {
   CellAnchor,
   RangeAnchor,
 } from '../../src/model/workbook/anchor-conversion';
 import type { Range } from '../../src/model/core/types';
 
-const rowOrder = ['r1', 'r2', 'r3', 'r4', 'r5'];
-const colOrder = ['c1', 'c2', 'c3', 'c4'];
+const rows = AxisIndex.dense('row', ['r1', 'r2', 'r3', 'r4', 'r5']);
+const cols = AxisIndex.dense('column', ['c1', 'c2', 'c3', 'c4']);
 
 describe('anchorToRef', () => {
   it('converts axis IDs to visual position', () => {
     const anchor: CellAnchor = { rowId: 'r2', colId: 'c3' };
-    expect(anchorToRef(anchor, rowOrder, colOrder)).toEqual({ r: 2, c: 3 });
+    expect(anchorToRef(anchor, rows, cols)).toEqual({ r: 2, c: 3 });
   });
 
   it('returns null when rowId is deleted', () => {
     const anchor: CellAnchor = { rowId: 'deleted', colId: 'c1' };
-    expect(anchorToRef(anchor, rowOrder, colOrder)).toBeNull();
+    expect(anchorToRef(anchor, rows, cols)).toBeNull();
   });
 
   it('returns null when colId is deleted', () => {
     const anchor: CellAnchor = { rowId: 'r1', colId: 'deleted' };
-    expect(anchorToRef(anchor, rowOrder, colOrder)).toBeNull();
+    expect(anchorToRef(anchor, rows, cols)).toBeNull();
   });
 
   it('reflects position change after row insertion', () => {
     const anchor: CellAnchor = { rowId: 'r3', colId: 'c2' };
     // Before insertion: r3 is at index 2 → r=3
-    expect(anchorToRef(anchor, rowOrder, colOrder)).toEqual({ r: 3, c: 2 });
+    expect(anchorToRef(anchor, rows, cols)).toEqual({ r: 3, c: 2 });
 
     // After inserting a row before r3
-    const newRowOrder = ['r1', 'r2', 'rNew', 'r3', 'r4', 'r5'];
-    expect(anchorToRef(anchor, newRowOrder, colOrder)).toEqual({ r: 4, c: 2 });
+    const newRows = AxisIndex.dense('row', [
+      'r1',
+      'r2',
+      'rNew',
+      'r3',
+      'r4',
+      'r5',
+    ]);
+    expect(anchorToRef(anchor, newRows, cols)).toEqual({ r: 4, c: 2 });
   });
 });
 
 describe('refToAnchor', () => {
   it('converts visual position to axis IDs', () => {
-    expect(refToAnchor({ r: 1, c: 1 }, rowOrder, colOrder)).toEqual({
+    expect(refToAnchor({ r: 1, c: 1 }, rows, cols)).toEqual({
       rowId: 'r1',
       colId: 'c1',
     });
-    expect(refToAnchor({ r: 5, c: 4 }, rowOrder, colOrder)).toEqual({
+    expect(refToAnchor({ r: 5, c: 4 }, rows, cols)).toEqual({
       rowId: 'r5',
       colId: 'c4',
     });
   });
 
   it('returns null for out-of-bounds row', () => {
-    expect(refToAnchor({ r: 6, c: 1 }, rowOrder, colOrder)).toBeNull();
+    expect(refToAnchor({ r: 6, c: 1 }, rows, cols)).toBeNull();
   });
 
   it('returns null for out-of-bounds column', () => {
-    expect(refToAnchor({ r: 1, c: 5 }, rowOrder, colOrder)).toBeNull();
+    expect(refToAnchor({ r: 1, c: 5 }, rows, cols)).toBeNull();
   });
 
   it('returns null for zero index', () => {
-    expect(refToAnchor({ r: 0, c: 1 }, rowOrder, colOrder)).toBeNull();
+    expect(refToAnchor({ r: 0, c: 1 }, rows, cols)).toBeNull();
   });
 });
 
@@ -74,7 +82,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r4',
       endColId: 'c3',
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols)).toEqual([
       { r: 2, c: 1 },
       { r: 4, c: 3 },
     ]);
@@ -87,7 +95,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r4',
       endColId: null,
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols)).toEqual([
       { r: 2, c: 1 },
       { r: 4, c: 4 },
     ]);
@@ -100,7 +108,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: null,
       endColId: 'c3',
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols)).toEqual([
       { r: 1, c: 2 },
       { r: 5, c: 3 },
     ]);
@@ -113,7 +121,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: null,
       endColId: null,
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols)).toEqual([
       { r: 1, c: 1 },
       { r: 5, c: 4 },
     ]);
@@ -126,7 +134,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'deleted2',
       endColId: 'c3',
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toBeNull();
+    expect(rangeAnchorToRange(anchor, rows, cols)).toBeNull();
   });
 
   it('returns null when both col endpoints are deleted', () => {
@@ -136,7 +144,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r3',
       endColId: 'deleted2',
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder)).toBeNull();
+    expect(rangeAnchorToRange(anchor, rows, cols)).toBeNull();
   });
 
   it('snaps deleted start endpoint to surviving end endpoint', () => {
@@ -146,7 +154,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r3',
       endColId: 'c3',
     };
-    const result = rangeAnchorToRange(anchor, rowOrder, colOrder);
+    const result = rangeAnchorToRange(anchor, rows, cols);
     expect(result).toEqual([
       { r: 3, c: 1 },
       { r: 3, c: 3 },
@@ -160,7 +168,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r2',
       endColId: 'deleted',
     };
-    const result = rangeAnchorToRange(anchor, rowOrder, colOrder);
+    const result = rangeAnchorToRange(anchor, rows, cols);
     expect(result).toEqual([
       { r: 2, c: 1 },
       { r: 2, c: 1 },
@@ -175,7 +183,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: 'r3',
       endColId: null,
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder, dimension)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols, dimension)).toEqual([
       { r: 2, c: 1 },
       { r: 3, c: 26 },
     ]);
@@ -189,7 +197,7 @@ describe('rangeAnchorToRange', () => {
       endRowId: null,
       endColId: null,
     };
-    expect(rangeAnchorToRange(anchor, rowOrder, colOrder, dimension)).toEqual([
+    expect(rangeAnchorToRange(anchor, rows, cols, dimension)).toEqual([
       { r: 1, c: 1 },
       { r: 100, c: 26 },
     ]);
@@ -199,7 +207,7 @@ describe('rangeAnchorToRange', () => {
 describe('rangeToRangeAnchor', () => {
   it('converts a normal cell range', () => {
     const range: Range = [{ r: 2, c: 1 }, { r: 4, c: 3 }];
-    const result = rangeToRangeAnchor(range, rowOrder, colOrder, 'cell');
+    const result = rangeToRangeAnchor(range, rows, cols, 'cell');
     expect(result).toEqual({
       startRowId: 'r2',
       startColId: 'c1',
@@ -210,7 +218,7 @@ describe('rangeToRangeAnchor', () => {
 
   it('stores null colIds for row selection type', () => {
     const range: Range = [{ r: 2, c: 1 }, { r: 4, c: 4 }];
-    const result = rangeToRangeAnchor(range, rowOrder, colOrder, 'row');
+    const result = rangeToRangeAnchor(range, rows, cols, 'row');
     expect(result).toEqual({
       startRowId: 'r2',
       startColId: null,
@@ -221,7 +229,7 @@ describe('rangeToRangeAnchor', () => {
 
   it('stores null rowIds for column selection type', () => {
     const range: Range = [{ r: 1, c: 2 }, { r: 5, c: 3 }];
-    const result = rangeToRangeAnchor(range, rowOrder, colOrder, 'column');
+    const result = rangeToRangeAnchor(range, rows, cols, 'column');
     expect(result).toEqual({
       startRowId: null,
       startColId: 'c2',
@@ -232,7 +240,7 @@ describe('rangeToRangeAnchor', () => {
 
   it('stores all null for select-all type', () => {
     const range: Range = [{ r: 1, c: 1 }, { r: 5, c: 4 }];
-    const result = rangeToRangeAnchor(range, rowOrder, colOrder, 'all');
+    const result = rangeToRangeAnchor(range, rows, cols, 'all');
     expect(result).toEqual({
       startRowId: null,
       startColId: null,
@@ -242,9 +250,9 @@ describe('rangeToRangeAnchor', () => {
   });
 
   it('uses null when index exceeds axis order length', () => {
-    // colOrder has 4 entries (c1-c4), selecting column 6 is out of bounds
+    // cols has 4 entries (c1-c4), selecting column 6 is out of bounds
     const range: Range = [{ r: 2, c: 6 }, { r: 4, c: 6 }];
-    const result = rangeToRangeAnchor(range, rowOrder, colOrder, 'cell');
+    const result = rangeToRangeAnchor(range, rows, cols, 'cell');
     expect(result).toEqual({
       startRowId: 'r2',
       startColId: null,

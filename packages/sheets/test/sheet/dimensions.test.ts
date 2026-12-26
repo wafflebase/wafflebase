@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sheet } from '../../src/model/worksheet/sheet';
 import { DimensionIndex } from '../../src/model/worksheet/dimensions';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
 import { MemStore } from '../../src/store/memory';
 import { DefaultCellHeight, DefaultCellWidth } from '../../src/view/layout';
 
@@ -91,7 +92,7 @@ describe('Sheet undo and redo', () => {
     const { sheet, store } = createSheet();
     const order = Array.from({ length: 12 }, (_, i) => `r${i + 1}`);
     Object.assign(store, {
-      getRowOrder: () => [...order],
+      getAxisIndex: () => AxisIndex.dense('row', [...order]),
       undo: async () => {
         await step(store, order);
         return { success: true };

@@ -101,10 +101,11 @@ describe('appendWorksheetRows', () => {
 
   it('never reuses an id that still keys a cell', () => {
     const ws = grid([['a'], ['b']]);
+    const orphan = ws.rowOrder![1];
     const removed = deleteWorksheetAxis(createWorksheetFrom(ws), 'row', 2, 1);
+    expect(removed.has(orphan)).toBe(true);
     // Re-add an orphaned cell under the removed id, as a concurrent
     // writer's late cell write would leave behind.
-    const [orphan] = [...removed];
     ws.cells![createWorksheetCellKey(orphan, ws.colOrder![0])] = { v: 'late' };
 
     for (let i = 0; i < 50; i++) {

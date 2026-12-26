@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { toSref } from '../../src/model/core/coordinates';
 import { MergeSpan, Range, Ref } from '../../src/model/core/types';
+import { worksheetAxes } from '../../src/model/workbook/axis-index';
+import { createWorksheet } from '../../src/model/workbook/worksheet-document';
 import { Overlay } from '../../src/view/overlay';
 
 type MergeData = {
@@ -74,5 +76,67 @@ describe('Overlay autofill handle range', () => {
     );
 
     expect(result).toEqual([anchor, { r: 7, c: 3 }]);
+  });
+});
+
+describe('Overlay peer cursors', () => {
+  it('places a peer cursor and range far down a sparse axis', () => {
+    const cells: Ref[] = [];
+    const ranges: Range[] = [];
+    const { rows, cols } = worksheetAxes(
+      createWorksheet({ axisVersion: 2, rowOrder: ['rnew@4'] }),
+    );
+    const activeCell = { rowId: 'r_999998', colId: 'c_2' };
+    (
+      Overlay.prototype as unknown as {
+        renderPeerCursorsSimple(...args: unknown[]): void;
+      }
+    ).renderPeerCursorsSimple.call(
+      {
+        toCellRect: (ref: Ref) => {
+          cells.push(ref);
+          return { left: 0, top: 0, width: 10, height: 10 };
+        },
+        renderPeerRangeBackground: (_: unknown, range: Range) =>
+          ranges.push(range),
+        renderPeerLabel: () => {},
+      },
+      { strokeRect: () => {} },
+      { left: 0, top: 0, width: 100, height: 100 },
+      [
+        {
+          clientID: 'peer',
+          presence: {
+            selection: {
+              activeCell,
+              ranges: [
+                {
+                  startRowId: 'r_999998',
+                  startColId: 'c_2',
+                  endRowId: 'r_999999',
+                  endColId: 'c_3',
+                },
+              ],
+            },
+          },
+        },
+      ],
+      { left: 0, top: 0 },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      rows,
+      cols,
+      { rows: 1_000_000, columns: 18_278 },
+    );
+
+    expect(cells).toEqual([{ r: 999_999, c: 2 }]);
+    expect(ranges).toEqual([
+      [
+        { r: 999_999, c: 2 },
+        { r: 1_000_000, c: 3 },
+      ],
+    ]);
   });
 });

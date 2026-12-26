@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { MemStore } from '../../src/store/memory';
 import { MaxAxisCoverage, Sheet } from '../../src/model/worksheet/sheet';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
+import { insertWorksheetAxis } from '../../src/model/workbook/worksheet-axis';
+import { createWorksheet } from '../../src/model/workbook/worksheet-document';
+import type { Axis } from '../../src/model/core/types';
 
 describe('Sheet.Data', () => {
   it('should correctly set and get data', async () => {
@@ -217,16 +221,10 @@ describe('Sheet.Selection', () => {
     rowOrder: string[] = [];
     colOrder: string[] = [];
 
-    override getRowOrder(): string[] {
-      return [...this.rowOrder];
-    }
-
-    override getColOrder(): string[] {
-      return [...this.colOrder];
-    }
-
-    override getAxisCoverage(): { rows: number; cols: number } {
-      return { rows: this.rowOrder.length, cols: this.colOrder.length };
+    override getAxisIndex(axis: Axis): AxisIndex {
+      return AxisIndex.dense(axis, [
+        ...(axis === 'row' ? this.rowOrder : this.colOrder),
+      ]);
     }
 
     override ensureAxisOrder(minRows: number, minCols: number): void {
@@ -471,6 +469,95 @@ describe('Sheet.Selection', () => {
 
     expect(sheet.getActiveCell()).toEqual({ r: 5, c: 1 });
     expect(calls[calls.length - 1]).toEqual([null, [], { r: 5, c: 1 }]);
+  });
+});
+
+describe('Sheet selection on a sparse axis', () => {
+  class SparseStore extends MemStore {
+    ws = createWorksheet({ axisVersion: 2 });
+    extended: Array<[number, number]> = [];
+    published: Array<Parameters<MemStore['updateSelection']>> = [];
+
+    override getAxisIndex(axis: Axis): AxisIndex {
+      return AxisIndex.from(this.ws, axis);
+    }
+    override ensureAxisOrder(minRows: number, minCols: number): void {
+      this.extended.push([minRows, minCols]);
+    }
+    override updateSelection(
+      ...args: Parameters<MemStore['updateSelection']>
+    ): void {
+      this.published.push(args);
+    }
+    override async shiftCells(axis: Axis, index: number, count: number) {
+      insertWorksheetAxis(this.ws, axis, index, count);
+    }
+  }
+
+  it('anchors a selection at row 1,000,000 without extending the axis', () => {
+    const store = new SparseStore();
+    const sheet = new Sheet(store);
+    sheet.selectStart({ r: 999_998, c: 18_278 });
+    sheet.selectEnd({ r: 1_000_000, c: 18_278 });
+
+    expect(store.published.at(-1)).toEqual([
+      { rowId: 'r_999998', colId: 'c_18278' },
+      [
+        {
+          startRowId: 'r_999998',
+          startColId: 'c_18278',
+          endRowId: 'r_1000000',
+          endColId: 'c_18278',
+        },
+      ],
+      { r: 999_998, c: 18_278 },
+    ]);
+    sheet.selectRow(1_000_000);
+    expect(store.published.at(-1)![1]).toEqual([
+      {
+        startRowId: 'r_1000000',
+        startColId: null,
+        endRowId: 'r_1000000',
+        endColId: null,
+      },
+    ]);
+    expect(store.extended.every(([r, c]) => r === 0 && c === 0)).toBe(true);
+    expect(store.ws.rowOrder).toEqual([]);
+  });
+
+  it('follows its rows when a peer inserts one above', () => {
+    const store = new SparseStore();
+    const sheet = new Sheet(store);
+    sheet.selectStart({ r: 900_000, c: 1 });
+    sheet.selectEnd({ r: 900_002, c: 2 });
+
+    insertWorksheetAxis(store.ws, 'row', 5, 1);
+    sheet.resolveAnchorsToRefs();
+
+    expect(sheet.getActiveCell()).toEqual({ r: 900_001, c: 1 });
+    expect(sheet.getRange()).toEqual([
+      { r: 900_001, c: 1 },
+      { r: 900_003, c: 2 },
+    ]);
+  });
+
+  it('stays on the grid when an insert pushes the last row off it', async () => {
+    const store = new SparseStore();
+    const sheet = new Sheet(store);
+    sheet.selectStart({ r: 1_000_000, c: 1 });
+    sheet.selectEnd({ r: 999_999, c: 2 });
+
+    await sheet.insertRows(1, 2);
+
+    expect(sheet.getActiveCell()).toEqual({ r: 1_000_000, c: 1 });
+    expect(sheet.getRange()).toEqual([
+      { r: 1_000_000, c: 1 },
+      { r: 1_000_000, c: 2 },
+    ]);
+    expect(store.published.at(-1)![0]).toEqual({
+      rowId: store.getAxisIndex('row').idAt(1_000_000),
+      colId: 'c_1',
+    });
   });
 });
 

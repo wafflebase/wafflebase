@@ -22,8 +22,10 @@ import {
   getWorksheetCell,
   getWorksheetEntries,
   initialSpreadsheetDocument,
+  isSparseWorksheet,
   parseColumnLabel,
   parseRef,
+  sparseAxes,
   updateWorksheetCell,
   writeWorksheetCell,
   type Ref,
@@ -173,12 +175,17 @@ export class ApiV1CellsController {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
 
           growToFit(worksheet, [ref]);
-          updateWorksheetCell(worksheet, ref, (existing) => ({
-            ...(existing ?? {}),
-            v: body.value ?? existing?.v ?? '',
-            f: body.formula ?? existing?.f,
-            ...(style ? { s: { ...(existing?.s ?? {}), ...style } } : {}),
-          }));
+          updateWorksheetCell(
+            worksheet,
+            ref,
+            (existing) => ({
+              ...(existing ?? {}),
+              v: body.value ?? existing?.v ?? '',
+              f: body.formula ?? existing?.f,
+              ...(style ? { s: { ...(existing?.s ?? {}), ...style } } : {}),
+            }),
+            sparseAxes(worksheet),
+          );
         });
 
         return {
@@ -206,7 +213,7 @@ export class ApiV1CellsController {
       (doc) => {
         doc.update((root) => {
           const worksheet = worksheetOrThrow<Worksheet>(root, tabId);
-          writeWorksheetCell(worksheet, ref, undefined);
+          writeWorksheetCell(worksheet, ref, undefined, sparseAxes(worksheet));
         });
 
         return { ref: sref, deleted: true };
@@ -261,19 +268,25 @@ export class ApiV1CellsController {
           // the Yorkie proxy, and a large append holds the event loop long
           // enough for Yorkie's auth webhook to time out.
           growToFit(worksheet, written);
+          const axes = sparseAxes(worksheet);
 
           for (const [ref, cellData] of entries) {
             const parsedRef = parsedRefs[ref];
             if (cellData === null) {
-              writeWorksheetCell(worksheet, parsedRef, undefined);
+              writeWorksheetCell(worksheet, parsedRef, undefined, axes);
             } else {
               const style = styles[ref];
-              updateWorksheetCell(worksheet, parsedRef, (existing) => ({
-                ...(existing ?? {}),
-                v: cellData.value ?? existing?.v ?? '',
-                f: cellData.formula ?? existing?.f,
-                ...(style ? { s: { ...(existing?.s ?? {}), ...style } } : {}),
-              }));
+              updateWorksheetCell(
+                worksheet,
+                parsedRef,
+                (existing) => ({
+                  ...(existing ?? {}),
+                  v: cellData.value ?? existing?.v ?? '',
+                  f: cellData.formula ?? existing?.f,
+                  ...(style ? { s: { ...(existing?.s ?? {}), ...style } } : {}),
+                }),
+                axes,
+              );
             }
           }
         });
@@ -289,14 +302,17 @@ export class ApiV1CellsController {
  * Grow the axes once to fit every cell of a write. Every row up to the last is
  * created, so one far-away cell costs as much as filling the sheet down to it:
  * refuse that, but let a dense import add as many rows as it fills.
+ *
+ * A sparse worksheet has every row already, so only the grid bound applies.
  */
 function growToFit(worksheet: Worksheet, written: Ref[]): void {
   if (!written.length) return;
+  const sparse = isSparseWorksheet(worksheet);
   const check = (axis: 'row' | 'column', length: number, at: number[]) => {
     // Not `Math.max(...at)`: an import can outgrow the argument limit.
     const last = at.reduce((a, b) => Math.max(a, b), 0);
     const filled = new Set(at.filter((index) => index > length)).size;
-    assertAxisGrowth(axis, length, last, filled);
+    assertAxisGrowth(axis, sparse ? last : length, last, filled);
     return last;
   };
   const { rowOrder, colOrder } = worksheet;

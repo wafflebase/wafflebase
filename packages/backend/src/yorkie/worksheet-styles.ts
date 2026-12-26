@@ -3,6 +3,7 @@ import {
   normalizeRangeStylePatch,
   parseWorksheetCellKey,
   safeWorksheetRecordEntries,
+  sparseAxes,
 } from '@wafflebase/sheets';
 import type {
   CellStyle,
@@ -186,16 +187,19 @@ export function cellStyleOverrides(
   if (added.length === 0) return [];
   const rowIndex = new Map<string, number>();
   const colIndex = new Map<string, number>();
-  (ws.rowOrder ?? []).forEach((id, i) => rowIndex.set(id, i + 1));
-  (ws.colOrder ?? []).forEach((id, i) => colIndex.set(id, i + 1));
+  const sparse = sparseAxes(ws);
+  if (!sparse) {
+    (ws.rowOrder ?? []).forEach((id, i) => rowIndex.set(id, i + 1));
+    (ws.colOrder ?? []).forEach((id, i) => colIndex.set(id, i + 1));
+  }
 
   const out: CellStyleOverride[] = [];
   for (const [key, cell] of safeWorksheetRecordEntries(ws.cells)) {
     const own = cell?.s;
     if (!own || typeof own !== 'object') continue;
     const { rowId, colId } = parseWorksheetCellKey(key);
-    const r = rowIndex.get(rowId);
-    const c = colIndex.get(colId);
+    const r = sparse ? sparse.rows.indexOf(rowId) : rowIndex.get(rowId);
+    const c = sparse ? sparse.cols.indexOf(colId) : colIndex.get(colId);
     if (r === undefined || c === undefined) continue;
 
     const next: Partial<Record<keyof CellStyle, unknown>> = {};

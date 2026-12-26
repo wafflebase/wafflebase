@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DimensionIndex } from '../../src/model/worksheet/dimensions';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
+
+const rows = (ids: string[]) => AxisIndex.dense('row', ids);
 
 const Default = 24;
 
@@ -100,25 +103,6 @@ describe('DimensionIndex layers', () => {
     ]);
   });
 
-  it('counts what may renumber the indices, and nothing else', () => {
-    const dim = new DimensionIndex(Default);
-    dim.setFittedSize(2, 60, 'b');
-    dim.setSize(1, 40);
-    dim.setHidden([4]);
-    dim.clearFitted();
-    dim.setFittedSize(2, 60, 'b');
-    dim.realignFitted(['a', 'b']);
-    expect(dim.getRenumberings()).toBe(0);
-
-    dim.shift(1, 1);
-    dim.move(1, 1, 4);
-    // `b` now sits at 2 in the index, but at 1 in this order.
-    dim.realignFitted(['b']);
-    // A reload from the store, which may bring in a peer's renumbering.
-    dim.clear();
-    expect(dim.getRenumberings()).toBe(4);
-  });
-
   describe('realignFitted', () => {
     it('moves each fitted size to where its axis ID now sits', () => {
       const dim = new DimensionIndex(Default);
@@ -126,7 +110,7 @@ describe('DimensionIndex layers', () => {
       dim.setFittedSize(4, 80, 'd');
 
       // Two rows inserted above `b`, and `d` moved to the top.
-      expect(dim.realignFitted(['d', 'x', 'y', 'a', 'b', 'c'])).toBe(true);
+      expect(dim.realignFitted(rows(['d', 'x', 'y', 'a', 'b', 'c']))).toBe(true);
 
       expect(dim.getFittedIndices().sort()).toEqual([1, 5]);
       expect(dim.getSize(1)).toBe(80);
@@ -138,7 +122,7 @@ describe('DimensionIndex layers', () => {
       const dim = new DimensionIndex(Default);
       dim.setFittedSize(2, 60, 'b');
 
-      expect(dim.realignFitted(['a', 'c'])).toBe(true);
+      expect(dim.realignFitted(rows(['a', 'c']))).toBe(true);
 
       expect(dim.hasFittedSizes()).toBe(false);
     });
@@ -147,15 +131,49 @@ describe('DimensionIndex layers', () => {
       const dim = new DimensionIndex(Default);
       dim.setFittedSize(2, 60, 'b');
 
-      expect(dim.realignFitted(['a', 'b', 'c'])).toBe(false);
+      expect(dim.realignFitted(rows(['a', 'b', 'c']))).toBe(false);
       expect(dim.getSize(2)).toBe(60);
+    });
+
+    it('follows an ID the axis lists twice to its last position', () => {
+      // Two peers moved `b` at once. Its cells are drawn at the last one.
+      const dim = new DimensionIndex(Default);
+      dim.setFittedSize(2, 60, 'b');
+
+      expect(dim.realignFitted(rows(['b', 'a', 'c', 'b']))).toBe(true);
+
+      expect(dim.getFittedIndices()).toEqual([4]);
+    });
+
+    it('follows numbered rows on a sparse axis, however far down', () => {
+      const dim = new DimensionIndex(Default);
+      dim.setFittedSize(2, 60, 'r_2');
+      dim.setFittedSize(4, 70, 'r_4');
+      dim.setFittedSize(900_000, 80, 'r_900000');
+
+      // Nothing is listed yet, but the axis still has every ID.
+      expect(
+        dim.realignFitted(AxisIndex.from({ axisVersion: 2 }, 'row')),
+      ).toBe(false);
+
+      // Two rows inserted behind row 2, and row 4 deleted.
+      const axis = AxisIndex.from(
+        {
+          axisVersion: 2,
+          rowOrder: ['ra@2', 'rb@2', '-4-4'],
+        },
+        'row',
+      );
+      expect(dim.realignFitted(axis)).toBe(true);
+      expect(dim.getFittedIndices().sort((a, b) => a - b)).toEqual([2, 900_001]);
+      expect(dim.realignFitted(axis)).toBe(false);
     });
 
     it('leaves everything in place without a row order', () => {
       const dim = new DimensionIndex(Default);
       dim.setFittedSize(2, 60, 'b');
 
-      expect(dim.realignFitted([])).toBe(false);
+      expect(dim.realignFitted(rows([]))).toBe(false);
       expect(dim.getSize(2)).toBe(60);
     });
 
@@ -165,7 +183,7 @@ describe('DimensionIndex layers', () => {
       dim.setFittedSize(3, 50);
       dim.setFittedSize(5, 60, 'e');
 
-      dim.realignFitted(['e', 'a', 'b', 'c', 'd']);
+      dim.realignFitted(rows(['e', 'a', 'b', 'c', 'd']));
 
       expect(dim.getSize(1)).toBe(60);
       expect(dim.getSize(3)).toBe(50);
@@ -360,7 +378,7 @@ describe('DimensionIndex against a reference', () => {
           log.push(
             `realignFitted(peer ${['insert', 'delete', 'move'][kind]} at ${at + 1})`,
           );
-          dim.realignFitted(order);
+          dim.realignFitted(rows(order));
           ref.realign(order);
         } else if (op === 8) {
           log.push('clear()');

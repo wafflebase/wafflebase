@@ -27,8 +27,8 @@ describe('comments concurrency', { skip: !shouldRun }, () => {
   it('two threads added concurrently to the same cell are both preserved', async () => {
     const ctx = await createTwoUserSpreadsheet('thread-add-add');
     try {
-      const rowIds = ctx.storeA.getRowOrder();
-      const colIds = ctx.storeA.getColOrder();
+      const rowIds = ctx.storeA.getAxisIndex('row').slice(1, 5);
+      const colIds = ctx.storeA.getAxisIndex('column').slice(1, 5);
       const anchor = {
         kind: 'sheet-cell' as const,
         tabId: ctx.tabId,
@@ -66,8 +66,8 @@ describe('comments concurrency', { skip: !shouldRun }, () => {
   it('two replies added concurrently to the same thread are both preserved', async () => {
     const ctx = await createTwoUserSpreadsheet('reply-add-add');
     try {
-      const rowIds = ctx.storeA.getRowOrder();
-      const colIds = ctx.storeA.getColOrder();
+      const rowIds = ctx.storeA.getAxisIndex('row').slice(1, 5);
+      const colIds = ctx.storeA.getAxisIndex('column').slice(1, 5);
       const anchor = {
         kind: 'sheet-cell' as const,
         tabId: ctx.tabId,
@@ -114,8 +114,8 @@ describe('comments concurrency', { skip: !shouldRun }, () => {
   it('row delete cascades to orphan thread even when other client edits it', async () => {
     const ctx = await createTwoUserSpreadsheet('row-delete-cascade');
     try {
-      const rowIds = ctx.storeA.getRowOrder();
-      const colIds = ctx.storeA.getColOrder();
+      const rowIds = ctx.storeA.getAxisIndex('row').slice(1, 5);
+      const colIds = ctx.storeA.getAxisIndex('column').slice(1, 5);
       // Add a thread anchored to row index 0.
       const anchor = {
         kind: 'sheet-cell' as const,
@@ -157,8 +157,8 @@ describe('comments concurrency', { skip: !shouldRun }, () => {
   it('concurrent resolve of the same thread converges to resolved', async () => {
     const ctx = await createTwoUserSpreadsheet('concurrent-resolve');
     try {
-      const rowIds = ctx.storeA.getRowOrder();
-      const colIds = ctx.storeA.getColOrder();
+      const rowIds = ctx.storeA.getAxisIndex('row').slice(1, 5);
+      const colIds = ctx.storeA.getAxisIndex('column').slice(1, 5);
       const anchor = {
         kind: 'sheet-cell' as const,
         tabId: ctx.tabId,

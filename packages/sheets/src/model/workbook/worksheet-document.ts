@@ -106,6 +106,13 @@ export type Worksheet = {
   colOrder: string[];
   nextRowId: number;
   nextColId: number;
+  /**
+   * 2 once untouched rows and columns use numbered IDs instead of an entry
+   * each in `rowOrder` / `colOrder`. Those then hold axis tokens, so read them
+   * through `AxisIndex`. Nothing sets this yet: every client has to understand
+   * it first. See docs/design/sheets/sparse-axis.md.
+   */
+  axisVersion?: 2;
   rowHeights: {
     [key: string]: number;
   };

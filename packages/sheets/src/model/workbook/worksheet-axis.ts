@@ -4,6 +4,13 @@ import {
   parseWorksheetCellKey,
 } from './worksheet-record';
 import type { Axis } from '../core/types';
+import { AxisIndex, isSparseWorksheet } from './axis-index';
+import {
+  insertAxisIds,
+  moveSparseAxis,
+  removeSparseAxis,
+  type AxisIdSet,
+} from './axis-edit';
 import type { Worksheet } from './worksheet-document';
 
 function ensureAxisLength(
@@ -11,6 +18,7 @@ function ensureAxisLength(
   axis: Axis,
   minLength: number,
 ): void {
+  if (isSparseWorksheet(ws)) return;
   const order = axis === "row" ? ws.rowOrder : ws.colOrder;
   const prefix = axis === "row" ? "r" : "c";
   const existing = new Set(order);
@@ -32,7 +40,10 @@ export function insertWorksheetAxis(
 
   const order = axis === "row" ? ws.rowOrder : ws.colOrder;
   const prefix = axis === "row" ? "r" : "c";
-  const existing = new Set(order);
+  // A sparse order holds tokens, not bare IDs.
+  const existing = isSparseWorksheet(ws)
+    ? new Set(AxisIndex.from(ws, axis).listedIds())
+    : new Set(order);
   const created: string[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -41,7 +52,7 @@ export function insertWorksheetAxis(
     created.push(id);
   }
 
-  order.splice(Math.max(0, index - 1), 0, ...created);
+  insertAxisIds(ws, axis, index, created);
 }
 
 export function deleteWorksheetAxis(
@@ -49,11 +60,11 @@ export function deleteWorksheetAxis(
   axis: Axis,
   index: number,
   count: number,
-): Set<string> {
+): AxisIdSet {
   const order = axis === "row" ? ws.rowOrder : ws.colOrder;
-  const removedIds = new Set(
-    order.splice(Math.max(0, index - 1), Math.max(0, count)),
-  );
+  const removedIds = isSparseWorksheet(ws)
+    ? removeSparseAxis(ws, axis, index, count)
+    : new Set(order.splice(Math.max(0, index - 1), Math.max(0, count)));
 
   if (removedIds.size === 0) {
     return removedIds;
@@ -78,6 +89,10 @@ export function moveWorksheetAxis(
   count: number,
   dstIndex: number,
 ): void {
+  if (isSparseWorksheet(ws)) {
+    moveSparseAxis(ws, axis, srcIndex, count, dstIndex);
+    return;
+  }
   ensureAxisLength(ws, axis, Math.max(srcIndex + count - 1, dstIndex - 1));
 
   const order = axis === "row" ? ws.rowOrder : ws.colOrder;

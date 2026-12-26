@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemStore } from '../../src/store/memory';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
+import type { Axis } from '../../src/model/core/types';
 import { Spreadsheet } from '../../src/view/spreadsheet';
 
 /**
@@ -20,16 +22,10 @@ class TrackingStore extends MemStore {
   colOrder: string[] = [];
   calls: Array<Parameters<MemStore['updateSelection']>> = [];
 
-  override getRowOrder(): string[] {
-    return [...this.rowOrder];
-  }
-
-  override getColOrder(): string[] {
-    return [...this.colOrder];
-  }
-
-  override getAxisCoverage(): { rows: number; cols: number } {
-    return { rows: this.rowOrder.length, cols: this.colOrder.length };
+  override getAxisIndex(axis: Axis): AxisIndex {
+    return AxisIndex.dense(axis, [
+      ...(axis === 'row' ? this.rowOrder : this.colOrder),
+    ]);
   }
 
   override ensureAxisOrder(minRows: number, minCols: number): void {

@@ -56,6 +56,7 @@ import type {
   Worksheet,
   WorksheetFilterState,
 } from '../model/workbook/worksheet-document';
+import { AxisIndex, worksheetAxes } from '../model/workbook/axis-index';
 import { getWorksheetEntries } from '../model/workbook/worksheet-grid';
 import {
   createThread as createThreadHelper,
@@ -68,6 +69,10 @@ import type { Comment, CommentAnchor, CommentAuthor, Thread } from '../comment/t
 import { CellIndex } from './cell-index';
 import { findEdgeWithIndex } from './find-edge';
 import { Store, UndoResult } from './store';
+
+/** No axis IDs: this store tracks cells by position only. */
+const NoRowIds = AxisIndex.dense('row');
+const NoColumnIds = AxisIndex.dense('column');
 
 /**
  * Maps a per-row or per-column record stored on a `Worksheet` (e.g.
@@ -83,13 +88,10 @@ import { Store, UndoResult } from './store';
  */
 function resolveByAxis<T>(
   record: { [id: string]: T } | undefined,
-  order: string[] | undefined,
+  axis: AxisIndex,
 ): Map<number, T> {
-  const indexById = new Map<string, number>();
-  (order ?? []).forEach((id, i) => indexById.set(id, i + 1));
-
   // Keys are 1-based positions, as `YorkieStore` writes them. An axis id
-  // (an older forms build wrote those) maps through `order` when no
+  // (an older forms build wrote those) maps through `axis` when no
   // position key already sizes that index.
   const out = new Map<number, T>();
   const byId: Array<[number, T]> = [];
@@ -98,7 +100,7 @@ function resolveByAxis<T>(
       out.set(Number(key), value);
       continue;
     }
-    const index = indexById.get(key);
+    const index = axis.lastIndexOf(key);
     if (index !== undefined) byId.push([index, value]);
   }
   for (const [index, value] of byId) {
@@ -180,11 +182,12 @@ export class MemStore implements Store {
    * version's freeze pane, merges, or conditional formats.
    */
   load(ws: Worksheet): void {
-    this.grid = new Map(getWorksheetEntries(ws));
-    this.rowHeights = resolveByAxis(ws.rowHeights, ws.rowOrder);
-    this.colWidths = resolveByAxis(ws.colWidths, ws.colOrder);
-    this.rowStyles = resolveByAxis(ws.rowStyles, ws.rowOrder);
-    this.colStyles = resolveByAxis(ws.colStyles, ws.colOrder);
+    const axes = worksheetAxes(ws);
+    this.grid = new Map(getWorksheetEntries(ws, axes));
+    this.rowHeights = resolveByAxis(ws.rowHeights, axes.rows);
+    this.colWidths = resolveByAxis(ws.colWidths, axes.cols);
+    this.rowStyles = resolveByAxis(ws.rowStyles, axes.rows);
+    this.colStyles = resolveByAxis(ws.colStyles, axes.cols);
     this.sheetStyle = ws.sheetStyle;
     this.rangeStyles = (ws.rangeStyles ?? [])
       .map((patch) => normalizeRangeStylePatch(patch))
@@ -514,16 +517,8 @@ export class MemStore implements Store {
     // No-op for memory store
   }
 
-  getRowOrder(): string[] {
-    return [];
-  }
-
-  getColOrder(): string[] {
-    return [];
-  }
-
-  getAxisCoverage(): { rows: number; cols: number } {
-    return { rows: 0, cols: 0 };
+  getAxisIndex(axis: Axis): AxisIndex {
+    return axis === 'row' ? NoRowIds : NoColumnIds;
   }
 
   ensureAxisOrder(_minRows: number, _minCols: number): void {

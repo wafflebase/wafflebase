@@ -6,6 +6,7 @@ export type WorksheetGridShape = {
   colOrder?: string[];
   nextRowId?: number;
   nextColId?: number;
+  axisVersion?: 2;
 };
 
 const WorksheetCellKeySeparator = '|';

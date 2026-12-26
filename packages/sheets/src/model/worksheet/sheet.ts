@@ -133,6 +133,7 @@ import {
   rangeToRangeAnchor,
   rangeAnchorToRange,
 } from '../workbook/anchor-conversion';
+import type { AxisIndex } from '../workbook/axis-index';
 import {
   containsRange,
   hasCellContent,
@@ -156,7 +157,7 @@ const Dimensions = { rows: 1000000, columns: 18278 };
 
 /**
  * `MaxAxisCoverage` bounds how far a selection may *extend* axis-ID coverage.
- * `Store.ensureAxisOrder` is dense — covering visual row N costs N CRDT array
+ * A dense axis is materialized — covering visual row N costs N CRDT array
  * entries — so a selection out in empty space would otherwise materialize to
  * the grid boundary: Shift+Arrow at row 1,000,000 measured ~7 minutes of
  * Yorkie pushes, and left every later keystroke walking a 1M-entry array.
@@ -171,6 +172,8 @@ const Dimensions = { rows: 1000000, columns: 18278 };
  * exist so a selection survives a peer's row/column insert or delete, which
  * only happens where the sheet has content — so nothing tracked is lost out in
  * empty space.
+ *
+ * A sparse axis has an ID at every index, so none of this applies to it.
  */
 export const MaxAxisCoverage = 10000;
 const MaxBorderSelectionCells = 50000;
@@ -447,11 +450,11 @@ export class Sheet {
     this.dimension = { ...Dimensions };
     this.activeCell = { r: 1, c: 1 };
     // Initialize anchor from the default activeCell
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
-    if (rowOrder.length > 0 && colOrder.length > 0) {
-      this.activeCellAnchor = refToAnchor(this.activeCell, rowOrder, colOrder);
-    }
+    this.activeCellAnchor = refToAnchor(
+      this.activeCell,
+      this.store.getAxisIndex('row'),
+      this.store.getAxisIndex('column'),
+    );
   }
 
   /**
@@ -538,9 +541,9 @@ export class Sheet {
       // Before the stored sizes go in: each drops the fitted size at its
       // index, which must by then be the fitted size of the row that is there.
       if (this.rowDimensions.hasFittedSizes()) {
-        const order = this.store.getRowOrder();
-        if (order.length > 0) {
-          this.rowDimensions.realignFitted(order);
+        const rows = this.store.getAxisIndex('row');
+        if (!rows.empty) {
+          this.rowDimensions.realignFitted(rows);
         } else {
           // No axis IDs (a read-only result set, the memory store): nothing
           // says where a fitted row went, and a read-only view reloads to show
@@ -2318,10 +2321,10 @@ export class Sheet {
   private anchorsForRange(
     range: Range,
   ): { start: CellAnchor; end: CellAnchor } | undefined {
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
-    const start = refToAnchor(range[0], rowOrder, colOrder);
-    const end = refToAnchor(range[1], rowOrder, colOrder);
+    const rows = this.store.getAxisIndex('row');
+    const cols = this.store.getAxisIndex('column');
+    const start = refToAnchor(range[0], rows, cols);
+    const end = refToAnchor(range[1], rows, cols);
     return start && end ? { start, end } : undefined;
   }
 
@@ -2342,10 +2345,10 @@ export class Sheet {
     const buffer = this.copyBuffer;
     if (!buffer?.sourceAnchors) return;
 
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
-    const start = anchorToRef(buffer.sourceAnchors.start, rowOrder, colOrder);
-    const end = anchorToRef(buffer.sourceAnchors.end, rowOrder, colOrder);
+    const rows = this.store.getAxisIndex('row');
+    const cols = this.store.getAxisIndex('column');
+    const start = anchorToRef(buffer.sourceAnchors.start, rows, cols);
+    const end = anchorToRef(buffer.sourceAnchors.end, rows, cols);
     if (
       !start ||
       !end ||
@@ -3766,21 +3769,25 @@ export class Sheet {
     // already exists — every cell write grows the axis to reach its ref — is
     // free to use, so a selection over real content is anchored however large,
     // and one just past it pays only for the rows it actually adds.
-    const coverage = this.store.getAxisCoverage();
+    // A sparse axis is never extended.
+    const extendTo = (axis: AxisIndex, max: number) =>
+      axis.sparse || max > axis.length + MaxAxisCoverage ? 0 : max;
     this.store.ensureAxisOrder(
-      maxRow > coverage.rows + MaxAxisCoverage ? 0 : maxRow,
-      maxCol > coverage.cols + MaxAxisCoverage ? 0 : maxCol,
+      extendTo(this.store.getAxisIndex('row'), maxRow),
+      extendTo(this.store.getAxisIndex('column'), maxCol),
     );
 
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
+    const rows = this.store.getAxisIndex('row');
+    const cols = this.store.getAxisIndex('column');
 
     // Past the coverage the selection cannot be anchored, and a null endpoint
     // id already means "entire row/column" to peers. So publish no anchors at
     // all and let the legacy activeCell Sref carry the cursor, and drop the
     // stored anchors so `resolveAnchorsToRefs` leaves the visual selection
     // alone instead of resolving anchors that no longer describe it.
-    if (maxRow > rowOrder.length || maxCol > colOrder.length) {
+    const isPast = (axis: AxisIndex, max: number) =>
+      !axis.sparse && max > axis.length;
+    if (isPast(rows, maxRow) || isPast(cols, maxCol)) {
       this.activeCellAnchor = null;
       this.rangeAnchors = [];
       this.store.updateSelection(null, [], this.activeCell);
@@ -3790,10 +3797,10 @@ export class Sheet {
     // Same rule for the active cell: an anchor that no longer describes where
     // the cursor is must not outlive it, or a later remote sync resolves the
     // stale anchor and drags the cursor back.
-    this.activeCellAnchor = refToAnchor(this.activeCell, rowOrder, colOrder);
+    this.activeCellAnchor = refToAnchor(this.activeCell, rows, cols);
 
     const rangeAnchors = this.ranges.map((range) =>
-      rangeToRangeAnchor(range, rowOrder, colOrder, this.selectionType),
+      rangeToRangeAnchor(range, rows, cols, this.selectionType),
     );
     this.rangeAnchors = rangeAnchors;
     this.store.updateSelection(
@@ -6049,11 +6056,13 @@ export class Sheet {
       this.resolveRangeAnchorsToRanges();
       return;
     }
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
+    const rows = this.store.getAxisIndex('row');
+    const cols = this.store.getAxisIndex('column');
 
-    const newRef = anchorToRef(this.activeCellAnchor, rowOrder, colOrder);
-    if (newRef) {
+    const newRef = anchorToRef(this.activeCellAnchor, rows, cols);
+    // Rows inserted above can push a cursor on the last row off the grid.
+    const survives = newRef && isSameRef(newRef, this.clampToGrid(newRef));
+    if (survives) {
       this.activeCell = this.normalizeRefToAnchor(newRef);
     } else {
       // The row or column under the cursor was deleted. Keep the cursor where
@@ -6062,19 +6071,21 @@ export class Sheet {
       // own cursor lands here on every delete. The surviving axis still
       // follows its ID. `syncSelectionToPresence` below re-derives the anchor,
       // or publishes none if the position is now past coverage.
-      const r = rowOrder.indexOf(this.activeCellAnchor.rowId);
-      const c = colOrder.indexOf(this.activeCellAnchor.colId);
-      this.activeCell = this.normalizeRefToAnchor({
-        r: r === -1 ? this.activeCell.r : r + 1,
-        c: c === -1 ? this.activeCell.c : c + 1,
-      });
+      const r = rows.indexOf(this.activeCellAnchor.rowId);
+      const c = cols.indexOf(this.activeCellAnchor.colId);
+      this.activeCell = this.normalizeRefToAnchor(
+        this.clampToGrid({
+          r: r ?? this.activeCell.r,
+          c: c ?? this.activeCell.c,
+        }),
+      );
     }
 
     // Re-resolve ranges before syncing so peers get the repaired state
     this.resolveRangeAnchorsToRanges();
 
     // Republish repaired selection if activeCell was deleted
-    if (!newRef) {
+    if (!survives) {
       this.syncSelectionToPresence();
     }
   }
@@ -6084,17 +6095,24 @@ export class Sheet {
    * dropping any range whose endpoints were both deleted by a peer.
    */
   private resolveRangeAnchorsToRanges(): void {
-    const rowOrder = this.store.getRowOrder();
-    const colOrder = this.store.getColOrder();
+    const rows = this.store.getAxisIndex('row');
+    const cols = this.store.getAxisIndex('column');
 
     const newRanges: Range[] = [];
     for (const anchor of this.rangeAnchors) {
-      const range = rangeAnchorToRange(anchor, rowOrder, colOrder, this.dimension);
+      const range = rangeAnchorToRange(anchor, rows, cols, this.dimension);
       if (range) {
-        newRanges.push(range);
+        newRanges.push([this.clampToGrid(range[0]), this.clampToGrid(range[1])]);
       }
     }
     this.ranges = newRanges;
+  }
+
+  private clampToGrid(ref: Ref): Ref {
+    return {
+      r: Math.min(ref.r, this.dimension.rows),
+      c: Math.min(ref.c, this.dimension.columns),
+    };
   }
 
   public getStore(): Store {

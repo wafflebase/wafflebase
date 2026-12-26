@@ -1,6 +1,6 @@
 import yorkie, { SyncMode } from '@yorkie-js/sdk';
 import { YorkieStore } from '@/app/spreadsheet/yorkie-store.ts';
-import { initialSpreadsheetDocument } from '@wafflebase/sheets';
+import { createSpreadsheetDocument, type Worksheet } from '@wafflebase/sheets';
 
 type YorkieClient = {
   activate(): Promise<void>;
@@ -66,6 +66,7 @@ export interface TwoUserSpreadsheetContext {
  */
 export async function createTwoUserSpreadsheet(
   testName: string,
+  worksheet?: Worksheet,
 ): Promise<TwoUserSpreadsheetContext> {
   const slug = testName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const docKey = `sheets-comments-${slug}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -87,7 +88,9 @@ export async function createTwoUserSpreadsheet(
   try {
     // Client A creates the document with the initial spreadsheet root.
     await clientA.attach(docA, {
-      initialRoot: JSON.parse(JSON.stringify(initialSpreadsheetDocument())),
+      initialRoot: JSON.parse(
+        JSON.stringify(createSpreadsheetDocument({ worksheet })),
+      ),
       syncMode: SyncMode.Manual,
     });
 

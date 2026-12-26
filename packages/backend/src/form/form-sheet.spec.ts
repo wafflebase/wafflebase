@@ -5,9 +5,16 @@ import type {
   FormQuestion,
 } from '@wafflebase/core/forms';
 import {
+  applyWorksheetShift,
   createSpreadsheetDocument,
+  createWorksheet,
   createWorksheetCellKey,
+  getWorksheetCell,
+  normalizeStoredCell,
+  parseRef,
+  writeWorksheetCell,
   type SpreadsheetDocument,
+  type Worksheet,
 } from '@wafflebase/sheets';
 import { MAX_VALIDATION_PATTERN } from '@wafflebase/core/forms';
 import {
@@ -946,5 +953,105 @@ describe('sheet labels by locale', () => {
     const { tabId, name } = createResponseTab(root, FORM, [NAME]);
     expect(name).toBe('Form responses');
     expect(formTabMeta(root, tabId, FORM)!.meta.locale).toBeUndefined();
+  });
+});
+
+/** `axisVersion: 2`; see docs/design/sheets/sparse-axis.md. */
+describe('response tab on a sparse worksheet', () => {
+  const at = new Date('2026-12-18T09:30:05.123Z');
+
+  const shift = (
+    ws: Worksheet,
+    axis: 'row' | 'column',
+    index: number,
+    count: number,
+  ) =>
+    applyWorksheetShift({
+      ws,
+      axis,
+      index,
+      count,
+      normalizeCell: normalizeStoredCell,
+    });
+
+  /** A tab whose form is bound to numbered ids: header in row 3, B:C. */
+  function boundTab() {
+    const ws = createWorksheet({ axisVersion: 2 });
+    writeWorksheetCell(ws, parseRef('B3'), { v: 'Timestamp (UTC)' });
+    writeWorksheetCell(ws, parseRef('C3'), { v: 'Old title' });
+    const meta: Parameters<typeof applySubmissions>[0] = {
+      formId: FORM,
+      columns: { qname: 'c_3' },
+      timestampColId: 'c_2',
+      headerRowId: 'r_3',
+      lastAppliedSeq: 0,
+    };
+    const text = (ref: string) => getWorksheetCell(ws, parseRef(ref))?.v;
+    return { ws, meta, text };
+  }
+
+  it('syncs the header, appends below it and reads the rows back', () => {
+    const { ws, meta, text } = boundTab();
+    const def = definition([NAME, COLOR]);
+    const result = apply(meta, ws, def, [
+      { seq: 1, answers: { qname: 'Ann', qcolor: ['r'] }, submittedAt: at },
+      { seq: 2, answers: { qname: 'Bo' }, submittedAt: at },
+    ]);
+    expect(result).toEqual({ lastAppliedSeq: 2, appended: 2 });
+    // Only the two responses and the new column are stored on the axes.
+    expect(ws.rowOrder).toHaveLength(2);
+    expect(ws.colOrder).toHaveLength(1);
+    expect(['B3', 'C3', 'D3'].map(text)).toEqual([
+      'Timestamp (UTC)',
+      'Name',
+      'Colors',
+    ]);
+    expect(['B4', 'C4', 'D4'].map(text)).toEqual([
+      '2026-12-18 09:30:05',
+      'Ann',
+      'Red',
+    ]);
+    expect(text('C5')).toBe('Bo');
+    // Keyed by the column's position, not by where its token is stored.
+    expect(ws.colWidths).toEqual({ '4': QUESTION_COLUMN_WIDTH });
+
+    const page = readResponses(meta, ws, def, 0, 10);
+    expect(page.columns.map((c) => c.title)).toEqual([
+      'Timestamp (UTC)',
+      'Name',
+      'Colors',
+    ]);
+    expect(page.rows.map((r) => r.slice(1))).toEqual([
+      ['Ann', 'Red'],
+      ['Bo', ''],
+    ]);
+    expect(page.anchorColId).toBe('c_2');
+    expect(page.total).toBe(2);
+  });
+
+  it('follows the header row, and rebinds a deleted column', () => {
+    const { ws, meta, text } = boundTab();
+    shift(ws, 'row', 1, 2);
+    shift(ws, 'column', 3, -1);
+    apply(meta, ws, definition([NAME]), [
+      { seq: 1, answers: { qname: 'Ann' }, submittedAt: at },
+    ]);
+    expect(meta.columns.qname).not.toBe('c_3');
+    expect(text('C5')).toBe('Name');
+    expect(text('C6')).toBe('Ann');
+  });
+
+  it('treats a deleted header row as gone', () => {
+    const { ws, meta } = boundTab();
+    shift(ws, 'row', 3, -1);
+    expect(syncHeaderTitles(meta, ws, definition([NAME]))).toBe(0);
+    expect(Object.keys(ws.cells)).toEqual([]);
+  });
+
+  it('moves id-keyed widths onto the resolved position', () => {
+    const { ws } = boundTab();
+    ws.colWidths = { c_3: 210, c_9999999999999999: 5 };
+    expect(repairColumnWidthKeys(ws)).toBe(2);
+    expect(ws.colWidths).toEqual({ '3': 210 });
   });
 });

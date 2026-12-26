@@ -184,6 +184,43 @@ describe('hashRootJson axis-id renaming is injective', () => {
   });
 });
 
+/** `axisVersion: 2`; see docs/design/sheets/sparse-axis.md. */
+describe('hashRootJson on a sparse worksheet', () => {
+  /** Row `id` inserted after numbered row 2, with text in it and in row 5. */
+  const root = (id: string, cells: Record<string, unknown> = {}): string =>
+    JSON.stringify({
+      sheets: {
+        tab: {
+          axisVersion: 2,
+          rowOrder: [`${id}@2`],
+          colOrder: [],
+          cells: {
+            [`${id}|c_1`]: { v: 'new' },
+            'r_5|c_1': { v: 'x' },
+            ...cells,
+          },
+        },
+      },
+    });
+
+  it('agrees across mintings of an inserted row', () => {
+    expect(hashRootJson(root('rnew1'))).toBe(hashRootJson(root('rnew2')));
+  });
+
+  it('moves when a cell sits under another numbered row', () => {
+    expect(hashRootJson(root('rnew1', { 'r_6|c_1': { v: 'y' } }))).not.toBe(
+      hashRootJson(root('rnew1', { 'r_7|c_1': { v: 'y' } })),
+    );
+  });
+
+  it('moves when a cell is injected under a positional-looking key', () => {
+    // `r_5` resolves to the sixth row, so it renames to `r5|c0`.
+    expect(hashRootJson(root('rnew1', { 'r5|c0': { v: 'evil' } }))).not.toBe(
+      hashRootJson(root('rnew1')),
+    );
+  });
+});
+
 describe('writeContent', () => {
   const content = {
     kind: 'note',

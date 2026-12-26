@@ -6,6 +6,7 @@ import {
 import yorkie, { Document as YorkieDocument } from '@yorkie-js/sdk';
 import {
   createSpreadsheetDocument,
+  createWorksheet,
   getWorksheetCell,
   parseRef,
   writeWorksheetCell,
@@ -664,6 +665,150 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
       expect(doc.getRoot().sheets['tab-2'].charts!.c1.sourceRange).not.toBe(
         'A2:B4',
       );
+    });
+  });
+
+  /** `axisVersion: 2`; see docs/design/sheets/sparse-axis.md. */
+  describe('on a sparse worksheet', () => {
+    const ws = () => doc.getRoot().sheets[TAB];
+
+    beforeEach(() => {
+      doc.update((root) => {
+        root.sheets[TAB] = createWorksheet({ axisVersion: 2 });
+      });
+    });
+
+    it('inserts far down, storing only the new rows', async () => {
+      seed({ A999990: 'above', A999991: 'below', B1: 'top' });
+      doc.update((root) => {
+        writeWorksheetCell(root.sheets[TAB], parseRef('C1'), {
+          v: 'stale',
+          f: '=A999991',
+        });
+      });
+      await controller.insertAxis(WS, DOC, TAB, {
+        axis: 'row',
+        index: 999991,
+        count: 2,
+      });
+      expect(ws().rowOrder).toHaveLength(2);
+      expect(read('A999990')).toBe('above');
+      expect(read('A999991')).toBeUndefined();
+      expect(read('A999993')).toBe('below');
+      expect(read('B1')).toBe('top');
+      expect(getWorksheetCell(ws(), parseRef('C1'))).toEqual({ f: '=A999993' });
+    });
+
+    it('refuses an insert that pushes data off the grid', async () => {
+      seed({ A1000000: 'last' });
+      const insert = (index: number, count: number) =>
+        controller.insertAxis(WS, DOC, TAB, { axis: 'row', index, count });
+      await expect(insert(5, 1)).rejects.toBeInstanceOf(BadRequestException);
+      expect(read('A1000000')).toBe('last');
+
+      await controller.deleteAxis(WS, DOC, TAB, {
+        axis: 'row',
+        index: 1,
+        count: 2,
+      });
+      await insert(5, 2);
+      expect(read('A1000000')).toBe('last');
+    });
+
+    it('refuses more inserted columns than the grid has', async () => {
+      doc.update((root) => {
+        const order = root.sheets[TAB].colOrder;
+        for (let n = 1; n <= 18277; n++) order.push(`cx${n}`);
+      });
+      const insert = (count: number) =>
+        controller.insertAxis(WS, DOC, TAB, { axis: 'column', index: 1, count });
+      await expect(insert(2)).rejects.toBeInstanceOf(BadRequestException);
+      const move = (count: number) =>
+        controller.moveAxis(WS, DOC, TAB, {
+          axis: 'column',
+          srcIndex: 5,
+          count,
+          dstIndex: 1,
+        });
+      await expect(move(2)).rejects.toBeInstanceOf(BadRequestException);
+      await insert(1);
+    });
+
+    it('refuses a delete once the order holds too many edits', async () => {
+      doc.update((root) => {
+        root.sheets[TAB].rowOrder = Array.from(
+          { length: 100000 },
+          (_, n) => `-${n + 1}-${n + 1}`,
+        );
+      });
+      await expect(
+        controller.deleteAxis(WS, DOC, TAB, { axis: 'row', index: 1, count: 1 }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('does not take stored column removals for columns', async () => {
+      seed({ A1: 'first' });
+      doc.update((root) => {
+        const order = root.sheets[TAB].colOrder;
+        for (let n = 1; n <= 18278; n++) order.push(`-${n + 9}-${n + 9}`);
+      });
+      await controller.insertAxis(WS, DOC, TAB, {
+        axis: 'column',
+        index: 1,
+        count: 1,
+      });
+      expect(read('B1')).toBe('first');
+    });
+
+    it('deletes far down, storing one removal', async () => {
+      seed({ A999990: 'above', A999991: 'gone', A999995: 'below' });
+      await controller.deleteAxis(WS, DOC, TAB, {
+        axis: 'row',
+        index: 999991,
+        count: 3,
+      });
+      expect(Array.from(ws().rowOrder)).toEqual(['-999991-999993']);
+      expect(read('A999990')).toBe('above');
+      expect(read('A999992')).toBe('below');
+      expect(Object.keys(ws().cells)).toHaveLength(2);
+    });
+
+    it('moves a far row to the top, storing only that row', async () => {
+      seed({ A1: 'first', A1000000: 'last' });
+      await controller.moveAxis(WS, DOC, TAB, {
+        axis: 'row',
+        srcIndex: 1000000,
+        count: 1,
+        dstIndex: 1,
+      });
+      expect([...ws().rowOrder]).toEqual(['r_1000000']);
+      expect(read('A1')).toBe('last');
+      expect(read('A2')).toBe('first');
+    });
+
+    it('clears a far range', async () => {
+      seed({ A1: 'keep', A999999: 'x', B1000000: 'y' });
+      await expect(
+        controller.clearRange(WS, DOC, TAB, { range: 'A999999:B1000000' }),
+      ).resolves.toEqual({ cleared: 2 });
+      expect(Object.keys(ws().cells)).toEqual(['r_1|c_1']);
+    });
+
+    // Each inserted or moved row is stored, so `count` is still capped.
+    it('caps the rows one insert or move may store', async () => {
+      const count = MaxAxisEntries + 1;
+      await expect(
+        controller.insertAxis(WS, DOC, TAB, { axis: 'row', index: 1, count }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.moveAxis(WS, DOC, TAB, {
+          axis: 'row',
+          srcIndex: 1,
+          count,
+          dstIndex: 500000,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(ws().rowOrder).toHaveLength(0);
     });
   });
 });

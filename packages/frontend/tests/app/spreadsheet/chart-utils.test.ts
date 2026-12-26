@@ -149,3 +149,24 @@ test("chartAfter goes around the charts and says where each is", () => {
   expect(chartAfter(charts, "a")).toEqual({ id: "b", cell: undefined });
   expect(chartAfter(charts, "b").id).toBe("a");
 });
+
+test("charts the rows a sparse worksheet shows, inserted ones included", () => {
+  const sheet = createWorksheet({ axisVersion: 2 });
+  const at = 500_000;
+  writeWorksheetCell(sheet, { r: at, c: 1 }, { v: "Item" });
+  writeWorksheetCell(sheet, { r: at, c: 2 }, { v: "Cost" });
+  writeWorksheetCell(sheet, { r: at + 1, c: 1 }, { v: "Rent" });
+  writeWorksheetCell(sheet, { r: at + 1, c: 2 }, { v: "700" });
+  sheet.rowOrder.push("rnew1@3");
+
+  const root = {
+    tabs: { t: { id: "t", name: "S", type: "sheet" as const } },
+    tabOrder: ["t"],
+    sheets: { t: sheet },
+  };
+  const { entries } = buildPieDataset(root, {
+    sourceTabId: "t",
+    sourceRange: `A${at + 1}:B${at + 2}`,
+  });
+  expect(entries).toMatchObject([{ name: "Rent", value: 700 }]);
+});

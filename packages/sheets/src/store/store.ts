@@ -20,6 +20,7 @@ import type {
   RangeAnchor,
   SelectionPresence,
 } from '../model/workbook/anchor-conversion';
+import type { AxisIndex } from '../model/workbook/axis-index';
 import { RangeStylePatch } from '../model/worksheet/range-styles';
 import type { Comment, CommentAnchor, CommentAuthor, Thread } from '../comment/types';
 
@@ -308,27 +309,18 @@ export interface Store {
   ): void;
 
   /**
-   * `getRowOrder` returns the current row axis ID ordering.
+   * `getAxisIndex` returns the current order of an axis: a snapshot that maps
+   * indexes to axis IDs and back. The same object comes back until the order
+   * changes, so comparing two results tells whether it did.
    */
-  getRowOrder(): string[];
-
-  /**
-   * `getColOrder` returns the current column axis ID ordering.
-   */
-  getColOrder(): string[];
-
-  /**
-   * `getAxisCoverage` returns how many row/column axis IDs exist, without
-   * copying them. Callers use it to size a request to `ensureAxisOrder`,
-   * which is why it must stay cheap — `getRowOrder()` copies the whole axis.
-   */
-  getAxisCoverage(): { rows: number; cols: number };
+  getAxisIndex(axis: Axis): AxisIndex;
 
   /**
    * `ensureAxisOrder` ensures the row/col axis orders have at least the
-   * given number of entries, creating new axis IDs if needed. Coverage is
-   * dense — reaching row N costs N entries — so callers must bound how far
-   * past `getAxisCoverage()` they ask it to go.
+   * given number of entries, creating new axis IDs if needed. On a dense axis
+   * reaching row N costs N entries, so callers must bound how far past
+   * `getAxisIndex(axis).length` they ask it to go. A sparse axis has every ID
+   * already, so this does nothing.
    */
   ensureAxisOrder(minRows: number, minCols: number): void;
 

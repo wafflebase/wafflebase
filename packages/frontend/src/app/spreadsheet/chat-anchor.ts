@@ -2,8 +2,11 @@ import {
   anchorToRef,
   toColumnLabel,
   toSref,
+  worksheetAxes,
+  type AxisIndex,
   type Range,
   type SelectionType,
+  type WorksheetGridShape,
 } from "@wafflebase/sheets";
 import {
   MAX_ANCHOR_LABEL,
@@ -53,19 +56,19 @@ export function sheetChatAnchor({
   tabName,
   range,
   selectionType,
-  rowOrder,
-  colOrder,
+  rows,
+  cols,
 }: {
   tabId: string;
   tabName: string;
   range: Range;
   selectionType?: SelectionType;
-  rowOrder: readonly string[];
-  colOrder: readonly string[];
+  rows: AxisIndex;
+  cols: AxisIndex;
 }): SheetAnchor | null {
   const [from, to] = normalize(range);
-  const rowId = rowOrder[from.r - 1];
-  const colId = colOrder[from.c - 1];
+  const rowId = rows.idAt(from.r);
+  const colId = cols.idAt(from.c);
   if (!rowId || !colId) return null;
   const where = selectionType === "all" ? "" : `!${rangeText([from, to], selectionType)}`;
   return {
@@ -89,10 +92,7 @@ export interface SheetSendSource {
 /** The parts of a spreadsheet root "Send to chat" reads. */
 export interface SheetSendRoot {
   tabs: Record<string, { name?: string } | undefined>;
-  sheets: Record<
-    string,
-    { rowOrder?: Iterable<string>; colOrder?: Iterable<string> } | undefined
-  >;
+  sheets: Record<string, WorksheetGridShape | undefined>;
 }
 
 /**
@@ -114,8 +114,7 @@ export function sheetSendToChatAnchor(
     tabName: root.tabs[tabId]?.name ?? "",
     range,
     selectionType: sheet.getSelectionType(),
-    rowOrder: Array.from(ws.rowOrder ?? []),
-    colOrder: Array.from(ws.colOrder ?? []),
+    ...worksheetAxes(ws),
   });
 }
 
@@ -125,10 +124,10 @@ export function sheetSendToChatAnchor(
  */
 export function resolveSheetChatAnchor(
   anchor: SheetAnchor,
-  rowOrder: string[],
-  colOrder: string[],
+  rows: AxisIndex,
+  cols: AxisIndex,
 ): Range | null {
-  const from = anchorToRef(anchor, rowOrder, colOrder);
+  const from = anchorToRef(anchor, rows, cols);
   if (!from) return null;
   return [
     from,

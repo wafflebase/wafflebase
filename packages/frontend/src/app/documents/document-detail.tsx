@@ -70,7 +70,12 @@ import type {
   CommentAnchor,
   UndoSelection,
 } from "@wafflebase/sheets";
-import { cellAnchorToSref, duplicateTab } from "@wafflebase/sheets";
+import {
+  cellAnchorToSref,
+  duplicateTab,
+  worksheetAxes,
+  type WorksheetAxes,
+} from "@wafflebase/sheets";
 import { getLocale } from "@wafflebase/core/i18n";
 import {
   isJumpableSheetTab,
@@ -359,6 +364,19 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     );
   }, [docRoot]);
 
+  // Each tab's axes, resolved once per root change however many threads the
+  // panel labels.
+  const commentAxes = useMemo(() => {
+    const cache = new Map<string, WorksheetAxes>();
+    return (tabId: string): WorksheetAxes | undefined => {
+      const ws = docRoot?.sheets?.[tabId];
+      if (!ws) return undefined;
+      let axes = cache.get(tabId);
+      if (!axes) cache.set(tabId, (axes = worksheetAxes(ws)));
+      return axes;
+    };
+  }, [docRoot]);
+
   // Jump to the anchor cell: switch tab if needed, then signal SheetView to focus the cell.
   const handleJumpToCell = useCallback(
     (anchor: CommentAnchor) => {
@@ -369,10 +387,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
       const sref = cellAnchorToSref(
         { rowId: anchor.rowId, colId: anchor.colId },
-        {
-          rowOrder: Array.from(ws.rowOrder ?? []) as string[],
-          colOrder: Array.from(ws.colOrder ?? []) as string[],
-        },
+        worksheetAxes(ws),
       );
       if (!sref) return;
 
@@ -424,11 +439,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       if (!root || !isJumpableSheetTab(root.tabs?.[anchor.tabId])) return false;
       const ws = root.sheets?.[anchor.tabId];
       if (!ws) return false;
-      const range = resolveSheetChatAnchor(
-        anchor,
-        Array.from(ws.rowOrder ?? []) as string[],
-        Array.from(ws.colOrder ?? []) as string[],
-      );
+      const { rows, cols } = worksheetAxes(ws);
+      const range = resolveSheetChatAnchor(anchor, rows, cols);
       if (!range) return false;
       undoJumpSeq.current += 1;
       setActiveTabId(anchor.tabId);
@@ -988,14 +1000,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
               onJumpTo={(t) => handleJumpToCell(t.anchor)}
               onClose={() => setCommentsPanelOpen(false)}
               renderAnchorLabel={(t) => {
-                const ws = doc?.getRoot().sheets?.[t.anchor.tabId];
-                if (!ws) return null;
+                const axes = commentAxes(t.anchor.tabId);
+                if (!axes) return null;
                 const sref = cellAnchorToSref(
                   { rowId: t.anchor.rowId, colId: t.anchor.colId },
-                  {
-                    rowOrder: Array.from(ws.rowOrder ?? []) as string[],
-                    colOrder: Array.from(ws.colOrder ?? []) as string[],
-                  },
+                  axes,
                 );
                 return sref ? <span>{sref}</span> : null;
               }}

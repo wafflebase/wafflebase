@@ -3,6 +3,14 @@ import type { Axis, Cell, CellStyle, Ref, Sref } from '../core/types';
 import { resolveRangeStyleAt } from '../worksheet/range-styles';
 import type { RangeStylePatch } from '../worksheet/range-styles';
 import {
+  AxisIndex,
+  isSparseWorksheet,
+  worksheetAxes,
+  type WorksheetAxes,
+} from './axis-index';
+import type { CellAnchor } from './anchor-conversion';
+import { insertAxisIds } from './axis-edit';
+import {
   createWorksheetAxisId,
   createWorksheetCellKey,
   parseWorksheetCellKey,
@@ -51,7 +59,8 @@ function ensureWorksheetGrid(
   ws.nextRowId ??= ws.rowOrder.length + 1;
   ws.nextColId ??= ws.colOrder.length + 1;
 
-  if (minRef) {
+  // A sparse axis already has an ID for every row and column.
+  if (minRef && !isSparseWorksheet(ws)) {
     ensureAxisLength(ws, 'row', minRef.r);
     ensureAxisLength(ws, 'column', minRef.c);
   }
@@ -78,16 +87,39 @@ export function ensureWorksheetExtent(
   ensureWorksheetGrid(ws, ref);
 }
 
+/**
+ * The key `ref` is stored under, or undefined past the end of a dense axis.
+ *
+ * Resolving a sparse axis reads all of its entries, so a loop over cells should
+ * build `axes` once with `worksheetAxes(ws)` and pass it in. Cell writes never
+ * change a sparse axis, so it stays valid for the whole loop. A dense worksheet
+ * ignores `axes`: writes grow it, and reading one entry is already cheap.
+ */
+export function worksheetCellKeyAt(
+  ws: WorksheetGridShape,
+  ref: Ref,
+  axes?: WorksheetAxes,
+): string | undefined {
+  let rowId: string | undefined;
+  let colId: string | undefined;
+  if (isSparseWorksheet(ws)) {
+    const { rows, cols } = axes?.rows.sparse ? axes : worksheetAxes(ws);
+    rowId = rows.idAt(ref.r);
+    colId = cols.idAt(ref.c);
+  } else {
+    rowId = ws.rowOrder?.[ref.r - 1];
+    colId = ws.colOrder?.[ref.c - 1];
+  }
+  return rowId && colId ? createWorksheetCellKey(rowId, colId) : undefined;
+}
+
 export function getWorksheetCell(
   ws: WorksheetGridShape,
   ref: Ref,
+  axes?: WorksheetAxes,
 ): Cell | undefined {
-  const rowId = ws.rowOrder?.[ref.r - 1];
-  const colId = ws.colOrder?.[ref.c - 1];
-  if (!rowId || !colId) {
-    return undefined;
-  }
-  return ws.cells?.[createWorksheetCellKey(rowId, colId)];
+  const key = worksheetCellKeyAt(ws, ref, axes);
+  return key ? ws.cells?.[key] : undefined;
 }
 
 /**
@@ -108,8 +140,9 @@ export function resolveWorksheetCellStyle(
   ws: WorksheetStyleShape,
   ref: Ref,
   cellStyle?: CellStyle,
+  axes?: WorksheetAxes,
 ): CellStyle | undefined {
-  const cell = cellStyle ?? getWorksheetCell(ws, ref)?.s;
+  const cell = cellStyle ?? getWorksheetCell(ws, ref, axes)?.s;
   const sheetStyle = ws.sheetStyle;
   const colStyle = ws.colStyles?.[String(ref.c)];
   const rowStyle = ws.rowStyles?.[String(ref.r)];
@@ -126,17 +159,16 @@ function setWorksheetGridCell(
   ws: WorksheetGridShape,
   ref: Ref,
   cell: Cell | undefined,
+  axes?: WorksheetAxes,
 ): void {
   ensureWorksheetGrid(ws, ref);
   const cells = ws.cells;
 
-  const rowId = ws.rowOrder?.[ref.r - 1];
-  const colId = ws.colOrder?.[ref.c - 1];
-  if (!rowId || !colId || !cells) {
+  const key = worksheetCellKeyAt(ws, ref, axes);
+  if (!key || !cells) {
     return;
   }
 
-  const key = createWorksheetCellKey(rowId, colId);
   if (cell) {
     cells[key] = cell;
     return;
@@ -146,20 +178,28 @@ function setWorksheetGridCell(
 
 export function getWorksheetEntries(
   ws: WorksheetGridShape,
+  axes?: WorksheetAxes,
 ): Array<[Sref, Cell]> {
   const rowOrder = ws.rowOrder ?? [];
   const colOrder = ws.colOrder ?? [];
   const rowIndex = new Map<string, number>();
   const colIndex = new Map<string, number>();
 
-  rowOrder.forEach((rowId, index) => rowIndex.set(rowId, index + 1));
-  colOrder.forEach((colId, index) => colIndex.set(colId, index + 1));
+  const sparse = isSparseWorksheet(ws)
+    ? axes?.rows.sparse
+      ? axes
+      : worksheetAxes(ws)
+    : undefined;
+  if (!sparse) {
+    rowOrder.forEach((rowId, index) => rowIndex.set(rowId, index + 1));
+    colOrder.forEach((colId, index) => colIndex.set(colId, index + 1));
+  }
 
   const entries: Array<[Sref, Cell]> = [];
   for (const [key, cell] of safeWorksheetRecordEntries(ws.cells)) {
     const { rowId, colId } = parseWorksheetCellKey(key);
-    const row = rowIndex.get(rowId);
-    const col = colIndex.get(colId);
+    const row = sparse ? sparse.rows.indexOf(rowId) : rowIndex.get(rowId);
+    const col = sparse ? sparse.cols.indexOf(colId) : colIndex.get(colId);
     if (!row || !col) {
       continue;
     }
@@ -169,8 +209,11 @@ export function getWorksheetEntries(
   return entries;
 }
 
-export function getWorksheetKeys(ws: WorksheetGridShape): Sref[] {
-  return getWorksheetEntries(ws).map(([sref]) => sref);
+export function getWorksheetKeys(
+  ws: WorksheetGridShape,
+  axes?: WorksheetAxes,
+): Sref[] {
+  return getWorksheetEntries(ws, axes).map(([sref]) => sref);
 }
 
 export function forEachWorksheetStoredCell(
@@ -186,28 +229,30 @@ export function writeWorksheetCell(
   ws: WorksheetGridShape,
   ref: Ref,
   cell: Cell | undefined,
+  axes?: WorksheetAxes,
 ): void {
   if (cell !== undefined) {
     ensureWorksheetGrid(ws, ref);
-    setWorksheetGridCell(ws, ref, cell);
+    setWorksheetGridCell(ws, ref, cell, axes);
     return;
   }
 
-  if (getWorksheetCell(ws, ref) === undefined) {
+  if (getWorksheetCell(ws, ref, axes) === undefined) {
     return;
   }
 
   ensureWorksheetGrid(ws, ref);
-  setWorksheetGridCell(ws, ref, undefined);
+  setWorksheetGridCell(ws, ref, undefined, axes);
 }
 
 export function updateWorksheetCell(
   ws: WorksheetGridShape,
   ref: Ref,
   updater: (current: Cell | undefined) => Cell | undefined,
+  axes?: WorksheetAxes,
 ): void {
-  const current = getWorksheetCell(ws, ref);
-  writeWorksheetCell(ws, ref, updater(current));
+  const current = getWorksheetCell(ws, ref, axes);
+  writeWorksheetCell(ws, ref, updater(current), axes);
 }
 
 export function replaceWorksheetCells(
@@ -232,8 +277,9 @@ export function replaceWorksheetCells(
   }
   ensureWorksheetExtent(ws, extent);
 
+  const axes = isSparseWorksheet(ws) ? worksheetAxes(ws) : undefined;
   for (const [ref, cell] of entries) {
-    setWorksheetGridCell(ws, ref, cell);
+    setWorksheetGridCell(ws, ref, cell, axes);
   }
 }
 
@@ -299,6 +345,29 @@ function holdsData(cell: Cell | undefined): boolean {
 }
 
 /**
+ * The furthest row or column of a sparse worksheet that any cell is stored in,
+ * or 0. Reads the cell keys only.
+ */
+export function lastStoredIndex(ws: WorksheetGridShape, axis: Axis): number {
+  const index = AxisIndex.from(ws, axis);
+  let last = 0;
+  for (const key of safeWorksheetRecordKeys(ws.cells)) {
+    const { rowId, colId } = parseWorksheetCellKey(key);
+    last = Math.max(last, index.indexOf(axis === 'row' ? rowId : colId) ?? 0);
+  }
+  return last;
+}
+
+/** The axis IDs of the cell at `ref`, or null past the end of a dense axis. */
+export function cellAnchorAt(
+  ws: WorksheetGridShape,
+  ref: Ref,
+): CellAnchor | null {
+  const key = worksheetCellKeyAt(ws, ref);
+  return key ? parseWorksheetCellKey(key) : null;
+}
+
+/**
  * `findAppendPosition` returns the axis index right after the last row (or
  * column) that holds data, or 0 when none does, together with every axis id
  * already in use — the ones in the order plus any that still key a cell — so
@@ -308,7 +377,6 @@ function findAppendPosition(
   ws: WorksheetGridShape,
   axis: Axis,
 ): { index: number; existing: Set<string> } {
-  const order = (axis === 'row' ? ws.rowOrder : ws.colOrder) ?? [];
   const existing = new Set<string>();
   const withData = new Set<string>();
 
@@ -322,6 +390,14 @@ function findAppendPosition(
   }
 
   let index = 0;
+  if (isSparseWorksheet(ws)) {
+    const ids = AxisIndex.from(ws, axis);
+    for (const id of ids.listedIds()) existing.add(id);
+    for (const id of withData) index = Math.max(index, ids.indexOf(id) ?? 0);
+    return { index, existing };
+  }
+
+  const order = (axis === 'row' ? ws.rowOrder : ws.colOrder) ?? [];
   order.forEach((id, i) => {
     existing.add(id);
     if (withData.has(id)) {
@@ -360,7 +436,7 @@ export function appendWorksheetColumns(
   }
   const { index, existing } = findAppendPosition(ws, 'column');
   const created = mintWorksheetAxisIds('c', existing, count);
-  ws.colOrder!.splice(index, 0, ...created);
+  insertAxisIds(ws, 'column', index + 1, created);
   return created;
 }
 
@@ -386,7 +462,7 @@ export function appendWorksheetRows(
   }
   const { index, existing } = findAppendPosition(ws, 'row');
   const created = mintWorksheetAxisIds('r', existing, rows.length);
-  ws.rowOrder!.splice(index, 0, ...created);
+  insertAxisIds(ws, 'row', index + 1, created);
 
   const cells = ws.cells!;
   rows.forEach((row, i) => {
@@ -429,6 +505,26 @@ export function readWorksheetRowEntriesByColumnIds(
   const cells = ws.cells;
   const rows: Array<{ rowId: string; values: string[] }> = [];
   if (!cells || colIds.length === 0) {
+    return rows;
+  }
+
+  if (isSparseWorksheet(ws)) {
+    // Most rows are not listed, so start from the cells that exist.
+    const index = AxisIndex.from(ws, 'row');
+    const wanted = new Set(colIds);
+    const found = new Map<string, number>();
+    for (const key of safeWorksheetRecordKeys(cells)) {
+      const { rowId, colId } = parseWorksheetCellKey(key);
+      if (!wanted.has(colId) || found.has(rowId)) continue;
+      const row = index.indexOf(rowId);
+      if (row !== undefined && row >= fromRow) found.set(rowId, row);
+    }
+    for (const [rowId] of [...found].sort((a, b) => a[1] - b[1])) {
+      const values = colIds.map(
+        (colId) => cells[createWorksheetCellKey(rowId, colId)]?.v ?? '',
+      );
+      if (values.some((value) => value !== '')) rows.push({ rowId, values });
+    }
     return rows;
   }
 

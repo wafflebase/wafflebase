@@ -6,10 +6,15 @@ import type { FormDefinition } from '@wafflebase/core/forms';
 import {
   cloneConditionalFormatRule,
   initialSpreadsheetDocument,
+  isSparseWorksheet,
   parseRef,
   replaceWorksheetCells,
+  worksheetAxes,
 } from '@wafflebase/sheets';
-import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import type {
+  SpreadsheetDocument,
+  WorksheetGridShape,
+} from '@wafflebase/sheets';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../database/prisma.service';
 import {
@@ -132,6 +137,11 @@ const POSITIONAL_NAME = /^~*[rc]\d+$/;
  * injectivity `seed-templates.spec.ts` tests, kept so a future change to the
  * renaming fails loudly instead of hashing two worksheets alike.
  *
+ * A sparse worksheet (`axisVersion: 2`) resolves each id to its position the
+ * same way, computed ids included; ids map to positions one to one, so the
+ * renaming stays injective. The order there holds tokens (`<id>@<k>`), whose id
+ * part is renamed and whose anchor is kept.
+ *
  * Only structure is renamed: the `cells` map's keys, but never a cell's own
  * members (see the end of this function).
  */
@@ -141,20 +151,30 @@ function renameAxisIds(ws: unknown): unknown {
     rowOrder?: unknown;
     colOrder?: unknown;
   };
+  const sparse = isSparseWorksheet(ws as WorksheetGridShape)
+    ? worksheetAxes(ws as WorksheetGridShape)
+    : undefined;
   const names = new Map<string, string>();
-  if (Array.isArray(rowOrder)) {
+  if (!sparse && Array.isArray(rowOrder)) {
     rowOrder.forEach(
       (id, i) => typeof id === 'string' && names.set(id, `r${i}`),
     );
   }
-  if (Array.isArray(colOrder)) {
+  if (!sparse && Array.isArray(colOrder)) {
     colOrder.forEach(
       (id, i) => typeof id === 'string' && names.set(id, `c${i}`),
     );
   }
+  const nameOf = (id: string): string | undefined => {
+    if (!sparse) return names.get(id);
+    const row = sparse.rows.indexOf(id);
+    if (row !== undefined) return `r${row - 1}`;
+    const col = sparse.cols.indexOf(id);
+    return col === undefined ? undefined : `c${col - 1}`;
+  };
   // Cell keys are `<rowId>|<colId>`; anything else is a bare id or not one.
   const renamePart = (part: string): string => {
-    const name = names.get(part);
+    const name = nameOf(part);
     if (name !== undefined) return name;
     return POSITIONAL_NAME.test(part) ? `~${part}` : part;
   };
@@ -197,11 +217,21 @@ function renameAxisIds(ws: unknown): unknown {
   // so a cell is hashed exactly as stored and only the `cells` map's *keys*
   // are renamed. Walking into a cell would fold text that equals an axis id
   // into that id's positional name.
-  return rebuild(ws, (key, member) =>
-    key === 'cells' && member && typeof member === 'object'
-      ? rebuild(member, (_, cell) => cell)
-      : walk(member),
-  );
+  return rebuild(ws, (key, member) => {
+    if (key === 'cells' && member && typeof member === 'object') {
+      return rebuild(member, (_, cell) => cell);
+    }
+    if (
+      sparse &&
+      (key === 'rowOrder' || key === 'colOrder') &&
+      Array.isArray(member)
+    ) {
+      return (member as string[]).map((token) =>
+        token.split('@').map(renamePart).join('@'),
+      );
+    }
+    return walk(member);
+  });
 }
 
 /**

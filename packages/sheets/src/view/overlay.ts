@@ -2,6 +2,7 @@ import { readableTextColor } from '@wafflebase/core/tokens';
 import { MergeSpan, Ref, Range, Ranges, SelectionType } from '../model/core/types';
 import type { SelectionPresence } from '../model/workbook/anchor-conversion';
 import { anchorToRef, rangeAnchorToRange } from '../model/workbook/anchor-conversion';
+import type { AxisIndex } from '../model/workbook/axis-index';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { parseRef, toSref, isSameRange } from '../model/core/coordinates';
 import { Theme, ThemeKey, getThemeColor, getPeerCursorColor, getFormulaRangeColor } from './theme';
@@ -157,8 +158,8 @@ export class Overlay {
     searchCurrentIndex?: number,
     visiblePeerLabels?: Set<string>,
     cellDragMovePreview?: Range,
-    rowOrder?: string[],
-    colOrder?: string[],
+    rows?: AxisIndex,
+    cols?: AxisIndex,
     sheetDimension?: { rows: number; columns: number },
   ) {
     this.canvas.width = 0;
@@ -217,8 +218,8 @@ export class Overlay {
         colDim,
         mergeData,
         visiblePeerLabels,
-        rowOrder,
-        colOrder,
+        rows,
+        cols,
         sheetDimension,
       );
       this.renderFilterRangeSimple(ctx, filterRange, scroll, rowDim, colDim);
@@ -239,10 +240,10 @@ export class Overlay {
         let peerRef: Ref | null = null;
         let peerRanges: Range[] = [];
 
-        if (presence.selection && rowOrder && colOrder) {
-          peerRef = anchorToRef(presence.selection.activeCell, rowOrder, colOrder);
+        if (presence.selection && rows && cols) {
+          peerRef = anchorToRef(presence.selection.activeCell, rows, cols);
           for (const rangeAnchor of presence.selection.ranges) {
-            const range = rangeAnchorToRange(rangeAnchor, rowOrder, colOrder, sheetDimension);
+            const range = rangeAnchorToRange(rangeAnchor, rows, cols, sheetDimension);
             if (range) peerRanges.push(range);
           }
         } else if (presence.activeCell) {
@@ -638,8 +639,8 @@ export class Overlay {
       coverToAnchor: Map<string, string>;
     },
     visiblePeerLabels?: Set<string>,
-    rowOrder?: string[],
-    colOrder?: string[],
+    rows?: AxisIndex,
+    cols?: AxisIndex,
     sheetDimension?: { rows: number; columns: number },
   ): void {
     const cellPeers = new Map<string, Array<{ clientID: string; username: string; rect: BoundingRect }>>();
@@ -648,11 +649,11 @@ export class Overlay {
       let peerActiveCell: Ref | null = null;
       let peerRanges: Range[] = [];
 
-      if (presence.selection && rowOrder && colOrder) {
+      if (presence.selection && rows && cols) {
         // New format: axis ID based
-        peerActiveCell = anchorToRef(presence.selection.activeCell, rowOrder, colOrder);
+        peerActiveCell = anchorToRef(presence.selection.activeCell, rows, cols);
         for (const rangeAnchor of presence.selection.ranges) {
-          const range = rangeAnchorToRange(rangeAnchor, rowOrder, colOrder, sheetDimension);
+          const range = rangeAnchorToRange(rangeAnchor, rows, cols, sheetDimension);
           if (range) peerRanges.push(range);
         }
       } else if (presence.activeCell) {

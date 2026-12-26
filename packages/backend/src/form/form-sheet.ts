@@ -7,6 +7,7 @@ import type {
 } from '@wafflebase/core/forms';
 import { formatFormAnswer, formQuestions } from '@wafflebase/core/forms';
 import {
+  AxisIndex,
   appendWorksheetColumns,
   appendWorksheetRows,
   createWorksheet,
@@ -150,12 +151,10 @@ export function yorkieDocBytes(doc: {
  */
 function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
   ws.colWidths ??= {};
-  // Detached: `indexOf` through a Yorkie array proxy is not a reliable
-  // lookup (see comments.controller.ts).
-  const order = Array.from(ws.colOrder ?? []);
+  const cols = AxisIndex.from(ws, 'column');
   for (const colId of colIds) {
-    const index = order.indexOf(colId);
-    if (index >= 0) ws.colWidths[String(index + 1)] = width;
+    const index = cols.indexOf(colId);
+    if (index !== undefined) ws.colWidths[String(index)] = width;
   }
 }
 
@@ -167,14 +166,13 @@ function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
 export function repairColumnWidthKeys(ws: Worksheet): number {
   const widths = ws.colWidths;
   if (!widths) return 0;
-  const order = Array.from(ws.colOrder ?? []);
+  const cols = AxisIndex.from(ws, 'column');
   let repaired = 0;
   for (const key of safeWorksheetRecordKeys(widths)) {
     if (/^[1-9]\d*$/.test(key)) continue;
-    const index = order.indexOf(key);
-    const position = String(index + 1);
-    if (index >= 0 && widths[position] === undefined) {
-      widths[position] = widths[key];
+    const index = cols.indexOf(key);
+    if (index !== undefined && widths[String(index)] === undefined) {
+      widths[String(index)] = widths[key];
     }
     delete widths[key];
     repaired++;
@@ -276,7 +274,7 @@ function headerTitle(question: FormQuestion, locale?: unknown): string {
 /** The header row's id while it is still in the tab. */
 function liveHeaderRow(meta: FormTabMeta, ws: Worksheet): string | undefined {
   const id = meta.headerRowId;
-  return id && (ws.rowOrder ?? []).includes(id) ? id : undefined;
+  return id && AxisIndex.from(ws, 'row').has(id) ? id : undefined;
 }
 
 /**
@@ -297,7 +295,7 @@ export function syncHeaderTitles(
   const rowId = liveHeaderRow(meta, ws);
   if (!rowId) return 0;
   let written = 0;
-  if ((ws.colOrder ?? []).includes(meta.timestampColId)) {
+  if (AxisIndex.from(ws, 'column').has(meta.timestampColId)) {
     const key = createWorksheetCellKey(rowId, meta.timestampColId);
     const existing = ws.cells[key];
     const title = timestampHeader(definition, meta.locale);
@@ -337,7 +335,7 @@ function bindMissingColumns(
   ws: Worksheet,
   definition: FormDefinition,
 ): void {
-  const live = new Set(ws.colOrder ?? []);
+  const live = AxisIndex.from(ws, 'column');
   const missing = formQuestions(definition).filter((q) => {
     const colId = meta.columns[q.id];
     return !colId || !live.has(colId);
@@ -428,7 +426,7 @@ function bindOrphanColumns(
   ws: Worksheet,
   submissions: PendingSubmission[],
 ): void {
-  const live = new Set(ws.colOrder ?? []);
+  const live = AxisIndex.from(ws, 'column');
   const orphans = new Map<string, string>();
   for (const submission of submissions) {
     for (const entry of submission.display) {
@@ -560,11 +558,9 @@ export function readResponses(
   const titles = new Map(
     (definition ? formQuestions(definition) : []).map((q) => [q.id, q.title]),
   );
-  const colOrder = ws.colOrder ?? [];
-  const position = (colId: string) => {
-    const index = colOrder.indexOf(colId);
-    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-  };
+  const cols = AxisIndex.from(ws, 'column');
+  const position = (colId: string) =>
+    cols.indexOf(colId) ?? Number.MAX_SAFE_INTEGER;
   const headerRowId = liveHeaderRow(meta, ws);
   const headerText = (colId: string) =>
     headerRowId
@@ -583,14 +579,15 @@ export function readResponses(
       fallback: titles.get(questionId) ?? '',
     })),
   ]
-    // A column the user deleted is gone from `colOrder`; it has no cells.
-    .filter((c) => colOrder.includes(c.colId))
+    // A column the user deleted is off the axis; it has no cells.
+    .filter((c) => cols.has(c.colId))
     .sort((a, b) => position(a.colId) - position(b.colId));
 
   // Responses are appended below the header; without one, every row is data.
-  const fromRow = headerRowId
-    ? (ws.rowOrder ?? []).indexOf(headerRowId) + 2
-    : 1;
+  const headerRow = headerRowId
+    ? AxisIndex.from(ws, 'row').indexOf(headerRowId)
+    : undefined;
+  const fromRow = (headerRow ?? 0) + 1;
   const entries = readWorksheetRowEntriesByColumnIds(
     ws,
     bound.map((c) => c.colId),
@@ -605,7 +602,7 @@ export function readResponses(
     rows: page.map((e) => e.values),
     // Parallel to `rows`, so a client can open one response's row.
     rowIds: page.map((e) => e.rowId),
-    // A sheet row anchor resolves its column through `colOrder`, so it needs
+    // A sheet row anchor resolves its column on the axis, so it needs
     // a column that is really there: the leftmost bound one.
     anchorColId: bound[0]?.colId ?? null,
     total: entries.length,
