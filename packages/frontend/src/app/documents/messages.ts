@@ -117,6 +117,7 @@ export const documentsMessages = defineMessages({
         n === 1
           ? "This tab is referenced by a pivot table. Deleting it will also remove:"
           : `This tab is referenced by ${n} pivot tables. Deleting it will also remove:`,
+      chartsLoseData: "Charts in these tabs will lose their data:",
       deleteAll: "Delete all",
     },
   },
@@ -223,6 +224,7 @@ export const documentsMessages = defineMessages({
         n === 1
           ? "피벗 테이블이 이 탭을 참조합니다. 이 탭을 삭제하면 다음도 함께 삭제됩니다."
           : `피벗 테이블 ${n}개가 이 탭을 참조합니다. 이 탭을 삭제하면 다음도 함께 삭제됩니다.`,
+      chartsLoseData: "다음 탭의 차트에 데이터가 표시되지 않습니다.",
       deleteAll: "모두 삭제",
     },
   },

@@ -2,6 +2,7 @@ import { parseRef } from '../core/coordinates';
 import type { Range, Ref, SelectionType } from '../core/types';
 import type { RangeStylePatch } from '../worksheet/range-styles';
 import type { UndoSelection } from '../../store/store';
+import { diffAxisIndexes, type AxisIndex } from './axis-index';
 import { parseWorksheetCellKey } from './worksheet-record';
 
 /**
@@ -20,12 +21,12 @@ export type UndoOperation = {
 /**
  * `UndoTabSnapshot` is the part of a worksheet that an undo can change
  * *without* the operation saying where: array operations carry no index and
- * no value, so the affected span is recovered by diffing the array either
- * side of the replay.
+ * no value, so the affected span is recovered by diffing the axis or array
+ * either side of the replay.
  */
 export type UndoTabSnapshot = {
-  rowOrder: ReadonlyArray<string>;
-  colOrder: ReadonlyArray<string>;
+  rows: AxisIndex;
+  cols: AxisIndex;
   rangeStyles: ReadonlyArray<RangeStylePatch>;
 };
 
@@ -91,47 +92,18 @@ function parseAxisIndex(key: string | undefined): number | undefined {
   return index >= 1 ? index : undefined;
 }
 
-/**
- * Axis id to 1-based index. Built once per snapshot: a bulk step can replay
- * tens of thousands of cell operations, and scanning the axis for each one
- * would make an undo quadratic in the grid.
- */
-type AxisLookup = { rows: Map<string, number>; columns: Map<string, number> };
-
-function axisLookup(snapshot: UndoTabSnapshot): AxisLookup {
-  const rows = new Map<string, number>();
-  snapshot.rowOrder.forEach((id, i) => rows.set(id, i + 1));
-  const columns = new Map<string, number>();
-  snapshot.colOrder.forEach((id, i) => columns.set(id, i + 1));
-  return { rows, columns };
-}
-
 function resolveCellKey(
   cellKey: string,
-  lookup: AxisLookup,
+  { rows, cols }: UndoTabSnapshot,
 ): Ref | undefined {
   const { rowId, colId } = parseWorksheetCellKey(cellKey);
   if (!rowId || !colId) return undefined;
-  const r = lookup.rows.get(rowId);
-  const c = lookup.columns.get(colId);
+  const r = rows.lastIndexOf(rowId);
+  const c = cols.lastIndexOf(colId);
   // A cell whose row or column no longer exists — undoing a row insert
   // removes both — has no coordinates to point at.
   if (r === undefined || c === undefined) return undefined;
   return { r, c };
-}
-
-/** Memoises {@link axisLookup} per tab across one replay's operations. */
-function lookupCache(
-  snapshots: ReadonlyMap<string, UndoTabSnapshot>,
-): (tabId: string) => AxisLookup | undefined {
-  const cache = new Map<string, AxisLookup | undefined>();
-  return (tabId) => {
-    if (!cache.has(tabId)) {
-      const snapshot = snapshots.get(tabId);
-      cache.set(tabId, snapshot ? axisLookup(snapshot) : undefined);
-    }
-    return cache.get(tabId);
-  };
 }
 
 /**
@@ -151,15 +123,13 @@ function collectTouches(
   after: ReadonlyMap<string, UndoTabSnapshot>,
 ): Map<string, TabTouch> {
   const touches = new Map<string, TabTouch>();
-  const afterLookup = lookupCache(after);
-  const beforeLookup = lookupCache(before);
 
   for (const op of ops) {
     const parsed = parseSheetPath(op.path);
     if (!parsed) continue;
-    const lookup = afterLookup(parsed.tabId);
-    if (!lookup) continue;
-    const fallback = beforeLookup(parsed.tabId);
+    const snapshot = after.get(parsed.tabId);
+    if (!snapshot) continue;
+    const fallback = before.get(parsed.tabId);
 
     let touch = touches.get(parsed.tabId);
     if (!touch) {
@@ -178,7 +148,7 @@ function collectTouches(
           : undefined;
     if (cellKey) {
       const ref =
-        resolveCellKey(cellKey, lookup) ??
+        resolveCellKey(cellKey, snapshot) ??
         (fallback ? resolveCellKey(cellKey, fallback) : undefined);
       if (ref) touch.cells.push(ref);
       continue;
@@ -186,9 +156,11 @@ function collectTouches(
 
     switch (parsed.rest) {
       case 'rowOrder':
+      case 'rowAxis':
         touch.rowAxis = true;
         break;
       case 'colOrder':
+      case 'colAxis':
         touch.colAxis = true;
         break;
       case 'rangeStyles':
@@ -295,12 +267,12 @@ function pickCandidate(
 }
 
 /**
- * The first and last index at which two axis id arrays disagree, which for an
+ * The first and last index at which two axes disagree, which for an
  * insert or a delete is exactly the affected span. Returns undefined when
  * they are identical, or when the axis only grew or shrank at its **end**.
  *
- * That last case is not a structural edit at all: writing a cell into
- * untouched space grows `rowOrder` / `colOrder` to reach it in the same
+ * That last case is not a structural edit at all: on a dense axis, writing a
+ * cell into untouched space grows `rowOrder` / `colOrder` to reach it in the same
  * change, so every ordinary cell write carries an axis operation too. Both
  * are told apart by where they land — an insert or a delete disturbs the
  * middle, extent growth only appends. Selecting the appended rows instead of
@@ -308,21 +280,23 @@ function pickCandidate(
  * wrong.
  */
 function diffAxisSpan(
-  before: ReadonlyArray<string>,
-  after: ReadonlyArray<string>,
+  before: AxisIndex,
+  after: AxisIndex,
 ): { from: number; to: number } | undefined {
+  if (before.sparse || after.sparse) return diffAxisIndexes(before, after);
+
   const shorter = Math.min(before.length, after.length);
   let head = 0;
-  while (head < shorter && before[head] === after[head]) head++;
+  while (head < shorter && before.idAt(head + 1) === after.idAt(head + 1)) head++;
 
-  // The shorter array is a prefix of the longer: identical, or a pure
+  // The shorter axis is a prefix of the longer: identical, or a pure
   // append/truncate at the tail.
   if (head === shorter) return undefined;
 
   let tail = 0;
   while (
     tail < shorter - head &&
-    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+    before.idAt(before.length - tail) === after.idAt(after.length - tail)
   ) {
     tail++;
   }
@@ -434,11 +408,11 @@ function resolveTab(
   // fall through to the cell branch below.
   const rowSpan =
     touch.rowAxis && snapshotBefore
-      ? diffAxisSpan(snapshotBefore.rowOrder, snapshotAfter.rowOrder)
+      ? diffAxisSpan(snapshotBefore.rows, snapshotAfter.rows)
       : undefined;
   const colSpan =
     touch.colAxis && snapshotBefore
-      ? diffAxisSpan(snapshotBefore.colOrder, snapshotAfter.colOrder)
+      ? diffAxisSpan(snapshotBefore.cols, snapshotAfter.cols)
       : undefined;
 
   if (rowSpan) {
@@ -448,7 +422,7 @@ function resolveTab(
       selectionType: 'row',
       range: [
         { r: rowSpan.from, c: 1 },
-        { r: rowSpan.to, c: Math.max(1, snapshotAfter.colOrder.length) },
+        { r: rowSpan.to, c: Math.max(1, snapshotAfter.cols.length) },
       ],
     };
   }
@@ -459,7 +433,7 @@ function resolveTab(
       selectionType: 'column',
       range: [
         { r: 1, c: colSpan.from },
-        { r: Math.max(1, snapshotAfter.rowOrder.length), c: colSpan.to },
+        { r: Math.max(1, snapshotAfter.rows.length), c: colSpan.to },
       ],
     };
   }
@@ -483,7 +457,7 @@ function resolveTab(
       selectionType: 'row',
       range: [
         { r: rows.min, c: 1 },
-        { r: rows.max, c: Math.max(1, snapshotAfter.colOrder.length) },
+        { r: rows.max, c: Math.max(1, snapshotAfter.cols.length) },
       ],
     };
   }
@@ -495,7 +469,7 @@ function resolveTab(
       selectionType: 'column',
       range: [
         { r: 1, c: columns.min },
-        { r: Math.max(1, snapshotAfter.rowOrder.length), c: columns.max },
+        { r: Math.max(1, snapshotAfter.rows.length), c: columns.max },
       ],
     };
   }

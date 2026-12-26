@@ -1041,7 +1041,8 @@ export class HttpClient {
   // Worksheet settings — freeze panes, hidden rows/columns, merged cells and
   // charts. Freeze and hidden take the payload as the body itself (no envelope
   // key); merges and charts are enveloped, and both PUTs replace the whole
-  // collection, so an omitted merge or chart is deleted.
+  // collection, so an omitted merge or chart is deleted. One chart can also be
+  // patched (`null` resets a field) or deleted by its id.
   getFreeze(docId: string, tabId: string) {
     return this.request<{ rows: number; cols: number }>(
       'GET',
@@ -1104,6 +1105,24 @@ export class HttpClient {
       'PUT',
       `/documents/${seg(docId)}/tabs/${seg(tabId)}/charts`,
       { charts },
+    );
+  }
+  updateChart(
+    docId: string,
+    tabId: string,
+    chartId: string,
+    chart: Record<string, unknown>,
+  ) {
+    return this.request<{ chart: SheetChart }>(
+      'PATCH',
+      `/documents/${seg(docId)}/tabs/${seg(tabId)}/charts/${seg(chartId)}`,
+      { chart },
+    );
+  }
+  deleteChart(docId: string, tabId: string, chartId: string) {
+    return this.request<{ id: string; deleted: boolean }>(
+      'DELETE',
+      `/documents/${seg(docId)}/tabs/${seg(tabId)}/charts/${seg(chartId)}`,
     );
   }
 

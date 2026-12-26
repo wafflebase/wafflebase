@@ -786,7 +786,7 @@ size comes from three layers, each holding only non-default entries:
   Any stored write, the default included, drops the fitted size at that index.
 - **fitted** — row heights the view computed from the content (see below),
   each with the row axis ID it was fitted for. Never written to the document,
-  so a reload leaves them alone; `realignFitted(order)` moves each to wherever
+  so a reload leaves them alone; `realignFitted(axis)` moves each to wherever
   its axis ID now sits and drops the ones whose row is gone.
 - **hidden** — indices drawn at zero (`setHidden`), whatever the other layers
   hold, so a row or column shown again gets its size back with nothing saved
@@ -873,31 +873,23 @@ the row that sits there, so a peer's pin lands on the row they pinned. The
 stored layer is cleared before the store is read, so a height set locally
 while the read is awaited stays in the layer even if the read missed it.
 
-Each `renderSheet()` takes one copy of the row order (`takeRowAxis`) — it
-copies the whole axis, so a pass takes no more than the one it always took
-for the painter — and realigns the fitted layer to it. The grid is read and
-painted against that copy, and the fit records each fitted height under the
-axis ID the copy gives its row.
+Each `renderSheet()` takes the row order once (`Store.getAxisIndex('row')`)
+and realigns the fitted layer to it. The result is a snapshot, so the grid is
+read and painted against one order, and the fit records each fitted height
+under the axis ID that order gives its row.
 
 The fit pass awaits, and a reload or a local insert, delete or move can land
 meanwhile. It does not hold off for them; it keeps track of which row each
 index meant. Before it reads the merges and the remaining columns, and again
-after its last await, it asks whether the copy may have gone stale
-(`rowAxisNow`): `DimensionIndex.getRenumberings()` counts every `shift` and
-`move`, every realign that moved a height, and every `clear` — a reload,
-whether from a peer's change, an undo or a redo — and the store's O(1) axis
-length catches a peer's insert or delete. Only then does it copy the order
-again, and map the merges, the remaining columns and its writes between the
-orders by axis ID (`axisTranslator`). What this cannot see is a change the
-store already holds but the view has not reloaded yet, landing mid-pass. Both
-stores answer reads synchronously, so a pass that awaits only them never
-meets one; with a store that did, a merge or a right-hand cell could be read
-against the wrong row for that pass, and the reload that follows realigns
-the heights and paints again. A row's range check — whether it was inside
-the fetched range — uses the index it had when the grid was read.
+after its last await, it asks the store for the row order again. The store
+returns the same object until the order changes, so a different one means rows
+may have been renumbered. The pass then maps the merges, the remaining columns
+and its writes between the two orders by axis ID (`axisTranslator`). A row's
+range check — whether it was inside the fetched range — uses the index it had
+when the grid was read.
 
-Axis IDs reach only as far as the last row ever written, so an index past
-them has no ID: the translation leaves it as it is, which is harmless since
+On a dense axis, IDs reach only as far as the last row ever written, so an
+index past them has no ID: the translation leaves it as it is, which is harmless since
 writing a cell gives its row an ID. A store with no axis IDs at all — the
 read-only result sets of data-source and lakehouse views, and the memory
 store — cannot say where a fitted row went, so `loadDimensions` drops the

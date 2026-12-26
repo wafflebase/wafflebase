@@ -5,7 +5,7 @@ import type { ThemeColor } from '../../model/theme';
 import { formatNumber } from '../../model/chart-number-format';
 import {
   along, AXIS_COLOR, inside, LABEL_GAP, largest, LINE_HEIGHT, linePath, sum, up, xValues,
-  type ChartLayout, type Point, type Rect, type SeriesLook,
+  type ChartLayout, type LegendEntry, type Point, type Rect, type SeriesLook,
 } from './chart-layout';
 import type { Scale } from './chart-scale';
 import { errorSpans, fitTrend, movingAverage, type MathRun, type Trend } from './chart-trend';
@@ -181,7 +181,7 @@ function trendLabel(l: ChartLayout, t: ChartTrendline, trend: Trend | undefined,
 }
 
 /** Legend entries of the trend lines, which follow those of all series. */
-export function trendEntries(l: ChartLayout): { label: string; paint: (at: Rect) => void; wide: boolean }[] {
+export function trendEntries(l: ChartLayout): LegendEntry[] {
   const names = slidesCanvasMessages().trend;
   return l.format.plots.flatMap((plot) =>
     plot.series.flatMap((s) => {
@@ -189,6 +189,7 @@ export function trendEntries(l: ChartLayout): { label: string; paint: (at: Rect)
       return trendsOf(plot, look).map((t) => ({
         label: t.name || names[t.type](look.name, t.period ?? 2),
         wide: true,
+        of: { series: s.index },
         paint: (at: Rect) => {
           const y = at.y + at.h / 2;
           l.path(linePath([{ x: at.x, y }, { x: at.x + at.w, y }]), at, { line: l.line(t.line, TEXT) });

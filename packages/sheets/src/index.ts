@@ -184,18 +184,32 @@ import {
   getWorksheetCell,
   getWorksheetEntries,
   getWorksheetKeys,
+  worksheetCellKeyAt,
   forEachWorksheetStoredCell,
   writeWorksheetCell,
   updateWorksheetCell,
   ensureWorksheetExtent,
   replaceWorksheetCells,
   resolveWorksheetCellStyle,
+  cellAnchorAt,
+  lastStoredIndex,
   normalizeStoredCell,
   appendWorksheetColumns,
   appendWorksheetRows,
   readWorksheetRowsByColumnIds,
   readWorksheetRowEntriesByColumnIds,
 } from './model/workbook/worksheet-grid';
+import {
+  AxisIndex,
+  isSparseWorksheet,
+  outgrowsDenseAxis,
+  parseAxisRemoval,
+  sparseAxes,
+  storedAxisOrder,
+  worksheetAxes,
+  type WorksheetAxes,
+} from './model/workbook/axis-index';
+import { listAxis, makeWorksheetSparse } from './model/workbook/axis-edit';
 import {
   resolveUndoSelection,
   type UndoOperation,
@@ -250,6 +264,9 @@ import {
   createSpreadsheetDocument,
   initialSpreadsheetDocument,
 } from './model/workbook/worksheet-document';
+export * from './model/workbook/chart-options';
+export * from './model/workbook/chart-variants';
+export { toPlainValue } from './model/workbook/plain-value';
 export {
   generateTabId,
   normalizeTabName,
@@ -307,7 +324,10 @@ import type {
 } from './import/json-importer';
 import { importParquetFile } from './import/parquet-importer';
 import type { ParquetImportOptions } from './import/parquet-importer';
-import type { ImportedSheet } from './import/imported-sheet';
+import {
+  importedSheetTabId,
+  type ImportedSheet,
+} from './import/imported-sheet';
 import {
   createTableWriter,
   importTable,
@@ -426,12 +446,15 @@ export {
   getWorksheetCell,
   getWorksheetEntries,
   getWorksheetKeys,
+  worksheetCellKeyAt,
   forEachWorksheetStoredCell,
   writeWorksheetCell,
   updateWorksheetCell,
   ensureWorksheetExtent,
   replaceWorksheetCells,
   resolveWorksheetCellStyle,
+  cellAnchorAt,
+  lastStoredIndex,
   normalizeStoredCell,
   appendWorksheetColumns,
   appendWorksheetRows,
@@ -443,6 +466,15 @@ export {
   createWorksheetAxisId,
   createWorksheetCellKey,
   parseWorksheetCellKey,
+  AxisIndex,
+  isSparseWorksheet,
+  listAxis,
+  makeWorksheetSparse,
+  outgrowsDenseAxis,
+  parseAxisRemoval,
+  sparseAxes,
+  storedAxisOrder,
+  worksheetAxes,
   resolveUndoSelection,
   applyWorksheetShift,
   applyWorksheetMove,
@@ -481,6 +513,7 @@ export {
   toNotifiableUserId,
   importXlsxFile,
   importXlsxWorkbook,
+  importedSheetTabId,
   importJsonText,
   createTableWriter,
   importTable,
@@ -489,6 +522,7 @@ export {
 };
 
 export type {
+  WorksheetAxes,
   WorksheetGridShape,
   NumberFormatPreset,
   NumberFormatPresetId,

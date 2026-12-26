@@ -54,6 +54,26 @@ describe('duplicateTab', () => {
     expect(root.sheets['tab-1'].comments).toHaveProperty('t1');
   });
 
+  it('copies the nested options of a chart', () => {
+    const root = docWithTwoTabs();
+    const seriesStyles = { B: { points: { 'c:a': { color: '#111111' } } } };
+    root.sheets['tab-1'].charts = {
+      own: {
+        id: 'own',
+        sourceTabId: 'tab-1',
+        seriesStyles,
+        dataLabels: { content: ['value'] },
+      } as never,
+    };
+
+    const copy = duplicateTab(root, 'tab-1', root.sheets['tab-1']);
+
+    const own = root.sheets[copy.id].charts!.own;
+    expect(own.seriesStyles).toEqual(seriesStyles);
+    expect(own.seriesStyles!.B.points).not.toBe(seriesStyles.B.points);
+    expect(own.dataLabels).toEqual({ content: ['value'] });
+  });
+
   it('turns a pivot output into a plain snapshot sheet', () => {
     const root = docWithTwoTabs();
     root.tabs['tab-2'].kind = 'pivot';

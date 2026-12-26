@@ -14,7 +14,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:arch": "eslint -c eslint.arch.config.js \"src/**/*.{ts,tsx}\"",
     "test": "vitest --run",
-    "test:integration": "tsx --test \"tests/**/*.integration.ts\"",
+    "test:integration": "tsx --test \"tests/**/*.integration.ts\" && vitest --run tests/app/spreadsheet/yorkie-sparse-concurrency.test.ts",
     "test:watch": "vitest",
     "test:visual:browser": "node ./scripts/verify-visual-browser.mjs",
     "compare:docx": "node scripts/compare-docx.mjs",

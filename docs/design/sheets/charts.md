@@ -8,9 +8,9 @@ target-version: 0.7.4
 ## Summary
 
 Floating charts over a sheet: bar, line, area, pie and scatter, with variants
-(stacked, horizontal, combo, donut) as options of a type. A registry describes
-the types, a Setup/Customize panel edits them, and the slides chart engine
-paints them.
+(stacked, horizontal, combo, donut) as options of a type. The slides chart
+engine paints them. What it can draw is edited in a Setup/Customize panel and
+on the chart itself, and set through REST, MCP, the CLI and XLSX import.
 
 ## Goals / Non-Goals
 
@@ -20,19 +20,17 @@ paints them.
   so that a feature is built once and charts look alike in both
 - Refactor chart rendering into a registry pattern for easy future extension
 - Restructure the chart editor panel into Setup / Customize tabs
-- Add basic customization options: title, legend position, gridlines, color
-  palette
+- Let every look the engine draws for these types be edited, without a wall of
+  fields: the part that is clicked is the part that is edited
+- One definition of the options for the editor, REST, MCP and imports
 - Maintain backward compatibility with existing chart data in Yorkie documents
 
 ### Non-Goals
 
-- Multiple data range combination (Phase 2)
-- Row/column switch, persisted header recognition toggle (Phase 2; automatic
-  detection ships — see §6a)
-- Advanced customization: axis min/max, log scale, trendlines, error bars
-  (Phase 2+)
+- Multiple data range combination, aggregation of repeated categories
 - Specialized chart types: histogram, candlestick, waterfall, treemap,
-  organizational, geo, radar, gauge, scorecard, timeline, table (Phase 3+)
+  organizational, geo, radar, gauge, scorecard, timeline, table
+- Chart templates, free placement of titles and legends
 - SPARKLINE formula function (separate track)
 
 ## Proposal Details
@@ -94,6 +92,37 @@ are not plotted are ignored too. `lineColumns` and `rightAxisColumns` follow
 inserted, deleted and moved columns as `seriesColumns` does
 (`CHART_COLUMN_LISTS` in `worksheet-structure.ts`).
 
+#### Options
+
+`SheetChart` also has the fields of `ChartOptions`
+(`packages/sheets/src/model/workbook/chart-options.ts`): axes, text, data
+labels, `seriesStyles`, header row, series in rows and so on. `CHART_OPTION_RULES`
+there says which values are valid; the panel takes its limits from it, REST and
+MCP validate with `parseChartOptions`, the canvas reads with `readChartOptions`
+(what the parser refuses counts as absent), and the XLSX importer's output has to
+pass it. An option is therefore added in one place, then mapped in
+`chart-scene.ts` and given a control. Which options apply to which
+chart is in `chart-variants.ts` beside it, for the panel, the canvas and MCP.
+
+- **Absent means automatic.** Nothing stores a default. `applyChartPatch`
+  writes a change: `null` removes a field, objects merge, and only what differs
+  is written.
+- **Fields, not a JSON string.** Slides keep the look of a chart in one string,
+  which nothing edits. Here two people edit one chart, so each option is a node
+  and concurrent changes of different options both win. Creating the same
+  nested object at once (both set the first option of an axis) keeps one of
+  them.
+- **`seriesStyles` is keyed by the source**, a column letter or, with
+  `seriesInRows`, a row number. Keys follow inserted, deleted and moved cells
+  (`chart-source.ts`).
+- **`points` are keyed by category** (`chartPointKey`), not by index, so a
+  highlight survives sorting. Rows with the same category share it. Office and
+  Google Sheets key by index, and users report colors that jump.
+- **Automatic colors** go by the place among the plotted series, which shifts
+  when one is removed. The editor therefore writes `colorIndex` down when it
+  changes the list (`pinSeriesColors`).
+- **`#REF!`** as `sourceRange` says that all charted cells were deleted.
+
 #### Field Semantics by Chart Type
 
 | Field            | bar / line / area          | pie                    | scatter                |
@@ -151,7 +180,7 @@ type EditorCapabilities = {
   xAxis: boolean;          // show X-axis column selector
   series: boolean;         // show series checkboxes
   multiSeries: boolean;    // allow multiple series selection
-  gridlines: boolean;      // show gridlines toggle in Customize
+  axes: boolean;           // show the Axes section
   legendPosition: boolean; // show legend position in Customize
   stacking: boolean;       // show the stacking picker
   horizontal: boolean;     // show "Horizontal bars"
@@ -168,7 +197,7 @@ type ChartRegistryEntry = {
 
 Registry entries:
 
-| Type    | Category   | multiSeries | gridlines | stacking | horizontal | donut |
+| Type    | Category   | multiSeries | axes      | stacking | horizontal | donut |
 | ------- | ---------- | ----------- | --------- | -------- | ---------- | ----- |
 | bar     | cartesian  | yes         | yes       | yes      | yes        | no    |
 | line    | cartesian  | yes         | yes       | no       | no         | no    |
@@ -214,38 +243,49 @@ Rules that differ from PowerPoint's defaults:
 - Scatter charts take x from the raw cell (`ChartDataset.xValues`). When no x is
   a number, dots stand at 1, 2, 3 …, as in Excel.
 
-### 5. Chart Editor Panel
+### 5. Editing
 
-Restructure the chart editor panel from a flat layout into a two-tab
-structure using the existing `Tabs` component from Radix UI.
+#### Panel
 
-#### Setup Tab
+`chart-editor-panel.tsx`, with its parts in `chart-editor/`. **Setup** binds the
+data (type and variants, source sheet and range, rows/columns, headers, x-axis,
+series and their order, hidden and empty cells). **Customize** has one section
+per part: Chart, Title, Series, Axes, Legend, Data labels. Series and Axes edit
+one of several, chosen under "Apply to".
 
-Contains the data-binding controls:
+- Only controls with an effect are shown (`chart-controls.ts`): no trendline on
+  stacked bars, no limits on an axis of names.
+- An unset value reads "Auto" and a set one has a reset button.
+- Values are written on blur or Enter, so typing makes one undo step and a
+  peer's edit does not fight the caret.
 
-1. **Chart type** — dropdown with icon + label from registry, followed by the
-   variants of that type (stacking, horizontal bars, donut)
-2. **Data range** — A1 input + Apply button + "Use selected range"
-3. **X-axis / Label column** — dropdown (label changes per chart type via
-   registry)
-4. **Series / Value columns** — checkboxes (single select for pie via
-   `multiSeries` flag). A selected series of an upright bar chart is shown as
-   bars or a line; a line can use the right axis
+#### On the chart
 
-When the chart type changes, the editor re-evaluates which controls to
-show based on `editorCapabilities`.
+`ChartTarget` (`charts/chart-target.ts`) is the selected part. The canvas and the
+panel share it: a click sets it and the panel follows; a scope chosen in the
+panel is outlined on the chart.
 
-#### Customize Tab
+- The first click selects the chart, the next one a part of it, and a click on a
+  selected series one point. Escape steps back out. A drag always moves the chart.
+- **Keyboard**: `Mod+Alt+5` selects a chart and then the next one, Enter opens
+  the editor on it with the focus inside, Escape closes it and gives the focus
+  back to the grid. Keys pressed in a panel, menu or list never reach the
+  selected object (`isObjectKeyEvent`).
+- **Phone**: the editor is the lower half of the sheet, so the chart stays in
+  view.
+- The engine reports boxes through `ChartEnv.onRegion` and values through
+  `onPoint`; `charts/chart-selection.ts` finds the part at a position, without DOM.
+- Delete acts on the selected part and never on the whole chart while a part is
+  selected.
+- Title and subtitle are DOM in the frame, not painted, so the title is edited in
+  place.
 
-Contains style/presentation controls:
+#### Other surfaces
 
-1. **Chart title** — text input (moved from current top-level)
-2. **Legend position** — dropdown: Top / Bottom / Right / Left / None
-   (shown when `legendPosition` capability is true)
-3. **Gridlines** — toggle switch (shown when `gridlines` capability is
-   true)
-4. **Data labels** — checkbox
-5. **Color palette** — preset selector
+REST has `PATCH` and `DELETE` per chart besides the collection routes
+([rest-api.md](../rest-api.md)); MCP lists, adds, updates and deletes charts
+([remote-mcp.md](../remote-mcp.md)). XLSX import creates charts; see
+[file-import.md](file-import.md).
 
 ### 6. Color Palettes
 
@@ -269,7 +309,9 @@ The `default` palette is the design system's categorical series
 (`chart-1`…`chart-5` in DESIGN.md: syrup, denim, teal, rose, olive gold,
 each with a lifted dark-mode stop). It used to be five `color-mix` tints of
 the one syrup accent, which rendered as orange / brick / salmon and could
-not be told apart in a legend. Named palettes use fixed colors that work
+not be told apart in a legend. Past its five colors a palette goes on in
+lighter and darker rounds of the same five (`getSeriesColor`), so the sixth
+series differs from the first instead of repeating it. Named palettes use fixed colors that work
 across light and dark themes.
 
 ### 6a. Source Layout Detection and Placement
@@ -304,9 +346,8 @@ currency or percent source column makes the value axis tick in that format
 series); scatter keeps the plain formatter since one
 formatter serves both of its numeric axes.
 
-Known limitation: detection is not persisted, so editing the source so that
-the first row becomes all numbers flips it to data. A persisted Google-style
-"Use row 1 as headers" toggle remains the Phase 2 item below.
+Detection is not persisted, so editing the source so that the first row becomes
+all numbers flips it to data. `headerRow` overrides it.
 
 ### 7. Data Flow
 
@@ -373,16 +414,15 @@ The current lazy-loading strategy is preserved:
 - Stacked / 100% stacked bars and areas, horizontal bars, combo with a right
   axis, donut, data labels
 
-### Phase 2, rest
-- Multiple data range combination
-- Row/column switch, header recognition toggle
-- Axis options: min/max, log scale
+### Phase 3 (done)
+- All options of `ChartOptions`, editing on the chart, style copy, duplicate
+- REST, MCP and CLI editing; XLSX chart import
 
-### Phase 3+
-- Histogram, candlestick, waterfall
-- Treemap, organizational
-- Radar, gauge, scorecard
-- Trendlines, error bars (the engine draws them; they need options here)
+### Later
+- Multiple data range combination, aggregation
+- Histogram, candlestick, waterfall, radar, treemap, organizational, gauge,
+  scorecard. A new `type` throws in clients that do not know it, so these need a
+  fallback first
 - Geo chart (requires map library)
 - Annotated timeline, table chart
 - SPARKLINE formula function

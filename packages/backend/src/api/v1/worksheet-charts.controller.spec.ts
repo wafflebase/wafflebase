@@ -145,6 +145,163 @@ describe('ApiV1WorksheetChartsController over a real Yorkie document', () => {
       seriesColumns: ['B', 'C'],
     });
   });
+
+  const STYLED: SheetChart = {
+    ...(CHART as SheetChart),
+    title: 'Sales',
+    seriesColumns: ['B', 'C'],
+    dataLabels: { content: ['value', 'percent'], text: { size: 9 } },
+    valueAxis: { min: 0, max: 100, text: { bold: true } },
+    seriesStyles: {
+      B: { color: '#ff0000', points: { 'c:Q1%2E5': { color: '#00ff00' } } },
+    },
+  };
+
+  it('accepts back what it returned, options included', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED] });
+    const first = await controller.getCharts(WS, DOC, 'tab-1');
+    expect(first.charts).toEqual([STYLED]);
+    await controller.setCharts(WS, DOC, 'tab-1', first);
+    expect((await controller.getCharts(WS, DOC, 'tab-1')).charts).toEqual([
+      STYLED,
+    ]);
+  });
+
+  it('PATCH cannot add points without end', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const patch = (series: string, count = 1000) => ({
+      chart: {
+        seriesStyles: {
+          [series]: {
+            points: Object.fromEntries(
+              Array.from({ length: count }, (_, i) => [`c:${i}`, { explode: 1 }]),
+            ),
+          },
+        },
+      },
+    });
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('B'));
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('C'));
+    const size = doc.createChangePack().getChangeSize();
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('D', 1)),
+    ).rejects.toThrow(/at most 2000 points/);
+    expect(doc.createChangePack().getChangeSize()).toBe(size);
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', {
+        chart: { title: 'Still editable' },
+      }),
+    ).resolves.toMatchObject({ chart: { title: 'Still editable' } });
+  });
+
+  it('PATCH cannot add series without end', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const patch = (from: number, count: number) => ({
+      chart: {
+        seriesStyles: Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [
+            String(from + i),
+            { smooth: true },
+          ]),
+        ),
+      },
+    });
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch(1, 100));
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch(101, 1)),
+    ).rejects.toThrow(/at most 100 series/);
+  });
+
+  it('an unknown chart leaves no change on the document', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const size = doc.createChangePack().getChangeSize();
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'nope', { chart: { title: 'x' } }),
+    ).rejects.toThrow();
+    await expect(
+      controller.deleteChart(WS, DOC, 'tab-1', 'nope'),
+    ).rejects.toThrow();
+    expect(doc.createChangePack().getChangeSize()).toBe(size);
+  });
+
+  it('PATCH changes the fields given, down to nested ones', async () => {
+    const other = { ...CHART, id: 'chart-2' };
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED, other] });
+
+    const res = await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', {
+      chart: {
+        type: 'line',
+        title: null,
+        lineColumns: ['c'],
+        dataLabels: { content: ['series'] },
+        valueAxis: { max: null, text: { italic: true } },
+        rightAxis: { title: 'Rate' },
+        seriesStyles: {
+          B: { points: { 'c:Q1%2E5': null, 'c:Q2': { explode: 5 } } },
+          C: { dash: 'dot' },
+        },
+      },
+    });
+
+    const untitled: Partial<SheetChart> = { ...STYLED };
+    delete untitled.title;
+    const expected = {
+      ...untitled,
+      type: 'line',
+      lineColumns: ['C'],
+      dataLabels: { content: ['series'], text: { size: 9 } },
+      valueAxis: { min: 0, text: { bold: true, italic: true } },
+      rightAxis: { title: 'Rate' },
+      seriesStyles: {
+        B: { color: '#ff0000', points: { 'c:Q2': { explode: 5 } } },
+        C: { dash: 'dot' },
+      },
+    };
+    // Through JSON, as the response goes: a leaked proxy would not survive.
+    expect(JSON.parse(JSON.stringify(res))).toEqual({ chart: expected });
+    const { charts } = await controller.getCharts(WS, DOC, 'tab-1');
+    expect(charts).toEqual([expected, other]);
+  });
+
+  it('PATCH that changes nothing leaves the document as it is', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED] });
+    const before = doc.createChangePack().getChangeSize();
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', {
+      chart: { title: 'Sales', valueAxis: { min: 0 }, subtitle: null },
+    });
+    expect(doc.createChangePack().getChangeSize()).toBe(before);
+  });
+
+  it('DELETE removes one chart', async () => {
+    const other = { ...CHART, id: 'chart-2' };
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED, other] });
+    await expect(
+      controller.deleteChart(WS, DOC, 'tab-1', 'chart-1'),
+    ).resolves.toEqual({ id: 'chart-1', deleted: true });
+    const { charts } = await controller.getCharts(WS, DOC, 'tab-1');
+    expect(charts).toEqual([other]);
+  });
+
+  // `toJSON` is a name the proxy answers with a function.
+  it.each([
+    ['tab-1', 'chart-9'],
+    ['tab-1', 'toJSON'],
+    ['nope', 'chart-1'],
+  ])('answers 404 for %s/%s', async (tabId, chartId) => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED] });
+    await expect(
+      controller.updateChart(WS, DOC, tabId, chartId, { chart: {} }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      controller.deleteChart(WS, DOC, tabId, chartId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('answers 404 on a tab that never had a chart', async () => {
+    await expect(
+      controller.deleteChart(WS, DOC, 'tab-1', 'chart-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
 });
 
 /**

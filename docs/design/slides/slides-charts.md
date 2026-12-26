@@ -188,10 +188,22 @@ left out, as in PowerPoint.
 ### Use by sheets
 
 Sheets paint their charts with `paintChart`, from a `ChartFormat` they build
-([charts.md](../sheets/charts.md)). Three hooks of `ChartEnv` are for such a
+([charts.md](../sheets/charts.md)). Four hooks of `ChartEnv` are for such a
 host and unused by slides: `number` formats values, `onPoint` tells where each
-value of a flat plot is drawn, and `sparseLabels` leaves out labels that would
-cover others.
+value of a flat plot is drawn, `onRegion` tells where each part is (title,
+legend and its entries, axes and their titles, the plot, bars, data labels), and
+`sparseLabels` leaves out labels that would cover others.
+
+`onRegion` measures the marks it reports (`chart-regions.ts`), from the back to
+the front, and never changes them. An axis whose labels are not next to its line
+is reported by its labels alone: a box around both would cover the bars between
+them. Charts with depth report their title, legend, data labels and no axes.
+
+Such a host passes what people type, so `valueScale` accepts any number. It cuts
+limits to ±1e300, moves a minimum that is not below the maximum, and falls back
+to automatic steps when the stated one makes more than 500. An axis that asks
+for a logarithm is linear when its data has nothing above zero (`Scale.log` says
+which it is), and ignores a limit that is not above zero.
 
 ### PPTX export
 
@@ -225,6 +237,8 @@ so deck fonts load for charts and are kept on export.
   second pies, unit captions, automatic limits, pictures, shapes over a chart.
 - `test/view/canvas/chart-kinds.test.ts`, `chart-trend.test.ts`: the 2014 kinds,
   depth, extras, the curves, and the bounds of every kind.
+- `test/view/canvas/chart-regions.test.ts`, `chart-typed-values.test.ts`: the
+  boxes of the parts; limits, steps, trend lines and error bars as typed.
 - `packages/backend/src/mcp/preview/render-preview.spec.ts`: the preview.
 
 ### Risks and Mitigation

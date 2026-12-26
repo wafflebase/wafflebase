@@ -3,6 +3,7 @@ import { Worksheet } from '../../src/view/worksheet';
 import { Sheet } from '../../src/model/worksheet/sheet';
 import { DimensionIndex } from '../../src/model/worksheet/dimensions';
 import { MemStore } from '../../src/store/memory';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
 import { DefaultCellHeight, DefaultCellWidth } from '../../src/view/layout';
 
 type Proto = Record<string, (...args: never[]) => unknown>;
@@ -22,8 +23,8 @@ const proto = Worksheet.prototype as unknown as Proto;
  */
 const createContext = (rowOrder: Array<string>) => {
   const store = new MemStore();
-  (store as unknown as { getRowOrder: () => Array<string> }).getRowOrder =
-    () => [...rowOrder];
+  store.getAxisIndex = (axis) =>
+    AxisIndex.dense(axis, axis === 'row' ? [...rowOrder] : []);
   const sheet = new Sheet(store);
   const rowDim = new DimensionIndex(DefaultCellHeight);
   const colDim = new DimensionIndex(DefaultCellWidth);

@@ -90,14 +90,15 @@ Presence (axis ID)  ←→  Conversion Layer  ←→  Sheet Engine (Ref)  →  C
 ```
 
 Four conversion functions, placed in a new module
-`packages/sheets/src/model/workbook/anchor-conversion.ts`:
+`packages/sheets/src/model/workbook/anchor-conversion.ts`. `rows` and `cols` are
+`AxisIndex` values from `Store.getAxisIndex`:
 
 | Function | Input | Output | Description |
 |----------|-------|--------|-------------|
-| `anchorToRef` | `CellAnchor, rowOrder, colOrder` | `Ref \| null` | axis ID → visual position. Returns null if axis ID was deleted. |
-| `refToAnchor` | `Ref, rowOrder, colOrder` | `CellAnchor` | visual position → axis ID |
-| `rangeAnchorToRange` | `RangeAnchor, rowOrder, colOrder` | `Range \| null` | range conversion. null fields → 1 / max dimension. Returns null if both endpoints deleted. |
-| `rangeToRangeAnchor` | `Range, rowOrder, colOrder, selectionType` | `RangeAnchor` | range → anchor. Entire-row/col → null on the "all" axis. |
+| `anchorToRef` | `CellAnchor, rows, cols` | `Ref \| null` | axis ID → visual position. Returns null if axis ID was deleted. |
+| `refToAnchor` | `Ref, rows, cols` | `CellAnchor` | visual position → axis ID |
+| `rangeAnchorToRange` | `RangeAnchor, rows, cols` | `Range \| null` | range conversion. null fields → 1 / max dimension. Returns null if both endpoints deleted. |
+| `rangeToRangeAnchor` | `Range, rows, cols, selectionType` | `RangeAnchor` | range → anchor. Entire-row/col → null on the "all" axis. |
 
 ### Data Flow
 
@@ -190,9 +191,9 @@ CRDT array insert per row, and coverage is only ever extended, never trimmed.
 reach. Coverage that already exists is free to use: `writeWorksheetCell` grows
 both axes to reach the ref it writes, so a 50,000-row import leaves 50,000 row
 IDs and a selection over that data is anchored as before. The budget is
-relative — `Store.getAxisCoverage()` (O(1), unlike `getRowOrder()`, which
-copies) reports what exists, and a selection may reach `MaxAxisCoverage` rows
-past it, paying only for the entries it adds.
+relative — `Store.getAxisIndex(axis).length` reports what exists, and a
+selection may reach `MaxAxisCoverage` rows past it, paying only for the entries
+it adds.
 
 Only a selection that would push coverage further than that degrades. It
 publishes **no anchors at all** — `updateSelection(null, [], activeCellRef)`,
@@ -240,7 +241,8 @@ three reproduce the same freeze at row 1,000,000:
 
 Bounding those needs a sparse anchor (an ID plus an offset, rather than a
 position in a dense array), which would replace this scheme rather than tune
-it. Until then, a single chokepoint — one `Store` method that queries and
+it. [sparse-axis.md](sparse-axis.md) is that replacement, rolling out in
+stages. Until then, a single chokepoint — one `Store` method that queries and
 extends coverage with the cap applied inside it — would at least keep new
 callers from routing around the bound.
 
@@ -293,13 +295,12 @@ interface Store {
     };
   }>;
 
-  // Expose axis orders for conversion
-  getRowOrder(): string[];
-  getColOrder(): string[];
+  // Expose axis orders for conversion. The same object is returned until the
+  // order changes.
+  getAxisIndex(axis: Axis): AxisIndex;
 
-  // Extend axis orders to cover selection range, bounded by the caller
-  // against the coverage that already exists (see Coverage Bound)
-  getAxisCoverage(): { rows: number; cols: number };
+  // Extend a dense axis to cover the selection, bounded by the caller against
+  // the coverage that already exists (see Coverage Bound)
   ensureAxisOrder(minRows: number, minCols: number): void;
 }
 ```

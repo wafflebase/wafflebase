@@ -70,7 +70,12 @@ import type {
   CommentAnchor,
   UndoSelection,
 } from "@wafflebase/sheets";
-import { cellAnchorToSref, duplicateTab } from "@wafflebase/sheets";
+import {
+  cellAnchorToSref,
+  duplicateTab,
+  worksheetAxes,
+  type WorksheetAxes,
+} from "@wafflebase/sheets";
 import { getLocale } from "@wafflebase/core/i18n";
 import {
   isJumpableSheetTab,
@@ -97,6 +102,7 @@ import {
 } from "@/components/history/preview-surface";
 import { setPageTitle } from "@/lib/page-title";
 import { documentsMessages } from "./messages";
+import { findTabDependents } from "./tab-dependents";
 import {
   workspaceDocumentsPath,
   workspaceHomePath,
@@ -145,6 +151,16 @@ type CommentJumpTarget = {
   requestId: number;
 };
 
+function TabNameList({ names }: { names: string[] }) {
+  return (
+    <ul className="list-disc pl-5">
+      {names.map((name) => (
+        <li key={name}>{name}</li>
+      ))}
+    </ul>
+  );
+}
+
 function DocumentLayout({ documentId }: { documentId: string }) {
   usePresenceUpdater();
 
@@ -167,8 +183,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   const [showLakehouseSelector, setShowLakehouseSelector] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
     tabId: string;
-    dependentNames: string[];
+    pivotNames: string[];
+    chartTabNames: string[];
   } | null>(null);
+  const deletesPivots =
+    pendingDelete !== null && pendingDelete.pivotNames.length > 0;
   const [peerJumpTarget, setPeerJumpTarget] = useState<PeerJumpTarget | null>(
     null,
   );
@@ -345,6 +364,19 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     );
   }, [docRoot]);
 
+  // Each tab's axes, resolved once per root change however many threads the
+  // panel labels.
+  const commentAxes = useMemo(() => {
+    const cache = new Map<string, WorksheetAxes>();
+    return (tabId: string): WorksheetAxes | undefined => {
+      const ws = docRoot?.sheets?.[tabId];
+      if (!ws) return undefined;
+      let axes = cache.get(tabId);
+      if (!axes) cache.set(tabId, (axes = worksheetAxes(ws)));
+      return axes;
+    };
+  }, [docRoot]);
+
   // Jump to the anchor cell: switch tab if needed, then signal SheetView to focus the cell.
   const handleJumpToCell = useCallback(
     (anchor: CommentAnchor) => {
@@ -355,10 +387,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
       const sref = cellAnchorToSref(
         { rowId: anchor.rowId, colId: anchor.colId },
-        {
-          rowOrder: Array.from(ws.rowOrder ?? []) as string[],
-          colOrder: Array.from(ws.colOrder ?? []) as string[],
-        },
+        worksheetAxes(ws),
       );
       if (!sref) return;
 
@@ -410,11 +439,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       if (!root || !isJumpableSheetTab(root.tabs?.[anchor.tabId])) return false;
       const ws = root.sheets?.[anchor.tabId];
       if (!ws) return false;
-      const range = resolveSheetChatAnchor(
-        anchor,
-        Array.from(ws.rowOrder ?? []) as string[],
-        Array.from(ws.colOrder ?? []) as string[],
-      );
+      const { rows, cols } = worksheetAxes(ws);
+      const range = resolveSheetChatAnchor(anchor, rows, cols);
       if (!range) return false;
       undoJumpSeq.current += 1;
       setActiveTabId(anchor.tabId);
@@ -648,32 +674,24 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       const root = doc.getRoot();
       if (root.tabOrder.length <= 1) return;
 
-      // Collect pivot tabs that depend on the tab being deleted.
-      const dependentPivotIds: string[] = [];
-      for (const tid of root.tabOrder) {
-        const id = String(tid);
-        const pt = root.sheets?.[id]?.pivotTable;
-        if (pt && String(pt.sourceTabId) === tabId) {
-          dependentPivotIds.push(id);
-        }
-      }
+      const dependents = findTabDependents(root, tabId);
+      const namesOf = (ids: string[]) =>
+        ids.map((id) => root.tabs[id]?.name ?? id);
 
-      // If there are dependent pivots, confirm before deleting.
-      if (dependentPivotIds.length > 0) {
+      if (dependents.pivots.length > 0 || dependents.charts.length > 0) {
         // Ensure at least one tab remains after cascade deletion.
-        const allToDelete = new Set([tabId, ...dependentPivotIds]);
-        const remaining = Array.from(root.tabOrder).filter(
-          (t) => !allToDelete.has(String(t)),
-        );
-        if (remaining.length === 0) {
+        if (root.tabOrder.length <= dependents.pivots.length + 1) {
           toast.error(documentsMessages().detail.cannotDelete);
           return;
         }
-
-        const dependentNames = dependentPivotIds.map(
-          (id) => root.tabs[id]?.name ?? id,
-        );
-        setPendingDelete({ tabId, dependentNames });
+        const pending = {
+          tabId,
+          pivotNames: namesOf(dependents.pivots),
+          chartTabNames: namesOf(dependents.charts),
+        };
+        // Once the tab menu has closed: both trap the focus, and would take it
+        // from each other without end.
+        setTimeout(() => setPendingDelete(pending), 0);
         return;
       }
 
@@ -687,16 +705,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     const root = doc.getRoot();
 
     // Re-collect dependents (state may have changed).
-    const dependentPivotIds: string[] = [];
-    for (const tid of root.tabOrder) {
-      const id = String(tid);
-      const pt = root.sheets?.[id]?.pivotTable;
-      if (pt && String(pt.sourceTabId) === pendingDelete.tabId) {
-        dependentPivotIds.push(id);
-      }
-    }
-
-    deleteTabWithDependents(pendingDelete.tabId, dependentPivotIds);
+    const { pivots } = findTabDependents(root, pendingDelete.tabId);
+    deleteTabWithDependents(pendingDelete.tabId, pivots);
     setPendingDelete(null);
   }, [pendingDelete, doc, deleteTabWithDependents]);
 
@@ -990,14 +1000,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
               onJumpTo={(t) => handleJumpToCell(t.anchor)}
               onClose={() => setCommentsPanelOpen(false)}
               renderAnchorLabel={(t) => {
-                const ws = doc?.getRoot().sheets?.[t.anchor.tabId];
-                if (!ws) return null;
+                const axes = commentAxes(t.anchor.tabId);
+                if (!axes) return null;
                 const sref = cellAnchorToSref(
                   { rowId: t.anchor.rowId, colId: t.anchor.colId },
-                  {
-                    rowOrder: Array.from(ws.rowOrder ?? []) as string[],
-                    colOrder: Array.from(ws.colOrder ?? []) as string[],
-                  },
+                  axes,
                 );
                 return sref ? <span>{sref}</span> : null;
               }}
@@ -1030,23 +1037,36 @@ function DocumentLayout({ documentId }: { documentId: string }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{documentsMessages().detail.deleteTab}</DialogTitle>
-            <DialogDescription>
-              {documentsMessages().detail.referencedBy(
-                pendingDelete?.dependentNames.length ?? 0,
-              )}
-            </DialogDescription>
           </DialogHeader>
-          <ul className="list-disc pl-5 text-sm text-muted-foreground">
-            {pendingDelete?.dependentNames.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
+          {/* One description, so that a screen reader reads both lists. */}
+          <DialogDescription asChild>
+            <div className="space-y-2">
+              {deletesPivots && (
+                <>
+                  <p>
+                    {documentsMessages().detail.referencedBy(
+                      pendingDelete.pivotNames.length,
+                    )}
+                  </p>
+                  <TabNameList names={pendingDelete.pivotNames} />
+                </>
+              )}
+              {pendingDelete && pendingDelete.chartTabNames.length > 0 && (
+                <>
+                  <p>{documentsMessages().detail.chartsLoseData}</p>
+                  <TabNameList names={pendingDelete.chartTabNames} />
+                </>
+              )}
+            </div>
+          </DialogDescription>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPendingDelete(null)}>
               {documentsMessages().cancel}
             </Button>
             <Button variant="destructive" onClick={confirmPendingDelete}>
-              {documentsMessages().detail.deleteAll}
+              {deletesPivots
+                ? documentsMessages().detail.deleteAll
+                : documentsMessages().detail.deleteTab}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1117,6 +1137,7 @@ export function DocumentDetail() {
         username: currentUser.username,
         email: currentUser.email,
         photo: currentUser.photo || "",
+        readsSparseAxis: true,
       }}
       enableDevtools={import.meta.env.DEV}
     >

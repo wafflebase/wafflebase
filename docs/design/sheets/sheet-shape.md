@@ -114,8 +114,8 @@ paint time, so a move or resize writes only the placement scalars.
   anchor model.
 - Connectors attached to shapes in other anchors import as free-standing
   lines.
-- Charts, SmartArt, form controls, ink and `mc:AlternateContent` are not
-  imported.
+- SmartArt, form controls and ink are not imported. Charts are, as
+  `SheetChart`s; see [file-import.md](file-import.md#charts).
 - No inserting or editing of shape geometry or text in sheets yet.
 - Wafflebase's default column width and row height differ from Excel's. A
   two-cell shape keeps Excel's pixel size, so its far edge can drift off its
@@ -129,8 +129,8 @@ paint time, so a move or resize writes only the placement scalars.
 - Pictures inside groups and picture-filled shapes lose the picture (the
   shape parser gets no uploader); rotation and flips on pictures are dropped
   because `SheetImage` has neither.
-- Skipped objects (charts, SmartArt, EMF/WMF pictures) are not reported to
-  the user.
+- Skipped objects (SmartArt, EMF/WMF pictures) are not reported to the user;
+  skipped charts are.
 
 ## Risks
 

@@ -23,17 +23,17 @@ import {
 } from '../worksheet/range-styles';
 import {
   moveA1Range,
-  moveColumnLabel,
   moveDimensionMap,
   moveFormula,
   moveRef,
   remapIndex,
   shiftA1Range,
-  shiftColumnLabel,
   shiftDimensionMap,
   shiftFormula,
   shiftSref,
 } from '../worksheet/shifting';
+import type { AxisIdSet } from './axis-edit';
+import { sparseAxes } from './axis-index';
 import { getWorksheetEntries, writeWorksheetCell } from './worksheet-grid';
 import {
   safeWorksheetRecordEntries,
@@ -45,6 +45,7 @@ import type {
   Worksheet,
   WorksheetFilterState,
 } from './worksheet-document';
+import { moveChartSource, shiftChartSource } from './chart-source';
 import {
   deleteWorksheetAxis,
   insertWorksheetAxis,
@@ -61,7 +62,7 @@ type NormalizeCell = (cell: Cell) => Cell | null;
 export function deleteThreadsForAxis(
   ws: Pick<Worksheet, 'comments'>,
   axis: 'row' | 'col',
-  deletedAxisIds: Set<string>,
+  deletedAxisIds: AxisIdSet,
 ): void {
   const comments = ws.comments;
   if (!comments) return;
@@ -97,7 +98,8 @@ function rewriteFormulaCells(
   rewrite: (formula: string) => string,
   invalidateValues = false,
 ): void {
-  for (const [sref, cell] of getWorksheetEntries(ws)) {
+  const axes = sparseAxes(ws);
+  for (const [sref, cell] of getWorksheetEntries(ws, axes)) {
     if (!cell.f) {
       continue;
     }
@@ -116,7 +118,7 @@ function rewriteFormulaCells(
       delete next.v;
     }
     const normalized = normalizeCell(next);
-    writeWorksheetCell(ws, parseRef(sref), normalized ?? undefined);
+    writeWorksheetCell(ws, parseRef(sref), normalized ?? undefined, axes);
   }
 }
 
@@ -399,86 +401,6 @@ function shiftAnchors(
   }
 }
 
-/** Chart fields that list source columns by letter. */
-const CHART_COLUMN_LISTS = [
-  'seriesColumns',
-  'lineColumns',
-  'rightAxisColumns',
-] as const;
-
-/**
- * Shift a single chart's data ranges (sourceRange, xAxisColumn and the column
- * lists).
- */
-function shiftOneChartRange(
-  chart: SheetChart,
-  axis: Axis,
-  index: number,
-  count: number,
-): void {
-  if (chart.sourceRange) {
-    const shifted = shiftA1Range(chart.sourceRange, axis, index, count);
-    if (shifted) {
-      chart.sourceRange = shifted;
-    }
-  }
-
-  if (axis === 'column') {
-    if (chart.xAxisColumn) {
-      const shifted = shiftColumnLabel(chart.xAxisColumn, index, count);
-      if (shifted) {
-        chart.xAxisColumn = shifted;
-      }
-    }
-
-    for (const field of CHART_COLUMN_LISTS) {
-      const columns = chart[field];
-      if (!columns) continue;
-      const result: string[] = [];
-      for (const col of columns) {
-        const shifted = shiftColumnLabel(col, index, count);
-        if (shifted) {
-          result.push(shifted);
-        }
-      }
-      chart[field] = result;
-    }
-  }
-}
-
-/**
- * Move a single chart's data ranges.
- */
-function moveOneChartRange(
-  chart: SheetChart,
-  axis: Axis,
-  srcIndex: number,
-  count: number,
-  dstIndex: number,
-): void {
-  if (chart.sourceRange) {
-    chart.sourceRange = moveA1Range(
-      chart.sourceRange, axis, srcIndex, count, dstIndex,
-    );
-  }
-
-  if (axis === 'column') {
-    if (chart.xAxisColumn) {
-      chart.xAxisColumn = moveColumnLabel(
-        chart.xAxisColumn, srcIndex, count, dstIndex,
-      );
-    }
-
-    for (const field of CHART_COLUMN_LISTS) {
-      const columns = chart[field];
-      if (!columns) continue;
-      chart[field] = columns.map((col) =>
-        moveColumnLabel(col, srcIndex, count, dstIndex),
-      );
-    }
-  }
-}
-
 /**
  * Shift chart data ranges for charts whose sourceTabId matches the
  * tab being modified.
@@ -495,7 +417,7 @@ function shiftChartRanges(
   for (const key of safeWorksheetRecordKeys(charts)) {
     const chart = charts[key];
     if (!chart || chart.sourceTabId !== sourceTabId) continue;
-    shiftOneChartRange(chart, axis, index, count);
+    shiftChartSource(chart, axis, index, count);
   }
 }
 
@@ -516,7 +438,7 @@ function moveChartRanges(
   for (const key of safeWorksheetRecordKeys(charts)) {
     const chart = charts[key];
     if (!chart || chart.sourceTabId !== sourceTabId) continue;
-    moveOneChartRange(chart, axis, srcIndex, count, dstIndex);
+    moveChartSource(chart, axis, srcIndex, count, dstIndex);
   }
 }
 
@@ -559,7 +481,7 @@ export function applyWorksheetShift(options: {
   const { ws, axis, index, count, normalizeCell, invalidateFormulaValues } =
     options;
 
-  let deletedAxisIds: Set<string> = new Set();
+  let deletedAxisIds: AxisIdSet = new Set<string>();
   if (count > 0) {
     insertWorksheetAxis(ws, axis, index, count);
   } else if (count < 0) {

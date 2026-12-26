@@ -36,6 +36,27 @@ builds a `SpreadsheetDocument` of editable sheets — no server round-trip, no
 native engine. This is the right model for "open this spreadsheet file", and it
 should stay as-is.
 
+### Charts
+
+`xlsx-charts.ts` turns the chart parts of an `.xlsx` into `SheetChart`s, after
+all sheets are read, since a chart can plot any of them. It reads the formulas
+(`<c:f>`), never the cached values: a `SheetChart` plots one rectangle of one
+tab, and a chart that is not one is skipped instead of drawn from other cells.
+`sourceTabId` is `importedSheetTabId(index)`, which the document builder must use
+for its tabs.
+
+- **Types**: bar, line, area, pie, doughnut, scatter, and bars with lines, also on
+  a secondary axis (the lines go right). 3-D types become flat.
+- **Data**: series in columns of the same rows, or in adjacent rows of the same
+  columns. Names must be in the cell above each series (in rows, in one column).
+- **Skipped**, with a reason in `ImportedXlsxSheet.skippedCharts`: other types and
+  mixes (radar, stock, bubble, waterfall, stacked lines), literal values, defined
+  names, other workbooks, separate ranges, several sheets, multi-level
+  categories, several rings, typed series names, and charts in groups. The upload
+  list shows how many.
+- **Lost**: fonts, backgrounds, gradient fills, bar overlap, display units, the
+  lines of a scatter chart. Automatic colors are those of Wafflebase.
+
 ## Goals / Non-Goals
 
 ### Goals

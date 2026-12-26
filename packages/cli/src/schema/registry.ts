@@ -38,6 +38,31 @@ export interface CommandSchema {
   variants?: SafetyVariant[];
 }
 
+/**
+ * The options of a chart, all optional; absent means automatic. Checked by the
+ * server against `CHART_OPTION_RULES` of `@wafflebase/sheets`.
+ */
+const CHART_OPTIONS = {
+  subtitle: 'string (optional)',
+  altText: 'string (optional)',
+  headerRow: 'boolean (optional; the first row names the series; absent: detected)',
+  seriesInRows: 'boolean (optional; rows are the series and columns the categories)',
+  excludeHidden: 'boolean (optional; leave out hidden and filtered rows and columns)',
+  blanks: "'gap' | 'zero' | 'span' (optional)",
+  background: "'#rrggbb' (optional)",
+  text: 'TEXT (optional) — { size (6-72 pt), bold, italic, color, font }',
+  titleText: 'TEXT (optional)',
+  legendText: 'TEXT (optional)',
+  categoryAxis: "AXIS (optional) — { title, min, max, majorUnit, log, reversed, gridlines, minorGridlines, hideLabels, labelRotation (-90 to 90), numberFormat ('plain' | 'number' | 'compact' | 'currency' | 'percent' | 'scientific'), decimals (0-10), currency (ISO 4217), text: TEXT }",
+  valueAxis: 'AXIS (optional)',
+  rightAxis: 'AXIS (optional)',
+  dataLabels: "object (optional) — { position ('center' | 'insideEnd' | 'insideBase' | 'outsideEnd' | 'above' | 'below' | 'left' | 'right'), content: ('value' | 'percent' | 'category' | 'series')[], numberFormat, decimals, currency, text: TEXT }",
+  seriesStyles: "object (optional) — by column letter, or by row number with seriesInRows: { color, colorIndex, lineWidth (0.5-20 px), dash ('solid' | 'dot' | 'dash' | 'lgDash' | 'dashDot'), marker ('none' | 'circle' | 'square' | 'diamond' | 'triangle' | 'x' | 'plus' | 'star'), markerSize (2-72 pt), smooth, showDataLabels, trendline ('linear' | 'exp' | 'log' | 'power' | 'poly' | 'movingAvg'), trendlineOrder (2-6), trendlinePeriod (2-255), trendlineEquation, trendlineRSquared, errorBars ('fixed' | 'percent' | 'stdDev' | 'stdErr'), errorValue, points: { [c: before the URI-encoded category, dots as %2E]: { color, explode (0-100) } } }",
+  gapWidth: 'number (optional, bar; 0-500 percent of a bar)',
+  holeSize: 'number (optional, donut; 10-90 percent of the radius)',
+  firstAngle: 'number (optional, pie; 0-360 degrees)',
+};
+
 const registry: CommandSchema[] = [
   {
     name: 'login',
@@ -1548,7 +1573,7 @@ const registry: CommandSchema[] = [
       'doc-id': { type: 'string', required: true, description: 'Document ID' },
       '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
     },
-    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)', stacking: "'none' | 'stacked' | 'percent' (optional, bar and area)", horizontal: 'boolean (optional, bar)', donut: 'boolean (optional, pie)', lineColumns: 'string[] (optional, bar)', rightAxisColumns: 'string[] (optional, bar and line)', showDataLabels: 'boolean (optional)' } },
+    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)', stacking: "'none' | 'stacked' | 'percent' (optional, bar and area)", horizontal: 'boolean (optional, bar)', donut: 'boolean (optional, pie)', lineColumns: 'string[] (optional, bar)', rightAxisColumns: 'string[] (optional, bar and line)', showDataLabels: 'boolean (optional)', ...CHART_OPTIONS } },
     aliases: ['chart.get', 'charts.get', 'sheet.charts.get', 'sheet.chart.get', 'sheets.chart.get'],
   },
   {
@@ -1560,8 +1585,37 @@ const registry: CommandSchema[] = [
       '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
       '--data': { type: 'string', required: false, description: 'Charts as a JSON array, or { "charts": [ ... ] } (or pipe from stdin)' },
     },
-    response: { type: 'array', items: { id: 'string', type: "'bar' | 'line' | 'area' | 'pie' | 'scatter'", sourceTabId: 'string', sourceRange: 'string', anchor: 'string (A1 reference)', offsetX: 'number', offsetY: 'number', width: 'number', height: 'number', title: 'string (optional)', xAxisColumn: 'string (optional)', seriesColumns: 'string[] (optional)', legendPosition: "'top' | 'bottom' | 'right' | 'left' | 'none' (optional)", colorPalette: 'string (optional)', showGridlines: 'boolean (optional)', stacking: "'none' | 'stacked' | 'percent' (optional, bar and area)", horizontal: 'boolean (optional, bar)', donut: 'boolean (optional, pie)', lineColumns: 'string[] (optional, bar)', rightAxisColumns: 'string[] (optional, bar and line)', showDataLabels: 'boolean (optional)' } },
+    response: { charts: 'array of charts, fields as in sheets.charts.get' },
     aliases: ['chart.set', 'charts.set', 'sheet.charts.set', 'sheet.chart.set', 'sheets.chart.set'],
+  },
+  {
+    name: 'sheets.charts.update',
+    description: 'Change fields of one chart (JSON from stdin or --data; other fields and charts are kept)',
+    safety: 'write',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      'chart-id': { type: 'string', required: true, description: 'Chart ID, from sheets.charts.get' },
+      '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
+      '--data': { type: 'string', required: false, description: 'Fields to change as a JSON object, named as in sheets.charts.get (or pipe from stdin). Nested objects are merged, lists are replaced, and null resets an optional field at any depth, e.g. { "title": null, "valueAxis": { "min": 0, "max": null } }' },
+    },
+    response: { chart: 'the chart after the change, fields as in sheets.charts.get' },
+    variants: [
+      { when: 'default', safety: 'write', modifies: 'the fields given' },
+      { when: 'a field is null', safety: 'destructive', removes: "that field's value" },
+    ],
+    aliases: ['chart.update', 'charts.update', 'sheet.charts.update', 'sheet.chart.update', 'sheets.chart.update'],
+  },
+  {
+    name: 'sheets.charts.delete',
+    description: 'Delete one chart; its data stays',
+    safety: 'destructive',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      'chart-id': { type: 'string', required: true, description: 'Chart ID, from sheets.charts.get' },
+      '--tab': { type: 'string', required: false, description: 'Tab ID', default: 'tab-1' },
+    },
+    response: { id: 'string', deleted: 'boolean' },
+    aliases: ['chart.delete', 'charts.delete', 'sheet.charts.delete', 'sheet.chart.delete', 'sheets.chart.delete'],
   },
   {
     name: 'sheets.filter.get',

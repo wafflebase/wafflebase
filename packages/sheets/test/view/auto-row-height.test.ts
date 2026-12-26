@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { axisTranslator, autoRowHeight, computeAutoRowHeights } from '../../src/view/auto-row-height';
 import { DefaultCellHeight } from '../../src/view/layout';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
 import type { Grid } from '../../src/model/core/types';
 
 describe('autoRowHeight', () => {
@@ -68,15 +69,17 @@ describe('computeAutoRowHeights', () => {
   });
 });
 
+const rows = (ids: string[]) => AxisIndex.dense('row', ids);
+
 describe('axisTranslator', () => {
   it('maps an index to where its axis ID went', () => {
-    const toNow = axisTranslator(['a', 'b', 'c'], ['x', 'a', 'c', 'b']);
+    const toNow = axisTranslator(rows(['a', 'b', 'c']), rows(['x', 'a', 'c', 'b']));
 
     expect([toNow(1), toNow(2), toNow(3)]).toEqual([2, 4, 3]);
   });
 
   it('maps an index whose ID is gone to nothing', () => {
-    const toNow = axisTranslator(['a', 'b'], ['a']);
+    const toNow = axisTranslator(rows(['a', 'b']), rows(['a']));
 
     expect(toNow(2)).toBeUndefined();
   });
@@ -84,13 +87,31 @@ describe('axisTranslator', () => {
   it('maps an index past the IDs to itself', () => {
     // Coverage ends at the last row ever written; past it there is no ID to
     // follow, and no content either.
-    const toNow = axisTranslator(['a', 'b'], ['x', 'a', 'b']);
+    const toNow = axisTranslator(rows(['a', 'b']), rows(['x', 'a', 'b']));
 
     expect([toNow(3), toNow(40)]).toEqual([3, 40]);
   });
 
+  it('follows numbered rows on a sparse axis', () => {
+    const before = AxisIndex.from({ axisVersion: 2 }, 'row');
+    const after = AxisIndex.from(
+      { axisVersion: 2, rowAxis: ['ra@2', '-4-4'] },
+      'row',
+    );
+    const toNow = axisTranslator(before, after);
+
+    expect([2, 3, 4, 5, 900_000].map(toNow)).toEqual([
+      2,
+      4,
+      undefined,
+      5,
+      900_000,
+    ]);
+    expect(axisTranslator(after, before)(3)).toBeUndefined();
+  });
+
   it('maps every index to itself without IDs to go by', () => {
-    expect(axisTranslator([], ['a', 'b'])(5)).toBe(5);
-    expect(axisTranslator(['a', 'b'], [])(5)).toBe(5);
+    expect(axisTranslator(rows([]), rows(['a', 'b']))(5)).toBe(5);
+    expect(axisTranslator(rows(['a', 'b']), rows([]))(5)).toBe(5);
   });
 });

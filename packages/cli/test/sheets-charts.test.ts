@@ -13,11 +13,15 @@ import { registerSheetsChartsCommand } from '../src/commands/sheets-charts.js';
 
 const getCharts = vi.fn();
 const setCharts = vi.fn();
+const updateChart = vi.fn();
+const deleteChart = vi.fn();
 
 vi.mock('../src/client/http-client.js', () => ({
   HttpClient: class {
     getCharts = (...a: unknown[]) => getCharts(...a);
     setCharts = (...a: unknown[]) => setCharts(...a);
+    updateChart = (...a: unknown[]) => updateChart(...a);
+    deleteChart = (...a: unknown[]) => deleteChart(...a);
   },
 }));
 
@@ -64,6 +68,8 @@ describe('sheets charts commands', () => {
     stderr = [];
     getCharts.mockReset();
     setCharts.mockReset();
+    updateChart.mockReset();
+    deleteChart.mockReset();
     vi.spyOn(console, 'log').mockImplementation((v) => {
       stdout.push(String(v));
     });
@@ -303,17 +309,112 @@ describe('sheets charts commands', () => {
       expect(process.exitCode).toBe(1);
     });
   });
+
+  const chartUrl = `${SERVER}/api/v1/workspaces/${WORKSPACE}/documents/doc-1/tabs/tab-1/charts/chart-1`;
+  const update = (data: unknown, ...flags: string[]) =>
+    run([
+      'sheets', 'charts', 'update', 'doc-1', 'chart-1',
+      '--data', JSON.stringify(data),
+      ...flags,
+    ]);
+
+  describe('update', () => {
+    // `{ chart }` is what the command prints, and what the API takes.
+    it.each([[{ title: null }], [{ chart: { title: null } }]])(
+      'patches one chart from %j',
+      async (data) => {
+        const res = { chart: CHART };
+        updateChart.mockResolvedValue({ ok: true, status: 200, data: res });
+
+        await update(data);
+
+        expect(updateChart).toHaveBeenCalledWith('doc-1', 'tab-1', 'chart-1', {
+          title: null,
+        });
+        expect(JSON.parse(stdout.join('\n'))).toEqual(res);
+      },
+    );
+
+    it('prints the wire body without sending it under --dry-run', async () => {
+      await update({ width: 500 }, '--dry-run');
+
+      expect(updateChart).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout.join('\n'))).toEqual({
+        dry_run: true,
+        method: 'PATCH',
+        url: chartUrl,
+        body: { chart: { width: 500 } },
+      });
+    });
+
+    it.each([[[{ width: 500 }]], ['wide'], [null]])(
+      'rejects %j, which is no object of fields',
+      async (data) => {
+        await update(data, '--dry-run');
+
+        expect(stdout).toEqual([]);
+        expect(stderr.join('\n')).toMatch(/expected a JSON object/);
+        expect(process.exitCode).toBe(1);
+      },
+    );
+
+    it('rejects a bad --format before writing', async () => {
+      await update({ width: 500 }, '--format', 'bogus');
+
+      expect(updateChart).not.toHaveBeenCalled();
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe('delete', () => {
+    it('deletes one chart', async () => {
+      const res = { id: 'chart-1', deleted: true };
+      deleteChart.mockResolvedValue({ ok: true, status: 200, data: res });
+
+      await run([
+        'sheets', 'charts', 'delete', 'doc-1', 'chart-1', '--tab', 'tab-2',
+      ]);
+
+      expect(deleteChart).toHaveBeenCalledWith('doc-1', 'tab-2', 'chart-1');
+      expect(JSON.parse(stdout.join('\n'))).toEqual(res);
+    });
+
+    it('prints the request without sending it under --dry-run', async () => {
+      await run([
+        'sheets', 'charts', 'delete', 'doc-1', 'chart-1', '--dry-run',
+      ]);
+
+      expect(deleteChart).not.toHaveBeenCalled();
+      expect(JSON.parse(stdout.join('\n'))).toEqual({
+        dry_run: true,
+        method: 'DELETE',
+        url: chartUrl,
+      });
+    });
+
+    it('envelopes a missing chart as a failure', async () => {
+      deleteChart.mockResolvedValue({ ok: false, status: 404, data: {} });
+
+      await run(['sheets', 'charts', 'delete', 'doc-1', 'chart-9']);
+
+      expect(stdout).toEqual([]);
+      expect(process.exitCode).toBe(1);
+      expect(stderr.join('\n')).toMatch(/404/);
+    });
+  });
 });
 
 describe('sheets charts command registration', () => {
-  it('mounts get and set under a `charts` group aliased `chart`', () => {
+  it('mounts its verbs under a `charts` group aliased `chart`', () => {
     const sheets = new Command('sheets');
     registerSheetsChartsCommand(sheets);
     const charts = sheets.commands.find((c) => c.name() === 'charts');
     expect(charts?.aliases()).toEqual(['chart']);
     expect(charts?.commands.map((c) => c.name()).sort()).toEqual([
+      'delete',
       'get',
       'set',
+      'update',
     ]);
   });
 });

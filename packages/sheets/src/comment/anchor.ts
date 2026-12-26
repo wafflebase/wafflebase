@@ -1,18 +1,18 @@
 import { toSref } from '../model/core/coordinates';
-
-export type AxisOrder = {
-  rowOrder: readonly string[];
-  colOrder: readonly string[];
-};
+import type { WorksheetAxes } from '../model/workbook/axis-index';
 
 export type CellAnchorIds = { rowId: string; colId: string };
 
 /**
- * `isAnchorAlive` returns whether both the row and column IDs exist in the axis order.
- * This indicates that the anchor is still valid (neither axis has been deleted).
+ * `isAnchorAlive` returns whether both the row and column IDs exist on their
+ * axes. This indicates that the anchor is still valid (neither axis has been
+ * deleted).
  */
-export function isAnchorAlive(anchor: CellAnchorIds, order: AxisOrder): boolean {
-  return order.rowOrder.includes(anchor.rowId) && order.colOrder.includes(anchor.colId);
+export function isAnchorAlive(
+  anchor: CellAnchorIds,
+  axes: WorksheetAxes,
+): boolean {
+  return axes.rows.has(anchor.rowId) && axes.cols.has(anchor.colId);
 }
 
 /**
@@ -21,11 +21,10 @@ export function isAnchorAlive(anchor: CellAnchorIds, order: AxisOrder): boolean 
  */
 export function cellAnchorToSref(
   anchor: CellAnchorIds,
-  order: AxisOrder,
+  axes: WorksheetAxes,
 ): string | null {
-  const r = order.rowOrder.indexOf(anchor.rowId);
-  const c = order.colOrder.indexOf(anchor.colId);
-  if (r < 0 || c < 0) return null;
-  // indexOf returns 0-based indices, toSref expects 1-based
-  return toSref({ r: r + 1, c: c + 1 });
+  const r = axes.rows.indexOf(anchor.rowId);
+  const c = axes.cols.indexOf(anchor.colId);
+  if (r === undefined || c === undefined) return null;
+  return toSref({ r, c });
 }

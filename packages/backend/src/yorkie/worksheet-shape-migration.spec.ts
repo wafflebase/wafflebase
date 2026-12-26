@@ -39,6 +39,26 @@ describe('migrateYorkieWorksheetShape', () => {
     });
   });
 
+  it('leaves a sparse worksheet untouched', () => {
+    const worksheet = createWorksheet({
+      axisVersion: 2,
+      rowAxis: ['-4-6'],
+    });
+    writeWorksheetCell(worksheet, parseRef('A1000000'), { v: 'far' });
+    const current = createSpreadsheetDocument({ worksheet });
+    const before = structuredClone(current);
+
+    const result = migrateYorkieWorksheetShape(current);
+
+    expect(result.kind).toBe('current');
+    expect(result.changed).toBe(false);
+    expect(result.document).toEqual(before);
+    expect(result.document.sheets['tab-1'].rowAxis).toEqual(['-4-6']);
+    expect(getWorksheetEntries(result.document.sheets['tab-1'])).toEqual([
+      ['A1000000', { v: 'far' }],
+    ]);
+  });
+
   it('keeps pre-lakehouse documents compatible without optional lakehouse metadata', () => {
     const current = createSpreadsheetDocument();
 
@@ -154,6 +174,30 @@ describe('migrateYorkieWorksheetShape', () => {
       migratedSheetCount: 1,
       cellCount: 1,
     });
+  });
+
+  it('copies the nested options of a chart', () => {
+    const chart = {
+      id: 'c',
+      type: 'bar' as const,
+      title: undefined,
+      sourceTabId: 'tab-1',
+      sourceRange: 'A1:B2',
+      seriesColumns: ['B'],
+      seriesStyles: { B: { points: { 'c:a': { color: '#111111' } } } },
+      dataLabels: { content: ['value' as const] },
+      anchor: 'D9',
+      offsetX: 0,
+      offsetY: 0,
+      width: 320,
+      height: 180,
+    };
+    const result = migrateYorkieWorksheetShape({ sheet: {}, charts: { c: chart } });
+    const copy = result.document.sheets['tab-1'].charts!.c;
+    expect(copy).toEqual(chart);
+    expect('title' in copy).toBe(false);
+    expect(copy.seriesStyles!.B.points).not.toBe(chart.seriesStyles.B.points);
+    expect(copy.dataLabels!.content).not.toBe(chart.dataLabels.content);
   });
 
   it('handles Yorkie object snapshots for legacy list fields', () => {

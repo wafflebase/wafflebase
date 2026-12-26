@@ -4,6 +4,7 @@ import {
   createSpreadsheetDocument,
   createWorksheet,
   parseRef,
+  toPlainValue,
   writeWorksheetCell,
   type Cell,
   type CellStyle,
@@ -102,21 +103,7 @@ function cloneChartRecord(
     return {};
   }
 
-  return Object.fromEntries(
-    Object.entries(charts).map(([id, chart]) => [
-      id,
-      {
-        ...chart,
-        // Left out when absent: Yorkie stores `undefined` as `null`, which
-        // `parseChart` then rejects.
-        ...(chart.seriesColumns && { seriesColumns: [...chart.seriesColumns] }),
-        ...(chart.lineColumns && { lineColumns: [...chart.lineColumns] }),
-        ...(chart.rightAxisColumns && {
-          rightAxisColumns: [...chart.rightAxisColumns],
-        }),
-      },
-    ]),
-  );
+  return toPlainValue(charts);
 }
 
 function cloneFilterState(
@@ -317,8 +304,9 @@ function isCurrentWorksheetShape(value: unknown): value is Worksheet {
 
   return (
     isRecord(value.cells) &&
-    Array.isArray(value.rowOrder) &&
-    Array.isArray(value.colOrder) &&
+    (value.axisVersion === 2
+      ? Array.isArray(value.rowAxis) && Array.isArray(value.colAxis)
+      : Array.isArray(value.rowOrder) && Array.isArray(value.colOrder)) &&
     typeof value.nextRowId === 'number' &&
     typeof value.nextColId === 'number'
   );

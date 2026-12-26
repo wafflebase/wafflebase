@@ -1,9 +1,16 @@
 import { BadRequestException } from '@nestjs/common';
-import { parseRange, parseRef } from '@wafflebase/sheets';
-import type { Axis, Range } from '@wafflebase/sheets';
+import {
+  AxisIndex,
+  lastStoredIndex,
+  parseAxisRemoval,
+  parseRange,
+  parseRef,
+  storedAxisOrder,
+} from '@wafflebase/sheets';
+import type { Axis, Range, WorksheetGridShape } from '@wafflebase/sheets';
 
 /**
- * The engine's grid bounds (`Dimensions` in `sheets/model/worksheet/sheet.ts`),
+ * The engine's grid bounds (`Dimensions` in `sheets/model/workbook/axis-index.ts`),
  * restated here for the same reason `worksheet-settings.ts` restates them:
  * every other writer of a range is bounded by a selection or by the grid
  * itself, while this API takes the range straight from the caller.
@@ -22,7 +29,7 @@ const MaxColumns = 18278;
  * 0.5s (ref generation plus the `getWorksheetCell` lookup), that is about two
  * and a half hours of blocking from a ~20-byte body.
  *
- * At this cap the worst case is roughly half a second, and 1e6 cells is far
+ * At this cap the worst case is a few seconds, and 1e6 cells is far
  * above anything the editor clears from a selection (a full 26-column A:Z
  * wipe of 38k rows is inside it), so a real bulk clear still goes through in
  * one call.
@@ -48,12 +55,19 @@ const MaxClearedCells = 1000000;
  * non-terminating: an uninterruptible hang of the whole process, not a slow
  * request.
  *
- * 10,000 is `MaxAxisCoverage` in `sheets/model/worksheet/sheet.ts`, the budget
+ * 10,000 is `MaxAxisCoverage` in `sheets/model/workbook/axis-index.ts`, the budget
  * the editor's own selection path uses to extend an axis, so this API grows an
  * axis by no more per call than the UI does and the worst case stays under a
  * tenth of a second.
+ *
+ * A sparse axis (`axisVersion: 2`, docs/design/sheets/sparse-axis.md) computes
+ * the IDs of untouched rows, so reaching row N costs nothing there. Only the
+ * rows a request inserts or moves are stored, and those stay capped.
  */
 export const MaxAxisEntries = 10000;
+
+/** Removals a sparse order may hold before it refuses another delete. */
+const MaxStoredOrder = 100000;
 
 /**
  * Validate a `{ range: "A1:C10" }` body for a clear-range action and return the
@@ -198,8 +212,9 @@ function assertSpan(
  *
  * Insert needs no equivalent: its growth is at least `count`, so the growth
  * bound already covers the spread. Delete needs none either —
- * `deleteWorksheetAxis` is `splice(start, count)` with no spread, and "delete
- * every row" has to stay a single call.
+ * `deleteWorksheetAxis` is `splice(start, count)` with no spread, or on a
+ * sparse axis one entry per range, and "delete every row" has to stay a single
+ * call.
  */
 export function assertMovableBlock(axis: Axis, count: number): void {
   if (count > MaxAxisEntries) {
@@ -230,6 +245,65 @@ export function assertAxisGrowth(
     throw new BadRequestException(
       `the request would add ${growth} ${axis} entries, above the ` +
         `${allowed} limit (the axis is ${currentLength} long)`,
+    );
+  }
+}
+
+/**
+ * The entry bound for `count` rows that a sparse worksheet is about to store,
+ * by an insert or a move. Its order is as long as the edits on it, not as the
+ * sheet, so {@link assertAxisGrowth} does not fit. The rows stored so far count
+ * towards the grid, which keeps repeated calls well short of the ID space
+ * running out. Removals are not rows, so they do not count.
+ */
+export function assertSparseEntries(
+  ws: WorksheetGridShape,
+  axis: Axis,
+  count: number,
+): void {
+  const limit = axisLimit(axis);
+  const listed = [...AxisIndex.from(ws, axis).listedIds()].length;
+  if (count > MaxAxisEntries || listed + count > limit) {
+    throw new BadRequestException(
+      `the request would add ${count} ${axis} entries, above the ` +
+        `${Math.max(0, Math.min(MaxAxisEntries, limit - listed))} limit`,
+    );
+  }
+}
+
+/**
+ * {@link assertSparseEntries}, and the content must stay inside the grid: a
+ * cell pushed past the last row could no longer be reached.
+ */
+export function assertSparseInsert(
+  ws: WorksheetGridShape,
+  axis: Axis,
+  index: number,
+  count: number,
+): void {
+  assertSparseEntries(ws, axis, count);
+  const limit = axisLimit(axis);
+  const last = lastStoredIndex(ws, axis);
+  if (last >= index && last + count > limit) {
+    throw new BadRequestException(
+      `the request would push ${axis} ${last}, which has data, ` +
+        `past the ${limit} limit`,
+    );
+  }
+}
+
+/**
+ * The bound for a delete on a sparse worksheet. A dense delete only takes
+ * entries out, but this one adds an entry per range it removes, so repeated
+ * calls would grow the order without end.
+ */
+export function assertSparseDelete(ws: WorksheetGridShape, axis: Axis): void {
+  const order = Array.from(storedAxisOrder(ws, axis) ?? []);
+  const stored = order.filter(parseAxisRemoval).length;
+  if (stored >= MaxStoredOrder) {
+    throw new BadRequestException(
+      `the ${axis} axis already stores ${stored} removals, at the ` +
+        `${MaxStoredOrder} limit`,
     );
   }
 }

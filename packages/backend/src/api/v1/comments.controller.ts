@@ -43,15 +43,19 @@ import {
   normalizeBody,
 } from '../../yorkie/comment-ops';
 import {
+  cellAnchorAt,
   cellAnchorToSref,
   initialSpreadsheetDocument,
+  isSparseWorksheet,
   planCommentNotifications,
+  worksheetAxes,
 } from '@wafflebase/sheets';
 import type {
   Comment,
   CommentAuthor,
   CommentEventKind,
   Worksheet,
+  WorksheetAxes,
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '../../yorkie/yorkie.types';
 import {
@@ -62,6 +66,7 @@ import {
 } from '@wafflebase/slides';
 import type { SlidesDocument } from '@wafflebase/slides';
 import { readSlidesRoot } from '../../yorkie/slides-tree';
+import { assertAxisGrowth } from '../../yorkie/worksheet-structure';
 import { worksheetOrThrow } from './worksheet-lookup.util';
 import { parseCellRef } from './cell-ref.util';
 
@@ -245,8 +250,10 @@ export class ApiV1CommentsController {
           for (const tabId of root.tabOrder ?? []) {
             const worksheet = root.sheets?.[tabId] as Worksheet | undefined;
             if (!worksheet) continue;
+            let axes: WorksheetAxes | undefined;
             for (const thread of listThreads(worksheet.comments as ThreadMap)) {
-              out.push(withSref(thread, worksheet));
+              axes ??= worksheetAxes(worksheet);
+              out.push(withSref(thread, axes));
             }
           }
           return out;
@@ -380,7 +387,7 @@ export class ApiV1CommentsController {
           if (!ws.comments) ws.comments = {};
           applyAddThread(ws.comments as ThreadMap, thread);
         });
-        return withSref(copyThread(thread), worksheet);
+        return withSref(copyThread(thread), worksheetAxes(worksheet));
       },
       { initialRoot: initialSpreadsheetDocument() },
     );
@@ -684,9 +691,10 @@ function requireString(
 /**
  * Resolve an `A1` reference to the stable axis ids a sheet thread anchors on.
  *
- * The ids only exist for materialized rows and columns, which is the same
- * reason the editor disables its comment button on an empty far-away cell:
- * there is nothing yet for the thread to survive an insert above it.
+ * On a dense axis the ids only exist for materialized rows and columns, which
+ * is the same reason the editor disables its comment button on an empty far-away cell:
+ * there is nothing yet for the thread to survive an insert above it. A sparse
+ * axis has an id for every index, so there only the grid bound applies.
  */
 function sheetCellAnchor(
   worksheet: Worksheet,
@@ -694,15 +702,18 @@ function sheetCellAnchor(
   ref: string,
 ): AnyAnchor {
   const parsed = parseCellRef(ref);
-  const rowId = worksheet.rowOrder?.[parsed.r - 1];
-  const colId = worksheet.colOrder?.[parsed.c - 1];
-  if (!rowId || !colId) {
+  if (isSparseWorksheet(worksheet)) {
+    assertAxisGrowth('row', parsed.r, parsed.r);
+    assertAxisGrowth('column', parsed.c, parsed.c);
+  }
+  const anchor = cellAnchorAt(worksheet, parsed);
+  if (!anchor) {
     throw new BadRequestException(
       `Cell "${ref}" has no stable row/column id yet, so a comment cannot be ` +
         'anchored to it. Write a value in that row and column first.',
     );
   }
-  return { kind: 'sheet-cell', tabId, rowId, colId };
+  return { kind: 'sheet-cell', tabId, ...anchor };
 }
 
 /**
@@ -773,23 +784,15 @@ function parseSlideTarget(input: Record<string, unknown>): {
  * derived, and `null` once the row or column it pointed at is deleted — which
  * is exactly how the editor tells an orphaned thread from a live one.
  *
- * The axis orders are detached with `Array.from` before they are handed over,
- * the same way both editor call sites do it
- * (`document-detail.tsx:276` / `:763`). `cellAnchorToSref` resolves the anchor
- * with `rowOrder.indexOf(...)`, and a Yorkie array proxy is not an array — it
- * traps `get`, so the `Array.prototype` method reached through it is not the
- * lookup the engine expects. `Array.from` reads the proxy through its
- * iterator, which is the interface it does support.
+ * `worksheetAxes` detaches the orders with `Array.from`: a Yorkie array proxy
+ * is not an array, and its iterator is the interface it does support.
  */
-function withSref(thread: AnyThread, worksheet: Worksheet): AnyThread {
+function withSref(thread: AnyThread, axes: WorksheetAxes): AnyThread {
   const anchor = thread.anchor;
   if (anchor.kind !== 'sheet-cell') return thread;
   const ref = cellAnchorToSref(
     { rowId: String(anchor.rowId), colId: String(anchor.colId) },
-    {
-      rowOrder: Array.from(worksheet.rowOrder ?? []) as string[],
-      colOrder: Array.from(worksheet.colOrder ?? []) as string[],
-    },
+    axes,
   );
   return { ...thread, anchor: { ...anchor, ref } };
 }

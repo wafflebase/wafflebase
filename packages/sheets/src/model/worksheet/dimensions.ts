@@ -1,3 +1,4 @@
+import type { AxisIndex } from '../workbook/axis-index';
 import { remapIndex } from './shifting';
 
 /**
@@ -27,7 +28,6 @@ export class DimensionIndex {
   private customSizes: Map<number, number>;
   private fittedSizes: Map<number, FittedSize> = new Map();
   private hidden: Set<number> = new Set();
-  private renumberings = 0;
   private defaultSize: number;
   private cacheDirty = true;
   private sortedIndices: number[] = [];
@@ -136,36 +136,24 @@ export class DimensionIndex {
   }
 
   /**
-   * `getRenumberings` counts the times the indices may have been renumbered:
-   * every `shift` and `move`, every `realignFitted` that moved a size, and
-   * every `clear` — a reload from the store, which may bring in somebody
-   * else's insert, delete or move. A caller holding a copy of the axis order
-   * can tell from it whether that copy may have gone stale, without copying
-   * the order again.
-   */
-  getRenumberings(): number {
-    return this.renumberings;
-  }
-
-  /**
    * `realignFitted` moves each fitted size to the index its axis ID has in
-   * `order` (the axis IDs, first index first), and drops the ones whose ID is
-   * gone. An insert, delete or move that reached this view through `shift` or
-   * `move` is already accounted for; this catches the ones that did not — a
-   * peer's, which only a reload from the store brings in.
+   * `axis`, and drops the ones whose ID is gone. An insert, delete or move
+   * that reached this view through `shift` or `move` is already accounted for;
+   * this catches the ones that did not — a peer's, which only a reload from the
+   * store brings in.
    *
    * A size with no axis ID stays where it is, and so does everything when
-   * `order` is empty: without IDs, the index is all there is to go by.
+   * `axis` is empty: without IDs, the index is all there is to go by.
    * Returns whether any size moved or was dropped.
    */
-  realignFitted(order: ReadonlyArray<string>): boolean {
-    if (order.length === 0 || this.fittedSizes.size === 0) {
+  realignFitted(axis: AxisIndex): boolean {
+    if (axis.empty || this.fittedSizes.size === 0) {
       return false;
     }
 
     let aligned = true;
     for (const [index, fitted] of this.fittedSizes) {
-      if (fitted.id !== undefined && order[index - 1] !== fitted.id) {
+      if (fitted.id !== undefined && axis.idAt(index) !== fitted.id) {
         aligned = false;
         break;
       }
@@ -174,10 +162,6 @@ export class DimensionIndex {
       return false;
     }
 
-    const positions = new Map<string, number>();
-    for (let i = 0; i < order.length; i++) {
-      positions.set(order[i], i + 1);
-    }
     const next = new Map<number, FittedSize>();
     // Sizes with an ID go in last, so one that moved onto an index wins over
     // an ID-less size left there.
@@ -190,14 +174,13 @@ export class DimensionIndex {
       if (fitted.id === undefined) {
         continue;
       }
-      const index = positions.get(fitted.id);
+      const index = axis.lastIndexOf(fitted.id);
       if (index !== undefined) {
         next.set(index, fitted);
       }
     }
 
     this.fittedSizes = next;
-    this.renumberings++;
     this.cacheDirty = true;
     return true;
   }
@@ -286,7 +269,6 @@ export class DimensionIndex {
     this.customSizes = remapKeys(this.customSizes, remap);
     this.fittedSizes = remapKeys(this.fittedSizes, remap);
     this.hidden = remapSet(this.hidden, remap);
-    this.renumberings++;
     this.cacheDirty = true;
   }
 
@@ -299,7 +281,6 @@ export class DimensionIndex {
     this.customSizes = remapKeys(this.customSizes, remap);
     this.fittedSizes = remapKeys(this.fittedSizes, remap);
     this.hidden = remapSet(this.hidden, remap);
-    this.renumberings++;
     this.cacheDirty = true;
   }
 
@@ -309,7 +290,6 @@ export class DimensionIndex {
    */
   clear(): void {
     this.customSizes.clear();
-    this.renumberings++;
     this.cacheDirty = true;
   }
 

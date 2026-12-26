@@ -41,6 +41,10 @@ export const SHEETS_GUIDE = `# Sheets
   whole. \`horizontal\` for long category names, \`stacking\` for totals
   made of parts, \`line_columns\` with \`right_axis_columns\` for a rate
   over amounts. \`data_labels\` only with few values.
+- Change a chart, do not add a second one: \`sheets_list_charts\`, then
+  \`sheets_update_chart\`. Set in \`options\` only what the message needs:
+  \`seriesStyles\` to color the one series or point it is about,
+  \`valueAxis\` for a title with the unit or a compact format.
 - Chart data comes from the table; do not duplicate the same numbers in a
   second table next to it.
 

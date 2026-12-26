@@ -63,6 +63,9 @@ must hold for that SHA:
 - a review ran, and every blocking finding is fixed or answered;
 - a human approved it (`reviewDecision` reads `APPROVED`), or the maintainer,
   shown this gate's results, told you in the session to merge without that;
+- if it changes a path `.github/CODEOWNERS` lists (agent rules, hooks, CI,
+  dependencies), the maintainer was shown those files by name first. A
+  go-ahead given without them, `--admin` included, does not cover them;
 - no human reviewer has requested changes, and no thread is left unanswered;
 - the PR contains nothing outside the problem list.
 

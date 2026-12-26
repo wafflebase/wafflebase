@@ -29,7 +29,9 @@ function emit(
   doc: ReturnType<typeof createDoc>,
   type: "remote-change" | "snapshot",
 ) {
-  (doc as unknown as { publish(events: unknown[]): void }).publish([{ type }]);
+  (doc as unknown as { publish(events: unknown[]): void }).publish([
+    { type, value: { operations: [] } },
+  ]);
 }
 
 describe("YorkieStore cell index", () => {

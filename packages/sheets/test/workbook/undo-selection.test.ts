@@ -4,15 +4,23 @@ import {
   type UndoOperation,
   type UndoTabSnapshot,
 } from '../../src/model/workbook/undo-selection';
+import { AxisIndex, worksheetAxes } from '../../src/model/workbook/axis-index';
+import {
+  createWorksheet,
+  type Worksheet,
+} from '../../src/model/workbook/worksheet-document';
 
 const TabA = 'tab-1-aaa';
 const TabB = 'tab-2-bbb';
 const TabC = 'tab-3-ccc';
 
+const rows = (ids: string[]) => AxisIndex.dense('row', ids);
+const cols = (ids: string[]) => AxisIndex.dense('column', ids);
+
 function snapshot(partial: Partial<UndoTabSnapshot> = {}): UndoTabSnapshot {
   return {
-    rowOrder: partial.rowOrder ?? ['r1', 'r2', 'r3'],
-    colOrder: partial.colOrder ?? ['c1', 'c2', 'c3'],
+    rows: partial.rows ?? rows(['r1', 'r2', 'r3']),
+    cols: partial.cols ?? cols(['c1', 'c2', 'c3']),
     rangeStyles: partial.rangeStyles ?? [],
   };
 }
@@ -88,9 +96,9 @@ describe('resolveUndoSelection', () => {
 
   it('selects the row headers an insert or delete moved', () => {
     const before = new Map([
-      [TabA, snapshot({ rowOrder: ['r1', 'r9', 'r2', 'r3'] })],
+      [TabA, snapshot({ rows: rows(['r1', 'r9', 'r2', 'r3']) })],
     ]);
-    const after = new Map([[TabA, snapshot({ rowOrder: ['r1', 'r2', 'r3'] })]]);
+    const after = new Map([[TabA, snapshot({ rows: rows(['r1', 'r2', 'r3']) })]]);
 
     const selection = resolveUndoSelection(
       [{ type: 'remove', path: `$.sheets.${TabA}.rowOrder` }],
@@ -107,9 +115,9 @@ describe('resolveUndoSelection', () => {
   });
 
   it('spans every row a multi-row insert brought back', () => {
-    const before = new Map([[TabA, snapshot({ rowOrder: ['r1', 'r3'] })]]);
+    const before = new Map([[TabA, snapshot({ rows: rows(['r1', 'r3']) })]]);
     const after = new Map([
-      [TabA, snapshot({ rowOrder: ['r1', 'rA', 'rB', 'r3'] })],
+      [TabA, snapshot({ rows: rows(['r1', 'rA', 'rB', 'r3']) })],
     ]);
 
     const selection = resolveUndoSelection(
@@ -125,8 +133,8 @@ describe('resolveUndoSelection', () => {
   });
 
   it('selects column headers for a column axis change', () => {
-    const before = new Map([[TabA, snapshot({ colOrder: ['c1', 'c2', 'c3'] })]]);
-    const after = new Map([[TabA, snapshot({ colOrder: ['c1', 'c3'] })]]);
+    const before = new Map([[TabA, snapshot({ cols: cols(['c1', 'c2', 'c3']) })]]);
+    const after = new Map([[TabA, snapshot({ cols: cols(['c1', 'c3']) })]]);
 
     const selection = resolveUndoSelection(
       [{ type: 'remove', path: `$.sheets.${TabA}.colOrder` }],
@@ -310,11 +318,11 @@ describe('resolveUndoSelection', () => {
     // them. Staying on the tab holding the chart would leave undo with
     // nothing to show, which is the failure this resolver exists to remove.
     const before = new Map([
-      [TabA, snapshot({ rowOrder: ['r1', 'r9', 'r2', 'r3'] })],
+      [TabA, snapshot({ rows: rows(['r1', 'r9', 'r2', 'r3']) })],
       [TabB, snapshot()],
     ]);
     const after = new Map([
-      [TabA, snapshot({ rowOrder: ['r1', 'r2', 'r3'] })],
+      [TabA, snapshot({ rows: rows(['r1', 'r2', 'r3']) })],
       [TabB, snapshot()],
     ]);
 
@@ -526,9 +534,9 @@ describe('resolveUndoSelection', () => {
     // diff, so the cell branch wins — which selects the cells the step
     // touched rather than a header. Every interior insert/delete is exact;
     // see `docs/design/sheets/sheet.md` § Selection after undo / redo.
-    const before = new Map([[TabA, snapshot({ rowOrder: ['r1', 'r2'] })]]);
+    const before = new Map([[TabA, snapshot({ rows: rows(['r1', 'r2']) })]]);
     const after = new Map([
-      [TabA, snapshot({ rowOrder: ['r1', 'r2', 'r3', 'r4'] })],
+      [TabA, snapshot({ rows: rows(['r1', 'r2', 'r3', 'r4']) })],
     ]);
 
     const selection = resolveUndoSelection(
@@ -565,5 +573,79 @@ describe('resolveUndoSelection', () => {
 
   it('returns nothing for an empty replay', () => {
     expect(resolve([])).toBeUndefined();
+  });
+});
+
+describe('resolveUndoSelection on a sparse axis', () => {
+  const sparse = (ws: Partial<Worksheet> = {}): UndoTabSnapshot => {
+    const { rows, cols } = worksheetAxes(
+      createWorksheet({ axisVersion: 2, ...ws }),
+    );
+    return { rows, cols, rangeStyles: [] };
+  };
+  const resolveAxis = (
+    op: UndoOperation,
+    before: UndoTabSnapshot,
+    after: UndoTabSnapshot,
+  ) =>
+    resolveUndoSelection(
+      [op],
+      new Map([[TabA, before]]),
+      new Map([[TabA, after]]),
+      TabA,
+    );
+
+  it('selects the rows an undone insert closed up, and a redone one opens', () => {
+    const op = { type: 'add', path: `$.sheets.${TabA}.rowAxis` };
+    const inserted = sparse({ rowAxis: ['ra@899999', 'rb@899999'] });
+
+    const undone = resolveAxis(op, inserted, sparse());
+    expect(undone?.selectionType).toBe('row');
+    expect(undone?.range?.map((ref) => ref.r)).toEqual([900_000, 900_000]);
+
+    const redone = resolveAxis(op, sparse(), inserted);
+    expect(redone?.selectionType).toBe('row');
+    expect(redone?.range?.map((ref) => ref.r)).toEqual([900_000, 900_001]);
+  });
+
+  it('selects the rows an undone range delete brings back', () => {
+    const selection = resolveAxis(
+      { type: 'remove', path: `$.sheets.${TabA}.rowAxis` },
+      sparse({ rowAxis: ['-500-509'] }),
+      sparse(),
+    );
+    expect(selection?.selectionType).toBe('row');
+    expect(selection?.range?.map((ref) => ref.r)).toEqual([500, 509]);
+  });
+
+  it('selects the columns an undone range delete brings back', () => {
+    const selection = resolveAxis(
+      { type: 'remove', path: `$.sheets.${TabA}.colAxis` },
+      sparse({ colAxis: ['-3-4'] }),
+      sparse(),
+    );
+    expect(selection?.selectionType).toBe('column');
+    expect(selection?.range?.map((ref) => ref.c)).toEqual([3, 4]);
+  });
+
+  it('points at a cell written far down', () => {
+    const selection = resolveAxis(
+      { type: 'remove', path: `$.sheets.${TabA}.cells`, key: 'r_1000000|c_2' },
+      sparse(),
+      sparse(),
+    );
+    expect(selection?.selectionType).toBe('cell');
+    expect(selection?.range).toEqual([
+      { r: 1_000_000, c: 2 },
+      { r: 1_000_000, c: 2 },
+    ]);
+  });
+
+  it('resolves an ID a dense axis lists twice to its last position', () => {
+    const selection = resolve(
+      [{ type: 'set', path: `$.sheets.${TabA}.cells`, key: 'r1|c1' }],
+      { [TabA]: snapshot({ rows: rows(['r1', 'r2', 'r1']) }) },
+    );
+    expect(selection?.range?.[0]).toEqual({ r: 3, c: 1 });
   });
 });

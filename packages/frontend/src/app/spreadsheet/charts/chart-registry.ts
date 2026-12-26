@@ -14,7 +14,8 @@ export type EditorCapabilities = {
   xAxis: boolean;
   series: boolean;
   multiSeries: boolean;
-  gridlines: boolean;
+  /** It is drawn along axes, which have options of their own. */
+  axes: boolean;
   legendPosition: boolean;
   /** Series can stand on each other. */
   stacking: boolean;
@@ -42,7 +43,7 @@ const entries: ChartRegistryEntry[] = [
       xAxis: true,
       series: true,
       multiSeries: true,
-      gridlines: true,
+      axes: true,
       legendPosition: true,
       stacking: true,
       horizontal: true,
@@ -57,7 +58,7 @@ const entries: ChartRegistryEntry[] = [
       xAxis: true,
       series: true,
       multiSeries: true,
-      gridlines: true,
+      axes: true,
       legendPosition: true,
       stacking: false,
       horizontal: false,
@@ -72,7 +73,7 @@ const entries: ChartRegistryEntry[] = [
       xAxis: true,
       series: true,
       multiSeries: true,
-      gridlines: true,
+      axes: true,
       legendPosition: true,
       stacking: true,
       horizontal: false,
@@ -87,7 +88,7 @@ const entries: ChartRegistryEntry[] = [
       xAxis: true,
       series: true,
       multiSeries: false,
-      gridlines: false,
+      axes: false,
       legendPosition: true,
       stacking: false,
       horizontal: false,
@@ -102,7 +103,7 @@ const entries: ChartRegistryEntry[] = [
       xAxis: true,
       series: true,
       multiSeries: true,
-      gridlines: true,
+      axes: true,
       legendPosition: true,
       stacking: false,
       horizontal: false,

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@wafflebase/sheets", () => ({
   importXlsxWorkbook: mocks.importXlsxWorkbook,
+  importedSheetTabId: (index: number) => `tab-${index + 1}`,
   getUniqueTabName: (
     _tabs: Record<string, unknown>,
     preferred: string,
@@ -59,6 +60,22 @@ beforeEach(() => {
   mocks.importXlsxWorkbook.mockReset();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   mocks.importXlsxWorkbook.mockResolvedValue([SHEET]);
+});
+
+describe("importXlsx charts", () => {
+  it("counts the charts that were left out of every sheet", async () => {
+    const skipped = { name: "Chart 1", reason: "type" };
+    mocks.importXlsxWorkbook.mockResolvedValue([
+      { ...SHEET, skippedCharts: [skipped, skipped] },
+      SHEET,
+      { ...SHEET, skippedCharts: [skipped] },
+    ]);
+    const file = new File([new Uint8Array([1])], "Book.xlsx");
+    expect((await importXlsx(file)).skippedCharts).toBe(3);
+
+    mocks.importXlsxWorkbook.mockResolvedValue([SHEET]);
+    expect(await importXlsx(file)).not.toHaveProperty("skippedCharts");
+  });
 });
 
 describe("importXlsx drawings", () => {

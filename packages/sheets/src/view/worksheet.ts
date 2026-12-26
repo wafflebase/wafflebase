@@ -21,6 +21,7 @@ import {
   findReferenceTokenAtCursor,
 } from '../formula/formula';
 import { anchorToRef } from '../model/workbook/anchor-conversion';
+import type { AxisIndex } from '../model/workbook/axis-index';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { RangeOpRefusal, Sheet } from '../model/worksheet/sheet';
 import {
@@ -346,18 +347,6 @@ type MouseDragSessionConfig = {
   onMove: (e: MouseEvent) => void;
   onComplete?: () => void;
   onCleanup?: () => void;
-};
-
-/**
- * `RowAxis` is the row order one render pass works against: a copy of the
- * axis IDs, and what tells whether that copy is still current without taking
- * another — `rowDim`'s renumbering count and the axis length when it was
- * taken. See `Worksheet.takeRowAxis`.
- */
-type RowAxis = {
-  order: Array<string>;
-  renumberings: number;
-  coverage: number;
 };
 
 /**
@@ -4178,12 +4167,12 @@ export class Worksheet {
       const mouseRow = this.toRowFromMouse(hoverY);
       const mouseCol = this.toColFromMouse(hoverX);
       const presences = this.sheet!.getPresences();
-      const rowOrder = this.sheet!.getStore().getRowOrder();
-      const colOrder = this.sheet!.getStore().getColOrder();
+      const rows = this.sheet!.getStore().getAxisIndex('row');
+      const cols = this.sheet!.getStore().getAxisIndex('column');
       for (const { clientID, presence } of presences) {
         let ref: { r: number; c: number } | null = null;
         if (presence.selection) {
-          ref = anchorToRef(presence.selection.activeCell, rowOrder, colOrder);
+          ref = anchorToRef(presence.selection.activeCell, rows, cols);
         } else if (presence.activeCell) {
           try {
             ref = parseRef(presence.activeCell);
@@ -7084,8 +7073,8 @@ export class Worksheet {
       this._searchCurrentIndex >= 0 ? this._searchCurrentIndex : undefined,
       this.getVisiblePeerLabels(),
       this.cellDragMovePreview,
-      this.sheet!.getStore().getRowOrder(),
-      this.sheet!.getStore().getColOrder(),
+      this.sheet!.getStore().getAxisIndex('row'),
+      this.sheet!.getStore().getAxisIndex('column'),
       this.sheet!.getDimension(),
     );
   }
@@ -7476,16 +7465,17 @@ export class Worksheet {
       return;
     }
 
-    // The row order this pass reads the grid against, and paints it with.
-    // Taking it also lines the fitted heights up with it, which a peer's
-    // insert, delete or move not yet reloaded may have left behind.
-    const axis = this.takeRowAxis(sheet);
+    // The row order this pass reads the grid against, and paints it with. The
+    // fitted heights are lined up with it first: a peer's insert, delete or
+    // move not yet reloaded may have left them behind.
+    const axis = sheet.getStore().getAxisIndex('row');
+    const realigned = this.rowDim.realignFitted(axis);
 
     // An undo or a remote change may have hidden or shown rows since the last
     // frame, and `freezeState` caches the frozen pane's size off `rowDim`.
     const rowsChanged = this.syncHiddenRowsFromSheet();
     const colsChanged = this.syncHiddenColumnsFromSheet();
-    if (axis.realigned || rowsChanged || colsChanged) {
+    if (realigned || rowsChanged || colsChanged) {
       this.updateFreezeState();
     }
 
@@ -7559,8 +7549,8 @@ export class Worksheet {
       this.hiddenIndicatorHover,
       this.zoom,
       // The order `grid` was read against, which is what it is painted with.
-      axis.order,
-      sheet.getStore().getColOrder(),
+      axis,
+      sheet.getStore().getAxisIndex('column'),
       commentCellKeys,
       sheet.getDataValidations(),
       // Every range of a multi-range selection lights its headers.
@@ -7569,51 +7559,6 @@ export class Worksheet {
 
     this.refreshLinkHoverAfterRender();
   }
-
-  /**
-   * `takeRowAxis` copies the row order for one render pass, and realigns the
-   * fitted heights to it (`DimensionIndex.realignFitted`). `realigned` says
-   * whether that moved any.
-   *
-   * `getRowOrder()` copies the whole axis, so this is the one copy a pass
-   * makes; `rowAxisNow` hands the same copy back for as long as it is
-   * current.
-   */
-  private takeRowAxis(sheet: Sheet): RowAxis & { realigned: boolean } {
-    const store = sheet.getStore();
-    const order = store.getRowOrder();
-    const realigned = this.rowDim.realignFitted(order);
-    return {
-      order,
-      renumberings: this.rowDim.getRenumberings(),
-      coverage: store.getAxisCoverage().rows,
-      realigned,
-    };
-  }
-
-  /**
-   * `rowAxisNow` returns the row order as it is now: `axis` itself if
-   * nothing may have renumbered rows since it was taken, else a fresh copy.
-   *
-   * A local insert, delete or move goes through `rowDim.shift` / `move`, and
-   * a reload from the store — a peer's change, an undo or a redo — through
-   * `rowDim.clear`; `getRenumberings` counts all of them. A peer's insert or
-   * delete also changes the axis length. What neither catches is a change
-   * the store already holds but this view has not reloaded yet, landing
-   * mid-pass; both stores answer reads synchronously, so a pass that awaits
-   * only them cannot see one. The reload that follows it realigns the heights
-   * by axis ID and paints again.
-   */
-  private rowAxisNow(sheet: Sheet, axis: RowAxis): RowAxis {
-    const store = sheet.getStore();
-    const coverage = store.getAxisCoverage().rows;
-    const renumberings = this.rowDim.getRenumberings();
-    if (renumberings === axis.renumberings && coverage === axis.coverage) {
-      return axis;
-    }
-    return { order: store.getRowOrder(), renumberings, coverage };
-  }
-
 
   /**
    * `applyAutoRowHeights` sizes every fetched row to its content and returns
@@ -7648,7 +7593,7 @@ export class Worksheet {
     grid: Grid,
     maxRow: number,
     maxCol: number,
-    axis: RowAxis,
+    axis: AxisIndex,
   ): Promise<boolean> {
     const sheet = this.sheet;
     if (!sheet) {
@@ -7665,8 +7610,7 @@ export class Worksheet {
     // The merges and the remaining columns are read now, an await after
     // `grid` was: rows renumbered in between would put them on other rows'
     // indices. Both are taken in the order of now and brought into `grid`'s.
-    const atRead = this.rowAxisNow(sheet, axis);
-    const toGrid = axisTranslator(atRead.order, axis.order);
+    const toGrid = axisTranslator(sheet.getStore().getAxisIndex('row'), axis);
 
     // A merged block lays its text out against the block, not its top row,
     // so growing that row would count the block's height twice. Hidden rows
@@ -7707,12 +7651,11 @@ export class Worksheet {
     // From here on nothing awaits, so the row order read now holds for every
     // write below. A reload that ran while this pass awaited has already
     // realigned the fitted heights; one that is still to run realigns these.
-    const order = this.rowAxisNow(sheet, atRead).order;
-    let changed =
-      order !== axis.order && this.rowDim.realignFitted(order);
+    const now = sheet.getStore().getAxisIndex('row');
+    let changed = now !== axis && this.rowDim.realignFitted(now);
     let frozenChanged = changed;
-    const toCurrent = axisTranslator(axis.order, order);
-    const toMeasured = axisTranslator(order, axis.order);
+    const toCurrent = axisTranslator(axis, now);
+    const toMeasured = axisTranslator(now, axis);
     const frozenRows = this.freezeState.frozenRows;
 
     const fit = (row: number, height: number) => {
@@ -7730,7 +7673,7 @@ export class Worksheet {
       ) {
         return;
       }
-      this.rowDim.setFittedSize(row, height, order[row - 1]);
+      this.rowDim.setFittedSize(row, height, now.idAt(row));
       changed = true;
       frozenChanged ||= row <= frozenRows;
     };

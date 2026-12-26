@@ -1,11 +1,20 @@
 import type { Cell } from '../core/types';
 
+/**
+ * What `rowOrder` and `colOrder` hold once a worksheet is sparse: not an array,
+ * so a client that predates the format throws before it can write there.
+ */
+export type MovedOrder = { readonly moved?: never };
+
 export type WorksheetGridShape = {
   cells?: Record<string, Cell>;
-  rowOrder?: string[];
-  colOrder?: string[];
+  rowOrder?: string[] | MovedOrder;
+  colOrder?: string[] | MovedOrder;
+  rowAxis?: string[];
+  colAxis?: string[];
   nextRowId?: number;
   nextColId?: number;
+  axisVersion?: 2;
 };
 
 const WorksheetCellKeySeparator = '|';

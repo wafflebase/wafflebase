@@ -105,6 +105,9 @@ function respond(path: string, docType: string): unknown {
   if (parts.length === 2 && parts[0] === 'documents') {
     return { id: parts[1], title: 'Fixture', type: docType };
   }
+  if (parts.at(-1) === 'charts') {
+    return { charts: [{ id: 'chart-1', type: 'bar', sourceRange: 'A1:B5' }] };
+  }
   if (parts.at(-1) === 'replies') {
     return { comment: { id: 'c-1', body: 'x', createdAt: 0 } };
   }
@@ -220,6 +223,7 @@ const FIXTURES: Record<string, Case[]> = {
   sheets_rename_tab: [{ args: { tab_id: 'tab-1', name: 'Budget' } }],
   sheets_delete_tab: [{ args: { tab_id: 'tab-1' } }],
   sheets_add_chart: [{ args: { type: 'bar', data_range: 'A1:B5' } }],
+  sheets_update_chart: [{ args: { chart_id: 'chart-1', type: 'line' } }],
   sheets_add_conditional_format: [
     { args: { range: 'A1:A5', condition: 'isEmpty', style: { bold: true } } },
   ],

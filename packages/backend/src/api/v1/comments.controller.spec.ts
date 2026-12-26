@@ -3,8 +3,13 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { createSpreadsheetDocument } from '@wafflebase/sheets';
-import type { SpreadsheetDocument } from '@wafflebase/sheets';
+import {
+  applyWorksheetShift,
+  createSpreadsheetDocument,
+  createWorksheet,
+  normalizeStoredCell,
+} from '@wafflebase/sheets';
+import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
 import { MemSlidesStore } from '@wafflebase/slides';
 import type { SlidesDocument } from '@wafflebase/slides';
 import { ApiV1CommentsController } from './comments.controller';
@@ -346,6 +351,64 @@ describe('ApiV1CommentsController on a sheet', () => {
     await expect(
       controller.deleteThread(WS, DOC, thread.id, REQ),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+/** `axisVersion: 2`; see docs/design/sheets/sparse-axis.md. */
+describe('ApiV1CommentsController on a sparse worksheet', () => {
+  const setup = () => {
+    const root = createSpreadsheetDocument({
+      worksheet: createWorksheet({ axisVersion: 2 }),
+    });
+    return { root, ...harness('sheet', root as never) };
+  };
+  const shift = (
+    ws: Worksheet,
+    axis: 'row' | 'column',
+    index: number,
+    count: number,
+  ) =>
+    applyWorksheetShift({
+      ws,
+      axis,
+      index,
+      count,
+      normalizeCell: normalizeStoredCell,
+    });
+  const comment = (ref: string) => ({ body: 'hi', tabId: 'tab-1', ref });
+
+  it('anchors on an untouched numbered row and follows it', async () => {
+    const { root, controller } = setup();
+    const ws = root.sheets['tab-1'];
+    const thread = await controller.createThread(
+      WS,
+      DOC,
+      comment('B1000000'),
+      REQ,
+    );
+    expect(thread.anchor).toMatchObject({
+      rowId: 'r_1000000',
+      colId: 'c_2',
+      ref: 'B1000000',
+    });
+    expect(ws.rowAxis).toEqual([]);
+
+    const refs = async () =>
+      (await controller.list(WS, DOC)).threads.map((t) => t.anchor.ref);
+    shift(ws, 'row', 5, -2);
+    expect(await refs()).toEqual(['B999998']);
+    shift(ws, 'column', 1, 1);
+    expect(await refs()).toEqual(['C999998']);
+    // Removed by a peer, whose edit did not see this thread to delete it.
+    ws.rowAxis!.push('-1000000-1000000');
+    expect(await refs()).toEqual([null]);
+  });
+
+  it('refuses a cell past the grid', async () => {
+    const { controller } = setup();
+    await expect(
+      controller.createThread(WS, DOC, comment('A1000001'), REQ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

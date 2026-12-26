@@ -8,6 +8,7 @@ import type {
   AggregateFunction,
   Grid,
   Cell,
+  Ref,
   Sref,
 } from "@wafflebase/sheets";
 import {
@@ -19,10 +20,12 @@ import {
   parseRef,
   replaceWorksheetCells,
   resolveWorksheetCellStyle,
+  sparseAxes,
   toSref,
 } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@/types/worksheet";
 import { getLocale } from "@wafflebase/core/i18n";
+import { makeRoomFor } from "../axis-format";
 import { pivotMessages } from "./messages";
 
 type UsePivotTableProps = {
@@ -159,10 +162,11 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
       const range = parseRange(definition.sourceRange);
       const [from, to] = range;
       const grid: Grid = new Map();
+      const axes = sparseAxes(sourceWs);
       for (let r = from.r; r <= to.r; r++) {
         for (let c = from.c; c <= to.c; c++) {
           const sref = toSref({ r, c }) as Sref;
-          const cell = getWorksheetCell(sourceWs, { r, c });
+          const cell = getWorksheetCell(sourceWs, { r, c }, axes);
           if (cell) {
             // Read properties directly to detach from Yorkie CRDT proxy.
             // JSON.parse(JSON.stringify(proxy)) fails due to double-encoding.
@@ -174,7 +178,12 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
             // per-cell — are inherited by pivot labels and value cells. Pass
             // the already-read `cell.s` to avoid a second cell lookup. The
             // result is a fresh plain object, detached from the CRDT proxy.
-            const style = resolveWorksheetCellStyle(sourceWs, { r, c }, cell.s);
+            const style = resolveWorksheetCellStyle(
+              sourceWs,
+              { r, c },
+              cell.s,
+              axes,
+            );
             if (style !== undefined) plain.s = style;
             grid.set(sref, plain);
           }
@@ -296,16 +305,23 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
 
     const pivotResult = calculatePivot(sourceGrid, definition);
     const grid = materialize(pivotResult);
+    const cells = Array.from(
+      grid,
+      ([sref, cell]): [Ref, Cell] => [parseRef(sref), cell],
+    );
+    makeRoomFor(
+      doc,
+      tabId,
+      cells.reduce((max, [ref]) => Math.max(max, ref.r), 0),
+      cells.reduce((max, [ref]) => Math.max(max, ref.c), 0),
+    );
 
     // Write materialized cells to the pivot sheet
     doc.update((root) => {
       const ws = root.sheets[tabId];
       if (!ws) return;
 
-      replaceWorksheetCells(
-        ws,
-        Array.from(grid, ([sref, cell]) => [parseRef(sref), cell] as const),
-      );
+      replaceWorksheetCells(ws, cells);
     });
   }, [doc, tabId, definition, buildSourceGrid]);
 

@@ -4,6 +4,7 @@ import { cellFromInput } from '../model/worksheet/input';
 import type { Cell } from '../model/core/types';
 import { toCell } from '../store/readonly';
 import { createWorksheet } from '../model/workbook/worksheet-document';
+import { sparseAxes } from '../model/workbook/axis-index';
 import {
   ensureWorksheetExtent,
   writeWorksheetCell,
@@ -90,8 +91,9 @@ export async function importParquetFile(
     throw new Error(sheetsImportMessages().errors.parquetSheetLimit);
   }
   ensureWorksheetExtent(worksheet, { r: rowCount + 1, c: columns.length });
+  const axes = sparseAxes(worksheet);
   headerCells.forEach((cell, index) => {
-    writeWorksheetCell(worksheet, { r: 1, c: index + 1 }, cell);
+    writeWorksheetCell(worksheet, { r: 1, c: index + 1 }, cell, axes);
   });
 
   let cellCount = headerCells.length;
@@ -117,7 +119,7 @@ export async function importParquetFile(
         writeWorksheetCell(worksheet, {
           r: rowStart + index + 2,
           c: columnIndex + 1,
-        }, cell);
+        }, cell, axes);
         cellCount += 1;
       }
     },

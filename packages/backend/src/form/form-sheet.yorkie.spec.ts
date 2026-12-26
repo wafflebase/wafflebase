@@ -8,6 +8,7 @@ import {
   createSpreadsheetDocument,
   createWorksheetCellKey,
   type SpreadsheetDocument,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import {
   applySubmissions,
@@ -99,8 +100,8 @@ function json(doc: ReturnType<typeof newDoc>): Root {
 
 function headerAndRows(root: Root, tabId: string): string[][] {
   const ws = root.sheets[tabId];
-  return ws.rowOrder.map((r) =>
-    ws.colOrder.map((c) => ws.cells[createWorksheetCellKey(r, c)]?.v ?? ''),
+  return storedAxisOrder(ws, 'row')!.map((r) =>
+    storedAxisOrder(ws, 'column')!.map((c) => ws.cells[createWorksheetCellKey(r, c)]?.v ?? ''),
   );
 }
 
@@ -137,7 +138,8 @@ describe('response tab on a Yorkie root', () => {
     const meta = (root.tabs[tabId] as { form?: FormTabMeta }).form!;
     expect(meta.lastAppliedSeq).toBe(2);
     // Keyed by 1-based position, as the grid reads `colWidths`.
-    const { colWidths: widths, colOrder } = root.sheets[tabId];
+    const { colWidths: widths } = root.sheets[tabId];
+    const colOrder = storedAxisOrder(root.sheets[tabId], 'column')!;
     const at = (colId: string) => String(colOrder.indexOf(colId) + 1);
     expect(widths[at(meta.timestampColId)]).toBe(TIMESTAMP_COLUMN_WIDTH);
     expect(widths[at(meta.columns.qname)]).toBe(QUESTION_COLUMN_WIDTH);

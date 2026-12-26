@@ -588,6 +588,13 @@
               "chart"
             ],
             "children": {
+              "delete": {
+                "valueOptions": [
+                  "--tab"
+                ],
+                "safety": "destructive",
+                "description": "Delete one chart; its data stays"
+              },
               "get": {
                 "valueOptions": [
                   "--tab"
@@ -602,6 +609,20 @@
                 ],
                 "safety": "destructive",
                 "description": "Replace all charts on a spreadsheet tab (JSON from stdin or --data; omitted charts are deleted)"
+              },
+              "update": {
+                "valueOptions": [
+                  "--data",
+                  "--tab"
+                ],
+                "safety": "write",
+                "description": "Change fields of one chart (JSON from stdin or --data; other fields and charts are kept)",
+                "conditional": [
+                  {
+                    "when": "a field is null",
+                    "safety": "destructive"
+                  }
+                ]
               }
             }
           },

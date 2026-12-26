@@ -490,6 +490,31 @@ describe("upload-queue worker", () => {
     expect(snap.find((i) => i.fileName === "ok.xlsx")?.status).toBe("done");
   });
 
+  it("says how many charts of a workbook were skipped", async () => {
+    const deps = {
+      importSheetFile: vi.fn(async (f: File) => ({
+        document: { tabOrder: ["t"] },
+        fileName: f.name,
+        skippedCharts: 2,
+      })),
+      createDoc: vi.fn(async (_ws, p) => ({
+        id: "d",
+        title: p.title,
+        type: p.type,
+      })),
+      getDocumentPath: () => "/p",
+      applyContent: vi.fn(async () => {}),
+    };
+    q.enqueue([file("report.xlsx")], "ws1");
+    q.startUploads(undefined, deps as never);
+    await flush();
+    await flush();
+
+    const item = q.getSnapshot().find((i) => i.fileName === "report.xlsx");
+    expect(item?.status).toBe("done");
+    expect(JSON.stringify(item)).toContain("2 chart(s)");
+  });
+
   it("never runs more than MAX_CONCURRENCY importers at once", async () => {
     let active = 0;
     let maxActive = 0;
@@ -795,6 +820,7 @@ describe("upload-queue worker", () => {
         fileName: f.name,
         truncated: true,
         rowCount: 20000,
+        skippedCharts: 2,
       })),
       importDocx: vi.fn(),
       importPptxFile: vi.fn(),
@@ -818,7 +844,8 @@ describe("upload-queue worker", () => {
     // runner's locale, so a hardcoded comma fails wherever that is not en-US
     // (measured under LANG=de_DE, which produces "20.000").
     expect(current?.warning).toBe(
-      `Only the first ${(20000).toLocaleString()} rows were imported.`,
+      `Only the first ${(20000).toLocaleString()} rows were imported. ` +
+        "2 chart(s) that sheets can't show skipped",
     );
   });
 

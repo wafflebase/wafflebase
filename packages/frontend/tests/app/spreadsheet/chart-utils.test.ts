@@ -7,6 +7,7 @@ import {
 } from "../../../src/app/spreadsheet/chart-colors.ts";
 import {
   buildPieDataset,
+  chartAfter,
 } from "../../../src/app/spreadsheet/chart-utils.ts";
 import { createWorksheet } from "../../../src/types/worksheet.ts";
 
@@ -24,9 +25,11 @@ test("getSeriesColor returns named palette color", () => {
   expect(color).toBe(COLOR_PALETTES.warm[0]);
 });
 
-test("getSeriesColor wraps around when index exceeds palette length", () => {
-  const color = getSeriesColor(5);
-  expect(color).toBe(COLOR_PALETTES.default[0]);
+test("getSeriesColor varies the palette past its end instead of repeating it", () => {
+  const colors = Array.from({ length: 50 }, (_, index) => getSeriesColor(index));
+  expect(new Set(colors).size).toBe(50);
+  expect(colors[5]).toBe("color-mix(in oklab, var(--chart-1) 70%, white)");
+  expect(colors[10]).toBe("color-mix(in oklab, var(--chart-1) 70%, black)");
 });
 
 test("getSeriesColor falls back to default for unknown palette", () => {
@@ -135,4 +138,35 @@ test("buildPieDataset returns empty entries for missing source tab", () => {
   });
 
   expect(result).toEqual({ entries: [] });
+});
+
+test("chartAfter goes around the charts and says where each is", () => {
+  const charts = [
+    { id: "a", anchor: "B3" },
+    { id: "b", anchor: "broken" },
+  ];
+  expect(chartAfter(charts, null)).toEqual({ id: "a", cell: { r: 3, c: 2 } });
+  expect(chartAfter(charts, "a")).toEqual({ id: "b", cell: undefined });
+  expect(chartAfter(charts, "b").id).toBe("a");
+});
+
+test("charts the rows a sparse worksheet shows, inserted ones included", () => {
+  const sheet = createWorksheet({ axisVersion: 2 });
+  const at = 500_000;
+  writeWorksheetCell(sheet, { r: at, c: 1 }, { v: "Item" });
+  writeWorksheetCell(sheet, { r: at, c: 2 }, { v: "Cost" });
+  writeWorksheetCell(sheet, { r: at + 1, c: 1 }, { v: "Rent" });
+  writeWorksheetCell(sheet, { r: at + 1, c: 2 }, { v: "700" });
+  sheet.rowAxis!.push("rnew1@3");
+
+  const root = {
+    tabs: { t: { id: "t", name: "S", type: "sheet" as const } },
+    tabOrder: ["t"],
+    sheets: { t: sheet },
+  };
+  const { entries } = buildPieDataset(root, {
+    sourceTabId: "t",
+    sourceRange: `A${at + 1}:B${at + 2}`,
+  });
+  expect(entries).toMatchObject([{ name: "Rent", value: 700 }]);
 });

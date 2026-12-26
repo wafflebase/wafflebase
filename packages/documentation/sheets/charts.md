@@ -32,7 +32,7 @@ Tap **More formatting options** (⋮) at the right end of the toolbar, then sele
 
 ## Change the chart type and data
 
-1. Open the **Chart editor**. If it's closed, click the chart's menu (⋮) in its title bar and select **Edit chart**.
+1. Open the **Chart editor**. If it's closed, double-click the chart, or click the chart's menu (⋮) and select **Edit chart**.
 2. On the **Setup** tab, set the options you need:
 
    | Option | What it does |
@@ -41,34 +41,62 @@ Tap **More formatting options** (⋮) at the right end of the toolbar, then sele
    | **Stacking** | For bar and area charts. **Stacked** puts the series on top of each other, **100% stacked** shows each one's share |
    | **Horizontal bars** | For bar charts. Bars run from left to right, which leaves room for long category names |
    | **Donut** | For pie charts. Cuts a hole in the middle |
-   | **Data range** | The cells the chart plots. Type a range such as `A1:D20` and click **Apply**, or click **Use selected range** |
+   | **Source sheet** | The sheet the data is on. Choose another one when the original sheet was deleted |
+   | **Data range** | The cells the chart plots. Type a range such as `A1:D20` and press `Enter`, or click **Use selected range** |
+   | **Switch rows and columns** | Draws each row as a series and each column as a category |
+   | **Use first row as headers** | Whether the first row names the series. Wafflebase detects this from your data until you set it |
    | **X-axis** | The column used for category labels, or **None**. Called **Label column** for a pie chart |
-   | **Series** | The columns plotted as values. A pie chart has a single **Value column** instead |
+   | **Series** | The columns plotted as values. Use the arrows to reorder them. A pie chart has a single **Value column** instead |
+   | **Leave out hidden rows and columns** | Skips rows and columns that are hidden or filtered away |
+   | **Empty cells** | Leaves a gap, draws a zero, or connects the values around the gap |
 
 The chart redraws as you change each option.
 
+## Change how a chart looks
+
+Click the chart once to select it, then click the part you want to change: the title, the legend, an axis, a data label, or a series. The **Chart editor** opens that part when you double-click it. You can also open the **Customize** tab and pick a section yourself.
+
+| Section | What you can change |
+|---|---|
+| **Chart** | Background, color palette, text, gap between bars, hole size of a donut, alt text for screen readers |
+| **Title** | Title, subtitle, and their text. Double-click the title on the chart to type over it |
+| **Series** | Color, line width and style, markers, trendline, and error bars of one series |
+| **Axes** | Title, minimum and maximum, step, logarithmic scale, order, gridlines, slanted labels, and number format |
+| **Legend** | Position and text |
+| **Data labels** | Whether values are shown, where, what they say, and their number format |
+
+An option that shows **Auto** follows your data. Clear a field, or click the reset button beside it, to go back to **Auto**.
+
+### Highlight one bar, dot, or slice
+
+1. Click the series on the chart, then click the bar, dot, or slice again. Only that point is outlined.
+2. Double-click it, or open **Series** in the **Chart editor**, and choose a **Point color**.
+
+The color stays with the category name, so it follows the category when you sort the data. When two rows have the same name, both get the color.
+
 ### Combine bars and lines
 
-In a bar chart, each selected series has a picker under its name. Choose **Line** to draw that series as a line over the bars. Horizontal bar charts don't have this option.
+In a bar chart, choose a series under **Customize** > **Series** and set **Show as** to **Line** to draw it over the bars. Horizontal bar charts don't have this option.
 
 When a line counts something else than the bars, such as a rate next to amounts, select **Right axis** to give it its own scale. Line charts have the same option. On **100% stacked** bars, lines always use the right axis.
 
-## Customize the title, legend, and colors
+### Reuse a style
 
-1. In the **Chart editor**, open the **Customize** tab.
-2. Type a **Chart title**.
-3. Choose a **Legend** position: **Top**, **Bottom**, **Right**, **Left**, or **None**.
-4. Turn **Show gridlines** on or off. Pie charts have no gridlines, so the option is hidden for them.
-5. Select **Show data labels** to write the values on the chart. Pie charts show percentages. Labels that would overlap are left out; make the chart larger to see more of them.
-6. Pick a **Color palette**: **Theme (default)**, **Warm**, or **Cool**.
+1. Open the menu (⋮) of a chart that looks right and select **Copy style**.
+2. Open the menu of another chart and select **Paste style**.
 
-## Move, resize, or delete a chart
+Colors, text, and lines are copied. The data, titles, and axis limits of the other chart stay as they are.
+
+## Move, resize, duplicate, or delete a chart
 
 1. Click the chart to select it.
 2. Do one of the following:
    - To move it, drag the chart. Press an arrow key to nudge it.
    - To resize it, drag an edge or a corner handle.
-   - To delete it, press `Delete` or `Backspace`, or click the chart's menu (⋮) and select **Delete chart**.
+   - To duplicate it, press `Ctrl+D` (`Cmd+D` on Mac), or select **Duplicate chart** in the chart's menu (⋮).
+   - To delete it, press `Delete` or `Backspace`, or select **Delete chart** in the menu.
+
+When a part of the chart is selected, `Delete` removes that part. Press `Esc` to go back to the whole chart.
 
 ## Insert an image
 
@@ -86,6 +114,7 @@ Tap **More formatting options** (⋮), then select **Insert image**.
 ## Known limitations
 
 - A chart whose range holds no numbers shows `Not enough numeric data in <range>`. Pick a range that includes a numeric column.
+- Data labels that would overlap are left out. Make the chart larger to see more of them.
 - To replace an image, delete it and insert a new one.
 
 ## Related

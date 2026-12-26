@@ -21,13 +21,14 @@ import { formatNumber } from '../../model/chart-number-format';
 import { shadeFill } from '../../model/paint';
 import { readPicture, type PictureTile } from '../../model/picture';
 import { representativeColor, resolveFont, type Fill, type Theme, type ThemeColor } from '../../model/theme';
-import { categoryScale, minorTicks, valueScale, type Scale } from './chart-scale';
+import { categoryScale, keepsUnit, minorTicks, valueScale, type Scale } from './chart-scale';
 import { drawBoxes } from './chart-boxes';
 import { drawDeep, drawDeepPie, surfaceBands } from './chart-deep';
 import { drawOfPie } from './chart-of-pie';
 import { drawExtras, drawRanges, extraRange, trendEntries } from './chart-extras';
 import { branchEntries, drawSunburst, drawTreemap } from './chart-hierarchy';
 import { lowerChart } from './chart-lower';
+import { markBounds } from './chart-regions';
 import { slidesCanvasMessages } from './messages';
 
 /**
@@ -94,6 +95,35 @@ export interface ChartEnv {
   sparseLabels?: boolean;
   /** Told where each value of a flat bar, line, area, scatter, pie or doughnut plot is drawn. */
   onPoint?: (hit: ChartHit) => void;
+  /** Told where each part of the chart is drawn, from the back to the front. */
+  onRegion?: (region: ChartRegion) => void;
+}
+
+/** A part of a chart that can be pointed at. Lines and slices are in `ChartHit`. */
+export interface ChartRegion {
+  part: 'title' | 'legend' | 'legendEntry' | 'axis' | 'axisTitle' | 'plot' | 'bar' | 'label';
+  /**
+   * Canvas px, around what is drawn, turned text included. Of an axis: its
+   * labels and its line, or the labels alone when they are not next to it.
+   * Of a bar without a length: a box without one.
+   */
+  box: Rect;
+  /** Of an axis and its title: which group, and which of its two axes. */
+  axis?: { group: number; side: 'category' | 'value' };
+  /**
+   * Of a bar, a label and a legend entry: indexes into `data.series` and its
+   * values. The entry of a trend line has the series it belongs to.
+   */
+  series?: number;
+  point?: number;
+}
+
+export interface LegendEntry {
+  label: string;
+  paint: (at: Rect) => void;
+  wide: boolean;
+  /** What it stands for, when that is a series or a point. */
+  of?: { series: number; point?: number };
 }
 
 /** Where one value is, for whatever answers to the pointer. */
@@ -157,6 +187,8 @@ export interface SeriesLook {
 
 /** One group of plots on its two axes. */
 export interface Group {
+  /** Its place in `format.axes`. */
+  index: number;
   category: ChartAxis;
   value: ChartAxis;
   /** Bars lie down: the category axis is the vertical one. */
@@ -214,6 +246,11 @@ export function layoutChart(
 ): ChartMark[] {
   if (!(size.w > 0) || !(size.h > 0)) return [];
   const chart = lowerChart(data, format);
+  const { onRegion } = env;
+  // The bars of a histogram are classes, and no values of `data`.
+  if (onRegion && format.plots[0]?.type === 'histogram') {
+    env = { ...env, onRegion: (r) => r.series === undefined && onRegion(r) };
+  }
   return new ChartLayout(chart.data, chart.format, size, env, chart.rows).run();
 }
 
@@ -222,6 +259,7 @@ export class ChartLayout {
   /** Labels stand above every series. */
   readonly labelMarks: ChartMark[] = [];
   private readonly labelBoxes: Rect[] = [];
+  private readonly labelRegions: ChartRegion[] = [];
   readonly em: number;
   /** Room left for the plot. */
   free: Rect;
@@ -254,7 +292,9 @@ export class ChartLayout {
   run(): ChartMark[] {
     const { format, size } = this;
     this.box({ x: 0, y: 0, ...size }, format.area ?? {});
+    const from = this.marks.length;
     this.title();
+    this.region({ part: 'title' }, this.marks, from);
     this.legend();
     const round = format.plots.filter((p) => p.type === 'pie' || p.type === 'doughnut');
     const radar = format.plots.filter((p) => p.type === 'radar');
@@ -264,10 +304,21 @@ export class ChartLayout {
     else if (round.length > 0) for (const plot of round) plot.second ? drawOfPie(this, plot, plot.second) : plot.solid ? drawDeepPie(this, plot) : this.pie(plot);
     else if (radar.length > 0) for (const plot of radar) this.radar(plot);
     else if (!drawDeep(this)) this.cartesian();
+    for (const region of this.labelRegions) this.env.onRegion?.(region);
     return [...this.marks, ...this.labelMarks];
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /** Tells the host of a part drawn as the marks of `list` between `from` and `to`. */
+  private region(
+    part: Omit<ChartRegion, 'box'>, list: readonly ChartMark[], from: number, to = list.length,
+    tell: ((region: ChartRegion) => void) | undefined = this.env.onRegion,
+  ): void {
+    if (!this.env.onRegion || !tell) return;
+    const box = markBounds(list.slice(from, to), this.env.measure);
+    if (box) tell({ ...part, box });
+  }
 
   number(value: number, code: string | undefined): string {
     return this.env.number?.(value, code) ?? formatNumber(value, code);
@@ -417,9 +468,9 @@ export class ChartLayout {
     this.free = f;
   }
 
-  private legendEntries(): { label: string; paint: (at: Rect) => void; wide: boolean }[] {
+  private legendEntries(): LegendEntry[] {
     const { format } = this;
-    const out: { label: string; paint: (at: Rect) => void; wide: boolean }[] = [];
+    const out: LegendEntry[] = [];
     for (const plot of format.plots) {
       if (plot.type === 'surface') {
         out.push(...surfaceBands(this, plot).map((b) => ({ label: b.label, wide: false, paint: (at: Rect) => this.box(at, b.paint) })));
@@ -445,13 +496,14 @@ export class ChartLayout {
             label: this.data.categories[i] || slidesCanvasMessages().slice(i + 1),
             wide: false,
             paint: (at) => this.box(at, this.pointPaint(plot, look, i, points)),
+            of: { series: look.series.index, point: i },
           });
         }
         continue;
       }
       const entries = plot.series.map((s) => {
         const look = this.looks.get(s)!;
-        return { label: look.name, wide: isLined(plot), paint: (at: Rect) => this.legendKey(plot, look, at) };
+        return { label: look.name, wide: isLined(plot), paint: (at: Rect) => this.legendKey(plot, look, at), of: { series: s.index } };
       });
       // Listed from the top of the stack down, to match what is next to them.
       const beside = this.data.legend === 'left' || this.data.legend === 'right';
@@ -518,6 +570,8 @@ export class ChartLayout {
     if (legend.corner) y = free.y;
     if (at.x !== undefined) x = at.x * size.w + (boxW !== undefined ? Math.max(0, boxW - w) / 2 : 0);
     if (at.y !== undefined) y = at.y * size.h + (at.h !== undefined ? Math.max(0, at.h * size.h - h) / 2 : 0);
+    const first = this.marks.length;
+    const parts: ChartRegion[] = [];
     this.box({ x: x - keyGap, y, w: w + 2 * keyGap, h }, legend);
     shown.forEach((row, r) => {
       const cy = y + (r + 0.5) * lh;
@@ -525,11 +579,16 @@ export class ChartLayout {
       for (const i of row) {
         const key = entries[i].wide ? 2 * style.px : 0.55 * style.px;
         const keyH = 0.55 * style.px;
+        const from = this.marks.length;
         entries[i].paint({ x: left + (keyW - key) / 2, y: cy - keyH / 2, w: key, h: keyH });
         this.text([labels[i]], left + keyW + keyGap, cy, style, 'left');
+        const { of } = entries[i];
+        if (of) this.region({ part: 'legendEntry', ...of }, this.marks, from, undefined, (r) => parts.push(r));
         left += widths[i] + between;
       }
     });
+    this.region({ part: 'legend' }, this.marks, first);
+    for (const part of parts) this.env.onRegion?.(part);
     if (!legend.overlay) this.reserve(side, (beside ? w : h) + pad);
   }
 
@@ -620,8 +679,8 @@ export class ChartLayout {
     return parts.join(labels.separator ?? ', ');
   }
 
-  /** A label whose block is centered on `(x, y)`. */
-  label(labels: ChartLabels, lines: string[], style: TextStyle, x: number, y: number): void {
+  /** A label whose block is centered on `(x, y)`; `of` is the value it tells. */
+  label(labels: ChartLabels, lines: string[], style: TextStyle, x: number, y: number, of?: { series: number; point: number }): void {
     const cx = x + (labels.offset?.x ?? 0) * this.size.w;
     const cy = y + (labels.offset?.y ?? 0) * this.size.h;
     const w = this.width(lines, style) + LABEL_GAP * style.px;
@@ -631,8 +690,11 @@ export class ChartLayout {
       if (this.labelBoxes.some((b) => overlaps(b, box))) return;
       this.labelBoxes.push(box);
     }
+    const from = this.labelMarks.length;
     this.box(box, labels, this.labelMarks);
     this.text(lines, cx, cy, style, 'center', labels.text?.rotation, this.labelMarks);
+    // Told last, as they are drawn over everything.
+    if (of) this.region({ part: 'label', ...of }, this.labelMarks, from, undefined, (r) => this.labelRegions.push(r));
   }
 
   labelBlock(labels: ChartLabels, text: string): { lines: string[]; style: TextStyle; w: number; h: number } | undefined {
@@ -662,7 +724,7 @@ export class ChartLayout {
       : position === 'inEnd' ? length / 2 - half
       : position === 'inBase' ? half - length / 2
       : length / 2 + half;
-    this.label(labels, block.lines, block.style, cx + (lying ? dir * from : 0), cy + (lying ? 0 : dir * from));
+    this.label(labels, block.lines, block.style, cx + (lying ? dir * from : 0), cy + (lying ? 0 : dir * from), { series: look.series.index, point: i });
   }
 
   /** The label of a point on a line, beside its marker. */
@@ -679,7 +741,7 @@ export class ChartLayout {
       : position === 'r' ? [dx, 0]
       : position === 'b' ? [0, dy]
       : [0, -dy];
-    this.label(labels, block.lines, block.style, at.x + x, at.y + y);
+    this.label(labels, block.lines, block.style, at.x + x, at.y + y, { series: look.series.index, point: i });
   }
 
   // -------------------------------------------------------------- cartesian
@@ -729,6 +791,7 @@ export class ChartLayout {
     if (!(inner.w > 0) || !(inner.h > 0)) return;
 
     this.box(inner, format.plotArea ?? {});
+    this.env.onRegion?.({ part: 'plot', box: inner });
     for (const minor of [true, false]) {
       for (const { category, value } of axes) {
         this.gridlines(value, inner, minor);
@@ -741,9 +804,9 @@ export class ChartLayout {
         for (const plot of group.plots) if (plot.type === type) this.plot(plot, category.scale, value.scale, group, inner);
       }
     }
-    for (const { category, value } of axes) {
-      this.axis(value, category, inner);
-      this.axis(category, value, inner);
+    for (const { group: { index }, category, value } of axes) {
+      this.axis(value, category, inner, { group: index, side: 'value' });
+      this.axis(category, value, inner, { group: index, side: 'category' });
     }
     this.drawTable(axes[0], inner);
   }
@@ -832,7 +895,7 @@ export class ChartLayout {
         extraRange(this, plot, (v) => cover(range, v), (x) => cover(xRange, x));
       }
       return [{
-        category, value, plots, range, xRange,
+        index: i, category, value, plots, range, xRange,
         flipped: plots.some((p) => isBar(p) && p.horizontal),
         percent: plots.every((p) => p.grouping === 'percentStacked'),
         numeric: plots.every((p) => p.type === 'scatter' || p.type === 'bubble'),
@@ -869,16 +932,20 @@ export class ChartLayout {
         });
       let scale = make(vertical ? Math.min(MAX_STEPS, Math.floor(length / (2 * style.px))) : MAX_STEPS);
       let labels = toLabels(scale);
+      const rotation = vertical ? 0 : (axis.text?.rotation ?? 0);
+      const rad = (Math.abs(rotation) * Math.PI) / 180;
+      const widest = () => largest(labels.map((l) => l.width));
+      // Turned labels need no more than their height apart.
+      const room = () => Math.min(widest() + 0.4 * style.px, rad ? lh / Math.sin(rad) : Infinity);
       // Lying labels take their own width: as many steps as leave them apart.
-      for (let steps = MAX_STEPS - 1; !vertical && !axis.majorUnit && steps > 0; steps--) {
-        const step = length / Math.max(1, labels.length - 1);
-        if (largest(labels.map((l) => l.width)) + 0.4 * style.px <= step) break;
+      for (let steps = MAX_STEPS - 1; !vertical && !keepsUnit(scale, axis) && steps > 0; steps--) {
+        if (room() <= length / Math.max(1, labels.length - 1)) break;
         scale = make(steps);
         labels = toLabels(scale);
       }
       const units = this.unitCaption(axis, vertical);
-      const depth = (none ? 0 : gap + (vertical ? largest(labels.map((l) => l.width)) : lh)) + (units?.depth ?? 0);
-      return { axis, vertical, scale, style, labels: none ? [] : labels, rotation: 0, depth, ...(units && { units }) };
+      const depth = (none ? 0 : gap + (vertical ? widest() : widest() * Math.sin(rad) + lh * Math.cos(rad))) + (units?.depth ?? 0);
+      return { axis, vertical, scale, style, labels: none ? [] : labels, rotation, depth, ...(units && { units }) };
     }
 
     // A surface has its points on the ticks, whatever the axis says.
@@ -1001,7 +1068,7 @@ export class ChartLayout {
       const half = other.axis.reversed ? scale.slot / 2 : -scale.slot / 2;
       return clamp(scale.at(axis.crosses - 1) + (axis.between === false ? 0 : half));
     }
-    const at = axis.crosses ?? (other.axis.logBase ? scale.min : 0);
+    const at = axis.crosses ?? (scale.log ? scale.min : 0);
     return clamp(scale.at(Math.max(scale.min, Math.min(scale.max, at))));
   }
 
@@ -1080,7 +1147,9 @@ export class ChartLayout {
     }
     if (look.rotation && !look.vertical && look.labels.length > 0) {
       // A slanted label leans out of the plot at its first or last category.
-      const [edge, l] = look.rotation < 0 ? (['left', look.labels[0]] as const) : (['right', look.labels[look.labels.length - 1]] as const);
+      const back = look.rotation < 0 === dir < 0;
+      const edge = back ? 'left' : 'right';
+      const l = look.labels[back !== !!look.axis.reversed ? 0 : look.labels.length - 1];
       const lean = l.width * Math.cos((look.rotation * Math.PI) / 180);
       inset[edge] = Math.max(inset[edge], lean - (edge === 'left' ? l.at : 1 - l.at) * length);
     }
@@ -1103,7 +1172,7 @@ export class ChartLayout {
     this.path(path, inner, { line });
   }
 
-  private axis(look: AxisLook, other: AxisLook, inner: Rect): void {
+  private axis(look: AxisLook, other: AxisLook, inner: Rect, own: ChartRegion['axis']): void {
     const { axis, scale, vertical, style } = look;
     if (axis.hidden) return;
     const crossing = this.crossing(look, other);
@@ -1139,9 +1208,11 @@ export class ChartLayout {
         ]));
       }
     }
+    const start = this.marks.length;
     this.path(path, inner, { line });
 
     const side = this.labelSide(look, other);
+    const labelled = this.marks.length;
     this.outerLevels(look, side, place, line, inner);
     const gap = (LABEL_GAP + TICK) * style.px;
     const lh = style.px * LINE_HEIGHT;
@@ -1161,6 +1232,9 @@ export class ChartLayout {
     }
 
     this.drawUnits(look, side.dir, (t, off) => place(t, side.at, off));
+    // A box around both would cover the bars between them.
+    const apart = side.at !== crossing && this.marks.length > labelled;
+    this.region({ part: 'axis', axis: own }, this.marks, apart ? labelled : start);
     const title = this.axisTitle(look);
     if (!title) return;
     const stated = axis.title?.at;
@@ -1171,8 +1245,10 @@ export class ChartLayout {
     const p = place(0.5, side.dir < 0 ? 0 : 1, side.dir * off);
     if (stated?.x !== undefined) p.x = stated.x * this.size.w + w / 2;
     if (stated?.y !== undefined) p.y = stated.y * this.size.h + h / 2;
+    const from = this.marks.length;
     this.box({ x: p.x - w / 2, y: p.y - h / 2, w, h }, axis.title ?? {});
     this.text(title.lines, p.x, p.y, title.style, 'center', title.rotation);
+    this.region({ part: 'axisTitle', axis: own }, this.marks, from);
   }
 
   /** What each series of a stacked plot covers: `[from, to]` per category. */
@@ -1244,7 +1320,7 @@ export class ChartLayout {
     const width = category.slot / (n - (n - 1) * overlap + gap);
     const from = Math.max(value.min, Math.min(value.max, group.category.crosses === undefined ? 0
       : group.category.crosses === 'max' ? value.max : group.category.crosses === 'min' ? value.min : group.category.crosses));
-    const logBase = group.value.logBase ? value.min : from;
+    const logBase = value.log ? value.min : from;
     const spans = this.spansOf(plot);
     // Where the end of each bar is, for what hangs on them.
     const ends: { look: SeriesLook; at: (Rect | undefined)[]; far: (number | undefined)[] }[] = [];
@@ -1272,6 +1348,7 @@ export class ChartLayout {
           series: s.index, point: i, plot: inner,
           ...(plot.horizontal ? { x: along(inner, b), y: up(inner, middle) } : { x: along(inner, middle), y: up(inner, b) }),
         });
+        this.env.onRegion?.({ part: 'bar', box: bar, series: s.index, point: i });
         const forward = b === a ? !group.value.reversed : b > a;
         if (bar.w > 0 && bar.h > 0) {
           const paint = this.pointPaint(plot, look, i, points);
@@ -1455,6 +1532,7 @@ export class ChartLayout {
   private pie(plot: ChartPlot): void {
     const area = this.roundArea();
     this.box(area, this.format.plotArea ?? {});
+    this.env.onRegion?.({ part: 'plot', box: area });
     const ring = plot.type === 'doughnut';
     const { slices, mx, my, explosion } = this.pieParts(plot, area);
     if (slices.length === 0) return;
@@ -1509,7 +1587,9 @@ export class ChartLayout {
     }
     const r = position === 'ctr' ? (r0 + r1) / 2 : position === 'inEnd' ? r1 - reach : r1 + reach;
     const rim = position === 'outEnd' && sin > 0 ? sin * tilt.rim : 0;
-    this.label(labels, block.lines, block.style, c.x + cos * r, c.y + sin * r * tilt.flat + rim);
+    // The slice that stands for a second pie is no value of the data.
+    const of = plot.second && i === look.values.length - 1 ? undefined : { series: look.series.index, point: i };
+    this.label(labels, block.lines, block.style, c.x + cos * r, c.y + sin * r * tilt.flat + rim, of);
   }
 
   private radar(plot: ChartPlot): void {

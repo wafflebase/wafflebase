@@ -10,7 +10,6 @@ import {
   getWorksheetCell,
   getWorksheetEntries,
   getWorksheetKeys,
-  createWorksheetAxisId,
   isCrossSheetRef,
   cloneConditionalFormatRule,
   normalizeConditionalFormatRule,
@@ -26,6 +25,10 @@ import {
   mergeBudgetAdmits,
   mergeBudgetOf,
   resolveUndoSelection,
+  AxisIndex,
+  ensureWorksheetExtent,
+  isSparseWorksheet,
+  storedAxisOrder,
 } from "@wafflebase/sheets";
 import type {
   Store,
@@ -54,9 +57,11 @@ import type {
   UndoOperation,
   UndoResult,
   UndoTabSnapshot,
+  WorksheetAxes,
 } from "@wafflebase/sheets";
 import type { SpreadsheetDocument, Worksheet } from "@/types/worksheet";
 import type { UserPresence } from "@/types/users";
+import { makeRoomFor } from "./axis-format";
 import {
   normalizeStoredCell,
   applyWorksheetMove,
@@ -78,12 +83,70 @@ import {
   type CommentNotifyContext,
 } from "@/components/comments/notify";
 
+/** Worksheet fields that decide the order of its rows and columns. */
+const AxisFields = new Set([
+  "rowOrder",
+  "colOrder",
+  "rowAxis",
+  "colAxis",
+  "axisVersion",
+]);
+
+/**
+ * Whether an operation certainly leaves the axes of `tabId` alone: it is
+ * inside that worksheet, under a field that has no say in the order. Anything
+ * else, such as replacing the whole worksheet, answers false.
+ */
+function sparesAxes(op: { path: string; key?: string }, tabId: string): boolean {
+  const sheet = `$.sheets.${tabId}`;
+  if (op.path === sheet) return !!op.key && !AxisFields.has(op.key);
+  if (!op.path.startsWith(`${sheet}.`)) return false;
+  return !AxisFields.has(op.path.slice(sheet.length + 1).split(".", 1)[0]);
+}
+
+/**
+ * Whether a change made an existing worksheet sparse. A tab that is created
+ * sparse, such as a duplicate, does not count.
+ */
+function switchesAxisFormat(
+  operations: ReadonlyArray<{ path: string; key?: string }>,
+): boolean {
+  return operations.some(
+    ({ path, key }) =>
+      key === "axisVersion" &&
+      !operations.some(
+        (op) => op.path === "$.sheets" && path === `$.sheets.${op.key}`,
+      ),
+  );
+}
+
+function sameAxisOrder(a: AxisIndex, b: AxisIndex): boolean {
+  if (a.sparse !== b.sparse || a.length !== b.length) return false;
+  if (!a.sparse) {
+    for (let i = 1; i <= a.length; i++) {
+      if (a.idAt(i) !== b.idAt(i)) return false;
+    }
+    return true;
+  }
+  // Between the starts of two stretches both sides count up together.
+  const starts = a.segmentStarts();
+  const others = b.segmentStarts();
+  return (
+    starts.length === others.length &&
+    starts.every((at, i) => at === others[i] && a.idAt(at) === b.idAt(at))
+  );
+}
+
+/** An axis index and the document state it is known to match. */
+type CachedAxis = { index: AxisIndex; root: object; lamport: bigint };
+
 export class YorkieStore implements Store {
   private doc: Document<SpreadsheetDocument, UserPresence>;
   private tabId: string;
   private readOnly: boolean;
   private cellIndex: CellIndex = new CellIndex();
   private dirty = true;
+  private axisCache: Partial<Record<Axis, CachedAxis>> = {};
 
   // Batch state: when non-null, mutations are buffered instead of immediately
   // flushed to doc.update(). endBatch() flushes all ops in a single update.
@@ -133,8 +196,19 @@ export class YorkieStore implements Store {
     // up past the server's snapshot threshold gets the whole root replaced
     // and no `remote-change`, so it has to drop the index too.
     doc.subscribe((e) => {
+      // Undo steps from before the switch act on the order it replaced: undoing
+      // a row insert would move the formulas back but leave the row. Undoing
+      // the switch itself would strand every cell written since.
+      if (
+        (e.type === "remote-change" || e.type === "local-change") &&
+        switchesAxisFormat(e.value.operations)
+      ) {
+        this.doc.clearHistory();
+      }
       if (e.type === "remote-change" || e.type === "snapshot") {
         this.dirty = true;
+      } else if (e.type === "local-change") {
+        this.keepAxisIndexes(e.value);
       }
     });
   }
@@ -144,23 +218,67 @@ export class YorkieStore implements Store {
   }
 
   private worksheetKeys(ws: Worksheet): Sref[] {
-    return getWorksheetKeys(ws);
+    return getWorksheetKeys(ws, this.cachedSparseAxes(ws));
   }
 
   private worksheetEntries(ws: Worksheet): Array<[Sref, Cell]> {
-    return getWorksheetEntries(ws);
+    return getWorksheetEntries(ws, this.cachedSparseAxes(ws));
   }
 
-  private getWorksheetCell(ws: Worksheet, ref: Ref): Cell | undefined {
-    return getWorksheetCell(ws, ref);
+  /**
+   * The cached axes of this store's worksheet, to resolve cells with. A dense
+   * worksheet needs none. A cell write takes them before its `doc.update`:
+   * they do not see what an update that edits the order has changed so far.
+   */
+  private cachedSparseAxes(
+    ws: Worksheet = this.getSheet(),
+  ): WorksheetAxes | undefined {
+    if (!ws || !isSparseWorksheet(ws)) return undefined;
+    return {
+      rows: this.getAxisIndex("row"),
+      cols: this.getAxisIndex("column"),
+    };
+  }
+
+  private makeRoomFor(row: number, col: number): void {
+    makeRoomFor(this.doc, this.tabId, row, col);
+  }
+
+  private makeRoomForCells(cells: Iterable<[Sref, Cell | null]>): void {
+    let row = 0;
+    let col = 0;
+    for (const [sref, cell] of cells) {
+      // Clearing a cell needs no row.
+      if (!cell || !this.normalizeCell(cell)) continue;
+      const ref = parseRef(sref);
+      row = Math.max(row, ref.r);
+      col = Math.max(col, ref.c);
+    }
+    this.makeRoomFor(row, col);
+  }
+
+  private makeRoomForAxis(axis: Axis, length: number): void {
+    this.makeRoomFor(
+      axis === "row" ? length : 0,
+      axis === "column" ? length : 0,
+    );
+  }
+
+  private getWorksheetCell(
+    ws: Worksheet,
+    ref: Ref,
+    axes?: WorksheetAxes,
+  ): Cell | undefined {
+    return getWorksheetCell(ws, ref, axes);
   }
 
   private setWorksheetCell(
     ws: Worksheet,
     ref: Ref,
     cell: Cell | undefined,
+    axes?: WorksheetAxes,
   ): void {
-    writeWorksheetCell(ws, ref, cell);
+    writeWorksheetCell(ws, ref, cell, axes);
   }
 
   private toPlainString(value: unknown): string {
@@ -287,8 +405,10 @@ export class YorkieStore implements Store {
     }
 
     const tabId = this.tabId;
+    this.makeRoomFor(ref.r, ref.c);
+    const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
-      this.setWorksheetCell(root.sheets[tabId], ref, normalized);
+      this.setWorksheetCell(root.sheets[tabId], ref, normalized, axes);
     });
     if (!this.dirty) {
       this.cellIndex.add(ref.r, ref.c);
@@ -304,7 +424,8 @@ export class YorkieStore implements Store {
       const val = this.batchOverlay.get(sref);
       return val === null ? undefined : val;
     }
-    return this.getWorksheetCell(this.getSheet(), ref);
+    const ws = this.getSheet();
+    return this.getWorksheetCell(ws, ref, this.cachedSparseAxes(ws));
   }
 
   /**
@@ -315,7 +436,10 @@ export class YorkieStore implements Store {
     if (this.batchOverlay && this.batchOverlay.has(sref)) {
       return this.batchOverlay.get(sref) !== null;
     }
-    return this.getWorksheetCell(this.getSheet(), ref) !== undefined;
+    const ws = this.getSheet();
+    return (
+      this.getWorksheetCell(ws, ref, this.cachedSparseAxes(ws)) !== undefined
+    );
   }
 
   /**
@@ -329,7 +453,10 @@ export class YorkieStore implements Store {
       if (this.batchOverlay.has(sref)) {
         exists = this.batchOverlay.get(sref) !== null;
       } else {
-        exists = this.getWorksheetCell(this.getSheet(), ref) !== undefined;
+        const ws = this.getSheet();
+        exists =
+          this.getWorksheetCell(ws, ref, this.cachedSparseAxes(ws)) !==
+          undefined;
       }
       if (!exists) return false;
 
@@ -342,9 +469,11 @@ export class YorkieStore implements Store {
 
     let deleted = false;
     const tabId = this.tabId;
+    const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
-      if (this.getWorksheetCell(root.sheets[tabId], ref) !== undefined) {
-        this.setWorksheetCell(root.sheets[tabId], ref, undefined);
+      const ws = root.sheets[tabId];
+      if (this.getWorksheetCell(ws, ref, axes) !== undefined) {
+        this.setWorksheetCell(ws, ref, undefined, axes);
         deleted = true;
       }
     });
@@ -383,10 +512,12 @@ export class YorkieStore implements Store {
     }
 
     const tabId = this.tabId;
+    const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
+      const ws = root.sheets[tabId];
       for (const [row, col] of cellsToDelete) {
         const ref = { r: row, c: col };
-        this.setWorksheetCell(root.sheets[tabId], ref, undefined);
+        this.setWorksheetCell(ws, ref, undefined, axes);
         deleted.add(toSref(ref));
       }
     });
@@ -422,14 +553,17 @@ export class YorkieStore implements Store {
     }
 
     const tabId = this.tabId;
+    this.makeRoomForCells(grid);
+    const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
+      const ws = root.sheets[tabId];
       for (const [sref, cell] of grid) {
         const ref = parseRef(sref);
         const normalized = this.normalizeCell(cell);
         if (normalized) {
-          this.setWorksheetCell(root.sheets[tabId], ref, normalized);
+          this.setWorksheetCell(ws, ref, normalized, axes);
         } else {
-          this.setWorksheetCell(root.sheets[tabId], ref, undefined);
+          this.setWorksheetCell(ws, ref, undefined, axes);
         }
       }
     });
@@ -452,6 +586,7 @@ export class YorkieStore implements Store {
     this.ensureIndex();
 
     const ws = this.getSheet();
+    const axes = this.cachedSparseAxes(ws);
     const grid: Grid = new Map();
 
     for (const [row, col] of this.cellIndex.cellsInRange(range)) {
@@ -463,7 +598,7 @@ export class YorkieStore implements Store {
         }
         continue;
       }
-      const value = this.getWorksheetCell(ws, { r: row, c: col });
+      const value = this.getWorksheetCell(ws, { r: row, c: col }, axes);
       if (value !== undefined) {
         grid.set(sref, value);
       }
@@ -482,13 +617,15 @@ export class YorkieStore implements Store {
     dimension: Range,
   ): Promise<Ref> {
     this.ensureIndex();
+    const ws = this.getSheet();
+    const axes = this.cachedSparseAxes(ws);
     return findEdgeWithIndex(
       this.cellIndex,
       ref,
       direction,
       dimension,
       (r, c) => {
-        const cell = this.getWorksheetCell(this.getSheet(), { r, c });
+        const cell = this.getWorksheetCell(ws, { r, c }, axes);
         return cell !== undefined && (!!cell.v || !!cell.f);
       },
     );
@@ -506,6 +643,7 @@ export class YorkieStore implements Store {
       });
       shiftCrossTabDataRanges(root.sheets, tabId, axis, index, count);
     };
+    if (count > 0) this.makeRoomForAxis(axis, index - 1);
 
     if (this.batchOps) {
       this.batchOps.push(applyShift);
@@ -538,6 +676,7 @@ export class YorkieStore implements Store {
       });
       moveCrossTabDataRanges(root.sheets, tabId, axis, srcIndex, count, dstIndex);
     };
+    this.makeRoomForAxis(axis, Math.max(srcIndex + count - 1, dstIndex - 1));
 
     if (this.batchOps) {
       this.batchOps.push(applyMove);
@@ -705,24 +844,52 @@ export class YorkieStore implements Store {
     });
   }
 
-  getRowOrder(): string[] {
+  /**
+   * The cached index is only returned for the document state it was checked
+   * against. Yorkie's lamport clock advances with every change to the root,
+   * local or remote, and not with presence, so a cursor move costs nothing.
+   * After any other change the order is read again and compared, which keeps
+   * the same object when it did not change. Checking here rather than dropping
+   * the cache from an event means a subscriber that runs before this store's
+   * own still gets the current order.
+   */
+  getAxisIndex(axis: Axis): AxisIndex {
+    const root = this.doc.getRootObject();
+    const lamport = this.doc.getChangeID().getLamport();
+    const cached = this.axisCache[axis];
+    if (cached && cached.root === root && cached.lamport === lamport) {
+      return cached.index;
+    }
+
     const ws = this.getSheet();
-    return ws.rowOrder ? [...ws.rowOrder] : [];
+    let index = ws ? AxisIndex.from(ws, axis) : AxisIndex.dense(axis);
+    if (cached && sameAxisOrder(cached.index, index)) index = cached.index;
+    this.axisCache[axis] = { index, root, lamport };
+    return index;
   }
 
-  getColOrder(): string[] {
-    const ws = this.getSheet();
-    return ws.colOrder ? [...ws.colOrder] : [];
-  }
+  /**
+   * Carries the cached indexes over a local change that leaves the axes alone,
+   * so typing in a long sheet does not read its order again. Only when that
+   * change is the single step between the state they match and the current one;
+   * otherwise {@link getAxisIndex} finds them outdated and checks.
+   */
+  private keepAxisIndexes(change: {
+    clientSeq: number;
+    operations: ReadonlyArray<{ path: string }>;
+  }): void {
+    const id = this.doc.getChangeID();
+    if (change.clientSeq !== id.getClientSeq()) return;
 
-  getAxisCoverage(): { rows: number; cols: number } {
-    // `length` on a Yorkie array is O(1), unlike `getRowOrder`, which copies
-    // the whole axis. Callers use this to size their request.
-    const ws = this.getSheet();
-    return {
-      rows: ws?.rowOrder?.length ?? 0,
-      cols: ws?.colOrder?.length ?? 0,
-    };
+    const root = this.doc.getRootObject();
+    const lamport = id.getLamport();
+    const behind = Object.values(this.axisCache).filter(
+      (cached) =>
+        cached.root === root && cached.lamport + BigInt(1) === lamport,
+    );
+    if (behind.length === 0) return;
+    if (!change.operations.every((op) => sparesAxes(op, this.tabId))) return;
+    for (const cached of behind) cached.lamport = lamport;
   }
 
   ensureAxisOrder(minRows: number, minCols: number): void {
@@ -734,28 +901,20 @@ export class YorkieStore implements Store {
     // Most calls need nothing new — every arrow key re-publishes the
     // selection. Bail before `doc.update`, whose `new Set(rowOrder)` below
     // would otherwise walk the whole axis on each keystroke.
-    const current = this.getAxisCoverage();
-    if (current.rows >= minRows && current.cols >= minCols) {
+    // `length` on a Yorkie array is O(1).
+    const current = this.getSheet();
+    if (current && isSparseWorksheet(current)) return;
+    if (
+      current &&
+      (storedAxisOrder(current, "row")?.length ?? 0) >= minRows &&
+      (storedAxisOrder(current, "column")?.length ?? 0) >= minCols
+    ) {
       return;
     }
 
     this.doc.update((root) => {
       const ws = root.sheets[this.tabId];
-      if (!ws) return;
-      ws.rowOrder ??= [];
-      ws.colOrder ??= [];
-      const rowIds = new Set(ws.rowOrder);
-      const colIds = new Set(ws.colOrder);
-      while (ws.rowOrder.length < minRows) {
-        const id = createWorksheetAxisId("r", rowIds);
-        rowIds.add(id);
-        ws.rowOrder.push(id);
-      }
-      while (ws.colOrder.length < minCols) {
-        const id = createWorksheetAxisId("c", colIds);
-        colIds.add(id);
-        ws.colOrder.push(id);
-      }
+      if (ws) ensureWorksheetExtent(ws, { r: minRows, c: minCols });
     });
   }
 
@@ -1282,6 +1441,8 @@ export class YorkieStore implements Store {
     if (!hasOverlay && !hasOps) return;
 
     const tabId = this.tabId;
+    if (overlay) this.makeRoomForCells(overlay);
+    const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
       const ws = root.sheets[tabId];
       // Apply cell overlay: deletes first, then sets
@@ -1289,10 +1450,10 @@ export class YorkieStore implements Store {
         for (const [sref, cell] of overlay) {
           const ref = parseRef(sref);
           if (cell === null) {
-            this.setWorksheetCell(ws, ref, undefined);
+            this.setWorksheetCell(ws, ref, undefined, axes);
           } else {
             const normalized = this.normalizeCell(cell);
-            this.setWorksheetCell(ws, ref, normalized ?? undefined);
+            this.setWorksheetCell(ws, ref, normalized ?? undefined, axes);
           }
         }
       }
@@ -1383,9 +1544,10 @@ export class YorkieStore implements Store {
     for (const tabId of safeWorksheetRecordKeys(root.sheets)) {
       const ws = root.sheets[tabId];
       if (!ws) continue;
+      const own = tabId === this.tabId;
       snapshots.set(tabId, {
-        rowOrder: ws.rowOrder ? [...ws.rowOrder] : [],
-        colOrder: ws.colOrder ? [...ws.colOrder] : [],
+        rows: own ? this.getAxisIndex("row") : AxisIndex.from(ws, "row"),
+        cols: own ? this.getAxisIndex("column") : AxisIndex.from(ws, "column"),
         rangeStyles: ws.rangeStyles
           ? [...ws.rangeStyles].map(cloneRangeStylePatch)
           : [],

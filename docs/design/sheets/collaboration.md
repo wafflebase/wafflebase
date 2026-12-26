@@ -102,6 +102,7 @@ type Worksheet = {
   pivotTable?: PivotTableDefinition;              // see pivot-table.md
   comments?: { [threadId: string]: Thread };      // see comments.md
   images?: { [id: string]: SheetImage };          // see sheet-image.md
+  axisVersion?: 2; rowAxis?: string[]; colAxis?: string[]; // see sparse-axis.md
 };
 
 type SpreadsheetDocument = {

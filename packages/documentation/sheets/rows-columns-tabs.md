@@ -84,7 +84,7 @@ Drag a tab left or right along the tab bar. Or right-click it and select **Move 
 1. Right-click the tab.
 2. Select **Delete**.
 
-A document always keeps at least one tab, so **Delete** is missing when only one is left. If a pivot table reads from the tab, a **Delete tab** dialog lists the pivot tables that will go with it. Click **Delete all** to confirm.
+A document always keeps at least one tab, so **Delete** is missing when only one is left. If a pivot table reads from the tab, a **Delete tab** dialog lists the pivot tables that will go with it. If charts on other tabs read from it, the dialog lists those tabs, whose charts will lose their data. Confirm to delete the tab.
 
 ::: warning
 Otherwise the tab is deleted without asking. To get it back, restore an earlier version from [version history](/collaborate/version-history).

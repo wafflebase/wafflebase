@@ -10,6 +10,7 @@ import {
   type SheetShape,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
+import { sparseAxes, type WorksheetAxes } from '../model/workbook/axis-index';
 import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
 import type { ImportedSheet } from './imported-sheet';
 import {
@@ -27,7 +28,16 @@ import {
   pointsToPixels,
   readText,
 } from './xlsx-xml';
-import { importWorksheetDrawing } from './xlsx-drawings';
+import {
+  parseChartTheme,
+  parseXlsxChart,
+  type SkippedChart,
+} from './xlsx-charts';
+import {
+  generateObjectId,
+  importWorksheetDrawing,
+  type DrawingChart,
+} from './xlsx-drawings';
 import { sheetsImportMessages } from './messages';
 
 type WorkbookSheetRef = {
@@ -41,7 +51,17 @@ type Relationship = {
   target: string;
 };
 
-export type ImportedXlsxSheet = ImportedSheet;
+export type ImportedXlsxSheet = ImportedSheet & {
+  /** Charts of the sheet that were left out, for the caller to report. */
+  skippedCharts?: SkippedChart[];
+};
+
+/**
+ * Charts read from one workbook, and characters of their parts: any number of
+ * frames can name one large part.
+ */
+const MAX_CHARTS = 500;
+const MAX_CHART_CHARS = 50_000_000;
 
 /**
  * Everything a drawing-object parser needs to turn one anchored
@@ -374,6 +394,7 @@ function parseWorksheet(
   date1904: boolean,
 ): ImportedXlsxSheet {
   const worksheet = createWorksheet();
+  let axes: WorksheetAxes | undefined;
   const stylePatches: RangeStylePatch[] = [];
   const hiddenRows: number[] = [];
   let cellCount = 0;
@@ -410,7 +431,9 @@ function parseWorksheet(
       const parsedCell = parseCell(cell, sharedStrings);
       if (parsedCell) {
         convertDateSerial(cell, parsedCell, style, date1904);
-        writeWorksheetCell(worksheet, ref, parsedCell);
+        writeWorksheetCell(worksheet, ref, parsedCell, axes);
+        // A cell far below the others makes the worksheet sparse.
+        axes ??= sparseAxes(worksheet);
         cellCount += 1;
         maxRow = Math.max(maxRow, ref.r);
         maxColumn = Math.max(maxColumn, ref.c);
@@ -441,6 +464,50 @@ function parseWorksheet(
     rowCount: maxRow,
     columnCount: maxColumn,
   };
+}
+
+/**
+ * Adds the charts of every sheet once all are read, since a chart can plot the
+ * cells of any of them.
+ */
+async function addCharts(
+  zip: JSZip,
+  sheets: ImportedXlsxSheet[],
+  chartsOf: ReadonlyMap<ImportedXlsxSheet, DrawingChart[]>,
+  loadThemeXml: () => Promise<string | undefined>,
+): Promise<void> {
+  if (chartsOf.size === 0) return;
+  const theme = parseChartTheme(await loadThemeXml());
+  let count = 0;
+  let chars = 0;
+  for (const [sheet, charts] of chartsOf) {
+    for (const { name, altText, place, source } of charts) {
+      count += 1;
+      const xml =
+        'partPath' in source && count <= MAX_CHARTS && chars <= MAX_CHART_CHARS
+          ? await readZipText(zip, source.partPath)
+          : undefined;
+      chars += xml?.length ?? 0;
+      const chart =
+        'skipped' in source
+          ? source.skipped
+          : count > MAX_CHARTS || chars > MAX_CHART_CHARS
+            ? 'limit'
+            : parseXlsxChart(xml, sheets, theme);
+      if (typeof chart === 'string') {
+        (sheet.skippedCharts ??= []).push({ name, reason: chart });
+        continue;
+      }
+      const id = generateObjectId('chart');
+      sheet.worksheet.charts ??= {};
+      sheet.worksheet.charts[id] = {
+        id,
+        ...chart,
+        ...place,
+        ...(altText && { altText }),
+      };
+    }
+  }
 }
 
 export async function importXlsxWorkbook(
@@ -475,6 +542,7 @@ export async function importXlsxWorkbook(
   };
 
   const importedSheets: ImportedXlsxSheet[] = [];
+  const chartsOf = new Map<ImportedXlsxSheet, DrawingChart[]>();
   const hasWorkbookRelationships = relationships.size > 0;
   for (const [index, sheet] of workbookSheets.entries()) {
     const relationship = sheet.relationshipId
@@ -511,7 +579,7 @@ export async function importXlsxWorkbook(
       styleTable,
       date1904,
     );
-    await importWorksheetDrawing({
+    const charts = await importWorksheetDrawing({
       zip,
       worksheetPath,
       worksheetDoc,
@@ -519,8 +587,10 @@ export async function importXlsxWorkbook(
       loadThemeXml,
       options,
     });
+    if (charts.length > 0) chartsOf.set(imported, charts);
     importedSheets.push(imported);
   }
+  await addCharts(zip, importedSheets, chartsOf, loadThemeXml);
 
   return importedSheets;
 }

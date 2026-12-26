@@ -104,7 +104,8 @@ export function fitTrend(t: ChartTrendline, points: readonly { x: number; y: num
     const y = line(logX ? Math.log(x) : x);
     return logY ? Math.exp(y) : y;
   };
-  return { at, r2, equation: (code) => writeEquation(t.type, own, code) };
+  // The squares of huge values are past what a number holds.
+  return { at, ...(Number.isFinite(r2) && { r2 }), equation: (code) => writeEquation(t.type, own, code) };
 }
 
 const coefficient = (v: number, code: string | undefined): string =>
