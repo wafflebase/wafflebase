@@ -67,6 +67,18 @@ describe("renderFormThumbnail", () => {
     expect(canvas?.height).toBe(800);
   });
 
+  it("draws square boxes where the canvas has no roundRect", () => {
+    const rect = vi.fn();
+    const stub = HTMLCanvasElement.prototype.getContext.call(
+      document.createElement("canvas"),
+      "2d",
+    ) as unknown as Record<string, unknown>;
+    stub.roundRect = undefined;
+    stub.rect = rect;
+    expect(renderFormThumbnail(FORM)).not.toBeNull();
+    expect(rect).toHaveBeenCalled();
+  });
+
   it("draws the title on the theme's header band, then the first page only", () => {
     renderFormThumbnail(FORM);
     const texts = drawn.map((d) => d.text);

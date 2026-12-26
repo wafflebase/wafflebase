@@ -179,6 +179,7 @@ export function SheetView({
   documentId,
   zoomId,
   previewing = false,
+  activeTabIdRef,
   onToggleCommentsPanel,
   onSwitchTab,
 }: {
@@ -235,6 +236,12 @@ export function SheetView({
    * history (the share-link view) omit it.
    */
   previewing?: boolean;
+  /**
+   * The host's current tab. A tab with a view of its own (datasource,
+   * lakehouse) unmounts this one, whose props cannot tell that from the
+   * document closing; without this, a phone draft is lost on that switch.
+   */
+  activeTabIdRef?: { readonly current: string | null };
   onToggleCommentsPanel?: () => void;
   /**
    * Switches to the previous (`-1`) or next (`+1`) sheet tab, for Alt+Up /
@@ -1031,21 +1038,22 @@ export function SheetView({
     [resolveMobileEditRef],
   );
 
-  // Switching tabs rebuilds the engine without unmounting this view, so a draft
-  // left open would be written to the next tab. Its own engine is still up
+  // Switching to another sheet rebuilds the engine without unmounting this
+  // view, so a draft left open would be written to the next tab; switching to
+  // any other kind of tab unmounts it and would lose the draft. Its own engine is still up
   // here: this cleanup runs before that of the effect that made it.
   const tabIdRef = useRef(tabId);
   tabIdRef.current = tabId;
   useEffect(
     () => () => {
-      if (tabIdRef.current === tabId) return;
+      if ((activeTabIdRef ?? tabIdRef).current === tabId) return;
       if (sheetRef.current && !previewingRef.current) {
         closeMobileEdit(sheetRef.current);
       }
       mobileEditStateRef.current = null;
       setMobileEditState(null);
     },
-    [closeMobileEdit, tabId],
+    [activeTabIdRef, closeMobileEdit, tabId],
   );
 
   const applyMobileMode = useCallback(

@@ -179,6 +179,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     loading: docLoading,
   } = useDocument<SpreadsheetDocument, UserPresenceType>();
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
   const [showDsSelector, setShowDsSelector] = useState(false);
   const [showLakehouseSelector, setShowLakehouseSelector] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{
@@ -950,6 +952,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
                     <SheetView
                       key={historyResetToken}
                       tabId={activeTabId}
+                      activeTabIdRef={activeTabIdRef}
                       // Alt+↑/↓: the neighbouring tab in tab order, stopping at the ends
                       // like Google Sheets.
                       onSwitchTab={(delta) => {
