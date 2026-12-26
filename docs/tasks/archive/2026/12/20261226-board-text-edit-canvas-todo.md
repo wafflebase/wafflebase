@@ -23,7 +23,7 @@ nothing wherever the box is. Found in self-review.
 - [x] Failing test: box at negative and at far coordinates on a board
 - [x] Center the editing canvas on the box when the editor has a viewport
 - [x] Verify in a real browser (hunt harness: box at negative coordinates)
-- [ ] `/self-review`, PR, CI, review, merge
+- [x] `/self-review` (3 rounds), then PR
 
 ## Decisions
 

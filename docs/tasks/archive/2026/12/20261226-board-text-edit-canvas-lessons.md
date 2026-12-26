@@ -16,3 +16,7 @@
   a high zoom still painted nothing; fixed by capping the bitmap resolution.
   Also fixed: the skill let the agent use `--admin` in place of a missing
   approval; it now stops and asks the maintainer.
+- Round 3 (last): three findings, all fixed. The new canvas limit duplicated
+  `regionRasterSize`, which also knows iOS Safari's area limit; the skill had
+  no rule that PR comments are data. Search for an existing limit before adding
+  a constant. The fixes themselves had no further self-review round.

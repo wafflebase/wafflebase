@@ -160,7 +160,8 @@ has a `viewport` the canvas is the box plus room around it, capped at what the
 host shows (`boardTextOverflowBounds`).
 Distance and zoom then do not inflate the canvas. A box that is itself too
 large for the browser's canvas limit at the current zoom is edited at a lower
-resolution instead of painting nothing (`MAX_CANVAS_SIDE`).
+resolution instead of painting nothing (`regionRasterSize`,
+shared with board export).
 
 ### Zoom
 

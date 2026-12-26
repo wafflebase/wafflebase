@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../../../src/view/canvas/test-canvas-env';
 import type { ElementInit, Frame } from '../../../src/model/element';
 import { MemSlidesStore } from '../../../src/store/memory';
+import { REGION_MAX_AREA, REGION_MAX_SIDE } from '../../../src/view/canvas/raster-size';
 import { initialize, type SlidesEditor } from '../../../src/view/editor/editor';
 import {
   mountSlidesTextBox,
@@ -16,7 +17,7 @@ const blocks = [
 /** A board is the slides editor with a viewport: a plane without edges. */
 describe('text editing on a board', () => {
   let editor: SlidesEditor | null = null;
-  afterEach(() => { editor?.detach(); editor = null; });
+  afterEach(() => { editor?.detach(); editor = null; vi.unstubAllGlobals(); });
 
   function open(init: unknown, zoom = 1): MountSlidesTextBoxOptions {
     document.body.innerHTML = '';
@@ -69,10 +70,14 @@ describe('text editing on a board', () => {
   });
 
   it('stays within the browser canvas limit at the highest board zoom', () => {
-    const { overflowBounds: b, scale } = open(sticky({}), 8);
-    const dpr = 2;
-    expect(b!.width * scale * dpr).toBeLessThan(16384);
-    expect(b!.height * scale * dpr).toBeLessThan(16384);
+    vi.stubGlobal('devicePixelRatio', 2);
+    for (const size of [{}, { w: 4000, h: 3000 }]) {
+      open(sticky(size), 8);
+      const { width, height } = document.querySelector<HTMLCanvasElement>('div canvas')!;
+      expect(Math.max(width, height)).toBeLessThanOrEqual(REGION_MAX_SIDE);
+      expect(width * height).toBeLessThanOrEqual(REGION_MAX_AREA);
+      expect(width).toBeGreaterThan(1000);
+    }
   });
 
   it('gives turned text room on all sides', () => {

@@ -61,6 +61,7 @@ import type { Endpoint } from '../../model/connector';
 import { resolveEndpoint } from '../canvas/connector-frame';
 import { SlideRenderer, type SlideRendererOptions } from '../canvas/slide-renderer';
 import { drafting } from '../canvas/solid-renderer';
+import { REGION_MAX_AREA } from '../canvas/raster-size';
 import { screenToWorld, type Viewport } from '../canvas/viewport';
 import {
   alignFrames,
@@ -4942,6 +4943,9 @@ class SlidesEditorImpl implements SlidesEditor {
                   width: SLIDE_WIDTH,
                   height: this.slideHeight(),
                 },
+      // A board zooms far enough to pass even iOS Safari's canvas area. Slides
+      // keeps the default, so its text stays as sharp as it was.
+      maxCanvasArea: this.options.viewport ? REGION_MAX_AREA : undefined,
       onContentHeightChange: (h: number): void => {
         const changed = this.lastEditingContentHeight !== h;
         this.lastEditingContentHeight = h;
@@ -8385,7 +8389,7 @@ export function textOverflowBounds(
  * {@link textOverflowBounds} for a board, whose plane has no edges: the box
  * plus `room` (world px) shared by its two sides. The caller caps `room` at
  * what the host shows, so distance and zoom do not inflate the canvas, which
- * would cost resolution (see `MAX_CANVAS_SIDE` in `text-box-editor.ts`).
+ * would cost resolution (see `regionRasterSize`).
  */
 function boardTextOverflowBounds(
   frame: Frame,

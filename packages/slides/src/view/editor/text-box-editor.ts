@@ -60,6 +60,7 @@ import {
 import { collectBlockFontFamilies } from '../../model/font-usage';
 import { textLayoutOptions } from '../../model/text-flow';
 import { getOrLoadImage } from '../canvas/image-cache';
+import { REGION_MAX_SIDE, regionRasterSize } from '../canvas/raster-size';
 import { readTextFonts, writeTextFonts } from './interactions/clipboard';
 import { resizeFrameToSize } from './interactions/resize';
 
@@ -80,13 +81,6 @@ export const SLIDES_SWALLOWED_DOCS_COMMANDS: ReadonlyArray<DocsKeyCommand> = [
  * mounts (the box still uses the full frame).
  */
 export const HOVER_TEXT_REGION_INSET_PX = 6;
-
-/**
- * Longest canvas side, in device px, that Chrome and Safari still paint. One
- * px over and the whole canvas stays blank. Two such sides are also their
- * area limit.
- */
-const MAX_CANVAS_SIDE = 16384;
 
 /**
  * Compute the text-region rectangle for a text-capable element. Returns
@@ -266,6 +260,11 @@ export interface MountSlidesTextBoxOptions {
    * Omitted for auto-growing text elements, which never overflow.
    */
   overflowBounds?: { left: number; top: number; width: number; height: number };
+  /**
+   * Largest bitmap the editing canvas may take, in device px. Past it the
+   * bitmap gets coarser. Default: what Chrome and desktop Safari paint.
+   */
+  maxCanvasArea?: number;
   /**
    * Host-pixel pan offset added on top of `frame * scale` when
    * positioning the editing container. Mirrors the slides editor's
@@ -474,12 +473,14 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   const cssH = Math.max(1, Math.round(canvasLogicalH * scale));
   // A large box at a high zoom would need a bitmap the browser cannot paint;
   // a coarser one is soft but shows the text.
-  const dpr = Math.min(
+  const { width: bitmapW, height: bitmapH, scale: dpr } = regionRasterSize(
+    { w: cssW, h: cssH },
     typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-    MAX_CANVAS_SIDE / Math.max(cssW, cssH),
+    REGION_MAX_SIDE,
+    opts.maxCanvasArea ?? REGION_MAX_SIDE ** 2,
   );
-  canvas.width = Math.max(1, Math.round(cssW * dpr));
-  canvas.height = Math.max(1, Math.round(cssH * dpr));
+  canvas.width = bitmapW;
+  canvas.height = bitmapH;
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   canvas.style.display = 'block';
