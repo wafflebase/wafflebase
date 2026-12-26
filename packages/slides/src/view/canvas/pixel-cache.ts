@@ -39,6 +39,11 @@ type Clearable = Pick<PixelCache<unknown>, 'clear'>;
 const watched = new Set<Clearable>();
 let watching = false;
 
+/** Empty every cache whose bitmaps hold text, as a late font calls for. */
+export function clearFontBitmaps(): void {
+  watched.forEach((c) => c.clear());
+}
+
 /**
  * Whether the page's fonts are in. A face that arrives late changes a text
  * without changing its key, so `cache` is emptied then.
@@ -49,7 +54,7 @@ export function fontsReady(cache: Clearable): boolean {
   watched.add(cache);
   if (!watching) {
     watching = true;
-    fonts.addEventListener?.('loadingdone', () => watched.forEach((c) => c.clear()));
+    fonts.addEventListener?.('loadingdone', clearFontBitmaps);
   }
   return fonts.status !== 'loading';
 }

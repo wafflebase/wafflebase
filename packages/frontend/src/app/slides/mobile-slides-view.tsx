@@ -16,6 +16,7 @@ import {
   SlideRenderer,
   deckSlideHeight,
   initializeEditor,
+  onFontsLoaded,
   planSlideStep,
   renderThumbnail,
   sectionAt,
@@ -50,7 +51,8 @@ import {
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
-import { holdPastedFonts, onFontsLoaded, trackDeckFonts } from "./deck-fonts";
+import { holdPastedFonts, trackDeckFonts } from "./deck-fonts";
+import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
 import { slidesHostSize } from "./slides-zoom";
 import {
   attachDoubleTap,
@@ -504,6 +506,10 @@ export function MobileSlidesView({
   );
   usePointerSwipe(canvasHostRef, swipeOptions);
 
+  // The web fonts decks are painted with. No other part of this layout
+  // requests them.
+  useGoogleFontsLink();
+
   // Fonts embedded in an imported deck, for the canvas and the strip.
   const slideListenersRef = useRef(new Set<() => void>());
   useEffect(() => {
@@ -684,6 +690,18 @@ export function MobileSlidesView({
         () => store.read().slides.map((slide) => slide.id),
         sendToChatRef.current,
       );
+    // No per-frame render loop here (unlike `SlidesView`), so whatever
+    // changes the picture after a paint has to ask for the next one.
+    let renderRaf: number | null = null;
+    let detached = false;
+    const scheduleRender = () => {
+      if (detached || renderRaf !== null) return;
+      renderRaf = requestAnimationFrame(() => {
+        renderRaf = null;
+        editor.render();
+      });
+    };
+
     const editor = initializeEditor({
       canvas,
       overlay,
@@ -692,6 +710,7 @@ export function MobileSlidesView({
       hostHeight: hostH,
       dpr,
       touchHandleTolerance: TOUCH_HANDLE_TOLERANCE,
+      onAssetLoad: scheduleRender,
       holdFonts: holdPastedFonts,
       hostCanvasMenuItems: (at) => [...commentItems({ at }), ...chatItems()],
       hostElementMenuItems: (hit) => [...commentItems(hit), ...chatItems()],
@@ -704,6 +723,13 @@ export function MobileSlidesView({
     // Reopen on the slide and selection the previous layout left off on.
     restoreEditorView(editor, store, viewMemoryRef.current);
     editor.render();
+
+    // A peer's edit, or one made outside the editor. `markDirty` also
+    // refreshes the selection overlay and drops an edit whose element is gone.
+    const offStoreChange = store.onChange(() => {
+      editor.markDirty();
+      scheduleRender();
+    });
 
     // Resize to the current column and zoom. The fit-scale report runs
     // after the resize, never inside it (it re-enters through `subscribe`).
@@ -758,6 +784,9 @@ export function MobileSlidesView({
 
     return () => {
       offSlideChange();
+      detached = true;
+      if (renderRaf !== null) cancelAnimationFrame(renderRaf);
+      offStoreChange();
       // Commit an in-progress text edit (unless the mount is turning
       // read-only) and remember the slide and selection before detach,
       // for the layout that mounts next.
@@ -1017,12 +1046,15 @@ function ThumbnailStrip({
           hostWidth: THUMB_W,
           hostHeight: thumbH,
           dpr,
-        });
+        }, schedulePaint);
       }
     };
 
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // An image still loading at teardown keeps its callback.
+    let disposed = false;
     const schedulePaint = () => {
+      if (disposed) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         timer = null;
@@ -1037,18 +1069,17 @@ function ThumbnailStrip({
     const offFonts = onFontsLoaded(schedulePaint);
 
     return () => {
+      disposed = true;
       if (timer) clearTimeout(timer);
       cancelAnimationFrame(raf);
       off();
       offFonts();
     };
-    // `slideIds` is intentionally NOT a dep — `paint` reads
-    // `store.read()` so it always sees the latest slide list. If we
-    // included `slideIds` (a fresh array per store.onChange), the
-    // cleanup would clear the debounce timer on every change and
-    // force an immediate repaint, defeating the 120 ms coalescing.
+    // `slideIds` arrives a commit after `store`, so the first frame can fall
+    // before any canvas is mounted. It keeps its identity across content
+    // edits (see `snapshot`), so those still go through the debounce.
     // An unfolded section mounts canvases that have never been painted.
-  }, [store, thumbH, collapsed]);
+  }, [store, slideIds, thumbH, collapsed]);
 
   // Auto-scroll the active thumbnail into view when the current slide
   // changes from anywhere (footer tap, swipe, remote peer, editor).

@@ -31,7 +31,7 @@ import {
 import { fitCropSession } from '../../model/image-fit';
 import { getOrLoadImage } from '../canvas/image-cache';
 import type { Block } from '@wafflebase/docs';
-import { clearMeasureCache } from '@wafflebase/docs';
+import { onFontsLoaded } from '../font-loads';
 import { shapeTextFrame } from '../canvas/shape-renderer';
 import { flowAnchor, growsWithText, textBodyFrame } from '../../model/text-flow';
 import {
@@ -1332,6 +1332,8 @@ class SlidesEditorImpl implements SlidesEditor {
    */
   private peerCursorLayer: HTMLDivElement | null = null;
 
+  private readonly offFontsLoaded: () => void;
+
   constructor(options: SlidesEditorOptions) {
     this.options = options;
     const ctx = options.canvas.getContext('2d');
@@ -1396,15 +1398,12 @@ class SlidesEditorImpl implements SlidesEditor {
     // `initializeTextBox` allocates a fresh measurer per mount.
     //
     // We attach to read-only mounts too — share-link viewers see the
-    // same gap. SSR / Node test envs lack `document.fonts`; bail.
-    if (typeof document !== 'undefined' && document.fonts) {
-      this.on(document.fonts, 'loadingdone', () => {
-        clearMeasureCache();
-        this.renderer.markDirty();
-        this.render();
-        options.onFontsLoaded?.();
-      });
-    }
+    // same gap.
+    this.offFontsLoaded = onFontsLoaded(() => {
+      this.renderer.markDirty();
+      this.render();
+      options.onFontsLoaded?.();
+    });
   }
 
   private requestRender(): void {
@@ -3202,6 +3201,7 @@ class SlidesEditorImpl implements SlidesEditor {
 
   detach(): void {
     this.disposed = true;
+    this.offFontsLoaded();
     // The peer-cursor layer is ours, not `renderOverlay`'s — drop it
     // explicitly so a remount starts from a clean overlay.
     this.peerCursorLayer?.remove();
