@@ -1,5 +1,6 @@
 import { IconX } from "@tabler/icons-react";
 import {
+  safeWorksheetRecordEntries,
   CHART_DASHES,
   CHART_ERROR_BARS,
   CHART_MARKERS,
@@ -334,7 +335,7 @@ function PointFields({
     onTargetChange({ part: "point", series: source, point, label });
 
   const style = chosen && styles?.[chosen.point];
-  const overrides = Object.entries(styles ?? {}).filter(
+  const overrides = safeWorksheetRecordEntries(styles).filter(
     ([, own]) => own.color !== undefined || own.explode !== undefined,
   );
   return (

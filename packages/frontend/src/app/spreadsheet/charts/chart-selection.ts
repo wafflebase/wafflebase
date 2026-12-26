@@ -1,4 +1,5 @@
 import {
+  safeWorksheetRecordEntries,
   pinSeriesColors,
   type ChartPatch,
   type ChartSeriesStyle,
@@ -307,7 +308,7 @@ export function removeChartPart(
     }
     case "labels": {
       const seriesStyles: Record<string, ChartPatch<ChartSeriesStyle>> = {};
-      for (const [key, style] of Object.entries(chart.seriesStyles ?? {})) {
+      for (const [key, style] of safeWorksheetRecordEntries(chart.seriesStyles)) {
         if (style.showDataLabels) seriesStyles[key] = { showDataLabels: null };
       }
       if (!chart.showDataLabels && Object.keys(seriesStyles).length === 0) {

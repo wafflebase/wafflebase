@@ -1,4 +1,5 @@
 import {
+  safeWorksheetRecordValues,
   initialize,
   Spreadsheet,
   Grid,
@@ -387,7 +388,7 @@ export function SheetView({
 
   const [pivotEditorOpen, setPivotEditorOpen] = useState(false);
   const root = doc?.getRoot();
-  const hasCharts = !!root && Object.keys(root.sheets[tabId]?.charts || {}).length > 0;
+  const hasCharts = !!root && safeWorksheetRecordValues(root.sheets[tabId]?.charts).length > 0;
   const hasImages = !!root && Object.keys(root.sheets[tabId]?.images || {}).length > 0;
   const hasShapes = !!root && Object.keys(root.sheets[tabId]?.shapes || {}).length > 0;
   const selectedChart =
@@ -669,7 +670,7 @@ export function SheetView({
   /** The way to the charts without a pointer: the first, then the next. */
   const selectNextChart = useCallback(() => {
     const root = doc?.getRoot();
-    const charts = Object.values(root?.sheets[tabId]?.charts ?? {});
+    const charts = safeWorksheetRecordValues(root?.sheets[tabId]?.charts);
     if (charts.length === 0) return;
     const next = chartAfter(charts, selectedChartId);
     handleSelectChart(next.id);

@@ -35,3 +35,9 @@
   apply to which chart was written twice, in the panel and in MCP, and the two
   already disagreed; both now ask `chart-variants.ts`. When a rule is needed in
   a second package, move it there instead of writing it again.
+- PR review (2 blocking, both fixed): the canvas listed `seriesStyles` of the
+  live document with `Object.entries`, which throws after two people create the
+  same key at once, and in a render that takes the whole sheet down. The guard
+  had only been added where the last review pointed. A fix for one read of the
+  document has to be looked for in every other one. A chart id such as `toJSON`
+  could be stored but never read back, so such ids are refused.

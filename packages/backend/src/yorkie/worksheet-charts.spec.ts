@@ -90,6 +90,15 @@ describe('parseCharts', () => {
     );
   });
 
+  it.each(['toJSON', 'toJS', 'getID', '__proto__', 'constructor', 'a.b'])(
+    'refuses the id %s, which the document cannot read back',
+    (id) => {
+      expect(() => parseCharts({ charts: [{ ...CHART, id }] })).toThrow(
+        BadRequestException,
+      );
+    },
+  );
+
   it('limits the styles of all charts together', () => {
     const points = Object.fromEntries(
       Array.from({ length: 1000 }, (_, i) => [`c:p${i}`, { explode: 1 }]),

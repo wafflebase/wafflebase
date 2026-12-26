@@ -1,4 +1,5 @@
 import type { SheetChart } from './worksheet-document';
+import { safeWorksheetRecordEntries } from './worksheet-record';
 
 /**
  * The options of a chart beyond its data and place: their types, one table
@@ -397,7 +398,8 @@ function readLeniently(value: unknown, rule: Rule): unknown {
   if (value === undefined || value === null) return undefined;
   if (rule.kind === 'object' || rule.kind === 'map') {
     if (!isObject(value)) return undefined;
-    const known = Object.entries(value).flatMap(([key, entry]) => {
+    // The keys of a document's record can fail to list after concurrent edits.
+    const known = safeWorksheetRecordEntries(value).flatMap(([key, entry]) => {
       let own: Rule | undefined;
       if (rule.kind === 'map') {
         if (rule.key.test(key)) own = { kind: 'object', fields: rule.fields };

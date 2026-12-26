@@ -30,7 +30,7 @@ const MAX_FONTS = 50;
  * catalog comes on demand, since it brings the docs engine along.
  */
 export async function loadChartFonts(families: readonly string[]): Promise<void> {
-  const missing = families
+  const missing = [...new Set(families)]
     .filter((family) => !requested.has(family))
     .slice(0, MAX_FONTS - requested.size);
   if (missing.length === 0) return;

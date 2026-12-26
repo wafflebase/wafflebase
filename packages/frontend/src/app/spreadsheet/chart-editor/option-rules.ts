@@ -1,4 +1,8 @@
-import { CHART_OPTION_RULES, type ChartOptionRules } from "@wafflebase/sheets";
+import {
+  safeWorksheetRecordKeys,
+  CHART_OPTION_RULES,
+  type ChartOptionRules,
+} from "@wafflebase/sheets";
 
 type Rule = ChartOptionRules[string];
 
@@ -28,7 +32,7 @@ const isSet = (value: unknown): boolean =>
   value !== undefined &&
   value !== null &&
   // What is left of an object whose fields were all reset.
-  !(typeof value === "object" && Object.keys(value).length === 0);
+  !(typeof value === "object" && safeWorksheetRecordKeys(value as Record<string, unknown>).length === 0);
 
 /**
  * A patch that puts `fields` of `options` back to automatic, or `undefined`

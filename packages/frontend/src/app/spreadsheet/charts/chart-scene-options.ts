@@ -1,4 +1,5 @@
 import {
+  safeWorksheetRecordEntries,
   readChartOptions,
   type ChartAxisOptions,
   type ChartOptions,
@@ -42,7 +43,7 @@ export function readSceneOptions(
   sources: readonly string[],
 ): SceneOptions {
   const seriesStyles = Object.fromEntries(
-    Object.entries(chart.seriesStyles ?? {}).filter(([key]) =>
+    safeWorksheetRecordEntries(chart.seriesStyles).filter(([key]) =>
       sources.includes(key),
     ),
   );

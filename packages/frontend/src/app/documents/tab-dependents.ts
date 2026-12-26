@@ -1,3 +1,4 @@
+import { safeWorksheetRecordValues } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@/types/worksheet";
 
 export type TabDependents = {
@@ -21,7 +22,7 @@ export function findTabDependents(
     if (sheet.pivotTable && String(sheet.pivotTable.sourceTabId) === tabId) {
       pivots.push(id);
     } else if (
-      Object.values(sheet.charts ?? {}).some((c) => c?.sourceTabId === tabId)
+      safeWorksheetRecordValues(sheet.charts).some((c) => c?.sourceTabId === tabId)
     ) {
       charts.push(id);
     }

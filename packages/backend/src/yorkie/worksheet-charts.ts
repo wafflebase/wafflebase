@@ -28,6 +28,18 @@ const readId: FieldReader = (value, field) => {
   return value;
 };
 
+/** What a proxy of the document answers itself, whatever is stored there. */
+const PROXY_NAMES = ['getID', 'toJSON', 'toJS', 'toJSForTest', 'toString'];
+
+/** The id is a key of the document, so it has to be one that reads back. */
+const readChartId: FieldReader = (value, field) => {
+  const id = readId(value, field) as string;
+  if (id.includes('.') || id in {} || PROXY_NAMES.includes(id)) {
+    reject(`chart '${field}' "${id}" cannot be used: choose another one`);
+  }
+  return id;
+};
+
 const readNumber: FieldReader = (value, field) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     reject(`chart '${field}' must be a finite number`);
@@ -85,7 +97,7 @@ const oneOf =
  * GET returns must be accepted back.
  */
 const REQUIRED_FIELDS = {
-  id: readId,
+  id: readChartId,
   type: oneOf(CHART_TYPES),
   sourceTabId: readId,
   sourceRange: readId,

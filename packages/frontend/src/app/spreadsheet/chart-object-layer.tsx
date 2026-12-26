@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import {
+  safeWorksheetRecordValues,
   type ChartPatch,
   parseRef,
   SHEET_KEYS,
@@ -121,7 +122,7 @@ export function ChartObjectLayer({
   onTargetChange,
   renderVersion,
 }: ChartObjectLayerProps) {
-  const charts = Object.values(root.sheets[tabId]?.charts || {});
+  const charts = safeWorksheetRecordValues(root.sheets[tabId]?.charts);
 
   const fonts = JSON.stringify(charts.flatMap(chartFonts));
   useEffect(() => void loadChartFonts(JSON.parse(fonts)), [fonts]);

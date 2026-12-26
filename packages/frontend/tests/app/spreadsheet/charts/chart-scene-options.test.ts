@@ -694,3 +694,30 @@ describe('parts of a scene', () => {
     }
   });
 });
+
+/** What two people leave who create the same key at once: `ownKeys` throws. */
+function unlistable<T extends object>(value: T): T {
+  return new Proxy({ ...value, toJSON: () => JSON.stringify(value) }, {
+    ownKeys() {
+      throw new TypeError("'ownKeys' on proxy: trap returned duplicate entries");
+    },
+  });
+}
+
+it('draws a chart whose styles were created by two people at once', () => {
+  const points = { [chartPointKey('Jan')]: { color: '#ff0000' } };
+  const styles = { B: unlistable({ color: '#00ff00', points }) };
+  const chart = {
+    id: 'c',
+    type: 'bar',
+    sourceTabId: 't',
+    sourceRange: 'A1:C5',
+    seriesStyles: unlistable({ B: { color: '#00ff00', points } }),
+  } as unknown as SheetChart;
+  const read = (seriesStyles: unknown) =>
+    buildChartScene(makeRoot(), { ...chart, seriesStyles } as SheetChart).options
+      .seriesStyles;
+  const expected = { B: { color: '#00ff00', points } };
+  expect(read(chart.seriesStyles)).toEqual(expected);
+  expect(read(styles)).toEqual(expected);
+});
