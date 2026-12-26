@@ -1031,6 +1031,23 @@ export function SheetView({
     [resolveMobileEditRef],
   );
 
+  // Switching tabs rebuilds the engine without unmounting this view, so a draft
+  // left open would be written to the next tab. Its own engine is still up
+  // here: this cleanup runs before that of the effect that made it.
+  const tabIdRef = useRef(tabId);
+  tabIdRef.current = tabId;
+  useEffect(
+    () => () => {
+      if (tabIdRef.current === tabId) return;
+      if (sheetRef.current && !previewingRef.current) {
+        closeMobileEdit(sheetRef.current);
+      }
+      mobileEditStateRef.current = null;
+      setMobileEditState(null);
+    },
+    [closeMobileEdit, tabId],
+  );
+
   const applyMobileMode = useCallback(
     (sheet: Spreadsheet, mobile: boolean) => {
       sheet.setMobileMode(mobile).catch((error) => {
@@ -1177,6 +1194,8 @@ export function SheetView({
   );
 
   const handleMobileEditCancel = useCallback(() => {
+    // A selection move before the re-render would commit what was cancelled.
+    mobileEditStateRef.current = null;
     setMobileEditState(null);
   }, []);
 

@@ -17,6 +17,7 @@ import {
   FreezeHandleThickness,
   NoFreeze,
 } from './layout';
+import { roundRectPath } from './utils/round-rect';
 
 /**
  * Draws a peer username label tag above (or below) the given cell rect.
@@ -1140,7 +1141,7 @@ export class Overlay {
   ): void {
     const [width, height] = grip.axis === 'column' ? [6, 17] : [24, 6];
     ctx.beginPath();
-    ctx.roundRect(grip.x - width / 2, grip.y - height / 2, width, height, 3);
+    roundRectPath(ctx, grip.x - width / 2, grip.y - height / 2, width, height, 3);
     ctx.fillStyle = this.getThemeColor('activeCellColor');
     ctx.fill();
     ctx.strokeStyle = this.getThemeColor('cellBGColor');

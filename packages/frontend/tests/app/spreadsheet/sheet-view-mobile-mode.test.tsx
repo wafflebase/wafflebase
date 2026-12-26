@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@yorkie-js/react', () => ({
   useDocument: () => ({ doc: fakeDoc, loading: false, error: undefined }),
@@ -130,14 +130,14 @@ function makeFakeSheet(): Record<string, unknown> {
   });
 }
 
-function tree(strict = false, previewing = false) {
+function tree(strict = false, previewing = false, tabId = TAB_ID) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const view = (
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <SheetView tabId={TAB_ID} previewing={previewing} />
+        <SheetView tabId={tabId} previewing={previewing} />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -146,17 +146,23 @@ function tree(strict = false, previewing = false) {
 
 async function mountSheet(strict = false) {
   let previewing = false;
+  let tab = TAB_ID;
   const view = render(tree(strict, previewing));
   await waitFor(() => expect(fakeSheet.publishSelection).toHaveBeenCalled());
   const fold = (mobile: boolean) => {
     isMobile = mobile;
-    act(() => view.rerender(tree(strict, previewing)));
+    act(() => view.rerender(tree(strict, previewing, tab)));
   };
   const preview = (next: boolean) => {
     previewing = next;
-    act(() => view.rerender(tree(strict, previewing)));
+    act(() => view.rerender(tree(strict, previewing, tab)));
   };
-  return { ...view, fold, preview };
+  const switchTab = async (tabId: string) => {
+    tab = tabId;
+    act(() => view.rerender(tree(strict, previewing, tab)));
+    await waitFor(() => expect(initializeCalls).toHaveLength(2));
+  };
+  return { ...view, fold, preview, switchTab };
 }
 
 beforeEach(() => {
@@ -259,8 +265,10 @@ describe('SheetView mobile mode follows the viewport', () => {
 });
 
 describe('SheetView mobile edit panel', () => {
+  let mounted: Awaited<ReturnType<typeof mountSheet>>;
+
   const openAndType = async (text: string) => {
-    await mountSheet();
+    mounted = await mountSheet();
     (fakeSheet.getActiveCell as ReturnType<typeof vi.fn>).mockReturnValue({
       r: 1,
       c: 1,
@@ -386,6 +394,66 @@ describe('SheetView mobile edit panel', () => {
     expect(field).toHaveValue('below');
   });
 
+  describe('when the tab is switched', () => {
+    const sheets = fakeRoot.sheets as Record<string, unknown>;
+    beforeEach(() => {
+      sheets.t2 = structuredClone(sheets[TAB_ID]);
+    });
+    afterEach(() => {
+      delete sheets.t2;
+    });
+
+    // The view stays mounted, and with no axis ids yet a cell is only its
+    // place, which the next tab has too.
+    it('writes the draft to the tab it was typed on, before leaving it', async () => {
+      const field = await openAndType('12');
+      const left = fakeSheet;
+      fakeSheet = makeFakeSheet();
+      await mounted.switchTab('t2');
+      expect(field).not.toBeInTheDocument();
+      expect(left.commitExternalEdit).toHaveBeenCalledExactlyOnceWith('12', {
+        r: 1,
+        c: 1,
+      });
+      expect(
+        (left.commitExternalEdit as ReturnType<typeof vi.fn>).mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(
+        (left.cleanup as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0],
+      );
+      act(() => moveTo({ r: 4, c: 3 }));
+      expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing under a revision preview', async () => {
+      const field = await openAndType('12');
+      const left = fakeSheet;
+      mounted.preview(true);
+      await mounted.switchTab('t2');
+      mounted.preview(false);
+      expect(left.commitExternalEdit).not.toHaveBeenCalled();
+      expect(field).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Edit cell A1')).toBeNull();
+    });
+  });
+
+  it('writes nothing when the view goes away', async () => {
+    await openAndType('12');
+    mounted.unmount();
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when the selection moves right after Cancel', async () => {
+    const field = await openAndType('12');
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel editing' }).click();
+      // Before React re-renders without the panel.
+      moveTo({ r: 4, c: 3 });
+    });
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+    expect(field).not.toBeInTheDocument();
+  });
+
   it('keeps a rejected value in the panel', async () => {
     const field = await openAndType('12');
     (
@@ -409,5 +477,93 @@ describe('SheetView mobile edit panel', () => {
     now.mockRestore();
     act(() => void screen.getByRole('button', { name: 'Cancel editing' }).click());
     expect(externalEditor).toBeNull();
+  });
+});
+
+describe('SheetView comment sheet on a phone', () => {
+  const ROOT_BOTTOM = 800;
+  let sheetTop: number;
+  let resized: Set<() => void>;
+
+  beforeEach(() => {
+    sheetTop = 500;
+    resized = new Set();
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private cb: () => void) {}
+        observe() {
+          resized.add(this.cb);
+        }
+        unobserve() {}
+        disconnect() {
+          resized.delete(this.cb);
+        }
+      },
+    );
+    // jsdom has no layout.
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+      () => sheetTop,
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 390, bottom: ROOT_BOTTOM, width: 390, height: ROOT_BOTTOM,
+    } as DOMRect);
+    const sheet = fakeRoot.sheets[TAB_ID];
+    sheet.rowOrder = ['r1'];
+    sheet.colOrder = ['c1'];
+    sheet.comments = {
+      t: {
+        id: 't',
+        anchor: { rowId: 'r1', colId: 'c1' },
+        resolved: false,
+        createdAt: 0,
+        comments: [
+          {
+            id: 'c',
+            author: { userId: '1', username: 'kim' },
+            body: 'Check this',
+            createdAt: 0,
+          },
+        ],
+      },
+    };
+  });
+
+  afterEach(() => {
+    fakeRoot.sheets[TAB_ID].comments = {};
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const resize = () => act(() => [...resized].forEach((cb) => cb()));
+
+  it('gives up the room it covers, and keeps the cell above it', async () => {
+    const { container } = await mountSheet();
+    const room = () =>
+      container.querySelector<HTMLElement>('.shrink-0[aria-hidden][style*="height"]');
+    expect(room()).toBeNull();
+
+    act(() => moveTo({ r: 1, c: 1 }));
+    expect(screen.getByRole('dialog', { name: 'Comments' })).toBeInTheDocument();
+    expect(room()).toHaveStyle({ height: '300px' });
+
+    // The keyboard lifts the sheet, and the grid gets shorter.
+    sheetTop = 350;
+    const reveal = fakeSheet.revealActiveCell as ReturnType<typeof vi.fn>;
+    reveal.mockClear();
+    resize();
+    expect(room()).toHaveStyle({ height: '450px' });
+    expect(reveal).toHaveBeenCalled();
+
+    act(() => screen.getByRole('button', { name: 'Close' }).click());
+    expect(room()).toBeNull();
+    reveal.mockClear();
+    resize();
+    expect(reveal).not.toHaveBeenCalled();
   });
 });
