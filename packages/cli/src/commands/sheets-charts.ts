@@ -9,6 +9,7 @@ import {
 import { printDryRun } from '../client/dry-run.js';
 import { seg } from '../client/url.js';
 import type { SheetChart } from '../client/http-client.js';
+import { isPlainObject, unwrap } from './payload.js';
 
 /**
  * Worksheet charts — the `charts` collection of one spreadsheet tab.
@@ -16,7 +17,8 @@ import type { SheetChart } from '../client/http-client.js';
  * `get` reads it; `set` REPLACES it. The endpoint is keyed by each chart's
  * `id`, so a chart missing from the payload is deleted — which is why `set`
  * is registered as `destructive` in the schema registry rather than `write`,
- * and why the help string says "Replace".
+ * and why the help string says "Replace". `update` and `delete` act on one
+ * chart and leave the others alone.
  */
 export function registerSheetsChartsCommand(parent: Command) {
   const charts = parent
@@ -65,36 +67,9 @@ export function registerSheetsChartsCommand(parent: Command) {
         data?: string;
       }>();
 
-      // Parse inside a try: a malformed `--data`/stdin payload is user
-      // input, and the message has to name which one it came from.
-      // `runCli` would envelope an uncaught `SyntaxError` anyway, but
-      // as a bare "Unexpected token …" with no mention of `--data` or
-      // stdin, and it has to be caught here to add that.
-      let parsed: unknown;
-      try {
-        let raw: string;
-        if (dataStr) {
-          raw = dataStr;
-        } else {
-          // Read from stdin
-          const chunks: Buffer[] = [];
-          for await (const chunk of process.stdin) {
-            chunks.push(chunk as Buffer);
-          }
-          raw = Buffer.concat(chunks).toString('utf-8');
-        }
-        parsed = JSON.parse(raw);
-      } catch (e) {
-        outputError(
-          new Error(
-            `Invalid JSON chart data${dataStr ? ' in --data' : ' on stdin'}: ${
-              e instanceof Error ? e.message : String(e)
-            }`,
-          ),
-          this,
-        );
-        return;
-      }
+      const payload = await readJsonPayload(this, dataStr);
+      if (!payload.ok) return;
+      const parsed = payload.value;
 
       // Both spellings are accepted so `charts get` output pipes straight back
       // into `charts set`: GET answers `{ "charts": [...] }`, while the bare
@@ -142,4 +117,119 @@ export function registerSheetsChartsCommand(parent: Command) {
         outputError(e, this);
       }
     });
+  charts
+    .command('update <doc-id> <chart-id>')
+    .description(
+      'Change fields of one chart (JSON from stdin or --data; null resets an optional field)',
+    )
+    .option('--tab <tab-id>', 'Tab ID', 'tab-1')
+    .option('--data <json>', 'Fields to change as a JSON object')
+    .action(async function (this: Command, docId: string, chartId: string) {
+      const opts = getGlobalOpts(this);
+      const { tab, data: dataStr } = this.opts<{
+        tab: string;
+        data?: string;
+      }>();
+
+      const payload = await readJsonPayload(this, dataStr);
+      if (!payload.ok) return;
+      // Unwrapped and checked before the dry run, as in `set`.
+      const patch = unwrap(payload.value, 'chart');
+      if (!isPlainObject(patch)) {
+        outputError(
+          new Error(
+            `Invalid chart data${dataStr ? ' in --data' : ' on stdin'}: ` +
+              'expected a JSON object of the fields to change.',
+          ),
+          this,
+        );
+        return;
+      }
+
+      try {
+        if (opts.dryRun) {
+          printDryRun(
+            getConfig(opts),
+            'PATCH',
+            `/documents/${seg(docId)}/tabs/${seg(tab)}/charts/${seg(chartId)}`,
+            { chart: patch },
+          );
+          return;
+        }
+
+        const fmt = parseOutputFormat(opts.format);
+        const res = await getClient(opts).updateChart(
+          docId,
+          tab,
+          chartId,
+          patch,
+        );
+        if (!res.ok) return forwardUpstreamError(res, this);
+        output(res.data, fmt);
+      } catch (e) {
+        outputError(e, this);
+      }
+    });
+
+  charts
+    .command('delete <doc-id> <chart-id>')
+    .description('Delete one chart; its data stays')
+    .option('--tab <tab-id>', 'Tab ID', 'tab-1')
+    .action(async function (this: Command, docId: string, chartId: string) {
+      const opts = getGlobalOpts(this);
+      const { tab } = this.opts<{ tab: string }>();
+
+      try {
+        if (opts.dryRun) {
+          printDryRun(
+            getConfig(opts),
+            'DELETE',
+            `/documents/${seg(docId)}/tabs/${seg(tab)}/charts/${seg(chartId)}`,
+          );
+          return;
+        }
+
+        const fmt = parseOutputFormat(opts.format);
+        const res = await getClient(opts).deleteChart(docId, tab, chartId);
+        if (!res.ok) return forwardUpstreamError(res, this);
+        output(res.data, fmt);
+      } catch (e) {
+        outputError(e, this);
+      }
+    });
+}
+
+/**
+ * Parse the payload inside a try: malformed JSON is user input, and the
+ * message has to name whether it came from `--data` or stdin, which the bare
+ * `SyntaxError` that `runCli` would envelope does not. `ok: false` means the
+ * error has been written and the handler must stop.
+ */
+async function readJsonPayload(
+  cmd: Command,
+  dataStr: string | undefined,
+): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  try {
+    let raw: string;
+    if (dataStr) {
+      raw = dataStr;
+    } else {
+      const chunks: Buffer[] = [];
+      for await (const chunk of process.stdin) {
+        chunks.push(chunk as Buffer);
+      }
+      raw = Buffer.concat(chunks).toString('utf-8');
+    }
+    return { ok: true, value: JSON.parse(raw) };
+  } catch (e) {
+    outputError(
+      new Error(
+        `Invalid JSON chart data${dataStr ? ' in --data' : ' on stdin'}: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      ),
+      cmd,
+    );
+    return { ok: false };
+  }
 }

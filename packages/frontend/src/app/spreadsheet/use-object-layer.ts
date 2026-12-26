@@ -32,7 +32,31 @@ export type DragState = {
 /** Strict combos: Mod+Backspace or Option+Backspace must not delete. */
 const OBJECT_DELETE_KEYS = ["Delete", "Backspace"];
 const OBJECT_NUDGE_KEYS = ["Up", "Down", "Left", "Right"];
+/** Panels beside the grid, and what menus, lists and dialogs open over it. */
+const OWN_KEYS_SELECTOR =
+  'aside, [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
 const OBJECT_NUDGE_FAR_KEYS = OBJECT_NUDGE_KEYS.map((k) => `Shift+${k}`);
+
+/**
+ * Whether a key is for the selected object: not one an inner surface already
+ * consumed, one an IME is composing, one typed into a field off the grid, or
+ * one pressed on a control of a panel or a menu, where Backspace must not
+ * delete the object nor an arrow move it.
+ */
+export function isObjectKeyEvent(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || isImeKeyEvent(event)) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return true;
+  const grid = document.querySelector("[data-sheet-container]");
+  if (grid?.contains(target)) return true;
+  if (target.closest(OWN_KEYS_SELECTOR)) return false;
+  const tag = target.tagName;
+  return !(
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    (target as HTMLElement).isContentEditable
+  );
+}
 
 export function useObjectKeyboardShortcuts(opts: {
   selectedId: string | null;
@@ -47,23 +71,7 @@ export function useObjectKeyboardShortcuts(opts: {
   useEffect(() => {
     if (!selectedId || readOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      // A key an inner surface already consumed, or one an IME is
-      // composing, is not a command for the selected object.
-      if (event.defaultPrevented || isImeKeyEvent(event)) return;
-      const target = event.target;
-      if (target instanceof Element) {
-        const grid = document.querySelector("[data-sheet-container]");
-        if (!grid?.contains(target)) {
-          const tag = target.tagName;
-          if (
-            tag === "INPUT" ||
-            tag === "TEXTAREA" ||
-            (target as HTMLElement).isContentEditable
-          ) {
-            return;
-          }
-        }
-      }
+      if (!isObjectKeyEvent(event)) return;
 
       if (matchesAny(event, OBJECT_DELETE_KEYS)) {
         event.preventDefault();

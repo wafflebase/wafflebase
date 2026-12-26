@@ -2,13 +2,17 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   Get,
+  NotFoundException,
   Param,
+  Patch,
   Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
 import {
+  applyChartPatch,
   initialSpreadsheetDocument,
   safeWorksheetRecordKeys,
 } from '@wafflebase/sheets';
@@ -19,7 +23,11 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
-import { parseChartEntry, parseCharts } from '../../yorkie/worksheet-charts';
+import {
+  parseChartEntry,
+  parseChartPatch,
+  parseCharts,
+} from '../../yorkie/worksheet-charts';
 import { unwrapJson } from '../../yorkie/yorkie-json';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -30,7 +38,9 @@ import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
  * chart deletes it. Bodies are validated before the write and GET returns
  * plain JSON since a Yorkie value's toJSON would serialize as a string.
  * POST adds one chart in a single update and leaves the others alone, so a
- * caller adding a chart never has to read and replace the collection.
+ * caller adding a chart never has to read and replace the collection. PATCH
+ * and DELETE do the same for one existing chart, so a concurrent edit of
+ * another field or chart survives.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/tabs/:tabId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -144,4 +154,69 @@ export class ApiV1WorksheetChartsController {
       { initialRoot: initialSpreadsheetDocument() },
     );
   }
+
+  @Patch('charts/:chartId')
+  async updateChart(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Param('chartId') chartId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const patch = parseChartPatch(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        chartsWith(doc.getRoot(), tabId, chartId);
+        doc.update((root) => {
+          applyChartPatch(chartsWith(root, tabId, chartId)[chartId], patch);
+        });
+        const charts = chartsWith(doc.getRoot(), tabId, chartId);
+        return { chart: unwrapJson<SheetChart>(charts[chartId]) };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  @Delete('charts/:chartId')
+  async deleteChart(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Param('chartId') chartId: string,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        chartsWith(doc.getRoot(), tabId, chartId);
+        doc.update((root) => {
+          delete chartsWith(root, tabId, chartId)[chartId];
+        });
+        return { id: chartId, deleted: true };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+}
+
+/**
+ * The charts of a tab, one of which is `chartId`; 404 otherwise. Called on the
+ * root before `doc.update` too, since throwing inside it would leave an
+ * aborted change on the document. Membership as in `findWorksheet`.
+ */
+function chartsWith(
+  root: Parameters<typeof worksheetOrThrow>[0],
+  tabId: string,
+  chartId: string,
+): Record<string, SheetChart> {
+  const { charts } = worksheetOrThrow<{ charts?: Record<string, SheetChart> }>(
+    root,
+    tabId,
+  );
+  if (!charts || !safeWorksheetRecordKeys(charts).includes(chartId)) {
+    throw new NotFoundException('Chart not found');
+  }
+  return charts;
 }

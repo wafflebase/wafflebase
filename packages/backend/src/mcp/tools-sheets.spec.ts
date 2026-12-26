@@ -1,3 +1,4 @@
+import { chartPointKey, type SheetChart } from '@wafflebase/sheets';
 import { runTool, TOOLS, type ToolDef } from './tools';
 import { V1Client, V1Error } from './v1-client';
 
@@ -487,6 +488,17 @@ describe('sheets_add_chart', () => {
       'not in series_columns',
     ],
     [{ type: 'bar', right_axis_columns: ['C'] }, 'not drawn as a line'],
+    [{ type: 'line', stacking: 'stacked' }, 'stacking needs'],
+    [{ type: 'bar', donut: true }, 'donut needs'],
+    [{ type: 'line', horizontal: true }, 'horizontal needs'],
+    [{ type: 'pie', show_gridlines: true }, 'show_gridlines needs'],
+    [{ type: 'pie', options: { valueAxis: { min: 0 } } }, 'options.valueAxis'],
+    [{ type: 'pie', options: { holeSize: 50 } }, 'options.holeSize needs'],
+    [{ type: 'line', options: { gapWidth: 50 } }, 'options.gapWidth needs'],
+    [
+      { type: 'bar', line_columns: ['C'], options: { seriesInRows: true } },
+      'without seriesInRows',
+    ],
   ])('refuses options the chart would ignore: %j', async (options, message) => {
     const { v1, calls } = fakeV1({ ...TABS, [`POST ${T1}/charts`]: {} });
     const result = await run(
@@ -535,6 +547,213 @@ describe('sheets_add_chart', () => {
     );
     expect(result.isError).toBe(true);
     expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('stores options, with points named by their category', async () => {
+    const { v1, calls } = fakeV1({ ...TABS, [`POST ${T1}/charts`]: {} });
+    const options = {
+      headerRow: true,
+      valueAxis: { min: 0, numberFormat: 'compact' },
+      seriesStyles: { B: { points: { 'v1.5 (한)': { color: '#ff0000' } } } },
+    };
+    const result = await run(
+      'sheets_add_chart',
+      {
+        document_id: 'd1',
+        type: 'bar',
+        data_range: 'A1:C6',
+        show_gridlines: false,
+        color_palette: 'warm',
+        options,
+      },
+      v1,
+    );
+    const post = calls.find((c) => c.method === 'POST');
+    expect((post?.arg as { chart: unknown }).chart).toMatchObject({
+      showGridlines: false,
+      colorPalette: 'warm',
+      headerRow: true,
+      valueAxis: { min: 0, numberFormat: 'compact' },
+      seriesStyles: {
+        B: { points: { [chartPointKey('v1.5 (한)')]: { color: '#ff0000' } } },
+      },
+    });
+    expect(result.structuredContent).toMatchObject({
+      data_range: 'A1:C6',
+      show_gridlines: false,
+      options,
+    });
+  });
+
+  it('names a wrong option', async () => {
+    const { v1 } = fakeV1(TABS);
+    const chart = { document_id: 'd1', type: 'bar', data_range: 'A1:C6' };
+    const result = await run(
+      'sheets_add_chart',
+      { ...chart, options: { valueAxis: { minimum: 0 } } },
+      v1,
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("'valueAxis.minimum'");
+    expect(() =>
+      def('sheets_add_chart').inputSchema.parse({
+        ...chart,
+        options: { valueaxis: {} },
+      }),
+    ).toThrow(/valueaxis/);
+  });
+});
+
+describe('charts that exist', () => {
+  const CHART: SheetChart = {
+    id: 'chart-1',
+    type: 'bar',
+    title: 'Sales',
+    sourceTabId: 'tab-2',
+    sourceRange: 'A1:C6',
+    xAxisColumn: 'A',
+    seriesColumns: ['B', 'C'],
+    lineColumns: ['C'],
+    anchor: 'E1',
+    offsetX: 7,
+    offsetY: 3,
+    width: 420,
+    height: 260,
+    showDataLabels: true,
+    seriesStyles: { B: { points: { 'c:Q1%2E5': { color: '#ff0000' } } } },
+  };
+  const ROUTES = {
+    ...TABS,
+    [`GET ${T1}/charts`]: { charts: [CHART] },
+    [`PATCH ${T1}/charts/chart-1`]: {},
+  };
+  const update = async (args: object, chart: Partial<SheetChart> = {}) => {
+    const { v1, calls } = fakeV1({
+      ...ROUTES,
+      [`GET ${T1}/charts`]: { charts: [{ ...CHART, ...chart }] },
+    });
+    const result = await run(
+      'sheets_update_chart',
+      { document_id: 'd1', chart_id: 'chart-1', ...args },
+      v1,
+    );
+    const patch = calls.find((c) => c.method === 'PATCH')?.arg as
+      | { chart: unknown }
+      | undefined;
+    return { result, patch: patch?.chart };
+  };
+
+  it('are listed by the names of the arguments', async () => {
+    const { v1 } = fakeV1(ROUTES);
+    const result = await run('sheets_list_charts', { document_id: 'd1' }, v1);
+    expect(result.structuredContent).toEqual({
+      tab: { id: 'tab-1', name: 'Budget' },
+      charts: [
+        {
+          id: 'chart-1',
+          type: 'bar',
+          title: 'Sales',
+          data_range: 'A1:C6',
+          data_tab: 'tab-2',
+          x_axis_column: 'A',
+          series_columns: ['B', 'C'],
+          line_columns: ['C'],
+          anchor: 'E1',
+          width: 420,
+          height: 260,
+          data_labels: true,
+          options: {
+            seriesStyles: { B: { points: { 'Q1.5': { color: '#ff0000' } } } },
+          },
+        },
+      ],
+    });
+  });
+
+  it('take back what the list returned', async () => {
+    const { v1 } = fakeV1(ROUTES);
+    const list = await run('sheets_list_charts', { document_id: 'd1' }, v1);
+    const [listed] = (
+      list.structuredContent as { charts: Array<Record<string, unknown>> }
+    ).charts;
+    delete listed.id;
+    const { result, patch } = await update(listed);
+    expect(result.isError).toBeUndefined();
+    const stored: Partial<SheetChart> = { ...CHART, offsetX: 0, offsetY: 0 };
+    delete stored.id;
+    expect(patch).toEqual(stored);
+  });
+
+  it('change by the arguments given only', async () => {
+    const { result, patch } = await update({
+      title: null,
+      series_columns: ['c'],
+      options: {
+        valueAxis: { max: null, min: 0 },
+        seriesStyles: { B: { points: { 'Q1.5': null } } },
+        subtitle: null,
+      },
+    });
+    expect(patch).toEqual({
+      title: null,
+      seriesColumns: ['C'],
+      valueAxis: { max: null, min: 0 },
+      seriesStyles: { B: { points: { 'c:Q1%2E5': null } } },
+      subtitle: null,
+    });
+    expect(result.structuredContent).toMatchObject({
+      id: 'chart-1',
+      series_columns: ['C'],
+      options: { valueAxis: { min: 0 } },
+    });
+    expect(result.structuredContent).not.toHaveProperty('title');
+  });
+
+  it('keep what a new type ignores, but refuse to set it', async () => {
+    expect((await update({ type: 'pie' })).patch).toEqual({ type: 'pie' });
+    const refused = await update({ type: 'pie', stacking: 'stacked' });
+    expect(refused.result.isError).toBe(true);
+    expect(refused.patch).toBeUndefined();
+    // Judged by the chart as it will be, not by the arguments alone.
+    expect((await update({ right_axis_columns: ['C'] })).patch).toEqual({
+      rightAxisColumns: ['C'],
+    });
+    expect((await update({ donut: true })).result.isError).toBe(true);
+  });
+
+  it.each([
+    [{ data_range: 'D1:E9' }, {}, 'pass new x_axis_column, or null'],
+    [{ series_columns: ['Z'] }, {}, 'outside the data range A1:C6'],
+    [{ series_columns: ['B'] }, { sourceRange: '#REF!' }, 'pass data_range'],
+    [{ chart_id: 'nope' }, {}, 'Charts: "chart-1"'],
+    [{}, {}, 'Nothing to change'],
+  ])('refuse %j of %j', async (args, chart, message) => {
+    const { result, patch } = await update(args, chart);
+    expect(text(result)).toContain(message);
+    expect(result.isError).toBe(true);
+    expect(patch).toBeUndefined();
+  });
+
+  it('can be repaired after their range is lost', async () => {
+    const { patch } = await update(
+      { data_range: 'a1:c9', series_columns: ['B'] },
+      { sourceRange: '#REF!' },
+    );
+    expect(patch).toEqual({ sourceRange: 'A1:C9', seriesColumns: ['B'] });
+  });
+
+  it('are deleted by id', async () => {
+    const { v1, calls } = fakeV1({
+      ...TABS,
+      [`DELETE ${T1}/charts/chart%2F1`]: { id: 'chart/1', deleted: true },
+    });
+    const result = await run(
+      'sheets_delete_chart',
+      { document_id: 'd1', chart_id: 'chart/1' },
+      v1,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
   });
 });
 

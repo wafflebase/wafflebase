@@ -52,6 +52,12 @@ export const SHEET_KEYS = {
   editCellKeep: ['F2'],
   fillDown: ['Mod+D'],
   fillRight: ['Mod+R'],
+  // With a chart selected, in place of `fillDown`. Bound by the frontend.
+  duplicateChart: ['Mod+D'],
+  // Excel's way from the grid to its floating objects; again for the next one.
+  selectChart: ['Mod+Alt+5'],
+  // With a chart selected. Bound by the frontend.
+  editChart: ['Enter'],
   cancelEdit: ['Esc'],
   clearContents: ['Delete', 'Backspace'],
   toggleMerge: ['Mod+Shift+M'],
@@ -156,6 +162,9 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { category: 'Editing', keys: K.toggleReference,             id: 'toggleReference' },
   { category: 'Editing', keys: K.fillDown,                    id: 'fillDown' },
   { category: 'Editing', keys: K.fillRight,                   id: 'fillRight' },
+  { category: 'Editing', keys: K.selectChart,                 id: 'selectChart' },
+  { category: 'Editing', keys: K.editChart,                   id: 'editChart' },
+  { category: 'Editing', keys: K.duplicateChart,              id: 'duplicateChart' },
   { category: 'Editing', keys: K.insertDate,                  id: 'insertDate' },
   { category: 'Editing', keys: K.insertTime,                  id: 'insertTime' },
   { category: 'Editing', keys: K.cancelEdit,                  id: 'cancelEdit' },

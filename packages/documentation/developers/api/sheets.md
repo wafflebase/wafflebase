@@ -309,6 +309,10 @@ This makes column A 180 pixels wide and resets column B.
 
 `POST /tabs/$TAB/charts` with `{ "chart": { ... } }` adds one chart and keeps the rest. A chart `id` already on the tab answers `409`.
 
+`PATCH /tabs/$TAB/charts/<chart-id>` with `{ "chart": { ... } }` changes only the fields you send and returns the chart as `{ "chart": { ... } }`. Nested objects are merged, arrays are replaced, and `null` puts an optional field back to automatic. A field a chart doesn't have is `400`, and so is changing the `id`.
+
+`DELETE /tabs/$TAB/charts/<chart-id>` deletes one chart. Both answer `404` for a chart that isn't on the tab.
+
 | Field | Required | Description |
 |---|---|---|
 | `id` | Yes | Unique on the tab. A repeated ID is `400` |
@@ -326,6 +330,43 @@ This makes column A 180 pixels wide and resets column B.
 | `donut` | No | Boolean. A `pie` chart with a hole |
 | `lineColumns` | No | Array of strings. Series columns that an upright `bar` chart draws as lines |
 | `rightAxisColumns` | No | Array of strings. Columns drawn as lines that use a second axis at the right |
+
+These options are also optional. One you leave out is automatic. A wrong value, or an unknown field inside an option, is `400` and names it.
+
+| Option | Description |
+|---|---|
+| `subtitle`, `altText` | Strings. `altText` is read by screen readers |
+| `headerRow` | Boolean. The first row names the series. Detected when absent |
+| `seriesInRows` | Boolean. Rows are the series, `xAxisColumn` names them, and `seriesColumns` are the categories |
+| `excludeHidden` | Boolean. Leaves out hidden and filtered rows and columns |
+| `blanks` | How an empty cell is drawn: `gap`, `zero`, or `span` |
+| `background` | `#rrggbb` |
+| `text`, `titleText`, `legendText` | `{ size, bold, italic, color, font }`. `size` is 6 to 72 points |
+| `categoryAxis`, `valueAxis`, `rightAxis` | `{ title, min, max, majorUnit, log, reversed, gridlines, minorGridlines, hideLabels, labelRotation, numberFormat, decimals, currency, text }`. `labelRotation` is -90 to 90 degrees. `numberFormat` is `plain`, `number`, `compact`, `currency`, `percent`, or `scientific` |
+| `dataLabels` | `{ position, content, numberFormat, decimals, currency, text }`. `position` is `center`, `insideEnd`, `insideBase`, `outsideEnd`, `above`, `below`, `left`, or `right`. `content` is an array of `value`, `percent`, `category`, and `series` |
+| `seriesStyles` | One style per series, keyed by column letter, or by row number with `seriesInRows`. See below |
+| `gapWidth` | `bar`: space between groups, 0 to 500 percent of a bar's width |
+| `holeSize` | Donut: 10 to 90 percent of the radius |
+| `firstAngle` | `pie`: where the first slice starts, 0 to 360 degrees clockwise from the top |
+
+A series style takes these fields:
+
+| Field | Description |
+|---|---|
+| `color`, `colorIndex` | `#rrggbb`, or the position of a color in the palette, from 0 |
+| `lineWidth`, `dash` | 0.5 to 20 pixels; `solid`, `dot`, `dash`, `lgDash`, or `dashDot` |
+| `marker`, `markerSize` | `none`, `circle`, `square`, `diamond`, `triangle`, `x`, `plus`, or `star`; 2 to 72 points |
+| `smooth`, `showDataLabels` | Booleans |
+| `trendline` | `linear`, `exp`, `log`, `power`, `poly` (with `trendlineOrder`, 2 to 6), or `movingAvg` (with `trendlinePeriod`, 2 to 255). `trendlineEquation` and `trendlineRSquared` are booleans |
+| `errorBars`, `errorValue` | `fixed`, `percent`, `stdDev`, or `stdErr`, and the amount |
+| `points` | `{ color, explode }` per category. A key is `c:` and the URI-encoded category name, with `.` as `%2E`: `c:Q1%2E5` for `Q1.5` |
+
+```bash
+curl -s -X PATCH \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{ "chart": { "title": null, "valueAxis": { "min": 0, "numberFormat": "compact" }, "seriesStyles": { "B": { "color": "#a93f48" } } } }' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/tabs/$TAB/charts/chart-1"
+```
 
 ### Floating images
 

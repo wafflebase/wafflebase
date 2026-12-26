@@ -59,7 +59,7 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 
 | File | Kept |
 |---|---|
-| `.xlsx` | Every worksheet as a tab, with values, formulas, merged cells, column widths, row heights, hidden rows and columns, and cell formatting: fill, borders, bold, italic, underline, strikethrough, text color, alignment, and number format |
+| `.xlsx` | Every worksheet as a tab, with values, formulas, merged cells, column widths, row heights, hidden rows and columns, and cell formatting: fill, borders, bold, italic, underline, strikethrough, text color, alignment, and number format. Bar, line, area, pie, doughnut, and scatter charts are kept as [charts you can edit](/sheets/charts). |
 | `.csv`, `.tsv` | The values, in one tab named after the file. A `.csv` can use a comma, semicolon, tab, or pipe between values; the separator is detected for you. |
 | `.json`, `.jsonl`, `.ndjson` | One row per object, with the keys as a bold header row. A file can hold one object, an array of objects, or one object per line. |
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
@@ -70,6 +70,8 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, shows as a picture, and its file goes back into the deck when you export it. Ink and 3-D models become pictures, and objects hidden in PowerPoint's Selection Pane are left out. TIFF, EMF, and WMF pictures are converted. Comments and sections are kept; reactions to comments and tasks are not.
 
 Excel font family, font size, hyperlinks, and conditional formatting are not imported.
+
+An Excel chart is skipped when Wafflebase can't draw its type, such as radar or waterfall, or when its data isn't one block of cells in one worksheet. The upload then shows how many were left out, for example `2 chart(s) that sheets can't show skipped`.
 
 ## Hangul documents
 

@@ -490,6 +490,31 @@ describe("upload-queue worker", () => {
     expect(snap.find((i) => i.fileName === "ok.xlsx")?.status).toBe("done");
   });
 
+  it("says how many charts of a workbook were skipped", async () => {
+    const deps = {
+      importSheetFile: vi.fn(async (f: File) => ({
+        document: { tabOrder: ["t"] },
+        fileName: f.name,
+        skippedCharts: 2,
+      })),
+      createDoc: vi.fn(async (_ws, p) => ({
+        id: "d",
+        title: p.title,
+        type: p.type,
+      })),
+      getDocumentPath: () => "/p",
+      applyContent: vi.fn(async () => {}),
+    };
+    q.enqueue([file("report.xlsx")], "ws1");
+    q.startUploads(undefined, deps as never);
+    await flush();
+    await flush();
+
+    const item = q.getSnapshot().find((i) => i.fileName === "report.xlsx");
+    expect(item?.status).toBe("done");
+    expect(JSON.stringify(item)).toContain("2 chart(s)");
+  });
+
   it("never runs more than MAX_CONCURRENCY importers at once", async () => {
     let active = 0;
     let maxActive = 0;

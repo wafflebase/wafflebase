@@ -102,21 +102,25 @@ function cloneChartRecord(
     return {};
   }
 
+  return clonePlain(charts);
+}
+
+/**
+ * A deep copy of plain objects and arrays. Fields that are `undefined` are left
+ * out: Yorkie stores them as `null`, which `parseChart` then rejects.
+ */
+function clonePlain<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value;
+  // An array of a live document can be iterated but is no `Array`.
+  const { [Symbol.iterator]: iterate } = value as Partial<Iterable<unknown>>;
+  if (typeof iterate === 'function') {
+    return Array.from(value as unknown as Iterable<unknown>, clonePlain) as T;
+  }
   return Object.fromEntries(
-    Object.entries(charts).map(([id, chart]) => [
-      id,
-      {
-        ...chart,
-        // Left out when absent: Yorkie stores `undefined` as `null`, which
-        // `parseChart` then rejects.
-        ...(chart.seriesColumns && { seriesColumns: [...chart.seriesColumns] }),
-        ...(chart.lineColumns && { lineColumns: [...chart.lineColumns] }),
-        ...(chart.rightAxisColumns && {
-          rightAxisColumns: [...chart.rightAxisColumns],
-        }),
-      },
-    ]),
-  );
+    Object.entries(value)
+      .filter(([, child]) => child !== undefined)
+      .map(([key, child]) => [key, clonePlain(child)]),
+  ) as T;
 }
 
 function cloneFilterState(

@@ -10,3 +10,11 @@ export type ImportedSheet = {
   rowCount: number;
   columnCount: number;
 };
+
+/**
+ * The id of the tab the document is given for the imported sheet at `index`.
+ * Charts name the tab they read, so whoever builds the document uses it.
+ */
+export function importedSheetTabId(index: number): string {
+  return `tab-${index + 1}`;
+}

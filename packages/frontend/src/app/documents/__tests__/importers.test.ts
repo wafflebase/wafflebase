@@ -49,6 +49,7 @@ vi.mock("@wafflebase/sheets", () => ({
   importParquetFile: sheetsMocks.importParquetFile,
   // `xlsx-actions` reaches `getUniqueTabName` via the `tab-name` re-export,
   // which now resolves through this module, so the mock must provide it.
+  importedSheetTabId: (index: number) => `tab-${index + 1}`,
   getUniqueTabName: (
     _tabs: Record<string, unknown>,
     preferred: string,

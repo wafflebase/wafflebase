@@ -24,9 +24,11 @@ test("getSeriesColor returns named palette color", () => {
   expect(color).toBe(COLOR_PALETTES.warm[0]);
 });
 
-test("getSeriesColor wraps around when index exceeds palette length", () => {
-  const color = getSeriesColor(5);
-  expect(color).toBe(COLOR_PALETTES.default[0]);
+test("getSeriesColor varies the palette past its end instead of repeating it", () => {
+  const colors = Array.from({ length: 50 }, (_, index) => getSeriesColor(index));
+  expect(new Set(colors).size).toBe(50);
+  expect(colors[5]).toBe("color-mix(in oklab, var(--chart-1) 70%, white)");
+  expect(colors[10]).toBe("color-mix(in oklab, var(--chart-1) 70%, black)");
 });
 
 test("getSeriesColor falls back to default for unknown palette", () => {

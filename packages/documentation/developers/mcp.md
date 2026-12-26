@@ -78,6 +78,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `board_list_elements` | List a board's elements with their IDs, kind, position, text and color | Read |
 | `render_preview` | Render a slide, a board region, or a doc page to a PNG so the agent can see its work | Read |
 | `docs_lint` | Check a doc for structural writing problems, such as sections without a lead sentence, bullet walls, long table cells, and appended change notes | Read |
+| `sheets_list_charts` | List the charts on a sheet tab with their IDs, data ranges, and settings | Read |
 | `create_document` | Create an empty sheet, doc, deck, note, board, or form, optionally in a folder | Write |
 | `copy_document` | Copy a document into the same folder as "*title* (copy)" | Write |
 | `create_from_template` | Create a document from a template, optionally in a folder | Write |
@@ -115,6 +116,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `board_add_shapes` | Add diagram shapes with text, such as process boxes and decisions | Write |
 | `board_add_connectors` | Draw labeled arrows between board elements | Write |
 | `board_update_elements` | Move, resize, recolor, or retext board elements | Write (overwrites) |
+| `sheets_update_chart` | Change a chart's type, data, place, or look | Write (overwrites) |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |
@@ -122,6 +124,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `chat_send_message` | Post a message to a chat channel as you | Sensitive |
 | `forms_set_definition` | Replace a form's questions, sections, theme, and settings | Sensitive |
 | `board_delete_elements` | Delete board elements | Sensitive |
+| `sheets_delete_chart` | Delete a chart from a sheet tab | Sensitive |
 
 <!-- mcp-tools:end -->
 
@@ -145,7 +148,7 @@ These docs are also published as plain Markdown for agents. [llms.txt](https://w
 
 ### Finish a sheet
 
-After writing data, the agent can format the header with `sheets_format_range`, size columns and freeze the header row with `sheets_set_dimensions`, and add a chart with `sheets_add_chart`. `sheets_add_conditional_format` highlights cells that meet a condition.
+After writing data, the agent can format the header with `sheets_format_range`, size columns and freeze the header row with `sheets_set_dimensions`, and add a chart with `sheets_add_chart`. `sheets_list_charts` shows the charts of a tab, and `sheets_update_chart` changes one: its axes, colors, labels, trendlines, and more. `sheets_add_conditional_format` highlights cells that meet a condition.
 
 ### Build a deck
 

@@ -9,10 +9,14 @@ export interface Scale {
   ticks: number[];
   /** Share of the axis one category takes; 0 on a value axis. */
   slot: number;
+  /** Logarithmic, which an axis that asks for it is only over positive values. */
+  log?: boolean;
 }
 
 /** More ticks than any axis has pixels for; bounds a stored `majorUnit`. */
 const MAX_TICKS = 500;
+/** Limits past this are cut to it: what is between them must stay finite. */
+const MAX_LIMIT = 1e300;
 
 const niceStep = (rough: number): number => {
   const mag = 10 ** Math.floor(Math.log10(rough));
@@ -33,8 +37,12 @@ export function valueScale(
   axis: Pick<ChartAxis, 'min' | 'max' | 'majorUnit' | 'logBase' | 'reversed'>,
   opts: { percent?: boolean; maxSteps: number },
 ): Scale {
+  const bound = (v: number | undefined) =>
+    v === undefined || Number.isNaN(v) ? undefined : Math.max(-MAX_LIMIT, Math.min(MAX_LIMIT, v));
   if (!(lo <= hi)) [lo, hi] = [0, 1];
-  if (axis.logBase) {
+  [lo, hi] = [bound(lo)!, bound(hi)!];
+  axis = { ...axis, min: bound(axis.min), max: bound(axis.max) };
+  if (axis.logBase && axis.logBase > 1) {
     const log = logScale(lo, hi, axis, axis.logBase);
     if (log) return log;
   }
@@ -42,8 +50,8 @@ export function valueScale(
   if (opts.percent) [bottom, top] = [lo < 0 ? -1 : 0, hi > 0 ? 1 : 0];
   bottom = axis.min ?? bottom;
   top = axis.max ?? top;
-  // One limit was set past the other end of the data.
-  if (!(top > bottom)) {
+  // One limit was set past the other end of the data, or both are the same.
+  if (!(top - bottom > 1 / MAX_LIMIT)) {
     if (axis.max === undefined) top = bottom + Math.max(1, Math.abs(bottom));
     else bottom = top - Math.max(1, Math.abs(top));
   }
@@ -58,7 +66,9 @@ export function valueScale(
     for (let i = 0; i < 4 && steps() > maxSteps + 1e-9; i++) step = niceStep(step * 1.01);
   }
   const min = axis.min === undefined ? Math.floor(bottom / step + 1e-9) * step : bottom;
-  const max = axis.max === undefined ? Math.ceil(top / step - 1e-9) * step : top;
+  let max = axis.max === undefined ? Math.ceil(top / step - 1e-9) * step : top;
+  // Next to a step this large the data rounds to nothing.
+  if (!(max > min)) max = min + step;
   const ticks: number[] = [];
   for (let i = 0; i <= MAX_TICKS; i++) {
     const v = min + i * step;
@@ -69,6 +79,10 @@ export function valueScale(
   const span = max - min || 1;
   return { min, max, ticks, slot: 0, at: directed(axis, (v) => (v - min) / span) };
 }
+
+/** Whether the steps of `scale` are those `axis` states, rather than the automatic ones. */
+export const keepsUnit = ({ ticks, log }: Scale, { majorUnit }: ChartAxis): boolean =>
+  !!majorUnit && majorUnit > 0 && !log && (ticks.length < 2 || Math.abs(ticks[1] - ticks[0] - majorUnit) <= majorUnit * 1e-6);
 
 const directed = (axis: Pick<ChartAxis, 'reversed'>, at: (v: number) => number) =>
   axis.reversed ? (v: number) => 1 - at(v) : at;
@@ -101,11 +115,13 @@ function logScale(
   const span = log(max) - log(min);
   const every = Math.max(1, Math.ceil(span / 20));
   const ticks: number[] = [];
+  // In two steps, as the power alone can be too large for a number.
+  const power = (e: number) => min * base ** Math.floor(e / 2) * base ** Math.ceil(e / 2);
   for (let e = 0; e <= span + 1e-6 && ticks.length <= MAX_TICKS; e += every) {
-    ticks.push(Number((min * base ** e).toPrecision(12)));
+    ticks.push(Number(power(e).toPrecision(12)));
   }
   return {
-    min, max, ticks, slot: 0,
+    min, max, ticks, slot: 0, log: true,
     at: directed(axis, (v) => (v > 0 ? (log(v) - log(min)) / span : NaN)),
   };
 }
@@ -168,7 +184,7 @@ export function minorTicks(scale: Scale, axis: ChartAxis): number[] {
     const n = Math.min(2_000, Math.round(1 / scale.slot));
     return within(Array.from({ length: n }, (_, i) => (i + 0.5) * scale.slot));
   }
-  if (axis.logBase) {
+  if (axis.logBase && scale.log) {
     const base = Math.min(axis.logBase, 20);
     return within(ticks.flatMap((v) => Array.from({ length: Math.max(0, Math.ceil(base) - 2) }, (_, i) => scale.at(v * (i + 2)))));
   }

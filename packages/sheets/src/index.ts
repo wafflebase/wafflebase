@@ -250,6 +250,7 @@ import {
   createSpreadsheetDocument,
   initialSpreadsheetDocument,
 } from './model/workbook/worksheet-document';
+export * from './model/workbook/chart-options';
 export {
   generateTabId,
   normalizeTabName,
@@ -307,7 +308,10 @@ import type {
 } from './import/json-importer';
 import { importParquetFile } from './import/parquet-importer';
 import type { ParquetImportOptions } from './import/parquet-importer';
-import type { ImportedSheet } from './import/imported-sheet';
+import {
+  importedSheetTabId,
+  type ImportedSheet,
+} from './import/imported-sheet';
 import {
   createTableWriter,
   importTable,
@@ -481,6 +485,7 @@ export {
   toNotifiableUserId,
   importXlsxFile,
   importXlsxWorkbook,
+  importedSheetTabId,
   importJsonText,
   createTableWriter,
   importTable,

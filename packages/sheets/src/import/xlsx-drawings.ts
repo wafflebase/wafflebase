@@ -1,4 +1,5 @@
 import type JSZip from 'jszip';
+import type { ChartSkipReason } from './xlsx-charts';
 import { toSref } from '../model/core/coordinates';
 import type { Sref } from '../model/core/types';
 import type {
@@ -23,7 +24,8 @@ import type {
 // Spreadsheet DrawingML (`xl/drawings/drawingN.xml`) reader. Each anchor in
 // a drawing part holds one object: pictures become `SheetImage`s and shapes,
 // connectors and groups go to the caller's parser to become `SheetShape`s.
-// Charts (`graphicFrame`) and ink (`contentPart`) are not imported.
+// Charts (`graphicFrame`) are handed back, since they can read sheets that come
+// later. SmartArt and ink (`contentPart`) are not imported.
 
 type DrawingRelationships = XlsxDrawingObjectInput['rels'];
 
@@ -514,14 +516,29 @@ export function readImageSize(
   return undefined;
 }
 
-function generateObjectId(prefix: string): string {
+export function generateObjectId(prefix: string): string {
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   let suffix = '';
   for (const byte of bytes) suffix += (byte % 36).toString(36);
   return `${prefix}-${Date.now()}-${suffix}`;
 }
 
+const CHART_URI = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+/** Waterfall, treemap and the other chart types of Excel 2016. */
+const CHARTEX_URI = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
+/** Far past any screen; the extents of a file can be any number. */
+const MAX_CHART_PX = 10_000;
+
+/** A chart of a drawing: where it goes, and its part or why it has none. */
+export type DrawingChart = {
+  name: string;
+  altText?: string;
+  place: ReturnType<typeof placement>;
+  source: { partPath: string } | { skipped: ChartSkipReason };
+};
+
 type DrawingContext = {
+  charts: DrawingChart[];
   drawingPartPath: string;
   rels: DrawingRelationships;
   themeXml?: string;
@@ -604,6 +621,47 @@ async function importShape(
   context.worksheet.shapes[id] = shape;
 }
 
+function chartUri(frame: Element): string | undefined {
+  const graphic = firstDirectChild(frame, 'graphic');
+  const data = graphic && firstDirectChild(graphic, 'graphicData');
+  const uri = data?.getAttribute('uri');
+  return uri === CHART_URI || uri === CHARTEX_URI ? uri : undefined;
+}
+
+function readChartFrame(
+  context: DrawingContext,
+  frame: Element,
+  box: AnchorBox,
+  isGrouped = false,
+): void {
+  const uri = chartUri(frame);
+  if (!uri) return;
+  const properties = objectProperties(frame);
+  const reference = Array.from(frame.getElementsByTagNameNS(CHART_URI, 'chart'))[0];
+  const rel = context.rels.get(reference?.getAttributeNS(R_NS, 'id') ?? '');
+  const place = placement(box);
+  const skipped: ChartSkipReason | undefined = isGrouped
+    ? 'grouped'
+    : uri === CHARTEX_URI
+      ? 'type'
+      : !rel || rel.external
+        ? 'unreadable'
+        : undefined;
+  context.charts.push({
+    name: (properties?.getAttribute('name') ?? '').slice(0, 200),
+    altText: properties?.getAttribute('descr')?.slice(0, 1000) || undefined,
+    place: {
+      ...place,
+      width: Math.min(place.width, MAX_CHART_PX),
+      height: Math.min(place.height, MAX_CHART_PX),
+    },
+    source:
+      skipped || !rel
+        ? { skipped: skipped ?? 'unreadable' }
+        : { partPath: resolvePartTarget(context.drawingPartPath, rel.target) },
+  });
+}
+
 async function importAnchor(
   context: DrawingContext,
   anchor: Element,
@@ -624,10 +682,19 @@ async function importAnchor(
     case 'sp':
     case 'cxnSp':
     case 'grpSp':
+      // The shape parser drops these; say so for the charts.
+      for (const frame of Array.from(
+        object.getElementsByTagNameNS(XDR_NS, 'graphicFrame'),
+      )) {
+        readChartFrame(context, frame, box, true);
+      }
       await importShape(context, object, box, properties);
       return;
+    case 'graphicFrame':
+      readChartFrame(context, object, box);
+      return;
     default:
-      // graphicFrame (charts, SmartArt) and contentPart (ink): unsupported.
+      // contentPart (ink): unsupported.
       return;
   }
 }
@@ -636,6 +703,7 @@ async function importAnchor(
  * Imports the pictures and shapes of the drawing part a worksheet references
  * through `<drawing r:id>`. A drawing that cannot be read is skipped rather
  * than failing the whole import, as is each object that fails on its own.
+ * Returns the charts of the drawing.
  */
 export async function importWorksheetDrawing(params: {
   zip: JSZip;
@@ -644,27 +712,27 @@ export async function importWorksheetDrawing(params: {
   worksheet: Worksheet;
   loadThemeXml(): Promise<string | undefined>;
   options: XlsxImportOptions;
-}): Promise<void> {
+}): Promise<DrawingChart[]> {
   const { zip, worksheetPath, worksheetDoc, worksheet, options } = params;
-  if (!options.uploadImage && !options.parseDrawingObject) return;
 
   const drawingRef = firstDirectChild(worksheetDoc.documentElement, 'drawing');
   const drawingRelId =
     drawingRef?.getAttributeNS(R_NS, 'id') ?? drawingRef?.getAttribute('r:id');
-  if (!drawingRelId) return;
+  if (!drawingRelId) return [];
 
   const sheetRels = parsePartRelationships(
     await zip.file(relationshipsPathFor(worksheetPath))?.async('string'),
   );
   const drawingRel = sheetRels.get(drawingRelId);
-  if (!drawingRel || drawingRel.external) return;
+  if (!drawingRel || drawingRel.external) return [];
 
   const drawingPartPath = resolvePartTarget(worksheetPath, drawingRel.target);
   const drawingXml = await zip.file(drawingPartPath)?.async('string');
   const drawingDoc = drawingXml ? tryParseXml(drawingXml) : undefined;
-  if (!drawingDoc) return;
+  if (!drawingDoc) return [];
 
   const context: DrawingContext = {
+    charts: [],
     drawingPartPath,
     rels: parsePartRelationships(
       await zip.file(relationshipsPathFor(drawingPartPath))?.async('string'),
@@ -686,4 +754,5 @@ export async function importWorksheetDrawing(params: {
       await importAnchor(context, anchor);
     }
   }
+  return context.charts;
 }

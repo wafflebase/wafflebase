@@ -24,7 +24,7 @@ describe("chart-registry", () => {
     const entry = getChartEntry("pie");
     expect(entry.category).toBe("radial");
     expect(entry.editorCapabilities.multiSeries).toBe(false);
-    expect(entry.editorCapabilities.gridlines).toBe(false);
+    expect(entry.editorCapabilities.axes).toBe(false);
   });
 
   it("getAllChartEntries returns all 5 types", () => {
@@ -42,7 +42,7 @@ describe("chart-registry", () => {
     expect(entry.editorCapabilities.xAxis).toBe(true);
     expect(entry.editorCapabilities.series).toBe(true);
     expect(entry.editorCapabilities.multiSeries).toBe(true);
-    expect(entry.editorCapabilities.gridlines).toBe(true);
+    expect(entry.editorCapabilities.axes).toBe(true);
     expect(entry.editorCapabilities.legendPosition).toBe(true);
   });
 

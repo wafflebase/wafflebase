@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isMac } from "@wafflebase/core/keymap";
-import { useObjectKeyboardShortcuts } from "./use-object-layer";
+import { isObjectKeyEvent, useObjectKeyboardShortcuts } from "./use-object-layer";
 
 /** The platform modifier (⌘ on a Mac, Ctrl elsewhere) of the test host. */
 const MOD = isMac ? { metaKey: true } : { ctrlKey: true };
@@ -106,5 +106,26 @@ describe("useObjectKeyboardShortcuts", () => {
     const esc = press("Escape");
     expect(m.onDeselect).toHaveBeenCalledTimes(1);
     expect(esc.defaultPrevented).toBe(true);
+  });
+});
+
+describe("keys pressed on what is over the grid", () => {
+  it.each([
+    ["a panel", "<aside><button></button></aside>"],
+    ["an open list", '<div role="listbox"><button></button></div>'],
+    ["a dialog", '<div role="dialog"><button></button></div>'],
+  ])("belong to %s, not to the object", (_, html) => {
+    document.body.innerHTML = html;
+    const seen: boolean[] = [];
+    const listen = (event: KeyboardEvent) => seen.push(isObjectKeyEvent(event));
+    document.addEventListener("keydown", listen, true);
+    for (const target of [document.querySelector("button")!, document.body]) {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }),
+      );
+    }
+    document.removeEventListener("keydown", listen, true);
+    document.body.innerHTML = "";
+    expect(seen).toEqual([false, true]);
   });
 });

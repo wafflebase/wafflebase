@@ -179,20 +179,21 @@ Each tool carries `title` and all three of `readOnlyHint`, `destructiveHint`
 and `openWorldHint` as explicit booleans (the ChatGPT plugin scan rejects
 omitted hints), and maps to Muse's Read / Write / Sensitive-write classes.
 Writes that replace existing content (`overwrites: true`:
-`sheets_write_range`, `sheets_format_range`, `docs_replace_text`,
+`sheets_write_range`, `sheets_format_range`, `sheets_update_chart`,
+`docs_replace_text`,
 `notes_replace_text`, `slides_set_text`, `slides_set_notes`,
 `slides_build`, `slides_set_background`, `slides_set_theme`,
 `board_update_elements`) also set
 `destructiveHint: true`, since only a snapshot undoes them. The catalog is
-62 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
+65 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
 `tools-create.ts`, `tools-slides.ts`, `tools-guide.ts`, `tools-images.ts`,
 `tools-boards.ts` and `tools-preview.ts` modules it spreads in.
 
 | Tool | Class |
 |---|---|
-| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint` | Read |
-| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
-| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `sheets_list_charts`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint` | Read |
+| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_update_chart`†, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
+| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `sheets_delete_chart`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
 
 Authoring tools as built:
 
@@ -227,6 +228,16 @@ Authoring tools as built:
   last wins), and `sheets_set_dimensions` still reads freeze before writing
   when only one axis is given. `sheets_insert_image` takes an https URL or
   an existing `/api/v1/…/images/…` URL; it does not upload.
+  `sheets_list_charts`, `sheets_update_chart` and `sheets_delete_chart` cover
+  charts that exist, the last two over `PATCH` / `DELETE
+  tabs/:tabId/charts/:chartId`. The list uses the argument names of the update,
+  so its output can be passed back. `chart-tool-args.ts` derives the `options`
+  argument from `CHART_OPTION_RULES`: one property per option under its stored
+  camelCase name, with nested fields described in text, not JSON Schema, to
+  keep the catalog small, and checked by `parseChartOptions`. Points are named
+  by their category; the tools encode it (`chartPointKey`). What the chart's
+  type would ignore is refused, so a reply never claims a setting that does
+  not show.
 - **Slides.** `slides_list_layouts` → `slides_add_slide` →
   `slides_add_element` / `slides_set_text` → `slides_set_notes` →
   `slides_lint`, with `slides_duplicate_slide` and `slides_move_slide` over
