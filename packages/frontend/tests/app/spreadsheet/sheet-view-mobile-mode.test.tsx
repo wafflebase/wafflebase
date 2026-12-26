@@ -304,6 +304,69 @@ describe('SheetView mobile edit panel', () => {
     });
   });
 
+  it('follows the cell on a sheet with a sparse axis', async () => {
+    const sheet = fakeRoot.sheets[TAB_ID] as Record<string, unknown>;
+    const { rowOrder, colOrder } = sheet;
+    delete sheet.rowOrder;
+    delete sheet.colOrder;
+    Object.assign(sheet, { axisVersion: 2, rowAxis: ['ra', 'rb'], colAxis: ['ca'] });
+    try {
+      await openAndType('12');
+      sheet.rowAxis = ['new', 'ra', 'rb'];
+      act(() => moveTo({ r: 5, c: 1 }));
+      expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('12', {
+        r: 2,
+        c: 1,
+      });
+    } finally {
+      delete sheet.axisVersion;
+      delete sheet.rowAxis;
+      delete sheet.colAxis;
+      Object.assign(sheet, { rowOrder, colOrder });
+    }
+  });
+
+  const pressReturn = (field: HTMLElement) =>
+    act(async () => {
+      field.dispatchEvent(
+        new InputEvent('beforeinput', {
+          inputType: 'insertLineBreak',
+          cancelable: true,
+        }),
+      );
+    });
+
+  it('commits to the moved cell on Return', async () => {
+    fakeRoot.sheets[TAB_ID].rowOrder = ['r1', 'r2'];
+    fakeRoot.sheets[TAB_ID].colOrder = ['c1'];
+    const field = await openAndType('12');
+    fakeRoot.sheets[TAB_ID].rowOrder = ['new', 'r1', 'r2'];
+    await pressReturn(field);
+    expect(fakeSheet.commitExternalEditAndAdvance).toHaveBeenCalledWith('12', {
+      r: 2,
+      c: 1,
+    });
+  });
+
+  it.each(['moving off it', 'Confirm', 'Return'])(
+    'writes nothing once a collaborator deleted the cell: %s',
+    async (how) => {
+      fakeRoot.sheets[TAB_ID].rowOrder = ['r1', 'r2'];
+      fakeRoot.sheets[TAB_ID].colOrder = ['c1'];
+      const field = await openAndType('12');
+      fakeRoot.sheets[TAB_ID].rowOrder = ['r2'];
+      if (how === 'Return') await pressReturn(field);
+      else if (how === 'Confirm') {
+        await userEvent
+          .setup()
+          .click(screen.getByRole('button', { name: 'Confirm editing' }));
+      } else act(() => moveTo({ r: 5, c: 1 }));
+      expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+      expect(fakeSheet.commitExternalEditAndAdvance).not.toHaveBeenCalled();
+      expect(field).not.toBeInTheDocument();
+    },
+  );
+
   it('moves to the next row on Return with the same field', async () => {
     const field = await openAndType('12');
     await act(async () => {
@@ -314,7 +377,10 @@ describe('SheetView mobile edit panel', () => {
         }),
       );
     });
-    expect(fakeSheet.commitExternalEditAndAdvance).toHaveBeenCalledWith('12');
+    expect(fakeSheet.commitExternalEditAndAdvance).toHaveBeenCalledWith('12', {
+      r: 1,
+      c: 1,
+    });
     expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Edit cell A2')).toBe(field);
     expect(field).toHaveValue('below');

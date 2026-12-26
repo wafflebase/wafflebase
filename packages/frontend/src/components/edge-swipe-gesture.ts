@@ -199,14 +199,14 @@ export function installEdgeSwipe(handlers: EdgeSwipeHandlers): () => void {
 }
 
 /**
- * Whether something modal, or a side panel in its bottom-sheet form
- * (`SIDE_PANEL_CLASS`), is over the screen. A swipe there does nothing:
+ * Whether something modal, a side panel in its bottom-sheet form
+ * (`SIDE_PANEL_CLASS`), or the phone's cell editor is over the screen. A swipe there does nothing:
  * going back under it would leave a screen the user is not looking at.
  */
 export function overlayOpen(): boolean {
   if (
     document.querySelector(
-      ':is([role="dialog"], [role="alertdialog"], [role="menu"]):not([data-state="closed"]), [role="listbox"][data-state="open"]',
+      ':is([role="dialog"], [role="alertdialog"], [role="menu"]):not([data-state="closed"]), [role="listbox"][data-state="open"], [data-slot="mobile-edit-panel"]',
     )
   ) {
     return true;

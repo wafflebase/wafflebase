@@ -68,3 +68,9 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
   lost nothing (reported twice). `@yorkie-js/react` publishes `doc` only after
   `attach` resolves, so an unsynced one is never judged. A picture that finishes
   uploading after Done is meant to land; now commented and tested.
+- Second panel run, on the rebased head: 5 blocking, all fair. Edit over a page
+  margin left the caret off screen, Return wrote to the active cell rather than
+  the anchored one, an edge swipe left with a half-typed cell, and two branches
+  had no test. Checking them turned up one the panel missed: the draft's anchor
+  read `rowOrder`, which a sparse sheet (#1381) does not have. After a rebase,
+  grep the branch for what the other PR replaced; a clean merge does not say it.

@@ -344,6 +344,16 @@ describe('external editor (the phone edit panel)', () => {
     expect(opened).toHaveBeenCalledWith('A2', 'next');
   });
 
+  it('commits to the named cell and goes on from below it', async () => {
+    const { spreadsheet, sheet } = await mount();
+    const opened = vi.fn();
+    spreadsheet.setMobileEditCallback(opened);
+    await spreadsheet.commitExternalEditAndAdvance('one', { r: 3, c: 1 });
+    expect(await sheet.toInputString({ r: 1, c: 1 })).toBe('');
+    expect(await sheet.toInputString({ r: 3, c: 1 })).toBe('one');
+    expect(opened).toHaveBeenCalledWith('A4', '');
+  });
+
   it('stays on the cell when its validation rejects the value', async () => {
     const { spreadsheet, sheet } = await mount();
     await sheet.setDataValidations([

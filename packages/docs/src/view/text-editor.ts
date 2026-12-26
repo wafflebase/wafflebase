@@ -2087,10 +2087,13 @@ export class TextEditor {
     }
   }
 
-  /** Put the caret where a click at this client point would. */
+  /**
+   * Put the caret in the body text nearest this client point. Over a page's
+   * margin a click would do nothing, or edit the header.
+   */
   placeCaretAt(clientX: number, clientY: number): void {
     this.clickCount = 1;
-    this.placeAtPointer(new MouseEvent('mousedown', { clientX, clientY }), false);
+    this.placeAtPointer(new MouseEvent('mousedown', { clientX, clientY }), false, true);
   }
 
   private handleTouchMove = (e: TouchEvent): void => {
@@ -2321,12 +2324,12 @@ export class TextEditor {
    * click but must not also enter a header/footer the way one does: the
    * hold is asking for the context menu, not for a new editing region.
    */
-  private placeAtPointer(e: MouseEvent, hold: boolean): void {
+  private placeAtPointer(e: MouseEvent, hold: boolean, bodyOnly = false): void {
     // Header/footer context switching via click target detection.
     // Entering a header/footer is an edit-context change (and can create
     // the region via ensureHeader/ensureFooter), so it is view-only-gated;
     // in read-only the body stays the sole selectable/copyable context.
-    if (!this.viewOnly) {
+    if (!this.viewOnly && !bodyOnly) {
       const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
       const canvasX = (at.x + this.container.scrollLeft) / s;

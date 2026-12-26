@@ -11,6 +11,7 @@ import {
   buildMergeCoverMap,
   cellAnchorAt,
   sparseAxes,
+  worksheetAxes,
   parseRef,
   toSref,
   type MergeSpan,
@@ -1004,11 +1005,11 @@ export function SheetView({
     const { r, c } = parseRef(draft.cellRef);
     const { rowId, colId } = mobileEditAnchorRef.current;
     const sheetData = doc?.getRoot().sheets[tabId];
-    const ref = {
-      r: rowId ? (sheetData?.rowOrder?.indexOf(rowId) ?? -1) + 1 : r,
-      c: colId ? (sheetData?.colOrder?.indexOf(colId) ?? -1) + 1 : c,
-    };
-    return ref.r > 0 && ref.c > 0 ? ref : null;
+    if (!sheetData) return null;
+    const { rows, cols } = worksheetAxes(sheetData);
+    const row = rowId ? rows.indexOf(rowId) : r;
+    const col = colId ? cols.indexOf(colId) : c;
+    return row && col ? { r: row, c: col } : null;
   }, [doc, tabId]);
 
   /** Closes the panel, writing its draft to the cell it was opened on. */
@@ -1041,9 +1042,10 @@ export function SheetView({
               const text = draft ?? value;
               const { r, c } = parseRef(cellRef);
               const sheetData = doc?.getRoot().sheets[tabId];
+              const axes = sheetData && worksheetAxes(sheetData);
               mobileEditAnchorRef.current = {
-                rowId: sheetData?.rowOrder?.[r - 1],
-                colId: sheetData?.colOrder?.[c - 1],
+                rowId: axes?.rows.idAt(r),
+                colId: axes?.cols.idAt(c),
               };
               mobileEditValueRef.current = text;
               if (!mobileEditStateRef.current) {
@@ -1157,14 +1159,21 @@ export function SheetView({
     async (value: string) => {
       const sheet = sheetRef.current;
       if (!sheet) return false;
+      const ref = resolveMobileEditRef();
+      if (!ref) {
+        // The cell is gone, and what was typed for it with it.
+        mobileEditStateRef.current = null;
+        setMobileEditState(null);
+        return false;
+      }
       mobileEditAdvancesRef.current += 1;
       try {
-        return await sheet.commitExternalEditAndAdvance(value);
+        return await sheet.commitExternalEditAndAdvance(value, ref);
       } finally {
         mobileEditAdvancesRef.current -= 1;
       }
     },
-    [],
+    [resolveMobileEditRef],
   );
 
   const handleMobileEditCancel = useCallback(() => {

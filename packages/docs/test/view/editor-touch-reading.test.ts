@@ -177,6 +177,24 @@ describe('docs editor on a phone', () => {
       expect(document.activeElement).not.toBe(textarea);
     });
 
+    test('Edit puts the caret in the text shown, even over a page margin', () => {
+      const body = Array.from({ length: 120 }, (_, i) => para(`line ${i}`));
+      const { editor, container } = setup(body, { reading: true, viewMode: 'pages' });
+      const top = { blockId: body[0].id, offset: 0 };
+      // Across a page break, some of these put a margin a quarter down the
+      // screen, where the caret goes.
+      const missed: number[] = [];
+      for (let y = 600; y < 1800; y += 20) {
+        editor.setReading(true);
+        editor._setSelectionForTest({ anchor: top, focus: top });
+        container.scrollTop = y;
+        editor.render();
+        editor.startEditing();
+        if (editor._getCursorForTest().blockId === body[0].id) missed.push(y);
+      }
+      expect(missed).toEqual([]);
+    });
+
     test('focus() from a closing menu does not raise the keyboard', () => {
       const { editor, textarea } = setup([para('hello')], { reading: true });
       editor.focus();

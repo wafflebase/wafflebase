@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { GuardRegistryContext } from "@/components/navigation-guard/use-navigation-guard";
 import { BackActionHost } from "../back-action";
 import { EdgeSwipeBack } from "../edge-swipe-back";
+import { MobileEditPanel } from "../mobile-edit-panel";
 
 const traverse = vi.fn();
 const editor = {
@@ -87,6 +88,21 @@ describe("EdgeSwipeBack", () => {
     mount();
     drag([8, 300], [180, 310]);
     expect(traverse).toHaveBeenCalledExactlyOnceWith(-1);
+  });
+
+  it("does not leave while a cell is being edited", () => {
+    mount(
+      <MobileEditPanel
+        cellRef="A1"
+        initialValue=""
+        session={1}
+        onCommit={vi.fn()}
+        onCommitAndNext={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    drag([8, 300], [180, 310]);
+    expect(traverse).not.toHaveBeenCalled();
   });
 
   it("goes back on a short flick, not on a short slow drag", () => {

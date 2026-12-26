@@ -316,12 +316,19 @@ export class Spreadsheet {
   }
 
   /**
-   * `commitExternalEditAndAdvance` commits to the active cell and reopens the
-   * mobile editor on the row below. A rejected value stays where it is, and
-   * returns false.
+   * `commitExternalEditAndAdvance` commits like `commitExternalEdit` and
+   * reopens the mobile editor on the row below. A rejected value stays where it
+   * is, and returns false.
    */
-  public async commitExternalEditAndAdvance(value: string): Promise<boolean> {
-    if (!(await this.commitExternalEdit(value))) return false;
+  public async commitExternalEditAndAdvance(
+    value: string,
+    ref?: Ref,
+  ): Promise<boolean> {
+    if (!(await this.commitExternalEdit(value, ref))) return false;
+    const active = this.sheet!.getActiveCell();
+    if (ref && (ref.r !== active.r || ref.c !== active.c)) {
+      this.sheet!.selectStart(ref);
+    }
     await this.worksheet.advanceExternalEdit();
     return true;
   }
