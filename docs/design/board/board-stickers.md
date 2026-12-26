@@ -97,6 +97,11 @@ Drawings that resemble a known character or brand are left out.
 
 Like uploaded images, a stored URL breaks if a deployment changes domain.
 
+The generator adds a white die-cut border to each drawing, and a faint shadow
+that keeps the border visible on a white board. Both are baked into the file, so
+every client and export draws them alike. They reuse the drawing's own paths
+(`<use>`), which keeps the files small.
+
 Each SVG carries an explicit `width` and `height`: without an intrinsic size
 some browsers draw nothing to a canvas. `data.alt` is the sticker's English
 name, which is what agents and exports read.

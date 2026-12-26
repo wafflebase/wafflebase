@@ -6,7 +6,9 @@
  *   node scripts/build-stickers.mjs <unpacked package dir>
  *
  * Run it by hand after adding a sticker and commit the result. Boards store
- * these files' URLs, so it never deletes or renames one. The package is read
+ * these files' URLs, so it never deletes or renames one. Each drawing gets a
+ * white die-cut border, and a faint shadow so that border shows on a white
+ * board. The package is read
  * as text and none of its code runs. Chromium measures the artwork so each
  * file is trimmed to it; set PLAYWRIGHT_CHANNEL=chrome to use installed Chrome.
  */
@@ -16,8 +18,11 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const LONGEST_SIDE = 512;
+// Fractions of the drawing's longer side, so every sticker's border matches.
+const BORDER = 0.05;
+const SHADOW = 0.008;
 // Room for antialiasing at the edge, in source units (the art is 256 wide).
-const PADDING = 2;
+const PADDING = 1;
 
 const packageDir = process.argv[2];
 if (!packageDir) throw new Error("usage: build-stickers.mjs <unpacked trazo-stickers dir>");
@@ -83,16 +88,26 @@ try {
       const { x, y, width, height } = document.querySelector("g").getBBox();
       return { x, y, width, height };
     });
-    const x = Math.floor(box.x) - PADDING;
-    const y = Math.floor(box.y) - PADDING;
-    const width = Math.ceil(box.x + box.width) + PADDING - x;
-    const height = Math.ceil(box.y + box.height) + PADDING - y;
+    const longer = Math.max(box.width, box.height);
+    const border = longer * BORDER;
+    const shadow = longer * SHADOW;
+    // The shadow is a slightly wider outline, moved down by its own width.
+    const edge = border + shadow + PADDING;
+    const x = Math.floor(box.x - edge);
+    const y = Math.floor(box.y - edge);
+    const width = Math.ceil(box.x + box.width + edge) - x;
+    const height = Math.ceil(box.y + box.height + edge + shadow) - y;
+    const outline = (attrs, reach) =>
+      `<use href="#a" ${attrs} stroke-width="${(reach * 2).toFixed(1)}" stroke-linejoin="round"/>`;
     const scale = LONGEST_SIDE / Math.max(width, height);
     const w = Math.round(width * scale);
     const h = Math.round(height * scale);
     await writeFile(
       path.join(outDir, `${id}.svg`),
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${width} ${height}">${group}</svg>\n`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${x} ${y} ${width} ${height}">` +
+        outline(`y="${shadow.toFixed(1)}" opacity=".28" stroke="#000"`, border + shadow) +
+        outline('stroke="#fff"', border) +
+        `${group.replace("<g ", '<g id="a" ')}</svg>\n`,
     );
     catalog = catalog.replace(
       new RegExp(`(\\{ id: "${id}",.*) w: \\d+, h: \\d+ \\}`),

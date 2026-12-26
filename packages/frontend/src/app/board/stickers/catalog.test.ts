@@ -30,11 +30,16 @@ describe("sticker catalogue", () => {
 
     // An allowlist, so scripts, handlers and external references cannot pass.
     const tags = new Set([...svg.matchAll(/<\/?([^\s/>]+)/g)].map((m) => m[1]));
-    expect([...tags].sort()).toEqual(["g", "path", "svg"]);
+    expect([...tags].sort()).toEqual(["g", "path", "svg", "use"]);
     const attrs = new Set([...svg.matchAll(/\s([\w:-]+)=/g)].map((m) => m[1]));
     expect([...attrs].sort()).toEqual(
-      ["d", "fill", "fill-rule", "height", "viewBox", "width", "xmlns"],
+      [
+        "d", "fill", "fill-rule", "height", "href", "id", "opacity", "stroke",
+        "stroke-linejoin", "stroke-width", "viewBox", "width", "xmlns", "y",
+      ],
     );
+    // The border and its shadow both reuse the drawing in the same file.
+    expect([...svg.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["#a", "#a"]);
   });
 
   it.each(["en", "ko"] as const)("has a %s label for everything", (locale) => {
