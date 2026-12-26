@@ -304,8 +304,9 @@ function isCurrentWorksheetShape(value: unknown): value is Worksheet {
 
   return (
     isRecord(value.cells) &&
-    Array.isArray(value.rowOrder) &&
-    Array.isArray(value.colOrder) &&
+    (value.axisVersion === 2
+      ? Array.isArray(value.rowAxis) && Array.isArray(value.colAxis)
+      : Array.isArray(value.rowOrder) && Array.isArray(value.colOrder)) &&
     typeof value.nextRowId === 'number' &&
     typeof value.nextColId === 'number'
   );

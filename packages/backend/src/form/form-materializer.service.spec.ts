@@ -3,6 +3,7 @@ import {
   createSpreadsheetDocument,
   createWorksheetCellKey,
   type SpreadsheetDocument,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import {
   APPLIED_RETENTION_MS,
@@ -59,7 +60,7 @@ describe('FormMaterializerService', () => {
   const names = () => {
     const ws = root.sheets[tabId];
     const { meta } = formTabMeta(root, tabId, FORM)!;
-    return ws.rowOrder.map(
+    return storedAxisOrder(ws, 'row')!.map(
       (r) => ws.cells[createWorksheetCellKey(r, meta.columns.qname)]?.v,
     );
   };

@@ -596,8 +596,8 @@ describe('resolveUndoSelection on a sparse axis', () => {
     );
 
   it('selects the rows an undone insert closed up, and a redone one opens', () => {
-    const op = { type: 'add', path: `$.sheets.${TabA}.rowOrder` };
-    const inserted = sparse({ rowOrder: ['ra@899999', 'rb@899999'] });
+    const op = { type: 'add', path: `$.sheets.${TabA}.rowAxis` };
+    const inserted = sparse({ rowAxis: ['ra@899999', 'rb@899999'] });
 
     const undone = resolveAxis(op, inserted, sparse());
     expect(undone?.selectionType).toBe('row');
@@ -610,8 +610,8 @@ describe('resolveUndoSelection on a sparse axis', () => {
 
   it('selects the rows an undone range delete brings back', () => {
     const selection = resolveAxis(
-      { type: 'remove', path: `$.sheets.${TabA}.rowOrder` },
-      sparse({ rowOrder: ['-500-509'] }),
+      { type: 'remove', path: `$.sheets.${TabA}.rowAxis` },
+      sparse({ rowAxis: ['-500-509'] }),
       sparse(),
     );
     expect(selection?.selectionType).toBe('row');
@@ -620,8 +620,8 @@ describe('resolveUndoSelection on a sparse axis', () => {
 
   it('selects the columns an undone range delete brings back', () => {
     const selection = resolveAxis(
-      { type: 'remove', path: `$.sheets.${TabA}.colOrder` },
-      sparse({ colOrder: ['-3-4'] }),
+      { type: 'remove', path: `$.sheets.${TabA}.colAxis` },
+      sparse({ colAxis: ['-3-4'] }),
       sparse(),
     );
     expect(selection?.selectionType).toBe('column');

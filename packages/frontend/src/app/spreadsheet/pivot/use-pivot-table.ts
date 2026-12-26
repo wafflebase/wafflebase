@@ -8,6 +8,7 @@ import type {
   AggregateFunction,
   Grid,
   Cell,
+  Ref,
   Sref,
 } from "@wafflebase/sheets";
 import {
@@ -24,6 +25,7 @@ import {
 } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@/types/worksheet";
 import { getLocale } from "@wafflebase/core/i18n";
+import { makeRoomFor } from "../axis-format";
 import { pivotMessages } from "./messages";
 
 type UsePivotTableProps = {
@@ -303,16 +305,23 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
 
     const pivotResult = calculatePivot(sourceGrid, definition);
     const grid = materialize(pivotResult);
+    const cells = Array.from(
+      grid,
+      ([sref, cell]): [Ref, Cell] => [parseRef(sref), cell],
+    );
+    makeRoomFor(
+      doc,
+      tabId,
+      cells.reduce((max, [ref]) => Math.max(max, ref.r), 0),
+      cells.reduce((max, [ref]) => Math.max(max, ref.c), 0),
+    );
 
     // Write materialized cells to the pivot sheet
     doc.update((root) => {
       const ws = root.sheets[tabId];
       if (!ws) return;
 
-      replaceWorksheetCells(
-        ws,
-        Array.from(grid, ([sref, cell]) => [parseRef(sref), cell] as const),
-      );
+      replaceWorksheetCells(ws, cells);
     });
   }, [doc, tabId, definition, buildSourceGrid]);
 

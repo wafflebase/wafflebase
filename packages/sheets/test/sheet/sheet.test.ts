@@ -522,7 +522,7 @@ describe('Sheet selection on a sparse axis', () => {
       },
     ]);
     expect(store.extended.every(([r, c]) => r === 0 && c === 0)).toBe(true);
-    expect(store.ws.rowOrder).toEqual([]);
+    expect(store.ws.rowAxis).toEqual([]);
   });
 
   it('follows its rows when a peer inserts one above', () => {
@@ -842,5 +842,32 @@ describe('Sheet.MultiSelection', () => {
     expect(patches[0].range).toEqual([{ r: 1, c: 1 }, { r: 1, c: 1 }]);
     expect(patches[1].style.b).toBe(true);
     expect(patches[1].range).toEqual([{ r: 3, c: 1 }, { r: 3, c: 1 }]);
+  });
+});
+
+describe('Sheet inserts at the end of the grid', () => {
+  it('refuses an insert that would push a cell off the grid', async () => {
+    const store = new MemStore();
+    const sheet = new Sheet(store);
+    const refusals: string[] = [];
+    sheet.setOnRefusal((refusal) => refusals.push(refusal));
+    await sheet.setData({ r: 999_999, c: 1 }, 'x');
+    await sheet.insertRows(5, 2);
+    expect(refusals).toEqual(['insert-off-grid']);
+    expect((await store.get({ r: 999_999, c: 1 }))?.v).toBe('x');
+    await sheet.insertRows(5, 1);
+    expect((await store.get({ r: 1_000_000, c: 1 }))?.v).toBe('x');
+    await sheet.insertRows(1_000_000, 1);
+    expect((await store.get({ r: 1_000_000, c: 1 }))?.v).toBe('x');
+  });
+
+  it('refuses the same for columns, and allows an insert below the data', async () => {
+    const store = new MemStore();
+    const sheet = new Sheet(store);
+    await sheet.setData({ r: 1, c: 18_278 }, 'x');
+    await sheet.insertColumns(1, 1);
+    expect((await store.get({ r: 1, c: 18_278 }))?.v).toBe('x');
+    await sheet.insertRows(2, 5);
+    expect((await store.get({ r: 1, c: 18_278 }))?.v).toBe('x');
   });
 });

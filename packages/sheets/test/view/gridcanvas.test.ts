@@ -217,7 +217,7 @@ describe('GridCanvas checkbox glyph', () => {
 describe('GridCanvas comment markers', () => {
   it('marks a commented cell far down a sparse axis', () => {
     const { rows, cols } = worksheetAxes(
-      createWorksheet({ axisVersion: 2, rowOrder: ['rnew@4'] }),
+      createWorksheet({ axisVersion: 2, rowAxis: ['rnew@4'] }),
     );
     const marked: Ref[] = [];
     // Only the marker pass is under test: the others draw through these stubs.

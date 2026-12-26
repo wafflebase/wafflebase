@@ -1,3 +1,4 @@
+import { storedAxisOrder } from '../../src/model/workbook/axis-index';
 import { describe, expect, it } from 'vitest';
 import { getWorksheetCell } from '../../src';
 import {
@@ -141,7 +142,7 @@ describe('importTable — layout', () => {
     const result = importTable([['a'], [''], ['b'], [''], ['c']]);
     expect(result.rowCount).toBe(5);
     expect(result.cellCount).toBe(3);
-    expect(result.worksheet.rowOrder.length).toBe(5);
+    expect(storedAxisOrder(result.worksheet, 'row')!.length).toBe(5);
   });
 
   it('excludes trailing blank rows from the extent', () => {

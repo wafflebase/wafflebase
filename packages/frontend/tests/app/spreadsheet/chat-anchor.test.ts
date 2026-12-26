@@ -104,7 +104,7 @@ describe("a sparse worksheet", () => {
     expect(anchor).toMatchObject({ rowId: "r_1000000", colId: "c_3" });
     expect(decodeAnchor(encodeAnchor(anchor), "sheet")).toEqual(anchor);
 
-    ws.rowOrder.push("rnew1@5");
+    ws.rowAxis!.push("rnew1@5");
     const { rows, cols } = worksheetAxes(ws);
     expect(resolveSheetChatAnchor(anchor, rows, cols)?.[0]).toEqual({
       r: 1_000_001,

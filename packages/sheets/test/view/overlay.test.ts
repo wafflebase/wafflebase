@@ -84,7 +84,7 @@ describe('Overlay peer cursors', () => {
     const cells: Ref[] = [];
     const ranges: Range[] = [];
     const { rows, cols } = worksheetAxes(
-      createWorksheet({ axisVersion: 2, rowOrder: ['rnew@4'] }),
+      createWorksheet({ axisVersion: 2, rowAxis: ['rnew@4'] }),
     );
     const activeCell = { rowId: 'r_999998', colId: 'c_2' };
     (

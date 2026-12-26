@@ -156,9 +156,11 @@ function collectTouches(
 
     switch (parsed.rest) {
       case 'rowOrder':
+      case 'rowAxis':
         touch.rowAxis = true;
         break;
       case 'colOrder':
+      case 'colAxis':
         touch.colAxis = true;
         break;
       case 'rangeStyles':

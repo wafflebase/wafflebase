@@ -186,7 +186,7 @@ describe('ApiV1WorksheetStylesController', () => {
     it('overrides cells in numbered rows of a sparse worksheet', async () => {
       root.sheets['tab-1'] = createWorksheet({
         axisVersion: 2,
-        rowOrder: ['rnew1@2'],
+        rowAxis: ['rnew1@2'],
         cells: {
           'rnew1|c_1': { v: 'row 3', s: { b: true } },
           'r_999999|c_1': { v: 'row 1000000', s: { b: true } },

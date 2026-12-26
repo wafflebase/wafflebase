@@ -192,8 +192,8 @@ describe('hashRootJson on a sparse worksheet', () => {
       sheets: {
         tab: {
           axisVersion: 2,
-          rowOrder: [`${id}@2`],
-          colOrder: [],
+          rowAxis: [`${id}@2`],
+          colAxis: [],
           cells: {
             [`${id}|c_1`]: { v: 'new' },
             'r_5|c_1': { v: 'x' },

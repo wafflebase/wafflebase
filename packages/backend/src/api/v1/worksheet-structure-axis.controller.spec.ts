@@ -10,6 +10,7 @@ import {
   getWorksheetCell,
   parseRef,
   writeWorksheetCell,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
 import { ApiV1WorksheetStructureController } from './worksheet-structure.controller';
@@ -248,7 +249,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         count: 1,
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
-    expect(doc.getRoot().sheets[TAB].rowOrder.length).toBe(0);
+    expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'row')!.length).toBe(0);
   });
 
   it('refuses a structural edit on a pivot-output tab', async () => {
@@ -302,7 +303,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
 
       // The throw happens before the first mutation, so the update rolls back.
-      expect(doc.getRoot().sheets[TAB].rowOrder.length).toBe(1);
+      expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'row')!.length).toBe(1);
       expect(read('A1')).toBe('one');
     });
 
@@ -314,7 +315,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
           count: MaxAxisEntries + 1,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(doc.getRoot().sheets[TAB].rowOrder.length).toBe(0);
+      expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'row')!.length).toBe(0);
     });
 
     it('allows an insert of exactly MaxAxisEntries', async () => {
@@ -323,7 +324,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         index: 1,
         count: MaxAxisEntries,
       });
-      expect(doc.getRoot().sheets[TAB].rowOrder.length).toBe(MaxAxisEntries);
+      expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'row')!.length).toBe(MaxAxisEntries);
     });
 
     it('bounds repeated inserts cumulatively', async () => {
@@ -334,7 +335,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         index: 1,
         count: 10000,
       });
-      expect(doc.getRoot().sheets[TAB].colOrder.length).toBe(10000);
+      expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'column')!.length).toBe(10000);
 
       await expect(
         controller.insertAxis(WS, DOC, TAB, {
@@ -343,7 +344,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
           count: 10000,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(doc.getRoot().sheets[TAB].colOrder.length).toBe(10000);
+      expect(storedAxisOrder(doc.getRoot().sheets[TAB], 'column')!.length).toBe(10000);
     });
 
     it('rejects a move whose source lies far past the axis', async () => {
@@ -691,7 +692,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         index: 999991,
         count: 2,
       });
-      expect(ws().rowOrder).toHaveLength(2);
+      expect(ws().rowAxis).toHaveLength(2);
       expect(read('A999990')).toBe('above');
       expect(read('A999991')).toBeUndefined();
       expect(read('A999993')).toBe('below');
@@ -717,7 +718,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
 
     it('refuses more inserted columns than the grid has', async () => {
       doc.update((root) => {
-        const order = root.sheets[TAB].colOrder;
+        const order = root.sheets[TAB].colAxis!;
         for (let n = 1; n <= 18277; n++) order.push(`cx${n}`);
       });
       const insert = (count: number) =>
@@ -734,9 +735,9 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
       await insert(1);
     });
 
-    it('refuses a delete once the order holds too many edits', async () => {
+    it('refuses a delete once the order holds too many removals', async () => {
       doc.update((root) => {
-        root.sheets[TAB].rowOrder = Array.from(
+        root.sheets[TAB].rowAxis = Array.from(
           { length: 100000 },
           (_, n) => `-${n + 1}-${n + 1}`,
         );
@@ -746,10 +747,19 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('does not take listed rows for removals', async () => {
+      seed({ A1: 'first' });
+      doc.update((root) => {
+        root.sheets[TAB].rowAxis = Array.from({ length: 100000 }, (_, n) => `rx${n}`);
+      });
+      await controller.deleteAxis(WS, DOC, TAB, { axis: 'row', index: 5, count: 1 });
+      expect(ws().rowAxis).toHaveLength(99999);
+    });
+
     it('does not take stored column removals for columns', async () => {
       seed({ A1: 'first' });
       doc.update((root) => {
-        const order = root.sheets[TAB].colOrder;
+        const order = root.sheets[TAB].colAxis!;
         for (let n = 1; n <= 18278; n++) order.push(`-${n + 9}-${n + 9}`);
       });
       await controller.insertAxis(WS, DOC, TAB, {
@@ -767,7 +777,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         index: 999991,
         count: 3,
       });
-      expect(Array.from(ws().rowOrder)).toEqual(['-999991-999993']);
+      expect(Array.from(ws().rowAxis!)).toEqual(['-999991-999993']);
       expect(read('A999990')).toBe('above');
       expect(read('A999992')).toBe('below');
       expect(Object.keys(ws().cells)).toHaveLength(2);
@@ -781,7 +791,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
         count: 1,
         dstIndex: 1,
       });
-      expect([...ws().rowOrder]).toEqual(['r_1000000']);
+      expect([...ws().rowAxis!]).toEqual(['r_1000000']);
       expect(read('A1')).toBe('last');
       expect(read('A2')).toBe('first');
     });
@@ -808,7 +818,7 @@ describe('ApiV1WorksheetStructureController row/column edits', () => {
           dstIndex: 500000,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(ws().rowOrder).toHaveLength(0);
+      expect(ws().rowAxis).toHaveLength(0);
     });
   });
 });

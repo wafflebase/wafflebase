@@ -5,20 +5,21 @@ target-version: 0.8.0
 
 # Sparse Row and Column Axes
 
-Status: **step 1 of the [rollout](#rollout)**. The code reads and edits sparse
-worksheets, but nothing creates one yet, so far-out writes still freeze.
+Status: **shipped**. A worksheet becomes sparse on its first write more than
+10,000 rows or columns past the ones it lists, once every open tab can read it. Every other worksheet stays
+dense, exactly as before.
 
 ## Summary
 
-`rowOrder` and `colOrder` hold one CRDT array entry for every row and column up
+In a dense worksheet, `rowOrder` and `colOrder` hold one CRDT array entry for every row and column up
 to the furthest one used. Typing one character at row 1,000,000 of an empty
 sheet therefore creates 1,000,000 entries. In a benchmark of `YorkieStore.set`,
 that write had not finished after about nine minutes.
 
-This proposal stops storing untouched rows. An untouched row gets an ID computed
+A sparse worksheet does not store untouched rows. An untouched row gets an ID computed
 from its number (`r_1000000`). The document stores only what a user changed
 about the order: inserted, moved and removed rows. A write then costs the same
-at any row, and existing documents keep working without a data migration.
+at any row, and no cell key changes when a worksheet switches.
 
 Columns work the same way. This document says "row" for both.
 
@@ -80,18 +81,24 @@ Computed IDs remove the cause: both clients use the same ID for the same row.
 
 ```typescript
 type Worksheet = {
-  // Listed rows: ones that existed before this change, and rows a user has
-  // inserted or moved. Also which numbered rows were deleted. Each entry is an
-  // axis token.
-  rowOrder: string[];
-  colOrder: string[];
+  axisVersion?: 2;      // set on a sparse worksheet, absent on a dense one
 
-  // Set once numbered IDs are in use. Absent means the dense rules apply.
-  axisVersion?: 2;
+  // Sparse only. Listed rows: ones that existed before the switch, and rows a
+  // user has inserted or moved. Also which numbered rows were deleted. Each
+  // entry is an axis token.
+  rowAxis?: string[];
+  colAxis?: string[];
+
+  // Dense: the row IDs in order. Sparse: `{}`, see "Old clients".
+  rowOrder: string[] | {};
+  colOrder: string[] | {};
 
   // everything else is unchanged
 };
 ```
+
+The type of `rowOrder` makes reading it directly a compile error in the engine
+and the backend. Read it through `AxisIndex` or `storedAxisOrder`.
 
 ### Row IDs
 
@@ -108,10 +115,10 @@ use it as a separator and undo selection parses those paths.
 
 ### Axis tokens
 
-An entry in `rowOrder` is `<rowId>`, `<rowId>@<k>` or `-<from>-<to>`:
+An entry in `rowAxis` is `<rowId>`, `<rowId>@<k>` or `-<from>-<to>`:
 
 - `r3k9a` sits in the **listed prefix**, at the top, in array order. All
-  entries in existing documents have this form.
+  entries copied from a dense order have this form.
 - `r3k9a@19999` sits directly after numbered row 19999. Rows that share an
   anchor keep their array order.
 - `-4-6` says numbered rows 4 to 6 were deleted. It is not a row, and its place
@@ -144,17 +151,17 @@ Three rules settle concurrent results:
 Numbered rows never run out. Deleting rows brings later ones up, and the grid
 size only limits what is displayed.
 
-Example: rows 1–3 predate this change, a row was inserted after `r_2`, and
+Example: rows 1–3 predate the switch, a row was inserted after `r_2`, and
 `r_4` was deleted.
 
 ```text
-rowOrder:    ["ra1b2", "rc3d4", "re5f6", "rnew1@2", "-4-4"]
+rowAxis:     ["ra1b2", "rc3d4", "re5f6", "rnew1@2", "-4-4"]
 
 Visual row:  1      2      3      4    5    6      7    8    ...
 ID:          ra1b2  rc3d4  re5f6  r_1  r_2  rnew1  r_3  r_5  ...
 ```
 
-Numbering starts after the listed prefix. In an existing 100-row document,
+Numbering starts after the listed prefix. In a worksheet that had 100 rows,
 visual row 101 is `r_1`.
 
 ### Editing
@@ -199,8 +206,8 @@ After a change that may touch the order it reads again, and keeps the same
 object when the order is the same.
 
 `Store.getAxisIndex(axis)` replaces `getRowOrder()`, `getColOrder()` and
-`getAxisCoverage()`. `ensureAxisOrder()` and `MaxAxisCoverage` stay for dense
-worksheets until step 5. On a sparse worksheet every cell already has an anchor,
+`getAxisCoverage()`. `ensureAxisOrder()` stays for dense
+worksheets. On a sparse worksheet every cell already has an anchor,
 so neither applies. This resolves all three cases listed in
 [axis-id-selection.md](axis-id-selection.md#what-this-does-not-bound) for sparse
 worksheets.
@@ -222,62 +229,84 @@ worksheets.
 Formula evaluation and sorting do not change. Both work on visual coordinates,
 and sorting rewrites cell values, not the order.
 
-## Compatibility
+## Switching a worksheet
 
-### Existing documents
+`coverAxis` runs before every write that needs row N. If N is at most
+`MaxAxisCoverage` (10,000) past the last listed row, it adds the missing IDs, as
+it always did. Past that, `makeWorksheetSparse` switches the worksheet: it copies
+the order to `rowAxis` / `colAxis`, replaces `rowOrder` / `colOrder` with `{}`,
+and sets `axisVersion`. Every row keeps its ID.
 
-An existing `rowOrder` is already a valid listed prefix, so nothing is migrated.
-Random IDs stay valid in cell keys, comment threads, form metadata and chat
-links. The first write below the prefix uses a numbered ID and sets
-`axisVersion: 2` in the same update.
+Copying the order happens once: 0.08 s for 10,000 listed rows, 1 s for 100,000.
 
-A document that already has a long `rowOrder` keeps that size and load cost, but
-stops growing. Old revisions also stay readable, because they have the same
-shape without `axisVersion`.
+The limit keeps the format away from ordinary sheets. Those behave as before,
+including for old clients, and adding 10,000 IDs is still quick.
+
+**The REST API never switches a worksheet.** It cannot see which tabs are open,
+and it already limits how far one request may extend a dense sheet. It reads and
+writes sheets that are already sparse.
+
+**Size.** Yorkie counts the replaced order until it is collected, so the switch
+briefly adds to the document's size. In a test, a sheet with 55,000 rows went
+over the 10 MB limit when 10,001 rows were pasted into it, where a dense sheet
+would have needed about 9.1 MB.
+
+**Undo.** `YorkieStore` switches in a change of its own, ahead of the write, and
+then clears the undo stack. So does every client that receives the switch. An
+older undo step acts on the replaced order: undoing a row insert would move the
+formulas back but leave the row. Undoing the switch itself would strand every
+cell written since. The far-out write itself can be undone.
 
 ### Old clients
 
-This is the main risk. A client without this change does two harmful things on a
-sparse document. Both were reproduced:
+Tabs left open run old code, and the backend is deployed separately from the
+frontend. Two rules protect a sparse worksheet from them.
 
-- **It hides cells.** It skips a cell whose row ID is not in `rowOrder`, so
-  `r_5` is not shown. The data stays in the document.
-- **It moves rows.** It appends random IDs up to the row it writes. Those join
-  the listed prefix and push every numbered row down. In the test, one write to
-  `A5` moved a cell from row 5 to row 10.
+**No switch while an old tab is open.** Each tab publishes `readsSparseAxis` in
+its presence. If any peer with a user name lacks it, the write lists every row,
+as slowly as before, and the worksheet stays dense until that tab is gone.
 
-`axisVersion` cannot stop a client that does not know about it, so the rollout
-has to.
+This is needed because old code reads a sparse worksheet as empty cells. An old
+tab on another sheet with `=S!A1` would then save 0 as that formula's value. It
+would also save an empty pivot, or a filter that hides every row. Making its
+reads throw would not help: the formula evaluator stores a caught error as the
+value.
 
-### Rollout
+**Old writes fail.** An old client that treated a sparse order as a dense one
+would append random IDs and push every numbered row down. In a test, one write
+to `A5` moved a cell from row 5 to row 10. That is why the order moves to new
+fields: old code starts every cell, row and column write with
+`new Set(rowOrder)`, `rowOrder.forEach` or `rowOrder.splice`, and each throws on
+`{}` before anything is written.
 
-1. **Read support.** Ship `AxisIndex` to the backend and frontend. Clients read
-   sparse documents and follow sparse rules when `axisVersion` is 2, but never
-   set it themselves. The frontend deploys on merge and the backend is pinned
-   separately, so confirm both are live.
-2. **Refuse old clients.** The frontend sends its axis version when it requests
-   a Yorkie token, and the backend signs it into that token. The auth webhook
-   can then refuse sheet writes from tokens without it. Leave time for open tabs
-   to reload first, and use the webhook logs to see how many old clients remain.
-3. **New worksheets.** Create new worksheets with `axisVersion: 2`.
-4. **Existing worksheets.** Allow the first write below the prefix to switch a
-   worksheet over. A build from step 1 still appends random IDs while it sees no
-   `axisVersion`, so its write can overlap with the switch and shift rows. Raise
-   the version the webhook requires before enabling this.
-5. **Cleanup.** Remove the dense write path. Dense reading stays, because it is
-   the listed prefix.
+What remains:
 
-The webhook only runs where it is registered on the Yorkie project. A
-self-hosted install without it has no protection from old tabs, so the release
-notes must ask those operators to have users reload.
+- **An old tab that was offline during the switch**, such as on a sleeping
+  laptop, is not in the presence list. When it returns it can save the wrong
+  formula, pivot, filter or range style values described above. Cells are safe.
+  Formula values are recalculated the next time a current tab opens the sheet.
+- **An old backend** answers writes to a switched worksheet with an error, reads
+  its cells as empty, and reports a delete or clear that did nothing as done. It
+  recalculates no formulas, so it saves nothing wrong.
 
-A refused client cannot save. It must show a "reload to keep editing" message,
-which old builds do not have, so step 2 needs a long enough window before it is
-enforced.
+### Writes that overlap the switch
 
-**Rollback:** steps 1 and 2 can be reverted freely. From step 3 on, never roll
-back to a build older than step 1, or cells in numbered rows disappear from
-view.
+- **Two users switch at once.** One order wins. When both copied the same rows,
+  both writes stay where they were made. If one had just added *n* rows that the
+  other had not seen, the other's far-out cell can land *n* rows lower. A row
+  that the losing user inserts after switching, but before syncing, is lost.
+- **A user adds rows while another switches.** Edits to rows that were already
+  there are kept. A row that a client added to the dense order without having
+  seen the switch is lost, and its cells stay in the document but are not shown.
+  The window is one sync, or longer for a client that is offline.
+
+### Existing documents
+
+Nothing is migrated. A worksheet that already lists many rows keeps that size
+and load cost, but stops growing. Old revisions stay readable.
+
+**Rollback:** a build without this change cannot open a switched worksheet. Fix
+forward instead of reverting.
 
 ## Evidence
 
@@ -317,12 +346,14 @@ The sparse rows measure the stored operation, not a full editor write.
 
 - Three or more clients, and concurrent undo
 - `AxisIndex` speed with many tokens
-- Rendering, scrolling and undo at row 1,000,000 in a browser
 
 ## Alternatives Considered
 
 | Alternative | Why not |
 |---|---|
+| Refuse old clients in the auth webhook | Runs only where the webhook is registered, needs a waiting period, and shifts rows if the order of deployment slips |
+| Create every new worksheet sparse | Exposes every new sheet to old tabs, for no gain below 10,000 rows |
+| Set a flag and keep the order in `rowOrder` | Rows added during the switch survive, but an old client then shifts rows |
 | Assign the whole array at once | About 3.6 times faster at 50,000 rows, but the document is just as large |
 | Refuse writes far below the data | Stops the freeze, but those cells become unusable and concurrent writes still move |
 | Return to coordinate keys | Restores the insert and delete conflicts that #29 fixed |
@@ -335,23 +366,25 @@ The sparse rows measure the stored operation, not a full editor write.
 
 | Risk | Mitigation |
 |---|---|
-| An old client shifts rows in a sparse document | Refuse old clients before the first sparse write (steps 2 and 3) |
-| A module keeps reading `rowOrder` directly and treats a token as an ID | `getRowOrder()` is gone. Add a lint rule limiting direct access to `axis-index.ts` and the axis writers before step 3 |
+| An old client shifts rows in a sparse document | The order moves to new fields, so its cell, row and column writes throw |
+| An old tab saves values read from a sparse sheet as empty | No switch while one is open. One that was offline can still do it |
+| A module keeps reading `rowOrder` directly | Its type is not an array, so the engine and the backend do not compile. The frontend has no typecheck lane |
 | Removal entries grow with many small deletions | Each entry is small. Measure before adding compaction, since merging entries would break undo |
 | A cell is written while another user deletes its row | The cell is orphaned, as today. Restoring the row shows it again |
-| Ordering bugs corrupt a sheet's layout | Keep the random-sequence test and the two-client cases as permanent tests before step 3 |
+| Ordering bugs corrupt a sheet's layout | The random-sequence test and the two-client cases are permanent tests |
 
 ## Decisions
 
 Settled 2026-12-26.
 
-1. **Refusing old clients (step 2).** Enforce it. Waiting alone
-   would accept that a tab left open can shift rows.
-2. **Existing worksheets (step 4).** Switch them on the first write below the
-   prefix, once new worksheets have run cleanly for one release. Until then,
-   existing sheets still freeze on far-out writes.
+1. **When to switch.** On the first write past the growth limit, new and existing
+   worksheets alike.
+2. **Old clients.** No switch while an old tab is open, and an old write to a
+   switched worksheet fails. This replaces the staged rollout and the webhook check planned at first.
 3. **Removal over a concurrent move.** Removal wins. In a dense worksheet the
    move brings the row back, but blank.
+4. **Inserts that push data off the grid.** Refused, in the editor and the REST
+   API.
 
 ## Test Plan
 
@@ -363,6 +396,7 @@ Settled 2026-12-26.
   `YORKIE_RPC_ADDR` tests.
 - Compatibility: open fixtures from dense documents and old revisions, and check
   form bindings, comments and chat links.
-- Cost: assert that a write at row 1,000,000 leaves `rowOrder` empty. This
+- Cost: assert that a write at row 1,000,000 leaves `rowAxis` empty. This
   checks the cause without depending on timing.
-- Browser: type, insert, delete, undo and comment at row 1,000,000.
+- Browser: type, insert, delete and undo at row 1,000,000. In Chrome, on a local
+  Yorkie server, typing there took 14 ms with no frame over 20 ms.

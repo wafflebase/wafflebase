@@ -223,7 +223,7 @@ function renameAxisIds(ws: unknown): unknown {
     }
     if (
       sparse &&
-      (key === 'rowOrder' || key === 'colOrder') &&
+      (key === 'rowAxis' || key === 'colAxis') &&
       Array.isArray(member)
     ) {
       return (member as string[]).map((token) =>

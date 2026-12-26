@@ -1137,6 +1137,7 @@ export function DocumentDetail() {
         username: currentUser.username,
         email: currentUser.email,
         photo: currentUser.photo || "",
+        readsSparseAxis: true,
       }}
       enableDevtools={import.meta.env.DEV}
     >

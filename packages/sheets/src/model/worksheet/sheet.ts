@@ -133,7 +133,7 @@ import {
   rangeToRangeAnchor,
   rangeAnchorToRange,
 } from '../workbook/anchor-conversion';
-import type { AxisIndex } from '../workbook/axis-index';
+import { MaxAxisCoverage, type AxisIndex } from '../workbook/axis-index';
 import {
   containsRange,
   hasCellContent,
@@ -175,7 +175,7 @@ const Dimensions = { rows: 1000000, columns: 18278 };
  *
  * A sparse axis has an ID at every index, so none of this applies to it.
  */
-export const MaxAxisCoverage = 10000;
+export { MaxAxisCoverage };
 const MaxBorderSelectionCells = 50000;
 // Cap for a range checkbox toggle (Space). Bounds the scan so a whole-column
 // checkbox rule cannot freeze the tab; beyond it the toggle is a no-op.
@@ -230,8 +230,8 @@ function withoutSetDefaults(
 }
 
 /**
- * `RangeOpRefusal` names why a range gesture (drag-move, autofill) declined to
- * run. The model refuses these to keep the merge map consistent; the reason
+ * `RangeOpRefusal` names why a gesture (drag-move, autofill, insert) declined to
+ * run. The model refuses these to keep merges and cells reachable; the reason
  * travels to the view so the gesture explains itself instead of looking like
  * it did nothing.
  */
@@ -241,7 +241,8 @@ export type RangeOpRefusal =
   | 'merge-paste-partial'
   | 'merge-paste-frozen'
   | 'merge-move-frozen'
-  | 'merge-autofill';
+  | 'merge-autofill'
+  | 'insert-off-grid';
 
 /**
  * `Sheet` class represents a sheet with rows and columns.
@@ -1402,6 +1403,24 @@ export class Sheet {
   }
 
   /**
+   * Whether an insert would move a stored cell past the last row or column,
+   * where nothing could reach it any more. Such an insert is refused, as the
+   * REST API does.
+   */
+  private async pushesOffGrid(
+    axis: Axis,
+    index: number,
+    count: number,
+  ): Promise<boolean> {
+    const bounds = await this.store.getUsedBounds();
+    if (!bounds) return false;
+    const last = axis === 'row' ? bounds[1].r : bounds[1].c;
+    const limit =
+      axis === 'row' ? this.dimension.rows : this.dimension.columns;
+    return last >= index && last + count > limit;
+  }
+
+  /**
    * `shiftCells` shifts cells along the given axis, then recalculates all formulas.
    */
   private async shiftCells(
@@ -1409,6 +1428,10 @@ export class Sheet {
     index: number,
     count: number,
   ): Promise<void> {
+    if (count > 0 && (await this.pushesOffGrid(axis, index, count))) {
+      this.refuse('insert-off-grid');
+      return;
+    }
     this.invalidateCrossSheetCache();
     // A structural edit renumbers the cells the copy buffer snapshotted, so
     // its source range, grid and merge snapshot no longer describe anything on

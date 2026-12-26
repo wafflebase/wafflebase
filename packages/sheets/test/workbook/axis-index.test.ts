@@ -1,8 +1,10 @@
+import { storedAxisOrder } from '../../src/model/workbook/axis-index';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AxisIndex,
   diffAxisIndexes,
 } from '../../src/model/workbook/axis-index';
+import { makeWorksheetSparse } from '../../src/model/workbook/axis-edit';
 import {
   deleteWorksheetAxis,
   insertWorksheetAxis,
@@ -23,7 +25,7 @@ const sparse = (overrides: Parameters<typeof createWorksheet>[0] = {}) =>
   createWorksheet({ axisVersion: 2, ...overrides });
 
 const countRemovals = (ws: ReturnType<typeof sparse>, axis: Axis) =>
-  (axis === 'row' ? ws.rowOrder : ws.colOrder).filter((t) => t.startsWith('-'))
+  (axis === 'row' ? storedAxisOrder(ws, 'row')! : storedAxisOrder(ws, 'column')!).filter((t) => t.startsWith('-'))
     .length;
 
 /** A seeded generator, so a failure reproduces. */
@@ -51,7 +53,7 @@ describe('AxisIndex', () => {
   it('resolves the example in the design doc', () => {
     const rows = AxisIndex.from(
       sparse({
-        rowOrder: ['ra1b2', 'rc3d4', 're5f6', 'rnew1@2', '-4-4'],
+        rowAxis: ['ra1b2', 'rc3d4', 're5f6', 'rnew1@2', '-4-4'],
       }),
       'row',
     );
@@ -68,7 +70,7 @@ describe('AxisIndex', () => {
         // r_2 was moved by two users; r_3 was moved and removed; the row
         // anchored at 5 outlives row 5.
         // Two users each removed row 5, and one entry is malformed.
-        rowOrder: [
+        rowAxis: [
           '-3-3', 'r_2@6', '-5-5', 'r_3@6', 'rx@5', '-5-5', 'r_2@8', '-9-x',
         ],
       }),
@@ -78,7 +80,7 @@ describe('AxisIndex', () => {
   });
 
   it('keeps a row with a malformed anchor visible', () => {
-    const rows = AxisIndex.from(sparse({ rowOrder: ['ra@nope'] }), 'row');
+    const rows = AxisIndex.from(sparse({ rowAxis: ['ra@nope'] }), 'row');
     expect(rows.slice(1, 2)).toEqual(['ra', 'r_1']);
   });
 });
@@ -100,9 +102,9 @@ describe('sparse axis edits', () => {
 
   it('compares a dense axis with the sparse one it became', () => {
     const dense = AxisIndex.dense('row', ['ra', 'rb']);
-    const same = AxisIndex.from(sparse({ rowOrder: ['ra', 'rb'] }), 'row');
+    const same = AxisIndex.from(sparse({ rowAxis: ['ra', 'rb'] }), 'row');
     const inserted = AxisIndex.from(
-      sparse({ rowOrder: ['ra', 'rx', 'rb'] }),
+      sparse({ rowAxis: ['ra', 'rx', 'rb'] }),
       'row',
     );
     expect(diffAxisIndexes(dense, same)).toBeUndefined();
@@ -114,8 +116,8 @@ describe('sparse axis edits', () => {
   it('stores nothing on the axis for a cell write, at any row', () => {
     const ws = sparse();
     writeWorksheetCell(ws, { r: 1_000_000, c: 18_278 }, { v: 'x' });
-    expect(ws.rowOrder).toEqual([]);
-    expect(ws.colOrder).toEqual([]);
+    expect(ws.rowAxis).toEqual([]);
+    expect(ws.colAxis).toEqual([]);
     expect(Object.keys(ws.cells)).toEqual(['r_1000000|c_18278']);
     expect(getWorksheetCell(ws, { r: 1_000_000, c: 18_278 })).toEqual({ v: 'x' });
     expect(getWorksheetEntries(ws)).toEqual([['ZZZ1000000', { v: 'x' }]]);
@@ -124,20 +126,20 @@ describe('sparse axis edits', () => {
   it('stores one entry for an insert or a range delete far down', () => {
     const ws = sparse();
     insertWorksheetAxis(ws, 'row', 900_000, 1);
-    expect(ws.rowOrder).toHaveLength(1);
+    expect(ws.rowAxis).toHaveLength(1);
     deleteWorksheetAxis(ws, 'row', 10, 1000);
-    expect(ws.rowOrder).toHaveLength(2);
-    expect(ws.rowOrder[1]).toBe('-10-1009');
+    expect(ws.rowAxis).toHaveLength(2);
+    expect(ws.rowAxis![1]).toBe('-10-1009');
   });
 
   it('deletes the whole grid without working row by row', () => {
-    const ws = sparse({ rowOrder: ['rold1', 'r_7@20'] });
+    const ws = sparse({ rowAxis: ['rold1', 'r_7@20'] });
     writeWorksheetCell(ws, { r: 500_000, c: 1 }, { v: 'x' });
     const slice = vi.spyOn(AxisIndex.prototype, 'slice');
     deleteWorksheetAxis(ws, 'row', 1, 1_000_000);
     expect(slice).not.toHaveBeenCalled();
     slice.mockRestore();
-    expect(ws.rowOrder).toEqual(['-1-999999']);
+    expect(ws.rowAxis).toEqual(['-1-999999']);
     expect(ws.cells).toEqual({});
   });
 
@@ -168,16 +170,64 @@ describe('sparse axis edits', () => {
 
   it('finds every ID it computes, whatever a stored anchor says', () => {
     for (const token of ['rx@999999999999', 'rx@999999999999999', '-1-999999999999']) {
-      const rows = AxisIndex.from(sparse({ rowOrder: [token] }), 'row');
+      const rows = AxisIndex.from(sparse({ rowAxis: [token] }), 'row');
       for (const at of [1, 2, 1_000_000, rows.length + 5]) {
         expect(rows.indexOf(rows.idAt(at)!)).toBe(at);
       }
     }
   });
 
+  it('ignores a removal so far down that later rows could not be anchors', () => {
+    const ws = sparse({ rowAxis: ['-1-999999999999'] });
+    expect(AxisIndex.from(ws, 'row').idAt(1)).toBe('r_1');
+    const max = sparse({ rowAxis: ['-1-99999999999'] });
+    const id = AxisIndex.from(max, 'row').idAt(5)!;
+    insertWorksheetAxis(max, 'row', 6, 1);
+    expect(AxisIndex.from(max, 'row').idAt(5)).toBe(id);
+    expect(AxisIndex.from(max, 'row').idAt(6)).not.toMatch(/^r_/);
+  });
+
   it('ignores a removal whose ends are swapped', () => {
-    const rows = AxisIndex.from(sparse({ rowOrder: ['-6-4'] }), 'row');
+    const rows = AxisIndex.from(sparse({ rowAxis: ['-6-4'] }), 'row');
     expect(rows.slice(4, 3)).toEqual(['r_4', 'r_5', 'r_6']);
+  });
+
+  it('turns a dense worksheet sparse for a write far below its rows', () => {
+    const ws = createWorksheet({ rowOrder: ['ra', 'rb'], colOrder: ['ca'] });
+    ws.cells['rb|ca'] = { v: 'old' };
+    writeWorksheetCell(ws, { r: 10_002, c: 1 }, { v: 'near' });
+    expect(ws).not.toHaveProperty('axisVersion');
+
+    writeWorksheetCell(ws, { r: 1_000_000, c: 2 }, { v: 'far' });
+    expect(ws.axisVersion).toBe(2);
+    expect(ws.rowAxis).toHaveLength(10_002);
+    expect(getWorksheetEntries(ws)).toEqual([
+      ['A2', { v: 'old' }],
+      ['A10002', { v: 'near' }],
+      ['B1000000', { v: 'far' }],
+    ]);
+  });
+
+  it('keeps every row in place when the dense order lists one twice', () => {
+    const ws = createWorksheet({
+      rowOrder: ['ra', 'rb', 'ra', 'rc'],
+      colOrder: ['ca'],
+      cells: { 'ra|ca': { v: 'a' }, 'rb|ca': { v: 'b' }, 'rc|ca': { v: 'c' } },
+    });
+    const before = getWorksheetEntries(ws);
+    makeWorksheetSparse(ws);
+    expect(getWorksheetEntries(ws)).toEqual(before);
+    expect(new Set(ws.rowAxis).size).toBe(4);
+  });
+
+  it('leaves no array a client without sparse support could add rows to', () => {
+    // Such a client starts every write with one of these.
+    const ws = sparse();
+    for (const order of [ws.rowOrder, ws.colOrder] as string[][]) {
+      expect(() => new Set(order)).toThrow(TypeError);
+      expect(() => order.forEach(() => {})).toThrow(TypeError);
+      expect(() => order.splice(0, 1)).toThrow(TypeError);
+    }
   });
 
   it('leaves a dense worksheet in the dense format', () => {
@@ -187,12 +237,12 @@ describe('sparse axis edits', () => {
     deleteWorksheetAxis(ws, 'row', 1, 1);
     moveWorksheetAxis(ws, 'row', 1, 1, 4);
     expect(ws.rowOrder).toHaveLength(5);
-    expect(ws.rowOrder.every((id) => /^r[a-z0-9]{4}$/.test(id))).toBe(true);
+    expect(storedAxisOrder(ws, 'row')!.every((id) => /^r[a-z0-9]{4}$/.test(id))).toBe(true);
     expect(ws).not.toHaveProperty('axisVersion');
   });
 
   it('appends rows after the last one with data, and reads them back', () => {
-    const ws = sparse({ rowOrder: ['rold1'] });
+    const ws = sparse({ rowAxis: ['rold1'] });
     writeWorksheetCell(ws, { r: 3, c: 1 }, { v: 'last' });
     const [first] = appendWorksheetRows(ws, [{ c_1: { v: 'a' } }]);
     const [second] = appendWorksheetRows(ws, [{ c_1: { v: 'b' } }]);
@@ -215,7 +265,7 @@ describe('sparse axis edits', () => {
           (_, i) => `${axis[0]}old${i}`,
         );
         const ws = sparse(
-          axis === 'row' ? { rowOrder: prefix } : { colOrder: prefix },
+          axis === 'row' ? { rowAxis: prefix } : { colAxis: prefix },
         );
         // Long enough that deletes never drain it into the window.
         let model = AxisIndex.from(ws, axis).slice(1, 400);

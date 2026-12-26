@@ -160,7 +160,7 @@ describe('DimensionIndex layers', () => {
       const axis = AxisIndex.from(
         {
           axisVersion: 2,
-          rowOrder: ['ra@2', 'rb@2', '-4-4'],
+          rowAxis: ['ra@2', 'rb@2', '-4-4'],
         },
         'row',
       );

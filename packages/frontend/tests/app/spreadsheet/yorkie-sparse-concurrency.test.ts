@@ -1,7 +1,15 @@
 // @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
-import { createWorksheet, toSref } from "@wafflebase/sheets";
-import type { YorkieStore } from "@/app/spreadsheet/yorkie-store";
+import yorkie from "@yorkie-js/sdk";
+import {
+  createSpreadsheetDocument,
+  createWorksheet,
+  isSparseWorksheet,
+  toSref,
+} from "@wafflebase/sheets";
+import { YorkieStore } from "@/app/spreadsheet/yorkie-store";
+import type { SpreadsheetDocument } from "@/types/worksheet";
+import type { UserPresence } from "@/types/users";
 import {
   createTwoUserSpreadsheet,
   type TwoUserSpreadsheetContext,
@@ -42,11 +50,9 @@ async function withTwoUsers(
   name: string,
   filled: number,
   run: (ctx: TwoUserSpreadsheetContext) => Promise<void>,
+  worksheet = createWorksheet({ axisVersion: 2 }),
 ): Promise<void> {
-  const ctx = await createTwoUserSpreadsheet(
-    `sparse-${name}`,
-    createWorksheet({ axisVersion: 2 }),
-  );
+  const ctx = await createTwoUserSpreadsheet(`sparse-${name}`, worksheet);
   try {
     for (let r = 1; r <= filled; r++) {
       await ctx.storeA.set({ r, c: 1 }, { v: String(r) });
@@ -190,4 +196,85 @@ describe.skipIf(!process.env.YORKIE_RPC_ADDR)("sparse axis, two clients", () => 
       ]);
     });
   });
+});
+
+describe.skipIf(!process.env.YORKIE_RPC_ADDR)("switching a dense sheet", () => {
+  const far = 1_000_000;
+
+  it("keeps both writes when two users switch it at once", async () => {
+    await withTwoUsers(
+      "switch-both",
+      5,
+      async (ctx) => {
+        await ctx.storeA.set({ r: far, c: 1 }, { v: "a" });
+        await ctx.storeB.set({ r: far - 1, c: 1 }, { v: "b" });
+        await ctx.sync();
+        expect(await converged(ctx)).toEqual(["1", "2", "3", "4", "5"]);
+        for (const store of [ctx.storeA, ctx.storeB]) {
+          expect(await store.get({ r: far, c: 1 })).toEqual({ v: "a" });
+          expect(await store.get({ r: far - 1, c: 1 })).toEqual({ v: "b" });
+        }
+      },
+      createWorksheet(),
+    );
+  });
+
+  it("keeps an edit to a row that was there, and drops a peer's old undo steps", async () => {
+    await withTwoUsers(
+      "switch-edit",
+      5,
+      async (ctx) => {
+        await ctx.storeB.shiftCells("row", 2, 1);
+        await ctx.sync();
+        await ctx.storeB.set({ r: 1, c: 1 }, { v: "edited" });
+        await ctx.storeA.set({ r: far, c: 1 }, { v: "a" });
+        await ctx.sync();
+        expect(await converged(ctx)).toEqual(["edited", "", "2", "3", "4", "5"]);
+        expect(ctx.storeB.canUndo()).toBe(false);
+        expect(ctx.storeA.canUndo()).toBe(true);
+      },
+      createWorksheet(),
+    );
+  });
+
+  it("stays dense while a tab that cannot read the format is open", async () => {
+    const key = `sparse-peers-${Date.now()}`;
+    const open = async (presence: Partial<UserPresence>) => {
+      const client = new yorkie.Client({
+        rpcAddr: process.env.YORKIE_RPC_ADDR,
+        apiKey: process.env.YORKIE_PUBLIC_KEY,
+      });
+      const doc = new yorkie.Document<SpreadsheetDocument, UserPresence>(key);
+      await client.activate();
+      await client.attach(doc, {
+        initialRoot: JSON.parse(
+          JSON.stringify(
+            createSpreadsheetDocument({ worksheet: createWorksheet() }),
+          ),
+        ),
+        initialPresence: presence as UserPresence,
+      });
+      return { client, doc };
+    };
+    const mine = await open({ username: "new", readsSparseAxis: true });
+    const old = await open({ username: "old" });
+    try {
+      const store = new YorkieStore(mine.doc, "tab-1");
+      const sparse = () => isSparseWorksheet(mine.doc.getRoot().sheets["tab-1"]);
+      await expect.poll(() => mine.doc.getOthersPresences().length).toBe(1);
+      await store.set({ r: 11_000, c: 1 }, { v: "dense" });
+      expect(sparse()).toBe(false);
+
+      await old.client.detach(old.doc);
+      await expect.poll(() => mine.doc.getOthersPresences().length).toBe(0);
+      await store.set({ r: far, c: 1 }, { v: "sparse" });
+      expect(sparse()).toBe(true);
+      expect(await store.get({ r: 11_000, c: 1 })).toEqual({ v: "dense" });
+    } finally {
+      await Promise.allSettled([
+        mine.client.deactivate(),
+        old.client.deactivate(),
+      ]);
+    }
+  }, 20_000);
 });

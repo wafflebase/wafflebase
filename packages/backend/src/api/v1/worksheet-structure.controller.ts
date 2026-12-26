@@ -15,6 +15,7 @@ import {
   isMergeSplitByMove,
   isSparseWorksheet,
   sparseAxes,
+  storedAxisOrder,
   moveCrossTabDataRanges,
   moveStraddlingFreeze,
   normalizeStoredCell,
@@ -129,8 +130,7 @@ export class ApiV1WorksheetStructureController {
    * `AxisIndex`, which copies the whole order.
    */
   private axisLength(ws: Worksheet, axis: Axis): number {
-    const order = axis === 'row' ? ws.rowOrder : ws.colOrder;
-    return order?.length ?? 0;
+    return storedAxisOrder(ws, axis)?.length ?? 0;
   }
 
   /**

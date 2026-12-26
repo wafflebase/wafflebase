@@ -1262,7 +1262,7 @@ function SharedDocumentBody({
         <CollabDocumentProvider
           docKey={docKey}
           initialRoot={sheetsInitialRootForRole(resolved.role)}
-          initialPresence={presence}
+          initialPresence={{ ...presence, readsSparseAxis: true }}
           enableDevtools={import.meta.env.DEV}
         >
           <SharedDocumentLayout resolved={resolved} token={token} />

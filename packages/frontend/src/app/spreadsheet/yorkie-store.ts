@@ -10,7 +10,6 @@ import {
   getWorksheetCell,
   getWorksheetEntries,
   getWorksheetKeys,
-  createWorksheetAxisId,
   isCrossSheetRef,
   cloneConditionalFormatRule,
   normalizeConditionalFormatRule,
@@ -27,7 +26,9 @@ import {
   mergeBudgetOf,
   resolveUndoSelection,
   AxisIndex,
+  ensureWorksheetExtent,
   isSparseWorksheet,
+  storedAxisOrder,
 } from "@wafflebase/sheets";
 import type {
   Store,
@@ -60,6 +61,7 @@ import type {
 } from "@wafflebase/sheets";
 import type { SpreadsheetDocument, Worksheet } from "@/types/worksheet";
 import type { UserPresence } from "@/types/users";
+import { makeRoomFor } from "./axis-format";
 import {
   normalizeStoredCell,
   applyWorksheetMove,
@@ -82,7 +84,13 @@ import {
 } from "@/components/comments/notify";
 
 /** Worksheet fields that decide the order of its rows and columns. */
-const AxisFields = new Set(["rowOrder", "colOrder", "axisVersion"]);
+const AxisFields = new Set([
+  "rowOrder",
+  "colOrder",
+  "rowAxis",
+  "colAxis",
+  "axisVersion",
+]);
 
 /**
  * Whether an operation certainly leaves the axes of `tabId` alone: it is
@@ -94,6 +102,22 @@ function sparesAxes(op: { path: string; key?: string }, tabId: string): boolean 
   if (op.path === sheet) return !!op.key && !AxisFields.has(op.key);
   if (!op.path.startsWith(`${sheet}.`)) return false;
   return !AxisFields.has(op.path.slice(sheet.length + 1).split(".", 1)[0]);
+}
+
+/**
+ * Whether a change made an existing worksheet sparse. A tab that is created
+ * sparse, such as a duplicate, does not count.
+ */
+function switchesAxisFormat(
+  operations: ReadonlyArray<{ path: string; key?: string }>,
+): boolean {
+  return operations.some(
+    ({ path, key }) =>
+      key === "axisVersion" &&
+      !operations.some(
+        (op) => op.path === "$.sheets" && path === `$.sheets.${op.key}`,
+      ),
+  );
 }
 
 function sameAxisOrder(a: AxisIndex, b: AxisIndex): boolean {
@@ -172,6 +196,15 @@ export class YorkieStore implements Store {
     // up past the server's snapshot threshold gets the whole root replaced
     // and no `remote-change`, so it has to drop the index too.
     doc.subscribe((e) => {
+      // Undo steps from before the switch act on the order it replaced: undoing
+      // a row insert would move the formulas back but leave the row. Undoing
+      // the switch itself would strand every cell written since.
+      if (
+        (e.type === "remote-change" || e.type === "local-change") &&
+        switchesAxisFormat(e.value.operations)
+      ) {
+        this.doc.clearHistory();
+      }
       if (e.type === "remote-change" || e.type === "snapshot") {
         this.dirty = true;
       } else if (e.type === "local-change") {
@@ -205,6 +238,30 @@ export class YorkieStore implements Store {
       rows: this.getAxisIndex("row"),
       cols: this.getAxisIndex("column"),
     };
+  }
+
+  private makeRoomFor(row: number, col: number): void {
+    makeRoomFor(this.doc, this.tabId, row, col);
+  }
+
+  private makeRoomForCells(cells: Iterable<[Sref, Cell | null]>): void {
+    let row = 0;
+    let col = 0;
+    for (const [sref, cell] of cells) {
+      // Clearing a cell needs no row.
+      if (!cell || !this.normalizeCell(cell)) continue;
+      const ref = parseRef(sref);
+      row = Math.max(row, ref.r);
+      col = Math.max(col, ref.c);
+    }
+    this.makeRoomFor(row, col);
+  }
+
+  private makeRoomForAxis(axis: Axis, length: number): void {
+    this.makeRoomFor(
+      axis === "row" ? length : 0,
+      axis === "column" ? length : 0,
+    );
   }
 
   private getWorksheetCell(
@@ -348,6 +405,7 @@ export class YorkieStore implements Store {
     }
 
     const tabId = this.tabId;
+    this.makeRoomFor(ref.r, ref.c);
     const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
       this.setWorksheetCell(root.sheets[tabId], ref, normalized, axes);
@@ -495,6 +553,7 @@ export class YorkieStore implements Store {
     }
 
     const tabId = this.tabId;
+    this.makeRoomForCells(grid);
     const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
       const ws = root.sheets[tabId];
@@ -584,6 +643,7 @@ export class YorkieStore implements Store {
       });
       shiftCrossTabDataRanges(root.sheets, tabId, axis, index, count);
     };
+    if (count > 0) this.makeRoomForAxis(axis, index - 1);
 
     if (this.batchOps) {
       this.batchOps.push(applyShift);
@@ -616,6 +676,7 @@ export class YorkieStore implements Store {
       });
       moveCrossTabDataRanges(root.sheets, tabId, axis, srcIndex, count, dstIndex);
     };
+    this.makeRoomForAxis(axis, Math.max(srcIndex + count - 1, dstIndex - 1));
 
     if (this.batchOps) {
       this.batchOps.push(applyMove);
@@ -844,29 +905,16 @@ export class YorkieStore implements Store {
     const current = this.getSheet();
     if (current && isSparseWorksheet(current)) return;
     if (
-      (current?.rowOrder?.length ?? 0) >= minRows &&
-      (current?.colOrder?.length ?? 0) >= minCols
+      current &&
+      (storedAxisOrder(current, "row")?.length ?? 0) >= minRows &&
+      (storedAxisOrder(current, "column")?.length ?? 0) >= minCols
     ) {
       return;
     }
 
     this.doc.update((root) => {
       const ws = root.sheets[this.tabId];
-      if (!ws) return;
-      ws.rowOrder ??= [];
-      ws.colOrder ??= [];
-      const rowIds = new Set(ws.rowOrder);
-      const colIds = new Set(ws.colOrder);
-      while (ws.rowOrder.length < minRows) {
-        const id = createWorksheetAxisId("r", rowIds);
-        rowIds.add(id);
-        ws.rowOrder.push(id);
-      }
-      while (ws.colOrder.length < minCols) {
-        const id = createWorksheetAxisId("c", colIds);
-        colIds.add(id);
-        ws.colOrder.push(id);
-      }
+      if (ws) ensureWorksheetExtent(ws, { r: minRows, c: minCols });
     });
   }
 
@@ -1393,6 +1441,7 @@ export class YorkieStore implements Store {
     if (!hasOverlay && !hasOps) return;
 
     const tabId = this.tabId;
+    if (overlay) this.makeRoomForCells(overlay);
     const axes = this.cachedSparseAxes();
     this.doc.update((root) => {
       const ws = root.sheets[tabId];

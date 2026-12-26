@@ -202,10 +202,14 @@ import {
 import {
   AxisIndex,
   isSparseWorksheet,
+  outgrowsDenseAxis,
+  parseAxisRemoval,
   sparseAxes,
+  storedAxisOrder,
   worksheetAxes,
   type WorksheetAxes,
 } from './model/workbook/axis-index';
+import { listAxis, makeWorksheetSparse } from './model/workbook/axis-edit';
 import {
   resolveUndoSelection,
   type UndoOperation,
@@ -464,7 +468,12 @@ export {
   parseWorksheetCellKey,
   AxisIndex,
   isSparseWorksheet,
+  listAxis,
+  makeWorksheetSparse,
+  outgrowsDenseAxis,
+  parseAxisRemoval,
   sparseAxes,
+  storedAxisOrder,
   worksheetAxes,
   resolveUndoSelection,
   applyWorksheetShift,

@@ -42,7 +42,7 @@ describe('migrateYorkieWorksheetShape', () => {
   it('leaves a sparse worksheet untouched', () => {
     const worksheet = createWorksheet({
       axisVersion: 2,
-      rowOrder: ['-4-6'],
+      rowAxis: ['-4-6'],
     });
     writeWorksheetCell(worksheet, parseRef('A1000000'), { v: 'far' });
     const current = createSpreadsheetDocument({ worksheet });
@@ -53,7 +53,7 @@ describe('migrateYorkieWorksheetShape', () => {
     expect(result.kind).toBe('current');
     expect(result.changed).toBe(false);
     expect(result.document).toEqual(before);
-    expect(result.document.sheets['tab-1'].rowOrder).toEqual(['-4-6']);
+    expect(result.document.sheets['tab-1'].rowAxis).toEqual(['-4-6']);
     expect(getWorksheetEntries(result.document.sheets['tab-1'])).toEqual([
       ['A1000000', { v: 'far' }],
     ]);

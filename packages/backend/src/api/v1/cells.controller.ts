@@ -18,14 +18,15 @@ import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import {
-  ensureWorksheetExtent,
   getWorksheetCell,
   getWorksheetEntries,
   initialSpreadsheetDocument,
   isSparseWorksheet,
+  listAxis,
   parseColumnLabel,
   parseRef,
   sparseAxes,
+  storedAxisOrder,
   updateWorksheetCell,
   writeWorksheetCell,
   type Ref,
@@ -315,19 +316,20 @@ function growToFit(worksheet: Worksheet, written: Ref[]): void {
     assertAxisGrowth(axis, sparse ? last : length, last, filled);
     return last;
   };
-  const { rowOrder, colOrder } = worksheet;
-  ensureWorksheetExtent(worksheet, {
-    r: check(
-      'row',
-      rowOrder?.length ?? 0,
-      written.map(({ r }) => r),
-    ),
-    c: check(
-      'column',
-      colOrder?.length ?? 0,
-      written.map(({ c }) => c),
-    ),
-  });
+  const rows = check(
+    'row',
+    storedAxisOrder(worksheet, 'row')?.length ?? 0,
+    written.map(({ r }) => r),
+  );
+  const cols = check(
+    'column',
+    storedAxisOrder(worksheet, 'column')?.length ?? 0,
+    written.map(({ c }) => c),
+  );
+  // Listed, never made sparse: this process cannot see whether an open tab is
+  // too old to read that, and the checks above keep the list short.
+  listAxis(worksheet, 'row', rows);
+  listAxis(worksheet, 'column', cols);
 }
 
 /** One entry of a batch body, after the bare-value shorthand is resolved. */

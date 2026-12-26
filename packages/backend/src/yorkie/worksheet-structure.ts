@@ -2,13 +2,15 @@ import { BadRequestException } from '@nestjs/common';
 import {
   AxisIndex,
   lastStoredIndex,
+  parseAxisRemoval,
   parseRange,
   parseRef,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import type { Axis, Range, WorksheetGridShape } from '@wafflebase/sheets';
 
 /**
- * The engine's grid bounds (`Dimensions` in `sheets/model/worksheet/sheet.ts`),
+ * The engine's grid bounds (`Dimensions` in `sheets/model/workbook/axis-index.ts`),
  * restated here for the same reason `worksheet-settings.ts` restates them:
  * every other writer of a range is bounded by a selection or by the grid
  * itself, while this API takes the range straight from the caller.
@@ -27,7 +29,7 @@ const MaxColumns = 18278;
  * 0.5s (ref generation plus the `getWorksheetCell` lookup), that is about two
  * and a half hours of blocking from a ~20-byte body.
  *
- * At this cap the worst case is roughly half a second, and 1e6 cells is far
+ * At this cap the worst case is a few seconds, and 1e6 cells is far
  * above anything the editor clears from a selection (a full 26-column A:Z
  * wipe of 38k rows is inside it), so a real bulk clear still goes through in
  * one call.
@@ -53,7 +55,7 @@ const MaxClearedCells = 1000000;
  * non-terminating: an uninterruptible hang of the whole process, not a slow
  * request.
  *
- * 10,000 is `MaxAxisCoverage` in `sheets/model/worksheet/sheet.ts`, the budget
+ * 10,000 is `MaxAxisCoverage` in `sheets/model/workbook/axis-index.ts`, the budget
  * the editor's own selection path uses to extend an axis, so this API grows an
  * axis by no more per call than the UI does and the worst case stays under a
  * tenth of a second.
@@ -64,7 +66,7 @@ const MaxClearedCells = 1000000;
  */
 export const MaxAxisEntries = 10000;
 
-/** Entries a sparse order may hold before it refuses another delete. */
+/** Removals a sparse order may hold before it refuses another delete. */
 const MaxStoredOrder = 100000;
 
 /**
@@ -296,10 +298,11 @@ export function assertSparseInsert(
  * calls would grow the order without end.
  */
 export function assertSparseDelete(ws: WorksheetGridShape, axis: Axis): void {
-  const stored = (axis === 'row' ? ws.rowOrder : ws.colOrder)?.length ?? 0;
+  const order = Array.from(storedAxisOrder(ws, axis) ?? []);
+  const stored = order.filter(parseAxisRemoval).length;
   if (stored >= MaxStoredOrder) {
     throw new BadRequestException(
-      `the ${axis} axis already stores ${stored} edits, at the ` +
+      `the ${axis} axis already stores ${stored} removals, at the ` +
         `${MaxStoredOrder} limit`,
     );
   }

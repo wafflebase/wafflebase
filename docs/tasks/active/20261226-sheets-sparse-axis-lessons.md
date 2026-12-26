@@ -17,6 +17,15 @@
   with one map, and the other's entries are gone. Put new shared state in a
   container that already exists.
 
+- **Make the old code fail, not behave.** The first plan refused old clients on
+  the server and needed three releases in order. Changing the shape so that their
+  writes throw needs no order, no server setting and no waiting.
+- **Failing writes are half of it: check what old code reads.** The first check
+  of `main` covered writes. Its reads returned empty cells, and it saved those
+  into formulas on other sheets.
+- **Limit a new format to the case that needs it.** Only far-out writes switch a
+  sheet, so ordinary sheets carry none of the risk.
+
 ## Review rounds
 
 - **Round 1:** correctness and security blocked. A sparse delete built one ID per

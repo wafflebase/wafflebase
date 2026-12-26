@@ -7,6 +7,7 @@ import {
   parseRef,
   updateWorksheetCell,
   writeWorksheetCell,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
 import yorkie from '@yorkie-js/sdk';
@@ -142,6 +143,14 @@ describe('ApiV1CellsController initialRoot', () => {
       controller.setCell(WS, DOC, 'tab-1', 'A200000', { value: '5' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await controller.setCell(WS, DOC, 'tab-1', 'A10001', { value: '5' });
+  });
+
+  it('keeps a sheet dense: an old tab may have it open', async () => {
+    await controller.setCell(WS, DOC, 'tab-1', 'A9000', { value: '5' });
+    await controller.setCell(WS, DOC, 'tab-1', 'A19001', { value: '5' });
+    const { axisVersion, rowOrder } = root.sheets['tab-1'];
+    expect(axisVersion).toBeUndefined();
+    expect(rowOrder).toHaveLength(19001);
   });
 
   it.each(['setCell', 'deleteCell', 'batchUpdate', 'getCell'] as const)(
@@ -525,7 +534,9 @@ describe('ApiV1CellsController batchUpdate growth', () => {
   /** Axis ids are random, so compare them by whether they survived. */
   const snapshot = (doc: SheetDoc, before: string[]) => {
     const root = JSON.parse(doc.toJSON()) as SpreadsheetDocument;
-    const { rowOrder, colOrder, cells, ...rest } = root.sheets['tab-1'];
+    const { rowOrder: _r, colOrder: _c, cells, ...rest } = root.sheets['tab-1'];
+    const rowOrder = storedAxisOrder(root.sheets['tab-1'], 'row')!;
+    const colOrder = storedAxisOrder(root.sheets['tab-1'], 'column')!;
     const position = (order: string[]) => order.map((id) => before.indexOf(id));
     return {
       rest,
@@ -564,7 +575,10 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     const run = async (apply: (doc: SheetDoc) => unknown) => {
       const doc = newDoc(seed);
       const ws = doc.getRoot().sheets['tab-1'];
-      const before = [...ws.rowOrder, ...ws.colOrder];
+      const before = [
+        ...storedAxisOrder(ws, 'row')!,
+        ...storedAxisOrder(ws, 'column')!,
+      ];
       await apply(doc);
       return snapshot(doc, before);
     };
@@ -600,8 +614,8 @@ describe('ApiV1CellsController on a sparse worksheet', () => {
     );
     const ws = () => doc.getRoot().sheets['tab-1'];
     const expectNoAxisEntries = () => {
-      expect(ws().rowOrder).toHaveLength(0);
-      expect(ws().colOrder).toHaveLength(0);
+      expect(ws().rowAxis).toHaveLength(0);
+      expect(ws().colAxis).toHaveLength(0);
     };
     return { controller, ws, expectNoAxisEntries };
   };

@@ -157,7 +157,7 @@ test("charts the rows a sparse worksheet shows, inserted ones included", () => {
   writeWorksheetCell(sheet, { r: at, c: 2 }, { v: "Cost" });
   writeWorksheetCell(sheet, { r: at + 1, c: 1 }, { v: "Rent" });
   writeWorksheetCell(sheet, { r: at + 1, c: 2 }, { v: "700" });
-  sheet.rowOrder.push("rnew1@3");
+  sheet.rowAxis!.push("rnew1@3");
 
   const root = {
     tabs: { t: { id: "t", name: "S", type: "sheet" as const } },

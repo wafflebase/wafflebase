@@ -4,13 +4,17 @@ import {
   formatAxisRemoval,
   formatAxisToken,
   isSparseWorksheet,
+  outgrowsDenseAxis,
   parseAxisToken,
   parseNumberedAxisId,
 } from './axis-index';
-import type { WorksheetGridShape } from './worksheet-record';
+import {
+  createWorksheetAxisId,
+  type WorksheetGridShape,
+} from './worksheet-record';
 
 /**
- * Edits to a sparse axis. Each one stores only what it changes, so its cost
+ * Edits to an axis. On a sparse one, each stores only what it changes, so its cost
  * does not depend on how far down the sheet it lands.
  * See docs/design/sheets/sparse-axis.md.
  */
@@ -18,12 +22,91 @@ import type { WorksheetGridShape } from './worksheet-record';
 function orderOf(ws: WorksheetGridShape, axis: Axis): string[] {
   // Read back after assigning: on a Yorkie proxy `??=` answers the plain value
   // that was assigned, and edits to it are lost.
+  if (isSparseWorksheet(ws)) {
+    if (axis === 'row') {
+      if (!ws.rowAxis) ws.rowAxis = [];
+      return ws.rowAxis;
+    }
+    if (!ws.colAxis) ws.colAxis = [];
+    return ws.colAxis;
+  }
   if (axis === 'row') {
     if (!ws.rowOrder) ws.rowOrder = [];
-    return ws.rowOrder;
+    return ws.rowOrder as string[];
   }
   if (!ws.colOrder) ws.colOrder = [];
-  return ws.colOrder;
+  return ws.colOrder as string[];
+}
+
+/**
+ * The IDs of a dense axis for a sparse one, which lists each ID once. Where two
+ * users moved one row, the dense order lists it twice and shows its cells at
+ * the last place, so the earlier ones become new, blank rows.
+ */
+function distinctIds(ids: string[], prefix: 'r' | 'c'): string[] {
+  const existing = new Set(ids);
+  if (existing.size === ids.length) return ids;
+  const last = new Map(ids.map((id, i) => [id, i]));
+  return ids.map((id, i) => {
+    if (last.get(id) === i) return id;
+    const blank = createWorksheetAxisId(prefix, existing);
+    existing.add(blank);
+    return blank;
+  });
+}
+
+/**
+ * Makes a dense worksheet sparse. Every row and column keeps its ID, so nothing
+ * that refers to a cell changes.
+ *
+ * The order moves to new fields and leaves a non-array behind. A client that
+ * predates the format would append random IDs to an array and push every
+ * numbered row down; this way its writes throw and change nothing.
+ */
+export function makeWorksheetSparse(ws: WorksheetGridShape): void {
+  if (isSparseWorksheet(ws)) return;
+  const idsOf = (axis: Axis) => Array.from(orderOf(ws, axis)) as string[];
+  ws.rowAxis = distinctIds(idsOf('row'), 'r');
+  ws.colAxis = distinctIds(idsOf('column'), 'c');
+  ws.rowOrder = {};
+  ws.colOrder = {};
+  ws.axisVersion = 2;
+}
+
+/**
+ * Makes sure the first `length` rows have IDs. A dense axis gets an entry for
+ * each missing one, unless there are so many that the worksheet turns sparse.
+ */
+export function coverAxis(
+  ws: WorksheetGridShape,
+  axis: Axis,
+  length: number,
+): void {
+  // A sparse axis already has an ID for every row and column.
+  if (isSparseWorksheet(ws)) return;
+  if (outgrowsDenseAxis(ws, axis, length)) {
+    makeWorksheetSparse(ws);
+    return;
+  }
+  listAxis(ws, axis, length);
+}
+
+/** Lists an ID for each of the first `length` rows of a dense axis. */
+export function listAxis(
+  ws: WorksheetGridShape,
+  axis: Axis,
+  length: number,
+): void {
+  if (isSparseWorksheet(ws)) return;
+  const order = orderOf(ws, axis);
+  if (order.length >= length) return;
+  const prefix = axis === 'row' ? 'r' : 'c';
+  const existing = new Set(order);
+  while (order.length < length) {
+    const id = createWorksheetAxisId(prefix, existing);
+    existing.add(id);
+    order.push(id);
+  }
 }
 
 /** Axis IDs that can be tested without listing them. */

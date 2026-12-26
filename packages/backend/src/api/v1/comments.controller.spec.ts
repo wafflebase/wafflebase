@@ -391,7 +391,7 @@ describe('ApiV1CommentsController on a sparse worksheet', () => {
       colId: 'c_2',
       ref: 'B1000000',
     });
-    expect(ws.rowOrder).toEqual([]);
+    expect(ws.rowAxis).toEqual([]);
 
     const refs = async () =>
       (await controller.list(WS, DOC)).threads.map((t) => t.anchor.ref);
@@ -400,7 +400,7 @@ describe('ApiV1CommentsController on a sparse worksheet', () => {
     shift(ws, 'column', 1, 1);
     expect(await refs()).toEqual(['C999998']);
     // Removed by a peer, whose edit did not see this thread to delete it.
-    ws.rowOrder.push('-1000000-1000000');
+    ws.rowAxis!.push('-1000000-1000000');
     expect(await refs()).toEqual([null]);
   });
 

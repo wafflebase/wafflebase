@@ -95,7 +95,7 @@ describe('axisTranslator', () => {
   it('follows numbered rows on a sparse axis', () => {
     const before = AxisIndex.from({ axisVersion: 2 }, 'row');
     const after = AxisIndex.from(
-      { axisVersion: 2, rowOrder: ['ra@2', '-4-4'] },
+      { axisVersion: 2, rowAxis: ['ra@2', '-4-4'] },
       'row',
     );
     const toNow = axisTranslator(before, after);

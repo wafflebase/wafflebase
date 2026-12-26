@@ -5,11 +5,12 @@ import type { RangeStylePatch } from '../worksheet/range-styles';
 import {
   AxisIndex,
   isSparseWorksheet,
+  storedAxisOrder,
   worksheetAxes,
   type WorksheetAxes,
 } from './axis-index';
 import type { CellAnchor } from './anchor-conversion';
-import { insertAxisIds } from './axis-edit';
+import { coverAxis, insertAxisIds } from './axis-edit';
 import {
   createWorksheetAxisId,
   createWorksheetCellKey,
@@ -30,39 +31,20 @@ export type WorksheetStyleShape = WorksheetGridShape & {
   rangeStyles?: RangeStylePatch[];
 };
 
-function ensureAxisLength(
-  ws: WorksheetGridShape,
-  axis: Axis,
-  minLength: number,
-): void {
-  const order = axis === 'row' ? (ws.rowOrder ??= []) : (ws.colOrder ??= []);
-  const prefix = axis === 'row' ? 'r' : 'c';
-  if (order.length >= minLength) {
-    return;
-  }
-  const existing = new Set(order);
-
-  while (order.length < minLength) {
-    const id = createWorksheetAxisId(prefix, existing);
-    existing.add(id);
-    order.push(id);
-  }
-}
-
 function ensureWorksheetGrid(
   ws: WorksheetGridShape,
   minRef?: Ref,
 ): void {
   ws.cells ??= {};
+  if (isSparseWorksheet(ws)) return;
   ws.rowOrder ??= [];
   ws.colOrder ??= [];
-  ws.nextRowId ??= ws.rowOrder.length + 1;
-  ws.nextColId ??= ws.colOrder.length + 1;
+  ws.nextRowId ??= (storedAxisOrder(ws, 'row')?.length ?? 0) + 1;
+  ws.nextColId ??= (storedAxisOrder(ws, 'column')?.length ?? 0) + 1;
 
-  // A sparse axis already has an ID for every row and column.
-  if (minRef && !isSparseWorksheet(ws)) {
-    ensureAxisLength(ws, 'row', minRef.r);
-    ensureAxisLength(ws, 'column', minRef.c);
+  if (minRef) {
+    coverAxis(ws, 'row', minRef.r);
+    coverAxis(ws, 'column', minRef.c);
   }
 }
 
@@ -79,6 +61,8 @@ function ensureWorksheetGrid(
  * returns immediately. Inside a Yorkie `doc.update` the scan goes through a
  * proxy and costs far more: appending 5,000 one-column rows to a 10,000-row
  * sheet blocked the thread for about 12s.
+ *
+ * This can make the worksheet sparse, so take `sparseAxes(ws)` after it.
  */
 export function ensureWorksheetExtent(
   ws: WorksheetGridShape,
@@ -107,8 +91,8 @@ export function worksheetCellKeyAt(
     rowId = rows.idAt(ref.r);
     colId = cols.idAt(ref.c);
   } else {
-    rowId = ws.rowOrder?.[ref.r - 1];
-    colId = ws.colOrder?.[ref.c - 1];
+    rowId = storedAxisOrder(ws, 'row')?.[ref.r - 1];
+    colId = storedAxisOrder(ws, 'column')?.[ref.c - 1];
   }
   return rowId && colId ? createWorksheetCellKey(rowId, colId) : undefined;
 }
@@ -180,8 +164,6 @@ export function getWorksheetEntries(
   ws: WorksheetGridShape,
   axes?: WorksheetAxes,
 ): Array<[Sref, Cell]> {
-  const rowOrder = ws.rowOrder ?? [];
-  const colOrder = ws.colOrder ?? [];
   const rowIndex = new Map<string, number>();
   const colIndex = new Map<string, number>();
 
@@ -191,6 +173,8 @@ export function getWorksheetEntries(
       : worksheetAxes(ws)
     : undefined;
   if (!sparse) {
+    const rowOrder = storedAxisOrder(ws, 'row') ?? [];
+    const colOrder = storedAxisOrder(ws, 'column') ?? [];
     rowOrder.forEach((rowId, index) => rowIndex.set(rowId, index + 1));
     colOrder.forEach((colId, index) => colIndex.set(colId, index + 1));
   }
@@ -397,7 +381,7 @@ function findAppendPosition(
     return { index, existing };
   }
 
-  const order = (axis === 'row' ? ws.rowOrder : ws.colOrder) ?? [];
+  const order = storedAxisOrder(ws, axis) ?? [];
   order.forEach((id, i) => {
     existing.add(id);
     if (withData.has(id)) {
@@ -529,7 +513,7 @@ export function readWorksheetRowEntriesByColumnIds(
   }
 
   const start = Math.max(0, fromRow - 1);
-  (ws.rowOrder ?? []).forEach((rowId, i) => {
+  (storedAxisOrder(ws, 'row') ?? []).forEach((rowId, i) => {
     if (i < start) {
       return;
     }

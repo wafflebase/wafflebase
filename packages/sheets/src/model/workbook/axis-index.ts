@@ -16,15 +16,41 @@ import type { WorksheetGridShape } from './worksheet-record';
 const AnchorSeparator = '@';
 const RemovalPrefix = '-';
 /**
- * Stored positions have at most 12 digits and IDs up to 15, so an ID computed
- * past the furthest stored position still parses.
+ * Removals have at most 11 digits, anchors 12 and IDs 15. So a row numbered
+ * past the furthest removal can still be an anchor, and its ID still parses.
  */
 const StoredPosition = '[1-9]\\d{0,11}';
 const AnchorPattern = new RegExp(`^${StoredPosition}$`);
-const RemovalPattern = new RegExp(`^-(${StoredPosition})-(${StoredPosition})$`);
+const RemovalPattern = /^-([1-9]\d{0,10})-([1-9]\d{0,10})$/;
+
+/**
+ * How far past its last ID a dense axis may still grow. Each row up to the
+ * target costs an entry, so a write further out makes the worksheet sparse.
+ */
+export const MaxAxisCoverage = 10000;
 
 export function isSparseWorksheet(ws: WorksheetGridShape): boolean {
   return ws.axisVersion === 2;
+}
+
+/** The stored order of `axis`: IDs when dense, tokens when sparse. */
+export function storedAxisOrder(
+  ws: WorksheetGridShape,
+  axis: Axis,
+): string[] | undefined {
+  if (isSparseWorksheet(ws)) return axis === 'row' ? ws.rowAxis : ws.colAxis;
+  return (axis === 'row' ? ws.rowOrder : ws.colOrder) as string[] | undefined;
+}
+
+/** Whether covering `length` would take a dense axis past its growth limit. */
+export function outgrowsDenseAxis(
+  ws: WorksheetGridShape,
+  axis: Axis,
+  length: number,
+): boolean {
+  if (isSparseWorksheet(ws)) return false;
+  const stored = storedAxisOrder(ws, axis)?.length ?? 0;
+  return length - stored > MaxAxisCoverage;
 }
 
 export function numberedAxisId(axis: Axis, n: number): string {
@@ -147,7 +173,7 @@ export class AxisIndex {
   }
 
   static from(ws: WorksheetGridShape, axis: Axis): AxisIndex {
-    const order = (axis === 'row' ? ws.rowOrder : ws.colOrder) ?? [];
+    const order = storedAxisOrder(ws, axis) ?? [];
     // Copied: a Yorkie array is a proxy, and this index outlives the read.
     const tokens = Array.from(order) as string[];
     return isSparseWorksheet(ws)

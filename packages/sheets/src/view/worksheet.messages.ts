@@ -38,6 +38,8 @@ export const sheetsViewMessages = defineMessages({
         "Can't move a merged cell across a frozen row or column.",
       'merge-autofill':
         "Can't autofill across merged cells. Unmerge them first.",
+      'insert-off-grid':
+        "Can't insert here. It would push cells past the end of the sheet.",
     } satisfies Record<RangeOpRefusal, string>,
     datePicker: {
       previousMonth: 'Previous month',
@@ -99,6 +101,8 @@ export const sheetsViewMessages = defineMessages({
         '병합된 셀은 고정된 행이나 열에 걸쳐 옮길 수 없습니다.',
       'merge-autofill':
         '병합된 셀에 걸쳐 자동 채우기를 할 수 없습니다. 병합을 먼저 해제하세요.',
+      'insert-off-grid':
+        '여기에 삽입하면 셀이 시트 끝을 벗어나므로 삽입할 수 없습니다.',
     },
     datePicker: {
       previousMonth: '이전 달',

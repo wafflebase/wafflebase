@@ -5,6 +5,8 @@ import {
   AxisIndex,
   createSpreadsheetDocument,
   createWorksheet,
+  isSparseWorksheet,
+  storedAxisOrder,
   toSref,
   type Worksheet,
 } from "@wafflebase/sheets";
@@ -81,8 +83,8 @@ describe("YorkieStore on a sparse worksheet", () => {
     await store.set(ref, { v: "far" });
     store.ensureAxisOrder(LastRow, 500);
 
-    expect([...sheetOf(doc).rowOrder]).toEqual([]);
-    expect([...sheetOf(doc).colOrder]).toEqual([]);
+    expect([...sheetOf(doc).rowAxis!]).toEqual([]);
+    expect([...sheetOf(doc).colAxis!]).toEqual([]);
     expect(Object.keys(sheetOf(doc).cells)).toEqual(["r_1000000|c_500"]);
     expect(await store.get(ref)).toEqual({ v: "far" });
     expect(await store.has(ref)).toBe(true);
@@ -104,7 +106,7 @@ describe("YorkieStore on a sparse worksheet", () => {
     await store.set({ r: 7, c: 2 }, { v: "b" });
     store.endBatch();
 
-    expect([...sheetOf(doc).rowOrder]).toEqual([]);
+    expect([...sheetOf(doc).rowAxis!]).toEqual([]);
     expect(await store.get({ r: LastRow, c: 1 })).toEqual({ v: "a" });
     expect(await store.get({ r: 7, c: 2 })).toEqual({ v: "b" });
   });
@@ -170,7 +172,7 @@ describe("YorkieStore on a sparse worksheet", () => {
 
     await store.shiftCells("row", 10, -1000);
 
-    expect([...sheetOf(doc).rowOrder]).toEqual(["-10-1009"]);
+    expect([...sheetOf(doc).rowAxis!]).toEqual(["-10-1009"]);
     expect(await store.get({ r: 499_000, c: 1 })).toEqual({ v: "x" });
   });
 
@@ -187,6 +189,102 @@ describe("YorkieStore on a sparse worksheet", () => {
     await store.undo();
     expect(await store.get({ r: 1, c: 5 })).toEqual({ v: "x" });
     expectFresh(store, doc);
+  });
+});
+
+describe("YorkieStore switching a worksheet to a sparse axis", () => {
+  it("writes and undoes the last row at once, keeping what was there", async () => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    await fill(store, 6);
+    const before = store.getAxisIndex("row").slice(1, 6);
+
+    await store.set({ r: LastRow, c: 1 }, { v: "far" });
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(true);
+    expect(sheetOf(doc).rowAxis).toHaveLength(6);
+    expect(store.getAxisIndex("row").slice(1, 6)).toEqual(before);
+    expect(await columnA(store, 6)).toEqual(["1", "2", "3", "4", "5", "6"]);
+
+    // Only the write is on the stack, not the switch or anything older.
+    await store.undo();
+    expect(await store.get({ r: LastRow, c: 1 })).toBeUndefined();
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(true);
+    expect(store.canUndo()).toBe(false);
+    await store.redo();
+    expect(await store.get({ r: LastRow, c: 1 })).toEqual({ v: "far" });
+    expectFresh(store, doc);
+  });
+
+  it.each([
+    ["an open tab that cannot read the format", { username: "old" }, false],
+    ["one that can", { username: "new", readsSparseAxis: true }, true],
+    ["an API client, which has no user", {}, true],
+  ])("asks its peers first: %s", async (_, presence, sparse) => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    vi.spyOn(doc, "getOthersPresences").mockReturnValue([
+      { clientID: "peer", presence: presence as UserPresence },
+    ]);
+    await store.set({ r: 12_000, c: 1 }, { v: "far" });
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(sparse);
+    expect(storedAxisOrder(sheetOf(doc), "row")).toHaveLength(
+      sparse ? 0 : 12_000,
+    );
+    expect(await store.get({ r: 12_000, c: 1 })).toEqual({ v: "far" });
+  });
+
+  it("leaves a worksheet dense for writes near its rows", async () => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    await store.set({ r: 200, c: 30 }, { v: "x" });
+    await store.set({ r: 10_200, c: 1 }, { v: "x" });
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(false);
+    expect(sheetOf(doc).rowOrder).toHaveLength(10_200);
+    expect(store.canUndo()).toBe(true);
+  });
+
+  const far: Record<string, (store: YorkieStore) => Promise<unknown>> = {
+    paste: (s) =>
+      s.setGrid(new Map([["A1", { v: "a" }], [`B${LastRow}`, { v: "b" }]])),
+    batch: async (s) => {
+      s.beginBatch();
+      await s.set({ r: LastRow, c: 1 }, { v: "x" });
+      s.endBatch();
+    },
+    insert: (s) => s.shiftCells("row", LastRow, 1),
+    move: (s) => s.moveCells("row", 2, 1, LastRow),
+    column: (s) => s.set({ r: 1, c: 18_000 }, { v: "x" }),
+  };
+  it.each(Object.keys(far))("switches for a far %s, which can be undone", async (kind) => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    await fill(store, 3);
+    await far[kind](store);
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(true);
+    expect(store.canUndo()).toBe(true);
+    await store.undo();
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(true);
+    expect(await columnA(store, 4)).toEqual(["1", "2", "3", ""]);
+    expectFresh(store, doc);
+  });
+
+  it("does not switch for a far clear", async () => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    await store.setGrid(new Map([[`A${LastRow}`, {}]]));
+    await store.set({ r: LastRow, c: 1 }, {});
+    expect(isSparseWorksheet(sheetOf(doc))).toBe(false);
+  });
+
+  it("keeps the undo stack when a sparse tab is added", async () => {
+    const doc = createDoc();
+    const store = new YorkieStore(doc, Tab);
+    await store.set({ r: 1, c: 1 }, { v: "x" });
+    doc.update((root) => {
+      root.sheets["tab-2"] = createWorksheet({ axisVersion: 2 });
+    });
+    await store.undo();
+    expect(store.canUndo()).toBe(true);
   });
 });
 
@@ -231,7 +329,10 @@ describe.each([
     expectFresh(store, doc);
 
     doc.update((root) => {
-      root.sheets[Tab] = createWorksheet({ ...ws, rowOrder: ["rz", "ry"] });
+      root.sheets[Tab] = createWorksheet({
+        ...ws,
+        ["axisVersion" in ws ? "rowAxis" : "rowOrder"]: ["rz", "ry"],
+      });
     });
     expect(store.getAxisIndex("row").slice(1, 2)).toEqual(["rz", "ry"]);
   });
@@ -262,7 +363,7 @@ describe.each([
       store.getAxisIndex("row");
       // The store hears of this insert before the edit that caused it.
       doc.update((root) => {
-        root.sheets[Tab].rowOrder.splice(0, 0, "rnest");
+        storedAxisOrder(root.sheets[Tab], "row")!.splice(0, 0, "rnest");
       });
     });
     const store = new YorkieStore(doc, Tab);

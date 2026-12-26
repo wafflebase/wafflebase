@@ -1,3 +1,4 @@
+import { storedAxisOrder } from '../../src/model/workbook/axis-index';
 import { describe, it, expect } from 'vitest';
 import {
   appendWorksheetColumns,
@@ -37,8 +38,8 @@ describe('appendWorksheetRows', () => {
     // Rows 3-5 exist and row 4 carries a style-only cell: not data.
     writeWorksheetCell(ws, { r: 4, c: 1 }, { s: { b: true } });
     writeWorksheetCell(ws, { r: 5, c: 1 }, { v: '' });
-    const before = [...ws.rowOrder!];
-    const [colA, colB] = ws.colOrder!;
+    const before = [...storedAxisOrder(ws, 'row')!];
+    const [colA, colB] = storedAxisOrder(ws, 'column')!;
 
     const ids = appendWorksheetRows(ws, [
       { [colA]: { v: 'x' }, [colB]: { v: 'y' } },
@@ -64,8 +65,8 @@ describe('appendWorksheetRows', () => {
   it('counts a formula-only cell as data', () => {
     const ws = grid([['h']]);
     writeWorksheetCell(ws, { r: 3, c: 1 }, { f: '=1+1' });
-    const ids = appendWorksheetRows(ws, [{ [ws.colOrder![0]]: { v: 'n' } }]);
-    expect(ws.rowOrder!.indexOf(ids[0])).toBe(3);
+    const ids = appendWorksheetRows(ws, [{ [storedAxisOrder(ws, 'column')![0]]: { v: 'n' } }]);
+    expect(storedAxisOrder(ws, 'row')!.indexOf(ids[0])).toBe(3);
   });
 
   it('starts at the first row of an empty sheet', () => {
@@ -86,8 +87,8 @@ describe('appendWorksheetRows', () => {
   it('starts at the first row when the axis is materialized but empty', () => {
     const ws: WorksheetGridShape = {};
     writeWorksheetCell(ws, { r: 3, c: 1 }, { s: { b: true } });
-    const ids = appendWorksheetRows(ws, [{ [ws.colOrder![0]]: { v: 'x' } }]);
-    expect(ws.rowOrder![0]).toBe(ids[0]);
+    const ids = appendWorksheetRows(ws, [{ [storedAxisOrder(ws, 'column')![0]]: { v: 'x' } }]);
+    expect(storedAxisOrder(ws, 'row')![0]).toBe(ids[0]);
     expect(getWorksheetCell(ws, { r: 1, c: 1 })).toEqual({ v: 'x' });
   });
 
@@ -101,12 +102,12 @@ describe('appendWorksheetRows', () => {
 
   it('never reuses an id that still keys a cell', () => {
     const ws = grid([['a'], ['b']]);
-    const orphan = ws.rowOrder![1];
+    const orphan = storedAxisOrder(ws, 'row')![1];
     const removed = deleteWorksheetAxis(createWorksheetFrom(ws), 'row', 2, 1);
     expect(removed.has(orphan)).toBe(true);
     // Re-add an orphaned cell under the removed id, as a concurrent
     // writer's late cell write would leave behind.
-    ws.cells![createWorksheetCellKey(orphan, ws.colOrder![0])] = { v: 'late' };
+    ws.cells![createWorksheetCellKey(orphan, storedAxisOrder(ws, 'column')![0])] = { v: 'late' };
 
     for (let i = 0; i < 50; i++) {
       const [id] = appendWorksheetRows(ws, [{}]);
@@ -120,7 +121,7 @@ describe('appendWorksheetRows', () => {
     for (let i = 0; i < 200; i++) {
       appendWorksheetRows(ws, [{ [col]: { v: String(i) } }]);
     }
-    expect(new Set(ws.rowOrder).size).toBe(200);
+    expect(new Set(storedAxisOrder(ws, 'row')!).size).toBe(200);
     expect(readWorksheetRowsByColumnIds(ws, [col]).map(([v]) => v)).toEqual(
       Array.from({ length: 200 }, (_, i) => String(i)),
     );
@@ -128,7 +129,7 @@ describe('appendWorksheetRows', () => {
 
   it('returns no ids for no rows', () => {
     const ws = grid([['a']]);
-    const before = [...ws.rowOrder!];
+    const before = [...storedAxisOrder(ws, 'row')!];
     expect(appendWorksheetRows(ws, [])).toEqual([]);
     expect(ws.rowOrder).toEqual(before);
   });
@@ -138,7 +139,7 @@ describe('appendWorksheetColumns', () => {
   it('inserts after the last column holding data', () => {
     const ws = grid([['a', '', 'c']]);
     writeWorksheetCell(ws, { r: 1, c: 5 }, { s: { b: true } });
-    const before = [...ws.colOrder!];
+    const before = [...storedAxisOrder(ws, 'column')!];
 
     const ids = appendWorksheetColumns(ws, 2);
 
@@ -174,7 +175,7 @@ describe('readWorksheetRowsByColumnIds', () => {
       ['', 'b-only-unread', ''],
       ['c', '', 'e'],
     ]);
-    const [colA, , colC] = ws.colOrder!;
+    const [colA, , colC] = storedAxisOrder(ws, 'column')!;
 
     expect(readWorksheetRowsByColumnIds(ws, [colC, colA])).toEqual([
       ['h3', 'h1'],
@@ -185,7 +186,7 @@ describe('readWorksheetRowsByColumnIds', () => {
 
   it('starts at fromRow', () => {
     const ws = grid([['h'], ['1'], ['2']]);
-    const [col] = ws.colOrder!;
+    const [col] = storedAxisOrder(ws, 'column')!;
     expect(readWorksheetRowsByColumnIds(ws, [col], 2)).toEqual([['1'], ['2']]);
     expect(readWorksheetRowsByColumnIds(ws, [col], 4)).toEqual([]);
   });

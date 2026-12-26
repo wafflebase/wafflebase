@@ -1,4 +1,4 @@
-import { getWorksheetCell, MAX_IMPORT_CELLS } from "@wafflebase/sheets";
+import { getWorksheetCell, MAX_IMPORT_CELLS, storedAxisOrder } from "@wafflebase/sheets";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   __setChunkBytesForTest,
@@ -206,7 +206,7 @@ describe("parseCsvFile — encoding", () => {
 
     const result = await importCsv(fileOf("k.csv", bytes));
     // Row HALF's first cell: read back as CP949 it is 가가, as UTF-8 it is not.
-    const korean_row = result.worksheet.rowOrder.findIndex((_, i) => {
+    const korean_row = storedAxisOrder(result.worksheet, "row")!.findIndex((_, i) => {
       const cell = cellAt(result, i + 1, 1);
       return cell?.v === "가가";
     });

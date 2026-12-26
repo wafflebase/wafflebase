@@ -4,6 +4,7 @@ import {
   parseWorksheetCellKey,
   safeWorksheetRecordEntries,
   sparseAxes,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import type {
   CellStyle,
@@ -189,8 +190,8 @@ export function cellStyleOverrides(
   const colIndex = new Map<string, number>();
   const sparse = sparseAxes(ws);
   if (!sparse) {
-    (ws.rowOrder ?? []).forEach((id, i) => rowIndex.set(id, i + 1));
-    (ws.colOrder ?? []).forEach((id, i) => colIndex.set(id, i + 1));
+    (storedAxisOrder(ws, 'row') ?? []).forEach((id, i) => rowIndex.set(id, i + 1));
+    (storedAxisOrder(ws, 'column') ?? []).forEach((id, i) => colIndex.set(id, i + 1));
   }
 
   const out: CellStyleOverride[] = [];
