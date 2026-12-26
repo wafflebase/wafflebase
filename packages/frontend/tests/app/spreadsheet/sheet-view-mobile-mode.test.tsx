@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@yorkie-js/react', () => ({
   useDocument: () => ({ doc: fakeDoc, loading: false, error: undefined }),
@@ -386,6 +386,17 @@ describe('SheetView mobile edit panel', () => {
     expect(field).toHaveValue('below');
   });
 
+  it('writes nothing when the selection moves right after Cancel', async () => {
+    const field = await openAndType('12');
+    act(() => {
+      screen.getByRole('button', { name: 'Cancel editing' }).click();
+      // Before React re-renders without the panel.
+      moveTo({ r: 4, c: 3 });
+    });
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+    expect(field).not.toBeInTheDocument();
+  });
+
   it('keeps a rejected value in the panel', async () => {
     const field = await openAndType('12');
     (
@@ -409,5 +420,93 @@ describe('SheetView mobile edit panel', () => {
     now.mockRestore();
     act(() => void screen.getByRole('button', { name: 'Cancel editing' }).click());
     expect(externalEditor).toBeNull();
+  });
+});
+
+describe('SheetView comment sheet on a phone', () => {
+  const ROOT_BOTTOM = 800;
+  let sheetTop: number;
+  let resized: Set<() => void>;
+
+  beforeEach(() => {
+    sheetTop = 500;
+    resized = new Set();
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private cb: () => void) {}
+        observe() {
+          resized.add(this.cb);
+        }
+        unobserve() {}
+        disconnect() {
+          resized.delete(this.cb);
+        }
+      },
+    );
+    // jsdom has no layout.
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+      () => sheetTop,
+    );
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 390, bottom: ROOT_BOTTOM, width: 390, height: ROOT_BOTTOM,
+    } as DOMRect);
+    const sheet = fakeRoot.sheets[TAB_ID];
+    sheet.rowOrder = ['r1'];
+    sheet.colOrder = ['c1'];
+    sheet.comments = {
+      t: {
+        id: 't',
+        anchor: { rowId: 'r1', colId: 'c1' },
+        resolved: false,
+        createdAt: 0,
+        comments: [
+          {
+            id: 'c',
+            author: { userId: '1', username: 'kim' },
+            body: 'Check this',
+            createdAt: 0,
+          },
+        ],
+      },
+    };
+  });
+
+  afterEach(() => {
+    fakeRoot.sheets[TAB_ID].comments = {};
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const resize = () => act(() => [...resized].forEach((cb) => cb()));
+
+  it('gives up the room it covers, and keeps the cell above it', async () => {
+    const { container } = await mountSheet();
+    const room = () =>
+      container.querySelector<HTMLElement>('.shrink-0[aria-hidden][style*="height"]');
+    expect(room()).toBeNull();
+
+    act(() => moveTo({ r: 1, c: 1 }));
+    expect(screen.getByRole('dialog', { name: 'Comments' })).toBeInTheDocument();
+    expect(room()).toHaveStyle({ height: '300px' });
+
+    // The keyboard lifts the sheet, and the grid gets shorter.
+    sheetTop = 350;
+    const reveal = fakeSheet.revealActiveCell as ReturnType<typeof vi.fn>;
+    reveal.mockClear();
+    resize();
+    expect(room()).toHaveStyle({ height: '450px' });
+    expect(reveal).toHaveBeenCalled();
+
+    act(() => screen.getByRole('button', { name: 'Close' }).click());
+    expect(room()).toBeNull();
+    reveal.mockClear();
+    resize();
+    expect(reveal).not.toHaveBeenCalled();
   });
 });

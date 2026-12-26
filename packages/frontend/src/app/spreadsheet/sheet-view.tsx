@@ -1177,6 +1177,8 @@ export function SheetView({
   );
 
   const handleMobileEditCancel = useCallback(() => {
+    // A selection move before the re-render would commit what was cancelled.
+    mobileEditStateRef.current = null;
     setMobileEditState(null);
   }, []);
 

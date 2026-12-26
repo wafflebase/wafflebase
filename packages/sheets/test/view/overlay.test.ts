@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { toSref } from '../../src/model/core/coordinates';
 import { MergeSpan, Range, Ref } from '../../src/model/core/types';
 import { worksheetAxes } from '../../src/model/workbook/axis-index';
@@ -138,5 +138,40 @@ describe('Overlay peer cursors', () => {
         { r: 1_000_000, c: 3 },
       ],
     ]);
+  });
+});
+
+describe('Overlay resize grip', () => {
+  const draw = (extra: object) => {
+    const ctx = {
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      ...extra,
+    };
+    const { renderResizeGrip } = Overlay.prototype as unknown as {
+      renderResizeGrip(ctx: object, grip: object): void;
+    };
+    renderResizeGrip.call({ getThemeColor: () => '#000' }, ctx, {
+      axis: 'column',
+      x: 100,
+      y: 20,
+    });
+    return ctx;
+  };
+
+  it('is rounded', () => {
+    const roundRect = vi.fn();
+    const ctx = draw({ roundRect });
+    expect(roundRect).toHaveBeenCalledWith(97, 11.5, 6, 17, 3);
+    expect(ctx.rect).not.toHaveBeenCalled();
+  });
+
+  // Safari before 16.4. A throw would lose the whole overlay.
+  it('is square where the canvas has no roundRect', () => {
+    const ctx = draw({});
+    expect(ctx.rect).toHaveBeenCalledWith(97, 11.5, 6, 17);
+    expect(ctx.fill).toHaveBeenCalled();
   });
 });

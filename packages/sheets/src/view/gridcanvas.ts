@@ -48,6 +48,7 @@ import {
   getTextBlockHeight,
   toLineStartX,
 } from './layout';
+import { roundRectPath } from './utils/round-rect';
 
 /**
  * A hyperlink span resolved to absolute grid coordinates by the painter, and
@@ -1388,7 +1389,7 @@ export class GridCanvas {
       const by = cy - btnH / 2;
 
       ctx.beginPath();
-      ctx.roundRect(bx, by, btnW, btnH, HiddenBtnRadius);
+      roundRectPath(ctx, bx, by, btnW, btnH, HiddenBtnRadius);
       ctx.fillStyle = bgColor;
       ctx.fill();
       if (isHover) {
@@ -1423,7 +1424,7 @@ export class GridCanvas {
       const by = cy - btnH / 2;
 
       ctx.beginPath();
-      ctx.roundRect(bx, by, btnW, btnH, HiddenBtnRadius);
+      roundRectPath(ctx, bx, by, btnW, btnH, HiddenBtnRadius);
       ctx.fillStyle = bgColor;
       ctx.fill();
       if (isHover) {
