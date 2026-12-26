@@ -145,7 +145,7 @@ wafflebase sheets merges set <doc-id> < merges.json
 | `merges` | Map of top-left cell to `{ "rs": rows, "cs": columns }` | Replaces all merges |
 | `conditional-formats` | Array of rules | Replaces all rules |
 | `data-validations` | Array of rules | Replaces all rules |
-| `charts` | Array of charts | Replaces all charts |
+| `charts` | Array of charts | Replaces all charts; `update` and `delete` change one |
 | `images` | Array of floating images | Replaces all images |
 | `filter` | The filter, or `null` | Replaces it; `null` removes it |
 | `pivot` | The pivot table definition, or `null` | Replaces it; `null` removes it |
@@ -166,7 +166,14 @@ wafflebase sheets column-widths set <doc-id> --data '{"1": 160}'
 `styles`, `merges`, `conditional-formats`, `data-validations`, `charts`, `images`, and `hidden` replace everything stored. Run the matching `get` first and edit its output.
 :::
 
-For the fields of a chart, rule, filter, or pivot table, run `wafflebase schema sheets.charts.set` (or the matching command). To place an image, upload it first; see [Put an image on a sheet](/developers/cli/files-and-images#put-an-image-on-a-sheet).
+To change or delete one chart and keep the rest, give its ID from `charts get`. Nested objects are merged, and `null` puts an optional field back to automatic:
+
+```bash
+wafflebase sheets charts update <doc-id> <chart-id> --data '{"title": "Q3 sales", "valueAxis": {"min": 0, "max": null}}'
+wafflebase sheets charts delete <doc-id> <chart-id>
+```
+
+For the fields of a chart, run `wafflebase schema sheets.charts.get`; for a rule, filter, or pivot table, the schema of its `set` command. To place an image, upload it first; see [Put an image on a sheet](/developers/cli/files-and-images#put-an-image-on-a-sheet).
 
 ### Cell style keys
 

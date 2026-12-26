@@ -59,6 +59,7 @@ describe('tool catalog', () => {
     'search_documents',
     'read_document',
     'sheets_read_range',
+    'sheets_list_charts',
     'docs_list_blocks',
     'slides_list_elements',
     'list_chat_channels',
@@ -94,6 +95,7 @@ describe('tool catalog', () => {
     'sheets_add_tab',
     'sheets_rename_tab',
     'sheets_add_chart',
+    'sheets_update_chart',
     'sheets_add_conditional_format',
     'sheets_insert_image',
     'copy_document',
@@ -120,6 +122,7 @@ describe('tool catalog', () => {
     'chat_send_message',
     'forms_set_definition',
     'sheets_delete_tab',
+    'sheets_delete_chart',
     'board_delete_elements',
   ];
 
@@ -131,6 +134,7 @@ describe('tool catalog', () => {
     'notes_replace_text',
     'slides_set_text',
     'sheets_format_range',
+    'sheets_update_chart',
     'slides_set_notes',
     'board_update_elements',
     'slides_build',

@@ -119,7 +119,8 @@ wafflebase
 │       styles (style, range-styles) · sheet-style · column-styles ·
 │       row-styles · column-widths · row-heights · freeze · hidden ·
 │       merges (merge) · conditional-formats · data-validations ·
-│       charts (chart) · filter · pivot
+│       charts (chart) · filter · pivot. charts also has
+│       update / delete <doc-id> <chart-id> for one chart
 │
 ├── files (alias: file)                    Any file, stored as bytes
 │   └── upload / download / list / get / rename / delete
@@ -191,6 +192,7 @@ wafflebase sheets styles get abc-123
 echo '{"1":180,"2":90}' | wafflebase sheets column-widths set abc-123
 echo '{"rows":1,"cols":0}' | wafflebase sheets freeze set abc-123
 wafflebase sheets charts get abc-123 | wafflebase sheets charts set abc-123
+wafflebase sheets charts update abc-123 chart-1 --data '{"title":"Q3","valueAxis":{"min":0}}'
 
 # Rows and columns (delete removes rows/columns; clear empties a range)
 echo '{"range":"A2:C99"}' | wafflebase sheets clear abc-123

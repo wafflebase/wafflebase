@@ -22,9 +22,9 @@ const CARTESIAN_DATASET: ChartDataset = {
     { category: "Jun", series_A: 170, series_B: 180, series_C: 105 },
   ],
   series: [
-    { key: "series_A", label: "Revenue" },
-    { key: "series_B", label: "Expenses" },
-    { key: "series_C", label: "Profit" },
+    { key: "series_A", source: "A", label: "Revenue" },
+    { key: "series_B", source: "B", label: "Expenses" },
+    { key: "series_C", source: "C", label: "Profit" },
   ],
   config: {
     series_A: { label: "Revenue", color: "var(--color-primary)" },
@@ -42,12 +42,13 @@ const CARTESIAN_DATASET: ChartDataset = {
 };
 
 const PIE_DATASET: PieDataset = {
+  source: "A",
   entries: [
-    { name: "Electronics", value: 350, color: "#2563eb" },
-    { name: "Clothing", value: 200, color: "#60a5fa" },
-    { name: "Food", value: 180, color: "#3b82f6" },
-    { name: "Books", value: 120, color: "#93c5fd" },
-    { name: "Other", value: 80, color: "#bfdbfe" },
+    { name: "Electronics", pointKey: "c:Electronics", value: 350, color: "#2563eb" },
+    { name: "Clothing", pointKey: "c:Clothing", value: 200, color: "#60a5fa" },
+    { name: "Food", pointKey: "c:Food", value: 180, color: "#3b82f6" },
+    { name: "Books", pointKey: "c:Books", value: 120, color: "#93c5fd" },
+    { name: "Other", pointKey: "c:Other", value: 80, color: "#bfdbfe" },
   ],
 };
 
@@ -64,8 +65,8 @@ const SCATTER_DATASET: ChartDataset = {
     { category: 80, series_A: 85, series_B: 68 },
   ],
   series: [
-    { key: "series_A", label: "Group A" },
-    { key: "series_B", label: "Group B" },
+    { key: "series_A", source: "A", label: "Group A" },
+    { key: "series_B", source: "B", label: "Group B" },
   ],
   config: {
     series_A: { label: "Group A", color: "#2563eb" },
@@ -94,6 +95,7 @@ const BASE_SCENE: ChartScene = {
   rightAxis: [],
   dataset: CARTESIAN_DATASET,
   pie: { entries: [] },
+  options: {},
 };
 
 const CHART_SCENARIOS: ChartScenario[] = [
@@ -167,6 +169,82 @@ const CHART_SCENARIOS: ChartScenario[] = [
       pie: PIE_DATASET,
     },
   },
+  {
+    id: "chart-axis-options",
+    title: "Axis Options",
+    description:
+      "Axis titles, own limits and format, turned labels, and one bar in its own color.",
+    scene: {
+      ...BASE_SCENE,
+      options: {
+        gapWidth: 80,
+        text: { size: 10 },
+        legendText: { bold: true },
+        categoryAxis: { title: "Month", labelRotation: -45 },
+        valueAxis: {
+          title: "Amount",
+          min: 50,
+          max: 250,
+          majorUnit: 50,
+          minorGridlines: true,
+          numberFormat: "currency",
+          currency: "USD",
+          decimals: 0,
+          text: { italic: true, color: "#2563eb" },
+        },
+        seriesStyles: { A: { points: { "c:May": { color: "#dc2626" } } } },
+      },
+    },
+  },
+  {
+    id: "chart-analysis",
+    title: "Trendline and Error Bars",
+    description:
+      "A dashed smooth line with markers, a trendline with its equation, and error bars.",
+    scene: {
+      ...BASE_SCENE,
+      type: "line",
+      lines: ["series_A", "series_B", "series_C"],
+      options: {
+        seriesStyles: {
+          A: {
+            dash: "dash",
+            smooth: true,
+            marker: "diamond",
+            markerSize: 8,
+            lineWidth: 3,
+          },
+          B: {
+            trendline: "linear",
+            trendlineEquation: true,
+            trendlineRSquared: true,
+          },
+          C: { errorBars: "percent", errorValue: 15 },
+        },
+      },
+    },
+  },
+  {
+    id: "chart-donut-styled",
+    title: "Styled Donut Chart",
+    description:
+      "On a dark background, turned, with a smaller hole and a slice that stands off.",
+    scene: {
+      ...BASE_SCENE,
+      type: "pie",
+      donut: true,
+      showDataLabels: true,
+      legendPosition: "right",
+      pie: PIE_DATASET,
+      options: {
+        background: "#1f2937",
+        holeSize: 40,
+        firstAngle: 90,
+        dataLabels: { content: ["percent"], text: { size: 11, bold: true } },
+        seriesStyles: { A: { points: { "c:Clothing": { explode: 15 } } } },
+      },
+    },
+  },
 ];
 
 // ---- Components ----
@@ -184,7 +262,10 @@ function ChartScenarioCard({ scenario }: { scenario: ChartScenario }) {
         <CardDescription>{scenario.description}</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="h-[280px] w-full rounded-md border bg-background p-2">
+        <div
+          className="h-[280px] w-full rounded-md border bg-background p-2"
+          style={{ backgroundColor: scenario.scene.options.background }}
+        >
           <ChartCanvas scene={scenario.scene} label={scenario.title} />
         </div>
       </CardContent>

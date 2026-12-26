@@ -136,10 +136,11 @@ export class V1Client {
   }
 }
 
-/** Encode one path segment taken from tool input. */
-export function seg(value: string): string {
-  return encodeURIComponent(value);
-}
+/**
+ * Encodes one path segment taken from tool input. It refuses `.` and `..`,
+ * which `fetch` resolves: `charts/..` would be the tab itself.
+ */
+export { seg } from '@wafflebase/core/url';
 
 function parseJson(text: string): unknown {
   if (!text) return undefined;

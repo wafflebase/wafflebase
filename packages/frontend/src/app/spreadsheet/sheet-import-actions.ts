@@ -1,4 +1,5 @@
 import {
+  importedSheetTabId,
   importJsonText,
   importParquetFile,
   importXlsxWorkbook,
@@ -29,6 +30,8 @@ export type ImportedSpreadsheetFile = {
    */
   truncated?: boolean;
   rowCount?: number;
+  /** Charts of an `.xlsx` that sheets cannot show. Absent when there are none. */
+  skippedCharts?: number;
 };
 
 function fileExtension(fileName: string): string {
@@ -46,7 +49,7 @@ export function createSpreadsheetDocumentFromImportedSheets(
 
   const t = spreadsheetMessages().imports;
   importedSheets.forEach((sheet, index) => {
-    const tabId = `tab-${index + 1}`;
+    const tabId = importedSheetTabId(index);
     const tab: TabMeta = {
       id: tabId,
       name: getUniqueTabName(
@@ -136,9 +139,14 @@ export async function importXlsx(
       ? workspaceDrawingImageUploader(options.workspaceId)
       : undefined,
   });
+  const skippedCharts = importedSheets.reduce(
+    (count, sheet) => count + (sheet.skippedCharts?.length ?? 0),
+    0,
+  );
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,
+    ...(skippedCharts > 0 && { skippedCharts }),
   };
 }
 

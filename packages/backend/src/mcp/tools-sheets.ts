@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  applyChartPatch,
   NumberFormats,
   type CellStyle,
+  type ChartPatch,
   type ConditionalFormatOperator,
   type ConditionalFormatStyle,
   type Range,
   type RangeStylePatch,
+  type SheetChart,
 } from '@wafflebase/sheets';
 import {
   columnToLetters,
@@ -17,6 +20,13 @@ import {
   toA1,
   type RangeBounds,
 } from './a1';
+import {
+  assertFieldsApply,
+  chartFieldsOf,
+  chartLookArgs,
+  chartLookChanges,
+  chartView,
+} from './chart-tool-args';
 import { configuredPublicApiUrl } from '../oauth/oauth-config';
 import { json } from './render';
 import type { ToolDef, TabInfo } from './tools';
@@ -57,8 +67,12 @@ const MAX_FREEZE = 1000;
 const MAX_OBJECT_PX = 4000;
 
 const CHART_TYPES = ['bar', 'line', 'area', 'pie', 'scatter'] as const;
-const LEGEND_POSITIONS = ['top', 'bottom', 'right', 'left', 'none'] as const;
-const STACKINGS = ['none', 'stacked', 'percent'] as const;
+const chartId = z.string().min(1).describe('Chart id from sheets_list_charts');
+const chartRange = a1Range.describe('A1 range of the data, e.g. "A1:C13"');
+const chartAnchor = z
+  .string()
+  .describe('Cell the top-left corner sits on, e.g. "F2"');
+const chartSize = z.number().min(100).max(MAX_OBJECT_PX);
 const CONDITIONS = [
   'isEmpty',
   'isNotEmpty',
@@ -175,6 +189,46 @@ function expandSizes(
     for (let i = from; i <= to; i++) out[String(i)] = size;
   }
   return out;
+}
+
+async function readCharts(
+  v1: V1Client,
+  id: string,
+  tabId: string,
+): Promise<SheetChart[]> {
+  const res = await v1.get<{ charts?: SheetChart[] }>(
+    tabPath(id, tabId, 'charts'),
+  );
+  return res?.charts ?? [];
+}
+
+/** The range a chart reads now, which may be lost (`#REF!`). */
+function chartBounds(chart: SheetChart): RangeBounds {
+  try {
+    return parseRange(chart.sourceRange);
+  } catch {
+    throw new Error(
+      `The chart has no valid data range (${chart.sourceRange}); ` +
+        'pass data_range with its columns',
+    );
+  }
+}
+
+/** With a new range, columns chosen for the old one may no longer be in it. */
+function assertColumnsInside(chart: SheetChart, bounds: RangeBounds): void {
+  const check = (column: string, arg: string) => {
+    try {
+      columnLetter(column, bounds, arg);
+    } catch (error) {
+      throw new Error(
+        `${(error as Error).message}; pass new ${arg}, or null to choose ` +
+          'from the data',
+      );
+    }
+  };
+  // Empty: no label column, on purpose.
+  if (chart.xAxisColumn) check(chart.xAxisColumn, 'x_axis_column');
+  chart.seriesColumns?.forEach((c) => check(c, 'series_columns'));
 }
 
 function columnLetter(value: string, bounds: RangeBounds, field: string) {
@@ -477,12 +531,30 @@ export const SHEETS_TOOLS: ToolDef[] = [
   }),
 
   tool({
+    name: 'sheets_list_charts',
+    title: 'List charts',
+    class: 'read',
+    description:
+      'List the charts on a spreadsheet tab: id, type, data range, place, ' +
+      'looks and options, by the argument names of sheets_update_chart. ' +
+      'What a chart leaves out is automatic.',
+    inputSchema: z.object({ document_id: documentId, tab_id: tabParam }),
+    async handler({ document_id, tab_id }, { v1 }) {
+      const tab = await resolveTab(v1, document_id, tab_id);
+      const charts = await readCharts(v1, document_id, tab.id);
+      const result = { tab: tabRef(tab), charts: charts.map(chartView) };
+      return { text: json(result), structured: result };
+    },
+  }),
+
+  tool({
     name: 'sheets_add_chart',
     title: 'Add chart',
     class: 'write',
     description:
       'Add a chart (bar, line, area, pie or scatter) of an A1 data range to ' +
-      'a spreadsheet tab. The first row of the range names the series. ' +
+      'a spreadsheet tab. A first row of text names the series; say so with ' +
+      'options.headerRow when it is not detected right, such as for years. ' +
       'Without x_axis_column/series_columns the columns are chosen from the ' +
       'data. The chart floats over the grid at anchor; by default it sits ' +
       'just right of its data. Read guide topic sheets first: one chart per ' +
@@ -493,90 +565,25 @@ export const SHEETS_TOOLS: ToolDef[] = [
         'Tab to place the chart on (id or name); defaults to the first tab',
       ),
       type: z.enum(CHART_TYPES),
-      data_range: a1Range.describe('A1 range of the data, e.g. "A1:C13"'),
+      data_range: chartRange,
       data_tab: z
         .string()
         .min(1)
         .optional()
         .describe('Tab holding the data (id or name); defaults to tab_id'),
-      title: z.string().max(200).optional(),
-      x_axis_column: z
-        .string()
-        .optional()
-        .describe('Column letter of the category labels, e.g. "A"'),
-      series_columns: z
-        .array(z.string())
-        .min(1)
-        .max(50)
-        .optional()
-        .describe('Column letters plotted as series, e.g. ["B", "C"]'),
-      anchor: z
-        .string()
-        .optional()
-        .describe('Cell the top-left corner sits on, e.g. "F2"'),
-      width: z.number().min(100).max(MAX_OBJECT_PX).optional(),
-      height: z.number().min(100).max(MAX_OBJECT_PX).optional(),
-      legend_position: z.enum(LEGEND_POSITIONS).optional(),
-      stacking: z
-        .enum(STACKINGS)
-        .optional()
-        .describe('bar and area: stack the series; percent makes 100% stacks'),
-      horizontal: z
-        .boolean()
-        .optional()
-        .describe('bar: bars lie down; good for long category names'),
-      donut: z.boolean().optional().describe('pie: with a hole'),
-      line_columns: z
-        .array(z.string())
-        .max(50)
-        .optional()
-        .describe('bar, not horizontal: series columns drawn as lines'),
-      right_axis_columns: z
-        .array(z.string())
-        .max(50)
-        .optional()
-        .describe(
-          'Series columns drawn as lines (all of a line chart, line_columns ' +
-            'of a bar chart) that are measured on a second axis at the right',
-        ),
-      data_labels: z
-        .boolean()
-        .optional()
-        .describe('Write the values (pie: the shares) on the chart'),
+      anchor: chartAnchor.optional(),
+      width: chartSize.optional(),
+      height: chartSize.optional(),
+      ...chartLookArgs,
     }),
     async handler(args, { v1 }) {
       const bounds = parseRange(args.data_range);
-      const xAxisColumn =
-        args.x_axis_column !== undefined
-          ? columnLetter(args.x_axis_column, bounds, 'x_axis_column')
-          : undefined;
-      const seriesColumns = args.series_columns?.map((c) =>
-        columnLetter(c, bounds, 'series_columns'),
+      const fields = chartFieldsOf(
+        args,
+        (value, arg) => columnLetter(value, bounds, arg),
+        false,
       );
-      const lineColumns = args.line_columns?.map((c) =>
-        columnLetter(c, bounds, 'line_columns'),
-      );
-      const rightAxisColumns = args.right_axis_columns?.map((c) =>
-        columnLetter(c, bounds, 'right_axis_columns'),
-      );
-      // The chart would ignore these, and the reply would claim they are set.
-      if (lineColumns?.length && (args.type !== 'bar' || args.horizontal)) {
-        throw new Error('line_columns needs type "bar" that is not horizontal');
-      }
-      const lines = args.type === 'line' ? seriesColumns : (lineColumns ?? []);
-      const notPlotted = lineColumns?.find(
-        (c) => seriesColumns && !seriesColumns.includes(c),
-      );
-      if (notPlotted) {
-        throw new Error(`line_columns "${notPlotted}" is not in series_columns`);
-      }
-      const notLine = rightAxisColumns?.find((c) => lines && !lines.includes(c));
-      if (notLine) {
-        throw new Error(
-          `right_axis_columns "${notLine}" is not drawn as a line; ` +
-            'list it in line_columns of a bar chart, or use type "line"',
-        );
-      }
+      assertFieldsApply({ ...fields, type: args.type } as SheetChart, fields);
       const explicitAnchor = args.anchor
         ? toA1(parseA1(args.anchor))
         : undefined;
@@ -592,36 +599,119 @@ export const SHEETS_TOOLS: ToolDef[] = [
           : 'A1');
 
       const chart = {
+        ...fields,
         id: newId('chart'),
         type: args.type,
-        ...(args.title !== undefined ? { title: args.title } : {}),
         sourceTabId: dataTab.id,
         sourceRange: rangeToA1(bounds),
-        ...(xAxisColumn !== undefined ? { xAxisColumn } : {}),
-        ...(seriesColumns ? { seriesColumns } : {}),
         anchor,
         offsetX: 0,
         offsetY: 0,
         width: args.width ?? 420,
         height: args.height ?? 260,
-        ...(args.legend_position
-          ? { legendPosition: args.legend_position }
-          : {}),
-        ...(args.stacking ? { stacking: args.stacking } : {}),
-        ...(args.horizontal !== undefined
-          ? { horizontal: args.horizontal }
-          : {}),
-        ...(args.donut !== undefined ? { donut: args.donut } : {}),
-        ...(lineColumns ? { lineColumns } : {}),
-        ...(rightAxisColumns ? { rightAxisColumns } : {}),
-        ...(args.data_labels !== undefined
-          ? { showDataLabels: args.data_labels }
-          : {}),
-      };
+      } as SheetChart;
       const path = tabPath(args.document_id, tab.id, 'charts');
       await v1.post(path, { chart });
-      const result = { tab: tabRef(tab), ...chart };
+      const result = { tab: tabRef(tab), ...chartView(chart) };
       return { text: json(result), structured: result };
+    },
+  }),
+
+  tool({
+    name: 'sheets_update_chart',
+    title: 'Update chart',
+    class: 'write',
+    overwrites: true,
+    description:
+      'Change a chart on a spreadsheet tab. Only the arguments given change; ' +
+      'null puts one back to automatic. A list of columns replaces the one ' +
+      'before. Get chart_id and the current values from sheets_list_charts.',
+    inputSchema: z.object({
+      document_id: documentId,
+      tab_id: tabParam.describe(
+        'Tab the chart is on (id or name); defaults to the first tab',
+      ),
+      chart_id: chartId,
+      type: z.enum(CHART_TYPES).optional(),
+      data_range: chartRange.optional(),
+      data_tab: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Tab holding the data (id or name)'),
+      anchor: chartAnchor.optional(),
+      width: chartSize.optional(),
+      height: chartSize.optional(),
+      ...chartLookChanges,
+    }),
+    async handler(args, { v1 }) {
+      const tab = await resolveTab(v1, args.document_id, args.tab_id);
+      const charts = await readCharts(v1, args.document_id, tab.id);
+      const current = charts.find((chart) => chart.id === args.chart_id);
+      if (!current) {
+        const ids = charts.map((chart) => `"${chart.id}"`).join(', ');
+        throw new Error(
+          `No chart "${args.chart_id}" on this tab. Charts: ${ids || 'none'}`,
+        );
+      }
+
+      const given = args.data_range ? parseRange(args.data_range) : undefined;
+      const column = (value: string, arg: string) =>
+        columnLetter(value, given ?? chartBounds(current), arg);
+      const dataTab = args.data_tab
+        ? await resolveTab(v1, args.document_id, args.data_tab)
+        : undefined;
+      const patch: ChartPatch = {
+        ...chartFieldsOf(args, column, true),
+        ...(args.type ? { type: args.type } : {}),
+        ...(given ? { sourceRange: rangeToA1(given) } : {}),
+        ...(dataTab ? { sourceTabId: dataTab.id } : {}),
+        // The offsets were from the anchor before. One taken back from the
+        // list does not move the chart.
+        ...(args.anchor && toA1(parseA1(args.anchor)) !== current.anchor
+          ? { anchor: toA1(parseA1(args.anchor)), offsetX: 0, offsetY: 0 }
+          : {}),
+        ...(args.width !== undefined ? { width: args.width } : {}),
+        ...(args.height !== undefined ? { height: args.height } : {}),
+      };
+      if (Object.keys(patch).length === 0) {
+        throw new Error('Nothing to change: give at least one argument');
+      }
+
+      const next = structuredClone(current);
+      applyChartPatch(next, patch);
+      assertFieldsApply(next, patch);
+      if (given) assertColumnsInside(next, given);
+
+      const res = await v1.patch<{ chart?: SheetChart }>(
+        tabPath(args.document_id, tab.id, `charts/${seg(current.id)}`),
+        { chart: patch },
+      );
+      const result = { tab: tabRef(tab), ...chartView(res?.chart ?? next) };
+      return { text: json(result), structured: result };
+    },
+  }),
+
+  tool({
+    name: 'sheets_delete_chart',
+    title: 'Delete chart',
+    class: 'sensitive',
+    description:
+      'Delete a chart from a spreadsheet tab. Its data stays. Get chart_id ' +
+      'from sheets_list_charts.',
+    inputSchema: z.object({
+      document_id: documentId,
+      tab_id: tabParam.describe(
+        'Tab the chart is on (id or name); defaults to the first tab',
+      ),
+      chart_id: chartId,
+    }),
+    async handler({ document_id, tab_id, chart_id }, { v1 }) {
+      const tab = await resolveTab(v1, document_id, tab_id);
+      const res = await v1.delete(
+        tabPath(document_id, tab.id, `charts/${seg(chart_id)}`),
+      );
+      return json(res ?? { id: chart_id, deleted: true });
     },
   }),
 

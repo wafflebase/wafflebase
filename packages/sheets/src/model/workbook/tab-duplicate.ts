@@ -1,5 +1,6 @@
 import { generateTabId, getUniqueTabName, normalizeTabName } from './tab-name';
 import { sheetsModelMessages } from '../messages';
+import { toPlainValue } from './plain-value';
 import type {
   SpreadsheetDocument,
   TabMeta,
@@ -64,10 +65,10 @@ export function duplicateTab(
     const charts: NonNullable<Worksheet['charts']> = {};
     for (const [chartId, chart] of Object.entries(copy.charts)) {
       if (!chart || typeof chart !== 'object') continue;
-      charts[chartId] =
-        chart.sourceTabId === tabId
-          ? { ...chart, sourceTabId: newTabId }
-          : chart;
+      // Its options are nested, so a shallow copy would share them.
+      const own = toPlainValue(chart);
+      if (own.sourceTabId === tabId) own.sourceTabId = newTabId;
+      charts[chartId] = own;
     }
     copy.charts = charts;
   }

@@ -32,7 +32,52 @@ export type DragState = {
 /** Strict combos: Mod+Backspace or Option+Backspace must not delete. */
 const OBJECT_DELETE_KEYS = ["Delete", "Backspace"];
 const OBJECT_NUDGE_KEYS = ["Up", "Down", "Left", "Right"];
+/** Panels beside the grid, and what menus, lists and dialogs open over it. */
+const OWN_KEYS_SELECTOR =
+  'aside, [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]';
 const OBJECT_NUDGE_FAR_KEYS = OBJECT_NUDGE_KEYS.map((k) => `Shift+${k}`);
+
+/**
+ * Whether a key is for the selected object: not one an inner surface already
+ * consumed, one an IME is composing, one typed into a field off the grid, or
+ * one pressed on a control of a panel or a menu, where Backspace must not
+ * delete the object nor an arrow move it.
+ */
+export function isObjectKeyEvent(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || isImeKeyEvent(event)) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return true;
+  const grid = document.querySelector("[data-sheet-container]");
+  if (grid?.contains(target)) return true;
+  if (target.closest(OWN_KEYS_SELECTOR)) return false;
+  const tag = target.tagName;
+  return !(
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    (target as HTMLElement).isContentEditable
+  );
+}
+
+/**
+ * Whether a key starts or goes on with an entry in the grid. With an object
+ * selected from the keyboard the grid keeps the focus, and what is typed next
+ * goes into the active cell, along with its Enter and Backspace.
+ */
+export function isGridEntryKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey) return false;
+  const target = event.target;
+  // Space presses a button, such as the menu of the object itself.
+  if (target instanceof Element && target.closest("button")) return false;
+  const grid = document.querySelector("[data-sheet-container]");
+  if (
+    target instanceof Element &&
+    target !== document.body &&
+    !grid?.contains(target)
+  ) {
+    return false;
+  }
+  return isImeKeyEvent(event) || event.key === "F2" || [...event.key].length === 1;
+}
 
 export function useObjectKeyboardShortcuts(opts: {
   selectedId: string | null;
@@ -40,30 +85,21 @@ export function useObjectKeyboardShortcuts(opts: {
   items: Array<{ id: string; offsetX: number; offsetY: number }>;
   onDelete: (id: string) => void;
   onDeselect: () => void;
+  /** The keyboard goes to a cell. Absent ⇒ `onDeselect`. */
+  onGridEntry?: () => void;
   onUpdate: (id: string, patch: Partial<{ offsetX: number; offsetY: number }>) => void;
 }) {
   const { selectedId, readOnly, items, onDelete, onDeselect, onUpdate } = opts;
+  const { onGridEntry = onDeselect } = opts;
 
   useEffect(() => {
     if (!selectedId || readOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      // A key an inner surface already consumed, or one an IME is
-      // composing, is not a command for the selected object.
-      if (event.defaultPrevented || isImeKeyEvent(event)) return;
-      const target = event.target;
-      if (target instanceof Element) {
-        const grid = document.querySelector("[data-sheet-container]");
-        if (!grid?.contains(target)) {
-          const tag = target.tagName;
-          if (
-            tag === "INPUT" ||
-            tag === "TEXTAREA" ||
-            (target as HTMLElement).isContentEditable
-          ) {
-            return;
-          }
-        }
+      if (isGridEntryKey(event)) {
+        onGridEntry();
+        return;
       }
+      if (!isObjectKeyEvent(event)) return;
 
       if (matchesAny(event, OBJECT_DELETE_KEYS)) {
         event.preventDefault();
@@ -99,7 +135,7 @@ export function useObjectKeyboardShortcuts(opts: {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [selectedId, readOnly, items, onDelete, onDeselect, onUpdate]);
+  }, [selectedId, readOnly, items, onDelete, onDeselect, onGridEntry, onUpdate]);
 }
 
 // ---------------------------------------------------------------------------

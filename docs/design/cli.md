@@ -515,7 +515,9 @@ wafflebase
   │     │     └── set <doc-id>               [--tab] [--data] — replaces the rules
   │     ├── charts (alias: chart)                      Charts anchored on the tab
   │     │     ├── get <doc-id>               [--tab]
-  │     │     └── set <doc-id>               [--tab] [--data] — replaces the collection
+  │     │     ├── set <doc-id>               [--tab] [--data] — replaces the collection
+  │     │     ├── update <doc-id> <chart-id> [--tab] [--data] — changes fields of one chart
+  │     │     └── delete <doc-id> <chart-id> [--tab]
   │     ├── filter                                     The tab's filter state
   │     │     ├── get <doc-id>               [--tab]
   │     │     └── set <doc-id>               [--tab] [--data] — `null` clears
@@ -750,6 +752,9 @@ analysis objects. Each is a `get` / `set` pair over one
 `GET` + `PUT /documents/:id/tabs/:tab/<resource>` endpoint, so the whole
 group is one shape to learn — `--tab` (default `tab-1`), and on the write
 side a JSON body from `--data` or stdin, exactly like `sheets cells batch`.
+Charts also have `update` and `delete` for one chart, over `PATCH` and `DELETE
+…/charts/:chartId`: a chart has too many fields to send whole for changing one.
+`update` merges nested objects, and `null` resets a field.
 Two rules distinguish them, and both are in the safety table below:
 
 - **Replace vs merge.** `styles`, `merges`, `conditional-formats`,
@@ -874,6 +879,7 @@ wafflebase sheets styles get abc-123 --tab tab-1
 echo '{"1":180,"2":90}' | wafflebase sheets column-widths set abc-123
 echo '{"rows":1,"cols":0}' | wafflebase sheets freeze set abc-123
 wafflebase sheets charts get abc-123 | wafflebase sheets charts set abc-123
+wafflebase sheets charts update abc-123 chart-1 --data '{"title":null,"valueAxis":{"min":0}}'
 echo 'null' | wafflebase sheets filter set abc-123          # clear the filter
 
 # Rows and columns
@@ -1786,6 +1792,8 @@ Schema entries by command (canonical plural names):
 | `sheets.data-validations.set` | destructive | replaces the whole rule collection                  |
 | `sheets.charts.get`      | read-only     |                                                        |
 | `sheets.charts.set`      | destructive   | replaces the collection; omitted charts are deleted    |
+| `sheets.charts.update`   | write         | `destructive` for a `null` value                       |
+| `sheets.charts.delete`   | destructive   |                                                        |
 | `sheets.filter.get`      | read-only     |                                                        |
 | `sheets.filter.set`      | write         | `destructive` when the payload is `null`               |
 | `sheets.pivot.get`       | read-only     |                                                        |

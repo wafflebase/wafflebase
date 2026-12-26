@@ -15,7 +15,20 @@ export const COLOR_PALETTES: Record<string, string[]> = {
   cool: ["#264653", "#2a9d8f", "#457b9d", "#6a8caf", "#84a9c4"],
 };
 
+/** How often a palette is gone through before colors repeat. */
+const ROUNDS = 11;
+
+/**
+ * The color at `index` of a palette. Past its end the same hues come again,
+ * lighter and darker by turns, so that a sixth series can be told from the
+ * first. Mixed by the browser, since a theme color has another value in dark
+ * mode.
+ */
 export function getSeriesColor(index: number, palette?: string): string {
   const colors = COLOR_PALETTES[palette ?? "default"] ?? COLOR_PALETTES.default;
-  return colors[index % colors.length];
+  const color = colors[index % colors.length];
+  const round = Math.floor(index / colors.length) % ROUNDS;
+  if (round === 0) return color;
+  const share = 82 - 12 * Math.ceil(round / 2);
+  return `color-mix(in oklab, ${color} ${share}%, ${round % 2 === 1 ? "white" : "black"})`;
 }

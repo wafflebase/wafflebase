@@ -349,6 +349,29 @@ each verb is bounded by whatever actually costs it work — `MaxAxisEntries`,
   `datasource`/`lakehouse` tab are refused with `400` for the same reason —
   the editor refuses them, and the grid there is regenerated anyway.
 
+#### 5.4.1 Charts (spreadsheets only)
+
+```
+GET    /api/v1/.../tabs/:tid/charts           { charts: [...] }
+PUT    /api/v1/.../tabs/:tid/charts           Replace the collection; omitted ⇒ deleted
+POST   /api/v1/.../tabs/:tid/charts           Add one  { chart }, 409 on a taken id
+PATCH  /api/v1/.../tabs/:tid/charts/:chartId  Change some fields  { chart: ChartPatch }
+DELETE /api/v1/.../tabs/:tid/charts/:chartId  Delete one
+```
+
+A chart is a `SheetChart`; its options are checked against the one table the
+editor and the MCP tools use (`CHART_OPTION_RULES`, [charts.md](sheets/charts.md)).
+
+- **A patch writes only what differs**, in one update through
+  `applyChartPatch`: objects merge, lists replace, `null` puts an optional field
+  back to automatic. Concurrent edits of other fields survive. It answers the
+  resulting chart, and `404` for an unknown one.
+- **An unknown field** of a whole chart is dropped, since it may come from a
+  newer client; inside an option, or anywhere in a patch, it is `400`, since the
+  caller would believe it was set.
+- **The source is not resolved.** A chart outlives a deleted tab or range
+  (`#REF!`), and what `GET` returns must be accepted back.
+
 #### 5.5 Docs content (word-processor documents only)
 
 ```

@@ -18,6 +18,7 @@ const BAR_WIDTH = 0.5;
 export function drawOfPie(l: ChartLayout, plot: ChartPlot, { kind, points = [], size = SECOND_SIZE }: ChartSecondPie): void {
   const area = l.roundArea();
   l.box(area, l.format.plotArea ?? {});
+  l.env.onRegion?.({ part: 'plot', box: area });
   const s = plot.series[0];
   const look = l.looks.get(s)!;
   const own = pointsOf(s);
@@ -77,6 +78,6 @@ export function drawOfPie(l: ChartLayout, plot: ChartPlot, { kind, points = [], 
     const block = labels && l.labelBlock(labels, l.labelText(labels, look, i, amounts[i] / total));
     if (!labels || !block) continue;
     const beside = labels.position === 'outEnd' || ((labels.position ?? 'bestFit') === 'bestFit' && (block.w > bar.w || block.h > bar.h));
-    l.label(labels, block.lines, block.style, beside ? bar.x + bar.w + block.w / 2 + LABEL_GAP * block.style.px : bar.x + bar.w / 2, bar.y + bar.h / 2);
+    l.label(labels, block.lines, block.style, beside ? bar.x + bar.w + block.w / 2 + LABEL_GAP * block.style.px : bar.x + bar.w / 2, bar.y + bar.h / 2, { series: s.index, point: i });
   }
 }

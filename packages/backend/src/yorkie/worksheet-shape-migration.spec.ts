@@ -156,6 +156,30 @@ describe('migrateYorkieWorksheetShape', () => {
     });
   });
 
+  it('copies the nested options of a chart', () => {
+    const chart = {
+      id: 'c',
+      type: 'bar' as const,
+      title: undefined,
+      sourceTabId: 'tab-1',
+      sourceRange: 'A1:B2',
+      seriesColumns: ['B'],
+      seriesStyles: { B: { points: { 'c:a': { color: '#111111' } } } },
+      dataLabels: { content: ['value' as const] },
+      anchor: 'D9',
+      offsetX: 0,
+      offsetY: 0,
+      width: 320,
+      height: 180,
+    };
+    const result = migrateYorkieWorksheetShape({ sheet: {}, charts: { c: chart } });
+    const copy = result.document.sheets['tab-1'].charts!.c;
+    expect(copy).toEqual(chart);
+    expect('title' in copy).toBe(false);
+    expect(copy.seriesStyles!.B.points).not.toBe(chart.seriesStyles.B.points);
+    expect(copy.dataLabels!.content).not.toBe(chart.dataLabels.content);
+  });
+
   it('handles Yorkie object snapshots for legacy list fields', () => {
     const result = migrateYorkieWorksheetShape({
       sheet: {

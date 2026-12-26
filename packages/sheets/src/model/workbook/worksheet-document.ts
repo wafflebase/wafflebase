@@ -1,3 +1,4 @@
+import type { ChartOptions } from './chart-options';
 import type {
   Cell,
   CellStyle,
@@ -16,7 +17,8 @@ export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'scatter';
 
 export type ChartStacking = 'none' | 'stacked' | 'percent';
 
-export type SheetChart = {
+/** `ChartOptions` are all optional, and absent means automatic. */
+export type SheetChart = ChartOptions & {
   id: string;
   type: ChartType;
   title?: string;

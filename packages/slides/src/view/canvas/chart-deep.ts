@@ -489,7 +489,7 @@ class DeepPlot {
     const width = category.slot / (n + (plot.gapWidth ?? 150) / 100);
     const direction = group.category.reversed ? -1 : 1;
     const { min, max } = this.value.scale;
-    const base = group.value.logBase ? min : Math.max(min, Math.min(max, 0));
+    const base = this.value.scale.log ? min : Math.max(min, Math.min(max, 0));
     const most = largest(plot.series.flatMap((s) => l.looks.get(s)!.values.map((v) => Math.abs(v ?? 0)))) || 1;
     const solids = plot.series.flatMap((s, si) => {
       const look = l.looks.get(s)!;
@@ -515,7 +515,7 @@ class DeepPlot {
           if (!labels || !block) return;
           const p = this.px(this.at(c, spans ? (a + b) / 2 : b, (lane.from + lane.to) / 2));
           const off = spans ? { x: 0, y: 0 } : group.flipped ? { x: block.w / 2 + 0.4 * block.style.px, y: 0 } : { x: 0, y: -block.h / 2 };
-          l.label(labels, block.lines, block.style, p.x + off.x, p.y + off.y);
+          l.label(labels, block.lines, block.style, p.x + off.x, p.y + off.y, { series: s.index, point: i });
         } }];
       });
     });

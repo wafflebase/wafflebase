@@ -1,4 +1,5 @@
 import {
+  safeWorksheetRecordValues,
   initialize,
   Spreadsheet,
   Grid,
@@ -17,6 +18,8 @@ import {
   LinkCardAttribute,
   type LinkHoverInfo,
   type UndoSelection,
+  type ChartPatch,
+  applyChartPatch,
   SHEET_KEYS,
 } from "@wafflebase/sheets";
 import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
@@ -44,6 +47,8 @@ import {
 import { useDocument } from "@yorkie-js/react";
 import type { SheetImage, SheetShape } from "@wafflebase/sheets";
 import { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
+import { WHOLE_CHART, type ChartTarget } from "./charts/chart-target";
+import { duplicateChart } from "./charts/chart-duplicate";
 import { uploadImageFile } from "./image-upload";
 import { applyShapePatch } from "./shape-object-utils";
 import { selectionToA1 } from "./rule-panel-utils";
@@ -61,6 +66,7 @@ import { sheetSendToChatAnchor } from "./chat-anchor";
 import { FindBar } from "@/components/find-bar";
 import { toast } from "sonner";
 import {
+  chartAfter,
   computeNewChartPlacement,
   detectChartSourceLayout,
   getDefaultChartColumns,
@@ -75,6 +81,10 @@ import { renderSheetThumbnail } from "./sheet-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { spreadsheetMessages } from "./messages";
+
+function newChartId(): string {
+  return `chart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 function isDefaultLikeStyle(style: CellStyle | undefined): boolean {
   if (!style) {
@@ -233,9 +243,14 @@ export function SheetView({
   const [didMount, setDidMount] = useState(false);
   const [sheetRenderVersion, setSheetRenderVersion] = useState(0);
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
+  /** The part of the selected chart that is selected. */
+  const [chartTarget, setChartTarget] = useState<ChartTarget>(WHOLE_CHART);
+  useLayoutEffect(() => setChartTarget(WHOLE_CHART), [selectedChartId]);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [chartEditorOpen, setChartEditorOpen] = useState(false);
+  /** Above 0 when the keyboard opened the editor, which then takes focus. */
+  const [chartEditorFocus, setChartEditorFocus] = useState(0);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
 
@@ -373,7 +388,7 @@ export function SheetView({
 
   const [pivotEditorOpen, setPivotEditorOpen] = useState(false);
   const root = doc?.getRoot();
-  const hasCharts = !!root && Object.keys(root.sheets[tabId]?.charts || {}).length > 0;
+  const hasCharts = !!root && safeWorksheetRecordValues(root.sheets[tabId]?.charts).length > 0;
   const hasImages = !!root && Object.keys(root.sheets[tabId]?.images || {}).length > 0;
   const hasShapes = !!root && Object.keys(root.sheets[tabId]?.shapes || {}).length > 0;
   const selectedChart =
@@ -540,7 +555,7 @@ export function SheetView({
       return;
     }
 
-    const chartId = `chart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const chartId = newChartId();
     const sourceRange = `${toSref(range[0])}:${toSref(range[1])}`;
     const parsed = [range[0], range[1]] as const;
     const current = doc.getRoot();
@@ -582,48 +597,28 @@ export function SheetView({
   }, [doc, readOnly, tabId]);
 
   const handleUpdateChart = useCallback(
-    (chartId: string, patch: Partial<SheetChart>) => {
+    (chartId: string, patch: ChartPatch) => {
       if (readOnly || !doc) return;
 
       doc.update((root) => {
         const chart = root.sheets[tabId]?.charts?.[chartId];
-        if (!chart) return;
-
-        if (patch.anchor !== undefined) chart.anchor = patch.anchor;
-        if (patch.offsetX !== undefined) chart.offsetX = patch.offsetX;
-        if (patch.offsetY !== undefined) chart.offsetY = patch.offsetY;
-        if (patch.width !== undefined) chart.width = patch.width;
-        if (patch.height !== undefined) chart.height = patch.height;
-        if (patch.title !== undefined) chart.title = patch.title;
-        if (patch.sourceRange !== undefined) chart.sourceRange = patch.sourceRange;
-        if (patch.type !== undefined) chart.type = patch.type;
-        if (patch.sourceTabId !== undefined) chart.sourceTabId = patch.sourceTabId;
-        if (patch.xAxisColumn !== undefined) chart.xAxisColumn = patch.xAxisColumn;
-        if (patch.seriesColumns !== undefined) {
-          chart.seriesColumns = [...patch.seriesColumns];
-        }
-        if (patch.legendPosition !== undefined) {
-          chart.legendPosition = patch.legendPosition;
-        }
-        if (patch.showGridlines !== undefined) {
-          chart.showGridlines = patch.showGridlines;
-        }
-        if (patch.colorPalette !== undefined) {
-          chart.colorPalette = patch.colorPalette;
-        }
-        if (patch.stacking !== undefined) chart.stacking = patch.stacking;
-        if (patch.horizontal !== undefined) chart.horizontal = patch.horizontal;
-        if (patch.donut !== undefined) chart.donut = patch.donut;
-        if (patch.lineColumns !== undefined) {
-          chart.lineColumns = [...patch.lineColumns];
-        }
-        if (patch.rightAxisColumns !== undefined) {
-          chart.rightAxisColumns = [...patch.rightAxisColumns];
-        }
-        if (patch.showDataLabels !== undefined) {
-          chart.showDataLabels = patch.showDataLabels;
-        }
+        if (chart) applyChartPatch(chart, patch);
       });
+    },
+    [doc, readOnly, tabId],
+  );
+
+  const handleDuplicateChart = useCallback(
+    (chartId: string) => {
+      if (readOnly || !doc) return;
+      const chart = doc.getRoot().sheets[tabId]?.charts?.[chartId];
+      if (!chart) return;
+      const copy = duplicateChart(chart, newChartId());
+      doc.update((root) => {
+        const charts = root.sheets[tabId]?.charts;
+        if (charts) charts[copy.id] = copy;
+      });
+      setSelectedChartId(copy.id);
     },
     [doc, readOnly, tabId],
   );
@@ -646,9 +641,10 @@ export function SheetView({
     [doc, readOnly, selectedChartId, tabId],
   );
 
-  const handleEditChart = useCallback((chartId: string) => {
+  const handleEditChart = useCallback((chartId: string, byKeyboard = false) => {
     setSelectedChartId(chartId);
     setChartEditorOpen(true);
+    setChartEditorFocus((n) => (byKeyboard ? n + 1 : 0));
     setConditionalFormatOpen(false);
     setDataValidationOpen(false);
   }, []);
@@ -659,10 +655,28 @@ export function SheetView({
       if (chartId) {
         setSelectedImageId(null);
         setSelectedShapeId(null);
+      } else {
+        setChartEditorOpen(false);
       }
     },
     [],
   );
+
+  const handleCloseChartEditor = useCallback(() => {
+    setChartEditorOpen(false);
+    sheetRef.current?.returnFocusToGrid();
+  }, []);
+
+  /** The way to the charts without a pointer: the first, then the next. */
+  const selectNextChart = useCallback(() => {
+    const root = doc?.getRoot();
+    const charts = safeWorksheetRecordValues(root?.sheets[tabId]?.charts);
+    if (charts.length === 0) return;
+    const next = chartAfter(charts, selectedChartId);
+    handleSelectChart(next.id);
+    // Brings it into view; the grid keeps the keyboard for the chart.
+    if (next.cell) void sheetRef.current?.focusCell(next.cell);
+  }, [doc, handleSelectChart, selectedChartId, tabId]);
 
   const handleSelectImage = useCallback(
     (imageId: string | null) => {
@@ -1134,6 +1148,10 @@ export function SheetView({
         setFindBarOpen(true);
         setFindFocusRequest((n) => n + 1);
       }
+      if (!readOnly && !previewing && matchesAny(e, SHEET_KEYS.selectChart)) {
+        e.preventDefault();
+        selectNextChart();
+      }
       // Open-only (Esc closes via Radix) matches the Slides binding;
       // `e.repeat` is filtered so auto-repeat on a held chord doesn't
       // flicker the dialog.
@@ -1161,7 +1179,13 @@ export function SheetView({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openCommentComposerForActiveCell, onToggleCommentsPanel, previewing]);
+  }, [
+    openCommentComposerForActiveCell,
+    onToggleCommentsPanel,
+    previewing,
+    readOnly,
+    selectNextChart,
+  ]);
 
   const handleFindBarClose = useCallback(() => {
     setFindBarOpen(false);
@@ -2147,6 +2171,9 @@ export function SheetView({
               onSelectChart={handleSelectChart}
               onRequestEditChart={handleEditChart}
               onDeleteChart={handleDeleteChart}
+              onDuplicateChart={handleDuplicateChart}
+              target={chartTarget}
+              onTargetChange={setChartTarget}
               onUpdateChart={handleUpdateChart}
               renderVersion={sheetRenderVersion}
             />
@@ -2158,8 +2185,16 @@ export function SheetView({
               root={root}
               chart={selectedChart}
               open={chartEditorOpen}
-              onClose={() => setChartEditorOpen(false)}
+              focusRequest={chartEditorFocus}
+              onClose={handleCloseChartEditor}
+              onPan={(px) => {
+                const sheet = sheetRef.current;
+                sheet?.panBy(0, px / sheet.getZoom());
+              }}
               onUpdateChart={handleUpdateChart}
+              currentTabId={tabId}
+              target={chartTarget}
+              onTargetChange={setChartTarget}
               getSelectionRange={getSelectionRange}
             />
           </ChunkBoundary>

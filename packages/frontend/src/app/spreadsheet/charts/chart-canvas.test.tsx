@@ -39,10 +39,12 @@ function sceneOf(rows: [string, number][]): ChartScene {
     dataset: {
       xKey: "category",
       rows: rows.map(([category, series_B]) => ({ category, series_B })),
-      series: [{ key: "series_B", label: "Sales" }],
+      categories: rows.map(([category]) => category),
+      series: [{ key: "series_B", label: "Sales", source: "B" }],
       config: { series_B: { label: "Sales", color: "#112233" } },
     } as ChartScene["dataset"],
     pie: { entries: [] },
+    options: {},
   };
 }
 
@@ -77,6 +79,24 @@ describe("ChartCanvas tooltip", () => {
 
     // A collaborator deletes the row while the pointer rests on it.
     rerender(<ChartCanvas scene={sceneOf([["Jan", 1]])} label="Sales" />);
+    expect(container.textContent).not.toContain("Feb");
+  });
+
+  it("shows nothing while a menu or the title is open over it", () => {
+    const scene = sceneOf([["Jan", 1], ["Feb", 2]]);
+    const { container, rerender } = render(<ChartCanvas scene={scene} label="Sales" />);
+    const move = () =>
+      act(() => {
+        fireEvent(
+          container.firstElementChild!,
+          new MouseEvent("pointermove", { bubbles: true, clientX: 150, clientY: 60 }),
+        );
+      });
+    move();
+    expect(container.textContent).toContain("Feb");
+    rerender(<ChartCanvas scene={scene} label="Sales" isQuiet />);
+    expect(container.textContent).not.toContain("Feb");
+    move();
     expect(container.textContent).not.toContain("Feb");
   });
 

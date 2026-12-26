@@ -81,6 +81,9 @@ const SECTION_SCENARIOS = {
     "chart-bar-horizontal",
     "chart-combo",
     "chart-donut",
+    "chart-axis-options",
+    "chart-analysis",
+    "chart-donut-styled",
   ],
   slides: [
     "slides-canvas-default-light",

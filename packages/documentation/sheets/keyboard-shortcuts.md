@@ -104,7 +104,10 @@ These work on a selected chart or image.
 |---|---|
 | Delete it | `Delete` or `Backspace` |
 | Nudge it | `←`, `→`, `↑`, `↓` |
-| Deselect it | `Escape` |
+| Select a chart, then the next one | `⌘+Option+5` / `Ctrl+Alt+5` |
+| Edit the selected chart | `Enter` |
+| Duplicate a chart | `⌘+D` / `Ctrl+D` |
+| Go back from a part of a chart to the whole chart, then deselect it | `Escape` |
 
 ## View
 

@@ -1,4 +1,5 @@
 import {
+  chartPointKey,
   formatValue,
   getWorksheetCell,
   parseRef,
@@ -12,6 +13,18 @@ export { COLOR_PALETTES, getSeriesColor } from "./chart-colors";
 import { getSeriesColor } from "./chart-colors";
 import { chartMessages } from "./chart.messages";
 
+/** What says which cells a chart plots. */
+type ChartBinding = Pick<
+  SheetChart,
+  | "sourceTabId"
+  | "sourceRange"
+  | "xAxisColumn"
+  | "seriesColumns"
+  | "headerRow"
+  | "seriesInRows"
+  | "excludeHidden"
+>;
+
 type ParsedRange = readonly [
   { r: number; c: number },
   { r: number; c: number },
@@ -21,6 +34,11 @@ type ChartSourceSheet = SpreadsheetDocument["sheets"][string];
 
 export type ChartSeries = {
   key: string;
+  /**
+   * Its key in `SheetChart.seriesStyles`: the letter of its column, or the
+   * number of its row with `seriesInRows`.
+   */
+  source: string;
   label: string;
 };
 
@@ -45,8 +63,11 @@ export type ChartDataset = {
   xValues?: Array<number | null>;
 };
 
-/** The key of the series a source column makes. */
-export const seriesKey = (column: string): string => `series_${column}`;
+/** The key of the series a source column or row makes. */
+export const seriesKey = (source: string): string => `series_${source}`;
+
+/** Rows are not picked one by one as columns are, so a long range is cut. */
+const MAX_ROW_SERIES = 50;
 
 /**
  * `xAxisColumn` value meaning "no label column": every column is a series
@@ -66,9 +87,17 @@ export type ChartSourceLayout = {
   labelColumn: boolean;
 };
 
-export type PieDatasetEntry = { name: string; value: number; color: string };
+export type PieDatasetEntry = {
+  name: string;
+  /** Its key among the `points` of the series. */
+  pointKey: string;
+  value: number;
+  color: string;
+};
 export type PieDataset = {
   entries: PieDatasetEntry[];
+  /** `ChartSeries.source` of the values. */
+  source?: string;
   valueFormat?: ChartValueFormat;
 };
 
@@ -84,6 +113,8 @@ export type ChartColumnSelection = {
   seriesColumns: string[];
 };
 
+const CELL_REF = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
+
 /**
  * Parses a1 range.
  */
@@ -98,7 +129,9 @@ export function parseA1Range(input: unknown): ParsedRange | null {
     .split(":")
     .map((token) => token.trim())
     .filter(Boolean);
-  if (tokens.length !== 2) {
+  // `parseRef` reads any text before the digits as a column, so `Sheet1!A1`
+  // would be one of billions.
+  if (tokens.length !== 2 || !tokens.every((token) => CELL_REF.test(token))) {
     return null;
   }
 
@@ -134,14 +167,18 @@ export function formatA1Range(range: ParsedRange): string {
  *   or when there is a header row (a "Year" column of 2024, 2025 is labels).
  *   Numbers-only data with no header has no label column: every column is a
  *   series.
+ *
+ * `chosenHeaderRow` (`SheetChart.headerRow`) takes the place of the first
+ * guess.
  */
 export function detectChartSourceLayout(
   sheet: ChartSourceSheet | undefined,
   range: ParsedRange,
+  chosenHeaderRow?: boolean,
 ): ChartSourceLayout {
   const [from, to] = range;
   if (!sheet || to.r <= from.r) {
-    return { headerRow: true, labelColumn: true };
+    return { headerRow: chosenHeaderRow ?? true, labelColumn: true };
   }
 
   let textOverNumbers = false;
@@ -160,7 +197,7 @@ export function detectChartSourceLayout(
       textOverNumbers = true;
     }
   }
-  const headerRow = textOverNumbers || !anyNumberBelow;
+  const headerRow = chosenHeaderRow ?? (textOverNumbers || !anyNumberBelow);
 
   let textLabels = false;
   for (let r = headerRow ? from.r + 1 : from.r; r <= to.r; r++) {
@@ -214,16 +251,17 @@ export function getDefaultChartColumns(
  */
 export function getDefaultChartTitle(
   root: SpreadsheetDocument,
-  chart: Pick<
-    SheetChart,
-    "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
-  >,
+  chart: ChartBinding,
 ): string {
   const t = chartMessages();
   const sheet = root.sheets[chart.sourceTabId];
   const parsed = parseA1Range(chart.sourceRange);
   if (!sheet || !parsed) return t.untitled;
-  if (!detectChartSourceLayout(sheet, parsed).headerRow) return t.untitled;
+  const { headerRow } = detectChartSourceLayout(sheet, parsed, chart.headerRow);
+  // The headers of series in rows name categories.
+  if (!headerRow || chart.seriesInRows) {
+    return t.untitled;
+  }
 
   const selection = resolveChartColumns(root, chart);
   const headerOf = (column: string | null) => {
@@ -360,14 +398,13 @@ export function computeNewChartPlacement(
 }
 
 /**
- * Resolves chart columns.
+ * The columns a chart is set to use. With `seriesInRows`, `xAxisColumn` names
+ * the series and `seriesColumns` are the categories. Hidden columns are listed
+ * too, since this is what the editor picks from.
  */
 export function resolveChartColumns(
   root: SpreadsheetDocument,
-  chart: Pick<
-    SheetChart,
-    "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
-  >,
+  chart: ChartBinding,
 ): ChartColumnSelection {
   const sourceSheet = root.sheets[chart.sourceTabId];
   if (!sourceSheet) {
@@ -380,7 +417,7 @@ export function resolveChartColumns(
   }
 
   const [from, to] = parsed;
-  const layout = detectChartSourceLayout(sourceSheet, parsed);
+  const layout = detectChartSourceLayout(sourceSheet, parsed, chart.headerRow);
   const columns: ChartColumnOption[] = [];
   for (let c = from.c; c <= to.c; c++) {
     const column = toColumnName(c);
@@ -432,112 +469,211 @@ export function resolveChartColumns(
   return { columns, xAxisColumn, seriesColumns };
 }
 
-/**
- * Builds chart dataset.
- */
-export function buildChartDataset(
-  root: SpreadsheetDocument,
-  chart: Pick<
-    SheetChart,
-    "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
-  > &
-    Partial<Pick<SheetChart, "type">>,
-  palette?: string,
-): ChartDataset {
-  const sourceSheet = root.sheets[chart.sourceTabId];
-  if (!sourceSheet) {
-    return { xKey: "category", rows: [], series: [], config: {} };
-  }
+type SourceSeries = {
+  source: string;
+  /** Column of the sheet, or its row with `seriesInRows`. */
+  index: number;
+  /** Place among the series before hidden ones are left out. */
+  place: number;
+  label: string;
+};
 
+type SourcePoint = {
+  /** Row of the sheet, or its column with `seriesInRows`. */
+  index: number;
+  /** 1-based place among the categories, also of those left out. */
+  position: number;
+  /** The category as the cells show it, `""` when there is none. */
+  name: string;
+  /** The category as a number, for scatter charts. */
+  x: number | null;
+};
+
+/** The cells of a chart as series and points, whichever way they lie. */
+type ChartSource = {
+  sheet: ChartSourceSheet;
+  series: SourceSeries[];
+  points: SourcePoint[];
+  /** Points have no names, only positions. */
+  isUnnamed: boolean;
+  refAt: (series: SourceSeries, point: SourcePoint) => { r: number; c: number };
+};
+
+function readChartSource(
+  root: SpreadsheetDocument,
+  chart: ChartBinding,
+): ChartSource | null {
+  const sheet = root.sheets[chart.sourceTabId];
   const parsed = parseA1Range(chart.sourceRange);
-  if (!parsed) {
-    return { xKey: "category", rows: [], series: [], config: {} };
-  }
+  if (!sheet || !parsed) return null;
 
   const [from, to] = parsed;
-  const width = to.c - from.c + 1;
-  const height = to.r - from.r + 1;
-  if (width < 2 || height < 2) {
-    return { xKey: "category", rows: [], series: [], config: {} };
-  }
-
-  const columnSelection = resolveChartColumns(root, chart);
-  if (columnSelection.seriesColumns.length === 0) {
-    return { xKey: "category", rows: [], series: [], config: {} };
-  }
-
-  // No X-axis column: categories are row positions (1, 2, 3 …).
-  const xAxisIndex = columnSelection.xAxisColumn
-    ? toColumnIndex(columnSelection.xAxisColumn)
+  const selection = resolveChartColumns(root, chart);
+  const labelIndex = selection.xAxisColumn
+    ? toColumnIndex(selection.xAxisColumn)
     : null;
-  if (columnSelection.xAxisColumn && !xAxisIndex) {
-    return { xKey: "category", rows: [], series: [], config: {} };
+  const { headerRow } = detectChartSourceLayout(sheet, parsed, chart.headerRow);
+  const firstRow = headerRow ? from.r + 1 : from.r;
+
+  const isRowHidden = hiddenIn(
+    chart.excludeHidden,
+    sheet.hiddenRows,
+    sheet.filter?.hiddenRows,
+  );
+  const isColumnHidden = hiddenIn(chart.excludeHidden, sheet.hiddenColumns);
+
+  // A hidden label column or header row still names what is shown.
+  const rows: Array<{ index: number; place: number }> = [];
+  for (let r = firstRow; r <= to.r; r++) {
+    if (!isRowHidden(r)) rows.push({ index: r, place: r - firstRow });
   }
-  const { headerRow } = detectChartSourceLayout(sourceSheet, parsed);
-  const firstDataRow = headerRow ? from.r + 1 : from.r;
+  const labels = new Map(selection.columns.map((c) => [c.column, c.label]));
+  const columns = selection.seriesColumns
+    .map((column, place) => ({
+      column,
+      index: toColumnIndex(column) ?? 0,
+      place,
+      label: labels.get(column) ?? column,
+    }))
+    .filter(({ index }) => index > 0 && !isColumnHidden(index));
 
-  const series: ChartSeries[] = [];
-  const config: Record<string, { label: string; color: string }> = {};
-  const resolvedSeries: Array<ChartSeries & { index: number }> = [];
-
-  for (const [index, column] of columnSelection.seriesColumns.entries()) {
-    const colIndex = toColumnIndex(column);
-    if (!colIndex) {
-      continue;
-    }
-
-    const label = getColumnLabel(sourceSheet, from.r, colIndex, headerRow);
-    const key = seriesKey(column);
-    const chartSeries: ChartSeries = { key, label };
-    series.push(chartSeries);
-    resolvedSeries.push({ ...chartSeries, index: colIndex });
-    config[key] = {
-      label,
-      color: getSeriesColor(index, palette),
+  if (chart.seriesInRows) {
+    return {
+      sheet,
+      series: rows.slice(0, MAX_ROW_SERIES).map(({ index, place }) => ({
+        source: String(index),
+        index,
+        place,
+        label:
+          (labelIndex && getCellDisplayValue(sheet, index, labelIndex)) ||
+          chartMessages().rowLabel(place + 1),
+      })),
+      points: columns.map(({ index, place, label }) => ({
+        index,
+        position: place + 1,
+        name: label,
+        x: headerRow
+          ? toNumeric(getCellRawValue(sheet, from.r, index))
+          : place + 1,
+      })),
+      isUnnamed: false,
+      refAt: (series, point) => ({ r: series.index, c: point.index }),
     };
   }
 
-  if (resolvedSeries.length === 0) {
-    return { xKey: "category", rows: [], series: [], config: {} };
+  return {
+    sheet,
+    series: columns.map(({ column, index, place, label }) => ({
+      source: column,
+      index,
+      place,
+      label,
+    })),
+    points: rows.map(({ index, place }) => ({
+      index,
+      position: place + 1,
+      name: labelIndex ? getCellDisplayValue(sheet, index, labelIndex) : "",
+      x: labelIndex
+        ? toNumeric(getCellRawValue(sheet, index, labelIndex))
+        : place + 1,
+    })),
+    isUnnamed: labelIndex === null,
+    refAt: (series, point) => ({ r: point.index, c: series.index }),
+  };
+}
+
+/** Tells the hidden rows or columns, by their numbers from 1. */
+function hiddenIn(
+  isExcluded: boolean | undefined,
+  ...lists: Array<Iterable<number> | undefined>
+): (index: number) => boolean {
+  if (!isExcluded) return () => false;
+  const hidden = new Set(lists.flatMap((list) => [...(list ?? [])]));
+  return (index) => hidden.has(index);
+}
+
+/**
+ * The color of a series: its own, or that of the palette at its place. Its
+ * place counts hidden series, so a filter does not recolor the others.
+ */
+function seriesColor(
+  chart: Pick<SheetChart, "seriesStyles">,
+  { source, place }: SourceSeries,
+  palette?: string,
+): string {
+  const style = chart.seriesStyles?.[source];
+  return style?.color ?? getSeriesColor(style?.colorIndex ?? place, palette);
+}
+
+const emptyDataset = (): ChartDataset => ({
+  xKey: "category",
+  rows: [],
+  series: [],
+  config: {},
+});
+
+/**
+ * The series and values of a chart with axes.
+ *
+ * A scatter chart takes x from the categories: the cells of the label column,
+ * or the headers when series are in rows. One that is not a number is `null`
+ * in `xValues`, and with none that is, dots stand at 1, 2, 3 ….
+ */
+export function buildChartDataset(
+  root: SpreadsheetDocument,
+  chart: ChartBinding & Partial<Pick<SheetChart, "type" | "seriesStyles">>,
+  palette?: string,
+): ChartDataset {
+  const parsed = parseA1Range(chart.sourceRange);
+  if (!parsed) return emptyDataset();
+  const [from, to] = parsed;
+  // One column or row is plotted only by a chart that says it holds no labels,
+  // as when the label column is deleted from beside a single series.
+  if (from.c === to.c && chart.xAxisColumn !== NO_X_AXIS_COLUMN) {
+    return emptyDataset();
+  }
+  if (from.r === to.r && chart.headerRow !== false) return emptyDataset();
+
+  const source = readChartSource(root, chart);
+  if (!source || source.series.length === 0) return emptyDataset();
+  const { sheet, points, refAt } = source;
+
+  const series: ChartSeries[] = [];
+  const config: ChartDataset["config"] = {};
+  const valueFormats: Record<string, ChartValueFormat> = {};
+  for (const own of source.series) {
+    const key = seriesKey(own.source);
+    series.push({ key, source: own.source, label: own.label });
+    config[key] = { label: own.label, color: seriesColor(chart, own, palette) };
+    const format = getValueFormat(source, own);
+    if (format) valueFormats[key] = format;
   }
 
   const xKey = "category";
-  const rows: Array<Record<string, string | number>> = [];
+  const rows: ChartDataset["rows"] = [];
   const xValues: Array<number | null> = [];
-  for (let r = firstDataRow; r <= to.r; r++) {
-    const position = r - firstDataRow + 1;
-    const row: Record<string, string | number> = {};
-    row[xKey] = xAxisIndex
-      ? getCellDisplayValue(sourceSheet, r, xAxisIndex) ||
-        chartMessages().rowLabel(position)
-      : position;
-
+  for (const point of points) {
+    const row: ChartDataset["rows"][number] = {
+      // No label column: categories are row positions (1, 2, 3 …).
+      [xKey]: source.isUnnamed
+        ? point.position
+        : point.name || chartMessages().rowLabel(point.position),
+    };
     let hasNumericSeries = false;
-    for (const seriesInfo of resolvedSeries) {
-      const numeric = toNumeric(
-        getCellRawValue(sourceSheet, r, seriesInfo.index),
-      );
+    for (const own of source.series) {
+      const { r, c } = refAt(own, point);
+      const numeric = toNumeric(getCellRawValue(sheet, r, c));
       if (numeric !== null) {
-        row[seriesInfo.key] = numeric;
+        row[seriesKey(own.source)] = numeric;
         hasNumericSeries = true;
       }
     }
-
     if (hasNumericSeries) {
       rows.push(row);
-      xValues.push(
-        xAxisIndex
-          ? toNumeric(getCellRawValue(sourceSheet, r, xAxisIndex))
-          : position,
-      );
+      xValues.push(point.x);
     }
   }
 
-  const valueFormats: Record<string, ChartValueFormat> = {};
-  for (const { key, index } of resolvedSeries) {
-    const format = getValueFormat(sourceSheet, firstDataRow, to.r, index);
-    if (format) valueFormats[key] = format;
-  }
   return {
     xKey,
     rows,
@@ -549,66 +685,83 @@ export function buildChartDataset(
 }
 
 /**
- * Builds pie chart dataset.
+ * The slices of a pie: the values above zero of its first series, which is the
+ * first data row when series are in rows.
  */
 export function buildPieDataset(
   root: SpreadsheetDocument,
-  chart: Pick<
-    SheetChart,
-    "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
-  >,
+  chart: ChartBinding & Pick<SheetChart, "seriesStyles">,
   palette?: string,
 ): PieDataset {
-  const sourceSheet = root.sheets[chart.sourceTabId];
-  if (!sourceSheet) {
-    return { entries: [] };
-  }
+  const source = readChartSource(root, chart);
+  const own = source?.series[0];
+  if (!source || !own) return { entries: [] };
+  const { sheet, points, refAt } = source;
 
-  const parsed = parseA1Range(chart.sourceRange);
-  if (!parsed) {
-    return { entries: [] };
-  }
-
-  const to = parsed[1];
-  const selection = resolveChartColumns(root, chart);
-  const labelColIndex = selection.xAxisColumn
-    ? toColumnIndex(selection.xAxisColumn)
-    : null;
-  const valueColIndex = toColumnIndex(selection.seriesColumns[0] ?? "");
-
-  if (valueColIndex === null || (selection.xAxisColumn && !labelColIndex)) {
-    return { entries: [] };
-  }
-
-  const { headerRow } = detectChartSourceLayout(sourceSheet, parsed);
-  const firstDataRow = headerRow ? parsed[0].r + 1 : parsed[0].r;
+  const styles = chart.seriesStyles?.[own.source]?.points;
   const entries: PieDatasetEntry[] = [];
-  for (let r = firstDataRow; r <= to.r; r++) {
-    const label = labelColIndex
-      ? getCellDisplayValue(sourceSheet, r, labelColIndex)
-      : "";
-    const numeric = toNumeric(
-      getCellRawValue(sourceSheet, r, valueColIndex),
-    );
-
-    if (numeric === null || numeric <= 0) {
-      continue;
-    }
-
+  for (const point of points) {
+    const { r, c } = refAt(own, point);
+    const value = toNumeric(getCellRawValue(sheet, r, c));
+    if (value === null || value <= 0) continue;
+    const name = point.name || chartMessages().rowLabel(point.position);
+    const pointKey = chartPointKey(name);
     entries.push({
-      name: label || chartMessages().rowLabel(r - firstDataRow + 1),
-      value: numeric,
-      color: getSeriesColor(entries.length, palette),
+      name,
+      pointKey,
+      value,
+      color: styles?.[pointKey]?.color ?? getSeriesColor(entries.length, palette),
     });
   }
 
-  const valueFormat = getValueFormat(
-    sourceSheet,
-    firstDataRow,
-    to.r,
-    valueColIndex,
-  );
-  return valueFormat ? { entries, valueFormat } : { entries };
+  const valueFormat = getValueFormat(source, own);
+  return { entries, source: own.source, ...(valueFormat && { valueFormat }) };
+}
+
+/** A chart for the lists below: what it plots, and how it is colored. */
+type StyledChart = ChartBinding &
+  Pick<SheetChart, "type" | "seriesStyles" | "colorPalette">;
+
+/**
+ * The series a chart plots, in order, for the editor to style: columns, rows
+ * with `seriesInRows`, or the one a pie takes its values from. `source` is
+ * the key in `seriesStyles`.
+ */
+export function chartPlottedSeries(
+  root: SpreadsheetDocument,
+  chart: StyledChart,
+): Array<{ source: string; label: string; color: string }> {
+  const series = readChartSource(root, chart)?.series ?? [];
+  return (chart.type === "pie" ? series.slice(0, 1) : series).map((own) => ({
+    source: own.source,
+    label: own.label,
+    color: seriesColor(chart, own, chart.colorPalette),
+  }));
+}
+
+/**
+ * The categories the series `source` has points at, each name once. `key` is
+ * the one in its `points`. `color` is what a slice of a pie is drawn in; in
+ * other charts, what the point was given, if anything.
+ */
+export function chartPlottedPoints(
+  root: SpreadsheetDocument,
+  chart: StyledChart,
+  source: string,
+): Array<{ key: string; label: string; color?: string }> {
+  const styles = chart.seriesStyles?.[source]?.points;
+  const points =
+    chart.type === "pie"
+      ? buildPieDataset(root, chart, chart.colorPalette).entries.map(
+          ({ pointKey, name, color }) => ({ key: pointKey, label: name, color }),
+        )
+      : buildChartDataset(root, chart).rows.map((row) => {
+          const label = String(row.category);
+          const key = chartPointKey(label);
+          return { key, label, color: styles?.[key]?.color };
+        });
+  const seen = new Set<string>();
+  return points.filter(({ key }) => !seen.has(key) && seen.add(key));
 }
 
 /**
@@ -632,18 +785,17 @@ const AXIS_FORMATS = new Set(["currency", "percent"]);
 
 /**
  * `getValueFormat` reads the effective number format of the first numeric
- * cell of a series column, so a currency column's axis ticks as currency.
+ * cell of a series, so a currency column's axis ticks as currency.
  */
 function getValueFormat(
-  sheet: ChartSourceSheet,
-  fromRow: number,
-  toRow: number,
-  col: number,
+  { sheet, points, refAt }: ChartSource,
+  series: SourceSeries,
 ): ChartValueFormat | undefined {
-  for (let r = fromRow; r <= toRow; r++) {
-    const cell = getWorksheetCell(sheet, { r, c: col });
-    if (toNumeric(getCellRawValue(sheet, r, col)) === null) continue;
-    const style = resolveWorksheetCellStyle(sheet, { r, c: col }, cell?.s);
+  for (const point of points) {
+    const ref = refAt(series, point);
+    const cell = getWorksheetCell(sheet, ref);
+    if (toNumeric(getCellRawValue(sheet, ref.r, ref.c)) === null) continue;
+    const style = resolveWorksheetCellStyle(sheet, ref, cell?.s);
     if (!style?.nf || !AXIS_FORMATS.has(style.nf)) return undefined;
     // A percent preset merges onto the style without clearing `cu`, so a
     // column switched from currency to percent still carries one; only a
@@ -739,4 +891,15 @@ export function normalizeColumnName(value: unknown): string | null {
   }
 
   return normalized;
+}
+
+/** The chart after the selected one, around the end, and the cell it is at. */
+export function chartAfter(
+  charts: readonly Pick<SheetChart, "id" | "anchor">[],
+  selectedId: string | null,
+): { id: string; cell?: ParsedRange[0] } {
+  const at = charts.findIndex((chart) => chart.id === selectedId);
+  const { id, anchor } = charts[(at + 1) % charts.length];
+  // An anchor that is no cell leaves the view where it is.
+  return { id, cell: parseA1Range(`${anchor}:${anchor}`)?.[0] };
 }
