@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 815
+Total archived tasks: 816
 
-## 2026/12 (104 tasks)
+## 2026/12 (105 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | docs cell paragraph spacing (2026-12-26) | [20261226-docs-cell-paragraph-spacing-todo.md](./2026/12/20261226-docs-cell-paragraph-spacing-todo.md) | [20261226-docs-cell-paragraph-spacing-lessons.md](./2026/12/20261226-docs-cell-paragraph-spacing-lessons.md) |
+| sheets chart editing (2026-12-26) | [20261226-sheets-chart-editing-todo.md](./2026/12/20261226-sheets-chart-editing-todo.md) | [20261226-sheets-chart-editing-lessons.md](./2026/12/20261226-sheets-chart-editing-lessons.md) |
 | slides mobile asset repaint (2026-12-26) | [20261226-slides-mobile-asset-repaint-todo.md](./2026/12/20261226-slides-mobile-asset-repaint-todo.md) | [20261226-slides-mobile-asset-repaint-lessons.md](./2026/12/20261226-slides-mobile-asset-repaint-lessons.md) |
 | chat server gate (2026-12-25) | [20261225-chat-server-gate-todo.md](./2026/12/20261225-chat-server-gate-todo.md) | [20261225-chat-server-gate-lessons.md](./2026/12/20261225-chat-server-gate-lessons.md) |
 | docx import fidelity (2026-12-25) | [20261225-docx-import-fidelity-todo.md](./2026/12/20261225-docx-import-fidelity-todo.md) | [20261225-docx-import-fidelity-lessons.md](./2026/12/20261225-docx-import-fidelity-lessons.md) |
