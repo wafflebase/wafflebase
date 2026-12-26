@@ -19,3 +19,6 @@
 - Self-review round 3 (the last) blocked on one: the preview test had a single
   row, where the row offset is 0. It now checks the second row, and fails when
   the offset is dropped.
+- The PR's own bot review found what three local rounds missed: spacing puts the
+  lines of two columns out of step, and a row split then cut through one. When
+  a change moves lines, check every consumer that assumes they line up.

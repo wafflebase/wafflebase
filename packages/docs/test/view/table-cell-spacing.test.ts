@@ -79,6 +79,29 @@ describe('paragraph spacing in table cells', () => {
     }
   });
 
+  /** Two columns whose lines end at 36, 56, 76 and at 24, 44, 64. */
+  const uneven = (first: Block[], second: Block[]) => {
+    const data = createTableBlock(1, 2).tableData!;
+    data.rows[0].cells[0].blocks = first;
+    data.rows[0].cells[1].blocks = second;
+    return data;
+  };
+  const lines = (id: string, before: number, n = 3) =>
+    Array.from({ length: n }, (_, i) => para(`${id}${i}`, i ? 0 : before, 0));
+
+  it('never splits a row through a line of another column', () => {
+    const data = uneven(lines('a', 12), lines('b', 0));
+    expect(findRowSplitHeight(lay(data), 0, 50, data)).toBe(0);
+    // A gap both columns share is a place to split.
+    data.rows[0].cells[0].blocks[1].style.marginTop = 20;
+    expect(findRowSplitHeight(lay(data), 0, 50, data)).toBe(44);
+  });
+
+  it('cuts a row no page can hold where the fewest lines are lost', () => {
+    const data = uneven(lines('a', 12), lines('b', 0));
+    expect(findRowSplitHeight(lay(data), 0, 50, data, 25)).toBe(36);
+  });
+
   it('closes the gap between list items, as the body does', () => {
     const item = (id: string): Block => ({
       ...para(id, 0, 0), type: 'list-item', listKind: 'unordered', listLevel: 0,

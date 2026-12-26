@@ -9,10 +9,12 @@ import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutBlock, LayoutLine } from './layout.js';
 import type { LayoutPage, PageLine } from './pagination.js';
 import type { TableCell, TableData } from '../model/types.js';
+import { normalizeCellPadding } from '../model/numeric-attrs.js';
 
 /** The space above and below a cell's content, in px. */
 export function cellPaddingY(cell: Pick<TableCell, 'style'> | undefined): number {
-  return cell?.style?.paddingY ?? cell?.style?.padding ?? 4;
+  return normalizeCellPadding(cell?.style?.paddingY)
+    ?? normalizeCellPadding(cell?.style?.padding) ?? 4;
 }
 
 /** The height of a cell's lines with the paragraph spacing around them. */

@@ -182,7 +182,11 @@ export function paginateLayout(
 
           let fragHeight = remaining;
           if (remaining > pageAvail && pageAvail > 0) {
-            const sh = findRowSplitHeight(tl, ri, consumed + pageAvail, td ?? undefined);
+            // A clean split that would leave more than half the page empty is
+            // worse than a cut line.
+            const sh = findRowSplitHeight(
+              tl, ri, consumed + pageAvail, td ?? undefined, consumed + pageAvail / 2,
+            );
             fragHeight = sh > consumed ? sh - consumed : Math.min(remaining, pageAvail);
           }
           if (fragHeight <= 0) fragHeight = Math.min(remaining, contentHeight);
