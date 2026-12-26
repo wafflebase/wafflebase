@@ -802,3 +802,47 @@ describe("number format and focus", () => {
     expect(document.activeElement?.closest("[data-chart-section]")).toBeTruthy();
   });
 });
+
+describe("where the panel covers the chart", () => {
+  const rect = (top: number, height: number) =>
+    ({ top, bottom: top + height, left: 0, right: 393, height, width: 393 }) as DOMRect;
+  /** The panel over a sheet at y = 100, with the chart from 300 to 500. */
+  async function openAt(panelTop: number) {
+    const onPan = vi.fn();
+    render(
+      <div data-testid="sheet">
+        <div data-chart-id="chart-1" />
+        <ChartEditorPanel
+          root={labelled}
+          chart={makeChart({})}
+          open
+          focusRequest={0}
+          onClose={vi.fn()}
+          onPan={onPan}
+          onUpdateChart={vi.fn()}
+          getSelectionRange={() => null}
+          currentTabId="tab-1"
+          target={WHOLE_CHART}
+          onTargetChange={vi.fn()}
+        />
+      </div>,
+    );
+    const place = (el: Element, box: DOMRect) => {
+      el.getBoundingClientRect = () => box;
+    };
+    place(screen.getByTestId("sheet"), rect(100, 600));
+    place(document.querySelector("[data-chart-id]")!, rect(300, 200));
+    place(screen.getByRole("complementary"), rect(panelTop, 300));
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    return onPan;
+  }
+
+  // The sheet is `fixed`, so it has no `offsetParent` to measure against.
+  it("brings the chart out from under a bottom sheet", async () => {
+    expect((await openAt(400)).mock.calls).toEqual([[100]]);
+  });
+
+  it("leaves the grid alone beside a docked column", async () => {
+    expect(await openAt(100)).not.toHaveBeenCalled();
+  });
+});
