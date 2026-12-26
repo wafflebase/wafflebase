@@ -187,6 +187,7 @@ import {
 import { toWorldFrame, fromWorldFrame, groupOverlayFrames } from './frame-space';
 import { deckFontAliases, type DeckFont, type FontAliases } from '../../model/deck-fonts';
 import { mountSlidesTextBox, type SlidesTextBoxEditor, getTextRegionRect } from './text-box-editor';
+import type { TextEditRects } from './text-edit-reveal';
 import { getSlideTheme, resolveStrokeColor } from '../canvas/render-context';
 import { makeColorResolver, makeSilhouettePainter, makeTextPaint } from '../canvas/text-renderer';
 import {
@@ -722,6 +723,12 @@ export interface SlidesEditor {
    * every pan/zoom tick.
    */
   setViewport(viewport: Viewport): void;
+  /**
+   * Where the open text box and its caret are on screen, in client pixels;
+   * null when no text is being edited. A host whose keyboard shrank the view
+   * passes this to `textEditRevealDelta` to keep the caret visible.
+   */
+  getTextEditRects(): TextEditRects | null;
   /**
    * Update the slide's offset inside the canvas bitmap, in
    * slide-logical pixels. Used when the canvas is bigger than the
@@ -2091,6 +2098,7 @@ class SlidesEditorImpl implements SlidesEditor {
     }
     this.options.hostWidth = hostWidth;
     this.options.hostHeight = hostHeight;
+    this.placeTextBox();
     this.renderer.markDirty();
     this.render();
     this.repaintOverlay();
@@ -2098,10 +2106,23 @@ class SlidesEditorImpl implements SlidesEditor {
 
   setViewport(viewport: Viewport): void {
     this.options.viewport = viewport;
+    this.placeTextBox();
     this.markDirty();
     this.render();
     // Live strokes are painted in screen space: re-project them.
     this.liveInk?.flush();
+  }
+
+  /** Keep an open text box on its element as the view zooms or pans. */
+  private placeTextBox(): void {
+    this.editingTextBox?.setPlacement({ scale: this.scale(), ...this.overlayPan() });
+  }
+
+  getTextEditRects(): TextEditRects | null {
+    const tb = this.editingTextBox;
+    if (tb === null) return null;
+    const { left, top, right, bottom } = tb.container.getBoundingClientRect();
+    return { box: { left, top, right, bottom }, caret: tb.getCaretRect() };
   }
 
   setSlideOffset(logicalX: number, logicalY: number): void {
@@ -3554,16 +3575,51 @@ class SlidesEditorImpl implements SlidesEditor {
    * `pointercancel` at all, so a stolen gesture left its document-level
    * listeners installed and let the next `pointerup` ANYWHERE commit a
    * translate the user had abandoned.
-   *
-   * Deliberately not wired into the handle gestures (resize / rotate /
-   * adjust / bend / connector-endpoint): a handle press cannot become a
-   * long-press (see `armLongPress`), and their `pointercancel` exposure
-   * is unchanged by this work. Widening it there is its own change.
    */
   private abortCanvasGesture(): void {
     const abort = this.canvasGestureAbort;
     this.canvasGestureAbort = null;
     abort?.();
+  }
+
+  /**
+   * Follow a handle or insert drag to its release. `onCancel` runs instead
+   * of `onUp` when the gesture is taken away: a `pointercancel` (the
+   * platform's, or a host's when a second finger starts a pinch) or
+   * `abortCanvasGesture`. It must write nothing to the store. Returns a
+   * stop for a caller that ends the drag itself (Escape).
+   */
+  private trackGesture(
+    onMove: (ev: PointerEvent) => void,
+    onUp: (ev: PointerEvent) => void,
+    onCancel: () => void,
+  ): () => void {
+    const stop = (): void => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', release);
+      document.removeEventListener('pointercancel', abort);
+      if (this.canvasGestureAbort === abort) this.canvasGestureAbort = null;
+    };
+    const release = (ev: PointerEvent): void => {
+      stop();
+      onUp(ev);
+    };
+    const abort = (): void => {
+      stop();
+      onCancel();
+    };
+    this.canvasGestureAbort = abort;
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', release);
+    document.addEventListener('pointercancel', abort);
+    return stop;
+  }
+
+  /** Paint the committed slide over a dropped gesture's ghost. */
+  private dropLivePreview(): void {
+    this.renderer.markDirty();
+    this.render();
+    this.repaintOverlay();
   }
 
   /**
@@ -5804,8 +5860,7 @@ class SlidesEditorImpl implements SlidesEditor {
         endPoint = this.clientToLogical(ev.clientX, ev.clientY);
       };
       const cleanup = (): void => {
-        document.removeEventListener('pointermove', onMove);
-        document.removeEventListener('pointerup', onUp);
+        stopTracking();
         document.removeEventListener('keydown', onKey, true);
         this.insertDragging = false;
       };
@@ -5832,8 +5887,10 @@ class SlidesEditorImpl implements SlidesEditor {
         this.renderer.markDirty();
         this.render();
       };
-      document.addEventListener('pointermove', onMove);
-      document.addEventListener('pointerup', onUp);
+      const stopTracking = this.trackGesture(onMove, onUp, () => {
+        cleanup();
+        this.dropLivePreview();
+      });
       document.addEventListener('keydown', onKey, true);
       return;
     }
@@ -5872,8 +5929,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.renderer.forceRender(slide, this.options.store.read(), [ghost]);
     };
     const cleanup = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
+      stopTracking();
       document.removeEventListener('keydown', onKey, true);
       this.insertDragging = false;
     };
@@ -5909,8 +5965,10 @@ class SlidesEditorImpl implements SlidesEditor {
       this.renderer.markDirty();
       this.render();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    const stopTracking = this.trackGesture(onMove, onUp, () => {
+      cleanup();
+      this.dropLivePreview();
+    });
     document.addEventListener('keydown', onKey, true);
   }
 
@@ -5956,8 +6014,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.repaintOverlay();
     };
     const cleanup = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
+      stopTracking();
       document.removeEventListener('keydown', onKey, true);
       this.insertDragging = false;
       // Clear the affordance cursor on drag end; the surrounding
@@ -6002,8 +6059,10 @@ class SlidesEditorImpl implements SlidesEditor {
       // overlay repaint).
       this.repaintOverlay();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    const stopTracking = this.trackGesture(onMove, onUp, () => {
+      cleanup();
+      this.dropLivePreview();
+    });
     document.addEventListener('keydown', onKey, true);
   }
 
@@ -6975,14 +7034,15 @@ class SlidesEditorImpl implements SlidesEditor {
       recompute(cur);
       paintLiveConnector();
     };
-    const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
+    const settle = () => {
       this.endpointDragging = false;
       // Drop the affordance cursor before repainting so the dots
       // disappear on commit (no drag = no affordance).
       this.connectorCursor = null;
       this.connectorGlueExclude = null;
+    };
+    const onUp = () => {
+      settle();
       if (!moved) {
         // No drag occurred — repaint anyway to clear the seed-time
         // affordance dots we painted on mousedown.
@@ -7006,8 +7066,10 @@ class SlidesEditorImpl implements SlidesEditor {
       this.render();
       this.repaintOverlay();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => {
+      settle();
+      this.dropLivePreview();
+    });
   }
 
   private startAdjustmentDrag(
@@ -7072,8 +7134,6 @@ class SlidesEditorImpl implements SlidesEditor {
       );
     };
     const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
       hideAdjustmentTooltip();
       if (!moved) return;
       this.options.store.batch(() => {
@@ -7084,8 +7144,10 @@ class SlidesEditorImpl implements SlidesEditor {
       this.renderer.markDirty();
       this.render();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => {
+      hideAdjustmentTooltip();
+      this.dropLivePreview();
+    });
   }
 
   /**
@@ -7147,8 +7209,6 @@ class SlidesEditorImpl implements SlidesEditor {
       paintLive();
     };
     const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
       if (!moved || liveBend === null) return;
       const value = liveBend;
       this.options.store.batch(() => {
@@ -7157,8 +7217,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.renderer.markDirty();
       this.render();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => this.dropLivePreview());
   }
 
   private paintLiveAdjustments(elementId: string, adjustments: number[]): void {
@@ -7388,8 +7447,6 @@ class SlidesEditorImpl implements SlidesEditor {
       showTooltip(ev.clientX, ev.clientY, liveDelta);
     };
     const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
       this.releaseRotateTooltip();
       if (liveDelta === 0) {
         this.renderer.markDirty();
@@ -7428,8 +7485,10 @@ class SlidesEditorImpl implements SlidesEditor {
       this.render();
       this.repaintOverlay();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => {
+      this.releaseRotateTooltip();
+      this.dropLivePreview();
+    });
   }
 
   /**
@@ -7704,8 +7763,6 @@ class SlidesEditorImpl implements SlidesEditor {
       this.paintGhostPreview([ghost], [ghost], matched.guides);
     };
     const onUp = () => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
       // A touch that never travelled far enough to be a drag must not
       // resize. Unlike the move path there is no zero-delta shortcut
       // here — `live.worldFrame` is committed unconditionally — so a
@@ -7740,8 +7797,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // paintGhostPreview guides arg. Mirrors the move-drag onUp at ~line 2568.
       this.repaintOverlay();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => this.dropLivePreview());
   }
 
   private startMultiResize(
@@ -7903,8 +7959,6 @@ class SlidesEditorImpl implements SlidesEditor {
       this.paintMultiResizeLive(snapshots, result, startSlide, guides);
     };
     const onUp = (): void => {
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
       const { frames, connectorEndpoints } = live.result;
       // Skip the batch entirely when no `pointermove` produced any frame
       // updates — click-and-release on a handle would otherwise create an
@@ -7975,8 +8029,7 @@ class SlidesEditorImpl implements SlidesEditor {
       this.render();
       this.repaintOverlay();
     };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('pointerup', onUp);
+    this.trackGesture(onMove, onUp, () => this.dropLivePreview());
   }
 
   private paintMultiResizeLive(

@@ -208,7 +208,7 @@ export const settingsMessages = defineMessages({
       themeHint: "사이드바와 창 테두리의 색입니다. 편집기는 모드를 따릅니다.",
       textSize: "글자 크기",
       textSizeHint:
-        "메뉴, 목록, 채팅의 글자 크기입니다. 문서는 문서 자체의 확대를 따릅니다.",
+        "메뉴, 목록, 채팅의 글자 크기입니다. 문서 내용은 문서의 확대/축소로 조절하세요.",
       modes: {
         light: "라이트",
         dark: "다크",

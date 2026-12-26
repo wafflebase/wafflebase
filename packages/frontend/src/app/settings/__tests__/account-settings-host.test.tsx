@@ -216,7 +216,8 @@ describe("the settings footer", () => {
         <Settings />
       </MemoryRouter>,
     );
-    const nav = screen.getByRole("navigation", { name: "Help and legal" });
+    // Drawn in two places, of which CSS (not loaded here) shows one.
+    const [nav] = screen.getAllByRole("navigation", { name: "Help and legal" });
     const links = [...nav.querySelectorAll("a")].map((a) => ({
       label: a.textContent,
       href: a.getAttribute("href"),
@@ -232,8 +233,10 @@ describe("the settings footer", () => {
       { label: "Privacy", href: "/privacy", target: "_blank" },
       { label: "Terms", href: "/terms", target: "_blank" },
     ]);
-    expect(screen.getByText(`Wafflebase v${__APP_VERSION__}`)).toBeTruthy();
+    expect(screen.getAllByText(`Wafflebase v${__APP_VERSION__}`)).toHaveLength(2);
     // Hancom's HWP spec license requires this notice in the product UI.
-    expect(screen.getByText(/Hancom's published \.hwp format/)).toBeTruthy();
+    expect(
+      screen.getAllByText(/Hancom's published \.hwp format/),
+    ).toHaveLength(2);
   });
 });

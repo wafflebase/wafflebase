@@ -8,6 +8,7 @@ import {
   applySelectedMentions,
   type MentionRef,
 } from "@/components/comments/mentions";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 
 /**
  * Composer-side chat markdown (`docs/design/chat-markdown.md` § Composer):
@@ -19,10 +20,13 @@ import {
 /**
  * Whether an Enter (no Shift, IME already ruled out by the caller) sends:
  * Mod+Enter always does; a plain Enter does unless the caret sits in an
- * open code fence, where it is a newline the textarea inserts itself.
+ * open code fence, where it is a newline the textarea inserts itself. On a
+ * touch screen a plain Return is always that newline: its keyboard has no
+ * Shift+Return, and the Send button is beside the box.
  */
 export function enterSends(e: KeyboardEvent<HTMLTextAreaElement>): boolean {
   if (e.metaKey || e.ctrlKey) return true;
+  if (isCoarsePointer()) return false;
   const ta = e.currentTarget;
   return !caretInOpenFence(ta.value, ta.selectionStart ?? ta.value.length);
 }

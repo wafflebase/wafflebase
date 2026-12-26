@@ -518,6 +518,28 @@ export function findReferenceTokenAtCursor(
 }
 
 /**
+ * `insertReference` puts `reference` into `formula` where a tapped or clicked
+ * cell belongs: over `span` (what this gesture inserted before), else over
+ * the reference the caret touches, else over the selection, else at the
+ * caret. Returns the new text and the span the reference now occupies; the
+ * caret goes to its `end`.
+ */
+export function insertReference(
+  formula: string,
+  selection: { start: number; end: number },
+  reference: string,
+  span?: { start: number; end: number } | null,
+): { text: string; start: number; end: number } {
+  const { start, end } =
+    span ?? findReferenceTokenAtCursor(formula, selection.end) ?? selection;
+  return {
+    text: formula.slice(0, start) + reference + formula.slice(end),
+    start,
+    end: start + reference.length,
+  };
+}
+
+/**
  * SpillResult carries a full 2-D string matrix for array-returning formulas
  * (e.g. MMULT, MINVERSE). The calculator writes each element to adjacent cells.
  */

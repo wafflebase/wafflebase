@@ -16,46 +16,46 @@ One PR, parallel workstreams with strict file ownership; the foundation first.
 
 ## 1. Sheets
 
-- [ ] 16px cell editor, formula bar and name box on touch; no focus on select
-- [ ] Edit panel: autocorrect off, Return commits and moves on, formula keys,
+- [x] 16px cell editor, formula bar and name box on touch; no focus on select
+- [x] Edit panel: autocorrect off, Return commits and moves on, formula keys,
       tap inserts a reference
-- [ ] Active cell stays visible over the keyboard
-- [ ] Selection handles on tablets; resize and fill by touch
-- [ ] Find in the menu; side panels as bottom sheets; 44px targets
+- [x] Active cell stays visible over the keyboard
+- [x] Selection handles on tablets; resize and fill by touch
+- [x] Find in the menu; side panels as bottom sheets; 44px targets
 
 ## 2. Docs
 
-- [ ] Reading mode with Edit/Done on phones; caret stays visible
-- [ ] Reflowed phone view; pinch sizes its text
-- [ ] Selection handles; Find in the menu; popovers and targets
+- [x] Reading mode with Edit/Done on phones; caret stays visible
+- [x] Reflowed phone view; pinch sizes its text
+- [x] Selection handles; Find in the menu; popovers and targets
 
 ## 3. Notes
 
-- [ ] 16px source, preview first on phones, Done
+- [x] 16px source, preview first on phones, Done
 
 ## 4. Slides
 
-- [ ] 16px notes and panel fields; text box follows the viewport and keyboard
-- [ ] View first on phones; presenter close control; landscape phone
+- [x] 16px notes and panel fields; text box follows the viewport and keyboard
+- [x] View first on phones; presenter close control; landscape phone
 
 ## 5. Board
 
-- [ ] Two fingers over an element pinch; section title 16px
-- [ ] Sticky text over the keyboard; comment sheet; 44px targets
+- [x] Two fingers over an element pinch; section title 16px
+- [x] Sticky text over the keyboard; comment sheet; 44px targets
 
 ## 6. Chat, comments, photos
 
-- [ ] List stays pinned over the keyboard; thread back restores the place
-- [ ] Return key, drag to dismiss, reaction picker focus
-- [ ] Comment surfaces as bottom sheets; no reply autofocus
-- [ ] Lightbox and quick look: pinch, pan, swipe, drag to close
+- [x] List stays pinned over the keyboard; thread back restores the place
+- [x] Return key, drag to dismiss, reaction picker focus
+- [x] Comment surfaces as bottom sheets; no reply autofocus
+- [x] Lightbox and quick look: pinch, pan, swipe, drag to close
 
 ## 7. Shell and navigation
 
-- [ ] Bottom tab bar on phones; edge swipe back in the iOS app
-- [ ] Scroll restoration; header kept while a document loads
-- [ ] Rename / New folder as sheets; pull to refresh; `enterKeyHint`
-- [ ] iOS shell: no form accessory bar
+- [x] Bottom tab bar on phones; edge swipe back in the iOS app
+- [x] Scroll restoration; header kept while a document loads
+- [x] Rename / New folder as sheets; pull to refresh; `enterKeyHint`
+- [x] iOS shell: no form accessory bar
 
 ## Verification
 

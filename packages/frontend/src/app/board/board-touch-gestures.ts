@@ -34,8 +34,8 @@ export interface BoardGestureHost {
   commit(next: Viewport): void;
   /**
    * Whether a press here lands on something the editor acts on. Decides
-   * who owns the gesture: content → the editor moves the element, empty
-   * canvas → we pan the plane.
+   * who owns a one-finger gesture: content → the editor moves the
+   * element, empty canvas → we pan the plane.
    */
   hasContentAt(clientX: number, clientY: number): boolean;
   /** Viewport → canvas-local CSS px, the space `zoomAt` anchors in. */
@@ -73,6 +73,17 @@ export interface BoardGestureHost {
    * first finger's half-drawn stroke must be discarded, not committed.
    */
   onInkInterrupted?(): void;
+  /**
+   * A press is about to reach the editor. Runs before the editor sees it,
+   * so the host can note what the press may change (it selects what it
+   * lands on).
+   */
+  onEditorPress?(): void;
+  /**
+   * A second finger turned a press the editor owned into a pinch: whatever
+   * the first finger started must be dropped, as if it had never landed.
+   */
+  onEditorInterrupted?(): void;
 }
 
 /**
@@ -82,7 +93,7 @@ export interface BoardGestureHost {
  * menu — the same defect the editor's `abortCanvasGesture` closes on
  * the slides side.
  */
-type Mode = "idle" | "pending" | "pan" | "pinch" | "menu" | "ink";
+type Mode = "idle" | "pending" | "pan" | "pinch" | "menu" | "ink" | "editor";
 
 interface Tracked {
   x: number;
@@ -113,25 +124,20 @@ function midpoint(a: Tracked, b: Tracked): Tracked {
  * - **Empty canvas** → ours. One finger pans, a second finger adds
  *   pinch zoom about the gesture midpoint. The press never reaches the
  *   editor, so a pan never also draws a lasso.
- * - **An element or a selection handle** → the editor's, untouched. The
- *   finger moves / resizes it exactly as a mouse would.
+ * - **An element or a selection handle** → the editor's. The finger
+ *   moves / resizes it exactly as a mouse would.
  *
- * The consequence of deciding at press time is that a pinch beginning
- * with a finger on an element is not a pinch — that gesture is already
- * an element drag, and there is no way to retract it from the editor
- * once its drag loop owns the pointer stream. Lifting and pinching on
- * empty canvas zooms. This is deliberate: the alternative is to delay
- * every touch drag by a pinch-detection window, which taxes the common
- * gesture to serve the rare one.
+ * Two fingers are always ours. The editor starts its drag on the first
+ * finger without waiting to see whether a second one follows — waiting
+ * would tax every touch drag to serve the pinch — so a second finger
+ * takes the gesture back instead: the editor's half-started drag is
+ * cancelled (`onEditorInterrupted`) and the pinch runs from where both
+ * fingers are.
  */
 export function createBoardTouchGestures(host: BoardGestureHost) {
   /**
-   * Every touch currently down, ours or not. Ownership is decided once
-   * per gesture — when this goes from empty to one — and a gesture is
-   * over only when it drains back to empty. Without this second set, a
-   * conceded press (a finger on an element) leaves `pointers` empty, so
-   * a second finger landing on blank canvas would read as the start of
-   * a fresh gesture and pan the plane out from under an element drag.
+   * Every touch currently down, ours or not. A gesture starts when this
+   * goes from empty to one and is over only when it drains back to empty.
    */
   const active = new Set<number>();
   const pointers = new Map<number, Tracked>();
@@ -189,8 +195,10 @@ export function createBoardTouchGestures(host: BoardGestureHost) {
   /**
    * Handle a press. Returns true when we claimed it, which the DOM
    * adapter turns into `stopPropagation()` so the editor never sees it.
+   * `onEditorChrome` marks a press on DOM the editor owns outright (a
+   * selection handle, the open text box), which needs no hit test.
    */
-  const down = (p: GesturePointer): boolean => {
+  const down = (p: GesturePointer, onEditorChrome = false): boolean => {
     const isFirst = active.size === 0;
     active.add(p.id);
     if (isFirst) {
@@ -202,9 +210,11 @@ export function createBoardTouchGestures(host: BoardGestureHost) {
         pointers.set(p.id, { x: p.clientX, y: p.clientY });
         return false;
       }
-      owned = !host.hasContentAt(p.clientX, p.clientY);
+      owned = !onEditorChrome && !host.hasContentAt(p.clientX, p.clientY);
       if (!owned) {
-        mode = "idle";
+        mode = "editor";
+        pointers.set(p.id, { x: p.clientX, y: p.clientY });
+        host.onEditorPress?.();
         return false;
       }
       pointers.set(p.id, { x: p.clientX, y: p.clientY });
@@ -228,16 +238,16 @@ export function createBoardTouchGestures(host: BoardGestureHost) {
       }, LONG_PRESS_DELAY_MS);
       return true;
     }
-    if (!owned && mode === "ink") {
-      // Two fingers while drawing: the user means to navigate. Take the
-      // gesture over and drop the stroke the first finger started.
-      host.onInkInterrupted?.();
+    if (!owned) {
+      // Two fingers: the user means to navigate. Take the gesture over and
+      // drop the stroke or the drag the first finger started.
+      if (mode === "ink") host.onInkInterrupted?.();
+      else host.onEditorInterrupted?.();
       owned = true;
       pointers.set(p.id, { x: p.clientX, y: p.clientY });
       beginPinch();
       return true;
     }
-    if (!owned) return false;
     // Tracked BEFORE the menu-mode return: a pointer we swallow is
     // still a pointer that is down. Skipping it here would let the
     // initiating finger's release drain `pointers` to empty and reset
@@ -254,8 +264,8 @@ export function createBoardTouchGestures(host: BoardGestureHost) {
   };
 
   const move = (p: GesturePointer): void => {
-    if (!owned && mode === "ink") {
-      // Keep the drawing finger's position current, so a pinch that
+    if (!owned) {
+      // Keep the editor's finger's position current, so a pinch that
       // takes over starts from where it is now.
       const t = pointers.get(p.id);
       if (t) {
@@ -264,7 +274,7 @@ export function createBoardTouchGestures(host: BoardGestureHost) {
       }
       return;
     }
-    if (!owned || mode === "menu") return;
+    if (mode === "menu") return;
     const tracked = pointers.get(p.id);
     if (!tracked) return;
     tracked.x = p.clientX;
@@ -392,6 +402,12 @@ export interface BoardTouchAttachOptions {
    * gesture; everything else keeps its own handlers.
    */
   isSceneSurface(target: EventTarget | null): boolean;
+  /**
+   * Whether a target is DOM the editor owns over the scene: a selection
+   * handle, the open text box. One finger there is always the editor's; a
+   * second one still pinches.
+   */
+  isEditorChrome?(target: EventTarget | null): boolean;
 }
 
 /**
@@ -409,6 +425,33 @@ export function attachBoardTouchGestures(
   options: BoardTouchAttachOptions,
 ): () => void {
   const gestures = createBoardTouchGestures(host);
+  /** Touches down on the scene. */
+  const down = new Set<number>();
+  // Set once a pinch took a press back from the editor, until every finger
+  // has lifted: the editor must not follow the pinching finger.
+  let suspended = false;
+  let cancelling = false;
+  let editorPress: number | null = null;
+
+  const cancelEditorPress = (): void => {
+    const pointerId = editorPress;
+    editorPress = null;
+    if (pointerId === null) return;
+    suspended = true;
+    cancelling = true;
+    // The editor's drag loops follow the finger on `document` and discard
+    // their gesture on this. Dispatched here rather than on the pressed
+    // node, which a repaint of the handles may have removed.
+    container.dispatchEvent(
+      new PointerEvent("pointercancel", {
+        bubbles: true,
+        pointerId,
+        pointerType: "touch",
+        isPrimary: true,
+      }),
+    );
+    cancelling = false;
+  };
 
   const read = (e: PointerEvent): GesturePointer => ({
     id: e.pointerId,
@@ -429,8 +472,15 @@ export function attachBoardTouchGestures(
     // no element happens to sit behind it, would read as empty canvas,
     // be claimed, and pan the board instead of navigating. Worse, the
     // outcome would depend on what the minimap happens to be covering.
-    if (!options.isSceneSurface(e.target)) return;
-    if (!gestures.down(read(e))) return;
+    const onEditorChrome = options.isEditorChrome?.(e.target) ?? false;
+    if (!onEditorChrome && !options.isSceneSurface(e.target)) return;
+    down.add(e.pointerId);
+    if (!gestures.down(read(e), onEditorChrome)) {
+      editorPress = e.pointerId;
+      return;
+    }
+    // Claimed while the editor had the first finger: this is the pinch.
+    cancelEditorPress();
     // Claiming means `stopPropagation`, which halts the event before it
     // reaches the descendants AND before it bubbles back to `document`
     // — where the context menu's own outside-press dismissal listens.
@@ -442,14 +492,24 @@ export function attachBoardTouchGestures(
   const onMove = (e: PointerEvent): void => {
     if (e.pointerType !== "touch") return;
     gestures.move(read(e));
+    if (suspended) e.stopPropagation();
+  };
+  const lifted = (id: number): void => {
+    down.delete(id);
+    if (down.size > 0) return;
+    suspended = false;
+    editorPress = null;
   };
   const onUp = (e: PointerEvent): void => {
     if (e.pointerType !== "touch") return;
     gestures.up(read(e));
+    lifted(e.pointerId);
   };
   const onCancel = (e: PointerEvent): void => {
-    if (e.pointerType !== "touch") return;
+    // Our own cancel is the editor's to see: the finger is still down.
+    if (e.pointerType !== "touch" || cancelling) return;
     gestures.cancel(read(e));
+    lifted(e.pointerId);
   };
 
   const opts = { capture: true } as const;

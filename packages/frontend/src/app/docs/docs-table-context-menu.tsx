@@ -28,7 +28,9 @@ import {
   handleMenuPointerMove,
   menuItems,
 } from "@/components/menu-focus";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { docsMessages } from "./messages";
+import { placeClearOf, visibleHeight } from "./visible-height";
 
 interface DocsTableContextMenuProps {
   editor: EditorAPI | null;
@@ -78,6 +80,8 @@ export function DocsTableContextMenu({
   const [position, setPosition] = useState<MenuPosition | null>(null);
   // Where the user right-clicked; `position` is later clamped on screen.
   const [point, setPoint] = useState<MenuPosition | null>(null);
+  // A touch selection's box: the menu leaves it and its handles in reach.
+  const [clearOf, setClearOf] = useState<{ y: number; height: number }>();
   const [showColors, setShowColors] = useState(false);
   const [mergeCtx, setMergeCtx] = useState<TableMergeContext>({ state: 'none' });
   // Whether a non-empty selection existed when the menu opened — comments
@@ -106,6 +110,7 @@ export function DocsTableContextMenu({
       e.preventDefault();
       setPosition({ x: e.clientX, y: e.clientY });
       setPoint({ x: e.clientX, y: e.clientY });
+      setClearOf(isCoarsePointer() ? editor.getSelectionScreenRect?.() : undefined);
       setMergeCtx(editor.getTableMergeContext());
       setHasSelection(!!editor.getActiveSelection());
       setShowColors(false);
@@ -136,9 +141,12 @@ export function DocsTableContextMenu({
       if (e.key === "Escape") close();
     };
     document.addEventListener("mousedown", handleClick);
+    // A touch that scrolls or drags a selection handle sends no mousedown.
+    document.addEventListener("pointerdown", handleClick);
     document.addEventListener("keydown", handleKey);
     return () => {
       document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("pointerdown", handleClick);
       document.removeEventListener("keydown", handleKey);
     };
   }, [position, close]);
@@ -175,7 +183,7 @@ export function DocsTableContextMenu({
     const el = menuRef.current;
     if (!position || !el) return;
     const vpW = window.innerWidth;
-    const vpH = window.innerHeight;
+    const vpH = visibleHeight();
     const PAD = 8;
     el.style.maxHeight = `${Math.max(0, vpH - 2 * PAD)}px`;
     const width = el.offsetWidth;
@@ -191,10 +199,15 @@ export function DocsTableContextMenu({
     if (y + height + PAD > vpH) {
       y = Math.max(PAD, vpH - height - PAD);
     }
+    const clear = clearOf && placeClearOf(clearOf, height, vpH, PAD);
+    if (clear) {
+      y = clear.top;
+      el.style.maxHeight = `${clear.maxHeight}px`;
+    }
     if (x !== position.x || y !== position.y) {
       setPosition({ x, y });
     }
-  }, [position, showColors]);
+  }, [position, showColors, clearOf]);
 
   if (!position || !editor) return null;
 
@@ -202,7 +215,7 @@ export function DocsTableContextMenu({
   // `handleMenuPointerMove`), so the mouse and the arrow keys light the
   // same single row.
   const item =
-    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
+    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 pointer-coarse:min-h-11 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
   const sep = "my-1 h-px bg-border -mx-1";
   const label = "px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground";
   const iconSize = 16;
@@ -345,7 +358,7 @@ export function DocsTableContextMenu({
           <button
             role="menuitem"
             tabIndex={-1}
-            className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs outline-none focus:bg-muted"
+            className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 pointer-coarse:min-h-11 text-xs outline-none focus:bg-muted"
             onClick={act(() =>
               // Clear the fill rather than storing an empty string, so the
               // attribute is removed from the CRDT node instead of merged

@@ -38,6 +38,7 @@ function fakeSheet() {
     headerHitTest: vi.fn((x: number, y: number) =>
       x < 40 ? { axis: "row" as const, index: Math.floor(y / 20) } : null,
     ),
+    offerReference: vi.fn(() => false),
     selectRow: vi.fn(),
     selectColumn: vi.fn(),
     getSelectedIndices: vi.fn(() => null),
@@ -131,6 +132,18 @@ describe("useMobileSheetGestures headers", () => {
 
     expect(sheet.selectRow).toHaveBeenCalledWith(10);
     // The worksheet's synthesized mousedown must not handle it again.
+    expect(end.defaultPrevented).toBe(true);
+  });
+
+  it("leaves the selection when a formula takes the header", () => {
+    const { container, sheet } = mount();
+    sheet.offerReference.mockReturnValue(true);
+
+    touch(container, "touchstart", [[20, 200]]);
+    const end = touch(container, "touchend", []);
+
+    expect(sheet.offerReference).toHaveBeenCalledWith(20, 200);
+    expect(sheet.selectRow).not.toHaveBeenCalled();
     expect(end.defaultPrevented).toBe(true);
   });
 

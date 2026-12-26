@@ -28,6 +28,15 @@ describe('mountNotesPanel', () => {
     expect(notes.querySelector('textarea')).toBeTruthy();
   });
 
+  it('is 16px under a finger, so iOS does not zoom the page in', () => {
+    const { notes, store, editor } = makeFixture();
+    mountNotesPanel(notes, store, editor);
+    const css = document.getElementById('wfb-slides-notes-panel-styles')?.textContent ?? '';
+    expect(css).toMatch(/pointer: coarse[^}]*font-size: 16px/);
+    // An inline size would win over the rule.
+    expect(notes.querySelector('textarea')!.style.fontSize).toBe('');
+  });
+
   it('typing into the textarea writes to the slide notes', () => {
     const { notes, store, editor } = makeFixture();
     mountNotesPanel(notes, store, editor);

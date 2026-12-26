@@ -20,7 +20,9 @@ import {
   handleMenuKeyDown,
   handleMenuPointerMove,
 } from "@/components/menu-focus";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { docsMessages } from "./messages";
+import { placeClearOf, visibleHeight } from "./visible-height";
 
 interface Props {
   editor: EditorAPI | null;
@@ -59,6 +61,8 @@ interface OpenState {
   point: MenuPosition;
   spellErr: SpellError | undefined;
   hasSelection: boolean;
+  /** A touch selection's box: the menu leaves it and its handles in reach. */
+  clearOf?: { y: number; height: number };
 }
 
 /**
@@ -121,7 +125,13 @@ export function DocsContextMenu({
       const gen = ++genRef.current;
 
       const point = { x: e.clientX, y: e.clientY };
-      setOpen({ position: point, point, spellErr, hasSelection });
+      setOpen({
+        position: point,
+        point,
+        spellErr,
+        hasSelection,
+        clearOf: isCoarsePointer() ? editor.getSelectionScreenRect?.() : undefined,
+      });
 
       if (spellErr && !readOnly) {
         setSuggestions({ status: "loading" });
@@ -158,9 +168,12 @@ export function DocsContextMenu({
       if (e.key === "Escape") close();
     };
     document.addEventListener("mousedown", handleClick);
+    // A touch that scrolls or drags a selection handle sends no mousedown.
+    document.addEventListener("pointerdown", handleClick);
     document.addEventListener("keydown", handleKey);
     return () => {
       document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("pointerdown", handleClick);
       document.removeEventListener("keydown", handleKey);
     };
   }, [open, close]);
@@ -179,7 +192,7 @@ export function DocsContextMenu({
     const el = menuRef.current;
     if (!open || !el) return;
     const vpW = window.innerWidth;
-    const vpH = window.innerHeight;
+    const vpH = visibleHeight();
     const PAD = 8;
     // Cap at the viewport height (the menu scrolls) so a short window —
     // a phone with its keyboard up — cannot cut rows off unreachably.
@@ -190,6 +203,11 @@ export function DocsContextMenu({
     let y = open.position.y;
     if (x + width + PAD > vpW) x = Math.max(PAD, vpW - width - PAD);
     if (y + height + PAD > vpH) y = Math.max(PAD, vpH - height - PAD);
+    const clear = open.clearOf && placeClearOf(open.clearOf, height, vpH, PAD);
+    if (clear) {
+      y = clear.top;
+      el.style.maxHeight = `${clear.maxHeight}px`;
+    }
     if (x !== open.position.x || y !== open.position.y) {
       setOpen((prev) => prev ? { ...prev, position: { x, y } } : null);
     }
@@ -203,11 +221,11 @@ export function DocsContextMenu({
   // `handleMenuPointerMove`), so the mouse and the arrow keys light the
   // same single row.
   const item =
-    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
+    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 pointer-coarse:min-h-11 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
   const itemDisabled =
-    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none opacity-50 pointer-events-none";
+    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 pointer-coarse:min-h-11 text-sm outline-none opacity-50 pointer-events-none";
   const sep = "my-1 h-px bg-border -mx-1";
-  const shortcut = "ml-auto text-xs text-muted-foreground";
+  const shortcut = "ml-auto text-xs text-muted-foreground pointer-coarse:hidden";
   const iconSize = 16;
 
   /** Escape: close, and hand focus back to the editor's caret. */
@@ -241,7 +259,6 @@ export function DocsContextMenu({
   // it is non-empty whenever the editor is editable. "Send to chat" sits with
   // them and is the one entry a read-only editor keeps.
   const showAddLink = !readOnly;
-  const hasInsertGroup = showAddLink || !!onSendToChat;
   // Insert comment: needs a selection *and* a session that can comment.
   // `beginCompose` has two preconditions and refuses on either, silently —
   // it anchors the thread to a text range, so it returns early for a bare
@@ -253,7 +270,10 @@ export function DocsContextMenu({
   // is hidden, and the table menu hides this same row on the same
   // conditions. The disabled style is reserved for the spell group's status
   // text ("Checking…"), which is not an action.
-  const showInsertComment = !readOnly && hasSelection && canComment;
+  // A phone's reading mode is view-only here, yet can comment.
+  const showInsertComment = hasSelection && canComment;
+
+  const hasInsertGroup = showAddLink || showInsertComment || !!onSendToChat;
 
   // Separators: only between groups that both exist
   const sepAfterSpell = hasSpellGroup && (hasClipboardGroup || hasInsertGroup);

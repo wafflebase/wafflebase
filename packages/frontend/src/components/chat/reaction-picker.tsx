@@ -10,6 +10,7 @@ import {
   SheetDescription,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { focusSurface } from '@/lib/focus-surface';
 import { loadEmojiPicker } from './emoji-picker-loader';
 import type { CustomEmojiSet } from './use-custom-emoji';
 import { emojiMessages } from './emoji.messages';
@@ -131,7 +132,12 @@ export function ReactionPicker({
         <Sheet open={open} onOpenChange={onOpenChange}>
           <SheetContent
             side="bottom"
-            onOpenAutoFocus={remember}
+            // The sheet itself, not its search box: focusing that would raise
+            // the keyboard over the emoji.
+            onOpenAutoFocus={(e) => {
+              remember();
+              focusSurface(e);
+            }}
             onCloseAutoFocus={restore}
             className="h-[70dvh] max-h-[70dvh] gap-0 overflow-hidden rounded-t-xl p-0 pt-12 pb-[env(safe-area-inset-bottom)]"
           >

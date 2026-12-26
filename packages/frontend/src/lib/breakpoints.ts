@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /**
  * The phone/desktop line, in CSS px: below it the app takes its phone
@@ -14,6 +14,37 @@ export const MOBILE_BREAKPOINT = 640;
 
 /** Matches a viewport below `MOBILE_BREAKPOINT`. */
 export const PHONE_MEDIA_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`;
+
+/**
+ * A phone on its side: too wide for `PHONE_MEDIA_QUERY`, and too short for a
+ * desktop editor's stack of bars and panels. The shortest tablet side is
+ * 744px, so 500 never takes one in.
+ *
+ * Not part of `useIsMobile`: the shared chrome (sidebar, site header, chat,
+ * side panels) pairs that hook with Tailwind's width-only `md:` / `max-md:`
+ * classes, and half of each pair would apply. A surface that lays itself out
+ * for a phone without them can ask for both (see `usePhoneSlides`).
+ */
+export const SHORT_TOUCH_MEDIA_QUERY = "(max-height: 500px) and (pointer: coarse)";
+
+function matchesShortTouch(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia(SHORT_TOUCH_MEDIA_QUERY).matches;
+}
+
+/** `SHORT_TOUCH_MEDIA_QUERY`, live. */
+export function useShortTouchViewport(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (!window.matchMedia) return () => {};
+      const mql = window.matchMedia(SHORT_TOUCH_MEDIA_QUERY);
+      mql.addEventListener?.("change", onChange);
+      return () => mql.removeEventListener?.("change", onChange);
+    },
+    matchesShortTouch,
+    () => false,
+  );
+}
 
 /**
  * The width from which the editor side panels (comments, history, chat) dock

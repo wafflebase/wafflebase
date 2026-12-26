@@ -77,6 +77,10 @@ read-only mode. A viewer right-clicking a text selection therefore gets a
 one-entry clipboard group; with no selection every group is empty and the
 menu does not open at all.
 
+A phone's reading mode counts as read-only here, except that **Add comment**
+stays. On a touch screen the menu opens clear of the selection and its drag
+handles (`placeClearOf`), not at the finger.
+
 The gate is `getActiveSelection()`, which is a **text** selection. A
 click-selected image is view-local state the menu does not read, so the
 menu never offers Copy for an image in either mode — a viewer copies an

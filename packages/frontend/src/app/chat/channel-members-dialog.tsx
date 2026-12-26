@@ -131,7 +131,7 @@ export function ChannelMembersDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent phone="sheet">
         <DialogHeader>
           <DialogTitle>{t.members.title(name)}</DialogTitle>
           <DialogDescription>

@@ -22,6 +22,7 @@ import {
   noteRemoteSelectionsTheme,
 } from './remote-selection.js';
 import { NotePreview } from './preview.js';
+import { BLOCK_END_LINE_ATTR, BLOCK_LINE_ATTR } from './preview-blocks.js';
 import {
   PreviewCursors,
   type PreviewPeerCursor,
@@ -29,8 +30,10 @@ import {
 import { PREVIEW_SYNC_MAX_CHARS, PreviewScheduler } from './preview-scheduler.js';
 import { noteCodeLanguage } from './code-languages.js';
 import {
+  NOTE_FONT_SIZE_PX,
   NOTE_SOURCE_SURFACE,
   noteEditorFontSize,
+  noteFontSizePx,
   noteEditorTheme,
   noteMarkdownTags,
 } from './theme.js';
@@ -243,7 +246,8 @@ export interface NoteEditorAPI {
   /** Whether the preview's participant cursors are shown. */
   getShowCursors(): boolean;
   /**
-   * Scale the note's text: the source font (14px × `zoom`) and the rendered
+   * Scale the note's text: the source font (14px × `zoom`; on a coarse
+   * pointer 16px × `zoom`, never under 16px while editable) and the rendered
    * preview's type together, so either pane, or both, reads at the level the
    * host's zoom control shows. A font size rather than a transform, so text
    * re-wraps to the pane. Ignores anything but a finite positive number;
@@ -327,6 +331,13 @@ export interface NoteEditorAPI {
    * one callback is kept; call with `null` to clear.
    */
   onSelectionChange(cb: ((formats: NoteInlineFormats) => void) | null): void;
+  /**
+   * Switch from the preview to the source, at the place being read, with the
+   * caret there and the editor focused. Focus is taken synchronously: iOS
+   * raises its keyboard only from inside the tap's own handler. A no-op on a
+   * read-only mount.
+   */
+  startEditing(): void;
   /** Focus the editor. */
   focus(): void;
   /** Tear down the editor and its listeners. */
@@ -370,6 +381,15 @@ export interface NoteEditorOptions {
 
 /** A task's checkbox and the space after it; the first match is the task's. */
 const TASK_BOX_RE = /\[[ x]\]\s*/i;
+
+/** Whether the primary pointer is a finger. */
+const isCoarsePointer = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(pointer: coarse)').matches;
+
+/** How far below its pane's top edge a line kept in place is put. */
+const PLACE_MARGIN_PX = 16;
 
 /** A zoom `setZoom` accepts. */
 const isZoom = (z: number | undefined): z is number =>
@@ -604,9 +624,17 @@ export function initialize(
   // preview's font size.
   const zoomCompartment = new Compartment();
   let zoom = isZoom(options.zoom) ? options.zoom : 1;
-  const applyPreviewZoom = () =>
-    preview.el.style.setProperty('--note-zoom', String(zoom));
-  applyPreviewZoom();
+  const fontOptions = { coarse: isCoarsePointer(), editable: !readOnly };
+  // Beside the source the preview is set at the source's size, so it takes the
+  // same step up and the same floor on a coarse pointer. Alone it has a size
+  // of its own (`note-preview-reading`).
+  const applyPreviewZoom = () => {
+    const scale =
+      fontOptions.coarse && currentViewMode !== 'view'
+        ? noteFontSizePx(zoom, fontOptions) / NOTE_FONT_SIZE_PX
+        : zoom;
+    preview.el.style.setProperty('--note-zoom', String(scale));
+  };
 
   // Undo/redo live in the store (Yorkie `doc.history`), not in CodeMirror, so
   // that undo reverts only this client's ops and leaves a peer's concurrent
@@ -745,7 +773,7 @@ export function initialize(
     // `[ ]` at the start of a line becomes a task item as the user types.
     noteCheckboxInput,
     themeCompartment.of(themeExt(mode)),
-    zoomCompartment.of(noteEditorFontSize(zoom)),
+    zoomCompartment.of(noteEditorFontSize(zoom, fontOptions)),
     EditorView.lineWrapping,
     // `EditorView.editable` only drops `contenteditable`, so it stops typing
     // and nothing else: a command, a toolbar call, or any other programmatic
@@ -842,6 +870,9 @@ export function initialize(
     // width, which is the preview's own width once it is the only pane, so
     // this is a max-width that keeps the scrollbar at the pane's edge.
     const reading = showPreview && !showEditor;
+    applyPreviewZoom();
+    // Hiding a focused editor does not reliably put the keyboard away.
+    if (!showEditor) view.contentDOM.blur();
     preview.el.classList.toggle('note-preview-reading', reading);
     preview.el.style.paddingInline = reading
       ? 'max(20px, calc((100% - 46rem) / 2))'
@@ -861,6 +892,89 @@ export function initialize(
     if (showEditor) view.requestMeasure();
   };
   applyViewMode(viewMode);
+
+  /** The source lines (0-based) at the preview's top and bottom edges. */
+  const previewLines = (): { first: number; last: number } => {
+    const pane = preview.el.getBoundingClientRect();
+    const top = pane.top + PLACE_MARGIN_PX;
+    let first: number | null = null;
+    let last = 0;
+    // A list's items are tagged inside the list, so the deepest block across
+    // the top edge, which comes last in document order, is the closest one.
+    for (const el of preview.el.querySelectorAll(`[${BLOCK_LINE_ATTR}]`)) {
+      const box = el.getBoundingClientRect();
+      const line = Number(el.getAttribute(BLOCK_LINE_ATTR));
+      if (box.top >= pane.bottom) break;
+      if (box.bottom <= top) continue;
+      if (first === null || box.top <= top) first = line;
+      last = Math.max(last, Number(el.getAttribute(BLOCK_END_LINE_ATTR) ?? line));
+    }
+    return { first: preview.el.scrollTop > 0 ? (first ?? 0) : 0, last };
+  };
+
+  /** Scroll the preview to the block rendered from `line` (0-based). */
+  const scrollPreviewTo = (line: number) => {
+    let block: Element | null = null;
+    for (const el of preview.el.querySelectorAll(`[${BLOCK_LINE_ATTR}]`)) {
+      if (Number(el.getAttribute(BLOCK_LINE_ATTR)) > line) break;
+      block = el;
+    }
+    if (!block || line === 0) return;
+    preview.el.scrollTop +=
+      block.getBoundingClientRect().top -
+      preview.el.getBoundingClientRect().top -
+      PLACE_MARGIN_PX;
+  };
+
+  const sourceLineAt = (line: number) =>
+    view.state.doc.line(Math.min(line + 1, view.state.doc.lines));
+
+  const scrollSourceTo = (line: number) => {
+    if (line === 0) return;
+    view.dispatch({
+      effects: EditorView.scrollIntoView(sourceLineAt(line).from, {
+        y: 'start',
+        yMargin: PLACE_MARGIN_PX,
+      }),
+    });
+  };
+
+  /** Switch layout; one pane replacing the other opens at the same place. */
+  const switchViewMode = (mode: NoteViewMode) => {
+    const from = currentViewMode;
+    if (mode === from) return;
+    if (from === 'view' && mode === 'edit') {
+      const { first } = previewLines();
+      applyViewMode(mode);
+      scrollSourceTo(first);
+    } else if (from === 'edit' && mode === 'view') {
+      const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+      const line = view.state.doc.lineAt(top).number - 1;
+      applyViewMode(mode);
+      scrollPreviewTo(line);
+    } else {
+      applyViewMode(mode);
+    }
+  };
+
+  // The software keyboard takes the pane's lower half, the line just tapped
+  // included.
+  let paneHeight = 0;
+  const paneObserver =
+    fontOptions.coarse && !readOnly && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          const height = editorEl.clientHeight;
+          const shrank = height > 0 && height < paneHeight;
+          paneHeight = height;
+          if (!shrank || !view.hasFocus) return;
+          view.dispatch({
+            effects: EditorView.scrollIntoView(view.state.selection.main.head, {
+              yMargin: PLACE_MARGIN_PX,
+            }),
+          });
+        })
+      : null;
+  paneObserver?.observe(editorEl);
 
   // Divider drag: adjust splitRatio from the pointer x within the container.
   // `endDrag` is set while a drag is in flight so dispose() can tear down the
@@ -972,10 +1086,7 @@ export function initialize(
       preview.setTheme(mode);
       if (currentViewMode !== 'edit') renderPreview();
     },
-    setViewMode: (mode: NoteViewMode) => {
-      if (mode === currentViewMode) return;
-      applyViewMode(mode);
-    },
+    setViewMode: switchViewMode,
     getViewMode: () => currentViewMode,
     setKeymap: (mode: NoteKeymap) => {
       if (mode === currentKeymap) return;
@@ -1009,7 +1120,9 @@ export function initialize(
       if (!isZoom(next) || next === zoom) return;
       zoom = next;
       view.dispatch({
-        effects: zoomCompartment.reconfigure(noteEditorFontSize(zoom)),
+        effects: zoomCompartment.reconfigure(
+          noteEditorFontSize(zoom, fontOptions),
+        ),
       });
       applyPreviewZoom();
     },
@@ -1069,8 +1182,24 @@ export function initialize(
     onSelectionChange: (cb) => {
       selectionCb = cb;
     },
+    startEditing: () => {
+      if (readOnly) return;
+      if (currentViewMode === 'view') {
+        const { first, last } = previewLines();
+        switchViewMode('edit');
+        // Where the caret was left, if that is still in sight; else it goes
+        // to the line being read.
+        const { head } = view.state.selection.main;
+        const caret = view.state.doc.lineAt(head).number - 1;
+        if (caret < first || caret > last) {
+          view.dispatch({ selection: { anchor: sourceLineAt(first).to } });
+        }
+      }
+      view.focus();
+    },
     focus: () => view.focus(),
     dispose: () => {
+      paneObserver?.disconnect();
       scheduler.cancel();
       endDrag?.(); // tear down window listeners if a divider drag is in flight
       editorScroller.removeEventListener('scroll', onEditorScroll);

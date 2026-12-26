@@ -15,6 +15,8 @@ import { Selection, computeSelectionRects, type LineRect } from './selection.js'
 import { TextEditor } from './text-editor.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS, caretOffsetX, clearMeasureCache, disposeMeasureCache, type ComposingContext, type DocumentLayout, type LayoutCache, type LayoutOptions, type LayoutRun } from './layout.js';
 import { layoutForPage, pushBodyMargins } from './header-footer-layout.js';
+import { capIndents, reflowPageSetup, type DocViewMode } from './reflow.js';
+import { TouchSelectionHandles, type SelectionEdge } from './touch-selection-handles.js';
 import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, getPageYOffset, getHeaderYStart, getFooterYStart, paginatedPixelToPosition, getBlockIndex, getBlockYExtent, type PaginatedLayout } from './pagination.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import type { TextMeasurer } from './measurer.js';
@@ -215,6 +217,33 @@ export interface EditorAPI {
    * true). A phone sets it; a desktop host clears it so rulers always show.
    */
   setFitHidesRulers(hide: boolean): void;
+  /**
+   * Lay the document out on its pages, or reflowed into one column as wide
+   * as the viewport, where the zoom is the text's scale and re-wraps it.
+   * What was on screen stays there. View-local: never written to the store.
+   */
+  setViewMode(mode: DocViewMode): void;
+  getViewMode(): DocViewMode;
+  /**
+   * Scroll room past the end of the document, in screen px, so its last lines
+   * can move out from under something covering the bottom. 0 removes it.
+   */
+  setBottomRoom(px: number): void;
+  /**
+   * Reading mode, for a phone: a tap never raises the software keyboard and
+   * follows a link, and edits from the page are refused until
+   * {@link startEditing}. Turning it on also dismisses the keyboard.
+   */
+  setReading(reading: boolean): void;
+  isReading(): boolean;
+  /** Called when reading mode turns on or off; returns an unsubscribe. */
+  onReadingChange(cb: () => void): () => void;
+  /**
+   * Leave reading mode and focus the text, at the caret when it is on screen
+   * and at the top of what is on screen otherwise. Call it from the user's
+   * own gesture: iOS raises the keyboard for nothing else.
+   */
+  startEditing(): void;
   /** Get the block type at the cursor position */
   getBlockType(): { type: BlockType; headingLevel?: HeadingLevel; listKind?: 'ordered' | 'unordered'; listLevel?: number };
   /**
@@ -259,12 +288,16 @@ export interface EditorAPI {
   onCursorLinkChange(cb: (info: { href: string; rect: { x: number; y: number; width: number; height: number } } | undefined) => void): void;
   /** Get the cursor's screen (viewport) coordinates for popover positioning */
   getCursorScreenRect(): { x: number; y: number; height: number } | undefined;
+  /** The box around the selection in client px, for a menu to stay clear of. */
+  getSelectionScreenRect(): { x: number; y: number; width: number; height: number } | undefined;
   /**
    * Read the active selection range. Returns null when the user has only
    * a caret (no actual range). Used by callers that need a `DocRange` —
    * e.g. opening a composer over the current selection.
    */
   getActiveSelection(): { anchor: DocPosition; focus: DocPosition } | null;
+  /** Programmatically trigger the find request (same as Cmd/Ctrl+F) */
+  requestFind(): void;
   /** Register a callback for Cmd/Ctrl+F find requests */
   onFindRequest(cb: () => void): void;
   /** Register a callback for find & replace requests (⌘⇧H on a Mac, Ctrl+H elsewhere) */
@@ -1002,6 +1035,9 @@ export function computeHFSelectionRects(
   );
 }
 
+/** Half a fingertip target, in screen px, around an image's resize handle. */
+const TOUCH_HANDLE_REACH = 22;
+
 /**
  * Refuse a page setup no layout pass can consume.
  *
@@ -1114,6 +1150,12 @@ function neuterMutations(api: EditorAPI): void {
   api.pasteFormat = () => false;
 }
 
+/** How the editor opens; each has a setter on {@link EditorAPI}. */
+export interface EditorViewOptions {
+  viewMode?: DocViewMode;
+  reading?: boolean;
+}
+
 /**
  * Initialize the document editor.
  *
@@ -1125,6 +1167,7 @@ export function initialize(
   store?: DocStore,
   theme?: ThemeMode,
   readOnly?: boolean,
+  options: EditorViewOptions = {},
 ): EditorAPI {
   if (theme) {
     setThemeMode(theme);
@@ -1221,7 +1264,12 @@ export function initialize(
   // docs/design/docs/docs-ime-undo-history.md.
   let composingContext: ComposingContext | null = null;
   let needsScrollIntoView = false;
-  let focused = !readOnly;
+  let viewMode: DocViewMode = options.viewMode ?? 'pages';
+  let reading = options.reading ?? false;
+  const readingListeners = new Set<() => void>();
+  /** Whether edits from the page are refused, for good or for now. */
+  const isViewOnly = (): boolean => !!readOnly || reading;
+  let focused = !isViewOnly();
 
   /**
    * Ensure the cursor points to a block that still exists in the document.
@@ -1549,6 +1597,10 @@ export function initialize(
   let lastCanvasHeight = 0;
   let lastLogicalCanvasWidth = 0;
   let lastRulerSize = RULER_SIZE;
+  let lastViewportHeight = 0;
+  let bottomRoom = 0;
+  /** Whether the last paint had the caret inside the visible band. */
+  let caretInView = false;
 
   // Position of the currently selected image. When set, the text caret
   // is suppressed and the image selection overlay (Milestone 2) renders
@@ -1574,7 +1626,8 @@ export function initialize(
   const selectImageInline = (blockId: string, offset: number): void => {
     selection.setRange(null);
     selectedImage = { blockId, offset };
-    textEditorRef?.focus();
+    // As for a tap on text: focus would raise the software keyboard.
+    if (!(isViewOnly() && textEditorRef?.isTouchPress())) textEditorRef?.focus();
   };
 
   /**
@@ -1640,6 +1693,8 @@ export function initialize(
          * the drag even when the user hasn't yet moved the mouse.
          */
         aspectLocked: boolean;
+        /** Stored size over drawn size: a reflowed column shrinks images. */
+        ratio: number;
       }
     | null = null;
 
@@ -1657,6 +1712,18 @@ export function initialize(
    * `imageFileDropCallback` does.
    */
   let largePasteCallback: (() => () => void) | null = null;
+
+  /**
+   * The visible box. Width comes from the parent element, whose size is
+   * determined by CSS flex layout, not by the editor's own content: the
+   * container has overflow:auto, so its own width can be stale when the
+   * viewport shrinks (e.g. sidebar opening). The container is the scroll
+   * viewport, so its height is the available space.
+   */
+  const viewportSize = (): { width: number; height: number } => ({
+    width: (container.parentElement ?? container).getBoundingClientRect().width,
+    height: container.getBoundingClientRect().height,
+  });
 
   /**
    * Compute layout helper.
@@ -1678,7 +1745,10 @@ export function initialize(
    */
   const recomputeLayout = (opts?: { keepDirty?: boolean }) => {
     const priorDirty = dirtyBlockIds;
-    const pageSetup = resolvePageSetup(doc.document.pageSetup);
+    const reflow = viewMode === 'reflow';
+    const pageSetup = reflow
+      ? reflowPageSetup(viewportSize(), resolveRenderScale(userZoom, 1))
+      : resolvePageSetup(doc.document.pageSetup);
     const dims = getEffectiveDimensions(pageSetup);
     const contentWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
     // The ONE read of the global theme mode in the whole named-style colour
@@ -1690,7 +1760,7 @@ export function initialize(
     // resolver itself.
     const layoutOpts: LayoutOptions = { ...DOCS_LAYOUT_OPTIONS, surface: getThemeMode() };
     const result = computeLayout(
-      doc.document.blocks,
+      reflow ? capIndents(doc.document.blocks, contentWidth) : doc.document.blocks,
       measurer,
       contentWidth,
       dirtyBlockIds,
@@ -1704,7 +1774,7 @@ export function initialize(
     dirtyBlockIds = opts?.keepDirty ? (priorDirty ?? new Set()) : undefined;
 
     // Header/footer layouts
-    if (doc.document.header) {
+    if (doc.document.header && !reflow) {
       headerLayout = computeLayout(
         doc.document.header.blocks,
         measurer,
@@ -1718,7 +1788,7 @@ export function initialize(
     } else {
       headerLayout = null;
     }
-    if (doc.document.footer) {
+    if (doc.document.footer && !reflow) {
       footerLayout = computeLayout(
         doc.document.footer.blocks,
         measurer,
@@ -1733,9 +1803,11 @@ export function initialize(
       footerLayout = null;
     }
     // After the header and footer: one taller than its margin pushes the body.
-    paginatedLayout = paginateLayout(layout, pushBodyMargins(
-      pageSetup, doc.document.header, headerLayout, doc.document.footer, footerLayout,
-    ));
+    paginatedLayout = reflow
+      ? paginateLayout(layout, pageSetup, { continuous: true })
+      : paginateLayout(layout, pushBodyMargins(
+        pageSetup, doc.document.header, headerLayout, doc.document.footer, footerLayout,
+      ));
 
     // Register cell→table parentage for all regions, not just the body, so
     // `doc.findBlock` can resolve a caret that sits inside a header/footer
@@ -1951,45 +2023,145 @@ export function initialize(
 
   /** The canvas widths at the current scale, read the way paint() reads them. */
   const measureCanvasWidths = () => {
-    const vw = (container.parentElement ?? container).getBoundingClientRect().width;
-    const pw = paginatedLayout.pages[0]?.width ?? 0;
-    return computeCanvasWidths(vw, pw, scaleFactor);
+    return canvasWidthsFor(viewportSize().width);
+  };
+
+  /** A reflowed column is the viewport's width, so it never widens the canvas. */
+  const canvasWidthsFor = (viewportWidth: number) => computeCanvasWidths(
+    viewportWidth,
+    paginatedLayout.continuous ? 0 : paginatedLayout.pages[0]?.width ?? 0,
+    scaleFactor,
+  );
+
+  /** Put the touch selection handles at the ends of `rects` (document px). */
+  const updateTouchHandles = (
+    rects: LineRect[], width: number, height: number, canvasTop: number,
+  ): void => {
+    const range = selection.range;
+    const shown = rects.length > 0 && textEditor?.isTouchPress() && !selectedImage &&
+      textEditor.getEditContext() === 'body' && (!range?.tableCellRange || handleDragging);
+    if (!shown || !range) {
+      touchHandles.update(null, { width: 0, height: 0 }, 'end');
+      return;
+    }
+    const first = rects[0];
+    const last = rects[rects.length - 1];
+    const at = (x: number, r: LineRect) => ({
+      x: x * scaleFactor,
+      y: canvasTop + r.y * scaleFactor,
+      height: (r.textHeight ?? r.height) * scaleFactor,
+    });
+    const start = selection.getNormalizedRange(layout, 0)?.start;
+    const focusAtStart = !!start && start.blockId === range.focus.blockId &&
+      start.offset === range.focus.offset;
+    touchHandles.update(
+      { start: at(first.x, first), end: at(last.x + last.width, last) },
+      { width, height },
+      focusAtStart ? 'start' : 'end',
+    );
+  };
+
+  let handleDragging = false;
+  const touchHandles = new TouchSelectionHandles(container, {
+    begin: (edge: SelectionEdge) => {
+      const rects = selection.getSelectionRects(
+        paginatedLayout, layout, measurer, lastLogicalCanvasWidth,
+      );
+      const r = edge === 'start' ? rects[0] : rects[rects.length - 1];
+      if (!r || !textEditor.beginHandleDrag(edge)) return null;
+      handleDragging = true;
+      const { x, y, height } = docRectToScreen(
+        { x: edge === 'start' ? r.x : r.x + r.width, y: r.y, width: 0, height: r.height },
+        canvas.getBoundingClientRect(), container.scrollTop, scaleFactor,
+      );
+      return { x, y: y + height / 2 };
+    },
+    move: (x, y) => textEditor.moveHandleDrag(x, y),
+    end: (x, y) => {
+      handleDragging = false;
+      textEditor.endHandleDrag();
+      renderPaintOnly();
+      // The menu the hold opened, for the selection as it is now.
+      if (selection.hasSelection()) textEditor.openTouchMenu(x, y);
+    },
+  });
+
+  /**
+   * Run `change` — a new view mode or text scale — and lay the document out
+   * again, keeping what is at `clientY` (a third of the way down by default)
+   * there. A block is followed by how far through it the point is, which
+   * holds across a re-wrap, where no pixel or line number does.
+   */
+  const relayoutInPlace = (change: () => void, clientY?: number): void => {
+    const canvasTop = canvas.getBoundingClientRect().top;
+    const y = clientY === undefined ? lastCanvasHeight / 3 : clientY - canvasTop;
+    const docY = (container.scrollTop + y) / scaleFactor;
+    const atTop = clientY === undefined && container.scrollTop === 0;
+    let block = 0;
+    let share = 0;
+    for (const [index, { top, bottom }] of getBlockYExtent(paginatedLayout)) {
+      if (top > docY) continue;
+      block = index;
+      share = Math.min(1, (docY - top) / Math.max(1, bottom - top));
+    }
+    change();
+    // The rulers' height moves the canvas, so read its scale and top after.
+    render();
+    const extent = getBlockYExtent(paginatedLayout).get(block);
+    if (extent && !atTop) {
+      container.scrollTop = Math.max(
+        0,
+        (extent.top + share * (extent.bottom - extent.top)) * scaleFactor - y,
+      );
+    }
+    // The link popover is anchored in screen px that just moved.
+    cursorLinkChangeCallback?.(undefined);
+    paint();
+  };
+
+  /** Back to the body: neither reading nor a reflow shows headers or footers. */
+  const leaveHeaderFooter = (): void => {
+    if (textEditor.getEditContext() === 'body') return;
+    textEditor.setEditContext('body');
+    const first = doc.document.blocks[0];
+    if (first) cursor.moveTo({ blockId: first.id, offset: 0 });
+    selection.setRange(null);
   };
 
   // Paint helper — repaints using cached layout (no recomputation)
-  const paint = () => {
-    // Read width from the parent element whose size is determined by CSS
-    // flex layout, not by the editor's own content.  The container itself
-    // has overflow:auto so its getBoundingClientRect().width can be stale
-    // when the viewport shrinks (e.g. sidebar opening).
-    // Height is read from the container directly since it is the scroll
-    // viewport and its height accurately reflects the available space.
-    const measureEl = container.parentElement ?? container;
-    const viewportWidth = measureEl.getBoundingClientRect().width;
-    const height = container.getBoundingClientRect().height;
+  const paint = (): void => {
+    const { width: viewportWidth, height } = viewportSize();
+    const reflow = !!paginatedLayout.continuous;
+    // The software keyboard (or anything else) took height from an editor
+    // whose caret was on screen: keep it there.
+    if (height < lastViewportHeight && caretInView && focused && !isViewOnly()) {
+      needsScrollIntoView = true;
+    }
+    lastViewportHeight = height;
     const pageWidth = paginatedLayout.pages[0]?.width ?? 0;
     const totalHeight = getTotalHeight(paginatedLayout);
 
     // Render scale: the user's absolute zoom, or at Fit the fit-width
     // factor (capped at 1). The fit factor is reported to the host at every
-    // zoom so a Fit menu entry can show what it would be.
-    const nextFitScale = computeScaleFactor(viewportWidth, pageWidth);
+    // zoom so a Fit menu entry can show what it would be. A reflowed column
+    // always fits; there the zoom is the text's scale.
+    const nextFitScale = reflow ? fitScale : computeScaleFactor(viewportWidth, pageWidth);
     if (nextFitScale !== fitScale) {
       fitScale = nextFitScale;
       for (const cb of [...fitScaleListeners]) cb(fitScale);
     }
-    scaleFactor = resolveRenderScale(userZoom, fitScale);
+    scaleFactor = resolveRenderScale(userZoom, reflow ? 1 : fitScale);
 
     // The canvas fills the viewport and grows past it when the scaled page
     // is wider (the container then scrolls horizontally). The page itself
     // is centred in the logical width, so it stays centred whenever it fits.
     const { physical: canvasWidth, logical: logicalCanvasWidth } =
-      computeCanvasWidths(viewportWidth, pageWidth, scaleFactor);
+      canvasWidthsFor(viewportWidth);
     lastLogicalCanvasWidth = logicalCanvasWidth;
 
     // Rulers scale with the page; only a host-requested Fit that shrinks the
     // page (a phone) hides them and gives the canvas the full height.
-    const showRulers = rulersVisible(userZoom, scaleFactor, fitHidesRulers);
+    const showRulers = !reflow && rulersVisible(userZoom, scaleFactor, fitHidesRulers);
     const rulerSize = showRulers ? RULER_SIZE : 0;
     lastRulerSize = rulerSize;
     if (showRulers) {
@@ -2003,7 +2175,7 @@ export function initialize(
     const canvasHeight = height - rulerSize;
     lastCanvasHeight = canvasHeight;
     docCanvas.resize(canvasWidth, canvasHeight);
-    spacer.style.height = `${totalHeight * scaleFactor}px`;
+    spacer.style.height = `${totalHeight * scaleFactor + bottomRoom}px`;
     spacer.style.marginTop = `${-height - rulerSize}px`;
 
     // Hide cursor when in cell-range selection mode. In header/footer edit
@@ -2061,6 +2233,9 @@ export function initialize(
     }
 
     const scrollY = container.scrollTop / scaleFactor;
+    caretInView = !!cursorPixel &&
+      cursorPixel.y + cursorPixel.height > scrollY &&
+      cursorPixel.y < scrollY + canvasHeight / scaleFactor;
 
     // Viewport culling for decorations. Peer selections, search matches,
     // comment markers and spell errors are laid out for the whole document,
@@ -2096,7 +2271,16 @@ export function initialize(
       const screenX =
         containerRect.left + cursorPixel.x * scaleFactor - container.scrollLeft;
       const screenY = containerRect.top + (cursorPixel.y - scrollY) * scaleFactor;
-      textEditor?.updateTextareaPosition(screenX, screenY);
+      // Kept inside the visible area, or the browser scrolls the page to
+      // reveal it. After a touch that is its upper third, clear of a software
+      // keyboard about to open; no candidate window follows the caret there.
+      const lowest = textEditor?.isTouchPress()
+        ? containerRect.top + containerRect.height / 3
+        : containerRect.bottom - 1;
+      textEditor?.updateTextareaPosition(
+        Math.max(containerRect.left, Math.min(screenX, containerRect.right - 1)),
+        Math.max(containerRect.top, Math.min(screenY, lowest)),
+      );
     }
 
     const selectionRects = selection.getSelectionRects(
@@ -2105,6 +2289,11 @@ export function initialize(
       measurer,
       logicalCanvasWidth,
     );
+
+    updateTouchHandles(selectionRects, canvasWidth, totalHeight * scaleFactor, rulerSize);
+    // A tap in a view-only document takes no focus, yet its selection is live
+    // and there is no caret to type at.
+    const touchViewing = isViewOnly() && !!textEditor?.isTouchPress();
 
     // Compute peer cursor pixel positions with stacking
     const peerPixels: Array<{
@@ -2321,7 +2510,7 @@ export function initialize(
       selectedImageRect = imageResizeDrag.previewRect;
       imageResizeHudText = formatResizeHud(
         imageResizeDrag.handle,
-        imageResizeDrag.previewRect,
+        committedImageSize(imageResizeDrag),
         imageResizeDrag.aspectLocked,
       );
       // Locate the specific LayoutRun that corresponds to the image
@@ -2385,9 +2574,9 @@ export function initialize(
 
     docCanvas.render(
       paginatedLayout, scrollY, logicalCanvasWidth, canvasHeight,
-      editCtx === 'body' ? (cursorPixel ?? undefined) : undefined,
+      editCtx === 'body' && !touchViewing ? cursorPixel : undefined,
       editCtx === 'body' ? selectionRects : undefined,
-      focused, resolvedPeers, peerSelections, layout,
+      focused || touchViewing, resolvedPeers, peerSelections, layout,
       searchHighlightRects, activeMatchIndex, scaleFactor,
       headerLayout, footerLayout,
       {
@@ -3016,7 +3205,7 @@ export function initialize(
   // images taller than ~2x content width are extremely rare and this
   // keeps the max free of page-layout assumptions.
   const getResizeMax = () => {
-    const pageSetup = resolvePageSetup(doc.document.pageSetup);
+    const { pageSetup } = paginatedLayout;
     const dims = getEffectiveDimensions(pageSetup);
     const contentWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
     return {
@@ -3025,7 +3214,18 @@ export function initialize(
     };
   };
 
-  const handleImageResizeMouseMove = (e: MouseEvent) => {
+  /** The size a resize drag stands for in the document. */
+  const committedImageSize = (
+    { previewRect, ratio }: { previewRect: ImageRect; ratio: number },
+  ): ImageRect => ratio === 1 ? previewRect : {
+    ...previewRect,
+    width: Math.round(previewRect.width * ratio),
+    height: Math.round(previewRect.height * ratio),
+  };
+
+  const handleImageResizeMouseMove = (
+    e: { clientX: number; clientY: number; shiftKey: boolean },
+  ) => {
     // Read-only carries its own gate rather than inheriting the one on the
     // branch that starts the drag: a viewer can now select an image, so this
     // handler is one branch condition away from a document a viewer must not
@@ -3056,7 +3256,7 @@ export function initialize(
 
   const handleImageResizeMouseUp = () => {
     if (!imageResizeDrag) return;
-    const commit = imageResizeDrag.previewRect;
+    const commit = committedImageSize(imageResizeDrag);
     const { blockId, offset } = imageResizeDrag;
     // Tear down drag state before mutating so any synchronous render
     // during the mutation sees the committed selection rather than
@@ -3127,6 +3327,60 @@ export function initialize(
     canvas.style.cursor = '';
   };
 
+  /** Start resizing the selected image, drawn at `rect`, by `handle`. */
+  const beginImageResize = (
+    handle: ImageHandle,
+    rect: ImageRect,
+    e: { clientX: number; clientY: number; shiftKey: boolean },
+  ): void => {
+    if (!selectedImage) return;
+    const { blockId, offset } = selectedImage;
+    const block = doc.findBlock(blockId);
+    const image = block ? findImageAtOffset(block, offset) : null;
+    imageResizeDrag = {
+      handle,
+      startRect: rect,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      previewRect: rect,
+      blockId,
+      offset,
+      aspectLocked: !e.shiftKey,
+      ratio: paginatedLayout.continuous && image && rect.width > 0
+        ? image.width / rect.width
+        : 1,
+    };
+  };
+
+  /**
+   * Resize by touch: a finger's drag sends no mouse events until it lifts,
+   * and would scroll the page. Claims only a one-finger touch on a handle.
+   */
+  const handleImageTouchStart = (e: TouchEvent): void => {
+    const touch = e.touches[0];
+    if (isViewOnly() || !selectedImage || e.touches.length !== 1 || !touch) return;
+    if (e.target !== canvas) return;
+    const rect = getSelectedImageRectCommitted();
+    if (!rect) return;
+    const { x, y } = clientToDocCoords(touch.clientX, touch.clientY);
+    const handle = hitTestImageHandle(rect, x, y, TOUCH_HANDLE_REACH / scaleFactor);
+    if (!handle) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    beginImageResize(handle, rect, { ...pointOf(touch), shiftKey: false });
+  };
+  const handleImageTouchMove = (e: TouchEvent): void => {
+    const touch = e.touches[0];
+    if (!imageResizeDrag || !touch) return;
+    e.preventDefault();
+    handleImageResizeMouseMove({ ...pointOf(touch), shiftKey: false });
+  };
+  const pointOf = (t: Touch) => ({ clientX: t.clientX, clientY: t.clientY });
+  container.addEventListener('touchstart', handleImageTouchStart, { capture: true, passive: false });
+  container.addEventListener('touchmove', handleImageTouchMove, { passive: false });
+  container.addEventListener('touchend', handleImageResizeMouseUp);
+  container.addEventListener('touchcancel', handleImageResizeMouseUp);
+
   // Image hit test, installed in the capture phase so it runs before
   // TextEditor's bubble-phase container listener. A click on a handle
   // starts a resize drag; a click on an image's body selects it; a
@@ -3162,7 +3416,7 @@ export function initialize(
     //    so the user can start a resize drag without having to click
     //    the image body twice. A resize writes to the document, so this
     //    branch stays editable-only.
-    if (!readOnly && selectedImage) {
+    if (!isViewOnly() && selectedImage) {
       const selRect = rects.get(`${selectedImage.blockId}:${selectedImage.offset}`);
       if (selRect) {
         const handle = hitTestImageHandle(selRect, docX, docY);
@@ -3170,16 +3424,7 @@ export function initialize(
           e.preventDefault();
           e.stopPropagation();
           e.stopImmediatePropagation();
-          imageResizeDrag = {
-            handle,
-            startRect: selRect,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            previewRect: selRect,
-            blockId: selectedImage.blockId,
-            offset: selectedImage.offset,
-            aspectLocked: !e.shiftKey,
-          };
+          beginImageResize(handle, selRect, e);
           canvas.style.cursor = cursorForHandle(handle);
           document.addEventListener('mousemove', handleImageResizeMouseMove);
           document.addEventListener('mouseup', handleImageResizeMouseUp);
@@ -3351,7 +3596,7 @@ export function initialize(
     // draws no handles and both the drag start and its commit are
     // `readOnly`-gated. Advertising a resize cursor over handles that are
     // neither painted nor actionable would promise an edit that never lands.
-    if (readOnly) return false;
+    if (isViewOnly()) return false;
     // While dragging, the drag state owns the cursor — skip the
     // hover override so the corner cursor doesn't flip to ns/ew
     // mid-drag.
@@ -3370,7 +3615,7 @@ export function initialize(
   }
 
   // Start cursor blink (skip in read-only — no cursor visible)
-  if (!readOnly) {
+  if (!isViewOnly()) {
     cursor.startBlink(renderPaintOnly);
   }
 
@@ -3455,7 +3700,8 @@ export function initialize(
     // In read-only mode don't steal focus on mount — a viewer opening the
     // document shouldn't get a blinking caret at the start. Focus is
     // acquired on first click (so Ctrl/Cmd+C works) via handleMouseDown.
-    if (!readOnly) textEditor.focus();
+    textEditor.setReading(reading);
+    if (!isViewOnly()) textEditor.focus();
   }
 
 
@@ -3759,6 +4005,10 @@ export function initialize(
     setZoom: (zoom: DocZoom, anchor?: { clientX: number; clientY: number }) => {
       if (zoom !== 'fit' && !(Number.isFinite(zoom) && zoom > 0)) return;
       if (zoom === userZoom) return;
+      if (viewMode === 'reflow') {
+        relayoutInPlace(() => { userZoom = zoom; }, anchor?.clientY);
+        return;
+      }
       // The anchor in container px: the given client point, or the centre
       // of what is on screen (menu and keyboard zooms).
       const containerRect = container.getBoundingClientRect();
@@ -3783,8 +4033,11 @@ export function initialize(
         pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth),
         canvasTop: lastRulerSize,
       }, point);
-      container.scrollLeft = next.scrollLeft;
-      container.scrollTop = next.scrollTop;
+      // At the start of the document there is nothing to keep in place, and
+      // centring would open a page wider than the window past its first line.
+      const atStart = !anchor && before.scrollLeft === 0 && before.scrollTop === 0;
+      container.scrollLeft = atStart ? 0 : next.scrollLeft;
+      container.scrollTop = atStart ? 0 : next.scrollTop;
       // The link popover is anchored in screen px that just moved.
       cursorLinkChangeCallback?.(undefined);
       paint();
@@ -3802,6 +4055,57 @@ export function initialize(
       if (hide === fitHidesRulers) return;
       fitHidesRulers = hide;
       paint();
+    },
+    setViewMode: (mode: DocViewMode) => {
+      if (mode === viewMode) return;
+      relayoutInPlace(() => {
+        viewMode = mode;
+        leaveHeaderFooter();
+        invalidateLayout();
+      });
+    },
+    getViewMode: () => viewMode,
+    setBottomRoom: (px: number) => {
+      if (px === bottomRoom) return;
+      bottomRoom = px;
+      paint();
+    },
+    setReading: (next: boolean) => {
+      if (next === reading) return;
+      reading = next;
+      docCanvas.setReadOnly(isViewOnly());
+      if (next) {
+        leaveHeaderFooter();
+        selection.setRange(null);
+        selectedImage = null;
+        abortImageResizeDrag();
+        // Blur first: it commits a composition in progress, which reading
+        // mode would refuse.
+        textEditor.blur();
+      }
+      textEditor.setReading(isViewOnly());
+      render();
+      for (const cb of [...readingListeners]) cb();
+    },
+    isReading: () => reading,
+    onReadingChange: (cb: () => void) => {
+      readingListeners.add(cb);
+      return () => {
+        readingListeners.delete(cb);
+      };
+    },
+    startEditing: () => {
+      if (readOnly) return;
+      api.setReading(false);
+      if (!caretInView) {
+        const { left, top } = canvas.getBoundingClientRect();
+        textEditor.placeCaretAt(
+          left + (getPageXOffset(paginatedLayout, lastLogicalCanvasWidth) +
+            paginatedLayout.pageSetup.margins.left + 1) * scaleFactor,
+          top + lastCanvasHeight / 4,
+        );
+      }
+      textEditor.focus();
     },
     getBlockType() {
       const block = doc.findBlock(cursor.position.blockId);
@@ -4179,6 +4483,25 @@ export function initialize(
       );
       return { x, y, height };
     },
+    getSelectionScreenRect: () => {
+      const rects = selection.getSelectionRects(
+        paginatedLayout, layout, measurer, measureCanvasWidths().logical,
+      );
+      if (rects.length === 0) return undefined;
+      const x = Math.min(...rects.map((r) => r.x));
+      const y = Math.min(...rects.map((r) => r.y));
+      return docRectToScreen(
+        {
+          x,
+          y,
+          width: Math.max(...rects.map((r) => r.x + r.width)) - x,
+          height: Math.max(...rects.map((r) => r.y + r.height)) - y,
+        },
+        canvas.getBoundingClientRect(),
+        container.scrollTop,
+        scaleFactor,
+      );
+    },
     requestLink: () => {
       textEditor?.onLinkRequest?.();
     },
@@ -4187,6 +4510,9 @@ export function initialize(
     },
     onCursorLinkChange: (cb: (info: { href: string; rect: { x: number; y: number; width: number; height: number } } | undefined) => void) => {
       cursorLinkChangeCallback = cb;
+    },
+    requestFind: () => {
+      textEditor?.onFindRequest?.();
     },
     onFindRequest: (cb: () => void) => {
       if (textEditor) textEditor.onFindRequest = cb;
@@ -4312,8 +4638,7 @@ export function initialize(
       // Focus the hidden textarea so the browser routes the execCommand
       // to it; the existing textarea 'copy' listener (handleCopy) then
       // writes the rich + plain clipboard data via ClipboardEvent.clipboardData.
-      textEditor?.focus();
-      document.execCommand('copy');
+      textEditor?.copySelection();
     },
     cut: (): void => {
       textEditor?.focus();
@@ -4744,7 +5069,10 @@ export function initialize(
     onEditContextChange: (cb: (context: 'body' | 'header' | 'footer') => void) => {
       textEditor?.onEditContextChange(cb);
     },
-    focus: () => textEditor?.focus(),
+    // Menus and dialogs hand focus back here; reading has no use for it.
+    focus: () => {
+      if (!reading) textEditor?.focus();
+    },
     validateCursorPosition,
     restoreLocalCursor: (cursorPos, range) => {
       if (cursorPos && doc.findBlock(cursorPos.blockId)) {
@@ -4825,6 +5153,12 @@ export function initialize(
       cursor.dispose();
       textEditor?.dispose();
       container.removeEventListener('mousedown', handleImageMouseDown, { capture: true });
+      container.removeEventListener('touchstart', handleImageTouchStart, { capture: true });
+      container.removeEventListener('touchmove', handleImageTouchMove);
+      container.removeEventListener('touchend', handleImageResizeMouseUp);
+      container.removeEventListener('touchcancel', handleImageResizeMouseUp);
+      touchHandles.dispose();
+      readingListeners.clear();
       container.removeEventListener('dragover', handleImageDragOver);
       container.removeEventListener('drop', handleImageDrop);
       document.removeEventListener('mousemove', handleImageResizeMouseMove);

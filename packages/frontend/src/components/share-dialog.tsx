@@ -234,7 +234,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
             <Button
               variant="outline"
               size="sm"
-              className="h-8 min-w-8 cursor-pointer bg-transparent shadow-none hover:bg-muted dark:border-border dark:bg-transparent dark:hover:bg-muted pointer-coarse:min-w-11 has-[>svg]:px-2 md:has-[>svg]:px-2.5"
+              className="h-8 min-w-8 cursor-pointer bg-transparent shadow-none hover:bg-muted dark:border-border dark:bg-transparent dark:hover:bg-muted pointer-coarse:h-[44px] pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] has-[>svg]:px-2 md:has-[>svg]:px-2.5"
               aria-label={t.share}
             >
               <IconShare className="h-4 w-4" aria-hidden="true" />

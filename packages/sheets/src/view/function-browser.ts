@@ -10,7 +10,11 @@ import {
 } from '../formula/function-catalog';
 import { functionBrowserMessages } from './function-browser.messages';
 import { Theme, getThemeColor } from './theme';
-import { fitTouchInputFont } from './utils/touch-input-font';
+import {
+  fitTouchInputFont,
+  fitTouchTarget,
+  isCoarsePointer,
+} from './utils/touch-input-font';
 
 export class FunctionBrowser {
   private theme: Theme;
@@ -44,13 +48,17 @@ export class FunctionBrowser {
     this.container.style.display = 'none';
     this.container.style.zIndex = '1100';
     this.container.style.backgroundColor = 'rgba(0, 0, 0, 0.18)';
-    this.container.style.padding = '40px 16px 16px';
+    this.container.style.padding =
+      'calc(40px + var(--safe-top, 0px)) 16px 16px';
     this.container.style.boxSizing = 'border-box';
 
     this.panel = document.createElement('div');
     this.panel.style.margin = '0 auto';
     this.panel.style.maxWidth = '720px';
-    this.panel.style.height = 'min(560px, calc(100vh - 72px))';
+    // Not `vh`: iOS counts the space behind its toolbars, and nothing but
+    // `--keyboard-inset` knows about the keyboard.
+    this.panel.style.height =
+      'min(560px, calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - var(--keyboard-inset, 0px) - 72px))';
     this.panel.style.display = 'flex';
     this.panel.style.flexDirection = 'column';
     this.panel.style.backgroundColor = getThemeColor(this.theme, 'cellBGColor');
@@ -82,6 +90,7 @@ export class FunctionBrowser {
     closeButton.style.padding = '4px 8px';
     closeButton.style.font = '12px Arial';
     closeButton.style.cursor = 'pointer';
+    fitTouchTarget(closeButton);
     closeButton.addEventListener('click', () => this.hide());
     header.appendChild(closeButton);
 
@@ -164,10 +173,11 @@ export class FunctionBrowser {
       }
     };
     this.boundHandleListPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      // A finger landing may be about to scroll the list; its click inserts.
+      if (e.button !== 0 || e.pointerType === 'touch') return;
       const index = this.getRowIndexFromTarget(e.target);
       if (index === null) return;
-      // Keep editor selection context and support both mouse and touch.
+      // Keep the editor's selection context.
       e.preventDefault();
       this.setSelectedIndex(index);
       this.insertSelected();
@@ -176,7 +186,7 @@ export class FunctionBrowser {
       if (e.button !== 0 || !this.isVisible()) return;
       const index = this.getRowIndexFromTarget(e.target);
       if (index === null) return;
-      // Fallback for environments where pointer events are unavailable.
+      // A touch tap, or an environment without pointer events.
       e.preventDefault();
       this.setSelectedIndex(index);
       this.insertSelected();
@@ -224,6 +234,9 @@ export class FunctionBrowser {
     this.selectedIndex = 0;
     this.filterAndRender();
     this.container.style.display = 'block';
+    // On a touch screen the keyboard would cover half the list; tapping the
+    // field raises it.
+    if (isCoarsePointer()) return;
     requestAnimationFrame(() => this.searchInput.focus());
   }
 

@@ -43,6 +43,8 @@ import {
   panelOpeningFor,
   parseA1Ranges,
 } from "./rule-panel-utils";
+import { cn } from "@/lib/utils";
+import { SHEET_PANEL_CLASS } from "@/app/spreadsheet/sheet-panel-layout";
 
 type ConditionalFormatPanelProps = {
   spreadsheet: Spreadsheet | undefined;
@@ -322,7 +324,7 @@ export function ConditionalFormatPanel({
   };
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(26rem,100%)] flex-col overflow-hidden border-l bg-background shadow-lg">
+    <aside className={cn(SHEET_PANEL_CLASS, "w-[min(26rem,100%)]")}>
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">

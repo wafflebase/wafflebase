@@ -31,6 +31,8 @@ import { holdPastedFonts, trackDeckFonts } from "../slides/deck-fonts";
 import { YorkieBoardStore } from "./yorkie-board-store";
 import { applyWheelToViewport } from "./board-wheel";
 import { attachBoardTouchGestures } from "./board-touch-gestures";
+import { createKeyboardReveal } from "./board-keyboard-reveal";
+import { getKeyboardInset } from "@/lib/keyboard-viewport";
 import {
   attachBoardPresence,
   type BoardPresenceController,
@@ -497,6 +499,7 @@ export function BoardView({
       fitElement: (id) => fitElement(id),
       isSceneTarget: (t) =>
         t === canvas || (t instanceof Node && overlay.contains(t)),
+      onTitleEditingChange: () => keyboardReveal.sync(),
     });
     setSections(sections);
 
@@ -715,6 +718,7 @@ export function BoardView({
       editor.setViewport(vp.current);
       minimap.repaintViewport(vp.current);
       stickyFlow?.refresh();
+      sections.onViewportCommitted();
       presence?.onViewportCommitted();
       applyGridBackground(
         container,
@@ -887,6 +891,37 @@ export function BoardView({
     // fills its flex parent edge-to-edge with no page-level scroll, so
     // resize is the only geometry change that matters.
     let canvasRect = canvas.getBoundingClientRect();
+    const keyboardReveal = createKeyboardReveal({
+      isTextEditing: () => editor.isTextEditing() || sections.getTitleInput() !== null,
+      readBox: () => {
+        const field = editor.getActiveTextEditor()?.container ?? sections.getTitleInput();
+        const box = field?.getBoundingClientRect();
+        if (!box) return null;
+        const id = editor.getEditingElementId();
+        const el = id ? findElementPath(readTopLevel(), id)?.at(-1) : undefined;
+        return {
+          rect: {
+            x: box.left - canvasRect.left,
+            y: box.top - canvasRect.top,
+            w: box.width,
+            h: box.height,
+          },
+          overflow: el?.type === "text" ? "end" : "center",
+        };
+      },
+      keyboardOpen: () => getKeyboardInset() > 0,
+      getViewport: () => vp.current,
+      getHost: () => ({ w: hostW, h: hostH }),
+      getInsets,
+      commit: commitViewport,
+    });
+    let offCursorMove: (() => void) | undefined;
+    const offTextEditing = editor.onTextEditingChange(() => {
+      offCursorMove?.();
+      // A growing text box pushes its last line under the keyboard.
+      offCursorMove = editor.getActiveTextEditor()?.onCursorMove(() => keyboardReveal.sync());
+      keyboardReveal.sync();
+    });
     const resizeObserver = new ResizeObserver(() => {
       const rect = container.getBoundingClientRect();
       const w = Math.max(1, Math.round(rect.width));
@@ -899,6 +934,7 @@ export function BoardView({
       }
       canvasRect = canvas.getBoundingClientRect();
       minimap.repaintViewport(vp.current);
+      keyboardReveal.sync();
     });
     resizeObserver.observe(container);
 
@@ -1273,6 +1309,7 @@ export function BoardView({
     // element and phase, so the two run in registration order. They
     // cannot both claim: that one returns unless a middle button or
     // Space is involved, neither of which exists in a touch stream.
+    let selectionBeforePress: readonly string[] = [];
     const detachTouch = attachBoardTouchGestures(container, {
       getViewport: () => vp.current,
       commit: commitViewport,
@@ -1322,13 +1359,27 @@ export function BoardView({
       // armed; a second finger takes the gesture back as a pinch.
       isInkArmed: readOnly ? () => false : () => isInkArmed(editor.getInsertMode()),
       onInkInterrupted: () => editor.cancelInkStroke(),
+      onEditorPress: () => {
+        selectionBeforePress = editor.getSelection().slice();
+      },
+      // The first finger selected what it landed on. An id inside a group
+      // cannot be selected again once the press popped the group's scope.
+      onEditorInterrupted: () => {
+        const topLevel = new Set(readTopLevel().map((e) => e.id));
+        if (selectionBeforePress.every((id) => topLevel.has(id))) {
+          editor.setSelection(selectionBeforePress);
+        } else {
+          editor.clearSelectionAndScope();
+        }
+      },
     }, {
       // The minimap is a child of `container` too, and its own
       // drag-to-navigate is a plain bubble-phase listener that a claim
-      // here would swallow. A selection handle (a child of `overlay`)
-      // is excluded for the same reason, though `hasContentAt` would
-      // also have conceded it.
+      // here would swallow.
       isSceneSurface: (target) => target === canvas || target === overlay,
+      // Selection handles and the open text box.
+      isEditorChrome: (target) =>
+        !readOnly && target instanceof Node && target !== overlay && overlay.contains(target),
     });
 
     // RAF loop so async asset loads (e.g. the image cache backing image
@@ -1354,6 +1405,8 @@ export function BoardView({
 
     return () => {
       resizeObserver.disconnect();
+      offTextEditing();
+      offCursorMove?.();
       container.removeEventListener("wheel", onWheel);
       detachGestureZoom();
       container.removeEventListener("pointerdown", onPointerDown, { capture: true });

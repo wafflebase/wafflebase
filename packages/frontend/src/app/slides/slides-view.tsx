@@ -51,6 +51,7 @@ import {
 import { SlidesCommentLayer } from "./comments/slides-comment-layer";
 import { useSlidesCommentsView } from "./comments/use-slides-comments-view";
 import { SlidesFitChip } from "./slides-fit-chip";
+import { attachTypingView } from "./slides-typing-view";
 import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
@@ -246,6 +247,7 @@ export function SlidesView({
   // The box of the slide itself, for the comment pins.
   const [slideHost, setSlideHost] = useState<HTMLElement | null>(null);
   const coarse = useCoarsePointer();
+  const [typingView, setTypingView] = useState(false);
   // Mod+= / Mod+- / Mod+0 zoom the deck while this view is mounted and
   // no presentation covers it.
   useZoomShortcuts(zoomController, { enabled: !presenting });
@@ -398,8 +400,7 @@ export function SlidesView({
     container.innerHTML = "";
     const dpr = window.devicePixelRatio || 1;
     // Whether the primary input is a fingertip. This mount is reached by
-    // more touch devices than its name suggests: `useIsMobile()` keys on
-    // viewport WIDTH, so a tablet — and a phone in landscape — take the
+    // more touch devices than its name suggests: a tablet takes the
     // desktop path while still being driven by a finger. Read once here
     // rather than through the hook because everything below it is
     // imperative DOM built inside this effect.
@@ -708,10 +709,7 @@ export function SlidesView({
      * scroll to), applying `pan-x pan-y` there. That is worse than it
      * looks: the press still reaches the editor and starts a drag or a
      * resize, and only THEN does the browser take the gesture and fire
-     * `pointercancel`. The handle loops — resize, rotate, adjust, bend —
-     * do not abort on that, so a stolen handle drag would leave document
-     * listeners installed and let the next release anywhere commit a
-     * resize the user abandoned.
+     * `pointercancel`, so the drag the user is making is dropped halfway.
      *
      * So: `none` throughout on coarse input, and the browser never scrolls
      * or zooms this surface by itself. A single finger always stays with
@@ -907,6 +905,9 @@ export function SlidesView({
     // it: the ResizeObserver below, and the notes-drag handler (where
     // `notesHeight` changes without `right`'s own size changing).
     let lastFitScale: number | null = null;
+    // A text box is being edited above the software keyboard, which leaves
+    // no height for the speaker notes.
+    let typing = false;
     // The fit-scale report runs AFTER the layout pass, never inside it:
     // it notifies the controller's subscribers, one of which is this
     // refit, and a re-entrant pass in the middle of the outer one would
@@ -932,7 +933,7 @@ export function SlidesView({
         notesHost.style.height = `${notesHeight}px`;
       }
       // Notes section reserves its own height + the 6 px resizer.
-      const reservedBelow = notesHeight + 6;
+      const reservedBelow = typing ? 0 : notesHeight + 6;
       const availW = Math.max(MIN_HOST_W, Math.min(MAX_HOST_W, rightRect.width));
       const availH = Math.max(
         MIN_HOST_W / SLIDE_ASPECT,
@@ -1099,6 +1100,19 @@ export function SlidesView({
     // at mount is sufficient.
     const unsubscribeZoom =
       zoomController?.subscribe(() => refitCanvas()) ?? (() => {});
+    const detachTypingView = zoomController
+      ? attachTypingView({
+          editor,
+          controller: zoomController,
+          scroller: scrollHost,
+          onTyping: (next) => {
+            typing = next;
+            setTypingView(next);
+            notesHost.style.display = notesResizer.style.display = next ? "none" : "";
+            refitCanvas();
+          },
+        })
+      : () => {};
 
     // Wheel / trackpad / touch zoom about the pointer. The refit above runs
     // synchronously inside `set()`, so the slide rect measured right after
@@ -1347,6 +1361,7 @@ export function SlidesView({
       // and remember where the user stood.
       saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       resizeObserver.disconnect();
+      detachTypingView();
       unsubscribeZoom();
       detachZoomInput();
       touchGuard?.dispose();
@@ -1490,7 +1505,7 @@ export function SlidesView({
         createPortal(
           <>
             <ZoomToast controller={zoomController} />
-            <SlidesFitChip controller={zoomController} hidden={!coarse} />
+            <SlidesFitChip controller={zoomController} hidden={!coarse || typingView} />
           </>,
           zoomUiHost,
         )}

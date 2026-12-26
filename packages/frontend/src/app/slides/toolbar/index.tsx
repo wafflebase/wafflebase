@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { SlidesEditor, SlidesStore, Theme } from "@wafflebase/slides";
 import { Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
 import { useCanvasFocusRelease } from "@/components/toolbar-focus-release";
-import { useIsMobile } from "@/hooks/use-mobile";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { getToolbarState, type ToolbarState } from "./state";
 import { SlideGroup } from "./slide-group";
@@ -15,6 +14,7 @@ import { TextEditSection } from "./text-edit-section";
 import { MobileSlidesToolbar } from "./mobile-toolbar";
 import { ToolbarOverflow } from "@/components/toolbar-overflow";
 import { toolbarMessages } from "./messages";
+import { usePhoneSlides, type SlidesPhoneMode } from "../slides-phone";
 
 export interface SlidesToolbarProps {
   editor: SlidesEditor | null;
@@ -32,6 +32,8 @@ export interface SlidesToolbarProps {
   onToggleBackgroundPanel?: () => void;
   backgroundPanelOpen?: boolean;
   zoomController?: ZoomController | null;
+  /** The phone layout's reading / editing state; see `SlidesPhoneMode`. */
+  phone?: SlidesPhoneMode;
 }
 
 /**
@@ -43,7 +45,7 @@ export interface SlidesToolbarProps {
  * object-selected / text-editing and folds into a More menu when the
  * row is too narrow.
  *
- * Mobile (<768px): the state machine is the same but the renderer is
+ * Phone (`usePhoneSlides`): the state machine is the same but the renderer is
  * `MobileSlidesToolbar`, which collapses contextual controls into
  * bottom sheets (see `./mobile-toolbar.tsx`).
  */
@@ -62,8 +64,9 @@ export function SlidesToolbar({
   onToggleBackgroundPanel,
   backgroundPanelOpen,
   zoomController,
+  phone,
 }: SlidesToolbarProps) {
-  const isMobile = useIsMobile();
+  const isMobile = usePhoneSlides();
   const [state, setState] = useState<ToolbarState>(() =>
     getToolbarState(editor, store),
   );
@@ -107,6 +110,7 @@ export function SlidesToolbar({
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
         zoomController={zoomController}
+        phone={phone}
       />
     );
   }

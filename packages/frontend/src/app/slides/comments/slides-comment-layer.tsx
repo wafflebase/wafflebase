@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { SLIDE_WIDTH } from "@wafflebase/slides";
 
 import { CommentComposer } from "@/components/comments/components/CommentComposer";
+import { CommentSheet } from "@/components/comments/components/CommentSheet";
 import { commentsMessages } from "@/components/comments/messages";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { cn } from "@/lib/utils";
 import { slidesMessages } from "../slides.messages";
 import { useSlidesComments } from "./slides-comments-context";
@@ -21,10 +23,12 @@ interface Pin {
  * The comment pins of `slideId` and the composer of a new thread, laid over a
  * box the size of the slide: every position is a share of that box, so zoom and
  * resize need no work here. The layer lets the pointer through to the editor
- * everywhere but on a pin.
+ * everywhere but on a pin. On a phone the composer is a `CommentSheet`, where
+ * the open thread's panel is a bottom sheet too, and only its pin is here.
  */
 export function SlidesCommentLayer({ slideId }: { slideId: string | undefined }) {
   const comments = useSlidesComments();
+  const phone = usePhoneViewport();
   const activePinRef = useRef<HTMLButtonElement>(null);
   const activeThreadId = comments?.activeThreadId;
 
@@ -75,6 +79,15 @@ export function SlidesCommentLayer({ slideId }: { slideId: string | undefined })
   const anchorAt = draftPoint ?? { x: 0, y: 0 };
   const fromRight = anchorAt.x > SLIDE_WIDTH / 2;
   const fromBottom = anchorAt.y > slideHeight / 2;
+  const composer = (
+    <CommentComposer
+      submitLabel={commentsMessages().comment}
+      autoFocus
+      members={comments.members}
+      onCancel={comments.cancelComment}
+      onSubmit={comments.submitComment}
+    />
+  );
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10" data-slides-comments="">
@@ -108,29 +121,32 @@ export function SlidesCommentLayer({ slideId }: { slideId: string | undefined })
           >
             +
           </span>
-          <div
-            role="dialog"
-            aria-label={commentsMessages().panel.add}
-            // The slide around it takes no text selection and no browser menu.
-            onContextMenu={(e) => e.stopPropagation()}
-            className="pointer-events-auto absolute z-20 w-72 select-text max-w-[90%] rounded-md border bg-background p-3 shadow-lg"
-            style={{
-              ...(fromRight
-                ? { right: `max(8px, ${left(SLIDE_WIDTH - anchorAt.x)})` }
-                : { left: `max(8px, ${left(anchorAt.x)})` }),
-              ...(fromBottom
-                ? { bottom: `calc(${top(slideHeight - anchorAt.y)} + ${PIN_SIZE + 6}px)` }
-                : { top: `calc(${top(anchorAt.y)} + ${draftPoint ? 6 : PIN_SIZE + 6}px)` }),
-            }}
-          >
-            <CommentComposer
-              submitLabel={commentsMessages().comment}
-              autoFocus
-              members={comments.members}
-              onCancel={comments.cancelComment}
-              onSubmit={comments.submitComment}
-            />
-          </div>
+          {phone ? (
+            <CommentSheet
+              label={commentsMessages().panel.add}
+              onClose={comments.cancelComment}
+            >
+              {composer}
+            </CommentSheet>
+          ) : (
+            <div
+              role="dialog"
+              aria-label={commentsMessages().panel.add}
+              // The slide around it takes no text selection and no browser menu.
+              onContextMenu={(e) => e.stopPropagation()}
+              className="pointer-events-auto absolute z-20 w-72 select-text max-w-[90%] rounded-md border bg-background p-3 shadow-lg"
+              style={{
+                ...(fromRight
+                  ? { right: `max(8px, ${left(SLIDE_WIDTH - anchorAt.x)})` }
+                  : { left: `max(8px, ${left(anchorAt.x)})` }),
+                ...(fromBottom
+                  ? { bottom: `calc(${top(slideHeight - anchorAt.y)} + ${PIN_SIZE + 6}px)` }
+                  : { top: `calc(${top(anchorAt.y)} + ${draftPoint ? 6 : PIN_SIZE + 6}px)` }),
+              }}
+            >
+              {composer}
+            </div>
+          )}
         </>
       )}
     </div>

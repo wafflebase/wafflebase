@@ -178,6 +178,11 @@ export class DocCanvas {
     this.ctx = ctx;
   }
 
+  /** Follow a mount that turns view-only for a while (reading mode). */
+  setReadOnly(readOnly: boolean): void {
+    this.readOnly = readOnly;
+  }
+
   getContext(): CanvasRenderingContext2D {
     return this.ctx;
   }
@@ -511,6 +516,14 @@ export class DocCanvas {
       // into O(n^2) on pages with many table rows.
       for (let plIndex = 0; plIndex < page.lines.length; plIndex++) {
         const pl = page.lines[plIndex];
+        // The page loop above culls whole pages; a continuous page is the
+        // whole document, so there its lines are culled. The slack covers
+        // glyphs that hang out of a tight line.
+        if (paginatedLayout.continuous) {
+          const top = pageY + pl.y;
+          const tall = layout?.blocks[pl.blockIndex]?.layoutTable?.totalHeight ?? pl.line.height;
+          if (top > visibleBottom + 50 || top + tall < visibleTop - 50) continue;
+        }
         // Render horizontal-rule blocks as a thin line
         if (layout) {
           const block = layout.blocks[pl.blockIndex]?.block;

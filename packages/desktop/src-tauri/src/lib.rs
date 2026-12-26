@@ -346,6 +346,11 @@ fn build_window<R: Runtime>(
         });
     #[cfg(mobile)]
     let builder = builder.initialization_script(MOBILE_NEW_WINDOW_SCRIPT);
+    // No Previous / Next / Done bar over the keyboard: it is a web form's, it
+    // takes 44pt from the document, and the editors have their own Done.
+    // Returning `None` from UIKit's public `inputAccessoryView` removes it.
+    #[cfg(target_os = "ios")]
+    let builder = builder.with_input_accessory_view_builder(|_| None);
     // A size is a desktop window's: on iOS it would set the webview's frame,
     // laying the page out 1280pt wide past the screen's edge.
     #[cfg(desktop)]

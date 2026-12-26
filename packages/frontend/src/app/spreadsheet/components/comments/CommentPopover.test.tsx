@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Thread } from "@wafflebase/sheets";
 import { CommentPopover } from "./CommentPopover";
@@ -113,5 +113,51 @@ describe("CommentPopover read-only", () => {
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
     expect(screen.getByRole("button", { name: "Resolve thread" })).toBeTruthy();
     expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+});
+
+/** matchMedia answering yes to the queries containing one of `on`. */
+function stubMedia(...on: string[]) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: on.some((q) => query.includes(q)),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+}
+
+describe("CommentPopover on a touch screen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("does not take focus for the reply box when opening a thread", async () => {
+    stubMedia("pointer: coarse");
+    render(
+      <CommentPopover threads={[thread()]} currentUser={author} {...handlers()} />,
+    );
+    // The composer focuses after two frames, or 50ms.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(screen.getByRole("textbox")).not.toHaveFocus();
+  });
+
+  it("is a closable bottom sheet on a phone, outside the grid's own box", () => {
+    stubMedia("pointer: coarse", "max-width: 639px");
+    const h = handlers();
+    const onCover = vi.fn();
+    const { container } = render(
+      <CommentPopover
+        threads={[thread()]}
+        currentUser={author}
+        onCover={onCover}
+        {...h}
+      />,
+    );
+    const sheet = screen.getByRole("dialog", { name: "Comments" });
+    expect(container).not.toContainElement(sheet);
+    expect(sheet).toHaveClass("bottom-(--keyboard-inset)");
+    expect(onCover).toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByRole("textbox"));
+    expect(h.onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(h.onClose).toHaveBeenCalled();
   });
 });

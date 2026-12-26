@@ -415,6 +415,7 @@ export default function WorkspaceSettings() {
               </label>
               <Input
                 id={`${fieldId}-name`}
+                enterKeyHint="done"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="sm:max-w-sm"
@@ -432,6 +433,7 @@ export default function WorkspaceSettings() {
                 <span className="text-sm text-muted-foreground">/w/</span>
                 <Input
                   id={`${fieldId}-slug`}
+                  enterKeyHint="done"
                   value={slug}
                   onChange={(e) => setSlug(e.target.value)}
                   aria-describedby={`${fieldId}-slug-help`}
@@ -788,6 +790,7 @@ export default function WorkspaceSettings() {
                   </div>
                   <Button
                     variant="destructive"
+                    className="h-auto min-h-9 max-w-full whitespace-normal"
                     onClick={() => setDeleteDialogOpen(true)}
                   >
                     {t.danger.deleteThis}
@@ -851,7 +854,7 @@ export default function WorkspaceSettings() {
           if (!open) setDeleteConfirmName("");
         }}
       >
-        <DialogContent>
+        <DialogContent phone="sheet">
           <DialogHeader>
             <DialogTitle>{t.danger.deleteTitle}</DialogTitle>
             <DialogDescription>
@@ -875,6 +878,7 @@ export default function WorkspaceSettings() {
             </label>
             <Input
               id="delete-confirm"
+              enterKeyHint="done"
               value={deleteConfirmName}
               onChange={(e) => setDeleteConfirmName(e.target.value)}
               className="mt-2"
@@ -914,7 +918,7 @@ export default function WorkspaceSettings() {
           if (!open) setKeyName("");
         }}
       >
-        <DialogContent>
+        <DialogContent phone="sheet">
           <DialogHeader>
             <DialogTitle>{t.apiKeys.create}</DialogTitle>
             <DialogDescription>{t.apiKeys.createDescription}</DialogDescription>
@@ -933,6 +937,7 @@ export default function WorkspaceSettings() {
               onChange={(e) => setKeyName(e.target.value)}
               placeholder={t.apiKeys.namePlaceholder}
               aria-label={t.apiKeys.nameLabel}
+              enterKeyHint="done"
               autoFocus
             />
             <DialogFooter className="mt-4">

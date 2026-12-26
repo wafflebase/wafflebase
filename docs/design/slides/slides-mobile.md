@@ -25,7 +25,9 @@ exposes two modes:
   Present button are owned by the parent `SlidesToolbar` / `SiteHeader`,
   not by `MobileSlidesView` itself.
 
-`mode` is decided by the route: `slides-detail.tsx` (owner) mounts
+`mode` is the permission, decided by the route; on the owner route the
+reader then moves between reading and editing with Edit and Done (see
+[Reading first](#reading-first)). `slides-detail.tsx` (owner) mounts
 `MobileSlidesView` with `mode="edit"` hardcoded, while
 `shared-document.tsx` (shared link) passes `mode={readOnly ? 'view' :
 'edit'}` — viewers without edit permission get `'view'`, editors get
@@ -78,8 +80,8 @@ programmatic surface (`enterTextEditing`, `setSelection`,
 - Connectors (line / arrow / elbow). Phase C — endpoint snapping UX on
   touch is its own design problem.
 - Theme / layout panel on mobile. Phase C.
-- Notes editing on mobile. Notes panel stays unmounted; speaker notes
-  are read-only viewable in a follow-up.
+- ~~Notes on mobile.~~ Shipped as a sheet, see
+  [Reading first](#reading-first).
 - Multi-select via lasso. Mobile uses tap-to-select (single) and
   long-press to add to selection if it falls out cleanly from the spike;
   otherwise single-only.
@@ -89,8 +91,6 @@ programmatic surface (`enterTextEditing`, `setSelection`,
   mode, double-tap Fit / 200%, and a Zoom entry in the overflow menu.
 - Tablet-specific layout (≥ 640px). Tablets still get the desktop
   editor.
-- Speaker-notes panel on mobile. Notes are not surfaced; reuse on mobile
-  waits for Phase C or a notes-aware presenter view.
 - ~~Shared-link read-only flow (`sharing.md`).~~ **Shipped.** The
   shared-link route (`shared-document.tsx`) mounts `MobileSlidesView`
   with `mode={readOnly ? 'view' : 'edit'}`, so anonymous viewers on a
@@ -127,6 +127,45 @@ tag. The Yorkie `useDocument` attachment lives on the surrounding
 `mobileMode` is fixed to `'edit'` on `slides-detail.tsx` (the owner
 always has edit access), while `shared-document.tsx` derives it from the
 resolved share-link role: `'view'` for viewers, `'edit'` for editors.
+
+The owner route branches on `usePhoneSlides()` (`slides-phone.ts`), which
+adds a phone on its side: `(max-height: 500px) and (pointer: coarse)`. That
+stays out of `useIsMobile()` on purpose. The shared chrome pairs
+`useIsMobile()` with Tailwind's width-only `md:`, so counting a short screen
+there would leave the two disagreeing at 850px wide. In landscape the
+thumbnail strip becomes a left column, the sidebar starts collapsed, and the
+header gives way while the keyboard is up.
+
+### Reading first
+
+A phone opens a deck for reading, so a stray touch cannot move an object or
+raise the keyboard. `useSlidesPhoneMode()` holds the state in the route
+shell, because both the toolbar and the view need it; nothing is persisted.
+
+- **Edit** in the toolbar mounts the editor. **Done** commits any open text
+  and goes back. The store and the Yorkie attachment outlive both.
+- A deck with nothing in it but empty placeholders opens in edit.
+- **Speaker notes** open in a bottom sheet from the overflow menu: text while
+  reading, a field while editing. The field is not focused on open.
+- Tablets and desktops stay edit-first.
+
+### Typing above the keyboard
+
+The app frame already shrinks by `--keyboard-inset`. `attachTypingView()`
+(`slides-typing-view.ts`), used by the phone and the desktop mount, does the
+rest while a text box is edited with the software keyboard up:
+
+- It zooms so the text is legible. A phone also fills its width with a narrow
+  box. It never goes below the scale from before the keyboard, since Fit in
+  the remaining height would shrink the slide.
+- It scrolls after the caret, using `editor.getTextEditRects()` and
+  `textEditRevealDelta()`. Both are exported for the board too.
+- It hides what the text needs the room of: the strip and the Fit chip on a
+  phone, the notes panel and the Fit chip on a tablet.
+- It restores zoom and scroll when the edit ends.
+
+The in-place text box follows `setHostSize` and `setViewport` while open, so
+these changes, a pinch and a rotation all keep it on its element.
 
 ### MobileSlidesView shell
 

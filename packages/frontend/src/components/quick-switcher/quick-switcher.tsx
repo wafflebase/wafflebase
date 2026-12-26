@@ -274,6 +274,7 @@ export function QuickSwitcher({
         <div className={cn("p-3 pr-12", body && "border-b")}>
           <input
             role="combobox"
+            enterKeyHint="go"
             // The list is gone when nothing matches, so nothing to point at.
             aria-expanded={rows.length > 0}
             aria-controls={rows.length > 0 ? LIST_ID : undefined}

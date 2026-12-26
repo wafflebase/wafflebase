@@ -30,6 +30,8 @@ function makeCapturingMount(captured: { frame?: Frame }) {
       commit: () => opts.onCommit(opts.blocks),
       detach: () => { mounted = false; container.remove(); },
       container,
+      setPlacement: () => {},
+      getCaretRect: () => null,
       getSelectionStyle: () => ({}),
       getRangeStyleSummary: () => ({}),
       applyStyle: () => {},

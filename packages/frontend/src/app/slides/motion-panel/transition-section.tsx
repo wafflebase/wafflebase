@@ -155,7 +155,7 @@ export function TransitionSection(props: {
                 advanceAfterMs: valid ? Math.round(seconds * 1000) : undefined,
               });
             }}
-            className="h-7 flex-1 px-2 text-xs"
+            className="h-7 flex-1 px-2 md:pointer-fine:text-xs"
           />
         </label>
         <div className="pt-1">

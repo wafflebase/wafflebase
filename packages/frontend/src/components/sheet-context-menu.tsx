@@ -15,6 +15,8 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
+  IconArrowBarToDown,
+  IconArrowBarToRight,
   IconCopy,
   IconCut,
   IconClipboard,
@@ -400,6 +402,22 @@ export function SheetContextMenu({
             )}
             <ContextMenuItem disabled={readOnly} onSelect={onDeleteCellData}>
               <IconTrash size={16} /> {t.deleteValues}
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={() => void spreadsheet?.fillSelection("down")}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.fillDown)}
+            >
+              <IconArrowBarToDown size={16} /> {t.fillDown}
+              <MenuShortcut combo={SHEET_KEYS.fillDown[0]} />
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={readOnly}
+              onSelect={() => void spreadsheet?.fillSelection("right")}
+              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.fillRight)}
+            >
+              <IconArrowBarToRight size={16} /> {t.fillRight}
+              <MenuShortcut combo={SHEET_KEYS.fillRight[0]} />
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem

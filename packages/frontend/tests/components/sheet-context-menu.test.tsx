@@ -40,6 +40,7 @@ function createSpreadsheet(options: {
       () => options.freeze ?? { frozenRows: 0, frozenCols: 0 },
     ),
     setFreezePane: vi.fn().mockResolvedValue(undefined),
+    fillSelection: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -69,6 +70,20 @@ function renderMenu(
 }
 
 describe('SheetContextMenu cell menu', () => {
+  it('fills the selection, which touch has no handle for', async () => {
+    const spreadsheet = createSpreadsheet({});
+    renderMenu(spreadsheet);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Fill down' }));
+    expect(spreadsheet.fillSelection).toHaveBeenCalledWith('down');
+  });
+
+  it('does not offer a viewer the fill', async () => {
+    renderMenu(createSpreadsheet({}), { readOnly: true });
+    expect(
+      await screen.findByRole('menuitem', { name: 'Fill right' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('offers Google-ordered insert and delete for a single cell', async () => {
     renderMenu(createSpreadsheet({}));
 

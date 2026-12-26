@@ -16,10 +16,17 @@ import { Sheet } from '../model/worksheet/sheet';
 import { Store, UndoSelection } from '../store/store';
 import { MemStore } from '../store/memory';
 import { defaultAlign } from '../model/worksheet/input';
-import { LinkCardAttribute, LinkHoverInfo, Worksheet } from './worksheet';
+import {
+  ExternalEditor,
+  LinkCardAttribute,
+  LinkHoverInfo,
+  MobileEditCallback,
+  MobileHandle,
+  Worksheet,
+} from './worksheet';
 import { ZoomAnchor } from './zoom';
 
-export type { LinkHoverInfo };
+export type { ExternalEditor, LinkHoverInfo, MobileHandle };
 export { LinkCardAttribute };
 
 export type Theme = 'light' | 'dark';
@@ -224,32 +231,62 @@ export class Spreadsheet {
 
   /**
    * `detectMobileSelectionHandle` checks if client coordinates hit a
-   * mobile selection handle. Returns 'start', 'end', or null.
+   * mobile selection handle ('start', 'end') or the resize grip of a
+   * selected header ('resize'). Returns null elsewhere.
    */
   public detectMobileSelectionHandle(
     clientX: number,
     clientY: number,
-  ): 'start' | 'end' | null {
+  ): MobileHandle | null {
     return this.worksheet.detectMobileSelectionHandle(clientX, clientY);
   }
 
   /**
    * `startMobileHandleDrag` begins a touch-drag session for a mobile
-   * selection handle.
+   * selection handle, from where the finger landed.
    */
-  public startMobileHandleDrag(handle: 'start' | 'end'): void {
-    this.worksheet.startMobileHandleDrag(handle);
+  public startMobileHandleDrag(
+    handle: MobileHandle,
+    clientX?: number,
+    clientY?: number,
+  ): void {
+    this.worksheet.startMobileHandleDrag(handle, clientX, clientY);
   }
 
   /**
    * `setMobileEditCallback` registers a callback invoked on mobile
    * double-tap instead of inline editing. The callback receives the
-   * cell reference string (e.g. "A1") and its current value.
+   * cell reference string (e.g. "A1"), its current value, and a draft when
+   * the edit starts from other text (a picked function).
    */
-  public setMobileEditCallback(
-    cb: ((cellRef: string, value: string) => void) | null,
-  ): void {
+  public setMobileEditCallback(cb: MobileEditCallback | null): void {
     this.worksheet.setMobileEditCallback(cb);
+  }
+
+  /**
+   * `setExternalEditor` registers the editor outside the grid that is editing
+   * the active cell: a pressed cell is offered to it as a formula reference
+   * before the selection moves. Pass `null` when it closes.
+   */
+  public setExternalEditor(editor: ExternalEditor | null): void {
+    this.worksheet.setExternalEditor(editor);
+  }
+
+  /**
+   * `offerReference` offers the cell or header at a client point to the
+   * external editor; true when it went into a formula, so the tap must not
+   * select.
+   */
+  public offerReference(clientX: number, clientY: number): boolean {
+    return this.worksheet.offerReference(clientX, clientY);
+  }
+
+  /**
+   * `previewExternalEdit` outlines the ranges an external editor's formula
+   * refers to.
+   */
+  public previewExternalEdit(value: string): void {
+    this.worksheet.previewExternalEdit(value);
   }
 
   /**
@@ -263,15 +300,47 @@ export class Spreadsheet {
   }
 
   /**
-   * `commitExternalEdit` writes a value to the active cell from an
-   * external editor (e.g. the mobile edit panel). Re-renders the
-   * sheet after committing.
+   * `commitExternalEdit` writes a value from an external editor (e.g. the
+   * mobile edit panel) to `ref`, by default the active cell. Pass `ref` once
+   * the selection may have moved off the edited cell. Returns false when the
+   * cell's validation rejected the value.
    */
-  public async commitExternalEdit(value: string): Promise<void> {
-    if (!this.sheet || this._readOnly) return;
-    const ref = this.sheet.getActiveCell();
-    await this.sheet.setData(ref, value);
-    this.worksheet.render();
+  public async commitExternalEdit(value: string, ref?: Ref): Promise<boolean> {
+    if (!this.sheet || this._readOnly) return false;
+    const written = await this.worksheet.commitExternalEdit(
+      ref ?? this.sheet.getActiveCell(),
+      value,
+    );
+    this.notifySelectionChange();
+    return written;
+  }
+
+  /**
+   * `commitExternalEditAndAdvance` commits to the active cell and reopens the
+   * mobile editor on the row below. A rejected value stays where it is, and
+   * returns false.
+   */
+  public async commitExternalEditAndAdvance(value: string): Promise<boolean> {
+    if (!(await this.commitExternalEdit(value))) return false;
+    await this.worksheet.advanceExternalEdit();
+    return true;
+  }
+
+  /**
+   * `revealActiveCell` scrolls the active cell into view without touching the
+   * selection, e.g. after the host covered part of the grid.
+   */
+  public revealActiveCell(): void {
+    this.worksheet.revealActiveCell();
+  }
+
+  /**
+   * `fillSelection` copies the selection's first row down (or first column
+   * right) over the rest of it, as Mod+D / Mod+R do.
+   */
+  public async fillSelection(direction: 'down' | 'right'): Promise<void> {
+    if (!this.sheet) return;
+    await this.worksheet.fillSelection(direction);
     this.notifySelectionChange();
   }
 

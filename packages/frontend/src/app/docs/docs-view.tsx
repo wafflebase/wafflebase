@@ -8,7 +8,7 @@ import {
 import { getPeerCursorColor } from "@wafflebase/sheets";
 import { isImeKeyEvent, matchesAny } from "@wafflebase/core/keymap";
 import { modalSurfaceOpen } from "@/components/quick-switcher/mod-k";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useDocument, Tree } from "@yorkie-js/react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader } from "@/components/loader";
@@ -18,6 +18,7 @@ import type { CommentAuthor } from "@/types/comments";
 import { fetchMeOptional } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { CommentComposer } from "@/components/comments/components/CommentComposer";
+import { CommentSheet } from "@/components/comments/components/CommentSheet";
 import { CommentSidePanel } from "@/components/comments/components/CommentSidePanel";
 import { useWorkspaceMembers } from "@/components/comments/use-workspace-members";
 import { OrphanedCard } from "@/components/comments/components/OrphanedCard";
@@ -40,6 +41,7 @@ import { useDocsComments } from "./comments/docs-comments-controller";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { captureDocThumbnail } from "./docs-thumbnail";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
 import { insertImageFromFile, type DocsImageUpload } from "./image-insert";
 import { toast } from "sonner";
@@ -49,6 +51,14 @@ import {
   type ZoomController,
 } from "@/app/shared/zoom";
 import { docsFitLabel, isPhoneViewport, useDocsZoom } from "./docs-zoom";
+import {
+  getDocsViewMode,
+  isBlankDocument,
+  isTouchPhone,
+  useDocsReading,
+  useDocsViewMode,
+} from "./docs-view-mode";
+import { DocsEditButton } from "./docs-view-options";
 import { docsMessages } from "./messages";
 
 export type { EditorAPI } from "@wafflebase/docs";
@@ -229,6 +239,14 @@ export function DocsView({
   // `false` on its first render): a phone hides rulers at a shrinking Fit
   // width, a desktop always shows them.
   const phone = isPhoneViewport();
+  // Before the zoom, which is the text's scale in one view and the page's in
+  // the other.
+  const viewMode = useDocsViewMode();
+  useEffect(() => {
+    mountedEditor?.setViewMode?.(viewMode);
+  }, [mountedEditor, viewMode]);
+  const reading = useDocsReading(mountedEditor);
+  const viewOnly = readOnly || reading;
   useDocsZoom(mountedEditor, zoom, containerEl, { phone, enabled: !previewing });
   // Route-scoped, never focus-scoped: owned while this view is mounted.
   useZoomShortcuts(zoom, { enabled: !previewing });
@@ -454,7 +472,11 @@ export function DocsView({
     const store = new YorkieDocStore(doc, Boolean(readOnly));
     storeRef.current = store;
     const theme = (resolvedTheme === "dark" ? "dark" : "light") as ThemeMode;
-    const editor: EditorAPI = initialize(container, store, theme, readOnly);
+    const phoneReading = !readOnly && isTouchPhone();
+    const editor: EditorAPI = initialize(container, store, theme, readOnly, {
+      viewMode: getDocsViewMode(),
+      reading: phoneReading,
+    });
     editorRef.current = editor;
 
     setMountedEditor(editor);
@@ -487,6 +509,8 @@ export function DocsView({
         }
       }
     }
+
+    if (phoneReading && isBlankDocument(editor)) editor.startEditing();
 
     if (import.meta.env.DEV) {
       (window as Record<string, unknown>).__docsEditor = editor;
@@ -777,6 +801,36 @@ export function DocsView({
     );
   }, [documentId]);
 
+  const phoneSheets = usePhoneViewport();
+  // A comment on the last lines needs somewhere to scroll to. A layout effect,
+  // so the room is there before the sheet first asks for it; half the screen
+  // is the most a sheet covers.
+  const sheetOpen = phoneSheets && !previewing && (!!comments.active || comments.composeOpen);
+  useLayoutEffect(() => {
+    if (!mountedEditor || !sheetOpen) return;
+    mountedEditor.setBottomRoom?.(window.innerHeight / 2);
+    return () => {
+      if (!mountedEditor.isDisposed()) mountedEditor.setBottomRoom?.(0);
+    };
+  }, [mountedEditor, sheetOpen]);
+  /** Keep the text being commented on above the sheet, whose top is `top`. */
+  const revealCommented = useCallback((top: number) => {
+    const at = editorRef.current?.getCursorScreenRect();
+    const container = containerRef.current;
+    if (!at || !container) return;
+    container.scrollTop += Math.max(0, at.y + at.height + 16 - top);
+  }, []);
+  const newCommentComposer = (
+    <CommentComposer
+      submitLabel={docsMessages().commentSubmit}
+      autoFocus
+      members={mentionMembers}
+      onSubmit={comments.submitNewComment}
+      onCancel={comments.closeCompose}
+      disabled={!currentUser}
+    />
+  );
+
   if (loading) {
     return <Loader />;
   }
@@ -815,7 +869,7 @@ export function DocsView({
           containerRef={containerRef}
           editRequest={linkInputRequest}
           onEditRequestHandled={() => setLinkInputRequest(null)}
-          readOnly={readOnly}
+          readOnly={viewOnly}
         />
       )}
       {findBarOpen && !previewing && (
@@ -825,7 +879,7 @@ export function DocsView({
           onShowReplace={() => setFindBarShowReplace(true)}
           onClose={() => setFindBarOpen(false)}
           containerRef={containerRef}
-          readOnly={readOnly}
+          readOnly={viewOnly}
           stepRef={findStepRef}
         />
       )}
@@ -833,7 +887,7 @@ export function DocsView({
         <DocsTableContextMenu
           editor={mountedEditor}
           containerRef={containerRef}
-          readOnly={readOnly}
+          readOnly={viewOnly}
           canComment={comments.canComment}
           onInsertComment={() => {
             comments.beginCompose();
@@ -845,7 +899,7 @@ export function DocsView({
         <DocsContextMenu
           editor={mountedEditor}
           containerRef={containerRef}
-          readOnly={readOnly}
+          readOnly={viewOnly}
           canComment={comments.canComment}
           onInsertComment={() => {
             comments.beginCompose();
@@ -871,21 +925,26 @@ export function DocsView({
           onDismiss={comments.dismissPopover}
         />
       )}
-      {comments.composeOpen && !previewing && (
+      {reading && !readOnly && !previewing && mountedEditor && (
+        <DocsEditButton editor={mountedEditor} />
+      )}
+      {comments.composeOpen && !previewing && phoneSheets && (
+        <CommentSheet
+          label={docsMessages().insertComment}
+          onClose={comments.closeCompose}
+          onCover={revealCommented}
+        >
+          {newCommentComposer}
+        </CommentSheet>
+      )}
+      {comments.composeOpen && !previewing && !phoneSheets && (
         <div
           role="dialog"
           aria-label={docsMessages().insertComment}
           data-comments-overlay=""
-          className="fixed left-1/2 top-1/3 z-50 w-80 -translate-x-1/2 rounded-md border bg-popover p-3 text-popover-foreground shadow-lg"
+          className="fixed left-1/2 top-[calc((100dvh-var(--keyboard-inset))/3)] z-50 w-80 -translate-x-1/2 rounded-md border bg-popover p-3 text-popover-foreground shadow-lg"
         >
-          <CommentComposer
-            submitLabel={docsMessages().commentSubmit}
-            autoFocus
-            members={mentionMembers}
-            onSubmit={comments.submitNewComment}
-            onCancel={comments.closeCompose}
-            disabled={!currentUser}
-          />
+          {newCommentComposer}
         </div>
       )}
       {comments.panelOpen && (

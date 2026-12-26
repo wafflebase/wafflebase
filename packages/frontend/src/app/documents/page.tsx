@@ -3,6 +3,7 @@ import { fetchDocuments } from "@/api/documents";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
+import { PullToRefresh } from "@/app/documents/pull-to-refresh";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
 import { documentListMessages } from "./document-list.messages";
@@ -69,6 +70,7 @@ export default function Page() {
 
   return (
     <div className="p-4 lg:p-6">
+      <PullToRefresh onRefresh={() => documentsQuery.refetch({ throwOnError: true })} />
       <DocumentList data={documents} />
     </div>
   );

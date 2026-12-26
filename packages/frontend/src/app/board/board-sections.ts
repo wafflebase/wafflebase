@@ -26,6 +26,7 @@ import {
   type SectionMeta,
   type Viewport,
 } from "@wafflebase/board";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { paintSections, titleLabel, titleRect, TITLE_FONT_PX } from "./board-section-paint";
 import type { YorkieBoardStore } from "./yorkie-board-store";
 import { palette } from "@wafflebase/core/tokens";
@@ -212,6 +213,11 @@ export function sectionFrameFromGesture(
   };
 }
 
+/** iOS zooms the page on focusing a field smaller than this. */
+const COARSE_TITLE_FONT_PX = 16;
+/** Tall enough for that font inside the input's border. */
+const COARSE_TITLE_HEIGHT_PX = 32;
+
 export interface BoardSectionsDeps {
   store: SlidesStore;
   /** The host the canvas fills; the tool preview and rename input go here. */
@@ -223,6 +229,8 @@ export interface BoardSectionsDeps {
   fitElement: (id: string) => void;
   /** Whether a press landed on the scene (canvas or overlay), not chrome. */
   isSceneTarget: (target: EventTarget | null) => boolean;
+  /** The title input opened or closed. */
+  onTitleEditingChange?: () => void;
 }
 
 export interface BoardSections {
@@ -243,6 +251,10 @@ export interface BoardSections {
   insertMenuItems(at: Point): ContextMenuItem[];
   /** Open the title input over a section. */
   rename(id: string, initialText?: string): void;
+  /** The open title input, null when no title is being typed. */
+  getTitleInput(): HTMLInputElement | null;
+  /** Re-place the open title input after a pan or zoom. */
+  onViewportCommitted(): void;
   /** Frame a section and select it (unless it is locked). */
   goTo(id: string): void;
   /** Create a section around the current selection. */
@@ -272,6 +284,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
   };
 
   let renameInput: HTMLInputElement | null = null;
+  let placeRenameInput: (() => void) | null = null;
 
   const rename = (id: string, initialText?: string) => {
     if (readOnly) return;
@@ -279,12 +292,23 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     const meta = sectionOf(el);
     if (!el || !meta) return;
     renameInput?.remove();
-    const vp = deps.getViewport();
-    const zoom = vp.zoom > 0 ? vp.zoom : 1;
+    const coarse = isCoarsePointer();
+    const fontPx = coarse ? COARSE_TITLE_FONT_PX : TITLE_FONT_PX;
+    const minHeight = coarse ? COARSE_TITLE_HEIGHT_PX : 22;
     // The input sits over the pill, at least wide enough to type into.
-    const rect =
-      titleRect(el.frame, zoom, Math.max(160, titleLabel(meta).length * TITLE_FONT_PX * 0.6)) ??
-      { x: el.frame.x, y: el.frame.y, w: 160 / zoom, h: 22 / zoom };
+    const place = () => {
+      const vp = deps.getViewport();
+      const zoom = vp.zoom > 0 ? vp.zoom : 1;
+      const rect =
+        titleRect(el.frame, zoom, Math.max(160, titleLabel(meta).length * fontPx * 0.6)) ??
+        { x: el.frame.x, y: el.frame.y, w: 160 / zoom, h: 22 / zoom };
+      Object.assign(input.style, {
+        left: `${rect.x * zoom + vp.panX}px`,
+        top: `${rect.y * zoom + vp.panY}px`,
+        width: `${Math.max(160, rect.w * zoom)}px`,
+        height: `${Math.max(minHeight, rect.h * zoom)}px`,
+      } satisfies Partial<CSSStyleDeclaration>);
+    };
     const input = document.createElement("input");
     input.type = "text";
     input.value = initialText ?? meta.title;
@@ -292,11 +316,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     input.dataset.boardSectionTitle = id;
     Object.assign(input.style, {
       position: "absolute",
-      left: `${rect.x * zoom + vp.panX}px`,
-      top: `${rect.y * zoom + vp.panY}px`,
-      width: `${Math.max(160, rect.w * zoom)}px`,
-      height: `${Math.max(22, rect.h * zoom)}px`,
-      font: `600 ${TITLE_FONT_PX}px Inter, system-ui, sans-serif`,
+      font: `600 ${fontPx}px Inter, system-ui, sans-serif`,
       padding: "0 8px",
       // On the plane, so in the plane's light colours in both app themes
       // (`board-plane.ts`), framed in syrup like every other selection on
@@ -319,7 +339,11 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       done = true;
       const value = input.value.trim();
       input.remove();
-      if (renameInput === input) renameInput = null;
+      if (renameInput === input) {
+        renameInput = null;
+        placeRenameInput = null;
+        deps.onTitleEditingChange?.();
+      }
       if (commit && value && value !== meta.title) {
         updateSectionMeta(store, id, { title: value });
       }
@@ -340,11 +364,14 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       }
     });
     input.addEventListener("blur", () => finish(true));
+    place();
     container.appendChild(input);
     renameInput = input;
+    placeRenameInput = place;
     input.focus();
     if (initialText === undefined) input.select();
     else input.setSelectionRange(input.value.length, input.value.length);
+    deps.onTitleEditingChange?.();
   };
 
   const goTo = (id: string) => {
@@ -538,6 +565,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       teardown();
       renameInput?.remove();
       renameInput = null;
+      placeRenameInput = null;
     };
   };
 
@@ -547,6 +575,8 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     canvasMenuItems,
     insertMenuItems,
     rename,
+    getTitleInput: () => renameInput,
+    onViewportCommitted: () => placeRenameInput?.(),
     goTo,
     wrapSelection,
     attach,

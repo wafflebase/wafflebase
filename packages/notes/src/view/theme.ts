@@ -83,14 +83,45 @@ const PALETTE = {
 export const NOTE_FONT_SIZE_PX = 14;
 
 /**
+ * The same on a coarse pointer, and the least an editable source is drawn at
+ * there: Safari zooms the page on focusing text smaller than this.
+ */
+export const NOTE_COARSE_FONT_SIZE_PX = 16;
+
+/** How the source is being used, as far as its size depends on it. */
+export interface NoteFontOptions {
+  coarse?: boolean;
+  editable?: boolean;
+}
+
+/** The source font size in px at `zoom`. */
+export function noteFontSizePx(
+  zoom: number,
+  { coarse = false, editable = true }: NoteFontOptions = {},
+): number {
+  if (!coarse) return NOTE_FONT_SIZE_PX * zoom;
+  const size = NOTE_COARSE_FONT_SIZE_PX * zoom;
+  return editable ? Math.max(NOTE_COARSE_FONT_SIZE_PX, size) : size;
+}
+
+/**
  * The source pane's font size at `zoom` (1 = 100%). Kept out of the colour
  * theme so the editor can swap it in its own compartment: zoom is a font
  * size, not a transform, so the text re-wraps to the pane at every level
  * and browser page zoom still multiplies on top of it.
  */
-export function noteEditorFontSize(zoom: number): Extension {
+export function noteEditorFontSize(
+  zoom: number,
+  options: NoteFontOptions = {},
+): Extension {
   return EditorView.theme({
-    '&': { fontSize: `${NOTE_FONT_SIZE_PX * zoom}px` },
+    '&': { fontSize: `${noteFontSizePx(zoom, options)}px` },
+    // CodeMirror's search and go-to-line fields, and vim's command line.
+    ...(options.coarse && {
+      '.cm-panels input:not([type=checkbox])': {
+        fontSize: `${NOTE_COARSE_FONT_SIZE_PX}px`,
+      },
+    }),
   });
 }
 

@@ -230,13 +230,22 @@ const FOLDER_KEY_PREFIX = "folder:";
  * `table-layout: auto` cell shrink below its content).
  */
 const COLUMN_CLASS: Record<string, string> = {
-  select: "w-10",
+  select: "w-10 pointer-coarse:relative pointer-coarse:min-w-[44px]",
   title: "w-full max-w-0 @3xl:min-w-64",
   owner: "hidden w-20 @xl:table-cell @4xl:w-40",
   updatedAt: "hidden w-32 @md:table-cell",
   createdAt: "hidden w-32 @3xl:table-cell",
   actions: "w-12",
 };
+
+/**
+ * A miss on the 16x16 box would open the document instead of selecting it,
+ * so it takes a widened hit area: 32px for a mouse, and for a finger the
+ * whole cell, at least 44px wide and as tall as the row. The box gives up its
+ * own positioning there, so its `::after` fills the cell (`COLUMN_CLASS`).
+ */
+const SELECT_BOX_CLASS =
+  "after:absolute after:-inset-2 pointer-coarse:static pointer-coarse:after:inset-0";
 
 /**
  * A mixed delete trashes its documents, then deletes its folders, as separate
@@ -356,7 +365,14 @@ const rowActions = (table: TanStackTable<ListRow>) =>
   table.options.meta as unknown as RowActions;
 
 /** The leading 40px slot every list row has, so titles line up. */
-const ROW_THUMB_CLASS = "h-10 w-10 rounded-sm";
+const ROW_THUMB_CLASS = "size-[40px] rounded-sm";
+
+/**
+ * A row's title: one line, except where large text leaves the table under
+ * 18rem wide. One line there is a letter or two, so it wraps instead.
+ */
+const ROW_TITLE_CLASS =
+  "focus-ring min-w-0 max-w-full truncate rounded-xs @max-2xs:line-clamp-3 @max-2xs:break-words @max-2xs:whitespace-normal";
 
 /**
  * A document's leading visual in a list row: its 40px preview, or — with
@@ -385,7 +401,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
       // pages would hand Move to Trash items the person never saw. The
       // selection bar offers the wider "Select all N" explicitly.
       <Checkbox
-        className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
+        className={SELECT_BOX_CLASS}
         checked={
           table.getIsAllPageRowsSelected()
             ? true
@@ -399,12 +415,8 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
       />
     ),
     cell: ({ row, table }) => (
-      // A miss on the 16x16 box would open the document instead of
-      // selecting it, so the box takes a widened hit area: 32px for a
-      // mouse, 44px for a finger. Rows are taller than either, so it
-      // never reaches the next row's box.
       <Checkbox
-        className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
+        className={SELECT_BOX_CLASS}
         checked={row.getIsSelected()}
         onCheckedChange={(v) => row.toggleSelected(!!v)}
         onClick={(e) => rowActions(table).selectClick(row.id, e)}
@@ -450,7 +462,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
               <button
                 type="button"
                 {...{ [ROW_FOCUS_ATTR]: "" }}
-                className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left"
+                className={`${ROW_TITLE_CLASS} text-left`}
                 title={r.item.name}
                 onClick={() => actions.openFolder(r.item.id)}
               >
@@ -483,7 +495,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
               // URL drag of its own instead of the document drag.
               draggable={false}
               {...{ [ROW_FOCUS_ATTR]: "" }}
-              className="focus-ring min-w-0 max-w-full truncate rounded-xs"
+              className={ROW_TITLE_CLASS}
               title={doc.title}
             >
               <HighlightedTitle title={doc.title} query={actions.shownQuery} />
@@ -2066,7 +2078,7 @@ export function DocumentList({
             two rows like the selection bar above: the list no longer jumps
             when a checkbox is ticked. On sm+ the row dissolves (`contents`)
             and New goes back to the end of the one-line toolbar. */}
-        <div className="flex items-center gap-2 sm:contents">
+        <div className="flex flex-wrap items-center gap-2 sm:contents">
         <DocumentSearchBox
           value={titleQuery}
           onChange={setTitleQuery}
@@ -2468,7 +2480,11 @@ export function DocumentList({
           if (!open) setRenamingDoc(null);
         }}
       >
-        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        <DialogContent
+          phone="sheet"
+          className="sm:max-w-md"
+          aria-describedby={undefined}
+        >
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
@@ -2495,6 +2511,7 @@ export function DocumentList({
                   defaultValue={renamingDoc?.title ?? ""}
                   key={renamingDoc?.id}
                   autoFocus
+                  enterKeyHint="done"
                   // Renaming usually replaces the name; select it so typing does.
                   onFocus={(e) => e.currentTarget.select()}
                 />
@@ -2526,7 +2543,7 @@ export function DocumentList({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent phone="sheet" className="sm:max-w-md">
           {/* pr-6 keeps a long title out from under the close button. */}
           <DialogHeader className="pr-6">
             <DialogTitle className="[overflow-wrap:anywhere]">
@@ -2683,7 +2700,11 @@ export function DocumentList({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        <DialogContent
+          phone="sheet"
+          className="sm:max-w-md"
+          aria-describedby={undefined}
+        >
           {/* A form, not an Enter handler on the input: the browser holds
               the submit while an IME is composing (the Enter that commits a
               Korean syllable is not a create), and the disabled submit
@@ -2708,6 +2729,7 @@ export function DocumentList({
               onChange={(e) => setNewFolderName(e.target.value)}
               placeholder={t.dialogs.untitledFolder}
               autoFocus
+              enterKeyHint="done"
             />
           </div>
           <DialogFooter>
@@ -2738,7 +2760,11 @@ export function DocumentList({
           if (!open) setRenamingFolder(null);
         }}
       >
-        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        <DialogContent
+          phone="sheet"
+          className="sm:max-w-md"
+          aria-describedby={undefined}
+        >
           {/* A form for the same reasons as New folder's. */}
           <form
             onSubmit={(e) => {
@@ -2763,6 +2789,7 @@ export function DocumentList({
                 )
               }
               autoFocus
+              enterKeyHint="done"
               onFocus={(e) => e.currentTarget.select()}
             />
           </div>

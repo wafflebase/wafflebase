@@ -143,12 +143,10 @@ export interface EditorTouchGuard {
  *
  * The editor reads one finger: its first touch starts a move drag, a
  * lasso or a handle drag before the second finger lands. `suspend()`
- * dispatches `pointercancel` for that touch, which aborts a move drag or
- * lasso (the editor's `abortCanvasGesture`), and swallows touch
- * `pointermove`s in the window's capture phase so a handle drag, which
- * does not listen for the cancel, cannot follow the pinching finger
- * either. The releases still reach the editor, so nothing it installed is
- * left waiting for a `pointerup`.
+ * dispatches `pointercancel` for that touch, which drops whatever drag it
+ * had started, and swallows touch `pointermove`s in the window's capture
+ * phase so nothing else that tracks the finger follows the pinch. The
+ * releases still reach the editor.
  */
 export function attachEditorTouchGuard(el: HTMLElement): EditorTouchGuard {
   const down = new Set<number>();

@@ -202,6 +202,7 @@ export function TemplateGallery({
           }}
         >
           <Input
+            enterKeyHint="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -238,7 +239,7 @@ export function TemplateGallery({
           )}
         </form>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-2 sm:flex sm:items-center">
           <Select value={type} onValueChange={setType}>
             <SelectTrigger
               className={cn("w-full sm:w-36", field)}

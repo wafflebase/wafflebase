@@ -129,3 +129,59 @@ describe("ImageLightbox", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 });
+
+describe("ImageLightbox touch", () => {
+  const stage = () => document.querySelector<HTMLElement>("[data-photo-stage]")!;
+  const at = (x: number, y: number) => ({ clientX: x, clientY: y });
+  const drag = (from: [number, number], to: [number, number]) => {
+    fireEvent.touchStart(stage(), { touches: [at(...from)] });
+    fireEvent.touchMove(stage(), { touches: [at(...to)] });
+    fireEvent.touchEnd(stage(), { touches: [] });
+  };
+  const layer = () => screen.getByRole("img").parentElement!;
+
+  it("swipes to the next and previous picture, and down to close", () => {
+    const { onIndexChange } = renderLightbox(
+      [item("a"), item("b"), item("c")],
+      1,
+    );
+    drag([300, 200], [150, 210]);
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+    drag([100, 200], [250, 210]);
+    expect(onIndexChange).toHaveBeenLastCalledWith(0);
+    drag([100, 100], [110, 300]);
+    expect(onIndexChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("does not step past the last picture", () => {
+    const { onIndexChange } = renderLightbox([item("a")], 0);
+    drag([300, 200], [100, 200]);
+    expect(onIndexChange).not.toHaveBeenCalled();
+    expect(layer().style.transform).toBe("");
+  });
+
+  it("zooms with two fingers, after which one finger pans instead of stepping", () => {
+    const { onIndexChange } = renderLightbox([item("a"), item("b")], 0);
+    fireEvent.touchStart(stage(), { touches: [at(100, 200), at(200, 200)] });
+    fireEvent.touchMove(stage(), { touches: [at(50, 200), at(250, 200)] });
+    fireEvent.touchEnd(stage(), { touches: [] });
+    expect(layer().style.transform).toContain("scale(2)");
+    drag([300, 200], [100, 200]);
+    expect(onIndexChange).not.toHaveBeenCalled();
+  });
+
+  it("toggles the zoom on a double tap", () => {
+    renderLightbox([item("a")], 0);
+    const tap = () => {
+      fireEvent.touchStart(stage(), { touches: [at(100, 200)] });
+      fireEvent.touchEnd(stage(), { touches: [] });
+    };
+    tap();
+    expect(layer().style.transform).toBe("");
+    tap();
+    expect(layer().style.transform).toContain("scale(2.5)");
+    tap();
+    tap();
+    expect(layer().style.transform).toBe("");
+  });
+});

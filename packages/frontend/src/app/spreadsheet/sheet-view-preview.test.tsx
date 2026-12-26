@@ -95,7 +95,7 @@ function makeFakeSheet(): Record<string, unknown> {
   const base: Record<string, unknown> = {
     cleanup: vi.fn(),
     clearFind: vi.fn(),
-    commitExternalEdit: vi.fn(),
+    commitExternalEdit: vi.fn(async () => true),
     render: vi.fn(),
     renderOverlay: vi.fn(),
     reloadDimensions: vi.fn(async () => {}),
@@ -279,14 +279,16 @@ describe('SheetView under a revision preview', () => {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText('Edit cell A1'), '!');
 
-    // The panel ignores selection changes for 500ms after opening, to survive
-    // the synthetic mouse events iOS fires after a double-tap.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5_000);
+    // Off A1: a repaint of the same cell is not leaving it.
+    fakeSheet.getActiveCell = vi.fn(() => ({ r: 2, c: 1 }));
     act(() => {
       for (const handler of selectionChangeHandlers) handler();
     });
 
-    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!');
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!', {
+      r: 1,
+      c: 1,
+    });
     expect(screen.queryByLabelText('Edit cell A1')).toBeNull();
   });
 
@@ -297,7 +299,7 @@ describe('SheetView under a revision preview', () => {
     await user.type(screen.getByLabelText('Edit cell A1'), '!');
 
     act(() => view.rerender(true));
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5_000);
+    fakeSheet.getActiveCell = vi.fn(() => ({ r: 2, c: 1 }));
     act(() => {
       for (const handler of selectionChangeHandlers) handler();
     });
@@ -306,6 +308,7 @@ describe('SheetView under a revision preview', () => {
 
     // And the draft is held rather than discarded, so closing the preview
     // gives the panel back exactly as it was.
+    fakeSheet.getActiveCell = vi.fn(() => ({ r: 1, c: 1 }));
     act(() => view.rerender(false));
     expect(screen.getByLabelText('Edit cell A1')).toBeInTheDocument();
   });

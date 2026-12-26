@@ -11,3 +11,36 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
 - **A synthetic tap that logs nothing is not a negative result.** Relaunching
   with `simctl` lost the input channel; the first "no zoom" readings were
   taps that never landed. Require a positive event before reading a zero.
+- **Type on the device, not only in tests.** Every agent had verified in
+  Chromium with a simulated keyboard. The first real typing run lost every
+  value after a Return: the commit is asynchronous, so keys pressed meanwhile
+  went into the old cell's field and were overwritten. The panel now queues
+  them (`mobile-edit-panel.tsx`).
+- **Drive the software keyboard by tapping its keys.** The simulator's text
+  input sends hardware keys 1–3 ms apart, and WebKit drops the ones after a
+  field is cleared by script (`keydown` with no `beforeinput`). On-screen
+  keys at typing speed lose none, Hangul included.
+- **Check the machine's load before believing a device failure.** At a load
+  average of 280 a tap became a long press, a menu would not close and jamo
+  went missing. All of it passed once the load was under 25.
+- **Look at a removed flag's readers before removing it.** The "advancing"
+  ref looked like a re-entry guard; its other reader kept the panel open
+  while Return moved the selection.
+- **"It was the load" is a hypothesis, so trace it.** A document that bounced
+  back to the list during a busy spell looked like throttling. A `history`
+  recorder and the detail pages showed why: they redirected on the `me`
+  query's `isError`, which a failed *refetch* also sets while the user is
+  still known. A phone resuming without a network left its open document.
+- **A text-size setting has to be tested at its largest step, on the screen
+  that sets it.** At 200% the settings footer left 88px to scroll in, so the
+  size was hard to set back; ⋮ and Done had left the screen. Touch targets in
+  crowded bars are now pixels, and only text follows the setting.
+
+## Reviews
+
+- Impeccable `audit`, `harden`, `clarify` (one independent pass): 1 blocking,
+  6 should-fix, 5 nits. Fixed: the settings footer, cell field width, slides
+  Done and header ⋮ at 200%, focus into the comment sheet and speaker notes,
+  a refresh that failed silently, Search's slot while loading, a Korean hint.
+  Left as known limitations: the docs find bar over the first lines, focus
+  after Edit/Done, the list's search row in landscape at 200%.

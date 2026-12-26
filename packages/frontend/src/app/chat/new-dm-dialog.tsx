@@ -19,6 +19,8 @@ import {
   useOpenDm,
 } from "@/components/chat/use-chat";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { focusSurface } from "@/lib/focus-surface";
 import { MemberPicker } from "./member-picker";
 import { chatDialogMessages } from "./dialogs.messages";
 
@@ -93,7 +95,10 @@ export function NewDmDialog({
   const t = chatDialogMessages();
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent
+        phone="sheet"
+        onOpenAutoFocus={isCoarsePointer() ? focusSurface : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{t.newDm.title}</DialogTitle>
           <DialogDescription>{t.newDm.description(MAX_DM_OTHERS)}</DialogDescription>
@@ -176,7 +181,10 @@ export function AddPeopleDialog({
   const t = chatDialogMessages();
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent
+        phone="sheet"
+        onOpenAutoFocus={isCoarsePointer() ? focusSurface : undefined}
+      >
         <DialogHeader>
           <DialogTitle>{t.addPeople.title(channelName)}</DialogTitle>
           <DialogDescription>{t.addPeople.description}</DialogDescription>

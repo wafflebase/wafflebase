@@ -1,10 +1,7 @@
-import { useContext } from "react";
-import { useNavigate } from "react-router-dom";
 import { IconChevronLeft } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
-import { GuardRegistryContext } from "@/components/navigation-guard/use-navigation-guard";
-import { routerIndex } from "@/lib/desktop-history";
+import { useBackAction } from "@/components/back-action";
 import { shellMessages } from "@/components/shell.messages";
 
 /**
@@ -32,11 +29,7 @@ export function MobileBackButton({
   fallback: string | null;
   mode?: "history" | "up";
 }) {
-  const navigate = useNavigate();
-  const { traverse } = useContext(GuardRegistryContext);
-  // Read at render, not only at click: the disabled state depends on it.
-  // The header re-renders on every navigation, which is when it changes.
-  const retraces = () => mode === "history" && routerIndex() > 0;
+  const getAction = useBackAction(fallback, mode);
 
   return (
     <Button
@@ -44,11 +37,10 @@ export function MobileBackButton({
       size="icon"
       className={`-ml-2 shrink-0 ${HEADER_CONTROL_SIZE}`}
       aria-label={shellMessages().common.back}
-      disabled={!retraces() && !fallback}
-      onClick={() => {
-        if (retraces()) traverse(-1);
-        else if (fallback) navigate(fallback);
-      }}
+      // Read at render, not only at click: the disabled state depends on it.
+      // The header re-renders on every navigation, which is when it changes.
+      disabled={!getAction()}
+      onClick={() => getAction()?.()}
     >
       <IconChevronLeft className="size-5" />
     </Button>

@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 
+import { LoaderFrameContext } from "@/components/loader-frame";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { holdLaunchOverlay } from "@/lib/launch-overlay";
 import { shellMessages } from "@/components/shell.messages";
@@ -39,13 +40,17 @@ import { shellMessages } from "@/components/shell.messages";
  * crossfades in (`lib/launch-overlay.ts`). A layout effect, so a loader handing
  * over to the next in one commit never reads as a gap.
  *
+ * On an editor's route it draws the editor's header frame above itself until
+ * the real one is there (`EditorRoute`).
+ *
  * The contract is pinned by `__tests__/loader.test.tsx`, because jsdom has no
  * layout engine and nothing else would catch the class going missing.
  */
 export const Loader = () => {
   const ref = useRef<HTMLDivElement>(null);
+  const Frame = useContext(LoaderFrameContext);
   useLayoutEffect(() => holdLaunchOverlay(ref.current!), []);
-  return (
+  const body = (
     <div
       ref={ref}
       className="flex flex-1 w-full flex-col items-center justify-center min-h-[300px]"
@@ -58,4 +63,5 @@ export const Loader = () => {
       </p>
     </div>
   );
+  return Frame ? <Frame>{body}</Frame> : body;
 };

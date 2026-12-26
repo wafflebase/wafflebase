@@ -83,7 +83,7 @@ export function DocumentAnalyticsPage() {
     <div className="max-w-5xl space-y-6 p-4 lg:p-6">
       {/* The range picker heads what it filters, rather than floating on
           its own above the chart. */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{t.document.views}</h2>
         <DateRangePicker value={preset} onChange={setPreset} />
       </div>
