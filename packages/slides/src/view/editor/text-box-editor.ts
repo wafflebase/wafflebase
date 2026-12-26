@@ -471,16 +471,24 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // CSS pixels.
   const cssW = Math.max(1, Math.round(canvasLogicalW * scale));
   const cssH = Math.max(1, Math.round(canvasLogicalH * scale));
-  // A large box at a high zoom would need a bitmap the browser cannot paint;
-  // a coarser one is soft but shows the text.
-  const { width: bitmapW, height: bitmapH, scale: dpr } = regionRasterSize(
-    { w: cssW, h: cssH },
-    typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-    REGION_MAX_SIDE,
-    opts.maxCanvasArea ?? REGION_MAX_SIDE ** 2,
-  );
-  canvas.width = bitmapW;
-  canvas.height = bitmapH;
+  const browserDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  /**
+   * Size the bitmap for a canvas `h` host px tall and return its effective
+   * dpr. A large box at a high zoom would need a bitmap the browser cannot
+   * paint; a coarser one is soft but shows the text.
+   */
+  const sizeBitmap = (h: number): number => {
+    const raster = regionRasterSize(
+      { w: cssW, h },
+      browserDpr,
+      REGION_MAX_SIDE,
+      opts.maxCanvasArea ?? REGION_MAX_SIDE ** 2,
+    );
+    canvas.width = raster.width;
+    canvas.height = raster.height;
+    return raster.scale;
+  };
+  const dpr = sizeBitmap(cssH);
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
   canvas.style.display = 'block';
@@ -596,8 +604,9 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
           // Grow/shrink the editing surface to fit content. Width is fixed;
           // only height tracks. cssH is host pixels (logical * slide scale);
           // the canvas bitmap also multiplies by the browser dpr captured at
-          // mount. Setting canvas.height resets the bitmap — setContentHeight
-          // then schedules a repaint at the new size.
+          // mount, less where that would pass the canvas limit. Sizing the
+          // canvas resets the bitmap — setContentHeight then schedules a
+          // repaint at the new size.
           const targetH = Math.max(1, h);
           const cssH = Math.max(1, Math.round(targetH * scale));
           container.style.height = `${cssH}px`;
@@ -615,8 +624,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
           }
           const canvasH = Math.max(1, Math.round((targetH + descenderRoom) * scale));
           canvas.style.height = `${canvasH}px`;
-          canvas.height = Math.max(1, Math.round(canvasH * dpr));
-          api.setContentHeight(targetH);
+          api.setContentHeight(targetH, sizeBitmap(canvasH) * scale);
           if (isGrow) onContentHeightChange?.(targetH);
         }
       : undefined,

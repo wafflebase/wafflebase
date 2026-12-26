@@ -43,13 +43,18 @@ describe('text editing on a board', () => {
     data: { kind: 'roundRect', text: { blocks, autofit: 'shrink', verticalAnchor: 'middle' } },
   });
 
-  /** The box, at (left, top) in its paint surface, has room on all sides. */
-  function expectBoxInside({ frame, overflowBounds: b }: MountSlidesTextBoxOptions) {
-    expect(b!.left).toBeGreaterThan(0);
-    expect(b!.top).toBeGreaterThan(0);
-    expect(b!.left + frame.w).toBeLessThan(b!.width);
-    expect(b!.top + frame.h).toBeLessThan(b!.height);
+  /** The paint surface is the box plus `x`/`y` world px on each side. */
+  function expectRoom(
+    { frame, overflowBounds }: MountSlidesTextBoxOptions,
+    { x, y }: { x: number; y: number },
+  ) {
+    expect(overflowBounds).toEqual({
+      left: x, top: y, width: frame.w + 2 * x, height: frame.h + 2 * y,
+    });
   }
+
+  // The host is 1920×1080, so at zoom 1 each side gets half of that.
+  const HALF_HOST = { x: 960, y: 540 };
 
   it.each([
     ['above the origin', { x: 55, y: -254 }],
@@ -57,16 +62,19 @@ describe('text editing on a board', () => {
     ['past 1920×1080', { x: 5000, y: 4000 }],
     ['turned, far away', { x: -40000, y: 30000, rotation: 1 }],
   ])('paints the whole box %s', (_name, at) => {
-    expectBoxInside(open(sticky(at)));
+    expectRoom(open(sticky(at)), HALF_HOST);
   });
 
-  it('keeps the paint surface the same size however far the box is', () => {
-    const near = open(sticky({ x: 100, y: 100 })).overflowBounds;
-    expect(open(sticky({ x: -40000, y: 30000 })).overflowBounds).toEqual(near);
+  it('gives the room the host shows when zoomed in', () => {
+    expectRoom(open(sticky({}), 4), { x: 240, y: 135 });
+  });
+
+  it('gives no more than a slide of room when zoomed out', () => {
+    expectRoom(open(sticky({}), 0.1), HALF_HOST);
   });
 
   it('gives a box larger than a slide room too', () => {
-    expectBoxInside(open(sticky({ w: 4000, h: 3000 })));
+    expectRoom(open(sticky({ w: 4000, h: 3000 })), HALF_HOST);
   });
 
   it('stays within the browser canvas limit at the highest board zoom', () => {
@@ -86,8 +94,7 @@ describe('text editing on a board', () => {
       frame: { x: -5000, y: -5000, w: 60, h: 300, rotation: 0 },
       data: { blocks, direction: 'vert270' },
     });
-    expectBoxInside(opts);
-    expect(opts.overflowBounds!.width).toBeLessThan(4000);
+    expectRoom(opts, HALF_HOST);
   });
 
   it('leaves a growing text box its own canvas', () => {

@@ -246,9 +246,10 @@ export interface TextBoxEditorAPI {
   /**
    * Resize the editing surface's logical content height and repaint.
    * Layout is width-driven, so this does not re-wrap text — it only
-   * changes the shim page height + canvas the editor paints into.
+   * changes the shim page height + canvas the editor paints into. Pass
+   * `dpr` when the caller also changed the bitmap's resolution.
    */
-  setContentHeight(contentHeight: number): void;
+  setContentHeight(contentHeight: number, dpr?: number): void;
 
   // ─── Text-formatting surface (mirrors EditorAPI) ───────────────────────────
   // These are needed so shared text-formatting toolbar components can drive
@@ -462,7 +463,7 @@ function computeVerticalOriginY(
 export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI {
   const { container, canvas, contentWidth } = opts;
   let contentHeight = opts.contentHeight;
-  const dpr = opts.dpr ?? 1;
+  let dpr = opts.dpr ?? 1;
   const scale = opts.scale ?? 1;
   const paintOriginX = opts.paintOriginX ?? 0;
   const paintOriginY = opts.paintOriginY ?? 0;
@@ -1072,8 +1073,9 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       }
     },
 
-    setContentHeight(next: number): void {
+    setContentHeight(next: number, nextDpr = dpr): void {
       contentHeight = next;
+      dpr = nextDpr;
       paginatedLayout = buildShimPaginatedLayout(layout, contentWidth, contentHeight);
       currentOriginY = computeVerticalOriginY(
         opts.verticalAnchor,

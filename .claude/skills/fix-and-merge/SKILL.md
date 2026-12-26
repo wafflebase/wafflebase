@@ -13,7 +13,8 @@ $ARGUMENTS
 
 This skill only orders the existing procedures and settles what they leave
 open. Invoking it asks for a merge of this one PR, under the gate in step 5
-and branch protection. `--no-merge` stops before step 6.
+and branch protection. Only a maintainer invokes it, in a session they are
+in; the autonomous pipeline never merges. `--no-merge` stops before step 6.
 
 ## 1. Fix the scope
 
@@ -60,6 +61,8 @@ must hold for that SHA:
 
 - `verify-self`, `verify-browser` and `verify-integration` are green;
 - a review ran, and every blocking finding is fixed or answered;
+- a human approved it (`reviewDecision` reads `APPROVED`), or the maintainer,
+  shown this gate's results, told you in the session to merge without that;
 - no human reviewer has requested changes, and no thread is left unanswered;
 - the PR contains nothing outside the problem list.
 
