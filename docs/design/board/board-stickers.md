@@ -40,7 +40,7 @@ to nobody.
 ## Behaviour
 
 ```text
-        ┌ Animals | Food | Hearts | Arrows | … ┐
+        ┌ Animals | Food | Nature & seasons | … ┐
         │  [ ] [ ] [ ] [ ] [ ] [ ]             │
         │  [ ] [ ] [ ] [ ] [ ] [ ]             │
         └──────────────────────────────────────┘
@@ -58,6 +58,11 @@ to nobody.
 - One click is one undo step.
 - On touch, a tap places a sticker; one-finger pan and pinch still navigate.
 - Hidden for read-only viewers.
+- Enabled for share-link editors, although a mount without a workspace disables
+  the rest of the dock: a sticker needs no upload.
+- Placing one spends the board's one-shot fit-on-open. On an empty board the
+  first sticker is also the first content, and the fit would otherwise move it
+  off the pointer.
 
 ## Approaches
 
@@ -73,13 +78,13 @@ to nobody.
 
 ## Artwork and its URL
 
-40-60 stickers are committed under
+59 stickers in seven categories are committed under
 `packages/frontend/public/stickers/trazo/` with Trazo's MIT licence text. They
-come from `trazo-stickers@0.8.0` through a one-off script, not a runtime
-dependency. Boards store these URLs for good, so **a published file is never
+come from `trazo-stickers@0.8.0` through `scripts/build-stickers.mjs`, run by
+hand, not a runtime dependency. Boards store these URLs for good, so **a published file is never
 renamed or removed**; a package upgrade must not be able to do that.
 
-Drawings that resemble a known character are left out.
+Drawings that resemble a known character or brand are left out.
 
 `data.src` stores an **absolute** URL on the app's own origin
 (`new URL("/stickers/trazo/<id>.svg", location.origin)`):
@@ -102,6 +107,8 @@ name, which is what agents and exports read.
   so a sticker shows as a placeholder there.
 - PPTX export of a sticker pasted into a deck is unverified.
 
+- The preview keeps its size after a keyboard zoom until the pointer moves.
+
 ## Parts
 
 | Part | Where |
@@ -122,7 +129,3 @@ Paths are under `packages/frontend/src/app/`.
   one, undo, reload, and see it from a second client and a share link.
 - PNG and PDF export contain the stickers.
 - Phone width: tray fits, tap places, pan does not.
-
-## Left to the builder
-
-The exact sticker selection (shown to the maintainer as a contact sheet), tray sizing, and the button icon.

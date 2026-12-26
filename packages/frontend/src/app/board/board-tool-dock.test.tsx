@@ -9,6 +9,8 @@ import { DEFAULT_INK_STATE, createInkTool } from "./board-ink";
 import { STICKY_COLORS } from "./sticky";
 import { createHandTool } from "./board-hand";
 import { createDrawingTools } from "./board-drawing-extras";
+import { BOARD_STICKERS } from "./stickers/catalog";
+import { createStickerTool } from "./stickers/sticker-tool";
 import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import { formatCombo } from "@wafflebase/core/keymap";
@@ -443,6 +445,80 @@ describe("BoardToolDock stamp and more", () => {
     expect(button("Insert image")).toBeTruthy();
     expect(button("Comment")).toBeTruthy();
     rerender({ commentTool, ritualMode: "comment" });
+    expect(button("More tools").className).toContain("bg-selected");
+  });
+});
+
+describe("BoardToolDock sticker tool", () => {
+  it("works on a share link, where the rest of the dock is disabled", async () => {
+    const stickerTool = createStickerTool();
+    renderDock(fakeEditor(), { stickerTool, disabled: true });
+    expect(button("Shape")).toHaveProperty("disabled", true);
+    await userEvent.click(button("Sticker"));
+    expect(stickerTool.get()).toBe(true);
+    const [first] = within(tray("Stickers")!).getAllByRole("button");
+    expect(first).toHaveProperty("disabled", false);
+  });
+
+  const stampTool = <button type="button" aria-label="Stamp" />;
+  const dockNames = () =>
+    Array.from(
+      screen.getByRole("toolbar", { name: "Board tools" }).querySelectorAll("button"),
+    ).map((b) => b.getAttribute("aria-label"));
+
+  it("sits after Stamp, and raises its tray while armed", async () => {
+    const stickerTool = createStickerTool();
+    renderDock(fakeEditor(), { stickerTool, stampTool });
+    expect(dockNames().slice(-3)).toEqual(["Stamp", "Sticker", "More tools"]);
+    expect(tray("Stickers")).toBeNull();
+    await userEvent.click(button("Sticker"));
+    expect(pressed("Sticker")).toBe("true");
+    expect(pressed("Select")).toBe("false");
+    const first = within(tray("Stickers")!).getByRole("button", { name: BOARD_STICKERS[0].name });
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    act(() => stickerTool.set(false));
+    expect(tray("Stickers")).toBeNull();
+    expect(pressed("Select")).toBe("true");
+  });
+
+  it("is reachable and pickable from the keyboard", async () => {
+    const stickerTool = createStickerTool();
+    stickerTool.set(true);
+    renderDock(fakeEditor(), { stickerTool });
+    await userEvent.tab();
+    const stickers = within(tray("Stickers")!).getAllByRole("button");
+    expect(document.activeElement).toBe(stickers[0]);
+    await userEvent.keyboard("{End}");
+    expect(document.activeElement).toBe(stickers.at(-1));
+    await userEvent.keyboard("{Enter}");
+    expect(stickerTool.getState().sticker.name).toBe(stickers.at(-1)!.getAttribute("aria-label"));
+  });
+
+  it("lets go when Select or Sticky note is picked", async () => {
+    const stickerTool = createStickerTool();
+    renderDock(fakeEditor(), { stickerTool });
+    for (const name of ["Select", "Sticky note"]) {
+      act(() => stickerTool.set(true));
+      await userEvent.click(button(name));
+      expect(stickerTool.get()).toBe(false);
+      expect(tray("Stickers")).toBeNull();
+    }
+    // Arming it in turn closes the sticky tray for good.
+    expect(tray("Sticky note color")).toBeTruthy();
+    act(() => stickerTool.set(true));
+    act(() => stickerTool.set(false));
+    expect(tray("Sticky note color")).toBeNull();
+  });
+
+  it("folds under + on a narrow board, and marks it live", async () => {
+    const stickerTool = createStickerTool();
+    renderDock(fakeEditor(), { hostWidth: 375, stickerTool, stampTool });
+    expect(dockNames()).not.toContain("Sticker");
+    await userEvent.click(button("More tools"));
+    const after = button("Stamp").compareDocumentPosition(button("Sticker"));
+    expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(button("Sticker"));
+    expect(tray("Stickers")).toBeTruthy();
     expect(button("More tools").className).toContain("bg-selected");
   });
 });

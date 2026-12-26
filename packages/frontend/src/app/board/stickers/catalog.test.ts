@@ -1,0 +1,62 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { BOARD_STICKERS, STICKER_CATEGORIES, stickerPath, stickerSrc } from "./catalog";
+import { stickersMessages } from "./messages";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const publicDir = path.resolve(here, "../../../../public");
+const ids = BOARD_STICKERS.map((s) => s.id);
+
+describe("sticker catalogue", () => {
+  it("lists each file exactly once", () => {
+    const files = readdirSync(path.join(publicDir, "stickers/trazo"))
+      .filter((name) => name !== "LICENSE")
+      .sort();
+    expect(ids.map((id) => `${id}.svg`).sort()).toEqual(files);
+  });
+
+  it.each(BOARD_STICKERS)("$id is a plain SVG of the listed size", ({ id, w, h }) => {
+    const svg = readFileSync(path.join(publicDir, stickerPath(id)), "utf8");
+    const root = svg.match(
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="(\d+)" height="(\d+)" viewBox="-?\d+ -?\d+ (\d+) (\d+)">/,
+    );
+    const [width, height, boxW, boxH] = (root ?? []).slice(1).map(Number);
+    expect([width, height]).toEqual([w, h]);
+    expect(Math.max(w, h)).toBe(512);
+    // Sizes are whole pixels, so the aspect ratio is only that close.
+    expect(Math.abs(w * boxH - h * boxW)).toBeLessThanOrEqual(Math.max(boxW, boxH) / 2);
+
+    // An allowlist, so scripts, handlers and external references cannot pass.
+    const tags = new Set([...svg.matchAll(/<\/?([^\s/>]+)/g)].map((m) => m[1]));
+    expect([...tags].sort()).toEqual(["g", "path", "svg"]);
+    const attrs = new Set([...svg.matchAll(/\s([\w:-]+)=/g)].map((m) => m[1]));
+    expect([...attrs].sort()).toEqual(
+      ["d", "fill", "fill-rule", "height", "viewBox", "width", "xmlns"],
+    );
+  });
+
+  it.each(["en", "ko"] as const)("has a %s label for everything", (locale) => {
+    const { categories, names } = stickersMessages.in(locale);
+    expect(Object.keys(categories)).toEqual([...STICKER_CATEGORIES]);
+    expect(Object.keys(names)).toEqual(ids);
+    expect([...Object.values(categories), ...Object.values(names)]).not.toContain("");
+  });
+
+  it("stores the same English name the tray shows", () => {
+    const names = Object.fromEntries(BOARD_STICKERS.map((s) => [s.id, s.name]));
+    expect(names).toEqual(stickersMessages.in("en").names);
+  });
+
+  it("has a sticker in every category", () => {
+    expect(new Set(BOARD_STICKERS.map((s) => s.category))).toEqual(new Set(STICKER_CATEGORIES));
+  });
+
+  it("stores an absolute URL", () => {
+    expect(stickerSrc("dolphin", "https://example.com")).toBe(
+      "https://example.com/stickers/trazo/dolphin.svg",
+    );
+    expect(stickerSrc("dolphin")).toBe(`${window.location.origin}/stickers/trazo/dolphin.svg`);
+  });
+});

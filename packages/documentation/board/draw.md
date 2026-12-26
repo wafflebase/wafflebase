@@ -1,13 +1,13 @@
 ---
 title: Draw on a board
-description: Sketch on a board with the marker and highlighter, erase strokes, select with a lasso, and point with the laser.
+description: Sketch on a board with the marker and highlighter, decorate it with stickers, erase strokes, select with a lasso, and point with the laser.
 type: how-to
 audience: editor
 ---
 
 # Draw on a board
 
-Sketch on a board with the marker and highlighter, erase strokes, select with a lasso, and point with the laser.
+Sketch on a board with the marker and highlighter, decorate it with stickers, erase strokes, select with a lasso, and point with the laser.
 
 ::: info Before you start
 - You need **Editor** access. A viewer link can't draw.
@@ -34,6 +34,15 @@ The pen stays on stroke after stroke until you press `Escape`. The highlighter i
 
 The marker stroke becomes a rectangle, an ellipse, a line, or an arrow. A stroke it can't recognize stays as drawn. Smart shapes work with the marker only, not the highlighter. Pressing `⌘+Z` / `Ctrl+Z` removes the shape; to keep a sketch as drawn, turn **Smart shapes** off before you draw it.
 
+## Decorate with stickers
+
+1. Click **Sticker** in the tool dock.
+2. Pick a group, such as **Animals** or **Food**, then a sticker.
+3. Click the board to place it. Click again to place more.
+4. Press `Escape` when you finish.
+
+A placed sticker is an image: select it to move, resize, rotate, copy, or delete it. Stickers are included in PNG and PDF downloads. To react to someone's item instead, use a [stamp](/board/facilitate-a-session#stamp-items).
+
 ## Erase strokes
 
 1. Press `Shift+E`, or click **Eraser** in the tool dock.
@@ -55,7 +64,7 @@ The trail fades after about a second and a half. Nothing is saved to the board. 
 
 ## On a phone
 
-**Marker** and its arrow stay in the compact tool dock. **Eraser** and **Lasso select** are under **More tools** (the ⋯ button). With the marker on, one finger draws and two fingers pinch to zoom. Tap **Select** to go back to moving items.
+**Marker** and its arrow stay in the compact tool dock. **Eraser**, **Lasso select**, and **Sticker** are under **More tools** (the ⋯ button). With **Sticker** on, tap to place one and drag to move around the board. With the marker on, one finger draws and two fingers pinch to zoom. Tap **Select** to go back to moving items.
 
 ![Phone dock with More tools open: Lasso, Hand, Line, Eraser, Section, Insert image, Stamp, and Comment](/images/board/draw-more-tools-mobile.png)
 
