@@ -8384,8 +8384,8 @@ export function textOverflowBounds(
 /**
  * {@link textOverflowBounds} for a board, whose plane has no edges: the box
  * plus `room` (world px) shared by its two sides. The caller caps `room` at
- * what the host shows, so neither a far box nor a high zoom grows the canvas
- * past what a browser can allocate, which would paint nothing.
+ * what the host shows, so distance and zoom do not inflate the canvas, which
+ * would cost resolution (see `MAX_CANVAS_SIDE` in `text-box-editor.ts`).
  */
 function boardTextOverflowBounds(
   frame: Frame,

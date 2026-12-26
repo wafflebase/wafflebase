@@ -12,8 +12,8 @@ Problems to fix, as the user typed them:
 $ARGUMENTS
 
 This skill only orders the existing procedures and settles what they leave
-open. Invoking it authorizes the merge, under the gate in step 5 and for this
-PR only. `--no-merge` stops before step 6.
+open. Invoking it asks for a merge of this one PR, under the gate in step 5
+and branch protection. `--no-merge` stops before step 6.
 
 ## 1. Fix the scope
 
@@ -66,10 +66,14 @@ objects. Never weaken a test or a check to pass the gate.
 
 ## 6. Merge
 
-Follow the `maintainer-merge` skill, adding `--match-head-commit <sha>` with
-the SHA from step 5: `--admin` skips the checks that would otherwise catch a
-push made in between. If it refuses, go back to step 5.
+Merge with `gh pr merge --squash --match-head-commit <sha>`, using the SHA
+from step 5 and the squash message rules of the `maintainer-merge` skill. If
+it refuses because the head moved, go back to step 5.
 
-`--admin` may stand in for the missing approval of your own push, never for a
-failed or pending check. Then confirm the PR reads `MERGED` and report the
-merge commit, what each fix was, and anything left open.
+Never pass `--admin` on your own. GitHub does not count your approval of your
+own push, so when the missing approval is all that blocks the merge, stop and
+report the PR, the SHA and the gate's results. The maintainer then approves
+it, gets another reviewer, or tells you to use `--admin` for this PR.
+
+Then confirm the PR reads `MERGED` and report the merge commit, what each fix
+was, and anything left open.

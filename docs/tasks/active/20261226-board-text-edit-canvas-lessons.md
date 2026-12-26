@@ -12,3 +12,7 @@
   pin the SHA it checked, and no test covered a plain growing text box.
   A non-blocking finding was a real second trigger (canvas limit at high
   zoom), so read those too.
+- Round 2: the canvas bound covered the room but not the box, so a large box at
+  a high zoom still painted nothing; fixed by capping the bitmap resolution.
+  Also fixed: the skill let the agent use `--admin` in place of a missing
+  approval; it now stops and asks the maintainer.

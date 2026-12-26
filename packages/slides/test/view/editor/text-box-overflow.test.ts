@@ -63,6 +63,24 @@ describe('mountSlidesTextBox overflow paint surface', () => {
     tb.detach();
   });
 
+  it('lowers the bitmap resolution instead of passing the browser canvas limit', () => {
+    const tb = mountSlidesTextBox({
+      overlay,
+      frame: { x: 0, y: 0, w: 4000, h: 1000, rotation: 0 },
+      scale: 8,
+      blocks: [block('hi')],
+      onCommit: (): void => {},
+      onCancel: (): void => {},
+      overflowBounds: { left: 0, top: 0, width: 4000, height: 1000 },
+    });
+    const canvas = tb.container.querySelector('canvas')!;
+    // The box keeps its size on screen; only the bitmap behind it is coarser.
+    expect(canvas.style.width).toBe('32000px');
+    expect(canvas.width).toBe(16384);
+    expect(canvas.height).toBe(4096);
+    tb.detach();
+  });
+
   it('keeps the canvas at frame size when overflowBounds is absent', () => {
     const tb = mountSlidesTextBox({
       overlay,

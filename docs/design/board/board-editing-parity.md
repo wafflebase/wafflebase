@@ -158,8 +158,9 @@ Slides lays the canvas of a fixed-size box over the whole slide, where
 overflowing text is clipped. A board has no slide edges, so when the editor
 has a `viewport` the canvas is the box plus room around it, capped at what the
 host shows (`boardTextOverflowBounds`).
-Neither a far box nor a high zoom can then push the canvas past the browser's
-size limit, where it would paint nothing.
+Distance and zoom then do not inflate the canvas. A box that is itself too
+large for the browser's canvas limit at the current zoom is edited at a lower
+resolution instead of painting nothing (`MAX_CANVAS_SIDE`).
 
 ### Zoom
 

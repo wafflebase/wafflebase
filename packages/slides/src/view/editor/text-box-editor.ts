@@ -82,6 +82,13 @@ export const SLIDES_SWALLOWED_DOCS_COMMANDS: ReadonlyArray<DocsKeyCommand> = [
 export const HOVER_TEXT_REGION_INSET_PX = 6;
 
 /**
+ * Longest canvas side, in device px, that Chrome and Safari still paint. One
+ * px over and the whole canvas stays blank. Two such sides are also their
+ * area limit.
+ */
+const MAX_CANVAS_SIDE = 16384;
+
+/**
  * Compute the text-region rectangle for a text-capable element. Returns
  * the frame inset by HOVER_TEXT_REGION_INSET_PX on every side, or null
  * if the element does not have a text body.
@@ -463,9 +470,14 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // produce blurry text). The text-box editor's paint path then scales
   // its draws by `dpr` so logical text-box coords still map 1:1 to host
   // CSS pixels.
-  const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
   const cssW = Math.max(1, Math.round(canvasLogicalW * scale));
   const cssH = Math.max(1, Math.round(canvasLogicalH * scale));
+  // A large box at a high zoom would need a bitmap the browser cannot paint;
+  // a coarser one is soft but shows the text.
+  const dpr = Math.min(
+    typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    MAX_CANVAS_SIDE / Math.max(cssW, cssH),
+  );
   canvas.width = Math.max(1, Math.round(cssW * dpr));
   canvas.height = Math.max(1, Math.round(cssH * dpr));
   canvas.style.width = `${cssW}px`;
