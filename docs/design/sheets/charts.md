@@ -98,7 +98,8 @@ inserted, deleted and moved columns as `seriesColumns` does
 (`packages/sheets/src/model/workbook/chart-options.ts`): axes, text, data
 labels, `seriesStyles`, header row, series in rows and so on. `CHART_OPTION_RULES`
 there says which values are valid; the panel takes its limits from it, REST and
-MCP validate with `parseChartOptions`, and the XLSX importer's output has to
+MCP validate with `parseChartOptions`, the canvas reads with `readChartOptions`
+(what the parser refuses counts as absent), and the XLSX importer's output has to
 pass it. An option is therefore added in one place, then mapped in
 `chart-scene.ts` and given a control.
 

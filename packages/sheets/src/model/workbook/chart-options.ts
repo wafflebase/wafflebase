@@ -280,6 +280,16 @@ export function chartPointKey(category: string): string {
   return `c:${encodeURIComponent(whole).replace(/\./g, '%2E')}`;
 }
 
+/** The category a `chartPointKey` was made from. */
+export function chartPointCategory(key: string): string {
+  const encoded = key.replace(/^c:/, '');
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+}
+
 /** `T` with `null` for what goes back to automatic. */
 export type ChartPatch<T = SheetChart> = {
   [K in keyof T]?:
@@ -307,16 +317,19 @@ export function applyChartPatch(
   merge(chart as unknown as Record<string, unknown>, patch);
 }
 
+/** What every object inherits, and a merge must not reach into. */
+const INHERITED = ['__proto__', 'constructor', 'prototype'];
+
 function merge(target: Record<string, unknown>, patch: object): void {
   for (const [field, value] of Object.entries(patch)) {
-    if (value === undefined || field === '__proto__') continue;
+    if (value === undefined || INHERITED.includes(field)) continue;
     const now = target[field];
     if (value === null) {
       if (now !== undefined) delete target[field];
     } else if (Array.isArray(value)) {
       target[field] = [...value];
     } else if (isObject(value)) {
-      if (now === undefined || now === null) {
+      if (typeof now !== 'object' || now === null) {
         const fresh: Record<string, unknown> = {};
         merge(fresh, value);
         if (Object.keys(fresh).length > 0) target[field] = fresh;
@@ -343,7 +356,66 @@ export function parseChartOptions(
       .filter((field) => raw[field] !== undefined)
       .map((field) => [field, raw[field]]),
   );
-  return readFields(known, CHART_OPTION_RULES, '', isPatch) as ChartPatch<ChartOptions>;
+  const options = readFields(known, CHART_OPTION_RULES, '', isPatch) as ChartPatch<ChartOptions>;
+  const points = Object.values(options.seriesStyles ?? {}).reduce(
+    (sum, style) => sum + Object.keys(style?.points ?? {}).length,
+    0,
+  );
+  if (points > MAX_POINT_STYLES) {
+    throw new Error(`'seriesStyles' must style at most ${MAX_POINT_STYLES} points in all`);
+  }
+  return options;
+}
+
+/** Of all series of a chart together: each takes several nodes of the document. */
+const MAX_POINT_STYLES = 2000;
+
+/**
+ * The options `fields` of a chart as a plain copy, for drawing it. The
+ * document can hold what no editor writes; by the rules `parseChartOptions`
+ * refuses, that is left out here, so it counts as automatic.
+ */
+export function readChartOptions(
+  chart: ChartOptions,
+  fields: readonly (keyof ChartOptions)[],
+): ChartOptions {
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = readLeniently(chart[field], CHART_OPTION_RULES[field]);
+    if (value !== undefined) out[field] = value;
+  }
+  return out as ChartOptions;
+}
+
+function readLeniently(value: unknown, rule: Rule): unknown {
+  if (value === undefined || value === null) return undefined;
+  if (rule.kind === 'object' || rule.kind === 'map') {
+    if (!isObject(value)) return undefined;
+    const known = Object.entries(value).flatMap(([key, entry]) => {
+      let own: Rule | undefined;
+      if (rule.kind === 'map') {
+        if (rule.key.test(key)) own = { kind: 'object', fields: rule.fields };
+      } else if (Object.prototype.hasOwnProperty.call(rule.fields, key)) {
+        own = rule.fields[key];
+      }
+      const read = own && readLeniently(entry, own);
+      return read === undefined ? [] : [[key, read] as const];
+    });
+    return known.length > 0 ? Object.fromEntries(known) : undefined;
+  }
+  let plain = value;
+  if (rule.kind === 'enums') {
+    // An array of the document can be iterated but is no `Array`.
+    if (typeof value !== 'object' || !(Symbol.iterator in value)) return undefined;
+    plain = [...(value as Iterable<unknown>)].filter((v) =>
+      rule.values.includes(v as string),
+    );
+  }
+  try {
+    return readValue(plain, rule, '', false);
+  } catch {
+    return undefined;
+  }
 }
 
 function readFields(
@@ -365,6 +437,9 @@ function readFields(
   return out;
 }
 
+/** Past this, sums and ranges of numbers are no longer finite. */
+const MAX_NUMBER = 1e300;
+
 function readValue(value: unknown, rule: Rule, at: string, isPatch: boolean): unknown {
   const fail = (says: string): never => {
     throw new Error(`'${at}' must be ${says}`);
@@ -380,7 +455,7 @@ function readValue(value: unknown, rule: Rule, at: string, isPatch: boolean): un
         : fail(`at most ${rule.max} characters long`);
     case 'number': {
       const { min = -Infinity, max = Infinity } = rule;
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
+      if (typeof value !== 'number' || !(Math.abs(value) <= MAX_NUMBER)) {
         return fail('a finite number');
       }
       if (rule.integer && !Number.isInteger(value)) return fail('a whole number');

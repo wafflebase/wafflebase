@@ -129,3 +129,20 @@ describe("keys pressed on what is over the grid", () => {
     expect(seen).toEqual([false, true]);
   });
 });
+
+describe("typing with an object selected", () => {
+  it.each(["a", "가", "5", "F2"])("%s goes to the cell and lets go of it", (key) => {
+    const m = mount();
+    const event = press(key);
+    expect(m.onDeselect).toHaveBeenCalledOnce();
+    expect(event.defaultPrevented).toBe(false);
+    m.hook.unmount();
+  });
+
+  it("keeps the object for a shortcut", () => {
+    const m = mount();
+    press("c", MOD);
+    expect(m.onDeselect).not.toHaveBeenCalled();
+    m.hook.unmount();
+  });
+});

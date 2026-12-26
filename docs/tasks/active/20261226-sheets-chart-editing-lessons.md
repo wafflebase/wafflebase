@@ -18,3 +18,8 @@
 - Impeccable `harden` + `clarify`: 15 findings. Fixed 13 of them or in part;
   deferred the legend overflow (shared engine); kept "X-axis" in Setup, which
   is Google's name for the column picker.
+- Round 1 (4 blocking): one reader of the option rules instead of two, a merge
+  that cannot reach `constructor`, and a limit on styled points in all were
+  fixed. `color-mix()` on a canvas was disputed: Chromium and WebKit both
+  paint it (checked by reading the pixel back). It also found that typing in a
+  cell with a chart selected sent Enter and Backspace to the chart.

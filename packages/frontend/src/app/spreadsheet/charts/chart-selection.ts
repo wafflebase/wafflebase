@@ -310,6 +310,9 @@ export function removeChartPart(
       for (const [key, style] of Object.entries(chart.seriesStyles ?? {})) {
         if (style.showDataLabels) seriesStyles[key] = { showDataLabels: null };
       }
+      if (!chart.showDataLabels && Object.keys(seriesStyles).length === 0) {
+        return null;
+      }
       return { showDataLabels: null, seriesStyles };
     }
     case "series": {

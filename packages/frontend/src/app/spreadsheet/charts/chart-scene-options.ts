@@ -1,7 +1,6 @@
 import {
-  CHART_OPTION_RULES,
+  readChartOptions,
   type ChartAxisOptions,
-  type ChartOptionRules,
   type ChartOptions,
   type ChartTextOptions,
 } from '@wafflebase/sheets';
@@ -42,73 +41,16 @@ export function readSceneOptions(
   chart: SheetChart,
   sources: readonly string[],
 ): SceneOptions {
-  const out: Record<string, unknown> = {};
-  for (const field of SCENE_FIELDS) {
-    const value = readOption(chart[field], CHART_OPTION_RULES[field]);
-    if (value !== undefined) out[field] = value;
-  }
-  const styles = Object.fromEntries(
+  const seriesStyles = Object.fromEntries(
     Object.entries(chart.seriesStyles ?? {}).filter(([key]) =>
       sources.includes(key),
     ),
   );
-  const seriesStyles = readOption(styles, CHART_OPTION_RULES.seriesStyles);
-  if (seriesStyles !== undefined) out.seriesStyles = seriesStyles;
-  return out as SceneOptions;
+  return {
+    ...readChartOptions(chart, SCENE_FIELDS),
+    ...readChartOptions({ seriesStyles }, ["seriesStyles"]),
+  };
 }
-
-/** Past this, sums and ranges of numbers are no longer finite. */
-const MAX_NUMBER = 1e300;
-
-function readOption(value: unknown, rule: ChartOptionRules[string]): unknown {
-  switch (rule.kind) {
-    case 'boolean':
-      return typeof value === 'boolean' ? value : undefined;
-    case 'string':
-      return typeof value === 'string' &&
-        value.length <= rule.max &&
-        (!rule.pattern || rule.pattern.test(value))
-        ? value
-        : undefined;
-    case 'number':
-      return typeof value === 'number' &&
-        Math.abs(value) <= MAX_NUMBER &&
-        value >= (rule.min ?? -Infinity) &&
-        value <= (rule.max ?? Infinity) &&
-        (!rule.integer || Number.isInteger(value))
-        ? value
-        : undefined;
-    case 'enum':
-      return rule.values.includes(value as string) ? value : undefined;
-    case 'enums': {
-      if (!isObject(value) || !(Symbol.iterator in value)) return undefined;
-      const known = [...(value as Iterable<unknown>)].filter((v) =>
-        rule.values.includes(v as string),
-      );
-      return known.length > 0 ? known : undefined;
-    }
-    case 'object':
-    case 'map': {
-      if (!isObject(value)) return undefined;
-      const known = Object.entries(value).flatMap(([key, entry]) => {
-        const own: ChartOptionRules[string] | undefined =
-          rule.kind === 'map'
-            ? rule.key.test(key)
-              ? { kind: 'object', fields: rule.fields }
-              : undefined
-            : Object.prototype.hasOwnProperty.call(rule.fields, key)
-              ? rule.fields[key]
-              : undefined;
-        const read = own && readOption(entry, own);
-        return read === undefined ? [] : [[key, read]];
-      });
-      return known.length > 0 ? Object.fromEntries(known) : undefined;
-    }
-  }
-}
-
-const isObject = (v: unknown): v is object =>
-  typeof v === 'object' && v !== null;
 
 /** `fields` without those that are `undefined`. */
 export function defined<T extends object>(fields: T): T {

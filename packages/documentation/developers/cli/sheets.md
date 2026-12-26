@@ -145,7 +145,7 @@ wafflebase sheets merges set <doc-id> < merges.json
 | `merges` | Map of top-left cell to `{ "rs": rows, "cs": columns }` | Replaces all merges |
 | `conditional-formats` | Array of rules | Replaces all rules |
 | `data-validations` | Array of rules | Replaces all rules |
-| `charts` | Array of charts | Replaces all charts |
+| `charts` | Array of charts | Replaces all charts; `update` and `delete` change one |
 | `images` | Array of floating images | Replaces all images |
 | `filter` | The filter, or `null` | Replaces it; `null` removes it |
 | `pivot` | The pivot table definition, or `null` | Replaces it; `null` removes it |

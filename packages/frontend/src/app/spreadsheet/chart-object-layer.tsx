@@ -218,6 +218,7 @@ export function ChartObjectLayer({
       if (outer) onTargetChange(outer);
       else onSelectChart(null);
     },
+    onGridEntry: () => onSelectChart(null),
     onUpdate: onUpdateChart,
   });
 

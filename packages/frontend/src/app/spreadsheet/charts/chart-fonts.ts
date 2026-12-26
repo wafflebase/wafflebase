@@ -22,13 +22,17 @@ export function chartFonts(chart: SheetChart): string[] {
 }
 
 const requested = new Set<string>();
+/** Each is a stylesheet from another site, named by the document. */
+const MAX_FONTS = 50;
 
 /**
  * Loads the stylesheets of `families` that were not asked for before. The
  * catalog comes on demand, since it brings the docs engine along.
  */
 export async function loadChartFonts(families: readonly string[]): Promise<void> {
-  const missing = families.filter((family) => !requested.has(family));
+  const missing = families
+    .filter((family) => !requested.has(family))
+    .slice(0, MAX_FONTS - requested.size);
   if (missing.length === 0) return;
   missing.forEach((family) => requested.add(family));
   try {

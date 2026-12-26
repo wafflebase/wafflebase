@@ -679,8 +679,12 @@ describe('charts that exist', () => {
     delete listed.id;
     const { result, patch } = await update(listed);
     expect(result.isError).toBeUndefined();
-    const stored: Partial<SheetChart> = { ...CHART, offsetX: 0, offsetY: 0 };
+    const stored: Partial<SheetChart> = { ...CHART };
     delete stored.id;
+    // Where it already is.
+    delete stored.anchor;
+    delete stored.offsetX;
+    delete stored.offsetY;
     expect(patch).toEqual(stored);
   });
 

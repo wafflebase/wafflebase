@@ -130,6 +130,9 @@ function parseChart(raw: unknown, index: number): SheetChart {
   return { ...chart, ...readOptions(c, false) } as SheetChart;
 }
 
+/** Of all charts of a request, whose styles all become nodes of the document. */
+const MAX_POINT_STYLES = 10000;
+
 /**
  * Validate a `{ charts: SheetChart[] }` body. The list replaces the whole chart
  * collection (keyed by each chart's `id`); omitting a chart deletes it. Each
@@ -144,8 +147,17 @@ export function parseCharts(body: unknown): SheetChart[] {
     throw new BadRequestException("'charts' must be an array");
   }
   const seen = new Set<string>();
+  let points = 0;
   return charts.map((raw, i) => {
     const chart = parseChart(raw, i);
+    for (const style of Object.values(chart.seriesStyles ?? {})) {
+      points += Object.keys(style.points ?? {}).length;
+    }
+    if (points > MAX_POINT_STYLES) {
+      throw new BadRequestException(
+        `'charts' must style at most ${MAX_POINT_STYLES} points in all`,
+      );
+    }
     if (seen.has(chart.id)) {
       throw new BadRequestException(`duplicate chart id "${chart.id}"`);
     }

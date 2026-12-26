@@ -251,6 +251,7 @@ import {
   initialSpreadsheetDocument,
 } from './model/workbook/worksheet-document';
 export * from './model/workbook/chart-options';
+export { toPlainValue } from './model/workbook/plain-value';
 export {
   generateTabId,
   normalizeTabName,

@@ -4,6 +4,7 @@ import {
   CHART_ERROR_BARS,
   CHART_MARKERS,
   CHART_TRENDLINES,
+  chartPointCategory,
   type ChartPatch,
   type ChartPointStyle,
   type ChartSeriesStyle,
@@ -300,15 +301,6 @@ function TrendlineFields({
   );
 }
 
-/** The category a point key was made from, for one that is not drawn now. */
-function categoryOf(key: string): string {
-  try {
-    return decodeURIComponent(key.slice(2));
-  } catch {
-    return key.slice(2);
-  }
-}
-
 function PointFields({
   root,
   chart,
@@ -355,7 +347,7 @@ function PointFields({
         options={listed.map(({ key, label }) => ({ value: key, label }))}
         onChange={(key) =>
           key &&
-          choose(key, listed.find((p) => p.key === key)?.label ?? categoryOf(key))
+          choose(key, listed.find((p) => p.key === key)?.label ?? chartPointCategory(key))
         }
       />
       {byKey.size > MAX_LISTED_POINTS && <Hint>{t.morePoints}</Hint>}
@@ -380,7 +372,7 @@ function PointFields({
       {overrides.length > 0 && (
         <ul className="space-y-1" aria-label={t.styledPoints}>
           {overrides.map(([key, own]) => {
-            const label = byKey.get(key)?.label ?? categoryOf(key);
+            const label = byKey.get(key)?.label ?? chartPointCategory(key);
             return (
               <li key={key} className="flex items-center gap-1">
                 <button

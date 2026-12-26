@@ -639,7 +639,7 @@ describe("ChartEditorPanel values", () => {
       }),
       axis,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Reset Vertical axis" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Reset (?!.*to automatic)/ }));
     expect(onUpdateChart).toHaveBeenCalledWith("chart-1", {
       valueAxis: { min: null, text: null },
       showGridlines: null,
@@ -774,5 +774,31 @@ describe("the keyboard and the source range", () => {
       key: "Escape",
     });
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("number format and focus", () => {
+  const axis = (valueAxis: SheetChart["valueAxis"]) =>
+    renderChart(labelled, makeChart({ valueAxis }), {
+      target: { part: "axis", axis: "valueAxis" },
+    });
+
+  it("offers a currency only for the currency format, stored ones included", () => {
+    axis({ numberFormat: "currency", currency: "XTS" });
+    expect(screen.getByRole("combobox", { name: "Currency" }).textContent).toContain("XTS");
+  });
+
+  it("offers none for others", () => {
+    axis({ numberFormat: "percent" });
+    expect(screen.queryByRole("combobox", { name: "Currency" })).toBeNull();
+    expect(screen.getByLabelText("Decimal places")).toBeTruthy();
+  });
+
+  it("keeps the focus in the section when its reset button goes away", () => {
+    axis({ max: 5 });
+    const button = screen.getByRole("button", { name: /^Reset (?!.*to automatic)/ });
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement?.closest("[data-chart-section]")).toBeTruthy();
   });
 });

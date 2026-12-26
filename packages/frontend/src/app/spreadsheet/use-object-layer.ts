@@ -58,19 +58,45 @@ export function isObjectKeyEvent(event: KeyboardEvent): boolean {
   );
 }
 
+/**
+ * Whether a key starts or goes on with an entry in the grid. With an object
+ * selected from the keyboard the grid keeps the focus, and what is typed next
+ * goes into the active cell, along with its Enter and Backspace.
+ */
+export function isGridEntryKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey) return false;
+  const target = event.target;
+  const grid = document.querySelector("[data-sheet-container]");
+  if (
+    target instanceof Element &&
+    target !== document.body &&
+    !grid?.contains(target)
+  ) {
+    return false;
+  }
+  return isImeKeyEvent(event) || event.key === "F2" || [...event.key].length === 1;
+}
+
 export function useObjectKeyboardShortcuts(opts: {
   selectedId: string | null;
   readOnly: boolean;
   items: Array<{ id: string; offsetX: number; offsetY: number }>;
   onDelete: (id: string) => void;
   onDeselect: () => void;
+  /** The keyboard goes to a cell. Absent ⇒ `onDeselect`. */
+  onGridEntry?: () => void;
   onUpdate: (id: string, patch: Partial<{ offsetX: number; offsetY: number }>) => void;
 }) {
   const { selectedId, readOnly, items, onDelete, onDeselect, onUpdate } = opts;
+  const { onGridEntry = onDeselect } = opts;
 
   useEffect(() => {
     if (!selectedId || readOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isGridEntryKey(event)) {
+        onGridEntry();
+        return;
+      }
       if (!isObjectKeyEvent(event)) return;
 
       if (matchesAny(event, OBJECT_DELETE_KEYS)) {
@@ -107,7 +133,7 @@ export function useObjectKeyboardShortcuts(opts: {
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [selectedId, readOnly, items, onDelete, onDeselect, onUpdate]);
+  }, [selectedId, readOnly, items, onDelete, onDeselect, onGridEntry, onUpdate]);
 }
 
 // ---------------------------------------------------------------------------

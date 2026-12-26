@@ -666,8 +666,9 @@ export const SHEETS_TOOLS: ToolDef[] = [
         ...(args.type ? { type: args.type } : {}),
         ...(given ? { sourceRange: rangeToA1(given) } : {}),
         ...(dataTab ? { sourceTabId: dataTab.id } : {}),
-        // The offsets were from the anchor before.
-        ...(args.anchor
+        // The offsets were from the anchor before. One taken back from the
+        // list does not move the chart.
+        ...(args.anchor && toA1(parseA1(args.anchor)) !== current.anchor
           ? { anchor: toA1(parseA1(args.anchor)), offsetX: 0, offsetY: 0 }
           : {}),
         ...(args.width !== undefined ? { width: args.width } : {}),

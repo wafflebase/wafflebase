@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyChartPatch,
+  chartPointCategory,
   chartPointKey,
   parseChartOptions,
   pinSeriesColors,
+  readChartOptions,
   type SheetChart,
 } from '../../src';
 
@@ -113,5 +115,57 @@ describe('pinSeriesColors', () => {
       D: { colorIndex: 2 },
       B: { colorIndex: 0 },
     });
+  });
+});
+
+describe('chart options from a document', () => {
+  it.each(['__proto__', 'constructor', 'prototype'])(
+    'does not merge into %s',
+    (field) => {
+      const patch = JSON.parse(
+        `{"text":{"${field}":{"prototype":{"polluted":1},"polluted":1}}}`,
+      );
+      applyChartPatch(chart({ text: { bold: true } }), patch);
+      applyChartPatch(chart(), patch);
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect((Object as unknown as Record<string, unknown>).polluted).toBeUndefined();
+    },
+  );
+
+  it('replaces what is no object with one', () => {
+    const own = chart({ text: 'bold' as never });
+    applyChartPatch(own, { text: { bold: true } });
+    expect(own.text).toEqual({ bold: true });
+  });
+
+  it('leaves out what the parser refuses and keeps the rest', () => {
+    const raw = {
+      gapWidth: 9999,
+      valueAxis: { min: 1e301, max: 5, nope: 1 },
+      dataLabels: { content: new Set(['value', 'nope', 'value']) },
+      seriesStyles: { B: { color: 'red', smooth: true }, 'b.c': { smooth: true } },
+    } as never;
+    expect(
+      readChartOptions(raw, ['gapWidth', 'valueAxis', 'dataLabels', 'seriesStyles']),
+    ).toEqual({
+      valueAxis: { max: 5 },
+      dataLabels: { content: ['value'] },
+      seriesStyles: { B: { smooth: true } },
+    });
+  });
+
+  it('limits the styled points of all series together', () => {
+    const points = Object.fromEntries(
+      Array.from({ length: 900 }, (_, i) => [chartPointKey(`p${i}`), { explode: 1 }]),
+    );
+    const styles = (keys: string[]) => ({
+      seriesStyles: Object.fromEntries(keys.map((key) => [key, { points }])),
+    });
+    expect(() => parseChartOptions(styles(['B', 'C']))).not.toThrow();
+    expect(() => parseChartOptions(styles(['B', 'C', 'D']))).toThrow(/2000 points/);
+  });
+
+  it.each(['v1.5', '100%', '가 나'])('gets %s back from its key', (category) => {
+    expect(chartPointCategory(chartPointKey(category))).toBe(category);
   });
 });

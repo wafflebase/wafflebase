@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   CHART_OPTION_RULES,
   CHART_PALETTES,
+  chartPointCategory,
   chartPointKey,
   parseChartOptions,
   type ChartOptionRules,
@@ -262,7 +263,7 @@ export function chartView(chart: SheetChart) {
     height: chart.height,
     ...(Object.fromEntries(looks) as Record<string, unknown>),
     ...(Object.keys(options).length > 0
-      ? { options: mapPointKeys(options, categoryOf) }
+      ? { options: mapPointKeys(options, chartPointCategory) }
       : {}),
   };
 }
@@ -287,14 +288,6 @@ function mapPointKeys(
     },
   );
   return { ...options, seriesStyles: Object.fromEntries(entries) };
-}
-
-function categoryOf(pointKey: string): string {
-  try {
-    return decodeURIComponent(pointKey.replace(/^c:/, ''));
-  } catch {
-    return pointKey;
-  }
 }
 
 // -------------------------------------------------------------- checks
