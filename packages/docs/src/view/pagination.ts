@@ -182,10 +182,11 @@ export function paginateLayout(
 
           let fragHeight = remaining;
           if (remaining > pageAvail && pageAvail > 0) {
-            // A clean split that would leave more than half the page empty is
-            // worse than a cut line.
+            // Only a row no page can hold may be cut through a line, and only
+            // when a clean split would leave more than half the page empty.
             const sh = findRowSplitHeight(
-              tl, ri, consumed + pageAvail, td ?? undefined, consumed + pageAvail / 2,
+              tl, ri, consumed + pageAvail, td ?? undefined,
+              rowHeight > contentHeight ? consumed + pageAvail / 2 : undefined,
             );
             fragHeight = sh > consumed ? sh - consumed : Math.min(remaining, pageAvail);
           }
