@@ -209,7 +209,9 @@ export function paginateLayout(
             pageIndex: pages.length + 1,
             ...(needsSplit ? { rowSplitOffset: consumed, rowSplitHeight: fragHeight } : {}),
           });
-          consumed += fragHeight;
+          // Not the sum for the last fragment: that can round to just under
+          // `rowHeight` and open a page for the remainder.
+          consumed = fragHeight < remaining ? consumed + fragHeight : rowHeight;
           currentY += fragHeight;
           isPageTop = false;
         }

@@ -728,6 +728,12 @@ export interface CellStyle {
   borderRight?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   padding?: number;
+  /**
+   * Space above and below the content, in px, where it differs from
+   * `padding`, which then holds only beside it. Absent: `padding` on all
+   * sides. Word's cells have none above and below unless the file says so.
+   */
+  paddingY?: number;
 }
 
 export const DEFAULT_CELL_STYLE: CellStyle = {

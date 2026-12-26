@@ -940,6 +940,31 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('담당자');
       expect(out.svg).toContain('stroke="#9e9e9e"');
     });
+
+    it('draws cell text below its paragraph spacing', () => {
+      const textY = (marginTop: number) => {
+        const block = para('Owner');
+        block.style = { ...block.style, marginTop, authoredMarginTop: true };
+        const table = {
+          id: 't1',
+          type: 'table',
+          inlines: [],
+          style: {},
+          tableData: {
+            columnWidths: [1],
+            rows: [{ cells: [{ blocks: [block], style: { padding: 4 } }] }],
+          },
+        } as unknown as Block;
+        const { svg } = renderPreviewSvg(
+          'doc',
+          { blocks: [table] },
+          { format: 'svg' },
+          svgOnly,
+        );
+        return Number(/<text [^>]*\by="([\d.]+)"/.exec(svg!)![1]);
+      };
+      expect(textY(12) - textY(0)).toBeCloseTo(12, 0);
+    });
   });
 });
 

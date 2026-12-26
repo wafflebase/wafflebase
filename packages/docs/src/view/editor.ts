@@ -43,7 +43,7 @@ import { SpellSession, type SpellError } from '../spell/session.js';
 import { SpellRouter } from '../spell/router.js';
 import { LocalSpellProvider } from '../spell/local-provider.js';
 import { resolveNestedTableLayout } from './table-layout.js';
-import { computeCellLineLayouts, cellOriginPx } from './table-geometry.js';
+import { cellPaddingY, computeCellLineLayouts, cellOriginPx } from './table-geometry.js';
 import type { BlockCellInfo } from '../model/types.js';
 import { planListLevelChanges } from '../model/list-level.js';
 import {
@@ -564,7 +564,7 @@ function computeHFTableCellCaretPixel(
   const lineLayouts = computeCellLineLayouts(
     cell.lines, dataCell, row, tl.rowYOffsets, tl.rowHeights,
   );
-  const runLineY = lineLayouts[lineIdx]?.runLineY ?? (tl.rowYOffsets[row] + padding);
+  const runLineY = lineLayouts[lineIdx]?.runLineY ?? (tl.rowYOffsets[row] + cellPaddingY(dataCell));
 
   const targetPage = paginatedLayout.pages[activePageIndex];
   if (!targetPage) return undefined;

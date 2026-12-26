@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import type { Document } from '../../src/model/types.js';
-import { DEFAULT_BLOCK_STYLE, generateBlockId } from '../../src/model/types.js';
+import { createTableBlock, DEFAULT_BLOCK_STYLE, generateBlockId } from '../../src/model/types.js';
 import { setThemeMode } from '../../src/view/theme.js';
 
 // jsdom's Blob shim lacks arrayBuffer(); polyfill via FileReader.
@@ -303,6 +303,17 @@ describe('DocxExporter', () => {
     };
     const back = await DocxImporter.import(await (await DocxExporter.export(doc)).arrayBuffer());
     expect(back.blocks[0].inlines.map((i) => [i.text, i.style.caps])).toEqual([['All', 'all'], ['Small', 'small']]);
+  });
+
+  it('should round-trip vertical cell padding through <w:tcMar>', async () => {
+    const block = createTableBlock(1, 3);
+    const { cells } = block.tableData!.rows[0];
+    cells[1].style = { padding: 4, paddingY: 0 };
+    cells[2].style = { padding: 4, paddingY: 10 };
+    const blob = await DocxExporter.export({ blocks: [block] });
+    const back = await DocxImporter.import(await blob.arrayBuffer());
+    expect(back.blocks[0].tableData!.rows[0].cells.map((c) => [c.style.padding, c.style.paddingY]))
+      .toEqual([[4, 4], [4, 0], [4, 10]]);
   });
 
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {

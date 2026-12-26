@@ -283,4 +283,21 @@ describe('collectTableRenderRanges — split fragment + follow-up rows', () => {
     // Sweep should cover row 2 as well.
     expect(followUp!.endRowIndex).toBe(3);
   });
+
+  // Two fragments can add up to a hair less than the row; the rest is no
+  // third fragment, which would open a page of its own.
+  it('never opens a page for a rounding remainder', () => {
+    const { width } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    const { left, right } = DEFAULT_PAGE_SETUP.margins;
+    for (let i = 0; i < 200; i++) {
+      const table = createTableBlock(2, 1);
+      table.tableData!.rowHeights = [750, 700 + i / 3];
+      // Lines of a fractional height, so the first fragment ends at one.
+      const [line] = table.tableData!.rows[1].cells[0].blocks;
+      line.style = { ...line.style, lineHeightPt: 10 + i / 7 };
+      table.tableData!.rows[1].cells[0].blocks = Array.from({ length: 12 }, (_, n) => ({ ...line, id: `l${n}` }));
+      const { layout } = computeLayout([table], stubMeasurer(7), width - left - right);
+      expect(paginateLayout(layout, DEFAULT_PAGE_SETUP).pages).toHaveLength(2);
+    }
+  });
 });

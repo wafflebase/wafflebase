@@ -158,23 +158,26 @@ describe('the CRDT read boundary bands them', () => {
   });
 
   test('the cell padding', () => {
-    const padding = (value: string) =>
-      treeNodeToBlock({
-        type: 'block',
-        attributes: { type: 'table', cols: '1' },
-        children: [
-          {
-            type: 'row',
-            children: [{ type: 'cell', attributes: { padding: value }, children: [] }],
-          },
-        ],
-      }).tableData?.rows[0].cells[0].style.padding;
+    for (const key of ['padding', 'paddingY'] as const) {
+      const padding = (value: string) =>
+        treeNodeToBlock({
+          type: 'block',
+          attributes: { type: 'table', cols: '1' },
+          children: [
+            {
+              type: 'row',
+              children: [{ type: 'cell', attributes: { [key]: value }, children: [] }],
+            },
+          ],
+        }).tableData?.rows[0].cells[0].style[key];
 
-    expect(padding('8')).toBe(8);
-    // Dropped, then clamped-and-kept — the band's two branches.
-    expect(padding('Infinity')).toBeUndefined();
-    expect(padding('not-a-number')).toBeUndefined();
-    expect(padding('1e9')).toBe(MAX_CELL_PADDING);
+      expect(padding('8')).toBe(8);
+      expect(padding('0')).toBe(0);
+      // Dropped, then clamped-and-kept — the band's two branches.
+      expect(padding('Infinity')).toBeUndefined();
+      expect(padding('not-a-number')).toBeUndefined();
+      expect(padding('1e9')).toBe(MAX_CELL_PADDING);
+    }
   });
 });
 

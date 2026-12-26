@@ -3,6 +3,7 @@ import type { PaginatedLayout } from './pagination.js';
 import { getPageXOffset, getPageYOffset } from './pagination.js';
 import { Theme, lineContentBottom } from './theme.js';
 import { docsViewMessages } from './messages.js';
+import { cellPaddingY } from './table-geometry.js';
 
 /**
  * Axis-aligned rectangle in document-layout coordinates (i.e. the same
@@ -343,7 +344,7 @@ export function collectImageRects(
  * used by `renderTableContent`:
  *
  *   cellX = pageX + margins.left + columnXOffsets[c] + padding + run.x
- *   cellY = pageY + pl.y + padding + line.y + line.height - drawHeight
+ *   cellY = pageY + pl.y + paddingY + line.y + line.height - drawHeight
  *
  * Restricted to non-merged, non-row-spanning, top-aligned cells in
  * this pass. Merged/row-spanning/vertically-aligned cells fall back
@@ -386,6 +387,7 @@ function collectTableCellImageRects(
     if (verticalAlign !== 'top') continue; // non-top: follow-up
 
     const padding = cell.style?.padding ?? 4;
+    const paddingY = cellPaddingY(cell);
     const cellX = pageX + pl.x + layoutTable.columnXOffsets[c];
     // For split fragments, shift up by splitOffset to match rendering
     const cellY = pageY + pl.y - splitOffset;
@@ -417,7 +419,7 @@ function collectTableCellImageRects(
       if (line.nestedTable && innerBlock?.type === 'table' && innerBlock.tableData) {
         collectNestedTableImageRects(
           innerBlock.tableData, line.nestedTable,
-          cellX + padding, cellY + padding + line.y,
+          cellX + padding, cellY + paddingY + line.y,
           out,
         );
         continue;
@@ -427,11 +429,11 @@ function collectTableCellImageRects(
         if (run.inline.style.image) {
           const drawHeight = run.imageHeight ?? line.height;
           const x = cellX + padding + run.x;
-          const y = cellY + padding + line.y + lineContentBottom(line) - drawHeight;
+          const y = cellY + paddingY + line.y + lineContentBottom(line) - drawHeight;
 
           // For split fragments, skip images outside the visible range
           if (isSplit) {
-            const imgTop = padding + line.y + lineContentBottom(line) - drawHeight;
+            const imgTop = paddingY + line.y + lineContentBottom(line) - drawHeight;
             const imgBottom = imgTop + drawHeight;
             if (imgBottom <= splitOffset || imgTop >= splitOffset + rowSplitHeight!) {
               offsetInBlock += run.charEnd - run.charStart;
@@ -476,6 +478,7 @@ function collectNestedTableImageRects(
       if (verticalAlign !== 'top') continue;
 
       const padding = cell.style?.padding ?? 4;
+      const paddingY = cellPaddingY(cell);
       const cellX = tableX + layoutTable.columnXOffsets[c];
       const cellY = tableY + layoutTable.rowYOffsets[r];
 
@@ -499,7 +502,7 @@ function collectNestedTableImageRects(
         if (line.nestedTable && innerBlock.type === 'table' && innerBlock.tableData) {
           collectNestedTableImageRects(
             innerBlock.tableData, line.nestedTable,
-            cellX + padding, cellY + padding + line.y,
+            cellX + padding, cellY + paddingY + line.y,
             out,
           );
           continue;
@@ -509,7 +512,7 @@ function collectNestedTableImageRects(
           if (run.inline.style.image) {
             const drawHeight = run.imageHeight ?? line.height;
             const x = cellX + padding + run.x;
-            const y = cellY + padding + line.y + lineContentBottom(line) - drawHeight;
+            const y = cellY + paddingY + line.y + lineContentBottom(line) - drawHeight;
             const key = `${innerBlock.id}:${offsetInBlock}`;
             out.set(key, { x, y, width: run.width, height: drawHeight });
           }

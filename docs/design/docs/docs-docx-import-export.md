@@ -434,6 +434,12 @@ order; the document model has no floating objects to put it in.
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell) |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
+| `<w:tcMar>` left/right | `style.padding` (the larger; 4 px when absent) |
+| `<w:tcMar>`, `<w:tblCellMar>`, table style: top/bottom | `style.paddingY` (the larger; cell over table over style; 0 when absent, as in Word) |
+
+Row heights depend on the last line and on paragraph spacing inside cells: see
+"Line placement" in [docs-tables.md](docs-tables.md). Export writes `paddingY`
+as `<w:tcMar>` top and bottom.
 
 #### Page Setup (`<w:sectPr>`)
 

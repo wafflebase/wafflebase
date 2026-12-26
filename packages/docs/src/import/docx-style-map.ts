@@ -220,6 +220,31 @@ export function mapParagraphProperties(pPr: Element): {
   return { blockStyle, headingLevel, blockType };
 }
 
+/** One side of a `<w:tcMar>` / `<w:tblCellMar>`, in twips. */
+function marginTwips(margins: Element, side: string): number | undefined {
+  const el = getW(margins, side);
+  const type = el && getWAttr(el, 'type');
+  if (!el || (type && type !== 'dxa')) return undefined;
+  const value = parseInt(getWAttr(el, 'w') ?? '', 10);
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/** The margins above and below a cell's content, in px. */
+export interface VerticalCellMargins {
+  top?: number;
+  bottom?: number;
+}
+
+/** What a `<w:tcMar>` or `<w:tblCellMar>` says; a side it leaves out is absent. */
+export function verticalCellMargins(margins: Element | null | undefined): VerticalCellMargins {
+  const out: VerticalCellMargins = {};
+  for (const side of ['top', 'bottom'] as const) {
+    const twips = margins ? marginTwips(margins, side) : undefined;
+    if (twips !== undefined) out[side] = twipsToPx(twips);
+  }
+  return out;
+}
+
 /**
  * Map <w:tcPr> to cell background and border styles.
  */
@@ -269,22 +294,11 @@ export function mapTableCellProperties(tcPr: Element): {
 
   const tcMar = getW(tcPr, 'tcMar');
   if (tcMar) {
-    // The docs model carries one padding value per cell, so collapse the
-    // four DOCX margins to their maximum: a too-small value would let text
-    // collide with the cell border, while a too-large value only inflates
-    // whitespace.
-    let maxTwips = -Infinity;
-    for (const side of ['top', 'bottom', 'left', 'right'] as const) {
-      const sideEl = getW(tcMar, side);
-      if (!sideEl) continue;
-      const type = getWAttr(sideEl, 'type');
-      if (type && type !== 'dxa') continue;
-      const w = getWAttr(sideEl, 'w');
-      if (!w) continue;
-      const parsed = parseInt(w, 10);
-      if (Number.isFinite(parsed) && parsed > maxTwips) maxTwips = parsed;
-    }
-    if (maxTwips >= 0) result.padding = twipsToPx(maxTwips);
+    // The model carries one value for both sides, so take the larger: too
+    // small a value would let text collide with the border, too large a one
+    // only adds whitespace. Top and bottom are read by `verticalCellMargins`.
+    const beside = Math.max(marginTwips(tcMar, 'left') ?? -1, marginTwips(tcMar, 'right') ?? -1);
+    if (beside >= 0) result.padding = twipsToPx(beside);
   }
 
   // <w:tcW> preferred cell width. Only dxa (twips) is convertible without a

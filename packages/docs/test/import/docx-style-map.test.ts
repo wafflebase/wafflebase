@@ -241,16 +241,16 @@ describe('mapTableCellProperties', () => {
     expect(result.borderRight?.style).toBe('solid');
   });
 
-  // Single-number CellStyle.padding can only carry one value, so the loss
-  // direction matters: use the max of specified sides so text never collides
-  // with the cell border, even when the source asymmetrically padded one side.
-  it('should map w:tcMar to padding as max of specified dxa sides', () => {
+  // One value covers left and right, so the loss direction matters: the larger
+  // side, so text never collides with the cell border. Top and bottom do not
+  // count here; `verticalCellMargins` reads them.
+  it('should map w:tcMar to padding as the larger of left and right', () => {
     const xml =
       '<w:tcPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
       '<w:tcMar>' +
-      '<w:top w:w="100" w:type="dxa"/>' +
-      '<w:bottom w:w="100" w:type="dxa"/>' +
-      '<w:left w:w="140" w:type="dxa"/>' +
+      '<w:top w:w="200" w:type="dxa"/>' +
+      '<w:bottom w:w="200" w:type="dxa"/>' +
+      '<w:left w:w="100" w:type="dxa"/>' +
       '<w:right w:w="140" w:type="dxa"/>' +
       '</w:tcMar></w:tcPr>';
     const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;

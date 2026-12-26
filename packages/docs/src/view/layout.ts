@@ -309,6 +309,13 @@ export interface LayoutLine {
    * text.
    */
   textHeight?: number;
+  /**
+   * Paragraph spacing above and below this line, in px, outside `height`.
+   * Set only in table cells, on a block's first and last line; in the body it
+   * is part of the block's own position.
+   */
+  spaceBefore?: number;
+  spaceAfter?: number;
   nestedTable?: LayoutTable;
 }
 

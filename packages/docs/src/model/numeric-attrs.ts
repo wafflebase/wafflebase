@@ -483,9 +483,11 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       if (!cell) continue;
       const cellStyle = asRecord(cell.style);
       if (cellStyle) {
-        const padding = normalizeCellPadding(asFiniteNumber(cellStyle.padding));
-        if (padding === undefined) delete cellStyle.padding;
-        else cellStyle.padding = padding;
+        for (const key of ['padding', 'paddingY'] as const) {
+          const padding = normalizeCellPadding(asFiniteNumber(cellStyle[key]));
+          if (padding === undefined) delete cellStyle[key];
+          else cellStyle[key] = padding;
+        }
       }
       for (const key of ['colSpan', 'rowSpan'] as const) {
         if (cell[key] === undefined || cell[key] === null) continue;

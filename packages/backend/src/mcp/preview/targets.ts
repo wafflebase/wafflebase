@@ -2,6 +2,7 @@ import {
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
   DOCS_LAYOUT_OPTIONS,
   bodyPageSetup,
+  computeCellLineLayouts,
   computeLayout,
   computeListCounters,
   getEffectiveDimensions,
@@ -612,14 +613,14 @@ function docsTableRow(
     out.push(
       `<rect ${attrs({ x, y: rowTop, width: w, height: h, fill, stroke: '#9e9e9e', 'stroke-width': 1 })}/>`,
     );
-    const textH = lc.lines.reduce((sum, l) => sum + l.height, 0);
-    const align = cell.style?.verticalAlign ?? 'top';
-    const offset =
-      align === 'middle'
-        ? padding + (h - padding * 2 - textH) / 2
-        : align === 'bottom'
-          ? h - padding - textH
-          : padding;
+    // Where the editor puts each line: alignment, spacing, merged rows.
+    const placed = computeCellLineLayouts(
+      lc.lines,
+      cell,
+      r,
+      tl.rowYOffsets,
+      tl.rowHeights,
+    );
     lc.lines.forEach((line, li) => {
       if (line.nestedTable) return;
       let bi = 0;
@@ -633,7 +634,7 @@ function docsTableRow(
         paintLine(
           line,
           x + padding,
-          rowTop + offset + line.y,
+          rowTop + placed[li].runLineY - tl.rowYOffsets[r],
           paint,
           cell.blocks?.[bi]?.style?.alignment,
         ),

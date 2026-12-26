@@ -1,0 +1,107 @@
+import { describe, it, expect } from 'vitest';
+import { computeTableLayout, findRowSplitHeight } from '../../src/view/table-layout.js';
+import { computeCellLineLayouts } from '../../src/view/table-geometry.js';
+import { DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { createTableBlock, DEFAULT_BLOCK_STYLE, type Block, type TableData } from '../../src/model/types.js';
+import { stubMeasurer } from './_stub-measurer.js';
+
+/** A paragraph of exact 20 px lines. */
+const para = (id: string, marginTop: number, marginBottom: number): Block => ({
+  id,
+  type: 'paragraph',
+  inlines: [{ text: id, style: {} }],
+  style: {
+    ...DEFAULT_BLOCK_STYLE, lineHeightPt: 15,
+    marginTop, marginBottom, authoredMarginTop: true, authoredMarginBottom: true,
+  },
+});
+
+const table = (blocks: Block[], rows = 1): TableData => {
+  const data = createTableBlock(rows, 1).tableData!;
+  data.rows[0].cells[0].blocks = blocks;
+  return data;
+};
+const lay = (data: TableData, opts = DOCS_LAYOUT_OPTIONS) =>
+  computeTableLayout(data, 't', stubMeasurer(7), 300, undefined, undefined, undefined, opts);
+const tops = (data: TableData, layout = lay(data)) =>
+  computeCellLineLayouts(layout.cells[0][0].lines, data.rows[0].cells[0], 0, layout.rowYOffsets, layout.rowHeights)
+    .map((l) => l.runLineY);
+
+describe('paragraph spacing in table cells', () => {
+  it('counts the space around every paragraph, the first and last included', () => {
+    const data = table([para('a', 12, 5), para('b', 3, 7)]);
+    const layout = lay(data);
+    expect(tops(data, layout)).toEqual([4 + 12, 4 + 12 + 20 + 5 + 3]);
+    expect(layout.rowHeights[0]).toBe(4 + 12 + 20 + 5 + 3 + 20 + 7 + 4);
+  });
+
+  it('counts it once per paragraph, not once per line', () => {
+    const block = para('a', 10, 10);
+    block.inlines = [{ text: 'word '.repeat(12), style: {} }];
+    const data = table([block]);
+    const layout = lay(data);
+    const { lines } = layout.cells[0][0];
+    expect(lines.length).toBeGreaterThan(1);
+    expect(layout.rowHeights[0]).toBe(8 + 20 + lines.length * 20);
+  });
+
+  it('aligns the text together with its spacing', () => {
+    const data = table([para('a', 10, 6)]);
+    data.rowHeights = [100];
+    data.rows[0].cells[0].style.verticalAlign = 'bottom';
+    expect(tops(data)).toEqual([100 - 4 - 6 - 20]);
+    data.rows[0].cells[0].style.verticalAlign = 'middle';
+    expect(tops(data)).toEqual([(100 - 36) / 2 + 10]);
+  });
+
+  it('fits a merged cell, spacing included, inside its rows', () => {
+    const data = table([para('a', 10, 10), para('b', 10, 10), para('c', 10, 10)], 2);
+    data.rows[0].cells[0].rowSpan = 2;
+    data.rows[1].cells[0].colSpan = 0;
+    const layout = lay(data);
+    const placed = tops(data, layout);
+    expect(placed[2] + 20 + 10 + 4).toBeLessThanOrEqual(layout.totalHeight);
+  });
+
+  it('splits a row at a line end below the spacing', () => {
+    const data = table([para('a', 12, 5), para('b', 3, 7)]);
+    expect(findRowSplitHeight(lay(data), 0, 50, data)).toBe(4 + 12 + 20);
+    expect(findRowSplitHeight(lay(data), 0, 30, data)).toBe(0);
+  });
+
+  it('stays finite and bounded for spacing no one can author', () => {
+    for (const bad of [Infinity, NaN, 1e9, -50]) {
+      const layout = lay(table([para('a', bad, bad)]));
+      expect(layout.rowHeights[0]).toBeGreaterThanOrEqual(28);
+      expect(layout.rowHeights[0]).toBeLessThan(10000);
+    }
+  });
+
+  it('leaves slides and Hangul tables as they were', () => {
+    expect(lay(table([para('a', 12, 5)]), SLIDES_LAYOUT_OPTIONS).rowHeights[0]).toBe(28);
+    const hwp = table([para('a', 12, 5)]);
+    hwp.cellLayout = 'hwp';
+    expect(lay(hwp).rowHeights[0]).toBeLessThanOrEqual(28);
+  });
+});
+
+describe('vertical cell padding', () => {
+  it('replaces the padding above and below, not beside, the text', () => {
+    const data = table([para('a', 0, 0)]);
+    data.rows[0].cells[0].style.paddingY = 0;
+    const layout = lay(data);
+    expect(layout.rowHeights[0]).toBe(20);
+    expect(tops(data, layout)).toEqual([0]);
+    data.rows[0].cells[0].style.padding = 50;
+    expect(lay(data).rowHeights[0]).toBe(20);
+  });
+
+  it('is used where a nested table splits', () => {
+    const inner = createTableBlock(1, 1);
+    inner.tableData = table([para('a', 0, 0), para('b', 0, 0)]);
+    inner.tableData.rows[0].cells[0].style.paddingY = 0;
+    const data = table([inner]);
+    data.rows[0].cells[0].style.paddingY = 0;
+    expect(findRowSplitHeight(lay(data), 0, 30, data)).toBe(20);
+  });
+});

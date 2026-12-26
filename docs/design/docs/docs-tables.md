@@ -102,6 +102,7 @@ interface CellStyle {
   borderRight?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';  // Default 'top'
   padding?: number;            // Default 4 px
+  paddingY?: number;           // Top and bottom; absent = `padding`
 }
 
 interface BorderStyle {
@@ -180,6 +181,8 @@ doc (root)
 - `backgroundColor` — CSS color string.
 - `verticalAlign` — `"top" | "middle" | "bottom"`.
 - `padding` — pixel value as string.
+- `paddingY` — pixel value as string; when absent, `padding` applies to
+  the top and bottom too.
 - `colSpan` — span count as string (default `"1"`).
 - `rowSpan` — span count as string (default `"1"`).
 - `borderTop`, `borderBottom`, `borderLeft`, `borderRight` — encoded as
@@ -349,7 +352,13 @@ hit-tested is what is painted, under both cell layouts.
 - **Top-aligned** cells flow their lines row by row
   (`computeMergedCellLineLayouts`): a line that no longer fits the
   current spanned row starts at the next row's top padding. For a
-  single-row cell that is `padding + line.y`.
+  single-row cell that is `cellPaddingY(cell) + line.y`.
+- **Paragraph spacing** counts in full, as in Word: the space before a
+  cell's first paragraph and after its last are part of the row height. A
+  block's first line carries `spaceBefore` and its last `spaceAfter`
+  (`LayoutLine`), and `cellLinesHeight` adds them up. Only docs hosts set
+  them (`namedStyleSpacing`); slides, boards and `cellLayout: 'hwp'` tables
+  do not.
 - **Middle- and bottom-aligned** cells are aligned once across the whole
   span (the sum of the spanned row heights); each line is owned by the
   spanned row its top falls in. A painter skips lines whose owner row is

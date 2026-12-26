@@ -599,6 +599,7 @@ describe('docs-tree', () => {
                       backgroundColor: '#eeeeee',
                       verticalAlign: 'middle',
                       padding: 6,
+                      paddingY: 0,
                       borderTop: { width: 1, style: 'solid', color: '#000000' },
                       // Non-solid kinds must survive the
                       // `width,style,color` attribute round trip.

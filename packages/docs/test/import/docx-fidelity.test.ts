@@ -225,6 +225,28 @@ describe('DOCX import: styles.xml', () => {
     expect(cell.style.borderTop).toMatchObject({ color: '#FF0000', style: 'solid' });
     expect(cell.blocks[0].style).toMatchObject({ marginBottom: 0, lineHeight: 1 });
   });
+
+  it('takes vertical cell margins from the cell, the table, then its style', async () => {
+    const mar = (name: string, sides: Record<string, number>) => `<w:${name}>${Object.entries(sides)
+      .map(([side, w]) => `<w:${side} w:w="${w}" w:type="dxa"/>`).join('')}</w:${name}>`;
+    const cellStyle = async (tblPr: string, tcPr: string, styleMar = '') => {
+      const doc = await load(
+        `<w:tbl><w:tblPr><w:tblStyle w:val="G"/>${tblPr}</w:tblPr><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid>`
+          + `<w:tr><w:tc><w:tcPr>${tcPr}</w:tcPr>${p('c')}</w:tc></w:tr></w:tbl>`,
+        { styles: DEFAULTS + style('B', 'Base', `<w:tblPr>${styleMar}</w:tblPr>`, 'table')
+          + style('G', 'Grid', '<w:basedOn w:val="B"/>', 'table') },
+      );
+      return doc.blocks[0].tableData!.rows[0].cells[0].style;
+    };
+    // Word's own default is none, and beside the text nothing changes.
+    expect(await cellStyle('', '')).toMatchObject({ padding: 4, paddingY: 0 });
+    const fromStyle = mar('tblCellMar', { top: 30, left: 108, bottom: 60, right: 108 });
+    expect(await cellStyle('', '', fromStyle)).toMatchObject({ padding: 4, paddingY: 4 });
+    expect((await cellStyle(mar('tblCellMar', { bottom: 90 }), '', fromStyle)).paddingY).toBe(6);
+    // One side of a cell leaves the other to the table.
+    expect((await cellStyle(mar('tblCellMar', { top: 15, bottom: 90 }), mar('tcMar', { bottom: 0 }))).paddingY).toBe(1);
+    expect(await cellStyle('', mar('tcMar', { top: 150 }))).toMatchObject({ padding: 4, paddingY: 10 });
+  });
 });
 
 const lvl = (i: number, fmt: string, txt: string, extra = '') =>

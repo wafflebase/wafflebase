@@ -164,6 +164,10 @@ function parseCellStyle(attrs: Record<string, string>): TableCell['style'] {
     const padding = normalizeCellPadding(Number(attrs.padding));
     if (padding !== undefined) style.padding = padding;
   }
+  if (attrs.paddingY) {
+    const paddingY = normalizeCellPadding(Number(attrs.paddingY));
+    if (paddingY !== undefined) style.paddingY = paddingY;
+  }
   if (attrs.borderTop) style.borderTop = parseBorderStyle(attrs.borderTop);
   if (attrs.borderBottom)
     style.borderBottom = parseBorderStyle(attrs.borderBottom);

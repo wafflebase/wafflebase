@@ -8,6 +8,7 @@ import {
   buildCellBordersXml,
 } from './docx-style-map.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
+import { cellPaddingY } from '../view/table-geometry.js';
 import { CONTENT_TYPES, ROOT_RELS, STYLES, DOC_RELS } from './docx-templates.js';
 // The reporter's contract — "supplying it is what opts into dropping a failed
 // image" — is one rule for both exporters, so it has one definition.
@@ -365,7 +366,7 @@ ${bodyXml}
         if (cellTwips > 0) tcPrParts.push(`<w:tcW w:w="${cellTwips}" w:type="dxa"/>`);
         if (cell.colSpan && cell.colSpan > 1) tcPrParts.push(`<w:gridSpan w:val="${cell.colSpan}"/>`);
         if (cell.rowSpan && cell.rowSpan > 1) tcPrParts.push(`<w:vMerge w:val="restart"/>`);
-        // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd.
+        // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd, tcMar.
         const tcBorders = buildCellBordersXml(cell.style);
         if (tcBorders) tcPrParts.push(tcBorders);
         // Same sink as the run-level `<w:shd w:fill>` — a cell background
@@ -377,6 +378,11 @@ ${bodyXml}
         const cellFill = toDocxHexColor(cell.style.backgroundColor);
         if (cellFill) {
           tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cellFill}"/>`);
+        }
+        // Written because Word has none above and below by default.
+        const marginY = Math.round(pxToTwips(cellPaddingY(cell)));
+        if (marginY > 0) {
+          tcPrParts.push(`<w:tcMar><w:top w:w="${marginY}" w:type="dxa"/><w:bottom w:w="${marginY}" w:type="dxa"/></w:tcMar>`);
         }
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 

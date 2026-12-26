@@ -8,6 +8,7 @@ import { caretOffsetX } from './layout.js';
 import { ownsCaret } from './visual-line.js';
 import type { TextMeasurer } from './measurer.js';
 import { computeCellLineLayouts } from './table-renderer.js';
+import { cellPaddingY } from './table-geometry.js';
 
 /**
  * Find the split fragment (PageLine) that should render a cursor at
@@ -192,7 +193,7 @@ export function resolvePositionPixel(
         )[nestedLineIdx];
         yOffsetInTable += nestedLayout
           ? nestedLayout.runLineY
-          : tl.rowYOffsets[rowIndex] + cellPadding + nestedTableLine.y;
+          : tl.rowYOffsets[rowIndex] + cellPaddingY(cellData) + nestedTableLine.y;
 
         // Descend into the nested table
         const nextBlock = cellData?.blocks.find((b) => b.id === nextTableId);

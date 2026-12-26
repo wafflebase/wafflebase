@@ -6,9 +6,19 @@
 // the same rectangles, row ranges, and merged-cell line placements.
 
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
-import type { LayoutBlock } from './layout.js';
+import type { LayoutBlock, LayoutLine } from './layout.js';
 import type { LayoutPage, PageLine } from './pagination.js';
 import type { TableCell, TableData } from '../model/types.js';
+
+/** The space above and below a cell's content, in px. */
+export function cellPaddingY(cell: Pick<TableCell, 'style'> | undefined): number {
+  return cell?.style?.paddingY ?? cell?.style?.padding ?? 4;
+}
+
+/** The height of a cell's lines with the paragraph spacing around them. */
+export function cellLinesHeight(lines: LayoutLine[]): number {
+  return lines.reduce((sum, l) => sum + (l.spaceBefore ?? 0) + l.height + (l.spaceAfter ?? 0), 0);
+}
 
 /**
  * Per-line placement for a merged cell: which spanned row the line
@@ -52,19 +62,20 @@ export function computeMergedCellLineLayouts(
   let yInRow = cellPadding;
 
   for (const line of cellLines) {
+    const before = line.spaceBefore ?? 0;
     if (
       rowSpan > 1 &&
       currentRow + 1 < spanEnd &&
-      yInRow + line.height > rowHeights[currentRow] - cellPadding
+      yInRow + before + line.height > rowHeights[currentRow] - cellPadding
     ) {
       currentRow++;
       yInRow = cellPadding;
     }
     result.push({
       ownerRow: currentRow,
-      runLineY: rowYOffsets[currentRow] + yInRow,
+      runLineY: rowYOffsets[currentRow] + yInRow + before,
     });
-    yInRow += line.height;
+    yInRow += before + line.height + (line.spaceAfter ?? 0);
   }
   return result;
 }
@@ -94,7 +105,7 @@ export function computeCellLineLayouts(
   rowYOffsets: number[],
   rowHeights: number[],
 ): MergedCellLineLayout[] {
-  const padding = cell?.style?.padding ?? 4;
+  const padding = cellPaddingY(cell);
   const rowSpan = cell?.rowSpan ?? 1;
   const verticalAlign = cell?.style?.verticalAlign ?? 'top';
   if (verticalAlign === 'top') {
@@ -109,7 +120,7 @@ export function computeCellLineLayouts(
   );
   let cellHeight = 0;
   for (let r = cellTopRow; r < spanEnd; r++) cellHeight += rowHeights[r] ?? 0;
-  const totalTextHeight = cellLines.reduce((sum, l) => sum + l.height, 0);
+  const totalTextHeight = cellLinesHeight(cellLines);
   const textYOffset = verticalAlign === 'middle'
     ? padding + (cellHeight - padding * 2 - totalTextHeight) / 2
     : cellHeight - padding - totalTextHeight;
