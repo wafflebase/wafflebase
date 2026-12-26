@@ -43,6 +43,8 @@ export class FunctionBrowser {
     const t = functionBrowserMessages();
 
     this.container = document.createElement('div');
+    // For the host's own gestures (the frontend's `overlayOpen`).
+    this.container.dataset.coversScreen = '';
     this.container.style.position = 'fixed';
     this.container.style.inset = '0';
     this.container.style.display = 'none';

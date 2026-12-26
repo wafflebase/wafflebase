@@ -200,16 +200,21 @@ export function installEdgeSwipe(handlers: EdgeSwipeHandlers): () => void {
 
 /**
  * Whether something modal, a side panel in its bottom-sheet form
- * (`SIDE_PANEL_CLASS`), or the phone's cell editor is over the screen. A swipe there does nothing:
- * going back under it would leave a screen the user is not looking at.
+ * (`SIDE_PANEL_CLASS`), or a layer marked `data-covers-screen` (a slideshow,
+ * the phone's cell editor, the function browser) is over the screen. A swipe
+ * there does nothing: going back under it would leave a screen the user is not
+ * looking at.
  */
 export function overlayOpen(): boolean {
   if (
     document.querySelector(
-      ':is([role="dialog"], [role="alertdialog"], [role="menu"]):not([data-state="closed"]), [role="listbox"][data-state="open"], [data-slot="mobile-edit-panel"]',
+      ':is([role="dialog"], [role="alertdialog"], [role="menu"]):not([data-state="closed"]), [role="listbox"][data-state="open"]',
     )
   ) {
     return true;
+  }
+  for (const el of document.querySelectorAll("[data-covers-screen]")) {
+    if (getComputedStyle(el).display !== "none") return true;
   }
   return [...document.querySelectorAll(".max-dock\\:fixed")].some(
     (el) => getComputedStyle(el).position === "fixed",

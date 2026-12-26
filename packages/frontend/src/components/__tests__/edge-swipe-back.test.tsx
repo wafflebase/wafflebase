@@ -5,6 +5,12 @@ import { GuardRegistryContext } from "@/components/navigation-guard/use-navigati
 import { BackActionHost } from "../back-action";
 import { EdgeSwipeBack } from "../edge-swipe-back";
 import { MobileEditPanel } from "../mobile-edit-panel";
+import { SlidesPresentationMode } from "@/app/slides/slides-presentation-mode";
+
+vi.mock("@wafflebase/slides", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@wafflebase/slides")>()),
+  startPresenter: () => ({ setDocument: () => {}, dispose: () => {} }),
+}));
 
 const traverse = vi.fn();
 const editor = {
@@ -103,6 +109,38 @@ describe("EdgeSwipeBack", () => {
     );
     drag([8, 300], [180, 310]);
     expect(traverse).not.toHaveBeenCalled();
+  });
+
+  it("does not leave a running slideshow", () => {
+    mount();
+    const { unmount } = render(
+      <SlidesPresentationMode
+        store={{ read: () => ({}), onChange: () => () => {} } as never}
+        documentId="d"
+        startSlideId="s"
+        onExit={vi.fn()}
+      />,
+    );
+    drag([8, 300], [180, 310]);
+    expect(traverse).not.toHaveBeenCalled();
+    unmount();
+    drag([8, 300], [180, 310]);
+    expect(traverse).toHaveBeenCalledOnce();
+  });
+
+  // As the sheets function browser does: it is in the page while closed.
+  it("ignores a covering layer that is not shown", () => {
+    mount();
+    const layer = document.createElement("div");
+    layer.dataset.coversScreen = "";
+    layer.dataset.testOverlay = "";
+    layer.style.display = "none";
+    document.body.appendChild(layer);
+    drag([8, 300], [180, 310]);
+    expect(traverse).toHaveBeenCalledOnce();
+    layer.style.display = "block";
+    drag([8, 300], [180, 310]);
+    expect(traverse).toHaveBeenCalledOnce();
   });
 
   it("goes back on a short flick, not on a short slow drag", () => {

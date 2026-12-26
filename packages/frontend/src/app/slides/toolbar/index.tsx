@@ -66,7 +66,10 @@ export function SlidesToolbar({
   zoomController,
   phone,
 }: SlidesToolbarProps) {
-  const isMobile = usePhoneSlides();
+  // A phone layout says so through `phone`. The hook alone answers false on
+  // the first render, which would give a viewer the desktop toolbar.
+  const narrow = usePhoneSlides();
+  const isMobile = narrow || phone !== undefined;
   const [state, setState] = useState<ToolbarState>(() =>
     getToolbarState(editor, store),
   );

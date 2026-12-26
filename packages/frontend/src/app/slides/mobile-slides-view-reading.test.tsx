@@ -48,6 +48,7 @@ vi.mock("@wafflebase/slides", async (importOriginal) => {
 
 import { MobileSlidesView } from "./mobile-slides-view";
 import { useSlidesPhoneMode } from "./slides-phone";
+import { SlidesToolbar } from "./toolbar";
 import { MobileSlidesToolbar } from "./toolbar/mobile-toolbar";
 import { ensureSlidesRoot, YorkieSlidesStore } from "./yorkie-slides-store";
 
@@ -109,6 +110,36 @@ describe("a deck on a phone", () => {
     expect(screen.getByRole("button", { name: "Add slide" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  // The toolbar's own width check answers "not a phone" on its first render, as
+  // it does throughout in jsdom. The desktop toolbar writes to the deck.
+  it("gives a viewer no editing toolbar, whatever the width says", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const store = deck(true);
+    function Viewer() {
+      const phone = useSlidesPhoneMode(false);
+      return (
+        <TooltipProvider>
+          <SlidesToolbar
+            editor={null}
+            store={store}
+            onImagePick={() => {}}
+            onToggleThemePanel={() => {}}
+            onToggleFormatPanel={() => {}}
+            onToggleMotionPanel={() => {}}
+            phone={phone}
+          />
+        </TooltipProvider>
+      );
+    }
+    render(<Viewer />);
+    expect(screen.getByRole("button", { name: "More slide options" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add slide" })).toBeNull();
   });
 
   it("commits the open text on Done", async () => {

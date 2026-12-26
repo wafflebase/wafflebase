@@ -74,3 +74,8 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
   had no test. Checking them turned up one the panel missed: the draft's anchor
   read `rowOrder`, which a sparse sheet (#1381) does not have. After a rebase,
   grep the branch for what the other PR replaced; a clean merge does not say it.
+- Third panel run: 3 blocking, all fair. `useIsMobile` answers false on a
+  component's first render, so a layout that already knows it is a phone must
+  say so (`phone`) and not leave a permission to the hook. The edge swipe
+  listed what covers the screen by role and class; layers now mark themselves
+  with `data-covers-screen`, so a new one has a way to say so.

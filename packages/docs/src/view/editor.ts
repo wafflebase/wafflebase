@@ -1244,7 +1244,7 @@ export function initialize(
   // ctx so its `lastFont` cache stays valid across calls regardless of what
   // paint code does to the visible canvas's ctx.font in between.
   const measurer = new CanvasTextMeasurer();
-  const docCanvas = new DocCanvas(canvas, readOnly, measurer);
+  const docCanvas = new DocCanvas(canvas, readOnly || options.reading, measurer);
   const ruler = new Ruler(container, canvas, readOnly);
   // `?? ''` because the seeding above no longer runs for a read-only mount, so
   // a zero-block document now reaches here. `Cursor` resolves an unknown id to

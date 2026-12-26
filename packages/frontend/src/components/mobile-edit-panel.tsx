@@ -251,7 +251,7 @@ export function MobileEditPanel({
   return (
     <div
       ref={panelRef}
-      data-slot="mobile-edit-panel"
+      data-covers-screen=""
       className="fixed inset-x-0 bottom-(--keyboard-inset) z-50 border-t bg-background px-2 pt-1.5 pb-[max(var(--safe-bottom),6px)] shadow-lg"
       // A press on a key or button must not take focus: that would lower the
       // keyboard and lose the caret the key inserts at.

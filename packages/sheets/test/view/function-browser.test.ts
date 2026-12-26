@@ -25,6 +25,13 @@ describe('FunctionBrowser', () => {
     expect(rows).toHaveLength(FunctionCatalog.length);
   });
 
+  it('tells the host it covers the screen', () => {
+    expect(browser.getContainer().dataset.coversScreen).toBe('');
+    expect(browser.getContainer().style.display).toBe('none');
+    browser.show();
+    expect(browser.getContainer().style.display).not.toBe('none');
+  });
+
   it('filters functions by search input', () => {
     browser.show();
 

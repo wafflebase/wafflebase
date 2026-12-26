@@ -18,6 +18,8 @@ let height = 600;
 let resize: (() => void)[] = [];
 /** Every string painted since it was last cleared. */
 let painted: string[] = [];
+/** Every other canvas call since it was last cleared. */
+let drawn: string[] = [];
 const saved = {
   getContext: HTMLCanvasElement.prototype.getContext,
   rect: HTMLElement.prototype.getBoundingClientRect,
@@ -37,7 +39,7 @@ function installShims(): void {
       if (prop === 'font') return '12px sans-serif';
       if (prop === 'canvas') return null;
       if (prop === 'fillText') return (text: string) => void painted.push(text);
-      return () => {};
+      return () => void drawn.push(String(prop));
     },
     set: () => true,
   });
@@ -497,6 +499,18 @@ describe('docs editor on a phone', () => {
       // The middle of the right edge.
       return { ...all, grip: [x + 361, y] as [number, number] };
     };
+
+    test('has resize handles only while editing', () => {
+      // The outline is one stroke; each handle is another.
+      const strokes = (options: EditorViewOptions) => {
+        const { editor } = select(options);
+        drawn = [];
+        editor.render();
+        return drawn.filter((call) => call === 'strokeRect').length;
+      };
+      expect(strokes({ reading: true })).toBe(1);
+      expect(strokes({})).toBeGreaterThan(1);
+    });
 
     test('is resized by a finger, in its stored size rather than the drawn one', () => {
       const { store, canvas, grip: [x, y] } = select();

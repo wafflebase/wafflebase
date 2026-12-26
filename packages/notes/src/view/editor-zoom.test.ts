@@ -179,3 +179,74 @@ describe('startEditing', () => {
     cleanup();
   });
 });
+
+/**
+ * jsdom has no layout, so give every rendered block `BLOCK_PX` of height, in
+ * document order, under a preview `PANE_PX` tall.
+ */
+describe('the place kept between the preview and the source', () => {
+  const BLOCK_PX = 100;
+  const PANE_PX = 300;
+  const text = Array.from({ length: 20 }, (_, i) => `para ${i}`).join('\n\n');
+  const rect = Element.prototype.getBoundingClientRect;
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = rect;
+  });
+
+  function mountReading() {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const api = initialize(container, new MemNoteStore(text), 'light', false, 'view');
+    const preview = container.querySelector<HTMLElement>('[data-role="note-preview"]')!;
+    const view = EditorView.findFromDOM(container.querySelector<HTMLElement>('.cm-editor')!)!;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const blocks = [...preview.querySelectorAll('[data-source-line]')];
+      const i = blocks.indexOf(this);
+      const top = i < 0 ? 0 : i * BLOCK_PX - preview.scrollTop;
+      const height = i < 0 ? PANE_PX : BLOCK_PX;
+      return { top, bottom: top + height, left: 0, right: 100, width: 100, height } as DOMRect;
+    };
+    const lineOfCaret = () => view.state.doc.lineAt(view.state.selection.main.head).text;
+    return {
+      api, preview, view, lineOfCaret,
+      cleanup: () => {
+        api.dispose();
+        container.remove();
+      },
+    };
+  }
+
+  it('puts the caret on the line being read', () => {
+    const { api, preview, view, lineOfCaret, cleanup } = mountReading();
+    expect(preview.querySelectorAll('[data-source-line]')).toHaveLength(20);
+    preview.scrollTop = 5 * BLOCK_PX;
+    api.startEditing();
+    expect(lineOfCaret()).toBe('para 5');
+    // At its end, to go on writing from.
+    expect(view.state.selection.main.head).toBe(text.indexOf('para 5') + 'para 5'.length);
+    cleanup();
+  });
+
+  it('leaves the caret where it was while that is in sight', () => {
+    const { api, preview, view, lineOfCaret, cleanup } = mountReading();
+    view.dispatch({ selection: { anchor: text.indexOf('para 6') + 2 } });
+    preview.scrollTop = 5 * BLOCK_PX;
+    api.startEditing();
+    expect(lineOfCaret()).toBe('para 6');
+    expect(view.state.selection.main.head).toBe(text.indexOf('para 6') + 2);
+    cleanup();
+  });
+
+  it('opens the preview on the line at the top of the source', () => {
+    const { api, preview, view, cleanup } = mountReading();
+    api.setViewMode('edit');
+    const at = text.indexOf('para 7');
+    vi.spyOn(view, 'lineBlockAtHeight').mockReturnValue({ from: at } as never);
+    api.setViewMode('view');
+    const block = preview.querySelectorAll('[data-source-line]')[7];
+    const { top } = block.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(top).toBeLessThan(BLOCK_PX / 2);
+    cleanup();
+  });
+});

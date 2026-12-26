@@ -28,6 +28,7 @@ export function SlidesPresentationMode(props: SlidesPresentationModeProps) {
 
   useEffect(() => {
     const host = document.createElement("div");
+    host.dataset.coversScreen = "";
     document.body.appendChild(host);
 
     // Drop editor focus so its contenteditable doesn't eat keystrokes
