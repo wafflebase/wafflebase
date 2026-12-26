@@ -300,15 +300,31 @@ code editor's conventions (product principle 2, *familiar before novel*):
 
 ### Mobile
 
-Below the shared 640px breakpoint (`useIsMobile`), two things change. Both
-are frontend-only — the `@wafflebase/notes` engine has no viewport branch.
+Below the shared 640px breakpoint (`useIsMobile`) the layout changes in the
+frontend only; the `@wafflebase/notes` engine has no viewport branch. It does
+branch on a coarse pointer, for type size and caret visibility (below).
+
+- **Reading first.** A note with text opens on its preview, an empty one on
+  its source (`notes-view-mode.ts`), judged once on opening. An `edit` or
+  `view` stored in this browser still wins; a stored `both` does not, since a
+  phone cannot show it. **Edit** switches to the source at the line being
+  read and focuses it inside the tap (`startEditing`), because iOS raises its
+  keyboard only then; **Done** goes back to the preview at the same place. A
+  tap on the preview never focuses the source.
+- **Toolbar under the source while editing.** On a touch phone the strip is
+  the last row of the app frame, which ends at the keyboard. It stays there
+  when the keyboard closes, so that it does not jump while a menu is open.
+- **16px source.** On any coarse pointer the source is 16px × zoom and never
+  under 16px while editable, since Safari zooms the page on focusing smaller
+  text. The preview beside it takes the same scale. When the pane shrinks, the
+  focused caret is scrolled back into view.
 
 - **Toolbar.** The strip holds 19 controls and `Toolbar` is
   `overflow-x-auto`, so on a phone nothing was clipped — it scrolled
   sideways, carrying the right-pinned view-mode and keymap controls off
   screen. `NotesToolbar` now keeps undo / redo / the text style picker
-  (shortened to `Text` / `H1`…) / bold / italic / strikethrough inline,
-  collapses the view modes to a single Preview toggle, and moves the list
+  (shortened to `Text` / `H1`…) / bold / italic inline, collapses the view
+  modes to Edit / Done (a Preview toggle for a viewer), and moves the list
   and insert controls into a `⋮` overflow menu, the same split the docs toolbar uses
   (`docs-formatting-toolbar.tsx`). Table is a fixed 3×3 insert there:
   `TableGridPicker` sizes by hovering across a grid and has no touch

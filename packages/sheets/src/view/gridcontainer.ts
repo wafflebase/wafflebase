@@ -1,5 +1,5 @@
 import { Theme } from './theme';
-import { FormulaBarHeight, FormulaBarMargin } from './formulabar';
+import { formulaBarMetrics } from './formulabar';
 
 /**
  * Maximum CSS pixel size for the dummy scroll container.
@@ -55,9 +55,10 @@ export class GridContainer {
    * above it for the formula bar.
    */
   public setFormulaBarHidden(hidden: boolean): void {
+    const { height, margin } = formulaBarMetrics();
     this.container.style.height = hidden
       ? '100%'
-      : `calc(100% - ${FormulaBarHeight + FormulaBarMargin * 2}px)`;
+      : `calc(100% - ${height + margin * 2}px)`;
   }
 
   public getContainer(): HTMLDivElement {

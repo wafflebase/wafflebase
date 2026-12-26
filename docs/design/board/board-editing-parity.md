@@ -221,7 +221,7 @@ that is the whole design:
 - Empty canvas → ours. The press is stopped in the capture phase on
   `container` (the same placement, and for the same reason, as the
   Space/middle-drag handler), so a pan never also draws a lasso.
-- An element or a selection handle → the editor's, untouched. The finger
+- An element or a selection handle → the editor's. The finger
   moves or resizes it exactly as a mouse would.
 
 `touch-action` cannot express that distinction — it is a static
@@ -233,12 +233,12 @@ establishes, which is editor state.
 
 Two consequences, both deliberate:
 
-- **A pinch that begins with a finger on an element is not a pinch.**
-  That press is already an element drag, and there is no way to retract
-  it once the editor's drag loop owns the pointer stream. Lifting and
-  pinching on empty canvas zooms. The alternative — delaying every touch
-  drag by a pinch-detection window — taxes the common gesture to serve
-  the rare one.
+- **Two fingers always navigate.** The editor starts its drag on the first
+  finger without waiting for a possible second one, so a second finger takes
+  the gesture back: the adapter dispatches a `pointercancel`, which every
+  drag loop in the slides editor treats as "discard, commit nothing", puts
+  back the selection the first finger replaced, and runs the pinch. The
+  document is unchanged and there is no undo step.
 - **Lasso multi-select is not reachable by finger**, since one finger on
   empty canvas pans. This matches Miro, and tap-to-select plus
   shift-less single selection still works.
@@ -282,6 +282,13 @@ Handle tolerance comes from the same `(pointer: coarse)` test the slides
 mounts use; see `docs/design/slides/slides-mobile.md` § "Touch beyond
 the mobile shell" for the rest of the shared touch work (drag
 thresholds, the multi-touch guard, menu and toolbar sizing).
+
+**The software keyboard.** While text or a section title is being edited,
+`board-keyboard-reveal.ts` pans the board (it never zooms) just far enough
+to bring the edited box into the area left above the keyboard, and returns
+to the earlier viewport when the edit ends, unless the user moved the board
+in between. Below the 768px `dock` breakpoint the comment composer and the
+comment thread are bottom sheets that sit on the keyboard.
 
 ### Canvas context menu
 

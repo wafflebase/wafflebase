@@ -16,6 +16,7 @@ function Tabs({
   )
 }
 
+// A strip wider than its column (large text on a phone) scrolls sideways.
 // Fine pointers keep the 36px strip with 28px tabs. A coarse pointer floors
 // each tab at 44px and lets the strip grow around it (`h-auto`), since a
 // percentage height has nothing to resolve against there.
@@ -27,7 +28,7 @@ function TabsList({
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-1 pointer-coarse:h-auto",
+        "bg-muted text-muted-foreground inline-flex h-9 w-fit max-w-full items-center justify-center-safe overflow-x-auto rounded-lg p-1 pointer-coarse:h-auto",
         className
       )}
       {...props}

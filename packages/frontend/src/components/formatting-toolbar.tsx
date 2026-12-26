@@ -121,6 +121,7 @@ import {
   IconPhoto,
   IconListCheck,
   IconKeyboard,
+  IconSearch,
 } from "@tabler/icons-react";
 
 const ALIGN_ICONS = {
@@ -199,6 +200,8 @@ interface FormattingToolbarProps {
   zoomController?: ZoomController | null;
   /** Opens the keyboard shortcut sheet (also Mod+/). */
   onOpenShortcuts?: () => void;
+  /** Opens the find bar (also Mod+F, which a touch screen has no key for). */
+  onOpenFind?: () => void;
 }
 
 /**
@@ -215,8 +218,10 @@ export function FormattingToolbar({
   isPivotTab = false,
   zoomController,
   onOpenShortcuts,
+  onOpenFind,
 }: FormattingToolbarProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const findPickedRef = useRef(false);
   const isMobile = useIsMobile();
   const [style, setStyle] = useState<CellStyle | undefined>(undefined);
   const [effectiveAlign, setEffectiveAlign] = useState<"left" | "center" | "right">("left");
@@ -913,6 +918,23 @@ export function FormattingToolbar({
             <TooltipContent>{t.conditionalFormatting}</TooltipContent>
           </Tooltip>
 
+          {onOpenFind && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <ToolbarButton
+                  onClick={onOpenFind}
+                  aria-label={t.find.open}
+                  aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.find)}
+                >
+                  <IconSearch size={16} />
+                </ToolbarButton>
+              </TooltipTrigger>
+              <TooltipContent>
+                {withShortcut(t.find.open, SHEET_KEYS.find[0])}
+              </TooltipContent>
+            </Tooltip>
+          )}
+
           {onOpenShortcuts && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -959,7 +981,32 @@ export function FormattingToolbar({
               <IconDotsVertical size={16} />
             </ToolbarButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" collisionPadding={8}>
+          <DropdownMenuContent
+            align="end"
+            collisionPadding={8}
+            // The menu keeps focus until it has closed, then hands it to its
+            // trigger. The find field takes focus as it opens, so it opens
+            // here, in the trigger's place.
+            onCloseAutoFocus={(e: Event) => {
+              if (!findPickedRef.current) return;
+              findPickedRef.current = false;
+              e.preventDefault();
+              onOpenFind?.();
+            }}
+          >
+            {onOpenFind && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    findPickedRef.current = true;
+                  }}
+                >
+                  <IconSearch size={16} className="mr-2" />
+                  {t.find.open}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuLabel>{t.format}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => handleNumberFormat("currency")}>
               <CurrencyIcon size={16} className="mr-2" />

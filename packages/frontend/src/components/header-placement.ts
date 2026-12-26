@@ -24,9 +24,11 @@ export function useHeaderPlacement(): HeaderPlacement {
 /**
  * The one size every square header control takes: 32px on a fine pointer,
  * the 44px touch floor on a coarse one. On a phone the header used to mix
- * 44×44, 34×44, 32×32 and 58×34 boxes in one row.
+ * 44×44, 34×44, 32×32 and 58×34 boxes in one row. The floor is in pixels: in
+ * rem, a 200% text size pushed the last controls off a phone's screen.
  */
-export const HEADER_CONTROL_SIZE = "size-8 pointer-coarse:size-11";
+export const HEADER_CONTROL_SIZE =
+  "size-8 pointer-coarse:size-[44px] pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]";
 
 /**
  * Work a header control has in flight (an export), held by `SiteHeader`

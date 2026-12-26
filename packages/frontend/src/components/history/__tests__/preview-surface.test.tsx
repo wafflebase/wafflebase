@@ -534,7 +534,7 @@ describe('the preview containment of every wired editor', () => {
       'utf8',
     );
     const handler = source.indexOf('const handleKeyDown');
-    const open = source.indexOf('setFindBarOpen(true)', handler);
+    const open = source.indexOf('openFindBar()', handler);
     expect(handler).toBeGreaterThan(-1);
     expect(open).toBeGreaterThan(handler);
     expect(source.slice(handler, open)).toContain('if (previewing) return;');
@@ -556,14 +556,14 @@ describe('the preview containment of every wired editor', () => {
       'utf8',
     );
     expect(source).toContain('previewingRef.current = previewing;');
-    const handler = source.indexOf('setMobileEditState((prev) => {');
-    const commit = source.indexOf('commitExternalEdit(currentValue)', handler);
+    const handler = source.indexOf('if (!mobileEditStateRef.current) return;');
+    const commit = source.indexOf('closeMobileEdit(s)', handler);
     expect(handler).toBeGreaterThan(-1);
     expect(commit).toBeGreaterThan(handler);
-    // Holds the draft (`return prev`) rather than clearing it, so closing the
+    // Holds the draft (returns) rather than clearing it, so closing the
     // preview gives the panel back exactly as it was.
     expect(source.slice(handler, commit)).toContain(
-      'if (previewingRef.current) return prev;',
+      'if (previewingRef.current ||',
     );
   });
 
@@ -574,7 +574,10 @@ describe('the preview containment of every wired editor', () => {
     const source = readFileSync(path.join(appDir, 'docs/docs-view.tsx'), 'utf8');
     expect(source).toContain('previewing = false');
     expect(source).toContain('{comments.active && !previewing && (');
-    expect(source).toContain('{comments.composeOpen && !previewing && (');
+    // The composer is a bottom sheet on a phone and a floating box elsewhere.
+    const composers = source.match(/\{comments\.composeOpen && [^(]*\(/g) ?? [];
+    expect(composers).toHaveLength(2);
+    for (const composer of composers) expect(composer).toContain('&& !previewing &&');
     // And the shortcut that opens either of them, for the same reason the
     // sheet's is guarded.
     const handler = source.indexOf('// Keyboard shortcuts for comments.');

@@ -9,7 +9,9 @@ import { createPortal } from "react-dom";
 import { type EditorAPI, normalizeLinkUrl, isSafeUrl } from "@wafflebase/docs";
 import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import { IconEdit, IconUnlink } from "@tabler/icons-react";
+import { useKeyboardOffset } from "@/hooks/use-keyboard-offset";
 import { docsMessages } from "./messages";
+import { visibleHeight } from "./visible-height";
 
 interface LinkHoverInfo {
   href: string;
@@ -72,6 +74,8 @@ export function DocsLinkPopover({
   readOnly,
 }: DocsLinkPopoverProps) {
   const t = docsMessages().link;
+  // Re-renders, and so re-clamps, as the software keyboard comes and goes.
+  useKeyboardOffset();
   const [linkInfo, setLinkInfo] = useState<LinkHoverInfo | undefined>();
   const [visible, setVisible] = useState(false);
   const [mode, setMode] = useState<Mode>("view");
@@ -248,7 +252,7 @@ export function DocsLinkPopover({
     const pos = clampPopover(
       { x: left, top, flipTop: anchor.y - 4 },
       { width: el.offsetWidth, height: el.offsetHeight },
-      { width: window.innerWidth, height: window.innerHeight },
+      { width: window.innerWidth, height: visibleHeight() },
     );
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
@@ -274,7 +278,7 @@ export function DocsLinkPopover({
             href={isSafeUrl(linkInfo.href) ? linkInfo.href : "#"}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex h-7 min-w-0 flex-1 items-center truncate rounded border bg-background px-2 text-xs text-link no-underline underline-offset-2 hover:underline"
+            className="flex h-7 pointer-coarse:h-11 min-w-0 flex-1 items-center truncate rounded border bg-background px-2 text-xs text-link no-underline underline-offset-2 hover:underline"
             title={linkInfo.href}
             onClick={(e) => {
               e.stopPropagation();
@@ -288,7 +292,7 @@ export function DocsLinkPopover({
           {!readOnly && (
             <>
               <button
-                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
+                className="inline-flex size-7 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
                 onClick={handleEdit}
                 aria-label={t.edit}
                 title={t.edit}
@@ -296,7 +300,7 @@ export function DocsLinkPopover({
                 <IconEdit size={14} />
               </button>
               <button
-                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
+                className="inline-flex size-7 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
                 onClick={handleRemove}
                 aria-label={t.remove}
                 title={t.remove}
@@ -313,7 +317,7 @@ export function DocsLinkPopover({
               ref={inputRef}
               type="url"
               aria-label={t.url}
-              className="h-7 min-w-0 flex-1 rounded border bg-background px-2 text-base md:pointer-fine:text-xs text-foreground outline-none focus:ring-1 focus:ring-ring"
+              className="h-7 pointer-coarse:h-11 min-w-0 flex-1 rounded border bg-background px-2 text-base md:pointer-fine:text-xs text-foreground outline-none focus:ring-1 focus:ring-ring"
               placeholder={t.placeholder}
               value={editUrl}
               onChange={(e) => {
@@ -323,7 +327,7 @@ export function DocsLinkPopover({
               onKeyDown={handleKeyDown}
             />
             <button
-              className="inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded bg-primary px-3 text-xs text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+              className="inline-flex h-7 pointer-coarse:h-11 shrink-0 cursor-pointer items-center justify-center rounded bg-primary px-3 text-xs text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
               onClick={handleApply}
               disabled={!editUrl.trim()}
             >

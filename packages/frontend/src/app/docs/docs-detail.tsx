@@ -26,6 +26,7 @@ import { matchesAny } from "@wafflebase/core/keymap";
 import { DocsView, type EditorAPI, type JumpHandle } from "./docs-view";
 import { DocsExportButton } from "./docs-export-button";
 import { DocsFormattingToolbar } from "./docs-formatting-toolbar";
+import { DocsHeaderViewMenu } from "./docs-view-options";
 import { useDocsZoomController } from "./docs-zoom";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import { useRightPanels } from "@/components/use-right-panels";
@@ -236,6 +237,11 @@ function DocsLayout({ documentId }: { documentId: string }) {
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
           actions={{
+            primary: (
+              <EditingChrome previewing={previewing}>
+                <DocsHeaderViewMenu editor={editor} zoom={zoom} />
+              </EditingChrome>
+            ),
             // The comments toggle is editing chrome, so a preview removes it
             // like the formatting toolbar — otherwise it is the one control
             // that could re-open the side panel *over* an open preview.
@@ -377,7 +383,6 @@ export function DocsDetail() {
   const {
     data: currentUser,
     isLoading,
-    isError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -389,7 +394,7 @@ export function DocsDetail() {
     return <Loader />;
   }
 
-  if (isError || !currentUser) {
+  if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
 

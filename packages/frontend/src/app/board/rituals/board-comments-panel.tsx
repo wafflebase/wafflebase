@@ -3,6 +3,7 @@ import { IconMessage } from "@tabler/icons-react";
 import { HeaderPanelToggle } from "@/components/site-header";
 import { CommentSidePanel } from "@/components/comments/components/CommentSidePanel";
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
+import { SIDE_PANEL_CLASS } from "@/components/side-panel-layout";
 import { boardAnchorLabel } from "./board-anchor";
 import { useBoardCollab } from "./board-collab-hook";
 import { boardRitualsMessages } from "./messages";
@@ -63,13 +64,13 @@ export function BoardCommentsPanel() {
 
   return (
     <aside
-      className="flex h-full w-72 flex-col border-l bg-background"
+      className={SIDE_PANEL_CLASS}
       aria-label={boardRitualsMessages().threadDetail}
     >
-      <header className="flex items-center justify-between border-b px-4 py-3">
+      <header className="flex items-center justify-between border-b px-4 py-3 pointer-coarse:px-1 pointer-coarse:py-0.5">
         <button
           type="button"
-          className="text-xs font-medium text-muted-foreground hover:text-foreground"
+          className="text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-3 pointer-coarse:text-sm"
           onClick={() => setActiveThreadId(null)}
         >
           &larr; {boardRitualsMessages().back}
@@ -79,7 +80,7 @@ export function BoardCommentsPanel() {
         </span>
         <button
           type="button"
-          className="h-6 w-6 rounded p-0 text-sm hover:bg-muted"
+          className="h-6 w-6 rounded p-0 text-sm hover:bg-muted pointer-coarse:size-11 pointer-coarse:text-lg"
           onClick={close}
           aria-label={boardRitualsMessages().closePanel}
         >

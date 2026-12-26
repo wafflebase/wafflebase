@@ -81,6 +81,7 @@ export const toolbarMessages = defineMessages({
         `Insert ${rows} by ${cols} table`,
     },
     find: {
+      open: "Find",
       placeholder: "Find...",
       label: "Find in sheet",
       previousMatch: "Previous match",
@@ -94,6 +95,8 @@ export const toolbarMessages = defineMessages({
       edit: (ref: string) => `Edit cell ${ref}`,
       cancel: "Cancel editing",
       confirm: "Confirm editing",
+      newLine: "New line",
+      formulaKeys: "Formula keys",
     },
     tabs: {
       sheets: "Sheets",
@@ -185,6 +188,7 @@ export const toolbarMessages = defineMessages({
         `${rows}×${cols} 표 삽입`,
     },
     find: {
+      open: "찾기",
       placeholder: "찾기...",
       label: "시트에서 찾기",
       previousMatch: "이전 결과",
@@ -198,6 +202,8 @@ export const toolbarMessages = defineMessages({
       edit: (ref: string) => `${ref} 셀 편집`,
       cancel: "편집 취소",
       confirm: "편집 확인",
+      newLine: "줄바꿈",
+      formulaKeys: "수식 키",
     },
     tabs: {
       sheets: "시트",

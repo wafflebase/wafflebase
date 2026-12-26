@@ -87,6 +87,9 @@ export const settingsMessages = defineMessages({
       modeHint: "Light, dark, or match your system.",
       theme: "Theme",
       themeHint: "Colors the sidebar and window frame. Editors follow the mode.",
+      textSize: "Text size",
+      textSizeHint:
+        "Menus, lists and chat. Documents have their own zoom.",
       modes: {
         light: "Light",
         dark: "Dark",
@@ -203,6 +206,9 @@ export const settingsMessages = defineMessages({
       modeHint: "라이트, 다크 또는 시스템 설정에 맞춥니다.",
       theme: "테마",
       themeHint: "사이드바와 창 테두리의 색입니다. 편집기는 모드를 따릅니다.",
+      textSize: "글자 크기",
+      textSizeHint:
+        "메뉴, 목록, 채팅의 글자 크기입니다. 문서 내용은 문서의 확대/축소로 조절하세요.",
       modes: {
         light: "라이트",
         dark: "다크",

@@ -90,6 +90,7 @@ function stubEditor(): NoteEditorAPI {
     outdentList: vi.fn(),
     insertImageFiles: vi.fn(),
     focus: vi.fn(),
+    startEditing: vi.fn(),
   } as unknown as NoteEditorAPI;
 }
 
@@ -120,6 +121,15 @@ vi.mock("@/app/notes/notes-view", async () => {
     },
   };
 });
+
+/** The shared document's text, which decides how a phone opens it. */
+const note: { root: { content: string } } = { root: { content: "" } };
+const noteDoc = { getRoot: () => note.root };
+vi.mock("@yorkie-js/react", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createDocumentSelector:
+    () => (select: (s: { doc: unknown }) => unknown) => select({ doc: noteDoc }),
+}));
 
 /** Set to make the stubbed share-token upload reject, as the real one does. */
 const uploadFailure: { current: Error | null } = { current: null };
@@ -178,6 +188,7 @@ beforeEach(() => {
   setViewportWidth(1024);
   window.localStorage.clear();
   viewProps.current = {};
+  note.root = { content: "" };
   uploadFailure.current = null;
   toastError.mockClear();
   setShowCursors.mockClear();
@@ -241,6 +252,23 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     setViewportWidth(375);
     await renderLayout("editor");
     expect(viewProps.current.viewMode).toBe("edit");
+  });
+
+  it("opens a written note for reading on a phone, with Edit and Done", async () => {
+    window.localStorage.setItem("wafflebase:notes:viewMode", "both");
+    note.root = { content: "# Trip plan" };
+    setViewportWidth(375);
+    const user = userEvent.setup();
+    await renderLayout("editor");
+    expect(viewProps.current.viewMode).toBe("view");
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(viewProps.current.viewMode).toBe("edit");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(viewProps.current.viewMode).toBe("view");
+    expect(window.localStorage.getItem("wafflebase:notes:viewMode")).toBe(
+      "both",
+    );
   });
 
   it("starts in edit mode below the dock width, split from it", async () => {

@@ -30,6 +30,7 @@ import { useIsWorkspaceOwner } from "@/components/moderation/use-moderation";
 import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
 import { useFlashMessage } from "./use-flash-message";
+import { useLogViewport } from "./use-log-viewport";
 import { useTooFarNotice } from "./use-too-far-notice";
 import {
   useChannels,
@@ -222,6 +223,7 @@ export function ThreadView({
       ?.querySelector<HTMLElement>("textarea")
       ?.focus({ preventScroll: true });
   }, []);
+  useLogViewport({ scrollRef, composerRef, atBottomRef, onScroll });
 
   // The root is a row too, first in the order. No Escape handler: Esc in
   // a thread belongs to the page, which closes the thread.

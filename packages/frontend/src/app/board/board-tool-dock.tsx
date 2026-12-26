@@ -553,7 +553,7 @@ export function BoardToolDock({
         collisionPadding={12}
         data-canvas-toolbar=""
         aria-label={t.moreTools}
-        className="flex w-auto max-w-[calc(100vw-2rem)] flex-wrap items-center gap-0.5 p-1"
+        className="flex w-auto max-w-[calc(100vw-2rem)] flex-wrap items-center gap-0.5 p-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
         // A tool picked here closes the popover, so the canvas is free
         // for it; a control that opens a menu of its own keeps it open,
         // or its menu would unmount with it.

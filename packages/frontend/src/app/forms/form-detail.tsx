@@ -1101,7 +1101,7 @@ function UnlinkedBanner({
  */
 export function FormDetail() {
   const { id } = useParams();
-  const { data: currentUser, isLoading, isError } = useQuery({
+  const { data: currentUser, isLoading } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
     retry: false,
@@ -1109,7 +1109,7 @@ export function FormDetail() {
   });
 
   if (isLoading) return <Loader />;
-  if (isError || !currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) return <Navigate to="/login" replace />;
   if (!currentUser.username || !currentUser.email) return <Loader />;
 
   return (

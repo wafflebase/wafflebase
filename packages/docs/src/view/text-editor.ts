@@ -264,6 +264,14 @@ export class TextEditor {
    * stay enabled so readers can review the document. See issue #482.
    */
   private readOnly = false;
+  /** Read-only for now: a phone's reading mode, which the user can leave. */
+  private reading = false;
+  /** Whether edits are refused, for good (`readOnly`) or for now (`reading`). */
+  private get viewOnly(): boolean {
+    return this.readOnly || this.reading;
+  }
+  /** Whether the press being handled came from a finger or a pen. */
+  private touchPress = false;
   /**
    * Whether the host stores the paragraph fields only a presentation has. A
    * document does not, so a paste into one leaves them behind; kept, they
@@ -654,7 +662,7 @@ export class TextEditor {
     // read-only and `initialize()` neuters the `EditorAPI` entry point, but
     // this class is publicly exported and the guard belongs on the mutator
     // rather than on each of its call sites.
-    if (this.readOnly) return false;
+    if (this.viewOnly) return false;
     if (!this.styleBuffer) return false;
     if (!this.selection.hasSelection() || !this.selection.range) return false;
     this.saveSnapshot();
@@ -891,6 +899,7 @@ export class TextEditor {
     this.textarea.setAttribute('autocorrect', 'off');
     this.textarea.setAttribute('autocapitalize', 'off');
     this.textarea.setAttribute('autocomplete', 'off');
+    this.syncInputMode();
     container.appendChild(this.textarea);
 
     this.textarea.addEventListener('input', this.handleInput);
@@ -906,7 +915,52 @@ export class TextEditor {
   }
 
   focus(): void {
-    this.textarea.focus();
+    // The paint pass scrolls the caret into view; the browser's own reveal
+    // would move the page under the software keyboard.
+    this.textarea.focus({ preventScroll: true });
+  }
+
+  blur(): void {
+    this.textarea.blur();
+  }
+
+  /** Enter or leave reading mode: edits refused, taps never take focus. */
+  setReading(reading: boolean): void {
+    this.reading = reading;
+    this.borderDragState = null;
+    this.syncInputMode();
+  }
+
+  /** Focus without edits (copy from a menu) must not raise the keyboard. */
+  private syncInputMode(): void {
+    this.textarea.inputMode = this.viewOnly ? 'none' : '';
+  }
+
+  /** Whether the last press came from a finger or a pen. */
+  isTouchPress(): boolean {
+    return this.touchPress;
+  }
+
+  /**
+   * Copy the selection from a menu. WebKit runs `execCommand('copy')` only
+   * over a real selection, so the hidden textarea lends it one;
+   * `handleCopy` writes what is actually copied.
+   */
+  copySelection(): void {
+    // With nothing to copy, the lent space itself would reach the clipboard.
+    if (!this.selection.hasSelection() && !this.imageSelectionProvider?.()) return;
+    const hadFocus = document.activeElement === this.textarea;
+    this.focus();
+    if (!this.composition.active) {
+      this.textarea.value = ' ';
+      this.textarea.select();
+    }
+    try {
+      document.execCommand('copy');
+    } finally {
+      if (!this.composition.active) this.textarea.value = '';
+      if (this.reading && !hadFocus) this.blur();
+    }
   }
 
   /**
@@ -962,7 +1016,7 @@ export class TextEditor {
   insertText(text: string): void {
     if (text === '') return;
     // View-only mode: block programmatic text injection, mirroring handleInput.
-    if (this.readOnly) return;
+    if (this.viewOnly) return;
     this.flushHangul();
     this.saveSnapshot();
     // Delete + insert are one undo unit, as on the keyboard path.
@@ -1018,7 +1072,7 @@ export class TextEditor {
   private handleCompositionStart = (): void => {
     // View-only mode: never begin a composition so no IME text is committed
     // on compositionend (its `active` guard then makes the end a no-op).
-    if (this.readOnly) return;
+    if (this.viewOnly) return;
     // A large paste is mid-yield; its write owns the caret. See `pasting`.
     // The `handleKeyDown` guard does not cover this: an IME dispatches
     // keydown with keyCode 229 and `preventDefault()` on it does not
@@ -1094,7 +1148,7 @@ export class TextEditor {
     // View-only mode: never write to the model. Drop whatever the browser
     // put in the hidden textarea (e.g. a stray keystroke while focused for
     // copy) so nothing is inserted.
-    if (this.readOnly) {
+    if (this.viewOnly) {
       this.textarea.value = '';
       return;
     }
@@ -1228,7 +1282,7 @@ export class TextEditor {
     // plain Cmd/Ctrl+C fall through to the browser `copy` event (handleCopy
     // stays enabled). Everything else — typing, deletion, formatting,
     // undo/redo, paste — is a no-op so the document can't be mutated.
-    if (this.readOnly) {
+    if (this.viewOnly) {
       const isNav =
         key === 'ArrowLeft' || key === 'ArrowRight' ||
         key === 'ArrowUp' || key === 'ArrowDown' ||
@@ -1368,7 +1422,7 @@ export class TextEditor {
         return true;
       case 'findReplace':
         // View-only has no replace: answer with plain find.
-        if (this.readOnly) this.onFindRequest?.();
+        if (this.viewOnly) this.onFindRequest?.();
         else this.onFindReplaceRequest?.();
         return true;
       case 'findNext':
@@ -1510,7 +1564,7 @@ export class TextEditor {
   private handleCut = (e: ClipboardEvent): void => {
     // View-only mode: cutting would delete content — block it. (Copy is
     // still available via the separate `copy` event / Cmd/Ctrl+C.)
-    if (this.readOnly) {
+    if (this.viewOnly) {
       e.preventDefault();
       return;
     }
@@ -1748,7 +1802,7 @@ export class TextEditor {
     // stale paste land in the shared CRDT.
     if (this.disposed) return;
     // View-only mode: block programmatic paste, mirroring handlePaste.
-    if (this.readOnly) return;
+    if (this.viewOnly) return;
     // A large paste is already mid-yield; a second one would interleave,
     // and its `finally` would clear `pasting` while the first is still
     // pending. Mirrors handlePaste.
@@ -1759,7 +1813,7 @@ export class TextEditor {
 
   private handlePaste = (e: ClipboardEvent): void => {
     // View-only mode: pasting would insert content — block it.
-    if (this.readOnly) {
+    if (this.viewOnly) {
       e.preventDefault();
       return;
     }
@@ -1926,7 +1980,7 @@ export class TextEditor {
    * an image would do nothing, where before it opened the link.
    */
   recordReadOnlyLinkAtMouse(e: MouseEvent): void {
-    if (!this.readOnly) return;
+    if (!this.viewOnly) return;
     this.readOnlyPendingLinkHref = this.getLinkHrefAtMouse(e) ?? null;
   }
 
@@ -1943,6 +1997,7 @@ export class TextEditor {
   enableTouchHold(): void {
     if (this.touchHoldEnabled) return;
     this.touchHoldEnabled = true;
+    this.container.addEventListener('pointerdown', this.notePointerType, true);
     this.container.addEventListener('touchstart', this.handleTouchStart, { passive: true });
     this.container.addEventListener('touchmove', this.handleTouchMove, { passive: true });
     // Not passive: a fired hold cancels the compatibility mouse events,
@@ -1953,6 +2008,10 @@ export class TextEditor {
     this.container.addEventListener('mousedown', this.endLateMenuWindow, true);
     this.container.addEventListener('keydown', this.endLateMenuWindow, true);
   }
+
+  private notePointerType = (e: PointerEvent): void => {
+    this.touchPress = e.pointerType !== 'mouse';
+  };
 
   private touchHoldEnabled = false;
   private touchHold: {
@@ -2001,26 +2060,38 @@ export class TextEditor {
     hold.timer = setTimeout(() => {
       hold.timer = null;
       this.fireTouchHold(hold);
-      // The menus listen for `contextmenu` on the docs container; aim it
-      // at whatever is under the finger so it bubbles the same way a
-      // native one would.
-      const under = document.elementFromPoint(hold.x, hold.y);
-      const target = under && this.container.contains(under) ? under : this.container;
-      this.dispatchingContextMenu = true;
-      try {
-        target.dispatchEvent(new MouseEvent('contextmenu', {
-          bubbles: true,
-          cancelable: true,
-          clientX: hold.x,
-          clientY: hold.y,
-          button: 2,
-        }));
-      } finally {
-        this.dispatchingContextMenu = false;
-      }
+      this.openTouchMenu(hold.x, hold.y);
     }, TextEditor.TOUCH_HOLD_MS);
     this.touchHold = hold;
   };
+
+  /**
+   * Ask the host for its context menu at a client point. The menus listen for
+   * `contextmenu` on the docs container; aim it at whatever is under the
+   * finger so it bubbles the same way a native one would.
+   */
+  openTouchMenu(clientX: number, clientY: number): void {
+    const under = document.elementFromPoint(clientX, clientY);
+    const target = under && this.container.contains(under) ? under : this.container;
+    this.dispatchingContextMenu = true;
+    try {
+      target.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+        button: 2,
+      }));
+    } finally {
+      this.dispatchingContextMenu = false;
+    }
+  }
+
+  /** Put the caret where a click at this client point would. */
+  placeCaretAt(clientX: number, clientY: number): void {
+    this.clickCount = 1;
+    this.placeAtPointer(new MouseEvent('mousedown', { clientX, clientY }), false);
+  }
 
   private handleTouchMove = (e: TouchEvent): void => {
     const hold = this.touchHold;
@@ -2183,9 +2254,13 @@ export class TextEditor {
 
     e.preventDefault();
 
-    // Table border resize is an edit — skip it in view-only mode.
+    // Table border resize is an edit — skip it in view-only mode. A reflowed
+    // table is not the size it has on its page, so a drag there would write
+    // the phone's row height into the document.
     // Check for border resize drag
-    const tableInfo = this.readOnly ? null : this.resolveTableFromMouse(e);
+    const tableInfo = this.viewOnly || this.getPaginatedLayout().continuous
+      ? null
+      : this.resolveTableFromMouse(e);
     if (tableInfo) {
       const tableData = this.doc.getBlock(tableInfo.tableBlockId).tableData;
       const hit = detectTableBorder(
@@ -2216,7 +2291,9 @@ export class TextEditor {
     }
 
     this.flushHangul();
-    this.focus();
+    // A tap in a view-only document has nothing to type into, and focus is
+    // what raises the software keyboard.
+    if (!(this.viewOnly && this.touchPress)) this.focus();
     this.isMouseDown = true;
 
     // Track click count for double/triple click
@@ -2249,7 +2326,7 @@ export class TextEditor {
     // Entering a header/footer is an edit-context change (and can create
     // the region via ensureHeader/ensureFooter), so it is view-only-gated;
     // in read-only the body stays the sole selectable/copyable context.
-    if (!this.readOnly) {
+    if (!this.viewOnly) {
       const at = this.containerPoint(e.clientX, e.clientY);
       const s = this.getScaleFactor();
       const canvasX = (at.x + this.container.scrollLeft) / s;
@@ -2459,7 +2536,7 @@ export class TextEditor {
   private handleMouseMove = (e: MouseEvent): void => {
     // View-only mode: no border-resize cursor (resize is disabled). Show a
     // pointer over links, a text I-beam elsewhere, and keep drag selection.
-    if (this.readOnly) {
+    if (this.viewOnly) {
       const href = this.getLinkHrefAtMouse(e);
       this.setCanvasCursor(href ? 'pointer' : 'text');
       if (this.isMouseDown && this.selection.range) {
@@ -2539,7 +2616,7 @@ export class TextEditor {
     // View-only mode: a pure click (no drag → collapsed selection) on a
     // link follows it. A drag creates a non-collapsed range, so text
     // selection over/around links still works.
-    if (this.readOnly && this.readOnlyPendingLinkHref) {
+    if (this.viewOnly && this.readOnlyPendingLinkHref) {
       const href = this.readOnlyPendingLinkHref;
       this.readOnlyPendingLinkHref = null;
       const range = this.selection.range;
@@ -2590,6 +2667,43 @@ export class TextEditor {
     (this.requestRenderNoCursorScroll ?? this.requestRender)();
   }
 
+  /** The pointer's x while a touch handle is dragged, for the edge scroll. */
+  private handleDragX: number | null = null;
+
+  /**
+   * Start dragging the touch handle at `edge` of the selection: the other end
+   * is held and this one follows {@link moveHandleDrag}, as a mouse drag does.
+   */
+  beginHandleDrag(edge: 'start' | 'end'): boolean {
+    const range = this.selection.getNormalizedRange(this.getLayout());
+    if (!range || range.tableCellRange) return false;
+    const held = edge === 'start' ? range.end : range.start;
+    const moved = edge === 'start' ? range.start : range.end;
+    this.selection.setRange({ anchor: held, focus: moved });
+    this.selection.rawAnchor = held;
+    this.isMouseDown = true;
+    return true;
+  }
+
+  moveHandleDrag(clientX: number, clientY: number): void {
+    if (!this.isMouseDown) return;
+    this.handleDragX = clientX;
+    this.lastMouseClientY = clientY;
+    this.updateDragSelection(clientX, clientY);
+    this.startDragScroll();
+  }
+
+  endHandleDrag(): void {
+    this.isMouseDown = false;
+    this.handleDragX = null;
+    this.stopDragScroll();
+  }
+
+  /** A selection change leaves the layout valid; repaint without measuring. */
+  private renderSelection(): void {
+    (this.requestCursorRender ?? this.requestRender)();
+  }
+
   private updateDragSelection(clientX: number, clientY: number): void {
     // Header/footer drag selection
     if (this.editContext !== 'body') {
@@ -2616,7 +2730,7 @@ export class TextEditor {
           snapped.focus,
           snapped.focus.lineAffinity ?? result.lineAffinity,
         );
-        this.requestRender();
+        this.renderSelection();
       }
       return;
     }
@@ -2684,7 +2798,7 @@ export class TextEditor {
             focus: pos,
           });
           this.cursor.moveTo(pos, result.lineAffinity);
-          this.requestRender();
+          this.renderSelection();
           return;
         }
       }
@@ -2694,7 +2808,7 @@ export class TextEditor {
         snapped.focus,
         snapped.focus.lineAffinity ?? result.lineAffinity,
       );
-      this.requestRender();
+      this.renderSelection();
     }
   }
 
@@ -2749,7 +2863,7 @@ export class TextEditor {
         // A text box does not scroll; there the pointer still names the focus.
         if (this.container.scrollTop !== before) {
           this.updateDragSelection(
-            this.container.getBoundingClientRect().left + 1,
+            this.handleDragX ?? this.container.getBoundingClientRect().left + 1,
             this.lastMouseClientY,
           );
         }
@@ -6682,6 +6796,7 @@ export class TextEditor {
     this.container.removeEventListener('mousemove', this.handleMouseMove);
     this.container.removeEventListener('mouseup', this.handleMouseUp);
     this.cancelTouchHold();
+    this.container.removeEventListener('pointerdown', this.notePointerType, true);
     this.container.removeEventListener('touchstart', this.handleTouchStart);
     this.container.removeEventListener('touchmove', this.handleTouchMove);
     this.container.removeEventListener('touchend', this.handleTouchEnd);

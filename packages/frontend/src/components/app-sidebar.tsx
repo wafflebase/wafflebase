@@ -214,7 +214,7 @@ export function AppSidebar({
         <NavUser user={me!} />
       </SidebarFooter>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent aria-describedby={undefined}>
+        <DialogContent phone="sheet" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>{t.sidebar.createWorkspace}</DialogTitle>
           </DialogHeader>
@@ -229,6 +229,7 @@ export function AppSidebar({
               placeholder={t.sidebar.workspaceName}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
+              enterKeyHint="done"
               autoFocus
             />
             <DialogFooter className="mt-4">

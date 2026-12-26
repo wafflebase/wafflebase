@@ -54,6 +54,29 @@ describe("createStickyPlusHandles", () => {
     return { container, handles, onAdd, state, fire };
   }
 
+  it("gives a fingertip 44px targets clear of the resize and rotate handles", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      const { handles } = mount();
+      const box = (dir: string) => {
+        const b = handles.element.querySelector<HTMLElement>(`[data-direction="${dir}"]`)!;
+        const w = parseFloat(b.style.width);
+        return {
+          w,
+          left: parseFloat(b.style.left) + parseFloat(b.style.marginLeft),
+          top: parseFloat(b.style.top) + parseFloat(b.style.marginTop),
+        };
+      };
+      // The sticky is 0..100; each handle keeps 22px of slack round it, and
+      // the rotate handle sits 24px above the top edge.
+      expect(box("right")).toEqual({ w: 44, left: 122, top: 28 });
+      expect(box("down")).toEqual({ w: 44, left: 28, top: 122 });
+      expect(box("up")).toEqual({ w: 44, left: 28, top: -(24 + 22 + 44) });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   const shown = (layer: HTMLElement) => layer.style.display !== "none";
 
   it("shows four handles round one selected sticky; a click adds on that side", () => {

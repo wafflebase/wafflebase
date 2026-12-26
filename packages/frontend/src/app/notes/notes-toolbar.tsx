@@ -14,6 +14,7 @@ import {
   type NoteKeymap,
   type NoteHeadingLevel,
 } from "@wafflebase/notes";
+import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import {
   Tooltip,
@@ -35,6 +36,7 @@ import {
   ToolbarButton,
 } from "@/components/ui/toolbar";
 import { TableGridPicker } from "@/components/table-grid-picker";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
 import { ariaKeyShortcuts, formatCombo, isMac } from "@wafflebase/core/keymap";
@@ -521,9 +523,10 @@ function MobileOverflowMenu({
  * Two layouts. Above the mobile breakpoint the formatting group is the full
  * inline row and the modes are Editor / Split / Preview. Below it, only
  * undo/redo, the text style and the inline text formats stay on the strip —
- * the rest moves into `MobileOverflowMenu` — and the modes collapse to one
- * Preview toggle, Split being a two-pane layout. See the `isMobile` branches
- * for why each is the way it is.
+ * the rest moves into `MobileOverflowMenu` — and the modes collapse to Edit
+ * and Done, Split being a two-pane layout (a viewer keeps a Preview toggle).
+ * On a touch phone the strip sits below the source while editing, right above
+ * the keyboard. See the `isMobile` branches for why each is the way it is.
  */
 export function NotesToolbar({
   mode,
@@ -633,6 +636,12 @@ export function NotesToolbar({
   }, [editor]);
 
   const canFormat = !readOnly && mode !== "view";
+  // The app's frame ends where the software keyboard starts, so the bottom of
+  // the frame is right above it. For the whole edit rather than only while the
+  // keyboard is up: opening a menu puts the keyboard away, and the strip must
+  // not jump to the other end of the screen from under the menu.
+  const coarse = useCoarsePointer();
+  const atBottom = coarse && isMobile && canFormat;
   // Vim mode binds the formatting keys on a Mac only (Ctrl-B / Ctrl-I are
   // vim's own keys elsewhere — `formattingBindings` in `packages/notes`), so a
   // tooltip only advertises a shortcut the editor will actually honour.
@@ -651,7 +660,10 @@ export function NotesToolbar({
     <Toolbar
       role="toolbar"
       aria-label={t.label}
-      className="overflow-hidden"
+      className={cn("overflow-hidden", atBottom && "order-last border-t border-b-0")}
+      // A press on a control must not take focus from the source: the keyboard
+      // would close and reopen at every tap.
+      onMouseDown={atBottom ? (e) => e.preventDefault() : undefined}
     >
       {canFormat && editor && (
         <Toolbar className="min-w-0 flex-1 border-b-0 bg-transparent p-0 pointer-coarse:py-0">
@@ -832,16 +844,18 @@ export function NotesToolbar({
         )}
         {isMobile ? (
           // Split is not offered on a phone (a fixed two-pane split is ~187px
-          // a pane at 375px; both mounting routes demote a stored `both` to
-          // `edit`), which leaves two modes — so one toggle: pressed reads the
-          // rendered note, released edits the source.
-          <TooltipToggle
-            label={t.modes.view}
-            pressed={mode === "view"}
-            onToggle={() => onModeChange(mode === "view" ? "edit" : "view")}
-          >
-            <IconEye size={16} />
-          </TooltipToggle>
+          // a pane at 375px), which leaves reading and editing: Edit below,
+          // Done at the far right. A viewer edits nothing, so it keeps one
+          // toggle: pressed reads the note, released shows the source.
+          readOnly && (
+            <TooltipToggle
+              label={t.modes.view}
+              pressed={mode === "view"}
+              onToggle={() => onModeChange(mode === "view" ? "edit" : "view")}
+            >
+              <IconEye size={16} />
+            </TooltipToggle>
+          )
         ) : (
           <div
             role="group"
@@ -867,81 +881,110 @@ export function NotesToolbar({
           </div>
         )}
         {!isMobile && <ToolbarSeparator />}
-        <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
-                <ToolbarButton aria-label={t.editorSettings}>
-                  <IconAdjustmentsHorizontal size={16} />
-                </ToolbarButton>
-              </DropdownMenuTrigger>
-            </TooltipTrigger>
-            <TooltipContent>{t.editorSettings}</TooltipContent>
-          </Tooltip>
-          <DropdownMenuContent align="end" className="w-52">
-            {!readOnly && (
-              <>
-                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                  {t.keyboard}
-                </DropdownMenuLabel>
-                {KEYMAPS.map((key) => (
-                  <DropdownMenuCheckboxItem
-                    key={key}
-                    checked={keymap === key}
-                    onCheckedChange={() => {
-                      if (key !== keymap) onKeymapChange(key);
-                    }}
-                  >
-                    {keymapLabel(key)}
-                  </DropdownMenuCheckboxItem>
-                ))}
-                <DropdownMenuSeparator />
-              </>
-            )}
-            {/*
-              Display only: every client records authorship, so this decides
-              what you see, not what you leave behind. The title still says
-              that a name is recorded — it is the part a user cannot see, and
-              it is durable (it goes into the note's content, readable by
-              anyone who can read the note), so this menu is where they find
-              out.
-            */}
-            <DropdownMenuCheckboxItem
-              checked={showAuthors}
-              onCheckedChange={(next) => onShowAuthorsChange(next)}
-              className="gap-2"
-              title={t.showAuthorsHint}
-            >
-              <IconUserCode size={16} />
-              {t.showAuthors}
-            </DropdownMenuCheckboxItem>
-            {/*
-              The preview's presence layer. Unlike "Show authors" this is on
-              by default — a note on screen is usually being presented — and
-              it belongs in the same menu because it is the same kind of
-              setting: what this reader sees, stored per browser, writing
-              nothing into the note.
-            */}
-            <DropdownMenuCheckboxItem
-              checked={cursorsOn}
-              onCheckedChange={(next) => handleShowCursorsChange(next)}
-              className="gap-2"
-              title={t.showCursorsHint}
-            >
-              <IconUsers size={16} />
-              {t.showCursors}
-            </DropdownMenuCheckboxItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {/* Last, at the far right edge, where the Docs, Sheets and Slides
-            phone toolbars pin their ⋮ too: mid-strip, ahead of Preview and
-            Editor settings, it was the one editor whose ⋮ moved. */}
+        {/* A phone's strip has no room for it beside the formats while
+            editing; it is one tap away on the reading side. */}
+        {!(isMobile && canFormat) && (
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <ToolbarButton aria-label={t.editorSettings}>
+                    <IconAdjustmentsHorizontal size={16} />
+                  </ToolbarButton>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>{t.editorSettings}</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-52">
+              {!readOnly && (
+                <>
+                  <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                    {t.keyboard}
+                  </DropdownMenuLabel>
+                  {KEYMAPS.map((key) => (
+                    <DropdownMenuCheckboxItem
+                      key={key}
+                      checked={keymap === key}
+                      onCheckedChange={() => {
+                        if (key !== keymap) onKeymapChange(key);
+                      }}
+                    >
+                      {keymapLabel(key)}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {/*
+                Display only: every client records authorship, so this decides
+                what you see, not what you leave behind. The title still says
+                that a name is recorded — it is the part a user cannot see, and
+                it is durable (it goes into the note's content, readable by
+                anyone who can read the note), so this menu is where they find
+                out.
+              */}
+              <DropdownMenuCheckboxItem
+                checked={showAuthors}
+                onCheckedChange={(next) => onShowAuthorsChange(next)}
+                className="gap-2"
+                title={t.showAuthorsHint}
+              >
+                <IconUserCode size={16} />
+                {t.showAuthors}
+              </DropdownMenuCheckboxItem>
+              {/*
+                The preview's presence layer. Unlike "Show authors" this is on
+                by default — a note on screen is usually being presented — and
+                it belongs in the same menu because it is the same kind of
+                setting: what this reader sees, stored per browser, writing
+                nothing into the note.
+              */}
+              <DropdownMenuCheckboxItem
+                checked={cursorsOn}
+                onCheckedChange={(next) => handleShowCursorsChange(next)}
+                className="gap-2"
+                title={t.showCursorsHint}
+              >
+                <IconUsers size={16} />
+                {t.showCursors}
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        {/* At the right edge, where the Docs, Sheets and Slides phone
+            toolbars pin their ⋮ too, with only Done after it. */}
         {isMobile && canFormat && editor && (
           <MobileOverflowMenu
             editor={editor}
             formats={formats}
             onPickImage={() => imageInputRef.current?.click()}
           />
+        )}
+        {isMobile && !readOnly && (
+          <Button
+            variant={mode === "view" ? "default" : "ghost"}
+            size="sm"
+            className={cn("min-w-11", mode !== "view" && "px-2 font-semibold text-primary")}
+            onClick={() => {
+              if (mode !== "view") {
+                onModeChange("view");
+                return;
+              }
+              // Before the host re-renders: iOS raises its keyboard only for
+              // a focus taken inside the tap's own handler.
+              editor?.startEditing();
+              onModeChange("edit");
+            }}
+          >
+            {mode === "view" ? (
+              <>
+                <IconPencil size={16} aria-hidden="true" />
+                {t.startEditing}
+              </>
+            ) : (
+              t.doneEditing
+            )}
+          </Button>
         )}
       </div>
     </Toolbar>

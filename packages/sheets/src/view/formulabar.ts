@@ -12,10 +12,18 @@ import { extractTokens } from '../formula/formula';
 import { Theme, ThemeKey, getThemeColor, getFormulaRangeColor } from './theme';
 import { setTextRange, toTextRange } from './utils/textrange';
 import { escapeHTML } from './utils/html';
+import { fitTouchInputFont, isCoarsePointer } from './utils/touch-input-font';
 import { sheetsViewMessages } from './worksheet.messages';
 
-export const FormulaBarHeight = 23;
-export const FormulaBarMargin = 10;
+/**
+ * The formula bar's row and the margin above and below it. A finger gets the
+ * whole space as the row: a 44px target where a mouse has 23px in 43.
+ */
+export function formulaBarMetrics(): { height: number; margin: number } {
+  return isCoarsePointer()
+    ? { height: 44, margin: 0 }
+    : { height: 23, margin: 10 };
+}
 
 /**
  * Where a name-box entry asks to go. Whole columns and whole rows are their
@@ -132,8 +140,10 @@ export class FormulaBar {
     this.readOnly = readOnly;
 
     this.container = document.createElement('div');
-    this.container.style.height = `${FormulaBarHeight}px`;
-    this.container.style.margin = `${FormulaBarMargin}px 0px`;
+    const { height, margin } = formulaBarMetrics();
+    this.container.style.boxSizing = 'border-box';
+    this.container.style.height = `${height}px`;
+    this.container.style.margin = `${margin}px 0px`;
     this.container.style.display = 'flex';
     this.container.style.alignItems = 'center';
     this.container.style.borderTop = `1px solid ${getThemeColor(this.theme, 'cellBorderColor')}`;
@@ -157,6 +167,7 @@ export class FormulaBar {
     this.nameBox.style.margin = '0';
     this.nameBox.style.textAlign = 'center';
     this.nameBox.style.font = '12px Arial';
+    fitTouchInputFont(this.nameBox);
     this.nameBox.style.color = getThemeColor(this.theme, 'cellTextColor');
     this.nameBox.style.caretColor = getThemeColor(this.theme, 'cellTextColor');
     this.nameBox.style.backgroundColor = 'transparent';
@@ -182,6 +193,11 @@ export class FormulaBar {
     this.formulaInput.style.overflow = 'hidden';
     this.formulaInput.style.whiteSpace = 'nowrap';
     this.formulaInput.style.lineHeight = '12px';
+    if (isCoarsePointer()) {
+      fitTouchInputFont(this.formulaInput);
+      this.formulaInput.style.height = '100%';
+      this.formulaInput.style.lineHeight = `${height - 2}px`;
+    }
     this.container.appendChild(this.formulaInput);
 
     this.boundHandleInput = this.handleInput.bind(this);

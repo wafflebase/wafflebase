@@ -11,6 +11,8 @@ import { useEffect, useRef, type MutableRefObject } from "react";
 import { toast } from "sonner";
 
 import { CommentComposer } from "@/components/comments/components/CommentComposer";
+import { usePanelsDocked } from "@/lib/breakpoints";
+import { cn } from "@/lib/utils";
 import type { BoardAnchor } from "@/types/comments";
 import type { YorkieBoardStore } from "../yorkie-board-store";
 import type { HandTool } from "../board-hand";
@@ -136,6 +138,8 @@ export function BoardRituals({
   ]);
 
   const canAct = !readOnly && !!collab?.user;
+  // Below `dock` the composer is a bottom sheet, like the comments panel.
+  const docked = usePanelsDocked();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -436,11 +440,23 @@ export function BoardRituals({
       />
       {pending && collab && canAct && (
         <div
-          className="absolute z-20 w-72 max-w-[90%] rounded-md border bg-background p-3 shadow-lg"
-          style={{
-            left: Math.max(8, pending.screen.x + 16),
-            top: Math.max(8, pending.screen.y - 8),
-          }}
+          data-board-comment-composer=""
+          className={cn(
+            "border bg-background p-3 shadow-lg",
+            docked
+              ? "absolute z-20 w-72 max-w-[90%] rounded-md"
+              : "fixed inset-x-0 bottom-(--keyboard-inset) z-40 rounded-t-xl border-x-0 border-b-0 pb-[calc(0.75rem+var(--safe-bottom))]",
+          )}
+          // Kept inside the canvas on every side: 18rem wide, about 11rem
+          // tall with its buttons.
+          style={
+            docked
+              ? {
+                  left: `max(8px, min(${pending.screen.x + 16}px, 100% - 18rem - 8px))`,
+                  top: `max(8px, min(${pending.screen.y - 8}px, 100% - 11rem - 8px))`,
+                }
+              : undefined
+          }
           onPointerDown={(e) => e.stopPropagation()}
         >
           <CommentComposer

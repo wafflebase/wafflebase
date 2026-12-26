@@ -34,7 +34,9 @@ system 19/40 (findings F1–F20, P-1–P-8, recorded in the task file).
   effective percentage, gesture / shortcut zooms flash a transient readout
   that is also announced to assistive tech.
 - **Browser / OS zoom is never cancelled** (WCAG 1.4.4): a desktop document
-  opens at an absolute size, so page zoom enlarges content.
+  opens at an absolute size, so page zoom enlarges content. The iOS app is the
+  exception, with a text size of its own
+  ([mobile-experience.md](mobile-experience.md) §1).
 - **Remembered per viewer.** Zoom is restored per user, per document, per
   device class. It is never written to the Yorkie document.
 
@@ -115,7 +117,8 @@ and `attachPinchZoom(el, opts)`, each returning a detach function.
 |---|---|---|
 | board | Fit (frame all content) | yes |
 | slides | Fit | yes |
-| doc | desktop: 100%; phone (`useIsMobile`): Fit width | yes ("Fit width") |
+| doc, on pages | desktop: 100%; phone (`useIsMobile`): Fit width | yes ("Fit width") |
+| doc, reflowed (a phone's default) | 100% text scale | no |
 | sheet | 100% | no |
 | notes | 100% | no |
 | pdf | Fit width | yes |
@@ -244,7 +247,8 @@ respects `prefers-reduced-motion`.
   Fit; the `≤ 1` clamp applies only at Fit. Rulers scale with the page and
   are hidden only at Fit below 1 on phone. Caret, IME textarea, selection,
   comment markers, link popover and drag guides follow the scale. The slides
-  text-box editor's use of `getScaleFactor` keeps its current meaning.
+  text-box editor's use of `getScaleFactor` keeps its current meaning. On a
+  phone the zoom is by default the text's scale; see "Docs on a phone".
 - **Notes** — zoom scales the CodeMirror font size through a Compartment
   (14px × zoom) so text reflows, and the rendered preview's type by the
   same factor (`--note-zoom` on the preview, multiplied into its prose
@@ -264,6 +268,49 @@ respects `prefers-reduced-motion`.
   with document zoom. Actual Size keeps no accelerator: `Mod+Alt+0` is
   Docs' "Reset block to paragraph", and a menu accelerator wins over the
   page.
+
+### Docs on a phone
+
+A page fitted to a phone is about 43% of its size: legible only after a
+pinch, and then wider than the screen. So a touch phone (`isTouchPhone`, held
+either way) shows a document **reflowed** and opens it **for reading**.
+Tablets and desktops keep pages and open for editing.
+
+**Reflow** (`EditorAPI.setViewMode('reflow')`, `view/reflow.ts`) is a layout,
+not a format: nothing is written to the document, and peers and exports keep
+their pages.
+
+- The page setup is a virtual one, as wide as the viewport at the current
+  text scale with 16px sides. `paginateLayout(…, { continuous: true })` puts
+  everything on one page as tall as its content, so hit testing, selection
+  and peers' carets run through the code that serves real pages. Page breaks,
+  headers, footers and rulers are not shown.
+- Images and tables already lay out within the content width. An indent takes
+  at most 30% of the column (`capIndents`, on copies of the blocks).
+- The page is the whole document, so the canvas culls lines, not only pages.
+- The zoom is the text's scale and re-wraps. It has a controller and a saved
+  value of its own (`doc-text`), without Fit. A re-wrap leaves no pixel or
+  line to hold on to, so the anchor is a block and how far through it.
+- An image resized there is stored at the size it stands for on its page. A
+  table's borders cannot be dragged, because its heights are the phone's.
+- **Page view** in the overflow menu goes back to pages, remembered per device
+  (`wafflebase:docs-view-mode`). Thumbnails are taken of the pages.
+
+**Reading** (`EditorAPI.setReading`) refuses edits from the page and never
+takes focus on a tap, since focus is what opens the keyboard. Links open,
+a hold or a double tap selects a word, and copying and commenting work. The
+Edit button calls `startEditing()` inside the tap, as iOS requires, and Done
+returns. A blank document opens straight into editing. Reading mode is about
+the keyboard, not permission: a viewer's editor is still built `readOnly`.
+
+**Selection handles** (`view/touch-selection-handles.ts`) appear on every
+touch screen for a selection made by touch. They are elements over the canvas,
+so a drag on one does not scroll and a drag beside it does.
+
+**The keyboard.** When it takes height from the editor, a caret that was in
+view is scrolled back into view; one the reader had scrolled away from is
+left alone. The hidden textarea stays within the visible area, so WebKit has
+nothing to reveal.
 
 ### Risks and Mitigation
 

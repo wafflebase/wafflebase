@@ -9,6 +9,7 @@ import {
 } from './theme';
 import { setTextRange, toTextRange } from './utils/textrange';
 import { escapeHTML } from './utils/html';
+import { MinTouchFontPx, isCoarsePointer } from './utils/touch-input-font';
 import {
   DefaultCellWidth,
   DefaultCellHeight,
@@ -72,7 +73,7 @@ export class CellInput {
     this.input.style.border = 'none';
     this.input.style.outline = `2px solid ${this.getThemeColor('activeCellColor')}`;
     this.input.style.fontFamily = 'Arial, sans-serif';
-    this.input.style.fontSize = CellFontSize + 'px';
+    this.input.style.fontSize = this.fontSizeAt(1);
     this.input.style.fontWeight = 'normal';
     this.input.style.lineHeight = String(CellLineHeight);
     this.input.style.color = this.getThemeColor('cellTextColor');
@@ -143,8 +144,35 @@ export class CellInput {
    * in screen px through `updatePlacement`.
    */
   public setZoom(zoom: number): void {
-    this.input.style.fontSize = CellFontSize * zoom + 'px';
+    this.input.style.fontSize = this.fontSizeAt(zoom);
     if (this.isShown()) this.adjustSize();
+  }
+
+  /**
+   * The cell's own size, floored on a coarse pointer at the size below which
+   * iOS zooms the page on focus.
+   */
+  private fontSizeAt(zoom: number): string {
+    const size = CellFontSize * zoom;
+    return `${isCoarsePointer() ? Math.max(MinTouchFontPx, size) : size}px`;
+  }
+
+  /**
+   * `raiseKeyboard` lets the software keyboard come up for an input that was
+   * primed without one. iOS reads `inputmode` when a field gains focus and
+   * raises the keyboard only inside the gesture, so this refocuses, and must
+   * run synchronously in the tap's handler.
+   */
+  public raiseKeyboard(): void {
+    if (this.input.getAttribute('inputmode') !== 'none') return;
+    this.input.removeAttribute('inputmode');
+    if (this.isFocused()) this.input.blur();
+    this.input.focus();
+  }
+
+  /** Whether focusing the input brings up the software keyboard. */
+  public allowsKeyboard(): boolean {
+    return this.input.getAttribute('inputmode') !== 'none';
   }
 
   public show(
@@ -187,6 +215,12 @@ export class CellInput {
     }
   }
 
+  /**
+   * `prime` parks the empty input on the selected cell to receive keys. On a
+   * coarse pointer it takes focus with `inputmode="none"`: a hardware
+   * keyboard and its IME type into it, and the software keyboard stays down
+   * unless `keepKeyboard` says one entry is following another.
+   */
   public prime(
     left: number,
     top: number,
@@ -195,8 +229,14 @@ export class CellInput {
     maxWidth?: number,
     maxHeight?: number,
     preventFocus?: boolean,
+    keepKeyboard?: boolean,
   ): void {
     this.primed = true;
+    if (isCoarsePointer() && !keepKeyboard) {
+      this.input.setAttribute('inputmode', 'none');
+    } else {
+      this.input.removeAttribute('inputmode');
+    }
     this.uncomposedHangul = false;
     this.updateFrame(
       left,

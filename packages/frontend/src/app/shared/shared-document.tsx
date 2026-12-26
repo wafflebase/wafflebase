@@ -34,6 +34,7 @@ import { sharedMessages } from "@/app/shared/messages";
 import { MarketingPage } from "@/app/home/marketing-page";
 import { BrandNotice } from "@/app/home/primitives/brand-notice";
 import { WbButton } from "@/app/home/primitives/wb-button";
+import { SharedDocsViewMenu } from "@/app/shared/shared-docs-view-menu";
 import { SharedHeaderStatus } from "@/app/shared/shared-header-status";
 import SheetView from "@/app/spreadsheet/sheet-view";
 import {
@@ -58,7 +59,7 @@ import {
 import type { UserPresence as UserPresenceType } from "@/types/users";
 import { UserPresence } from "@/components/user-presence";
 import { createBoardFollowBridge } from "@/app/board/board-follow-bridge";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { usePhoneSlides, useSlidesPhoneMode } from "@/app/slides/slides-phone";
 import { useViewAnalytics } from "@/hooks/use-view-analytics";
 import { DocsView, type EditorAPI } from "@/app/docs/docs-view";
 import { SharedNotesLayout } from "@/app/shared/shared-notes-layout";
@@ -430,9 +431,9 @@ function SharedDocsLayout({
 
   return (
     <div className="flex h-app w-full flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
-        <div className="flex items-center gap-2">
-          <h1 className="text-base font-medium">{resolved.title}</h1>
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-base font-medium">{resolved.title}</h1>
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
         <div className="flex items-center gap-2">
@@ -453,6 +454,7 @@ function SharedDocsLayout({
           >
             <IconMessage size={16} />
           </button>
+          <SharedDocsViewMenu editor={editor} zoom={zoom} readOnly={readOnly} />
           <UserPresence />
         </div>
       </header>
@@ -513,7 +515,7 @@ function SharedBoardLayout({ resolved }: { resolved: ResolvedShareLink }) {
   );
 }
 
-function SharedSlidesLayout({
+export function SharedSlidesLayout({
   resolved,
   token,
 }: {
@@ -525,10 +527,10 @@ function SharedSlidesLayout({
   // pointer/keyboard handler suppressed. Interaction gating lives in
   // `SlidesView` (which forwards `readOnly` to `initializeEditor`,
   // `mountThumbnailPanel`, and `mountNotesPanel`).
-  const isMobile = useIsMobile();
+  const isMobile = usePhoneSlides();
   const readOnly = resolved.role === "viewer";
 
-  // Phones (<640px) get the same mobile shell the owner route uses
+  // Phones, held either way up, get the same mobile shell the owner route uses
   // (`slides-detail.tsx`): a full-height canvas with swipe nav and a
   // thumbnail strip instead of the desktop side panel. Read-only
   // viewers map to `mode="view"` (read-only SlideRenderer); editors map
@@ -723,8 +725,8 @@ function SharedDesktopSlidesLayout({
  * SharedMobileSlidesLayout — phone shell for a shared slides link.
  * Reuses `MobileSlidesView` (the same component the owner route mounts
  * on phones): `mode="view"` for read-only viewers, `mode="edit"` for
- * share-link editors. The toolbar only appears in edit mode, matching
- * both the desktop shared layout and the owner mobile layout.
+ * share-link editors. The toolbar shows for both: while the deck is being
+ * read, which for a viewer is always, it is the way to the speaker notes.
  */
 function SharedMobileSlidesLayout({
   resolved,
@@ -735,6 +737,7 @@ function SharedMobileSlidesLayout({
   readOnly: boolean;
   token?: string;
 }) {
+  const phone = useSlidesPhoneMode(!readOnly);
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
   const { currentMasterId, activeTheme } = useSlideTheme(store, editor);
@@ -776,29 +779,29 @@ function SharedMobileSlidesLayout({
       </header>
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         <Suspense fallback={<Loader />}>
-          {!readOnly && (
-            <SlidesToolbar
-              editor={editor}
-              store={store}
-              theme={activeTheme}
-              onImagePick={handleImagePick}
-              onToggleThemePanel={() =>
-                setRightPanel((p) => (p === "theme" ? null : "theme"))
-              }
-              themePanelOpen={rightPanel === "theme"}
-              onToggleFormatPanel={() =>
-                setRightPanel((p) => (p === "format" ? null : "format"))
-              }
-              formatPanelOpen={rightPanel === "format"}
-              onToggleMotionPanel={() =>
-                setRightPanel((p) => (p === "motion" ? null : "motion"))
-              }
-              motionPanelOpen={rightPanel === "motion"}
-              zoomController={zoomControllerRef.current}
-            />
-          )}
+          <SlidesToolbar
+            editor={editor}
+            store={store}
+            theme={activeTheme}
+            onImagePick={handleImagePick}
+            onToggleThemePanel={() =>
+              setRightPanel((p) => (p === "theme" ? null : "theme"))
+            }
+            themePanelOpen={rightPanel === "theme"}
+            onToggleFormatPanel={() =>
+              setRightPanel((p) => (p === "format" ? null : "format"))
+            }
+            formatPanelOpen={rightPanel === "format"}
+            onToggleMotionPanel={() =>
+              setRightPanel((p) => (p === "motion" ? null : "motion"))
+            }
+            motionPanelOpen={rightPanel === "motion"}
+            zoomController={zoomControllerRef.current}
+            phone={phone}
+          />
           <MobileSlidesView
             mode={readOnly ? "view" : "edit"}
+            phone={phone}
             onEditorReady={setEditor}
             onStoreReady={setStore}
             zoomController={zoomControllerRef.current}

@@ -250,6 +250,21 @@ export interface TextBoxEditorAPI {
    */
   setContentHeight(contentHeight: number): void;
 
+  /**
+   * Replace the mount-time `scale` and `dpr` (see `TextBoxEditorOptions`)
+   * and repaint, for a host that zooms while the box is open. The host
+   * resizes `container` and the `canvas` bitmap first; the repaint is
+   * synchronous, so the cleared bitmap is never shown. Layout is in logical
+   * pixels: no text re-wraps and the caret stays where it is.
+   */
+  setScale(scale: number, dpr: number): void;
+
+  /**
+   * The caret in logical pixels from the content box's top-left, vertical
+   * anchor included; `undefined` when it has no position.
+   */
+  getCaretRect(): { x: number; y: number; height: number } | undefined;
+
   // ─── Text-formatting surface (mirrors EditorAPI) ───────────────────────────
   // These are needed so shared text-formatting toolbar components can drive
   // both the docs full editor and the slides text-box editor through a single
@@ -462,8 +477,8 @@ function computeVerticalOriginY(
 export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI {
   const { container, canvas, contentWidth } = opts;
   let contentHeight = opts.contentHeight;
-  const dpr = opts.dpr ?? 1;
-  const scale = opts.scale ?? 1;
+  let dpr = opts.dpr ?? 1;
+  let scale = opts.scale ?? 1;
   const paintOriginX = opts.paintOriginX ?? 0;
   const paintOriginY = opts.paintOriginY ?? 0;
   const { colorResolver, getImage } = opts;
@@ -1081,6 +1096,18 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         layout.totalHeight,
       );
       requestRender();
+    },
+
+    setScale(nextScale: number, nextDpr: number): void {
+      scale = nextScale;
+      dpr = nextDpr;
+      if (renderRAF != null && renderRAF !== -1) cancelAnimationFrame(renderRAF);
+      renderNow();
+    },
+
+    getCaretRect() {
+      const at = cursor.getPixelPosition(paginatedLayout, layout, measurer, contentWidth);
+      return at && { x: at.x, y: at.y - Theme.pageGap + currentOriginY, height: at.height };
     },
 
     // ── Formatting surface ────────────────────────────────────────────────────

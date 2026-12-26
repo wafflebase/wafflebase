@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   fetchWorkspaceDocuments,
@@ -11,6 +11,7 @@ import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document, Folder } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
+import { PullToRefresh } from "@/app/documents/pull-to-refresh";
 import {
   openFolder,
   readSearchParams,
@@ -32,6 +33,7 @@ const NO_DOCUMENTS: Document[] = [];
 export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
   const t = workspaceDocumentsMessages();
   const {
     folderId,
@@ -126,6 +128,20 @@ export default function WorkspaceDocuments() {
 
   return (
     <div className="p-4 lg:p-6">
+      <PullToRefresh
+        // The folder's list, the recents and the folders: everything here
+        // hangs off these two keys.
+        onRefresh={() =>
+          Promise.all(
+            ["documents", "folders"].map((part) =>
+              queryClient.invalidateQueries(
+                { queryKey: ["workspaces", workspaceId, part] },
+                { throwOnError: true },
+              ),
+            ),
+          )
+        }
+      />
       <DocumentList
         data={documents}
         workspaceId={workspaceId}

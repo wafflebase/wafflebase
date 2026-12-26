@@ -16,6 +16,7 @@ import { isDesktopShell, setUpServiceWorker } from "@/lib/service-worker";
 import { startLaunchOverlay } from "@/lib/launch-overlay";
 import { isDesktopAppShell } from "@/lib/desktop-shell";
 import { installDesktopContextMenuGuard } from "@/lib/desktop-context-menu";
+import { installKeyboardViewport } from "@/lib/keyboard-viewport";
 import { exposeUnsavedWorkToShell } from "@/lib/unsaved-work";
 
 // First statement to run in the module, so a throw anywhere below is still
@@ -56,6 +57,10 @@ if (isDesktopShell()) exposeUnsavedWorkToShell(window);
 // WebKit's own right-click menu (Reload, Inspect Element) outside text fields
 // and selections, which no Mac app shows (`desktop-context-menu.ts`).
 if (isDesktopAppShell()) installDesktopContextMenuGuard(document);
+
+// The software keyboard's height as `--keyboard-inset`, which the app's frame
+// and every bottom-edge surface subtract (`keyboard-viewport.ts`).
+installKeyboardViewport();
 
 // The iOS app's launch ends on its own once the first screen is up; this
 // starts its safe-area check and bounds it in case none ever settles

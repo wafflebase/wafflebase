@@ -1,11 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { isImeKeyEvent } from "@wafflebase/core/keymap";
 
 import {
   CommentComposer,
   type MentionMember,
 } from "@/components/comments/components/CommentComposer";
+import { CommentSheet } from "@/components/comments/components/CommentSheet";
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import type { CommentAuthor } from "@/types/comments";
 import type { Thread } from "@wafflebase/sheets";
 import { spreadsheetMessages } from "../../messages";
@@ -32,6 +34,11 @@ type Props = {
    * one writes the CRDT root.
    */
   readOnly?: boolean;
+  /**
+   * On a phone, the client y the sheet reaches up to, as it opens and moves:
+   * the host scrolls the active cell above it.
+   */
+  onCover?: (top: number) => void;
 };
 
 /**
@@ -41,7 +48,7 @@ type Props = {
  * always-visible reply composer) is delegated to the shared
  * `CommentThreadCard` so docs and sheets render the same card. Only
  * the outer multi-thread scaffold and the cell-anchored dismiss
- * behavior live here.
+ * behavior live here. On a phone it is a `CommentSheet`.
  */
 export function CommentPopover({
   threads,
@@ -54,9 +61,35 @@ export function CommentPopover({
   onDeleteComment,
   onClose,
   readOnly = false,
+  onCover,
 }: Props) {
   const isReadOnly = readOnly || currentUser === null;
   const popoverRef = useRef<HTMLDivElement>(null);
+  const phone = usePhoneViewport();
+
+  // Never taller than the grid it is placed in, which the keyboard shortens:
+  // past that it scrolls. The host places it once, so a grid shortened after
+  // that lifts it back inside. Every commit, as the host may have moved it; a
+  // layout effect, so the host measures the clamped height.
+  useLayoutEffect(() => {
+    const popover = popoverRef.current;
+    const wrapper = popover?.offsetParent as HTMLElement | null | undefined;
+    const area = wrapper?.parentElement;
+    if (!popover || !wrapper || !area) return;
+    const clamp = () => {
+      const room = area.clientHeight - 8;
+      popover.style.maxHeight = `${Math.max(120, room - 8)}px`;
+      const over = wrapper.offsetTop + popover.offsetHeight - room;
+      const lift = Math.min(over, wrapper.offsetTop - 8);
+      popover.style.translate = lift > 0 ? `0 ${-lift}px` : "";
+    };
+    clamp();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(clamp);
+    observer.observe(area);
+    observer.observe(popover);
+    return () => observer.disconnect();
+  });
 
   // Dismiss on outside click. Skip clicks inside Radix portals (dropdown
   // menus, tooltips, etc.) so picking Edit / Delete from the "more"
@@ -93,13 +126,8 @@ export function CommentPopover({
 
   const t = spreadsheetMessages().comments;
 
-  return (
-    <div
-      ref={popoverRef}
-      className="flex w-80 flex-col gap-3 rounded-lg border bg-background p-4 shadow-lg"
-      role="dialog"
-      aria-label={t.label}
-    >
+  const content = (
+    <>
       {threads.map((thread, threadIdx) => (
         <div
           key={thread.id}
@@ -133,6 +161,24 @@ export function CommentPopover({
           {currentUser === null ? t.signInToComment : t.viewOnly}
         </p>
       )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <CommentSheet label={t.label} onClose={onClose} onCover={onCover}>
+        <div className="flex flex-col gap-3">{content}</div>
+      </CommentSheet>
+    );
+  }
+  return (
+    <div
+      ref={popoverRef}
+      className="flex w-80 flex-col gap-3 overflow-y-auto overscroll-contain rounded-lg border bg-background p-4 shadow-lg"
+      role="dialog"
+      aria-label={t.label}
+    >
+      {content}
     </div>
   );
 }

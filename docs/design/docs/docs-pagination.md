@@ -159,10 +159,15 @@ interface LayoutPage {
 interface PaginatedLayout {
   pages: LayoutPage[];
   pageSetup: PageSetup;
+  continuous?: true;    // one endless page, for the reflowed phone view
 }
 ```
 
-### Algorithm: `paginateLayout(layout, pageSetup) → PaginatedLayout`
+### Algorithm: `paginateLayout(layout, pageSetup, { continuous }) → PaginatedLayout`
+
+With `continuous`, everything goes on one page that grows with its content and
+page breaks take no room; see [document-zoom.md](../document-zoom.md), "Docs on
+a phone". Otherwise:
 
 1. Compute effective dimensions (swap width/height if landscape).
 2. Compute content height: `effectiveHeight - margins.top - margins.bottom`.

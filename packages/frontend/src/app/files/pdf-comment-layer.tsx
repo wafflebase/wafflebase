@@ -103,7 +103,8 @@ export function PdfCommentLayer({
                 is the only way to open a thread. It is centred on the corner,
                 so only its lower-right quadrant covers the quoted text; that
                 much occlusion of the text layer is the price of a hit area a
-                mouse can land on. */}
+                mouse can land on. A finger gets 44px, through a pseudo-element, so
+                the marker does not grow over the text. */}
             <button
               type="button"
               aria-label={filesMessages().pdf.commentBy(
@@ -111,7 +112,7 @@ export function PdfCommentLayer({
                   filesMessages().pdf.unknownAuthor,
               )}
               onClick={() => onSelectThread(t.id)}
-              className={`pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-opacity hover:opacity-100 ${
+              className={`pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-opacity hover:opacity-100 pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 ${
                 active ? 'opacity-100' : 'opacity-60'
               }`}
               style={{

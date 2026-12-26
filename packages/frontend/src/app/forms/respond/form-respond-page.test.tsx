@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { createFormDefinition, type PublicFormView } from "@wafflebase/core/forms";
@@ -161,7 +161,7 @@ describe("FormRespondPage", () => {
 
     const dish = await screen.findByRole("textbox", { name: /^Dish/ });
     expect(dish).toHaveValue("Bibim");
-    expect(document.title).toBe("Lunch order");
+    await waitFor(() => expect(document.title).toBe("Lunch order"));
     expect(screen.getByText("Yorkie Team", { selector: "header *" })).toBeInTheDocument();
     expect(screen.getByText("Made with Wafflebase")).toBeInTheDocument();
 

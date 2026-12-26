@@ -1,7 +1,7 @@
 import { createDocumentSelector } from "@yorkie-js/react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { ChunkBoundary } from "@/components/chunk-boundary";
 import { fetchMe } from "@/api/auth";
@@ -22,7 +22,6 @@ import { UserPresence } from "@/components/user-presence";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
 import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
 import { useAutoCollapseSidebar } from "@/hooks/use-auto-collapse-sidebar";
@@ -31,6 +30,7 @@ import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
 import { MobileSlidesView } from "./mobile-slides-view";
 import { SlidesView, type SlidesEditor } from "./slides-view";
+import { usePhoneSlides, useSlidesPhoneMode } from "./slides-phone";
 import { SlidesToolbar } from "./toolbar";
 import { SlidesPresentationMode } from "./slides-presentation-mode";
 import { PresentButton } from "./slides-present-button";
@@ -59,6 +59,7 @@ import {
   SlidesMemoryContext,
   useRestoreRemount,
   useSlidesMemory,
+  type SlidesMemory,
 } from "./slides-view-memory";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { usePersistedZoom } from "@/app/shared/zoom/zoom-persistence";
@@ -129,11 +130,14 @@ function resolveStartSlideId(
   store: YorkieSlidesStore,
   from: "current" | "first",
   editor: SlidesEditor | null,
+  memory?: SlidesMemory | null,
 ): string | undefined {
   const slides = store.read().slides;
   if (slides.length === 0) return undefined;
   if (from === "first") return slides[0].id;
-  return editor?.getCurrentSlideId() ?? slides[0].id;
+  // A phone reading the deck has no editor; `memory` follows its slide.
+  const remembered = slides.find((s) => s.id === memory?.slideId)?.id;
+  return editor?.getCurrentSlideId() ?? remembered ?? slides[0].id;
 }
 
 /**
@@ -146,7 +150,7 @@ function resolveStartSlideId(
  * mobile would create an empty deck instead of redirecting away).
  *
  * The mobile branch intentionally skips the desktop sidebar, site
- * header, toolbar, and SlidesView so a <768px viewport gets the
+ * header, toolbar, and SlidesView so a phone gets the
  * entire vertical space for the slide canvas (see
  * docs/design/slides/slides-mobile-view.md).
  *
@@ -156,7 +160,7 @@ function resolveStartSlideId(
  * text edit and saves them; the incoming one reopens on them.
  */
 function SlidesLayout({ documentId }: { documentId: string }) {
-  const isMobile = useIsMobile();
+  const isMobile = usePhoneSlides();
   const viewMemory = useSlidesMemory();
   const navigate = useNavigate();
 
@@ -680,7 +684,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
  * drawer + SiteHeader + SlidesToolbar) but mounts `MobileSlidesView`
  * instead of `SlidesView` for the canvas. The toolbar collapses to its
  * mobile branch (undo/redo + SlideGroup + overflow) inside
- * `SlidesToolbar` based on `useIsMobile()`.
+ * `SlidesToolbar` based on `usePhoneSlides()`.
  *
  * Keep in sync with `DesktopSlidesLayout` for the workspace + rename +
  * Present + theme state — the two diverge only in the canvas mount and
@@ -691,6 +695,10 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
 function MobileSlidesLayout({ documentId }: { documentId: string }) {
   const msg = slidesMessages();
   usePresenceUpdater();
+  const phone = useSlidesPhoneMode(true);
+  const viewMemory = useContext(SlidesMemoryContext);
+  // On its side a phone is wide enough for the docked sidebar.
+  const sidebar = useAutoCollapseSidebar();
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
   const [presentingFrom, setPresentingFrom] = useState<
@@ -870,7 +878,10 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
       user={currentUser}
       panel={[rightPanel === "comments", setCommentsOpen]}
     >
-    <SidebarProvider>
+    <SidebarProvider
+      open={sidebar.open}
+      onOpenChange={sidebar.onOpenChange}
+    >
       <AppSidebar
         variant="inset"
         items={items}
@@ -882,33 +893,37 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
         {/* No rename withholding here, unlike `DesktopSlidesLayout` above:
             this layout wires no history panel, so no preview can be open
             behind this header. */}
-        <SiteHeader
-          title={documentData?.title ?? msg.loading}
-          backTo={documentsPath}
-          editable
-          syncStatus
-          onRename={handleRenameDocument}
-          actions={{
-            primary: (
-              <PresentButton
-                disabled={!store || slideCount === 0}
-                onStart={handleStartPresentation}
-              />
-            ),
-            export: (
-              <SlidesExportButton
-                store={store}
-                title={documentData?.title ?? msg.fallbackTitle}
-                documentId={documentId}
-                disabled={!store || slideCount === 0}
-              />
-            ),
-            comments: <SlidesCommentsToggle />,
-            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
-            share: <ShareDialog documentId={documentId} />,
-            presence: <UserPresence />,
-          }}
-        />
+        {/* On a phone's side the keyboard leaves room for the toolbar and one
+            line of text, unless the header holds the field being typed in. */}
+        <div className="contents not-focus-within:in-data-keyboard:[@media(max-height:500px)]:hidden">
+          <SiteHeader
+            title={documentData?.title ?? msg.loading}
+            backTo={documentsPath}
+            editable
+            syncStatus
+            onRename={handleRenameDocument}
+            actions={{
+              primary: (
+                <PresentButton
+                  disabled={!store || slideCount === 0}
+                  onStart={handleStartPresentation}
+                />
+              ),
+              export: (
+                <SlidesExportButton
+                  store={store}
+                  title={documentData?.title ?? msg.fallbackTitle}
+                  documentId={documentId}
+                  disabled={!store || slideCount === 0}
+                />
+              ),
+              comments: <SlidesCommentsToggle />,
+              chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+              share: <ShareDialog documentId={documentId} />,
+              presence: <UserPresence />,
+            }}
+          />
+        </div>
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
           <SlidesToolbar
             editor={editor}
@@ -933,9 +948,11 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             }
             backgroundPanelOpen={rightPanel === "background"}
             zoomController={zoomControllerRef.current}
+            phone={phone}
           />
           <MobileSlidesView
             mode="edit"
+            phone={phone}
             documentId={documentId}
             onStoreReady={setStore}
             onEditorReady={setEditor}
@@ -1010,6 +1027,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             store,
             presentingFrom,
             editor,
+            viewMemory,
           );
           if (!startSlideId) return null;
           return (
@@ -1047,7 +1065,6 @@ export function SlidesDetail() {
   const {
     data: currentUser,
     isLoading,
-    isError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -1056,7 +1073,7 @@ export function SlidesDetail() {
   });
 
   if (isLoading) return <Loader />;
-  if (isError || !currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) return <Navigate to="/login" replace />;
   if (!currentUser.username || !currentUser.email) return <Loader />;
 
   return (

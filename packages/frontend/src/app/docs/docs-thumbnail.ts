@@ -36,6 +36,20 @@ export function captureDocThumbnail(
   current: ThemeMode,
 ): HTMLCanvasElement | null {
   if (!editor) return captureFromContainer(container);
+  // A phone's reflowed column is not what the document looks like.
+  if (editor.getViewMode?.() === "reflow") {
+    const zoom = editor.getZoom();
+    const scrollTop = container?.scrollTop ?? 0;
+    editor.setViewMode("pages");
+    editor.setZoom("fit");
+    try {
+      return captureDocThumbnail(editor, container, current);
+    } finally {
+      editor.setViewMode("reflow");
+      editor.setZoom(zoom);
+      if (container) container.scrollTop = scrollTop;
+    }
+  }
   editor.setSpellCheckEnabled(false);
   try {
     return withTheme(current, "light", editor.setTheme, () =>

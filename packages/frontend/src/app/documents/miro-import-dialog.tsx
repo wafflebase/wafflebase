@@ -92,7 +92,7 @@ export function MiroImportDialog({
   const t = miroMessages().dialog;
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent phone="sheet" className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>{t.title}</DialogTitle>
@@ -111,6 +111,7 @@ export function MiroImportDialog({
                 name="token"
                 type="password"
                 autoComplete="off"
+                enterKeyHint="next"
                 autoFocus
                 required
               />
@@ -120,6 +121,7 @@ export function MiroImportDialog({
               <Input
                 id="miro-board-url"
                 name="boardUrl"
+                enterKeyHint="go"
                 placeholder="https://miro.com/app/board/uXjVOD50NUI=/"
                 required
               />

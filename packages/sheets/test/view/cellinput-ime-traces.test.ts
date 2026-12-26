@@ -111,6 +111,7 @@ function mount() {
       return true;
     },
     primeCellInputForSelection: () => cellInput.prime(0, row * 20),
+    editorHasKeyboard: () => false,
     preventCommitKeyDefault: (
       Worksheet.prototype as unknown as {
         preventCommitKeyDefault: unknown;

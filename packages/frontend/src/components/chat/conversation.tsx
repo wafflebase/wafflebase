@@ -42,6 +42,7 @@ import {
 } from './unread-marker';
 import { useArrivalAnnouncement } from './use-arrival-announcement';
 import { useFlashMessage } from './use-flash-message';
+import { useLogViewport } from './use-log-viewport';
 import {
   useChannelMessages,
   useChannels,
@@ -120,6 +121,11 @@ interface ConversationProps {
   /** The ways forward an empty default channel's intro links to. */
   inviteHref?: string;
   documentsHref?: string;
+  /**
+   * A thread covers the log (one pane at a time): it stays mounted to keep
+   * the reader's place, but nothing in it counts as read meanwhile.
+   */
+  covered?: boolean;
 }
 
 /**
@@ -158,6 +164,7 @@ export function Conversation({
   onEditTopic,
   inviteHref,
   documentsHref,
+  covered = false,
 }: ConversationProps) {
   const { data: me, isPending: mePending } = useQuery({
     queryKey: ['me'],
@@ -526,7 +533,7 @@ export function Conversation({
   // moves forward to any seq it is given. Nor after Mark unread, until the
   // reader leaves the channel or reads it with Esc.
   useEffect(() => {
-    if (detached || awaitingLanding || unreadMark.held) return;
+    if (covered || detached || awaitingLanding || unreadMark.held) return;
     if (!atBottom || newestSeq === undefined || !channel?.isMember) return;
     if (anyUnreadAtOpen && mePending) return;
     const tryMark = () => {
@@ -537,6 +544,7 @@ export function Conversation({
     document.addEventListener('visibilitychange', tryMark);
     return () => document.removeEventListener('visibilitychange', tryMark);
   }, [
+    covered,
     detached,
     awaitingLanding,
     unreadMark.held,
@@ -589,6 +597,7 @@ export function Conversation({
       ?.querySelector<HTMLElement>('textarea')
       ?.focus({ preventScroll: true });
   }, []);
+  useLogViewport({ scrollRef, composerRef, atBottomRef, onScroll });
 
   const ids = useMemo(() => display.map((m) => m.id), [display]);
   const openFromRow = useCallback(

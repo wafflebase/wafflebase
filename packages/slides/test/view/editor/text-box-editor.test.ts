@@ -78,6 +78,8 @@ function makeMockMount(): {
       opts,
       // Formatting surface — no-op stubs for the mock (real delegation is
       // tested separately via the docs TextBoxEditorAPI tests).
+      setPlacement: () => {},
+      getCaretRect: () => null,
       getSelectionStyle: () => ({}),
       getRangeStyleSummary: () => ({}),
       applyStyle: () => {},

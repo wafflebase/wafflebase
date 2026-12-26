@@ -21,6 +21,7 @@ import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { newTabProps } from "@/lib/new-tab";
 import { cn } from "@/lib/utils";
 import { formResponsesMessages } from "./messages";
 import { intlLocale } from "@/lib/i18n/format";
@@ -163,7 +164,7 @@ function LinkStrip({
       )}
       {status.capacity && <CapacityMeter capacity={status.capacity} />}
       <Button asChild variant="outline" size="sm">
-        <Link to={sheetPath(link.sheetId)} target="_blank" rel="noopener">
+        <Link to={sheetPath(link.sheetId)} {...newTabProps()}>
           <ExternalLink aria-hidden="true" />
           {t.openInSheet}
         </Link>
@@ -443,6 +444,7 @@ function IndividualView({
               aria-describedby={rangeNote ? noteId : undefined}
               type="number"
               inputMode="numeric"
+              enterKeyHint="go"
               min={1}
               max={total}
               // Shows where the pager is, unless the user is mid-edit.
@@ -550,8 +552,7 @@ function IndividualView({
           <Button asChild variant="ghost" size="sm">
             <Link
               to={responseRowPath(link, rowId, anchorColId)}
-              target="_blank"
-              rel="noopener"
+              {...newTabProps()}
             >
               <ExternalLink aria-hidden="true" />
               {rowId && anchorColId ? t.openRowInSheet : t.openInSheet}
@@ -609,10 +610,10 @@ function EmptyResponses({
           {t.copyLink}
         </Button>
         <Button asChild variant="ghost">
-          <a href={url} target="_blank" rel="noopener noreferrer">
+          <Link to={url} {...newTabProps()}>
             <ExternalLink aria-hidden="true" />
             {t.openForm}
-          </a>
+          </Link>
         </Button>
       </div>
     </div>

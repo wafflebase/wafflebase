@@ -303,7 +303,6 @@ export function FileDetail() {
   const {
     data: currentUser,
     isLoading: userLoading,
-    isError: userError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -325,7 +324,7 @@ export function FileDetail() {
   });
 
   if (userLoading || docLoading) return <Loader />;
-  if (userError || !currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) return <Navigate to="/login" replace />;
 
   // A failed document fetch must not fall through to the PDF layout, which
   // would attach a pdf-<id> Yorkie doc for what may be an image document.

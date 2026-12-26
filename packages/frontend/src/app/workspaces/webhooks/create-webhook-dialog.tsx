@@ -92,7 +92,10 @@ export function CreateWebhookDialog({
         if (!next) reset();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        phone="sheet"
+        className="md:max-h-[90dvh] sm:max-w-2xl"
+      >
         {saved ? (
           <>
             <DialogHeader>

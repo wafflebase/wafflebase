@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconX } from "@tabler/icons-react";
+import { SHEET_PANEL_CLASS } from "@/app/spreadsheet/sheet-panel-layout";
 import { isImeKeyEvent } from "@wafflebase/core/keymap";
 import type { ChartPatch } from "@wafflebase/sheets";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 import type { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 import { CustomizeTab } from "./chart-editor/customize-tab";
 import {
@@ -41,7 +43,7 @@ type ChartEditorPanelProps = {
 const COLUMN_HEADER_PX = 28;
 
 const SCROLLER =
-  "min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1.5rem+var(--safe-bottom,0px))]";
+  "min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(1.5rem+var(--safe-bottom,0px))] max-dock:pb-6";
 
 /**
  * Renders the ChartEditorPanel component.
@@ -100,16 +102,20 @@ export function ChartEditorPanel({
     if (!open || !chartId) return;
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current;
-      const sheet = panel?.offsetParent;
+      // Not `offsetParent`: as a bottom sheet the panel is fixed and has none.
+      const sheet = panel?.parentElement;
       const object = document.querySelector(
         `[data-chart-id="${CSS.escape(chartId)}"]`,
       );
-      // Only on a phone is it below the grid rather than beside it.
-      if (!panel || !sheet || !object || panel.offsetTop === 0) return;
+      // Only as a bottom sheet is it below the grid rather than beside it.
+      if (!panel || !sheet || !object) return;
+      const top = panel.getBoundingClientRect().top;
+      const sheetTop = sheet.getBoundingClientRect().top;
+      if (top <= sheetTop) return;
       const box = object.getBoundingClientRect();
-      const hidden = box.bottom - panel.getBoundingClientRect().top;
+      const hidden = box.bottom - top;
       // Not so far that the title goes under the column headers.
-      const room = box.top - sheet.getBoundingClientRect().top - COLUMN_HEADER_PX;
+      const room = box.top - sheetTop - COLUMN_HEADER_PX;
       const px = Math.min(hidden, room);
       if (px > 0) pan.current?.(px);
     });
@@ -137,7 +143,7 @@ export function ChartEditorPanel({
       ref={panelRef}
       aria-label={t.title}
       // On a phone it is the lower half, so that the chart stays in view.
-      className="absolute inset-y-0 right-0 z-20 flex w-80 flex-col overflow-hidden border-l bg-background shadow-lg max-sm:top-1/2 max-sm:left-0 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+      className={cn(SHEET_PANEL_CLASS, "w-80")}
       onKeyDown={(event) => {
         // What opens over the panel closes on its own Escape.
         if (

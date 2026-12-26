@@ -74,6 +74,7 @@ function makeFakeCanvasCtx(): unknown {
     lineTo: noop,
     arc: noop,
     ellipse: noop,
+    bezierCurveTo: noop,
     rect: noop,
 
     // Table borders draw dashed segments; the renderer toggles the dash

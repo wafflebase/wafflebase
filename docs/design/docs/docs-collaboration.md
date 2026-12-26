@@ -488,9 +488,10 @@ Other client edits
 
 ### Editor Integration
 
-- **`initialize(container, store?, theme?, readOnly?)`** — `store` is optional
-  and defaults to a new `MemDocStore()`; the collaborative caller passes a
-  `YorkieDocStore`.
+- **`initialize(container, store?, theme?, readOnly?, options?)`** — `store` is
+  optional and defaults to a new `MemDocStore()`; the collaborative caller
+  passes a `YorkieDocStore`. `options` is how it opens (`viewMode`, `reading`),
+  see [document-zoom.md](../document-zoom.md), "Docs on a phone".
 - **`Doc`** — Created with the store: `new Doc(store)`.
 - **`syncToStore()` removed** — No longer needed since `Doc` writes through
   the store directly. `replaceDocument()` calls are removed from the editor.

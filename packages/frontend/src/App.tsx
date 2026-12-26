@@ -21,6 +21,8 @@ import { AnalyticsTracker } from "./analytics";
 import { NavigationGuardProvider } from "./components/navigation-guard/navigation-guard-provider";
 import { DesktopNavigation } from "./components/desktop-navigation";
 import { LaunchOverlayRelease } from "./components/launch-overlay-release";
+import { EdgeSwipeBack } from "./components/edge-swipe-back";
+import { EditorRoute } from "./components/editor-route";
 
 // Lazy because it mounts the YorkieProvider: a static import would put the
 // Yorkie SDK on the critical path of the public pages (`/`, `/login`,
@@ -160,6 +162,7 @@ function App() {
               <AnalyticsTracker />
               <DesktopNavigation />
               <LaunchOverlayRelease />
+              <EdgeSwipeBack />
               <Suspense fallback={<Loader />}>
                 <Routes>
                   <Route element={<PublicRoute />}>
@@ -266,13 +269,15 @@ function App() {
                       path="/oauth/consent"
                       element={<OAuthConsentPage />}
                     />
-                    <Route path="/d/:id" element={<DocsDetail />} />
-                    <Route path="/p/:id" element={<SlidesDetail />} />
-                    <Route path="/s/:id" element={<DocumentDetail />} />
-                    <Route path="/f/:id" element={<FileDetail />} />
-                    <Route path="/n/:id" element={<NotesDetail />} />
-                    <Route path="/b/:id" element={<BoardDetail />} />
-                    <Route path="/q/:id" element={<FormDetail />} />
+                    <Route element={<EditorRoute />}>
+                      <Route path="/d/:id" element={<DocsDetail />} />
+                      <Route path="/p/:id" element={<SlidesDetail />} />
+                      <Route path="/s/:id" element={<DocumentDetail />} />
+                      <Route path="/f/:id" element={<FileDetail />} />
+                      <Route path="/n/:id" element={<NotesDetail />} />
+                      <Route path="/b/:id" element={<BoardDetail />} />
+                      <Route path="/q/:id" element={<FormDetail />} />
+                    </Route>
                   </Route>
                   {/* Anything no route above claims, signed in or not: a
                       public brand page with a way back to `/`. Top level, not

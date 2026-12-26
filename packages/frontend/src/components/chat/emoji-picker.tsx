@@ -103,7 +103,8 @@ export default function EmojiPickerPanel({
           aria-label={t.search}
           aria-controls={listId}
           placeholder={t.search}
-          autoFocus
+          // On a touch screen the keyboard would cover the emoji to pick from.
+          autoFocus={!coarse}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className={cn(

@@ -63,6 +63,7 @@ function createContext(sheet = new Sheet(new MemStore())) {
     },
     nameBox,
     recordTabMove: proto.recordTabMove,
+    editorHasKeyboard: () => false,
     preventCommitKeyDefault: proto.preventCommitKeyDefault,
     takeTabReturn: proto.takeTabReturn,
     fillSelection: proto.fillSelection,
