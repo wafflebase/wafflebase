@@ -99,7 +99,9 @@ function roundRect(
   r: number | [number, number, number, number],
 ): void {
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  // Safari before 16.4 has no `roundRect`; a throw would lose the thumbnail.
+  if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, r);
+  else ctx.rect(x, y, w, h);
 }
 
 type Paint = {

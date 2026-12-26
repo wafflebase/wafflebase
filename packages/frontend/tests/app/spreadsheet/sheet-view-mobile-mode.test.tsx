@@ -130,14 +130,22 @@ function makeFakeSheet(): Record<string, unknown> {
   });
 }
 
+/** The host's own tab id, which moves on even when it swaps this view out. */
+const activeTabIdRef = { current: TAB_ID as string | null };
+
 function tree(strict = false, previewing = false, tabId = TAB_ID) {
+  activeTabIdRef.current = tabId;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const view = (
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <SheetView tabId={tabId} previewing={previewing} />
+        <SheetView
+          tabId={tabId}
+          activeTabIdRef={activeTabIdRef}
+          previewing={previewing}
+        />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -437,7 +445,18 @@ describe('SheetView mobile edit panel', () => {
     });
   });
 
-  it('writes nothing when the view goes away', async () => {
+  // A datasource or lakehouse tab has a view of its own, so this one unmounts.
+  it('writes the draft when the next tab is not a sheet', async () => {
+    await openAndType('12');
+    activeTabIdRef.current = 'datasource';
+    mounted.unmount();
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledExactlyOnceWith('12', {
+      r: 1,
+      c: 1,
+    });
+  });
+
+  it('writes nothing when the view goes away on the same tab', async () => {
     await openAndType('12');
     mounted.unmount();
     expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();

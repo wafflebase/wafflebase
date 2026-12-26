@@ -240,6 +240,8 @@ function SharedDocumentLayout({
   const readOnly = resolved.role === "viewer";
   const { doc } = useDocument<SpreadsheetDocument, UserPresenceType>();
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
   const [peerJumpTarget, setPeerJumpTarget] = useState<PeerJumpTarget | null>(null);
   const [undoJumpTarget, setUndoJumpTarget] = useState<UndoJumpTarget | null>(
     null,
@@ -363,6 +365,7 @@ function SharedDocumentLayout({
             ) : (
               <SheetView
                 tabId={activeTabId}
+                activeTabIdRef={activeTabIdRef}
                 // Alt+↑/↓: the neighbouring tab in tab order, stopping at the ends
                 // like Google Sheets.
                 onSwitchTab={(delta) => {
