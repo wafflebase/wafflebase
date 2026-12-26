@@ -167,6 +167,45 @@ describe('ApiV1WorksheetChartsController over a real Yorkie document', () => {
     ]);
   });
 
+  it('PATCH cannot add points without end', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const patch = (series: string, count = 1000) => ({
+      chart: {
+        seriesStyles: {
+          [series]: {
+            points: Object.fromEntries(
+              Array.from({ length: count }, (_, i) => [`c:${i}`, { explode: 1 }]),
+            ),
+          },
+        },
+      },
+    });
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('B'));
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('C'));
+    const size = doc.createChangePack().getChangeSize();
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch('D', 1)),
+    ).rejects.toThrow(/at most 2000 points/);
+    expect(doc.createChangePack().getChangeSize()).toBe(size);
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', {
+        chart: { title: 'Still editable' },
+      }),
+    ).resolves.toMatchObject({ chart: { title: 'Still editable' } });
+  });
+
+  it('an unknown chart leaves no change on the document', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const size = doc.createChangePack().getChangeSize();
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'nope', { chart: { title: 'x' } }),
+    ).rejects.toThrow();
+    await expect(
+      controller.deleteChart(WS, DOC, 'tab-1', 'nope'),
+    ).rejects.toThrow();
+    expect(doc.createChangePack().getChangeSize()).toBe(size);
+  });
+
   it('PATCH changes the fields given, down to nested ones', async () => {
     const other = { ...CHART, id: 'chart-2' };
     await controller.setCharts(WS, DOC, 'tab-1', { charts: [STYLED, other] });

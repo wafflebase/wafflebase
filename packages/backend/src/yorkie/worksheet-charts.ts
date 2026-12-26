@@ -1,8 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  applyChartPatch,
   CHART_OPTION_RULES,
+  countPointStyles,
+  MAX_POINT_STYLES,
   parseChartOptions,
   parseRef,
+  toPlainValue,
 } from '@wafflebase/sheets';
 import type { ChartPatch, SheetChart } from '@wafflebase/sheets';
 
@@ -131,7 +135,7 @@ function parseChart(raw: unknown, index: number): SheetChart {
 }
 
 /** Of all charts of a request, whose styles all become nodes of the document. */
-const MAX_POINT_STYLES = 10000;
+const MAX_STYLES_PER_REQUEST = 10000;
 
 /**
  * Validate a `{ charts: SheetChart[] }` body. The list replaces the whole chart
@@ -147,15 +151,14 @@ export function parseCharts(body: unknown): SheetChart[] {
     throw new BadRequestException("'charts' must be an array");
   }
   const seen = new Set<string>();
-  let points = 0;
+  let styles = 0;
   return charts.map((raw, i) => {
     const chart = parseChart(raw, i);
-    for (const style of Object.values(chart.seriesStyles ?? {})) {
-      points += Object.keys(style.points ?? {}).length;
-    }
-    if (points > MAX_POINT_STYLES) {
+    styles += Object.keys(chart.seriesStyles ?? {}).length;
+    styles += countPointStyles(chart);
+    if (styles > MAX_STYLES_PER_REQUEST) {
       throw new BadRequestException(
-        `'charts' must style at most ${MAX_POINT_STYLES} points in all`,
+        `'charts' must style at most ${MAX_STYLES_PER_REQUEST} series and points in all`,
       );
     }
     if (seen.has(chart.id)) {
@@ -210,6 +213,20 @@ export function parseChartPatch(body: unknown): ChartPatch {
     }
   }
   return { ...patch, ...readOptions(c, true) } as ChartPatch;
+}
+
+/**
+ * The styles a chart has once `patch` is merged into it. One patch after
+ * another could add points without end, though each is within the limit.
+ */
+export function assertStylesFit(chart: SheetChart, patch: ChartPatch): void {
+  const merged = toPlainValue(chart);
+  applyChartPatch(merged, patch);
+  const count = countPointStyles(merged);
+  // One that has more already can still be changed otherwise, or cleared.
+  if (count > MAX_POINT_STYLES && count > countPointStyles(chart)) {
+    reject(`a chart must style at most ${MAX_POINT_STYLES} points in all`);
+  }
 }
 
 function entryOf(body: unknown, field: string): unknown {

@@ -439,6 +439,10 @@ function readColors(element: HTMLElement): ChartColors {
     if (known) return known;
     paint("#ffffff");
     paint("var(--background)");
+    // A canvas skips a color it cannot parse. One that lacks `color-mix()`
+    // then keeps the color that was mixed, rather than the background.
+    const mixed = /^color-mix\([^,]+,\s*(var\([^)]*\)|#\w+)/.exec(css);
+    if (mixed) paint(mixed[1]);
     paint(css);
     const [r, g, b] = ctx?.getImageData(0, 0, 1, 1).data ?? [0, 0, 0];
     const hex = `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`;

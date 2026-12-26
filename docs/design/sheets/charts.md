@@ -308,7 +308,9 @@ The `default` palette is the design system's categorical series
 (`chart-1`…`chart-5` in DESIGN.md: syrup, denim, teal, rose, olive gold,
 each with a lifted dark-mode stop). It used to be five `color-mix` tints of
 the one syrup accent, which rendered as orange / brick / salmon and could
-not be told apart in a legend. Named palettes use fixed colors that work
+not be told apart in a legend. Past its five colors a palette goes on in
+lighter and darker rounds of the same five (`getSeriesColor`), so the sixth
+series differs from the first instead of repeating it. Named palettes use fixed colors that work
 across light and dark themes.
 
 ### 6a. Source Layout Detection and Placement

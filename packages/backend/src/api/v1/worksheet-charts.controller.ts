@@ -24,6 +24,7 @@ import { YorkieService } from '../../yorkie/yorkie.service';
 import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
+  assertStylesFit,
   parseChartEntry,
   parseChartPatch,
   parseCharts,
@@ -168,7 +169,8 @@ export class ApiV1WorksheetChartsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        chartsWith(doc.getRoot(), tabId, chartId);
+        const current = chartsWith(doc.getRoot(), tabId, chartId)[chartId];
+        assertStylesFit(current, patch);
         doc.update((root) => {
           applyChartPatch(chartsWith(root, tabId, chartId)[chartId], patch);
         });

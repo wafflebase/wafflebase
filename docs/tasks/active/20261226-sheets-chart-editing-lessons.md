@@ -23,3 +23,10 @@
   fixed. `color-mix()` on a canvas was disputed: Chromium and WebKit both
   paint it (checked by reading the pixel back). It also found that typing in a
   cell with a chart selected sent Enter and Backspace to the chart.
+- Round 2 (5 blocking): `sheets_delete_chart` with the id `..` deleted the whole
+  tab, since `fetch` resolves dot segments; MCP now uses the `seg` of
+  `@wafflebase/core/url`, which refuses them, for every tool. A limit on one
+  request does not limit what a merging PATCH adds up to, so the merged chart is
+  counted too. Two tests were missing (the limit of a PUT, the deletion of
+  pivot tabs). The `color-mix()` dispute was not accepted: a canvas that cannot
+  parse it now falls back to the color that was mixed.

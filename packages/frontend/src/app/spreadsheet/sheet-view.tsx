@@ -674,7 +674,8 @@ export function SheetView({
     const next = charts[(at + 1) % charts.length];
     handleSelectChart(next.id);
     // Brings it into view; the grid keeps the keyboard for the chart.
-    void sheetRef.current?.focusCell(parseRef(next.anchor));
+    const anchor = parseA1Range(`${next.anchor}:${next.anchor}`)?.[0];
+    if (anchor) void sheetRef.current?.focusCell(anchor);
   }, [doc, handleSelectChart, selectedChartId, tabId]);
 
   const handleSelectImage = useCallback(

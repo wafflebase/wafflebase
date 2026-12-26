@@ -304,6 +304,42 @@ describe('DocumentDetail tab bar', () => {
     expect(root.sheets['tab-2'].charts).toHaveProperty('c');
   });
 
+  function addPivotOfFirstTab(root: SpreadsheetDocument) {
+    root.tabs['tab-p'] = { id: 'tab-p', name: 'Pivot', type: 'sheet' };
+    root.tabOrder.push('tab-p');
+    root.sheets['tab-p'] = structuredClone(root.sheets['tab-1']);
+    root.sheets['tab-p'].pivotTable = { sourceTabId: 'tab-1' } as never;
+  }
+
+  it('deletes the pivot tables of a tab with it, once confirmed', async () => {
+    const root = mocks.doc!.getRoot();
+    addPivotOfFirstTab(root);
+    root.tabs['tab-2'] = { id: 'tab-2', name: 'Other', type: 'sheet' };
+    root.tabOrder.push('tab-2');
+    root.sheets['tab-2'] = structuredClone(root.sheets['tab-1']);
+
+    renderDetail();
+    fireEvent.contextMenu(await screen.findByRole('tab', { name: 'Sheet1' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Pivot');
+    expect(root.tabOrder).toHaveLength(3);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }));
+    await waitFor(() => expect(root.tabOrder).toEqual(['tab-2']));
+  });
+
+  it('refuses when the pivot tables would leave no tab', async () => {
+    const root = mocks.doc!.getRoot();
+    addPivotOfFirstTab(root);
+
+    renderDetail();
+    fireEvent.contextMenu(await screen.findByRole('tab', { name: 'Sheet1' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(root.tabOrder).toHaveLength(2);
+  });
+
   it('detaches a live worksheet through toJS before copying it', async () => {
     const root = mocks.doc!.getRoot();
     const source = root.sheets['tab-1'];

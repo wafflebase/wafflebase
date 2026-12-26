@@ -90,6 +90,20 @@ describe('parseCharts', () => {
     );
   });
 
+  it('limits the styles of all charts together', () => {
+    const points = Object.fromEntries(
+      Array.from({ length: 1000 }, (_, i) => [`c:p${i}`, { explode: 1 }]),
+    );
+    const charts = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...CHART,
+        id: `chart-${i}`,
+        seriesStyles: { B: { points } },
+      }));
+    expect(parseCharts({ charts: charts(9) })).toHaveLength(9);
+    expect(() => parseCharts({ charts: charts(10) })).toThrow(/at most 10000/);
+  });
+
   it('rejects duplicate chart ids', () => {
     expect(() => parseCharts({ charts: [CHART, CHART] })).toThrow(
       BadRequestException,

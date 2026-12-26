@@ -688,6 +688,35 @@ describe('charts that exist', () => {
     expect(patch).toEqual(stored);
   });
 
+  it.each(['..', '.'])('are not deleted by the id %s', async (chart_id) => {
+    // `fetch` would resolve it to the tab, or to all charts.
+    const { v1, calls } = fakeV1(ROUTES);
+    const result = await run(
+      'sheets_delete_chart',
+      { document_id: 'd1', chart_id },
+      v1,
+    ).catch((error: Error) => ({ isError: true, error }));
+    expect(result.isError).toBe(true);
+    expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+  });
+
+  it('move to another anchor and take another size', async () => {
+    const { patch } = await update({
+      anchor: 'b3',
+      width: 500,
+      height: 300,
+      data_tab: 'tab-1',
+    });
+    expect(patch).toEqual({
+      anchor: 'B3',
+      offsetX: 0,
+      offsetY: 0,
+      width: 500,
+      height: 300,
+      sourceTabId: 'tab-1',
+    });
+  });
+
   it('change by the arguments given only', async () => {
     const { result, patch } = await update({
       title: null,

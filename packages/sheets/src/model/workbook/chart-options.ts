@@ -357,18 +357,21 @@ export function parseChartOptions(
       .map((field) => [field, raw[field]]),
   );
   const options = readFields(known, CHART_OPTION_RULES, '', isPatch) as ChartPatch<ChartOptions>;
-  const points = Object.values(options.seriesStyles ?? {}).reduce(
-    (sum, style) => sum + Object.keys(style?.points ?? {}).length,
-    0,
-  );
-  if (points > MAX_POINT_STYLES) {
+  if (countPointStyles(options) > MAX_POINT_STYLES) {
     throw new Error(`'seriesStyles' must style at most ${MAX_POINT_STYLES} points in all`);
   }
   return options;
 }
 
 /** Of all series of a chart together: each takes several nodes of the document. */
-const MAX_POINT_STYLES = 2000;
+export const MAX_POINT_STYLES = 2000;
+
+export function countPointStyles(chart: ChartPatch<ChartOptions>): number {
+  return Object.values(chart.seriesStyles ?? {}).reduce(
+    (sum, style) => sum + Object.keys(style?.points ?? {}).length,
+    0,
+  );
+}
 
 /**
  * The options `fields` of a chart as a plain copy, for drawing it. The
