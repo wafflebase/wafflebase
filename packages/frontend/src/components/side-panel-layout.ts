@@ -1,6 +1,14 @@
 import { useEffect, useRef } from "react";
 import { usePanelsDocked } from "@/lib/breakpoints";
 
+/** Below `dock`, a panel's form as a bottom sheet (see `SIDE_PANEL_CLASS`). */
+export const BOTTOM_SHEET_CLASS =
+  "max-dock:fixed max-dock:inset-x-0 max-dock:bottom-(--keyboard-inset) max-dock:z-40 " +
+  "max-dock:h-[50dvh] max-dock:in-data-keyboard:h-[calc(100dvh-var(--safe-top)-var(--keyboard-inset)-3rem)] " +
+  "max-dock:w-full max-dock:rounded-t-xl " +
+  "max-dock:border-l-0 max-dock:border-t max-dock:pb-(--safe-bottom) " +
+  "max-dock:shadow-[0_-8px_24px_rgb(0_0_0/0.12)]";
+
 /**
  * The box shared by the editor side panels (comments, version history, chat).
  *
@@ -20,11 +28,7 @@ export { usePanelsDocked };
 
 export const SIDE_PANEL_CLASS =
   "flex h-full w-72 flex-col border-l bg-background " +
-  "max-dock:fixed max-dock:inset-x-0 max-dock:bottom-(--keyboard-inset) max-dock:z-40 " +
-  "max-dock:h-[50dvh] max-dock:in-data-keyboard:h-[calc(100dvh-var(--safe-top)-var(--keyboard-inset)-3rem)] " +
-  "max-dock:w-full max-dock:rounded-t-xl " +
-  "max-dock:border-l-0 max-dock:border-t max-dock:pb-(--safe-bottom) " +
-  "max-dock:shadow-[0_-8px_24px_rgb(0_0_0/0.12)]";
+  BOTTOM_SHEET_CLASS;
 
 /**
  * Below `dock` the two side panels are bottom sheets in the same place, so a

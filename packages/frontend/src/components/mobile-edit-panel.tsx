@@ -73,6 +73,11 @@ export function MobileEditPanel({
    * not wait for it.
    */
   const queuedRef = useRef<string[] | null>(null);
+  /**
+   * What was typed ahead of a value that was then rejected: the queue, and the
+   * text in the field. It follows once the rejected value is corrected.
+   */
+  const heldRef = useRef<{ queue: string[]; typed: string } | null>(null);
   /** The cell the field last took over, and whether to select its value. */
   const [opened, setOpened] = useState({ session, select: true });
   /** Where the caret goes once an inserted text has rendered. */
@@ -98,6 +103,10 @@ export function MobileEditPanel({
         .catch(() => false)
         .then((advanced) => {
           if (advanced) return;
+          heldRef.current = {
+            queue: queuedRef.current ?? [],
+            typed: textareaRef.current?.value ?? "",
+          };
           queuedRef.current = null;
           setValue(text);
         });
@@ -117,6 +126,7 @@ export function MobileEditPanel({
     }
     const typed = queuedRef.current ? textareaRef.current?.value : "";
     queuedRef.current = null;
+    heldRef.current = null;
     if (typed) onValueChange?.(typed);
     else setValue(initialValue);
     setOpened({ session, select: !typed });
@@ -209,9 +219,15 @@ export function MobileEditPanel({
       }
       e.preventDefault();
       const text = el.value;
-      setValue("");
-      if (queuedRef.current) queuedRef.current.push(text);
-      else commitAndNext(text);
+      const held = heldRef.current;
+      heldRef.current = null;
+      setValue(held?.typed ?? "");
+      if (queuedRef.current) {
+        queuedRef.current.push(text);
+        return;
+      }
+      if (held) queuedRef.current = held.queue;
+      commitAndNext(text);
     };
     el.addEventListener("beforeinput", onBeforeInput);
     return () => el.removeEventListener("beforeinput", onBeforeInput);

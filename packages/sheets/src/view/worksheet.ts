@@ -909,6 +909,7 @@ export class Worksheet {
    * the same validation as typing. Returns whether it was written.
    */
   public async commitExternalEdit(ref: Ref, value: string): Promise<boolean> {
+    if (this.readOnly) return false;
     const written = await this.commitCellValue(ref, value);
     this.render();
     return written;

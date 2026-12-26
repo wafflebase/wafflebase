@@ -115,10 +115,17 @@ describe('hitTestImageHandle', () => {
   });
 
   it('prefers the listed handle when two handles overlap on tiny rects', () => {
-    // A rect smaller than HANDLE_SIZE can make corners overlap. The
-    // implementation iterates in IMAGE_HANDLES order, so nw wins.
+    // A rect smaller than HANDLE_SIZE makes corners overlap; between
+    // handles equally near, the first in IMAGE_HANDLES order wins.
     const tiny: ImageRect = { x: 10, y: 10, width: 2, height: 2 };
     expect(hitTestImageHandle(tiny, 10, 10)).toBe('nw');
+  });
+
+  it('takes the nearest handle when a finger reaches several', () => {
+    const small: ImageRect = { x: 0, y: 0, width: 40, height: 40 };
+    expect(hitTestImageHandle(small, 38, 3, 22)).toBe('ne');
+    expect(hitTestImageHandle(small, 55, 55, 22)).toBe('se');
+    expect(hitTestImageHandle(small, 55, 55)).toBeNull();
   });
 });
 

@@ -79,11 +79,15 @@ visible Done.
 
 One finger acts on the content (scroll, select, draw), two fingers always pan
 and zoom it, a hold opens the item's menu. Every gesture has a visible
-control that does the same.
+control that does the same. The one exception is pulling the document list
+down to refresh it: the list also polls, so the gesture only hurries it.
 
 ### 5. Navigation
 
 Phones get a bottom tab bar outside the editors; tablets keep the sidebar.
+Layout follows the viewport (`useIsMobile`, under 640px). An editor that opens
+for reading also counts a phone turned sideways, whose viewport is wider:
+`isTouchPhone` for documents, `usePhoneSlides` for decks.
 Back returns to the place left, scroll position included. In the iOS app a
 swipe from the left edge goes back.
 

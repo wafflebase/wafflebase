@@ -101,6 +101,19 @@ describe("attachTypingView", () => {
     expect(onTyping).toHaveBeenLastCalledWith(false);
   });
 
+  it("puts the view back when the keyboard leaves an open text box", () => {
+    const { controller, scroller } = setup();
+    scroller.scrollTop = 7;
+    edit(true);
+    keyboard(300);
+    scroller.scrollTop = 90;
+    keyboard(0);
+    expect(controller.get()).toBe(FIT_ZOOM);
+    expect(scroller.scrollTop).toBe(7);
+    keyboard(300);
+    expect(controller.get()).toBeCloseTo(18 / 40);
+  });
+
   it("scrolls after the caret", () => {
     const { scroller } = setup();
     edit(true);

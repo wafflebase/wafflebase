@@ -3021,7 +3021,7 @@ export function initialize(
     // mode. Shared by the Delete/Backspace keys and by cut, which needs the
     // same removal but writes the clipboard first.
     const deleteSelectedImageInline = (): void => {
-      if (readOnly || !selectedImage) return;
+      if (isViewOnly() || !selectedImage) return;
       const { blockId, offset } = selectedImage;
       // The selection is coordinates, not a handle, so re-validate it the way
       // `imageSelectionProvider` does before deleting a character by position.
@@ -3230,7 +3230,7 @@ export function initialize(
     // branch that starts the drag: a viewer can now select an image, so this
     // handler is one branch condition away from a document a viewer must not
     // be able to resize.
-    if (readOnly || !imageResizeDrag) return;
+    if (isViewOnly() || !imageResizeDrag) return;
     const s = scaleFactor;
     const dx = (e.clientX - imageResizeDrag.startClientX) / s;
     const dy = (e.clientY - imageResizeDrag.startClientY) / s;
@@ -3268,7 +3268,7 @@ export function initialize(
     // trusting that only the `!readOnly` branch in `handleImageMouseDown`
     // could have armed the drag. The teardown above still runs so no listener
     // or preview rect is left behind.
-    if (readOnly) {
+    if (isViewOnly()) {
       render();
       return;
     }
@@ -3372,14 +3372,24 @@ export function initialize(
   const handleImageTouchMove = (e: TouchEvent): void => {
     const touch = e.touches[0];
     if (!imageResizeDrag || !touch) return;
+    // A second finger means a pinch, not a size to keep.
+    if (e.touches.length > 1) {
+      handleImageTouchCancel();
+      return;
+    }
     e.preventDefault();
     handleImageResizeMouseMove({ ...pointOf(touch), shiftKey: false });
+  };
+  const handleImageTouchCancel = (): void => {
+    if (!imageResizeDrag) return;
+    abortImageResizeDrag();
+    render();
   };
   const pointOf = (t: Touch) => ({ clientX: t.clientX, clientY: t.clientY });
   container.addEventListener('touchstart', handleImageTouchStart, { capture: true, passive: false });
   container.addEventListener('touchmove', handleImageTouchMove, { passive: false });
   container.addEventListener('touchend', handleImageResizeMouseUp);
-  container.addEventListener('touchcancel', handleImageResizeMouseUp);
+  container.addEventListener('touchcancel', handleImageTouchCancel);
 
   // Image hit test, installed in the capture phase so it runs before
   // TextEditor's bubble-phase container listener. A click on a handle
@@ -3496,7 +3506,7 @@ export function initialize(
   };
 
   const handleImageDragOver = (e: DragEvent) => {
-    if (readOnly) return;
+    if (isViewOnly()) return;
     if (!imageFileDropCallback) return;
     if (!hasImageItem(e.dataTransfer)) return;
     e.preventDefault();
@@ -3504,7 +3514,7 @@ export function initialize(
   };
 
   const handleImageDrop = (e: DragEvent) => {
-    if (readOnly) return;
+    if (isViewOnly()) return;
     if (!imageFileDropCallback) return;
     const file = getImageFile(e.dataTransfer);
     if (!file) return;
@@ -5156,7 +5166,7 @@ export function initialize(
       container.removeEventListener('touchstart', handleImageTouchStart, { capture: true });
       container.removeEventListener('touchmove', handleImageTouchMove);
       container.removeEventListener('touchend', handleImageResizeMouseUp);
-      container.removeEventListener('touchcancel', handleImageResizeMouseUp);
+      container.removeEventListener('touchcancel', handleImageTouchCancel);
       touchHandles.dispose();
       readingListeners.clear();
       container.removeEventListener('dragover', handleImageDragOver);
