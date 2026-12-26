@@ -4919,17 +4919,22 @@ class SlidesEditorImpl implements SlidesEditor {
       //
       // Turned and non-wrapping text needs the room measured in the box's own
       // axes; a growing box only sideways, since its height follows the text.
+      //
+      // A board has no slide edges, and its boxes sit anywhere on the plane,
+      // so there the surface follows the box instead.
       overflowBounds:
-        target.fixedBox || target.direction || target.wrap
-          ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
-          : autoGrows
-            ? undefined
-            : {
-                left: target.editFrame.x,
-                top: target.editFrame.y,
-                width: SLIDE_WIDTH,
-                height: this.slideHeight(),
-              },
+        autoGrows && !target.direction && !target.wrap
+          ? undefined
+          : this.options.viewport
+            ? boardTextOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
+            : target.fixedBox || target.direction || target.wrap
+              ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
+              : {
+                  left: target.editFrame.x,
+                  top: target.editFrame.y,
+                  width: SLIDE_WIDTH,
+                  height: this.slideHeight(),
+                },
       onContentHeightChange: (h: number): void => {
         const changed = this.lastEditingContentHeight !== h;
         this.lastEditingContentHeight = h;
@@ -8367,6 +8372,22 @@ export function textOverflowBounds(
   }
   // `0 - v`, not `-v`: an untouched side must stay 0, not become -0.
   return { left: 0 - left, top: 0 - top, width: right - left, height: bottom - top };
+}
+
+/**
+ * {@link textOverflowBounds} for a board, whose plane has no edges: a
+ * slide-sized surface centered on the box, or the box itself where that is
+ * larger. It depends only on the box's size, so a box far from the origin
+ * does not grow the canvas past what a browser can allocate.
+ */
+function boardTextOverflowBounds(
+  frame: Frame,
+  slideHeight: number,
+  sidewaysOnly: boolean,
+): { left: number; top: number; width: number; height: number } {
+  const width = Math.max(frame.w, SLIDE_WIDTH);
+  const height = sidewaysOnly ? frame.h : Math.max(frame.h, slideHeight);
+  return { left: (width - frame.w) / 2, top: (height - frame.h) / 2, width, height };
 }
 
 function buildEditTarget(element: TextElement | ShapeElement): EditTarget {

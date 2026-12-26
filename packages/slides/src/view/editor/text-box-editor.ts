@@ -246,7 +246,8 @@ export interface MountSlidesTextBoxOptions {
    * overflowing text paint in EVERY direction exactly as the committed
    * slide renderer does (which clips only at the slide edge). Slides
    * passes the whole slide rect, so the editing canvas mirrors the
-   * committed slide canvas one-to-one.
+   * committed slide canvas one-to-one; a board passes a surface centered on
+   * the box, since its plane has no edges.
    *
    * The interactive box stays `frame`-sized: the container keeps the
    * outline + mouse listeners (all pointer math is container-relative),
