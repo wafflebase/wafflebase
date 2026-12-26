@@ -52,7 +52,8 @@ PR only. `--no-merge` stops before step 6.
 
 ## 5. Merge gate
 
-All of these, on the PR's current head:
+Record the PR's head SHA (`gh pr view <N> --json headRefOid`). All of these
+must hold for that SHA:
 
 - `verify-self`, `verify-browser` and `verify-integration` are green;
 - a review ran, and every blocking finding is fixed or answered;
@@ -65,7 +66,10 @@ objects. Never weaken a test or a check to pass the gate.
 
 ## 6. Merge
 
-Follow the `maintainer-merge` skill. `--admin` may stand in for the missing
-approval of your own push, never for a failed or pending check. Then confirm
-the PR reads `MERGED` and report the merge commit, what each fix was, and
-anything left open.
+Follow the `maintainer-merge` skill, adding `--match-head-commit <sha>` with
+the SHA from step 5: `--admin` skips the checks that would otherwise catch a
+push made in between. If it refuses, go back to step 5.
+
+`--admin` may stand in for the missing approval of your own push, never for a
+failed or pending check. Then confirm the PR reads `MERGED` and report the
+merge commit, what each fix was, and anything left open.

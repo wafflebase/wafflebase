@@ -18,7 +18,7 @@ describe('text editing on a board', () => {
   let editor: SlidesEditor | null = null;
   afterEach(() => { editor?.detach(); editor = null; });
 
-  function open(init: unknown): MountSlidesTextBoxOptions {
+  function open(init: unknown, zoom = 1): MountSlidesTextBoxOptions {
     document.body.innerHTML = '';
     const canvas = document.createElement('canvas');
     const overlay = document.createElement('div');
@@ -29,7 +29,7 @@ describe('text editing on a board', () => {
     let captured: MountSlidesTextBoxOptions | undefined;
     editor = initialize({
       canvas, overlay, store, hostWidth: 1920, hostHeight: 1080, dpr: 1,
-      viewport: { panX: 0, panY: 0, zoom: 1 },
+      viewport: { panX: 0, panY: 0, zoom },
       mountTextBox: (opts) => { captured = opts; return mountSlidesTextBox(opts); },
     });
     editor.enterTextEditing(id);
@@ -64,9 +64,35 @@ describe('text editing on a board', () => {
     expect(open(sticky({ x: -40000, y: 30000 })).overflowBounds).toEqual(near);
   });
 
-  it('covers a box larger than a slide', () => {
-    const { frame, overflowBounds } = open(sticky({ w: 4000, h: 3000 }));
-    expect(overflowBounds).toEqual({ left: 0, top: 0, width: frame.w, height: frame.h });
+  it('gives a box larger than a slide room too', () => {
+    expectBoxInside(open(sticky({ w: 4000, h: 3000 })));
+  });
+
+  it('stays within the browser canvas limit at the highest board zoom', () => {
+    const { overflowBounds: b, scale } = open(sticky({}), 8);
+    const dpr = 2;
+    expect(b!.width * scale * dpr).toBeLessThan(16384);
+    expect(b!.height * scale * dpr).toBeLessThan(16384);
+  });
+
+  it('gives turned text room on all sides', () => {
+    const opts = open({
+      type: 'text',
+      frame: { x: -5000, y: -5000, w: 60, h: 300, rotation: 0 },
+      data: { blocks, direction: 'vert270' },
+    });
+    expectBoxInside(opts);
+    expect(opts.overflowBounds!.width).toBeLessThan(4000);
+  });
+
+  it('leaves a growing text box its own canvas', () => {
+    const { growMode, overflowBounds } = open({
+      type: 'text',
+      frame: { x: -5000, y: -5000, w: 300, h: 40, rotation: 0 },
+      data: { blocks, autofit: 'grow' },
+    });
+    expect(growMode).toBe('auto');
+    expect(overflowBounds).toBeUndefined();
   });
 
   it('gives a growing non-wrapping text room sideways only', () => {
@@ -75,6 +101,6 @@ describe('text editing on a board', () => {
       frame: { x: -5000, y: -5000, w: 60, h: 40, rotation: 0 },
       data: { blocks, wrap: 'none' },
     });
-    expect(overflowBounds).toEqual({ left: 930, top: 0, width: 1920, height: frame.h });
+    expect(overflowBounds).toEqual({ left: 960, top: 0, width: 60 + 1920, height: frame.h });
   });
 });

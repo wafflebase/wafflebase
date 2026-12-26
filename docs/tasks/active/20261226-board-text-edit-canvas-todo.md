@@ -13,6 +13,10 @@ plane is unbounded, so a box above, left of, or past that rect paints outside
 its own editing canvas. Reproduced on production: a sticky at y ≈ -254 painted
 0 pixels, one at y ≈ -45 (text inside the rect) painted normally.
 
+The same symptom has a second trigger: at 800% zoom on a 2x display a
+slide-sized canvas is 30,720 px wide, past the browser limit, and paints
+nothing wherever the box is. Found in self-review.
+
 ## Plan
 
 - [x] Add a `fix-and-merge` skill and use this bug as its first run

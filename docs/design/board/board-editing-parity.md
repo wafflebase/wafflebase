@@ -152,6 +152,15 @@ passes `2`. Additive, defaulted, and slides' behavior is unchanged. The
 underlying `align()` is not touched — the board simply never reaches its
 single-selection branch.
 
+### In-place text editing
+
+Slides lays the canvas of a fixed-size box over the whole slide, where
+overflowing text is clipped. A board has no slide edges, so when the editor
+has a `viewport` the canvas is the box plus room around it, capped at what the
+host shows (`boardTextOverflowBounds`).
+Neither a far box nor a high zoom can then push the canvas past the browser's
+size limit, where it would paint nothing.
+
 ### Zoom
 
 > Superseded by the shared zoom kit ([document-zoom.md](../document-zoom.md)):

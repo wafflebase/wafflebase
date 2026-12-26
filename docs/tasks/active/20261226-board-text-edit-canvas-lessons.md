@@ -5,3 +5,10 @@
 - Two PPTX import tests assert wall-clock limits and fail while other sessions
   load the machine (load average ~200); alone they pass. Wait for the load to
   drop before committing instead of touching the tests or skipping the hook.
+
+## Self-review rounds
+
+- Round 1: blocked on two findings, both fixed. The skill's merge gate did not
+  pin the SHA it checked, and no test covered a plain growing text box.
+  A non-blocking finding was a real second trigger (canvas limit at high
+  zoom), so read those too.

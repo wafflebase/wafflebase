@@ -4926,7 +4926,14 @@ class SlidesEditorImpl implements SlidesEditor {
         autoGrows && !target.direction && !target.wrap
           ? undefined
           : this.options.viewport
-            ? boardTextOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
+            ? boardTextOverflowBounds(
+                target.editFrame,
+                {
+                  w: Math.min(SLIDE_WIDTH, this.options.hostWidth / this.scale()),
+                  h: Math.min(this.slideHeight(), this.options.hostHeight / this.scale()),
+                },
+                autoGrows,
+              )
             : target.fixedBox || target.direction || target.wrap
               ? textOverflowBounds(target.editFrame, this.slideHeight(), autoGrows)
               : {
@@ -8375,19 +8382,19 @@ export function textOverflowBounds(
 }
 
 /**
- * {@link textOverflowBounds} for a board, whose plane has no edges: a
- * slide-sized surface centered on the box, or the box itself where that is
- * larger. It depends only on the box's size, so a box far from the origin
- * does not grow the canvas past what a browser can allocate.
+ * {@link textOverflowBounds} for a board, whose plane has no edges: the box
+ * plus `room` (world px) shared by its two sides. The caller caps `room` at
+ * what the host shows, so neither a far box nor a high zoom grows the canvas
+ * past what a browser can allocate, which would paint nothing.
  */
 function boardTextOverflowBounds(
   frame: Frame,
-  slideHeight: number,
+  room: { w: number; h: number },
   sidewaysOnly: boolean,
 ): { left: number; top: number; width: number; height: number } {
-  const width = Math.max(frame.w, SLIDE_WIDTH);
-  const height = sidewaysOnly ? frame.h : Math.max(frame.h, slideHeight);
-  return { left: (width - frame.w) / 2, top: (height - frame.h) / 2, width, height };
+  const left = room.w / 2;
+  const top = sidewaysOnly ? 0 : room.h / 2;
+  return { left, top, width: frame.w + 2 * left, height: frame.h + 2 * top };
 }
 
 function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
