@@ -244,6 +244,31 @@ describe('DocsContextMenu', () => {
     expect(screen.queryByText('Insert comment')).toBeNull();
     expect(onInsertComment).not.toHaveBeenCalled();
   });
+
+  // A phone reading a document it may edit is view-only here, and may still
+  // comment. A viewer may not: `useDocsComments` answers `canComment: false`
+  // for one, whatever this menu is told about editing.
+  it.each([
+    ['reading on a phone', true],
+    ['a viewer', false],
+  ])('(h) view-only + selection, %s: Insert comment follows canComment', (_who, canComment) => {
+    const onInsertComment = vi.fn();
+    render(
+      <Wrapper
+        editor={makeEditor(withSelection())}
+        readOnly
+        canComment={canComment}
+        onInsertComment={onInsertComment}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByTestId('doc-container'), { clientX: 10, clientY: 10 });
+
+    expect(screen.getByText('Copy')).toBeDefined();
+    const row = screen.queryByText('Insert comment');
+    expect(row !== null).toBe(canComment);
+    if (row) fireEvent.click(row);
+    expect(onInsertComment).toHaveBeenCalledTimes(canComment ? 1 : 0);
+  });
 });
 
 describe('DocsContextMenu keyboard model', () => {

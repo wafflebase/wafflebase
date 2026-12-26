@@ -34,7 +34,9 @@ system 19/40 (findings F1–F20, P-1–P-8, recorded in the task file).
   effective percentage, gesture / shortcut zooms flash a transient readout
   that is also announced to assistive tech.
 - **Browser / OS zoom is never cancelled** (WCAG 1.4.4): a desktop document
-  opens at an absolute size, so page zoom enlarges content.
+  opens at an absolute size, so page zoom enlarges content. The iOS app is the
+  exception, with a text size of its own
+  ([mobile-experience.md](mobile-experience.md) §1).
 - **Remembered per viewer.** Zoom is restored per user, per document, per
   device class. It is never written to the Yorkie document.
 

@@ -136,8 +136,8 @@ test("the sheet rubric names EVERY control the harness leaves unwired", () => {
     "utf8",
   );
   // A prop whose control the toolbar does not render without it is absent from the
-  // harness, not swallowed: there is nothing to click. `Keyboard shortcuts` is one.
-  const absentWhenUnwired = new Set(["onOpenShortcuts"]);
+  // harness, not swallowed: there is nothing to click. `Keyboard shortcuts` and `Find` are.
+  const absentWhenUnwired = new Set(["onOpenShortcuts", "onOpenFind"]);
   for (const prop of absentWhenUnwired) {
     assert.match(
       toolbar,

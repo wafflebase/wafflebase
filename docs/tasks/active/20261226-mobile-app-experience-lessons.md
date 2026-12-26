@@ -55,3 +55,11 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
   Copy with nothing selected put the lent space on the clipboard. Also fixed:
   lifting and landing one finger of a pinch turned the presented slide. Removed
   a test the panel showed could not fail.
+- Round 3: again only test-adequacy blocked, on an untested menu gate ("Insert
+  comment" in a view-only document). The behaviour was right: `canComment` is
+  false for a viewer. Pinned both sides. Not a bug: the caret "never blinks"
+  after reading (`handleFocus` starts it). Three rounds is the cap, and each one
+  blocked on a different, narrower gap; the PR's own review takes it from here.
+- `verify:fast` does not run the `agent-arms` tests. A new optional prop on the
+  sheets toolbar has to be named in `hunt-ui.test.mjs`; only `verify:self` says
+  so.
