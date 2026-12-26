@@ -52,6 +52,7 @@ import {
   IconBrush,
   IconFileSettings,
   IconKeyboard,
+  IconSearch,
 } from "@tabler/icons-react";
 import { Toggle } from "@/components/ui/toggle";
 import { TableGridPicker } from "@/components/table-grid-picker";
@@ -91,6 +92,9 @@ import {
 } from "@wafflebase/docs";
 import { DocsShortcutsHelp } from "./docs-shortcuts-help";
 import { ToolbarOverflow } from "@/components/toolbar-overflow";
+import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { DocsDoneButton, DocsViewMenuItems } from "./docs-view-options";
+import { useDocsReading } from "./docs-view-mode";
 
 // ─── Docs-specific sub-components ────────────────────────────────────────────
 
@@ -466,6 +470,8 @@ function ScrollingStrip({
 
 export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImage, zoom }: DocsFormattingToolbarProps) {
   const isMobile = useIsMobile();
+  const coarse = useCoarsePointer();
+  const reading = useDocsReading(editor);
   const t = docsToolbarMessages();
   // Controlled open state for the header/footer slim color palettes — the
   // swatches are plain <button>s, not DropdownMenuItem, so Radix can't
@@ -607,6 +613,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
     editor?.clearInlineFormatting();
     editor?.focus();
   };
+
+  // Nothing here applies to a document being read.
+  if (reading) return null;
 
   const isHeaderFooter = editContext === 'header' || editContext === 'footer';
   const contextLabel = editContext === 'header' ? t.header : t.footer;
@@ -820,6 +829,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           </TooltipTrigger>
           <TooltipContent>{t.insertPageNumber}</TooltipContent>
         </Tooltip>
+        <DocsDoneButton editor={editor} />
       </Toolbar>
     );
   }
@@ -963,6 +973,16 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               rather than among the inline/paragraph controls. */}
           <PageSetupButton editor={editor} onOpen={() => setPageSetupOpen(true)} />
           <ShortcutsButton onOpen={() => setShortcutsOpen(true)} />
+          {/* A keyboard has Mod+F; a touch screen needs a button. */}
+          {coarse && (
+            <ToolbarButton
+              onClick={() => editor?.requestFind()}
+              disabled={!editor}
+              aria-label={t.findInDocument}
+            >
+              <IconSearch size={16} />
+            </ToolbarButton>
+          )}
         </ToolbarOverflow>
       )}
       </ScrollingStrip>
@@ -1106,6 +1126,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.document}</DropdownMenuLabel>
+              <DocsViewMenuItems editor={editor} />
               <DropdownMenuItem onClick={() => setPageSetupOpen(true)}>
                 <IconFileSettings size={16} className="mr-2" />
                 {t.pageSetup}
@@ -1124,6 +1145,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           </DropdownMenu>
         </>
       )}
+      <DocsDoneButton editor={editor} />
 
       <DocsPageSetupDialog
         editor={editor}

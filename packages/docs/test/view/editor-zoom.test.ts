@@ -102,6 +102,17 @@ describe('editor zoom', () => {
     expect(editor.getScaleFactor()).toBe(1);
   });
 
+  test('a zoom with no anchor stays at the start of the document', () => {
+    viewportWidth = 500;
+    const { editor, container } = setup([para('one'), ...Array.from({ length: 80 }, () => para('x'))]);
+    editor.setZoom(1);
+    expect(container.scrollTop).toBe(0);
+    expect(container.scrollLeft).toBe(0);
+    container.scrollTop = 300;
+    editor.setZoom(2);
+    expect(container.scrollTop).toBeGreaterThan(300);
+  });
+
   test('an absolute zoom above 1 renders at that factor and widens the canvas', () => {
     const { editor, container } = setup();
     const before = editor.getCursorScreenRect()!;

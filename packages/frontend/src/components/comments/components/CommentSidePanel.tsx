@@ -67,14 +67,14 @@ export function CommentSidePanel<A extends CommentAnchor>({
       className={SIDE_PANEL_CLASS}
       aria-label={m.panel.title}
     >
-      <header className="flex items-center justify-between border-b px-4 py-3">
+      <header className="flex items-center justify-between border-b px-4 py-3 pointer-coarse:py-0.5 pointer-coarse:pr-1">
         <span className="mr-auto text-sm font-semibold">{m.panel.title}</span>
         {onAdd && (
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="mr-1 h-6 w-6 p-0"
+            className="mr-1 h-6 w-6 p-0 pointer-coarse:size-11"
             onClick={onAdd}
             aria-label={m.panel.add}
             title={m.panel.add}
@@ -86,7 +86,7 @@ export function CommentSidePanel<A extends CommentAnchor>({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-6 w-6 p-0"
+          className="h-6 w-6 p-0 pointer-coarse:size-11"
           onClick={onClose}
           aria-label={m.panel.close}
         >
@@ -189,7 +189,7 @@ function TabButton({
     <button
       type="button"
       aria-pressed={active}
-      className={`focus-ring flex-1 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+      className={`focus-ring flex-1 border-b-2 px-3 py-2 text-xs font-medium transition-colors pointer-coarse:min-h-11 ${
         active
           ? "border-primary text-primary"
           : "border-transparent text-muted-foreground hover:text-foreground"

@@ -81,6 +81,29 @@ describe('mountSlidesTextBox overflow paint surface', () => {
     tb.detach();
   });
 
+  it('stays within maxCanvasArea when the host zooms while the box is open', () => {
+    const tb = mountSlidesTextBox({
+      overlay,
+      frame: { x: 0, y: 0, w: 100, h: 100, rotation: 0 },
+      scale: 1,
+      blocks: [block('hi')],
+      onCommit: (): void => {},
+      onCancel: (): void => {},
+      overflowBounds: { left: 0, top: 0, width: 100, height: 100 },
+      maxCanvasArea: 40_000,
+    });
+    const canvas = tb.container.querySelector('canvas')!;
+    expect(canvas.width).toBe(100);
+    tb.setPlacement({ scale: 8, panX: 0, panY: 0 });
+    expect(canvas.style.width).toBe('800px');
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(40_000);
+    expect(canvas.width).toBeLessThan(800);
+    // Back out, and the bitmap is sharp again.
+    tb.setPlacement({ scale: 1, panX: 0, panY: 0 });
+    expect(canvas.width).toBe(100);
+    tb.detach();
+  });
+
   it('stays within maxCanvasArea as the text grows, and paints at that scale', async () => {
     const getContext = HTMLCanvasElement.prototype.getContext;
     let painted = 0;

@@ -61,7 +61,12 @@ import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { bindSheetZoom, useSheetZoom } from "./sheet-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { MobileEditPanel } from "@/components/mobile-edit-panel";
+import {
+  MobileEditPanel,
+  type MobileEditPanelHandle,
+} from "@/components/mobile-edit-panel";
+import { useKeyboardOffset } from "@/hooks/use-keyboard-offset";
+import { usePhoneViewport } from "@/hooks/use-phone-viewport";
 import { SheetContextMenu } from "@/components/sheet-context-menu";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sheetSendToChatAnchor } from "./chat-anchor";
@@ -302,7 +307,11 @@ export function SheetView({
   const isMobile = useIsMobile();
   const [mobileEditState, setMobileEditState] = useState<{
     cellRef: string;
+    /** The stored value; a draft equal to it is not written back. */
     value: string;
+    /** What the panel opens with: `value`, or a function just picked. */
+    text: string;
+    session: number;
   } | null>(null);
   // Mirrors `mobileEditState` for effects that must read the open draft
   // without re-running whenever it changes (the viewport-switch effect).
@@ -310,6 +319,25 @@ export function SheetView({
   mobileEditStateRef.current = mobileEditState;
   const mobileEditValueRef = useRef<string>("");
   const mobileEditOpenedAtRef = useRef<number>(0);
+  const mobileEditSessionRef = useRef(0);
+  /**
+   * The edited cell by axis id. A collaborator inserting a row above moves it
+   * under the open panel, and its draft must follow.
+   */
+  const mobileEditAnchorRef = useRef<{ rowId?: string; colId?: string }>({});
+  /**
+   * Returns stepping to the next row, which is not leaving the edit. A count:
+   * a value typed ahead starts its step before the previous one has settled.
+   */
+  const mobileEditAdvancesRef = useRef(0);
+  const mobileEditHandleRef = useRef<MobileEditPanelHandle>(null);
+  const mobileEditPanelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [bottomInset, setBottomInset] = useState(0);
+  /** The top edge of the phone comment sheet, in client px. */
+  const [commentSheetTop, setCommentSheetTop] = useState<number | null>(null);
+  const phoneViewport = usePhoneViewport();
+  const keyboardOffset = useKeyboardOffset();
   const isMobileRef = useRef(isMobile);
   useEffect(() => {
     isMobileRef.current = isMobile;
@@ -969,6 +997,39 @@ export function SheetView({
   // instead of the inline editor. It follows `isMobile` live — a foldable
   // crosses the breakpoint on every fold — on the mounted engine, so the
   // selection, scroll and any half-typed state survive the switch.
+  /** Where the edited cell is now; null once a collaborator deleted it. */
+  const resolveMobileEditRef = useCallback((): Ref | null => {
+    const draft = mobileEditStateRef.current;
+    if (!draft) return null;
+    const { r, c } = parseRef(draft.cellRef);
+    const { rowId, colId } = mobileEditAnchorRef.current;
+    const sheetData = doc?.getRoot().sheets[tabId];
+    const ref = {
+      r: rowId ? (sheetData?.rowOrder?.indexOf(rowId) ?? -1) + 1 : r,
+      c: colId ? (sheetData?.colOrder?.indexOf(colId) ?? -1) + 1 : c,
+    };
+    return ref.r > 0 && ref.c > 0 ? ref : null;
+  }, [doc, tabId]);
+
+  /** Closes the panel, writing its draft to the cell it was opened on. */
+  const closeMobileEdit = useCallback(
+    (sheet: Spreadsheet) => {
+      const draft = mobileEditStateRef.current;
+      if (!draft) return;
+      const currentValue = mobileEditValueRef.current;
+      const ref = resolveMobileEditRef();
+      if (ref && currentValue !== draft.value) {
+        sheet.commitExternalEdit(currentValue, ref).catch((error) => {
+          console.error("Failed to commit the mobile edit draft", error);
+        });
+      }
+      // The engine may report the same move again before React re-renders.
+      mobileEditStateRef.current = null;
+      setMobileEditState(null);
+    },
+    [resolveMobileEditRef],
+  );
+
   const applyMobileMode = useCallback(
     (sheet: Spreadsheet, mobile: boolean) => {
       sheet.setMobileMode(mobile).catch((error) => {
@@ -976,15 +1037,31 @@ export function SheetView({
       });
       sheet.setMobileEditCallback(
         mobile && !readOnly
-          ? (cellRef, value) => {
-              mobileEditValueRef.current = value;
-              mobileEditOpenedAtRef.current = Date.now();
-              setMobileEditState({ cellRef, value });
+          ? (cellRef, value, draft) => {
+              const text = draft ?? value;
+              const { r, c } = parseRef(cellRef);
+              const sheetData = doc?.getRoot().sheets[tabId];
+              mobileEditAnchorRef.current = {
+                rowId: sheetData?.rowOrder?.[r - 1],
+                colId: sheetData?.colOrder?.[c - 1],
+              };
+              mobileEditValueRef.current = text;
+              if (!mobileEditStateRef.current) {
+                mobileEditOpenedAtRef.current = Date.now();
+              }
+              mobileEditSessionRef.current += 1;
+              setMobileEditState({
+                cellRef,
+                value,
+                text,
+                session: mobileEditSessionRef.current,
+              });
+              sheet.previewExternalEdit(text);
             }
           : null,
       );
     },
-    [readOnly],
+    [doc, readOnly, tabId],
   );
 
   useEffect(() => {
@@ -997,26 +1074,93 @@ export function SheetView({
     // The commit runs here, not in a state updater (StrictMode may call one
     // twice), and before `setMobileMode`, so it targets the active cell
     // ahead of the engine's queued finishEditing and re-prime.
-    const draft = mobileEditStateRef.current;
-    if (!isMobile && draft && !previewingRef.current) {
-      const currentValue = mobileEditValueRef.current;
-      if (currentValue !== draft.value) {
-        sheet.commitExternalEdit(currentValue).catch((error) => {
-          console.error("Failed to commit the mobile edit draft", error);
-        });
-      }
-      setMobileEditState(null);
-    }
+    if (!isMobile && !previewingRef.current) closeMobileEdit(sheet);
     applyMobileMode(sheet, isMobile);
-  }, [applyMobileMode, isMobile]);
+  }, [applyMobileMode, closeMobileEdit, isMobile]);
+
+  const mobileEditShown = isMobile && !!mobileEditState && !previewing;
+
+  // While the panel is up, a tapped cell or a picked function is its to take
+  // first: a formula waiting for a reference gets one.
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!mobileEditShown || !sheet) return;
+    sheet.setExternalEditor({
+      insertReference: (reference) =>
+        // iOS sends mouse events after the double-tap that opened the panel,
+        // preventDefault or not. Those are no tap on a cell.
+        Date.now() - mobileEditOpenedAtRef.current < 500 ||
+        (mobileEditHandleRef.current?.insertReference(reference) ?? false),
+      insertFunction: (name) => mobileEditHandleRef.current?.insertFunction(name),
+    });
+    return () => sheet.setExternalEditor(null);
+  }, [mobileEditShown]);
+
+  useEffect(() => {
+    if (!commentPopoverVisible) setCommentSheetTop(null);
+  }, [commentPopoverVisible]);
+  const commentCover =
+    phoneViewport && commentPopoverVisible ? commentSheetTop : null;
+  const commentCovers = commentCover !== null;
+
+  // The edit panel and the phone comment sheet are `fixed` over the bottom of
+  // the grid. Give up that much of the column to them, so the cell they are
+  // about can be scrolled into what is left.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const panel = mobileEditPanelRef.current;
+    if (!root || (!commentCovers && !(mobileEditShown && panel))) {
+      setBottomInset(0);
+      return;
+    }
+    const measure = () => {
+      const top = Math.min(
+        commentCover ?? Infinity,
+        panel?.getBoundingClientRect().top ?? Infinity,
+      );
+      const overlap = root.getBoundingClientRect().bottom - top;
+      setBottomInset(Math.max(0, Math.round(overlap)));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (panel) observer.observe(panel);
+    measure();
+    return () => observer.disconnect();
+  }, [mobileEditShown, commentCover, commentCovers, keyboardOffset]);
+
+  // The engine keeps an edited cell in view through a resize; a commented one
+  // is only selected, so ask for it, now and as the keyboard comes and goes.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!commentCovers || !container) return;
+    const observer = new ResizeObserver(() =>
+      sheetRef.current?.revealActiveCell(),
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [commentCovers]);
 
   const handleMobileEditCommit = useCallback(
     async (value: string) => {
       const sheet = sheetRef.current;
-      if (sheet) {
-        await sheet.commitExternalEdit(value);
-      }
+      const ref = resolveMobileEditRef();
+      // A value the cell's validation rejects stays in the panel to fix.
+      if (sheet && ref && !(await sheet.commitExternalEdit(value, ref))) return;
       setMobileEditState(null);
+    },
+    [resolveMobileEditRef],
+  );
+
+  const handleMobileEditCommitAndNext = useCallback(
+    async (value: string) => {
+      const sheet = sheetRef.current;
+      if (!sheet) return false;
+      mobileEditAdvancesRef.current += 1;
+      try {
+        return await sheet.commitExternalEditAndAdvance(value);
+      } finally {
+        mobileEditAdvancesRef.current -= 1;
+      }
     },
     [],
   );
@@ -1027,6 +1171,7 @@ export function SheetView({
 
   const handleMobileEditValueChange = useCallback((value: string) => {
     mobileEditValueRef.current = value;
+    sheetRef.current?.previewExternalEdit(value);
   }, []);
 
   const handleContextMenuCopy = useCallback(async () => {
@@ -1131,6 +1276,11 @@ export function SheetView({
     setCommentPopoverOpen(true);
   }, [readOnly, previewing, doc, tabId]);
 
+  const openFindBar = useCallback(() => {
+    setFindBarOpen(true);
+    setFindFocusRequest((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // A surface that consumed the key (the docked chat's own Mod+/, a
@@ -1145,8 +1295,7 @@ export function SheetView({
         // lazy chunk has mounted; refuse here too rather than flip state
         // nothing will render.
         if (previewing) return;
-        setFindBarOpen(true);
-        setFindFocusRequest((n) => n + 1);
+        openFindBar();
       }
       if (!readOnly && !previewing && matchesAny(e, SHEET_KEYS.selectChart)) {
         e.preventDefault();
@@ -1182,6 +1331,7 @@ export function SheetView({
   }, [
     openCommentComposerForActiveCell,
     onToggleCommentsPanel,
+    openFindBar,
     previewing,
     readOnly,
     selectNextChart,
@@ -1432,27 +1582,25 @@ export function SheetView({
 
       unsubs.push(
         s.onSelectionChange(() => {
-          setMobileEditState((prev) => {
-            if (!prev) return null;
-            // Withholding `MobileEditPanel` hides the draft; it does not
-            // neutralize it. This fires on every render tick — remote-change
-            // repaints keep arriving during a preview — and `commitExternalEdit`
-            // is a write to the LIVE sheet. Hold the draft untouched instead,
-            // so closing the preview gives the panel back exactly as it was.
-            if (previewingRef.current) return prev;
-            // Guard against synthesized mouse events that iOS browsers
-            // fire after touchend despite preventDefault().  These cause
-            // a selectStart → selectionChange that would immediately
-            // dismiss the mobile edit panel after a double-tap opens it.
-            if (Date.now() - mobileEditOpenedAtRef.current < 500) {
-              return prev;
-            }
-            const currentValue = mobileEditValueRef.current;
-            if (currentValue !== prev.value) {
-              void sheetRef.current?.commitExternalEdit(currentValue);
-            }
-            return null;
-          });
+          if (!mobileEditStateRef.current) return;
+          // Withholding `MobileEditPanel` hides the draft; it does not
+          // neutralize it. This fires on every render tick — remote-change
+          // repaints keep arriving during a preview — and `commitExternalEdit`
+          // is a write to the LIVE sheet. Hold the draft untouched instead,
+          // so closing the preview gives the panel back exactly as it was.
+          if (previewingRef.current || mobileEditAdvancesRef.current > 0) return;
+          // Only a move off the cell ends the edit; the same cell is a repaint.
+          const active = s.getActiveCell();
+          const edited = resolveMobileEditRef();
+          if (
+            active &&
+            edited &&
+            active.r === edited.r &&
+            active.c === edited.c
+          ) {
+            return;
+          }
+          closeMobileEdit(s);
         }),
       );
 
@@ -1704,6 +1852,8 @@ export function SheetView({
   }, [
     applyMobileMode,
     cancelLinkHoverClose,
+    closeMobileEdit,
+    resolveMobileEditRef,
     clearPaintFormatState,
     didMount,
     containerRef,
@@ -2046,24 +2196,29 @@ export function SheetView({
   }
 
   return (
-    <div className="flex h-full w-full flex-col">
+    <div ref={rootRef} className="flex h-full w-full flex-col">
       {!readOnly && (
-        <FormattingToolbar
-          spreadsheet={sheetRef.current}
-          isPivotTab={isPivotTab}
-          onInsertChart={handleInsertChart}
-          onOpenDataValidation={handleOpenDataValidation}
-          onInsertImage={handleInsertImage}
-          onOpenConditionalFormat={handleOpenConditionalFormat}
-          onTogglePaintFormat={() => {
-            void handleTogglePaintFormat();
-          }}
-          paintFormatActive={paintFormatActive}
-          zoomController={zoomController}
-          onOpenShortcuts={() => setShortcutsHelpOpen(true)}
-        />
+        // Typing a comment on a phone leaves the grid only a sliver between
+        // the header and the sheet; the toolbar's row goes to the cell.
+        <div className={commentCovers ? "in-data-keyboard:hidden" : undefined}>
+          <FormattingToolbar
+            spreadsheet={sheetRef.current}
+            isPivotTab={isPivotTab}
+            onInsertChart={handleInsertChart}
+            onOpenDataValidation={handleOpenDataValidation}
+            onInsertImage={handleInsertImage}
+            onOpenConditionalFormat={handleOpenConditionalFormat}
+            onTogglePaintFormat={() => {
+              void handleTogglePaintFormat();
+            }}
+            paintFormatActive={paintFormatActive}
+            zoomController={zoomController}
+            onOpenShortcuts={() => setShortcutsHelpOpen(true)}
+            onOpenFind={openFindBar}
+          />
+        </div>
       )}
-      <div ref={zoomSurfaceRef} className="relative flex-1 w-full">
+      <div ref={zoomSurfaceRef} className="relative min-h-0 flex-1 w-full">
         <SheetContextMenu
           spreadsheet={sheetRef.current}
           readOnly={readOnly}
@@ -2255,9 +2410,13 @@ export function SheetView({
             is untouched, so closing the preview returns the draft. */}
         {isMobile && mobileEditState && !previewing && (
           <MobileEditPanel
+            ref={mobileEditHandleRef}
+            panelRef={mobileEditPanelRef}
+            session={mobileEditState.session}
             cellRef={mobileEditState.cellRef}
-            initialValue={mobileEditState.value}
+            initialValue={mobileEditState.text}
             onCommit={handleMobileEditCommit}
+            onCommitAndNext={handleMobileEditCommitAndNext}
             onCancel={handleMobileEditCancel}
             onValueChange={handleMobileEditValueChange}
           />
@@ -2289,6 +2448,7 @@ export function SheetView({
               onEditComment={handleCommentEdit}
               onDeleteComment={handleCommentDelete}
               onClose={() => setCommentPopoverOpen(false)}
+              onCover={setCommentSheetTop}
             />
           </div>
         )}
@@ -2324,6 +2484,9 @@ export function SheetView({
           </div>
         )}
       </div>
+      {bottomInset > 0 && (
+        <div aria-hidden className="shrink-0" style={{ height: bottomInset }} />
+      )}
     </div>
   );
 }

@@ -278,6 +278,14 @@ export interface MountSlidesTextBoxOptions {
   panY?: number;
 }
 
+/** An axis-aligned box in client (CSS viewport) pixels. */
+export interface ClientBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface SlidesTextBoxEditor {
   /** Returns true while the underlying TextBoxEditorAPI is mounted. */
   isEditing(): boolean;
@@ -300,6 +308,10 @@ export interface SlidesTextBoxEditor {
    * "click inside the editing text-box vs outside" cheaply).
    */
   readonly container: HTMLDivElement;
+  /** Follow the host's zoom and pan while the box stays open. */
+  setPlacement(placement: { scale: number; panX: number; panY: number }): void;
+  /** The caret in client pixels, or null when it has no position. */
+  getCaretRect(): ClientBox | null;
 
   // ─── Text-formatting surface (mirrors TextBoxEditorAPI) ───────────────────
   // Delegated straight through to the underlying docs TextBoxEditorAPI so
@@ -389,11 +401,12 @@ function tightDescenderRoom(blocks: readonly Block[], fontScale: number): number
 }
 
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
-  const { overlay, frame, scale, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
+  const { overlay, frame, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
+  let scale = opts.scale;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
   // Absent for plain slides, where the overlay itself isn't panned.
-  const panX = opts.panX ?? 0;
-  const panY = opts.panY ?? 0;
+  let panX = opts.panX ?? 0;
+  let panY = opts.panY ?? 0;
   // Deck-level font pre-scale (from `deckFontScale(meta)`). Composed
   // ahead of shrink-autofit so the editor reads the same effective
   // font size the committed canvas paints. Defaults to `1` so existing
@@ -426,10 +439,6 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   const container = document.createElement('div');
   container.className = 'wfb-slides-text-box-editor';
   container.style.position = 'absolute';
-  container.style.left = `${frame.x * scale + panX}px`;
-  container.style.top = `${frame.y * scale + panY}px`;
-  container.style.width = `${frame.w * scale}px`;
-  container.style.height = `${frame.h * scale}px`;
   // Capture pointer events so clicks land on the text-box (the overlay
   // itself has `pointer-events: none`; we re-enable them on the editing
   // container so it intercepts clicks before they reach the slide canvas).
@@ -456,7 +465,8 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   const canvasLogicalW = overflowBounds ? overflowBounds.width : frame.w;
   // Kept current by `transformLayoutBlocks`, as edits change the font sizes.
   let descenderRoom = allowEditorGrow ? tightDescenderRoom(blocks, fontScale) : 0;
-  const canvasLogicalH = (overflowBounds ? overflowBounds.height : frame.h) + descenderRoom;
+  const paintH = overflowBounds ? overflowBounds.height : frame.h;
+  const canvasLogicalH = paintH + descenderRoom;
   const padLeft = overflowBounds ? overflowBounds.left : 0;
   const padTop = overflowBounds ? overflowBounds.top : 0;
   const overflowing =
@@ -469,28 +479,9 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // produce blurry text). The text-box editor's paint path then scales
   // its draws by `dpr` so logical text-box coords still map 1:1 to host
   // CSS pixels.
-  const cssW = Math.max(1, Math.round(canvasLogicalW * scale));
-  const cssH = Math.max(1, Math.round(canvasLogicalH * scale));
   const browserDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  /**
-   * Size the bitmap for a canvas `h` host px tall and return its effective
-   * dpr. A large box at a high zoom would need a bitmap the browser cannot
-   * paint; a coarser one is soft but shows the text.
-   */
-  const sizeBitmap = (h: number): number => {
-    const raster = regionRasterSize(
-      { w: cssW, h },
-      browserDpr,
-      REGION_MAX_SIDE,
-      opts.maxCanvasArea ?? REGION_MAX_SIDE ** 2,
-    );
-    canvas.width = raster.width;
-    canvas.height = raster.height;
-    return raster.scale;
-  };
-  const dpr = sizeBitmap(cssH);
-  canvas.style.width = `${cssW}px`;
-  canvas.style.height = `${cssH}px`;
+  // The bitmap's effective dpr, set by `sizeCanvas`.
+  let dpr = browserDpr;
   canvas.style.display = 'block';
   if (overflowing) {
     // Position the enlarged canvas so the box (the container's content
@@ -500,8 +491,6 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     // at the container origin while overflow spills into the surrounding
     // canvas area.
     canvas.style.position = 'absolute';
-    canvas.style.left = `${-padLeft * scale}px`;
-    canvas.style.top = `${-padTop * scale}px`;
     // Let clicks in the overflow region fall through to the slide canvas
     // so "click outside the box to commit" still fires; the container
     // (still frame-sized) keeps the mouse listeners for in-box cursor
@@ -511,6 +500,55 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     container.style.cursor = 'text';
   }
   container.appendChild(canvas);
+
+  // Height the content grew the box to; null until it reports one.
+  let grownH: number | null = null;
+  /** The box in logical px, as painted now. */
+  const boxFrame = (): Frame => {
+    if (grownH === null) return frame;
+    // The container rotates about its own centre, so growing it with
+    // `left`/`top` pinned moves the painted centre of a rotated box — away
+    // from the frame the grow commit writes, which anchors the unrotated
+    // top-left (#1039). Track that same anchor live so the editing surface,
+    // the canvas underlay and the committed render agree. No-op at
+    // rotation 0.
+    return isGrow ? resizeFrameToSize(frame, frame.w, grownH) : { ...frame, h: grownH };
+  };
+  const placeContainer = (): void => {
+    const box = boxFrame();
+    container.style.left = `${box.x * scale + panX}px`;
+    container.style.top = `${box.y * scale + panY}px`;
+    container.style.width = `${box.w * scale}px`;
+    container.style.height =
+      grownH === null ? `${box.h * scale}px` : `${Math.max(1, Math.round(box.h * scale))}px`;
+  };
+  /**
+   * Size the canvas and its bitmap, and set `dpr` to match. A large box at a
+   * high zoom would need a bitmap the browser cannot paint; a coarser one is
+   * soft but shows the text. Resizing the bitmap clears it: the caller
+   * repaints.
+   */
+  const sizeCanvas = (): void => {
+    const cssW = Math.max(1, Math.round(canvasLogicalW * scale));
+    const cssH = Math.max(1, Math.round(((grownH ?? paintH) + descenderRoom) * scale));
+    const raster = regionRasterSize(
+      { w: cssW, h: cssH },
+      browserDpr,
+      REGION_MAX_SIDE,
+      opts.maxCanvasArea ?? REGION_MAX_SIDE ** 2,
+    );
+    canvas.width = raster.width;
+    canvas.height = raster.height;
+    dpr = raster.scale;
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    if (overflowing) {
+      canvas.style.left = `${-padLeft * scale}px`;
+      canvas.style.top = `${-padTop * scale}px`;
+    }
+  };
+  placeContainer();
+  sizeCanvas();
 
   let mounted = true;
   let committedAlready = false;
@@ -602,29 +640,13 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     onContentHeightChange: allowEditorGrow
       ? (h: number): void => {
           // Grow/shrink the editing surface to fit content. Width is fixed;
-          // only height tracks. cssH is host pixels (logical * slide scale);
-          // the canvas bitmap also multiplies by the browser dpr captured at
-          // mount, less where that would pass the canvas limit. Sizing the
-          // canvas resets the bitmap — setContentHeight then schedules a
-          // repaint at the new size.
+          // only height tracks. Resizing the canvas clears its bitmap —
+          // setContentHeight then schedules a repaint at the new size.
           const targetH = Math.max(1, h);
-          const cssH = Math.max(1, Math.round(targetH * scale));
-          container.style.height = `${cssH}px`;
-          if (isGrow) {
-            // The container rotates about its own centre, so growing it
-            // with `left`/`top` pinned moves the painted centre of a
-            // rotated box — away from the frame the grow commit writes,
-            // which anchors the unrotated top-left (#1039). Track that
-            // same anchor live so the editing surface, the canvas
-            // underlay and the committed render agree. No-op at
-            // rotation 0.
-            const fit = resizeFrameToSize(frame, frame.w, targetH);
-            container.style.left = `${fit.x * scale + panX}px`;
-            container.style.top = `${fit.y * scale + panY}px`;
-          }
-          const canvasH = Math.max(1, Math.round((targetH + descenderRoom) * scale));
-          canvas.style.height = `${canvasH}px`;
-          api.setContentHeight(targetH, sizeBitmap(canvasH) * scale);
+          grownH = targetH;
+          placeContainer();
+          sizeCanvas();
+          api.setContentHeight(targetH, dpr * scale);
           if (isGrow) onContentHeightChange?.(targetH);
         }
       : undefined,
@@ -753,6 +775,40 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
       container.remove();
     },
     container,
+
+    setPlacement(next): void {
+      const rescaled = next.scale !== scale;
+      ({ scale, panX, panY } = next);
+      placeContainer();
+      if (!rescaled) return;
+      sizeCanvas();
+      api.setScale(scale, dpr * scale);
+    },
+    getCaretRect(): ClientBox | null {
+      const caret = api.getCaretRect();
+      if (!caret) return null;
+      const box = boxFrame();
+      const origin = overlay.getBoundingClientRect();
+      const cos = Math.cos(frame.rotation);
+      const sin = Math.sin(frame.rotation);
+      // The box turns about its centre.
+      const toClient = (x: number, y: number) => {
+        const dx = x - box.w / 2;
+        const dy = y - box.h / 2;
+        return {
+          x: origin.left + panX + (box.x + box.w / 2 + dx * cos - dy * sin) * scale,
+          y: origin.top + panY + (box.y + box.h / 2 + dx * sin + dy * cos) * scale,
+        };
+      };
+      const a = toClient(caret.x, caret.y);
+      const b = toClient(caret.x, caret.y + caret.height);
+      return {
+        left: Math.min(a.x, b.x),
+        top: Math.min(a.y, b.y),
+        right: Math.max(a.x, b.x),
+        bottom: Math.max(a.y, b.y),
+      };
+    },
 
     // ── Formatting surface — delegate straight through to docs TextBoxEditorAPI ─
     getSelectionStyle(): Partial<InlineStyle> {

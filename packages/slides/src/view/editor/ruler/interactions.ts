@@ -116,8 +116,7 @@ export function startRulerDragOut(
     host.setPendingGuide({ axis, position });
   };
   const onUp = (e: PointerEvent) => {
-    document.removeEventListener('pointermove', onMove);
-    document.removeEventListener('pointerup', onUp);
+    stop();
     host.setBodyCursor(null);
     const { x, y } = host.clientToLogical(e.clientX, e.clientY);
     if (host.isInsideSlide(x, y)) {
@@ -126,18 +125,26 @@ export function startRulerDragOut(
     }
     host.setPendingGuide(null);
   };
+  const onCancel = () => {
+    stop();
+    host.setBodyCursor(null);
+    host.setPendingGuide(null);
+  };
+  const stop = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+  };
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onCancel);
 
   // Prime the preview at the current cursor so the user sees the line
   // immediately, before any pointer movement.
   const start = host.clientToLogical(initialEvent.clientX, initialEvent.clientY);
   host.setPendingGuide({ axis, position: axis === 'x' ? start.x : start.y });
 
-  return () => {
-    document.removeEventListener('pointermove', onMove);
-    document.removeEventListener('pointerup', onUp);
-  };
+  return stop;
 }
 
 /**
@@ -159,8 +166,7 @@ export function startGuideMove(
     host.setPendingGuide({ id: guide.id, axis: guide.axis, position });
   };
   const onUp = (e: PointerEvent) => {
-    document.removeEventListener('pointermove', onMove);
-    document.removeEventListener('pointerup', onUp);
+    stop();
     host.setBodyCursor(null);
     const overRuler = host.isOverRuler(e.clientX, e.clientY);
     if (overRuler) {
@@ -174,8 +180,19 @@ export function startGuideMove(
     }
     host.setPendingGuide(null);
   };
+  const onCancel = () => {
+    stop();
+    host.setBodyCursor(null);
+    host.setPendingGuide(null);
+  };
+  const stop = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+  };
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onCancel);
 
   // Seed the preview at the guide's current position so the line
   // visibly "lifts off" without needing the first mousemove.
@@ -185,10 +202,7 @@ export function startGuideMove(
     position: guide.position,
   });
 
-  return () => {
-    document.removeEventListener('pointermove', onMove);
-    document.removeEventListener('pointerup', onUp);
-  };
+  return stop;
 }
 
 function clamp(value: number, axis: 'x' | 'y', host: GuideDragHost): number {

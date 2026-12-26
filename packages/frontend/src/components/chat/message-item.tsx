@@ -1163,7 +1163,7 @@ function EditBox({
   };
 
   // IME keystrokes and keys the mention list takes never reach this.
-  // Enter follows the composer's rule: a newline in an open code fence.
+  // Enter follows the composer's rule (`enterSends`).
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (applyFormatKey(e, setText)) return;
     if (e.key === "Enter" && !e.shiftKey) {
@@ -1222,7 +1222,7 @@ function EditBox({
         </Button>
         {/* Beside Save and Cancel or not at all: in a thread's narrow
             column it would wrap under itself. */}
-        <span className="whitespace-nowrap text-xs text-muted-foreground @max-xs/edit:hidden">
+        <span className="whitespace-nowrap text-xs text-muted-foreground @max-xs/edit:hidden pointer-coarse:hidden">
           {t.edit.hint}
         </span>
         <EmojiInsertButton

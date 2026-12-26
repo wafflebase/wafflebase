@@ -97,7 +97,8 @@ export function ChannelSettingsDialog({
 
   return (
     <Dialog open={mode !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
+      {/* Archiving is a warning to answer, so it stays centred. */}
+      <DialogContent phone={mode === "archive" ? "center" : "sheet"}>
         {mode === "rename" && (
           <form onSubmit={submitName} className="flex flex-col gap-4">
             <DialogHeader>

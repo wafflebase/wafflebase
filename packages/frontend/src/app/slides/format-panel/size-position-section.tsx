@@ -287,7 +287,7 @@ export function UnitInput({
           }
           onCommit(unitToPx(n, unit));
         }}
-        className="h-7 w-20 px-2 text-right text-xs"
+        className="h-7 w-20 px-2 text-right md:pointer-fine:text-xs"
       />
       <span className="w-6 text-muted-foreground">{unit}</span>
     </label>
@@ -331,7 +331,7 @@ function RotationInput({ valueRad, onCommit }: RotationInputProps) {
           }
           onCommit(degToRad(n));
         }}
-        className="h-7 w-20 px-2 text-right text-xs"
+        className="h-7 w-20 px-2 text-right md:pointer-fine:text-xs"
       />
       <span className="w-6 text-muted-foreground">{'°'}</span>
     </label>

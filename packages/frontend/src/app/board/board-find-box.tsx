@@ -123,20 +123,20 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
       <div
         {...{ [BOARD_OVERLAY_ATTR]: "" }}
         role="search"
-        className="absolute right-14 top-2 z-20 flex items-center gap-1 rounded-md border bg-background px-2 py-1 shadow-md"
+        className="absolute right-14 top-2 z-20 flex max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md pointer-coarse:gap-0 pointer-coarse:py-0 border bg-background px-2 py-1 shadow-md"
         onKeyDown={onKeyDown}
       >
         <input
           ref={inputRef}
           type="text"
-          className="h-7 w-48 rounded border-none bg-transparent px-1 text-base md:pointer-fine:text-sm outline-none focus:ring-0"
+          className="h-7 w-48 min-w-0 rounded pointer-coarse:h-11 border-none bg-transparent px-1 text-base md:pointer-fine:text-sm outline-none focus:ring-0"
           placeholder={t.placeholder}
           aria-label={t.label}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
         <span
-          className="min-w-[3.5rem] text-center text-xs text-muted-foreground"
+          className="min-w-[3.5rem] text-center pointer-coarse:min-w-10 text-xs text-muted-foreground"
           aria-live="polite"
         >
           {query.trim() ? `${matches.length > 0 ? index + 1 : 0}/${matches.length}` : ""}
@@ -145,7 +145,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
           <TooltipTrigger asChild>
             <button
               type="button"
-              className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              className="focus-ring inline-flex shrink-0 items-center justify-center rounded p-0.5 hover:bg-muted pointer-coarse:size-11 disabled:opacity-30"
               onClick={() => step(-1)}
               disabled={matches.length === 0}
               aria-label={t.previousMatch}
@@ -159,7 +159,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
           <TooltipTrigger asChild>
             <button
               type="button"
-              className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
+              className="focus-ring inline-flex shrink-0 items-center justify-center rounded p-0.5 hover:bg-muted pointer-coarse:size-11 disabled:opacity-30"
               onClick={() => step(1)}
               disabled={matches.length === 0}
               aria-label={t.nextMatch}
@@ -173,7 +173,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
           <TooltipTrigger asChild>
             <button
               type="button"
-              className="focus-ring rounded p-0.5 hover:bg-muted"
+              className="focus-ring inline-flex shrink-0 items-center justify-center rounded p-0.5 hover:bg-muted pointer-coarse:size-11"
               onClick={onClose}
               aria-label={t.close}
             >

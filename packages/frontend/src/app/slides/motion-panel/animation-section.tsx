@@ -82,7 +82,7 @@ function MotionSelect<T extends string>({
         <SelectTrigger
           size="sm"
           aria-label={ariaLabel}
-          className="h-7 flex-1 px-2 text-xs"
+          className="h-7 flex-1 px-2 md:pointer-fine:text-xs"
         >
           <SelectValue />
         </SelectTrigger>
@@ -146,7 +146,7 @@ export function AnimationSection(props: {
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 flex-1 px-2 text-xs"
+            className="h-7 flex-1 px-2 md:pointer-fine:text-xs"
             disabled={!target}
             onClick={add}
           >
@@ -315,7 +315,7 @@ export function AnimationSection(props: {
                             }),
                           )
                         }
-                        className="h-7 flex-1 px-2 text-xs"
+                        className="h-7 flex-1 px-2 md:pointer-fine:text-xs"
                       />
                       <span className="shrink-0 text-muted-foreground">{t.ms}</span>
                     </label>

@@ -1106,7 +1106,6 @@ export function DocumentDetail() {
   const {
     data: currentUser,
     isLoading,
-    isError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -1118,7 +1117,7 @@ export function DocumentDetail() {
     return <Loader />;
   }
 
-  if (isError || !currentUser) {
+  if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
 

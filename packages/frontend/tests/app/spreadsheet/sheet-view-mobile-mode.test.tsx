@@ -41,6 +41,7 @@ vi.mock('@wafflebase/sheets', async (importOriginal) => ({
   },
 }));
 
+import type { ExternalEditor } from '@wafflebase/sheets';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { SheetView } from '@/app/spreadsheet/sheet-view';
@@ -50,8 +51,8 @@ const TAB_ID = 't1';
 const fakeRoot = {
   sheets: {
     [TAB_ID]: {
-      rowOrder: [],
-      colOrder: [],
+      rowOrder: [] as string[],
+      colOrder: [] as string[],
       cells: {},
       comments: {},
       merges: {},
@@ -74,12 +75,32 @@ let initializeCalls: unknown[][] = [];
 let fakeSheet: Record<string, unknown>;
 type MobileEditCallback = ((cellRef: string, value: string) => void) | null;
 let mobileEditCallback: MobileEditCallback = null;
+let externalEditor: ExternalEditor | null = null;
+let selectionListeners: Array<() => void> = [];
+
+function moveTo(ref: { r: number; c: number }) {
+  (fakeSheet.getActiveCell as ReturnType<typeof vi.fn>).mockReturnValue(ref);
+  for (const listener of selectionListeners) listener();
+}
 
 function makeFakeSheet(): Record<string, unknown> {
   const base: Record<string, unknown> = {
     publishSelection: vi.fn(),
     cleanup: vi.fn(),
-    commitExternalEdit: vi.fn(async () => {}),
+    commitExternalEdit: vi.fn(async () => true),
+    commitExternalEditAndAdvance: vi.fn(async () => {
+      // The engine reports the move before it reopens the panel.
+      moveTo({ r: 2, c: 1 });
+      mobileEditCallback!('A2', 'below');
+      return true;
+    }),
+    onSelectionChange: vi.fn((cb: () => void) => {
+      selectionListeners.push(cb);
+      return () => {};
+    }),
+    setExternalEditor: vi.fn((editor: ExternalEditor | null) => {
+      externalEditor = editor;
+    }),
     render: vi.fn(),
     renderOverlay: vi.fn(),
     reloadDimensions: vi.fn(async () => {}),
@@ -142,6 +163,10 @@ beforeEach(() => {
   isMobile = true;
   initializeCalls = [];
   mobileEditCallback = null;
+  externalEditor = null;
+  selectionListeners = [];
+  fakeRoot.sheets[TAB_ID].rowOrder = [];
+  fakeRoot.sheets[TAB_ID].colOrder = [];
   fakeSheet = makeFakeSheet();
 });
 
@@ -173,7 +198,10 @@ describe('SheetView mobile mode follows the viewport', () => {
 
     fold(false);
 
-    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!');
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!', {
+      r: 1,
+      c: 1,
+    });
     // Folding back must not resurface the committed draft.
     fold(true);
     expect(screen.queryByLabelText('Edit cell A1')).toBeNull();
@@ -190,7 +218,10 @@ describe('SheetView mobile mode follows the viewport', () => {
     fold(false);
 
     expect(fakeSheet.commitExternalEdit).toHaveBeenCalledTimes(1);
-    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!');
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!', {
+      r: 1,
+      c: 1,
+    });
   });
 
   it('closes an unchanged panel without writing', async () => {
@@ -224,5 +255,93 @@ describe('SheetView mobile mode follows the viewport', () => {
     preview(false);
     expect(screen.getByLabelText('Edit cell A1')).toBeInTheDocument();
     expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe('SheetView mobile edit panel', () => {
+  const openAndType = async (text: string) => {
+    await mountSheet();
+    (fakeSheet.getActiveCell as ReturnType<typeof vi.fn>).mockReturnValue({
+      r: 1,
+      c: 1,
+    });
+    act(() => mobileEditCallback!('A1', ''));
+    const field = screen.getByLabelText<HTMLTextAreaElement>('Edit cell A1');
+    await userEvent.setup().type(field, text);
+    return field;
+  };
+
+  it('stays open through a repaint of the same cell', async () => {
+    const field = await openAndType('12');
+    act(() => moveTo({ r: 1, c: 1 }));
+    expect(field).toBeInTheDocument();
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+  });
+
+  it('writes the draft to the cell it was opened on, once', async () => {
+    const field = await openAndType('12');
+    act(() => {
+      moveTo({ r: 4, c: 3 });
+      moveTo({ r: 4, c: 3 });
+    });
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledTimes(1);
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('12', {
+      r: 1,
+      c: 1,
+    });
+    expect(field).not.toBeInTheDocument();
+  });
+
+  it('follows the cell when a collaborator inserts a row above', async () => {
+    fakeRoot.sheets[TAB_ID].rowOrder = ['r1', 'r2'];
+    fakeRoot.sheets[TAB_ID].colOrder = ['c1'];
+    await openAndType('12');
+    fakeRoot.sheets[TAB_ID].rowOrder = ['new', 'r1', 'r2'];
+    act(() => moveTo({ r: 5, c: 1 }));
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('12', {
+      r: 2,
+      c: 1,
+    });
+  });
+
+  it('moves to the next row on Return with the same field', async () => {
+    const field = await openAndType('12');
+    await act(async () => {
+      field.dispatchEvent(
+        new InputEvent('beforeinput', {
+          inputType: 'insertLineBreak',
+          cancelable: true,
+        }),
+      );
+    });
+    expect(fakeSheet.commitExternalEditAndAdvance).toHaveBeenCalledWith('12');
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Edit cell A2')).toBe(field);
+    expect(field).toHaveValue('below');
+  });
+
+  it('keeps a rejected value in the panel', async () => {
+    const field = await openAndType('12');
+    (
+      fakeSheet.commitExternalEdit as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(false);
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Confirm editing' }));
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue('12');
+  });
+
+  it('takes a tapped cell into a formula, past the opening tap', async () => {
+    const field = await openAndType('=');
+    // The mouse events trailing the double-tap insert nothing.
+    expect(externalEditor!.insertReference('B2')).toBe(true);
+    expect(field).toHaveValue('=');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+    act(() => void expect(externalEditor!.insertReference('B2')).toBe(true));
+    expect(field).toHaveValue('=B2');
+    now.mockRestore();
+    act(() => void screen.getByRole('button', { name: 'Cancel editing' }).click());
+    expect(externalEditor).toBeNull();
   });
 });

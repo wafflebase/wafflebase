@@ -10,6 +10,7 @@ import { fetchLakehouseHistory, readLakehouseSource } from '@/api/lakehouse';
 import { Loader } from '@/components/loader';
 import { useTheme } from '@/components/theme-provider';
 import { useMobileSheetGestures } from '@/hooks/use-mobile-sheet-gestures';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { ZoomToast } from '@/app/shared/zoom';
 import { bindSheetZoom, useSheetZoom } from './sheet-zoom';
 import type { SpreadsheetDocument } from '@/types/worksheet';
@@ -81,6 +82,15 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
   });
   useMobileSheetGestures({ containerRef, sheetRef, zoomController });
 
+  // The phone chrome of `SheetView`: no formula bar. It follows the viewport
+  // on the mounted engine, since a foldable crosses the line on every fold.
+  const isMobile = useIsMobile();
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
+  useEffect(() => {
+    void sheetRef.current?.setMobileMode(isMobile);
+  }, [isMobile]);
+
   const tab = root?.tabs[tabId];
   const sourceId = tab?.lakehouseSourceId;
   const sourceKey = sourceId ? `${tabId}:${sourceId}` : undefined;
@@ -124,6 +134,9 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
       theme,
       store,
       readOnly: true,
+      hideFormulaBar: isMobileRef.current,
+      hideAutofillHandle: isMobileRef.current,
+      showMobileHandles: isMobileRef.current,
     })
       .then(async (nextSheet) => {
         if (cancelled || sheetGenerationRef.current !== generation) {

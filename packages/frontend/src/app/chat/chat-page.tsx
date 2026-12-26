@@ -88,6 +88,8 @@ import {
   channelMenu,
   chatLayout,
   chatTitle,
+  openedFrom,
+  wasOpenedFrom,
 } from "./chat-layout";
 import {
   chatShortcut,
@@ -117,7 +119,8 @@ import { MessageSearchResults } from "./message-search-results";
  * search results in the thread's column. On a phone
  * — and below `dock`, where the sidebar leaves the page too narrow for the
  * list beside the conversation — the page shows one level at a time; see
- * `chatLayout`.
+ * `chatLayout`. There the levels are stacked history: a header's Back pops to
+ * the level it was opened from, where the reader left it.
  *
  * Chat is opt-in per workspace: where an owner has not turned it on, the
  * route forwards to the documents list rather than showing a chat no one
@@ -256,6 +259,17 @@ function ChatPageContent() {
   const location = useLocation();
   const inApp = location.key !== "default";
 
+  // One level down from the list: Back in the channel's header pops to it.
+  const openChannel = (id: string) =>
+    navigate(hrefFor(id), {
+      state: channelId ? undefined : openedFrom("list"),
+    });
+  const listScrollTop = useRef(0);
+  const backToList = () => {
+    if (wasOpenedFrom(location.state, "list")) navigate(-1);
+    else navigate(base, { replace: true });
+  };
+
   // A deep link to a thread-only reply opens that thread: the conversation's
   // context read says so (`onOpenThreadAt`), with the reply's `seq` for the
   // thread to read back to.
@@ -273,10 +287,10 @@ function ChatPageContent() {
           next.set("message", replyId);
           return next;
         },
-        { replace: true },
+        { replace: true, state: location.state },
       );
     },
-    [setSearchParams],
+    [setSearchParams, location.state],
   );
   // Back at the present: a reload must not pull the reader back.
   const leaveTarget = useCallback(() => {
@@ -286,25 +300,34 @@ function ChatPageContent() {
         next.delete("message");
         return next;
       },
-      { replace: true },
+      { replace: true, state: location.state },
     );
-  }, [setSearchParams]);
+  }, [setSearchParams, location.state]);
   const [datePickerSignal, setDatePickerSignal] = useState(0);
 
   const openThread = (rootId: string) => {
     const next = new URLSearchParams(searchParams);
     next.set("thread", rootId);
     next.delete("message");
-    setSearchParams(next);
+    setSearchParams(next, {
+      state: threadId ? undefined : openedFrom("conversation"),
+    });
   };
   const closeThread = () => {
+    if (onePane && wasOpenedFrom(location.state, "conversation")) {
+      navigate(-1);
+      return;
+    }
     const next = new URLSearchParams(searchParams);
     next.delete("thread");
     next.delete("message");
     // One pane at a time, the thread replaced the channel; Back from a
     // linked reply steps to the channel at the thread's root.
     if (onePane && messageId && threadId) next.set("message", threadId);
-    setSearchParams(next);
+    setSearchParams(
+      next,
+      onePane ? { replace: true, state: location.state } : undefined,
+    );
   };
 
   // Closing a thread from the keyboard hands focus back to where it came
@@ -322,8 +345,13 @@ function ChatPageContent() {
       `[data-message-id="${rootId}"]`,
     );
     const repliesLink = root?.querySelector<HTMLElement>("[data-thread-link]");
-    (repliesLink ?? pane.querySelector<HTMLElement>("textarea"))?.focus();
-  }, [threadId]);
+    // Not the composer on a touch screen, where it would raise the keyboard.
+    const target =
+      repliesLink ??
+      (isCoarsePointer() ? null : pane.querySelector<HTMLElement>("textarea"));
+    // One pane at a time, the channel is back where it was left.
+    target?.focus({ preventScroll: onePane });
+  }, [threadId, onePane]);
 
   // Esc closes the thread from anywhere inside its column — but not when a
   // menu, sheet or the mention list took the key first (they mark it
@@ -402,7 +430,7 @@ function ChatPageContent() {
         next.delete("search");
         return next;
       },
-      { replace: true },
+      { replace: true, state: location.state },
     );
   };
   // After a quick switcher pick that left nothing focused: the composer,
@@ -472,6 +500,41 @@ function ChatPageContent() {
     );
 
   const { show } = chatLayout({ onePane, channelId, threadId });
+
+  // One pane at a time, a thread opened from its channel covers it rather
+  // than replacing it: the channel keeps its scroll position, its loaded
+  // history and its unread divider for the way back.
+  const [openedChannel, setOpenedChannel] = useState<string | null>(null);
+  const visibleChannel = show.includes("conversation") ? channelId : null;
+  if (!threadId && openedChannel !== visibleChannel) {
+    setOpenedChannel(visibleChannel);
+  }
+  const covered =
+    onePane && !!threadId && !!channelId && openedChannel === channelId;
+
+  // Which way the reader last moved between the levels: 1 deeper, -1 back.
+  const depth = threadId && channelId ? 2 : channelId ? 1 : 0;
+  const [step, setStep] = useState({ depth, direction: 0 });
+  if (step.depth !== depth) {
+    setStep({ depth, direction: Math.sign(depth - step.depth) });
+  }
+  // A swipe from the screen's edge has drawn its own transition.
+  const swipedBack = useRef(false);
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      swipedBack.current = !!e.hasUAVisualTransition;
+    };
+    window.addEventListener("popstate", onPop, { capture: true });
+    return () => window.removeEventListener("popstate", onPop, { capture: true });
+  }, []);
+  const enter =
+    !onePane || step.direction === 0
+      ? undefined
+      : step.direction > 0
+        ? "animate-in fade-in-0 slide-in-from-right-8 duration-200"
+        : swipedBack.current
+          ? undefined
+          : "animate-in fade-in-0 slide-in-from-left-8 duration-200";
   // The channel is resolved from the list (an unjoined public channel is in
   // it too), so an id the loaded list lacks is gone or not readable, and a
   // list that failed leaves the channel unknown rather than loading.
@@ -522,7 +585,7 @@ function ChatPageContent() {
   return (
     <div
       className={cn(
-        "@container/chat flex min-h-0 flex-1 overflow-hidden border-t",
+        "@container/chat relative flex min-h-0 flex-1 overflow-hidden border-t",
         // No site header above it on a phone, so no rule either.
         channelId && "max-md:border-t-0",
       )}
@@ -533,6 +596,7 @@ function ChatPageContent() {
             "flex min-h-0 flex-col",
             onePane ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
             !onePane && sideOpen && "@max-[1100px]/chat:hidden",
+            enter,
           )}
         >
           <ChannelList
@@ -544,6 +608,7 @@ function ChatPageContent() {
             activeChannelId={channelId}
             me={meId}
             hrefFor={hrefFor}
+            scrollTop={listScrollTop}
             onNewChannel={() => openChannelDialog("create")}
             onBrowse={() => openChannelDialog("browse")}
             onNewMessage={() => setNewDmOpen(true)}
@@ -560,11 +625,19 @@ function ChatPageContent() {
         </aside>
       )}
 
-      {show.includes("conversation") && (
+      {(show.includes("conversation") || covered) && (
         <section
           ref={conversationRef}
           aria-label={label ? t.conversationWith(label) : t.conversation}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col",
+            // Hidden but laid out, so it keeps its scroll position and still
+            // follows the keyboard. A `transition-all` inside would fade
+            // `visibility` too, and linger over the thread sliding in.
+            covered
+              ? "invisible absolute inset-0 [&_*]:transition-none!"
+              : enter,
+          )}
         >
           {!channelId ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
@@ -615,7 +688,7 @@ function ChatPageContent() {
                     size="icon"
                     className="pointer-coarse:size-11"
                     aria-label={t.backToChannels}
-                    onClick={() => navigate(base)}
+                    onClick={backToList}
                   >
                     <IconChevronLeft />
                   </Button>
@@ -796,6 +869,7 @@ function ChatPageContent() {
                 }
                 inviteHref={inviteHref}
                 documentsHref={documentsHref}
+                covered={covered}
                 // Until the channel is known the composer says only
                 // "Message", never "Message #" with no name after it.
                 placeholder={
@@ -844,7 +918,11 @@ function ChatPageContent() {
         <section
           aria-label={t.thread}
           onKeyDown={onThreadKeyDown}
-          className={cn("flex min-h-0 flex-col", sidePaneClass(onePane))}
+          className={cn(
+            "flex min-h-0 flex-col",
+            sidePaneClass(onePane),
+            enter,
+          )}
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
             {onePane && (
@@ -853,7 +931,10 @@ function ChatPageContent() {
                 size="icon"
                 className="pointer-coarse:size-11"
                 aria-label={t.backToConversation}
-                onClick={closeThread}
+                onClick={() => {
+                  restoreFocusTo.current = threadId;
+                  closeThread();
+                }}
               >
                 <IconChevronLeft />
               </Button>
@@ -901,7 +982,7 @@ function ChatPageContent() {
         tab={newChannelTab}
         onTabChange={setNewChannelTab}
         onOpenChange={setNewChannelOpen}
-        onOpened={(id) => navigate(hrefFor(id))}
+        onOpened={openChannel}
       />
       <ShortcutsHelpDialog
         open={helpOpen}
@@ -926,7 +1007,7 @@ function ChatPageContent() {
         workspaceId={workspaceId}
         open={newDmOpen}
         onOpenChange={setNewDmOpen}
-        onOpened={(id) => navigate(hrefFor(id))}
+        onOpened={openChannel}
       />
       {channel && channel.canManage && (
         <ChannelSettingsDialog

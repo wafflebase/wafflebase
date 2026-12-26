@@ -2,6 +2,7 @@ import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
 import { SlideRenderer } from '../canvas/slide-renderer';
 import { slidesPresentMessages } from './messages';
+import { PresenterTouchControls } from './touch-controls';
 import {
   AnimationPlayer,
   autoAdvanceMs,
@@ -80,10 +81,13 @@ export interface PresenterOptions {
   mediaUrl?: (src: string) => string | Promise<string>;
 }
 
-function mediaPrefersReducedMotion(): boolean {
+function mediaMatches(query: string): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return window.matchMedia(query).matches;
 }
+
+const mediaPrefersReducedMotion = (): boolean =>
+  mediaMatches('(prefers-reduced-motion: reduce)');
 
 /**
  * Public handle returned by `startPresenter`. The methods exposed
@@ -137,6 +141,24 @@ const TAP_MAX_DISTANCE_PX = 10;
  * apps; the remaining two thirds advance.
  */
 const BACK_TAP_ZONE_RATIO = 1 / 3;
+/** Downward travel that leaves the slideshow. */
+const EXIT_SWIPE_PX = 80;
+/**
+ * Height of the strip along the top edge where a tap shows or hides the
+ * touch controls instead of changing slide. It is where the controls are,
+ * and it is mostly letterbox when a phone is held upright.
+ */
+const CONTROLS_TAP_ZONE_PX = 64;
+const MAX_ZOOM = 4;
+/** Below this a pinch is let go back to the whole slide. */
+const MIN_ZOOM = 1.05;
+/**
+ * A zoomed slide is repainted at up to this many times its resting
+ * density, within what iOS allows one canvas (4096 x 4096).
+ */
+const MAX_ZOOM_DENSITY = 2;
+const MAX_CANVAS_PIXELS = 4096 * 4096;
+
 /** z-index for the overlay fallback when fullscreen is unavailable. */
 const OVERLAY_Z_INDEX = 9999;
 
@@ -244,7 +266,9 @@ export function startPresenter(options: PresenterOptions): Presenter {
   const canvas = document.createElement('canvas');
   container.appendChild(canvas);
   const ctx = canvas.getContext('2d')!;
-  const dpr = window.devicePixelRatio || 1;
+  const screenDpr = window.devicePixelRatio || 1;
+  /** Canvas pixels per CSS pixel: more than the screen's while zoomed in. */
+  let dpr = screenDpr;
 
   // SlideRenderer is bound to specific host dimensions, so it's
   // rebuilt whenever the fit size changes. The constructor is cheap
@@ -256,7 +280,43 @@ export function startPresenter(options: PresenterOptions): Presenter {
     dpr,
   });
 
-  function applyFit(): void {
+  /** Pinch zoom of the slide about the middle of the screen; `x`, `y` in CSS px. */
+  let zoom = { scale: 1, x: 0, y: 0 };
+
+  function applyZoom(next: { scale: number; x: number; y: number }): void {
+    const { scale } = next;
+    // The slide never leaves a gap it could have filled.
+    const reachX = Math.max(0, (currentCssWidth * scale - window.innerWidth) / 2);
+    const reachY = Math.max(0, (currentCssHeight * scale - window.innerHeight) / 2);
+    zoom = {
+      scale,
+      x: Math.min(reachX, Math.max(-reachX, next.x)),
+      y: Math.min(reachY, Math.max(-reachY, next.y)),
+    };
+    canvas.style.transform =
+      scale === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${scale})`;
+  }
+
+  function resetZoom(): void {
+    if (zoom.scale === 1) return;
+    applyZoom({ scale: 1, x: 0, y: 0 });
+    if (dpr !== screenDpr) applyFit();
+  }
+
+  /** Repaint at the density the zoom asks for, once the fingers are up. */
+  function settleZoom(): void {
+    if (zoom.scale < MIN_ZOOM) return resetZoom();
+    const room = Math.sqrt(
+      MAX_CANVAS_PIXELS / (currentCssWidth * currentCssHeight * screenDpr ** 2),
+    );
+    const wanted = screenDpr * Math.max(1, Math.min(zoom.scale, MAX_ZOOM_DENSITY, room));
+    // A transition composites layers of the canvas's present size.
+    if (wanted === dpr || transitionRafHandle !== null) return;
+    applyFit(wanted);
+  }
+
+  function applyFit(density = screenDpr): void {
+    dpr = density;
     const fit = computeFitSize(window.innerWidth, window.innerHeight, slideAspect);
     const cssWidth = Math.round(fit.width);
     const cssHeight = Math.round(fit.height);
@@ -310,12 +370,29 @@ export function startPresenter(options: PresenterOptions): Presenter {
   // observe documentElement as a viewport proxy — it works pre-fullscreen and post-overlay-fallback alike
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => applyFit());
+    resizeObserver = new ResizeObserver(() => {
+      applyZoom({ scale: 1, x: 0, y: 0 });
+      applyFit();
+    });
     resizeObserver.observe(document.documentElement);
+  }
+
+  /** Made for a touch screen, or by the first touch on a hybrid. */
+  let controls: PresenterTouchControls | null = null;
+  function touchControls(): PresenterTouchControls {
+    controls ??= new PresenterTouchControls(container, () => options.onExit());
+    updateCount();
+    return controls;
+  }
+  function updateCount(): void {
+    controls?.setCount(
+      state.atEndScreen ? '' : `${indexOfCurrent() + 1} / ${state.slides.length}`,
+    );
   }
 
   function paint(): void {
     if (disposed) return;
+    updateCount();
     if (state.atEndScreen) {
       paintEndScreen();
       return;
@@ -590,6 +667,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     cancelRaf();
     cancelTransitionRaf();
     cancelAutoAdvance();
+    resetZoom();
     animPlayer = null;
     media?.leave();
     hoverKey = null;
@@ -1071,6 +1149,54 @@ export function startPresenter(options: PresenterOptions): Presenter {
    * including when the second finger is the one released first.
    */
   let multiTouch = false;
+  /** Where the second finger is, and what both had under them when it landed. */
+  let second: { id: number; x: number; y: number } | null = null;
+  let pinchFrom: { apart: number; x: number; y: number; zoom: typeof zoom } | null = null;
+  /** Where the first finger is now, and the zoom when it landed. */
+  let at = { x: 0, y: 0 };
+  let panFrom = zoom;
+
+  /** The two fingers' distance and midpoint, the latter from mid-screen. */
+  function pinchNow(b: { x: number; y: number }) {
+    return {
+      apart: Math.max(1, Math.hypot(at.x - b.x, at.y - b.y)),
+      x: (at.x + b.x) / 2 - window.innerWidth / 2,
+      y: (at.y + b.y) / 2 - window.innerHeight / 2,
+    };
+  }
+
+  function onTouchMove(e: PointerEvent): void {
+    if (disposed || e.pointerType !== 'touch' || touchStart === null) return;
+    if (e.pointerId === touchStart.id) at = { x: e.clientX, y: e.clientY };
+    else if (e.pointerId === second?.id) second = { ...second, x: e.clientX, y: e.clientY };
+    else return;
+    if (second !== null && pinchFrom !== null) {
+      const now = pinchNow(second);
+      const from = pinchFrom.zoom;
+      const scale = Math.min(MAX_ZOOM, Math.max(1, (from.scale * now.apart) / pinchFrom.apart));
+      // What was between the fingers stays between them.
+      const k = scale / from.scale;
+      applyZoom({
+        scale,
+        x: now.x - (pinchFrom.x - from.x) * k,
+        y: now.y - (pinchFrom.y - from.y) * k,
+      });
+    } else if (!multiTouch && zoom.scale > 1) {
+      applyZoom({
+        scale: zoom.scale,
+        x: panFrom.x + at.x - touchStart.x,
+        y: panFrom.y + at.y - touchStart.y,
+      });
+    }
+  }
+
+  /** The pinch is over as soon as either finger lifts. */
+  function endPinch(): void {
+    second = null;
+    if (pinchFrom === null) return;
+    pinchFrom = null;
+    settleZoom();
+  }
 
   function onTouchDown(e: PointerEvent): void {
     if (disposed) return;
@@ -1087,17 +1213,27 @@ export function startPresenter(options: PresenterOptions): Presenter {
     // it overwrite the anchor would turn the gesture into nonsense.
     if (touchStart !== null) {
       multiTouch = true;
+      // The end screen has nothing to look closer at.
+      if (second === null && !state.atEndScreen) {
+        second = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        pinchFrom = { ...pinchNow(second), zoom };
+      }
       return;
     }
     multiTouch = false;
+    at = { x: e.clientX, y: e.clientY };
+    panFrom = zoom;
     touchStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
   }
 
   function onTouchUp(e: PointerEvent): void {
     if (e.pointerType !== 'touch') return;
+    if (disposed) return;
+    if (second?.id === e.pointerId) endPinch();
     const start = touchStart;
     if (start === null || start.id !== e.pointerId) return;
     touchStart = null;
+    endPinch();
     if (disposed) return;
     touchHandledClick = true;
     if (multiTouch) {
@@ -1107,6 +1243,8 @@ export function startPresenter(options: PresenterOptions): Presenter {
 
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
+    // A drag moved the zoomed slide; only a tap goes further.
+    if (zoom.scale > 1 && Math.hypot(dx, dy) >= TAP_MAX_DISTANCE_PX) return;
 
     if (
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
@@ -1117,6 +1255,15 @@ export function startPresenter(options: PresenterOptions): Presenter {
       // in from the right.
       if (dx < 0) next();
       else prev();
+      touchControls().show();
+      return;
+    }
+    if (
+      dy >= EXIT_SWIPE_PX &&
+      dy > Math.abs(dx) &&
+      e.timeStamp - start.t <= SWIPE_MAX_DURATION_MS
+    ) {
+      options.onExit();
       return;
     }
 
@@ -1127,6 +1274,12 @@ export function startPresenter(options: PresenterOptions): Presenter {
       return;
     }
     if (act(e)) return;
+    if (e.clientY < CONTROLS_TAP_ZONE_PX) {
+      const bar = touchControls();
+      if (bar.shown) bar.hide();
+      else bar.show();
+      return;
+    }
     // Tap zones. The back zone is deliberately the smaller share: going
     // forward is the gesture a presenter makes hundreds of times, and
     // it should be reachable anywhere the thumb lands.
@@ -1138,16 +1291,21 @@ export function startPresenter(options: PresenterOptions): Presenter {
   }
 
   function onTouchCancel(e: PointerEvent): void {
-    if (e.pointerType !== 'touch') return;
+    if (e.pointerType !== 'touch' || disposed) return;
+    if (second?.id === e.pointerId) endPinch();
     if (touchStart !== null && touchStart.id === e.pointerId) {
       touchStart = null;
       multiTouch = false;
+      endPinch();
     }
   }
 
   container.addEventListener('pointerdown', onTouchDown);
+  container.addEventListener('pointermove', onTouchMove);
   container.addEventListener('pointerup', onTouchUp);
   container.addEventListener('pointercancel', onTouchCancel);
+  // Say how to leave before the first tap has to guess.
+  if (mediaMatches('(pointer: coarse)')) touchControls().show();
 
   // Cursor auto-hide: any `mousemove` restores the cursor and re-arms
   // a single setTimeout. While the timer is dormant we set
@@ -1277,6 +1435,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     canvas.removeEventListener('click', onCanvasClick);
     clearBlank();
     container.removeEventListener('pointerdown', onTouchDown);
+    container.removeEventListener('pointermove', onTouchMove);
     container.removeEventListener('pointerup', onTouchUp);
     container.removeEventListener('pointercancel', onTouchCancel);
     container.removeEventListener('mousemove', onMouseMove);
@@ -1296,6 +1455,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
       }
     }
 
+    controls?.dispose();
     canvas.remove();
     container.style.cssText = prevCssText;
   }

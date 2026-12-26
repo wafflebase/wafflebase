@@ -31,7 +31,12 @@ export interface DocsCommentsState {
 
 export interface ActivePopover {
   thread: Thread<DocsRangeAnchor>;
-  anchorRect: { x: number; y: number };
+  anchorRect: {
+    x: number;
+    y: number;
+    /** Scrolls the marked line above client y `limit` (`CommentSheet`). */
+    reveal: (limit: number) => void;
+  };
 }
 
 export interface UseDocsCommentsOpts {
@@ -213,7 +218,11 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
       if (!thread) return;
       setActive({
         thread,
-        anchorRect: { x: e.clientX, y: e.clientY },
+        anchorRect: {
+          x: e.clientX,
+          y: e.clientY,
+          reveal: revealAbove(container, e.clientY),
+        },
       });
     };
     container.addEventListener('click', onClick);
@@ -375,6 +384,23 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
     deleteComment: deleteCommentFn,
     toggleResolved,
     jumpToThread,
+  };
+}
+
+/** Room kept between the marked line and a sheet covering the document. */
+const REVEAL_GAP_PX = 40;
+
+/**
+ * Scrolls `scroller` so that what is at client y `at` now ends up above a
+ * given client y. The scroll since is subtracted, so calling it again as the
+ * keyboard moves the sheet does not add up.
+ */
+export function revealAbove(scroller: HTMLElement, at: number) {
+  const from = scroller.scrollTop;
+  return (limit: number) => {
+    const now = at - (scroller.scrollTop - from);
+    const over = now + REVEAL_GAP_PX - limit;
+    if (over > 0) scroller.scrollTop += over;
   };
 }
 

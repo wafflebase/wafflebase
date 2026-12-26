@@ -17,6 +17,11 @@ import {
 
 import type { BotReach } from "@/app/workspaces/bots/bot-status";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from "@/components/ui/popover";
 
 import {
   applySelectedMentions,
@@ -270,62 +275,78 @@ export function CommentComposer({
 
   return (
     <div className={compact ? "flex flex-col gap-1.5" : "flex flex-col gap-3"}>
-      <div className="relative">
-        <textarea
-          ref={textareaRef}
-          value={body}
-          onChange={handleChange}
-          onKeyDown={handleKey}
-          onCompositionStart={() => {
-            composingRef.current = true;
-            setMentionQuery(null);
+      <div>
+        <Popover
+          open={dropdownOpen}
+          onOpenChange={(open) => {
+            if (!open) setMentionQuery(null);
           }}
-          onCompositionEnd={(e) => {
-            composingRef.current = false;
-            refreshMentionQuery(
-              e.currentTarget.value,
-              e.currentTarget.selectionStart ?? e.currentTarget.value.length,
-            );
-          }}
-          disabled={disabled}
-          rows={compact ? 1 : 3}
-          placeholder={
-            disabled
-              ? commentsMessages().composer.signInPlaceholder
-              : commentsMessages().composer.placeholder
-          }
-          aria-label={commentsMessages().composer.body}
-          className={textareaClass}
-        />
-        {dropdownOpen && (
-          <ul
+        >
+          <PopoverAnchor asChild>
+            <textarea
+              ref={textareaRef}
+              value={body}
+              onChange={handleChange}
+              onKeyDown={handleKey}
+              onCompositionStart={() => {
+                composingRef.current = true;
+                setMentionQuery(null);
+              }}
+              onCompositionEnd={(e) => {
+                composingRef.current = false;
+                refreshMentionQuery(
+                  e.currentTarget.value,
+                  e.currentTarget.selectionStart ?? e.currentTarget.value.length,
+                );
+              }}
+              disabled={disabled}
+              rows={compact ? 1 : 3}
+              placeholder={
+                disabled
+                  ? commentsMessages().composer.signInPlaceholder
+                  : commentsMessages().composer.placeholder
+              }
+              aria-label={commentsMessages().composer.body}
+              className={textareaClass}
+            />
+          </PopoverAnchor>
+          {/* Portalled, so a scrolling sheet or a clamped popover around the
+              composer cannot clip it; it opens upward when the keyboard leaves
+              no room below. Focus stays in the textarea throughout. */}
+          <PopoverContent
             role="listbox"
             aria-label={commentsMessages().composer.mentionSuggestions}
-            className="absolute left-0 top-full z-50 mt-1 max-h-48 w-56 overflow-auto rounded-md border bg-popover p-1 shadow-md"
+            align="start"
+            collisionPadding={8}
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onCloseAutoFocus={(e) => e.preventDefault()}
+            // Its own keys are the textarea's: see `handleKey`.
+            onEscapeKeyDown={(e) => e.preventDefault()}
+            onFocusOutside={(e) => e.preventDefault()}
+            className="max-h-[min(12rem,var(--radix-popover-content-available-height))] w-56 p-1"
           >
             {filteredMembers.map((m, i) => (
-              <li key={m.userId}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === safeIndex}
-                  // onMouseDown (not onClick) so the textarea keeps focus and
-                  // the selection range stays valid through the insertion.
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    selectMember(m);
-                  }}
-                  className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs ${
-                    i === safeIndex ? "bg-accent" : "hover:bg-accent"
-                  }`}
-                >
-                  <AuthorAvatar author={m} size="md" />
-                  <span className="truncate">{m.username}</span>
-                </button>
-              </li>
+              <button
+                key={m.userId}
+                type="button"
+                role="option"
+                aria-selected={i === safeIndex}
+                // onMouseDown (not onClick) so the textarea keeps focus and
+                // the selection range stays valid through the insertion.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  selectMember(m);
+                }}
+                className={`flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs pointer-coarse:min-h-11 pointer-coarse:text-sm ${
+                  i === safeIndex ? "bg-accent" : "hover:bg-accent"
+                }`}
+              >
+                <AuthorAvatar author={m} size="md" />
+                <span className="truncate">{m.username}</span>
+              </button>
             ))}
-          </ul>
-        )}
+          </PopoverContent>
+        </Popover>
       </div>
       {(!compact || trimmed.length > 0) && (
         <div className="flex items-center justify-end gap-2">

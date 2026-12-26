@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { slidesMessages } from "./slides.messages";
 
 /** Asks for a section's name on a phone, whose strip has no room to type in. */
@@ -24,10 +23,10 @@ export function SectionNameDialog({
   const [name, setName] = useState(initialName);
   const trimmed = name.trim();
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent aria-describedby={undefined}>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="bottom" aria-describedby={undefined}>
         <form
-          className="grid gap-4"
+          className="grid"
           onSubmit={(e) => {
             e.preventDefault();
             if (!trimmed) return;
@@ -35,26 +34,28 @@ export function SectionNameDialog({
             onClose();
           }}
         >
-          <DialogHeader>
-            <DialogTitle>{t.renameSection}</DialogTitle>
-          </DialogHeader>
-          <Input
-            autoFocus
-            aria-label={t.sectionName}
-            value={name}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <DialogFooter>
+          <SheetHeader>
+            <SheetTitle>{t.renameSection}</SheetTitle>
+          </SheetHeader>
+          <div className="px-4">
+            <Input
+              autoFocus
+              aria-label={t.sectionName}
+              value={name}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 p-4">
             <Button type="button" variant="outline" onClick={onClose}>
               {t.cancel}
             </Button>
             <Button type="submit" disabled={!trimmed}>
               {t.save}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

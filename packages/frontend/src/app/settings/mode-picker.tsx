@@ -41,7 +41,7 @@ export function ModePicker({
       }}
       orientation="horizontal"
       aria-labelledby={labelledBy}
-      className="inline-flex shrink-0 gap-0.5 rounded-md border p-0.5"
+      className="inline-flex max-w-full flex-wrap gap-0.5 rounded-md border p-0.5"
     >
       {MODES.map(({ value: mode, Icon }) => (
         <RadioGroupPrimitive.Item

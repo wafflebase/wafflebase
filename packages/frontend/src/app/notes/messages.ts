@@ -51,6 +51,8 @@ export const notesMessages = defineMessages({
         6: "Heading 6",
       },
       viewMode: "View mode",
+      startEditing: "Edit",
+      doneEditing: "Done",
       modes: {
         edit: "Editor",
         both: "Split",
@@ -117,6 +119,8 @@ export const notesMessages = defineMessages({
         6: "제목 6",
       },
       viewMode: "보기 모드",
+      startEditing: "편집",
+      doneEditing: "완료",
       modes: {
         edit: "편집기",
         both: "분할",

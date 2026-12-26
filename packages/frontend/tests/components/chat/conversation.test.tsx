@@ -199,7 +199,7 @@ let client: QueryClient;
 
 function renderConversation(
   highlightMessageId?: string,
-  opts: { focusTarget?: boolean; targetKey?: string } = {},
+  opts: { focusTarget?: boolean; targetKey?: string; covered?: boolean } = {},
 ) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -215,6 +215,7 @@ function renderConversation(
         focusTarget={o.focusTarget}
         onOpenThreadAt={openThreadAt}
         onLeaveTarget={leaveTarget}
+        covered={o.covered}
       />
     </QueryClientProvider>
   );
@@ -377,6 +378,13 @@ describe("Conversation", () => {
 
   it("marks the newest message read while at the bottom", () => {
     renderConversation();
+    expect(markRead).toHaveBeenCalledWith(5);
+  });
+
+  it("reads nothing while a thread covers it, and catches up after", () => {
+    const { navigate } = renderConversation(undefined, { covered: true });
+    expect(markRead).not.toHaveBeenCalled();
+    navigate(undefined);
     expect(markRead).toHaveBeenCalledWith(5);
   });
 

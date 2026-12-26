@@ -905,6 +905,11 @@ simulator:
   `env(safe-area-inset-*)` at 0, and nothing (no resize) announces the
   change.
 
+The window is built with no input accessory view (`build_window`): the
+Previous / Next / Done bar over the keyboard is a web form's, and the editors
+have their own Done. The page's scale is locked from the web side, not here
+([mobile-experience.md](mobile-experience.md)), so installed versions get it.
+
 The pages over the lockup:
 
 - **Launch page.** `launch.js` marks the bundled offline page as iOS

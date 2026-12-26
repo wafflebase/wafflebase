@@ -4,6 +4,16 @@ import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { useTheme } from "@/components/theme-provider";
 
 /**
+ * On a phone a toast stands clear of the bottom edge's occupants, the tab bar
+ * (`MobileTabBar`) or the keyboard: an Undo lasts long enough to be in the
+ * way of the navigation under it. Sonner's own 16px otherwise.
+ */
+const MOBILE_OFFSET = {
+  bottom:
+    "calc(16px + var(--safe-bottom) + max(var(--keyboard-inset), var(--tab-bar-height, 0px)))",
+};
+
+/**
  * Sonner's own palette is a stock white/near-black pair keyed on its `theme`
  * prop, which defaults to `light` — so without this wrapper every toast was a
  * white card in dark mode. Two things fix it: the app's *resolved* theme (never
@@ -25,6 +35,7 @@ function Toaster({ style, ...props }: ToasterProps) {
     <Sonner
       theme={resolvedTheme}
       className="toaster group"
+      mobileOffset={MOBILE_OFFSET}
       style={{ ...toastTokens, ...style }}
       {...props}
     />

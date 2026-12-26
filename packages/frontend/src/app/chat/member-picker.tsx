@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 import { chatDialogMessages } from "./dialogs.messages";
 
@@ -129,7 +130,8 @@ export function MemberPicker({
         onChange={(e) => setQuery(e.target.value)}
         placeholder={t.search}
         aria-label={t.search}
-        autoFocus
+        // On a touch screen the keyboard would cover the people to pick from.
+        autoFocus={!isCoarsePointer()}
       />
       <ul
         className="-mx-1 flex max-h-64 flex-col overflow-y-auto"

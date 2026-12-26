@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchDocuments } from "@/api/documents";
+import { newTabProps } from "@/lib/new-tab";
 import { formRespondUrl, setFormLiveSettings } from "@/api/forms";
 import { userFacingError } from "@/api/http-error";
 import { intlLocale } from "@/lib/i18n/format";
@@ -683,10 +684,10 @@ export function FormSettingsTab({
                       {t.copy}
                     </Button>
                     <Button variant="ghost" asChild>
-                      <a href={formRespondUrl(publication.publicId)} target="_blank" rel="noreferrer">
+                      <Link to={formRespondUrl(publication.publicId)} {...newTabProps()}>
                         <IconExternalLink aria-hidden />
                         {t.openLink}
-                      </a>
+                      </Link>
                     </Button>
                   </div>
                 </div>
@@ -705,8 +706,7 @@ export function FormSettingsTab({
               <Button variant="outline" size="sm" asChild className="ml-auto">
                 <Link
                   to={`/s/${encodeURIComponent(status.link.sheetId)}`}
-                  target="_blank"
-                  rel="noopener"
+                  {...newTabProps()}
                 >
                   <IconExternalLink aria-hidden />
                   {t.openInSheet}

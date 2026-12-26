@@ -1,7 +1,7 @@
 import { createDocumentSelector } from "@yorkie-js/react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { ChunkBoundary } from "@/components/chunk-boundary";
 import type {
@@ -42,6 +42,7 @@ import {
 import { uploadImageFile } from "@/app/spreadsheet/image-upload";
 import { NotesView } from "./notes-view";
 import { NotesToolbar } from "./notes-toolbar";
+import { isEmptyNote, openingPhoneMode } from "./notes-view-mode";
 import { useNotesZoom } from "./notes-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRightPanels } from "@/components/use-right-panels";
@@ -140,8 +141,20 @@ function NotesLayout({ documentId }: { documentId: string }) {
   // view menu cannot leave. Render-only: the
   // demotion is never written back through `writeViewMode`, so the stored
   // desktop preference survives untouched and a wider window gets split again.
-  const effectiveViewMode: NoteViewMode =
-    !splitFits && viewMode === "both" ? "edit" : viewMode;
+  //
+  // A phone reads first (`openingPhoneMode`), judged once per document: a note
+  // that was empty on opening stays on its source as it is being written.
+  const phoneOpening = useMemo(
+    () => openingPhoneMode(viewMode, isEmptyNote(doc?.getRoot())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc],
+  );
+  const [phoneMode, setPhoneMode] = useState<NoteViewMode | null>(null);
+  const effectiveViewMode: NoteViewMode = isMobile
+    ? (phoneMode ?? phoneOpening)
+    : !splitFits && viewMode === "both"
+      ? "edit"
+      : viewMode;
 
   const handleShowAuthorsChange = useCallback((next: boolean) => {
     setShowAuthors(next);
@@ -176,6 +189,10 @@ function NotesLayout({ documentId }: { documentId: string }) {
 
   const handleViewModeChange = useCallback(
     (next: NoteViewMode) => {
+      if (isMobile) {
+        setPhoneMode(next);
+        return;
+      }
       setViewMode(next);
       // A mode picked where Split does not fit is session-local. Persisting it would
       // overwrite a stored `both` that the phone was never able to offer in
@@ -185,7 +202,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
       // above is only true until the user touches the view menu once.
       if (splitFits) writeViewMode(next);
     },
-    [splitFits],
+    [isMobile, splitFits],
   );
 
   const handleKeymapChange = useCallback((next: NoteKeymap) => {
@@ -425,7 +442,6 @@ export function NotesDetail() {
   const {
     data: currentUser,
     isLoading,
-    isError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -437,7 +453,7 @@ export function NotesDetail() {
     return <Loader />;
   }
 
-  if (isError || !currentUser) {
+  if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
 

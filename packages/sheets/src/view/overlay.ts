@@ -161,6 +161,7 @@ export class Overlay {
     rows?: AxisIndex,
     cols?: AxisIndex,
     sheetDimension?: { rows: number; columns: number },
+    resizeGrip?: { axis: 'row' | 'column'; x: number; y: number } | null,
   ) {
     this.canvas.width = 0;
     this.canvas.height = 0;
@@ -447,7 +448,7 @@ export class Overlay {
       );
     }
 
-    if (showMobileHandles) {
+    if (showMobileHandles && selectionType !== 'row' && selectionType !== 'column') {
       this.renderMobileSelectionHandles(
         ctx,
         selectionRange,
@@ -459,6 +460,8 @@ export class Overlay {
     }
 
     ctx.restore();
+
+    if (resizeGrip) this.renderResizeGrip(ctx, resizeGrip);
 
     // Render resize hover indicator (same for freeze/no-freeze)
     if (resizeHover && colDim && rowDim) {
@@ -1128,6 +1131,21 @@ export class Overlay {
     ctx.strokeStyle = this.getThemeColor('cellBGColor');
     ctx.lineWidth = 1;
     ctx.strokeRect(left + 0.5, top + 0.5, size, size);
+  }
+
+  /** The bar a finger drags to resize the selected columns or rows. */
+  private renderResizeGrip(
+    ctx: CanvasRenderingContext2D,
+    grip: { axis: 'row' | 'column'; x: number; y: number },
+  ): void {
+    const [width, height] = grip.axis === 'column' ? [6, 17] : [24, 6];
+    ctx.beginPath();
+    ctx.roundRect(grip.x - width / 2, grip.y - height / 2, width, height, 3);
+    ctx.fillStyle = this.getThemeColor('activeCellColor');
+    ctx.fill();
+    ctx.strokeStyle = this.getThemeColor('cellBGColor');
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 
   private renderMobileSelectionHandles(

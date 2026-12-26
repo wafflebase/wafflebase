@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HeaderPlacementContext, type HeaderPlacement } from "@/components/header-placement";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
@@ -58,6 +59,7 @@ function renderActions(
         )}
       </HeaderPlacementContext.Provider>
     </TooltipProvider>,
+    { wrapper: MemoryRouter },
   );
   return props;
 }

@@ -19,6 +19,7 @@ type EditorContext = {
   editMode: boolean;
   takeTabReturn: ReturnType<typeof vi.fn>;
   recordTabMove: ReturnType<typeof vi.fn>;
+  editorHasKeyboard: () => boolean;
   preventCommitKeyDefault: unknown;
   sheet: {
     move: ReturnType<typeof vi.fn>;
@@ -65,6 +66,7 @@ const createContext = (): EditorContext => {
     editMode: false,
     takeTabReturn: vi.fn().mockReturnValue(null),
     recordTabMove: vi.fn(),
+    editorHasKeyboard: () => false,
     preventCommitKeyDefault: (
       Worksheet.prototype as unknown as { preventCommitKeyDefault: unknown }
     ).preventCommitKeyDefault,

@@ -1,3 +1,4 @@
+import { createDocumentSelector } from "@yorkie-js/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { ChunkBoundary } from "@/components/chunk-boundary";
@@ -12,6 +13,7 @@ import type { ResolvedShareLink } from "@/api/share-links";
 import { SharedHeaderStatus } from "@/app/shared/shared-header-status";
 import { UserPresence } from "@/components/user-presence";
 import { NotesView } from "@/app/notes/notes-view";
+import { isEmptyNote, openingPhoneMode } from "@/app/notes/notes-view-mode";
 import { NotesShortcutsHelp } from "@/app/notes/notes-shortcuts-help";
 import {
   readKeymap,
@@ -24,6 +26,13 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
 import { setPageTitle } from "@/lib/page-title";
 import { sharedMessages } from "@/app/shared/messages";
+import type { NotesPresence, YorkieNotesRoot } from "@/types/notes-document";
+
+/** The `doc` handle alone, as `notes-detail.tsx` selects it and for its reason. */
+const useNotesDocSelector = createDocumentSelector<
+  YorkieNotesRoot,
+  NotesPresence
+>();
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20
 // tabler icons. Lazy-load it for the same reason `shared-document.tsx` does
@@ -76,8 +85,21 @@ export function SharedNotesLayout({
   // stops offering the mode below `dock` (768px), so demote a stored `both` for the render only —
   // exactly as `notes-detail` does. Now that this route has a view menu the
   // demotion is reversible, which is what previously ruled it out here.
-  const effectiveViewMode: NoteViewMode =
-    (isMobile || !docked) && viewMode === "both" ? "edit" : viewMode;
+  //
+  // A phone reads first, as on the workspace route: judged once per document,
+  // so a note empty on opening stays on its source as it is being written.
+  const doc = useNotesDocSelector((s) => s.doc);
+  const phoneOpening = useMemo(
+    () => openingPhoneMode(viewMode, isEmptyNote(doc?.getRoot())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc],
+  );
+  const [phoneMode, setPhoneMode] = useState<NoteViewMode | null>(null);
+  const effectiveViewMode: NoteViewMode = isMobile
+    ? (phoneMode ?? phoneOpening)
+    : !docked && viewMode === "both"
+      ? "edit"
+      : viewMode;
 
   // An anonymous visitor has no session, so the authenticated uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired
@@ -121,9 +143,10 @@ export function SharedNotesLayout({
     );
   }, [resolved.title]);
 
-  const handleModeChange = useCallback((next: NoteViewMode) => {
-    setViewMode(next);
-  }, []);
+  const handleModeChange = useCallback(
+    (next: NoteViewMode) => (isMobile ? setPhoneMode(next) : setViewMode(next)),
+    [isMobile],
+  );
 
   return (
     <div className="flex h-app w-full flex-col">

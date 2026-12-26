@@ -342,7 +342,7 @@ export function BotsSection({
           if (!open) setName('');
         }}
       >
-        <DialogContent>
+        <DialogContent phone="sheet">
           <DialogHeader>
             <DialogTitle>{t.newBot}</DialogTitle>
             <DialogDescription>{t.createDescription}</DialogDescription>
@@ -358,6 +358,7 @@ export function BotsSection({
               <Label htmlFor="bot-name">{t.botName}</Label>
               <Input
                 id="bot-name"
+                enterKeyHint="done"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t.botNamePlaceholder}

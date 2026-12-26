@@ -8,9 +8,11 @@ import {
   IconUsers,
   IconWorld,
 } from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 import type { FormAudience } from "@wafflebase/core/forms";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { newTabProps } from "@/lib/new-tab";
 import { formPublishMessages } from "./publish.messages";
 
 export type SendFormInfo = {
@@ -123,22 +125,21 @@ export function SendFormPanel({
             readOnly
             value={info.respondUrl}
             onFocus={(event) => event.currentTarget.select()}
-            className="h-8 min-w-0 flex-1 text-xs"
+            className="h-8 min-w-0 flex-1 text-xs pointer-coarse:text-base md:pointer-fine:text-xs"
           />
           <Button variant="outline" size="sm" onClick={onCopy}>
             <IconCopy aria-hidden />
             {t.copy}
           </Button>
           <Button variant="ghost" size="icon" className="size-8" asChild>
-            <a
-              href={info.respondUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <Link
+              to={info.respondUrl}
+              {...newTabProps()}
               aria-label={t.open}
               title={t.open}
             >
               <IconExternalLink aria-hidden />
-            </a>
+            </Link>
           </Button>
         </div>
         {shareable && (
@@ -185,15 +186,14 @@ export function SendFormPanel({
         <li className="flex items-center gap-2">
           <IconTable size={14} className="shrink-0" aria-hidden />
           {info.sheetTitle && info.sheetHref ? (
-            <a
-              href={info.sheetHref}
-              target="_blank"
-              rel="noopener noreferrer"
+            <Link
+              to={info.sheetHref}
+              {...newTabProps()}
               title={t.openSheet}
               className="min-w-0 truncate rounded-sm underline decoration-muted-foreground/40 underline-offset-4 hover:text-foreground hover:decoration-current focus-ring"
             >
               {t.savedToSheet(info.sheetTitle)}
-            </a>
+            </Link>
           ) : (
             <span className="min-w-0 truncate">
               {info.sheetTitle ? t.savedToSheet(info.sheetTitle) : t.noSheet}

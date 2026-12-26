@@ -12,6 +12,7 @@ import {
   type ZoomController,
   type ZoomSource,
 } from "@/app/shared/zoom";
+import { useDocsViewMode } from "./docs-view-mode";
 import { docsToolbarMessages } from "./toolbar.messages";
 
 /**
@@ -48,25 +49,37 @@ export function createDocsZoomController(phone: boolean): ZoomController {
   });
 }
 
+/** The reflowed view's zoom: the text's scale. The column always fits. */
+export function createDocsTextScaleController(): ZoomController {
+  return createZoomController({ range: ZOOM_RANGES.doc, resetTo: 1 });
+}
+
 /**
  * The zoom of the document `docId` (a document id, or a share-link
  * viewer's token), remembered per viewer and device class. A new id gets
  * a new controller at its own opening view: in-app navigation between
  * documents keeps the layout mounted, and one document's zoom must not
- * carry into the next.
+ * carry into the next. The reflowed view's text scale is a zoom of its own,
+ * remembered apart from the pages'.
  */
 export function useDocsZoomController(docId: string | null | undefined): ZoomController {
   const [state, setState] = useState(() => ({
     docId,
     controller: createDocsZoomController(isPhoneViewport()),
+    text: createDocsTextScaleController(),
   }));
   let current = state;
   if (state.docId !== docId) {
-    current = { docId, controller: createDocsZoomController(isPhoneViewport()) };
+    current = {
+      docId,
+      controller: createDocsZoomController(isPhoneViewport()),
+      text: createDocsTextScaleController(),
+    };
     setState(current);
   }
   usePersistedZoom(current.controller, { docType: "doc", docId });
-  return current.controller;
+  usePersistedZoom(current.text, { docType: "doc-text", docId });
+  return useDocsViewMode() === "reflow" ? current.text : current.controller;
 }
 
 /** The kit's Fit (`0`) is the engine's `'fit'`. */
@@ -88,6 +101,58 @@ export function docsGestureZoom(controller: ZoomController, factor: number): num
     return controller.get() === FIT_ZOOM && factor > 1 ? min : FIT_ZOOM;
   }
   return next;
+}
+
+/**
+ * Zoom `controller` from ctrl/⌘+wheel, Safari gesture events and a two-finger
+ * pinch on `surface`, which pans with the two fingers as well: the browser's
+ * own two-finger pan is cancelled with the pinch. `apply` runs each change
+ * with the point it is about. Returns the undo.
+ */
+function attachDocsZoomGestures(
+  surface: HTMLElement,
+  controller: ZoomController,
+  apply: (anchor: ZoomAnchor, change: () => void) => void,
+): () => void {
+  const zoomAt = (factor: number, anchor: ZoomAnchor, source: ZoomSource) =>
+    apply(anchor, () => controller.set(docsGestureZoom(controller, factor), source));
+  const offWheel = attachWheelZoom(surface, (factor, anchor) =>
+    zoomAt(factor, anchor, "wheel"),
+  );
+  const offPinch = attachPinchZoom(surface, {
+    onPinch: (factor, mid, pan) => {
+      surface.scrollLeft -= pan.dx;
+      surface.scrollTop -= pan.dy;
+      zoomAt(factor, mid, "pinch");
+    },
+  });
+  return () => {
+    offWheel();
+    offPinch();
+  };
+}
+
+/**
+ * Pinch and wheel zoom for a docs editor with no toolbar around it, such as
+ * a revision preview: `editor` in its own scroll container `surface`. Returns
+ * the undo.
+ */
+export function attachDocsPreviewZoom(editor: EditorAPI, surface: HTMLElement): () => void {
+  const phone = isPhoneViewport();
+  const controller = createDocsZoomController(phone);
+  editor.setFitHidesRulers(phone);
+  controller.setFitScale(editor.getFitScale());
+  editor.setZoom(toEditorZoom(controller.get()));
+  const offFit = editor.onFitScaleChange((scale) => controller.setFitScale(scale));
+  surface.style.touchAction = "pan-x pan-y";
+  const offGestures = attachDocsZoomGestures(surface, controller, (anchor, change) => {
+    change();
+    editor.setZoom(toEditorZoom(controller.get()), anchor);
+  });
+  return () => {
+    offFit();
+    offGestures();
+  };
 }
 
 export interface DocsZoomOptions {
@@ -132,29 +197,13 @@ export function useDocsZoom(
 
   useEffect(() => {
     if (!surface || !controller || !enabled) return;
-    const zoomAt = (factor: number, anchor: ZoomAnchor, source: ZoomSource) => {
+    return attachDocsZoomGestures(surface, controller, (anchor, change) => {
       anchorRef.current = anchor;
       try {
-        controller.set(docsGestureZoom(controller, factor), source);
+        change();
       } finally {
         anchorRef.current = undefined;
       }
-    };
-    const offWheel = attachWheelZoom(surface, (factor, anchor) =>
-      zoomAt(factor, anchor, "wheel"),
-    );
-    const offPinch = attachPinchZoom(surface, {
-      onPinch: (factor, mid, pan) => {
-        // Two fingers pan as they pinch; the browser's own two-finger pan
-        // is cancelled with the pinch, so the surface scrolls here.
-        surface.scrollLeft -= pan.dx;
-        surface.scrollTop -= pan.dy;
-        zoomAt(factor, mid, "pinch");
-      },
     });
-    return () => {
-      offWheel();
-      offPinch();
-    };
   }, [surface, controller, enabled]);
 }

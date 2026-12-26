@@ -8,6 +8,7 @@ import {
   PANEL_DOCK_MEDIA_QUERY,
   PANEL_DOCK_MIN_WIDTH,
   PHONE_MEDIA_QUERY,
+  SHORT_TOUCH_MEDIA_QUERY,
 } from "@/lib/breakpoints";
 
 function readIndexCss(): string {
@@ -25,6 +26,10 @@ describe("phone/desktop breakpoint", () => {
     const md = css.match(/--breakpoint-md:\s*([\d.]+)rem;/);
     expect(md).not.toBeNull();
     expect(Number(md![1]) * 16).toBe(MOBILE_BREAKPOINT);
+  });
+
+  it("knows a phone on its side by its height, and only under a finger", () => {
+    expect(SHORT_TOUCH_MEDIA_QUERY).toBe("(max-height: 500px) and (pointer: coarse)");
   });
 });
 

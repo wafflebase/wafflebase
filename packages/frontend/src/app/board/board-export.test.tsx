@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Element, SlidesEditor, SlidesStore } from "@wafflebase/slides";
+import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const { exportBoard } = vi.hoisted(() => ({
@@ -115,7 +116,7 @@ describe("BoardExportMenu", () => {
       );
       const button = screen.getByRole("button", { name: "Download" });
       expect(button.className).not.toContain("shadow-md");
-      expect(button.className).toContain("pointer-coarse:size-11");
+      expect(button).toHaveClass(HEADER_CONTROL_SIZE);
     });
 
     it("renders labelled rows inside the phone header's More menu", () => {

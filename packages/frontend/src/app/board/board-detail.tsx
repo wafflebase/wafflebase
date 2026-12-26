@@ -314,7 +314,6 @@ export function BoardDetail() {
   const {
     data: currentUser,
     isLoading,
-    isError,
   } = useQuery({
     queryKey: ["me"],
     queryFn: fetchMe,
@@ -326,7 +325,7 @@ export function BoardDetail() {
     return <Loader />;
   }
 
-  if (isError || !currentUser) {
+  if (!currentUser) {
     return <Navigate to="/login" replace />;
   }
 

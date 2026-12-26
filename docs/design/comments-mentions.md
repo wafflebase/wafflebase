@@ -182,6 +182,23 @@ in `packages/frontend/src/components/comments/components/CommentComposer.tsx`
 body it passes up already contains tokens, so every store and consumer works
 without modification.
 
+The list is a portalled popover on the textarea, so a scrolling container
+cannot clip it, and it opens upward when the keyboard leaves no room below.
+Focus stays in the textarea throughout.
+
+### Presentation on touch screens
+
+- On a phone, a thread opened from the content and the composer of a new one
+  both come up in `CommentSheet`: a non-modal sheet on the bottom edge, or on
+  the keyboard while it is up. Its `onCover` reports its top edge, and a host
+  that can scroll brings the commented part above it. Docs does; near the end
+  of a document there may be nothing left to scroll.
+- Wider screens keep each editor's popover, clamped to the height the
+  keyboard leaves.
+- Opening a thread never focuses the reply box on a coarse pointer: reading
+  comes first, and the keyboard would cover half of it. The composer of a new
+  comment does take focus.
+
 ### Render — `CommentBody` inside `CommentThreadCard`
 
 The thread card currently prints `comment.body` as plain text. Replace that

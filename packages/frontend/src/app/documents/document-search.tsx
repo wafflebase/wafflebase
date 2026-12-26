@@ -68,13 +68,14 @@ export function DocumentSearchBox({
     }
   };
   return (
-    <div className="relative w-full min-w-0 sm:max-w-xs">
+    <div className="relative w-full min-w-0 max-sm:grow max-sm:basis-36 sm:max-w-xs">
       <Search
         aria-hidden
         className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
       />
       <Input
         type="search"
+        enterKeyHint="search"
         placeholder={placeholder}
         aria-label={documentListMessages().search.label}
         // The list's `/` shortcut (use-list-keyboard.ts) focuses this box.

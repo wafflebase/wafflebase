@@ -94,13 +94,38 @@ describe("board touch gestures — ownership", () => {
     expect(viewport).toEqual({ panX: 0, panY: 0, zoom: 1 });
   });
 
-  it("keeps conceding the second finger of a conceded gesture", () => {
-    // Otherwise lifting the first finger would promote the second into
-    // a pan of its own, mid-element-drag.
-    const { host } = makeHost({ content: (x) => x < 200 });
-    const g = createBoardTouchGestures(host);
+  it("takes a conceded gesture back as a pinch when a second finger lands", () => {
+    const t = makeHost({ content: () => true });
+    const interrupted = vi.fn();
+    const pressed = vi.fn();
+    const g = createBoardTouchGestures({
+      ...t.host,
+      onEditorPress: pressed,
+      onEditorInterrupted: interrupted,
+    });
     expect(g.down(at(1, 100, 100))).toBe(false);
-    expect(g.down(at(2, 400, 400))).toBe(false);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // The element drag got going before the second finger landed; the
+    // pinch starts from where the finger is now, not from its press.
+    g.move(at(1, 120, 100));
+    expect(t.viewport.zoom).toBe(1);
+    expect(g.down(at(2, 220, 100))).toBe(true);
+    expect(interrupted).toHaveBeenCalledTimes(1);
+    g.move(at(2, 320, 100));
+    expect(t.viewport.zoom).toBeCloseTo(2, 5);
+    // The rest of the gesture navigates, and none of it reads as a tap.
+    g.up(at(2, 320, 100));
+    g.move(at(1, 130, 100));
+    g.up(at(1, 130, 100));
+    expect(interrupted).toHaveBeenCalledTimes(1);
+    expect(t.emptyTaps).not.toHaveBeenCalled();
+  });
+
+  it("concedes one finger on the editor's own chrome without a hit test", () => {
+    const { host } = makeHost();
+    const g = createBoardTouchGestures(host);
+    expect(g.down(at(1, 100, 100), true)).toBe(false);
+    expect(g.down(at(2, 200, 100))).toBe(true);
   });
 
   it("re-decides ownership once every finger has lifted", () => {
@@ -481,6 +506,59 @@ describe("board touch gestures — the menu ends the gesture", () => {
     g.down(at(1, 100, 100, 800));
     g.move(at(1, 200, 100, 900));
     expect(t.viewport.panX).toBe(100);
+  });
+});
+
+describe("board touch gestures — taking a press back from the editor", () => {
+  const fire = (el: Element, type: string, id: number, x: number) =>
+    el.dispatchEvent(
+      new PointerEvent(type, {
+        pointerId: id,
+        clientX: x,
+        clientY: 10,
+        pointerType: "touch",
+        isPrimary: id === 1,
+        bubbles: true,
+      }),
+    );
+
+  it("cancels the editor's gesture and keeps its moves from it", () => {
+    const t = makeHost({ content: () => true });
+    const container = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    const handle = document.createElement("div");
+    container.append(canvas, handle);
+    document.body.append(container);
+    const seen: string[] = [];
+    const log = (e: Event) => seen.push(`${e.type}:${(e as PointerEvent).pointerId}`);
+    const types = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
+    for (const type of types) document.addEventListener(type, log);
+    const detach = attachBoardTouchGestures(container, t.host, {
+      isSceneSurface: (target) => target === canvas,
+      isEditorChrome: (target) => target === handle,
+    });
+
+    // A selection handle: not the scene, but a pinch may start on it.
+    fire(handle, "pointerdown", 1, 100);
+    fire(handle, "pointermove", 1, 110);
+    fire(canvas, "pointerdown", 2, 210);
+    expect(seen).toEqual(["pointerdown:1", "pointermove:1", "pointercancel:1"]);
+    fire(canvas, "pointermove", 2, 310);
+    expect(t.viewport.zoom).toBeCloseTo(2, 5);
+    fire(handle, "pointermove", 1, 90);
+    expect(seen).toHaveLength(3);
+    fire(canvas, "pointerup", 2, 310);
+    fire(handle, "pointerup", 1, 90);
+
+    // Lifted: the next finger is the editor's again.
+    seen.length = 0;
+    fire(canvas, "pointerdown", 1, 100);
+    fire(canvas, "pointermove", 1, 150);
+    expect(seen).toEqual(["pointerdown:1", "pointermove:1"]);
+
+    for (const type of types) document.removeEventListener(type, log);
+    detach();
+    container.remove();
   });
 });
 

@@ -105,6 +105,8 @@ interface ConversationStandInProps {
   onEditTopic?: () => void;
   inviteHref?: string;
   documentsHref?: string;
+  onOpenThread?: (rootId: string) => void;
+  covered?: boolean;
 }
 const conversationProps: ConversationStandInProps = {};
 const threadProps: { targetSeq?: number | null } = {};
@@ -408,6 +410,51 @@ describe("ChatPage by viewport width", () => {
     expect(screen.getByTestId("conversation")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Back to channels" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close thread" })).toBeTruthy();
+  });
+});
+
+describe("ChatPage levels on a phone", () => {
+  const back = (name: string) =>
+    userEvent.setup().click(screen.getByRole("button", { name }));
+
+  it("keeps the channel mounted under its thread, and Back pops to it", async () => {
+    mobile.value = true;
+    const location = renderAt("/w/team/chat/c1?message=m1");
+    const conversation = await screen.findByTestId("conversation");
+    expect(conversationProps.covered).toBe(false);
+
+    act(() => conversationProps.onOpenThread?.("root1"));
+    await screen.findByTestId("thread");
+    expect(screen.getByTestId("conversation")).toBe(conversation);
+    expect(conversationProps.covered).toBe(true);
+    expect(conversation.closest("section")).toHaveClass("invisible");
+
+    await back("Back to conversation");
+    // Popped, not pushed: the entry left is back, link and all.
+    await waitFor(() =>
+      expect(location.current).toBe("/w/team/chat/c1?message=m1"),
+    );
+    expect(screen.getByTestId("conversation")).toBe(conversation);
+    expect(conversationProps.covered).toBe(false);
+    expect(screen.queryByTestId("thread")).toBeNull();
+  });
+
+  it("replaces a channel opened by a link, leaving no way back into it", async () => {
+    mobile.value = true;
+    const location = renderAt("/w/team/chat/c1");
+    await screen.findByTestId("conversation");
+    await back("Back to channels");
+    await waitFor(() => expect(location.current).toBe("/w/team/chat"));
+    act(() => location.navigate?.(-1));
+    await settle();
+    expect(location.current).toBe("/w/team/chat");
+  });
+
+  it("holds no hidden channel under a thread opened by a link", async () => {
+    mobile.value = true;
+    renderAt("/w/team/chat/c1?thread=root1");
+    await screen.findByTestId("thread");
+    expect(screen.queryByTestId("conversation")).toBeNull();
   });
 });
 

@@ -211,8 +211,9 @@ export function UploadPanel() {
   return (
     // Fixed to the viewport, so it steps in by the safe area itself (the
     // `#root` inset doesn't reach it), and capped at the screen width less
-    // its 16px gutters so a narrow phone never clips it.
-    <div className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom))] z-50 w-80 max-w-[calc(100vw-2rem-var(--safe-left)-var(--safe-right))] rounded-lg border bg-background shadow-lg">
+    // its 16px gutters so a narrow phone never clips it. It also clears the
+    // phone's tab bar, or the keyboard, which hides that bar.
+    <div className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom)+var(--keyboard-inset))] max-md:not-in-data-keyboard:bottom-[calc(1rem+var(--safe-bottom)+var(--tab-bar-height,0px))] z-50 w-80 max-w-[calc(100vw-2rem-var(--safe-left)-var(--safe-right))] rounded-lg border bg-background shadow-lg">
       <div className="flex items-center justify-between border-b px-3 py-2">
         <span className="text-sm font-medium">
           {panelTitle(items, downloadItems)}

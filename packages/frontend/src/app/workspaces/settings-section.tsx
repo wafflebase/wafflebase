@@ -23,7 +23,7 @@ export function SettingsSectionHeader({
     <div className="space-y-1">
       {/* min-h-9 holds the row at the action's height whether or not one
           shows, so sections with and without an action space alike. */}
-      <div className="flex min-h-9 items-center justify-between gap-3">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
         {action}
       </div>

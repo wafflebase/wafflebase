@@ -1,4 +1,9 @@
-import { expandUnboundedRanges, extractReferences } from './formula/formula';
+import {
+  expandUnboundedRanges,
+  extractReferences,
+  insertReference,
+  isReferenceInsertPosition,
+} from './formula/formula';
 import {
   type Grid,
   type Cell,
@@ -154,6 +159,7 @@ import {
   initialize,
   LinkCardAttribute,
   Spreadsheet,
+  type ExternalEditor,
   type LayoutRect,
   type LinkHoverInfo,
   type Theme,
@@ -519,10 +525,13 @@ export {
   importTable,
   MAX_IMPORT_CELLS,
   importParquetFile,
+  insertReference,
+  isReferenceInsertPosition,
 };
 
 export type {
   WorksheetAxes,
+  ExternalEditor,
   WorksheetGridShape,
   NumberFormatPreset,
   NumberFormatPresetId,

@@ -108,6 +108,8 @@ export const toolbarMessages = defineMessages({
       italic: "Italic",
       underline: "Underline",
       done: "Done",
+      edit: "Edit",
+      speakerNotes: "Speaker notes…",
       insert: "Insert",
       insertDescription:
         "Add a text box, image, shape, or line to the current slide.",
@@ -236,6 +238,8 @@ export const toolbarMessages = defineMessages({
       italic: "기울임꼴",
       underline: "밑줄",
       done: "완료",
+      edit: "편집",
+      speakerNotes: "발표자 노트…",
       insert: "삽입",
       insertDescription:
         "현재 슬라이드에 텍스트 상자, 이미지, 도형, 선을 추가합니다.",

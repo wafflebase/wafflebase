@@ -1,5 +1,11 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
+import { Link, useParams } from "react-router-dom";
 import {
   IconArchive,
   IconChecks,
@@ -38,7 +44,7 @@ import { useLongPress } from "@/hooks/use-long-press";
 import { cn } from "@/lib/utils";
 
 import { chatMessages } from "@/components/chat/messages";
-import { channelMenu } from "./chat-layout";
+import { channelMenu, openedFrom } from "./chat-layout";
 import { chatPageMessages } from "./messages";
 import {
   browsableChannels,
@@ -79,6 +85,11 @@ interface ChannelListProps {
   me: number;
   /** Builds the link for one channel. */
   hrefFor: (channelId: string) => string;
+  /**
+   * Where the list was scrolled to, kept by the page: one pane at a time, a
+   * channel replaces the list, and Back returns to the same rows.
+   */
+  scrollTop?: RefObject<number>;
   onNewChannel: () => void;
   /** Opens the channel dialog on its Browse tab. */
   onBrowse: () => void;
@@ -117,6 +128,7 @@ export function ChannelList({
   activeChannelId,
   me,
   hrefFor,
+  scrollTop,
   onNewChannel,
   onBrowse,
   onNewMessage,
@@ -125,6 +137,12 @@ export function ChannelList({
   onLeave,
 }: ChannelListProps) {
   const actions: RowActions = { onMarkRead, onLeave };
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current && scrollTop) {
+      scrollRef.current.scrollTop = scrollTop.current;
+    }
+  }, [scrollTop]);
   const {
     channels: rooms,
     directMessages,
@@ -136,7 +154,13 @@ export function ChannelList({
 
   return (
     <nav aria-label={t.nav} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+      <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          if (scrollTop) scrollTop.current = e.currentTarget.scrollTop;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-2 py-3"
+      >
         <Section title={t.channels} actionLabel={t.newChannel} onAction={onNewChannel}>
           {isLoading ? (
             <Placeholder>{chatMessages().common.loading}</Placeholder>
@@ -496,6 +520,8 @@ function ChannelRow({
   // which opening twice at one point leaves as it was. The hook still
   // swallows the click the lifted finger makes, so the row does not open.
   const linkRef = useRef<HTMLAnchorElement>(null);
+  // No channel in the URL: this entry is the list itself.
+  const fromList = useParams().channelId === undefined;
   const coarse = useCoarsePointer();
   const longPress = useLongPress((point) => {
     const el = linkRef.current;
@@ -516,6 +542,7 @@ function ChannelRow({
       ref={linkRef}
       {...hold}
       to={href}
+      state={fromList ? openedFrom("list") : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-8 items-center gap-2 rounded-md px-2 text-sm outline-none pointer-coarse:min-h-11",

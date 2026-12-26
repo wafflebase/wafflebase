@@ -116,7 +116,7 @@ function DeleteAccountDialog({
   const t = s.deleteAccount;
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent phone="sheet">
         <DialogHeader>
           <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>
@@ -176,6 +176,7 @@ function DeleteAccountDialog({
             </label>
             <Input
               id="delete-account-confirm"
+              enterKeyHint="done"
               type="email"
               autoComplete="off"
               autoCapitalize="none"

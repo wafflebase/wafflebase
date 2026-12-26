@@ -57,8 +57,7 @@ and the dual-screen presenter view stay in v2.
 - ~~**Slide transitions.** Cuts only.~~ — slide transitions and object
   animations now play in present mode; see
   [slides-animation.md](slides-animation.md).
-- **Touch / swipe.** Presenting from mobile is out of scope; the
-  click-to-advance handler covers tap.
+- ~~**Touch / swipe.**~~ Shipped, see [Touch controls](#touch-controls).
 - **Laser pointer, ink annotations, blackout (`B`) / whiteout (`W`)
   keys.** Out of scope.
 - **Auto-play / timer / loop.** Out of scope.
@@ -179,6 +178,21 @@ A click or tap on a link follows it instead of advancing: a slide link goes
 there, a URL opens in a new tab. An object still hidden by its entrance
 animation cannot be clicked. See
 [slides-font-ooxml-parity.md](slides-font-ooxml-parity.md#links).
+
+### Touch controls
+
+`PresenterTouchControls` (`touch-controls.ts`) gives a finger what Escape and
+the arrow keys give a keyboard. On a coarse pointer a bar with Close and
+"n / N" shows when the show starts, on every swipe, and on a tap in the top
+64px, and hides after 3 s. The top strip is the only place a tap reveals the
+bar instead of navigating, because a tap anywhere else already means next or
+previous; a link under the finger wins over both.
+
+- Swipe down at least 80px within 600 ms ends the show.
+- Pinch zooms from 1x to 4x. While zoomed, one finger pans, so swipes neither
+  navigate nor exit; taps still navigate. Changing slide resets the zoom.
+- The zoom is a CSS transform on the canvas. The slide is repainted at up to
+  2x density once the fingers settle, not on every move.
 
 ### Cursor auto-hide
 

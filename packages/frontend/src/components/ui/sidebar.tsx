@@ -13,6 +13,7 @@ import {
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
+import { LoaderFrameContext } from "@/components/loader-frame"
 import { uiMessages } from "@/components/ui/messages"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -34,7 +35,8 @@ import {
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
-const SIDEBAR_WIDTH_MOBILE = "18rem"
+// The page stays visible beside the drawer, to tap it closed, at 200% text too.
+const SIDEBAR_WIDTH_MOBILE = "min(18rem, 85vw)"
 const SIDEBAR_WIDTH_ICON = "3rem"
 /**
  * The sidebar toggle's chord (docs/design/keyboard-shortcuts.md). Bound only
@@ -164,6 +166,8 @@ function SidebarProvider({
 
   return (
     <SidebarContext.Provider value={contextValue}>
+      {/* The shell is up, header included: loaders inside it are bare. */}
+      <LoaderFrameContext.Provider value={null}>
       <div
         data-slot="sidebar-wrapper"
         style={
@@ -181,6 +185,7 @@ function SidebarProvider({
       >
         {children}
       </div>
+      </LoaderFrameContext.Provider>
     </SidebarContext.Provider>
   )
 }

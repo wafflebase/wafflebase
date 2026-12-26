@@ -6,11 +6,11 @@
  * the `ml-auto` view-mode / keymap group was pushed past the right edge. These
  * tests pin the fix: below the mobile breakpoint the list and insert controls
  * leave the strip for an overflow menu, and `Split` (a fixed 50/50 pane layout,
- * ~187px per pane on a 375px screen) is not offered.
+ * ~187px per pane on a 375px screen) gives way to Edit / Done.
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   NoteEditorAPI,
@@ -88,6 +88,7 @@ function stubEditor(): NoteEditorAPI {
     indentList: vi.fn(),
     outdentList: vi.fn(),
     insertImageFiles: vi.fn(),
+    startEditing: vi.fn(),
     focus: vi.fn(),
   } as unknown as NoteEditorAPI;
 }
@@ -570,29 +571,60 @@ describe("NotesToolbar on a phone viewport", () => {
     expect(editor.insertTable).toHaveBeenCalledWith(3, 3);
   });
 
-  it("collapses the view modes to one Preview toggle", async () => {
-    // Split is not offered on a phone: a two-pane split is ~187px a pane at
-    // 375px, and both mounting routes demote a stored `both` to `edit`.
+  it("ends an edit with Done, in place of the view modes", async () => {
+    // Split is not offered on a phone: a two-pane split is ~187px a pane.
     const user = userEvent.setup();
     const onModeChange = vi.fn();
     renderToolbar(stubEditor(), onModeChange);
 
-    expect(within(strip()).queryByRole("button", { name: "Split" })).toBeNull();
-    expect(within(strip()).queryByRole("button", { name: "Editor" })).toBeNull();
-    await user.click(within(strip()).getByRole("button", { name: "Preview" }));
+    for (const name of ["Split", "Editor", "Preview", "Edit"]) {
+      expect(within(strip()).queryByRole("button", { name })).toBeNull();
+    }
+    await user.click(within(strip()).getByRole("button", { name: "Done" }));
     expect(onModeChange).toHaveBeenCalledWith("view");
   });
 
-  it("leaves Preview for the source when the pressed toggle is tapped", async () => {
-    // The only way back to editing on a phone: there is no Editor toggle.
+  it("starts an edit from Edit, focusing the source in the tap itself", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const editor = stubEditor();
+    vi.mocked(editor.startEditing).mockImplementation(() => void calls.push("focus"));
+    renderToolbar(editor, vi.fn((m) => void calls.push(m)), { mode: "view" });
+
+    expect(within(strip()).queryByRole("button", { name: "Undo" })).toBeNull();
+    await user.click(within(strip()).getByRole("button", { name: "Edit" }));
+    expect(calls).toEqual(["focus", "edit"]);
+  });
+
+  it("gives a viewer a Preview toggle and no Edit", async () => {
     const user = userEvent.setup();
     const onModeChange = vi.fn();
-    renderToolbar(stubEditor(), onModeChange, { mode: "view" });
+    renderToolbar(stubEditor(), onModeChange, { mode: "view", readOnly: true });
 
+    expect(within(strip()).queryByRole("button", { name: "Edit" })).toBeNull();
     const preview = within(strip()).getByRole("button", { name: "Preview" });
     expect(preview.getAttribute("aria-pressed")).toBe("true");
     await user.click(preview);
     expect(onModeChange).toHaveBeenCalledWith("edit");
+  });
+
+  it("sits under the source while editing by touch, and keeps its focus", () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: query === "(pointer: coarse)",
+    })) as typeof window.matchMedia;
+    try {
+      renderToolbar(stubEditor());
+      expect(strip().className).toContain("order-last");
+      const undo = within(strip()).getByRole("button", { name: "Undo" });
+      expect(fireEvent.mouseDown(undo)).toBe(false);
+      cleanup();
+      renderToolbar(stubEditor(), vi.fn(), { mode: "view" });
+      expect(strip().className).not.toContain("order-last");
+    } finally {
+      window.matchMedia = matchMedia;
+    }
   });
 
   it("keeps the text style picker on the strip, shortened", () => {

@@ -1575,4 +1575,68 @@ describe('initializeTextBox — named-style defaults in the style reads', () => 
     expect(api.getRangeStyleSummary().fontSize).toBe(21);
     api.detach();
   });
+
+  describe('a host that zooms', () => {
+    /** A context that records its scale and text calls; jsdom has none. */
+    function mountPainted(opts: Partial<Parameters<typeof initializeTextBox>[0]> = {}) {
+      const calls: Array<[string, ...unknown[]]> = [];
+      const ctx = new Proxy({} as Record<string, unknown>, {
+        get: (target, key: string) =>
+          key in target
+            ? target[key]
+            : (...args: unknown[]) => {
+                calls.push([key, ...args]);
+                return key === 'measureText' ? { width: String(args[0]).length * 8 } : undefined;
+              },
+        set: (target, key: string, value) => {
+          target[key] = value;
+          return true;
+        },
+      });
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const canvas = document.createElement('canvas');
+      canvas.getContext = (() => ctx) as never;
+      container.appendChild(canvas);
+      const api = initializeTextBox({
+        container,
+        canvas,
+        blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text: 'abc', style: {} }], style: {} } as unknown as Block],
+        contentWidth: 400,
+        contentHeight: 200,
+        dpr: 1,
+        scale: 1,
+        ...opts,
+      });
+      return { api, calls };
+    }
+
+    it('setScale repaints at the new scale before it returns', () => {
+      const { api, calls } = mountPainted();
+      calls.length = 0;
+      api.setScale(0.5, 3);
+      expect(calls).toContainEqual(['scale', 3, 3]);
+      expect(calls.some(([name]) => name === 'fillText')).toBe(true);
+      api.detach();
+    });
+
+    it('getCaretRect is in logical pixels, whatever the scale', () => {
+      const { api } = mountPainted();
+      const before = api.getCaretRect();
+      expect(before).toBeDefined();
+      expect(before!.y).toBeGreaterThanOrEqual(0);
+      expect(before!.y + before!.height).toBeLessThan(100);
+      api.setScale(0.25, 0.25);
+      expect(api.getCaretRect()).toEqual(before);
+      api.detach();
+    });
+
+    it('getCaretRect includes the vertical anchor', () => {
+      const top = mountPainted();
+      const bottom = mountPainted({ verticalAnchor: 'bottom' });
+      expect(bottom.api.getCaretRect()!.y).toBeGreaterThan(top.api.getCaretRect()!.y + 100);
+      top.api.detach();
+      bottom.api.detach();
+    });
+  });
 });

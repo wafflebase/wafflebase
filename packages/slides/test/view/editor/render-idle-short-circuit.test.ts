@@ -82,6 +82,8 @@ function mockMountTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor 
       container.remove();
     },
     container,
+    setPlacement: () => {},
+    getCaretRect: () => null,
     getSelectionStyle: () => ({}),
     getRangeStyleSummary: () => ({}),
     applyStyle: () => {},
