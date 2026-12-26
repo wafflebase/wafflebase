@@ -504,6 +504,16 @@ describe('docs editor on a phone', () => {
       expect(stored(store)).toEqual([722, 200]);
     });
 
+    test('still lands when its upload ends after Done', () => {
+      const { store, editor } = setup([para('hello')]);
+      editor.setReading(true);
+      editor.insertImage('late.png', 10, 10);
+      const images = store.getDocument().blocks.flatMap((b) => b.inlines)
+        .filter((i) => i.style.image);
+      expect(images.map((i) => i.style.image!.src)).toEqual(['late.png']);
+      expect(editor.isReading()).toBe(true);
+    });
+
     test('is not deleted by a key while reading', () => {
       const { store, textarea } = select({ reading: true });
       for (const key of ['Backspace', 'Delete']) {

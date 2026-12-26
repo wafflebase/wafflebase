@@ -159,7 +159,8 @@ rest while a text box is edited with the software keyboard up:
   box. It never goes below the scale from before the keyboard, since Fit in
   the remaining height would shrink the slide.
 - It scrolls after the caret, using `editor.getTextEditRects()` and
-  `textEditRevealDelta()`. Both are exported for the board too.
+  `textEditRevealDelta()`. The board has its own
+  (`board-keyboard-reveal.ts`): it moves an endless canvas, not a scroller.
 - It hides what the text needs the room of: the strip and the Fit chip on a
   phone, the notes panel and the Fit chip on a tablet.
 - It restores zoom and scroll when the edit ends.

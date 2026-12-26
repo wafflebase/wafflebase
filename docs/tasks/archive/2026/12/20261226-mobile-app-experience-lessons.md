@@ -63,3 +63,8 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
 - `verify:fast` does not run the `agent-arms` tests. A new optional prop on the
   sheets toolbar has to be named in `hunt-ui.test.mjs`; only `verify:self` says
   so.
+- PR review panel (`@claude review`): 4 blocking, none held up against the code.
+  Autofill starts on `mousedown`, which a finger's drag never sends, so tablets
+  lost nothing (reported twice). `@yorkie-js/react` publishes `doc` only after
+  `attach` resolves, so an unsynced one is never judged. A picture that finishes
+  uploading after Done is meant to land; now commented and tested.

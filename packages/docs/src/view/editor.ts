@@ -4939,6 +4939,8 @@ export function initialize(
       height: number,
       opts?: { alt?: string; originalWidth?: number; originalHeight?: number; position?: { blockId: string; offset: number } },
     ) => {
+      // Not `isViewOnly()`: a picture chosen while editing may finish uploading
+      // after Done, and dropping it then would lose it without a word.
       if (readOnly) return;
       // If an explicit position was captured at drop/paste time, move
       // the cursor there before inserting so an async upload that

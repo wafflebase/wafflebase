@@ -59,5 +59,5 @@ One PR, parallel workstreams with strict file ownership; the foundation first.
 
 ## Verification
 
-- [ ] `pnpm verify:self`, simulator pass, Before → After pairs
-- [ ] `/self-review`, PR, CI, `@claude review`, merge
+- [x] `pnpm verify:self`, simulator pass, Before → After pairs
+- [x] `/self-review`, PR #1382, CI, `@claude review`
