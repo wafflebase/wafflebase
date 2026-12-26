@@ -25,6 +25,9 @@ ko-0d2d4ec5d28d and ko-0f54a0dfe924 lose a page (cause not examined).
 The corpus also showed a row split over two pages opening an empty third one
 for a floating-point remainder; `paginateLayout` no longer does.
 
+These counts were taken before the self-review fixes, which touch bullets with
+inherited spacing, out-of-range margins and `nil` margins (none in the corpus).
+
 ## Not done here
 
 - Text on a dark fill with an automatic color stays dark; Word turns it white.

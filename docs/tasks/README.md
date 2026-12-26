@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| docs cell paragraph spacing (2026-12-26) | [20261226-docs-cell-paragraph-spacing-todo.md](./active/20261226-docs-cell-paragraph-spacing-todo.md) | [20261226-docs-cell-paragraph-spacing-lessons.md](./active/20261226-docs-cell-paragraph-spacing-lessons.md) |
 | gh pages single commit (2026-12-25) | [20261225-gh-pages-single-commit-todo.md](./active/20261225-gh-pages-single-commit-todo.md) | [20261225-gh-pages-single-commit-lessons.md](./active/20261225-gh-pages-single-commit-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
 | pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |
@@ -49,7 +48,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 814
+- Archived task count: 815
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: docs cell paragraph spacing (2026-12-26)
+Latest active task: gh pages single commit (2026-12-25)

@@ -953,8 +953,11 @@ describe('render_preview SVG renderer', () => {
           style: {},
           tableData: {
             columnWidths: [1],
-            rowHeights: [100],
-            rows: [{ cells: [{ blocks: [block], style }] }],
+            rowHeights: [80, 100],
+            rows: [
+              { cells: [{ blocks: [para('First')], style: { padding: 4 } }] },
+              { cells: [{ blocks: [block], style }] },
+            ],
           },
         } as unknown as Block;
         const { svg } = renderPreviewSvg(
@@ -963,8 +966,13 @@ describe('render_preview SVG renderer', () => {
           { format: 'svg' },
           svgOnly,
         );
-        return Number(/<text [^>]*\by="([\d.]+)"/.exec(svg!)![1]);
+        const [first, second] = [
+          ...svg!.matchAll(/<text [^>]*\by="([\d.]+)"/g),
+        ].map((m) => Number(m[1]));
+        return second - first;
       };
+      // The second row's text sits one row (80) below the first's.
+      expect(textY('top', 0)).toBeCloseTo(80, 0);
       expect(textY('top', 12) - textY('top', 0)).toBeCloseTo(12, 0);
       expect(textY('middle', 12) - textY('middle', 0)).toBeCloseTo(6, 0);
       expect(textY('bottom', 12) - textY('bottom', 0)).toBeCloseTo(0, 0);

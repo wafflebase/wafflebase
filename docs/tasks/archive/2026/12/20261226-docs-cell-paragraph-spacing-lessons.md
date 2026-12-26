@@ -16,3 +16,6 @@
 - Self-review round 2 overturned the disputed finding and blocked on one: the
   merged-cell test was an inequality that held without the spacing too. It now
   pins exact positions. Also fixed: `w:type="nil"` margins read as zero.
+- Self-review round 3 (the last) blocked on one: the preview test had a single
+  row, where the row offset is 0. It now checks the second row, and fails when
+  the offset is dropped.
