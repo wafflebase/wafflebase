@@ -45,3 +45,7 @@
   The question of whether a peer's older clock could leave the cached order
   stale was checked in the SDK (the clock always advances) and has a test. These
   fixes have not been through another round: the limit is three.
+- **After the switch:** two local reviews. One found that code from `main` reads
+  a switched sheet as empty and saves that elsewhere; the other found that the
+  REST API skipped the check added for it. When a guard goes on one writer, list
+  every other writer that can take the same step.
