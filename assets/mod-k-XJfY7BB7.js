@@ -1,0 +1,17 @@
+import{d as m}from"./index-ChewlqSZ.js";import{r as f}from"./vendor-react-C9SfMMXz.js";import{a as b,b as S,x as C}from"./vendor-app-B8ZYjbvw.js";(function(){try{var e=typeof window<"u"?window:typeof global<"u"?global:typeof globalThis<"u"?globalThis:typeof self<"u"?self:{};e.SENTRY_RELEASE={id:"0.7.3"};var t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]="811f2d67-ef6b-4bbf-82a3-30ec3d3529f9",e._sentryDebugIdIdentifier="sentry-dbid-811f2d67-ef6b-4bbf-82a3-30ec3d3529f9")}catch{}})();/**
+ * @license @tabler/icons-react v3.31.0 - MIT
+ *
+ * This source code is licensed under the MIT license.
+ * See the LICENSE file in the root directory of this source tree.
+ */var D=m("outline","chevron-left","IconChevronLeft",[["path",{d:"M15 6l-6 6l6 6",key:"svg-0"}]]);/**
+ * @license @tabler/icons-react v3.31.0 - MIT
+ *
+ * This source code is licensed under the MIT license.
+ * See the LICENSE file in the root directory of this source tree.
+ */var $=m("outline","loader-2","IconLoader2",[["path",{d:"M12 3a9 9 0 1 0 9 9",key:"svg-0"}]]);/**
+ * @license @tabler/icons-react v3.31.0 - MIT
+ *
+ * This source code is licensed under the MIT license.
+ * See the LICENSE file in the root directory of this source tree.
+ */var L=m("outline","message","IconMessage",[["path",{d:"M8 9h8",key:"svg-0"}],["path",{d:"M8 13h6",key:"svg-1"}],["path",{d:"M18 4a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-5l-5 3v-3h-2a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3h12z",key:"svg-2"}]]);const v="wafflebase:chat-draft:",p=30*24*60*60*1e3,E=50,c=(e,t)=>`${v}${e}:${t}`,w=e=>`${v}${e}`;function h(e){if(!e)return null;try{const t=JSON.parse(e);if(typeof t.text=="string"&&typeof t.at=="number")return{text:t.text,at:t.at}}catch{}return null}function u(e,t){try{const o=h(window.localStorage.getItem(c(e,t)));return o?Date.now()-o.at>p?"":o.text:window.sessionStorage.getItem(c(e,t))??""}catch{return""}}function M(e){const t=`${v}${e}:`,o=Date.now(),a=[],s=window.localStorage;for(let r=0;r<s.length;r++){const n=s.key(r);if(!(n!=null&&n.startsWith(t)))continue;const l=h(s.getItem(n));!l||o-l.at>p?a.push({key:n,at:-1}):a.push({key:n,at:l.at})}a.sort((r,n)=>n.at-r.at);for(const[r,n]of a.entries())(n.at<0||r>=E)&&s.removeItem(n.key)}const i=new Set,d=()=>{for(const e of i)e()},g={get(e,t){return e===void 0?"":u(e,t)},has(e,t){return e!==void 0&&u(e,t).trim()!==""},subscribe(e){return i.size===0&&window.addEventListener("storage",d),i.add(e),()=>{i.delete(e),i.size===0&&window.removeEventListener("storage",d)}},dropLegacy(e){try{window.sessionStorage.removeItem(w(e)),window.localStorage.removeItem(w(e))}catch{}},set(e,t,o){if(e===void 0)return;const a=u(e,t);try{if(window.sessionStorage.removeItem(c(e,t)),o){const s={text:o,at:Date.now()};window.localStorage.setItem(c(e,t),JSON.stringify(s)),a||M(e)}else window.localStorage.removeItem(c(e,t))}catch{}!a.trim()!=!o.trim()&&d()},clear(e,t){g.set(e,t,"")}},y=f.createContext(null),k={open:()=>{},close:()=>{},isOpen:!1};function R(e,t,o){const a=g.get(e,t);g.set(e,t,a.trim()?`${a}
+${o}`:o)}function T(){var e;return((e=f.useContext(y))==null?void 0:e.api)??k}function A(){var e;return((e=f.useContext(y))==null?void 0:e.available)??!1}function K(){return f.useContext(y)}const P="Mod+K";function O(e,t=b){return e.defaultPrevented||S(e)?!1:C(e,{key:"k",mod:!0},t)}function N(e=document){return!!e.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')}export{y as C,D as I,P as Q,T as a,K as b,L as c,$ as d,g as e,O as i,N as m,R as s,A as u};
