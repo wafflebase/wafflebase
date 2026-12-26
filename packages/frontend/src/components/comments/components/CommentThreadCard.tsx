@@ -28,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { formatRelativeTime } from "@/lib/utils";
 import type {
   Comment,
@@ -45,7 +46,10 @@ export type CommentThreadCardProps<A extends CommentAnchor> = {
   currentUserId?: string;
   /** When true, all mutation controls are hidden. */
   readOnly?: boolean;
-  /** Autofocus the inline reply composer on mount. */
+  /**
+   * Autofocus the inline reply composer on mount. Never on a touch screen,
+   * where opening a thread to read it would raise the keyboard over it.
+   */
   autoFocusReply?: boolean;
   /** Workspace members for the reply/edit composers' @ mention dropdown. */
   members?: MentionMember[];
@@ -285,7 +289,7 @@ function ThreadCardView<A extends CommentAnchor>({
             submitLabel={t.reply}
             onSubmit={onReply}
             compact
-            autoFocus={autoFocusReply}
+            autoFocus={autoFocusReply && !isCoarsePointer()}
             members={members}
           />
         </div>

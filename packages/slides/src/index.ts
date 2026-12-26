@@ -433,7 +433,9 @@ export {
   type SlidesRulerOptions,
   type SlidesRulerViewport,
 } from './view/editor/ruler';
-export type { SlidesTextBoxEditor } from './view/editor/text-box-editor';
+export type { ClientBox, SlidesTextBoxEditor } from './view/editor/text-box-editor';
+export { isEmptyPlaceholder } from './view/editor/interactions/select';
+export { textEditRevealDelta, type TextEditRects } from './view/editor/text-edit-reveal';
 export type { LiveStroke } from './view/editor/live-ink-layer';
 export {
   SLIDES_DEFAULT_TEXT_SIZE,
@@ -444,7 +446,7 @@ export type { AlignDirection, DistributeAxis, AlignReference } from './view/edit
 // View — Editor (Phase 3b additions)
 export { mountThumbnailPanel, type ThumbnailPanelHandle, type MountThumbnailPanelOptions } from './view/editor/thumbnail-panel';
 export { mountLayoutListPanel, type LayoutListPanelHandle, type MountLayoutListPanelOptions } from './view/editor/layout-list-panel';
-export { mountNotesPanel, type MountNotesPanelOptions, type NotesPanelHandle } from './view/editor/notes-panel';
+export { mountNotesPanel, slideNotesBlocks, slideNotesText, type MountNotesPanelOptions, type NotesPanelHandle } from './view/editor/notes-panel';
 export { showLayoutPicker, type LayoutPickerOptions } from './view/editor/layout-picker';
 export { showContextMenu, dismiss as dismissContextMenu, type ContextMenuItem } from './view/editor/context-menu';
 export { MIME_TYPE as SLIDES_CLIPBOARD_MIME, serializeElements, deserializeElements } from './view/editor/interactions/clipboard';

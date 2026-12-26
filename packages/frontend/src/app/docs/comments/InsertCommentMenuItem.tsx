@@ -28,7 +28,7 @@ export function InsertCommentMenuItem({ onSelect, className }: Props) {
     >
       <IconMessage2Plus size={16} className="text-muted-foreground" />
       {docsCommentsMessages().insertComment}
-      <span className="ml-auto text-xs text-muted-foreground">
+      <span className="ml-auto text-xs text-muted-foreground pointer-coarse:hidden">
         {formatCombo(DOCS_HOST_SHORTCUTS.comment)}
       </span>
     </button>

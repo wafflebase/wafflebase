@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Document } from "@/types/documents";
 import { fileUrl } from "@/api/files";
 import { thumbnailUrl } from "@/api/thumbnails";
+import { PhotoStage } from "@/components/image-lightbox-stage";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,7 +29,7 @@ function singularLabel(type: string): string {
  * The large preview for one document, tried best-first: an image's original
  * (a same-site `<img>` request carries the auth cookie, so no fetch or object
  * URL is needed), then the stored `lg` thumbnail, then a type icon with a
- * "No preview yet" note. Keyed by document id at the call site, so the
+ * "No preview yet" note. Keyed by document id (`PhotoStage`), so the
  * fallback state resets when the user steps to the next document.
  */
 function Preview({ doc }: { doc: Document }) {
@@ -48,7 +49,10 @@ function Preview({ doc }: { doc: Document }) {
         alt={doc.title}
         decoding="async"
         onError={() => setFailed((n) => n + 1)}
-        className="h-full w-full object-contain"
+        draggable={false}
+        // The app turns the touch callout off app-wide; a hold on the picture
+        // should still offer Save Image.
+        className="h-full w-full object-contain [-webkit-touch-callout:default]"
       />
     );
   }
@@ -67,6 +71,7 @@ function Preview({ doc }: { doc: Document }) {
  * title, type, owner and modified time. ←/→ step through `docs` (clamped at
  * both ends, so holding an arrow stops on the last document instead of
  * wrapping past where the user started), Esc closes, Enter or "Open" opens.
+ * Touch zooms, swipes and drags to close (`PhotoStage`).
  *
  * Controlled entirely by `index`: null is closed. On a phone the dialog fills
  * the screen; from `sm` up it is a centered panel.
@@ -140,41 +145,51 @@ export function QuickLook({
           showCloseButton={false}
           className="flex h-dvh max-h-dvh outline-none max-w-full flex-col gap-0 rounded-none p-0 pt-[var(--safe-top)] pb-[var(--safe-bottom)] sm:h-[min(85dvh,52rem)] sm:max-h-[min(85dvh,52rem)] sm:max-w-4xl sm:rounded-xl sm:pt-0 sm:pb-0"
         >
-          <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted p-4">
-            <Preview key={doc.id} doc={doc} />
-            <DialogClose asChild>
-              <Button
-                variant="secondary"
-                size="icon"
-                aria-label={t.close}
-                className="absolute top-3 right-3 rounded-full opacity-80 hover:opacity-100"
-              >
-                <X />
-              </Button>
-            </DialogClose>
-            {hasPrev && (
-              <Button
-                variant="secondary"
-                size="icon"
-                aria-label={t.previous}
-                onClick={() => step(-1)}
-                className="absolute top-1/2 left-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
-              >
-                <ChevronLeft />
-              </Button>
-            )}
-            {hasNext && (
-              <Button
-                variant="secondary"
-                size="icon"
-                aria-label={t.next}
-                onClick={() => step(1)}
-                className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
-              >
-                <ChevronRight />
-              </Button>
-            )}
-          </div>
+          <PhotoStage
+            itemKey={doc.id}
+            onStep={step}
+            onClose={() => onIndexChange(null)}
+            hasPrevious={hasPrev}
+            hasNext={hasNext}
+            controls={
+              <>
+                <DialogClose asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    aria-label={t.close}
+                    className="absolute top-3 right-3 rounded-full opacity-80 hover:opacity-100"
+                  >
+                    <X />
+                  </Button>
+                </DialogClose>
+                {hasPrev && (
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    aria-label={t.previous}
+                    onClick={() => step(-1)}
+                    className="absolute top-1/2 left-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
+                  >
+                    <ChevronLeft />
+                  </Button>
+                )}
+                {hasNext && (
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    aria-label={t.next}
+                    onClick={() => step(1)}
+                    className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
+                  >
+                    <ChevronRight />
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <Preview doc={doc} />
+          </PhotoStage>
           <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-col gap-1">
               <DialogTitle className="truncate leading-normal">{doc.title}</DialogTitle>

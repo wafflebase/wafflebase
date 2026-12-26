@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 // jsdom has no 2D canvas; the slides package's own test shim gives the
 // real editor a recording context so it can be driven end to end here.
 import "../../../../slides/src/view/canvas/test-canvas-env";
@@ -157,7 +157,7 @@ describe("sections in the editor", () => {
       viewport: vp,
       suppressSlideChrome: true,
     });
-    return { canvas, overlay, container, sections, editor };
+    return { canvas, overlay, container, sections, editor, vp };
   }
 
   function drag(canvas: HTMLCanvasElement, from: [number, number], to: [number, number]) {
@@ -282,6 +282,27 @@ describe("sections in the editor", () => {
     // white, in the plane's ink (#1A1A1A), whatever the app theme.
     expect(input.style.getPropertyValue("--foreground")).toBe("#1A1A1A");
     expect(input.style.color).toBe("rgb(26, 26, 26)");
+  });
+
+  it("types the title at 16px on a coarse pointer and keeps it over the section", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      const store = makeStore();
+      const id = createSection(store, { x: 0, y: 0, w: 1000, h: 800 }, { title: "Ink" });
+      const { container, sections, vp } = mount(store);
+      sections.rename(id);
+      const input = container.querySelector<HTMLInputElement>("input[data-board-section-title]")!;
+      expect(input.style.fontSize).toBe("16px");
+      expect(sections.getTitleInput()).toBe(input);
+      const top = parseFloat(input.style.top);
+      vp.panY = -120;
+      sections.onViewportCommitted();
+      expect(parseFloat(input.style.top)).toBe(top - 120);
+      input.blur();
+      expect(sections.getTitleInput()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("draws a section with the armed tool and disarms it", () => {

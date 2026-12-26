@@ -17,6 +17,7 @@ import {
 } from '../model/core/coordinates';
 import {
   extractFormulaRanges,
+  insertReference,
   isReferenceInsertPosition,
   findReferenceTokenAtCursor,
 } from '../formula/formula';
@@ -64,7 +65,11 @@ import {
 import { FormulaAutocomplete, getAutocompleteContext } from './autocomplete';
 import { FunctionBrowser } from './function-browser';
 import { toTextRange, setTextRange } from './utils/textrange';
-import { fitTouchInputFont } from './utils/touch-input-font';
+import {
+  fitTouchInputFont,
+  fitTouchTarget,
+  isCoarsePointer,
+} from './utils/touch-input-font';
 import {
   runKeyRules,
   hasCommandModifier,
@@ -146,6 +151,8 @@ function refusalMessage(refusal: RangeOpRefusal): string {
 }
 
 const ResizeEdgeThreshold = 6;
+/** Half a 44px target, in CSS px, around a handle drawn much smaller. */
+const TouchHandleRadius = 22;
 const MinRowHeight = 10;
 const MinColumnWidth = 20;
 const AutoScrollDistanceForMaxSpeed = 120;
@@ -154,6 +161,9 @@ const AutoScrollMaxSpeed = 1800;
 const AutofillHandleSize = 8;
 const AutofillHandleHitPadding = 4;
 const CellEdgeHitThreshold = 2;
+/** The screen less its safe areas, the keyboard and an 8px gap either side. */
+const FilterPanelTouchMaxHeight =
+  'calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - var(--keyboard-inset, 0px) - 16px)';
 const FilterPanelMaxVisibleValues = 200;
 /**
  * Layers a host may hold open over the sheet that own the page's outside
@@ -224,6 +234,30 @@ const LinkHoverDelayMS = 300;
  * second thing to keep in step with zoom, scroll and freeze.
  */
 export type LinkHoverInfo = { sref: string; urls: Array<string> };
+
+/**
+ * Opens the phone edit panel on a cell. `draft` is text to start from in
+ * place of the stored `value`, not yet written.
+ */
+export type MobileEditCallback = (
+  cellRef: string,
+  value: string,
+  draft?: string,
+) => void;
+
+/** An editor outside the grid that is editing the active cell. */
+export interface ExternalEditor {
+  /**
+   * A cell or header was pressed. Returns true when the editor inserted it
+   * into a formula, so the selection stays; false ends the edit there.
+   */
+  insertReference: (reference: string) => boolean;
+  /** A function was picked in the function browser. */
+  insertFunction: (name: string) => void;
+}
+
+/** What a finger grabbed: a selection corner, or a header's resize grip. */
+export type MobileHandle = 'start' | 'end' | 'resize';
 
 /**
  * The attribute a host puts on the element that wraps its hyperlink hover
@@ -479,9 +513,10 @@ export class Worksheet {
   private _searchCurrentIndex: number = -1;
   private zoom = 1;
   private zoomChangeCallbacks: Array<(zoom: number) => void> = [];
-  private mobileEditCallback:
-    | ((cellRef: string, value: string) => void)
-    | null = null;
+  private mobileEditCallback: MobileEditCallback | null = null;
+  private externalEditor: ExternalEditor | null = null;
+  /** Where the filter panel hangs from its button, in client px. */
+  private filterPanelTop = 0;
 
   // Formula range selection state
   private formulaRangeAnchor: Ref | null = null;
@@ -647,7 +682,7 @@ export class Worksheet {
       }
       void this.insertFunctionFromBrowser(info.name);
     });
-    this.resizeObserver = new ResizeObserver(() => this.render());
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
   }
 
   public async initialize(sheet: Sheet) {
@@ -680,6 +715,30 @@ export class Worksheet {
     this.resizeObserver.observe(this.container);
     this.render();
     this.primeCellInputForSelection();
+  }
+
+  /**
+   * `handleResize` repaints for the new size. A software keyboard (or the
+   * phone edit panel) shrinks the grid under an edit in progress, so the edited cell is scrolled back into
+   * what is left.
+   */
+  private handleResize(): void {
+    this.render();
+    if (!this.sheet) return;
+    if (!this.externalEditor && !(isCoarsePointer() && this.isEditing())) {
+      return;
+    }
+    this.scrollIntoView();
+    this.updateCellInputPosition();
+  }
+
+  /** Whether the cell editor or the formula bar holds an edit in progress. */
+  private isEditing(): boolean {
+    return (
+      this.formulaBar.isFocused() ||
+      this.formulaBar.isEdited() ||
+      (this.cellInput.isShown() && !this.cellInput.isPrimed())
+    );
   }
 
   /**
@@ -800,6 +859,7 @@ export class Worksheet {
   public handleMobileDoubleTap(clientX: number, clientY: number): void {
     if (this.readOnly) return;
     const { x, y } = this.clampClientPointToViewport(clientX, clientY);
+    if (this.offerReferenceAt(x, y)) return;
 
     // If a mobile edit callback is registered, resolve the cell and
     // invoke it instead of opening the inline editor.
@@ -808,9 +868,7 @@ export class Worksheet {
       this.sheet!.selectStart(ref);
       this.render();
       this.scrollIntoView();
-      void this.sheet!.toInputString(ref).then((value) => {
-        this.mobileEditCallback?.(toSref(ref), value);
-      });
+      void this.openMobileEdit();
       return;
     }
 
@@ -822,10 +880,58 @@ export class Worksheet {
    * inline editing when a mobile double-tap occurs. Pass `null` to
    * restore default inline editing.
    */
-  public setMobileEditCallback(
-    cb: ((cellRef: string, value: string) => void) | null,
-  ): void {
+  public setMobileEditCallback(cb: MobileEditCallback | null): void {
     this.mobileEditCallback = cb;
+  }
+
+  /**
+   * `setExternalEditor` registers the editor outside the grid that is editing
+   * the active cell (the phone edit panel), or clears it with `null`.
+   */
+  public setExternalEditor(editor: ExternalEditor | null): void {
+    this.externalEditor = editor;
+    if (!editor) this.previewExternalEdit('');
+  }
+
+  /**
+   * `previewExternalEdit` outlines the ranges the external editor's text
+   * refers to, as typing the formula in the grid does.
+   */
+  public previewExternalEdit(value: string): void {
+    this.formulaRanges = value.startsWith('=')
+      ? this.computeFormulaRanges(value)
+      : [];
+    if (this.sheet) this.renderOverlay();
+  }
+
+  /**
+   * `commitExternalEdit` writes the external editor's text to `ref`, under
+   * the same validation as typing. Returns whether it was written.
+   */
+  public async commitExternalEdit(ref: Ref, value: string): Promise<boolean> {
+    if (this.readOnly) return false;
+    const written = await this.commitCellValue(ref, value);
+    this.render();
+    return written;
+  }
+
+  /**
+   * `advanceExternalEdit` steps to the row below, as Return does in the grid,
+   * and opens the phone edit panel there.
+   */
+  public async advanceExternalEdit(): Promise<void> {
+    this.sheet!.move('down');
+    this.render();
+    this.scrollIntoView();
+    await this.openMobileEdit();
+  }
+
+  /** Opens the phone edit panel on the active cell. */
+  private async openMobileEdit(draft?: string): Promise<void> {
+    const ref = this.sheet!.getActiveCell();
+    const value = await this.sheet!.toInputString(ref);
+    if (draft === undefined) this.mobileEditCallback?.(toSref(ref), value);
+    else this.mobileEditCallback?.(toSref(ref), value, draft);
   }
 
   /**
@@ -1188,6 +1294,17 @@ export class Worksheet {
         }
         this.cellInput.hide();
       }
+    } else if (isCoarsePointer() && !this.readOnly && this.isEditing()) {
+      // Dismissing the software keyboard takes focus from the editor without
+      // ending the edit; moving on still saves it.
+      didEdit = await this.commitCellValue(
+        activeCell,
+        this.formulaBar.isEdited()
+          ? this.formulaBar.getValue()
+          : this.cellInput.getValue(),
+      );
+      rejected = !didEdit;
+      this.cellInput.hide();
     } else {
       return true;
     }
@@ -1696,6 +1813,14 @@ export class Worksheet {
    * If the current value is not a formula, it starts a new formula expression.
    */
   private async insertFunctionFromBrowser(funcName: string): Promise<void> {
+    if (this.externalEditor) {
+      this.externalEditor.insertFunction(funcName);
+      return;
+    }
+    if (this.mobileEditCallback) {
+      await this.openMobileEdit(`=${funcName}(`);
+      return;
+    }
     const inputEl = await this.getInputForFunctionInsert();
     const text = inputEl.innerText;
     const textRange = toTextRange(inputEl);
@@ -1842,48 +1967,12 @@ export class Worksheet {
     const textRange = toTextRange(inputEl);
     if (!textRange) return false;
 
-    let newText: string;
-    let newCursorPos: number;
-
-    if (this.formulaRefInsertPos) {
-      // Drag update: replace the previously inserted span
-      const { start, end } = this.formulaRefInsertPos;
-      newText = text.slice(0, start) + refStr + text.slice(end);
-      newCursorPos = start + refStr.length;
-      this.formulaRefInsertPos = { start, end: newCursorPos };
-    } else {
-      const existingRef = findReferenceTokenAtCursor(text, textRange.end);
-      if (existingRef) {
-        // Replace existing reference at cursor
-        newText =
-          text.slice(0, existingRef.start) +
-          refStr +
-          text.slice(existingRef.end);
-        newCursorPos = existingRef.start + refStr.length;
-        this.formulaRefInsertPos = {
-          start: existingRef.start,
-          end: newCursorPos,
-        };
-      } else if (textRange.start !== textRange.end) {
-        // Replace selection
-        newText =
-          text.slice(0, textRange.start) + refStr + text.slice(textRange.end);
-        newCursorPos = textRange.start + refStr.length;
-        this.formulaRefInsertPos = {
-          start: textRange.start,
-          end: newCursorPos,
-        };
-      } else {
-        // Insert at cursor
-        newText =
-          text.slice(0, textRange.end) + refStr + text.slice(textRange.end);
-        newCursorPos = textRange.end + refStr.length;
-        this.formulaRefInsertPos = {
-          start: textRange.end,
-          end: newCursorPos,
-        };
-      }
-    }
+    const {
+      text: newText,
+      start,
+      end: newCursorPos,
+    } = insertReference(text, textRange, refStr, this.formulaRefInsertPos);
+    this.formulaRefInsertPos = { start, end: newCursorPos };
 
     // Update both inputs
     this.formulaBar.setValue(newText);
@@ -2215,6 +2304,8 @@ export class Worksheet {
     this.filterPanel.style.left = `${left}px`;
     this.filterPanel.style.top = `${top}px`;
     this.filterPanel.style.display = 'block';
+    this.filterPanelTop = top;
+    this.fitFilterPanelToScreen();
 
     this.filterPanelKeyboardUnsub?.();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2256,6 +2347,19 @@ export class Worksheet {
         document.removeEventListener('mousedown', onMouseDown);
       };
     });
+  }
+
+  /**
+   * On a touch screen the panel is tall enough to run past the bottom edge or
+   * under the keyboard, so it slides up from its button by as much as it
+   * must. In CSS, so it follows the keyboard with nothing to recompute.
+   */
+  private fitFilterPanelToScreen(): void {
+    if (!isCoarsePointer()) return;
+    const height = this.filterPanel.offsetHeight;
+    this.filterPanel.style.top =
+      `max(calc(var(--safe-top, 0px) + 8px), min(${this.filterPanelTop}px, ` +
+      `calc(100dvh - var(--safe-bottom, 0px) - var(--keyboard-inset, 0px) - ${height + 8}px)))`;
   }
 
   /**
@@ -2940,6 +3044,7 @@ export class Worksheet {
       button.style.background = 'transparent';
       button.style.color = 'inherit';
       button.style.cursor = 'pointer';
+      fitTouchTarget(button);
       return button;
     };
 
@@ -2951,6 +3056,15 @@ export class Worksheet {
     root.style.maxHeight = '360px';
     root.style.height = state.mode === 'values' ? '360px' : 'auto';
     root.style.overflow = 'hidden';
+    const coarse = isCoarsePointer();
+    if (coarse) {
+      // 44px rows need more height than 360px; give what the screen has over
+      // the keyboard, and scroll the whole panel where even that is short.
+      this.filterPanel.style.maxHeight = 'none';
+      root.style.maxHeight = FilterPanelTouchMaxHeight;
+      if (state.mode === 'values') root.style.height = '560px';
+      root.style.overflow = 'auto';
+    }
 
     const header = document.createElement('div');
     header.style.padding = '8px 10px';
@@ -3015,6 +3129,7 @@ export class Worksheet {
         if (!this.filterPanelState) return;
         this.filterPanelState.mode = mode;
         this.renderFilterPanel();
+        this.fitFilterPanelToScreen();
       };
       return button;
     };
@@ -3026,7 +3141,7 @@ export class Worksheet {
 
     const body = document.createElement('div');
     body.style.flex = '1';
-    body.style.minHeight = '0';
+    body.style.minHeight = coarse && state.mode === 'values' ? '240px' : '0';
     body.style.padding = '0 10px';
     body.style.display = 'flex';
     body.style.flexDirection = 'column';
@@ -3047,6 +3162,8 @@ export class Worksheet {
       search.style.background = 'transparent';
       search.style.color = 'inherit';
       fitTouchInputFont(search);
+      fitTouchTarget(search);
+      search.style.boxSizing = 'border-box';
       search.oninput = () => {
         if (!this.filterPanelState) return;
         this.filterPanelState.search = search.value;
@@ -3092,6 +3209,8 @@ export class Worksheet {
       selectAllRow.style.padding = '6px 8px';
       selectAllRow.style.borderBottom = `1px solid ${borderColor}`;
       selectAllRow.style.cursor = 'pointer';
+      fitTouchTarget(selectAllRow);
+      selectAllRow.style.boxSizing = 'border-box';
       const selectAll = document.createElement('input');
       selectAll.type = 'checkbox';
       selectAll.dataset.wbFilterSelectAll = 'true';
@@ -3131,6 +3250,8 @@ export class Worksheet {
           row.style.gap = '8px';
           row.style.padding = '6px 8px';
           row.style.cursor = 'pointer';
+          fitTouchTarget(row);
+          row.style.boxSizing = 'border-box';
           const checkbox = document.createElement('input');
           checkbox.type = 'checkbox';
           checkbox.checked = state.selected.has(value);
@@ -3165,6 +3286,7 @@ export class Worksheet {
       operator.style.background = 'transparent';
       operator.style.color = 'inherit';
       fitTouchInputFont(operator);
+      fitTouchTarget(operator);
 
       const conditionOptions: Array<{
         value: FilterCondition['op'];
@@ -3213,6 +3335,7 @@ export class Worksheet {
         input.style.background = 'transparent';
         input.style.color = 'inherit';
         fitTouchInputFont(input);
+        fitTouchTarget(input);
         input.oninput = () => {
           if (!this.filterPanelState) return;
           this.filterPanelState.condition = {
@@ -4299,6 +4422,30 @@ export class Worksheet {
     this.render();
   }
 
+  /**
+   * `offerReference` offers the cell or header at a client point to the
+   * external editor, and returns whether it took it into a formula. The
+   * selection must then stay where it is.
+   */
+  public offerReference(clientX: number, clientY: number): boolean {
+    const { x, y } = this.clampClientPointToViewport(clientX, clientY);
+    return this.offerReferenceAt(x, y);
+  }
+
+  private offerReferenceAt(x: number, y: number): boolean {
+    if (!this.externalEditor) return false;
+    const zone = this.headerZoneAt(x, y);
+    if (zone === 'corner') return false;
+    const ref = this.toRefFromMouse(x, y);
+    let reference = toSref(ref);
+    if (zone === 'column') {
+      reference = `${toColumnLabel(ref.c)}:${toColumnLabel(ref.c)}`;
+    } else if (zone === 'row') {
+      reference = `${ref.r}:${ref.r}`;
+    }
+    return this.externalEditor.insertReference(reference);
+  }
+
   private async handleMouseDown(e: MouseEvent) {
     // A click ends any Tab run, wherever it lands.
     this.tabRun = null;
@@ -4340,6 +4487,12 @@ export class Worksheet {
       e.preventDefault();
       await this.finishEditing();
       await this.showFilterPanel(filterButtonCol);
+      return;
+    }
+
+    if (this.externalEditor && e.button === 0 && this.offerReferenceAt(x, y)) {
+      // Leaves focus, and with it the keyboard, in the external editor.
+      e.preventDefault();
       return;
     }
 
@@ -5379,8 +5532,60 @@ export class Worksheet {
     index: number,
     startEvent: MouseEvent,
   ): void {
-    const startPos =
-      axis === 'column' ? startEvent.clientX : startEvent.clientY;
+    this.startMouseDragSession(
+      this.createResize(axis, index, startEvent.clientX, startEvent.clientY),
+    );
+  }
+
+  /**
+   * `startTouchResize` is `startResize` for a finger on the resize grip. A
+   * tap on it writes nothing: a stored height stops a row fitting its data.
+   */
+  private startTouchResize(
+    axis: 'row' | 'column',
+    index: number,
+    clientX: number,
+    clientY: number,
+  ): void {
+    const resize = this.createResize(axis, index, clientX, clientY);
+    let moved = false;
+    let stop = () => {};
+    const onEnd = () => {
+      if (moved) resize.onComplete();
+      stop();
+    };
+    const removers = [
+      this.addInteractionEventListener(
+        document,
+        'touchmove',
+        (e) => {
+          e.preventDefault();
+          moved = true;
+          resize.onMove(e.touches[0]);
+        },
+        { passive: false },
+      ),
+      this.addInteractionEventListener(document, 'touchend', onEnd),
+      this.addInteractionEventListener(document, 'touchcancel', onEnd),
+    ];
+    stop = this.registerInteractionCleanup(() => {
+      for (const remove of removers) remove();
+      resize.onCleanup();
+    });
+  }
+
+  /** The drag shared by `startResize` and `startTouchResize`. */
+  private createResize(
+    axis: 'row' | 'column',
+    index: number,
+    startClientX: number,
+    startClientY: number,
+  ): {
+    onMove: (point: { clientX: number; clientY: number }) => void;
+    onComplete: () => void;
+    onCleanup: () => void;
+  } {
+    const startPos = axis === 'column' ? startClientX : startClientY;
     const startSize =
       axis === 'column'
         ? this.colDim.getSize(index)
@@ -5415,12 +5620,12 @@ export class Worksheet {
     this.showResizeTooltip(
       axis,
       startSize,
-      startEvent.clientX,
-      startEvent.clientY,
+      startClientX,
+      startClientY,
       selectedCount,
     );
 
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: { clientX: number; clientY: number }) => {
       const currentPos = axis === 'column' ? e.clientX : e.clientY;
       const delta = currentPos - startPos;
       const minSize = axis === 'column' ? MinColumnWidth : MinRowHeight;
@@ -5443,10 +5648,10 @@ export class Worksheet {
       );
     };
 
-    this.startMouseDragSession({
+    return {
       onMove,
       onComplete: () => {
-        // On mouseup, apply the final size to all selected indices
+        // On release, apply the final size to all selected indices
         const finalSize = pendingSize;
         dim.setSize(index, finalSize);
         for (const idx of indices) {
@@ -5472,7 +5677,7 @@ export class Worksheet {
           frameId = null;
         }
       },
-    });
+    };
   }
 
   /**
@@ -5768,6 +5973,7 @@ export class Worksheet {
         match: (event) => keyEquals(event, 'Enter'),
         run: async (event) => {
           this.preventCommitKeyDefault(event, source);
+          const keepKeyboard = this.editorHasKeyboard(source);
           const committed = await this.finishEditing();
 
           if (source === 'formulaBar') {
@@ -5789,13 +5995,14 @@ export class Worksheet {
           this.tabRun = null;
           this.render();
           this.scrollIntoView();
-          this.primeCellInputForSelection();
+          this.primeCellInputForSelection(false, keepKeyboard);
         },
       },
       {
         match: (event) => keyEquals(event, 'Tab'),
         run: async (event) => {
           event.preventDefault();
+          const keepKeyboard = this.editorHasKeyboard(source);
           const committed = await this.finishEditing();
 
           if (source === 'formulaBar') {
@@ -5808,7 +6015,7 @@ export class Worksheet {
           }
           this.render();
           this.scrollIntoView();
-          this.primeCellInputForSelection();
+          this.primeCellInputForSelection(false, keepKeyboard);
         },
       },
       {
@@ -5860,6 +6067,14 @@ export class Worksheet {
     if (!handled && source === 'formulaBar' && !this.cellInput.isShown()) {
       this.showCellInput(true, true);
     }
+  }
+
+  /**
+   * Whether the software keyboard may be up for this editor, so that Return
+   * and Tab hand it to the next cell instead of lowering it.
+   */
+  private editorHasKeyboard(source: EditorInputSource): boolean {
+    return source === 'formulaBar' || this.cellInput.allowsKeyboard();
   }
 
   /**
@@ -6535,7 +6750,7 @@ export class Worksheet {
    * `fillSelection` runs fill down / fill right over the selection as one
    * undoable change.
    */
-  private async fillSelection(direction: 'down' | 'right'): Promise<void> {
+  public async fillSelection(direction: 'down' | 'right'): Promise<void> {
     if (this.readOnly || this.sheet!.isPivotSheet()) return;
     if (await this.sheet!.fill(direction)) {
       this.render();
@@ -6784,14 +6999,70 @@ export class Worksheet {
   }
 
   /**
+   * Whether the grid draws and answers handles for a finger: on every touch
+   * screen, and in the phone layout whatever the pointer.
+   */
+  private hasTouchHandles(): boolean {
+    return this.showMobileHandles || isCoarsePointer();
+  }
+
+  /**
+   * `getResizeGrip` returns where the selected columns' (or rows') resize
+   * grip sits, in sheet px of the viewport: on the last header's far edge.
+   * Null without such a selection, for a viewer, and while that edge is
+   * scrolled out from under the header band.
+   */
+  private getResizeGrip(): {
+    axis: 'row' | 'column';
+    index: number;
+    x: number;
+    y: number;
+  } | null {
+    if (this.readOnly || !this.hasTouchHandles()) return null;
+    const selected = this.sheet?.getSelectedIndices();
+    if (!selected) return null;
+    const { axis, to: index } = selected;
+    const freeze = this.freezeState;
+    const rect = toBoundingRectWithFreeze(
+      axis === 'column' ? { r: 1, c: index } : { r: index, c: 1 },
+      this.scroll,
+      this.rowDim,
+      this.colDim,
+      freeze,
+    );
+    if (axis === 'column') {
+      const x = rect.left + rect.width;
+      const min =
+        index > freeze.frozenCols
+          ? RowHeaderWidth + freeze.frozenWidth
+          : RowHeaderWidth;
+      return x > min ? { axis, index, x, y: DefaultCellHeight / 2 } : null;
+    }
+    const y = rect.top + rect.height;
+    const min =
+      index > freeze.frozenRows
+        ? DefaultCellHeight + freeze.frozenHeight
+        : DefaultCellHeight;
+    return y > min ? { axis, index, x: RowHeaderWidth / 2, y } : null;
+  }
+
+  /**
    * `detectMobileSelectionHandle` checks if client coordinates fall on a
-   * mobile selection handle circle. Returns 'start' or 'end', or null.
+   * mobile selection handle circle ('start' or 'end') or on the grip of a
+   * selected header ('resize'). Returns null elsewhere.
    */
   public detectMobileSelectionHandle(
     clientX: number,
     clientY: number,
-  ): 'start' | 'end' | null {
-    if (!this.showMobileHandles || !this.sheet) return null;
+  ): MobileHandle | null {
+    if (!this.hasTouchHandles() || !this.sheet) return null;
+
+    const grip = this.getResizeGrip();
+    if (grip) {
+      const dx = clientX - this.viewport.left - grip.x * this.zoom;
+      const dy = clientY - this.viewport.top - grip.y * this.zoom;
+      return Math.hypot(dx, dy) <= TouchHandleRadius ? 'resize' : null;
+    }
 
     const range = this.sheet.getRangeOrActiveCell();
     const rect = this.getAutofillSelectionRect(range);
@@ -6799,7 +7070,7 @@ export class Worksheet {
 
     const x = (clientX - this.viewport.left) / this.zoom;
     const y = (clientY - this.viewport.top) / this.zoom;
-    const hitRadius = 22;
+    const hitRadius = TouchHandleRadius;
 
     // Top-left handle
     const tlX = rect.left;
@@ -6821,9 +7092,19 @@ export class Worksheet {
   /**
    * `startMobileHandleDrag` begins a touch-drag session for a mobile
    * selection handle. Attaches document-level touchmove/touchend listeners.
+   * A resize measures from where the finger landed (`clientX`, `clientY`).
    */
-  public startMobileHandleDrag(handle: 'start' | 'end'): void {
+  public startMobileHandleDrag(
+    handle: MobileHandle,
+    clientX = 0,
+    clientY = 0,
+  ): void {
     if (!this.sheet) return;
+    if (handle === 'resize') {
+      const grip = this.getResizeGrip();
+      if (grip) this.startTouchResize(grip.axis, grip.index, clientX, clientY);
+      return;
+    }
 
     const onTouchMove = (ev: TouchEvent) => {
       ev.preventDefault();
@@ -7068,7 +7349,7 @@ export class Worksheet {
       this.sheet!.getMerges(),
       this.sheet!.getFilterRange(),
       this.zoom,
-      this.showMobileHandles,
+      this.hasTouchHandles(),
       this._searchResults.length > 0 ? this._searchResults : undefined,
       this._searchCurrentIndex >= 0 ? this._searchCurrentIndex : undefined,
       this.getVisiblePeerLabels(),
@@ -7076,6 +7357,7 @@ export class Worksheet {
       this.sheet!.getStore().getAxisIndex('row'),
       this.sheet!.getStore().getAxisIndex('column'),
       this.sheet!.getDimension(),
+      this.getResizeGrip(),
     );
   }
 
@@ -7356,10 +7638,14 @@ export class Worksheet {
 
   /**
    * `primeCellInputForSelection` parks the hidden cell input on the active
-   * cell so typing starts an edit. It takes focus on desktop unless
-   * `preventFocus` is set; a phone never focuses it (that raises the keyboard).
+   * cell so typing starts an edit. It takes focus unless `preventFocus` is
+   * set, on a tablet without raising the software keyboard unless
+   * `keepKeyboard` is (see `CellInput.prime`). A phone never focuses it.
    */
-  private primeCellInputForSelection(preventFocus = false): void {
+  private primeCellInputForSelection(
+    preventFocus = false,
+    keepKeyboard = false,
+  ): void {
     if (this.readOnly || !this.sheet || this.sheet.isPivotSheet()) {
       return;
     }
@@ -7381,6 +7667,7 @@ export class Worksheet {
       layout.maxWidth,
       layout.maxHeight,
       preventFocus || !!this.mobileEditCallback || this.showMobileHandles,
+      keepKeyboard,
     );
     this.cellInput.setCellPositionHint(undefined);
   }
@@ -7420,6 +7707,9 @@ export class Worksheet {
 
     if (!withoutFocus) {
       this.editMode = !withoutValue;
+      // Before anything is awaited, while still inside the tap. A printable
+      // key came from a hardware keyboard, which needs no software one.
+      if (!keyboardEntry) this.cellInput.raiseKeyboard();
     }
 
     const cell = this.sheet!.getActiveCell();

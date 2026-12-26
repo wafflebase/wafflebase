@@ -90,7 +90,9 @@ conversation re-pins to the bottom when an attachment grows after layout
 The lightbox (`components/image-lightbox.tsx`) is the QuickLook dialog shape
 (Radix Dialog, ←/→, Esc, phone full screen with safe-area padding), fed a
 slim item list (`{id, title, src, fallbackSrc?, openHref?}`) so chat does not need full
-`Document` objects. "Open" routes to the document page.
+`Document` objects. "Open" routes to the document page. Both show the picture
+on `PhotoStage`: pinch or double-tap to zoom and drag to pan; unzoomed, a
+sideways swipe steps and a downward one closes.
 
 ### Link previews
 

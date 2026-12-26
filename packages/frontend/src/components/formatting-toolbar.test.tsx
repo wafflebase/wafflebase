@@ -170,6 +170,29 @@ describe("FormattingToolbar shortcuts", () => {
     ).toBe("Control+Shift+Z Control+Y");
   });
 
+  it.each([false, true])("opens find by touch (phone: %s)", async (phone) => {
+    viewport.mobile = phone;
+    const onOpenFind = vi.fn();
+    render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fakeSpreadsheet().spreadsheet}
+          onOpenFind={onOpenFind}
+        />
+      </TooltipProvider>,
+    );
+    if (phone) {
+      await userEvent.click(
+        screen.getByRole("button", { name: "More formatting options" }),
+      );
+      await userEvent.click(screen.getByRole("menuitem", { name: "Find" }));
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: "Find" }));
+    }
+    viewport.mobile = false;
+    expect(onOpenFind).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the shortcut sheet from its keyboard button", async () => {
     const onOpenShortcuts = vi.fn();
     const fake = fakeSpreadsheet();

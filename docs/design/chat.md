@@ -1011,6 +1011,23 @@ sections above:
   "Jump to… ⌘K" row is gone; the shortcut sheet's way in is a "Keyboard
   shortcuts ⌘/" row at the foot of the list, on a fine pointer only.
 
+#### Phones and touch
+
+- **Keyboard.** The app frame shrinks above the keyboard, so the message list
+  does too (`useLogViewport`): at the end it stays at the end, anywhere else
+  the same messages stay put. Dragging the list toward older messages puts
+  the keyboard away; the draft and its caret stay.
+- **Return** breaks the line on a coarse pointer and the button sends, as a
+  touch keyboard has no Shift+Enter within reach. Mod+Enter still sends, and
+  Return still picks from an open mention or emoji list.
+- **Levels.** With one pane, list → channel → thread are history entries. The
+  header's Back pops when the level above is the entry before, and replaces
+  otherwise (a deep link), so Back never leads into what was just left. The
+  channel stays mounted, hidden, under a thread opened from it, which keeps
+  its scroll position; while covered it marks nothing read.
+- **Dialogs** are bottom sheets, except the warning before archiving. A
+  picker's search takes focus only with a fine pointer.
+
 ### Testing
 
 - Backend unit: authorization matrix (public/private/dm × member/non-member ×

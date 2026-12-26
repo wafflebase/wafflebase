@@ -103,7 +103,7 @@ export function WorkspaceWebhooksSection({
           {canManage ? (
             <>
               {t.offOnServerAdminBefore}{" "}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs break-all">
                 WAFFLEBASE_WEBHOOKS_ENABLED=true
               </code>
               {t.offOnServerAdminAfter}

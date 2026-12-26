@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/components/theme-provider';
+import { attachDocsPreviewZoom } from '@/app/docs/docs-zoom';
 import { ensureDeckFonts } from '@/app/slides/deck-fonts';
 
 import {
@@ -916,14 +917,17 @@ function DocsPreview({ doc }: { doc: DocsDocument }) {
     container.appendChild(host);
 
     let editor: ReturnType<typeof initializeDocs> | undefined;
+    let detachZoom: (() => void) | undefined;
     try {
       editor = initializeDocs(host, new MemDocStore(doc), resolvedTheme, true);
+      detachZoom = attachDocsPreviewZoom(editor, host);
     } catch (err) {
       console.error('Failed to mount the docs preview', err);
       setMountError(err);
     }
 
     return () => {
+      detachZoom?.();
       editor?.dispose();
       host.remove();
     };

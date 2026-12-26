@@ -1,6 +1,7 @@
 import type { Element, Frame, SlidesEditor } from "@wafflebase/slides";
 import { worldToScreen, type Viewport } from "@wafflebase/board";
 import type { StickyDirection } from "./sticky";
+import { isCoarsePointer, TOUCH_HANDLE_TOLERANCE } from "@/hooks/use-coarse-pointer";
 import { boardMessages } from "./messages";
 
 /** Screen px from a sticky's edge to the centre of its "+" handle. */
@@ -8,6 +9,17 @@ export const PLUS_HANDLE_OFFSET = 22;
 
 /** Diameter of a "+" handle, in screen px. */
 const PLUS_HANDLE_SIZE = 22;
+
+/** The fingertip target round a "+", in screen px. */
+const COARSE_PLUS_TARGET = 44;
+
+/**
+ * Where a "+" sits on a coarse pointer: its target starts where the touch
+ * slack of the resize handle on the same side ends, and above the sticky
+ * where the slack of the rotate handle, 24px out, does.
+ */
+const COARSE_PLUS_OFFSET = TOUCH_HANDLE_TOLERANCE + COARSE_PLUS_TARGET / 2;
+const COARSE_PLUS_OFFSET_UP = 24 + COARSE_PLUS_OFFSET;
 
 export const PLUS_DIRECTIONS: readonly StickyDirection[] = ["right", "down", "left", "up"];
 
@@ -21,6 +33,7 @@ export function plusHandleCenters(
   frame: Frame,
   viewport: Viewport,
   offset = PLUS_HANDLE_OFFSET,
+  offsetUp = offset,
 ): Record<StickyDirection, { x: number; y: number }> {
   const tl = worldToScreen(viewport, { x: frame.x, y: frame.y });
   const br = worldToScreen(viewport, { x: frame.x + frame.w, y: frame.y + frame.h });
@@ -30,7 +43,7 @@ export function plusHandleCenters(
     right: { x: br.x + offset, y: cy },
     left: { x: tl.x - offset, y: cy },
     down: { x: cx, y: br.y + offset },
-    up: { x: cx, y: tl.y - offset },
+    up: { x: cx, y: tl.y - offsetUp },
   };
 }
 
@@ -74,33 +87,51 @@ export function createStickyPlusHandles(deps: StickyPlusHandlesDeps): {
     display: "none",
   });
 
+  const coarse = isCoarsePointer();
+  const target = coarse ? COARSE_PLUS_TARGET : PLUS_HANDLE_SIZE;
   let targetId: string | null = null;
   const buttons = new Map<StickyDirection, HTMLButtonElement>();
   for (const dir of PLUS_DIRECTIONS) {
     const b = document.createElement("button");
     b.type = "button";
     b.tabIndex = -1;
-    b.textContent = "+";
     const label = boardMessages().plus[dir];
     b.setAttribute("aria-label", label);
     b.title = label;
     b.dataset.direction = dir;
     Object.assign(b.style, {
       position: "absolute",
+      width: `${target}px`,
+      height: `${target}px`,
+      marginLeft: `${-target / 2}px`,
+      marginTop: `${-target / 2}px`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      border: "0",
+      background: "transparent",
+      padding: "0",
+      cursor: "pointer",
+      pointerEvents: "auto",
+    });
+    // The drawn circle; the button round it is the target.
+    const face = document.createElement("span");
+    face.textContent = "+";
+    Object.assign(face.style, {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      boxSizing: "border-box",
       width: `${PLUS_HANDLE_SIZE}px`,
       height: `${PLUS_HANDLE_SIZE}px`,
-      marginLeft: `${-PLUS_HANDLE_SIZE / 2}px`,
-      marginTop: `${-PLUS_HANDLE_SIZE / 2}px`,
       borderRadius: "9999px",
       border: "1px solid rgba(0, 0, 0, 0.15)",
       background: "#ffffff",
       color: "#3f3f46",
       font: "500 15px/1 Inter, system-ui, sans-serif",
-      padding: "0",
-      cursor: "pointer",
-      pointerEvents: "auto",
       boxShadow: "0 1px 3px rgba(0, 0, 0, 0.15)",
     });
+    b.appendChild(face);
     // Keep the press from the board: the editor would read it as a click
     // on empty canvas and drop the selection the handle belongs to.
     b.addEventListener("pointerdown", (e) => {
@@ -137,7 +168,12 @@ export function createStickyPlusHandles(deps: StickyPlusHandlesDeps): {
       return;
     }
     targetId = el.id;
-    const centers = plusHandleCenters(el.frame, deps.getViewport());
+    const centers = plusHandleCenters(
+      el.frame,
+      deps.getViewport(),
+      coarse ? COARSE_PLUS_OFFSET : PLUS_HANDLE_OFFSET,
+      coarse ? COARSE_PLUS_OFFSET_UP : PLUS_HANDLE_OFFSET,
+    );
     for (const [dir, b] of buttons) {
       b.style.left = `${centers[dir].x}px`;
       b.style.top = `${centers[dir].y}px`;

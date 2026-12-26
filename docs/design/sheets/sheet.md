@@ -715,6 +715,32 @@ It also exposes `focusCell(ref)` so host apps can programmatically move
 selection (for example, jumping to a collaborator's active cell) while reusing
 the same edit-commit and scroll-into-view behavior as native grid navigation.
 
+Touch splits by layout, not by device. The *phone* layout (`setMobileMode`)
+hides the formula bar and edits in the host's `MobileEditPanel`; a *coarse
+pointer* at any width gets touch-sized engine chrome (`isCoarsePointer`):
+
+- The formula bar is a 44px row, and every engine field is at least 16px, the
+  size below which iOS zooms the page on focus.
+- Selecting a cell on a tablet still focuses the primed input (below), with
+  `inputmode="none"`: a hardware keyboard and its IME type into it and the
+  software keyboard stays down. Double-tap drops the attribute and refocuses
+  synchronously, since iOS raises the keyboard only inside the gesture. Enter
+  and Tab leave a raised keyboard up; a tap on another cell lowers it.
+- Selection corners have drag handles. A selected row or column has a resize
+  grip on its header instead, driven by the same code as a mouse resize. Fill
+  is in the cell menu (`fillSelection`), where a fill handle would sit under
+  the selection handle.
+
+The panel is an *external editor* (`setExternalEditor`). A pressed cell or
+header is offered to it before the selection moves; it takes the reference
+only while its formula is waiting for one (`insertReference` in
+`formula/formula.ts`, shared with the in-grid editors), and otherwise the
+press ends the edit. `commitExternalEdit(value, ref)` names the cell because
+by then the active cell is the new one. Return goes through
+`commitExternalEditAndAdvance`, which reopens the panel on the row below. The
+host gives the panel's height up from the grid, and a resize during an edit
+scrolls the edited cell back into view.
+
 Keyboard edit entry uses a "primed input" model for selected-cell idle state.
 When a single cell is selected, focus is parked on an invisible in-cell editor
 (`CellInput`) so first keystrokes (including IME composition) start inside a

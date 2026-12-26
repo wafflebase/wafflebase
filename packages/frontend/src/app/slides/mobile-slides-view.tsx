@@ -64,6 +64,9 @@ import {
 import { SlidesCommentLayer } from "./comments/slides-comment-layer";
 import { useSlidesCommentsView } from "./comments/use-slides-comments-view";
 import { SlidesFitChip } from "./slides-fit-chip";
+import { SlidesNotesSheet } from "./slides-notes-sheet";
+import { isBlankDeck, type SlidesPhoneMode } from "./slides-phone";
+import { attachTypingView } from "./slides-typing-view";
 import { slidesMessages } from "./slides.messages";
 import { SectionNameDialog } from "./section-name-dialog";
 
@@ -124,13 +127,18 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 
 interface MobileSlidesViewProps {
   /**
-   * `'view'` mounts a read-only `SlideRenderer` (Phase A behavior).
-   * `'edit'` mounts the full `SlidesEditor` with touch-friendly
-   * handle tolerance and iOS callout suppression (Phase B). Default
-   * `'edit'`; the caller (`slides-detail.tsx`) flips to `'view'`
-   * for shared-link viewers without edit permission.
+   * What the visitor may do. `'view'` never writes to the deck and only
+   * ever mounts a `SlideRenderer`; it is for shared-link viewers without
+   * edit permission. Default `'edit'`.
    */
   mode?: "view" | "edit";
+  /**
+   * Reading or editing, for a visitor who may do both: the deck opens for
+   * reading, and `editing` mounts the full `SlidesEditor` with
+   * touch-friendly handle tolerance. A deck with nothing to read asks for
+   * `editing` as it loads. Omitted, `mode='edit'` edits from the start.
+   */
+  phone?: SlidesPhoneMode;
   /**
    * Lift the Yorkie store up to the parent so the SiteHeader's
    * Present button and the SlidesToolbar's undo/redo can wire into
@@ -161,11 +169,11 @@ interface MobileSlidesViewProps {
 
 /**
  * Mobile shell for the slides deck. Mounted by `slides-detail.tsx`'s
- * `SlidesLayout` when `useIsMobile()` is true, replacing the full
+ * `SlidesLayout` when `usePhoneSlides()` is true, replacing the full
  * desktop chrome (sidebar / site header / toolbar / SlidesView).
  *
- * `mode='view'` keeps Phase A's read-only `SlideRenderer` path with
- * left/right swipe slide nav. `mode='edit'` (default) mounts the
+ * Reading paints with a `SlideRenderer` and turns pages on a left/right
+ * swipe. Editing mounts the
  * full `SlidesEditor` against canvas + overlay, with touch hit
  * tolerance forwarded so fingertips can grab handles. Editing
  * mutations flow through the existing `SlidesStore`, so Yorkie
@@ -173,13 +181,14 @@ interface MobileSlidesViewProps {
  *
  * Zoom (both modes): two fingers pinch about their midpoint and pan the
  * scrolled slide, pinching back past the fit scale lands on Fit, and an
- * on-canvas Fit chip returns there in one tap. In `view` mode a
+ * on-canvas Fit chip returns there in one tap. While reading, a
  * double-tap toggles Fit / 200% and one finger scrolls a zoomed slide
- * (swipe navigation pauses until the deck is back at Fit); in `edit` mode
+ * (swipe navigation pauses until the deck is back at Fit); while editing,
  * one finger stays with the editor.
  */
 export function MobileSlidesView({
   mode = "edit",
+  phone,
   onStoreReady,
   onEditorReady,
   documentId,
@@ -216,6 +225,10 @@ export function MobileSlidesView({
   // edit uncommitted — a viewer write is refused by the auth webhook.
   const readOnlyRef = useRef(mode === "view");
   readOnlyRef.current = mode === "view";
+  // What this mount does now, as against what `mode` permits.
+  const active = mode === "edit" && (phone?.editing ?? true) ? "edit" : "view";
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
 
   // Build the store once per `doc`. The parent owns the Present button
   // (in SiteHeader) and the toolbar's undo/redo, so we expose the
@@ -234,7 +247,10 @@ export function MobileSlidesView({
     // A brand-new deck first opened on a phone gets the same Title slide
     // the desktop mount seeds. Edit mode only: `view` is the share-link
     // viewer, which must never write.
-    if (mode === "edit") seedEmptyDeck(s);
+    if (mode === "edit") {
+      seedEmptyDeck(s);
+      if (isBlankDeck(s.read())) phoneRef.current?.setEditing(true);
+    }
     setStore(s);
     onStoreReadyRef.current?.(s);
     return () => {
@@ -484,6 +500,8 @@ export function MobileSlidesView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<SlidesEditor | null>(null);
+  /** A text box is being edited above the software keyboard. */
+  const [typing, setTyping] = useState(false);
 
   // The zoom level as React state, for the pieces that branch on it
   // (touch-action, swipe). The canvas sizing below reads the controller.
@@ -499,10 +517,10 @@ export function MobileSlidesView({
   // Fit a horizontal drag scrolls the zoomed slide instead.
   const swipeOptions = useMemo(
     () =>
-      mode === "view" && !zoomed
+      active === "view" && !zoomed
         ? { onSwipeLeft: nextSlide, onSwipeRight: prevSlide }
         : { onSwipeLeft: () => {}, onSwipeRight: () => {} },
-    [mode, zoomed, nextSlide, prevSlide],
+    [active, zoomed, nextSlide, prevSlide],
   );
   usePointerSwipe(canvasHostRef, swipeOptions);
 
@@ -532,7 +550,7 @@ export function MobileSlidesView({
   // rebuilt (cheap constructor) inside a RAF-coalesced ResizeObserver
   // callback. Repaint triggers on slide id changes or store.onChange.
   useEffect(() => {
-    if (mode !== "view") return;
+    if (active !== "view") return;
     const canvas = canvasRef.current;
     const host = canvasHostRef.current;
     if (!canvas || !host || !store) return;
@@ -630,7 +648,7 @@ export function MobileSlidesView({
       if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       renderer = null;
     };
-  }, [mode, store, currentSlideId, zoomController]);
+  }, [active, store, currentSlideId, zoomController]);
 
   // Edit mode — mount the full SlidesEditor. Reuses the desktop
   // editor's programmatic surface (`enterTextEditing`, `setSelection`,
@@ -639,7 +657,7 @@ export function MobileSlidesView({
   // `touchHandleTolerance` option expands the 8px visual handles to
   // ~44px touch targets without growing the handles themselves.
   useEffect(() => {
-    if (mode !== "edit") return;
+    if (active !== "edit") return;
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
     const host = canvasHostRef.current;
@@ -767,6 +785,15 @@ export function MobileSlidesView({
     if (lastFitScale !== null) zoomController?.setFitScale(lastFitScale);
     // Synchronous, like the view-mode path, for anchored gesture zoom.
     const offZoom = zoomController?.subscribe(relayout) ?? (() => {});
+    const detachTypingView = zoomController
+      ? attachTypingView({
+          editor,
+          controller: zoomController,
+          scroller: host,
+          fillWidth: true,
+          onTyping: setTyping,
+        })
+      : () => {};
 
     // Mirror editor-driven slide changes back into React state so the
     // footer indicator updates if anything other than the arrows
@@ -791,6 +818,7 @@ export function MobileSlidesView({
       // read-only) and remember the slide and selection before detach,
       // for the layout that mounts next.
       saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
+      detachTypingView();
       ro.disconnect();
       offZoom();
       // detach() drops the editor's document-level pointer/key
@@ -808,7 +836,7 @@ export function MobileSlidesView({
     // the editor on every footer-arrow tap. The cross-direction
     // sync from React → editor lives in its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, store, zoomController]);
+  }, [active, store, zoomController]);
 
   // Zoom gestures on the slide host. Two fingers pinch and pan in both
   // modes — the guard first takes back whatever the first finger started
@@ -836,7 +864,7 @@ export function MobileSlidesView({
       onPinchStart: () => guard.suspend(),
     });
     const detachDoubleTap =
-      mode === "view"
+      active === "view"
         ? attachDoubleTap(host, (at) => {
             const next =
               zoomController.get() === FIT_ZOOM ? DOUBLE_TAP_ZOOM : FIT_ZOOM;
@@ -848,7 +876,7 @@ export function MobileSlidesView({
       detachInput();
       guard.dispose();
     };
-  }, [mode, zoomController, hostMounted]);
+  }, [active, zoomController, hostMounted]);
 
   // Mod+= / Mod+- / Mod+0 zoom the deck: a desktop window narrower than
   // the phone breakpoint, or a tablet in split view, gets this layout.
@@ -857,13 +885,13 @@ export function MobileSlidesView({
   // Push React-side slide changes (footer arrows) into the editor so
   // the canvas re-paints without an editor teardown.
   useEffect(() => {
-    if (mode !== "edit") return;
+    if (active !== "edit") return;
     const editor = editorRef.current;
     if (!editor || !currentSlideId) return;
     if (editor.getCurrentSlideId() !== currentSlideId) {
       editor.setCurrentSlide(currentSlideId);
     }
-  }, [mode, currentSlideId]);
+  }, [active, currentSlideId]);
 
   const msg = slidesMessages();
   if (loading) {
@@ -878,7 +906,9 @@ export function MobileSlidesView({
   }
 
   return (
-    <>
+    // On its side a phone has width to spare and no height: the strip goes
+    // down the left edge.
+    <div className="flex min-h-0 flex-1 flex-col [@media(max-height:500px)]:flex-row-reverse">
       {/* The letterbox around the slide is chrome, so it takes the muted
           tonal step of the theme rather than a pure black that reads as a
           hole in a light UI. The slide keeps its own background. */}
@@ -886,7 +916,7 @@ export function MobileSlidesView({
           not scroll with the zoomed slide. The host inside is the
           scroller; `safe center` centres the slide while it fits and keeps
           its top-left edge reachable once it overflows. */}
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
       <div
         ref={canvasHostRef}
         data-zoom-surface=""
@@ -901,7 +931,7 @@ export function MobileSlidesView({
           // view: one finger pans vertically at Fit (swipe nav owns the
           // horizontal), and in both axes once zoomed past Fit.
           touchAction:
-            mode === "edit" ? "none" : zoomed ? "pan-x pan-y" : "pan-y",
+            active === "edit" ? "none" : zoomed ? "pan-x pan-y" : "pan-y",
           // iOS long-press callout (text/image preview) is NOT a
           // contextmenu event — onContextMenu can't block it. The
           // CSS combo below is what stops it from appearing on top
@@ -922,7 +952,7 @@ export function MobileSlidesView({
             aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
             style={{ display: "block" }}
           />
-          {mode === "edit" && (
+          {active === "edit" && (
             <div
               ref={overlayRef}
               style={{
@@ -940,18 +970,19 @@ export function MobileSlidesView({
         </div>
       </div>
       <ZoomToast controller={zoomController} />
-      <SlidesFitChip controller={zoomController} />
+      <SlidesFitChip controller={zoomController} hidden={typing} />
       </div>
 
       <ThumbnailStrip
+        hidden={typing}
         store={store}
         slideIds={snapshot.slideIds}
         sections={snapshot.sections}
         currentSlideId={currentSlideId}
         onSelectSlide={setCurrentSlideId}
-        onAddSlide={mode === "edit" ? addBlankSlide : undefined}
-        onSlideMenu={mode === "edit" ? openSlideMenu : undefined}
-        onSectionMenu={mode === "edit" ? openSectionMenu : undefined}
+        onAddSlide={active === "edit" ? addBlankSlide : undefined}
+        onSlideMenu={active === "edit" ? openSlideMenu : undefined}
+        onSectionMenu={active === "edit" ? openSectionMenu : undefined}
       />
       {naming && (
         <SectionNameDialog
@@ -964,7 +995,15 @@ export function MobileSlidesView({
           }}
         />
       )}
-    </>
+      {phone?.notesOpen && store && currentSlideId && (
+        <SlidesNotesSheet
+          store={store}
+          slideId={currentSlideId}
+          editable={active === "edit"}
+          onClose={() => phone.setNotesOpen(false)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -979,6 +1018,7 @@ const THUMB_H = Math.round(THUMB_W / SLIDE_ASPECT);
 const THUMB_REPAINT_MS = 120;
 
 interface ThumbnailStripProps {
+  hidden: boolean;
   store: YorkieSlidesStore | null;
   slideIds: string[];
   sections: SectionSpan[];
@@ -992,6 +1032,7 @@ interface ThumbnailStripProps {
 }
 
 function ThumbnailStrip({
+  hidden,
   store,
   slideIds,
   sections,
@@ -1118,7 +1159,8 @@ function ThumbnailStrip({
 
   return (
     <div
-      className="flex shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-2 py-2"
+      hidden={hidden}
+      className="flex shrink-0 items-center gap-2 overflow-x-auto border-t bg-background px-2 py-2 [@media(max-height:500px)]:flex-col [@media(max-height:500px)]:overflow-x-hidden [@media(max-height:500px)]:overflow-y-auto [@media(max-height:500px)]:border-t-0 [@media(max-height:500px)]:border-r [&[hidden]]:hidden"
       style={{ scrollbarWidth: "thin" }}
     >
       {sections.length === 0

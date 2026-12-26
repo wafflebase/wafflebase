@@ -307,7 +307,7 @@ export function renderEditor({
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <Routes>
@@ -324,6 +324,7 @@ export function renderEditor({
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 export interface EditorChatCase {
@@ -373,6 +374,19 @@ export function describeEditorChatPanel(name: string, c: EditorChatCase) {
       expect(toggle).toHaveTextContent('Show chat');
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
       expect(screen.queryByTestId('chat-panel')).toBeNull();
+    });
+
+    // A phone coming back without a network, or a throttled request: only
+    // the refetch failed, and the user it already had is still signed in.
+    it('stays open when a later session check fails', async () => {
+      const { client } = mount();
+      await chatToggle();
+
+      authMock.fetchMe.mockRejectedValueOnce(new Error('offline'));
+      await act(() => client.refetchQueries({ queryKey: ['me'] }));
+
+      expect(client.getQueryState(['me'])?.status).toBe('error');
+      expect(await chatToggle()).toBeInTheDocument();
     });
 
     it('opens the panel for this document from the toggle, and closes it', async () => {

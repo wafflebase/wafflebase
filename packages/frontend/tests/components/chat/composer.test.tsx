@@ -728,3 +728,58 @@ describe("Composer", () => {
     });
   });
 });
+
+/** matchMedia answering yes to the queries containing one of `on`. */
+function stubMedia(...on: string[]) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: on.some((q) => query.includes(q)),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+}
+
+describe("Composer on a touch screen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("leaves Return to the textarea and sends with the button or Mod+Enter", () => {
+    stubMedia("pointer: coarse");
+    const onSend = vi.fn();
+    render(<Composer channelId="c1" userId={1} onSend={onSend} />);
+    type("one");
+    // Not prevented: the textarea breaks the line itself.
+    expect(fireEvent.keyDown(box(), { key: "Enter" })).toBe(true);
+    expect(onSend).not.toHaveBeenCalled();
+    // An Enter the IME commits with is never a send, Mod or not.
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true, isComposing: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    expect(onSend).toHaveBeenCalledWith("one");
+  });
+
+  it("sends with Mod+Enter", () => {
+    stubMedia("pointer: coarse");
+    const onSend = vi.fn();
+    render(<Composer channelId="c1" userId={1} onSend={onSend} />);
+    type("two");
+    fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+    expect(onSend).toHaveBeenCalledWith("two");
+  });
+
+  it("still picks a mention with Return", () => {
+    stubMedia("pointer: coarse");
+    const onSend = vi.fn();
+    render(
+      <Composer
+        channelId="c1"
+        userId={1}
+        onSend={onSend}
+        members={[{ userId: "2", username: "minji" }]}
+      />,
+    );
+    fireEvent.change(combo(), { target: { value: "@min", selectionStart: 4 } });
+    fireEvent.keyDown(combo(), { key: "Enter" });
+    expect(combo()).toHaveValue("@minji ");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});

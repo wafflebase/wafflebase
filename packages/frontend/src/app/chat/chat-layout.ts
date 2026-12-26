@@ -33,6 +33,30 @@ export function chatLayout({
   };
 }
 
+const OPENED_FROM = "chatOpenedFrom";
+
+/**
+ * Router state for a push one level down (list → channel, conversation →
+ * thread). It names the entry underneath, so a header's Back can pop to it —
+ * and to the place left there — instead of adding another entry. Kept on the
+ * history entry, it survives a reload and a trip to another page.
+ */
+export function openedFrom(parent: "list" | "conversation") {
+  return { [OPENED_FROM]: parent };
+}
+
+/** Whether the entry under this one is `parent`. */
+export function wasOpenedFrom(
+  state: unknown,
+  parent: "list" | "conversation",
+): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    (state as Record<string, unknown>)[OPENED_FROM] === parent
+  );
+}
+
 /**
  * Which channel actions to offer. Everyone is always in the default channel,
  * so it has no Add people, Leave or Archive; it can still be renamed.

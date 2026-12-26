@@ -44,6 +44,8 @@ export interface LayoutPage {
 export interface PaginatedLayout {
   pages: LayoutPage[];
   pageSetup: PageSetup;
+  /** One page as tall as its content, with no gap around it (`reflow.ts`). */
+  continuous?: true;
 }
 
 /**
@@ -77,11 +79,18 @@ const MAX_ROW_PAGE_SPAN = 200;
 export function paginateLayout(
   layout: DocumentLayout,
   pageSetup: PageSetup,
+  /**
+   * `continuous` puts everything on one page that grows with its content;
+   * the page setup's height is then only the least it may be.
+   */
+  { continuous = false }: { continuous?: boolean } = {},
 ): PaginatedLayout {
   const { width: effectiveWidth, height: effectiveHeight } =
     getEffectiveDimensions(pageSetup);
   const { margins } = pageSetup;
-  const contentHeight = effectiveHeight - margins.top - margins.bottom;
+  const contentHeight = continuous
+    ? Infinity
+    : effectiveHeight - margins.top - margins.bottom;
   const availableWidth = effectiveWidth - margins.left - margins.right;
 
   const pages: LayoutPage[] = [];
@@ -248,7 +257,7 @@ export function paginateLayout(
       }
 
       // Page-break: force next content onto a new page
-      if (block.type === 'page-break') {
+      if (block.type === 'page-break' && !continuous) {
         startNewPage();
       }
 
@@ -266,10 +275,12 @@ export function paginateLayout(
     pageIndex: pages.length,
     lines: currentLines,
     width: effectiveWidth,
-    height: effectiveHeight,
+    height: continuous
+      ? Math.max(effectiveHeight, margins.top + currentY + margins.bottom)
+      : effectiveHeight,
   });
 
-  return { pages, pageSetup };
+  return { pages, pageSetup, ...(continuous && { continuous }) };
 }
 
 /**
@@ -279,6 +290,7 @@ export function getPageYOffset(
   paginatedLayout: PaginatedLayout,
   pageIndex: number,
 ): number {
+  if (paginatedLayout.continuous) return 0;
   const pageHeight = paginatedLayout.pages[0]?.height ?? 0;
   return Theme.pageGap + pageIndex * (pageHeight + Theme.pageGap);
 }
@@ -318,6 +330,7 @@ export function getTotalHeight(paginatedLayout: PaginatedLayout): number {
   const { pages } = paginatedLayout;
   if (pages.length === 0) return 0;
   const pageHeight = pages[0].height;
+  if (paginatedLayout.continuous) return pageHeight;
   return pages.length * pageHeight + (pages.length + 1) * Theme.pageGap;
 }
 
@@ -666,6 +679,8 @@ export function resolveClickTarget(
   hasHeader: boolean,
   hasFooter: boolean,
 ): EditContext {
+  // No header or footer is on screen, so its margins are plain padding.
+  if (paginatedLayout.continuous) return 'body';
   const pageX = getPageXOffset(paginatedLayout, canvasWidth);
   const { margins } = paginatedLayout.pageSetup;
 

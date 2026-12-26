@@ -30,6 +30,8 @@ import {
 import type { SpreadsheetDocument } from "@/types/worksheet";
 import { usePivotTable } from "./use-pivot-table";
 import { pivotMessages } from "./messages";
+import { cn } from "@/lib/utils";
+import { SHEET_PANEL_CLASS } from "@/app/spreadsheet/sheet-panel-layout";
 
 type PivotEditorPanelProps = {
   doc: YorkieDoc<SpreadsheetDocument> | null;
@@ -141,7 +143,7 @@ export function PivotEditorPanel({
   const t = pivotMessages();
 
   return (
-    <aside className="absolute inset-y-0 right-0 z-20 flex w-80 flex-col overflow-hidden border-l bg-background shadow-lg">
+    <aside className={cn(SHEET_PANEL_CLASS, "w-80")}>
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">

@@ -96,6 +96,7 @@ describe("Settings appearance", () => {
     // lands on the checked swatch rather than the first.
     await userEvent.tab();
     expect(screen.getByRole("radio", { name: "Light" })).toHaveFocus();
+    await userEvent.tab(); // the text size select sits between the two groups
     await userEvent.tab();
     expect(radios[1]).toHaveFocus();
 

@@ -63,7 +63,7 @@ export function RangeHeader({
   onPresetChange: (preset: RangePreset) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">{title}</h2>
       <DateRangePicker value={preset} onChange={onPresetChange} />
     </div>

@@ -63,7 +63,6 @@ export function mountNotesPanel(
   ta.style.outline = 'none';
   ta.style.padding = '8px';
   ta.style.fontFamily = 'system-ui, sans-serif';
-  ta.style.fontSize = '14px';
   container.appendChild(ta);
 
   const sync = (opts: { fromRemote?: boolean } = {}): void => {
@@ -83,7 +82,7 @@ export function mountNotesPanel(
     if (!id) { ta.value = ''; return; }
     const slide = store.read().slides.find((s) => s.id === id);
     if (!slide) { ta.value = ''; return; }
-    const next = blocksToText(slide.notes);
+    const next = slideNotesText(slide.notes);
     if (ta.value !== next) ta.value = next;
   };
 
@@ -92,7 +91,7 @@ export function mountNotesPanel(
       const id = editor.getCurrentSlideId();
       if (!id) return;
       store.batch(() => {
-        store.withNotes(id, () => textToBlocks(ta.value));
+        store.withNotes(id, () => slideNotesBlocks(ta.value));
       });
     });
   }
@@ -134,7 +133,10 @@ function ensureNotesPanelStyles(): void {
   if (document.getElementById('wfb-slides-notes-panel-styles')) return;
   const style = document.createElement('style');
   style.id = 'wfb-slides-notes-panel-styles';
+  // iOS zooms the page in on a focused field below 16px.
   style.textContent =
+    '.wfb-slides-notes-ta { font-size: 14px; }' +
+    '@media (pointer: coarse) { .wfb-slides-notes-ta { font-size: 16px; } }' +
     '.wfb-slides-notes-ta:focus-visible {' +
     `  outline: 2px solid var(--ring, ${SELECTION_COLOR});` +
     '  outline-offset: -2px;' +
@@ -143,13 +145,15 @@ function ensureNotesPanelStyles(): void {
   document.head.appendChild(style);
 }
 
-function blocksToText(blocks: readonly Block[]): string {
+/** Speaker notes as the plain text the notes field shows. */
+export function slideNotesText(blocks: readonly Block[]): string {
   return blocks
     .map((b) => (b.inlines || []).map((i) => i.text).join(''))
     .join('\n');
 }
 
-function textToBlocks(text: string): Block[] {
+/** The blocks stored for speaker notes typed as `text`. */
+export function slideNotesBlocks(text: string): Block[] {
   const lines = text === '' ? [''] : text.split('\n');
   return lines.map((line, i) => ({
     id: `notes-${i}`,

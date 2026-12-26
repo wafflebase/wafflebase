@@ -153,7 +153,8 @@ export {
 export type { InlinePosition, InlineSegment } from './store/block-helpers.js';
 
 // View
-export { initialize, type EditorAPI } from './view/editor.js';
+export { initialize, type EditorAPI, type EditorViewOptions } from './view/editor.js';
+export type { DocViewMode } from './view/reflow.js';
 export { TextEditor } from './view/text-editor.js';
 export {
   initializeTextBox,

@@ -16,17 +16,23 @@ vi.mock('@yorkie-js/react', () => ({
 vi.mock('@/components/theme-provider', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
 }));
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => isMobile }));
 vi.mock('@wafflebase/sheets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@wafflebase/sheets')>()),
-  initialize: async () => fakeSheet,
+  initialize: async (...args: unknown[]) => {
+    initialize(...args);
+    return fakeSheet;
+  },
 }));
 
 import { DataSourceView } from './datasource-view';
 
 let zoom = 1;
+let isMobile = false;
+const initialize = vi.fn();
 const fakeSheet = {
   cleanup: vi.fn(),
+  setMobileMode: vi.fn(async () => {}),
   getZoom: () => zoom,
   setZoom: vi.fn((level: number) => {
     zoom = Math.min(2, Math.max(0.5, level));
@@ -46,7 +52,25 @@ async function mounted() {
 
 beforeEach(() => {
   zoom = 1;
+  isMobile = false;
+  initialize.mockClear();
   fakeSheet.setZoom.mockClear();
+});
+
+describe('DataSourceView on a phone', () => {
+  it('hides the formula bar, and shows it again when unfolded', async () => {
+    isMobile = true;
+    const view = render(<DataSourceView tabId="t1" />);
+    await act(async () => {});
+    expect(initialize.mock.lastCall?.[1]).toMatchObject({
+      hideFormulaBar: true,
+      showMobileHandles: true,
+    });
+
+    isMobile = false;
+    view.rerender(<DataSourceView tabId="t1" />);
+    expect(fakeSheet.setMobileMode).toHaveBeenLastCalledWith(false);
+  });
 });
 
 describe('DataSourceView zoom', () => {

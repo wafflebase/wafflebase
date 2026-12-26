@@ -34,6 +34,7 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { SyncStatusChip } from "@/components/sync-status/sync-status-chip";
 import { UnreadDot } from "@/components/unread-dot";
 import { DesktopHistoryButtons } from "@/components/desktop-navigation";
+import { BackActionHost } from "@/components/back-action";
 import { MobileBackButton } from "@/components/mobile-back-button";
 import { userFacingError } from "@/api/http-error";
 import { shellMessages } from "@/components/shell.messages";
@@ -228,7 +229,8 @@ type SiteHeaderProps = {
    * Marks a detail page: on a phone the sidebar trigger gives way to Back,
    * which retraces the in-app history or, from a deep link, goes up to this
    * list (see `MobileBackButton`). `null` while the list is still being
-   * resolved. Left out, the header keeps its trigger — the list pages do.
+   * resolved. Left out, a phone's header leads with the title alone: the
+   * list pages have the bottom tab bar, whose More opens the sidebar.
    */
   backTo?: string | null;
   /** `"up"` makes that Back always go to `backTo`; see `MobileBackButton`. */
@@ -361,17 +363,24 @@ export function SiteHeader({
 
   return (
     <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
-      <div className="flex w-full items-center justify-between gap-1 px-4 lg:gap-2 lg:px-6 min-h-[3.5rem]">
+      <div className="flex w-full items-center justify-between gap-1 px-4 lg:gap-2 lg:px-6 min-h-[min(3.5rem,72px)]">
         {/* Below `sm` the title keeps ~96px (the trigger takes the rest of
-            the 8rem floor) and the action cluster below gives way instead:
+            the 128px floor) and the action cluster below gives way instead:
             with every control `shrink-0`, a 393px phone squeezed the title to
             "M." and let the cluster paint over the sidebar trigger. The
             decorative separator is the first thing dropped. */}
-        <div className="flex min-w-0 flex-1 items-center gap-1 max-sm:min-w-32 lg:gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1 max-sm:min-w-[128px] lg:gap-2">
           {isMobile && backTo !== undefined ? (
             <MobileBackButton fallback={backTo} mode={backMode} />
           ) : (
-            <SidebarTrigger className="-ml-1 shrink-0" />
+            <>
+              {/* Hidden by CSS on a phone, where `isMobile` reads false for
+                  the first render and would flash it. */}
+              <SidebarTrigger className="-ml-1 shrink-0 max-md:hidden" />
+              {backTo !== undefined && (
+                <BackActionHost fallback={backTo} mode={backMode} />
+              )}
+            </>
           )}
           {/* The desktop app's window has no toolbar, so its Back and
               Forward sit here, in the one header every page shares. Not on
@@ -388,6 +397,7 @@ export function SiteHeader({
               className="text-base font-medium bg-transparent border-b border-primary px-1 min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
               value={editValue}
               aria-label={shellMessages().header.documentTitle}
+              enterKeyHint="done"
               onChange={(e) => {
                 setEditValue(e.target.value);
                 setDirty(true);

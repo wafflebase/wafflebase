@@ -4,6 +4,9 @@
  * State machine (`state.kind`) is shared with the desktop toolbar and
  * computed by `getToolbarState` in `state.ts`:
  *
+ * While the deck is being read (`phone.editing` is false) the bar holds only
+ * Edit and ⋮; every editing bar ends in ✓Done.
+ *
  * - idle      → +Slide · +Insert (sheet) · ⋮
  * - object    → +Slide · 🎨Format (sheet) · ≡Arrange (dropdown) · ⋮
  * - text-edit → +Slide · B/I/U · Aa Format (sheet) · ✓Done
@@ -31,6 +34,7 @@ import {
   IconItalic,
   IconLetterT,
   IconLine,
+  IconPencil,
   IconPhoto,
   IconPlus,
   IconShape,
@@ -39,6 +43,7 @@ import {
   IconTypography,
   IconUnderline,
 } from "@tabler/icons-react";
+import { Button } from "@/components/ui/button";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar";
 import {
   DropdownMenu,
@@ -84,6 +89,7 @@ import { ShapePicker } from "../shape-picker";
 import { LinePicker } from "../line-picker";
 import { TablePicker } from "../table-picker";
 import { toolbarMessages } from "./messages";
+import type { SlidesPhoneMode } from "../slides-phone";
 
 export interface MobileSlidesToolbarProps {
   editor: SlidesEditor | null;
@@ -101,12 +107,72 @@ export interface MobileSlidesToolbarProps {
    * bar, so the ⋮ menu lists the levels instead.
    */
   zoomController?: ZoomController | null;
+  phone?: SlidesPhoneMode;
 }
 
 export function MobileSlidesToolbar(props: MobileSlidesToolbarProps) {
+  if (props.phone && !props.phone.editing) {
+    return <ReadingMobileBar phone={props.phone} zoomController={props.zoomController} />;
+  }
   if (props.state.kind === "text-edit") return <TextEditMobileBar {...props} state={props.state} />;
   if (props.state.kind === "object") return <ObjectMobileBar {...props} state={props.state} />;
   return <IdleMobileBar {...props} />;
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+function ReadingMobileBar({
+  phone,
+  zoomController,
+}: {
+  phone: SlidesPhoneMode;
+  zoomController?: ZoomController | null;
+}) {
+  const t = toolbarMessages().mobile;
+  return (
+    <Toolbar
+      touchTargets="fit"
+      className={BAR_CLASS}
+    >
+      <div className="flex-1" />
+      {phone.canEdit && (
+        <Button size="sm" onClick={() => phone.setEditing(true)}>
+          <IconPencil size={16} aria-hidden="true" />
+          {t.edit}
+        </Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <ToolbarButton aria-label={t.moreSlideOptions} className={MOBILE_ICON_TARGET}>
+            <IconDotsVertical size={16} />
+          </ToolbarButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => phone.setNotesOpen(true)}>
+            {t.speakerNotes}
+          </DropdownMenuItem>
+          {zoomController && <ZoomMenuItems controller={zoomController} />}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </Toolbar>
+  );
+}
+
+/** Back to reading, at the right edge of the bars with nothing being typed. */
+function DoneButton({ phone }: { phone?: SlidesPhoneMode }) {
+  if (!phone) return null;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="sticky right-0 min-w-11 shrink-0 bg-background px-2 font-semibold text-primary"
+      onClick={() => phone.setEditing(false)}
+    >
+      {toolbarMessages().mobile.done}
+    </Button>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -123,11 +189,12 @@ function IdleMobileBar({
   onToggleMotionPanel,
   onToggleBackgroundPanel,
   zoomController,
+  phone,
 }: MobileSlidesToolbarProps) {
   return (
     <Toolbar
       touchTargets="fit"
-      className="flex h-10 pointer-coarse:h-auto pointer-coarse:min-h-14 items-center gap-1 border-b px-2"
+      className={BAR_CLASS}
     >
       <UndoRedoGroup store={store} />
       <ToolbarSeparator className="mx-1" />
@@ -142,7 +209,9 @@ function IdleMobileBar({
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
         zoomController={zoomController}
+        phone={phone}
       />
+      <DoneButton phone={phone} />
     </Toolbar>
   );
 }
@@ -163,6 +232,7 @@ function ObjectMobileBar({
   onToggleMotionPanel,
   onToggleBackgroundPanel,
   zoomController,
+  phone,
 }: MobileSlidesToolbarProps & {
   state: Extract<ToolbarState, { kind: "object" }>;
 }) {
@@ -189,7 +259,7 @@ function ObjectMobileBar({
   return (
     <Toolbar
       touchTargets="fit"
-      className="flex h-10 pointer-coarse:h-auto pointer-coarse:min-h-14 items-center gap-1 border-b px-2"
+      className={BAR_CLASS}
     >
       <UndoRedoGroup store={store} />
       <ToolbarSeparator className="mx-1" />
@@ -223,7 +293,9 @@ function ObjectMobileBar({
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
         zoomController={zoomController}
+        phone={phone}
       />
+      <DoneButton phone={phone} />
     </Toolbar>
   );
 }
@@ -269,12 +341,16 @@ function TextEditMobileBar({
   return (
     <Toolbar
       touchTargets="fit"
-      className="flex h-10 pointer-coarse:h-auto pointer-coarse:min-h-14 items-center gap-1 border-b px-2"
+      className={BAR_CLASS}
+      // A press here must not take focus from the text: the keyboard would
+      // close and reopen at every tap.
+      onMouseDown={(e) => e.preventDefault()}
     >
       <UndoRedoGroup store={store} />
-      <ToolbarSeparator className="mx-1" />
+      <ToolbarSeparator className="mx-0" />
       <Toggle
         size="sm"
+        className={MOBILE_ICON_TARGET}
         pressed={isStyleOn(summary.bold)}
         onPressedChange={onBold}
         aria-label={t.bold}
@@ -283,6 +359,7 @@ function TextEditMobileBar({
       </Toggle>
       <Toggle
         size="sm"
+        className={MOBILE_ICON_TARGET}
         pressed={isStyleOn(summary.italic)}
         onPressedChange={onItalic}
         aria-label={t.italic}
@@ -291,19 +368,20 @@ function TextEditMobileBar({
       </Toggle>
       <Toggle
         size="sm"
+        className={MOBILE_ICON_TARGET}
         pressed={isStyleOn(summary.underline)}
         onPressedChange={onUnderline}
         aria-label={t.underline}
       >
         <IconUnderline size={16} />
       </Toggle>
-      <ToolbarSeparator className="mx-1" />
+      <ToolbarSeparator className="mx-0" />
       <TextFormatSheet textEditor={textEditor} editor={editor} />
       <div className="flex-1" />
       <button
         type="button"
         onClick={() => editor?.exitTextEditing()}
-        className="inline-flex cursor-pointer h-7 items-center justify-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover focus-ring"
+        className="sticky right-0 inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-md bg-primary px-3 pointer-coarse:px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary-hover focus-ring"
       >
         <IconCheck size={14} />
         {t.done}
@@ -551,10 +629,11 @@ function TextFormatSheet({
         <ToolbarButton
           variant="menu"
           aria-label={t.textFormatting}
-          className={SHEET_TRIGGER_CLASS}
+          className={cn(SHEET_TRIGGER_CLASS, MOBILE_ICON_TARGET)}
         >
           <IconTypography size={16} />
-          {t.format}
+          {/* A phone's width goes to the 44px format buttons beside it. */}
+          <span className="pointer-coarse:sr-only">{t.format}</span>
         </ToolbarButton>
       </SheetTrigger>
       <SheetContent side="bottom">
@@ -621,6 +700,7 @@ function OverflowMenu({
   onToggleMotionPanel,
   onToggleBackgroundPanel,
   zoomController,
+  phone,
 }: {
   editor: SlidesEditor | null;
   store: SlidesStore | null;
@@ -630,6 +710,7 @@ function OverflowMenu({
   onToggleMotionPanel?: () => void;
   onToggleBackgroundPanel?: () => void;
   zoomController?: ZoomController | null;
+  phone?: SlidesPhoneMode;
 }) {
   const slideId = editor?.getCurrentSlideId();
   // Slide background routes through the shared `rightPanel` bottom Sheet
@@ -679,6 +760,11 @@ function OverflowMenu({
         >
           {t.motion}
         </DropdownMenuItem>
+        {phone && (
+          <DropdownMenuItem onClick={() => phone.setNotesOpen(true)}>
+            {t.speakerNotes}
+          </DropdownMenuItem>
+        )}
         {zoomController && <ZoomMenuItems controller={zoomController} />}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -730,6 +816,10 @@ function ZoomMenuItems({ controller }: { controller: ZoomController }) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** No gaps under a finger: the 44px targets need the width at 375px. */
+const BAR_CLASS =
+  "flex h-10 pointer-coarse:h-auto pointer-coarse:min-h-14 items-center gap-1 pointer-coarse:gap-0 border-b px-2";
 
 /**
  * These bars use `touchTargets="fit"`, which floors only the height on a

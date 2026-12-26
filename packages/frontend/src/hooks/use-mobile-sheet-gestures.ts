@@ -238,7 +238,7 @@ export function useMobileSheetGestures({
       const handleHit = sheetRef.current?.detectMobileSelectionHandle(startX, startY);
       if (handleHit) {
         handleDragging = true;
-        sheetRef.current?.startMobileHandleDrag(handleHit);
+        sheetRef.current?.startMobileHandleDrag(handleHit, startX, startY);
         return;
       }
 
@@ -348,7 +348,9 @@ export function useMobileSheetGestures({
           ? sheetRef.current?.headerHitTest(startX, startY)
           : null;
       if (headerHit) {
-        if (headerHit.axis === "row") {
+        if (sheetRef.current?.offerReference(startX, startY)) {
+          // A formula being edited took the whole row or column.
+        } else if (headerHit.axis === "row") {
           sheetRef.current?.selectRow(headerHit.index);
         } else {
           sheetRef.current?.selectColumn(headerHit.index);

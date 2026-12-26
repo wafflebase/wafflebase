@@ -112,7 +112,7 @@ export function NewChannelDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent phone="sheet">
         <DialogHeader>
           <DialogTitle>
             {tab === "create" ? nc.createTitle : nc.browseTitle}

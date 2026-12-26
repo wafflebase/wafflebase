@@ -1,11 +1,20 @@
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
-import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useScrollRestoration } from "@/hooks/use-scroll-restoration";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
+import { BackActionHost } from "@/components/back-action";
+import { MobileTabBar } from "@/components/mobile-tab-bar";
 import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
 import { setPageTitle } from "@/lib/page-title";
@@ -20,6 +29,9 @@ export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const { workspaceId } = useParams<{ workspaceId: string }>();
+  const [searchParams] = useSearchParams();
+  const scroller = useRef<HTMLDivElement>(null);
+  useScrollRestoration(scroller);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
@@ -89,15 +101,38 @@ export default function Layout() {
             {mobileOwnsHeader ? (
               // CSS rather than `useIsMobile`, which reads false on the first
               // render and would flash a header the phone then drops.
-              <div className="contents max-md:hidden">
-                <SiteHeader title={title} />
-              </div>
+              <>
+                <div className="contents max-md:hidden">
+                  <SiteHeader title={title} />
+                </div>
+                {/* Where its Back goes from a deep link, for the edge
+                    swipe: a thread to its channel, a channel to the list. */}
+                <BackActionHost
+                  fallback={
+                    searchParams.has("thread")
+                      ? location.pathname
+                      : location.pathname.replace(/\/[^/]+\/?$/, "")
+                  }
+                />
+              </>
             ) : (
               <SiteHeader title={title} />
             )}
-            <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
+            <div
+              ref={scroller}
+              data-app-scroller
+              className="flex flex-1 flex-col min-h-0 overflow-y-auto"
+            >
               <Outlet />
             </div>
+            {/* Not where a phone page owns its header: an open channel is a
+                level down, and its composer keeps the bottom edge. */}
+            {!mobileOwnsHeader && (
+              <MobileTabBar
+                workspaceSlug={workspaceSlug}
+                workspace={workspaces.find((w) => w.slug === workspaceSlug)}
+              />
+            )}
           </SidebarInset>
           {/* The upload queue is an app-scoped module singleton, so its panel
               belongs to the shell, not to any one page. Rendered here it

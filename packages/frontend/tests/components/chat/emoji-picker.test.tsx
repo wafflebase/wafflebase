@@ -46,6 +46,14 @@ describe("EmojiPickerPanel", () => {
     expect(onPick).toHaveBeenLastCalledWith("👀", true);
   });
 
+  it("takes focus for its search, but not on a touch screen", () => {
+    const { unmount } = render(<EmojiPickerPanel recents={[]} onPick={vi.fn()} />);
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    unmount();
+    render(<EmojiPickerPanel recents={[]} onPick={vi.fn()} coarse />);
+    expect(screen.getByRole("searchbox")).not.toHaveFocus();
+  });
+
   it("hides Recently used while searching", () => {
     render(<EmojiPickerPanel recents={["✅"]} onPick={vi.fn()} />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search emoji" }), {

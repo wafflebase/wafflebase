@@ -89,7 +89,7 @@ export function AccountSettingsPanel({
       orientation="vertical"
       className={cn(
         "grid min-h-0 gap-0",
-        "grid-rows-[auto_auto_minmax(0,1fr)_auto] [grid-template-areas:'title'_'nav'_'content'_'footer']",
+        "grid-rows-[auto_auto_minmax(0,1fr)] [grid-template-areas:'title'_'nav'_'content']",
         "md:grid-cols-[13rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)_auto] md:[grid-template-areas:'title_content'_'nav_content'_'footer_content']",
         className,
       )}
@@ -143,34 +143,48 @@ export function AccountSettingsPanel({
           className="min-h-0 overflow-y-auto p-4 [grid-area:content] md:p-6"
         >
           {CONTENT[id]()}
+          <SettingsFooter className="mt-8 border-t pt-3 md:[@media(min-height:501px)]:hidden" />
         </TabsContent>
       ))}
-      <footer className="border-t px-4 py-2 text-xs text-muted-foreground [grid-area:footer] md:border-t-0 md:border-r md:bg-muted/60 md:dark:bg-muted/40 md:px-5 md:pt-3 md:pb-5">
-        <nav
-          aria-label={t.footer.label}
-          className="flex flex-wrap gap-x-4 gap-y-1 md:flex-col md:gap-y-1.5"
-        >
-          {FOOTER_LINKS.map(({ key, href }) => (
-            <a
-              key={href}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group inline-flex w-fit items-center gap-1 rounded-xs hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              {t.footer[key]}
-              <IconExternalLink
-                aria-hidden="true"
-                className="size-3 opacity-60 group-hover:opacity-100"
-              />
-            </a>
-          ))}
-        </nav>
-        <p className="mt-1 tabular-nums md:mt-3">
-          {t.footer.version(__APP_VERSION__)}
-        </p>
-        <p className="mt-1">{t.footer.hancomNotice}</p>
-      </footer>
+      <SettingsFooter className="hidden px-5 pt-3 pb-5 [grid-area:footer] md:[@media(min-height:501px)]:block md:[@media(min-height:501px)]:border-r md:[@media(min-height:501px)]:bg-muted/60 md:[@media(min-height:501px)]:dark:bg-muted/40" />
     </Tabs>
+  );
+}
+
+/**
+ * Drawn under the section column where there is room for it, and at the end
+ * of the open section on a phone in either orientation: held in place there
+ * it would leave large text no height to scroll in, on the very screen that
+ * sets the text size back.
+ */
+function SettingsFooter({ className }: { className: string }) {
+  const t = settingsMessages();
+  return (
+    <footer className={cn("text-xs text-muted-foreground", className)}>
+      <nav
+        aria-label={t.footer.label}
+        className="flex flex-wrap gap-x-4 gap-y-1 md:[@media(min-height:501px)]:flex-col md:[@media(min-height:501px)]:gap-y-1.5"
+      >
+        {FOOTER_LINKS.map(({ key, href }) => (
+          <a
+            key={href}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group inline-flex w-fit items-center gap-1 rounded-xs hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            {t.footer[key]}
+            <IconExternalLink
+              aria-hidden="true"
+              className="size-3 opacity-60 group-hover:opacity-100"
+            />
+          </a>
+        ))}
+      </nav>
+      <p className="mt-1 tabular-nums md:mt-3">
+        {t.footer.version(__APP_VERSION__)}
+      </p>
+      <p className="mt-1">{t.footer.hancomNotice}</p>
+    </footer>
   );
 }

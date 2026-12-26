@@ -228,21 +228,26 @@ export function drawImageSelection(
 /**
  * Return which handle — if any — the pointer `(x, y)` lies on. The
  * hit region extends slightly beyond the drawn handle for a more
- * forgiving click target.
+ * forgiving click target; a touch passes a larger `reach`, under which the
+ * handles of a small image overlap, so the nearest one wins.
  */
 export function hitTestImageHandle(
   rect: ImageRect,
   x: number,
   y: number,
+  reach = HANDLE_HALF + HANDLE_HIT_SLACK,
 ): ImageHandle | null {
-  const reach = HANDLE_HALF + HANDLE_HIT_SLACK;
+  let nearest: ImageHandle | null = null;
+  let best = Infinity;
   for (const handle of IMAGE_HANDLES) {
     const c = handleCenter(rect, handle);
-    if (Math.abs(x - c.x) <= reach && Math.abs(y - c.y) <= reach) {
-      return handle;
-    }
+    const dx = Math.abs(x - c.x);
+    const dy = Math.abs(y - c.y);
+    if (dx > reach || dy > reach || dx + dy >= best) continue;
+    nearest = handle;
+    best = dx + dy;
   }
-  return null;
+  return nearest;
 }
 
 /** True if `(x, y)` lies inside the image's bounding rectangle. */

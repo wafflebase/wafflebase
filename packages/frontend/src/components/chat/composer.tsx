@@ -111,8 +111,8 @@ interface ComposerProps {
 
 /**
  * The chat message box. Enter sends and Shift+Enter breaks the line, as every
- * chat app does; inside an open code fence Enter is a newline and Mod+Enter
- * sends. An Enter that confirms an IME composition (Korean, Japanese,
+ * chat app does; inside an open code fence, and on a touch screen, Enter is a
+ * newline and Mod+Enter or the button sends. An Enter that confirms an IME composition (Korean, Japanese,
  * Chinese input) is the IME's and never sends. Mod+B / I / Shift+X / E wrap
  * the selection in markdown markers. `@` opens the member
  * autocomplete, and picked mentions are tokenized on send exactly as the

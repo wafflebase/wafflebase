@@ -87,7 +87,7 @@ describe("CommentComposer mentions", () => {
     );
     const ta = el.querySelector("textarea") as HTMLTextAreaElement;
     type(ta, "@k");
-    const options = el.querySelectorAll('[role="option"]');
+    const options = document.querySelectorAll('[role="option"]');
     expect(options.length).toBe(2); // kim, kimchi (not bob)
   });
 
@@ -103,7 +103,7 @@ describe("CommentComposer mentions", () => {
     type(ta, "@k");
     key(ta, { key: "Enter" });
     expect(ta.value).toBe("@kim ");
-    expect(el.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
   });
 
   test("submit tokenizes the selected mention", async () => {
@@ -165,6 +165,6 @@ describe("CommentComposer mentions", () => {
     );
     const ta = el.querySelector("textarea") as HTMLTextAreaElement;
     type(ta, "@k");
-    expect(el.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
   });
 });

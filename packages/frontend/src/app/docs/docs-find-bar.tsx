@@ -243,9 +243,9 @@ export function DocsFindBar({
     matchCount > 0 ? t.counter(activeIndex + 1, matchCount) : t.noResults;
 
   const iconBtnClass =
-    "focus-ring flex items-center justify-center w-6 h-6 rounded hover:bg-muted text-muted-foreground disabled:opacity-40";
+    "focus-ring flex items-center justify-center size-6 pointer-coarse:size-11 rounded hover:bg-muted text-muted-foreground disabled:opacity-40";
   const toggleClass =
-    "w-6 h-6 min-w-6 p-0 rounded text-muted-foreground [&_svg:not([class*='size-'])]:size-3.5";
+    "size-6 min-w-6 pointer-coarse:size-11 p-0 rounded text-muted-foreground [&_svg:not([class*='size-'])]:size-3.5";
 
   const containerRect = containerRef.current?.getBoundingClientRect();
   const fixedTop = containerRect?.top ?? 0;
@@ -268,12 +268,13 @@ export function DocsFindBar({
         maxWidth,
       }}
     >
-      {/* Search row */}
-      <div className="flex items-center gap-1">
+      {/* Search row; on a phone the field takes a line of its own, above
+          buttons a fingertip can hit. */}
+      <div className="flex items-center gap-1 pointer-coarse:max-sm:flex-wrap">
         <input
           ref={searchInputRef}
           type="text"
-          className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
+          className="min-w-0 flex-1 pointer-coarse:h-11 pointer-coarse:max-sm:basis-full rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
           placeholder={t.find}
           aria-label={t.find}
           value={query}
@@ -281,7 +282,7 @@ export function DocsFindBar({
           onKeyDown={handleSearchKeyDown}
         />
         <span
-          className="min-w-[60px] text-center text-xs text-muted-foreground"
+          className="min-w-[60px] pointer-coarse:max-sm:flex-1 text-center text-xs text-muted-foreground"
           aria-live="polite"
         >
           {query ? counterText : ""}
@@ -359,7 +360,7 @@ export function DocsFindBar({
         <div className="flex items-center gap-1">
           <input
             type="text"
-            className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
+            className="min-w-0 flex-1 pointer-coarse:h-11 rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
             placeholder={t.replacePlaceholder}
             aria-label={t.replaceWith}
             value={replacement}
@@ -367,14 +368,14 @@ export function DocsFindBar({
             onKeyDown={handleReplaceKeyDown}
           />
           <button
-            className="focus-ring rounded border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-40"
+            className="focus-ring shrink-0 rounded border px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 text-xs hover:bg-muted disabled:opacity-40"
             disabled={matchCount === 0}
             onClick={handleReplace}
           >
             {t.replace}
           </button>
           <button
-            className="focus-ring rounded border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-40"
+            className="focus-ring shrink-0 rounded border px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:px-3 text-xs hover:bg-muted disabled:opacity-40"
             disabled={matchCount === 0}
             onClick={handleReplaceAll}
           >

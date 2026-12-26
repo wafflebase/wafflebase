@@ -119,10 +119,10 @@ describe("comment popover Escape", () => {
     const el = render(sheetsPopover(onClose));
     const ta = el.querySelector("textarea") as HTMLTextAreaElement;
     type(ta, "@k");
-    expect(el.querySelector('[role="listbox"]')).not.toBeNull();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
 
     key(ta, { key: "Escape" });
-    expect(el.querySelector('[role="listbox"]')).toBeNull();
+    expect(document.querySelector('[role="listbox"]')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
 
     key(ta, { key: "Escape" });
@@ -143,7 +143,7 @@ describe("comment popover Escape", () => {
     const ta = el.querySelector("textarea") as HTMLTextAreaElement;
     expect(ta).not.toBeNull();
     type(ta, "@k");
-    expect(el.querySelector('[role="listbox"]')).not.toBeNull();
+    expect(document.querySelector('[role="listbox"]')).not.toBeNull();
 
     key(ta, { key: "Escape" });
     expect(onDismiss).not.toHaveBeenCalled();
