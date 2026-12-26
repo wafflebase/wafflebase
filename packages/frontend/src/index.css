@@ -147,12 +147,20 @@
   }
 }
 
-/* The viewport's height less the safe area `#root` is inset by (above). */
+/*
+ * The viewport's height less the safe area `#root` is inset by (above) and
+ * the software keyboard, so an app-shaped screen ends where the keyboard
+ * starts (lib/keyboard-viewport.ts).
+ */
 @utility h-app {
-  height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+  height: calc(
+    100svh - var(--safe-top) - var(--safe-bottom) - var(--keyboard-inset)
+  );
 }
 @utility min-h-app {
-  min-height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+  min-height: calc(
+    100svh - var(--safe-top) - var(--safe-bottom) - var(--keyboard-inset)
+  );
 }
 
 /*
@@ -211,7 +219,9 @@
    * double-tap zoom, which used to steal a sheet cell's double-tap-to-edit.
    * It replaces the viewport's `user-scalable=no` (index.html), which also
    * killed pinch zoom (WCAG 1.4.4). Editor surfaces that run their own pinch
-   * or pan narrow it further to `none` on themselves.
+   * or pan narrow it further to `none` on themselves. The iOS app alone locks
+   * the page's scale (index.html) and offers a text size instead
+   * (lib/text-size.ts).
    */
   :root {
     color-scheme: light;
@@ -236,6 +246,16 @@
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
+    --keyboard-inset: 0px;
+  }
+  /*
+   * The keyboard covers the home indicator, so nothing at the bottom edge
+   * has to step over it as well. `--keyboard-inset` itself is set inline by
+   * lib/keyboard-viewport.ts; a surface `fixed` to the bottom edge sits at
+   * `bottom-(--keyboard-inset)` and keeps its `pb-(--safe-bottom)`.
+   */
+  :root[data-keyboard] {
+    --safe-bottom: 0px;
   }
   /*
    * A flex column at least the viewport tall, so a `Loader` that a route

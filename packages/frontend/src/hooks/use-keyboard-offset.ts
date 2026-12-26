@@ -1,30 +1,18 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+import {
+  getKeyboardInset,
+  subscribeKeyboardInset,
+} from "@/lib/keyboard-viewport";
 
 /**
- * Returns the current soft-keyboard height in CSS pixels.
- * Uses the visualViewport API to detect viewport shrinkage caused
- * by on-screen keyboards on mobile browsers.
+ * The software keyboard's height in CSS px, 0 while it is down. Prefer the
+ * `--keyboard-inset` variable where CSS can express it; this is for code
+ * that needs the number (`lib/keyboard-viewport.ts` measures it).
  */
 export function useKeyboardOffset(): number {
-  const [offset, setOffset] = useState(0);
-
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-
-    const update = () => {
-      setOffset(Math.max(0, window.innerHeight - vv.height));
-    };
-
-    vv.addEventListener("resize", update);
-    vv.addEventListener("scroll", update);
-    update();
-
-    return () => {
-      vv.removeEventListener("resize", update);
-      vv.removeEventListener("scroll", update);
-    };
-  }, []);
-
-  return offset;
+  return useSyncExternalStore(
+    subscribeKeyboardInset,
+    getKeyboardInset,
+    () => 0,
+  );
 }

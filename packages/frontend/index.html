@@ -8,8 +8,34 @@
          (WCAG 1.4.4). Double-tap zoom, which used to steal a sheet cell's
          double-tap-to-edit, is turned off by `touch-action: manipulation` in
          the base layer of src/index.css, and every editor surface that runs
-         its own pinch or pan declares `touch-action: none` on itself. -->
+         its own pinch or pan declares `touch-action: none` on itself.
+         The iOS app is the exception, below. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Inside the iOS app (the shell's marker is set before any page script)
+         the page is the app's frame, which never zooms: a pinch belongs to
+         the document, and WebKit's zoom on focusing a field under 16px goes
+         with it. WKWebView honours maximum-scale; Safari ignores it for a
+         pinch, but other browsers do not, so it stays out of the tag above.
+         Settings > Text size replaces the zoom (src/lib/text-size.ts, whose
+         key and steps this mirrors: applied here so no frame is laid out at
+         the wrong size). -->
+    <script type="text/javascript">
+      (function () {
+        var shell = window.__WAFFLEBASE_DESKTOP__;
+        if (shell && shell.platform === "ios") {
+          var meta = document.querySelector('meta[name="viewport"]');
+          meta.content += ", maximum-scale=1, user-scalable=no";
+        }
+        try {
+          var size = Number(localStorage.getItem("wb-text-size"));
+          if ([115, 130, 150, 175, 200].indexOf(size) !== -1) {
+            document.documentElement.style.fontSize = size + "%";
+          }
+        } catch (e) {
+          // Blocked storage: the default size.
+        }
+      })();
+    </script>
     <title>Wafflebase</title>
     <meta
       name="description"
