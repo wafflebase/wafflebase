@@ -191,8 +191,8 @@ Focus stays in the textarea throughout.
 - On a phone, a thread opened from the content and the composer of a new one
   both come up in `CommentSheet`: a non-modal sheet on the bottom edge, or on
   the keyboard while it is up. Its `onCover` reports its top edge, and a host
-  that can scroll brings the commented part above it. Docs does; near the end
-  of a document there may be nothing left to scroll.
+  that can scroll brings the commented part above it. Docs does, with
+  `setBottomRoom` making room to scroll near the end of a document.
 - Wider screens keep each editor's popover, clamped to the height the
   keyboard leaves.
 - Opening a thread never focuses the reply box on a coarse pointer: reading

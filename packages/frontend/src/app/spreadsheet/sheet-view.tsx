@@ -1146,6 +1146,8 @@ export function SheetView({
       const ref = resolveMobileEditRef();
       // A value the cell's validation rejects stays in the panel to fix.
       if (sheet && ref && !(await sheet.commitExternalEdit(value, ref))) return;
+      // Nothing is left to commit if the selection moves before the re-render.
+      mobileEditStateRef.current = null;
       setMobileEditState(null);
     },
     [resolveMobileEditRef],
