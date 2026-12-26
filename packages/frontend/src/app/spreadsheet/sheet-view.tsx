@@ -9,6 +9,8 @@ import {
   Sref,
   getWorksheetCell,
   buildMergeCoverMap,
+  cellAnchorAt,
+  sparseAxes,
   parseRef,
   toSref,
   type MergeSpan,
@@ -403,10 +405,9 @@ export function SheetView({
     if (!root || !activeCellForComment) return null;
     const ws = root.sheets[tabId];
     if (!ws) return null;
-    const rowId = ws.rowOrder?.[activeCellForComment.r - 1];
-    const colId = ws.colOrder?.[activeCellForComment.c - 1];
-    if (!rowId || !colId) return null;
-    return { kind: 'sheet-cell', tabId, rowId, colId };
+    const anchor = cellAnchorAt(ws, activeCellForComment);
+    if (!anchor) return null;
+    return { kind: 'sheet-cell', tabId, ...anchor };
   }, [root, tabId, activeCellForComment]);
 
   // Open threads for the active cell (unresolved only). Detach via copyThread
@@ -1122,10 +1123,9 @@ export function SheetView({
       // selection moves. Read directly from the Yorkie doc — ensureAxisOrder
       // above just seeded any missing IDs, so they are guaranteed to resolve.
       const ws = doc?.getRoot().sheets[tabId];
-      const rowId = ws?.rowOrder?.[activeCell.r - 1];
-      const colId = ws?.colOrder?.[activeCell.c - 1];
-      if (rowId && colId) {
-        popoverAnchorRef.current = { rowId, colId };
+      const anchor = ws && cellAnchorAt(ws, activeCell);
+      if (anchor) {
+        popoverAnchorRef.current = anchor;
       }
     }
     setCommentPopoverOpen(true);
@@ -1470,8 +1470,7 @@ export function SheetView({
 
           const wsNow = doc.getRoot().sheets[tabId];
           if (!wsNow) return;
-          const rowId = wsNow.rowOrder?.[activeCell.r - 1];
-          const colId = wsNow.colOrder?.[activeCell.c - 1];
+          const anchor = cellAnchorAt(wsNow, activeCell);
 
           if (commentPopoverOpenRef.current) {
             const pinned = popoverAnchorRef.current;
@@ -1479,8 +1478,8 @@ export function SheetView({
             // if {r,c} shifted because of a remote row/col insert/delete.
             if (
               pinned &&
-              rowId === pinned.rowId &&
-              colId === pinned.colId
+              anchor?.rowId === pinned.rowId &&
+              anchor.colId === pinned.colId
             ) {
               return;
             }
@@ -1491,18 +1490,18 @@ export function SheetView({
           }
 
           // Popover is closed — auto-open if the new cell has unresolved threads.
-          if (!rowId || !colId) return;
+          if (!anchor) return;
           if (!wsNow.comments) return;
           const hasThreads = Object.values(
             wsNow.comments as Record<string, Thread>,
           ).some(
             (t) =>
               !t.resolved &&
-              t.anchor.rowId === rowId &&
-              t.anchor.colId === colId,
+              t.anchor.rowId === anchor.rowId &&
+              t.anchor.colId === anchor.colId,
           );
           if (hasThreads) {
-            popoverAnchorRef.current = { rowId, colId };
+            popoverAnchorRef.current = anchor;
             setCommentPopoverOpen(true);
           }
         }),
@@ -1580,11 +1579,12 @@ export function SheetView({
           );
 
           const grid: Grid = new Map();
+          const axes = sparseAxes(ws);
           for (const localRef of refs) {
             const ref = parseRef(localRef);
             const sref = toSref(ref);
             const anchorSref = coverToAnchor.get(sref) || sref;
-            const cellData = getWorksheetCell(ws, parseRef(anchorSref));
+            const cellData = getWorksheetCell(ws, parseRef(anchorSref), axes);
             if (cellData) {
               grid.set(localRef, cellData as Cell);
             }

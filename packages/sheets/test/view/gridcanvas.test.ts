@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { worksheetAxes } from '../../src/model/workbook/axis-index';
+import { createWorksheet } from '../../src/model/workbook/worksheet-document';
 import { toSref } from '../../src/model/core/coordinates';
 import { MergeSpan, Ref } from '../../src/model/core/types';
 import { GridCanvas, computeCheckboxBox } from '../../src/view/gridcanvas';
@@ -209,5 +211,35 @@ describe('GridCanvas checkbox glyph', () => {
     );
     expect(ctx.calls).not.toContain('fillRect');
     expect(ctx.calls).not.toContain('strokeRect');
+  });
+});
+
+describe('GridCanvas comment markers', () => {
+  it('marks a commented cell far down a sparse axis', () => {
+    const { rows, cols } = worksheetAxes(
+      createWorksheet({ axisVersion: 2, rowAxis: ['rnew@4'] }),
+    );
+    const marked: Ref[] = [];
+    // Only the marker pass is under test: the others draw through these stubs.
+    const self = new Proxy(
+      {
+        buildRenderableRefs,
+        toCellRect: (ref: Ref) => ({ left: ref.c, top: ref.r, width: 0, height: 0 }),
+        drawCommentMarker: (_: unknown, c: number, r: number) =>
+          marked.push({ r, c }),
+      } as Record<string, unknown>,
+      { get: (target, key: string) => target[key] ?? (() => undefined) },
+    );
+    const args: unknown[] = [{}, 999_998, 1_000_000, 1, 3, undefined, {}];
+    args[17] = null;
+    args.push(rows, cols, new Set(['r_999998|c_2', 'r_1|c_1']));
+
+    (
+      GridCanvas.prototype as unknown as {
+        renderQuadrantCells(...args: unknown[]): void;
+      }
+    ).renderQuadrantCells.apply(self, args);
+
+    expect(marked).toEqual([{ r: 999_999, c: 2 }]);
   });
 });

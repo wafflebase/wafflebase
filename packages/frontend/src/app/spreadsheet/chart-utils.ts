@@ -4,9 +4,11 @@ import {
   getWorksheetCell,
   parseRef,
   resolveWorksheetCellStyle,
+  sparseAxes,
   toSref,
   type CellStyle,
   type Spreadsheet,
+  type WorksheetAxes,
 } from "@wafflebase/sheets";
 import type { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 export { COLOR_PALETTES, getSeriesColor } from "./chart-colors";
@@ -175,6 +177,7 @@ export function detectChartSourceLayout(
   sheet: ChartSourceSheet | undefined,
   range: ParsedRange,
   chosenHeaderRow?: boolean,
+  axes: WorksheetAxes | undefined = sparseAxes(sheet),
 ): ChartSourceLayout {
   const [from, to] = range;
   if (!sheet || to.r <= from.r) {
@@ -186,13 +189,13 @@ export function detectChartSourceLayout(
   for (let c = from.c; c <= to.c; c++) {
     let numberBelow = false;
     for (let r = from.r + 1; r <= to.r; r++) {
-      if (toNumeric(getCellRawValue(sheet, r, c)) !== null) {
+      if (toNumeric(getCellRawValue(sheet, r, c, axes)) !== null) {
         numberBelow = true;
         break;
       }
     }
     anyNumberBelow ||= numberBelow;
-    const head = getCellRawValue(sheet, from.r, c).trim();
+    const head = getCellRawValue(sheet, from.r, c, axes).trim();
     if (numberBelow && head !== "" && toNumeric(head) === null) {
       textOverNumbers = true;
     }
@@ -201,7 +204,7 @@ export function detectChartSourceLayout(
 
   let textLabels = false;
   for (let r = headerRow ? from.r + 1 : from.r; r <= to.r; r++) {
-    const value = getCellRawValue(sheet, r, from.c).trim();
+    const value = getCellRawValue(sheet, r, from.c, axes).trim();
     if (value !== "" && toNumeric(value) === null) {
       textLabels = true;
       break;
@@ -257,7 +260,13 @@ export function getDefaultChartTitle(
   const sheet = root.sheets[chart.sourceTabId];
   const parsed = parseA1Range(chart.sourceRange);
   if (!sheet || !parsed) return t.untitled;
-  const { headerRow } = detectChartSourceLayout(sheet, parsed, chart.headerRow);
+  const axes = sparseAxes(sheet);
+  const { headerRow } = detectChartSourceLayout(
+    sheet,
+    parsed,
+    chart.headerRow,
+    axes,
+  );
   // The headers of series in rows name categories.
   if (!headerRow || chart.seriesInRows) {
     return t.untitled;
@@ -266,7 +275,9 @@ export function getDefaultChartTitle(
   const selection = resolveChartColumns(root, chart);
   const headerOf = (column: string | null) => {
     const index = column ? toColumnIndex(column) : null;
-    return index ? getCellRawValue(sheet, parsed[0].r, index).trim() : "";
+    return index
+      ? getCellRawValue(sheet, parsed[0].r, index, axes).trim()
+      : "";
   };
 
   const names = selection.seriesColumns.map(headerOf).filter(Boolean);
@@ -417,14 +428,20 @@ export function resolveChartColumns(
   }
 
   const [from, to] = parsed;
-  const layout = detectChartSourceLayout(sourceSheet, parsed, chart.headerRow);
+  const axes = sparseAxes(sourceSheet);
+  const layout = detectChartSourceLayout(
+    sourceSheet,
+    parsed,
+    chart.headerRow,
+    axes,
+  );
   const columns: ChartColumnOption[] = [];
   for (let c = from.c; c <= to.c; c++) {
     const column = toColumnName(c);
     columns.push({
       column,
       index: c,
-      label: getColumnLabel(sourceSheet, from.r, c, layout.headerRow),
+      label: getColumnLabel(sourceSheet, from.r, c, layout.headerRow, axes),
     });
   }
 
@@ -492,6 +509,7 @@ type SourcePoint = {
 /** The cells of a chart as series and points, whichever way they lie. */
 type ChartSource = {
   sheet: ChartSourceSheet;
+  axes: WorksheetAxes | undefined;
   series: SourceSeries[];
   points: SourcePoint[];
   /** Points have no names, only positions. */
@@ -512,7 +530,13 @@ function readChartSource(
   const labelIndex = selection.xAxisColumn
     ? toColumnIndex(selection.xAxisColumn)
     : null;
-  const { headerRow } = detectChartSourceLayout(sheet, parsed, chart.headerRow);
+  const axes = sparseAxes(sheet);
+  const { headerRow } = detectChartSourceLayout(
+    sheet,
+    parsed,
+    chart.headerRow,
+    axes,
+  );
   const firstRow = headerRow ? from.r + 1 : from.r;
 
   const isRowHidden = hiddenIn(
@@ -540,12 +564,14 @@ function readChartSource(
   if (chart.seriesInRows) {
     return {
       sheet,
+      axes,
       series: rows.slice(0, MAX_ROW_SERIES).map(({ index, place }) => ({
         source: String(index),
         index,
         place,
         label:
-          (labelIndex && getCellDisplayValue(sheet, index, labelIndex)) ||
+          (labelIndex &&
+            getCellDisplayValue(sheet, index, labelIndex, axes)) ||
           chartMessages().rowLabel(place + 1),
       })),
       points: columns.map(({ index, place, label }) => ({
@@ -553,7 +579,7 @@ function readChartSource(
         position: place + 1,
         name: label,
         x: headerRow
-          ? toNumeric(getCellRawValue(sheet, from.r, index))
+          ? toNumeric(getCellRawValue(sheet, from.r, index, axes))
           : place + 1,
       })),
       isUnnamed: false,
@@ -563,6 +589,7 @@ function readChartSource(
 
   return {
     sheet,
+    axes,
     series: columns.map(({ column, index, place, label }) => ({
       source: column,
       index,
@@ -572,9 +599,11 @@ function readChartSource(
     points: rows.map(({ index, place }) => ({
       index,
       position: place + 1,
-      name: labelIndex ? getCellDisplayValue(sheet, index, labelIndex) : "",
+      name: labelIndex
+        ? getCellDisplayValue(sheet, index, labelIndex, axes)
+        : "",
       x: labelIndex
-        ? toNumeric(getCellRawValue(sheet, index, labelIndex))
+        ? toNumeric(getCellRawValue(sheet, index, labelIndex, axes))
         : place + 1,
     })),
     isUnnamed: labelIndex === null,
@@ -636,7 +665,7 @@ export function buildChartDataset(
 
   const source = readChartSource(root, chart);
   if (!source || source.series.length === 0) return emptyDataset();
-  const { sheet, points, refAt } = source;
+  const { sheet, axes, points, refAt } = source;
 
   const series: ChartSeries[] = [];
   const config: ChartDataset["config"] = {};
@@ -662,7 +691,7 @@ export function buildChartDataset(
     let hasNumericSeries = false;
     for (const own of source.series) {
       const { r, c } = refAt(own, point);
-      const numeric = toNumeric(getCellRawValue(sheet, r, c));
+      const numeric = toNumeric(getCellRawValue(sheet, r, c, axes));
       if (numeric !== null) {
         row[seriesKey(own.source)] = numeric;
         hasNumericSeries = true;
@@ -696,13 +725,13 @@ export function buildPieDataset(
   const source = readChartSource(root, chart);
   const own = source?.series[0];
   if (!source || !own) return { entries: [] };
-  const { sheet, points, refAt } = source;
+  const { sheet, axes, points, refAt } = source;
 
   const styles = chart.seriesStyles?.[own.source]?.points;
   const entries: PieDatasetEntry[] = [];
   for (const point of points) {
     const { r, c } = refAt(own, point);
-    const value = toNumeric(getCellRawValue(sheet, r, c));
+    const value = toNumeric(getCellRawValue(sheet, r, c, axes));
     if (value === null || value <= 0) continue;
     const name = point.name || chartMessages().rowLabel(point.position);
     const pointKey = chartPointKey(name);
@@ -775,8 +804,11 @@ function getColumnLabel(
   headerRow: number,
   col: number,
   hasHeaderRow: boolean,
+  axes: WorksheetAxes | undefined,
 ): string {
-  const header = hasHeaderRow ? getCellRawValue(sheet, headerRow, col) : "";
+  const header = hasHeaderRow
+    ? getCellRawValue(sheet, headerRow, col, axes)
+    : "";
   return header || chartMessages().columnLabel(toColumnName(col));
 }
 
@@ -788,14 +820,14 @@ const AXIS_FORMATS = new Set(["currency", "percent"]);
  * cell of a series, so a currency column's axis ticks as currency.
  */
 function getValueFormat(
-  { sheet, points, refAt }: ChartSource,
+  { sheet, axes, points, refAt }: ChartSource,
   series: SourceSeries,
 ): ChartValueFormat | undefined {
   for (const point of points) {
     const ref = refAt(series, point);
-    const cell = getWorksheetCell(sheet, ref);
-    if (toNumeric(getCellRawValue(sheet, ref.r, ref.c)) === null) continue;
-    const style = resolveWorksheetCellStyle(sheet, ref, cell?.s);
+    const cell = getWorksheetCell(sheet, ref, axes);
+    if (toNumeric(getCellRawValue(sheet, ref.r, ref.c, axes)) === null) continue;
+    const style = resolveWorksheetCellStyle(sheet, ref, cell?.s, axes);
     if (!style?.nf || !AXIS_FORMATS.has(style.nf)) return undefined;
     // A percent preset merges onto the style without clearing `cu`, so a
     // column switched from currency to percent still carries one; only a
@@ -816,8 +848,9 @@ function getCellRawValue(
   sheet: ChartSourceSheet,
   row: number,
   col: number,
+  axes: WorksheetAxes | undefined,
 ): string {
-  const value = getWorksheetCell(sheet, { r: row, c: col })?.v;
+  const value = getWorksheetCell(sheet, { r: row, c: col }, axes)?.v;
   if (typeof value === "string") {
     return value;
   }
@@ -840,15 +873,21 @@ function getCellDisplayValue(
   sheet: ChartSourceSheet,
   row: number,
   col: number,
+  axes: WorksheetAxes | undefined,
 ): string {
-  const cell = getWorksheetCell(sheet, { r: row, c: col });
+  const cell = getWorksheetCell(sheet, { r: row, c: col }, axes);
   const value = cell?.v;
   if (value === undefined || value === null || value === "") {
     return "";
   }
 
   const raw = typeof value === "string" ? value : String(value);
-  const style = resolveWorksheetCellStyle(sheet, { r: row, c: col }, cell?.s);
+  const style = resolveWorksheetCellStyle(
+    sheet,
+    { r: row, c: col },
+    cell?.s,
+    axes,
+  );
   return formatValue(raw, style?.nf, style?.dp, { currency: style?.cu });
 }
 

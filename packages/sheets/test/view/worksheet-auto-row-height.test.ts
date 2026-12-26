@@ -3,6 +3,7 @@ import { Worksheet } from '../../src/view/worksheet';
 import { autoRowHeight } from '../../src/view/auto-row-height';
 import { DefaultCellHeight } from '../../src/view/layout';
 import { DimensionIndex } from '../../src/model/worksheet/dimensions';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
 import { buildFreezeState, NoFreeze } from '../../src/view/layout';
 import type { FreezeState } from '../../src/view/layout';
 import type { Grid, MergeSpan, Range, Sref } from '../../src/model/core/types';
@@ -13,7 +14,7 @@ const applyAutoRowHeights = (
       grid: Grid,
       maxRow: number,
       maxCol: number,
-      axis: RowAxis,
+      axis: AxisIndex,
     ) => Promise<boolean>;
   }
 ).applyAutoRowHeights;
@@ -23,12 +24,6 @@ const fetchRowRemainder = (
     fetchRowRemainder: (...args: Array<unknown>) => Promise<Grid>;
   }
 ).fetchRowRemainder;
-
-const rowAxisNow = (
-  Worksheet.prototype as unknown as {
-    rowAxisNow: (...args: Array<unknown>) => unknown;
-  }
-).rowAxisNow;
 
 const updateFreezeState = (
   Worksheet.prototype as unknown as {
@@ -52,7 +47,6 @@ type Context = {
   colDim: DimensionIndex;
   freezeState: FreezeState;
   fetchRowRemainder: typeof fetchRowRemainder;
-  rowAxisNow: typeof rowAxisNow;
   updateFreezeState: typeof updateFreezeState;
 };
 
@@ -67,19 +61,25 @@ const createContext = (options?: {
   onPinnedRead?: () => void;
 }): Context & {
   order: Array<string>;
-  store: { getRowOrder: ReturnType<typeof vi.fn> };
+  store: { getAxisIndex: () => AxisIndex };
 } => {
   const rowDim = new DimensionIndex(DefaultCellHeight);
   const colDim = new DimensionIndex(100);
   const offscreen = options?.offscreen ?? new Map();
   const order = options?.order ?? ids(50);
+  let axis = AxisIndex.dense('row');
   const store = {
     getDimensionSizes: async () => {
       options?.onPinnedRead?.();
       return new Map(options?.pinned ?? []);
     },
-    getRowOrder: vi.fn(() => [...order]),
-    getAxisCoverage: () => ({ rows: order.length, cols: 0 }),
+    // The same object until the order changes, as `Store` promises.
+    getAxisIndex: () => {
+      if (axis.slice(1, axis.length).join() !== order.join()) {
+        axis = AxisIndex.dense('row', [...order]);
+      }
+      return axis;
+    },
   };
   return {
     order,
@@ -110,7 +110,6 @@ const createContext = (options?: {
       ? buildFreezeState(options.frozenRows, 0, rowDim, colDim)
       : NoFreeze,
     fetchRowRemainder,
-    rowAxisNow,
     updateFreezeState,
   };
 };
@@ -124,21 +123,16 @@ const colOf = (sref: string): number => {
   return col;
 };
 
-type RowAxis = { order: Array<string>; renumberings: number; coverage: number };
-
 /**
  * The row order `renderSheet` would hand the pass: `order` if given (what the
  * grid was read against, before a change the test lands mid-pass), else what
  * the store holds now.
  */
 const axisOf = (
-  ctx: { rowDim: DimensionIndex; order: Array<string> },
-  order: Array<string> = ctx.order,
-): RowAxis => ({
-  order: [...order],
-  renumberings: ctx.rowDim.getRenumberings(),
-  coverage: order.length,
-});
+  ctx: { store: { getAxisIndex: () => AxisIndex } },
+  order?: Array<string>,
+): AxisIndex =>
+  order ? AxisIndex.dense('row', [...order]) : ctx.store.getAxisIndex();
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i + 1}`);
 
@@ -426,21 +420,25 @@ describe('Worksheet.applyAutoRowHeights', () => {
     );
 
     // A peer inserts a row at the top; the reload realigns `rowDim`.
-    ctx.rowDim.realignFitted(['peer', ...ids(50)]);
+    ctx.rowDim.realignFitted(AxisIndex.dense('row', ['peer', ...ids(50)]));
 
     expect(ctx.rowDim.getSize(3)).toBe(DefaultCellHeight);
     expect(ctx.rowDim.getSize(4)).toBe(autoRowHeight(2));
   });
 
-  it('copies the row order no more when nothing renumbered rows', async () => {
+  it('builds no row order when nothing renumbered rows', async () => {
     const ctx = createContext({ offscreen: multiLineGrid('Z2') });
     const axis = axisOf(ctx);
 
+    const build = vi.spyOn(AxisIndex, 'dense');
+    const search = vi.spyOn(AxisIndex.prototype, 'indexOf');
+
     await applyAutoRowHeights.call(ctx, multiLineGrid('A1'), 10, 5, axis);
 
-    // `renderSheet` took the one copy (`axis`); a copy per frame on top would
-    // cost what the axis is long.
-    expect(ctx.store.getRowOrder).not.toHaveBeenCalled();
+    // Either one per frame would cost what the axis is long.
+    expect(build).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
     expect(ctx.rowDim.getSize(2)).toBe(autoRowHeight(2));
   });
 
@@ -486,8 +484,8 @@ describe('Worksheet.applyAutoRowHeights', () => {
       expect(ctx.rowDim.hasFittedSizes()).toBe(false);
     });
 
-    // A move keeps the axis length, so only `rowDim`'s renumbering count
-    // says the copy `renderSheet` took has gone stale.
+    // A move keeps the axis length, so only the
+    // identity of the index says the order `renderSheet` took has gone stale.
     const moveFirstRowToThird = (ctx: { order: Array<string> }) =>
       ctx.order.splice(2, 0, ...ctx.order.splice(0, 1));
 
@@ -510,7 +508,7 @@ describe('Worksheet.applyAutoRowHeights', () => {
       expect(ctx.rowDim.getSize(1)).toBe(DefaultCellHeight);
       expect(ctx.rowDim.getSize(3)).toBe(autoRowHeight(2));
       // Under r1's axis ID, so the next pass's realign leaves it there.
-      ctx.rowDim.realignFitted(ctx.order);
+      ctx.rowDim.realignFitted(ctx.store.getAxisIndex());
       expect(ctx.rowDim.getSize(3)).toBe(autoRowHeight(2));
     });
 

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import {
   createSpreadsheetDocument,
+  createWorksheet,
   getWorksheetCell,
   resolveWorksheetCellStyle,
   writeWorksheetCell,
@@ -180,6 +181,31 @@ describe('ApiV1WorksheetStylesController', () => {
         });
       }
       expect(ws().rangeStyles).toEqual([PATCH, second]);
+    });
+
+    it('overrides cells in numbered rows of a sparse worksheet', async () => {
+      root.sheets['tab-1'] = createWorksheet({
+        axisVersion: 2,
+        rowAxis: ['rnew1@2'],
+        cells: {
+          'rnew1|c_1': { v: 'row 3', s: { b: true } },
+          'r_999999|c_1': { v: 'row 1000000', s: { b: true } },
+          'r_9|c_1': { v: 'out of range', s: { b: true } },
+        },
+      });
+      await controller.addRangeStyles(WS, DOC, 'tab-1', {
+        rangeStyles: ['3', '1000000'].map((r) => ({
+          range: [
+            { r: Number(r), c: 1 },
+            { r: Number(r), c: 1 },
+          ],
+          style: { b: false },
+        })),
+      });
+      const { cells } = root.sheets['tab-1'];
+      expect(cells['rnew1|c_1'].s).toEqual({ b: false });
+      expect(cells['r_999999|c_1'].s).toEqual({ b: false });
+      expect(cells['r_9|c_1'].s).toEqual({ b: true });
     });
 
     it('drops only patches whose every key the new patch overrides over their whole range', async () => {

@@ -10,6 +10,8 @@ import {
   mergeBudgetError,
   snapFreezePastMerges,
 } from '../../src/model/worksheet/merging';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
+import type { Axis } from '../../src/model/core/types';
 
 // The merge map is what `rebuildMergeCoverMap` walks on every load, so it is
 // bounded three ways — per span, by entry count, and by the cells the whole map
@@ -1430,15 +1432,12 @@ describe('Sheet copy-buffer lifetime', () => {
 
   it('should drop the copy buffer when a peer renumbers the copied rows', async () => {
     // MemStore has no axis IDs, so stand one up: `revalidateCopyBuffer` reads
-    // the order arrays a remote structural edit rewrites.
+    // the axes a remote structural edit rewrites.
     class AxisIdStore extends MemStore {
       public rowIds = ['r1', 'r2', 'r3', 'r4', 'r5'];
       public colIds = ['c1', 'c2', 'c3'];
-      override getRowOrder(): string[] {
-        return this.rowIds;
-      }
-      override getColOrder(): string[] {
-        return this.colIds;
+      override getAxisIndex(axis: Axis): AxisIndex {
+        return AxisIndex.dense(axis, axis === 'row' ? this.rowIds : this.colIds);
       }
     }
 

@@ -1,11 +1,13 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   createSpreadsheetDocument,
+  createWorksheet,
   getWorksheetCell,
   getWorksheetEntries,
   parseRef,
   updateWorksheetCell,
   writeWorksheetCell,
+  storedAxisOrder,
 } from '@wafflebase/sheets';
 import type { SpreadsheetDocument, Worksheet } from '@wafflebase/sheets';
 import yorkie from '@yorkie-js/sdk';
@@ -141,6 +143,14 @@ describe('ApiV1CellsController initialRoot', () => {
       controller.setCell(WS, DOC, 'tab-1', 'A200000', { value: '5' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await controller.setCell(WS, DOC, 'tab-1', 'A10001', { value: '5' });
+  });
+
+  it('keeps a sheet dense: an old tab may have it open', async () => {
+    await controller.setCell(WS, DOC, 'tab-1', 'A9000', { value: '5' });
+    await controller.setCell(WS, DOC, 'tab-1', 'A19001', { value: '5' });
+    const { axisVersion, rowOrder } = root.sheets['tab-1'];
+    expect(axisVersion).toBeUndefined();
+    expect(rowOrder).toHaveLength(19001);
   });
 
   it.each(['setCell', 'deleteCell', 'batchUpdate', 'getCell'] as const)(
@@ -524,7 +534,9 @@ describe('ApiV1CellsController batchUpdate growth', () => {
   /** Axis ids are random, so compare them by whether they survived. */
   const snapshot = (doc: SheetDoc, before: string[]) => {
     const root = JSON.parse(doc.toJSON()) as SpreadsheetDocument;
-    const { rowOrder, colOrder, cells, ...rest } = root.sheets['tab-1'];
+    const { rowOrder: _r, colOrder: _c, cells, ...rest } = root.sheets['tab-1'];
+    const rowOrder = storedAxisOrder(root.sheets['tab-1'], 'row')!;
+    const colOrder = storedAxisOrder(root.sheets['tab-1'], 'column')!;
     const position = (order: string[]) => order.map((id) => before.indexOf(id));
     return {
       rest,
@@ -563,7 +575,10 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     const run = async (apply: (doc: SheetDoc) => unknown) => {
       const doc = newDoc(seed);
       const ws = doc.getRoot().sheets['tab-1'];
-      const before = [...ws.rowOrder, ...ws.colOrder];
+      const before = [
+        ...storedAxisOrder(ws, 'row')!,
+        ...storedAxisOrder(ws, 'column')!,
+      ];
       await apply(doc);
       return snapshot(doc, before);
     };
@@ -571,5 +586,91 @@ describe('ApiV1CellsController batchUpdate growth', () => {
     expect(await run((doc) => patch(doc, cells))).toEqual(
       await run((doc) => applyOneByOne(doc, cells)),
     );
+  });
+});
+
+/** `axisVersion: 2`; see docs/design/sheets/sparse-axis.md. */
+describe('ApiV1CellsController on a sparse worksheet', () => {
+  const setup = () => {
+    const doc = new yorkie.Document<SpreadsheetDocument>('sheet-sparse-cells');
+    doc.update((root) => {
+      const initial = createSpreadsheetDocument({
+        worksheet: createWorksheet({ axisVersion: 2 }),
+      });
+      root.tabs = initial.tabs;
+      root.tabOrder = initial.tabOrder;
+      root.sheets = initial.sheets;
+    });
+    const controller = new ApiV1CellsController(
+      {
+        withDocument: (_id: string, cb: (d: typeof doc) => unknown) =>
+          Promise.resolve(cb(doc)),
+      } as never,
+      {
+        getDocumentOrThrow: jest
+          .fn()
+          .mockResolvedValue({ id: DOC, workspaceId: WS, type: 'sheet' }),
+      } as never,
+    );
+    const ws = () => doc.getRoot().sheets['tab-1'];
+    const expectNoAxisEntries = () => {
+      expect(ws().rowAxis).toHaveLength(0);
+      expect(ws().colAxis).toHaveLength(0);
+    };
+    return { controller, ws, expectNoAxisEntries };
+  };
+
+  it('writes, reads and deletes A1000000 without growing the axes', async () => {
+    const { controller, ws, expectNoAxisEntries } = setup();
+    await controller.setCell(WS, DOC, 'tab-1', 'A1000000', {
+      value: 'far',
+      style: { b: true },
+    });
+    expect(Object.keys(ws().cells)).toEqual(['r_1000000|c_1']);
+    expectNoAxisEntries();
+
+    const stored = {
+      ref: 'A1000000',
+      value: 'far',
+      formula: null,
+      style: { b: true },
+    };
+    await expect(
+      controller.getCell(WS, DOC, 'tab-1', 'A1000000'),
+    ).resolves.toEqual(stored);
+    await expect(
+      controller.getCells(WS, DOC, 'tab-1', 'A999999:B1000000'),
+    ).resolves.toEqual([stored]);
+
+    await controller.deleteCell(WS, DOC, 'tab-1', 'A1000000');
+    await expect(controller.getCells(WS, DOC, 'tab-1')).resolves.toEqual([]);
+  });
+
+  it('batches writes and deletes far apart without growing the axes', async () => {
+    const { controller, expectNoAxisEntries } = setup();
+    await controller.batchUpdate(WS, DOC, 'tab-1', { cells: { B2: 'gone' } });
+    await controller.batchUpdate(WS, DOC, 'tab-1', {
+      cells: { A1: 'near', A1000000: 'far', ZZZ1: '=A1', B2: null },
+    });
+    expectNoAxisEntries();
+    const cells = await controller.getCells(WS, DOC, 'tab-1');
+    expect(
+      cells.map(({ ref, value, formula }) => [ref, value || formula]).sort(),
+    ).toEqual([
+      ['A1', 'near'],
+      ['A1000000', 'far'],
+      ['ZZZ1', '=A1'],
+    ]);
+  });
+
+  it('still refuses a cell past the grid', async () => {
+    const { controller, ws } = setup();
+    await expect(
+      controller.setCell(WS, DOC, 'tab-1', 'A1000001', { value: 'x' }),
+    ).rejects.toThrow('past the 1000000 limit');
+    await expect(
+      controller.batchUpdate(WS, DOC, 'tab-1', { cells: { AAAA1: 'x' } }),
+    ).rejects.toThrow('past the 18278 limit');
+    expect(Object.keys(ws().cells)).toEqual([]);
   });
 });

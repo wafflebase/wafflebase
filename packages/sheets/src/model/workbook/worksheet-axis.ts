@@ -4,23 +4,15 @@ import {
   parseWorksheetCellKey,
 } from './worksheet-record';
 import type { Axis } from '../core/types';
+import { AxisIndex, isSparseWorksheet, storedAxisOrder } from './axis-index';
+import {
+  coverAxis,
+  insertAxisIds,
+  moveSparseAxis,
+  removeSparseAxis,
+  type AxisIdSet,
+} from './axis-edit';
 import type { Worksheet } from './worksheet-document';
-
-function ensureAxisLength(
-  ws: Worksheet,
-  axis: Axis,
-  minLength: number,
-): void {
-  const order = axis === "row" ? ws.rowOrder : ws.colOrder;
-  const prefix = axis === "row" ? "r" : "c";
-  const existing = new Set(order);
-
-  while (order.length < minLength) {
-    const id = createWorksheetAxisId(prefix, existing);
-    existing.add(id);
-    order.push(id);
-  }
-}
 
 export function insertWorksheetAxis(
   ws: Worksheet,
@@ -28,11 +20,14 @@ export function insertWorksheetAxis(
   index: number,
   count: number,
 ): void {
-  ensureAxisLength(ws, axis, Math.max(0, index - 1));
+  coverAxis(ws, axis, Math.max(0, index - 1));
 
-  const order = axis === "row" ? ws.rowOrder : ws.colOrder;
+  const order = storedAxisOrder(ws, axis)!;
   const prefix = axis === "row" ? "r" : "c";
-  const existing = new Set(order);
+  // A sparse order holds tokens, not bare IDs.
+  const existing = isSparseWorksheet(ws)
+    ? new Set(AxisIndex.from(ws, axis).listedIds())
+    : new Set(order);
   const created: string[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -41,7 +36,7 @@ export function insertWorksheetAxis(
     created.push(id);
   }
 
-  order.splice(Math.max(0, index - 1), 0, ...created);
+  insertAxisIds(ws, axis, index, created);
 }
 
 export function deleteWorksheetAxis(
@@ -49,11 +44,11 @@ export function deleteWorksheetAxis(
   axis: Axis,
   index: number,
   count: number,
-): Set<string> {
-  const order = axis === "row" ? ws.rowOrder : ws.colOrder;
-  const removedIds = new Set(
-    order.splice(Math.max(0, index - 1), Math.max(0, count)),
-  );
+): AxisIdSet {
+  const order = storedAxisOrder(ws, axis)!;
+  const removedIds = isSparseWorksheet(ws)
+    ? removeSparseAxis(ws, axis, index, count)
+    : new Set(order.splice(Math.max(0, index - 1), Math.max(0, count)));
 
   if (removedIds.size === 0) {
     return removedIds;
@@ -78,9 +73,13 @@ export function moveWorksheetAxis(
   count: number,
   dstIndex: number,
 ): void {
-  ensureAxisLength(ws, axis, Math.max(srcIndex + count - 1, dstIndex - 1));
+  if (isSparseWorksheet(ws)) {
+    moveSparseAxis(ws, axis, srcIndex, count, dstIndex);
+    return;
+  }
+  coverAxis(ws, axis, Math.max(srcIndex + count - 1, dstIndex - 1));
 
-  const order = axis === "row" ? ws.rowOrder : ws.colOrder;
+  const order = storedAxisOrder(ws, axis)!;
   const start = Math.max(0, srcIndex - 1);
   const moved = order.splice(start, count);
   if (moved.length === 0) {

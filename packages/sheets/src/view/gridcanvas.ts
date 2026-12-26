@@ -20,6 +20,7 @@ import {
   isValidListValue,
   resolveDataValidationAt,
 } from '../model/worksheet/data-validation';
+import type { AxisIndex } from '../model/workbook/axis-index';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { formatValue } from '../model/worksheet/format';
 import { defaultAlign } from '../model/worksheet/input';
@@ -258,8 +259,8 @@ export class GridCanvas {
       boundary: number;
     } | null,
     zoom: number = 1,
-    rowOrder?: string[],
-    colOrder?: string[],
+    rows?: AxisIndex,
+    cols?: AxisIndex,
     commentCellKeys?: Set<string>,
     dataValidations?: DataValidationRule[],
     selectionRanges?: readonly Range[],
@@ -328,8 +329,8 @@ export class GridCanvas {
         filterRange,
         filteredColumns,
         hoveredFilterButtonCol,
-        rowOrder,
-        colOrder,
+        rows,
+        cols,
         commentCellKeys,
         dataValidations,
       );
@@ -409,8 +410,8 @@ export class GridCanvas {
         filterRange,
         filteredColumns,
         hoveredFilterButtonCol,
-        rowOrder,
-        colOrder,
+        rows,
+        cols,
         commentCellKeys,
         dataValidations,
       );
@@ -444,8 +445,8 @@ export class GridCanvas {
           filterRange,
           filteredColumns,
           hoveredFilterButtonCol,
-          rowOrder,
-          colOrder,
+          rows,
+          cols,
           commentCellKeys,
           dataValidations,
         );
@@ -480,8 +481,8 @@ export class GridCanvas {
           filterRange,
           filteredColumns,
           hoveredFilterButtonCol,
-          rowOrder,
-          colOrder,
+          rows,
+          cols,
           commentCellKeys,
           dataValidations,
         );
@@ -510,8 +511,8 @@ export class GridCanvas {
           filterRange,
           filteredColumns,
           hoveredFilterButtonCol,
-          rowOrder,
-          colOrder,
+          rows,
+          cols,
           commentCellKeys,
           dataValidations,
         );
@@ -656,8 +657,8 @@ export class GridCanvas {
     filterRange?: Range,
     filteredColumns?: Set<number>,
     hoveredFilterButtonCol: number | null = null,
-    rowOrder?: string[],
-    colOrder?: string[],
+    rows?: AxisIndex,
+    cols?: AxisIndex,
     commentCellKeys?: Set<string>,
     dataValidations?: DataValidationRule[],
   ): void {
@@ -885,11 +886,11 @@ export class GridCanvas {
     }
 
     // Pass 5: Render comment markers on cells with open threads.
-    if (commentCellKeys && rowOrder && colOrder) {
+    if (commentCellKeys && rows && cols) {
       for (const { r: row, c: col } of renderRefs) {
         // Map numeric row/col indices to axis IDs
-        const rowId = rowOrder[row - 1];
-        const colId = colOrder[col - 1];
+        const rowId = rows.idAt(row);
+        const colId = cols.idAt(col);
         if (!rowId || !colId) continue;
 
         const cellKey = `${rowId}|${colId}`;

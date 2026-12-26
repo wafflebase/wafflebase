@@ -39,6 +39,26 @@ describe('migrateYorkieWorksheetShape', () => {
     });
   });
 
+  it('leaves a sparse worksheet untouched', () => {
+    const worksheet = createWorksheet({
+      axisVersion: 2,
+      rowAxis: ['-4-6'],
+    });
+    writeWorksheetCell(worksheet, parseRef('A1000000'), { v: 'far' });
+    const current = createSpreadsheetDocument({ worksheet });
+    const before = structuredClone(current);
+
+    const result = migrateYorkieWorksheetShape(current);
+
+    expect(result.kind).toBe('current');
+    expect(result.changed).toBe(false);
+    expect(result.document).toEqual(before);
+    expect(result.document.sheets['tab-1'].rowAxis).toEqual(['-4-6']);
+    expect(getWorksheetEntries(result.document.sheets['tab-1'])).toEqual([
+      ['A1000000', { v: 'far' }],
+    ]);
+  });
+
   it('keeps pre-lakehouse documents compatible without optional lakehouse metadata', () => {
     const current = createSpreadsheetDocument();
 

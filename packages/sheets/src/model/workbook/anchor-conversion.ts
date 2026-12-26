@@ -1,4 +1,5 @@
 import type { Range, Ref, SelectionType } from '../core/types';
+import type { AxisIndex } from './axis-index';
 
 export type CellAnchor = {
   rowId: string;
@@ -19,40 +20,40 @@ export type SelectionPresence = {
 
 export function anchorToRef(
   anchor: CellAnchor,
-  rowOrder: string[],
-  colOrder: string[],
+  rows: AxisIndex,
+  cols: AxisIndex,
 ): Ref | null {
-  const r = rowOrder.indexOf(anchor.rowId);
-  const c = colOrder.indexOf(anchor.colId);
-  if (r === -1 || c === -1) return null;
-  return { r: r + 1, c: c + 1 };
+  const r = rows.indexOf(anchor.rowId);
+  const c = cols.indexOf(anchor.colId);
+  if (r === undefined || c === undefined) return null;
+  return { r, c };
 }
 
 export function refToAnchor(
   ref: Ref,
-  rowOrder: string[],
-  colOrder: string[],
+  rows: AxisIndex,
+  cols: AxisIndex,
 ): CellAnchor | null {
-  const rowId = rowOrder[ref.r - 1];
-  const colId = colOrder[ref.c - 1];
+  const rowId = rows.idAt(ref.r);
+  const colId = cols.idAt(ref.c);
   if (!rowId || !colId) return null;
   return { rowId, colId };
 }
 
 export function rangeAnchorToRange(
   anchor: RangeAnchor,
-  rowOrder: string[],
-  colOrder: string[],
+  rows: AxisIndex,
+  cols: AxisIndex,
   dimension?: { rows: number; columns: number },
 ): Range | null {
-  const maxRows = dimension?.rows ?? rowOrder.length;
-  const maxCols = dimension?.columns ?? colOrder.length;
-  const startR = anchor.startRowId ? rowOrder.indexOf(anchor.startRowId) + 1 : 1;
-  const startC = anchor.startColId ? colOrder.indexOf(anchor.startColId) + 1 : 1;
-  const endR = anchor.endRowId ? rowOrder.indexOf(anchor.endRowId) + 1 : maxRows;
-  const endC = anchor.endColId ? colOrder.indexOf(anchor.endColId) + 1 : maxCols;
+  const maxRows = dimension?.rows ?? rows.length;
+  const maxCols = dimension?.columns ?? cols.length;
+  const startR = anchor.startRowId ? (rows.indexOf(anchor.startRowId) ?? 0) : 1;
+  const startC = anchor.startColId ? (cols.indexOf(anchor.startColId) ?? 0) : 1;
+  const endR = anchor.endRowId ? (rows.indexOf(anchor.endRowId) ?? 0) : maxRows;
+  const endC = anchor.endColId ? (cols.indexOf(anchor.endColId) ?? 0) : maxCols;
 
-  // indexOf returns -1 → +1 = 0 means deleted
+  // 0 means deleted
   if (anchor.startRowId && startR === 0 && anchor.endRowId && endR === 0) return null;
   if (anchor.startColId && startC === 0 && anchor.endColId && endC === 0) return null;
 
@@ -79,8 +80,8 @@ export function rangeAnchorToRange(
 
 export function rangeToRangeAnchor(
   range: Range,
-  rowOrder: string[],
-  colOrder: string[],
+  rows: AxisIndex,
+  cols: AxisIndex,
   selectionType: SelectionType,
 ): RangeAnchor {
   const [start, end] = range;
@@ -94,9 +95,9 @@ export function rangeToRangeAnchor(
   // need to handle the case where the visual grid is larger than the CRDT
   // axis order.
   return {
-    startRowId: useRow ? (rowOrder[start.r - 1] ?? null) : null,
-    startColId: useCol ? (colOrder[start.c - 1] ?? null) : null,
-    endRowId: useRow ? (rowOrder[end.r - 1] ?? null) : null,
-    endColId: useCol ? (colOrder[end.c - 1] ?? null) : null,
+    startRowId: useRow ? (rows.idAt(start.r) ?? null) : null,
+    startColId: useCol ? (cols.idAt(start.c) ?? null) : null,
+    endRowId: useRow ? (rows.idAt(end.r) ?? null) : null,
+    endColId: useCol ? (cols.idAt(end.c) ?? null) : null,
   };
 }

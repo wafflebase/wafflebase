@@ -13,6 +13,9 @@ import {
   getWorksheetCell,
   initialSpreadsheetDocument,
   isMergeSplitByMove,
+  isSparseWorksheet,
+  sparseAxes,
+  storedAxisOrder,
   moveCrossTabDataRanges,
   moveStraddlingFreeze,
   normalizeStoredCell,
@@ -32,6 +35,9 @@ import { assertSheetDocument } from './sheet-document.util';
 import { worksheetOrThrow } from './worksheet-lookup.util';
 import {
   assertAxisGrowth,
+  assertSparseDelete,
+  assertSparseEntries,
+  assertSparseInsert,
   parseAxisMove,
   parseAxisShift,
   parseClearRange,
@@ -120,12 +126,11 @@ export class ApiV1WorksheetStructureController {
   }
 
   /**
-   * `length` on a Yorkie array is O(1) — unlike the `getRowOrder()`-style
-   * copies elsewhere, which materialize the whole axis.
+   * The length of a dense axis. O(1) on a Yorkie array, unlike building an
+   * `AxisIndex`, which copies the whole order.
    */
   private axisLength(ws: Worksheet, axis: Axis): number {
-    const order = axis === 'row' ? ws.rowOrder : ws.colOrder;
-    return order?.length ?? 0;
+    return storedAxisOrder(ws, axis)?.length ?? 0;
   }
 
   /**
@@ -222,9 +227,10 @@ export class ApiV1WorksheetStructureController {
         let cleared = 0;
         doc.update((root) => {
           const ws = worksheetOrThrow<Worksheet>(root, tabId);
+          const axes = sparseAxes(ws);
           for (const ref of toRefsFromRanges([range])) {
-            if (getWorksheetCell(ws, ref) !== undefined) {
-              writeWorksheetCell(ws, ref, undefined);
+            if (getWorksheetCell(ws, ref, axes) !== undefined) {
+              writeWorksheetCell(ws, ref, undefined, axes);
               cleared++;
             }
           }
@@ -288,13 +294,18 @@ export class ApiV1WorksheetStructureController {
           // `moveWorksheetAxis` back-fills the axis to cover both ends of the
           // move before splicing in place, so this is the length it needs to
           // exist. Checked before the first mutation: a throw inside
-          // `doc.update` rolls the whole update back.
-          const current = this.axisLength(ws, axis);
-          assertAxisGrowth(
-            axis,
-            current,
-            Math.max(current, srcIndex + count - 1, dstIndex - 1),
-          );
+          // `doc.update` rolls the whole update back. A sparse axis is not
+          // back-filled: it stores the moved rows only.
+          if (isSparseWorksheet(ws)) {
+            assertSparseEntries(ws, axis, count);
+          } else {
+            const current = this.axisLength(ws, axis);
+            assertAxisGrowth(
+              axis,
+              current,
+              Math.max(current, srcIndex + count - 1, dstIndex - 1),
+            );
+          }
           this.assertMoveKeepsMerges(ws, axis, srcIndex, count);
           this.assertMoveKeepsMergesOffFreeze(
             ws,
@@ -344,11 +355,15 @@ export class ApiV1WorksheetStructureController {
         doc.update((root) => {
           const ws = worksheetOrThrow<Worksheet>(root, tabId);
           this.assertEditableTab(root, ws, tabId);
-          if (count > 0) {
-            // Insert only: a delete splices entries out and materializes none,
-            // so "delete every row" must stay legal. `insertWorksheetAxis`
-            // back-fills to `index - 1` and then adds `count`, which is the
-            // axis length the request leaves behind.
+          // Insert only: a delete adds no rows, so "delete every row" must
+          // stay legal.
+          if (count > 0 && isSparseWorksheet(ws)) {
+            assertSparseInsert(ws, axis, index, count);
+          } else if (isSparseWorksheet(ws)) {
+            assertSparseDelete(ws, axis);
+          } else if (count > 0) {
+            // `insertWorksheetAxis` back-fills to `index - 1` and then adds
+            // `count`, which is the axis length the request leaves behind.
             const current = this.axisLength(ws, axis);
             assertAxisGrowth(
               axis,

@@ -1,5 +1,6 @@
 import { parseRef } from '../model/core/coordinates';
 import type { Grid } from '../model/core/types';
+import type { AxisIndex } from '../model/workbook/axis-index';
 import { CellPaddingY, DefaultCellHeight, getTextBlockHeight } from './layout';
 
 /**
@@ -61,37 +62,26 @@ export function computeAutoRowHeights(
 }
 
 /**
- * `axisTranslator` maps a 1-based index in the axis order `from` (axis IDs,
- * first index first) to the index the same axis ID has in `to`, or to
- * `undefined` when that ID is gone.
+ * `axisTranslator` maps a 1-based index in the axis order `from` to the index
+ * the same axis ID has in `to`, or to `undefined` when that ID is gone.
  *
- * Axis IDs cover only the rows up to the last one ever written, so an index
+ * On a dense axis, IDs cover only the rows up to the last one ever written, so an index
  * past `from` has no ID to go by, and maps to itself — as does every index
  * when either order is empty. Such a row has no content: writing a cell gives
- * its row an ID. The lookup table is only built once an index has moved.
+ * its row an ID.
  */
 export function axisTranslator(
-  from: ReadonlyArray<string>,
-  to: ReadonlyArray<string>,
+  from: AxisIndex,
+  to: AxisIndex,
 ): (index: number) => number | undefined {
-  if (from === to || from.length === 0 || to.length === 0) {
+  if (from === to || from.empty || to.empty) {
     return (index) => index;
   }
-  let positions: Map<string, number> | undefined;
   return (index) => {
-    if (index > from.length) {
+    const id = from.idAt(index);
+    if (id === undefined || to.idAt(index) === id) {
       return index;
     }
-    const id = from[index - 1];
-    if (to[index - 1] === id) {
-      return index;
-    }
-    if (!positions) {
-      positions = new Map();
-      for (let i = 0; i < to.length; i++) {
-        positions.set(to[i], i + 1);
-      }
-    }
-    return positions.get(id);
+    return to.lastIndexOf(id);
   };
 }

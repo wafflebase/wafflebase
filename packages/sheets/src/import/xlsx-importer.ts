@@ -10,6 +10,7 @@ import {
   type SheetShape,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
+import { sparseAxes, type WorksheetAxes } from '../model/workbook/axis-index';
 import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
 import type { ImportedSheet } from './imported-sheet';
 import {
@@ -393,6 +394,7 @@ function parseWorksheet(
   date1904: boolean,
 ): ImportedXlsxSheet {
   const worksheet = createWorksheet();
+  let axes: WorksheetAxes | undefined;
   const stylePatches: RangeStylePatch[] = [];
   const hiddenRows: number[] = [];
   let cellCount = 0;
@@ -429,7 +431,9 @@ function parseWorksheet(
       const parsedCell = parseCell(cell, sharedStrings);
       if (parsedCell) {
         convertDateSerial(cell, parsedCell, style, date1904);
-        writeWorksheetCell(worksheet, ref, parsedCell);
+        writeWorksheetCell(worksheet, ref, parsedCell, axes);
+        // A cell far below the others makes the worksheet sparse.
+        axes ??= sparseAxes(worksheet);
         cellCount += 1;
         maxRow = Math.max(maxRow, ref.r);
         maxColumn = Math.max(maxColumn, ref.c);

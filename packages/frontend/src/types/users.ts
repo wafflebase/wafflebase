@@ -24,6 +24,8 @@ export type UserPresence = {
   selection?: SelectionPresence;
   activeCell?: Sref; // legacy fallback for mixed-version peers
   activeTabId?: string;
+  /** Absent in a tab whose code predates sparse worksheets. */
+  readsSparseAxis?: true;
 } & User;
 
 export type DocsPresence = {

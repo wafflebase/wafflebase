@@ -20,11 +20,16 @@ import type {
   RangeAnchor,
   SelectionPresence,
 } from '../model/workbook/anchor-conversion';
+import { AxisIndex } from '../model/workbook/axis-index';
 import { RangeStylePatch } from '../model/worksheet/range-styles';
 import type { Comment, Thread } from '../comment/types';
 import { CellIndex } from './cell-index';
 import { findEdgeWithIndex } from './find-edge';
 import { Store, UndoResult } from './store';
+
+/** No axis IDs: this store tracks cells by position only. */
+const NoRowIds = AxisIndex.dense('row');
+const NoColumnIds = AxisIndex.dense('column');
 
 /**
  * Converts a raw query result value to a string suitable for a sheet cell.
@@ -189,16 +194,8 @@ export class ReadOnlyStore implements Store {
     // no-op
   }
 
-  getRowOrder(): string[] {
-    return [];
-  }
-
-  getColOrder(): string[] {
-    return [];
-  }
-
-  getAxisCoverage(): { rows: number; cols: number } {
-    return { rows: 0, cols: 0 };
+  getAxisIndex(axis: Axis): AxisIndex {
+    return axis === 'row' ? NoRowIds : NoColumnIds;
   }
 
   ensureAxisOrder(_minRows: number, _minCols: number): void {

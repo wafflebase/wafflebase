@@ -32,6 +32,8 @@ import {
   shiftFormula,
   shiftSref,
 } from '../worksheet/shifting';
+import type { AxisIdSet } from './axis-edit';
+import { sparseAxes } from './axis-index';
 import { getWorksheetEntries, writeWorksheetCell } from './worksheet-grid';
 import {
   safeWorksheetRecordEntries,
@@ -60,7 +62,7 @@ type NormalizeCell = (cell: Cell) => Cell | null;
 export function deleteThreadsForAxis(
   ws: Pick<Worksheet, 'comments'>,
   axis: 'row' | 'col',
-  deletedAxisIds: Set<string>,
+  deletedAxisIds: AxisIdSet,
 ): void {
   const comments = ws.comments;
   if (!comments) return;
@@ -96,7 +98,8 @@ function rewriteFormulaCells(
   rewrite: (formula: string) => string,
   invalidateValues = false,
 ): void {
-  for (const [sref, cell] of getWorksheetEntries(ws)) {
+  const axes = sparseAxes(ws);
+  for (const [sref, cell] of getWorksheetEntries(ws, axes)) {
     if (!cell.f) {
       continue;
     }
@@ -115,7 +118,7 @@ function rewriteFormulaCells(
       delete next.v;
     }
     const normalized = normalizeCell(next);
-    writeWorksheetCell(ws, parseRef(sref), normalized ?? undefined);
+    writeWorksheetCell(ws, parseRef(sref), normalized ?? undefined, axes);
   }
 }
 
@@ -478,7 +481,7 @@ export function applyWorksheetShift(options: {
   const { ws, axis, index, count, normalizeCell, invalidateFormulaValues } =
     options;
 
-  let deletedAxisIds: Set<string> = new Set();
+  let deletedAxisIds: AxisIdSet = new Set<string>();
   if (count > 0) {
     insertWorksheetAxis(ws, axis, index, count);
   } else if (count < 0) {

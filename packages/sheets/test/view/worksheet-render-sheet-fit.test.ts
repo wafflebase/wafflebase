@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Worksheet } from '../../src/view/worksheet';
 import { DimensionIndex } from '../../src/model/worksheet/dimensions';
 import { DefaultCellHeight } from '../../src/view/layout';
+import { AxisIndex } from '../../src/model/workbook/axis-index';
+import type { Axis } from '../../src/model/core/types';
 
 type Proto = Record<string, (...args: never[]) => unknown>;
 const proto = Worksheet.prototype as unknown as Proto;
@@ -24,9 +26,9 @@ const createContext = (options?: {
 }) => {
   const order = ['r1', 'r2', 'r3'];
   const store = {
-    getRowOrder: vi.fn(() => [...order]),
-    getColOrder: () => [],
-    getAxisCoverage: () => ({ rows: order.length, cols: 0 }),
+    getAxisIndex: vi.fn((axis: Axis) =>
+      AxisIndex.dense(axis, axis === 'row' ? [...order] : []),
+    ),
     listThreads: async () => [],
   };
   const known: Record<string, unknown> = {
@@ -58,7 +60,6 @@ const createContext = (options?: {
     gridContainer: { updateDummySize: vi.fn() },
     syncScrollExtent: proto.syncScrollExtent,
     gridCanvas: { render: vi.fn() },
-    takeRowAxis: proto.takeRowAxis,
     syncHiddenRowsFromSheet: vi.fn(() => options?.hiddenRows ?? false),
     syncHiddenColumnsFromSheet: vi.fn(() => options?.hiddenColumns ?? false),
     updateFreezeState: vi.fn(),
@@ -77,15 +78,16 @@ describe('Worksheet.renderSheet', () => {
 
     await renderSheet.call(ctx, 1);
 
-    const axis = ctx.applyAutoRowHeights.mock.calls[0][3] as {
-      order: Array<string>;
-    };
-    expect(axis.order).toEqual(['r1', 'r2', 'r3']);
+    const axis = ctx.applyAutoRowHeights.mock.calls[0][3] as AxisIndex;
+    expect(axis.slice(1, 10)).toEqual(['r1', 'r2', 'r3']);
     // The painter's argument after `zoom` is the row order.
     const painted = ctx.gridCanvas.render.mock.calls[0];
-    expect(painted[painted.indexOf(1.5) + 1]).toBe(axis.order);
-    // One copy of the axis for the whole pass.
-    expect(store.getRowOrder).toHaveBeenCalledTimes(1);
+    expect(painted[painted.indexOf(1.5) + 1]).toBe(axis);
+    // One order for the whole pass.
+    const rowReads = store.getAxisIndex.mock.calls.filter(
+      ([axis]) => axis === 'row',
+    );
+    expect(rowReads).toHaveLength(1);
   });
 
   it('lines the fitted heights up with that order before anything reads them', async () => {
